@@ -1374,7 +1374,8 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1a: the world half of the skeleton | dev | done; deviations in Notes | 60870431 |
-| 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in Notes | committed with this row |
+| 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in Notes | 784aeed5 |
+| 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, committed with this row |
 | 2b: the census | dev | not started | |
 | 3: Clip residency on the streamer | dev | not started | |
 | 5: Edits fold into the far field | dev | not started | |
@@ -1427,3 +1428,18 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   **Unmet:** it fails on the caverns the coarse path leaves out (readings log); a stop for the
   architect.
 - Brief 2a: `world_budget`'s outdoor arm and `census.rs` are left to brief 2b.
+- Brief 2a', the carve: in its own commit (`e7689f1c`). `OutdoorSource::carve_bounds` (public)
+  and the test's own copy of it (`far_field_source.rs`), so the carve reverts alone.
+- Brief 2a', bar 1: the downsample is each full chunk's `ChunkMips::build_with(Half)` in place
+  (what `downsample_clip` writes), built once per full chunk for all levels. The *cavern zone*
+  whose exposed cells leave both shares is read as: top voxel more than `CAVE_DEPTH` under every
+  column, no carved voxel in the cell or a face neighbour. Gate block: level-1 clip chunks
+  x, y `[8, 12)`, z `[3, 6)`. The wide form keeps z `[2, 6)` as built.
+- Brief 2a', bar 2: ladder step 2 (the gate keeps both rules); the gate chunk is level-3
+  `[1, -3, 1]` (26 whole trees, 50 meeting it).
+- Brief 2a', **unmet:** bar 1c at level 1: 2 judged cells farther than a cell, both coarse
+  grass over downsample air in the tunnel's roof slot (x about 200, where the capsule's top
+  meets the surface): first grid cell `[167, 62, 136]`, voxels x `[206, 208)`, y `[-4, -2)`,
+  z `[528, 530)`, its top voxel 2 over its lowest column (527) and 1 over its test column
+  (528); one solid voxel (grass at `[206, -4, 528]`, the test voxel) of 8. Stopped for the
+  architect (readings log); no variant tried. The axis cells at levels 1 to 3 are air.

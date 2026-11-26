@@ -1,15 +1,17 @@
 //! The outdoor and forest sources' far-field coarse path (ADR-0028) against the exact
-//! downsample of their full-detail generation (`svet_world::downsample_clip`): the hills'
-//! centre-sampled cells sit on the downsample's surface, and every cell of a tree's box is the
-//! downsample's, chunk by chunk, under both readings of the half rule and both canopy arms.
+//! downsample of their full-detail generation (each full chunk's mips in place, as
+//! `svet_world::downsample_clip` writes them): the hills' centre-sampled cells sit on the
+//! downsample's surface outside the sealed caverns, the tunnel and the chamber are carved, and
+//! every cell of a tree's box is the downsample's, chunk by chunk, under both readings of the
+//! half rule and both canopy arms.
 
 use std::collections::HashMap;
 
-use flythrough::outdoor::{LEAF_ROWS, OutdoorSource};
+use flythrough::outdoor::{CAVE_DEPTH, CHAMBER_RADIUS, LEAF_ROWS, OutdoorSource, TUNNEL_RADIUS};
 use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TreeDensity};
 use svet_world::{
     AIR, Chunk, ChunkCoord, ChunkExtent, ChunkMips, ClipChunk, ClipCoord, ClipFill, MaterialId,
-    MipRule, WorldSource, downsample_clip,
+    MipRule, WorldSource,
 };
 
 /// Worker threads for the generation: a few, since the quick tier runs tests side by side.
@@ -51,40 +53,91 @@ fn coarse(source: &impl WorldSource, at: ClipCoord, rule: MipRule) -> ClipChunk 
     }
 }
 
-fn reference(source: &impl WorldSource, at: ClipCoord, rule: MipRule) -> ClipChunk {
-    let mut out = Chunk::default();
-    downsample_clip(at, rule, source, &mut out);
-    ClipChunk::Cells(Box::new(out))
+/// The voxel heights of the columns `x0..x0 + nx`, `y0..y0 + ny`, x fastest.
+fn heights(source: &OutdoorSource, [x0, y0]: [i32; 2], [nx, ny]: [usize; 2]) -> Vec<i32> {
+    let rows: Vec<i32> = (0..ny as i32).collect();
+    par_map(&rows, |&y| {
+        (0..nx as i32)
+            .map(|x| source.height(x0 + x, y0 + y))
+            .collect::<Vec<_>>()
+    })
+    .concat()
 }
 
-/// A dense grid of level cells over a box of clip chunks, x fastest.
+/// One level's cells over a box of full chunks, x fastest; cell `[0, 0, 0]` is the box's
+/// minimum corner.
 struct Grid {
     dim: [usize; 3],
     cells: Vec<MaterialId>,
 }
 
 impl Grid {
-    /// The cells of the clip chunks `chunks` (in `extent`'s grid at one level).
-    fn of(extent: ChunkExtent, chunks: &[ClipChunk]) -> Self {
-        let n = [0, 1, 2].map(|k| (extent.max.0[k] - extent.min.0[k]) as usize);
-        let dim = n.map(|v| v * 64);
-        let mut cells = vec![AIR; dim[0] * dim[1] * dim[2]];
-        for (at, chunk) in extent.coords().into_iter().zip(chunks) {
-            let o = [0, 1, 2].map(|k| (at.0[k] - extent.min.0[k]) as usize * 64);
-            for z in 0..64 {
-                for y in 0..64 {
-                    for x in 0..64 {
-                        let i = (o[0] + x) + dim[0] * ((o[1] + y) + dim[1] * (o[2] + z));
-                        cells[i] = chunk.cell([x as i32, y as i32, z as i32]);
+    fn new(full: ChunkExtent, level: u8) -> Self {
+        let per = 64 >> level;
+        let dim = [0, 1, 2].map(|k| (full.max.0[k] - full.min.0[k]) as usize * per);
+        Self {
+            dim,
+            cells: vec![AIR; dim[0] * dim[1] * dim[2]],
+        }
+    }
+
+    /// The downsample: each full chunk's level-`level` mips in place, as
+    /// `svet_world::downsample_clip` writes them.
+    fn of_mips(full: ChunkExtent, level: u8, mips: &HashMap<ChunkCoord, ChunkMips>) -> Self {
+        let mut grid = Self::new(full, level);
+        let per = 64 >> level;
+        for f in full.coords() {
+            let o = [0, 1, 2].map(|k| (f.0[k] - full.min.0[k]) as usize * per);
+            let m = &mips[&f];
+            for z in 0..per {
+                for y in 0..per {
+                    for x in 0..per {
+                        let c = [x, y, z].map(|v| v as i32);
+                        grid.set(
+                            [o[0] + x, o[1] + y, o[2] + z],
+                            m.cell(usize::from(level), c),
+                        );
                     }
                 }
             }
         }
-        Self { dim, cells }
+        grid
+    }
+
+    /// The coarse path's cells: `clips`, the clip chunks of `level` that cover `full`.
+    fn of_clips(full: ChunkExtent, level: u8, clips: &[(ClipCoord, ClipChunk)]) -> Self {
+        let mut grid = Self::new(full, level);
+        let per = 64 >> level;
+        let base = full.min.0.map(|v| i64::from(v) * per as i64);
+        for (at, clip) in clips {
+            let o = at.chunk.0.map(|v| i64::from(v) * 64);
+            for z in 0..64 {
+                for y in 0..64 {
+                    for x in 0..64 {
+                        let c = [x, y, z];
+                        let g = [0, 1, 2].map(|k| o[k] + c[k] - base[k]);
+                        if (0..3).all(|k| (0..grid.dim[k] as i64).contains(&g[k])) {
+                            let g = g.map(|v| v as usize);
+                            grid.set(g, clip.cell(c.map(|v| v as i32)));
+                        }
+                    }
+                }
+            }
+        }
+        grid
+    }
+
+    fn index(&self, c: [usize; 3]) -> usize {
+        c[0] + self.dim[0] * (c[1] + self.dim[1] * c[2])
     }
 
     fn get(&self, c: [usize; 3]) -> MaterialId {
-        self.cells[c[0] + self.dim[0] * (c[1] + self.dim[1] * c[2])]
+        self.cells[self.index(c)]
+    }
+
+    fn set(&mut self, c: [usize; 3], m: MaterialId) {
+        let i = self.index(c);
+        self.cells[i] = m;
     }
 
     /// Whether the cells within one of `c` (its 26-neighbourhood and itself, inside the grid)
@@ -114,94 +167,335 @@ impl Grid {
         solid && air
     }
 
-    /// Whether solid cell `c` has an air face neighbour inside the grid.
-    fn exposed(&self, c: [usize; 3]) -> bool {
-        (0..3).any(|k| {
-            [-1i64, 1].into_iter().any(|d| {
+    /// The face neighbours of `c` inside the grid.
+    fn faces(&self, c: [usize; 3]) -> impl Iterator<Item = [usize; 3]> + '_ {
+        (0..3).flat_map(move |k| {
+            [-1i64, 1].into_iter().filter_map(move |d| {
                 let v = c[k] as i64 + d;
-                if !(0..self.dim[k] as i64).contains(&v) {
-                    return false;
-                }
-                let mut p = c;
-                p[k] = v as usize;
-                self.get(p) == AIR
+                (0..self.dim[k] as i64).contains(&v).then(|| {
+                    let mut p = c;
+                    p[k] = v as usize;
+                    p
+                })
             })
         })
     }
+
+    /// Whether solid cell `c` has an air face neighbour inside the grid.
+    fn exposed(&self, c: [usize; 3]) -> bool {
+        self.faces(c).any(|p| self.get(p) == AIR)
+    }
 }
 
-/// Bar 1. Over an 8 x 8 x 4 box of level-1 clip chunks of the bare hills (2048 full chunks,
-/// clear of the tunnel and the chamber), every cell where the coarse path's occupancy and the
-/// `Half` downsample's differ lies within one cell (26-neighbourhood) of a cell where the
-/// downsample changes between solid and air. Prints the share of cells that differ and the
-/// share of the downsample's exposed solid cells whose material differs.
-#[test]
-fn coarse_cells_sit_within_a_cell_of_the_downsample() {
-    let source = OutdoorSource::new(1);
-    let (x0, y0) = (8, 8);
-    let (mut lo, mut hi) = (i32::MAX, i32::MIN);
-    for y in (y0 * 128..(y0 + 8) * 128).step_by(4) {
-        for x in (x0 * 128..(x0 + 8) * 128).step_by(4) {
-            let h = source.height(x, y);
-            (lo, hi) = (lo.min(h), hi.max(h));
-        }
+/// The inclusive bounding box of the voxels `OutdoorSource::carved` holds: the tunnel's
+/// capsule about its axis and the chamber's sphere.
+fn carve_bounds(source: &OutdoorSource) -> [[i64; 3]; 2] {
+    let [a, b] = source.tunnel();
+    let c = source.chamber().0.map(i64::from);
+    [
+        [0, 1, 2].map(|k| (a[k].min(b[k]) - TUNNEL_RADIUS).min(c[k] - CHAMBER_RADIUS)),
+        [0, 1, 2].map(|k| (a[k].max(b[k]) + TUNNEL_RADIUS).max(c[k] + CHAMBER_RADIUS)),
+    ]
+}
+
+/// Bar 1's reading over a box of full chunks at one level (the downsample under `Half`).
+#[derive(Debug, Default)]
+struct Judged {
+    /// Cells judged: every cell but the cavern-exempt ones and the downsample's exposed cells
+    /// in the cavern zone.
+    judged: usize,
+    /// Judged cells whose occupancy differs.
+    differ: usize,
+    /// The downsample's judged exposed solid cells, and those whose material differs.
+    exposed: usize,
+    exposed_differ: usize,
+    exempt: usize,
+    /// Judged cells that differ farther than one cell from a solid-to-air change of the
+    /// downsample: (grid cell, coarse, downsample, the depth of the cell's top voxel under its
+    /// lowest column), the first 16.
+    far: Vec<([usize; 3], MaterialId, MaterialId, i64)>,
+    far_count: usize,
+}
+
+impl Judged {
+    fn shares(&self) -> String {
+        format!(
+            "{} of {} judged cells differ in occupancy ({:.4} %); {} of {} exposed cells differ \
+             in material ({:.2} %); {} cavern-exempt cells; {} farther than a cell",
+            self.differ,
+            self.judged,
+            100.0 * self.differ as f64 / self.judged.max(1) as f64,
+            self.exposed_differ,
+            self.exposed,
+            100.0 * self.exposed_differ as f64 / self.exposed.max(1) as f64,
+            self.exempt,
+            self.far_count,
+        )
     }
-    let z0 = lo.div_euclid(128) - 1;
-    assert!(
-        (z0 + 4) * 128 > hi + 4,
-        "the surface {lo}..={hi} does not fit in clip chunks z {z0}..{}",
-        z0 + 4
-    );
-    let extent = ChunkExtent::new([x0, y0, z0], [x0 + 8, y0 + 8, z0 + 4]);
-    let ats: Vec<ClipCoord> = extent
+}
+
+/// Bar 1 over the full chunks `full` of `source`'s outdoor world at `level`, `mips` their
+/// full-detail mips under `Half`. A cell is *cavern-exempt* when the coarse path has it solid,
+/// the downsample has it air, its top voxel lies more than `CAVE_DEPTH` under the surface of
+/// every column it covers, and none of its voxels is carved. The *cavern zone* is the cells
+/// whose top voxel lies that deep with no carved voxel in the cell or a face neighbour; the
+/// downsample's exposed cells there are left out of both shares. Every other cell is judged.
+fn judge(
+    source: &OutdoorSource,
+    full: ChunkExtent,
+    level: u8,
+    mips: &HashMap<ChunkCoord, ChunkMips>,
+    cols: &[i32],
+) -> Judged {
+    let lo_clip = full.min.0.map(|v| v >> level);
+    let hi_clip = full.max.0.map(|v| ((v - 1) >> level) + 1);
+    let ats: Vec<ClipCoord> = ChunkExtent::new(lo_clip, hi_clip)
         .coords()
         .into_iter()
-        .map(|c| ClipCoord::new(1, c))
+        .map(|c| ClipCoord::new(level, c))
         .collect();
-    let pairs = par_map(&ats, |&at| {
-        (
-            coarse(&source, at, MipRule::Half),
-            reference(&source, at, MipRule::Half),
-        )
-    });
-    let (got, want): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
-    let (got, want) = (Grid::of(extent, &got), Grid::of(extent, &want));
+    let clips: Vec<(ClipCoord, ClipChunk)> = ats
+        .iter()
+        .copied()
+        .zip(par_map(&ats, |&at| coarse(source, at, MipRule::Half)))
+        .collect();
+    let got = Grid::of_clips(full, level, &clips);
+    let want = Grid::of_mips(full, level, mips);
+    let e = 1usize << level;
+    let base = full.min.0.map(|v| i64::from(v) * 64);
+    let ncol = [0, 1].map(|k| (full.max.0[k] - full.min.0[k]) as usize * 64);
     let [dx, dy, dz] = want.dim;
-    let (mut differ, mut far, mut exposed, mut exposed_differ) = (0usize, Vec::new(), 0usize, 0);
+    // The lowest surface over each cell column.
+    let mut low = vec![i32::MAX; dx * dy];
+    for y in 0..ncol[1] {
+        for x in 0..ncol[0] {
+            let i = x / e + dx * (y / e);
+            low[i] = low[i].min(cols[x + ncol[0] * y]);
+        }
+    }
+    // Whether any voxel of a cell is carved, over the cells the carve's box meets.
+    let [ca, cb] = carve_bounds(source);
+    let ce = e as i64;
+    let cell_lo = |c: [usize; 3]| [0, 1, 2].map(|k| base[k] + c[k] as i64 * ce);
+    let meets = |c: [usize; 3]| {
+        let l = cell_lo(c);
+        (0..3).all(|k| l[k] <= cb[k] && ca[k] < l[k] + ce)
+    };
+    let zs: Vec<usize> = (0..dz).collect();
+    let carved: Vec<bool> = par_map(&zs, |&z| {
+        let mut row = vec![false; dx * dy];
+        for y in 0..dy {
+            for x in 0..dx {
+                let c = [x, y, z];
+                if !meets(c) {
+                    continue;
+                }
+                let l = cell_lo(c);
+                row[x + dx * y] = (0..e * e * e).any(|i| {
+                    let v = [i % e, i / e % e, i / (e * e)];
+                    source.carved([0, 1, 2].map(|k| (l[k] + v[k] as i64) as i32))
+                });
+            }
+        }
+        row
+    })
+    .concat();
+    let depth = |c: [usize; 3]| {
+        let top = base[2] + (c[2] as i64 + 1) * ce - 1;
+        i64::from(low[c[0] + dx * c[1]]) - top
+    };
+    let deep = |c: [usize; 3]| depth(c) > i64::from(CAVE_DEPTH);
+    let mut out = Judged::default();
     for z in 0..dz {
         for y in 0..dy {
             for x in 0..dx {
                 let c = [x, y, z];
                 let (g, w) = (got.get(c), want.get(c));
+                let carved_here = carved[want.index(c)];
+                if g != AIR && w == AIR && deep(c) && !carved_here {
+                    out.exempt += 1;
+                    continue;
+                }
+                let exposed = w != AIR && want.exposed(c);
+                if exposed
+                    && deep(c)
+                    && !carved_here
+                    && !want.faces(c).any(|p| carved[want.index(p)])
+                {
+                    continue;
+                }
+                out.judged += 1;
                 if (g == AIR) != (w == AIR) {
-                    differ += 1;
-                    if !want.changes_near(c) && far.len() < 16 {
-                        far.push((c, g, w));
+                    out.differ += 1;
+                    if !want.changes_near(c) {
+                        out.far_count += 1;
+                        if out.far.len() < 16 {
+                            out.far.push((c, g, w, depth(c)));
+                        }
                     }
                 }
-                if w != AIR && want.exposed(c) {
-                    exposed += 1;
+                if exposed {
+                    out.exposed += 1;
                     if g != w {
-                        exposed_differ += 1;
+                        out.exposed_differ += 1;
                     }
                 }
             }
         }
     }
-    let total = dx * dy * dz;
+    out
+}
+
+/// The full-detail mips under `Half` of `source`'s full chunks `full`.
+fn half_mips(source: &OutdoorSource, full: ChunkExtent) -> HashMap<ChunkCoord, ChunkMips> {
+    mips_of(source, &full.coords(), MipRule::Half)
+}
+
+/// Bar 1 over the level-1 clip chunks x `x0..x0 + n`, y `y0..y0 + n` of seed 1's hills and
+/// as many in z as the surface over them needs: the judged shares, and the assertion.
+fn bar_1(x0: i32, y0: i32, n: i32, z: Option<[i32; 2]>) {
+    let source = OutdoorSource::new(1);
+    let side = n as usize * 128;
+    let cols = heights(&source, [x0 * 128, y0 * 128], [side, side]);
+    let (lo, hi) = cols
+        .iter()
+        .fold((i32::MAX, i32::MIN), |(a, b), &h| (a.min(h), b.max(h)));
+    // Unless given, from the clip chunk holding the cell under the lowest surface to the one
+    // over the highest.
+    let [z0, z1] = z.unwrap_or([(lo - 2).div_euclid(128), (hi + 2).div_euclid(128) + 1]);
+    assert!(
+        lo.div_euclid(128) < hi.div_euclid(128)
+            && z1 - z0 <= 4
+            && z0 * 128 < lo - 1
+            && z1 * 128 > hi + 1,
+        "the surface {lo}..={hi} in clip chunks z {z0}..{z1}"
+    );
+    let full = ChunkExtent::new(
+        [x0 * 2, y0 * 2, z0 * 2],
+        [(x0 + n) * 2, (y0 + n) * 2, z1 * 2],
+    );
+    let mips = half_mips(&source, full);
+    let j = judge(&source, full, 1, &mips, &cols);
     println!(
-        "level 1, surface {lo}..={hi}, clip z {z0}..{}: {differ} of {total} cells differ in \
-         occupancy ({:.4} %); {exposed_differ} of {exposed} exposed cells differ in material \
-         ({:.2} %)",
-        z0 + 4,
-        100.0 * differ as f64 / total as f64,
-        100.0 * exposed_differ as f64 / exposed.max(1) as f64
+        "level 1, clip x {x0}..{}, y {y0}..{}, z {z0}..{z1}, surface {lo}..={hi}: {}",
+        x0 + n,
+        y0 + n,
+        j.shares()
     );
     assert!(
-        far.is_empty(),
-        "cells (grid cell, coarse, downsample) farther than one cell from the downsample's \
-         surface: {far:?}"
+        j.far.is_empty(),
+        "judged cells (grid cell, coarse, downsample, depth under the lowest column) farther \
+         than one cell from the downsample's surface: {:?}",
+        j.far
     );
+}
+
+/// Bar 1 (gate form). Over a 4 x 4 block of level-1 clip chunks of the bare hills, clear of
+/// the tunnel and the chamber, as many in z as the surface needs (at most 4) and crossing a
+/// clip chunk's face in z, every judged cell where the coarse path's occupancy and the `Half`
+/// downsample's differ lies within one cell (26-neighbourhood) of a solid-to-air change of
+/// the downsample ([`judge`] names the cells left out). Prints the judged shares.
+#[test]
+fn coarse_cells_sit_within_a_cell_of_the_downsample() {
+    bar_1(GATE_BLOCK[0], GATE_BLOCK[1], 4, None);
+}
+
+/// Bar 1 (wide form): the 8 x 8 x 4 block of level-1 clip chunks from `[8, 8, 2]` (voxels x
+/// and y `[1024, 2048)`, z `[256, 768)`).
+#[test]
+#[ignore = "soak"]
+fn coarse_cells_sit_within_a_cell_of_the_downsample_wide() {
+    bar_1(8, 8, 8, Some([2, 6]));
+}
+
+/// The gate form's block, inside the wide form's: its surface crosses a clip chunk's face in z.
+const GATE_BLOCK: [i32; 2] = [8, 8];
+
+/// Bar 1b. Over every column of the wide form's footprint (voxels `[1024, 2048)` in x and y),
+/// the surfaces of 4-adjacent columns differ by less than `CAVE_DEPTH`, so no cavern (more
+/// than `CAVE_DEPTH` under its own column) has open air beside it. Prints the largest step.
+#[test]
+fn no_cavern_opens_to_the_surface() {
+    let source = OutdoorSource::new(1);
+    let n = 1024usize;
+    let cols = heights(&source, [1024, 1024], [n + 1, n + 1]);
+    let mut step = (0, [0usize; 2]);
+    for y in 0..n {
+        for x in 0..n {
+            let h = cols[x + (n + 1) * y];
+            for d in [cols[x + 1 + (n + 1) * y], cols[x + (n + 1) * (y + 1)]] {
+                if (h - d).abs() > step.0 {
+                    step = ((h - d).abs(), [x, y]);
+                }
+            }
+        }
+    }
+    println!(
+        "largest step between 4-adjacent columns: {} voxels, at column {:?}",
+        step.0,
+        [1024 + step.1[0], 1024 + step.1[1]]
+    );
+    assert!(step.0 < CAVE_DEPTH, "{step:?}");
+}
+
+/// Bar 1c. Over the level-1 clip chunks that cover the tunnel's and the chamber's box, bar 1's
+/// assertion with its exemption holds at level 1; at levels 1 to 3 every coarse cell holding a
+/// voxel of the tunnel's axis is air. Prints the judged shares at levels 1 to 3 (asserted at
+/// level 1 only).
+#[test]
+fn the_tunnel_is_carved_in_the_far_field() {
+    let source = OutdoorSource::new(1);
+    let [a, b] = carve_bounds(&source);
+    let full = ChunkExtent::new(
+        a.map(|v| (v.div_euclid(128) * 2) as i32),
+        b.map(|v| ((v.div_euclid(128) + 1) * 2) as i32),
+    );
+    let fmin = full.min.0.map(|v| v * 64);
+    let n = [0, 1].map(|k| (full.max.0[k] - full.min.0[k]) as usize * 64);
+    let cols = heights(&source, [fmin[0], fmin[1]], n);
+    let mips = half_mips(&source, full);
+    // The axis, one voxel per step along x (its run, 600, is its longest component).
+    let [m, c] = source.tunnel();
+    let d = [0, 1, 2].map(|k| c[k] - m[k]);
+    assert!(d[0] > d[1].abs() && d[0] > d[2].abs(), "{d:?}");
+    let axis: Vec<[i64; 3]> = (0..=d[0])
+        .map(|i| [0, 1, 2].map(|k| m[k] + d[k] * i / d[0]))
+        .collect();
+    for level in 1..=3u8 {
+        let j = judge(&source, full, level, &mips, &cols);
+        println!(
+            "level {level}, full chunks {:?}..{:?}: {}",
+            full.min.0,
+            full.max.0,
+            j.shares()
+        );
+        if level == 1 {
+            assert!(
+                j.far.is_empty(),
+                "judged cells (grid cell, coarse, downsample, depth) farther than one cell \
+                 from the downsample's surface: {:?}",
+                j.far
+            );
+        }
+        let e = 1i64 << level;
+        let mut clips: HashMap<ClipCoord, ClipChunk> = HashMap::new();
+        let mut checked = 0;
+        for p in &axis {
+            let cell = p.map(|v| v.div_euclid(e));
+            let at = ClipCoord::new(level, cell.map(|v| v.div_euclid(64) as i32));
+            let clip = clips
+                .entry(at)
+                .or_insert_with(|| coarse(&source, at, MipRule::Half));
+            let local = cell.map(|v| v.rem_euclid(64) as i32);
+            assert_eq!(
+                clip.cell(local),
+                AIR,
+                "level {level}: the cell holding axis voxel {p:?} is solid"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, axis.len());
+    }
 }
 
 /// The full chunks' mips of `source` under `rule` over `extent`.
@@ -218,20 +512,17 @@ fn mips_of(
     full.iter().copied().zip(built).collect()
 }
 
-/// Bar 2. Over one level-3 clip chunk of the forest at its default leaf fill (64 full chunks
-/// on an edge, holding at least 8 whole trees), every cell that meets a tree's box equals the
-/// chunk-by-chunk downsample at levels 1 to 3, under `Half` against the `Half` downsample and
-/// under `HalfVolume` against its own: under [`FarCanopy::Voxels`] the downsample of the forest
-/// itself, under [`FarCanopy::Envelope`] that of the same forest at fill 256 (every voxel of
-/// each canopy's sphere kept, through the prefabs). Every clip chunk a tree's box meets is
-/// answered with cells.
-#[test]
-fn tree_cells_equal_the_downsample() {
+/// Bar 2 over one level-3 clip chunk of the forest at its default leaf fill (64 full chunks
+/// on an edge), in the clip column `[cx, cy]` at the z holding the most whole trees (at least
+/// 8): every cell that meets a tree's box equals the chunk-by-chunk downsample at levels 1 to
+/// 3, under each of `rules` against that rule's downsample: under [`FarCanopy::Voxels`] the
+/// downsample of the forest itself, under [`FarCanopy::Envelope`] that of the same forest at
+/// fill 256 (every voxel of each canopy's sphere kept, through the prefabs). Every clip chunk
+/// a tree's box meets is answered with cells. The reference mips are built only for the full
+/// chunks a tree's box meets, the only ones holding a compared cell.
+fn bar_2(cx: i32, cy: i32, rules: &[MipRule]) {
     let forest = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
     let solid = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, 256);
-    // The level-3 clip column over voxels [512, 1024)^2 in xy, inside the forest's box and
-    // clear of the mouth; its z is the one holding the most whole trees.
-    let (cx, cy) = (1, 1);
     let span = 512;
     let inside = |t: &Placement, cz: i32| {
         let [lo, hi] = t.bounds();
@@ -263,14 +554,20 @@ fn tree_cells_equal_the_downsample() {
             (c, boxes)
         })
         .collect();
+    // The reference mips are built for these alone: no other full chunk holds a compared cell.
+    let treed: Vec<ChunkCoord> = full
+        .iter()
+        .copied()
+        .filter(|c| !trees[c].is_empty())
+        .collect();
     let mut compared = [0usize; 3];
     let mut leaf_cells = [[0usize; 3]; 2];
-    for rule in [MipRule::Half, MipRule::HalfVolume] {
+    for &rule in rules {
         for (a, canopy) in FarCanopy::ALL.into_iter().enumerate() {
             let source = forest.clone().with_far_canopy(canopy);
             let want = match canopy {
-                FarCanopy::Voxels => mips_of(&forest, &full, rule),
-                FarCanopy::Envelope => mips_of(&solid, &full, rule),
+                FarCanopy::Voxels => mips_of(&forest, &treed, rule),
+                FarCanopy::Envelope => mips_of(&solid, &treed, rule),
             };
             for level in 1..=3u8 {
                 let n = 1 << (3 - level);
@@ -345,4 +642,20 @@ fn tree_cells_equal_the_downsample() {
         leaf_cells[1],
     );
     assert!(compared.iter().all(|&n| n > 0), "{compared:?}");
+}
+
+/// Bar 2 (gate form): both rules' pairs over the level-3 clip chunk on the forest box's low-y
+/// edge (voxels x `[512, 1024)`, y `[-1536, -1024)`, the box from -1216)
+/// that holds the fewest trees it cuts among those with at least 8 whole.
+#[test]
+fn tree_cells_equal_the_downsample() {
+    bar_2(1, -3, &[MipRule::Half, MipRule::HalfVolume]);
+}
+
+/// Bar 2 (wide form): both rules' pairs over the level-3 clip column at voxels `[512, 1024)`
+/// in x and y, inside the forest's box and clear of the mouth.
+#[test]
+#[ignore = "soak"]
+fn tree_cells_equal_the_downsample_wide() {
+    bar_2(1, 1, &[MipRule::Half, MipRule::HalfVolume]);
 }
