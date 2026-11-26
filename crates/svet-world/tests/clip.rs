@@ -131,6 +131,50 @@ fn half_rule_keeps_the_exposed_layer() {
     }
 }
 
+/// Bar 5b. Exposure is read inside the chunk: a chunk solid throughout has no exposed voxel,
+/// and its top layer (local z = 63), whose only air would lie across the chunk's top face,
+/// takes the plain majority, ties to the lower id. Material 9 over 2: every cell of levels 1
+/// to 3 is 2 under both readings. Material 2 over 9: the top layer's cells are 2 at levels 1
+/// to 3 under `Half` (4 against 4 at every level), and under `HalfVolume` 2 at level 1 (4
+/// against 4) and 9 at levels 2 and 3 (16 against 48, 64 against 448); every other cell is 9.
+#[test]
+fn a_top_layer_on_the_chunk_face_takes_the_plain_majority() {
+    let layered = |top: MaterialId, below: MaterialId| {
+        chunk_of(
+            &FnSource(move |v: [i32; 3]| if v[2] == 63 { top } else { below }),
+            [0, 0, 0],
+        )
+    };
+    let nine_over_two = layered(9, 2);
+    for rule in [MipRule::Half, MipRule::HalfVolume] {
+        let mips = ChunkMips::build_with(&nine_over_two, rule);
+        for n in 1..=3 {
+            for c in cells(n) {
+                assert_eq!(
+                    mips.cell(n, c),
+                    2,
+                    "9 over 2, {rule:?} level {n} cell {c:?}"
+                );
+            }
+        }
+    }
+    let two_over_nine = layered(2, 9);
+    for (rule, top) in [(MipRule::Half, [2, 2, 2]), (MipRule::HalfVolume, [2, 9, 9])] {
+        let mips = ChunkMips::build_with(&two_over_nine, rule);
+        for n in 1..=3 {
+            let top_z = (64 >> n) - 1;
+            for c in cells(n) {
+                let want = if c[2] == top_z { top[n - 1] } else { 9 };
+                assert_eq!(
+                    mips.cell(n, c),
+                    want,
+                    "2 over 9, {rule:?} level {n} cell {c:?}"
+                );
+            }
+        }
+    }
+}
+
 /// The boxed source's coarse path, with its shortcuts, equals the reduction of its full
 /// detail under each rule, for boxes off every cell boundary and cut by the plane.
 #[test]
