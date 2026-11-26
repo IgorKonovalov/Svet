@@ -473,18 +473,42 @@ impl ForestSource {
     }
 }
 
-impl WorldSource for ForestSource {
-    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        self.base.chunk(coord, out);
-        self.stamp(coord, out, false);
-    }
+/// A step of [`ForestSource::coarse_chunk_marked`], reported to its `mark` as the step ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoarseStep {
+    /// The hills' coarse path over the whole clip chunk.
+    Hills,
+    /// One full chunk a tree's box meets generated with its trees.
+    Generate,
+    /// That full chunk's mips built.
+    Mips,
+    /// The cells meeting a tree's box copied from those mips.
+    Copy,
+}
 
-    /// The hills' coarse path, then over every full chunk a tree's box meets: that chunk
-    /// generated with its trees (under [`FarCanopy::Envelope`] their envelopes), its mips
-    /// built under `rule`, and the cells that meet a tree's box written from them. A tree's
-    /// cells are so the chunk-by-chunk downsample of its world ([`svet_world::downsample_clip`]),
-    /// and a clip chunk a tree's box reaches is never one material.
-    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+impl CoarseStep {
+    pub const ALL: [Self; 4] = [Self::Hills, Self::Generate, Self::Mips, Self::Copy];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hills => "hills",
+            Self::Generate => "generate",
+            Self::Mips => "mips",
+            Self::Copy => "copy",
+        }
+    }
+}
+
+impl ForestSource {
+    /// The coarse path ([`WorldSource::coarse_chunk`]), calling `mark` as each
+    /// [`CoarseStep`] ends, so a caller can time the steps (this source reads no clock).
+    pub fn coarse_chunk_marked(
+        &self,
+        at: ClipCoord,
+        rule: MipRule,
+        out: &mut Chunk,
+        mark: &mut dyn FnMut(CoarseStep),
+    ) -> ClipFill {
         let fulls: Vec<ChunkCoord> = at
             .full_chunks()
             .coords()
@@ -492,6 +516,7 @@ impl WorldSource for ForestSource {
             .filter(|c| self.by_chunk.contains_key(c))
             .collect();
         let hills = self.base.coarse_chunk(at, rule, out);
+        mark(CoarseStep::Hills);
         if fulls.is_empty() {
             return hills;
         }
@@ -511,7 +536,9 @@ impl WorldSource for ForestSource {
             let mut chunk = Chunk::default();
             self.base.chunk(full, &mut chunk);
             self.stamp(full, &mut chunk, envelope);
+            mark(CoarseStep::Generate);
             let mips = ChunkMips::build_with(&chunk, rule);
+            mark(CoarseStep::Mips);
             let trees: Vec<&Placement> = self.by_chunk[&full]
                 .iter()
                 .map(|&i| &self.placements[i as usize])
@@ -536,8 +563,25 @@ impl WorldSource for ForestSource {
                 });
                 out.set_brick(slot, brick);
             }
+            mark(CoarseStep::Copy);
         }
         ClipFill::Cells
+    }
+}
+
+impl WorldSource for ForestSource {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.base.chunk(coord, out);
+        self.stamp(coord, out, false);
+    }
+
+    /// The hills' coarse path, then over every full chunk a tree's box meets: that chunk
+    /// generated with its trees (under [`FarCanopy::Envelope`] their envelopes), its mips
+    /// built under `rule`, and the cells that meet a tree's box written from them. A tree's
+    /// cells are so the chunk-by-chunk downsample of its world ([`svet_world::downsample_clip`]),
+    /// and a clip chunk a tree's box reaches is never one material.
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        self.coarse_chunk_marked(at, rule, out, &mut |_| {})
     }
 }
 

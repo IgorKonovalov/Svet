@@ -11,8 +11,15 @@
 //! `--trees none|sparse|forest` (default none), `--far-rule level|volume` (`MipRule::Half` or
 //! `HalfVolume`, default level), `--leaf-fill N` (default the trees' `LEAF_FILL`),
 //! `--far-canopy envelope|voxels` (default envelope), `--spawn outside|inside|forest` (default
-//! forest with trees, outside without), `--threads N` (default half the logical cores, the
-//! streamer's default workers).
+//! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
+//! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
+//! half the logical cores, the streamer's default workers).
+//!
+//! Every coarse call is timed by the wall and by the calling thread's CPU time (`cpu_now`:
+//! the kernel's per-thread scheduler counter; under load the two part, the wall counting the
+//! time a ready thread waits for a core). With trees, a call's CPU time is split by
+//! `CoarseStep`: the hills' coarse path, the generation of the full chunks a tree's box meets,
+//! their mips and the cells' copy.
 //!
 //! Per level, the clip chunks of the ball of radius `R + 1` (the hysteresis) around the level's
 //! clip chunk over the spawn are generated through the source's coarse path on `--threads`
@@ -31,8 +38,8 @@
 //! - the rate: busy seconds (the sum of the coarse calls' times), clip chunks and cells per
 //!   busy second, per kind, and the busy share (busy over threads times wall);
 //! - the leading faces: for a one-chunk step of the focus along +x, -x, +y and -y, the clip
-//!   chunks that enter the ball of radius `R`, their `Cells` share and the coarse calls' busy
-//!   seconds; at 10 m/s (100 voxels a second) a level steps `100 / (64 << k)` times a second,
+//!   chunks that enter the ball of radius `R` by kind, their `Cells` share and the coarse
+//!   calls' busy and CPU seconds; at 10 m/s (100 voxels a second) a level steps `100 / (64 << k)` times a second,
 //!   so the workers the faces keep busy are that times the face's busy seconds.
 //!
 //! With trees: the full chunks a tree's box meets (each generated in full by the coarse path),
@@ -55,7 +62,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flythrough::outdoor::{BARK, GRASS, OutdoorSource, SOIL, Spawn, is_leaf};
-use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity};
+use flythrough::trees::{
+    CoarseStep, FarCanopy, ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity,
+};
 use flythrough::{chunk_ram, now, outdoor_materials};
 use svet_render::internals::{BIN_COUNT, RECORD_BYTES};
 use svet_world::{
@@ -74,8 +83,13 @@ pub struct FarArgs {
     leaf_fill: u32,
     canopy: FarCanopy,
     spawn: Option<Spawn>,
+    /// `--eye X,Y[,LIFT]`: the eye's column and its height over the surface there.
+    eye: Option<[i32; 3]>,
     threads: usize,
 }
+
+/// `--eye`'s default height over the surface: 30 m.
+const EYE_LIFT: i32 = 300;
 
 impl Default for FarArgs {
     fn default() -> Self {
@@ -87,6 +101,7 @@ impl Default for FarArgs {
             leaf_fill: LEAF_FILL,
             canopy: FarCanopy::Envelope,
             spawn: None,
+            eye: None,
             threads: (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
         }
     }
@@ -133,6 +148,17 @@ impl FarArgs {
                         .unwrap_or_else(|| usage(v)),
                 );
             }
+            "--eye" => {
+                let p: Vec<i32> = v
+                    .split(',')
+                    .map(|p| p.parse().unwrap_or_else(|_| usage(v)))
+                    .collect();
+                self.eye = Some(match p[..] {
+                    [x, y] => [x, y, EYE_LIFT],
+                    [x, y, lift] => [x, y, lift],
+                    _ => usage(v),
+                });
+            }
             "--threads" => {
                 self.threads = v.parse().unwrap_or_else(|_| usage(v));
                 if self.threads == 0 {
@@ -158,8 +184,21 @@ struct Row {
     /// Offset from the level's focus clip chunk, in clip chunks.
     off: [i32; 3],
     kind: Kind,
-    /// Seconds the coarse call took.
+    /// Wall seconds the coarse call took.
     busy: f64,
+    /// CPU seconds the coarse call took ([`cpu`]).
+    cpu: f64,
+}
+
+/// What one coarse call gave the census.
+struct Call {
+    clip: ClipChunk,
+    busy: f64,
+    cpu: f64,
+    /// With trees, the call's CPU seconds by [`CoarseStep`] (in its `ALL` order) and the full
+    /// chunks it generated.
+    split: [f64; 4],
+    fulls: u32,
 }
 
 /// The offsets `d2 <= r^2` around a focus, in x-fastest order.
@@ -190,15 +229,51 @@ fn pct(v: &[u64], p: usize) -> u64 {
     v[((v.len() * p).div_ceil(100)).clamp(1, v.len()) - 1]
 }
 
+/// The calling thread's CPU seconds: the kernel's per-thread scheduler counter, the first
+/// field of `/proc/thread-self/schedstat` (nanoseconds on a CPU), read through a file each
+/// thread opens once. The kernel brings the counter up to date at each scheduler tick and
+/// switch, so one reading lags by up to a tick (1 ms at `HZ=1000`): a single short call's
+/// difference is noisy, a sum over many is not biased. `None` where the file is missing (not
+/// Linux): the census then prints no CPU time, and `--threads 1` makes the wall its stand-in.
+fn cpu_now() -> Option<f64> {
+    use std::cell::RefCell;
+    thread_local! {
+        static FILE: RefCell<Option<std::fs::File>> =
+            RefCell::new(std::fs::File::open("/proc/thread-self/schedstat").ok());
+    }
+    FILE.with(|f| {
+        let f = f.borrow();
+        let f = f.as_ref()?;
+        let mut buf = [0u8; 96];
+        #[cfg(unix)]
+        let n = std::os::unix::fs::FileExt::read_at(f, &mut buf, 0).ok()?;
+        #[cfg(not(unix))]
+        let n: usize = {
+            let _ = (f, &mut buf);
+            return None;
+        };
+        let s = std::str::from_utf8(&buf[..n]).ok()?;
+        let ns: u64 = s.split_whitespace().next()?.parse().ok()?;
+        Some(ns as f64 * 1e-9)
+    })
+}
+
+/// [`cpu_now`], 0 where there is none.
+fn cpu() -> f64 {
+    cpu_now().unwrap_or(0.0)
+}
+
 /// Runs `job(i)` for `i` in `0..n` on `threads` threads, each pulling the next index; returns
-/// every result in index order with the wall seconds.
-fn pool<T: Send>(n: usize, threads: usize, job: impl Fn(usize) -> T + Sync) -> (Vec<T>, f64) {
+/// every result in index order with the wall seconds and the CPU seconds the threads spent
+/// over their whole loops (each thread's [`cpu`] at its end less at its start).
+fn pool<T: Send>(n: usize, threads: usize, job: impl Fn(usize) -> T + Sync) -> (Vec<T>, f64, f64) {
     let next = AtomicUsize::new(0);
     let start = now();
-    let parts: Vec<Vec<(usize, T)>> = std::thread::scope(|s| {
+    let parts: Vec<(Vec<(usize, T)>, f64)> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..threads)
             .map(|_| {
                 s.spawn(|| {
+                    let c0 = cpu();
                     let mut out = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
@@ -207,7 +282,7 @@ fn pool<T: Send>(n: usize, threads: usize, job: impl Fn(usize) -> T + Sync) -> (
                         }
                         out.push((i, job(i)));
                     }
-                    out
+                    (out, cpu() - c0)
                 })
             })
             .collect();
@@ -216,9 +291,10 @@ fn pool<T: Send>(n: usize, threads: usize, job: impl Fn(usize) -> T + Sync) -> (
             .collect()
     });
     let wall = (now() - start).as_secs_f64();
-    let mut all: Vec<(usize, T)> = parts.into_iter().flatten().collect();
+    let thread_cpu = parts.iter().map(|(_, c)| c).sum();
+    let mut all: Vec<(usize, T)> = parts.into_iter().flat_map(|(v, _)| v).collect();
     all.sort_unstable_by_key(|(i, _)| *i);
-    (all.into_iter().map(|(_, t)| t).collect(), wall)
+    (all.into_iter().map(|(_, t)| t).collect(), wall, thread_cpu)
 }
 
 /// The source the census reads: the hills alone, or with trees.
@@ -287,6 +363,12 @@ struct Totals {
     ram: u64,
     workers: f64,
     forest_workers: f64,
+    /// The same two by CPU time.
+    workers_cpu: f64,
+    forest_workers_cpu: f64,
+    /// The first fill (every level's ball of `R + 1`): wall busy and CPU seconds of the calls.
+    fill_busy: f64,
+    fill_cpu: f64,
 }
 
 /// `--source outdoor`.
@@ -310,7 +392,16 @@ pub fn run(seed: u64, a: &FarArgs) {
     } else {
         Spawn::Forest
     });
-    let eye = source.hills().spawn(spawn).0.0;
+    let (eye, pose) = match a.eye {
+        Some([x, y, lift]) => (
+            [x, y, source.hills().height(x, y) + lift],
+            format!("--eye {x},{y} ({lift} over the surface)"),
+        ),
+        None => (
+            source.hills().spawn(spawn).0.0,
+            format!("spawn {}", spawn.name()),
+        ),
+    };
     let focus_full = ChunkCoord(eye.map(|v| v.div_euclid(CHUNK_EDGE)));
     let table = outdoor_materials();
     let rule = match a.rule {
@@ -318,16 +409,24 @@ pub fn run(seed: u64, a: &FarArgs) {
         _ => "level",
     };
     println!(
-        "{:LABEL$}seed {seed}, spawn {} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}, \
+        "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}, \
          far canopy {}), rule {rule}, {} threads",
         "outdoor far field:",
-        spawn.name(),
         a.levels,
         a.r,
         a.trees.name(),
         a.leaf_fill,
         a.canopy.name(),
         a.threads
+    );
+    println!(
+        "{:LABEL$}{}",
+        "CPU time:",
+        if cpu_now().is_some() {
+            "per thread, the kernel's scheduler counter (/proc/thread-self/schedstat)"
+        } else {
+            "none on this system: the CPU columns read 0; run --threads 1 and read the wall"
+        }
     );
     let tree_set = source.forest().map(tree_chunks);
     if let Some(s) = &tree_set {
@@ -361,7 +460,8 @@ pub fn run(seed: u64, a: &FarArgs) {
     }
     println!(
         "{:LABEL$}cells {} clip chunks; mirror {} B ({:.1} MiB, {:.3} GB); CPU {} B ({:.1} MiB, \
-         {:.3} GB); faces at 10 m/s keep {:.3} workers busy ({:.3} wholly over the forest)",
+         {:.3} GB); faces at 10 m/s keep {:.3} workers busy by wall, {:.3} by CPU ({:.3} and \
+         {:.3} wholly over the forest); first fill {:.2} busy s, {:.2} CPU s",
         "total:",
         totals.cells,
         totals.mirror,
@@ -371,7 +471,11 @@ pub fn run(seed: u64, a: &FarArgs) {
         mib(totals.ram),
         totals.ram as f64 / 1e9,
         totals.workers,
-        totals.forest_workers
+        totals.workers_cpu,
+        totals.forest_workers,
+        totals.forest_workers_cpu,
+        totals.fill_busy,
+        totals.fill_cpu,
     );
     if let Some(forest) = source.forest() {
         tree_census(&world, forest, a, eye);
@@ -407,18 +511,40 @@ fn level_census(
     let focus = ClipCoord::of_chunk(level, focus_full).chunk.0;
     let offs = ball(a.r + 1);
     let src = source.get();
-    let (out, wall) = pool(offs.len(), a.threads, |i| {
+    let (out, wall, thread_cpu) = pool(offs.len(), a.threads, |i| {
         let at = ClipCoord::new(level, [0, 1, 2].map(|k| focus[k] + offs[i][k]));
         let mut chunk = Chunk::default();
+        let mut split = [0f64; 4];
+        let mut fulls = 0;
         let start = now();
-        let fill = src.coarse_chunk(at, a.rule, &mut chunk);
+        let c0 = cpu();
+        let fill = match source.forest() {
+            Some(f) => {
+                let mut last = c0;
+                f.coarse_chunk_marked(at, a.rule, &mut chunk, &mut |step| {
+                    let c = cpu();
+                    let k = CoarseStep::ALL.iter().position(|s| *s == step).unwrap_or(0);
+                    split[k] += c - last;
+                    fulls += u32::from(step == CoarseStep::Generate);
+                    last = c;
+                })
+            }
+            None => src.coarse_chunk(at, a.rule, &mut chunk),
+        };
+        let cpu_s = cpu() - c0;
         let busy = (now() - start).as_secs_f64();
         let clip = match fill {
             ClipFill::Unsupported => panic!("the outdoor source has a coarse path"),
             ClipFill::Uniform(m) => ClipChunk::Uniform(m),
             ClipFill::Cells => ClipChunk::Cells(Box::new(chunk)),
         };
-        (clip, busy)
+        Call {
+            clip,
+            busy,
+            cpu: cpu_s,
+            split,
+            fulls,
+        }
     });
     let r2 = a.r * a.r;
     let carve = source.hills().carve_bounds();
@@ -428,11 +554,22 @@ fn level_census(
     let (mut ram, mut meets, mut kept, mut tree_fulls) = (0u64, 0u64, 0u64, 0u64);
     // Busy seconds and clip chunks by kind, over the ball of radius R + 1.
     let mut busy_by = [0f64; 3];
+    let mut cpu_by = [0f64; 3];
     let mut n_by = [0u64; 3];
-    let busy_all: f64 = out.iter().map(|(_, b)| b).sum();
-    // `Cells` clip chunks (radius R + 1) a tree's box reaches: count and busy seconds.
-    let (mut tree_n, mut tree_busy) = (0u64, 0f64);
-    for (off, (clip, busy)) in offs.iter().zip(out) {
+    let busy_all: f64 = out.iter().map(|c| c.busy).sum();
+    let cpu_all: f64 = out.iter().map(|c| c.cpu).sum();
+    // `Cells` clip chunks (radius R + 1) a tree's box reaches: count, busy and CPU seconds,
+    // the CPU split by step and the full chunks generated.
+    let (mut tree_n, mut tree_busy, mut tree_cpu) = (0u64, 0f64, 0f64);
+    let (mut tree_split, mut tree_gen) = ([0f64; 4], 0u64);
+    for (off, call) in offs.iter().zip(out) {
+        let Call {
+            clip,
+            busy,
+            cpu: cpu_s,
+            split,
+            fulls,
+        } = call;
         let at = ClipCoord::new(level, [0, 1, 2].map(|k| focus[k] + off[k]));
         let kind = match &clip {
             ClipChunk::Uniform(m) if *m == AIR => Kind::Air,
@@ -441,11 +578,13 @@ fn level_census(
         };
         let ki = kind as usize;
         busy_by[ki] += busy;
+        cpu_by[ki] += cpu_s;
         n_by[ki] += 1;
         rows.push(Row {
             off: *off,
             kind,
             busy,
+            cpu: cpu_s,
         });
         if let Some(set) = tree_set
             && kind == Kind::Cells
@@ -453,6 +592,11 @@ fn level_census(
         {
             tree_n += 1;
             tree_busy += busy;
+            tree_cpu += cpu_s;
+            tree_gen += u64::from(fulls);
+            for k in 0..4 {
+                tree_split[k] += split[k];
+            }
         }
         if d2(*off) > r2 {
             continue;
@@ -534,6 +678,13 @@ fn level_census(
             0.0
         }
     };
+    let per_cpu = |k: usize| {
+        if cpu_by[k] > 0.0 {
+            n_by[k] as f64 / cpu_by[k]
+        } else {
+            0.0
+        }
+    };
     println!(
         "{:LABEL$}{} clip chunks in {wall:.2} s wall, busy {busy_all:.2} s, share {:.3}; per busy \
          s: air {:.0} ({} in {:.3} s), solid {:.0} ({} in {:.3} s), cells {:.1} ({} in {:.3} s, \
@@ -552,6 +703,20 @@ fn level_census(
         busy_by[2],
         per(2) * 262_144.0,
     );
+    println!(
+        "{:LABEL$}calls {cpu_all:.2} CPU s (the threads' loops {thread_cpu:.2} CPU s, CPU over \
+         busy {:.3}); per CPU s: air {:.0} ({:.3} s), solid {:.0} ({:.3} s), cells {:.1} ({:.3} \
+         s, {:.3e} cells/s)",
+        lbl("CPU"),
+        cpu_all / busy_all.max(1e-12),
+        per_cpu(0),
+        cpu_by[0],
+        per_cpu(1),
+        cpu_by[1],
+        per_cpu(2),
+        cpu_by[2],
+        per_cpu(2) * 262_144.0,
+    );
     if tree_set.is_some() {
         println!(
             "{:LABEL$}{tree_fulls} full chunks meet a tree's box under the ball's clip chunks \
@@ -561,13 +726,14 @@ fn level_census(
         );
     }
     let tree_mean = tree_busy / tree_n.max(1) as f64;
+    let tree_mean_cpu = tree_cpu / tree_n.max(1) as f64;
     // Workers a face keeps busy were its `Cells` clip chunks each a tree's (the face wholly
-    // over the forest): its other clip chunks' busy seconds as read, its cells at `tree_mean`.
-    let mut forest_workers = 0.0;
+    // over the forest): its other clip chunks' seconds as read, its cells at the tree mean.
+    let (mut forest_workers, mut forest_workers_cpu) = (0.0, 0.0);
     // The leading faces: the clip chunks a one-chunk step brings into the ball of radius R.
     let by_off: HashMap<[i32; 3], &Row> = rows.iter().map(|r| (r.off, r)).collect();
     let steps = 100.0 / (64u32 << level) as f64;
-    let mut face_workers = 0.0;
+    let (mut face_workers, mut face_workers_cpu) = (0.0, 0.0);
     let mut face_line = Vec::new();
     for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]] {
         let face: Vec<&Row> = by_off
@@ -579,32 +745,48 @@ fn level_census(
             .copied()
             .collect();
         let n = face.len();
-        let c = face.iter().filter(|r| r.kind == Kind::Cells).count();
+        let count = |k: Kind| face.iter().filter(|r| r.kind == k).count();
+        let (air, solid, c) = (count(Kind::Air), count(Kind::Solid), count(Kind::Cells));
         let busy: f64 = face.iter().map(|r| r.busy).sum();
-        let other: f64 = face
-            .iter()
-            .filter(|r| r.kind != Kind::Cells)
-            .map(|r| r.busy)
-            .sum();
+        let busy_cpu: f64 = face.iter().map(|r| r.cpu).sum();
+        let other = |f: fn(&Row) -> f64| -> f64 {
+            face.iter()
+                .filter(|r| r.kind != Kind::Cells)
+                .map(|r| f(r))
+                .sum()
+        };
         face_workers += steps * busy / 4.0;
-        forest_workers += steps * (other + c as f64 * tree_mean) / 4.0;
+        face_workers_cpu += steps * busy_cpu / 4.0;
+        forest_workers += steps * (other(|r| r.busy) + c as f64 * tree_mean) / 4.0;
+        forest_workers_cpu += steps * (other(|r| r.cpu) + c as f64 * tree_mean_cpu) / 4.0;
         face_line.push(format!(
-            "{d:?} {n} ({c} cells, {:.2} %, {busy:.3} s)",
-            100.0 * c as f64 / n.max(1) as f64
+            "{d:?} {n} (air {air}, solid {solid}, cells {c} = {:.2} %; {busy:.3} s wall, \
+             {busy_cpu:.3} s CPU, {:.4} workers by CPU)",
+            100.0 * c as f64 / n.max(1) as f64,
+            steps * busy_cpu
         ));
     }
     println!(
-        "{:LABEL$}{}; {steps:.3} steps/s at 10 m/s keep {face_workers:.4} workers busy (mean of \
-         the four)",
+        "{:LABEL$}{}; {steps:.3} steps/s at 10 m/s keep {face_workers:.4} workers busy by wall, \
+         {face_workers_cpu:.4} by CPU (mean of the four)",
         lbl("faces"),
         face_line.join(", ")
     );
     if tree_set.is_some() {
+        let n = tree_n.max(1) as f64;
+        let split = CoarseStep::ALL
+            .iter()
+            .zip(tree_split)
+            .map(|(s, v)| format!("{} {:.4}", s.name(), v / n))
+            .collect::<Vec<_>>()
+            .join(", ");
         println!(
-            "{:LABEL$}{tree_n} cells clip chunks a tree reaches (R + 1), {:.4} s each; a face \
-             wholly over the forest at 10 m/s keeps {forest_workers:.4} workers busy",
+            "{:LABEL$}{tree_n} cells clip chunks a tree reaches (R + 1), {tree_mean:.4} s wall, \
+             {tree_mean_cpu:.4} s CPU each ({split}; {:.1} full chunks generated each); a face \
+             wholly over the forest at 10 m/s keeps {forest_workers:.4} workers busy by wall, \
+             {forest_workers_cpu:.4} by CPU",
             lbl("forest face"),
-            tree_mean
+            tree_gen as f64 / n,
         );
     }
     t.cells += cells;
@@ -612,6 +794,10 @@ fn level_census(
     t.ram += ram;
     t.workers += face_workers;
     t.forest_workers += forest_workers;
+    t.workers_cpu += face_workers_cpu;
+    t.forest_workers_cpu += forest_workers_cpu;
+    t.fill_busy += busy_all;
+    t.fill_cpu += cpu_all;
     t
 }
 
@@ -776,7 +962,7 @@ fn tree_census(world: &World, forest: &ForestSource, a: &FarArgs, eye: [i32; 3])
         }
     }
     let hills = forest.base();
-    let (ground, wall) = pool(trees.len(), a.threads, |i| {
+    let (ground, wall, _) = pool(trees.len(), a.threads, |i| {
         let [lo, hi] = trees[i].bounds();
         let mut m = i32::MIN;
         for y in lo[1]..=hi[1] {
@@ -811,7 +997,7 @@ fn tree_census(world: &World, forest: &ForestSource, a: &FarArgs, eye: [i32; 3])
     for level in 1..=a.levels {
         let e = 1i64 << level;
         let start = now();
-        let (rows, _) = pool(trees.len(), a.threads, |i| {
+        let (rows, _, _) = pool(trees.len(), a.threads, |i| {
             let t = &trees[i];
             let sh = &shapes[i];
             let mut cells = Cells {
@@ -902,21 +1088,24 @@ fn tree_census(world: &World, forest: &ForestSource, a: &FarArgs, eye: [i32; 3])
 fn near_rate(source: &Source, focus: ChunkCoord, threads: usize) {
     let offs = ball(8);
     let src = source.get();
-    let (busy, wall) = pool(offs.len(), threads, |i| {
+    let (busy, wall, _) = pool(offs.len(), threads, |i| {
         let c = ChunkCoord([0, 1, 2].map(|k| focus.0[k] + offs[i][k]));
         let mut chunk = Chunk::default();
         let start = now();
+        let c0 = cpu();
         src.chunk(c, &mut chunk);
-        (now() - start).as_secs_f64()
+        (cpu() - c0, (now() - start).as_secs_f64())
     });
-    let b: f64 = busy.iter().sum();
+    let b: f64 = busy.iter().map(|(_, w)| w).sum();
+    let c: f64 = busy.iter().map(|(c, _)| c).sum();
     let voxels = offs.len() as f64 * 262_144.0;
     println!(
         "{:LABEL$}{} full chunks in {wall:.2} s wall, busy {b:.2} s, share {:.3}: {:.3e} \
-         voxels/s per busy thread",
+         voxels/s per busy thread; {c:.2} CPU s, {:.3e} voxels per CPU s",
         "full-detail rate:",
         offs.len(),
         b / (threads as f64 * wall),
-        voxels / b
+        voxels / b,
+        voxels / c.max(1e-12),
     );
 }
