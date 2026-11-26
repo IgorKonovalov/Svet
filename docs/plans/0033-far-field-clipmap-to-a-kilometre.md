@@ -1687,7 +1687,7 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 | 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, 8487d754 |
 | 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, 4e1f454e |
 | 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | b385cc35 |
-| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | first half done: items 1, 2 and the hills run; left: item 3 (the sampled arm), done-whens 2 and 3, the forest runs; deviations in Notes | cec8488f, committed with this row |
+| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | done: readings in logs/0033.md; no stop; deviations in Notes | cec8488f, bcaa6325, b9877bd7, committed with this row |
 | 3: Clip residency on the streamer | dev | not started | |
 | 5: Edits fold into the far field | dev | not started | |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
@@ -1792,3 +1792,13 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   the bound's depth, so the carve clause reads the carve clip chunks of seeds 1 to 64 (some
   deep enough for the bound by depth alone). The first clause still passes with the depth line
   loosened by 100 voxels (the footprint's surface lies over it; logs/0033.md).
+- Brief 2c (second half), names: the arm is `trees::FarTrees::{Exact, Sampled}` on
+  `ForestSource::with_far_trees` (default `Exact`), read under `FarCanopy::Envelope` only;
+  `world_budget --far-trees exact|sampled` refuses `sampled` with `--far-canopy voxels`. Its
+  work is timed as an added `CoarseStep::Sample`.
+- Brief 2c (second half), `sampled_tree_cells_are_the_point_sample` reads the envelope
+  forest's full detail as the fill-256 forest's `ForestSource::material` (through the
+  prefabs), and checks every cell of the gate column's clip chunks under `Half`, with the
+  `HalfVolume` answer asserted equal to the `Half` one.
+- Brief 2c, every forest run is loaded (load 6.75 to 10.47 at the starts); the CPU-time
+  columns are the readings.
