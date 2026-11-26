@@ -24,6 +24,9 @@
 > Decision. Exposure is read inside the chunk (a neighbour across the chunk's face is not
 > air), which is what makes the two readings agree at level 1. And an interior a source
 > leaves out must be sealed: the outdoor tunnel's mouth is an opening, so it is carved.
+> **Revised 2026-11-26 (architect, Plan 0033 brief 2a'; still proposed):** one clause in the
+> Decision: a coarse path that samples is judged against the full detail at its test voxel,
+> not against the downsample, which drops what is thinner than half a cell.
 > **Date:** 2026-10-22
 > **Related plan(s):** [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md)
 > **Claims:** the founding-interview decision "Far-field clipmap (coarser rings beyond the
@@ -92,7 +95,7 @@ fit (sampling the cell centre for occupancy and giving the column's surface cell
 material is the expected implementation), and may leave out interiors no viewer outside can
 see: an interior is left out only when it is sealed, with no air path to the open air in the
 source's own generation, so that no surface a viewer outside sees changes shape as it comes
-near. An opening onto the surface (a tunnel's mouth) is drawn in the coarse path. The engine's own coarse cells (`ChunkMips` built under the same rule) follow it, so a
+near. An opening onto the surface (a tunnel's mouth) is drawn in the coarse path. A coarse path that samples is solid exactly where the full detail is solid at each cell's test voxel, at every level, so a feature thinner than a cell shows as one cell or not at all, and never where the near field has nothing; taking each cell's majority instead was rejected for its cost per cell and because it is still not the downsample. The engine's own coarse cells (`ChunkMips` built under the same rule) follow it, so a
 coarse surface sits within half a cell of the fine one instead of a cell outside it, and a
 thin surface layer (grass over soil) keeps its colour at distance.
 

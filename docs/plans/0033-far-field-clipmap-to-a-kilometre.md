@@ -1191,6 +1191,115 @@ the built test with step (1). No other claim leaves the gate.
 `Cells` beside the kinds. ADR-0028 gains the two clauses (exposure inside the chunk; an
 interior left out must be sealed), revised in place while proposed.
 
+## Amended 2026-11-26 (architect, bar 1c at the roof slot)
+
+Read at `8487d754` (brief 2a' stopped at bar 1c; readings in `logs/0033.md`). Two rulings and
+the rest as brief 2a''. Errata of the section above: where they disagree, this wins. The
+roof slot stays as generated (owner, 2026-11-22); nothing here touches the scene.
+
+### Ruling 1: the two cells stand, on the ground that the coarse path is the point sample
+
+**The claim, unchanged: the far field does not show what the near field does not, and its
+surface sits within a cell of the near field's.** What was wrong is the referent. Bar 1
+measures against the `Half` downsample, and the near field draws the full detail, not the
+downsample. Where the detail is thinner than half a cell (the slot's single grass voxels
+over carved air) the downsample drops it, and no distance to the downsample's surface can
+hold for a cell that keeps it.
+
+- **What the coarse path is, from `coarse_cell` and the carve (by reading, not measured):**
+  a cell is solid exactly when its test voxel (`lo + e / 2 - 1` on each axis) is solid in
+  the full detail, caverns apart. Occupancy is `zc <= h` at the test column and the carve is
+  `carved(test)`; `material_at` is solid for the same voxel on the same two tests.
+- **So at `[167, 62, 136]`** the far field draws a 20 cm grass cell around a 10 cm grass
+  voxel the near field draws at `[206, -4, 528]`. A voxel fattened to its cell is a surface
+  moved by under one cell: the tolerance the bar always gave. Where level 1 starts a cell is
+  2.4 px at 1080p and 1.6 px in the 720p internal frame, the voxel half that; the slot (14
+  voxels long, 8 and more across) is a dark patch some 15 px long seen from above, less from
+  the ground. The viewer sees two green flecks of 2 px in it where the near field has
+  flecks of 1 px. Nothing appears that is not there near.
+- **Rejected: the cell's own majority where a cell meets the carve's bounds.** It is 8, 64
+  and 512 capsule tests and 4, 16 and 64 height samples a cell at levels 1 to 3 over the
+  whole bounding box; it makes the coarse path two rules with a seam on the box's faces; it
+  is still not the downsample (by volume against `Half` level by level, and no exposed-layer
+  material); and it removes from the far field voxels the near field shows, the reverse of
+  the same error. **Rejected: dev's exemption** (cells under half solid next to the carve):
+  "under half solid" is what "the downsample has it air" already says, and "next to the
+  carve" is an allow-list by region.
+- **A recorded limit:** a point sample draws a feature thinner than a cell as a whole cell
+  where its test voxel hits it (80 cm at level 3) and drops it elsewhere, and an edit's
+  overlay (the exact `Half` mips) drops what the source kept. In this world only the roof
+  slot has such features. Phase 9 looks at the slot from beyond `s_1` once.
+
+**Bar 1d, new, `the_coarse_path_is_the_point_sample`** (asserted inside bars 1 gate, 1 wide
+and 1c, at levels 1 to 3; no added run): for every cell, the coarse cell is solid exactly
+when `material_at` of its test voxel is, except a test voxel more than `CAVE_DEPTH` under
+its own column and not `carved` (a cavern). No neighbourhood, no share. It bites where the
+old assertion bit (a carve miss is a solid cell over a carved test voxel) and at levels 2
+and 3, which no assertion read.
+
+**Bar 1c, restated.** Its level-1 assertion becomes bar 1d over the carve's box; the count
+of differing cells farther than a cell from the downsample's change is printed with each
+cell's solid voxel count, not asserted. Given 1d, such a cell holds both solid and air in
+the detail and takes its test voxel's side, so the detail's surface is inside the cell
+itself: nearer than the old bar asked. The axis assertion stands. **Bars 1 gate and wide
+keep the old assertion as written** beside 1d: the hills have no feature thinner than a
+cell, and zero stays zero there.
+
+### Ruling 2: the material share is mostly bookkeeping at level 1, and a fault at levels 2 and 3
+
+- **Level 1 (from the code and the counts).** Each occupancy difference yields one
+  exposed-material difference: coarse air over a downsample cell is counted itself, and
+  where the coarse surface is a cell higher the downsample's top cell (grass) faces a coarse
+  cell that is soil *under* the coarse's own grass cell. Hence 13 384 against 13 314 (gate)
+  and 43 570 against 43 503 (wide). The pair is grass against soil and the soil is covered:
+  the cell seen from above is grass on both sides. Not a colour difference.
+- **Levels 2 and 3 (from `coarse_cell`, unmeasured).** The comment and ADR-0028 say the
+  column's top solid cell is grass; the code says grass when `h < zl + e`. The top solid
+  cell is the one with `zl + e / 2 - 1 <= h < zl + 3e / 2 - 1`, so for `h - zl` in
+  `[e, 3e / 2 - 1)` it is soil: never at level 1, one height in 4 at level 2 (`h = zl + 4`),
+  three in 8 at level 3. If heights fall evenly, a quarter of the hills' ground at level 2
+  and three eighths at level 3 are soil on top, in bands along the contours. That shows: a
+  green hill turning browner past 243 m and again past 486 m, the bands moving as `r_full`
+  moves. The printed share cannot see it (such a column is also an occupancy difference).
+- **The rule: the top solid cell of a column is grass at every level** (the cell whose cell
+  above fails the half test), soil and rock below as built. Bar 1e reads it.
+- **What can remain** is a side-exposed cell on a step, soil in one answer and grass in the
+  other, both drawn by the near field on the same slope. It is read as an image, not here:
+  **brief 7** adds, per switch distance, the mean colour of a bare-hillside region just
+  inside and just outside it to `reading::far_field_strip`'s table (a reading; Phase 9
+  judges it).
+
+**Bar 1e, new, `the_top_cell_of_every_column_is_grass`** (the coarse path alone over bar 1's
+gate block, levels 1 to 3, under 1 s): every cell column's top solid cell is `GRASS`.
+
+### Brief 2a'': the point sample asserted and the top cell grass
+
+- **Owner skill:** dev
+- **What:** in this order. (1) Bar 1e, red: log the share of soil-topped columns per level.
+  (2) `coarse_cell` by ruling 2's rule; its comment says what it does. (3) Bar 1d inside
+  bars 1 and 1c; bar 1c restated. (4) `judge` prints the exposed-material share split three
+  ways (the coarse cell air; solid under a solid coarse cell; the coarse's top cell) and the
+  last by material pair, at levels 1 to 3 where the block's extent allows. No change to the
+  carve, to `mips.rs` or to the scene.
+- **Files touched:** `apps/flythrough/src/outdoor.rs`,
+  `apps/flythrough/tests/far_field_source.rs`, the log row and `logs/0033.md`.
+- **Done when:** bar 1e fails before step 2 and passes after it; bar 1d holds on every cell
+  of bars 1 (gate), 1 (wide, once by name) and 1c at levels 1 to 3, and fails in a reverted
+  copy with the carve disabled; bars 1 (gate, wide) pass with their old assertion; bars 1b,
+  2 (gate), 5b and `the_plane_box_coarse_path_is_the_downsample` pass unchanged; each
+  `far_field_source` gate test reads under 10 s alone; the log holds step 1's shares, the
+  split of step 4, bar 1c's printed cells with their solid counts and each test's time; the
+  changed crates' quick tier and clippy are green, so the tip is no longer red.
+- **Stop rule:** a cell that breaks bar 1d is a stop with the cell, its test voxel and both
+  materials. Step 1 reading no soil-topped column at levels 2 and 3 is a stop before step 2
+  (ruling 2 misread the code). A differing cell in bars 1 gate or wide farther than a cell
+  after step 2 is a stop. No bar or scene is changed to pass.
+
+**Brief 2b may start once 2a'' is committed** (one dev agent in the lane; its files are
+disjoint, but the census's brick classes read the top cells' material). ADR-0028 gains one
+clause (a coarse path that samples is judged against the full detail at its test voxel),
+revised in place while proposed.
+
 ## What Plans 0034 to 0037 may rely on
 
 - A primary hit beyond the near sphere is an ordinary hit record: `t` up to the far limit
