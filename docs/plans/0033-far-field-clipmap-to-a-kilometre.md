@@ -3,7 +3,7 @@
 > **Status:** in-progress (the world-side briefs from 2026-11-26); approved (2026-10-22), amended 2026-11-10 (review pass); **amended 2026-11-17
 > (architect re-read against main 3b3986d0 after Plan 0032's close: absent is sky, Phase 6 and
 > ADR-0028 rewritten; the section "Amended 2026-11-17 (re-read)" below is the phases' errata and
-> carries two owner questions that await answers before the go).** **Re-read 2026-11-26 (architect, against main 69d5ce97: the section "Re-read 2026-11-26 (architect)" is the errata of both, rewrites Phase 6, cuts the phases into one brief each and carries four owner questions).**
+> carries two owner questions that await answers before the go).** **Re-read 2026-11-26 (architect, against main 69d5ce97: the section "Re-read 2026-11-26 (architect)" is the errata of both, rewrites Phase 6, cuts the phases into one brief each and carries four owner questions).** **Census read 2026-11-26 (architect): the section "Amended 2026-11-26 (architect, the census of brief 2b)" holds the guesses as readings, brief 2c and three owner questions.**
 > **Paths (architect, 2026-11-13, at Plan 0045's close):** Plan 0045 split files this plan names
 > by their old paths (`gpu_world.rs`, `marcher.rs`, `bake.rs`, `fsr2.rs`, `march.wgsl`,
 > `tests/gpu_mirror.rs`, `tests/gpu_strip.rs`'s reading, the fly-through's `main.rs` and
@@ -1300,6 +1300,206 @@ disjoint, but the census's brick classes read the top cells' material). ADR-0028
 clause (a coarse path that samples is judged against the full detail at its test voxel),
 revised in place while proposed.
 
+## Amended 2026-11-26 (architect, the census of brief 2b)
+
+Read at `b385cc35` (brief 2b done as readings; tables in `logs/0033.md`, "Brief 2b"). The
+census's readings beside the plan's guesses, five rulings, the deviations, brief 2c and three
+owner questions. Errata of Context, Budgets, Risks and Phase 2's file list; where they
+disagree, this wins. Nothing here touches the scene: the forest's box and the tunnel's roof
+slot stay as generated.
+
+### The guesses as readings
+
+Machine: the dev reference's CPU (Ryzen 9 5900HS, 16 logical cores), release build, 8 threads,
+commit `b385cc35`. Counts and bytes do not depend on load. **Every rate is loaded** (1-minute
+load 5.5 to 12.8, two passes up to 2x apart) and is indicative; the pool is the census's own,
+not the streamer's.
+
+| Context or Budgets says (a guess) | the census reads | the plan now reads |
+|---|---|---|
+| nearly every clip chunk is one material | 93.3 to 94.5 % of a level's ball is `Uniform` (hills and forest) | confirmed |
+| 2 149 surface clip chunks a level | `Cells` in the ball of 22: 2 460 / 2 576 / 2 935 (hills), 2 972 / 2 588 / 2 939 (forest) | 2 460 to 2 972 |
+| 96 to 160 `Full` bricks a surface clip chunk | mean 78.4 / 64.5 / 50.2, p90 129 / 110 / 86 (hills); 109.7 / 73.7 / 51.4 (forest) | a mean of 50 to 110 |
+| 192 B a brick (the two-material class) | 49 % (level 1) to 85 % (level 3) of `Full` bricks hold 3 or 4 materials (the 4-unit bin) | the 3-unit and 4-unit bins; no brick over 4 materials on the hills |
+| 0.13 to 0.21 GB of mirror for three levels | 0.135 GB (hills), 0.156 to 0.161 GB (forest), records and tables included | confirmed at the low end; 0.154 and 0.184 GB with the hysteresis ball full (x 50 883 / 44 473, arithmetic) |
+| 26 MB of clip records, 4 096 a level | at most 2 972 `Cells` a level (73 % of the reservation) | confirmed for this scene; about 3 400 with the hysteresis ball full (arithmetic): brief 8b reads the pressure's record term |
+| about 0.2 GB of RAM | 0.157 GB (hills), 0.173 to 0.176 GB (forest); peak RSS 184 to 227 MB | confirmed |
+| 3.8 % of a leading face needs cells | 4.0 to 4.6 % / 4.9 to 5.3 % / 5.3 to 5.7 % at levels 1 to 3 | 4.0 to 5.7 % |
+| the other clip chunks of a face are free `Uniform` answers | a uniform-solid answer scans its 4 096 columns: 4 132 a busy second against 2 361 `Cells` clip chunks (level 1, loaded) | the scan is the hills' main cost (ruling 2) |
+| bare hills: 0.3 of a worker for the three faces at 10 m/s | 0.28 to 0.51 workers (loaded) | holds in order of magnitude; unconfirmed until a quiet or CPU-time reading |
+| section 5's 6.95e7 voxels a second per worker | 9.1e7 to 1.86e8 per busy second per thread (the census pool, loaded) | unconfirmed |
+| canopies add 270 / 170 / 120 `Full` bricks a surface clip chunk; forest +0.15 to 0.25 GB | 88.7 / 76.7 / 34.3 a tree clip chunk (the default canopy); +0.021 to +0.026 GB for this box | amended; a forest over every surface clip chunk would add about 0.13 GB (arithmetic at the 4-unit bin) |
+| tree samples 3.7e5 / 1.5e6 / 5.8e6 a surface clip chunk | whole full chunks: 5.3 / 24.5 / 76.7 a tree clip chunk, 1.4e6 / 6.4e6 / 2.0e7 voxel samples | 3.5 to 4.3 times the guess (ruling 1) |
+| a forest face: 1.7 workers | a face wholly over forest, costed at the tree mean: 5.6 to 8.8 workers (final pass), 6.4 to 14.1 (first pass), loaded | over the guess in every reading (ruling 1) |
+| the forest's first fill: 237 worker-seconds | 78 to 112 busy seconds (forest), 20.9 (hills), loaded | unconfirmed; the forest is 4 to 5 times the hills |
+| canopy fill and volume ratios (the Context table) | equal to the printed digit at fill 128 and 64 | confirmed |
+| "a radius-2 trunk keeps no cell at level 2" | 87.7 to 88.5 % of trees keep a `bark` cell at level 2; 30.6 to 31.7 % at level 3 by level, 1.2 to 1.7 % by volume | true at bar 3's alignment only (ruling 4) |
+| the workers' busy share at `build.workers`' default | not read: no streamer ran | owed (brief 3's added reading, below) |
+
+### Ruling 1: the tree cells as built do not stand as the mechanism; a sampled arm is built and read
+
+- **What is built is ADR-0028's Alternative D, locally.** A tree clip chunk generates every
+  full chunk a tree's box meets, builds its mips and copies cells (`ForestSource::coarse_chunk`):
+  the cost the ADR rejected the whole far field for. Each level generates the forest's full
+  chunks again, and the near sphere a fourth time.
+- **In this scene the cost is bounded, so the world-side briefs go on.** The forest's box is
+  24, 12 and 6 clip chunks across at levels 1 to 3 against a face's surface strip of about
+  44, and the faces stand 2 944 voxels apart or more, so at most two cross the box at once:
+  about 0.4 to 0.9 of a worker at the final pass's rates, twice that at the first pass's (my
+  arithmetic from the census's means; unmeasured). The first fill is what the owner would
+  feel: three levels of forest cost 4 to 5 times the hills'.
+- **As a mechanism it fails the plan's own budget.** A forest wider than a face keeps 5.6
+  workers or more busy (loaded) against the 1.7 guessed and the 8 default workers, which
+  also carry the near face (1.8 to 4.7 workers by the rates on record). The Risks' lever
+  ("a centre-sampled canopy") is taken, and under the owner's envelope answer it needs no
+  hash: **under `FarCanopy::Envelope` a cell that meets a tree's box takes the envelope
+  forest's material at its test voxel** (the trunk `bark`, the canopy's ellipsoid the leaf
+  row) and keeps the hills' cell elsewhere; no full chunk is generated. It is the rule the
+  terrain already follows (ADR-0028: a coarse path that samples is the full detail at its
+  test voxel). By the cell counts of bar 2 a tree clip chunk then tests about 5e4 to 6e4
+  cells at every level against 1.4e6 to 2.0e7 voxel samples (arithmetic; brief 2c reads
+  the time). `FarCanopy::Voxels`, the arm no default reads, keeps the exact reduction.
+- **What it changes in the image (by arithmetic from the rule, not measured).** A canopy's
+  surface sits within half a cell of the envelope's either way. A trunk 5 or 7 voxels wide
+  is whole cells or absent by where the test voxels fall: at level 2 a radius-3 trunk always
+  keeps a cell (no disc of radius 3 misses a 4-voxel lattice) and a radius-2 trunk most
+  times; at level 3 about 45 % and 20 % (the trunk's columns over a cell's 64), against the
+  88 % and 31 % read as built. The same class as today's: trunks vanish by alignment where
+  a level starts. Because it is what far trees look like, **the default is the owner's
+  (question 1)**; brief 2c builds the arm and leaves the default as built.
+- **Inside this plan, not a new plan:** it is Phase 2's coarse path and the Risks name it.
+  Bar 2 (`tree_cells_equal_the_downsample`) stays the exact arm's bar.
+
+### Ruling 2: the uniform-solid scan gets its analytic bound; the hills' cost is accepted
+
+The hills' three faces keep 0.28 to 0.51 of a worker busy (loaded), in line with the guess,
+so nothing blocks. The scan is still waste: the surface never falls more than the noise's
+range under `BASE_Z`, as it never rises more than `MAX_RISE` over it, so a clip chunk whose
+top cell's test voxel lies under that bound less `SOIL_DEPTH`, and whose box does not meet
+the carve, is `Uniform(ROCK)` with no height read. Brief 2c adds it (the answers do not
+change; a bar says so). A sparser scan for the clip chunks near the surface is not taken:
+no reading asks for it.
+
+### Ruling 3: far trees are read from poses outside the box, not from its centre
+
+The forest is a 307 m square (Plan 0032's scene). From its spawn every tree is inside 256 m,
+so the rings of levels 2 and 3 are empty, and `--spawn vista` (over `FOREST`, facing +y) has
+122 m of trees ahead. Every later item that judges trees at levels 2 and 3 (brief 7's canopy
+arms, Phase 8's bars 5 and 6, Phase 9's trunks and canopies) therefore runs from two more
+poses on the hills south of the box, facing +y, 30 m over the ground: `[0, -2624]` (the box
+across the rings of levels 1 and 2, level 1's +y face through its centre) and `[0, -5568]`
+(levels 2 and 3, level 2's face through its centre). Brief 2c reads the census from them
+(`--eye`); brief 8a adds them as spawns (dev's names) beside `vista`. A pose is not a scene
+change. Whether the forest should run to the horizon is the owner's (question 2).
+
+### Ruling 4: the trunk sentence is an erratum; the reading stands
+
+"A radius-2 trunk keeps no level-2 cell" is bar 3's pinned alignment (centre on an even
+column, so its two fullest level-1 cells fall in different level-2 cells); with the centre one
+column over they share a cell and it keeps 6 of 8. Over the forest's placements the census
+reads the shares in the table above, over every tree (the rings were empty). The Risks' and
+Phase 9's "thin trunks vanish beyond about 243 m" read: about one tree in eight has no trunk
+at level 2 and two in three at level 3 under the level rule, nearly all at level 3 by volume;
+under the default canopy those are solid crowns with nothing under them. No mechanism
+changes; Phase 9 judges it from ruling 3's poses.
+
+### Ruling 5: the `nfr` rows are the architect's, at the close
+
+Phase 2's file list loses `docs/nfr/03-memory.md` and `docs/nfr.md` section 5: `dev` edits
+no `nfr` file. The census's bytes are counts of a projection and its rates are loaded; the
+rows are written once, at the close, from brief 8b's live bytes and quiet rates with the
+census cited beside them. Until then the table above is the record.
+
+### Dev's deviations (brief 2b)
+
+| deviation | ruling |
+|---|---|
+| the outdoor arm is a module of the example (`world_budget/far.rs`) | accepted (the file caps) |
+| three flags beyond the list: `--far-canopy`, `--spawn`, `--threads` | accepted: example flags, each an arm or an input the readings name |
+| the census generates through its own timed pool over the ball of `R + 1`, not `World::generate_clip` | accepted: it is what times each call and reads the faces; its busy share is 1 by construction and is not the streamer's |
+| "kept by the carve" read as a `Cells` clip chunk meeting `carve_bounds` with no grass or soil cell | accepted |
+| the tree figures over every tree as well as over the ring | accepted, and the only figures there are (ruling 3) |
+| the `nfr` files not edited | accepted (ruling 5) |
+| **unmet:** the workers' busy share at the default `build.workers`; every rate loaded | stands as unmet: brief 2c reads CPU time, brief 3 the streamer |
+
+### Brief 2c: the sampled tree arm, the rock bound and the census by CPU time
+
+- **Owner skill:** dev
+- **What:** in this order. (1) The census times each coarse call by the thread's CPU time
+  beside the wall (no new dependency: the kernel's per-thread counter, or `--threads 1` on
+  the wall if there is none, said so), splits a tree clip chunk's time into the full chunks'
+  generation, the mips and the copy, prints a face's clip chunks by kind, and takes `--eye
+  X,Y` (voxels; the height from the surface). (2) The analytic rock bound of ruling 2 in
+  `OutdoorSource::coarse_chunk`, before the column scan. (3) The sampled arm of ruling 1 on
+  `ForestSource` (dev's name; a `world_budget` flag selects it), the default left as built,
+  a clip chunk a tree's box reaches still never `Uniform`. (4) The runs: the hills at
+  `outside`; the forest at `forest` and from ruling 3's two poses and `[0, -11456]` (level
+  3's +y face through the box), each under the default canopy and rule with the exact and
+  the sampled arm. Nine runs; each was under 40 s in brief 2b; project from the first, no
+  lock.
+- **Files touched:** `apps/flythrough/src/{outdoor.rs, trees.rs}`,
+  `apps/flythrough/examples/world_budget/far.rs` (and `world_budget.rs` for the flags),
+  `apps/flythrough/tests/far_field_source.rs`, the log row and `logs/0033.md`.
+- **Done when:**
+  1. `the_rock_bound_changes_no_answer` (`far_field_source.rs`, under 1 s): for every clip
+     chunk of levels 1 to 3 over bar 1's wide footprint that the bound answers, the column
+     scan alone answers `Uniform(ROCK)` too, and no clip chunk meeting the carve's box takes
+     the bound; the hills' kinds per level in the census equal brief 2b's table.
+  2. `sampled_tree_cells_are_the_point_sample` (`far_field_source.rs`, bar 2's gate chunk,
+     levels 1 to 3, under 5 s alone): under the sampled arm every cell whose test voxel is
+     `bark` or a leaf row in the envelope forest's full detail holds that material, and
+     every other cell equals the hills' coarse cell.
+  3. Bar 2 (gate) passes unchanged under the exact arm, and the default arm is the exact one.
+  4. The log holds, per run and level, with the load: CPU seconds a tree clip chunk and its
+     split, the workers each real +y face keeps busy at 10 m/s, the first fill's CPU
+     seconds, `Full` bricks and bytes under both arms, and per ring the shares of trees that
+     keep a `bark` and a leaf cell; and the hills' uniform-solid rate before and after (2).
+  5. The changed crates' quick tier and clippy are green.
+- **Stop rule:** a face through the forest that keeps more than 2.0 workers busy by CPU
+  time under the sampled arm (a proposal: a quarter of the default workers) is a stop for
+  the architect; so is a cell that breaks bar 2 of this brief, or an answer the rock bound
+  changes. No bar, scene or box is changed to pass.
+
+If brief 2c ends without a stop, no architect reading is owed before brief 3; the default
+arm is the owner's answer to question 1.
+
+### The remaining briefs
+
+They stand. **Brief 2c can run now**: it writes the fly-through's `outdoor.rs` and
+`trees.rs`, the example and one CPU test file, no file of Plans 0081, 0107 or 0108, and
+takes no lock. Brief 3 waits for Plan 0107's merge and brief 5 for brief 3 (`note_edits`
+is the streamer's); briefs 1b on wait for Plan 0081's merge. Three additions:
+
+- **Brief 3 gains a reading (bar 6, after its tests):** `world_budget --source outdoor`
+  with the far field streamed, the focus moved at 10 m/s in +y from `[0, -5568]` through the
+  box for 60 s of ticks, on the hills and with the forest: the stream workers' busy share
+  at the default `build.workers`, read by a wrapper source in the example that sums its
+  calls' times (`svet-world` reads no clock), and each level's ring latency in ticks. It
+  feeds brief 8b's bars and is the reading brief 2b could not take.
+- **Brief 8a** adds ruling 3's two poses as spawns; briefs 7 and 8c and Phase 9 use them
+  where they judge trees at levels 2 and 3.
+- **Phase 9** also digs under a tree and looks back from beyond `s_1` (question 3).
+
+### Owner questions (each with a recommendation)
+
+1. **Far trees' cells** (image stability: what a far tree is). Recommended: **the sampled
+   envelope as the default** once brief 2c reads it under its stop rule; the exact
+   reduction stays as an arm. Given up: `tree_cells_equal_the_downsample` for the default
+   arm, and a far trunk is a whole cell or nothing by where the cell centres fall (as
+   built it is also alignment that decides, by a different count). Alternative: the exact
+   reduction as built, at 5 full chunks a tree clip chunk at level 1 and 77 at level 3,
+   affordable only while the forest stays a 307 m box.
+2. **The forest to the horizon** (scene, Plan 0032's). Recommended: **no; keep the box and
+   judge far trees from the two poses outside it.** A wider forest is a scene change that
+   moves Plan 0032's near readings and, under the exact arm, the far field's cost by an
+   order of magnitude; it can follow question 1 if the owner wants the look.
+3. **An edited chunk under a far canopy** (image stability). The overlay is the exact
+   half-rule mips of the edited chunk's real voxels, a fill-64 canopy, so beyond `s_1` a
+   chunk the player dug in shows its canopy thinned (11 % at level 1, gone beyond) beside
+   solid envelopes: a 6.4 m notch in a far crown (by the rule; unmeasured, brief 5 has not
+   run). Recommended: **keep it as a recorded limit and look at it once in Phase 9**; a
+   source-side view of edited chunks is its own design if the owner minds it.
+
 ## What Plans 0034 to 0037 may rely on
 
 - A primary hit beyond the near sphere is an ordinary hit record: `t` up to the far limit
@@ -1487,6 +1687,7 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 | 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, 8487d754 |
 | 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, 4e1f454e |
 | 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | committed with this row |
+| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | not started | |
 | 3: Clip residency on the streamer | dev | not started | |
 | 5: Edits fold into the far field | dev | not started | |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
