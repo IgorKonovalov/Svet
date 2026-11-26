@@ -1045,6 +1045,152 @@ pub trait WorldSource {
 3. **The backlog's "distant trees" stand-in:** no raster or cached stand-in in this plan; the arm is Phase 9's flight at `r_full` 10.
 4. **The world-side briefs start now:** 1a, 2a and 2b run beside the open lanes; brief 3 waits for Plan 0107's merge and briefs 1b onward for Plan 0081's.
 
+## Amended 2026-11-26 (architect, brief 2a's bar 1)
+
+Read at `784aeed5` (brief 2a stopped at its bar 1; readings in `logs/0033.md`). Three
+rulings, the deviations, and the rest of brief 2a as brief 2a'. This section is the errata
+of Phase 2's text and bars and of one line of Data shapes; where they disagree, this wins.
+
+### Ruling 1: bar 1 is restated, and the coarse path carves the tunnel
+
+**The claim is unchanged: the coarse path is the downsample wherever the far field can be
+seen.** What the bar lets go is the air of a sealed cavern, and the seal is asserted beside
+it instead of assumed.
+
+- **The caverns are sealed (from the generator, by arithmetic).** `material_at` opens a
+  cavern voxel only at `z < h - CAVE_DEPTH`, `h` its own column's surface, so over it in its
+  column lie at least 40 solid voxels. Sideways, a cavern voxel touches open air only if a
+  face-adjacent column's surface is at least 42 lower. `height` is three bilinear octaves
+  (`ValueNoise`, lattice values within 65 535 of each other): a one-voxel step moves the sum
+  by at most `140 (128 + 1) + 50 (512 + 1) + 10 (2048 + 1) = 64 200`, 1.96 after the shift,
+  so adjacent columns differ by at most 2 voxels and open air comes no nearer a cavern than
+  about 21 voxels of rock. Toward the tunnel and the chamber `cavern_excluded` keeps 35
+  voxels of rock (`TUNNEL_CLEAR` 60 against `TUNNEL_RADIUS` 25; the chamber's column is
+  clear to 100 in xy). So in this world no viewer outside sees a cavern, near or far, and
+  leaving them out changes no visible surface. The arithmetic is mine and unmeasured; bar 1b
+  below asserts it over the bar's columns.
+- **The tunnel is not sealed, and Phase 2's "the tunnel is an interior" is wrong.** Its
+  mouth is a hole 50 voxels wide in the hillside, 30 m in front of the default spawn. As
+  built, the far field fills it: flying back past `s_1` (83 m at `r_full` 15; a voxel is
+  0.6 px there) a dark opening about 30 px wide turns to grass over the band, and opens
+  again on the way in. No bar reads it (bar 1's region is clear of the tunnel, and no later
+  brief looks at the mouth). **The coarse path carves the tunnel and the chamber**: a cell
+  whose test voxel is `carved` is air, and no clip chunk or brick whose box meets the
+  carve's bounding box takes the `Uniform(rock)` shortcut. It is the capsule's integer test,
+  no noise sample, paid only in the clip chunks along the tunnel. Bar 1c reads it.
+- **A dig that opens a cavern** shows, in the far field, the cavern inside the edited
+  chunks (Phase 5's overlay is their exact mips) and rock in the unedited chunks behind
+  them, which open when they come inside `s_1`: the Risks' "interiors left out wall off
+  long sightlines underground", now also seen through a dug opening. It stays a recorded
+  limit (a source that wants its interiors far pays for them in its own coarse path);
+  Phase 9 looks into a dig from beyond `s_1` once and the owner says whether it matters.
+
+**Bar 1, restated** (`far_field_source.rs`). A cell is *cavern-exempt* when the coarse path
+has it solid, the downsample has it air, its top voxel lies more than `CAVE_DEPTH` under the
+surface of every column it covers, and none of its voxels is `carved`. Every other cell
+where the two differ in occupancy lies within one cell (26-neighbourhood) of a solid-to-air
+change of the downsample, as written. The test prints, over the judged cells only (the
+exempt ones and the downsample's exposed cells in the cavern zone left out of both shares),
+the share that differ and the share of exposed cells whose material differs: the 14.96 %
+and 3.63 % of the first reading count cavern cells and cavern walls and say nothing about
+the surface. Dev's option (b), carving the caverns, is rejected: a noise sample per cell to
+draw air nobody outside can see.
+
+- **1 (gate form), `coarse_cells_sit_within_a_cell_of_the_downsample`**: a 4 x 4 block of
+  level-1 clip chunks inside the wide region, as many chunks in z as its surface needs (at
+  most 4), its surface crossing at least one clip-chunk face in z (dev moves the block
+  inside the wide region until it does). At the measured 121 full chunks a second, 256 to
+  512 chunks read 2 to 4 s alone.
+- **1 (wide form), `coarse_cells_sit_within_a_cell_of_the_downsample_wide`**,
+  `#[ignore = "soak"]`: the 8 x 8 x 4 region as built, the same assertion.
+- **1b, `no_cavern_opens_to_the_surface`** (under 1 s, gate): over every column of the wide
+  region's footprint, the surface heights of 4-adjacent columns differ by less than
+  `CAVE_DEPTH`; prints the largest step (2 by the arithmetic above).
+- **1c, `the_tunnel_is_carved_in_the_far_field`** (gate, about 4 s: the level-1 clip chunks
+  over the tunnel's and the chamber's box are about 50, 400 full chunks): bar 1's assertion
+  with its exemption over that box at level 1, and at levels 1 to 3 every cell holding a
+  voxel of the tunnel's axis is air (the test voxel is within 7 voxels of the axis at level
+  3, against a radius of 25). The shares at levels 2 and 3 are printed, not asserted.
+
+### Ruling 2: the exposure rule as built stands
+
+A neighbour across the chunk's face is never air, under `Half` and `HalfVolume`: a chunk's
+mips depend on its own voxels alone, bar 5 holds at the corner cells and the two readings
+agree at level 1, as ADR-0028 says. **Erratum, Data shapes:** in `Half`'s comment, "a child
+on the chunk's face counts as exposed there" reads "exposure is read inside the chunk: a
+neighbour across the chunk's face is not air". Reading the true neighbour is rejected: it
+makes a chunk's mips depend on six others, in the overlay too.
+
+**What it costs in the image (by arithmetic from the rule, not measured).** Not a line at
+every chunk boundary: a voxel on a side face still has its own air above it inside the
+chunk. The rule misses only a surface whose sole air neighbour is across a face: a top lying
+exactly on a full chunk's top face (surface height 63 mod 64, a contour every 6.4 m of
+height, as wide as the ground is flat there) or a wall exactly on a side face. There the
+cell falls back to the plain majority, ties to the lowest id. Grass (5) over soil (6): under
+`Half` every level ties 4 to 4 and keeps grass; under `HalfVolume` levels 2 and 3 count 16
+grass against 48 soil and show soil. The hills' cells are centre-sampled and never read
+exposure, so this reaches only the cells of a tree's box and of an edit's overlay, under
+the `HalfVolume` arm, at levels 2 and 3. A world whose thin cap has the higher id loses it
+on that contour under both rules. No bar reads it; bar 5b pins it so the limit is a known
+one, and no image bar is added.
+
+- **5b, `a_top_layer_on_the_chunk_face_takes_the_plain_majority`** (`clip.rs`, under 1 s):
+  a chunk solid throughout, material 9 in the layer local z = 63 over material 2: every
+  cell of levels 1 to 3 is 2 under both rules. With 2 over 9: the top layer's cells are 2 at
+  levels 1 to 3 under `Half`, and 2 at level 1 and 9 at levels 2 and 3 under `HalfVolume`.
+
+### Ruling 3: test cost
+
+`.config/nextest.toml` keeps a CPU test over the 10 s line in the gate, so neither test is
+soak by the rule; but both time out in the quick tier at its 30 s under the lanes' load,
+and a gate that times out defends nothing. Each claim keeps a gate form sized to read under
+5 s alone, and the built form becomes the wide one, `#[ignore = "soak"]` (`castle.rs` is the
+precedent for a CPU soak test). Bar 1: above. Bar 2, `tree_cells_equal_the_downsample`, in
+this order until the gate form reads under 10 s alone: (1) the reference mips are built
+only for the full chunks a tree's box meets (no claim lost); (2) a level-3 clip chunk on the
+forest box's edge that holds at least 8 whole trees and as few others as dev finds; (3) the
+gate keeps the two `Half` pairs (both canopy arms) and the two `HalfVolume` pairs move to
+the wide form, the reason being that `HalfVolume` is an arm no default reads and bar 3 keeps
+its reduction in the gate. The wide form (`tree_cells_equal_the_downsample_wide`, soak) is
+the built test with step (1). No other claim leaves the gate.
+
+### Dev's deviations
+
+| deviation | ruling |
+|---|---|
+| a tree's cells are the downsample of its whole full chunks, ground included | accepted: it is bar 2 read literally. Its cost (a full chunk generated per tree chunk in the coarse path) is brief 2b's "generation rate with trees"; the architect reads it before brief 3 |
+| `Uniform(rock)` where every cell would be rock, not "more than 40 voxels under the lowest" | accepted: the 40 belonged to caverns the path does not draw. It now also yields to the carve (ruling 1) |
+| the column bound from the cell rule's columns, after the analytic one | accepted: `Uniform` then means exactly "the cells would all be this" |
+| bar 1 read as occupancy, the material share printed | accepted, with the shares restated over the judged cells |
+| `world_budget`'s outdoor arm and `census.rs` left to brief 2b | accepted: brief 2b takes them |
+
+### Brief 2a': the rest of brief 2a
+
+- **Owner skill:** dev
+- **What:** the carve in `OutdoorSource::coarse_chunk` (ruling 1; `ForestSource` inherits
+  it), bar 1 restated with its gate and wide forms, bars 1b, 1c and 5b, bar 2's gate and
+  wide forms. No other change to the coarse path, none to `mips.rs`.
+- **Files touched:** `apps/flythrough/src/outdoor.rs`,
+  `apps/flythrough/tests/far_field_source.rs`, `crates/svet-world/tests/clip.rs`, the log
+  row and `logs/0033.md`.
+- **Done when:** bars 1 (gate), 1b, 1c, 2 (gate) and 5b pass in the quick tier, each of the
+  `far_field_source` gate tests under 10 s alone (the reading names the load); the two wide
+  forms pass once by name (`--run-ignored only`, two runs of about 15 s, no lock); the log
+  holds the judged shares of bar 1 (gate and wide), the largest column step of bar 1b, bar
+  1c's shares at levels 1 to 3 and each test's time; `the_plane_box_coarse_path_is_the_downsample`
+  and bars 2 to 5 of the earlier briefs pass unchanged; the changed crates' quick tier and
+  clippy are green, so the branch's tip is no longer red.
+- **Stop rule:** a judged cell that breaks bar 1 or 1c at level 1, a column step of
+  `CAVE_DEPTH` or more, or bar 5b reading other than the arithmetic above is a stop for the
+  architect with the first failing cell and its depth under its column, not a change to the
+  bar or to the mip rule. One attempt at each step of ruling 3's ladder; a gate form still
+  over 10 s after step (3) is a stop.
+
+**Brief 2b's text stands**, with two additions: it takes `world_budget`'s outdoor arm and
+`census.rs` (Phase 2's files), and its census counts the clip chunks the carve keeps as
+`Cells` beside the kinds. ADR-0028 gains the two clauses (exposure inside the chunk; an
+interior left out must be sealed), revised in place while proposed.
+
 ## What Plans 0034 to 0037 may rely on
 
 - A primary hit beyond the near sphere is an ordinary hit record: `t` up to the far limit

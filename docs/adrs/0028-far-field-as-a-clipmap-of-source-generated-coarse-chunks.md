@@ -20,6 +20,10 @@
 > written, which is exact under an overhang and needs a history to hide its per-frame noise.
 > The clip levels never enter the bake thread's copy of the mirror (ADR-0083), and the
 > rule-by-record of ADR-0080 and ADR-0085 reads the near map only.
+> **Revised 2026-11-26 (architect, Plan 0033 brief 2a; still proposed):** two clauses in the
+> Decision. Exposure is read inside the chunk (a neighbour across the chunk's face is not
+> air), which is what makes the two readings agree at level 1. And an interior a source
+> leaves out must be sealed: the outdoor tunnel's mouth is an opening, so it is carved.
 > **Date:** 2026-10-22
 > **Related plan(s):** [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md)
 > **Claims:** the founding-interview decision "Far-field clipmap (coarser rings beyond the
@@ -75,7 +79,9 @@ its default reading is **level by level**: a level-1 cell is solid when at least
 voxels are, and a level-`k` cell when at least 4 of its 8 level-`(k-1)` cells are
 (`MipRule::Half`). A cell takes the material a viewer sees on it: the most frequent material
 among its exposed solid children (those with an air face neighbour), or among all its solid
-children when none is exposed, ties to the lowest id. The **by-volume** reading, in which a
+children when none is exposed, ties to the lowest id. Exposure is read inside the chunk: a
+neighbour across the chunk's face is not air, so a chunk's cells depend on its own voxels
+alone, and a surface lying exactly on a chunk's face takes the plain majority. The **by-volume** reading, in which a
 level-`k` cell is solid when at least half of its `8^k` full-detail voxels are, with the same
 material rule over its voxels (`MipRule::HalfVolume`), is built beside it as a selectable
 mode and measured against it (Alternative E); the residency names the rule, the source and
@@ -84,7 +90,9 @@ The two readings agree at level 1 and wherever a cell is wholly solid or wholly 
 differ on partly filled volumes such as foliage. A source approximates the rule as it sees
 fit (sampling the cell centre for occupancy and giving the column's surface cell its surface
 material is the expected implementation), and may leave out interiors no viewer outside can
-see. The engine's own coarse cells (`ChunkMips` built under the same rule) follow it, so a
+see: an interior is left out only when it is sealed, with no air path to the open air in the
+source's own generation, so that no surface a viewer outside sees changes shape as it comes
+near. An opening onto the surface (a tunnel's mouth) is drawn in the coarse path. The engine's own coarse cells (`ChunkMips` built under the same rule) follow it, so a
 coarse surface sits within half a cell of the fine one instead of a cell outside it, and a
 thin surface layer (grass over soil) keeps its colour at distance.
 
