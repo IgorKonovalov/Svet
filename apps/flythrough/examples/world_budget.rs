@@ -946,7 +946,7 @@ fn mib(b: u64) -> f64 {
 
 fn usage(bad: &str) -> ! {
     eprintln!(
-        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level|outdoor | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface] [--far LEVELS,R] [--trees none|sparse|forest] [--far-rule level|volume] [--leaf-fill N] [--far-canopy envelope|voxels] [--spawn outside|inside|forest] [--eye X,Y[,LIFT]] [--threads N]"
+        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level|outdoor | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface] [--far LEVELS,R] [--trees none|sparse|forest] [--far-rule level|volume] [--leaf-fill N] [--far-canopy envelope|voxels] [--far-trees exact|sampled] [--spawn outside|inside|forest] [--eye X,Y[,LIFT]] [--threads N]"
     );
     std::process::exit(2)
 }

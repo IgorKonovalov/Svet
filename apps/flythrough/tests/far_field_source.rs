@@ -4,14 +4,14 @@
 //! downsample's surface outside the sealed caverns, every coarse cell is the point sample of the
 //! full detail at its test voxel, each column's top cell is grass, the tunnel and the chamber
 //! are carved, the analytic rock bound changes no answer, and every cell of a tree's box is the downsample's, chunk by chunk, under both readings of the
-//! half rule and both canopy arms.
+//! half rule and both canopy arms, or under the sampled tree arm the envelope's point sample.
 
 use std::collections::HashMap;
 
 use flythrough::outdoor::{
-    CAVE_DEPTH, CHAMBER_RADIUS, GRASS, LEAF_ROWS, OutdoorSource, TUNNEL_RADIUS,
+    BARK, CAVE_DEPTH, CHAMBER_RADIUS, GRASS, LEAF_ROWS, OutdoorSource, TUNNEL_RADIUS,
 };
-use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TreeDensity};
+use flythrough::trees::{FarCanopy, FarTrees, ForestSource, LEAF_FILL, Placement, TreeDensity};
 use svet_world::{
     AIR, Chunk, ChunkCoord, ChunkExtent, ChunkMips, ClipChunk, ClipCoord, ClipFill, MaterialId,
     MipRule, WorldSource,
@@ -932,4 +932,130 @@ fn tree_cells_equal_the_downsample() {
 #[ignore = "soak"]
 fn tree_cells_equal_the_downsample_wide() {
     bar_2(1, 1, &[MipRule::Half, MipRule::HalfVolume]);
+}
+
+/// Brief 2c's bar 2 over bar 2's gate clip column (level-3 `[1, -3]`, at the z holding the most
+/// whole trees, as [`bar_2`] picks it), at levels 1 to 3 under [`FarTrees::Sampled`] and the
+/// envelope: every cell whose test voxel (`lo + e / 2 - 1` on each axis) is `bark` or a leaf
+/// row in the envelope forest's full detail holds that material, and every other cell equals
+/// the hills' coarse cell. The envelope forest's full detail is the forest at fill 256 read
+/// voxel by voxel ([`ForestSource::material`], through the prefabs, not the arm's own
+/// envelope test). Every clip chunk a tree's box meets is answered with cells, the
+/// `HalfVolume` answer equals the `Half` one (the arm reads no rule), and at every level some
+/// cells take `bark`, some a leaf row, and some cells meeting a tree's box keep the hills'.
+#[test]
+fn sampled_tree_cells_are_the_point_sample() {
+    let (cx, cy) = (1, -3);
+    let forest = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    assert_eq!(
+        forest.far_trees(),
+        FarTrees::Exact,
+        "the default arm is the exact one"
+    );
+    assert_eq!(forest.far_canopy(), FarCanopy::Envelope);
+    let solid = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, 256);
+    let sampled = forest.clone().with_far_trees(FarTrees::Sampled);
+    let hills = forest.base();
+    let span = 512;
+    let inside = |t: &Placement, cz: i32| {
+        let [lo, hi] = t.bounds();
+        let c = [cx, cy, cz];
+        (0..3).all(|k| lo[k] >= c[k] * span && hi[k] < (c[k] + 1) * span)
+    };
+    let cz = (0..3)
+        .max_by_key(|&cz| forest.placements().iter().filter(|t| inside(t, cz)).count())
+        .unwrap();
+    let boxes: Vec<[[i32; 3]; 2]> = forest.placements().iter().map(Placement::bounds).collect();
+    let meets = |bs: &[[[i32; 3]; 2]], lo: [i32; 3], e: i32| {
+        bs.iter()
+            .any(|[a, b]| (0..3).all(|k| a[k] < lo[k] + e && lo[k] <= b[k]))
+    };
+    // Per level: cells taking bark, taking a leaf row, meeting a tree's box and keeping the
+    // hills' cell, and differing from the hills' cell.
+    let mut bark = [0usize; 3];
+    let mut leaf = [0usize; 3];
+    let mut kept = [0usize; 3];
+    let mut changed = [0usize; 3];
+    for level in 1..=3u8 {
+        let n = 1 << (3 - level);
+        let ats: Vec<ClipCoord> = ChunkExtent::new(
+            [cx * n, cy * n, cz * n],
+            [(cx + 1) * n, (cy + 1) * n, (cz + 1) * n],
+        )
+        .coords()
+        .into_iter()
+        .map(|c| ClipCoord::new(level, c))
+        .collect();
+        let ce = 1 << level;
+        let counts = par_map(&ats, |&at| {
+            let got = coarse(&sampled, at, MipRule::Half);
+            assert_eq!(
+                got,
+                coarse(&sampled, at, MipRule::HalfVolume),
+                "{at:?}: the sampled arm reads the rule"
+            );
+            let want = coarse(hills, at, MipRule::Half);
+            let lo = at.min_voxel().map(|v| v as i32);
+            // The boxes meeting this clip chunk: only inside one is the envelope forest's
+            // voxel not the hills'.
+            let near: Vec<[[i32; 3]; 2]> = boxes
+                .iter()
+                .copied()
+                .filter(|b| meets(std::slice::from_ref(b), lo, at.span() as i32))
+                .collect();
+            assert!(
+                near.is_empty() || matches!(got, ClipChunk::Cells(_)),
+                "{at:?} meets a tree's box and is one material"
+            );
+            let mut c = [0usize; 4];
+            for i in 0..64 * 64 * 64 {
+                let cell = [i % 64, i / 64 % 64, i / (64 * 64)];
+                let v = [0, 1, 2].map(|k| lo[k] + cell[k] * ce);
+                let test = v.map(|x| x + ce / 2 - 1);
+                let g = got.cell(cell);
+                let h = want.cell(cell);
+                let in_box = meets(&near, v, ce);
+                let m = if in_box { solid.material(test) } else { AIR };
+                if m == BARK || LEAF_ROWS.contains(&m) {
+                    assert_eq!(
+                        g, m,
+                        "level {level} cell at {v:?}: the envelope holds {m} at its test voxel"
+                    );
+                    c[usize::from(m != BARK)] += 1;
+                } else {
+                    assert_eq!(
+                        g, h,
+                        "level {level} cell at {v:?}: not the hills' cell, the envelope holds \
+                         {m} at its test voxel"
+                    );
+                    c[2] += usize::from(in_box);
+                }
+                c[3] += usize::from(g != h);
+            }
+            c
+        });
+        let k = usize::from(level - 1);
+        for c in counts {
+            bark[k] += c[0];
+            leaf[k] += c[1];
+            kept[k] += c[2];
+            changed[k] += c[3];
+        }
+    }
+    println!(
+        "level-3 clip chunk [{cx}, {cy}, {cz}], levels 1 to 3: bark cells {bark:?}, leaf cells \
+         {leaf:?}, cells meeting a tree's box keeping the hills' {kept:?}, cells not the hills' \
+         {changed:?}"
+    );
+    for k in 0..3 {
+        assert!(
+            bark[k] > 0 && leaf[k] > 0 && kept[k] > 0 && changed[k] > 0,
+            "level {}: a clause not read: bark {}, leaf {}, kept {}, changed {}",
+            k + 1,
+            bark[k],
+            leaf[k],
+            kept[k],
+            changed[k]
+        );
+    }
 }
