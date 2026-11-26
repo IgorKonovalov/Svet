@@ -231,6 +231,23 @@ impl OutdoorSource {
         }
     }
 
+    /// The bounding box of the voxels [`OutdoorSource::carved`] holds, inclusive: the tunnel's
+    /// capsule and the chamber's sphere.
+    pub fn carve_bounds(&self) -> [[i64; 3]; 2] {
+        let (a, b, c) = (self.mouth, self.chamber, self.chamber);
+        [
+            [0, 1, 2].map(|k| (a[k].min(b[k]) - TUNNEL_RADIUS).min(c[k] - CHAMBER_RADIUS)),
+            [0, 1, 2].map(|k| (a[k].max(b[k]) + TUNNEL_RADIUS).max(c[k] + CHAMBER_RADIUS)),
+        ]
+    }
+
+    /// Whether the box of `edge` voxels along each axis from `lo` meets
+    /// [`OutdoorSource::carve_bounds`].
+    fn meets_carve(&self, lo: [i64; 3], edge: i64) -> bool {
+        let [a, b] = self.carve_bounds();
+        (0..3).all(|k| lo[k] <= b[k] && a[k] < lo[k] + edge)
+    }
+
     /// The final material of voxel `p`.
     pub fn material(&self, p: [i32; 3]) -> MaterialId {
         self.material_at(p, self.height(p[0], p[1]))
@@ -312,10 +329,14 @@ fn coarse_cell(h: i64, zl: i64, e: i64) -> MaterialId {
 impl WorldSource for OutdoorSource {
     /// The far field's coarse path, centre-sampled: each cell column reads the surface height
     /// at its column `lo + e / 2 - 1` (lo the cell's minimum voxel, `e` its edge) and each
-    /// cell takes [`coarse_cell`]. The caverns and the tunnel are interiors a viewer outside
-    /// cannot see and are left out: under the surface every cell is soil or rock. The rule is
-    /// not read: a column's half count is the same under both readings. `Uniform` answers
-    /// exactly when every cell would be that material.
+    /// cell takes [`coarse_cell`]. The tunnel and the chamber are carved: a cell whose test
+    /// voxel `lo + e / 2 - 1` (on each axis) is [`OutdoorSource::carved`] is air, and a clip
+    /// chunk or brick whose box meets [`OutdoorSource::carve_bounds`] never answers rock in
+    /// one material. The caverns are left out: they open only more than [`CAVE_DEPTH`] under
+    /// their own column's surface, and adjacent columns differ by far less, so no viewer
+    /// outside sees one (ADR-0028: an interior left out is sealed). The rule is not read: a
+    /// column's half count is the same under both readings. `Uniform` answers exactly when
+    /// every cell would be that material.
     fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
         let e = i64::from(at.cell_edge());
         let lo = at.min_voxel();
@@ -341,7 +362,7 @@ impl WorldSource for OutdoorSource {
         if z_first > max_h {
             return ClipFill::Uniform(AIR);
         }
-        if z_last < min_h - i64::from(SOIL_DEPTH) {
+        if z_last < min_h - i64::from(SOIL_DEPTH) && !self.meets_carve(lo, span) {
             return ClipFill::Uniform(ROCK);
         }
         let be = i64::from(BRICK_EDGE);
@@ -359,14 +380,22 @@ impl WorldSource for OutdoorSource {
                     bmax = bmax.max(h);
                 }
             }
+            let blo = [lo[0] + s[0] * be * e, lo[1] + s[1] * be * e, zl0];
+            let carve = self.meets_carve(blo, be * e);
             let brick = if zl0 + e / 2 - 1 > bmax {
                 Brick::Uniform(AIR)
-            } else if zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
+            } else if !carve && zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
                 Brick::Uniform(ROCK)
             } else {
                 Brick::from_fn(|l| {
                     let l = l.map(i64::from);
-                    coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e)
+                    let m = coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e);
+                    let test = [0, 1, 2].map(|k| (blo[k] + l[k] * e + e / 2 - 1) as i32);
+                    if carve && m != AIR && self.carved(test) {
+                        AIR
+                    } else {
+                        m
+                    }
                 })
             };
             out.set_brick(slot, brick);
