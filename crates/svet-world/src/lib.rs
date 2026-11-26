@@ -52,7 +52,7 @@ pub use brick::Brick;
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub use brick::RawBrick;
-pub use census::{BrickCensus, WorldCensus, solid_mask, surface_mask};
+pub use census::{BrickCensus, ClipCensus, WorldCensus, solid_mask, surface_mask};
 pub use chunk::Chunk;
 pub use clip::{
     CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, PlaneBoxSource, downsample_clip, write_mips,

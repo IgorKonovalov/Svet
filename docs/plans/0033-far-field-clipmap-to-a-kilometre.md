@@ -1485,8 +1485,8 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 | 1a: the world half of the skeleton | dev | done; deviations in Notes | 60870431 |
 | 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in Notes | 784aeed5 |
 | 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, 8487d754 |
-| 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, committed with this row |
-| 2b: the census | dev | not started | |
+| 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, 4e1f454e |
+| 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | committed with this row |
 | 3: Clip residency on the streamer | dev | not started | |
 | 5: Edits fold into the far field | dev | not started | |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
@@ -1562,3 +1562,23 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   solid cell with no solid coarse cell over it in the grid.
 - Brief 2a'', bar 1 wide's time is 10.0 s (load 8.2), over brief 2a''s 5.19 s: it now reads
   levels 2 and 3 and bar 1d. It is soak-marked; no gate test is over 10 s alone.
+- Brief 2b, files: the outdoor arm is a module of the example, `examples/world_budget/far.rs`
+  (as `strip/args.rs` is `strip.rs`'s); `world_budget.rs` gains the `--source outdoor` word and
+  the hook. `census.rs` gains `ClipCensus` and `World::clip_census`; `tests/clip.rs` gains
+  `the_clip_census_counts_kinds_and_bricks`. Not touched: `docs/nfr/03-memory.md` and `nfr.md`
+  section 5 (Phase 2's projection rows): the readings sit in the log beside the guesses.
+- Brief 2b, flags: `--far LEVELS,R`, `--trees`, `--far-rule level|volume`, `--leaf-fill N`, and
+  three beyond the plan's list: `--far-canopy envelope|voxels` (question 2's arm), `--spawn`
+  (default `forest` with trees, `outside` without) and `--threads` (default half the logical
+  cores, the streamer's default workers).
+- Brief 2b, the census generates each level through its own pool (each coarse call timed, the
+  ball of `R + 1` for the faces), not `World::generate_clip`; the ball of `R` is inserted into a
+  `World` and counted by `World::clip_census`. "Kept by the carve" is read as: a `Cells` clip
+  chunk whose box meets `carve_bounds` and holds no grass or soil cell.
+- Brief 2b, **not read:** the stream workers' busy share at `build.workers`' default
+  (`StreamStats` has no busy counter; no streamer ran). The census pool's share is printed and
+  is about 1 by construction. Every rate is loaded (load 6 to 13; never quiet) and the plan's
+  rate guesses stay unconfirmed.
+- Brief 2b, the forest's rings: at the forest's spawn every tree lies within 2 560 voxels, so
+  the rings of levels 2 and 3 hold no tree; the per-level tree figures are read over every
+  tree as well as over the ring.

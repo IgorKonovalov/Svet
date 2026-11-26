@@ -345,6 +345,32 @@ fn generate_clip_does_not_depend_on_the_thread_count() {
     }
 }
 
+/// The clip census counts a level's clip chunks by kind and the bricks of the `Cells` ones:
+/// over level-1 clip chunks `[-1, 1)^3` of a plane with two 8 x 16 x 16 boxes at the origin,
+/// the four under the plane are rock, three of the four over it air, and the one the boxes
+/// meet holds cells, its brick 0 two materials (cells x 0 to 3 of 5, 4 to 7 of 6) and the
+/// other 511 bricks air.
+#[test]
+fn the_clip_census_counts_kinds_and_bricks() {
+    let s = PlaneBoxSource::new(3)
+        .with_box([0, 0, 0], [8, 16, 16], 5)
+        .with_box([8, 0, 0], [16, 16, 16], 6);
+    let w = World::new(&MaterialTable::new());
+    let extent = ChunkExtent::new([-1, -1, -1], [1, 1, 1]);
+    assert_eq!(w.generate_clip(1, extent, MipRule::Half, &s, 2), 8);
+    let [l1, l2, l3] = w.clip_census();
+    assert_eq!((l1.uniform_air, l1.uniform_solid, l1.cells), (3, 4, 1));
+    assert_eq!(l1.chunks(), 8);
+    assert_eq!(l1.bricks.slots, 512);
+    assert_eq!(l1.bricks.uniform, 511);
+    assert_eq!(l1.bricks.full_by_materials, [0, 1, 0, 0, 0, 0]);
+    assert_eq!(l2, ClipCensus::default());
+    assert_eq!(l3, ClipCensus::default());
+    let mut both = l1;
+    both.merge(&l1);
+    assert_eq!((both.cells, both.bricks.slots), (2, 1024));
+}
+
 #[test]
 #[should_panic(expected = "clip level 4")]
 fn a_clip_level_past_the_mips_panics() {

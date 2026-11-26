@@ -53,6 +53,12 @@
 //! attributes. `--surface` prints, per packed class, its units, bricks, exact plane voxels,
 //! chunk-local surface voxels and attribute units, then the projected mirror of each look:
 //! pool by bin, records, table and material rows.
+//!
+//! `--source outdoor` is the far field's census (ADR-0028), in `world_budget/far.rs`: the clip
+//! levels' clip chunks around a spawn of the outdoor hills, by kind, with their bricks,
+//! projected mirror and CPU bytes, the coarse generation rate per thread, the leading faces'
+//! share of `Cells` clip chunks and, with trees, what the far field keeps of them. Its flags
+//! are listed there.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
@@ -74,6 +80,9 @@ use svet_world::{
     PersistConfig, Residency, StreamConfig, Streamer, World, WorldCensus, WorldLimits, WorldSource,
     brick_of_slot, brick_slot, index_in_brick, solid_mask, surface_mask,
 };
+
+#[path = "world_budget/far.rs"]
+mod far;
 
 /// Units of a `Full` brick's slot without attributes or glass, by packed class.
 fn class_units(c: PackedClass) -> u64 {
@@ -190,6 +199,8 @@ fn main() {
     let mut veins = None;
     let mut surface = false;
     let mut showcase = false;
+    let mut outdoor = false;
+    let mut far = far::FarArgs::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         if a == "--census" {
@@ -214,6 +225,7 @@ fn main() {
             "--source" => match v.as_str() {
                 "showcase" => showcase = true,
                 "level" => showcase = false,
+                "outdoor" => outdoor = true,
                 _ => usage(&v),
             },
             "--stream" => {
@@ -225,8 +237,13 @@ fn main() {
                     hysteresis: 1,
                 });
             }
+            _ if far.parse(&a, &v) => {}
             _ => usage(&a),
         }
+    }
+    if outdoor {
+        far::run(seed, &far);
+        return;
     }
     match (veins, stream) {
         (Some(n), _) => veined(seed, n, chunks),
@@ -929,7 +946,7 @@ fn mib(b: u64) -> f64 {
 
 fn usage(bad: &str) -> ! {
     eprintln!(
-        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface]"
+        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level|outdoor | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface] [--far LEVELS,R] [--trees none|sparse|forest] [--far-rule level|volume] [--leaf-fill N] [--far-canopy envelope|voxels] [--spawn outside|inside|forest] [--threads N]"
     );
     std::process::exit(2)
 }
