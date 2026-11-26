@@ -1484,7 +1484,8 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 |---|---|---|---|
 | 1a: the world half of the skeleton | dev | done; deviations in Notes | 60870431 |
 | 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in Notes | 784aeed5 |
-| 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, committed with this row |
+| 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, 8487d754 |
+| 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, committed with this row |
 | 2b: the census | dev | not started | |
 | 3: Clip residency on the streamer | dev | not started | |
 | 5: Edits fold into the far field | dev | not started | |
@@ -1552,3 +1553,12 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   z `[528, 530)`, its top voxel 2 over its lowest column (527) and 1 over its test column
   (528); one solid voxel (grass at `[206, -4, 528]`, the test voxel) of 8. Stopped for the
   architect (readings log); no variant tried. The axis cells at levels 1 to 3 are air.
+- Brief 2a'', bar 1d's cavern exemption read literally: a cell whose test voxel lies more than
+  `CAVE_DEPTH` under its own column and is not carved is not checked, whether or not the cave
+  opens there (`material_at`'s cave noise is never sampled by the bar).
+- Brief 2a'', bar 1 (gate and wide) now judges levels 1 to 3 over its box (bar 1d and the
+  printed shares); the old assertion stays at level 1 only. Bar 1c's far cells are printed with
+  their minimum voxel and solid voxel count; `judge` counts the split's "top cell" as a coarse
+  solid cell with no solid coarse cell over it in the grid.
+- Brief 2a'', bar 1 wide's time is 10.0 s (load 8.2), over brief 2a''s 5.19 s: it now reads
+  levels 2 and 3 and bar 1d. It is soak-marked; no gate test is over 10 s alone.

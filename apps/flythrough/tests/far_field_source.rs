@@ -1,7 +1,9 @@
 //! The outdoor and forest sources' far-field coarse path (ADR-0028) against the exact
 //! downsample of their full-detail generation (each full chunk's mips in place, as
 //! `svet_world::downsample_clip` writes them): the hills' centre-sampled cells sit on the
-//! downsample's surface outside the sealed caverns, the tunnel and the chamber are carved, and
+//! downsample's surface outside the sealed caverns, every coarse cell is the point sample of the
+//! full detail at its test voxel, each column's top cell is grass, the tunnel and the chamber
+//! are carved, and
 //! every cell of a tree's box is the downsample's, chunk by chunk, under both readings of the
 //! half rule and both canopy arms.
 
@@ -211,28 +213,73 @@ struct Judged {
     /// The downsample's judged exposed solid cells, and those whose material differs.
     exposed: usize,
     exposed_differ: usize,
+    /// `exposed_differ` split three ways: the coarse cell air; the coarse cell solid under a
+    /// solid coarse cell; the coarse cell its column's top solid cell (no solid coarse cell
+    /// over it in the grid), counted by (coarse, downsample) material pair.
+    exposed_differ_air: usize,
+    exposed_differ_under: usize,
+    exposed_differ_top: Vec<((MaterialId, MaterialId), usize)>,
     exempt: usize,
     /// Judged cells that differ farther than one cell from a solid-to-air change of the
-    /// downsample: (grid cell, coarse, downsample, the depth of the cell's top voxel under its
-    /// lowest column), the first 16.
-    far: Vec<([usize; 3], MaterialId, MaterialId, i64)>,
+    /// downsample: (grid cell, its minimum voxel, coarse, downsample, the depth of the cell's
+    /// top voxel under its lowest column, its solid voxels in the full detail of its `e^3`),
+    /// the first 16.
+    far: Vec<Far>,
     far_count: usize,
+    /// Bar 1d: cells whose test voxel is read against `material_at` (every cell but the
+    /// caverns), and those whose test voxel is a cavern's.
+    point_checked: usize,
+    point_cavern: usize,
+    /// Cells where the coarse occupancy and `material_at` of the test voxel disagree: (grid
+    /// cell, test voxel, coarse, `material_at`), the first 16.
+    point_fail: Vec<PointFail>,
+    point_fail_count: usize,
 }
+
+/// A cell that is not the point sample of its test voxel ([`Judged::point_fail`]).
+type PointFail = ([usize; 3], [i32; 3], MaterialId, MaterialId);
+
+/// A judged cell farther than one cell from the downsample's surface ([`Judged::far`]).
+type Far = ([usize; 3], [i64; 3], MaterialId, MaterialId, i64, usize);
 
 impl Judged {
     fn shares(&self) -> String {
         format!(
             "{} of {} judged cells differ in occupancy ({:.4} %); {} of {} exposed cells differ \
-             in material ({:.2} %); {} cavern-exempt cells; {} farther than a cell",
+             in material ({:.2} %): coarse air {}, solid under a solid coarse cell {}, the \
+             coarse top cell {} by (coarse, downsample) {:?}; {} cavern-exempt cells; {} \
+             farther than a cell; bar 1d: {} cells point-checked, {} cavern test voxels, {} \
+             disagree",
             self.differ,
             self.judged,
             100.0 * self.differ as f64 / self.judged.max(1) as f64,
             self.exposed_differ,
             self.exposed,
             100.0 * self.exposed_differ as f64 / self.exposed.max(1) as f64,
+            self.exposed_differ_air,
+            self.exposed_differ_under,
+            self.exposed_differ_top
+                .iter()
+                .map(|(_, n)| n)
+                .sum::<usize>(),
+            self.exposed_differ_top,
             self.exempt,
             self.far_count,
+            self.point_checked,
+            self.point_cavern,
+            self.point_fail_count,
         )
+    }
+
+    /// Bar 1d's assertion: no cell disagrees with `material_at` of its test voxel.
+    fn assert_point_sample(&self, what: &str) {
+        assert!(
+            self.point_fail.is_empty() && self.point_checked > 0,
+            "{what}: {} cells (grid cell, test voxel, coarse, material_at) where the coarse \
+             path is not the point sample: {:?}",
+            self.point_fail_count,
+            self.point_fail
+        );
     }
 }
 
@@ -242,6 +289,9 @@ impl Judged {
 /// every column it covers, and none of its voxels is carved. The *cavern zone* is the cells
 /// whose top voxel lies that deep with no carved voxel in the cell or a face neighbour; the
 /// downsample's exposed cells there are left out of both shares. Every other cell is judged.
+/// Bar 1d is read over every cell: the coarse cell is solid exactly when `material_at` of its
+/// test voxel `lo + e / 2 - 1` (on each axis) is, a cavern's test voxel apart. `cols` are the
+/// surface heights of every column of `full`'s footprint, x fastest.
 fn judge(
     source: &OutdoorSource,
     full: ChunkExtent,
@@ -308,6 +358,7 @@ fn judge(
     };
     let deep = |c: [usize; 3]| depth(c) > i64::from(CAVE_DEPTH);
     let mut out = Judged::default();
+    let mut top: HashMap<(MaterialId, MaterialId), usize> = HashMap::new();
     for z in 0..dz {
         for y in 0..dy {
             for x in 0..dx {
@@ -332,7 +383,15 @@ fn judge(
                     if !want.changes_near(c) {
                         out.far_count += 1;
                         if out.far.len() < 16 {
-                            out.far.push((c, g, w, depth(c)));
+                            let l = cell_lo(c);
+                            let solid = (0..e * e * e)
+                                .filter(|&i| {
+                                    let v = [i % e, i / e % e, i / (e * e)];
+                                    let p = [0, 1, 2].map(|k| (l[k] + v[k] as i64) as i32);
+                                    source.material(p) != AIR
+                                })
+                                .count();
+                            out.far.push((c, l, g, w, depth(c), solid));
                         }
                     }
                 }
@@ -340,10 +399,54 @@ fn judge(
                     out.exposed += 1;
                     if g != w {
                         out.exposed_differ += 1;
+                        let above = (z + 1 < dz).then(|| got.get([x, y, z + 1]));
+                        if g == AIR {
+                            out.exposed_differ_air += 1;
+                        } else if above.is_some_and(|m| m != AIR) {
+                            out.exposed_differ_under += 1;
+                        } else {
+                            *top.entry((g, w)).or_default() += 1;
+                        }
                     }
                 }
             }
         }
+    }
+    out.exposed_differ_top = top.into_iter().collect();
+    out.exposed_differ_top.sort();
+    // Bar 1d: each cell against `material_at` of its test voxel `lo + e / 2 - 1`, read over the
+    // test voxel's own column, unless that voxel is a cavern's (more than `CAVE_DEPTH` under its
+    // column and not carved). Only a cell whose box meets the carve's can hold a carved voxel.
+    let half = ce / 2 - 1;
+    let rows: Vec<(usize, usize, Vec<PointFail>)> = par_map(&zs, |&z| {
+        let (mut checked, mut cavern, mut fails) = (0, 0, Vec::new());
+        for y in 0..dy {
+            for x in 0..dx {
+                let c = [x, y, z];
+                let t = cell_lo(c).map(|v| (v + half) as i32);
+                let col = (i64::from(t[0]) - base[0]) as usize
+                    + ncol[0] * (i64::from(t[1]) - base[1]) as usize;
+                let h = cols[col];
+                let carved_t = meets(c) && source.carved(t);
+                if t[2] < h - CAVE_DEPTH && !carved_t {
+                    cavern += 1;
+                    continue;
+                }
+                checked += 1;
+                let (g, m) = (got.get(c), source.material_at(t, h));
+                if (g == AIR) != (m == AIR) {
+                    fails.push((c, t, g, m));
+                }
+            }
+        }
+        (checked, cavern, fails)
+    });
+    for (checked, cavern, fails) in rows {
+        out.point_checked += checked;
+        out.point_cavern += cavern;
+        out.point_fail_count += fails.len();
+        let room = 16 - out.point_fail.len().min(16);
+        out.point_fail.extend(fails.into_iter().take(room));
     }
     out
 }
@@ -377,26 +480,35 @@ fn bar_1(x0: i32, y0: i32, n: i32, z: Option<[i32; 2]>) {
         [(x0 + n) * 2, (y0 + n) * 2, z1 * 2],
     );
     let mips = half_mips(&source, full);
-    let j = judge(&source, full, 1, &mips, &cols);
-    println!(
-        "level 1, clip x {x0}..{}, y {y0}..{}, z {z0}..{z1}, surface {lo}..={hi}: {}",
-        x0 + n,
-        y0 + n,
-        j.shares()
-    );
-    assert!(
-        j.far.is_empty(),
-        "judged cells (grid cell, coarse, downsample, depth under the lowest column) farther \
-         than one cell from the downsample's surface: {:?}",
-        j.far
-    );
+    for level in 1..=3u8 {
+        let j = judge(&source, full, level, &mips, &cols);
+        println!(
+            "level {level}, level-1 clip x {x0}..{}, y {y0}..{}, z {z0}..{z1}, surface \
+             {lo}..={hi}: {}",
+            x0 + n,
+            y0 + n,
+            j.shares()
+        );
+        j.assert_point_sample(&format!("level {level}"));
+        if level == 1 {
+            assert!(
+                j.far.is_empty(),
+                "judged cells (grid cell, minimum voxel, coarse, downsample, depth under the \
+                 lowest column, solid voxels) farther than one cell from the downsample's \
+                 surface: {:?}",
+                j.far
+            );
+        }
+    }
 }
 
 /// Bar 1 (gate form). Over a 4 x 4 block of level-1 clip chunks of the bare hills, clear of
 /// the tunnel and the chamber, as many in z as the surface needs (at most 4) and crossing a
 /// clip chunk's face in z, every judged cell where the coarse path's occupancy and the `Half`
 /// downsample's differ lies within one cell (26-neighbourhood) of a solid-to-air change of
-/// the downsample ([`judge`] names the cells left out). Prints the judged shares.
+/// the downsample ([`judge`] names the cells left out), at level 1. Bar 1d at levels 1 to 3
+/// over the same box: every coarse cell is the point sample of its test voxel, caverns apart.
+/// Prints the judged shares at levels 1 to 3.
 #[test]
 fn coarse_cells_sit_within_a_cell_of_the_downsample() {
     bar_1(GATE_BLOCK[0], GATE_BLOCK[1], 4, None);
@@ -488,7 +600,11 @@ fn the_top_cell_of_every_column_is_grass() {
         let mut tops: HashMap<MaterialId, usize> = HashMap::new();
         for y in 0..ncell {
             for x in 0..ncell {
-                assert_eq!(cell([x, y, zcells - 1]), AIR, "level {level}: column {x}, {y}");
+                assert_eq!(
+                    cell([x, y, zcells - 1]),
+                    AIR,
+                    "level {level}: column {x}, {y}"
+                );
                 let top = (0..zcells)
                     .rev()
                     .map(|z| cell([x, y, z]))
@@ -516,10 +632,12 @@ fn the_top_cell_of_every_column_is_grass() {
     );
 }
 
-/// Bar 1c. Over the level-1 clip chunks that cover the tunnel's and the chamber's box, bar 1's
-/// assertion with its exemption holds at level 1; at levels 1 to 3 every coarse cell holding a
-/// voxel of the tunnel's axis is air. Prints the judged shares at levels 1 to 3 (asserted at
-/// level 1 only).
+/// Bar 1c. Over the level-1 clip chunks that cover the tunnel's and the chamber's box, at
+/// levels 1 to 3: bar 1d (every coarse cell is the point sample of its test voxel, caverns
+/// apart), and every coarse cell holding a voxel of the tunnel's axis is air. Prints the judged
+/// shares and the cells that differ farther than a cell from the downsample's surface, each
+/// with its solid voxel count in the full detail (not asserted: where the detail is thinner
+/// than half a cell, as in the roof slot, the point sample keeps what the downsample drops).
 #[test]
 fn the_tunnel_is_carved_in_the_far_field() {
     let source = OutdoorSource::new(1);
@@ -547,14 +665,13 @@ fn the_tunnel_is_carved_in_the_far_field() {
             full.max.0,
             j.shares()
         );
-        if level == 1 {
-            assert!(
-                j.far.is_empty(),
-                "judged cells (grid cell, coarse, downsample, depth) farther than one cell \
-                 from the downsample's surface: {:?}",
-                j.far
-            );
-        }
+        println!(
+            "level {level}: cells farther than a cell (grid cell, minimum voxel, coarse, \
+             downsample, depth under the lowest column, solid voxels of {}): {:?}",
+            1 << (3 * level),
+            j.far
+        );
+        j.assert_point_sample(&format!("level {level}"));
         let e = 1i64 << level;
         let mut clips: HashMap<ClipCoord, ClipChunk> = HashMap::new();
         let mut checked = 0;
