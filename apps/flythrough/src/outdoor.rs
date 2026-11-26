@@ -309,15 +309,16 @@ impl OutdoorSource {
 /// value noise's largest magnitude, 32768, shifted down by [`SHIFT`].
 const MAX_RISE: i64 = ((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT;
 
-/// The coarse cell over column height `h` whose voxels span `zl..zl + e`: solid when at least
-/// half of them are (`v <= h`, so `h >= zl + e / 2 - 1`); the column's top solid cell
-/// [`GRASS`], a cell whose test voxel `zl + e / 2 - 1` lies within [`SOIL_DEPTH`] of the
-/// surface [`SOIL`], deeper cells rock.
+/// The coarse cell over column height `h` whose voxels span `zl..zl + e`: solid when its test
+/// voxel `zc = zl + e / 2 - 1` is (`zc <= h`, so at least half its voxels are). The column's
+/// top solid cell, the one whose cell above fails that test (`h < zc + e`), is [`GRASS`] at
+/// every level; below it a cell whose test voxel lies within [`SOIL_DEPTH`] of the surface is
+/// [`SOIL`], deeper cells rock.
 fn coarse_cell(h: i64, zl: i64, e: i64) -> MaterialId {
     let zc = zl + e / 2 - 1;
     if zc > h {
         AIR
-    } else if h < zl + e {
+    } else if h < zc + e {
         GRASS
     } else if zc >= h - i64::from(SOIL_DEPTH) {
         SOIL

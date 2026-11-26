@@ -7,7 +7,9 @@
 
 use std::collections::HashMap;
 
-use flythrough::outdoor::{CAVE_DEPTH, CHAMBER_RADIUS, LEAF_ROWS, OutdoorSource, TUNNEL_RADIUS};
+use flythrough::outdoor::{
+    CAVE_DEPTH, CHAMBER_RADIUS, GRASS, LEAF_ROWS, OutdoorSource, TUNNEL_RADIUS,
+};
 use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TreeDensity};
 use svet_world::{
     AIR, Chunk, ChunkCoord, ChunkExtent, ChunkMips, ClipChunk, ClipCoord, ClipFill, MaterialId,
@@ -436,6 +438,82 @@ fn no_cavern_opens_to_the_surface() {
         [1024 + step.1[0], 1024 + step.1[1]]
     );
     assert!(step.0 < CAVE_DEPTH, "{step:?}");
+}
+
+/// Bar 1e. Over bar 1 gate form's footprint (voxels `[1024, 1536)` in x and y), the coarse path
+/// alone at levels 1 to 3, over clip chunks in z from under the lowest surface to over the
+/// highest: every cell column's top solid cell is `GRASS`. Prints, per level, the share of
+/// cell columns whose top solid cell is another material.
+#[test]
+fn the_top_cell_of_every_column_is_grass() {
+    let source = OutdoorSource::new(1);
+    let v0 = GATE_BLOCK.map(|v| i64::from(v) * 128);
+    let side = 512i64;
+    let cols = heights(&source, [v0[0] as i32, v0[1] as i32], [side as usize; 2]);
+    let (lo, hi) = cols
+        .iter()
+        .fold((i32::MAX, i32::MIN), |(a, b), &h| (a.min(h), b.max(h)));
+    let mut wrong = Vec::new();
+    for level in 1..=3u8 {
+        let e = 1i64 << level;
+        let span = 64 * e;
+        let z0 = (i64::from(lo) - 2 * e).div_euclid(span);
+        let z1 = (i64::from(hi) + 2 * e).div_euclid(span) + 1;
+        let n = side / span;
+        let ats: Vec<ClipCoord> = ChunkExtent::new(
+            [(v0[0] / span) as i32, (v0[1] / span) as i32, z0 as i32],
+            [
+                (v0[0] / span + n) as i32,
+                (v0[1] / span + n) as i32,
+                z1 as i32,
+            ],
+        )
+        .coords()
+        .into_iter()
+        .map(|c| ClipCoord::new(level, c))
+        .collect();
+        let clips: HashMap<[i32; 3], ClipChunk> = ats
+            .iter()
+            .map(|at| at.chunk.0)
+            .zip(par_map(&ats, |&at| coarse(&source, at, MipRule::Half)))
+            .collect();
+        let per = 64i64;
+        let ncell = side / e;
+        let zcells = (z1 - z0) * per;
+        let cell = |c: [i64; 3]| {
+            let g = [v0[0] / e + c[0], v0[1] / e + c[1], z0 * per + c[2]];
+            let at = g.map(|v| v.div_euclid(per) as i32);
+            clips[&at].cell(g.map(|v| v.rem_euclid(per) as i32))
+        };
+        let mut tops: HashMap<MaterialId, usize> = HashMap::new();
+        for y in 0..ncell {
+            for x in 0..ncell {
+                assert_eq!(cell([x, y, zcells - 1]), AIR, "level {level}: column {x}, {y}");
+                let top = (0..zcells)
+                    .rev()
+                    .map(|z| cell([x, y, z]))
+                    .find(|&m| m != AIR)
+                    .unwrap_or_else(|| panic!("level {level}: column {x}, {y} is air"));
+                *tops.entry(top).or_default() += 1;
+            }
+        }
+        let total = (ncell * ncell) as usize;
+        let other = total - tops.get(&GRASS).copied().unwrap_or(0);
+        let mut by: Vec<_> = tops.into_iter().collect();
+        by.sort();
+        println!(
+            "level {level}: {other} of {total} cell columns topped by other than grass \
+             ({:.2} %); top materials {by:?}",
+            100.0 * other as f64 / total as f64
+        );
+        if other > 0 {
+            wrong.push((level, other, total));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "(level, columns not topped by grass, columns): {wrong:?}"
+    );
 }
 
 /// Bar 1c. Over the level-1 clip chunks that cover the tunnel's and the chamber's box, bar 1's
