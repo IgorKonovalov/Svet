@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGua
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
+use crate::clip::{ClipChunk, ClipCoord};
 use crate::coarse::CellCoord;
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::limits::WorldLimits;
@@ -230,11 +231,13 @@ pub struct WorldStats {
 ///
 /// Besides the full chunks of the store, a world holds the mips of its LOD-only chunks
 /// (ADR-0003). Edits, queries and raycasts see only the store, so to them a LOD-only chunk is
-/// not resident; the GPU mirror draws it from its mips.
+/// not resident; the GPU mirror draws it from its mips. It also holds the far field's resident
+/// clip chunks (ADR-0028), which edits, queries and raycasts do not see either.
 #[derive(Debug)]
 pub struct World {
     pub(crate) store: ChunkStore,
     lods: RwLock<HashMap<ChunkCoord, Arc<ChunkMips>>>,
+    clips: RwLock<HashMap<ClipCoord, Arc<ClipChunk>>>,
     extent: ChunkExtent,
     pub(crate) materials: MaterialTable,
     /// [`World::packed_stats`]: class changes, entry removals and renames, in that order.
@@ -266,6 +269,7 @@ impl World {
         Self {
             store: ChunkStore::new(),
             lods: RwLock::default(),
+            clips: RwLock::default(),
             extent: ChunkExtent::new([0, 0, 0], [0, 0, 0]),
             materials: table.clone(),
             packed: Default::default(),
@@ -323,6 +327,7 @@ impl World {
         Self {
             store,
             lods: RwLock::default(),
+            clips: RwLock::default(),
             extent,
             materials: table.clone(),
             packed: Default::default(),
@@ -390,6 +395,28 @@ impl World {
     /// LOD-only chunks, ascending.
     pub fn lod_coords(&self) -> Vec<ChunkCoord> {
         let mut v: Vec<_> = read(&self.lods).keys().copied().collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// The resident clip chunk at `at`, if any.
+    pub fn clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
+        read(&self.clips).get(&at).cloned()
+    }
+
+    /// Makes `chunk` the resident clip chunk at `at`, replacing any there.
+    pub fn insert_clip(&self, at: ClipCoord, chunk: Arc<ClipChunk>) {
+        write(&self.clips).insert(at, chunk);
+    }
+
+    /// Drops the clip chunk at `at`.
+    pub fn remove_clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
+        write(&self.clips).remove(&at)
+    }
+
+    /// Resident clip chunks, ascending (level first, then chunk).
+    pub fn clip_coords(&self) -> Vec<ClipCoord> {
+        let mut v: Vec<_> = read(&self.clips).keys().copied().collect();
         v.sort_unstable();
         v
     }

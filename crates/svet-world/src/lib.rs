@@ -21,6 +21,7 @@
 mod brick;
 mod census;
 mod chunk;
+mod clip;
 mod coarse;
 mod collapse;
 mod coords;
@@ -53,6 +54,10 @@ pub use brick::Brick;
 pub use brick::RawBrick;
 pub use census::{BrickCensus, WorldCensus, solid_mask, surface_mask};
 pub use chunk::Chunk;
+pub use clip::{
+    CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, PlaneBoxSource, downsample_clip, write_mips,
+    write_uniform,
+};
 pub use coarse::{CellChange, CellCoord, CoarseCell, CoarseGrid};
 pub use collapse::{DropResult, PileResult, RemoveResult};
 pub use coords::{
@@ -73,7 +78,7 @@ pub use log::{
     OpResult,
 };
 pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};
-pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, majority};
+pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, majority};
 pub use packed::PackedStats;
 pub use persist::{PersistConfig, SPILL_VERSION, SpillError, decode_spill, encode_spill};
 pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot};

@@ -1,6 +1,6 @@
 # 0033: The far field: a clipmap of three coarse chunk levels to about 1 km
 
-> **Status:** approved (2026-10-22), amended 2026-11-10 (review pass); **amended 2026-11-17
+> **Status:** in-progress (the world-side briefs from 2026-11-26); approved (2026-10-22), amended 2026-11-10 (review pass); **amended 2026-11-17
 > (architect re-read against main 3b3986d0 after Plan 0032's close: absent is sky, Phase 6 and
 > ADR-0028 rewritten; the section "Amended 2026-11-17 (re-read)" below is the phases' errata and
 > carries two owner questions that await answers before the go).** **Re-read 2026-11-26 (architect, against main 69d5ce97: the section "Re-read 2026-11-26 (architect)" is the errata of both, rewrites Phase 6, cuts the phases into one brief each and carries four owner questions).**
@@ -1223,9 +1223,11 @@ The owner was away; each of these took the recommended option and is his to over
 > resume notes go to the plan's readings log, `docs/plans/logs/0033.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
+Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
+
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1a: the world half of the skeleton | dev | not started | |
+| 1a: the world half of the skeleton | dev | done; deviations in Notes | committed with this row |
 | 2a: the outdoor source's coarse path | dev | not started | |
 | 2b: the census | dev | not started | |
 | 3: Clip residency on the streamer | dev | not started | |
@@ -1242,3 +1244,24 @@ The owner was away; each of these took the recommended option and is his to over
 | 10: The picks as tests | dev | not started | |
 
 ### Notes
+
+- Brief 1a, names: the plan's `Coarse` is `ClipFill` (as the 2026-11-17 section has it); the
+  plan's `ClipChunk::Cells(Chunk)` is `ClipChunk::Cells(Box<Chunk>)` (clippy's
+  `large_enum_variant`); `World::generate_clip(level, extent, rule, source, threads)` returns
+  the clip chunks inserted; `ClipCoord` lives in `clip.rs` with `CLIP_LEVELS` 3.
+- Brief 1a, exposure: a neighbour across the chunk's face is not air to either reading of the
+  half rule. Data shapes says "a child on the chunk's face counts as exposed there" for `Half`
+  and "the same material rule" for `HalfVolume`; under it bar 5 fails at the chunk's corner
+  cells by volume (level 2: 21 exposed lower voxels against 16 top; level 3: 105 against 64)
+  and the two readings differ at level 1 (ADR-0028: they agree there). Phase 1's text, bar 5's
+  "its only exposed voxels are its `4^k` voxels in the z = 31 layer" and ADR-0028's "those with
+  an air face neighbour" are the rule built.
+- Brief 1a, added beyond the brief's list: `ClipCoord::{new, of_chunk, cell_edge, span,
+  min_voxel, full_chunks}`, `ClipChunk::cell`, `write_mips` and `write_uniform` (a full chunk's
+  level-`k` mips placed in a clip chunk; the overlay of Phase 5 is this write), `downsample_clip`
+  (the exact reduction from full detail, the reference brief 2a's bars read against), and a
+  one-material shortcut in `ChunkMips::build_with`.
+- Brief 1a: `PlaneBoxSource` is public in `svet-world` (`clip.rs`), so brief 1b's
+  `gpu_far_field.rs` uses the same source; `StampedSource` keeps the default `Unsupported`
+  (forwarding its base's coarse path would drop its placements). `World::insert_clip` marks
+  nothing dirty: the mirror's clip upload path is brief 1b's and 4a's.
