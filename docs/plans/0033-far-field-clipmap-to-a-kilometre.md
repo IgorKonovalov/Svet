@@ -1686,8 +1686,8 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 | 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in Notes | 784aeed5 |
 | 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, 8487d754 |
 | 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, 4e1f454e |
-| 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | committed with this row |
-| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | not started | |
+| 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | b385cc35 |
+| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | first half done: items 1, 2 and the hills run; left: item 3 (the sampled arm), done-whens 2 and 3, the forest runs; deviations in Notes | cec8488f, committed with this row |
 | 3: Clip residency on the streamer | dev | not started | |
 | 5: Edits fold into the far field | dev | not started | |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
@@ -1783,3 +1783,12 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 - Brief 2b, the forest's rings: at the forest's spawn every tree lies within 2 560 voxels, so
   the rings of levels 2 and 3 hold no tree; the per-level tree figures are read over every
   tree as well as over the ring.
+- Brief 2c (first half), CPU time: the first field of `/proc/thread-self/schedstat`, which lags
+  by up to a scheduler tick (1 ms here) a reading; `--eye` takes an optional third value, the
+  height over the surface (default 300, ruling 3's 30 m). Added: `ForestSource::coarse_chunk_marked`
+  and `CoarseStep` (the steps a caller times), `OutdoorSource::rock_bound` and
+  `OutdoorSource::coarse_scan` (public, the test reads both), each face direction's workers.
+- Brief 2c (first half), `the_rock_bound_changes_no_answer`: seed 1's carve box lies wholly over
+  the bound's depth, so the carve clause reads the carve clip chunks of seeds 1 to 64 (some
+  deep enough for the bound by depth alone). The first clause still passes with the depth line
+  loosened by 100 voxels (the footprint's surface lies over it; logs/0033.md).

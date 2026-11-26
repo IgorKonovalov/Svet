@@ -3,8 +3,7 @@
 //! `svet_world::downsample_clip` writes them): the hills' centre-sampled cells sit on the
 //! downsample's surface outside the sealed caverns, every coarse cell is the point sample of the
 //! full detail at its test voxel, each column's top cell is grass, the tunnel and the chamber
-//! are carved, and
-//! every cell of a tree's box is the downsample's, chunk by chunk, under both readings of the
+//! are carved, the analytic rock bound changes no answer, and every cell of a tree's box is the downsample's, chunk by chunk, under both readings of the
 //! half rule and both canopy arms.
 
 use std::collections::HashMap;
@@ -691,6 +690,86 @@ fn the_tunnel_is_carved_in_the_far_field() {
         }
         assert_eq!(checked, axis.len());
     }
+}
+
+/// The rock bound. Over bar 1 wide form's footprint (voxels `[1024, 2048)` in x and y) and z
+/// `[-1024, 1024)` (under the bound's depth to over the highest surface), at levels 1 to 3:
+/// every clip chunk `OutdoorSource::rock_bound` takes is one the column scan alone
+/// (`coarse_scan`) answers `Uniform(ROCK)`, and the coarse path answers it so; the bound takes
+/// some at every level. Over every clip chunk of levels 1 to 3 meeting the carve's box (the
+/// test's own `carve_bounds`) of seeds 1 to 64, the bound takes none, and some of them lie
+/// deep enough that the carve alone keeps the bound off. Prints per level the clip chunks the
+/// bound takes and the ones the scan alone answers rock, and the carve's clip chunks.
+#[test]
+fn the_rock_bound_changes_no_answer() {
+    let source = OutdoorSource::new(1);
+    let rock = ClipFill::Uniform(flythrough::cave::ROCK);
+    let scan = |at: ClipCoord| source.coarse_scan(at, &mut Chunk::default());
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let ats: Vec<ClipCoord> = ChunkExtent::new(
+            [1024 / span, 1024 / span, -1024 / span],
+            [2048 / span, 2048 / span, 1024 / span],
+        )
+        .coords()
+        .into_iter()
+        .map(|c| ClipCoord::new(level, c))
+        .collect();
+        let answers = par_map(&ats, |&at| {
+            let bound = source.rock_bound(at);
+            let full = source.coarse_chunk(at, MipRule::Half, &mut Chunk::default());
+            (bound, scan(at), full)
+        });
+        let mut taken = 0;
+        for (at, (bound, alone, full)) in ats.iter().zip(&answers) {
+            if *bound {
+                taken += 1;
+                assert_eq!(*alone, rock, "level {level}: {at:?} the scan alone");
+                assert_eq!(*full, rock, "level {level}: {at:?} the coarse path");
+            }
+        }
+        let scan_rock = answers.iter().filter(|(_, a, _)| *a == rock).count();
+        println!(
+            "level {level}: {} clip chunks; the bound takes {taken}, the scan alone answers \
+             rock for {scan_rock}",
+            ats.len(),
+        );
+        assert!(taken > 0, "level {level}: the bound takes no clip chunk");
+    }
+    // The carve. Seed 1's chamber lies over the bound's depth, so seeds 1 to 64 are read: a
+    // carve clip chunk deep enough for the bound by depth alone (the bound at the same depth
+    // far from the carve in x and y takes it) must still not take it.
+    let mut deep = [0usize; 3];
+    let mut met = [0usize; 3];
+    for seed in 1..=64 {
+        let source = OutdoorSource::new(seed);
+        let [a, b] = carve_bounds(&source);
+        for level in 1..=3u8 {
+            let s = 64i64 << level;
+            let carve = ChunkExtent::new(
+                a.map(|v| v.div_euclid(s) as i32),
+                b.map(|v| (v.div_euclid(s) + 1) as i32),
+            );
+            for c in carve.coords() {
+                let at = ClipCoord::new(level, c);
+                assert!(
+                    !source.rock_bound(at),
+                    "seed {seed}, level {level}: {at:?} meets the carve's box and takes the bound"
+                );
+                let far = ClipCoord::new(level, [1 << 20, 1 << 20, c.0[2]]);
+                met[usize::from(level - 1)] += 1;
+                deep[usize::from(level - 1)] += usize::from(source.rock_bound(far));
+            }
+        }
+    }
+    println!(
+        "seeds 1 to 64, levels 1 to 3: {met:?} clip chunks meet the carve's box, {deep:?} of \
+         them deep enough for the bound by depth alone"
+    );
+    assert!(
+        deep.iter().sum::<usize>() > 0,
+        "no carve clip chunk lies deep enough for the bound: the carve's guard is not read"
+    );
 }
 
 /// The full chunks' mips of `source` under `rule` over `extent`.

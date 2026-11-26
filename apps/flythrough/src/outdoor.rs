@@ -308,6 +308,10 @@ impl OutdoorSource {
 /// The surface never rises more than this over [`BASE_Z`]: the octaves' amplitudes times the
 /// value noise's largest magnitude, 32768, shifted down by [`SHIFT`].
 const MAX_RISE: i64 = ((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT;
+/// The surface never falls more than this under [`BASE_Z`]: the value noise is at least
+/// -32768, so the octaves' sum is at least the amplitudes times -32768, and the arithmetic
+/// shift rounds toward minus infinity.
+const MAX_FALL: i64 = -((-(AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT);
 
 /// The coarse cell over column height `h` whose voxels span `zl..zl + e`: solid when its test
 /// voxel `zc = zl + e / 2 - 1` is (`zc <= h`, so at least half its voxels are). The column's
@@ -327,18 +331,29 @@ fn coarse_cell(h: i64, zl: i64, e: i64) -> MaterialId {
     }
 }
 
-impl WorldSource for OutdoorSource {
-    /// The far field's coarse path, centre-sampled: each cell column reads the surface height
-    /// at its column `lo + e / 2 - 1` (lo the cell's minimum voxel, `e` its edge) and each
-    /// cell takes [`coarse_cell`]. The tunnel and the chamber are carved: a cell whose test
-    /// voxel `lo + e / 2 - 1` (on each axis) is [`OutdoorSource::carved`] is air, and a clip
-    /// chunk or brick whose box meets [`OutdoorSource::carve_bounds`] never answers rock in
-    /// one material. The caverns are left out: they open only more than [`CAVE_DEPTH`] under
-    /// their own column's surface, and adjacent columns differ by far less, so no viewer
-    /// outside sees one (ADR-0028: an interior left out is sealed). The rule is not read: a
-    /// column's half count is the same under both readings. `Uniform` answers exactly when
-    /// every cell would be that material.
-    fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
+impl OutdoorSource {
+    /// Whether the coarse path answers clip chunk `at` [`ROCK`] with no height read: its top
+    /// cell's test voxel lies more than [`SOIL_DEPTH`] under the lowest surface the noise can
+    /// make ([`BASE_Z`] less [`MAX_FALL`]), and its box does not meet
+    /// [`OutdoorSource::carve_bounds`]. Every such clip chunk is one
+    /// [`OutdoorSource::coarse_scan`] answers `Uniform(ROCK)` too: its lowest column is at
+    /// least that surface.
+    pub fn rock_bound(&self, at: ClipCoord) -> bool {
+        let e = i64::from(at.cell_edge());
+        let lo = at.min_voxel();
+        let z_last = lo[2] + at.span() - e + e / 2 - 1;
+        z_last < i64::from(BASE_Z) - MAX_FALL - i64::from(SOIL_DEPTH)
+            && !self.meets_carve(lo, at.span())
+    }
+
+    /// The coarse path's column scan alone, without [`OutdoorSource::rock_bound`]: each cell
+    /// column reads the surface height at its column `lo + e / 2 - 1` (lo the cell's minimum
+    /// voxel, `e` its edge) and each cell takes [`coarse_cell`]. The tunnel and the chamber
+    /// are carved: a cell whose test voxel `lo + e / 2 - 1` (on each axis) is
+    /// [`OutdoorSource::carved`] is air, and a clip chunk or brick whose box meets
+    /// [`OutdoorSource::carve_bounds`] never answers rock in one material. `Uniform` answers
+    /// exactly when every cell would be that material.
+    pub fn coarse_scan(&self, at: ClipCoord, out: &mut Chunk) -> ClipFill {
         let e = i64::from(at.cell_edge());
         let lo = at.min_voxel();
         let span = at.span();
@@ -402,6 +417,21 @@ impl WorldSource for OutdoorSource {
             out.set_brick(slot, brick);
         }
         ClipFill::Cells
+    }
+}
+
+impl WorldSource for OutdoorSource {
+    /// The far field's coarse path, centre-sampled: [`OutdoorSource::rock_bound`]'s
+    /// `Uniform(ROCK)` deep under every surface the noise can make, else
+    /// [`OutdoorSource::coarse_scan`]. The caverns are left out: they open only more than
+    /// [`CAVE_DEPTH`] under their own column's surface, and adjacent columns differ by far
+    /// less, so no viewer outside sees one (ADR-0028: an interior left out is sealed). The rule
+    /// is not read: a column's half count is the same under both readings.
+    fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
+        if self.rock_bound(at) {
+            return ClipFill::Uniform(ROCK);
+        }
+        self.coarse_scan(at, out)
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
