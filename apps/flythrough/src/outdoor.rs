@@ -14,8 +14,8 @@
 
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, MaterialId, VoxelCoord,
-    WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill,
+    MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot,
 };
 
 use crate::cave::{CaveSource, ROCK};
@@ -288,7 +288,92 @@ impl OutdoorSource {
     }
 }
 
+/// The surface never rises more than this over [`BASE_Z`]: the octaves' amplitudes times the
+/// value noise's largest magnitude, 32768, shifted down by [`SHIFT`].
+const MAX_RISE: i64 = ((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT;
+
+/// The coarse cell over column height `h` whose voxels span `zl..zl + e`: solid when at least
+/// half of them are (`v <= h`, so `h >= zl + e / 2 - 1`); the column's top solid cell
+/// [`GRASS`], a cell whose test voxel `zl + e / 2 - 1` lies within [`SOIL_DEPTH`] of the
+/// surface [`SOIL`], deeper cells rock.
+fn coarse_cell(h: i64, zl: i64, e: i64) -> MaterialId {
+    let zc = zl + e / 2 - 1;
+    if zc > h {
+        AIR
+    } else if h < zl + e {
+        GRASS
+    } else if zc >= h - i64::from(SOIL_DEPTH) {
+        SOIL
+    } else {
+        ROCK
+    }
+}
+
 impl WorldSource for OutdoorSource {
+    /// The far field's coarse path, centre-sampled: each cell column reads the surface height
+    /// at its column `lo + e / 2 - 1` (lo the cell's minimum voxel, `e` its edge) and each
+    /// cell takes [`coarse_cell`]. The caverns and the tunnel are interiors a viewer outside
+    /// cannot see and are left out: under the surface every cell is soil or rock. The rule is
+    /// not read: a column's half count is the same under both readings. `Uniform` answers
+    /// exactly when every cell would be that material.
+    fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
+        let e = i64::from(at.cell_edge());
+        let lo = at.min_voxel();
+        let span = at.span();
+        // The lowest and highest cells' test voxels.
+        let z_first = lo[2] + e / 2 - 1;
+        let z_last = lo[2] + span - e + e / 2 - 1;
+        if z_first > i64::from(BASE_Z) + MAX_RISE {
+            return ClipFill::Uniform(AIR);
+        }
+        let edge = CHUNK_EDGE as usize;
+        let mut cols = vec![0i64; edge * edge];
+        for cy in 0..edge {
+            for cx in 0..edge {
+                let x = lo[0] + cx as i64 * e + e / 2 - 1;
+                let y = lo[1] + cy as i64 * e + e / 2 - 1;
+                cols[cx + edge * cy] = i64::from(self.height(x as i32, y as i32));
+            }
+        }
+        let (min_h, max_h) = cols
+            .iter()
+            .fold((i64::MAX, i64::MIN), |(a, b), &h| (a.min(h), b.max(h)));
+        if z_first > max_h {
+            return ClipFill::Uniform(AIR);
+        }
+        if z_last < min_h - i64::from(SOIL_DEPTH) {
+            return ClipFill::Uniform(ROCK);
+        }
+        let be = i64::from(BRICK_EDGE);
+        for slot in 0..CHUNK_BRICKS {
+            let s = brick_of_slot(slot).map(i64::from);
+            let col = |l: [i64; 2]| {
+                cols[(s[0] * be + l[0]) as usize + edge * (s[1] * be + l[1]) as usize]
+            };
+            let zl0 = lo[2] + s[2] * be * e;
+            let (mut bmin, mut bmax) = (i64::MAX, i64::MIN);
+            for ly in 0..be {
+                for lx in 0..be {
+                    let h = col([lx, ly]);
+                    bmin = bmin.min(h);
+                    bmax = bmax.max(h);
+                }
+            }
+            let brick = if zl0 + e / 2 - 1 > bmax {
+                Brick::Uniform(AIR)
+            } else if zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
+                Brick::Uniform(ROCK)
+            } else {
+                Brick::from_fn(|l| {
+                    let l = l.map(i64::from);
+                    coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e)
+                })
+            };
+            out.set_brick(slot, brick);
+        }
+        ClipFill::Cells
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let base = coord.min_voxel().0;
         let edge = CHUNK_EDGE as usize;

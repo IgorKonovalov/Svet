@@ -1227,8 +1227,8 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1a: the world half of the skeleton | dev | done; deviations in Notes | committed with this row |
-| 2a: the outdoor source's coarse path | dev | not started | |
+| 1a: the world half of the skeleton | dev | done; deviations in Notes | 60870431 |
+| 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in Notes | committed with this row |
 | 2b: the census | dev | not started | |
 | 3: Clip residency on the streamer | dev | not started | |
 | 5: Edits fold into the far field | dev | not started | |
@@ -1265,3 +1265,19 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   `gpu_far_field.rs` uses the same source; `StampedSource` keeps the default `Unsupported`
   (forwarding its base's coarse path would drop its placements). `World::insert_clip` marks
   nothing dirty: the mirror's clip upload path is brief 1b's and 4a's.
+- Brief 2a, names: question 2's arms are `trees::FarCanopy::{Envelope, Voxels}` (`Envelope`
+  the default) on `ForestSource::with_far_canopy`; the envelope is the trunk as `bark` and
+  every voxel `in_canopy` tests as the variant's leaf row, reduced under the residency's rule,
+  at levels 1 to 3. `Placement` gains `leaf` and `bounds()`.
+- Brief 2a, the tree cells: every cell that meets a tree's box is the chunk-by-chunk downsample
+  of the tree's full chunks, ground included (the full chunk generated, its mips built, the
+  cells copied); the other cells of those chunks keep the centre-sampled rule.
+- Brief 2a, the column bound: the analytic one (`BASE_Z` + 200) first, then the 64 x 64 cell
+  columns the cell rule reads; `Uniform(rock)` where every cell would be rock (the lowest cell
+  column more than `SOIL_DEPTH` over the top cell's test voxel), not "more than 40 voxels
+  under the lowest". A cell of edge `e` at `zl` is solid when `h >= zl + e / 2 - 1` (half its
+  column's voxels); its column is read at `lo + e / 2 - 1` in x and y.
+- Brief 2a, bar 1 read as occupancy (solid against air); the material difference is printed.
+  **Unmet:** it fails on the caverns the coarse path leaves out (readings log); a stop for the
+  architect.
+- Brief 2a: `world_budget`'s outdoor arm and `census.rs` are left to brief 2b.

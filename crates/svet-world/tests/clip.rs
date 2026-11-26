@@ -306,3 +306,69 @@ fn generate_clip_does_not_depend_on_the_thread_count() {
 fn a_clip_level_past_the_mips_panics() {
     ClipCoord::new(4, [0, 0, 0]);
 }
+
+/// The solid cells of each level 1 to 3 of `chunk`'s mips under `rule`, after asserting every
+/// one holds `m`.
+fn solid_cells(chunk: &Chunk, rule: MipRule, m: MaterialId) -> [usize; 3] {
+    let mips = ChunkMips::build_with(chunk, rule);
+    [1, 2, 3].map(|n| {
+        cells(n)
+            .filter(|&c| {
+                let got = mips.cell(n, c);
+                assert!(
+                    got == AIR || got == m,
+                    "{rule:?} level {n} cell {c:?}: {got}"
+                );
+                got != AIR
+            })
+            .count()
+    })
+}
+
+/// A canopy block and a trunk in a chunk of air, counted cell by cell under both readings of
+/// the half rule: a 24-voxel block aligned to the 2-voxel cells, the same block one voxel off,
+/// and a radius-2 trunk 32 voxels tall. The expected counts are worked per axis (a cell's
+/// solid children or voxels are the product of its axes' counts; a cell keeps at 4 of 8
+/// children level by level, or half its `8^k` voxels by volume).
+#[test]
+fn half_rule_canopy_block_and_trunk() {
+    const LEAF: MaterialId = 8;
+    const BARK: MaterialId = 7;
+    let block = |lo: i32| {
+        FnSource(move |v: [i32; 3]| {
+            if v.iter().all(|&c| (lo..lo + 24).contains(&c)) {
+                LEAF
+            } else {
+                AIR
+            }
+        })
+    };
+    let aligned = chunk_of(&block(8), [0, 0, 0]);
+    let shifted = chunk_of(&block(9), [0, 0, 0]);
+    let trunk = chunk_of(
+        &FnSource(|v: [i32; 3]| {
+            let (dx, dy) = (v[0] - 32, v[1] - 32);
+            if dx * dx + dy * dy <= 4 && (0..32).contains(&v[2]) {
+                BARK
+            } else {
+                AIR
+            }
+        }),
+        [0, 0, 0],
+    );
+    for rule in [MipRule::Half, MipRule::HalfVolume] {
+        assert_eq!(
+            solid_cells(&aligned, rule, LEAF),
+            [1728, 216, 27],
+            "{rule:?}"
+        );
+        assert_eq!(solid_cells(&trunk, rule, BARK), [48, 0, 0], "{rule:?}");
+    }
+    // 11^3 + 3 x 2 x 11^2 at level 1 under both; then 125 + 75 + 15 + 1 + 75 and 27 + 3 x 2 x 2
+    // level by level, 5^3 + 3 x 25 + 3 x 5 and 3^3 by volume.
+    assert_eq!(solid_cells(&shifted, MipRule::Half, LEAF), [2057, 291, 39]);
+    assert_eq!(
+        solid_cells(&shifted, MipRule::HalfVolume, LEAF),
+        [2057, 215, 27]
+    );
+}
