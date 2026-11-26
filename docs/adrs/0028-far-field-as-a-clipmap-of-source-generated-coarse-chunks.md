@@ -27,6 +27,14 @@
 > **Revised 2026-11-26 (architect, Plan 0033 brief 2a'; still proposed):** one clause in the
 > Decision: a coarse path that samples is judged against the full detail at its test voxel,
 > not against the downsample, which drops what is thinner than half a cell.
+> **Revised 2026-11-26 (architect, Plan 0033 brief 2b's census; still proposed):** the census
+> (Plan 0033, "Amended 2026-11-26 (architect, the census of brief 2b)"; Ryzen 9 5900HS, rates
+> loaded) confirms the bytes, the uniform share and the canopy fills, and amends three clauses,
+> marked "census" below: a `Uniform` answer is not free unless the source bounds it without
+> scanning; a coarse path that generates full detail to reduce it pays Alternative D's cost on
+> those chunks, so a source samples its own shapes (the default for the testbed's trees is
+> Plan 0033's census question 1, the owner's); and a thin feature's loss depends on its
+> alignment. The generation rate per worker in the Context is unconfirmed.
 > **Date:** 2026-10-22
 > **Related plan(s):** [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md)
 > **Claims:** the founding-interview decision "Far-field clipmap (coarser rings beyond the
@@ -95,7 +103,7 @@ fit (sampling the cell centre for occupancy and giving the column's surface cell
 material is the expected implementation), and may leave out interiors no viewer outside can
 see: an interior is left out only when it is sealed, with no air path to the open air in the
 source's own generation, so that no surface a viewer outside sees changes shape as it comes
-near. An opening onto the surface (a tunnel's mouth) is drawn in the coarse path. A coarse path that samples is solid exactly where the full detail is solid at each cell's test voxel, at every level, so a feature thinner than a cell shows as one cell or not at all, and never where the near field has nothing; taking each cell's majority instead was rejected for its cost per cell and because it is still not the downsample. The engine's own coarse cells (`ChunkMips` built under the same rule) follow it, so a
+near. An opening onto the surface (a tunnel's mouth) is drawn in the coarse path. A coarse path that samples is solid exactly where the full detail is solid at each cell's test voxel, at every level, so a feature thinner than a cell shows as one cell or not at all, and never where the near field has nothing; taking each cell's majority instead was rejected for its cost per cell and because it is still not the downsample. A coarse path does not generate full detail in order to reduce it (census: the testbed's trees, built that way, cost 5 full chunks a clip chunk at level 1 and 77 at level 3, Alternative D on those chunks); a source samples the shapes it places, as it samples its terrain, and exact reduction is the overlay's alone. Which of the two the testbed's far trees take by default is the owner's (Plan 0033, census question 1). The engine's own coarse cells (`ChunkMips` built under the same rule) follow it, so a
 coarse surface sits within half a cell of the fine one instead of a cell outside it, and a
 thin surface layer (grass over soil) keeps its colour at distance.
 
@@ -151,10 +159,15 @@ full-detail hits.
 - **Nothing new to walk or store.** A clip chunk is a chunk: the packed brick, Plan 0028's
   slots and bins, the records, ADR-0013's reservation and pressure, and the marcher's scaled
   walk all apply. The new parts are the per-level tables, the level rule and the overlay.
+  Census: three levels project to 0.135 to 0.161 GB in the mirror with records and tables,
+  in Plan 0028's existing bins, and a level's records stay under their reservation.
 - **Generation scales with the surface, not the volume.** Naively, the three levels' leading
   faces at 10 m/s are 2074 clip chunks a second, 5.4e8 cells, more than the near sphere's
   3.3e8. A source that answers `Uniform` for the clip chunks its terrain bounds clear pays
   per-cell work only on the few percent the surface crosses (Plan 0033 measures the share).
+  Census: 4.0 to 5.7 % of a leading face and 5.5 to 6.7 % of a ball need cells. A `Uniform`
+  answer is free only when the source bounds it without scanning: the testbed's uniform-rock
+  answers scanned every column and were the bare hills' larger cost.
 - **Edits stay visible everywhere and the far field stays deterministic.** A clip chunk is a
   pure function of the source, the level, the coordinate and the overlay; the overlay is a
   pure function of edited voxels. Both are integer and thread-order independent.
@@ -176,7 +189,8 @@ full-detail hits.
   99.9 % of its cells at levels 1 to 3, so far foliage thickens into opaque blobs; under the
   by-volume reading it keeps 63.7, 55.0 and 51.8 %, near its real density. At a quarter fill
   both keep 11.4 % at level 1 and almost nothing beyond (Plan 0033's Context). Neither is
-  right for every look, which is why both are built and judged on screen.
+  right for every look, which is why both are built and judged on screen. Census: the
+  fills read as computed, to the printed digit.
 - **Coarse rules in one engine.** ADR-0003's LOD-only mips keep the conservative any-solid
   rule; the far field uses the half rule in one of its two readings. A source with no coarse path keeps the
   ring; with the far field on, the application sets the streamer's `r_lod` equal to `r_full`
@@ -189,7 +203,10 @@ full-detail hits.
 - **The half rule loses thin things.** A feature under half a cell thick vanishes at the
   level that holds it: a one-voxel pole is gone beyond about 83 m. At one to two pixels per
   cell that is near the pixel limit, but at the level 1 start it is 2.4 pixels at 1080p and
-  about 3.2 at 1440p, which the owner judges on screen.
+  about 3.2 at 1440p, which the owner judges on screen. Census: the loss depends on where
+  the feature falls in the coarser cells, not on its width alone: of trunks 5 and 7 voxels
+  wide about seven in eight keep a cell at level 2 and one in three at level 3 under the
+  level rule, almost none at level 3 by volume.
 - **The source's coarse cells and the engine's overlay can disagree.** Where an edited chunk
   meets unedited ones in a clip chunk, the overlay's downsample of real voxels sits beside the
   source's approximation; a source whose coarse path is not close to the half rule shows a
@@ -245,7 +262,8 @@ The path ADR-0003's ring takes. A level-`k` clip chunk covers `8^k` world chunks
 (about 2.1e6 voxels, some 30 ms of one worker at the measured rate), 512 at level 3 (1.3e8
 voxels, about 2 s). At 10 m/s the level-1 face alone needs 1185 clip chunks a second, about
 35 worker-seconds a second. Downsampling is the right answer only where full voxels already
-exist, which is what the edit overlay does.
+exist, which is what the edit overlay does. Census: a source that downsamples only the chunks
+its placed shapes reach pays this cost on those chunks (the Decision's clause on sampling).
 
 ### Alternative E: the by-volume half rule as the only rule (built and measured, not the default)
 
