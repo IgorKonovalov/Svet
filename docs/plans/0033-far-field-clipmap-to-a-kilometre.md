@@ -1500,6 +1500,11 @@ is the streamer's); briefs 1b on wait for Plan 0081's merge. Three additions:
    run). Recommended: **keep it as a recorded limit and look at it once in Phase 9**; a
    source-side view of edited chunks is its own design if the owner minds it.
 
+**Answered 2026-11-27 (owner).** Question 1: the recommended option, the sampled envelope is
+the default and the exact reduction stays as an arm; he judges the far forest by eye at
+Phase 9's window. Question 3: the recommended option, the notch is a recorded limit, looked
+at once in Phase 9. Question 2 is not asked again: the box stays until he asks for the look.
+
 ## What Plans 0034 to 0037 may rely on
 
 - A primary hit beyond the near sphere is an ordinary hit record: `t` up to the far limit
