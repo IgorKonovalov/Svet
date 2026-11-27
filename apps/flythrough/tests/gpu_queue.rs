@@ -826,7 +826,12 @@ const THREAD_FRAMES: usize = 20_000;
 /// lockstep and to a one-shot bake, with no lockstep step between the join and the read. On the
 /// way, with the thread running, `bake_queue_mut` is `None`, and a knob set
 /// (`set_bake_digs`) reaches the books only through the next message: joined before a step
-/// reads it, the books hold the old value until that step.
+/// reads it, the books hold the old value until that step. The drain's frames are stepped by
+/// count ([`Q::step_counted`]): each waits for the thread's step of its own message, so the
+/// books a frame reads are the ones that step left. The printed frame count is a reading: the
+/// listing pool and the thread's read-backs join at their own pace, so the frame at which the
+/// books first read empty can move between runs. The claim is the joined store, equal to
+/// lockstep's and to a one-shot bake's at any count.
 #[test]
 #[ignore = "soak"]
 fn the_threaded_queue_drains_to_the_lockstep_store() {
@@ -868,7 +873,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     let mut frames = 0;
     for n in 0..THREAD_FRAMES {
         q.camera.yaw = ((n / 8) % 4) as f32 * std::f32::consts::FRAC_PI_2;
-        q.step();
+        q.step_counted();
         frames = n + 1;
         assert!(
             q.frame.bake_thread_running(),
@@ -1279,6 +1284,46 @@ fn the_edits_frame_holds_the_dig_and_ring_1_lands_in_either_mode() {
             l.ring1
         );
     }
+}
+
+/// Plan 0105 Phase 7b's `digs whole N` on the fly-through's `dig settled: rings 1 and 2` line
+/// ([`flythrough::digs_whole_text`]), from the live queue's stats in lockstep. A column two
+/// chunks high: rock fills the lower chunk whole (no face, so no light block) and the upper
+/// one's bottom 16 voxels, the camera above. Settled, a carve within the upper chunk's slab
+/// (8 voxels clear of the lower chunk) reads `digs whole 0`; a carve down 8 voxels into the
+/// lower chunk reads `digs whole 1` (the lower chunk, which held no block).
+#[test]
+fn the_dig_line_counts_the_chunks_with_no_block_a_dig_reached() {
+    let world = world_of([1, 1, 2], AIR);
+    fill(&world, [0, 0, 0], [64, 64, 64], ROCK);
+    fill(&world, [0, 0, 64], [64, 64, 80], ROCK);
+    let Some(mut q) = rig(world, &Setup::at([32.5, 32.5, 100.5])) else {
+        return;
+    };
+    q.settle();
+    let (low, high) = (ChunkCoord([0, 0, 0]), ChunkCoord([0, 0, 1]));
+    assert!(
+        q.frame.store().block(low).is_none(),
+        "the lower chunk holds no block"
+    );
+    assert!(
+        q.frame.store().block(high).is_some(),
+        "the upper chunk holds its block"
+    );
+    let mut texts = Vec::new();
+    for (lo, hi) in [([24, 24, 72], [40, 40, 80]), ([24, 24, 56], [40, 40, 80])] {
+        let from = q.q().stats();
+        q.edit(&box_op(lo, hi, Mode::Carve));
+        let st = q.step();
+        assert!(
+            !q.q().boxes_waiting(),
+            "lockstep: the edit's step reads its box"
+        );
+        texts.push(flythrough::digs_whole_text(&from, &st));
+        q.settle();
+    }
+    println!("{texts:?}");
+    assert_eq!(texts, ["digs whole 0", "digs whole 1"]);
 }
 
 /// Readings, `#[ignore]`d and run by hand: `cargo nextest run -p flythrough --test gpu_queue

@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0109** (0107 the mirror's slot image packed on the stream workers and 0108 the start-up readings, drafted 2026-11-26 from the review of work off the render thread; 0106 no gate test passes by a clock, approved 2026-11-26, its Phase 1 the fix for main's red CI; 0105 the dig's flash at depth, approved 2026-11-26; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, approved 2026-11-24; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
+**Next free number: 0112** (0111 the stagger in flight on streamed scenes, drafted 2026-11-27 from the owner's tester report, starts after Plan 0107 merges; 0110 the math hot paths, measured then cut, drafted 2026-11-27 after Plan 0091; 0109 a blocked chunk is checked again when its blocker clears, closed 2026-11-27; 0108 the start-up readings, closed 2026-11-27; 0107 the mirror's slot image packed on the stream workers, closed 2026-11-27; 0106 no gate test passes by a clock, closed 2026-11-26; 0093 the README rewrite, closed 2026-11-27; 0105 the dig's flash at depth, closed 2026-11-27; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, closed 2026-11-26; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
 the sky around the camera; 0098 the calm light by default, closed 2026-11-24; 0099 the bake
 step off the main thread, closed 2026-11-26; 0100 a sun fixed in the world, closed 2026-11-25; ADRs are a separate sequence, see `../adrs/README.md` for its next
 free number). Plan 0095, the motion wobble (a calm key light in motion), closed 2026-11-21,
@@ -20,7 +20,17 @@ owed steps"). Plan 0102, the removal of `own` (FSR 2 is the only upscaler), clos
 wobble it was written for still there; its follow-on is Plan 0104. Plan 0099, the bake step off the main thread, closed
 2026-11-26, v0.76.0 (ADR-0083 accepted); the dig's flash at depth it left is Plan 0105's. Plan 0104, the
 wobble anchored to the owner's eye, closed 2026-11-26, v0.77.0, with no remedy (the owner's call);
-what is left under the defaults is in the backlog.
+what is left under the defaults is in the backlog. Plan 0101, the record by rule at every
+opening, closed 2026-11-26, v0.78.0 (ADR-0085 accepted with an Outcome); what it left is in the backlog. Plan 0106, no gate
+test passes by a clock, closed 2026-11-26, v0.79.0 (`scripts/check-test-clocks.mjs` in CI); `RUN_BOUND` and the switch test's tier
+were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible screenshots, closed 2026-11-27, v0.79.1
+(`scripts/shoot-images.mjs` and `scripts/check-images.mjs`; closed on the owner's word without his second look: the backlog's
+"The README's images after the unattended close"). Plan 0105, the dig's flash at depth, closed 2026-11-27, v0.80.0
+(`Lighting::dig_estimate`, `depth` by default, the owner's pick; ADR-0082's Outcome added to; what it left is the backlog's
+"Plan 0105's leftovers" and the two entries beside it). Plan 0109, a blocked chunk is checked again when its blocker clears, closed 2026-11-27, v0.81.0
+(no ADR; the owner kept today's start; what it left is the backlog's "Plan 0109's leftovers" and the three entries beside it). Plan 0108, the start-up readings, closed 2026-11-27, v0.82.0
+(no ADR; `--pre-roll near` by default in a window over a streamed source, the owner's pick; the start-up pipelines on 2 or 4 threads; what it left is the backlog's "Plan 0108's leftovers"). Plan 0107, the mirror's slot image packed on the stream workers, closed 2026-11-27, v0.83.0
+(ADR-0056's Outcome added to: built, byte-identical by test, a setting that stays off, `--mirror-pack workers`, since it cut the sync's p99 by 10 to 15 % against a 20 % bar; `ThreadPlan` hands out the thread counts; what it left is the backlog's "Plan 0107's leftovers", and `alloc` and `light place` are Plan 0111's).
 
 ## Active roster
 
@@ -35,24 +45,51 @@ what is left under the defaults is in the backlog.
 | [0071](0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md) | The consumer's path: a render example as the contract, a renderer tested alone, one name per thing, errors | approved | Cross-cutting, ADR-0057. From the 2026-11-12 review. After 0045, 0069 and 0044's Phase 8. |
 | [0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) | A settings menu and a settings file for the fly-through and the tester | approved | ADR-0058. Apps only. After 0069, 0071 and 0080; amended 2026-11-16 (owner). |
 | [0076](0076-a-key-help-overlay-for-the-fly-through-from-the-key-table.md) | A key help overlay for the fly-through: `F1` (readings move to `Enter`), written from the key tables, modes live, 80 x 45 | superseded | Apps only, no ADR. Folded into 0080 (owner, 2026-11-16). |
-| [0081](0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md) | A surface detail layer: blades, caps and pebbles marched above styled faces, lit as hits, faded by size on screen | approved | M10, ADR-0063 (proposed). Re-read 2026-11-26, 4 questions. After 0107 and 0108. |
+| [0081](0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md) | A surface detail layer: blades, caps and pebbles marched above styled faces, lit as hits, faded by size on screen | approved | M10, ADR-0063 (proposed). Re-read 11-26, questions answered. After 0107 and 0108. |
 | [0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) | Squash and stretch: a scale per axis per part in the pose and the clips, a slime in the library with a bounce | approved | M6, ADR-0064 (proposed). Approved 2026-11-16. After 0063, the clip chore, 0078 and 0079 P1-3. |
 | [0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) | Staged structures: stages from a `.vox`'s layers, a stamp with a write policy and a region, a reveal over ticks, a demolish | approved | M7, ADR-0067. Approved 2026-11-16. After Plan 0083 closes. |
 | [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | M6, ADR-0068, ADR-0069 (proposed). Approved 2026-11-16. After 0063, the chore, 0078 and 0082. |
 | [0089](0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md) | Deterministic simulation testing: seeded scenarios, a shrinker, a simulated channel, a mirror oracle, determinism gates | approved | ADR-0073. After 0087 (owner). Pre-flight 2026-11-19, q7 answered. |
-| [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | Cross-cutting, ADR-0076 (proposed). Before 0081 or not: its question 4. |
+| [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | Cross-cutting, ADR-0076 (proposed). After 0092; does not hold 0081. |
 | [0091](0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md) | The frame profiler: scopes across the threads, a GPU lane, a dump the agent ranks, budget scopes, a HUD ticker | approved | M7, ADR-0077. After 0087 and 0089, before 0090 (owner). |
 | [0092](0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md) | WGSL hot reload in the fly-through: an mtime poll, pipelines rebuilt from disk, the old kept on an error | approved | M7, no ADR. After 0091 in its lane, before 0090 (owner). |
-| [0093](0093-the-readme-rewrite-with-reproducible-screenshots-a-shot-manifest-a-shoot-script-and-an-image-gate.md) | The README rewrite with reproducible screenshots: a shot manifest, a shoot script, an image gate, the owner's picks | approved | M7 docs. Refreshed 11-26. After 0104, beside 0101, 0105; before 0091. |
-| [0101](0101-the-record-by-rule-at-every-opening-an-audit-on-the-real-scenes-first-then-the-three-exclusions-lifted.md) | The record by rule at every opening: an audit first, then the exclusions lifted | approved 11-24 | ADR-0085 (proposed). After 0100 P2 and 0099's close. |
 | [0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) | A pipeline cache for the renderer: the driver's cache through wgpu in an engine envelope, bytes the consumer keeps | draft, parked 11-24 | ADR-0087 (proposed). Parked: the driver's cache already warms a second start (logs/0103.md). |
-| [0105](0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md) | The dig's flash at depth: a held estimate that follows the hole's own light | approved 11-26 | After 0099. P1 reads the blink at depth; the fix is a setting until the window. |
-| [0106](0106-no-gate-test-passes-by-a-clock-the-red-dig-test-stepped-by-count-the-sweep-and-a-gate-script.md) | No gate test passes by a clock: the red dig test, the sweep, a gate script | approved 11-26 | P1 (main's red CI) done; P2-4 approved; P5-6 the soak tier's sweep. |
-| [0107](0107-the-mirrors-slot-image-packed-on-the-stream-workers.md) | The mirror's slot image packed on the stream workers | approved 11-26 | ADR-0056. P1 re-reads the sync and can stop it. Lane after 0101 and 0105 merge. |
-| [0108](0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) | The start-up readings: a shorter pre-roll, the cold pipelines split | approved 11-26 | A chore, no ADR. Beside 0093. P3 before the next tester archive. |
+| [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. After M10 (0033-0037) and 0091 (owner). P2 the owner's clock sweep; keep at >= 5 % on RENOIR. |
+| [0111](0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md) | The stagger in flight on streamed scenes: read quiet, then cut | approved 11-27 | No ADR. After 0107 merges. P1-4 readings, can stop; remedies by amendment. |
 <!-- roster:end -->
 
 ## Sequence
+
+### From 2026-11-27 (owner: "make sequence for all plans that is appropriate")
+
+Every active plan gets a slot. There are four tracks. The look track takes the GPU lock and the
+owner's windows, so it runs one plan at a time. The other three are mostly headless and run as
+one lane beside it. At most two lanes build at once, and a lane owing a quiet reading gets a
+slot with nothing else building. The numbered list from 2026-11-10 below is the history this
+replaces.
+
+1. **Look and performance (serial, M10):** Plan 0111 (in flight) → Plan 0081 (surface detail;
+   its four questions answered 2026-11-26) → Plan 0033's render half → 0034 → 0035 → 0037 → 0036 → Plan 0110
+   (approved 2026-11-27: after M10 and after Plan 0091).
+2. **World briefs beside the look track:** Plan 0033's world brief 3 starts after 0111's quiet
+   runs (Phases 2 and 3) and runs beside 0111's later phases and 0081. Its lane merges main
+   first.
+3. **Tooling (one lane):** Plan 0089 (deterministic simulation testing) → 0091 (frame profiler)
+   → 0092 (WGSL hot reload) → 0090 (pop counter), the owner's order of 2026-11-19. Plan 0090
+   does not hold Plan 0081 (its question 4, answered "no wait" by the owner 2026-11-26). The M10 light plans that land
+   after 0090 pass its ratchet.
+4. **Entities and world (one lane, alternating with tooling when two lanes already build):**
+   Plan 0082 (squash and stretch) → 0085 (variants, a held clip, an entity stamped into the
+   world); Plan 0084 (staged structures) after 0085, or beside it when only one other lane is
+   open.
+5. **The consumer's path, alone:** Plan 0071 renames across the crates, so like Plan 0087 it
+   runs when no other lane is open: in the gap after M10's last plan (0036) closes, before Plan
+   0110. Plan 0073 (the settings menu and file) follows it, beside Plan 0110.
+
+Parked: Plan 0103 (pipeline cache). Small chores (the cave's window `--pre-roll` back to `full`,
+owner 2026-11-27) go between phases on whichever lane is idle.
+
+### From 2026-11-10
 
 The order the active plans run in (owner, 2026-11-10, set at the review of every active plan;
 amended 2026-11-11: Plan 0045 moves ahead of Plan 0058 and the rest of Plan 0044).
@@ -200,7 +237,7 @@ recommended answers except the timing: every phase runs after Plan 0087 (the ren
 behind the fly-through's `profiler` feature, `--profiler-dump` writing a Chrome trace, a text tree
 and `run.json`'s `scopes_top`, `scripts/profile-top.mjs` for agents, `PassTimer`'s passes as a
 `gpu` lane, budget scopes, allocation counting, a HUD ticker with a frozen frame; drafted
-2026-11-19 from the Bonsai second pass and approved the same day, ADR-0077 accepted): the owner placed it
+2026-11-19 from the second pass over another voxel engine's source and approved the same day, ADR-0077 accepted): the owner placed it
 **after Plans 0087 and 0089 and before Plan 0090** (2026-11-19). It touches the fly-through's
 HUD, report and run loop, so it does not run beside a lane that edits them.
 
@@ -215,8 +252,8 @@ that Plans 0090, 0081 and the M10 look plans run on.
 `--camera` on the fly-through, a manifest `docs/images/shots.json` and `scripts/shoot-images.mjs`
 that re-renders every image under the perf lock, `scripts/check-images.mjs` holding 300 KB a
 still, 700 KB a loop and 5 MB for the README in CI, fragment links validated, contact sheets the
-owner picks from, the README after Bonsai's shape with the layout, checks and process moved to
-`docs/development.md`; drafted 2026-11-19 from the Bonsai second pass, section 2, and the owner's
+owner picks from, the README after a reference README's shape with the layout, checks and process moved to
+`docs/development.md`; drafted 2026-11-19 from the second pass over another voxel engine's source, section 2, and the owner's
 "more screenshots through the doc"; approved the same day, all recommended): **after Plan 0087 merges**
 (0087 rewrites the README, every doc and the script names), **beside Plan 0089** (only `ci.yml`
 in common) and **before Plan 0091** (which edits the HUD and `run/frame.rs` that its Phase 1
@@ -289,7 +326,7 @@ the way!". The render thread's bake share reads 0.76 to 0.80 ms p50 on the RTX a
 while the view bakes 8.3 ms against 21.9. Missed and disclosed: the RTX feeds 0.58 to 0.61 of
 its drain slice against 0.85 and its forest's view is final at 17.9 and 19.0 s against 10 (the
 backlog's "The bake thread's feed on the RTX"). The dig's flash at depth he named after the
-window is the same with the thread off and is Plan 0105's (drafted 2026-11-26).
+window is the same with the thread off and was Plan 0105's (closed 2026-11-27, v0.80.0).
 
 **Plans 0107 and 0108** (drafted and approved 2026-11-26, start after the lanes then open finish; from
 [the review of 2026-11-26](../reviews/2026-11-26-work-off-the-render-thread.md), the owner's
@@ -299,7 +336,8 @@ Plans 0101 and 0105; its lane starts after both merge (`bake/faces.rs`), before 
 0091. **Plan 0108** is a chore of start-up readings: a `--pre-roll` setting read headless and
 then by the owner's eye, beside Plan 0093 (textual overlaps only), and the cold pipelines on
 several threads before the next tester archive; it does not run at the same time as Plan 0103
-(parked; the same pipeline builders).
+(parked; the same pipeline builders). Plan 0108 closed 2026-11-27, v0.82.0. Plan 0107 closed
+2026-11-27, v0.83.0, with `inline` still the default (its Phase 5's no-gain stop).
 
 **Plan 0100** (closed 2026-11-25, v0.75.0, ADR-0084 accepted, superseding two clauses of
 ADR-0079: no default changed but the bake's key ray at its cap; `key cover`, `key at` and `key
@@ -337,6 +375,13 @@ their figures for wall time and frame cost are estimates until a phase measures 
 <!-- roster:begin cap=320 -->
 | Plan | Title | Closed |
 |------|-------|--------|
+| [0107](done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md) | The mirror's slot image packed on the stream workers: built, byte-identical, a setting that stays off (`--mirror-pack`); the thread counts in one place | 2026-11-27, v0.83.0 |
+| [0108](done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) | The start-up readings: `--pre-roll near` in a window over a streamed source, the cold pipelines on 2 or 4 threads | 2026-11-27, v0.82.0 |
+| [0109](done/0109-a-blocked-chunk-is-checked-again-when-its-blocker-clears-the-start-on-a-streamed-world.md) | A blocked chunk is checked again when its blocker clears: the streamed start waits 5 to 10 steps, not 32 to 97 | 2026-11-27, v0.81.0 |
+| [0105](done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md) | The dig's flash at depth: a held estimate that follows the hole's own light, `depth` by default | 2026-11-27, v0.80.0 |
+| [0093](done/0093-the-readme-rewrite-with-reproducible-screenshots-a-shot-manifest-a-shoot-script-and-an-image-gate.md) | The README rewrite: a shot manifest, a shoot script, an image gate, two checked examples | 2026-11-27, v0.79.1 |
+| [0106](done/0106-no-gate-test-passes-by-a-clock-the-red-dig-test-stepped-by-count-the-sweep-and-a-gate-script.md) | No gate test passes by a clock: the sweep of both tiers, the tests stepped by count, a gate script in CI | 2026-11-26, v0.79.0 |
+| [0101](done/0101-the-record-by-rule-at-every-opening-an-audit-on-the-real-scenes-first-then-the-three-exclusions-lifted.md) | The record by rule at every opening (ADR-0085): audited at 0 blocks differing, then the three exclusions lifted | 2026-11-26, v0.78.0 |
 | [0104](done/0104-the-wobble-anchored-to-the-owners-eye-clips-he-ranks-a-measure-that-ranks-them-then-the-remedy.md) | The wobble anchored on clips the owner ranked; closed with no remedy; Plan 0100's unpicked settings removed, `key cover ray` kept, off | 2026-11-26, v0.77.0 |
 | [0099](done/0099-the-bake-step-off-the-main-thread-a-bake-thread-write-lists-and-the-in-view-drain.md) | The bake step off the main thread: a bake thread, write lists, lockstep as a setting; the feed and the RTX forest's in-view line missed, disclosed; ADR-0083 accepted | 2026-11-26, v0.76.0 |
 | [0100](done/0100-a-sun-fixed-in-the-world-the-key-shadow-a-face-at-a-time-the-coarse-tier-held-still-and-sun-under-cover.md) | A sun fixed in the world: closed on the bake's key ray at its cap and three settings, off; no default changed; the wobble stays, to a follow-on plan; ADR-0084 accepted | 2026-11-25, v0.75.0 |

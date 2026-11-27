@@ -14,6 +14,7 @@ use crate::app::{Flythrough, Pending, diag, ms_since};
 use crate::cli::{Args, SOURCES, next_source, parse_args_from};
 use crate::outdoor::{GRASS, SOIL};
 use crate::setup::{Gfx, build_world, load_logic, start_camera};
+use crate::streaming::Stream;
 use svet_app::Gpu;
 use svet_render::{LoadingScreen, LoadingView, wgpu};
 use svet_world::{BRICK_VOXELS, ChunkCoord, VoxelCoord, World};
@@ -40,12 +41,14 @@ pub(crate) fn argv_for(argv: &[String], mode: crate::cli::RunMode) -> Vec<String
 /// The arguments of the first source after `args.mode` (in `--source`'s order) whose flags
 /// parse beside the run's others; a source that refuses one prints why and the next is
 /// tried. `--frames` and `--switch-at` count on from `frames_run`, the frames the run drew.
+/// `--eye` is the first source's pose, so the next source starts at its own.
 pub(crate) fn switched_args(args: &Args, frames_run: u32) -> Option<Args> {
     let mut mode = args.mode;
     for _ in 0..SOURCES.len() - 1 {
         mode = next_source(mode);
         match parse_args_from(argv_for(&args.argv, mode)) {
             Ok(mut a) => {
+                a.eye = None;
                 a.frames = args.frames.map(|n| n.saturating_sub(frames_run));
                 a.spawn_hash |= !args.switch_at.is_empty();
                 a.switch_at = args
@@ -54,6 +57,7 @@ pub(crate) fn switched_args(args: &Args, frames_run: u32) -> Option<Args> {
                     .filter(|&&f| f > frames_run)
                     .map(|f| f - frames_run)
                     .collect();
+                a.still.at = count_on(&args.still.at, frames_run);
                 return Some(a);
             }
             Err(e) => println!(
@@ -63,6 +67,14 @@ pub(crate) fn switched_args(args: &Args, frames_run: u32) -> Option<Args> {
         }
     }
     None
+}
+
+/// `--still-at`'s frames still to come after `frames_run`, counted from the next run's first.
+fn count_on(at: &[u32], frames_run: u32) -> Vec<u32> {
+    at.iter()
+        .filter(|&&f| f >= frames_run)
+        .map(|f| f - frames_run)
+        .collect()
 }
 
 /// The flags of `argv` with `--trees` dropped and `--trees NAME` of `trees` appended.
@@ -94,6 +106,7 @@ pub(crate) fn retreed_args(args: &Args, frames_run: u32) -> Option<Args> {
                 .filter(|&&f| f > frames_run)
                 .map(|f| f - frames_run)
                 .collect();
+            a.still.at = count_on(&args.still.at, frames_run);
             Some(a)
         }
         Err(e) => {
@@ -114,6 +127,32 @@ fn spawn_block(spawn: VoxelCoord) -> Vec<ChunkCoord> {
         })
         .map(|d| ChunkCoord([c[0] + d[0], c[1] + d[1], c[2] + d[2]]))
         .collect()
+}
+
+/// After the run's last frame, blocks in `Streamer::wait_idle` until no stream job is queued
+/// or running, so the chunks around the spawn that the residency asked for are in the world
+/// whatever the workers' pace; logs `diag: spawn hash: waited <ms> ms for the stream, <n>
+/// chunks arrived (<f> full)`. The events' errors are printed as a frame prints them; the rest
+/// are dropped: no frame follows, and the mirror, the bake queue and the streamer they would
+/// feed are torn down next, while the chunks themselves are already in the world's store.
+pub(crate) fn wait_for_stream(stream: Option<&mut Stream>, world: &World) {
+    let t = crate::now();
+    let ev = stream.map(|s| s.streamer.wait_idle(world));
+    let ms = ms_since(t);
+    let (n, full) = ev.as_ref().map_or((0, 0), |ev| {
+        let full = ev
+            .loaded
+            .iter()
+            .filter(|(_, tier)| *tier == svet_world::Tier::Full)
+            .count();
+        (ev.loaded.len(), full)
+    });
+    for e in ev.iter().flat_map(|ev| &ev.errors) {
+        eprintln!("stream: {e:?}");
+    }
+    diag(format_args!(
+        "spawn hash: waited {ms:.1} ms for the stream, {n} chunks arrived ({full} full)"
+    ));
 }
 
 /// `spawn hash 0x... over 125 chunks around chunk [..], 0 voxels of ids 5 and 6`: the voxel
@@ -362,6 +401,24 @@ mod tests {
         );
         let on = switched_args(&a, 250).expect("parses");
         assert_eq!((on.frames, on.switch_at.as_slice()), (Some(350), &[][..]));
+    }
+
+    /// `--spawn-hash` on the command line sets the stream's wait before the hash, and the
+    /// switched run keeps it (its flags are parsed again from the kept argv); `--switch-at`
+    /// alone prints the hash at the switched run's end and sets no wait, before or after the
+    /// switch.
+    #[test]
+    fn the_spawn_hash_waits_for_the_stream_only_under_its_flag() {
+        let flags = ["--headless", "--frames", "60", "--switch-at", "20"];
+        let given =
+            parse_args_from(argv(&[&flags[..], &["--spawn-hash"]].concat())).expect("parses");
+        assert!(given.spawn_hash && given.spawn_hash_wait);
+        let next = switched_args(&given, 21).expect("the next source parses");
+        assert!(next.spawn_hash && next.spawn_hash_wait);
+        let implied = parse_args_from(argv(&flags)).expect("parses");
+        assert!(!implied.spawn_hash && !implied.spawn_hash_wait);
+        let next = switched_args(&implied, 21).expect("the next source parses");
+        assert!(next.spawn_hash && !next.spawn_hash_wait);
     }
 
     /// A source that refuses the run's flags is passed over: the castle stands only in the

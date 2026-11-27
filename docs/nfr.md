@@ -156,8 +156,8 @@ takes it.
 | The whole residency empty: RTX at most 60 s, RENOIR at most 180 s | forest 49.1 s, hills 37.1 s | hills 152.5 s; forest not empty 220 s after the first world frame | **RENOIR forest missed**: once in view lands the slice is the 1.0 ms line, about 18 chunks a second there; Plan 0099 carries and re-reads the line |
 | The queue's step, regime B: p50 at most 1.0 ms, p99 at most 4.0 | forest 15.48 / 27.89, hills 12.86 / 25.85 | forest 1.04 / 9.55, hills 1.22 / 8.51 | **missed on both**: no longer the queue's depth (drained p50 0.076 ms on the RTX) but per job opened (`list`, `collect`, `submit`, `fades`, `summaries`) on the render thread; Plan 0099 |
 | The live bake's slice: the drain value while in view waits, 1.0 ms after; the Floor frame within 16.6 ms while draining | wall p50 26 ms (forest) and 30 (hills) while draining, 9 and 8 after | 46 and 37 while draining, 36 and 27 after | **the RTX's frame missed while draining**, CPU-bound by the step (above); Plan 0099. The submits draw 0.98 to 1.01 of the drain slice on both |
-| `update + poll + sync` p99 at most 16.6 ms (tester cave bench, RTX host) | 14.82 ms | not read | met |
-| `alloc` p99 at most 3.0 ms (the same bench) | 6.42 ms | not read | **missed**: the per-brick path as a whole (Plan 0096 Phase 7's profile); the backlog's "Slot words packed on the workers" |
+| `update + poll + sync` p99 at most 16.6 ms (tester cave bench, RTX host) | 14.82 ms; Plan 0107 (2026-11-27, the bake thread on, quiet): 15.91 / 16.32 under the default `inline`, 13.90 / 14.30 under `--mirror-pack workers` | not read against the line (cave at 720p Portable, Plan 0107: 16.08 inline, 13.86 workers) | met, with 0.3 to 0.7 ms of room under the default |
+| `alloc` p99 at most 3.0 ms (the same bench) | 6.42 ms | not read | **missed**: the per-brick path as a whole (Plan 0096 Phase 7's profile). **Plan 0107 (2026-11-27):** 7.34 / 7.72 ms `inline`, 7.01 / 7.14 under `--mirror-pack workers` (RENOIR 7.46 / 7.06): the slot image moved `size` and `note`, not `alloc`, and stays a setting, off (ADR-0056's Outcome); Plan 0111 reads `alloc` next |
 | `light place` p99 under 2 ms in a glide that evicts | met where nothing evicts: the cave bench 1.03 ms (p99, quiet, 2026-11-23); missed in an evicting glide: the window's 2.16 / 6.19 ms p50 / p99 at the default buffer, 6.84 / 8.84 on the 1/16 stress rig (loaded, indicative) | not read | **missed** in an evicting glide: the eviction scan's retries are gone (Phase 7b); the rest is the wanted set's collection and sort; taken by the backlog's "Plan 0096's leftovers" (the slot words on the workers plan) |
 | Lighting 4.0 ms: the Portable light pass on the hills at noon (RENOIR) | - | disc 2.42 ms; under the default approach penumbra 4.81 | **met on the disc base**; under approach (a setting since Plan 0098; the default on every profile is the disc setting, ADR-0082's Outcome), missed. **Plan 0098 (2026-11-23):** under the calm defaults the unshown key ray is not cast, and the RENOIR's light pass at Floor 1080p reads 1.61 to 2.07 ms (`docs/nfr/02-frame-budget.md`) |
 | The same in the forest at 15:00 (a reading held against the line) | approach 2.98 ms, disc 1.09 | approach 17.38 ms, disc 5.13 | **RENOIR missed** under either penumbra; no lever Plan 0096 holds reaches it (its "What this plan does NOT do") |
@@ -203,6 +203,27 @@ jobs opened before the in-view landing the rule would have answered 11.4 % in th
 the samples, so the causes in the standing column are the larger part and this is the rest.
 Applying the rule there is the backlog's "The record by rule at every opening".
 
+**The rule at every opening** (Plan 0101 Phase 3, ADR-0085; 2026-11-26, release at `85bf694d`,
+headless, lockstep, the forest and the hills as above, one run a scene, quiet at the start;
+beside the same tree without it, Phase 1 at `67062697`). The zero records by the rule: RTX
+forest 3 589 (261 before), hills 3 702 (320); RENOIR forest 1 019 (14), hills 1 066 (6); the jobs
+opened 7 989 (12 183), 8 425 (11 351), 3 736 (4 451), 4 129 (5 218). The audit at the tip
+(`--queue-rule-audit`) differs on 0 blocks in every case on all four runs. In view landed: the
+RENOIR forest 14.1 s (17.3), hills 10.2 (13.7); the RTX's 13.5 (35.6) and 11.0 (20.2), and every
+residency, are inside the run-to-run spread of the same behaviour (not separable). The queue's
+step, regime B, RTX forest p50 / p99 13.008 / 33.734 ms (14.347 / 28.525). The lines above keep
+their standing. Every row: [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).
+**Read again at the plan's fix pass and close** (release `2c1b860f` and `fca23ca9`, RTX forest,
+still camera, three runs a mode, quiet at the start but one): lockstep in view 37.9, 32.0 and
+30.0 s, residency 46.0, 39.8 and 38.2 s, step p50 13.356 to 15.148 ms and p99 35.877 to 40.431;
+with the bake thread on in view 14.7, 15.2 and 6.2 s, residency 22.9, 24.7 and 22.7 s. **The
+RTX's 13.5 s above is not a gain of the rule:** every run whose pre-roll ran 378 steps or more
+landed its view in 12.0 to 13.5 s (6.2 with the thread) and every run of 285 to 315 steps in 30.0
+to 37.9 s (14.7 to 19.7), on the base and at the tip alike; like against like the rule is not
+separable in lockstep and reads about 4.5 s sooner with the thread on, two runs a side
+(indicative). The zeroed chunks' blocks are equal chunk by chunk across the six runs (3 589
+chunks). The RENOIR and the hills were not read again.
+
 Every reading against this budget, with its machine, scene and commit, is in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md); new readings go there.
 
@@ -229,6 +250,17 @@ Floor residency (48 686 472 B on the hills) and 22 938 088 B over 7 153 at Porta
 (21 332 456), about 3.0 KB a full chunk held, about 1.2 % of the 4 GB line (the queue line of
 the release at `91003891`'s tree, Ryzen 9 5900HS, 2026-11-23). A reading; it has no line of
 its own.
+
+The mirror's slot images (ADR-0056, Plan 0107) are CPU memory held between a stream worker and
+the sync that takes them, only under `--mirror-pack workers` (off by default: then none is
+made). The hook makes no image past `DEFAULT_IMAGE_CAP_BYTES`, 64 MiB, asserted by
+`the_hook_makes_no_image_past_the_cap`. Read at Plan 0107 Phase 5 (release at `103e6715`,
+Ryzen 9 5900HS, 2026-11-27): the peak reaches the cap in the cave bench (67 108 288 to
+67 108 736 B of 67 108 864, with 1.9 to 3.3 % of the chunks refused and packed inline) and
+16 to 38 MiB in the forest and on the eight-CPU stand-in (none refused); every run ends at 0.
+The process peak RSS did not follow the arm beyond the runs' spread but once (the stand-in's
+fresh forest, 1342 against 1167 MB, one run an arm, not attributed). The mirror's VRAM is
+equal under either packing, asserted by `gpu_mirror_image`.
 
 Every reading against this budget, with its machine, scene and commit, is in
 [`docs/nfr/03-memory.md`](nfr/03-memory.md); new readings go there.
@@ -262,6 +294,13 @@ Every reading against these budgets, with its machine and commit, is in
     RENOIR drained B). **Disclosed:** a dig that finds every table row with rounds in flight
     lands ring 1 one round trip later (3 of 12 RTX waiting B digs, 133 to 144 ms against 78 to
     118); how often at the window's pace is not read.
+  - *The held estimate at depth* (Plan 0105, closed 2026-11-27; a reading, no line; RTX 3080
+    Laptop, every figure loaded): the held estimate 0.25 to 0.74 ms a dig, the D+0 step 2.3 to
+    2.9 ms (`down`) and 4.3 ms at a dig into a chunk with no block; a 1 m dig starts 4.53 to
+    4.56 levels under its settled look, accepted by the owner's eye. **Not read again: the
+    edit's wait against the line above**, and the closing binary's dig frame waits 0 to 10 ms
+    longer than the day before's on loaded runs, cause not split (the backlog, "Plan 0105's
+    leftovers").
   - *A dig's frame and the light at the dig* (a reading, no line; the fly-through's
     `dig settled:` rows, RTX forest): the longest frame from a dig while the queue is deep
     about 44 ms with the thread on and 45 off (the frames around it 8.4 against 21.9), about
@@ -495,6 +534,16 @@ Every reading against these budgets, with its machine and commit, is in
 ## 7. Startup and build
 
 - Time to first frame in `apps/flythrough` under 3 s on the dev reference (proposal).
+  **Reading (Plan 0108 Phase 4, 2026-11-27, the window's default pre-roll by source and the
+  pipelines on 4 threads, release, loaded; the table, the in-view wait after the first frame and
+  the cold starts in [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27)):**
+  warm, headless, the window's arm: forest (`near`) 1246 ms RTX 3080 Laptop and 1417 ms RENOIR,
+  the in view lit 6.6 and 10.1 s after it (against `full`: 6336 and 6566 ms, then 4.9 and
+  6.7 s); cave (`near`) 4479 and 4461 ms, in view lit 14.5 s after it on the RTX (`full`: 8749
+  ms, 10.3 s), not by 23 s on the RENOIR in either arm. In a window, the owner's sitting: forest
+  `near` 1882 ms, `full` 8980 ms (RTX). Cold, `full`, 4 threads: 37.3 s RTX, 12.4 s RENOIR
+  (58.8 and 16.9 s on 1). The 3 s stays a proposal: met by the forest's and the hall's warm
+  default on the RTX, missed by the cave, the RENOIR's hall and every cold start.
   **Reading (Plan 0001, 112cfa0, level-size bounded cave seed 1, 3200 chunks, RTX 3080 Laptop
   GPU, Ryzen 9 5900HS, Hyprland):** 2226 to 2301 ms cold (dGPU suspended before launch),
   1063 to 1187 ms warm; device creation dominates cold start (1838 to 1903 ms), the mirror
@@ -639,6 +688,11 @@ Every reading against these budgets, with its machine and commit, is in
   **Reading (Plan 0100 Phase 9, 2026-11-25, the lane's tip `c5316ca7`, dev reference on lavapipe, exclusive perf lock, 16G cap, the gate's binaries built before the lock, two lanes open; the dev's run, not repeated at the close by the owner's rule):** 1385 tests, all passed, 239 skipped, **1419.6 s at load 29.9 at the lock and 7.3 at the end: loaded, indicative, over the 19 min line and not a reading against it.** Thirteen slow; the tests over 10 s are none of the plan's (the largest 10.0 to 10.3 s). The plan adds four tests to the gate, one on the GPU (`gpu_sun`'s `the_approach_penumbra_under_the_column_scores_the_cover_ray_alone`, 8.8 s in that run). A quiet re-read is owed (`docs/backlog.md`, "Plan 0100's leftovers").
   **Reading (Plan 0099 Phase 6c, 2026-11-26, the merged tree `fed59ead` (main `c87bf7a6` in it; only documents changed after it), dev reference on lavapipe, 16G cap, the binaries archived before the locks, two lanes open; the dev's run in four parts, not repeated at the close by the owner's rule):** 1417 tests, all passed: the CPU part outside the lock 1081 (nextest 23.1 s) and three holds of the exclusive perf lock for the `gpu_*` binaries, 108, 100 and 128 tests (264.9, 303.7 and 408.3 s), **the nextest walls summed 1000.0 s, under the 19 min line; 1232 s with the CPU part's build and the three extractions. Loaded at every hold (2.1 to 15.9), and a sum of parts is not the one-run wall the line names: indicative.** `node scripts/test-times.mjs` names 49 tests over the 10 s line across the three holds at that load (10, 16 and 23), none of them a test the plan added. The plan's two soak-marked tests ran once by name (13.0 and 47.9 s).
   **Reading (Plan 0104 Phase 6c, 2026-11-26, the merged tree `7cd1f816` (main `1bfa3e5b`, v0.76.0, in it; only documents changed after it), dev reference on lavapipe, 16G cap, 8 build jobs, the binaries archived before the locks, two lanes open with another lane building; the dev's run in four parts, not repeated at the close by the owner's rule):** 1439 tests, all passed: the CPU part outside the lock 1103 (nextest 30.4 s) and three holds of the exclusive perf lock for the `gpu_*` binaries, 108, 100 and 128 tests (457.1, 289.3 and 396.4 s), **the nextest walls summed 1173.2 s, 1314 s with the three extractions: over the 19 min line by 33 s and 174 s, loaded at every hold (10.2 to 11.7 in the first, then 10.8 falling to 2.8), so indicative and not a reading against the line; the line does not move.** Plan 0099's same three holds read 264.9, 303.7 and 408.3 s on the tree before this plan's: the difference is the first hold (`gpu_shutdown`'s two process tests at 107.7 and 93.8 s beside another lane's build), and this plan adds no test to the gate's GPU part. The tests over the 10 s line in these logs are none of the plan's. The plan's sole test (`every_settings_row_changes_the_image_or_is_listed_inert`) 15.9 s; its two soak tests by name, `gpu_wobble`'s forest test 391.0 s against its 600 s bar and the other 91.7 s, loaded (`docs/nfr/07-startup-and-build.md` holds their quiet pins). A quiet re-read of the gate tier stays owed (`docs/backlog.md`, "Plan 0100's leftovers").
+  **Reading (Plan 0106 close review, 2026-11-26, the lane's tip with main `830fc08c` (v0.78.0) merged, `40fbb9fa`; only documents changed after it; dev reference on lavapipe, exclusive perf lock, 6G cap, 2 test threads, the binaries built before the lock, other lanes working):** 1452 tests, all passed, 246 skipped, one run: nextest **958.9 s, under the 19 min line; load 6.60 at the lock and 3.91 at the end, so loaded and indicative.** Serial time 31.9 min; 35 tests over 10 s in this loaded two-at-a-time run (7.4 min). The plan's own: `a_source_switch_shows_the_loading_frames_before_the_new_world` 35.9 s (it read 17 to 18 s until the Plan 0099 merge: the switched pre-roll's 30-step recheck, Plan 0106 Rulings 3 to 5; it stays in the gate unmarked until Plan 0109 Phase 6 reads it on that plan's tree) and `a_sliced_pre_roll_bakes_what_an_unsliced_one_bakes` 14.8 s (14.0 and 14.1 s in `docs/nfr/07-startup-and-build.md`; now run with `--pre-roll-stepped` in both arms). The plan removes sleeps and adds blocking waits.
+  **Reading (Plan 0093 close review, 2026-11-27, the lane's tip `35772be5` with main `cbedce57` (v0.79.0) merged; only documents and the version changed after it; dev reference on lavapipe, exclusive perf lock with no wait, 6G cap, the binaries built before the lock, other lanes working):** 1464 tests, all passed, 247 skipped, one run: nextest **1038.7 s, under the 19 min line; load 30.67 at the lock (78 in its first two minutes) and 5.21 at the end, so loaded and indicative.** The dev's run of the same tree read 1127.2 s at a load of 5.8 to 8.1. 64 tests over 10 s in this loaded run, most of them within half a second of the line. The plan's own: `the_example_draws_a_frame_of_more_than_one_colour` 8.1 s, `still_at_writes_a_png_of_the_listed_frame` 8.8 s; its `settled_start_waits_for_full_residency_and_an_idle_queue` (148 s) is soak-marked.
+  **Reading (Plan 0105 close review, 2026-11-27, the lane's tip `89f04227` with main `5b2e4d5c` (v0.79.1) merged; only documents and the version changed after it; dev reference on lavapipe, exclusive perf lock after a 4-minute wait for another lane's, 6G cap, 4 build jobs, the binaries built inside the hold, other lanes building):** 1476 tests, all passed, 252 skipped, one run: nextest **1090.8 s, under the 19 min line; load 11.0 at the lock, about 20 at its highest and 8.5 at the end, so loaded and indicative.** The dev's run before main was merged (`a565ea0a`, 1464 tests) read 1051.6 s at a load of 6.3 to 5.2. 70 tests over 10 s in this loaded run. The plan's own gate tests: the queue's CPU tests of a whole dig 0.15 to 0.32 s, `the_dig_line_counts_the_chunks_with_no_block_a_dig_reached` 3.9 s; its `a_dig_at_depth_holds_no_light_over_its_landing` (10.5 s loaded) is soak-marked.
+  **Reading (Plan 0109 close review, 2026-11-27, the stack's tip `c879115c` (Plans 0109 and 0108 on one branch) with main `cc55ea22` (v0.80.0) merged; only documents and the version changed after it; dev reference on lavapipe, exclusive perf lock with no wait, 16G cap, 12 build jobs, the binaries built before the lock, other lanes building):** 1491 tests, all passed, 252 skipped, one run for both plans: nextest **1310.7 s, over the 19 min line by 171 s; load 25.9 at the lock (the run's own build had just ended), 18.0 midway and 7.9 at the end, so loaded and indicative, not a reading against the line.** Serial time 49.7 min; 97 tests over 10 s in this loaded run (70 in the Plan 0105 run an hour before), one over 30 s (`the_belt_and_the_chooser_over_the_carved_view`, 31.6 s). Plan 0109's own: its eight CPU tests of the queue 0.02 to 0.16 s, `a_source_switch_shows_the_loading_frames_before_the_new_world` 16.6 s (12.8 s alone, `docs/nfr/07-startup-and-build.md`; 35.9 s before the plan), `an_opening_without_a_mirror_event_rebuilds_nothing` 5.5 s, the three `gpu_shutdown` children 0.2 to 3.0 s on the default adapter.
+  **Reading (Plan 0107 close review, 2026-11-27, the lane's tip `c3f71262` (main `81f38aa5`, v0.82.0, in it; only documents and the version changed after it), dev reference on lavapipe, exclusive perf lock, 16G cap, 12 build jobs, the guests and the gate's binaries built before the lock, the only lane building):** 1506 run, 1506 passed, 252 skipped, **923.5 s, under the 19 min line**; load1 3.41 at ask and at hold, 3.64 at the end: quiet. The dev's tip run on `3608a1b7` read 911 s (1505 of 1506, the HUD golden since re-blessed).
   **Reading (CI after Plan 0072, 2026-11-13, GitHub-hosted runners):** run 43377881019 on 9c256bb (cold cache, the profile change): Linux 26 min 29 s, Windows 33 min 9 s; gate on Linux 844 passed, 78 skipped, 437.6 s. Run 43395622401 on 393ed45 (warm): **Linux 15 min 6 s, Windows 18 min 47 s**, over Plan 0072's under-10 and under-15 min proposals. **Accepted by the owner 2026-11-13 ("record this time as accepted, let it be")**: these walls are the CI line; no further cut is owed.
   **Reading (CI run 41332396750 on 929d1b3, 2026-11-01, the Linux arm, lavapipe, 745 tests,
   the `ci` profile before the re-cut):** 5386 s wall for the test step, 354 min of serial

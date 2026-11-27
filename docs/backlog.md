@@ -17,19 +17,145 @@ Rules:
 
 ## Next up
 
-### The record by rule at every opening, and the bake's key ray at its cap (2026-11-23)
+### The v0.79.1 tester archive on the owner's box: stagger in flight, no frame rate shown, a build-machine asset path (owner, 2026-11-27)
 
-From [Plan 0096](plans/done/0096-the-bake-queues-drain-tiers-a-drain-slice-the-step-and-the-slow-adapters-light-pass.md) Phase 10 (its section "Phase 10 after its reading"; readings in `docs/plans/logs/0096.md`, "Phase 10a"). A small plan of its own, to run ahead of Plan 0099's Phase 1 (ruled at Plan 0096's close, 2026-11-23, v0.71.0). **Drafted 2026-11-24 as [Plan 0101](plans/0101-the-record-by-rule-at-every-opening-an-audit-on-the-real-scenes-first-then-the-three-exclusions-lifted.md) with [ADR-0085](adrs/0085-the-zero-record-is-ruled-on-the-mirror-as-it-stands-exact-by-the-re-list-not-by-the-columns-finality.md) (proposed); awaits the owner's go.** The draft carries the rule alone (the key ray is Plan 0100's Phase 2), puts the audit on the real scenes ahead of any behaviour change, and recommends running after Plan 0099 closes instead of ahead of its Phase 1 (its question 1); this entry leaves when the owner answers.
+The owner ran the released Linux archive (`svet-tester-0.79.1-linux-x86_64`, commit `1572f61f`, RTX 3080 Laptop, 2560x1440 output, FSR 2 at 1.5, floor profile, the four benchmark paths) and said: "there is quite a bit of a stagger when we were flying, and fps is unknown and hided". The report folder is kept outside the repo, in the main checkout's `live/owner-notes/2026-11-27-tester-0.79.1/`. **The box was loaded** (five to six lanes building, load1 about 15 to 45 at 13:48 to 13:51 local), so no figure here is a quiet reading.
 
-- **The reading:** ADR-0080 rule 1's zero record is applied only to a first bake with a full reach under final columns, so it answered 266, 241, 3 and 6 chunks on the four runs; of the jobs opened before the in-view landing it would have answered 11.4 % (RTX forest), 20.0 % (RTX hills), 12.0 % (RENOIR forest) and 10.1 % (RENOIR hills), and 5.1, 8.9, 5.1 and 6.5 % of the samples, mostly chunks with a partial reach. The win is bounded by those shares: about 1.4 s of the RENOIR forest's 27.3 and under 4 s of the RTX's 36.5 (arithmetic).
-- **First, the bake's key ray:** a key ray that reaches the job's radius without rock counts lit (`bake.wgsl`), so a floor under a closed cave taller than the radius would bake sunlit where the column clause says no sky. **Confirmed** by Plan 0096 Phase 10c (`7b24002f`, lavapipe: the job's record reads key 255 on 64 of 64 floor faces under a closed roof, the rule's 0). The fix is the column clause at the key ray's cap; it changes record bytes and what ADR-0079's bake writes, and ADR-0079 is accepted, so **it takes an ADR superseding that clause, drafted with this plan**. An image question: the owner's word on its place is owed (this plan's first phase, recommended, or a fix pass on Plan 0098). **2026-11-23:** [Plan 0100](plans/done/0100-a-sun-fixed-in-the-world-the-key-shadow-a-face-at-a-time-the-coarse-tier-held-still-and-sun-under-cover.md) (draft) proposes to take the key ray's fix as its Phase 2 under ADR-0084, which supersedes that clause; this small plan then keeps the rule at every opening alone and starts from that commit. **Answered 2026-11-24 (owner, Plan 0100's question 1):** the fix goes to Plan 0100 as its Phase 2.
-- **Then the rule at every opening:** Plan 0096's Phase 10b as written, cases (1), (2) and (3), with fact (i) restated (every change of a top is a mirror change the re-list reads; a full chunk arriving over its LOD can lower a top) and the audit on the real scenes (every ruled chunk also baked and compared, 0 differ). ADR-0080's rule 1 sentence on the column map's finality is superseded there.
+- **What the reports say:** the GPU is steady in every run (GPU p50 8.9 to 13.2 ms, p99 14.7 to 24.6 ms). The stagger is the CPU side on the three streamed scenes: wall p95 / p99 / max 53 / 116 / 202 ms in the cave, 48 / 118 / 501 ms at the castle, 29 / 56 / 242 ms outdoors, with 90 to 132 frames over 33 ms and 17 to 22 over 100 ms a run. The showcase, which streams nothing, reads p99 21.7 ms and 2 frames over 33 ms on the same loaded box. The streamed runs' mirror sync on the render thread reads p99 18 to 62 ms and max 103 to 156 ms (its `alloc` up to 91 ms, `copy` up to 82 ms, `light` up to 38 ms). Unread: how much is the box's load and how much the sync; a quiet re-run of the same archive separates them. Plan 0107 (the mirror's slot image packed on the stream workers) takes part of the sync off the render thread; its Phase 1 should read this report's `streaming` block first. **The stagger half is taken (2026-11-27) by [Plan 0111](plans/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md)** (a draft, awaits the owner's approval): after Plan 0107 merges, the four paths read quiet and loaded with every frame over 33 ms attributed to a stage, then the remedies by an architect's amendment, then the owner flies them. The two halves below are a separate chore, already started.
+- **Done 2026-11-27 (8cee44d3): no frame rate on screen.** Under `--tester` the banner carries one frame row under the path's rows (`fps 59.9  frame 16.7 ms p99 18.2`, the 240-frame window's fps, median and p99); the stats HUD stays hidden (ADR-0054). The overlay pass already drew the banner every frame; the full stats HUD's pass reads 0.10 ms GPU (RTX 3080 Laptop, headless, load1 10, loaded). The launcher shows no per-run figures beyond its exit row.
+- **Done 2026-11-27 (d68c5a8a): a build-machine path in the release binary.** A run reads `assets/` beside its executable when that folder exists, else the source tree's (`apps/flythrough/src/assets.rs`); the archive ships `assets/` (about 200 KB, 65 KB compressed), `scripts/package-tester.test.mjs` checks a packed archive's list, and the release workflow lists the unpacked archive's entities with the checkout's assets moved away. Unread until the next release run: that workflow step on the runners.
+
+### The forest dig at depth is checked by name on the RTX alone (2026-11-27)
+
+From [Plan 0105](plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md), "Amended 2026-11-27 (architect, after Phase 7c's stop)". The forest's bars at depth (`down` and `side`, 1 to 7 m, `gpu_outdoor`'s `dig_depth::reading`) could not become a soak test: on lavapipe the rig's start alone (the floor's 1080p frame, the queue drained) took 25.5 minutes on a debug build. Lavapipe holds the synthetic shaft (`gpu_sun`'s `a_dig_at_depth_holds_no_light_over_its_landing`) and the fresh hole from above; no CI run sees the forest's sky at depth, the 1 m dark start's level, or a dig into a shaft's wall from inside.
+
+- **What it would take:** a forest rig that drains on lavapipe inside the soak tier's time. Unread: the drain's frame count there, and whether a hole 7 m down still holds enough pixels at a quarter of the size. Not an edited forest.
+- **Until then:** a plan that touches the held estimate, the dig's hold or the temporal pass's dig path names those two readings in its re-reads, by name on the RTX.
+- **Pick up:** with the next plan that edits those, or when lavapipe's drain is read for another reason.
+
+### A wandering spider turns on the spot and does not travel (2026-11-27)
+
+Found by the chore that tried to re-shoot the README's `walkers` image (`chore-readme-walkers-hud`, release binaries of `1febec75`, RTX 3080 Laptop, headless, showcase). With the wander on, the library spider changes heading but stays in one place for 900 to 1200 frames (15 to 20 s) after about its first second: at the crystals pose, on the hall floor, at 330,384 (where it climbs a wall and stays there) and at 560,300, alone and as three spiders. The built-in walker on its fixed circle does walk. Unread: whether the mover refuses the step (the look-ahead probe, the surface mover's climb), the wander picks targets it cannot reach, or the gait's stride is near zero. Stills: `live/report/walkers-spider-sheet-every30.png` and `walkers-spider-three-spots.png` in that chore's worktree (untracked). **What it takes:** an architect's reading of the wander and the surface mover at one of those poses, a headless count of distance travelled per second as the test, then the fix. The README's `walkers` loop waits on it.
+
+**Owner, 2026-11-27:** asked for its fix to be queued; the README's `walkers` loop is re-shot after it (a pose or frame range in which the spider crosses the frame), with the caption brought back to its walk.
+
+### The exposure is too bright at the beginning of a dug tunnel (owner, 2026-11-27)
+
+The owner, during the dig session of 2026-11-27 (forest at 15:00, floor profile, bake thread on,
+`depth`), looking down a pit he had just dug: "exposure is too bright on beginning of tunnel". In
+his screenshot the pit's upper walls read a light blue-grey (the sky term) around a black bottom,
+brighter than shaded rock a metre under the grass should look. Not attributed. Candidates to
+read: the exposure metering on a frame that is mostly the pit's dark interior (it opens up, so
+the mouth over-exposes); the sky visibility the walls near the mouth hold; the far-normal band.
+A stability-of-look matter: his to judge again after a reading names the cause. The screenshot is
+kept outside the repo in the main checkout's `live/owner-notes/2026-11-27-pit-mouth-exposure.png`.
+
+### The pre-roll's end on a streamed world rides a 30-step recheck (2026-11-26)
+
+Taken by [Plan 0109](plans/done/0109-a-blocked-chunk-is-checked-again-when-its-blocker-clears-the-start-on-a-streamed-world.md), closed 2026-11-27 (v0.81.0): a blocked candidate is checked at the first opening after what refused it changes, and the switched start's pre-roll reads 5 to 10 steps where it read 32 to 97. The owner kept today's start at his window (no bound, no final light before the first frame). What it left is "Plan 0109's leftovers" and the three entries below that name the plan.
+
+### Plan 0109's leftovers (close review, 2026-11-27)
+
+From [Plan 0109](plans/done/0109-a-blocked-chunk-is-checked-again-when-its-blocker-clears-the-start-on-a-streamed-world.md)'s close; the review is in the plan, "Close review". None blocked the close, and none is a fault seen in a run.
+
+- **A dropped mark un-passes a chunk.** `QueueRead::passed` counts a chunk with a blocked mark as passed; a mark dropped by an event leaves it unpassed until an opening checks it again, so the pre-roll's coarse count can fall between steps on a streamed world. Every streamed run read ends its coarse pass on the 5 s box, so nothing shows it; whether it holds a coarse pass that would otherwise end is unread. **Pick up** with the next plan that moves the coarse pass's end (a reading: the count per step over a streamed pre-roll).
+- **Two branches of the rule have no CPU test.** The drop's `quiet_until` reset (the rig of `bake/queue/blocked_tests.rs` changes the mirror's count every step, so every step opens anyway) and the untracked step's drop of every chunk mark (`BlockedMarks::untracked`). The re-pinned `an_opening_without_a_mirror_event_rebuilds_nothing` (`gpu_queue_reach`) crosses the first on a device. A `dev` chore: two tests on that rig, one with no noise chunk after a quiet opening, one stepping with no change list.
+- **No test crosses the recheck with a dig's hold.** The rig steps with the queue's default `dig_estimate` and digs nothing; an edit's box drops a mark by its own path (unchanged). Named by the dev after main's merge of Plan 0105; a test only if a run shows a held dig beside a blocked chunk misbehaving.
+- **`RUN_BOUND` (440 s) is 10.0 times the slowest gate child and 9.0 times the two soak tests that share `headless_run`** (48.0 to 48.9 s on lavapipe), and its allow-list row names the gate children alone. The gate's `gpu_shutdown` children pass no `--adapter`, so on the dev host they run on the default adapter where the sizing forced lavapipe (CI has lavapipe alone). A kill guard, not a claim: resize to 490 s, or pass the adapter, at the next change to that file.
+- **The switch test read 16.6 s in the close's loaded gate run** against the 12.8 s listed (five runs alone, also loaded). Under the 20 s of its exception; a quiet reading is owed with the gate's others ("The gate tier's tests over the 10 s line, and its wall time").
+- **The close's gate run read 1310.7 s, over the 19 min line by 171 s, at load1 25.9 falling to 7.9** (its own 12-job build had just ended, other lanes building). Indicative; the entry "The gate tier's tests over the 10 s line, and its wall time" owns the quiet reading.
+- **`bake/held.rs` and `shaders/temporal.wgsl` stand at 1197 of the 1200-line cap** (Plan 0105's, seen at this merge): the next change to either splits it first.
+- **The border fix's side effect (chore `52700c24`), unmeasured:** while the world's store lacks a chunk the shadow still holds, its ruled neighbours are listed by the pool and dropped at every opening. A count per opening in a moving thread-on run is one column of the reading the entry "A ruled record's border under the bake thread" still owes.
+
+### Plan 0108's leftovers (close review, 2026-11-27)
+
+From [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md)'s close; the review is in the plan, "Close review". None blocked the close.
+
+- **`--source cave` under `near` in a window is unseen (an owner look).** The sitting showed `near` on the outdoor forest and from inside the outdoor tunnel, and the owner's "b" keeps the shorter start to streamed worlds; the cave source is streamed and enclosed, and black patches on unbaked surfaces are what he refused in the hall (whether the cave shows them is unread). Headless it reads 4.5 s to the first frame against 8.7, with the view lit 14.5 s after it against 10.3 (RTX), and not by 23 s on the RENOIR in either arm. **Pick up** at his next sitting: one launch of `--source cave --hud`; if he sees patches, `cave` takes `full` (one line of `default_pre_roll` and its test's row).
+- **Two GPU tests stand at the 10 s line.** `gpu_loading::a_pre_roll_boxed_at_zero_ends_at_the_near_chunks` read 8.2 to 8.5 s at its phase, 12.3 s in the stack's loaded gate run and 10.6 s by name at the close (load1 7.4); `gpu_frame::the_passes_built_on_four_threads_are_the_passes_built_on_one` 6.6 to 8.1 s, 13.4 s and 10.0 s. The plan's Ruling 1 (its sixth point) already says what follows a reading over the line: the first takes `#[ignore = "soak"]`, its claim held in the gate by the CPU twin `a_zero_box_ends_the_pre_roll_the_step_after_the_near_moment`; the second has no twin and stays. A `dev` chore of one line, with the quiet reading the entry "The gate tier's tests over the 10 s line, and its wall time" owes.
+- **No gate test starts the fly-through itself under `near`.** A window's default over a streamed source is `near`, and every headless run and golden starts on `full`. What is tested: the engine's pre-roll at a 0 ms box (lavapipe and CPU), and the CLI's defaults, limits and rows. What is not: the loading stage's own wiring (`run/loading/pre_roll.rs`: the empty near list under `off`, the `ended by its 0 s box` line, the bar's fill). A headless `--pre-roll near` start ran clean by hand at the close (RTX, debug). A `dev` chore: one headless start with `--pre-roll near` beside the existing loading children (flythrough's `gpu_loading`), asserting the queue row's `pre-roll near` and the box text; on a bounded level if a streamed one is over the line on lavapipe.
+- **The window's `full` start comes 2.5 s after the headless one, not attributed.** 8980 and 9018 ms in the owner's window against 6430 ms headless with the same pre-roll (384 steps and 6287 ms of steps in the window, so about 2.7 s is outside the steps against 0.7 s headless). Under `near` the gap is 0.4 s (1882 against 1445). A reading: the `loading:` stage lines of one windowed `full` start beside a headless one. It belongs with a start-up plan.
+- **`--pipeline-threads`' default reads the logical CPU count** (4 from 16, else 2). The plan says it reads Plan 0107's thread plan once that exists: `svet_render::ThreadPlan` exists since v0.83.0 and does not count the build threads; a start-up plan takes it.
+- **The in-view wait after the first frame was read once an arm**, loaded, and the RENOIR's cave did not land in its run. `near` moves the wait from behind the bar to the first frames: 6.6 s against 4.9 on the RTX forest, 10.1 against 6.7 on the RENOIR. Three starts an arm at a quiet hour are owed before those figures are compared with anything.
+- **The tester's runs start on `near` over its streamed scenes** (the owner's answer 2 of 2026-11-26), so the first seconds of a tester run's path now hold the coarse pass's work that used to sit behind the bar. A run's frame figures from an archive before v0.82.0 are not comparable with one after over those seconds.
+- **The exposure, sky, FSR 2 and bake pipelines are not split** over the build threads (Phase 3's note); on the RTX the two `light` pipelines are 37 s of the 49 s cold at one thread and bound the span at any count.
+
+### Plan 0107's leftovers (close review, 2026-11-27)
+
+From [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)'s close; the review is in the plan, "Close review". None blocked the close. `--mirror-pack workers` is built and off by default (ADR-0056's Outcome).
+
+- **The three conditions of a flip to `workers`** (the plan's amendment of 2026-11-27; the flip is [Plan 0111](plans/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md)'s to propose as a remedy phase): (1) that plan's quiet tables with a `workers` arm show fewer frames over 33.3 ms; (2) the eight-CPU stand-in's fresh forest re-read, two pairs alternated, with `march GPU` p50 not following the arm; (3) the stand-in's full residency not later by more than 10 %.
+- **The stand-in's fresh forest read worse under `workers`, one run an arm, not attributed** (`taskset -c 0-7`, release at `103e6715`): frame p99 31.6 to 36.4 ms, wall p50 15.5 to 22.3, `march GPU` p50 10.1 to 15.1 with frame CPU p50 equal, 21 to 40 frames over 33 ms, `VmHWM` 1167 to 1342 MB. No path in the code leads from the image to the march; a box state is the likelier cause, a guess. What settles it: the same command (`--headless --adapter RTX --bake-thread on --source outdoor --spawn forest --glide 30 --frames 2400 --render 1920x1080 --profile floor --pre-roll near --mirror-pack A`), two more pairs alternated, about five minutes of lock. Condition 2 above.
+- **The identity test streams no LOD ring.** `gpu_mirror_image` runs at `r_full 2, r_lod 2` over a test-local source (the fly-through's cave source is out of `svet-render`'s reach), so no record of it is promoted from a LOD record to a full one with an image held, the commonest case in motion, nor demoted. The code path is the inline one's but for the brick loop, and a debug build re-packs each image it uses. Owed before a flip: the same assertion at `r_lod` above `r_full` with a focus move that promotes and demotes; and one debug fly-through glide under `--mirror-pack workers` (the debug checks armed), which no gate test runs.
+- **The first selection reads the material flags** (`GpuWorld::select`, both arms, Phase 4's deviation): a mirror's first sync now sizes its chunks under the table's flags where it sized them under none (a translucent brick's extra unit uncounted until the upload's backstop). No golden and no existing test moved; no test asserts the first selection's sizes against the upload's. A CPU or lavapipe test: a first sync over translucent bricks at a tight sync budget selects what the second sync would.
+- **`mirror pack` shows where it does nothing.** The HUD row and the `U` key are live on a bounded scene (no streamer, no hook): the row reads `mirror pack workers` and nothing changes. The start-up's `threads:` line likewise names the default stream workers on a bounded scene, where none run. Either hide both without a streamer or say so in the row.
+- **The README's `hud` still was not re-shot** after the HUD gained the `mirror pack` row (`docs/images/shots.json`; `shoot-images.mjs --check` not run). With "The README's images after the unattended close".
+- **`run.json` carries neither `poll` nor the two `streaming:` exit lines** (residency latency and fill, the image counters); they are stdout only (`run/hud_feed.rs`, `streaming.rs`). Plan 0111's tables read `run.json`; if they need `poll` per frame, that plan's report phase adds it.
+- **The readings of Phase 5 ran on a binary whose first-frame mark sat one call earlier** than the committed one (moved for a lint, the same instant by the dev's reading); not re-read. Plan 0111 reads on the committed binary.
+- **The held images reach the 64 MiB cap in the cave bench** (1.9 to 3.3 % of the chunks refused, packed inline); the cap is the plan's proposal, never re-set. A question only at a flip.
+- **Phase 6 (the light placement's wanted set kept in order) was not run**; its text stays in the plan for Plan 0111 to lift ("Plan 0096's leftovers", the glide's `light place`).
+
+### A due catch-up waits behind every ready first bake, with no bound (2026-11-27)
+
+From [Plan 0109](plans/done/0109-a-blocked-chunk-is-checked-again-when-its-blocker-clears-the-start-on-a-streamed-world.md), Rulings 5, 7 and 9 (`docs/plans/logs/0109.md`, Phases 2b and 2c). Under `column_wait` off a block baked under a column not yet final is owed one more bake; under the `refine tier` order that bake opens only in an opening with no first bake ready. On the RTX no opening reached it in 45 s after the first frame (0 of 359 with the bake thread off, 0 of 223 on), with 8600 to 9000 first bakes waiting. Parked because nothing is seen: provisional against final read 0 cells apart at the outdoor source's default spawn (94 chunks) and at `--spawn inside` (95).
+
+- **What would reopen it:** a start, or a streamed edge in flight, where a provisional block differs from its final one: opaque voxels in a footprint column more than the light reach (4 chunks, 25.6 m) above the chunk, arriving after it bakes. There the block holds more sky than is true until the backlog empties, then fades once. `--spawn inside` (about 3 m into the tunnel) was not shown to meet that condition.
+- **The reading that finds one:** headless, no GPU: for a pose's near chunks that will hold a block, count those with a footprint column whose top chunk lies above the chunk's reach (from the source's heights). At a pose where the count is over 0 (the chamber's end by `--eye`, a consumer's start under a cliff), Plan 0109 Phase 2c's three runs (`--column-wait on` twice, `off` once, the blocks' words compared).
+- **What it takes then:** Plan 0109's unwritten Phase 2e: a render setting, default as built, whose other arm opens a due catch-up near the camera among the first bakes by its own score; exploration first, the owner's window picks.
+
+### The mirror's notes for the bake's shadow: a whole read on the render thread (2026-11-27)
+
+From [Plan 0109](plans/done/0109-a-blocked-chunk-is-checked-again-when-its-blocker-clears-the-start-on-a-streamed-world.md)'s Phases 3a and 3b (`docs/plans/logs/0109.md`; lavapipe host, dev profile, the thread off, loaded) and its third amendment of 2026-11-27. Since the bake thread's merge the render half reads the mirror into notes for the queue's shadow each step (`bake/queue/shadow.rs`, `notes`).
+
+- **Read:** the first pre-roll step's notes take 139 to 141 ms (1.5 ms of `setup` on the base before the merge), and about 6 to 7.5 ms a step after (0.07 before). That is the attributed part of the step's growth (median 87.1 and 114.3 ms on the base, 151.7 and 128.6 at the tip).
+- **From the code, unread:** the notes are whole (every chunk's note and every column of the window) whenever the mirror gives no change list or its window differs from the last notes', so a streamed window that moves would pay the first step's cost again, on the render thread, in the frame. Whether it does in a release build in motion is not read.
+- **Not attributed:** the rest of the difference in the sync (0.44 and 0.48 ms a chunk arrived against 0.38) and in the queue step's `checks` (the base's two runs disagree; the print does not separate a check's cost from the count of checks).
+- **Pick up:** [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md) Phase 1 re-reads the sync's stages in release with the thread on, in motion: the notes' time a frame, and at a window move, is one more column of that reading (the lane's brief gains the line; the plan's scope does not change). **Not read there** (closed 2026-11-27: its rows hold the sync's stages and `poll`, no column for the notes); [Plan 0111](plans/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md)'s quiet tables are the next place a slow frame could name it. A fix (notes by change list across a window move, or built off the render thread) is the bake thread's follow-up, drafted only if that reading shows it in a frame.
+
+### The mirror's record pressure walks the streamed radius to its floor on lavapipe (2026-11-27)
+
+Read in [Plan 0109](plans/done/0109-a-blocked-chunk-is-checked-again-when-its-blocker-clears-the-start-on-a-streamed-world.md)'s Phase 2 (Ruling 8; `docs/plans/logs/0109.md`, "the streamer's full chunks"). On lavapipe the mirror reserves 63550 records; the outdoor defaults (`r_full` 16, `r_lod` 24) hold 17077 full and 40700 LOD-only chunks, 57777 records, a record term of 0.909. The fly-through's `RadiusRule` drops `r_full` a chunk after 30 frames over 0.9, and a chunk demoted from full keeps its record, so the term stays 0.909 and the radius falls 16 to 6 in 300 frames (`radius: r_full 16 -> 15 at mirror pressure 0.909`, ten lines in `a-lvp-def1` and `def3`). The RTX reserves more and reads 0.620. Inherited (the before run `b-lvp-sw2` shows it).
+
+- **What it costs:** every headless lavapipe run of the outdoor source past about 30 frames after full residency loses its outer chunks and their light; a reading there does not describe the world the flags asked for. No gate test is known to depend on it (unread).
+- **What it takes:** the rule lowers the radius only for the term a smaller radius can lower (the pool units), or the reservation's records follow the two radii. A testbed-and-mirror-budget change with a unit test on `RadiusRule`. Cousin of "The HUD paints a bounded level's full record reservation as mirror pressure" below.
+- **Pick up:** before the next plan that reads a streamed start on lavapipe for more than a few frames; Plan 0109's Phases 2b to 3b stay on the RTX or on `--frames 3` for this reason.
+
+### `depth` on the present tree flashes slightly more than on 2026-11-26's binary: blind A/B, accepted by the owner, cause not found (2026-11-27)
+
+From [Plan 0105](plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md), "Amended 2026-11-27 (architect, the blind look ...)"; the facts and the series table are in `docs/plans/logs/0105.md`, "Phase 7b4, the blind look, 2026-11-27". Blind, the owner read `live/bin/p6/flythrough` (`7b1725c2`) as flashing less than `live/bin/p7b3/flythrough` (`e1060437`), then accepted the present one ("b is acceptable as well"). Session 7 read the same way on `526bee74`.
+
+- **Established:** an ordinary dig's held bytes are equal by the code, and a headless burst of four digs into a settled store reads the two equal twice (lamp on, the spawn's camera). The two launches of the look were two flights (lamp on against off, first dig at 46 s on an idle queue against 27 s on 2500 chunks, the time of day stepped in the second). The dig's frame is longer in the new binaries in every run read: the render thread's wait 9 to 10 ms at the median against 13 to 19, 13 to 17 at most against 45 to 53.
+- **Candidates, none read** (the amendment's table has the code sites): the dig's longer frame (Plan 0101's rule and re-lists in the queue's step at an edit, Phase 5's listing of a whole chunk, the bake thread); the deeper queue behind a dig (`ring 3` on about 2000 chunks against 340); `store_dig_held` answering a pixel at an ordinary dig; F1's drop in a burst or on provisional records; chains of digs.
+- **The reading that would find it (dev, no source change):** the owner's flight reproduced headless on both binaries, each run alone under the perf lock on the RTX 3080 Laptop: `--source outdoor --spawn forest --trees forest --time 15:00 --profile floor --lamp off --eye` straight down at the spawn, a dozen digs four frames apart from frame 300 of an unsettled start (no pre-roll flag), lockstep and thread, one `--still` a run at the frames after the last dig; per pair the whiter and darker shares in the dig's region as Phase 7b2 printed them, and each run's `bake dig call` line. Then, only if the pair differs, the same over binaries built at `d7cf21c4` (main's first merge), `7786593a` (Phase 5), `92f3aff5` (7a), `421609a9` (main's second merge), `55432ec1` (F2), `6dfc0b1a` (F1), `595d211a` (F4): scratch worktrees built outside the lock and left in place while their binaries run (a binary reads its assets from its build's path); a hold under 20 minutes, projected from its first run.
+- **Pick up:** when the owner says the dig bothers him again, or with the next plan that edits the queue's step at an edit. Plan 0105's last phases read two of the candidates, neither to an answer (`docs/plans/logs/0105.md`, "Phase 7c2" and "Phase 7d"; `docs/nfr/04-edits.md`, "The held estimate at depth").
+- **Read at the close, the third candidate:** the print named `dig_held pixels` counts every pixel whose moments' w is 2, which a stale ring face's sky pair also writes: 10^5 pixels frame-wide at `digs whole 0`, equal under `depth` and `surface`. It does not count `store_dig_held`'s pixels; a count of them needs a mark of their own in the moments (the leftovers entry below).
+- **Read at the close, the first candidate:** the dig frame's `bake dig call` p50 of the closing binary is 0 to 10 ms over the old one's on two bursts of four dig frames and 6 to 10 ms over it in the owner's two flights, every run loaded or not the same digs: not resolved, and not split between Plan 0105's work at an edit and Plan 0101's.
+
+### Plan 0105's leftovers (close review, 2026-11-27)
+
+From [Plan 0105](plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md)'s close; the review's rulings are in `docs/plans/logs/0105.md`, "Close review". None blocked the close.
+
+- **The edit's wait against its line, on a quiet machine.** `docs/nfr.md` section 4 pins the edit's wait at most lockstep's bake call on the same dig frames (Plan 0099). Plan 0105 added work to the queue's step at an edit (the far rays, a whole dig's block) and read the D+0 step and the held estimate's time, but not that line again, and every reading of 2026-11-27 is loaded. **What it takes:** Plan 0099 Phase 6d's `--dig-at` pairs (thread on and off, in view waits and after) on the RTX 3080 Laptop at load1 under 2, one hold; the line met or missed written into `docs/nfr/04-edits.md`. **Pick up:** the first quiet hour; before the next tester archive.
+- **A whole dig's look, judged by nobody on purpose.** The ground beside the hole darker on 0.46 / 0.43 % of the ring for two frames, 1.37 % of the hole black over 32 levels before the landing (lavapipe, sequence B's fifth dig; bars asserted in the soak test). The second figure read 0.25 % at Phase 7a and its rise is not explained. Accepted as F4's cost. **Pick up** if the owner names a dark blink when digging into ground far from any baked light, with a flight to unbaked ground under `--dig-estimate depth`.
+- **The shader's read of the dig's mark has no gate test.** `store_dig_held` and the moments' w 2 are held by the soak test `a_fresh_hole_holds_its_value_until_its_light_lands` and the reading `whole_dig_ring`; the gate holds the CPU side alone (`bake/queue/split_tests/whole.rs`). With the forest's two readings (the entry "The forest dig at depth is checked by name on the RTX alone"), a change to `temporal.wgsl`'s dig path is caught weekly, not at a push.
+- **A small `dev` chore, no plan:** (1) `DigEstimate::Depth`'s doc comment, `--dig-estimate`'s help text and its row in `docs/flythrough.md` describe Phase 3's estimate ("the same with no floor", "the root of its openness"); the shipped one also asks a ray to reach its base's height, slides the share to its root, holds a whole dig and moves the dig's faces alone (`bake/held.rs`'s module comment has it right). (2) The print `dig_held pixels` in `gpu_outdoor/dig_depth.rs` is renamed to what it counts (the moments' w 2: a dig's mark or a stale ring face), or given a mark of its own if the entry above on the slight flash is picked up. (3) `QueueStats::held_ns`'s comment names `held_visibilities`; the call is `held_cells`. (4) `bake/held.rs` and `shaders/temporal.wgsl` stand at 1197 lines each against the cap of 1200: the next change to either splits it first.
+- **Two `surface` figures read higher under load:** `wide` `surface` at 7 m, the held estimate 4.10 ms and the D+0 step 5.8 to 11.5 ms at load1 44 to 49 (Phase 5's quiet reads 0.25 to 0.74 ms and 2.3 to 4.3 ms). `surface` is not the default; read again with the first item if the setting is still offered.
+
+### Done: the cave mouth's seal half reads a pose the test never bakes
+
+Done 2026-11-27 (cf66dac7): `the_cave_mouth_is_lit_from_outside` keeps its golden and its opening-against-wall bar; the seal's claim is `gpu_bake`'s gate test `a_sealed_pit_takes_no_sky_light_after_its_rebake` (lavapipe: floor `+z` 0.2108 mean unsealed against the form factor's 0.200, 0.0 sealed; the hand-break without `rebake_digs` fails). The second ruling's record is this file at `6ac67661`.
+
+### The sky record's one step in a dark cave mouth: black, or tens of display levels (2026-11-27, arithmetic, unread)
+
+Raised by the second ruling above; nobody has reported it. A record's sky visibility is a `u8` from at most 256 rays a brick direction, so the least light a baked face can show is 1/255 of the open sky's irradiance: 0.60 at noon (152.8 for open ground, [`logs/0086.md`](plans/logs/0086.md)), 87 times the 6.8e-3 that shows as 0.72 of 255 deep in the tunnel at exposure 1, so tens of display levels under any display curve once the eye has opened to the dark (the outdoor auto exposure's top is 4). Where the truth is between a tenth of a step and a step (the tunnel between stations 5 and 6, roughly 40 to 100 voxels past the roof slot's inner end; the last metre of light in any cave mouth or deep pit), a brick direction holds 0, 1 or 2 by the luck of its rays, and the mean is right only over many bricks. What the screen makes of it is unread: the store's blend between cells, the smoothed normal, the sky bounce and the filter all spread it, and the pictures of the tunnel the owner has accepted went through this band. It is a still pattern, not a flicker.
+
+- **What it takes first:** one headless still, no code beyond a reading: the tunnel baked at the defaults, the camera at station 5.5 facing in, the outdoor auto exposure settled, beside the same pose with no store baked and `light history on` (the frame's ray on its running mean draws the term) as the reference. Blotches a brick or two wide in the first and not the second make it a look matter for the owner, with the two stills; a smooth falloff closes this entry.
+- **If it is real, the candidates** (none read): a wider visibility word where the value is small (the record has two spare bytes, ADR-0070), more sky rays where the first 256 find few, or a floor under which the read fades to the column's answer.
+- **Pick up** if the owner names blotches or a hard edge of light inside a cave mouth or a pit, or with the next plan that touches the sky channel's record.
 
 ### A dig flashes with light, bothering past 2 to 3 m deep (owner, 2026-11-26)
 
-Said after [Plan 0099](plans/done/0099-the-bake-step-off-the-main-thread-a-bake-thread-write-lists-and-the-in-view-drain.md)'s window (forest at 15:00, RTX 3080 Laptop, Floor, the bake thread on, binary `cde2e966`): "there is only one issue with dig - it flashes with light when digging, it is mostly fine when near the surface and sunlight, but when I dig deeper, more than 2-3 meters it is already bothers. lets think what to do - but as a separate plan". A separate plan by his word, not a fix pass in Plan 0099 (its question 8 stays answered (a)). Asked later whether lockstep (`--bake-thread off`) shows it too: "yes same"; what it looks like: "bright than darker", "one blink". So the bake thread does not make it. **Taken by Plan 0105** (the dig's flash at depth, drafted 2026-11-26 on branch `arch-dig-flash`; this entry leaves when that draft merges).
-
-- **A plan reads first:** a headless dig clip at depth, thread off and on, frame by frame around the dig: which frames are brighter, and which write lands in each (the held block, the dig fade, ring 1). Beside "A dig's landing" below, which holds the held estimate's distance from the baked record.
+Taken by [Plan 0105](plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md), closed 2026-11-27 (v0.80.0): the held estimate `depth` is the default and the owner accepts it. What it left is "Plan 0105's leftovers" below and the two entries above that name the plan.
 
 ### The plan after 0098: a sun fixed in the world (2026-11-23)
 
@@ -71,7 +197,7 @@ The W3 verdict's words and stills are in Plan 0098's "Amendment at W3" and its `
 
 ### A dig's landing: the slight colour change, and the dig delayed until its light is ready (owner, 2026-11-24)
 
-From [Plan 0098](plans/done/0098-a-calm-light-by-default-no-screen-history-smooth-sources-to-the-mid-range-and-the-fsr-2-turn.md)'s window 98e. Under `--dig-hold on` the owner accepts the dig on the RTX and on the Radeon at Portable ("so much better, not ideal but acceptable"; "change of color is there, but slight"; the Radeon "almost good", "same slight color change"). What is left is the held estimate's distance from the baked record, shown as one 4-frame fade when ring 1 lands one or two frames after the dig, and again smaller when the chunk's second job lands. Parked, not needed now (owner). Pick up if the owner asks for it or a consumer's digging reads as a flicker. At depth it does (owner, 2026-11-26: a flash past 2 to 3 m deep): the held estimate there is [Plan 0105](plans/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md)'s; the delay and the two switches below stay parked.
+From [Plan 0098](plans/done/0098-a-calm-light-by-default-no-screen-history-smooth-sources-to-the-mid-range-and-the-fsr-2-turn.md)'s window 98e. Under `--dig-hold on` the owner accepts the dig on the RTX and on the Radeon at Portable ("so much better, not ideal but acceptable"; "change of color is there, but slight"; the Radeon "almost good", "same slight color change"). What is left is the held estimate's distance from the baked record, shown as one 4-frame fade when ring 1 lands one or two frames after the dig, and again smaller when the chunk's second job lands. Parked, not needed now (owner). Pick up if the owner asks for it or a consumer's digging reads as a flicker. At depth it does (owner, 2026-11-26: a flash past 2 to 3 m deep): the held estimate there is [Plan 0105](plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md)'s; the delay and the two switches below stay parked.
 
 - **The measured form of it:** the soak image test's sequence B against the queue's full landing (the form before the owner's pick of the groups at ring 1's landing) reads 3.01 % of the hole's pixels over 4 levels above and 4.72 % below their settled value in the two frames before the next dig; under 32 levels nothing (0.33 / 0.18 %). The histogram is in `docs/plans/logs/0098.md` ("Step 1: the histogram").
 - **Way 1, a held value nearer the landed one:** the estimate is a value a cell and direction from 12 short rays and the removed surface's record (`bake/held.rs`); more rays, the brick's own emitters, or the chunk's coarse answer as a second term. Cheap to try on the rig; the error table of Plan 0098's Phase 14 is the instrument.
@@ -252,7 +378,7 @@ Taken by [Plan 0096](plans/done/0096-the-bake-queues-drain-tiers-a-drain-slice-t
 
 ### The sync's `alloc` stage: the sync plan after the eviction scan
 
-Read, not met, by [Plan 0096](plans/done/0096-the-bake-queues-drain-tiers-a-drain-slice-the-step-and-the-slow-adapters-light-pass.md) (closed 2026-11-23, v0.71.0: `alloc` p99 6.42 ms against 3.0). Merged into "Slot words packed on the workers" (Performance), whose mechanism is the fix. Drafted 2026-11-26 as [Plan 0107](plans/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), whose Phase 5 reads the line.
+Read, not met, by [Plan 0096](plans/done/0096-the-bake-queues-drain-tiers-a-drain-slice-the-step-and-the-slow-adapters-light-pass.md) (closed 2026-11-23, v0.71.0: `alloc` p99 6.42 ms against 3.0). Merged into "Slot words packed on the workers" (Performance), whose mechanism is the fix. Drafted 2026-11-26 as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), whose Phase 5 read the line: **missed in both arms** (closed 2026-11-27, v0.83.0: `alloc` p99 7.34 / 7.72 ms `inline`, 7.01 / 7.14 under `--mirror-pack workers`). The slot image is not the fix for `alloc`; [Plan 0111](plans/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md) reads its candidates (that plan's note from Plan 0107's amendment).
 
 ### The streamed benches on Windows: CPU frames of 20 to 256 ms on a desktop
 
@@ -268,6 +394,19 @@ Taken 2026-11-10 by [Plan 0060](plans/done/0060-the-live-queue-by-the-view-and-w
 
 
 ## Engine mechanisms
+
+### The record by rule: what Plan 0101's close left (2026-11-26)
+
+From [Plan 0101](plans/done/0101-the-record-by-rule-at-every-opening-an-audit-on-the-real-scenes-first-then-the-three-exclusions-lifted.md)'s close (v0.78.0, [ADR-0085](adrs/0085-the-zero-record-is-ruled-on-the-mirror-as-it-stands-exact-by-the-re-list-not-by-the-columns-finality.md) accepted with an Outcome). None is a fault seen in a run.
+
+- **A ruled record's border under the bake thread.** Done 2026-11-27 (chore `chore-border-faces`): the pool's listing carries the neighbours it read absent, and `take_listed` drops a ruled listing whose step's shadow holds one of them full (the chunk stays a candidate), as where the rule stopped holding; the two pooled tests in `split_tests/lister.rs` (a neighbour arriving before the push, one that left the store) were red by 9 record words each. **Left:** a moving camera and the image are still not read; while the store lacks a chunk the shadow still holds, its ruled neighbours are listed and dropped at each opening.
+- **The in-view landing follows the pre-roll's length, by about 20 s.** Every lockstep RTX forest run of Plan 0101 whose pre-roll ran 378 steps or more (2 109 to 2 157 chunks baked before frame 0, the first world frame at 10.8 s or later) landed its view 12.0 to 13.5 s after that frame; every one of 285 to 315 steps (1 659 to 1 991 chunks, the frame at 9.7 s or earlier) in 30.0 to 37.9 s, whatever the tree (`docs/plans/logs/0101.md`, "The second close review"). With the bake thread on: 6.2 s against 14.7 to 19.7. What ends the pre-roll, and which chunks the extra second bakes, is not read. **For [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md), which shortens the pre-roll:** its readings must state the in-view landing after the first frame beside the start-up time, or a second saved at the start may cost twenty after it. It also means a drain row is comparable only between runs of one pre-roll length; a reading rig that pins the pre-roll to a step count is owed before the next plan that moves these rows.
+- **Whether the rule at every opening lands the view sooner** is not shown in lockstep (like against like, not separable) and reads about 4.5 s sooner with the bake thread on, two runs a side, the base being the audit's held-back rule. The telling reading is the base (`67062697`) and the tip interleaved, thread on, the pre-roll pinned.
+- **A lockstep opening that only rules sets `quiet_until`.** `open_step` counts `lp.chunks()` around the opening (`step.rs`), and a ruled push opens no job, so such an opening reads as nothing ready; `score_and_census` and `counted_idle` miss a ruled chunk awaiting its block for that one opening (`open.rs`). Predates Plan 0101's Phase 5, which widened how often it happens. Readings and a few quiet steps, not bytes; a test on the rule's rig with only buried chunks would show whether the drain stalls.
+- **A gate-sized form of the two soak-born rule rigs** (`gpu_bake_rule`: the cave under a column waiting to upload, the cave whose reach crosses the full radius; 9 to 13 s each on lavapipe). The gate keeps the claim through the CPU tests and the one GPU rig that holds `zero_block` against a bake.
+- **The `faceless` set has the border's dependence too:** a chunk with no face against neighbours read as rock is marked faceless and nothing lists it again when a neighbour arrives. Predates Plan 0101.
+- **A re-listed chunk's place in the order:** it is a ring 3 candidate like any other, so a chunk whose rule stopped holding in view waits its turn behind first bakes.
+- **A debug build with the bake thread on a real scene** is run by no test: `sync_pool`'s whole-reading check is a `debug_assert`, and the tests that cross it are the CPU rigs. Read once by hand at the close: 1 500 frames of the forest, 60 ruled pushes, no panic.
 
 ### The bake thread's feed on the RTX: the step against the frame (2026-11-26)
 
@@ -303,24 +442,52 @@ Small, none a fault seen; found by reading `crates/svet-render/src/bake/thread.r
 
 ### Work off the render thread: what the review of 2026-11-26 parked
 
-From [the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md) (the owner's question after the bake thread: can the idea be used elsewhere). With the bake thread on, the render thread's CPU frame at a still camera reads 1.49 / 2.84 ms p50 / p99 (RTX host, Plan 0099's log), so only the sync in motion and the start-up are left over a line. Its ranks 1 to 3 are the entries "Slot words packed on the workers", "The light pre-roll holds the first frame" and "The cold first start". **The owner's answers, 2026-11-26: every recommended option.** Rank 1 is drafted as [Plan 0107](plans/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), ranks 2 and 3 as [Plan 0108](plans/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) (both await his go). Parked here, each with its condition:
+From [the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md) (the owner's question after the bake thread: can the idea be used elsewhere). With the bake thread on, the render thread's CPU frame at a still camera reads 1.49 / 2.84 ms p50 / p99 (RTX host, Plan 0099's log), so only the sync in motion and the start-up are left over a line. Its ranks 1 to 3 are the entries "Slot words packed on the workers", "The light pre-roll holds the first frame" and "The cold first start". **The owner's answers, 2026-11-26: every recommended option.** Rank 1 is drafted as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), ranks 2 and 3 as [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) (both closed 2026-11-27, v0.83.0 and v0.82.0). Parked here, each with its condition:
 
 - **The acoustics probes on a worker** (its 3.3). `Acoustics::update` runs on the render thread every frame: 0.74 to 1.03 ms a call at 32 sources all due (the bench, RTX host, `docs/nfr.md` section 9), unread in the app since 2026-10-17. It fits a worker cleanly (integer rays in, the mixer's command channel out, late by design) but 1 ms does not pay for a thread on the floor. First the chunk handle cached across a ray's steps, then a worker. **Pick up when** a consumer's scene keeps dozens of moving sources due, with the readings line's `acoustics update` ms as the first reading.
 - **The tick, the logic and the movers on a tick thread, the frame blending poses** (its 3.4). Movers cost +0.40 ms (64 walkers) to +3.07 ms (64 spiders) of frame CPU (Plan 0079). They cannot leave alone: `svet-sim` is deterministic only if its queries see the world between ops, so the tick, the logic and the movers move together, and that loop is the consumer's. **Pick up when** the first consumer runs creatures on its server tick; the spider's profile ("The spider's mover tick costs twice the guess") comes first.
 - **A shared worker pattern lifted from the bake thread** (its section 4): premature with one user. A second user needs a coalescing typed message, a bounded result queue that makes the worker wait, the panic's text, and a lockstep mode. No job system and no `rayon` until three pools compete on a reading. **Pick up when** a second dedicated thread is planned.
 - **Two rules for the architect's best practices** (owner question 3 of the review): every thread has a lockstep mode and tests run in it; results cross as ordered data applied by the render thread at one fixed point. **Written 2026-11-26** (the owner's answer 3) into the architect's best practices, Threading, with a third: no job system or thread pool dependency without an ADR. Nothing left here.
-- **The thread count's sum lives in two crates.** `default_workers` (the fly-through: half the logical CPUs) and `lister_threads` (`svet-render`: the rest less two) fill the floor's 8 logical CPUs exactly (4 + 2 + render + bake) and agree by comment only; a consumer who picks another worker count breaks the sum silently. What it takes: one place that hands both counts out, or the lister's count taken from the workers' at start. **Taken 2026-11-26 by [Plan 0107](plans/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), Phase 7** (one function hands out both counts and the sum; the start-up prints it).
-- **`poll` applies every finished chunk in one frame, no cap**, under the store's write lock, which now also waits for the bake thread's and the listers' readers. Timed (`stages_ms`, `SyncStats::lock_us`), no pinned figure with the thread on. **Read by [Plan 0107](plans/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), Phase 1** (`poll` and `lock` p99; either one larger than the packing stops that plan for an amendment). A cap is not in that plan.
+- **The thread count's sum lives in two crates.** `default_workers` (the fly-through: half the logical CPUs) and `lister_threads` (`svet-render`: the rest less two) fill the floor's 8 logical CPUs exactly (4 + 2 + render + bake) and agree by comment only; a consumer who picks another worker count breaks the sum silently. What it takes: one place that hands both counts out, or the lister's count taken from the workers' at start. **Taken 2026-11-26 by [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), Phase 7** (one function hands out both counts and the sum; the start-up prints it). **Done 2026-11-27, v0.83.0:** `svet_render::ThreadPlan`, `Frame::set_bake_listers`, the fly-through's `threads:` line.
+- **`poll` applies every finished chunk in one frame, no cap**, under the store's write lock, which now also waits for the bake thread's and the listers' readers. Timed (`stages_ms`, `SyncStats::lock_us`), no pinned figure with the thread on. **Read by [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), Phase 1** (`poll` and `lock` p99; either one larger than the packing stops that plan for an amendment). A cap is not in that plan. **Read 2026-11-27 (RTX host, quiet, the bake thread on):** `poll` p99 3.6 to 3.7 ms on the cave bench and 0.95 to 1.0 in the forest, `lock` p99 at most 0.05 ms; neither stopped the plan. Under `--mirror-pack workers` `poll` is larger than what is left of `size` and `note` together; still no cap, and Plan 0111's tables say whether a slow frame goes to it.
 - **A scene switch joins the world's build on the render thread** after one loading frame (`apps/flythrough/src/run/switch.rs`): the window does not answer meanwhile. Unread. The start-up build's thread and loading frames already exist. **Pick up with** a start-up plan.
 - **The fly-through ticks the server once a rendered frame**, not on a fixed step; a consumer who copies the loop gets a tick rate that follows the frame rate. A sentence for the consumer's guide, or a fixed-step accumulator in the testbed. **Pick up with** the next plan that touches the guide or the tick.
 
 ### Gate tests that pass by a clock (the owner's question, 2026-11-26)
 
-CI's push run of the Plan 0099 merge failed `gpu_queue`'s threaded dig test (frames paced by a sleep against the bake thread's step); the owner asked how many tests are like it. The sweep of the gate tier, the ruling and the fix are [Plan 0106](plans/0106-no-gate-test-passes-by-a-clock-the-red-dig-test-stepped-by-count-the-sweep-and-a-gate-script.md): its Phase 1 turns main green and stands alone, Phase 2 takes this entry's neighbour's condition variable (the first bullet of "The bake thread's leftovers") and the "steps stopped" tests of its bullet (3). The same sweep over the soak tier is its Phases 5 and 6 (owner, 2026-11-26). Left here until a plan takes them: the over-cap write list and the gate-sized forms of the two soak tests.
+CI's push run of the Plan 0099 merge failed `gpu_queue`'s threaded dig test (frames paced by a sleep against the bake thread's step); the owner asked how many tests are like it. The sweep of the gate tier, the ruling and the fix are [Plan 0106](plans/done/0106-no-gate-test-passes-by-a-clock-the-red-dig-test-stepped-by-count-the-sweep-and-a-gate-script.md): its Phase 1 turns main green and stands alone, Phase 2 takes this entry's neighbour's condition variable (the first bullet of "The bake thread's leftovers") and the "steps stopped" tests of its bullet (3). The same sweep over the soak tier is its Phases 5 and 6 (owner, 2026-11-26). **Closed 2026-11-26, v0.79.0**; `scripts/check-test-clocks.mjs` holds the class out from here on. Left here until a plan takes them: the over-cap write list and the gate-sized forms of the two soak tests.
 
-### A soak golden red on the tree: the cave mouth lit from outside (2026-11-26)
+### `the_underground_eye_streamed` passes without its leak, and its queue bakes one chunk in 240 frames (2026-11-26)
 
-`gpu_outdoor_golden`'s soak test `the_cave_mouth_is_lit_from_outside` fails on lavapipe with 99.95 % of its pixels differing, the same on Plan 0101's lane before and after its Phase 2 (one run each), so it predates that plan; the golden was last blessed at `a5e5f99b` (Plan 0095). Unread: which merge moved the picture (the bake thread, Plan 0100's sun, Plan 0104's removals and Plan 0098's defaults landed since), and whether the picture is right and the golden stale or the picture wrong. The weekly soak run fails on it until then. **What it takes:** an architect's reading of the still against the golden and the test's claim, then a re-bless or a fix. Found beside the soak test Plan 0106's amendment already ruled (`a_reset_pixel_starts_from_its_record`); it is not a clock, so it is not that plan's sweep.
+From Plan 0106's close review (readings in `docs/plans/logs/0106.md`, Phase 6b). The soak test (`apps/flythrough/tests/gpu_outdoor.rs`) bounds the direct part's provisional leak at frames 60 and 240; on today's tree `direct` reads 0.0000 at every frame, stepped by count and at the machine's pace alike (byte-identical lines), so the two bounds hold with nothing to bound. Plan 0106 only changed how it waits; the vacuity is not that plan's.
+
+- **Read, not explained:** the whole stream is in place at frame 1 (2109 mirrored, 0 pending), and from frame 30 to 240 the queue's line stands still at `baked 1 unbaked 925, depth 924, waiting reach 16, hit chunks with no block 35, missing 14399`. So the pixels are dark because almost nothing bakes on this rig in 240 frames, not because a leak was forgotten. Whether that is the rig (its budget, an eye whose chunks the queue cannot open) or the queue (Plan 0109's blocked mark is a candidate) is unread.
+- **What it takes (owner skill: dev for the reading, the architect for the ruling; a chore of its own off main):** first the queue's per-step line on this rig for 240 frames, saying why 924 chunks stay unbaked; then, if the rig is sound, the causal form of the claim: the stream held behind a gate the test releases (as `gpu_shutdown`'s `Gated` source), so a chunk provably bakes before its columns are final and the bounds have a leak to forget. **Not** a simpler or rigged scene, and no bound moved.
+- **Pick up:** after Plan 0109 Phase 1 lands (it changes when a blocked chunk is opened, which may change this reading), before the next plan that touches the column wait or the young visibility pair.
+
+### Plan 0106's leftovers (close review, 2026-11-26)
+
+From [Plan 0106](plans/done/0106-no-gate-test-passes-by-a-clock-the-red-dig-test-stepped-by-count-the-sweep-and-a-gate-script.md)'s close. None blocks; each names who takes it.
+
+- **Two soak sites the script cannot see** (no token): Ruling 6's `ages.iter().any(..)` over 240 unwaited frames in `gpu_frame_waits.rs`, and Ruling 7's build-stage race in `gpu_loading.rs`'s streamed load. Accepted with their margins in the tests' doc comments. **The march timer's rate of delivery in the fly-through has no gate form** since Ruling 6 (a printed reading). Pick up if either goes red in the weekly soak.
+- **The `--spawn-hash` wait has never waited:** all 18 children of Phase 6a read `0.0 ms, 0 chunks`. Correct by construction (`Streamer::wait_idle`), unobserved. Plan 0109 Phase 1's shorter pre-roll is where it should first read above 0 (Ruling 8): that lane reads the `diag: spawn hash: waited` line of the two soak switch tests once and logs it.
+- **Two `svet-world` lock tests are weakened, never failed, by pace** (`apply_waits_for_the_store_write_lock`, `the_store_write_lock_never_sees_half_an_op` in `tests/stream.rs`: 10 000 yields stand in for "the other thread reached its lock"). Allow-listed as such. A causal form needs a hook inside `World::apply`; not asked for.
+- **Nits:** `a_reset_pixel_starts_from_its_record`'s doc promises four printed means and three are of nothing (Ruling 10); `a_lap_takes_the_calls_inside_it` asserts `render[S_SETUP] < 0.5`, zero by construction (the tally is thread-local), so not a clock.
+
+### A headless run's pre-roll is paced by the machine (2026-11-26)
+
+From [Plan 0106](plans/done/0106-no-gate-test-passes-by-a-clock-the-red-dig-test-stepped-by-count-the-sweep-and-a-gate-script.md)'s Ruling 1 (a code reading). The pre-roll's 5 s box and 120 s cap count the summed wall time of its steps, and a lockstep step reads a bake read-back at whichever step it has mapped by, so a headless run's `pre-roll:` counts, and the light its first frames show, depend on the adapter's pace. By decision for a window (ADR-0059: a time budget); for a headless run it means a golden, a pin or a `run.json` taken just after a pre-roll is repeatable only while the pre-roll ends by its chunks and the adapter keeps up.
+
+- **What it would take:** Plan 0106 Phase 7 adds the headless flag that steps the pre-roll by count (a device wait a step, no box, no cap) for one test. The question parked: whether `--headless` takes it by default. It would move every golden and pin that follows a boxed or lagging pre-roll, once, and cost the waits on every headless start; it needs a reading of which headless tests box today.
+- **Pick up:** when a golden or a pinned reading after a pre-roll moves between two runs of one tree, or with the next plan that touches headless repeatability. The owner's call; not drafted.
+
+### A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26)
+
+Plan 0093's Phase 4 rendered a hero candidate from 20 m above the forest floor at sunset, lamp off (`hero` candidate 9; the command is in that plan's readings log and in the candidates' legend): the canopy sits under a sunset gradient with a black band across the whole width between the canopy's top and the sky. Unread: whether it is the residency's edge (absent is sky, so a dark band would be terrain or canopy in shadow, not a gap), the far normal's band, the fog's lower bound, or the sky's own horizon term below the eye. **What it takes:** the still, the same pose at noon and with `--far-normal` off, and a strip across the band; then the pass that draws it is named. It is a visible fault in a pose a consumer's camera can reach (any high viewpoint), so it is a look item, not a README item. Plan 0033 (the far field) changes what lies beyond the residency; read this before its Phase 9 or beside it.
+
+### A soak dig test red since Plan 0098's defaults (2026-11-26)
+
+`gpu_outdoor`'s soak test `flicker::a_dig_changes_nothing_outside_its_reach` fails at `assert_eq!(n.history, 0b11)`: the word reads `0b10100010` at the dig's frame and at every still frame before it (Plan 0105 Phase 7a's log, lavapipe; its picture bars pass: outside the reach 0.574 % against a line of 0.852 %, no ray cast outside, no restart). Read from `frame/encode.rs` by Plan 0105's architect: bit 1 is the upscaler's history, bits 5 and 7 are `hold_digs` under `DigHold::On`, and bit 0 (the light history) is clear by default since ADR-0082. So the assertion is stale against the defaults Plan 0098 shipped (2026-11-23/24), not an engine fault; not bisected, and not run on the RTX. Nobody owned it: the soak tier is in no gate and Plan 0098's close ran none. The weekly soak fails on it. Its neighbour `gpu_sun` `a_reset_pixel_starts_from_its_record` broke the same way and is fixed (Plan 0106 Phase 9, `2c9389b7`). **What it takes:** a small `dev` chore, no plan: the clause restated to its claim, "the dig's frame changes no frame-wide history flag": the word at N equals the word at N - 1, bit 1 set, and bit 0 set where the rig's lighting keeps the light history; the test's other assertions as they are; one run by name on lavapipe (about 7.5 minutes).
 
 ### The RENOIR's line slice is mostly a dispatch's fixed cost (2026-11-25)
 
@@ -394,7 +561,7 @@ CI net for soak and sole marks, so a red run is owed a reading each week.
 
 Routed by the architect's amendment at the close review of [Plan 0096](plans/done/0096-the-bake-queues-drain-tiers-a-drain-slice-the-step-and-the-slow-adapters-light-pass.md) (its section "The close review's rulings"); none blocked the close (v0.71.0).
 
-- **The glide's `light place` where a default buffer evicts.** Phase 7's indexes and Phase 7b's stop took the eviction scan from up to 1 186 ms a sync to 2.16 / 6.19 ms p50 / p99 in the owner's windowed cave glide (the default buffer, 158 / 1 279 chunks evicted a sync) and 6.84 / 8.84 on the 1/16 stress rig (loaded), against "under 2 ms in a glide that evicts"; the bench, which evicts nothing, reads 1.07. What is left is the wanted set's collection (58 %) and sort (40 %) at every sync (`place_lights`, `crates/svet-render/src/gpu_world/lights.rs`). The lever: keep the wanted set ordered across syncs and re-sort on a focus move only. **Taken 2026-11-26 as Phase 6 of [Plan 0107](plans/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)** (ADR-0056's plan): the same thread, bench and glide.
+- **The glide's `light place` where a default buffer evicts.** Phase 7's indexes and Phase 7b's stop took the eviction scan from up to 1 186 ms a sync to 2.16 / 6.19 ms p50 / p99 in the owner's windowed cave glide (the default buffer, 158 / 1 279 chunks evicted a sync) and 6.84 / 8.84 on the 1/16 stress rig (loaded), against "under 2 ms in a glide that evicts"; the bench, which evicts nothing, reads 1.07. What is left is the wanted set's collection (58 %) and sort (40 %) at every sync (`place_lights`, `crates/svet-render/src/gpu_world/lights.rs`). The lever: keep the wanted set ordered across syncs and re-sort on a focus move only. **Taken 2026-11-26 as Phase 6 of [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)** (ADR-0056's plan): the same thread, bench and glide. **Not run there (2026-11-27, that plan's amendment after its Phase 5):** the phase's text stays in the plan, and [Plan 0111](plans/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md) lifts it as a remedy if its tables send a slow frame to `light place`; this entry stays open until then.
 - **The listing census reads no bands.** `--queue-census` counts every surface chunk as near ("mid 0, far 0" on all four runs of Phase 9), so it is taken without the far-normal band; the in-view line's bands are right. Give the census the view's `Bands`, with a CPU test that a synthetic listing of 4 near, 4 mid and 4 far chunks prints those counts.
 - **Faceless chunks at the residency's edge reach the listing** (16, 27, 0 and 8 on the four runs): the worker's verdict counts a neighbour not streamed as open, and the outer neighbour of an edge chunk never streams. One listing each, no job. Left as is unless a census shows the count growing with the radius faster than the sphere's surface.
 - **The Portable profile's 720p is stretched to the window's shape** (the fly-through, `cli/settings.rs` `fixed_output`): a 16:9 frame scaled to 2530 x 1378 is about 3 % wide, no letterbox. The fix proposed: the hint's pixel count at the window's aspect (1 301 x 708 there), so no stretch, no bars, the same budget. With it, if the owner picks it (the plan's question 2): the fixed output as a readable row of the engine's profile, so a game that picks `Profile::Portable` is told.
@@ -447,7 +614,7 @@ From the reading for Plan 0103 ([logs/0103.md](plans/logs/0103.md); loaded, indi
 - **What it would take:** a census of which pipelines the default start needs before its first world frame; the rest built after it or while the loading screen shows; a look at why the RTX takes three times the Radeon (the NVIDIA compiler's cost per shader, or pipelines the Radeon's profile does not build). The pre-roll also runs about 2.5 s longer cold than warm on the RTX (one step 1253 ms against 50), so some shader work lands there.
 - **Pick up:** before the next tester archive, or when the owner asks for a faster first start. Not drafted.
 - **Added 2026-11-26** ([the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md), its 3.2, rank 3): the start-up build is one thread creating pipelines in turn, and a light arm picked live compiles on the render thread at its first use. The first reading: one cold start with the non-lazy passes split over four threads against the serial 36 s (whether the drivers then compile in parallel is unread; the gain is a guess). The same split builds the default-off arms behind the first world frame, the old pipeline drawing until the new one is ready, its state shown on screen.
-- **Drafted 2026-11-26 as Phase 3 of [Plan 0108](plans/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md)** (the owner's answer 2; awaits his go): `--pipeline-threads` and cold starts on 1, 2 and 4 threads on both adapters, before the next tester archive. The plan reads; the census acted on and the arms built behind the first frame stay here for a start-up plan.
+- **Read 2026-11-27 by [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) Phase 3** (closed, v0.82.0): both drivers compile in parallel. At 4 threads the cold pipeline span falls 43 % on the RTX and 38 % on the RENOIR, the first frame to 37.3 s from 58.8 and to 12.4 s from 16.9; `--pipeline-threads` defaults to 4 on 16 or more logical CPUs, else 2. On the RTX the two `light` pipelines are 37 s of the 49 s and are the span at any count. **Still here for a start-up plan:** the census acted on (which pipelines a default start needs before its first frame), the default-off arms built behind the first frame (`absorb`'s arms stage read 42 s at 1 thread, 25 s at 4), and why `light` costs the NVIDIA compiler 19 s.
 
 ### The light pre-roll holds the first frame 6 to 7 s on every start (2026-11-24)
 
@@ -456,7 +623,7 @@ From the same reading: once the pipelines are warm, the first world frame comes 
 - **What it would take:** read what the pre-roll buys the first frame under the calm defaults (the coarse tier first, the rest after the frame shows), against the owner's rule of no waiting for light and no unlit first picture. Plan 0099 (the bake step off the main thread) changes what a pre-roll costs; read after it.
 - **Pick up:** after Plan 0099 closes. Not drafted.
 - **Due since Plan 0099's close (2026-11-26)** ([the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md), its 3.2, rank 2): with the bake thread on every in-view chunk of the forest has some light about 8 s after the first frame, at an 8.3 ms frame. The reading: two starts (forest, hall) with the pre-roll cut to its coarse tier and the thread on, the time to the first world frame and the owner's look at the 10 s after it. No flag shortens the pre-roll today, so the chore adds one setting. The gain (3 to 5 s) is a guess; a dark or popping first picture ends it.
-- **Drafted 2026-11-26 as Phases 1 and 2 of [Plan 0108](plans/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md)** (the owner's answer 2; awaits his go): `--pre-roll full|near|off`, headless readings on both adapters, then the owner's look. This entry leaves when that plan closes.
+- **Taken 2026-11-27 by [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md)** (closed, v0.82.0): `--pre-roll full|near|off`; the owner picked `near` in a window where the world is streamed and `full` in a bounded scene; headless keeps `full`. The forest's first frame comes at 1.2 to 1.9 s. **Still over the 3 s proposal:** the cave under `near` (4.5 s, its near stage 3.9 to 4.0 s of steps), the tunnel (3.9 s in the window), the hall on the RENOIR (3.5 s). What the close left is "Plan 0108's leftovers".
 
 ### Remove `own`, the engine's own upscaler
 
@@ -841,6 +1008,7 @@ takes:** a profile of `Walkers::tick` at 64 spiders on the showcase, then the cu
 names (a pose written in place, a tick every other frame for bodies out of view, or a cheaper
 dwell). **Pick up when** a scene needs more than about 30 crawlers, or before the first consumer
 runs creatures on its server tick.
+**Profiled by [Plan 0110](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)'s Phase 1** (drafted 2026-11-27): as a reading only; it changes nothing in the tick (`isqrt` left alone, owner 2026-11-27), so every suspect stays here with its readings.
 
 ### Pathfinding over the coarse grid and the walkable map
 
@@ -857,7 +1025,7 @@ creature that hunts or flees rather than wanders.
 
 ### Hundreds or thousands of entities
 
-Parked 2026-11-16 by the owner ("minecraft can have thousands of entities"). Today: `MAX_ENTITIES` 64, `MAX_ENTITY_PARTS` 512 (`svet-render` `entities.rs`), 6 instance bits in the hit record. The cost is the trace, not the caps: Plan 0062 Phase 4 (`docs/plans/logs/0062.md`) read 64 walkers at +3.4 to 4.4 ms on the RTX 3080 Laptop and +32 to 34 ms on the Radeon iGPU, growing with screen cover and shadowing lights. **Hundreds:** wider caps and hit bits, the instance tree built on the GPU, coarse far models, shadow rays testing only entities near their light (one or two plans, no ADR). **Thousands:** entities rasterized into the hit buffer beside the traced world, which reverses ADR-0050's choice: an ADR and a spike first. **The owner's direction (2026-11-16): trace only the near ones, merge the crowded ones.** Distance tiers: near entities traced in full; mid ones traced on a coarse merged model (parts folded into one volume at detail 1); far ones as one box or impostor, or dropped below a pixel. Clusters: entities sharing a spot re-voxelized together at low resolution on the GPU each frame (or every few) into one cluster volume, walked once per ray instead of once per overlapping entity. Shadow rays test the near tier only. The server's ray query stays exact per entity; the tiers are render-only. Pick up when a consumer needs more than 64 on screen. Sharpened 2026-11-19 (Bonsai's 1.1.0 and 1.3.10 notes): the CPU side needs a per-chunk entity list as the broadphase (the mover's sweeps and the entity ray query walk the chunk's list, not every instance) and an LRU eviction of models from the pool when the library outgrows it, on top of Plan 0078's free list.
+Parked 2026-11-16 by the owner ("minecraft can have thousands of entities"). Today: `MAX_ENTITIES` 64, `MAX_ENTITY_PARTS` 512 (`svet-render` `entities.rs`), 6 instance bits in the hit record. The cost is the trace, not the caps: Plan 0062 Phase 4 (`docs/plans/logs/0062.md`) read 64 walkers at +3.4 to 4.4 ms on the RTX 3080 Laptop and +32 to 34 ms on the Radeon iGPU, growing with screen cover and shadowing lights. **Hundreds:** wider caps and hit bits, the instance tree built on the GPU, coarse far models, shadow rays testing only entities near their light (one or two plans, no ADR). **Thousands:** entities rasterized into the hit buffer beside the traced world, which reverses ADR-0050's choice: an ADR and a spike first. **The owner's direction (2026-11-16): trace only the near ones, merge the crowded ones.** Distance tiers: near entities traced in full; mid ones traced on a coarse merged model (parts folded into one volume at detail 1); far ones as one box or impostor, or dropped below a pixel. Clusters: entities sharing a spot re-voxelized together at low resolution on the GPU each frame (or every few) into one cluster volume, walked once per ray instead of once per overlapping entity. Shadow rays test the near tier only. The server's ray query stays exact per entity; the tiers are render-only. Pick up when a consumer needs more than 64 on screen. Sharpened 2026-11-19 (another voxel engine's 1.1.0 and 1.3.10 release notes): the CPU side needs a per-chunk entity list as the broadphase (the mover's sweeps and the entity ray query walk the chunk's list, not every instance) and an LRU eviction of models from the pool when the library outgrows it, on top of Plan 0078's free list.
 
 ### Jelly entities: see-through glowing voxels, and true soft bodies
 
@@ -999,7 +1167,7 @@ substance, since `alloc` is the packing this entry moves. **Ripe since Plan 0096
 own plan under ADR-0056 (the Outcome extended with this reading), the lines it chases Plan 0096's
 bar 3 (`alloc` p99 3.0 ms, `update + poll + sync` p99 16.6, the forest at leaf fill 128 sync p99
 6). Architect's routing, owner confirm owed. **Ranked first by [the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md)** (its 3.1, owner question 1): the bake thread's idea with no new thread; its Phase 1 re-reads the sync's stages with `lock` and `poll` at v0.77.0 with the bake thread on (unread since the thread), and the lane starts after Plans 0101 and 0105 merge (`bake/faces.rs`). The same plan takes the glide's `light place` (the
-first of Plan 0096's leftovers) and closes "The sync's `alloc` stage". **Drafted 2026-11-26 as [Plan 0107](plans/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)** (the owner's answer 1; awaits his go): Phase 1 the re-read with its stop line, then the image in steps, bytes identical by `gpu_mirror_image`. This entry leaves when that plan closes.
+first of Plan 0096's leftovers) and closes "The sync's `alloc` stage". **Drafted 2026-11-26 as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)** (the owner's answer 1; awaits his go): Phase 1 the re-read with its stop line, then the image in steps, bytes identical by `gpu_mirror_image`. **Closed 2026-11-27, v0.83.0: built, and it stays a setting, off** (`--mirror-pack workers`; ADR-0056's Outcome of that date). It cut the sync's p99 by 10 to 15 % against a 20 % bar and left `alloc` where it was; what is left is "Plan 0107's leftovers" (Next up) and Plan 0111.
 
 ### The slow adapter's walk-speed spike
 
@@ -1144,6 +1312,13 @@ Taken 2026-11-13 by [Plan 0074](plans/done/0074-the-syncs-light-stages-placement
 
 
 ## Tooling and process
+
+### A script test needs `target/` to exist (2026-11-27)
+
+`scripts/shoot-images.test.mjs`, "the CLI prints a candidate's commands...", makes its temporary
+directory inside `target/`, which exists only after a cargo build. CI builds first, so it passes
+there; in a fresh checkout the test fails. Found by the Windows path fix on 2026-11-27. Owed: the
+test makes its directory under the system's temporary folder, or creates `target/` itself.
 
 ### A harness chore after Plan 0098's windows: rehearsed windows, live settings, live banners
 
@@ -1337,7 +1512,7 @@ Per-frame and per-chunk readings are affected little. Readings should name the c
 boot), is the owner's call. Pick up: at the owner's next reboot, or before any plan's budget
 readings are compared with ones from before 2026-11-05. Sharpened 2026-11-19: Plan 0091's
 profiler reads `Instant` (through its backend) and the GPU timestamps, never a raw `rdtsc` as
-Bonsai does, so this entry stays a question of reading cost, not of correctness; per-brick laps
+another voxel engine does, so this entry stays a question of reading cost, not of correctness; per-brick laps
 inside hot loops stay out of the profiler's scopes for the same reason.
 
 ### The HUD paints a bounded level's full record reservation as mirror pressure
@@ -1379,7 +1554,7 @@ spike after it lands; the spike's own question, a different compiler on the same
 
 ### A bugs journal: date, hours lost, tags, the lesson
 
-Raised 2026-11-19 (Bonsai's `bugs.md`: one heading per bug with the date, the hours it cost,
+Raised 2026-11-19 (another voxel engine's `bugs.md`: one heading per bug with the date, the hours it cost,
 whether it is closed, tags such as `concurrency`, and a paragraph on what it was and what to
 remember). Our defects live in plan logs and close reviews, spread over many files, so the
 same class of mistake (a held lock, an unstable clock, a stale golden) is not counted. **What
@@ -1416,7 +1591,7 @@ roadmap, budgets) plus rustdoc, with CI as a link and render guard; a getting-st
 a gallery only once the look is picked (after Plans 0067 and 0058) and Plan 0045 has moved the
 files. Starlight's npm tree falls outside `cargo deny`, and mdBook is the lighter alternative,
 so it takes an ADR. Pick up when the owner asks. Sharpened 2026-11-19: a cheap first step
-needs no site: four numbered guides in `docs/` the way Bonsai's `docs/00_getting_started.md`
+needs no site: four numbered guides in `docs/` the way another voxel engine's `docs/00_getting_started.md`
 to `03_async.md` read (get started, build, a first consumer, the threads), each under a page.
 
 ### The tester mode's key filter is structural, not tested in the frame loop
@@ -1428,16 +1603,68 @@ Taken by [Plan 0080](plans/done/0080-the-fly-throughs-menu-one-overlay-a-palette
 Done 2026-11-13 (4ea561f): a `--path` benchmark starts the lamp off unless `--lamp` is given, and `run.json` names it. **Bench readings of the cave and castle paths from before 4ea561f ran with the lamp on and are not compared with readings after it.**
 
 
-## Ideas from Bonsai
+### The clip example's frames differ run to run on one adapter (2026-11-26)
 
-Parked 2026-11-19: the owner pointed at [Bonsai](https://github.com/scallyw4g/bonsai), a C++
+From [Plan 0093](plans/done/0093-the-readme-rewrite-with-reproducible-screenshots-a-shot-manifest-a-shoot-script-and-an-image-gate.md) Phase 2d (its section "Amended 2026-11-26 (architect, a loop's tolerance)", C3; readings in `docs/plans/logs/0093.md`). Two runs of `clip --clip walk --seed 1 --fps 25` on the RTX 3080 Laptop gave PNG frames that are the same for frames 0 to 11 and differ from frame 12 on in about a hundred scattered pixels of 921600 (largest channel difference 14), nowhere near the model; an earlier pair of the same command was bit-identical, and the walker's two pairs were.
+
+- **What the code says:** the example's loop is paced by the frame number, starts no live queue and no bake thread, and reads no clock and no non-waiting read-back, so the cause is inside `Frame::step`'s passes or the driver. Not attributed; not a wall-paced wait, so not Plan 0106's.
+- **What it would take:** a reading on that adapter: pairs of runs with one pass or setting off at a time (the upscaler at scale 1, the filter, the temporal pass, the entity pool) until the frames are bit-identical, and the same pairs on lavapipe, where the golden images are blessed.
+- **Pick it up when:** a golden image or a loop's check turns flaky and this is the suspect, or a plan asks for bit-identical frames from a fixed-step tool. Plan 0093 carries it as noise inside its loops' tolerances.
+- **2026-11-27, the same finding again (Plan 0093, G12):** a seventh render of the spider's loop left the common frames at PNG frame 6, earlier than any of the fifteen pairs of its set (frames 7 to 24), with 55 to 79 pixels of 921600 differing by at most 5 levels; encoded, that is 0.0044 of the loop's cells against a set whose largest pair was 0.0020. The load was the night's lowest (load1 2.21), so the load is not what moves it. A reading here should count the departures over some twenty runs and the frame each leaves at, before switching passes off.
+
+### A settled start's still differs in one patch with the machine's load (2026-11-26)
+
+From [Plan 0093](plans/done/0093-the-readme-rewrite-with-reproducible-screenshots-a-shot-manifest-a-shoot-script-and-an-image-gate.md) Phase 2e (its section "Amended 2026-11-26 (architect, a loop's wrong pictures)", D3; readings in `docs/plans/logs/0093.md`). Eight `--settled-start` renders of the outdoor forest shot on the RTX 3080 Laptop print the same `settled:` counts, and the two taken under load differ from the other six by up to 60 levels in one patch of 24 x 24 pixels of the 1600 x 900 file: a far tree crown, the same outline, another shading.
+
+- **What the logs say:** the settle ends on chunks and jobs, not on the light store. Each run's first `bake queue:` line after it prints a depth near 7600 and `in view 134 waiting`; the pre-roll's coarse pass, ended by its 5 s wall box, left 1675 to 1807 coarse chunks in the six and 1489 and 1311 in the two. Not attributed to a chunk or a record.
+- **What it would take:** the same shot with the pre-roll ended by its coarse pass (Plan 0106's stepped pre-roll) under load and idle, the patch read in each; if it still splits, the queue's record for the crown's chunk in both states.
+- **Pick it up when:** Plan 0093 reads the hero's set again before its final shoot (its B3 note), or a still or golden taken after a settled start turns out to depend on load.
+
+### A settled start ends in more than one light state: the lamp cave, a second case (2026-11-27)
+
+From [Plan 0093](plans/done/0093-the-readme-rewrite-with-reproducible-screenshots-a-shot-manifest-a-shoot-script-and-an-image-gate.md) Phase 6d (its section "Amended 2026-11-27 (architect, a zero set refuted)", G9; readings in `docs/plans/logs/0093.md`). Six `--settled-start` renders of the lamp-lit cave still on the RTX 3080 Laptop were identical as PNG; a seventh by the same command, under a higher load, differs in scattered pixels at voxel edges over the lamp pool (53 of 22600 cells past 4 levels, the largest 10.56; largest channel difference 40). The entry above is the same finding outdoors.
+
+- **What the logs say:** every run prints the same `settled:` chunk counts. The queue steps to the settle's end range from 3023 to 19562 inside the identical six, so the step count names nothing. The first `bake queue:` line after the settle prints `baked` 5380, 5300 and 5050 (four times) in the six and 5370 in the seventh; the pre-roll's coarse pass, ended by its 5 s wall box, left 1754 to 2543 coarse chunks in the six and 2564 in the seventh. The cave's dig still settled at 5318 baked once against 5074 with an identical PNG; the chapel still's two baked counts (5636, 5062) are two PNGs with no cell past the level. Not attributed to a chunk, a record or a pass.
+- **Why it matters:** a still or a golden taken after a settled start is claimed to be one picture per command. It is one picture most of the time.
+- **What it would take:** the lamp-cave entry rendered some twenty times with the pre-roll ended by its coarse pass (the stepped pre-roll) and as it is, the PNGs grouped; if the groups remain, the light records of the chunks under the differing pixels in both states, and whether the settle's end should wait on the light store and not only on chunks and jobs.
+- **A third state (Plan 0093 Phase 6d2):** of fourteen renders twelve are one PNG, the seventh another, and the fourteenth (the third check's) a third: 0.001239 of the cells against the common one, largest channel difference 21, with 5238 baked and 2472 coarse at the box, both inside the common group's ranges. Six more renders taken for the purpose were all the common PNG, so the other states are rare and no count in the log separates them.
+- **Pick it up when:** the stepped pre-roll goes onto the README's entries (the entry below), or a plan asks a golden image of a settled start to be bit-identical.
+
+### The README's images after the unattended close (owner, 2026-11-26)
+
+From [Plan 0093](plans/done/0093-the-readme-rewrite-with-reproducible-screenshots-a-shot-manifest-a-shoot-script-and-an-image-gate.md) (its section "Amended 2026-11-26, late evening", G1 to G8; readings in `docs/plans/logs/0093.md`). The owner: "all good, just use what we have as images, merge and push. no need to wait for me. and tag". The plan closed without his confirmation of the re-shoots, without Plan 0105 and without Plan 0106's `--pre-roll-stepped`. What that left, none of it blocking:
+
+- **His corrections to the default picks.** `dig`, `walkers` and `castle` were picked by the dev against the plan's bars (the log's Phase 5d, with every tile's path and the candidate not taken). A correction is the entry's flags and `node scripts/shoot-images.mjs --only ID`. **`dig` done 2026-11-27** (the readme-dig chore): his "(a) Your candidate 3 with the lamp on", shot as a still with `--lamp on` and its noise set read again (the numbers are in the entry's `note`); `--pre-roll-stepped` was tried on it and dropped, since that render did not finish in the script's 300 s.
+- **His glance at the page on GitHub.** No command reads whether each loop plays in a browser, whether the title, the tagline and the whole hero show at a 1080p width without scrolling, how it reads on a phone, and the opening read aloud. A loop that shows as a still takes its entry's GIF `fallback`.
+- **The dig after Plan 0105.** The `dig` entry was shot on the dig before Plan 0105's default (a still of the settled dig instead of the loop if the log's Phase 5d read a flash). **Pick it up when** Plan 0105 is in main: `node scripts/shoot-images.mjs --only dig,skylight`, the loop back in place of a still, and the two entries' noise sets read again.
+- **The stepped pre-roll after Plan 0106. Ready since v0.79.0** (close review, 2026-11-27): `--pre-roll-stepped` was in the tree at the final shoot (main `cbedce57` merged), and the entries were shot without it as the plan's G2 ruled before the merge. It is the first follow-up to take: it may also make `walkers` judged. The `flythrough` entries shoot on `--settled-start` with the pre-roll's wall box, so the hero may hold the patch of the entry above ("A settled start's still differs in one patch"). **Pick it up when** the flag is in main: the entries take it, `validate` asks for it, and the hero's set and every entry marked `unjudged` in `docs/images/shots.json` (`node scripts/check-images.mjs` names them) are read again.
+- **The noise sets kept by the script.** Every `--check` in that plan's last phases drew a render outside some entry's six-render set, and the sets were enlarged by hand from rigs under an untracked `live/` (its G13). The script could keep each entry's set renders and read the tolerances itself (`--noise N` adds N renders to the sets; `--check` on unchanged sources offers its render to the set), and a new set after a change of the look should start nearer fourteen renders than six. **Pick it up when** the entries are next re-shot.
+- **A castle under the sun.** His "castle 2, maybe its better under sunlight". The castle stands in the streamed cave; `--vox` is ignored on `--source outdoor`. A castle placed on a hill is code and scene work, a plan of its own if he wants the shot.
+
+**What the close review saw on the page (2026-11-27), for him to correct:**
+
+- **`dig` does not show a dig.** The first feature image is a near-black frame: one over-bright ore corner at the lower left and two ore specks; no opening, no carved wall reads (mean luma 12 of 255 by the log's Phase 5b, whose own line says "the dig does not read"). It is his "dig 3 but no lamp", picked by the letter of the bar (rock reads in one corner). Its alt text and caption say what it is: almost black, the headlamp off. Raising the exposure does not help: `--exposure-comp 1` gives the same bytes, since the eye is at its ceiling. **The fallback** is candidate 3, the same pose with the headlamp on (`"flags"` of the `dig` entry with `--lamp on`, then `node scripts/shoot-images.mjs --only dig` and its noise set), or the loop once Plan 0105's default is in main (the bullet above). **Done 2026-11-27 by the fallback** (the owner's pick): the page shows the dug cave lit by the headlamp, a still; the loop after Plan 0105 is still owed.
+- **`walkers` has no judged tolerance.** Twice its largest pair (0.014828) is over a third of its smallest wrong share (0.035982, the loop one frame late), so `--check` renders it and counts nothing. Accepted at the close: the size cap, the manifest row and the alt text are gated, and the picture is the picked one. The cause is the measure, not the still: the spider moves little from one frame to the next, so "one frame late" is nearly the same loop. **What would judge it:** a wrong picture scaled to the motion (the loop late by the number of frames at which its share passes three times the set's doubled pair; the yaw turned 2 degrees already reads 0.526575, which would give a tolerance of 0.02 under a ceiling of 0.175), an architect's ruling since the plan's G2 forbade swapping the wrong picture on the night; or a quieter set once the stepped pre-roll is on the entries.
+- **`walkers` reads as a spider standing among crystals.** At the first, middle and last frame its box moves by under 10 pixels of 1280; the legs step. The caption said "wandering". **Caption corrected 2026-11-27** (the owner's ruling, `chore-readme-walkers-hud`): the image stays; its caption, alt text and the entry's `shows` say a spider standing and turning on its legs, one second of motion (frames 60..120) played over three at 20 fps; the entry stays `unjudged`. The re-shoot of the loop waits on the entry "A wandering spider turns on the spot and does not travel (2026-11-27)" under Next up: with the wander on, the spider does not travel, so no pose or frame range shows it crossing the frame.
+- **`hud` shows a red and two yellow lines** (a 36.67 ms worst frame, the mirror at its full pressure, the light queue's line) and four lines run off the right edge at 1600 px. It is the overlay as it is; a shot after the start-up frames would read calmer. **Left as it is by the owner, 2026-11-27.** No flag fits it: the HUD's letters are a fixed 16 px and its longest row is 399 characters, so no render width the cap allows holds every row; a still at frame 900 would drop the red line but not the cut rows; wrapping the HUD's rows is a code change nobody asked for.
+- **`hall` and `chapel` are dark** but read: ores and crystals in the hall, the stone front and its window in amber in the chapel.
+- **Two bullets say a little more than the code:** "each casting a shadow" (a per-light flag, on by default; the sixteen include the headlamp, and the 720p profile caps the list at four) and "every render pass" in the overlay (the per-pass times need timestamp queries on the adapter).
+- **The 8.3 ms figure is a headless reading with the bake thread on** (`docs/nfr.md` section 2, quiet). The README's "Try it" lines open a window, where the bake thread is on by default, so the sentence holds; the line to keep true is the forest's wall p50 row there.
+
+### The old hero example still writes `docs/images/hero.png` by default (2026-11-27)
+
+From [Plan 0093](plans/done/0093-the-readme-rewrite-with-reproducible-screenshots-a-shot-manifest-a-shoot-script-and-an-image-gate.md) (G11). `apps/flythrough/examples/hero.rs`, `out_path`: without `--out` it writes `docs/images/hero.png`, a file the plan removed; the README's hero is now the manifest's `hero` entry, shot by the fly-through. A file written there is refused by `node scripts/check-images.mjs` (an image the manifest neither names nor freezes), so the default cannot slip into a commit unseen. **What it would take:** either the default moved under `target/` (one line and the example's usage comment), or the example retired if nothing reads its shots any more (`--shot all` and `--carve` have readers in older plans' logs; check before removing). **Pick it up when** the example is next edited, or at the next tidy of `apps/flythrough/examples/`.
+
+## Ideas from another voxel engine
+
+Parked 2026-11-19: the owner pointed at another voxel engine, a C++
 voxel engine with meshed chunks, GL deferred shading and an in-engine editor, under WTFPL, active.
-The source paths below are Bonsai's. What we already carry was left out: octree LOD, generation-time
+The source paths below are that engine's. What we already carry was left out: octree LOD, generation-time
 stamping, AO, traced shadows, OIT, particles, the profiler, debug views, settings files, the
 sky. A second pass (2026-11-19, read against this file) added the entries from "Per-job
 performance tracking" on, the profiler (Plan 0091) and WGSL hot reload (Plan 0092).
 
-**Rejected as alternatives (2026-11-19), so nobody re-opens them from Bonsai:** its 2.0 moved
+**Rejected as alternatives (2026-11-19), so nobody re-opens them from that engine:** its 2.0 moved
 generation and editing to the GPU; ours stay on the CPU in `svet-world`, headless and
 deterministic (ADR-0001, the non-negotiables), and a GPU source would break replay from seed
 plus log (ADR-0007). Its 1.6.2 stores a 16-bit HSV colour per voxel; ours stores a material id
@@ -1446,7 +1673,7 @@ edit, not a re-write of every voxel.
 
 ### A hybrid far field: raster the far LOD as meshes, march near
 
-Raised 2026-11-19 in the Bonsai comparison: Bonsai rasterizes meshed chunks. For us the hit pass
+Raised 2026-11-19 in the comparison with that engine, which rasterizes meshed chunks. For us the hit pass
 reads 1.4 to 1.9 ms of a 7.8 ms GPU frame (RTX 3080, hills, the 86c window's HUD); the rest is
 light, denoise and FSR 2, which raster would not remove. Meshing every 10 cm voxel would also cost
 triangles, edit latency and memory beside the brick map. Where raster can win is a long view, where
@@ -1472,7 +1699,7 @@ normal's band", under Engine mechanisms) was taken by Plan 0098.
 
 ### World-space debug lines: lines, boxes and a highlighted voxel over the frame
 
-Raised 2026-11-19 (Bonsai's `src/engine/debug_draw.cpp`: lines, AABBs, a highlighted voxel,
+Raised 2026-11-19 (that engine's `src/engine/debug_draw.cpp`: lines, AABBs, a highlighted voxel,
 chunk boxes). We have a cutaway view, the HUD's text grid and the entity mark (ADR-0074); no
 way to draw a chunk's box, a sweep's path, a light's reach or a job's chunk in the world.
 **What it takes:** a line list the app fills each frame (world-space segments with a colour),
@@ -1484,7 +1711,7 @@ to see where a job or a sweep went.
 
 ### Per-job performance tracking: reserve, retire and scopes per streaming and bake job
 
-Raised 2026-11-19 (Bonsai's `work_queue.h` `TrackPerformance` flag; its debug view draws a
+Raised 2026-11-19 (that engine's `work_queue.h` `TrackPerformance` flag; its debug view draws a
 job's scopes over its reserve-to-retire span). Our streaming workers (`svet-world`
 `stream/mod.rs`) and the bake queue's jobs are timed as stages and per-second lines, never as
 one job from its queueing to its retirement, so a job that waits long and runs short reads the
@@ -1496,7 +1723,7 @@ streaming or settle entry above asks why a chunk arrived late rather than why it
 
 ### Fan-in continuations: "generate these chunks, then bake their light" as one dependency
 
-Raised 2026-11-19 (Bonsai's `OnComplete`, `docs/03_async.md`): a job may name a continuation
+Raised 2026-11-19 (that engine's `OnComplete`, `docs/03_async.md`): a job may name a continuation
 that runs once every job in its group has retired, so a fan-out of chunk jobs fans in without
 polling. Ours poll: the live queue re-checks each frame whether a chunk's reach is resident
 before its bake may run (the "reach-bound" census). **What it takes:** a group counter on the
@@ -1507,7 +1734,7 @@ readings (the entries under Next up) name the poll's latency, not the bake, as t
 
 ### Edit coalescing per chunk per tick: a check first
 
-Raised 2026-11-19 (Bonsai's 1.6.1 notes, per the research pass: several edits on one chunk in a
+Raised 2026-11-19 (that engine's 1.6.1 notes, per the research pass: several edits on one chunk in a
 tick give one re-mesh). Ours should already coalesce: `sync` visits the world's dirty-chunk set
 (`svet-render` `gpu_world/mod.rs`), a set, so two ops on one chunk between syncs should give one
 upload. Not asserted anywhere read. **What it takes:** a headless test that applies two carves
@@ -1516,31 +1743,31 @@ the fix is in the dirty set's handling. Size S. **Pick up** at the next sync or 
 
 ### Hot-reload a logic component, then replay to the current tick
 
-Bonsai reloads its game library when the file changes (`game_loader.cpp`). We can go further:
+That engine reloads its game library when the file changes (`game_loader.cpp`). We can go further:
 swap the WASM component when it is rebuilt, then replay the op and input log from the seed to
 the current tick, so state stays exact (determinism is what makes this possible). **What it
 takes:** a watcher in the fly-through and a re-instance in `svet-script-wasm`, driven through
 `svet-net`'s log. Size S to M. **Pick up with** the authoring loop (ADR-0072), or sooner if
 writing logic gets slow. Sharpened 2026-11-19: one mtime watcher in the fly-through should
 serve every reloadable file: the WGSL (Plan 0092 builds the watcher), this component, and the
-settings file (Bonsai's `settings.init` and `hotkeys.init` are parsed by struct member name,
+settings file (that engine's `settings.init` and `hotkeys.init` are parsed by struct member name,
 its 1.4.2 notes), so a second reload adds a path and a handler, not a second poll.
 
 ### A two-stage world source: shape, then decorate by slope
 
-Bonsai's generation shapes (solid or air, with colour), takes the gradient, then decorates with
+That engine's generation shapes (solid or air, with colour), takes the gradient, then decorates with
 the surface normal in hand: cliff rock on steep faces, grass on flat ground. Its user stages
 hot-reload in a playground (`docs/terrain_gen.md`). **What it takes:** a `WorldSource` helper in
-`svet-world`, on the CPU, because Bonsai's GPU generation would break the headless world. Add a
+`svet-world`, on the CPU, because that engine's GPU generation would break the headless world. Add a
 reloadable parameters file in the fly-through for tuning. Size S to M.
 **Pick up with** M10's outdoor work or a consumer's surface source. Sharpened 2026-11-19: the
-part worth copying first is Bonsai's noise-to-value remap through a polyline (a table of
+part worth copying first is that engine's noise-to-value remap through a polyline (a table of
 `(in, out)` points, integer-friendly) and the small visualizer that draws the curve while it is
 edited (its 1.3.0 release notes); terrace, plateau and cliff come from that one remap.
 
 ### Edit algebra: smooth booleans, shape modifiers, more primitives
 
-Bonsai's edits union, intersect and subtract, each also smooth with a blend radius, and every
+That engine's edits union, intersect and subtract, each also smooth with a blend radius, and every
 shape takes hollow, rounding, stretch, repeat and rotation over rect, sphere, line, cylinder,
 plane, torus and pyramid (`src/engine/editor.h`, `shaders/terrain/world_edit.fragmentshader`).
 We have sphere, box and capsule with carve, fill and replace (`svet-world` `shape.rs`). **What it
@@ -1550,7 +1777,7 @@ a consumer wants arches, rounded rooms or hollow shells as single edits.
 
 ### Layered procedural brushes as one op
 
-A Bonsai brush stacks up to 16 layers. Each layer is a shape or a noise (Perlin, Voronoi, white,
+A brush of that engine stacks up to 16 layers. Each layer is a shape or a noise (Perlin, Voronoi, white,
 lattice), with a blend (add, subtract, multiply) and clamps or thresholds, and is saved as a
 `.brush` file (`docs/editor.md`). That gives crater, erosion and growth brushes instead of perfect
 spheres. **What it takes:** an op kind in `svet-world` that names its brush by content id, like
@@ -1559,7 +1786,7 @@ ADR. **Pick up after** the edit algebra above.
 
 ### Edits you can still change: named layers, hide, reorder, regenerate
 
-Bonsai keeps a level as records of edits (region, brush, rotation, order, hidden), grouped into
+That engine keeps a level as records of edits (region, brush, rotation, order, hidden), grouped into
 named layers. Chunks re-apply the edits that overlap them when they are generated
 (`editor.h`, `world.cpp`). We replay an append-only log (ADR-0007) and persist edited chunks
 (ADR-0003); moving, hiding or reordering a past edit is new. **What it takes:** a level document
@@ -1572,12 +1799,12 @@ against ADR-0072's authoring text first. **Pick up with** the editor entries und
 adjacencies and solves a new volume by constraint propagation, in the style of WFC. One
 hand-made sample would give endless cave or room variants. **What it takes:** baking the rules in
 `svet-assets`, and a seeded solver as a `WorldSource` in `svet-world`. Size M to L. Unverified:
-whether Bonsai 2.0 still wires it into generation. **Pick up when** a consumer wants generated
+whether that engine's 2.0 still wires it into generation. **Pick up when** a consumer wants generated
 interiors from samples.
 
 ### Versioned saves and logs, migrated on load
 
-Bonsai's serialisation versions each struct and keeps the old layouts (`world_edit_0`), which it
+That engine's serialisation versions each struct and keeps the old layouts (`world_edit_0`), which it
 converts forward on load (`serdes.h`). Our spill and log files refuse any other version
 (`persist.rs`, `wire.rs`). **What it takes:** pure migration functions in `svet-world`, one per
 version step, each tested on fixed vectors. Size S to M. **Pick up before** the first consumer
@@ -1585,18 +1812,18 @@ ships a save or a recorded log that must survive an engine upgrade.
 
 ### Inspector rows derived from struct annotations
 
-Bonsai's `poof(@do_editor_ui ...)` generates a live inspector for any struct, with ranges,
+That engine's code generator (a `@do_editor_ui` annotation) generates a live inspector for any struct, with ranges,
 conditions and skip flags, so brushes, particles and nodes need no hand-written UI. Our field
 table (ADR-0058) covers only the render settings. **What it takes:** a small proc-macro crate
 that derives overlay menu rows, used by the apps. Materials, brushes, sources and poses would
 then get rows for free. `crates/` gains no UI dependency. Size M. **Pick up with** the
 editor-interface entry under Later apps. Sharpened 2026-11-19: the annotation set to copy is
 small: a range (`@ui_value_range`), a skip (`@ui_skip`) and an escape to a hand-written row
-(`@custom_ui`), as Bonsai's `render_settings.h` uses them; the derive needs no more at first.
+(`@custom_ui`), as that engine's `render_settings.h` uses them; the derive needs no more at first.
 
 ### Bloom from HDR emission
 
-Bonsai gathers emission above 1.0 into a luminance target and blurs it through a three-level
+That engine gathers emission above 1.0 into a luminance target and blurs it through a three-level
 downsample and upsample chain (`src/engine/bloom.h`, `shaders/bloom_*`). We have no bloom.
 Glowing lamps and ores in the dark suit the first consumer. **What it takes:** a pass in
 `svet-render` after the upscaler, as a render setting (ADR-0055). It must add no flicker
@@ -1609,7 +1836,7 @@ engine levers.
 
 ### Lit world-space sprites (cards)
 
-Bonsai's cards are instanced quads written into the g-buffer, so they are depth-tested, lit and
+That engine's cards are instanced quads written into the g-buffer, so they are depth-tested, lit and
 occluded like geometry. They can billboard, take a tint and an alpha cutoff, and share one sprite
 array (`src/engine/card.h`). Uses: markers, decals, cheap debris, and the impostors that "hundreds
 of entities" names. **What it takes:** sprites traced or merged into `svet-render`'s hit buffer,

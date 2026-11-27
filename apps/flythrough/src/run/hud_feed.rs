@@ -70,6 +70,9 @@ pub(crate) struct RunTimes {
     pub(crate) wall_ms: Series,
     pub(crate) cpu_ms: Series,
     pub(crate) stream_ms: Series,
+    /// The streamer's `poll` alone (the finished chunks moved into the world), per streaming
+    /// frame: a part of `stream_ms`.
+    pub(crate) poll_ms: Series,
     pub(crate) gpu_ms: Series,
     /// Frames pushed, and of them those with a GPU time, over the whole run.
     pub(crate) frames: u64,
@@ -92,6 +95,7 @@ impl Default for RunTimes {
             wall_ms: series(),
             cpu_ms: series(),
             stream_ms: series(),
+            poll_ms: series(),
             gpu_ms: series(),
             frames: 0,
             gpu_frames: 0,
@@ -149,8 +153,13 @@ impl RunTimes {
             .sync
             .line()
             .map_or_else(String::new, |l| format!("; {l}"));
+        let poll = if self.poll_ms.values().is_empty() {
+            String::new()
+        } else {
+            format!(" (poll {})", stats(&self.poll_ms))
+        };
         Some(format!(
-            "frames: {} frames; wall {wall}; frame CPU {}; update + poll + sync {}; march GPU {gpu}; blocking reads {blocking}{sync}",
+            "frames: {} frames; wall {wall}; frame CPU {}; update + poll + sync {}{poll}; march GPU {gpu}; blocking reads {blocking}{sync}",
             self.frames,
             stats(&self.cpu_ms),
             stats(&self.stream_ms)
@@ -430,7 +439,7 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
     }
     let _ = write!(
         out,
-        ", full-first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, bake thread {}; {words} (Tab: the light queue page)",
+        ", full-first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
         FullFirstWords(args.full_first()),
         args.bake.budget,
         args.bake.missing_light.name(),
@@ -438,6 +447,7 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
         args.bake.edit_ms,
         StretchWords(args.bake.ring1_stretch, ", "),
         if args.bake.dig_reach { "on" } else { "off" },
+        args.pre_roll().name(),
         if args.bake_thread() { "on" } else { "off" },
     );
 }
@@ -600,6 +610,7 @@ impl Run {
                 self.queue.line_split_p50[1],
             ],
         );
+        let _ = write!(queue, "; pre-roll {}", args.pre_roll().name());
         queue.push_str(if args.bake_thread() {
             "; bake thread on"
         } else {
@@ -716,13 +727,7 @@ impl Run {
         let t = now();
         let h = &mut self.hud;
         h.readout.clear();
-        let _ = write!(
-            h.readout,
-            "fps {:.1}  frame {:.1} ms p99 {:.1}",
-            h.frames.fps(),
-            h.frames.frame_ms_p50(),
-            h.frames.frame_ms_p99()
-        );
+        h.frames.write_readout(&mut h.readout);
         let panel = crate::hud::menu::Panel::of(size[0], size[1]);
         let backdrop = crate::hud::menu::place(
             &h.text,
@@ -786,6 +791,12 @@ impl Run {
         if let Some(p) = &self.player {
             hud::write_path_row(out, p, self.args.tester);
             if self.args.tester {
+                // The tester's one frame row (the stats HUD stays out of reach, ADR-0054):
+                // the wall frame window's fps, median and p99, once a frame is recorded.
+                if self.hud.frames.frames_total() > 0 {
+                    hud::start_row(out);
+                    self.hud.frames.write_readout(out);
+                }
                 if self.help {
                     hud::write_help_panel(out, p, self.modes.lighting.lamp);
                 }
@@ -805,6 +816,10 @@ impl Run {
         write_pace_banner(self.args.pace, now, out);
         hud::start_row(out);
         write_queue_banner_row(out, &self.args, words);
+        if self.stream.is_some() {
+            hud::start_row(out);
+            let _ = write!(out, "mirror pack {}", self.modes.mirror_pack.name());
+        }
         if let Some(secs) = self.args.bake.pre_roll_drain {
             crate::run::queue::write_drain_banner(
                 out,
@@ -1009,5 +1024,29 @@ mod tests {
         assert_eq!(per_frame[1..], [0; 99]);
         assert_eq!(hud.text.lines().count(), 13);
         assert_eq!(hud.strip.len(), 100);
+    }
+
+    /// The `frames:` line names `poll`'s p50, p99 and max beside `update + poll + sync` once a
+    /// streaming frame pushed one, and leaves it out of a run that streams nothing.
+    #[test]
+    fn the_frames_line_names_poll_only_when_streaming() {
+        let mut t = RunTimes::default();
+        t.push(4.0, Some(2.0), None);
+        let line = t.line().expect("a frame was pushed");
+        assert!(
+            line.contains("update + poll + sync p50 2.000 ms, p99 2.000 ms, max 2.000 ms; march"),
+            "{line}"
+        );
+        assert!(!line.contains("(poll"), "{line}");
+        for ms in 1..=100 {
+            t.poll_ms.push(f64::from(ms) / 10.0);
+        }
+        let line = t.line().expect("a frame was pushed");
+        assert!(
+            line.contains(
+                "update + poll + sync p50 2.000 ms, p99 2.000 ms, max 2.000 ms (poll p50 5.000 ms, p99 9.900 ms, max 10.000 ms); march"
+            ),
+            "{line}"
+        );
     }
 }

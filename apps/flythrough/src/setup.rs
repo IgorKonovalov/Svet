@@ -334,6 +334,8 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
             pitch: pose.pitch_deg.to_radians(),
             vfov: 70f32.to_radians(),
         }
+    } else if let Some(eye) = args.eye {
+        eye_camera(eye)
     } else if args.castle {
         castle_camera(args.castle_shot)
     } else if args.mode.is_showcase() {
@@ -356,16 +358,28 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
     }
 }
 
+/// `--eye`'s camera: the point in voxels, the yaw and pitch in degrees.
+pub(crate) fn eye_camera([x, y, z, yaw, pitch]: [f32; 5]) -> Camera {
+    Camera {
+        position: [x, y, z].into(),
+        yaw: yaw.to_radians(),
+        pitch: pitch.to_radians(),
+        vfov: 70f32.to_radians(),
+    }
+}
+
+/// The voxel `--eye` stands in, if given: the streamer's and the mirror's centre in place of
+/// the source's spawn.
+fn eye_voxel(args: &Args) -> Option<VoxelCoord> {
+    args.eye
+        .map(|[x, y, z, ..]| VoxelCoord([x, y, z].map(|v| v.floor() as i32)))
+}
+
 /// `--spawn`'s camera on the outdoor source of `args.seed`: the eye voxel's centre, facing
 /// the spawn's direction; `--eye`'s point and view in its place when given.
 pub(crate) fn outdoor_camera(args: &Args) -> Camera {
-    if let Some([x, y, z, yaw, pitch]) = args.outdoor.eye {
-        return Camera {
-            position: [x, y, z].into(),
-            yaw: yaw.to_radians(),
-            pitch: pitch.to_radians(),
-            vfov: 70f32.to_radians(),
-        };
+    if let Some(eye) = args.eye {
+        return eye_camera(eye);
     }
     let (eye, d) = OutdoorSource::new(args.seed).spawn(args.outdoor.spawn);
     let [x, y, z] = d.map(|v| v as f32);
@@ -377,11 +391,10 @@ pub(crate) fn outdoor_camera(args: &Args) -> Camera {
     }
 }
 
-/// The streamer's default generation workers: half the logical cores, at least 1. Half is a
-/// proxy for the physical cores on an SMT machine: workers on both siblings of a core starve
-/// the render thread and the light bake that share them, and the frame tail grows.
+/// The streamer's default generation workers: [`svet_render::ThreadPlan`]'s on this machine,
+/// half the logical cores and at least 1.
 pub(crate) fn default_workers() -> usize {
-    (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1)
+    svet_render::ThreadPlan::here(None).workers
 }
 
 /// The castle's banner row for `shot`: `castle gate`.
@@ -461,6 +474,12 @@ pub(crate) fn load_logic(choice: &LogicChoice) -> Box<dyn Logic> {
 /// whose file cannot be read sets `failure` and builds nothing, so the session tears down as
 /// usual and the failure prints at the end.
 pub(crate) fn build_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
+    let (spawn, pending) = source_world(args, failure);
+    (eye_voxel(args).unwrap_or(spawn), pending)
+}
+
+/// [`build_world`]'s world before `--eye` moves the spawn: the source's own spawn.
+fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
     let seed = args.seed;
     if let Some(path) = args.replay.clone() {
         replay_world(args, &path, failure)
@@ -608,8 +627,11 @@ fn level_world(args: &Args) -> (VoxelCoord, Pending) {
 fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     let seed = args.seed;
     let source = CaveSource::unbounded(seed);
-    let spawn = source.spawn();
+    // `--vox` places at the source's spawn; the workers start around `--eye` when given.
+    let placed_at = source.spawn();
+    let spawn = eye_voxel(args).unwrap_or(placed_at);
     let workers = args.workers.unwrap_or_else(default_workers);
+    let pack = args.mirror_pack;
     let table = world_table(args, &materials(args));
     let world = World::new(&table);
     let cfg = StreamConfig {
@@ -630,12 +652,12 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
         let out = args.castle_out.clone();
         let build = std::thread::spawn(move || {
             let streamer = Streamer::new(Arc::new(castle_source(seed, out.as_deref())), cfg);
-            Box::new(start_streaming(world, streamer, workers, spawn))
+            Box::new(start_streaming(world, streamer, workers, spawn, pack))
         });
         return (spawn, Pending::StreamBuilding(build));
     }
     let streamer = if args.vox.is_some() && !args.vox_op {
-        Streamer::new(Arc::new(vox_source(args, &table, spawn, source)), cfg)
+        Streamer::new(Arc::new(vox_source(args, &table, placed_at, source)), cfg)
     } else if args.vault {
         println!(
             "vault: {VAULT_EDGE}^3 shell room at {:?}",
@@ -647,7 +669,9 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     };
     (
         spawn,
-        Pending::Stream(Box::new(start_streaming(world, streamer, workers, spawn))),
+        Pending::Stream(Box::new(start_streaming(
+            world, streamer, workers, spawn, pack,
+        ))),
     )
 }
 
@@ -655,12 +679,10 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
 /// as the cave is, over the same [`world_table`] as every other source.
 fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let hills = OutdoorSource::new(args.seed);
-    let spawn = match args.outdoor.eye {
-        Some([x, y, z, ..]) => VoxelCoord([x, y, z].map(|v| v.floor() as i32)),
-        None => hills.spawn(args.outdoor.spawn).0,
-    };
+    let spawn = eye_voxel(args).unwrap_or_else(|| hills.spawn(args.outdoor.spawn).0);
     let trees = args.outdoor.trees();
     let workers = args.workers.unwrap_or_else(default_workers);
+    let pack = args.mirror_pack;
     let world = World::new(&world_table(args, &materials(args)));
     let cfg = StreamConfig {
         residency: args.residency,
@@ -685,23 +707,38 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     };
     (
         spawn,
-        Pending::Stream(Box::new(start_streaming(world, streamer, workers, spawn))),
+        Pending::Stream(Box::new(start_streaming(
+            world, streamer, workers, spawn, pack,
+        ))),
     )
 }
 
-/// `streamer` with the live queue's listing on its workers (ADR-0017), from the first chunk
-/// on, and the workers started on the `spawn`'s chunks.
+/// A streamed world as the app takes it: the world, its streamer, the workers and the
+/// workers' slot images ([`svet_render::ImageHook`]).
+pub(crate) type Streamed = (World, Streamer, usize, svet_render::ImageHook);
+
+/// `streamer` with the live queue's listing and the mirror's slot images (`pack`, ADR-0056,
+/// under the default cap) on its workers (ADR-0017), from the first chunk on, and the
+/// workers started on the `spawn`'s chunks. Prints the packing's row.
 fn start_streaming(
     world: World,
     mut streamer: Streamer,
     workers: usize,
     spawn: VoxelCoord,
-) -> (World, Streamer, usize) {
-    streamer.set_prep(Some(Arc::new(svet_render::internals::FacePrep::new(
-        Arc::new(svet_render::internals::face_classes(world.materials())),
+    pack: svet_render::Packing,
+) -> Streamed {
+    let images = svet_render::ImageHook::new(
+        world.materials(),
+        pack,
+        svet_render::DEFAULT_IMAGE_CAP_BYTES,
+    );
+    streamer.set_prep(Some(Arc::new(svet_render::ChunkWork::new(
+        world.materials(),
+        Some(images.clone()),
     ))));
+    println!("{}", crate::hud::mirror_pack_row(pack));
     streamer.update(&world, &[spawn]);
-    (world, streamer, workers)
+    (world, streamer, workers, images)
 }
 
 /// The app `args` ask for, from the session's `start`: the look line printed, the logic loaded,

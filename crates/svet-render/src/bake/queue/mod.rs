@@ -25,10 +25,12 @@ pub(crate) use self::box_signal::{BoxSender, BoxSignal};
 pub use self::message::Residency;
 pub(crate) use self::message::{Arrival, FrameMessage, Inbox, StepSettings};
 pub use self::open::in_view_census;
-use self::reach::reach_of;
+use self::reach::{Blocked, BlockedMarks, Blocker, reach_of};
 pub use self::reads::QueueRead;
 pub(crate) use self::reads::Source as ReadSource;
 pub(crate) use self::shadow::{LightNote, Shadow, notes};
+pub(crate) use self::stats::{AUDIT_CLASS1, AUDIT_FULL, AUDIT_PARTIAL, AUDIT_PROVISIONAL};
+pub use self::stats::{AuditDiffer, RuleAudit, RuleHashes};
 pub use self::stats::{
     BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting, LANDED_BARE,
     LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED, LANDING_DIRECTIONS, LANDING_KEY,
@@ -36,6 +38,7 @@ pub use self::stats::{
     QueueFed, QueueStats, RuleMissed, chunk_nearest,
 };
 pub use self::tiers::DEFAULT_TIERS;
+use crate::gpu_world::column_unfinal_at;
 
 /// Frames a re-baked block's values move over, from what it showed to its new values.
 pub const FADE: u32 = 16;
@@ -60,7 +63,8 @@ pub const DEFAULT_COARSE_SAMPLES: u32 = 256;
 /// (`--near`).
 pub const DEFAULT_NEAR: i32 = 2;
 
-/// Frames before a candidate whose reach or lights were not ready is checked again.
+/// Frames at most before a candidate whose reach or lights were not ready is checked again; it
+/// is checked at the first opening after what refused it changes ([`BlockedMarks`]).
 pub(super) const QUEUE_RECHECK: u64 = 30;
 
 /// Steps an opening that found nothing ready waits before sorting the candidates again.
@@ -278,6 +282,12 @@ pub struct BakeQueue {
     /// reading's dig timeline ([`QueueRead::dig_trace`]); off by default. Lockstep reads the
     /// queue itself.
     pub trace_digs: bool,
+    /// Whether a dig's held records push their parts to [`BakeQueue::held_trace`] (a
+    /// reading); off by default. The queue's own: with the bake thread on it is not read back.
+    pub trace_held: bool,
+    /// The held values' parts of the digs taken since it was last cleared, under
+    /// [`BakeQueue::trace_held`].
+    pub held_trace: Vec<HeldPart>,
     /// The order candidates open in.
     pub order: QueueOrder,
     /// Whether the queue withdraws the jobs of chunks the camera has passed (ADR-0048): at a
@@ -327,8 +337,8 @@ pub struct BakeQueue {
     /// Chunks an edit touched while their job ran, each with the frame message that carried
     /// the edit: a job stamped before it ([`JobLoop::stamps`]) throws its block away.
     pub(super) stale: std::collections::HashMap<[i32; 3], u64>,
-    /// Candidates not ready at a check, and the step that checked them.
-    pub(super) blocked: std::collections::HashMap<[i32; 3], u64>,
+    /// Candidates not ready at a check, the step that checked them and what refused them.
+    pub(super) blocked: BlockedMarks,
     pub(super) fades: BTreeMap<[i32; 3], Fade>,
     pub(super) steps: u64,
     /// The step before which no candidate is sorted: set when none was ready.
@@ -368,6 +378,16 @@ pub struct BakeQueue {
     /// The opening's checked candidates the reading counts if their job opens: the exclusion
     /// that kept the rule from each, and whether it lies in the view cone or the near shell.
     pub(super) rule_missed_checked: ChunkMap<(usize, bool)>,
+    /// A reading that implies [`BakeQueue::rule_reading`]: the rule writes no record, and every
+    /// candidate it holds for at the opening, whatever the exclusions, takes a job whose placed
+    /// block is compared with the rule's zero record ([`QueueStats::rule_audit`]). Off by
+    /// default.
+    pub rule_audit: bool,
+    /// The opening's checked candidates the audit compares if their job opens: the case.
+    pub(super) audit_checked: ChunkMap<usize>,
+    /// The audited jobs open: each chunk's case and its listed faces, for the zero record its
+    /// placed block is compared with.
+    pub(super) audit_jobs: ChunkMap<(usize, ChunkFaces)>,
     /// Whether a read of the drain's set found it not empty since the queue started (the
     /// in-view landing is the first empty set after it, [`RuleMissed::landed_at`]).
     pub(super) waiting_armed: bool,
@@ -393,6 +413,8 @@ pub struct BakeQueue {
     pub(in crate::bake) thread_depth: usize,
     /// The table slots the bake thread's steps open jobs into ([`BakeQueue::set_thread_slots`]).
     pub(in crate::bake) thread_slots: usize,
+    /// The listing pool's threads at its start ([`BakeQueue::set_lister_threads`]).
+    pub(in crate::bake) lister_threads: usize,
     /// A test's hook, run after each candidate the opening lists into the loop.
     #[cfg(test)]
     pub(in crate::bake) listed_hook: Option<Box<dyn FnMut() + Send + Sync>>,
@@ -406,8 +428,8 @@ pub struct BakeQueue {
     /// The pool is read again whole at the next opening: at the start, and when the mirror's
     /// or the store's changes went untracked.
     pub(super) pool_stale: bool,
-    /// The jobs' chunks at the last reading of the pool: a chunk joining or leaving a job is
-    /// read again.
+    /// The jobs' chunks and the ruled chunks awaiting their blocks at the last reading of the
+    /// pool: a chunk joining or leaving that set is read again.
     pub(super) pool_jobs: std::collections::HashSet<[i32; 3]>,
     /// The pool's candidates in their order, walked from the camera outward and kept in step
     /// with the pool ([`BakeQueue::pool_insert`], [`BakeQueue::pool_remove`]).
@@ -416,8 +438,8 @@ pub struct BakeQueue {
     /// the light radius and one of it changes in the mirror.
     /// Each verdict with whether its walk stopped at the first chunk not resident full
     /// ([`reach_of`]'s `first`), whose [`Reach::Partial`] does not say that nothing in the reach
-    /// waits to upload.
-    pub(super) reach_cache: ChunkMap<(Reach, bool)>,
+    /// waits to upload, and the chunk the walk stopped at (none when ready).
+    pub(super) reach_cache: ChunkMap<(Reach, bool, Option<ChunkCoord>)>,
     /// Chunks whose block was baked from a partial reach ([`ReachMode::Partial`]).
     pub(super) partial: ChunkSet,
     /// The jobs pending or open that bake from a partial reach.
@@ -427,8 +449,9 @@ pub struct BakeQueue {
     /// Flagged chunks (block or job) a chunk within whose reach arrived full: candidates again,
     /// as a refinement.
     pub(super) partial_due: ChunkSet,
-    /// The step's verdicts of [`GpuWorld::column_final`] by chunk column, emptied each step.
-    pub(super) columns_final: std::collections::HashMap<[i32; 2], bool>,
+    /// The step's verdicts of [`GpuWorld::column_final`] by chunk column, emptied each step: the
+    /// lowest chunk that holds the column from final, `None` when final.
+    pub(super) columns_final: std::collections::HashMap<[i32; 2], Option<ChunkCoord>>,
     /// [`crate::Lighting::column_wait`], set by the frame each step.
     pub column_wait: bool,
     /// [`crate::Lighting::key_step`] in degrees, set by the frame each step: a block re-bakes
@@ -441,6 +464,9 @@ pub struct BakeQueue {
     /// `crate::DigHold::On`, set by the frame each step: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
+    /// [`crate::Lighting::dig_estimate`], set by the frame each step: the held records'
+    /// estimate (`bake::held`).
+    pub dig_estimate: crate::DigEstimate,
     /// [`crate::Lighting::source_fade`] and the frame, set by the frame each step: `None` off
     /// (every block's [`LANDED_AT`] word 0); else the word a chunk's first block writes there,
     /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
@@ -454,6 +480,14 @@ pub struct BakeQueue {
     /// Chunks whose block is the rule's zero record: baked again when a change near them
     /// breaks the rule ([`BakeQueue::relist_zeroed`]).
     pub(super) zeroed: ChunkSet,
+    /// Of the zeroed chunks, those whose record was written with a neighbour the shadow did not
+    /// hold full (its listing read it as rock): bit `f` for the neighbour across face `f`.
+    /// Listed again when one of them is held full ([`BakeQueue::relist_zeroed`]).
+    pub(super) zeroed_open: std::collections::HashMap<[i32; 3], u8>,
+    /// The newest request for [`RuleHashes`] ([`BakeQueue::ask_rule_hashes`]), and the newest
+    /// answer read after a bake thread's step, which its books carry.
+    pub(super) rule_hash_asked: u64,
+    pub(super) rule_hashes: Option<std::sync::Arc<RuleHashes>>,
     /// Chunks the opening's checks found answered by the rule, read when listed.
     pub(super) ruled_checked: ChunkSet,
     /// Ruled chunks listed this step, their place and faces: their zero blocks are placed at
@@ -507,17 +541,47 @@ pub(super) fn reach_columns_final(
     lr: i32,
     mut final_column: impl FnMut(i32, i32) -> bool,
 ) -> bool {
+    reach_columns_first(coord, lr, |x, y| (!final_column(x, y)).then_some(())).is_none()
+}
+
+/// The first answer `unfinal(cx, cy)` gives over the chunk columns of `coord`'s reach footprint,
+/// in [`reach_columns_final`]'s order: the walk stops there.
+pub(super) fn reach_columns_first<T>(
+    coord: ChunkCoord,
+    lr: i32,
+    mut unfinal: impl FnMut(i32, i32) -> Option<T>,
+) -> Option<T> {
     let r = lr + 1;
     for y in -r..=r {
         for x in -r..=r {
             if (-r..=r).any(|z| in_reach([x, y, z], lr))
-                && !final_column(coord.0[0] + x, coord.0[1] + y)
+                && let Some(t) = unfinal(coord.0[0] + x, coord.0[1] + y)
             {
-                return false;
+                return Some(t);
             }
         }
     }
-    true
+    None
+}
+
+/// [`Shadow::column_final`]'s reading form: the lowest chunk of column `(cx, cy)` over the
+/// shadow's window that holds it from final ([`column_unfinal_at`]), `None` when final.
+fn column_unfinal(
+    gpu: &Shadow,
+    cx: i32,
+    cy: i32,
+    wanted: Option<&dyn Fn(ChunkCoord) -> bool>,
+) -> Option<ChunkCoord> {
+    let w = gpu.window();
+    let (min, size) = (w.min.0[2], w.size()[2].max(1));
+    column_unfinal_at(
+        cx,
+        cy,
+        min..min + size,
+        |c| gpu.is_pending(c),
+        |c| gpu.is_mirrored(c),
+        wanted,
+    )
 }
 
 /// A reading hook: the chunks that hold a column over `coord`'s reach footprint from final
@@ -629,6 +693,9 @@ impl BakeQueue {
             census_every_opening: false,
             rule_reading: false,
             rule_missed_checked: Default::default(),
+            rule_audit: false,
+            audit_checked: Default::default(),
+            audit_jobs: Default::default(),
             waiting_armed: false,
             stats: QueueStats {
                 ns_per_sample: 20.0,
@@ -645,6 +712,7 @@ impl BakeQueue {
             fill: Default::default(),
             thread_depth: THREAD_DEPTH,
             thread_slots: THREAD_SLOTS,
+            lister_threads: crate::ThreadPlan::here(None).listers,
             #[cfg(test)]
             listed_hook: None,
             pool: Default::default(),
@@ -658,12 +726,18 @@ impl BakeQueue {
             key_step: crate::frame::DEFAULT_KEY_STEP,
             landing_fade: false,
             dig_store_hold: true,
+            dig_estimate: crate::DigEstimate::default(),
+            trace_held: false,
+            held_trace: Vec::new(),
             landed_word: None,
             keys: Default::default(),
             far_normal: [0.0; 2],
             zero_rule: true,
             sealed: Default::default(),
             zeroed: Default::default(),
+            zeroed_open: Default::default(),
+            rule_hash_asked: 0,
+            rule_hashes: None,
             ruled_checked: Default::default(),
             ruled: Vec::new(),
             tiers: DEFAULT_TIERS,
@@ -734,7 +808,15 @@ impl BakeQueue {
     /// joins, changes or leaves moves in the kept order with it.
     pub(super) fn sync_pool(&mut self, run: &BakeRun<'_>, store: &mut Store) {
         let gpu = run.mirror;
-        let in_job: std::collections::HashSet<[i32; 3]> = self.lp.chunks().map(|c| c.0).collect();
+        // A ruled chunk pushed this step ([`BakeQueue::ruled`]) has no block, no job and no
+        // flag until the submit places its zero block: it counts as in a job, as a job's chunk
+        // does until its block lands, and the pool reads it again once it leaves the set.
+        let in_job: std::collections::HashSet<[i32; 3]> = self
+            .lp
+            .chunks()
+            .chain(self.ruled.iter().map(|r| r.0))
+            .map(|c| c.0)
+            .collect();
         match store.take_touched() {
             Some(t) => self.touched.extend(t),
             None => self.pool_stale = true,
@@ -795,7 +877,9 @@ impl BakeQueue {
     /// `Some(false)` when its reach is ready, `Some(true)` under [`ReachMode::Partial`] when
     /// nothing in its reach waits to upload and the reach crosses the streamer's full radius
     /// about `eye`: a chunk within it lies past the full sphere (`d2 > r^2` in chunks, the
-    /// streamer's rule), so a still camera never makes it whole. Else `None`.
+    /// streamer's rule), so a still camera never makes it whole. Refused, what refused it: the
+    /// chunk of the reach its walk stopped at, or the lowest chunk of the first column over its
+    /// reach footprint not final (under the wait, or pending upload with the wait off).
     pub(super) fn bakeable(
         &mut self,
         run: &BakeRun<'_>,
@@ -803,20 +887,21 @@ impl BakeQueue {
         lr: i32,
         view: &QueueView,
         eye: [i32; 3],
-    ) -> Option<(bool, bool)> {
+    ) -> Result<(bool, bool), Blocker> {
         let partial = self.bakeable_reach(run, coord, lr, view, eye)?;
-        let fin = self.columns_final_at(run, coord, lr, view);
-        if fin {
-            return Some((partial, false));
-        }
+        let Some(held) = self.columns_unfinal_at(run, coord, lr, view) else {
+            return Ok((partial, false));
+        };
         if self.column_wait {
-            return None;
+            return Err(Blocker::Chunk(held.0));
         }
         // The wait off: no chunk of the columns may be pending upload. The block is
         // provisional where the bake reads the sky (the column map's tops may still rise).
         let gpu = run.mirror;
-        reach_columns_final(coord, lr, |x, y| gpu.column_final(x, y, None))
-            .then_some((partial, run.sky != 0))
+        match reach_columns_first(coord, lr, |x, y| column_unfinal(gpu, x, y, None)) {
+            None => Ok((partial, run.sky != 0)),
+            Some(c) => Err(Blocker::Chunk(c.0)),
+        }
     }
 
     /// Whether every column over `coord`'s reach footprint is final under `view`, the step's
@@ -828,13 +913,25 @@ impl BakeQueue {
         lr: i32,
         view: &QueueView,
     ) -> bool {
+        self.columns_unfinal_at(run, coord, lr, view).is_none()
+    }
+
+    /// [`BakeQueue::columns_final_at`]'s reading form: the lowest chunk of the first column not
+    /// final, `None` when every one is.
+    fn columns_unfinal_at(
+        &mut self,
+        run: &BakeRun<'_>,
+        coord: ChunkCoord,
+        lr: i32,
+        view: &QueueView,
+    ) -> Option<ChunkCoord> {
         let held = held_by_streamer(view.eye, view.lod_radius, view.resident_fn());
         let held = held.as_ref().map(|h| h as &dyn Fn(ChunkCoord) -> bool);
         let memo = &mut self.columns_final;
-        reach_columns_final(coord, lr, |x, y| {
+        reach_columns_first(coord, lr, |x, y| {
             *memo
                 .entry([x, y])
-                .or_insert_with(|| run.mirror.column_final(x, y, held))
+                .or_insert_with(|| column_unfinal(run.mirror, x, y, held))
         })
     }
 
@@ -966,6 +1063,8 @@ impl BakeQueue {
     }
 }
 
+#[cfg(test)]
+mod blocked_tests;
 #[cfg(test)]
 mod split_tests;
 #[cfg(test)]

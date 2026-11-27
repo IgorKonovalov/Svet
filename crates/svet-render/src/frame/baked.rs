@@ -124,6 +124,8 @@ pub(super) struct BakeLink {
     pub(super) thread_depth: usize,
     /// The table slots the bake thread's steps open jobs into ([`Frame::set_bake_slots`]).
     pub(super) thread_slots: usize,
+    /// The listing pool's threads at the bake thread's start ([`Frame::set_bake_listers`]).
+    pub(super) thread_listers: usize,
     /// The reading [`Frame::bake_round_trip`] returns.
     pub(super) round_trip: crate::BakeRoundTrip,
 }
@@ -189,6 +191,7 @@ impl BakeLink {
             last_apply: (0.0, 0),
             thread_depth: crate::THREAD_DEPTH,
             thread_slots: crate::THREAD_SLOTS,
+            thread_listers: crate::ThreadPlan::here(None).listers,
             round_trip: Default::default(),
         }
     }
@@ -477,6 +480,14 @@ impl Frame {
         self.bake_queue().is_some_and(|q| q.settled(c, absent))
     }
 
+    /// [`Frame::bake_settled`] as the start's pre-roll reads it: a block at the full count whose
+    /// only work is the catch-up it is owed counts as held
+    /// ([`crate::bake::QueueRead::held_for_start`]). False without the queue.
+    pub fn bake_held_for_start(&self, c: ChunkCoord, absent: bool) -> bool {
+        self.bake_queue()
+            .is_some_and(|q| q.held_for_start(c, absent))
+    }
+
     /// One frame of the live queue, ahead of the encode: the light-sample ranges held out to
     /// `view.hold` (by default the window's far corner plus the light radius), then [`crate::bake::BakeQueue::step`], which
     /// waits on the GPU only without a slice (`view.samples`). `gpu` must already hold this frame's sync, submitted. `None` without
@@ -565,6 +576,7 @@ impl Frame {
             key_step: lighting.key_step,
             landing_fade: lighting.landing_fade,
             dig_store_hold: lighting.dig_hold == crate::DigHold::On,
+            dig_estimate: lighting.dig_estimate,
             // The frame's number for a first block's landing word (a pre-roll's step, which
             // draws a fixed sample count, writes 0).
             landed_word: lighting.source_fade.then(|| {

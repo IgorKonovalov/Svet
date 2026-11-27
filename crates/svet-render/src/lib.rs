@@ -29,13 +29,15 @@ mod settings;
 pub mod sky;
 #[cfg(feature = "test-support")]
 pub mod test_support;
+mod threads;
 
 /// Readings: the readbacks of a texture or buffer, the march's step histogram, the bake
 /// queue step's stages and regimes, and the light summaries a getter returns. For tools and
 /// tests that measure the renderer; the API it reads may change with what is measured.
 pub mod debug {
     pub use crate::bake::{
-        LightSummaries, ParentTable, Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS,
+        HeldBase, HeldPart, LightSummaries, ParentTable, RadianceFrom, Regime, STEP_STAGES,
+        StepStages, StepTally, WRITE_KINDS,
     };
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::probes::ProbeRead;
@@ -54,9 +56,9 @@ pub mod internals {
         BAKE_ROUND, BRICK_CELL, BRICK_WORDS, ChunkFaces, DIG_FADE, FADE, FacePrep, KEY_BAKE_RAYS,
         KEY_SUN_AT, LANDED_AT, QUEUE_VIEW_MARGIN_DEG, SKY_BAKE_RAYS, STORE_COARSE_READS,
         SUMMARY_AT, VIEW_IN, VIEW_OUT, VIEW_SHELL, angle_term, dig_ring, face_classes,
-        in_near_shell, list_world_chunk, record_key_visibility, record_sky_stale, record_tier,
-        record_visibility, rgb9e5_unpack, tone_level, unpack_direction, view_half_angle,
-        view_half_angles,
+        in_near_shell, list_world_chunk, record_dig_visibility, record_key_visibility,
+        record_sky_stale, record_tier, record_visibility, rgb9e5_unpack, tone_level,
+        unpack_direction, view_half_angle, view_half_angles,
     };
     pub use crate::entities::{EntityInstances, PoolUpload, RangeAlloc, VolumePool};
     pub use crate::exposure::{METER_LOG2_LIMIT, STATE_HELD};
@@ -80,26 +82,28 @@ pub mod internals {
         LOD_BIT, LOD_LEVEL_ENTRY, LightSample, MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES,
         PAGE_UNITS, PALETTE_ENTRIES, PLACEHOLDER_BYTES, RECORD_BYTES, RECORD_MASK, RECORD_WORDS,
         SLOT_BINS, TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of, bin_of,
-        budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_units,
-        slots_per_page,
+        budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_image_maker,
+        slot_units, slots_per_page,
     };
     pub use crate::probes::{
         MAX_AGE, ProbeUniform, RAYS_PER_PROBE, SLICES, TestProbe, WINDOW_FRAMES,
     };
 }
 
+pub use bake::ChunkWork;
 pub use bake::{
-    AROUND_REACH, AroundSource, BakeError, BakeProgress, BakeQueue, BakeReport, BakeRoundTrip,
-    BakeSettings, Band, Bands, Budget, CycleLine, DEFAULT_BAKE_EDIT_MS, DEFAULT_BAKE_SLICE_MS,
-    DEFAULT_COARSE_SAMPLES, DEFAULT_DRAIN, DEFAULT_NEAR, DEFAULT_RING1_STRETCH, DEFAULT_TIERS,
-    DigReport, DigTrace, DigTraceJob, Drain, FaceOutcome, InViewWaiting, LANDED_BARE,
-    LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED, LANDING_DIRECTIONS, LANDING_KEY,
-    LANDING_KEY_FLAG, LANDING_RECORDS, LANDING_TAIL, LANDING_VIS, LANDING_VIS_FLAG, ListingCensus,
-    MissingLight, PreRoll, PreRollConfig, PreRollError, PreRollState, PreRollSummary,
-    QUEUE_ANGLE_WEIGHT, QUEUE_BRICK_SAMPLES, QUEUE_REFINE_WEIGHT, QueueFed, QueueOrder, QueueRead,
-    QueueStats, QueueView, RING1_STRETCH_RANGE, ReachMode, Refine, Residency, RuleMissed, Store,
-    StoreStats, THREAD_DEPTH, THREAD_SLOTS, chunk_nearest, finality_blockers, in_view_census,
-    queue_settings, reach_crosses, sky_over_floor,
+    AROUND_REACH, AroundSource, AuditDiffer, BakeError, BakeProgress, BakeQueue, BakeReport,
+    BakeRoundTrip, BakeSettings, Band, Bands, Budget, CycleLine, DEFAULT_BAKE_EDIT_MS,
+    DEFAULT_BAKE_SLICE_MS, DEFAULT_COARSE_SAMPLES, DEFAULT_DRAIN, DEFAULT_NEAR,
+    DEFAULT_RING1_STRETCH, DEFAULT_TIERS, DigReport, DigTrace, DigTraceJob, Drain, FaceOutcome,
+    InViewWaiting, LANDED_BARE, LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED,
+    LANDING_DIRECTIONS, LANDING_KEY, LANDING_KEY_FLAG, LANDING_RECORDS, LANDING_TAIL, LANDING_VIS,
+    LANDING_VIS_FLAG, ListingCensus, MissingLight, PreRoll, PreRollConfig, PreRollError,
+    PreRollState, PreRollSummary, QUEUE_ANGLE_WEIGHT, QUEUE_BRICK_SAMPLES, QUEUE_REFINE_WEIGHT,
+    QueueFed, QueueOrder, QueueRead, QueueStats, QueueView, RING1_STRETCH_RANGE, ReachMode, Refine,
+    Residency, RuleAudit, RuleHashes, RuleMissed, Store, StoreStats, THREAD_DEPTH, THREAD_SLOTS,
+    chunk_nearest, finality_blockers, in_view_census, queue_settings, reach_crosses,
+    sky_over_floor,
 };
 pub use camera::{Camera, View};
 pub use entities::{
@@ -119,11 +123,11 @@ pub use frame::{
     shadow_absorb,
 };
 pub use frame::{
-    CrackShares, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM, HistoryKill,
-    KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights, Lighting, LightingResolution, LodParams,
-    LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher, NormalMode, PassTimer, Penumbra,
-    RenderScale, ShadowWalk, SkyNormal, StoreRead, SurfaceTuning, ToneMap, ViewMode, YoungFilter,
-    jitter_at,
+    CrackShares, DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM,
+    HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights, Lighting,
+    LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
+    NormalMode, PassTimer, Penumbra, RenderScale, ShadowWalk, SkyNormal, StoreRead, SurfaceTuning,
+    ToneMap, ViewMode, YoungFilter, jitter_at,
 };
 pub use fsr2::{Fsr2, Fsr2Settings, Fsr2Stage, UpscalerKind};
 pub use gpu_world::{
@@ -131,6 +135,7 @@ pub use gpu_world::{
     DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_RADIUS, DEFAULT_LIGHT_SAMPLES, GpuWorld, MirrorConfig,
     MirrorError, ShardLayout, SyncClock, SyncPoint, SyncStats, Window,
 };
+pub use gpu_world::{DEFAULT_IMAGE_CAP_BYTES, ImageHook, ImageHookStats, Packing};
 pub use hud::{
     BACKDROP_ALPHA, GRID_COLS as HUD_GRID_COLS, HudBox, HudColour, HudOverlay, HudPaint, HudTile,
     MAX_TILES, TILE_BIT, TILE_CELLS, TILE_PX,
@@ -146,6 +151,7 @@ pub use settings::{
     ApplyClass, BakeKnobs, BuildSettings, DEFAULT_FAR_NORMAL, Profile, RenderSettings,
     SettingsChange, UpscalerChoice,
 };
+pub use threads::{ThreadPlan, logical_cpus};
 pub use {glam, wgpu};
 
 /// The hit pass's modules (`common`, `mirror`, `walk`, `hitrec`, `field_walk`, `hit`), which

@@ -7,7 +7,7 @@
 //! message the opening had read when it sent the candidate: a change in a later message stales
 //! it as it would stale a job listed in its own step.
 
-use super::list::{Held, list_chunk};
+use super::list::{Held, list_chunk_read, not_held_full};
 use super::*;
 use std::collections::VecDeque;
 use std::sync::mpsc;
@@ -89,15 +89,9 @@ struct Req {
     held: Held,
 }
 
-/// One listing back from the pool: the chunk's faces and whether its own masks were prepared,
-/// or the text of the panic that ended it.
-type Done = (u64, [i32; 3], Result<(ChunkFaces, bool), String>);
-
-/// The threads the pool keeps: the logical cores less the stream workers' half and the render
-/// and bake threads, at least one, so the process runs no more busy threads than it has cores.
-pub(in crate::bake) fn lister_threads(logical: usize) -> usize {
-    logical.saturating_sub(logical / 2).saturating_sub(2).max(1)
-}
+/// One listing back from the pool: the chunk's faces, whether its own masks were prepared and
+/// the neighbours it read absent ([`list_chunk_read`]), or the text of the panic that ended it.
+type Done = (u64, [i32; 3], Result<((ChunkFaces, bool), u8), String>);
 
 /// The kept pool of listing threads. Dropping it closes the requests and joins the threads.
 pub(in crate::bake) struct Lister {
@@ -107,14 +101,13 @@ pub(in crate::bake) struct Lister {
 }
 
 impl Lister {
-    /// Starts [`lister_threads`] threads listing from `world`.
-    pub(in crate::bake) fn start(world: Arc<World>) -> std::io::Result<Self> {
-        let logical = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    /// Starts `count` threads (at least one) listing from `world`.
+    pub(in crate::bake) fn start(world: Arc<World>, count: usize) -> std::io::Result<Self> {
         let (tx, jobs) = mpsc::channel::<Req>();
         let (done, rx) = mpsc::channel::<Done>();
         let jobs = Arc::new(std::sync::Mutex::new(jobs));
         let mut threads = Vec::new();
-        for k in 0..lister_threads(logical) {
+        for k in 0..count.max(1) {
             let (jobs, done, world) = (jobs.clone(), done.clone(), world.clone());
             threads.push(
                 std::thread::Builder::new()
@@ -128,7 +121,7 @@ impl Lister {
                             let Ok(r) = req else { return };
                             let listed =
                                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    list_chunk(
+                                    list_chunk_read(
                                         &world,
                                         r.coord,
                                         &r.classes,
@@ -175,17 +168,28 @@ pub(in crate::bake) struct Listing {
     provisional: bool,
     ruled: bool,
     missed: Option<(usize, bool)>,
+    /// The audit's case ([`BakeQueue::audit_checked`]).
+    audit: Option<usize>,
     /// Its faces, once back and not yet pushed (a box waited).
     listed: Option<(ChunkFaces, bool)>,
+    /// The neighbours its listing read absent, a bit per face, once back.
+    absent: u8,
 }
 
 impl BakeQueue {
     /// Starts the listing pool on `world`; the bake thread's openings list through it.
     /// Its steps open jobs into the last [`BakeQueue::set_thread_slots`] table slots from here.
+    /// The pool's threads are [`BakeQueue::set_lister_threads`]'s count.
     pub(crate) fn start_lister(&mut self, world: Arc<World>) -> std::io::Result<()> {
-        self.lister = Some(Lister::start(world)?);
+        self.lister = Some(Lister::start(world, self.lister_threads)?);
         self.lp.set_rows(queue_rows(self.thread_slots));
         Ok(())
+    }
+
+    /// The listing pool's threads at its next start, at least 1 ([`crate::ThreadPlan`]'s
+    /// listers; this machine's default until set).
+    pub(crate) fn set_lister_threads(&mut self, threads: usize) {
+        self.lister_threads = threads.max(1);
     }
 
     /// Stops the listing pool and forgets what it held: those candidates are still in the
@@ -301,7 +305,9 @@ impl BakeQueue {
                     provisional: self.provisional_checked.contains(&c),
                     ruled: self.ruled_checked.contains(&c),
                     missed: self.rule_missed_checked.get(&c).copied(),
+                    audit: self.audit_checked.get(&c).copied(),
                     listed: None,
+                    absent: 0,
                 },
             );
         }
@@ -320,7 +326,7 @@ impl BakeQueue {
             let listed = listed.map_err(|m| BakeError::Thread(format!("a listing thread: {m}")))?;
             // A listing an edit's box dropped, or one sent again since, is not this one.
             if let Some(l) = self.listing.get_mut(&c).filter(|l| l.seq == seq) {
-                l.listed = Some(listed);
+                (l.listed, l.absent) = (Some(listed.0), listed.1);
             }
         }
         Ok(())
@@ -333,6 +339,13 @@ impl BakeQueue {
             std::thread::sleep(std::time::Duration::from_micros(100));
             self.receive_listed().expect("the listings run");
         }
+    }
+
+    /// A test's read: whether the pool holds `c`'s listing, and the rule's verdict its opening
+    /// read on it.
+    #[cfg(test)]
+    pub(in crate::bake) fn listing_ruled(&self, c: [i32; 3]) -> Option<bool> {
+        self.listing.get(&c).map(|l| l.ruled)
     }
 
     /// A test's read: the candidates in the pool's hands in the order they were sent.
@@ -349,6 +362,7 @@ impl BakeQueue {
     /// lists it again if it is back); once a box waits the rest wait for the next step.
     pub(in crate::bake) fn take_listed(
         &mut self,
+        gpu: &Shadow,
         store: &mut Store,
         eye: [i32; 3],
     ) -> Result<(), BakeError> {
@@ -370,6 +384,23 @@ impl BakeQueue {
             if self.pool.get(&c) != Some(&(l.class, l.coarse)) {
                 continue;
             }
+            // The rule's verdict was read on the shadow of the step that sent the candidate; the
+            // re-list reads only chunks already zeroed, so a change since is read here, on this
+            // step's shadow, where the record would be written (ADR-0085). Where it does not hold
+            // now the listing is dropped and the chunk stays a candidate: a later opening lists
+            // it by a job.
+            if l.ruled && !self.rule_holds(gpu, ChunkCoord(c), gpu.light_radius()) {
+                continue;
+            }
+            // A ruled record notes open the faces whose neighbour this step's shadow does not
+            // hold full, and is listed again when one arrives ([`BakeQueue::push_listed`]). The
+            // pool read the neighbours from the world's store a step or more before: one it read
+            // absent (its faces listed as against rock) that this shadow holds full arrived, or
+            // left the store, in between, and no arrival would list the record again. Such a
+            // listing is dropped, as above.
+            if l.ruled && l.absent & !not_held_full(gpu, ChunkCoord(c)) != 0 {
+                continue;
+            }
             for (on, set) in [
                 (l.partial, &mut self.partial_checked),
                 (l.provisional, &mut self.provisional_checked),
@@ -382,8 +413,11 @@ impl BakeQueue {
             if let Some(m) = l.missed {
                 self.rule_missed_checked.insert(c, m);
             }
+            if let Some(a) = l.audit {
+                self.audit_checked.insert(c, a);
+            }
             let listed = l.listed.expect("collected above");
-            match self.push_listed(store, eye, l.class, ChunkCoord(c), listed) {
+            match self.push_listed(gpu, store, eye, l.class, ChunkCoord(c), listed) {
                 Ok(samples) => {
                     self.fill.note(l.prepared, l.bound, samples);
                     if samples > 0 && self.lp.stamps.contains_key(&c) {
@@ -398,6 +432,7 @@ impl BakeQueue {
         self.provisional_checked.clear();
         self.ruled_checked.clear();
         self.rule_missed_checked.clear();
+        self.audit_checked.clear();
         self.stats.fill = self.fill.figures();
         Ok(())
     }
