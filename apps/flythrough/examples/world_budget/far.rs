@@ -14,7 +14,9 @@
 //! cells' arm, `trees::FarTrees`; default exact; sampled needs the envelope), `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
-//! half the logical cores, the streamer's default workers).
+//! half the logical cores, the streamer's default workers), `--flight SECONDS` (streams the
+//! far field along a flight instead of the census, `flight.rs`; the eye defaults to
+//! `[0, -5568]`).
 //!
 //! Every coarse call is timed by the wall and by the calling thread's CPU time (`cpu_now`:
 //! the kernel's per-thread scheduler counter; under load the two part, the wall counting the
@@ -88,6 +90,8 @@ pub struct FarArgs {
     /// `--eye X,Y[,LIFT]`: the eye's column and its height over the surface there.
     eye: Option<[i32; 3]>,
     threads: usize,
+    /// `--flight SECONDS`: the streamed flight instead of the census.
+    flight: Option<u32>,
 }
 
 /// The [`CoarseStep`]s a tree clip chunk's CPU time is split by.
@@ -109,6 +113,7 @@ impl Default for FarArgs {
             spawn: None,
             eye: None,
             threads: (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
+            flight: None,
         }
     }
 }
@@ -171,6 +176,7 @@ impl FarArgs {
                     _ => usage(v),
                 });
             }
+            "--flight" => self.flight = Some(v.parse().unwrap_or_else(|_| usage(v))),
             "--threads" => {
                 self.threads = v.parse().unwrap_or_else(|_| usage(v));
                 if self.threads == 0 {
@@ -271,7 +277,7 @@ fn cpu_now() -> Option<f64> {
 }
 
 /// [`cpu_now`], 0 where there is none.
-fn cpu() -> f64 {
+pub(super) fn cpu() -> f64 {
     cpu_now().unwrap_or(0.0)
 }
 
@@ -409,6 +415,10 @@ pub fn run(seed: u64, a: &FarArgs) {
     } else {
         Spawn::Forest
     });
+    if let Some(seconds) = a.flight {
+        fly(seed, a, source, seconds);
+        return;
+    }
     let (eye, pose) = match a.eye {
         Some([x, y, lift]) => (
             [x, y, source.hills().height(x, y) + lift],
@@ -508,6 +518,35 @@ pub fn run(seed: u64, a: &FarArgs) {
             "peak RSS:",
             l.trim_start_matches("VmHWM:").trim()
         );
+    }
+}
+
+/// `--flight SECONDS`: the far field streamed along the flight (`flight.rs`).
+fn fly(seed: u64, a: &FarArgs, source: Source, seconds: u32) {
+    let [x, y, lift] = a.eye.unwrap_or([0, -5568, EYE_LIFT]);
+    let f = super::flight::Flight {
+        seconds,
+        levels: a.levels,
+        r: a.r,
+        rule: a.rule,
+        threads: a.threads,
+        eye: [x, y, source.hills().height(x, y) + lift],
+    };
+    println!(
+        "{:LABEL$}seed {seed}, trees {} (far trees {}), rule {}",
+        "outdoor flight:",
+        a.trees.name(),
+        a.far_trees.name(),
+        if a.rule == MipRule::HalfVolume {
+            "volume"
+        } else {
+            "level"
+        },
+    );
+    let table = outdoor_materials();
+    match source {
+        Source::Hills(h) => super::flight::run(h, &table, &f),
+        Source::Forest(t) => super::flight::run(*t, &table, &f),
     }
 }
 

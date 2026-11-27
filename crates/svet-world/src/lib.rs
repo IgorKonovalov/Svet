@@ -62,8 +62,8 @@ pub use brick::RawBrick;
 pub use census::{BrickCensus, ClipCensus, WorldCensus, solid_mask, surface_mask};
 pub use chunk::Chunk;
 pub use clip::{
-    CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, PlaneBoxSource, downsample_clip, write_mips,
-    write_uniform,
+    CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource, downsample_clip,
+    write_mips, write_uniform,
 };
 pub use coarse::{CellChange, CellCoord, CoarseCell, CoarseGrid};
 pub use collapse::{DropResult, PileResult, RemoveResult};
@@ -96,7 +96,7 @@ pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
 pub use store::{ChunkStore, StoreWriteGuard, World, WorldStats};
 pub use stream::{
     ChunkPrep, Prepared, Residency, StreamConfig, StreamError, StreamEvents, StreamStats, Streamer,
-    Tier, chunks_in_ball,
+    Tier, chunks_entering, chunks_in_ball,
 };
 pub use support::{Anchors, Region, SupportParams, find_unsupported, find_unsupported_with_stats};
 pub use walkable::{WalkableMap, WalkableParams, WalkableStats};

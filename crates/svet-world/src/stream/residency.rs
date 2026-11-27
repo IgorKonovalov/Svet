@@ -23,7 +23,7 @@ pub(super) struct Job {
 }
 
 /// A cached shell: a ball's squared radius, the focus step and whether the shell enters it.
-type ShellKey = (i64, [i32; 3], bool);
+pub(super) type ShellKey = (i64, [i32; 3], bool);
 
 /// How an update's focus chunks differ from the last update's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +34,32 @@ pub(super) enum Refocus {
     Step([i32; 3]),
     /// Any other change: the queue is rebuilt and the next sweep scans all of residency.
     Jump,
+}
+
+/// The offsets from the new focus chunk of the chunks entering (`entering`) or leaving the
+/// ball of squared radius `r2` when the focus steps by `d`: entering, `|o|^2 <= r2 < |o +
+/// d|^2`; leaving, `|o + d|^2 <= r2 < |o|^2`. Ascending by x, then y, then z.
+pub(super) fn shell_offsets(r2: i64, d: [i32; 3], entering: bool) -> Vec<[i32; 3]> {
+    let r = (r2.max(0) as f64).sqrt() as i32 + 2;
+    let len2 = |o: [i32; 3]| o.iter().map(|&v| i64::from(v).pow(2)).sum::<i64>();
+    let mut out = Vec::new();
+    for x in -r..=r {
+        for y in -r..=r {
+            for z in -r..=r {
+                let o = [x, y, z];
+                let (now, was) = (len2(o), len2([x + d[0], y + d[1], z + d[2]]));
+                let hit = if entering {
+                    now <= r2 && was > r2
+                } else {
+                    was <= r2 && now > r2
+                };
+                if hit {
+                    out.push(o);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// What the queue and the sweep read and write; see the module docs.
@@ -139,28 +165,7 @@ impl ResidencyPlan {
     fn shell(&mut self, r2: i64, d: [i32; 3], entering: bool) -> Arc<Vec<[i32; 3]>> {
         self.shells
             .entry((r2, d, entering))
-            .or_insert_with(|| {
-                let r = (r2.max(0) as f64).sqrt() as i32 + 2;
-                let len2 = |o: [i32; 3]| o.iter().map(|&v| i64::from(v).pow(2)).sum::<i64>();
-                let mut out = Vec::new();
-                for x in -r..=r {
-                    for y in -r..=r {
-                        for z in -r..=r {
-                            let o = [x, y, z];
-                            let (now, was) = (len2(o), len2([x + d[0], y + d[1], z + d[2]]));
-                            let hit = if entering {
-                                now <= r2 && was > r2
-                            } else {
-                                was <= r2 && now > r2
-                            };
-                            if hit {
-                                out.push(o);
-                            }
-                        }
-                    }
-                }
-                Arc::new(out)
-            })
+            .or_insert_with(|| Arc::new(shell_offsets(r2, d, entering)))
             .clone()
     }
 
@@ -466,6 +471,7 @@ mod tests {
             r_full,
             r_lod,
             hysteresis: 1,
+            clip: None,
         })
     }
 

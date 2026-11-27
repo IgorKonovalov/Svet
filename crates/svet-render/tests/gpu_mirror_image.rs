@@ -109,6 +109,7 @@ impl Arm {
                     r_full: 2,
                     r_lod: 2,
                     hysteresis: 1,
+                    clip: None,
                 },
                 workers: 4,
                 persist: PersistConfig::default(),

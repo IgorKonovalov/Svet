@@ -72,6 +72,30 @@ impl ClipCoord {
     }
 }
 
+/// The far field's residency (ADR-0028): levels 1 to `levels`, each a ball of `r_clip` clip
+/// chunks of its own level around the focus's clip chunk, kept to `r_clip + hysteresis` by
+/// ADR-0003's integer rule; the streamer passes `rule` to [`WorldSource::coarse_chunk`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClipResidency {
+    /// Clip levels streamed, 0 to [`CLIP_LEVELS`]; 0 streams none.
+    pub levels: u8,
+    pub r_clip: i32,
+    pub hysteresis: i32,
+    pub rule: MipRule,
+}
+
+impl Default for ClipResidency {
+    /// Three levels of radius 22, hysteresis 1, the level-by-level half rule.
+    fn default() -> Self {
+        Self {
+            levels: CLIP_LEVELS,
+            r_clip: 22,
+            hysteresis: 1,
+            rule: MipRule::Half,
+        }
+    }
+}
+
 /// What [`WorldSource::coarse_chunk`] answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipFill {

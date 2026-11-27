@@ -1692,8 +1692,8 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 | 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, 8487d754 |
 | 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, 4e1f454e |
 | 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | b385cc35 |
-| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | done: readings in logs/0033.md; no stop; deviations in Notes | cec8488f, bcaa6325, b9877bd7, committed with this row |
-| 3: Clip residency on the streamer | dev | not started | |
+| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | done: readings in logs/0033.md; no stop; deviations in Notes | cec8488f, bcaa6325, b9877bd7, ae5b1c95 |
+| 3: Clip residency on the streamer (after the merge of main, adb4252f) | dev | done: bars 1 to 5 pass; bar 6 read (logs/0033.md); deviations in Notes | committed with this row |
 | 5: Edits fold into the far field | dev | not started | |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
 | 4a: three levels in the mirror, scrolling | dev | not started | |
@@ -1805,5 +1805,30 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   forest's full detail as the fill-256 forest's `ForestSource::material` (through the
   prefabs), and checks every cell of the gate column's clip chunks under `Half`, with the
   `HalfVolume` answer asserted equal to the `Half` one.
+- Brief 3, files beyond Phase 3's list: `crates/svet-world/src/stream/clip.rs` (new, the clip
+  levels' residency), `stream/residency.rs` (the shell offsets as a free function), `lib.rs`
+  (exports); `clip: None` added to every `Residency` literal (`svet-world`, `svet-net`,
+  `svet-render`'s `settings.rs` and two `gpu_mirror_*` tests, the fly-through's `scene.rs`,
+  `world_budget.rs` and three tests), and `settings.rs`'s `build.residency` debug strings gain
+  `clip: None`; no gpu binary was run for them (literal only).
+- Brief 3, names: the clip queue is a second vector in the workers' queue, taken after every
+  near job; `StreamEvents::{clip_loaded, clip_latency_ticks, clip_evicted}`;
+  `StreamStats::{resident_clip, queued_clip, clip_in_flight, generated_clip,
+  far_field_unsupported}`; public `chunks_entering(r, d)`, which bar 2's "the residency's
+  entering set" reads (no streamer runs in that test). A level with `levels` 0 streams none.
+- Brief 3, the order's distances: world distance is the squared voxels from the centre of the
+  nearest focus *full* chunk to the clip chunk's centre; ring is "farthest corner past `s_k`";
+  keys are recomputed at every change of the focus full chunks, not at `set_radii` (which
+  leaves the clip queue as it is).
+- Brief 3, `Unsupported`: the first such answer turns the far field off for the streamer's
+  life (queue cleared, residents dropped, the flag set).
+- Brief 3, bar 1: the "seeded integer hills test source" is the test's own (`Hills`, one
+  material per cell at levels 1 to 3 by construction); the plane source carries one box so
+  some clip chunks are `Cells`. Bar 3 runs `r_full` 5 and `r_clip` 5 (fallback clip chunks
+  exist at level 1 only there) and `set_radii(4, 4)`.
+- Brief 3, bar 6: `world_budget --flight SECONDS` (module `examples/world_budget/flight.rs`);
+  the flight holds the eye's height constant; the forest ran under both tree arms because the
+  default is still `Exact` while the owner's answer of 2026-11-27 names the sampled arm the
+  default: flipping `ForestSource`'s default is not done (no brief carries it yet).
 - Brief 2c, every forest run is loaded (load 6.75 to 10.47 at the starts); the CPU-time
   columns are the readings.
