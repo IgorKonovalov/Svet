@@ -1832,3 +1832,11 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   default: flipping `ForestSource`'s default is not done (no brief carries it yet).
 - Brief 2c, every forest run is loaded (load 6.75 to 10.47 at the starts); the CPU-time
   columns are the readings.
+
+## Amended 2026-11-27 (orchestrator, the sampled default carried)
+
+The owner's answer of 2026-11-27 (question 1: the sampled envelope is the default, the exact
+reduction stays as an arm) had no brief to carry it. **Brief 5 carries it:** `ForestSource`'s
+default `FarTrees` becomes the sampled arm, `Exact` stays reachable as it is today, and the
+tests and readings that name the default follow. Its done-when: a CPU test that a default
+`ForestSource` answers the sampled arm's coarse cells, and that `Exact` still answers its own.
