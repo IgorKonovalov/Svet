@@ -23,11 +23,12 @@
 //! `svet_world::StampedSource` writes its placements; unlike it the placements share the
 //! rotated variants (64 prefabs, not one copy a placement).
 //!
-//! **The far field** (ADR-0028): the coarse path reduces every cell that meets a tree's box
-//! from that tree's chunks at full detail, with its canopy solid ([`FarCanopy::Envelope`], the
-//! default) or as the leaf fill keeps it ([`FarCanopy::Voxels`]). Under the envelope the
-//! [`FarTrees::Sampled`] arm instead point-samples it: a cell takes the envelope's material at
-//! its test voxel, and no full chunk is generated.
+//! **The far field** (ADR-0028): under the canopy's envelope ([`FarCanopy::Envelope`], the
+//! default) every cell that meets a tree's box takes the envelope's material at its test
+//! voxel ([`FarTrees::Sampled`], the default), and no full chunk is generated; the
+//! [`FarTrees::Exact`] arm instead reduces it from that tree's chunks at full detail with the
+//! canopy solid. Under [`FarCanopy::Voxels`] the cells are always that reduction, with the
+//! canopy as the leaf fill keeps it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -334,11 +335,12 @@ impl FarCanopy {
 pub enum FarTrees {
     /// The residency's rule over the tree's full chunks, generated with their trees: the
     /// exact downsample ([`svet_world::downsample_clip`]).
-    #[default]
     Exact,
-    /// The point sample: a cell takes the envelope forest's material at its test voxel
-    /// (`lo + e / 2 - 1` on each axis, the hills' coarse path's) where a tree's envelope
-    /// writes it, the last placement winning, and keeps the hills' cell elsewhere.
+    /// The point sample, the default: a cell takes the envelope forest's material at its test
+    /// voxel (`lo + e / 2 - 1` on each axis, the hills' coarse path's) where a tree's envelope
+    /// writes it, the last placement winning, and keeps the hills' cell elsewhere. No full
+    /// chunk is generated.
+    #[default]
     Sampled,
 }
 

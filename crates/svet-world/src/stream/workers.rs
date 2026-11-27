@@ -26,6 +26,14 @@ pub(super) struct SpillJob {
     pub(super) seq: u64,
 }
 
+/// Build an edited full chunk's mips under the far field's rule, for the edit overlay. `seq`
+/// orders the overlay builds of one chunk: a later one read a later state of it.
+pub(super) struct OverlayJob {
+    pub(super) coord: ChunkCoord,
+    pub(super) chunk: Arc<RwLock<Chunk>>,
+    pub(super) seq: u64,
+}
+
 /// Build the mips of a chunk that just left the store.
 pub(super) struct DemoteJob {
     pub(super) coord: ChunkCoord,
@@ -65,6 +73,12 @@ pub(super) enum Done {
         at: ClipCoord,
         chunk: Option<ClipChunk>,
     },
+    /// An overlay build's mips under the far field's rule.
+    Overlay {
+        coord: ChunkCoord,
+        seq: u64,
+        mips: Arc<ChunkMips>,
+    },
     Panicked(Box<dyn std::any::Any + Send>),
 }
 
@@ -75,6 +89,8 @@ pub(super) struct Queue {
     /// Spill writes and demotions, taken before any load.
     pub(super) io: VecDeque<SpillJob>,
     pub(super) demote: VecDeque<DemoteJob>,
+    /// Overlay builds, taken after the demotions and before any load.
+    pub(super) overlay: VecDeque<OverlayJob>,
     /// Clip chunks to generate, sorted descending by key, taken after every load.
     pub(super) clip: Vec<ClipKey>,
     pub(super) shutdown: bool,
@@ -100,6 +116,7 @@ enum Work {
     Load(Key),
     Spill(SpillJob),
     Demote(DemoteJob),
+    Overlay(OverlayJob),
     Clip(ClipCoord),
 }
 
@@ -164,6 +181,9 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 if let Some(job) = q.demote.pop_front() {
                     break Work::Demote(job);
                 }
+                if let Some(job) = q.overlay.pop_front() {
+                    break Work::Overlay(job);
+                }
                 if let Some(job) = q.jobs.pop() {
                     break Work::Load(job.key);
                 }
@@ -182,6 +202,11 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
             Work::Demote(DemoteJob { coord, chunk }) => Done::Demoted {
                 coord,
                 mips: Arc::new(ChunkMips::build(&read(&chunk))),
+            },
+            Work::Overlay(OverlayJob { coord, chunk, seq }) => Done::Overlay {
+                coord,
+                seq,
+                mips: Arc::new(ChunkMips::build_with(&read(&chunk), shared.clip_rule)),
             },
             Work::Clip(at) => load_clip(shared, source, at),
         }));

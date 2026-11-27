@@ -29,6 +29,16 @@
 //! path answers [`crate::ClipFill::Unsupported`] has no far field: the clip levels stay empty
 //! and [`StreamStats::far_field_unsupported`] says so. [`Streamer::set_radii`] leaves them alone.
 //!
+//! Edits fold into the far field through the *overlay*: [`Streamer::note_edits`] takes an
+//! edit's touched chunks and a worker builds each one's mips under the far field's rule, under
+//! the chunk's read lock. `poll` keeps the newest build per chunk, writes it over the cells of
+//! every resident clip chunk whose footprint holds the chunk ([`ClipChunk::patch`], which marks
+//! the written bricks dirty; [`StreamEvents::clip_patched`] names them), and writes it into
+//! every clip chunk the coarse path answers before insertion, so a clip chunk regenerated
+//! after its eviction equals the patched one. An entry lives while its chunk is resident or
+//! held by persistence, which for an edited chunk is always; a chunk leaving residency
+//! unedited drops it.
+//!
 //! An evicted or demoted chunk that was ever edited goes to the persistence map
 //! (`persist.rs`) and a full load of its coordinate takes it back from there, from RAM or
 //! from its spill file, instead of generating it. A spill file that fails its checks is
@@ -39,7 +49,7 @@ mod clip;
 mod residency;
 mod workers;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
@@ -47,15 +57,14 @@ use std::thread::JoinHandle;
 use crate::chunk::Chunk;
 use crate::clip::{CLIP_LEVELS, ClipChunk, ClipCoord, ClipResidency};
 use crate::coords::{ChunkCoord, VoxelCoord};
-#[cfg(doc)]
 use crate::mips::ChunkMips;
-use crate::persist::{PersistConfig, Persisted, SpillError};
+use crate::persist::{PersistConfig, Persisted, SpillError, mips_bytes};
 use crate::source::WorldSource;
 use crate::store::{World, read};
 use clip::ClipPlan;
 use residency::{Job, Key, Refocus, ResidencyPlan, shell_offsets};
 pub use workers::{ChunkPrep, Prepared};
-use workers::{DemoteJob, Done, Queue, Shared, SpillJob, lock, worker};
+use workers::{DemoteJob, Done, OverlayJob, Queue, Shared, SpillJob, lock, worker};
 
 /// Residency radii in chunks, and the hysteresis applied past each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +143,9 @@ pub struct StreamEvents {
     pub clip_latency_ticks: Vec<u32>,
     /// Clip chunks removed from the world.
     pub clip_evicted: Vec<ClipCoord>,
+    /// Resident clip chunks the edit overlay rewrote, ascending; a clip chunk in `clip_loaded`
+    /// of the same poll took the overlay before insertion and is not named here.
+    pub clip_patched: Vec<ClipCoord>,
 }
 
 impl StreamEvents {
@@ -148,6 +160,7 @@ impl StreamEvents {
         self.clip_latency_ticks
             .append(&mut other.clip_latency_ticks);
         self.clip_evicted.append(&mut other.clip_evicted);
+        self.clip_patched.append(&mut other.clip_patched);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -157,6 +170,7 @@ impl StreamEvents {
             && self.errors.is_empty()
             && self.clip_loaded.is_empty()
             && self.clip_evicted.is_empty()
+            && self.clip_patched.is_empty()
     }
 }
 
@@ -192,6 +206,16 @@ pub struct StreamStats {
     pub generated_clip: u64,
     /// The source's coarse path answered `Unsupported`: the clip levels stay empty.
     pub far_field_unsupported: bool,
+    /// Edit overlay entries (edited chunks' mips under the far field's rule), and their bytes.
+    pub overlay_entries: usize,
+    pub overlay_bytes: u64,
+}
+
+/// An edit overlay entry: the newest build of one chunk's mips.
+struct Overlaid {
+    seq: u64,
+    mips: Arc<ChunkMips>,
+    bytes: u64,
 }
 
 /// Keeps a [`World`] resident around focus points; see the module docs.
@@ -211,6 +235,12 @@ pub struct Streamer {
     generated: u64,
     restored: u64,
     generated_clip: u64,
+    /// The edit overlay, by full chunk.
+    overlay: HashMap<ChunkCoord, Overlaid>,
+    overlay_bytes: u64,
+    /// The newest overlay build queued for each chunk whose build has not arrived.
+    overlay_wanted: HashMap<ChunkCoord, u64>,
+    overlay_seq: u64,
 }
 
 /// A chunk and its coordinate, held outside the store: loaded, or leaving it.
@@ -224,6 +254,8 @@ struct Absorbed {
     requeue: Vec<ChunkCoord>,
     /// Finished coarse calls, in arrival order; `None` an `Unsupported` answer.
     clips: Vec<(ClipCoord, Option<ClipChunk>)>,
+    /// Finished overlay builds, in arrival order.
+    overlays: Vec<(ChunkCoord, u64, Arc<ChunkMips>)>,
 }
 
 impl Streamer {
@@ -263,6 +295,10 @@ impl Streamer {
             generated: 0,
             restored: 0,
             generated_clip: 0,
+            overlay: HashMap::new(),
+            overlay_bytes: 0,
+            overlay_wanted: HashMap::new(),
+            overlay_seq: 0,
         }
     }
 
@@ -349,6 +385,31 @@ impl Streamer {
         self.shared.wake.notify_all();
     }
 
+    /// Takes an edit's touched chunks (an [`crate::EditResult`]'s `touched`): each one resident
+    /// in the store gets an overlay build, which the next polls fold into the clip levels (the
+    /// module docs). A build already queued for a chunk is not queued twice; it reads the chunk
+    /// when it runs. Nothing happens without a far field.
+    pub fn note_edits(&mut self, world: &World, touched: &[ChunkCoord]) {
+        if self.clip.as_ref().is_none_or(|c| c.unsupported) {
+            return;
+        }
+        let mut q = lock(&self.shared.queue);
+        for &coord in touched {
+            let Some(chunk) = world.store().get(coord) else {
+                continue;
+            };
+            self.overlay_seq += 1;
+            let seq = self.overlay_seq;
+            self.overlay_wanted.insert(coord, seq);
+            match q.overlay.iter_mut().find(|j| j.coord == coord) {
+                Some(job) => job.seq = seq,
+                None => q.overlay.push_back(OverlayJob { coord, chunk, seq }),
+            }
+        }
+        drop(q);
+        self.shared.wake.notify_all();
+    }
+
     fn rebuild_queue(&mut self) {
         let mut q = lock(&self.shared.queue);
         self.plan.rebuild_jobs(&mut q.jobs);
@@ -386,6 +447,7 @@ impl Streamer {
         let mut events = self.poll(world);
         while !self.plan.in_flight.is_empty()
             || !self.spilling.is_empty()
+            || !self.overlay_wanted.is_empty()
             || self.clip.as_ref().is_some_and(ClipPlan::busy)
         {
             let Ok(d) = self.results.recv() else {
@@ -400,10 +462,83 @@ impl Streamer {
         events
     }
 
-    /// Hands a chunk leaving residency to persistence if it holds edits; otherwise drops it.
-    fn persist(&self, coord: ChunkCoord, chunk: Arc<RwLock<Chunk>>) {
+    /// Hands a chunk leaving residency to persistence if it holds edits; otherwise drops it,
+    /// and its overlay entry with it.
+    fn persist(&mut self, coord: ChunkCoord, chunk: Arc<RwLock<Chunk>>) {
         if read(&chunk).is_edited() {
             lock(&self.shared.persisted).insert(coord, chunk);
+        } else {
+            self.drop_overlay(coord);
+        }
+    }
+
+    fn drop_overlay(&mut self, coord: ChunkCoord) {
+        self.overlay_wanted.remove(&coord);
+        if let Some(o) = self.overlay.remove(&coord) {
+            self.overlay_bytes -= o.bytes;
+        }
+    }
+
+    /// Keeps each arrived overlay build that is newer than the entry it replaces and still
+    /// wanted; returns the chunks whose entry changed, ascending.
+    fn commit_overlays(
+        &mut self,
+        builds: Vec<(ChunkCoord, u64, Arc<ChunkMips>)>,
+    ) -> Vec<ChunkCoord> {
+        let mut changed = Vec::new();
+        for (coord, seq, mips) in builds {
+            let Some(&wanted) = self.overlay_wanted.get(&coord) else {
+                continue;
+            };
+            if self.overlay.get(&coord).is_some_and(|o| o.seq >= seq) {
+                continue;
+            }
+            if seq == wanted {
+                self.overlay_wanted.remove(&coord);
+            }
+            let bytes = mips_bytes(&mips);
+            self.overlay_bytes += bytes;
+            if let Some(old) = self.overlay.insert(coord, Overlaid { seq, mips, bytes }) {
+                self.overlay_bytes -= old.bytes;
+            }
+            changed.push(coord);
+        }
+        changed.sort_unstable();
+        changed.dedup();
+        changed
+    }
+
+    /// Rewrites the resident clip chunks over the chunks in `changed` with their overlay
+    /// entries, skipping those `inserted` this poll (which took the overlay already).
+    fn patch_clips(
+        &self,
+        world: &World,
+        changed: &[ChunkCoord],
+        inserted: &HashSet<ClipCoord>,
+        ev: &mut StreamEvents,
+    ) {
+        let Some(plan) = &self.clip else {
+            return;
+        };
+        let mut by_clip: BTreeMap<ClipCoord, Vec<ChunkCoord>> = BTreeMap::new();
+        for &c in changed {
+            for level in 1..=plan.cfg.levels.min(CLIP_LEVELS) {
+                let at = ClipCoord::of_chunk(level, c);
+                if !inserted.contains(&at) {
+                    by_clip.entry(at).or_default().push(c);
+                }
+            }
+        }
+        for (at, fulls) in by_clip {
+            let Some(cur) = world.clip(at) else {
+                continue;
+            };
+            let mut chunk = (*cur).clone();
+            for c in fulls {
+                chunk.patch(at, c, &self.overlay[&c].mips);
+            }
+            world.insert_clip(at, Arc::new(chunk));
+            ev.clip_patched.push(at);
         }
     }
 
@@ -412,7 +547,9 @@ impl Streamer {
     fn apply(&mut self, world: &World, done: Vec<Done>) -> StreamEvents {
         let mut ev = StreamEvents::default();
         let mut absorbed = self.absorb_done(world, done, &mut ev);
-        self.commit_clips(world, std::mem::take(&mut absorbed.clips), &mut ev);
+        let changed = self.commit_overlays(std::mem::take(&mut absorbed.overlays));
+        let inserted = self.commit_clips(world, std::mem::take(&mut absorbed.clips), &mut ev);
+        self.patch_clips(world, &changed, &inserted, &mut ev);
         let (evict, demoting, placed) =
             self.commit_residency(world, absorbed.inserts, absorbed.outside);
         // A worker's result describes the chunk before a placement wrote into it.
@@ -433,6 +570,7 @@ impl Streamer {
         let mut outside = Vec::new();
         let mut requeue = Vec::new();
         let mut clips = Vec::new();
+        let mut overlays = Vec::new();
         for d in done {
             match d {
                 Done::Full {
@@ -517,6 +655,7 @@ impl Streamer {
                     }
                 }
                 Done::Clip { at, chunk } => clips.push((at, chunk)),
+                Done::Overlay { coord, seq, mips } => overlays.push((coord, seq, mips)),
                 Done::Panicked(e) => std::panic::resume_unwind(e),
             }
         }
@@ -525,24 +664,28 @@ impl Streamer {
             outside,
             requeue,
             clips,
+            overlays,
         }
     }
 
     /// The clip levels' share of a poll: the sweep's evictions, then the finished coarse
-    /// calls inserted where still kept. An `Unsupported` answer turns the far field off: the
-    /// clip queue is emptied and every resident clip chunk dropped.
+    /// calls inserted where still kept, each with the overlay written over it. An
+    /// `Unsupported` answer turns the far field off: the clip queue is emptied and every
+    /// resident clip chunk dropped, and the overlay with them. Returns the clip chunks
+    /// inserted.
     fn commit_clips(
         &mut self,
         world: &World,
         clips: Vec<(ClipCoord, Option<ClipChunk>)>,
         ev: &mut StreamEvents,
-    ) {
+    ) -> HashSet<ClipCoord> {
         let oracle = oracle(&self.plan);
+        let mut inserted = HashSet::new();
         let Some(plan) = &mut self.clip else {
-            return;
+            return inserted;
         };
         if plan.unsupported {
-            return;
+            return inserted;
         }
         if plan.sweep_due() {
             for at in plan.sweep(oracle) {
@@ -551,21 +694,31 @@ impl Streamer {
             }
         }
         for (at, chunk) in clips {
-            let Some(chunk) = chunk else {
-                lock(&self.shared.queue).clip.clear();
+            let Some(mut chunk) = chunk else {
+                let mut q = lock(&self.shared.queue);
+                q.clip.clear();
+                q.overlay.clear();
+                drop(q);
                 for at in plan.disable() {
                     world.remove_clip(at);
                     ev.clip_evicted.push(at);
                 }
-                return;
+                self.overlay.clear();
+                self.overlay_wanted.clear();
+                self.overlay_bytes = 0;
+                inserted.clear();
+                return inserted;
             };
             self.generated_clip += 1;
             if let Some(ticks) = plan.arrived(at, self.plan.tick) {
+                overlay_into(&self.overlay, at, &mut chunk);
                 world.insert_clip(at, Arc::new(chunk));
+                inserted.insert(at);
                 ev.clip_loaded.push(at);
                 ev.clip_latency_ticks.push(ticks);
             }
         }
+        inserted
     }
 
     /// The sweep, then under the store's write lock the inserts (each written by the pending
@@ -719,6 +872,8 @@ impl Streamer {
             clip_in_flight: self.clip.as_ref().map_or(0, ClipPlan::in_flight),
             generated_clip: self.generated_clip,
             far_field_unsupported: self.clip.as_ref().is_some_and(|c| c.unsupported),
+            overlay_entries: self.overlay.len(),
+            overlay_bytes: self.overlay_bytes,
         }
     }
 
@@ -786,6 +941,22 @@ pub fn chunks_entering(r: i32, d: [i32; 3]) -> u64 {
         return 0;
     }
     shell_offsets(i64::from(r) * i64::from(r), d, true).len() as u64
+}
+
+/// Writes every overlay entry under clip chunk `at` over its cells, in chunk order.
+fn overlay_into(overlay: &HashMap<ChunkCoord, Overlaid>, at: ClipCoord, chunk: &mut ClipChunk) {
+    if overlay.is_empty() {
+        return;
+    }
+    let mut under: Vec<ChunkCoord> = overlay
+        .keys()
+        .copied()
+        .filter(|&c| ClipCoord::of_chunk(at.level, c) == at)
+        .collect();
+    under.sort_unstable();
+    for c in under {
+        chunk.patch(at, c, &overlay[&c].mips);
+    }
 }
 
 /// Whether the residency checks its incremental updates against a rebuild (test support).

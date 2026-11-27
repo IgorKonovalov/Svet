@@ -11,7 +11,8 @@
 //! `--trees none|sparse|forest` (default none), `--far-rule level|volume` (`MipRule::Half` or
 //! `HalfVolume`, default level), `--leaf-fill N` (default the trees' `LEAF_FILL`),
 //! `--far-canopy envelope|voxels` (default envelope), `--far-trees exact|sampled` (the tree
-//! cells' arm, `trees::FarTrees`; default exact; sampled needs the envelope), `--spawn outside|inside|forest` (default
+//! cells' arm, `trees::FarTrees`; default sampled under the envelope, exact under voxels;
+//! sampled needs the envelope), `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
 //! half the logical cores, the streamer's default workers), `--flight SECONDS` (streams the
@@ -85,7 +86,8 @@ pub struct FarArgs {
     rule: MipRule,
     leaf_fill: u32,
     canopy: FarCanopy,
-    far_trees: FarTrees,
+    /// `--far-trees`, when given.
+    far_trees: Option<FarTrees>,
     spawn: Option<Spawn>,
     /// `--eye X,Y[,LIFT]`: the eye's column and its height over the surface there.
     eye: Option<[i32; 3]>,
@@ -109,7 +111,7 @@ impl Default for FarArgs {
             rule: MipRule::Half,
             leaf_fill: LEAF_FILL,
             canopy: FarCanopy::Envelope,
-            far_trees: FarTrees::Exact,
+            far_trees: None,
             spawn: None,
             eye: None,
             threads: (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
@@ -119,6 +121,15 @@ impl Default for FarArgs {
 }
 
 impl FarArgs {
+    /// The tree cells' arm: `--far-trees`, else the forest's default under the envelope and
+    /// the exact arm under voxels (the only one it reads).
+    pub fn far_trees(&self) -> FarTrees {
+        self.far_trees.unwrap_or(match self.canopy {
+            FarCanopy::Envelope => FarTrees::default(),
+            FarCanopy::Voxels => FarTrees::Exact,
+        })
+    }
+
     /// Reads flag `a` with value `v` when it is one of this arm's; false otherwise.
     pub fn parse(&mut self, a: &str, v: &str) -> bool {
         match a {
@@ -152,10 +163,12 @@ impl FarArgs {
                     .unwrap_or_else(|| usage(v));
             }
             "--far-trees" => {
-                self.far_trees = *FarTrees::ALL
-                    .iter()
-                    .find(|t| t.name() == v)
-                    .unwrap_or_else(|| usage(v));
+                self.far_trees = Some(
+                    *FarTrees::ALL
+                        .iter()
+                        .find(|t| t.name() == v)
+                        .unwrap_or_else(|| usage(v)),
+                );
             }
             "--spawn" => {
                 self.spawn = Some(
@@ -396,12 +409,12 @@ pub fn run(seed: u64, a: &FarArgs) {
         Source::Hills(hills)
     } else {
         let start = now();
-        if a.far_trees == FarTrees::Sampled && a.canopy != FarCanopy::Envelope {
+        if a.far_trees == Some(FarTrees::Sampled) && a.canopy != FarCanopy::Envelope {
             usage("--far-trees sampled needs --far-canopy envelope");
         }
         let f = ForestSource::new(hills, a.trees, a.leaf_fill)
             .with_far_canopy(a.canopy)
-            .with_far_trees(a.far_trees);
+            .with_far_trees(a.far_trees());
         println!(
             "{:LABEL$}{} trees, built in {:.2} s",
             "forest:",
@@ -444,7 +457,7 @@ pub fn run(seed: u64, a: &FarArgs) {
         a.trees.name(),
         a.leaf_fill,
         a.canopy.name(),
-        a.far_trees.name(),
+        a.far_trees().name(),
         a.threads
     );
     println!(
@@ -536,7 +549,7 @@ fn fly(seed: u64, a: &FarArgs, source: Source, seconds: u32) {
         "{:LABEL$}seed {seed}, trees {} (far trees {}), rule {}",
         "outdoor flight:",
         a.trees.name(),
-        a.far_trees.name(),
+        a.far_trees().name(),
         if a.rule == MipRule::HalfVolume {
             "volume"
         } else {

@@ -28,6 +28,7 @@ use crate::chunk::Chunk;
 use crate::coords::{BRICK_VOXELS, CHUNK_BRICKS, ChunkCoord};
 use crate::hash::Fnv1a;
 use crate::material::{AIR, MaterialId};
+use crate::mips::{ChunkMips, MIP_LEVELS};
 use crate::packed::{Packed, PackedClass};
 
 const MAGIC: &[u8; 8] = b"VXECHNK\0";
@@ -186,6 +187,14 @@ pub fn decode_spill(bytes: &[u8], world_key: u64) -> Result<(ChunkCoord, Chunk),
 pub(crate) fn chunk_bytes(chunk: &Chunk) -> u64 {
     let payload: usize = chunk.bricks().iter().map(Brick::payload_bytes).sum();
     (size_of::<Chunk>() + payload) as u64
+}
+
+/// Bytes an edit overlay entry (a chunk's mips) holds by the same accounting: the struct, its
+/// three levels' brick arrays and the class boxes of their `Full` bricks.
+pub(crate) fn mips_bytes(mips: &ChunkMips) -> u64 {
+    let bricks = (1..=MIP_LEVELS).flat_map(|n| mips.level(n));
+    let (n, payload) = bricks.fold((0, 0), |(n, p), b| (n + 1, p + b.payload_bytes()));
+    (size_of::<ChunkMips>() + n * size_of::<Brick>() + payload) as u64
 }
 
 pub(crate) fn spill_path(dir: &Path, coord: ChunkCoord, seq: u64) -> PathBuf {

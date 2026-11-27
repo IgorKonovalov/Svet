@@ -1693,8 +1693,8 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
 | 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, 4e1f454e |
 | 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | b385cc35 |
 | 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | done: readings in logs/0033.md; no stop; deviations in Notes | cec8488f, bcaa6325, b9877bd7, ae5b1c95 |
-| 3: Clip residency on the streamer (after the merge of main, adb4252f) | dev | done: bars 1 to 5 pass; bar 6 read (logs/0033.md); deviations in Notes | committed with this row |
-| 5: Edits fold into the far field | dev | not started | |
+| 3: Clip residency on the streamer (after the merge of main, adb4252f) | dev | done: bars 1 to 5 pass; bar 6 read (logs/0033.md); deviations in Notes | b7c1f022 |
+| 5: Edits fold into the far field, and the sampled default (orchestrator, 2026-11-27) | dev | done: both bars pass, Phase 3's pinned hash unchanged; deviations in Notes | committed with this row |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
 | 4a: three levels in the mirror, scrolling | dev | not started | |
 | 4b: the band, the bounds and the clip normals | dev | not started | |
@@ -1830,6 +1830,26 @@ Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
   the flight holds the eye's height constant; the forest ran under both tree arms because the
   default is still `Exact` while the owner's answer of 2026-11-27 names the sampled arm the
   default: flipping `ForestSource`'s default is not done (no brief carries it yet).
+- Brief 5, files beyond Phase 5's list: the fly-through's call is in `src/run/edit.rs`
+  (`Run::edited`, which every applied edit result passes through), not `main.rs`; the
+  sampled default touches `src/trees.rs`, `tests/far_field_source.rs` and
+  `examples/world_budget/far.rs`.
+- Brief 5, names: `Streamer::note_edits(&World, &[ChunkCoord])` (it takes the world, as
+  `update` does, to read each chunk's lock); `ClipChunk::patch` (a uniform clip chunk becomes
+  its cells); "marks them dirty" is the patched bricks' dirty bits (`Chunk::set_brick`) plus
+  `StreamEvents::clip_patched`; `StreamStats::{overlay_entries, overlay_bytes}` (bytes by
+  `persist::mips_bytes`, the struct, brick arrays and class boxes). Builds run after
+  demotions and before loads; a sequence number per build keeps the newest; a chunk leaving
+  residency unedited drops its entry; an `Unsupported` answer clears the overlay.
+- Brief 5, added: `no_edit_leaves_the_overlay_empty` and `the_newest_build_wins`
+  (`clip_edits.rs`); the regenerated bar runs all three levels (the focus moved 60 chunks)
+  and compares `ClipChunk` equality, dirty bits included.
+- Brief 5, not covered: a placement written into a chunk at insertion (ADR-0066) changes its
+  voxels without an edit result, so its clip cells do not take it.
+- Brief 5, the sampled default: `FarTrees::default()` is `Sampled`; bar 2
+  (`tree_cells_equal_the_downsample`, both forms) names `Exact`; `world_budget`'s
+  `--far-trees` defaults to the sampled arm under the envelope and to `Exact` under
+  `--far-canopy voxels` (its only arm there). Added `the_default_forest_answers_the_sampled_arm`.
 - Brief 2c, every forest run is loaded (load 6.75 to 10.47 at the starts); the CPU-time
   columns are the readings.
 

@@ -838,7 +838,10 @@ fn bar_2(cx: i32, cy: i32, rules: &[MipRule]) {
     let mut leaf_cells = [[0usize; 3]; 2];
     for &rule in rules {
         for (a, canopy) in FarCanopy::ALL.into_iter().enumerate() {
-            let source = forest.clone().with_far_canopy(canopy);
+            let source = forest
+                .clone()
+                .with_far_canopy(canopy)
+                .with_far_trees(FarTrees::Exact);
             let want = match canopy {
                 FarCanopy::Voxels => mips_of(&forest, &treed, rule),
                 FarCanopy::Envelope => mips_of(&solid, &treed, rule),
@@ -918,6 +921,76 @@ fn bar_2(cx: i32, cy: i32, rules: &[MipRule]) {
     assert!(compared.iter().all(|&n| n > 0), "{compared:?}");
 }
 
+/// The default tree arm is [`FarTrees::Sampled`] (owner, 2026-11-27); bar 2 names
+/// [`FarTrees::Exact`]. Under [`FarCanopy::Envelope`] and both rules, over the first 12
+/// level-1 clip chunks of bar 2's gate column that a tree's box meets, a default
+/// `ForestSource` answers exactly what [`FarTrees::Sampled`] answers, and
+/// [`FarTrees::Exact`] answers its own cells: every cell meeting a tree's box equals the
+/// downsample of the fill-256 forest's full chunk under the rule, and some such cell differs
+/// from the default's.
+#[test]
+fn the_default_forest_answers_the_sampled_arm() {
+    let forest = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    let solid = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, 256);
+    let sampled = forest.clone().with_far_trees(FarTrees::Sampled);
+    let exact = forest.clone().with_far_trees(FarTrees::Exact);
+    let boxes: Vec<[[i32; 3]; 2]> = forest.placements().iter().map(Placement::bounds).collect();
+    let meets = |lo: [i32; 3], e: i32| {
+        boxes
+            .iter()
+            .any(|[a, b]| (0..3).all(|k| a[k] < lo[k] + e && lo[k] <= b[k]))
+    };
+    // Level-1 clip chunks of the level-3 column [1, -3] (x [4, 8), y [-12, -8)), z over the
+    // column's three level-3 chunks.
+    let ats: Vec<ClipCoord> = ChunkExtent::new([4, -12, 0], [8, -8, 12])
+        .coords()
+        .into_iter()
+        .map(|c| ClipCoord::new(1, c))
+        .filter(|at| meets(at.min_voxel().map(|v| v as i32), at.span() as i32))
+        .take(12)
+        .collect();
+    assert_eq!(ats.len(), 12, "{ats:?}");
+    for rule in [MipRule::Half, MipRule::HalfVolume] {
+        let differs = par_map(&ats, |&at| {
+            let d = coarse(&forest, at, rule);
+            assert_eq!(
+                d,
+                coarse(&sampled, at, rule),
+                "{rule:?} {at:?}: the default"
+            );
+            let e = coarse(&exact, at, rule);
+            let fulls = at.full_chunks().coords();
+            let want = mips_of(&solid, &fulls, rule);
+            let ext = at.full_chunks();
+            let mut differs = 0usize;
+            for f in fulls {
+                let lo = f.min_voxel().0;
+                let sub = [0, 1, 2].map(|k| (f.0[k] - ext.min.0[k]) * 32);
+                for i in 0..32 * 32 * 32 {
+                    let c = [i % 32, i / 32 % 32, i / 1024];
+                    if !meets([0, 1, 2].map(|k| lo[k] + c[k] * 2), 2) {
+                        continue;
+                    }
+                    let cell = [0, 1, 2].map(|k| sub[k] + c[k]);
+                    assert_eq!(
+                        e.cell(cell),
+                        want[&f].cell(1, c),
+                        "{rule:?} {at:?} cell {c:?} of {f:?}: the exact arm"
+                    );
+                    differs += usize::from(e.cell(cell) != d.cell(cell));
+                }
+            }
+            differs
+        });
+        let differs: usize = differs.iter().sum();
+        println!("{rule:?}: {differs} cells meeting a tree's box differ between the arms");
+        assert!(
+            differs > 0,
+            "{rule:?}: the exact arm answers the default's cells"
+        );
+    }
+}
+
 /// Bar 2 (gate form): both rules' pairs over the level-3 clip chunk on the forest box's low-y
 /// edge (voxels x `[512, 1024)`, y `[-1536, -1024)`, the box from -1216)
 /// that holds the fewest trees it cuts among those with at least 8 whole.
@@ -949,8 +1022,8 @@ fn sampled_tree_cells_are_the_point_sample() {
     let forest = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
     assert_eq!(
         forest.far_trees(),
-        FarTrees::Exact,
-        "the default arm is the exact one"
+        FarTrees::Sampled,
+        "the default arm is the sampled one"
     );
     assert_eq!(forest.far_canopy(), FarCanopy::Envelope);
     let solid = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, 256);

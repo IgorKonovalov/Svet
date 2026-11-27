@@ -128,6 +128,18 @@ impl ClipChunk {
             }
         }
     }
+
+    /// Writes full chunk `full`'s level-`at.level` mips over the cells it covers, the edit
+    /// overlay's patch (ADR-0028): a uniform clip chunk becomes its cells first. The written
+    /// bricks are marked dirty. Panics when `full` is not under `at`.
+    pub fn patch(&mut self, at: ClipCoord, full: ChunkCoord, mips: &ChunkMips) {
+        if let Self::Uniform(m) = *self {
+            *self = Self::Cells(Box::new(Chunk::uniform(m)));
+        }
+        if let Self::Cells(chunk) = self {
+            write_mips(chunk, at, full, mips);
+        }
+    }
 }
 
 /// The position of full chunk `full` inside clip chunk `at`, in full chunks: each component
