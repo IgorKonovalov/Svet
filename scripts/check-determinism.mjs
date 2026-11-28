@@ -162,6 +162,8 @@ export function scan(root = REPO_ROOT) {
     const src = blanked(text);
     const lines = text.split("\n");
     const seen = new Set();
+    // One spawn finding per line: `thread::Builder::new().spawn(` matches two patterns.
+    const spawnLines = new Set();
     const add = (at, what) => {
       const line = lineOf(src, at);
       const key = `${line} ${what}`;
@@ -174,6 +176,8 @@ export function scan(root = REPO_ROOT) {
         for (const m of src.matchAll(re)) {
           const token = m[0].replace(/\s+/g, "").replace(/\(\).*\./, "().").trim();
           const line = lineOf(src, m.index);
+          if (spawnLines.has(line)) continue;
+          spawnLines.add(line);
           const marker = MARKER.exec(commentAbove(lines, line));
           if (!marker) {
             add(m.index, `a thread spawn \`${token}\` without the determinism marker`);
