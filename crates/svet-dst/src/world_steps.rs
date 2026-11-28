@@ -94,6 +94,16 @@ impl Start {
         self.check.clone()
     }
 
+    /// The scenario's prefabs registered by content id, and the ids in index order.
+    pub fn registry(&self) -> (&PrefabRegistry, &[u64]) {
+        (&self.prefabs, &self.ids)
+    }
+
+    /// The scenario's prefabs, in index order.
+    pub fn prefabs(&self) -> Vec<std::sync::Arc<svet_world::Prefab>> {
+        self.spec.prefabs()
+    }
+
     /// A fresh copy of the generated world, voxel for voxel.
     pub fn world(&self) -> World {
         World::generate_with_threads(
@@ -183,6 +193,9 @@ impl Runner {
                 Ok(summary(&r))
             }
             Step::Collapse(choice) => self.collapse(choice),
+            Step::Input { .. } | Step::Submit(_) | Step::Tick | Step::Move(_) => {
+                panic!("a net step ({step}) in a world scenario")
+            }
         }
     }
 

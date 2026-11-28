@@ -17,6 +17,17 @@ pub enum Invariant {
     Support,
     /// The op log round-trips as a log file and replays to the same hash and results.
     Replay,
+    /// After every tick both owned clients' worlds hash as the server's and neither raised a
+    /// desync; the shared client's applied and refused events are the tick's report and its
+    /// op log entries, and the owned clients saw the same events.
+    Clients,
+    /// The server's op and input logs round-trip as a log file, re-simulate from the logic's
+    /// seed to a byte-equal op log, and replay to the server's hash.
+    Resim,
+    /// After every move the walker overlaps solid exactly when the move reports it embedded,
+    /// and a replay of the same moves over the same ops on a fresh world reaches the same
+    /// state at every move.
+    Walker,
 }
 
 impl Invariant {
@@ -26,6 +37,9 @@ impl Invariant {
             Self::Locality => "locality",
             Self::Support => "support",
             Self::Replay => "replay",
+            Self::Clients => "clients",
+            Self::Resim => "resim",
+            Self::Walker => "walker",
         }
     }
 }
@@ -67,14 +81,27 @@ pub enum Plant {
     Locality,
     /// One cell dropped from the support query's regions.
     Support,
+    /// One owned client sent an input's applied edit with the wrong mode (a net scenario).
+    Desync,
 }
 
 impl Plant {
+    /// The plant's name in the command and the scenario file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Counts => "counts",
+            Self::Locality => "locality",
+            Self::Support => "support",
+            Self::Desync => "desync",
+        }
+    }
+
     pub fn invariant(self) -> Invariant {
         match self {
             Self::Counts => Invariant::Counts,
             Self::Locality => Invariant::Locality,
             Self::Support => Invariant::Support,
+            Self::Desync => Invariant::Clients,
         }
     }
 }
@@ -87,14 +114,16 @@ impl FromStr for Plant {
             "counts" => Ok(Self::Counts),
             "locality" => Ok(Self::Locality),
             "support" => Ok(Self::Support),
+            "desync" => Ok(Self::Desync),
             _ => Err(format!(
-                "unknown plant {s:?}: expected counts, locality or support"
+                "unknown plant {s:?}: expected counts, locality, support or desync"
             )),
         }
     }
 }
 
-/// A run that passed every check: its final voxel hash and its op log's bytes.
+/// A run that passed every check: its final voxel hash and its op log's bytes (a net run's:
+/// the server's op log, its input log and the walker's state after every move).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub steps: usize,

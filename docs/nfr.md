@@ -536,7 +536,11 @@ Every reading against these budgets, with its machine and commit, is in
   the harness's invariants after every step, and FNV-1a over each seed's final voxel hash and
   op log bytes pins `0xf0a2_3a0c_6a37_7ebc` (`crates/svet-dst/tests/batch.rs`,
   `the_batch_combined_hash_is_pinned`), blessed on Linux; the Windows arm confirms it on the
-  CI run after the merge's push. Seeds 8 to 1007 of 1 024 steps run in the soak tier.
+  CI run after the merge's push. Seeds 8 to 1007 of 1 024 steps run in the soak tier. Net
+  seeds 0 to 3 of 64 ticks (a server running the harness's logic, two owned clients, a shared
+  one and a 64-move walk) pin one hash each over the final voxel hash, the server's op and
+  input logs and the walker's states (`crates/svet-dst/tests/net.rs`, `net_seed_0` to
+  `net_seed_3`), blessed on Linux; net seeds 4 to 203 of 512 ticks run in the soak tier.
 
 ## 7. Startup and build
 

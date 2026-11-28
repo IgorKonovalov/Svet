@@ -19,6 +19,7 @@ exits 1; once the engine is fixed it passes and exits 0, and the file can go.
 The grammar (one step per line, the same text the command prints per step) is documented at
 the top of `crates/svet-dst/src/scenario_text.rs`. A file names its world by the generator's
 noise seed and may attach a planted fault to one step (`plant counts step 1`); a committed
-finding carries no plant.
+finding carries no plant. A `net` line makes a net scenario (inputs, submissions, ticks and
+walker moves driving a server and its clients), which `--scenario` runs the same way.
 
 No finding is committed yet.

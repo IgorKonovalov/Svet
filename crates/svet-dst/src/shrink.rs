@@ -1,11 +1,13 @@
 //! The shrink: a failing scenario becomes a minimal one that fails the same way.
 //!
 //! A failure is kept while a trial fails the same invariant at a step of the same kind (an
-//! edit, a stamp or a collapse; any step for the end-of-run replay). The steps after the
+//! edit, a stamp, a collapse, an input, a submission, a tick or a move; any step for the
+//! end-of-run replay and re-simulation). The steps after the
 //! failing one never ran, so they go first; then `ddmin` (Zeller and Hildebrandt's delta
 //! debugging) removes halves, quarters and so on of what is left; then each surviving step's
 //! parameters move toward smaller (a radius or a box halved, a centre halved toward the origin,
-//! a prefab to the smallest, a rotation to the identity) while the failure holds. Every trial
+//! a prefab to the smallest, a rotation to the identity, an input's client to 0, a move's wish
+//! halved and its jump and climb released) while the failure holds. Every trial
 //! starts from a copy of one generated world ([`Start`]), and the whole shrink is bounded at
 //! [`MAX_TRIALS`] trials. A planted fault rides on its step ([`Scenario::plant`]), so it fires
 //! in a trial exactly when that step is kept.
@@ -14,7 +16,7 @@ use svet_world::{FIXED_ONE, Rot};
 
 use crate::report::{Failure, Invariant};
 use crate::run_from;
-use crate::scenario::{Scenario, ShapeSpec, Step};
+use crate::scenario::{Act, Scenario, ShapeSpec, Step};
 use crate::world_steps::Start;
 
 /// The most trials one shrink runs.
@@ -37,6 +39,10 @@ enum Kind {
     Edit,
     Stamp,
     Collapse,
+    Input,
+    Submit,
+    Tick,
+    Move,
 }
 
 fn kind(s: &Step) -> Kind {
@@ -44,13 +50,17 @@ fn kind(s: &Step) -> Kind {
         Step::Edit { .. } => Kind::Edit,
         Step::Stamp { .. } => Kind::Stamp,
         Step::Collapse(_) => Kind::Collapse,
+        Step::Input { .. } => Kind::Input,
+        Step::Submit(_) => Kind::Submit,
+        Step::Tick => Kind::Tick,
+        Step::Move(_) => Kind::Move,
     }
 }
 
 /// What makes two failures the same: the invariant and the kind of the failing step.
 fn key(f: &Failure, s: &Scenario) -> (Invariant, Option<Kind>) {
     let at = match f.invariant {
-        Invariant::Replay => None,
+        Invariant::Replay | Invariant::Resim => None,
         _ => f.step.checked_sub(1).and_then(|i| s.steps.get(i)).map(kind),
     };
     (f.invariant, at)
@@ -85,6 +95,7 @@ fn subset(base: &Scenario, keep: &[usize]) -> Scenario {
         plant: base
             .plant
             .and_then(|(p, at)| keep.iter().position(|&i| i == at).map(|j| (p, j))),
+        net: base.net,
     }
 }
 
@@ -99,7 +110,8 @@ pub fn shrink(start: &Start, scenario: &Scenario, failure: &Failure) -> Shrunk {
     // The steps after the failing one never ran.
     let mut base = scenario.clone();
     let mut fail = failure.clone();
-    if failure.invariant != Invariant::Replay && failure.step < base.steps.len() {
+    let end_of_run = matches!(failure.invariant, Invariant::Replay | Invariant::Resim);
+    if !end_of_run && failure.step < base.steps.len() {
         let cut = subset(&base, &(0..failure.step).collect::<Vec<_>>());
         if let Some(f) = t.fails(&cut) {
             (base, fail) = (cut, f);
@@ -290,10 +302,44 @@ fn candidates(step: &Step, volumes: &[u64]) -> Vec<Step> {
                 at: half3(at),
             });
         }
-        Step::Collapse(_) => {}
+        Step::Collapse(_) | Step::Tick => {}
+        Step::Input { client, act } => {
+            if client > 0 {
+                out.push(Step::Input { client: 0, act });
+            }
+            if let Some(a) = act {
+                out.extend(smaller_acts(a, volumes).map(|a| Step::Input {
+                    client,
+                    act: Some(a),
+                }));
+            }
+        }
+        Step::Submit(a) => out.extend(smaller_acts(a, volumes).map(Step::Submit)),
+        Step::Move(m) => {
+            if m.jump || m.climb {
+                out.push(Step::Move(svet_sim::MoveInput {
+                    jump: false,
+                    climb: false,
+                    ..m
+                }));
+            }
+            if m.wish != [0; 2] {
+                out.push(Step::Move(svet_sim::MoveInput {
+                    wish: m.wish.map(|w| w / 2),
+                    ..m
+                }));
+            }
+        }
     }
     out.retain(|c| c != step);
     out
+}
+
+/// The smaller variants of a net step's op, as those of the world step with the same op.
+fn smaller_acts(a: Act, volumes: &[u64]) -> impl Iterator<Item = Act> {
+    candidates(&a.step(), volumes)
+        .into_iter()
+        .filter_map(Act::of)
 }
 
 #[cfg(test)]

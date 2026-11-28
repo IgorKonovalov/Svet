@@ -531,8 +531,8 @@ the recommended option.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the walking skeleton | dev | done | 09aaa22b |
-| 2: the shrinker and the report | dev | done | committed with this row |
-| 3: the server, three clients and a walker | dev | not started | |
+| 2: the shrinker and the report | dev | done | 529ddb9e |
+| 3: the server, three clients and a walker | dev | done | committed with this row |
 | 4: fitness functions | dev | not started | |
 | 5: the simulated channel and the client's rule | dev | not started | |
 | 6: the mirror oracle | dev | not started | |
@@ -554,6 +554,15 @@ Readings log: [logs/0089.md](logs/0089.md).
 - Phase 2: the parameter shrink also halves a box's size, a capsule's length and a tool's reach, and turns a stamp to the identity rotation.
 - Phase 2: the 5 s bound is a reading (readings log), not a test assertion.
 - Phase 2: no finding against the engine.
+- Phase 3 (this row's commit): also edits `src/{lib,main,report,scenario_text,shrink,world_steps}.rs`, `scenarios/README.md` and `docs/nfr.md` section 6, outside its Files touched.
+- Phase 3: `Step::Input` carries `Option<Act>` (an edit or a stamp, sent as its op's wire bytes; `None` an empty input), not raw bytes; one logic, `DstLogic`, hands empty inputs to `SeededLogic`; `Scenario` gains `net` (a `net` file line), and a file does not mix world and net steps.
+- Phase 3: the start cavity is two steps (a submitted box carve, a tick) heading every generated net scenario, so a 64-tick seed runs 65 ticks and 64 moves; the server keeps `DEFAULT_SUPPORT` (`Server::resimulate` takes no support parameters).
+- Phase 3: the walker check is `overlaps == MoveResult::embedded` after every move, not `overlaps` false; the replay runs at the end over a fresh world with the op log entries each move saw, failing at the move's step.
+- Phase 3: the planted desync rewrites client 0's applied message on a harness relay (each client's channel is two `MemChannel` pairs through the harness).
+- Phase 3: the net seeds pin one hash each in their own gate tests instead of joining Phase 1's combined-hash test (which reruns its eight seeds, 9.1 s loaded).
+- Phase 3: `Clients` also holds the owned clients' events equal to the shared client's, and the shared client's applied seqs and ops equal to the tick's op log entries; `Resim` also replays the op log on a fresh world to the server's hash.
+- Phase 3: the command gains `--net` (`--steps` counts ticks, default 64; files `<seed>.net.dst`).
+- Phase 3: no finding against the engine.
 
 ### Close triggers
 

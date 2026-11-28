@@ -2909,6 +2909,7 @@ name = "svet-dst"
 version = "0.84.0"
 dependencies = [
  "svet-net",
+ "svet-sim",
  "svet-world",
 ]
 

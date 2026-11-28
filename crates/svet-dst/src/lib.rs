@@ -5,20 +5,28 @@
 //! The only randomness is the engine's `SplitMix64`, seeded by the scenario; the world, the
 //! steps and every pick a step makes follow from the seed alone.
 //!
+//! A world scenario ([`run`]) applies edits, stamps and collapses to one world; a net scenario
+//! ([`run_net`]) drives a server, two owned clients, a shared one and a walker over the same
+//! kind of world.
+//!
 //! ```
 //! let summary = svet_dst::run(3, 8, None, &mut |_| {}).unwrap();
 //! assert_eq!(summary.steps, 8);
+//! let net = svet_dst::run_net(3, 4, None, &mut |_| {}).unwrap();
+//! assert!(net.steps >= 2 + 4 * 2);
 //! ```
 
 pub mod invariants;
+pub mod net_steps;
 pub mod report;
 pub mod scenario;
 pub mod scenario_text;
 pub mod shrink;
+pub mod sim_steps;
 pub mod world_steps;
 
 pub use report::{Failure, Invariant, Plant, Summary};
-pub use scenario::{Scenario, ShapeSpec, Step, WorldSpec};
+pub use scenario::{Act, Scenario, ShapeSpec, Step, WorldSpec};
 pub use shrink::{Shrunk, shrink};
 pub use world_steps::Start;
 
@@ -45,6 +53,17 @@ pub fn run(
     line: &mut dyn FnMut(String),
 ) -> Result<Summary, Failure> {
     let scenario = Scenario::generate(seed, steps);
+    run_traced(&Start::new(scenario.world), &scenario, plant, line).0
+}
+
+/// Runs seed `seed`'s net scenario of `ticks` ticks ([`Scenario::generate_net`]), as [`run`].
+pub fn run_net(
+    seed: u64,
+    ticks: usize,
+    plant: Option<Plant>,
+    line: &mut dyn FnMut(String),
+) -> Result<Summary, Failure> {
+    let scenario = Scenario::generate_net(seed, ticks);
     run_traced(&Start::new(scenario.world), &scenario, plant, line).0
 }
 
@@ -90,6 +109,22 @@ fn execute(
         invariant,
         detail,
     };
+    if scenario.net {
+        // The logic's seed is the scenario's.
+        let mut runner = net_steps::NetRunner::new(start, seed, arm);
+        let mut go = || {
+            start.check().map_err(|e| fail(0, e))?;
+            for (i, step) in scenario.steps.iter().enumerate() {
+                runner.step = i + 1;
+                let out = runner.run(step).map_err(|e| fail(i + 1, e))?;
+                line(format!("step {} {step} -> {out}", i + 1));
+            }
+            runner.finish(start, n).map_err(|(s, e)| fail(s, e))?;
+            Ok(runner.summary(n))
+        };
+        let r = go();
+        return (r, runner.fired);
+    }
     let mut runner = world_steps::Runner::new(start, arm);
     let mut go = || {
         start.check().map_err(|e| fail(0, e))?;

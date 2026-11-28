@@ -1,5 +1,6 @@
-//! `svet-dst (--seed N [--steps K] [--plant counts|locality|support] | --scenario FILE)
-//! [--out DIR]`: runs one seed's scenario or a scenario file, printing a line per step. On a
+//! `svet-dst (--seed N [--net] [--steps K] [--plant counts|locality|support|desync] |
+//! --scenario FILE) [--out DIR]`: runs one seed's scenario (with `--net`, its net scenario of
+//! `K` ticks) or a scenario file, printing a line per step. On a
 //! failed check it prints the seed, step, invariant and detail, shrinks the scenario to a
 //! minimal one, writes it to `DIR/<seed>.dst` (a file run: `DIR/<file stem>.min.dst`), prints
 //! one JSON line naming it, and exits 1.
@@ -10,9 +11,10 @@ use std::process::ExitCode;
 use svet_dst::report::{json_line, write_scenario};
 use svet_dst::{Plant, Scenario, Start, run_from, run_traced, scenario_text, shrink};
 
-const USAGE: &str = "usage: svet-dst (--seed N [--steps K] [--plant counts|locality|support] \
-                     | --scenario FILE) [--out DIR]\n\
-                     N and K decimal or 0x-prefixed hex; K defaults to 256; DIR to target/dst";
+const USAGE: &str = "usage: svet-dst (--seed N [--net] [--steps K] \
+                     [--plant counts|locality|support|desync] | --scenario FILE) [--out DIR]\n\
+                     N and K decimal or 0x-prefixed hex; K is steps (default 256), with --net \
+                     ticks (default 64); DIR defaults to target/dst";
 
 fn number(s: &str) -> Result<u64, String> {
     let r = match s.strip_prefix("0x") {
@@ -25,6 +27,7 @@ fn number(s: &str) -> Result<u64, String> {
 enum Source {
     Seed {
         seed: u64,
+        net: bool,
         steps: usize,
         plant: Option<Plant>,
     },
@@ -38,6 +41,7 @@ struct Args {
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut seed, mut steps, mut plant, mut file) = (None, None, None, None);
+    let mut net = false;
     let mut out = PathBuf::from("target/dst");
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -47,19 +51,24 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 steps = Some(usize::try_from(number(&value()?)?).map_err(|e| e.to_string())?);
             }
             "--plant" => plant = Some(value()?.parse()?),
+            "--net" => net = true,
             "--scenario" => file = Some(PathBuf::from(value()?)),
             "--out" => out = PathBuf::from(value()?),
             "-h" | "--help" => return Err(String::new()),
             _ => return Err(format!("unknown argument {flag:?}")),
         }
     }
+    if plant.is_some_and(|p| (p == Plant::Desync) != net) {
+        return Err("the desync plant is a net scenario's, the others a world scenario's".into());
+    }
     let source = match (seed, file) {
         (Some(seed), None) => Source::Seed {
             seed,
-            steps: steps.unwrap_or(256),
+            net,
+            steps: steps.unwrap_or(if net { 64 } else { 256 }),
             plant,
         },
-        (None, Some(f)) if steps.is_none() && plant.is_none() => Source::File(f),
+        (None, Some(f)) if steps.is_none() && plant.is_none() && !net => Source::File(f),
         (None, Some(_)) => return Err("a scenario file carries its own steps and plant".into()),
         _ => return Err("give one of --seed and --scenario".into()),
     };
@@ -79,8 +88,16 @@ fn main() -> ExitCode {
     };
     let print = &mut |l: String| println!("{l}");
     let (mut scenario, name) = match &args.source {
-        Source::Seed { seed, steps, .. } => {
-            (Scenario::generate(*seed, *steps), format!("{seed:#x}.dst"))
+        Source::Seed {
+            seed, net, steps, ..
+        } => {
+            let s = if *net {
+                Scenario::generate_net(*seed, *steps)
+            } else {
+                Scenario::generate(*seed, *steps)
+            };
+            let kind = if *net { ".net" } else { "" };
+            (s, format!("{seed:#x}{kind}.dst"))
         }
         Source::File(path) => {
             let text = match std::fs::read_to_string(path) {

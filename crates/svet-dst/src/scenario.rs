@@ -6,11 +6,16 @@
 //! generated world holds no unsupported cell) and a vein of material 5 inside the rock, with
 //! strata of 1, 3 and 2 by depth below the surface and a band of material 4 (indestructible in
 //! [`svet_net::test_logic::test_table`]) at `z` in `[-40, -37)`.
+//!
+//! A scenario is a world scenario (edits, stamps and collapses applied to one world) or a net
+//! scenario ([`Scenario::net`]: inputs, submissions, ticks and walker moves driving a server,
+//! its clients and a character over the same generated world).
 
 use std::fmt;
 use std::sync::Arc;
 
 use svet_net::test_logic::SplitMix64;
+use svet_sim::MoveInput;
 
 use crate::report::Plant;
 use svet_world::hash::{ValueNoise, hash3};
@@ -31,6 +36,10 @@ pub const VOXEL_HI: i32 = 64;
 pub const SOURCE_VERSION: u32 = 1;
 /// The prefabs a stamp step picks from.
 pub const PREFABS: u8 = 4;
+/// A net scenario's clients, in attach order: two owned, then one shared.
+pub const CLIENTS: u8 = 3;
+/// The walker's start cavity, a 4 x 4 x 3 m box carve centred on the origin, as voxel corners.
+pub const CAVITY: ([i32; 3], [i32; 3]) = ([-20, -20, -15], [20, 20, 15]);
 
 /// Salts that keep the generator's independent streams apart.
 const VEIN_SALT: u64 = 0x5645_494e;
@@ -145,6 +154,32 @@ pub enum ShapeSpec {
     },
 }
 
+/// An op a net step asks for: an edit or a stamp, as the world steps of the same name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Edit { shape: ShapeSpec, mode: Mode },
+    Stamp { prefab: u8, rot: Rot, at: [i32; 3] },
+}
+
+impl Act {
+    /// The world step with the same op.
+    pub fn step(self) -> Step {
+        match self {
+            Self::Edit { shape, mode } => Step::Edit { shape, mode },
+            Self::Stamp { prefab, rot, at } => Step::Stamp { prefab, rot, at },
+        }
+    }
+
+    /// The act of a world edit or stamp step.
+    pub fn of(step: Step) -> Option<Self> {
+        match step {
+            Step::Edit { shape, mode } => Some(Self::Edit { shape, mode }),
+            Step::Stamp { prefab, rot, at } => Some(Self::Stamp { prefab, rot, at }),
+            _ => None,
+        }
+    }
+}
+
 /// One step of a scenario.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -163,11 +198,26 @@ pub enum Step {
     /// reports resolved by a drop, a drop through and a pile, or a removal, picked per region
     /// from this seed.
     Collapse(u64),
+    /// Client `client` sends an input to the server's logic: `act`'s op in the wire encoding,
+    /// or, for `None`, an empty input the logic answers with a seeded carve.
+    Input {
+        client: u8,
+        act: Option<Act>,
+    },
+    /// `act`'s op submitted to the server directly, for its next tick.
+    Submit(Act),
+    /// One server tick, then every client polls.
+    Tick,
+    /// One controller tick of the walker on the server's world.
+    Move(MoveInput),
 }
 
 impl Step {
     /// The edit op this step applies, `None` for a stamp or a collapse.
     pub fn edit_op(&self, world: &World) -> Option<EditOp> {
+        if let Self::Input { act: Some(a), .. } | Self::Submit(a) = *self {
+            return a.step().edit_op(world);
+        }
         let Self::Edit { shape, mode } = *self else {
             return None;
         };
@@ -194,6 +244,19 @@ pub struct Scenario {
     /// A planted fault attached to the step at this index of `steps`: it fires at that step
     /// only, so it follows the step when a shrink removes others.
     pub plant: Option<(Plant, usize)>,
+    /// A net scenario: its steps are inputs, submissions, ticks and moves only; a world
+    /// scenario's are edits, stamps and collapses only.
+    pub net: bool,
+}
+
+impl Step {
+    /// Whether the step belongs to a net scenario.
+    pub fn is_net(&self) -> bool {
+        matches!(
+            self,
+            Self::Input { .. } | Self::Submit(_) | Self::Tick | Self::Move(_)
+        )
+    }
 }
 
 impl Scenario {
@@ -224,7 +287,60 @@ impl Scenario {
             world,
             steps: out,
             plant: None,
+            net: false,
         }
+    }
+
+    /// A net scenario of `ticks` ticks, after a first tick that carves the walker's start
+    /// cavity ([`CAVITY`], submitted). Each tick has 0 to 4 inputs from clients drawn at
+    /// random (one in four empty, the rest an edit or a stamp as the world steps draw them),
+    /// a submitted op with odds 1 in 4, and one walker move.
+    pub fn generate_net(seed: u64, ticks: usize) -> Self {
+        let mut rng = SplitMix64(seed);
+        let world = WorldSpec {
+            noise_seed: rng.next_u64(),
+        };
+        let (lo, hi) = CAVITY;
+        let mut out = vec![
+            Step::Submit(Act::Edit {
+                shape: ShapeSpec::Box { min: lo, max: hi },
+                mode: Mode::Carve,
+            }),
+            Step::Tick,
+        ];
+        for _ in 0..ticks {
+            for _ in 0..rng.range(0, 4) {
+                let client = rng.range(0, i64::from(CLIENTS) - 1) as u8;
+                let act = (rng.range(0, 3) != 0).then(|| draw_act(&mut rng));
+                out.push(Step::Input { client, act });
+            }
+            if rng.range(0, 3) == 0 {
+                out.push(Step::Submit(draw_act(&mut rng)));
+            }
+            out.push(Step::Move(draw_move(&mut rng)));
+            out.push(Step::Tick);
+        }
+        Self {
+            seed,
+            world,
+            steps: out,
+            plant: None,
+            net: true,
+        }
+    }
+}
+
+/// An edit or a stamp, as [`draw_step`] draws them.
+fn draw_act(rng: &mut SplitMix64) -> Act {
+    Act::of(draw_step(rng)).expect("draw_step draws edits and stamps")
+}
+
+/// A move: a wish of up to half a voxel per axis, a jump and a held climb each with odds 1 in 8.
+fn draw_move(rng: &mut SplitMix64) -> MoveInput {
+    MoveInput {
+        wish: [0; 2].map(|_| rng.range(-128, 128)),
+        jump: rng.range(0, 7) == 0,
+        climb: rng.range(0, 7) == 0,
     }
 }
 
@@ -354,8 +470,9 @@ impl fmt::Display for ModeText {
 /// print too: `edit sphere X Y Z r R MODE`, `edit box X0 Y0 Z0 X1 Y1 Z1 MODE`,
 /// `edit capsule AX AY AZ BX BY BZ r R MODE`, `edit tool OX OY OZ dir DX DY DZ t T r R MODE`
 /// with `MODE` one of `carve`, `fill M`, `replace FROM TO`; `stamp P rot R at X Y Z`;
-/// `collapse SEED`. Lengths are in voxels, exact to 1/256; a tool's direction is in 1/256
-/// voxel per unit of `t`.
+/// `collapse SEED`; and the net steps `input C seeded`, `input C EDIT-OR-STAMP`,
+/// `submit EDIT-OR-STAMP`, `tick` and `move WX WY [jump] [climb]` (the wish in 1/256 voxel).
+/// Lengths are in voxels, exact to 1/256; a tool's direction is in 1/256 voxel per unit of `t`.
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
@@ -384,6 +501,23 @@ impl fmt::Display for Step {
                 write!(f, "stamp {prefab} rot {} at {}", rot.index(), V3(at))
             }
             Self::Collapse(s) => write!(f, "collapse {s:#018x}"),
+            Self::Input { client, act: None } => write!(f, "input {client} seeded"),
+            Self::Input {
+                client,
+                act: Some(a),
+            } => write!(f, "input {client} {}", a.step()),
+            Self::Submit(a) => write!(f, "submit {}", a.step()),
+            Self::Tick => f.write_str("tick"),
+            Self::Move(m) => {
+                write!(f, "move {} {}", m.wish[0], m.wish[1])?;
+                if m.jump {
+                    f.write_str(" jump")?;
+                }
+                if m.climb {
+                    f.write_str(" climb")?;
+                }
+                Ok(())
+            }
         }
     }
 }

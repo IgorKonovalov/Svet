@@ -14,14 +14,29 @@
 //!
 //! `seed` is the scenario's seed (what a failure names; 0 when absent), `world noise seed` the
 //! world's generator seed, `extent` must be the harness's world, and `plant P step N` attaches
-//! a planted fault to step `N` (counting from 1). Blank lines and `#` lines are skipped.
+//! a planted fault to step `N` (counting from 1). A `net` line makes it a net scenario, whose
+//! steps are `input`, `submit`, `tick` and `move` lines only:
+//!
+//! ```text
+//! net
+//! input 0 edit sphere 3 -4 0 r 2 carve
+//! input 2 seeded
+//! submit stamp 1 rot 0 at 0 0 0
+//! move 128 -40 jump
+//! tick
+//! ```
+//!
+//! Blank lines and `#` lines are skipped.
 
 use std::fmt::Write as _;
 
+use svet_sim::MoveInput;
 use svet_world::{FIXED_ONE, MaterialId, Mode, Rot};
 
 use crate::report::{Failure, Plant};
-use crate::scenario::{EXTENT_MAX, EXTENT_MIN, PREFABS, Scenario, ShapeSpec, Step, WorldSpec};
+use crate::scenario::{
+    Act, CLIENTS, EXTENT_MAX, EXTENT_MIN, PREFABS, Scenario, ShapeSpec, Step, WorldSpec,
+};
 
 /// The file's text for `scenario`; `note`, when given, goes in a comment line before the steps
 /// (the failure the scenario reproduces).
@@ -32,8 +47,11 @@ pub fn format(scenario: &Scenario, note: Option<&Failure>) -> String {
     let [a, b, c] = EXTENT_MIN;
     let [d, e, f] = EXTENT_MAX;
     let _ = writeln!(out, "extent {a} {b} {c} {d} {e} {f}");
+    if scenario.net {
+        out.push_str("net\n");
+    }
     if let Some((p, i)) = scenario.plant {
-        let _ = writeln!(out, "plant {} step {}", p.invariant(), i + 1);
+        let _ = writeln!(out, "plant {} step {}", p.name(), i + 1);
     }
     if let Some(fail) = note {
         let _ = writeln!(
@@ -51,6 +69,9 @@ pub fn format(scenario: &Scenario, note: Option<&Failure>) -> String {
 /// Parses a scenario file. The error names the line.
 pub fn parse(text: &str) -> Result<Scenario, String> {
     let (mut seed, mut noise, mut plant, mut steps) = (0, None, None, Vec::new());
+    let mut net = false;
+    // The line of each step, for the check that a file does not mix world and net steps.
+    let mut lines = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -75,6 +96,10 @@ pub fn parse(text: &str) -> Result<Scenario, String> {
                     return Err(at("the harness's world is extent -1 -1 -1 1 1 1".into()));
                 }
             }
+            Some("net") => {
+                t.word("net").map_err(at)?;
+                net = true;
+            }
             Some("plant") => {
                 t.word("plant").map_err(at)?;
                 let p: Plant = t.next().map_err(at)?.parse().map_err(at)?;
@@ -85,9 +110,19 @@ pub fn parse(text: &str) -> Result<Scenario, String> {
                 }
                 plant = Some((p, i - 1));
             }
-            _ => steps.push(parse_step(&mut t).map_err(at)?),
+            _ => {
+                steps.push(parse_step(&mut t).map_err(at)?);
+                lines.push(n + 1);
+            }
         }
         t.end().map_err(at)?;
+    }
+    if let Some((s, n)) = steps.iter().zip(&lines).find(|(s, _)| s.is_net() != net) {
+        let kind = if net { "a net" } else { "a world" };
+        return Err(format!(
+            "line {n}: {s:?} is not a step of {kind} scenario (a `net` line makes a net scenario)",
+            s = s.to_string()
+        ));
     }
     let noise_seed = noise.ok_or("no `world noise seed` line")?;
     if let Some((_, i)) = plant
@@ -104,6 +139,7 @@ pub fn parse(text: &str) -> Result<Scenario, String> {
         world: WorldSpec { noise_seed },
         steps,
         plant,
+        net,
     })
 }
 
@@ -180,7 +216,45 @@ fn parse_step(t: &mut Tokens<'_>) -> Result<Step, String> {
             })
         }
         "collapse" => Ok(Step::Collapse(t.u64()?)),
+        "input" => {
+            let client = t.int::<u8>()?;
+            if client >= CLIENTS {
+                return Err(format!("client {client}: the harness has {CLIENTS}"));
+            }
+            if t.peek() == Some("seeded") {
+                t.word("seeded")?;
+                return Ok(Step::Input { client, act: None });
+            }
+            Ok(Step::Input {
+                client,
+                act: Some(parse_act(t)?),
+            })
+        }
+        "submit" => Ok(Step::Submit(parse_act(t)?)),
+        "tick" => Ok(Step::Tick),
+        "move" => {
+            let wish = [t.int()?, t.int()?];
+            let (mut jump, mut climb) = (false, false);
+            if t.peek() == Some("jump") {
+                t.word("jump")?;
+                jump = true;
+            }
+            if t.peek() == Some("climb") {
+                t.word("climb")?;
+                climb = true;
+            }
+            Ok(Step::Move(MoveInput { wish, jump, climb }))
+        }
         s => Err(format!("unknown step {s:?}")),
+    }
+}
+
+/// An `edit` or `stamp` step's words, as the op of a net step.
+fn parse_act(t: &mut Tokens<'_>) -> Result<Act, String> {
+    match t.peek() {
+        Some("edit" | "stamp") => Ok(Act::of(parse_step(t)?).expect("an edit or a stamp")),
+        Some(w) => Err(format!("expected an edit or a stamp, found {w:?}")),
+        None => Err("the line ends early".into()),
     }
 }
 
@@ -290,6 +364,35 @@ mod tests {
         s.plant = Some((Plant::Support, 17));
         let text = format(&s, None);
         assert_eq!(parse(&text), Ok(s));
+    }
+
+    #[test]
+    fn a_generated_net_scenario_round_trips_through_its_text() {
+        let mut s = Scenario::generate_net(2, 40);
+        s.plant = Some((Plant::Desync, 9));
+        let text = format(&s, None);
+        assert!(text.contains("\nnet\n"), "{text}");
+        assert!(text.contains("\ntick\n"), "{text}");
+        assert_eq!(parse(&text), Ok(s));
+        let m = parse_step_line("move -3 7 jump climb").unwrap();
+        assert_eq!(m.to_string(), "move -3 7 jump climb");
+        assert_eq!(
+            parse_step_line("input 1 seeded").unwrap(),
+            Step::Input {
+                client: 1,
+                act: None
+            }
+        );
+        assert!(parse_step_line("input 3 seeded").is_err());
+        assert!(parse_step_line("submit collapse 0x1").is_err());
+    }
+
+    #[test]
+    fn a_file_does_not_mix_world_and_net_steps() {
+        let e = parse("world noise seed 1\nnet\ntick\nedit box 0 0 0 1 1 1 carve\n").unwrap_err();
+        assert!(e.starts_with("line 4: "), "{e}");
+        let e = parse("world noise seed 1\ntick\n").unwrap_err();
+        assert!(e.starts_with("line 2: "), "{e}");
     }
 
     #[test]
