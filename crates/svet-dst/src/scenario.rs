@@ -14,6 +14,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use svet_net::sim::Faults;
 use svet_net::test_logic::SplitMix64;
 use svet_sim::MoveInput;
 
@@ -210,6 +211,8 @@ pub enum Step {
     Tick,
     /// One controller tick of the walker on the server's world.
     Move(MoveInput),
+    /// Every link of the net (both directions of each client) takes these faults from here on.
+    Fault(Faults),
 }
 
 impl Step {
@@ -254,7 +257,7 @@ impl Step {
     pub fn is_net(&self) -> bool {
         matches!(
             self,
-            Self::Input { .. } | Self::Submit(_) | Self::Tick | Self::Move(_)
+            Self::Input { .. } | Self::Submit(_) | Self::Tick | Self::Move(_) | Self::Fault(_)
         )
     }
 }
@@ -471,7 +474,9 @@ impl fmt::Display for ModeText {
 /// `edit capsule AX AY AZ BX BY BZ r R MODE`, `edit tool OX OY OZ dir DX DY DZ t T r R MODE`
 /// with `MODE` one of `carve`, `fill M`, `replace FROM TO`; `stamp P rot R at X Y Z`;
 /// `collapse SEED`; and the net steps `input C seeded`, `input C EDIT-OR-STAMP`,
-/// `submit EDIT-OR-STAMP`, `tick` and `move WX WY [jump] [climb]` (the wish in 1/256 voxel).
+/// `submit EDIT-OR-STAMP`, `tick`, `move WX WY [jump] [climb]` (the wish in 1/256 voxel) and
+/// `fault delay LO HI drop PPM dup PPM partition (EVERY HOLD | none) clog TICKS
+/// (ordered | unordered)`.
 /// Lengths are in voxels, exact to 1/256; a tool's direction is in 1/256 voxel per unit of `t`.
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -508,6 +513,7 @@ impl fmt::Display for Step {
             } => write!(f, "input {client} {}", a.step()),
             Self::Submit(a) => write!(f, "submit {}", a.step()),
             Self::Tick => f.write_str("tick"),
+            Self::Fault(x) => write!(f, "{}", crate::fault_steps::FaultText(x)),
             Self::Move(m) => {
                 write!(f, "move {} {}", m.wish[0], m.wish[1])?;
                 if m.jump {

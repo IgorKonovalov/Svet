@@ -1,6 +1,7 @@
-//! `svet-dst (--seed N [--net] [--steps K] [--plant counts|locality|support|desync] |
-//! --scenario FILE) [--out DIR]`: runs one seed's scenario (with `--net`, its net scenario of
-//! `K` ticks) or a scenario file, printing a line per step. On a
+//! `svet-dst (--seed N [--net] [--faults r|l] [--steps K]
+//! [--plant counts|locality|support|desync] | --scenario FILE) [--out DIR]`: runs one seed's
+//! scenario (with `--net`, its net scenario of `K` ticks; with `--faults`, that over a
+//! simulated channel in mode R or L) or a scenario file, printing a line per step. On a
 //! failed check it prints the seed, step, invariant and detail, shrinks the scenario to a
 //! minimal one, writes it to `DIR/<seed>.dst` (a file run: `DIR/<file stem>.min.dst`), prints
 //! one JSON line naming it, and exits 1.
@@ -9,12 +10,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use svet_dst::report::{json_line, write_scenario};
-use svet_dst::{Plant, Scenario, Start, run_from, run_traced, scenario_text, shrink};
+use svet_dst::{
+    Mode, Plant, Scenario, Start, fault_steps, run_from, run_traced, scenario_text, shrink,
+};
 
-const USAGE: &str = "usage: svet-dst (--seed N [--net] [--steps K] \
+const USAGE: &str = "usage: svet-dst (--seed N [--net] [--faults r|l] [--steps K] \
                      [--plant counts|locality|support|desync] | --scenario FILE) [--out DIR]\n\
                      N and K decimal or 0x-prefixed hex; K is steps (default 256), with --net \
-                     ticks (default 64); DIR defaults to target/dst";
+                     ticks (default 64); --faults implies --net; DIR defaults to target/dst";
 
 fn number(s: &str) -> Result<u64, String> {
     let r = match s.strip_prefix("0x") {
@@ -28,6 +31,7 @@ enum Source {
     Seed {
         seed: u64,
         net: bool,
+        faults: Option<Mode>,
         steps: usize,
         plant: Option<Plant>,
     },
@@ -42,6 +46,7 @@ struct Args {
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut seed, mut steps, mut plant, mut file) = (None, None, None, None);
     let mut net = false;
+    let mut faults = None;
     let mut out = PathBuf::from("target/dst");
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -52,6 +57,14 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--plant" => plant = Some(value()?.parse()?),
             "--net" => net = true,
+            "--faults" => {
+                net = true;
+                faults = Some(match value()?.as_str() {
+                    "r" => Mode::Reliable,
+                    "l" => Mode::Lossy,
+                    m => return Err(format!("--faults {m:?}: r or l")),
+                });
+            }
             "--scenario" => file = Some(PathBuf::from(value()?)),
             "--out" => out = PathBuf::from(value()?),
             "-h" | "--help" => return Err(String::new()),
@@ -65,6 +78,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         (Some(seed), None) => Source::Seed {
             seed,
             net,
+            faults,
             steps: steps.unwrap_or(if net { 64 } else { 256 }),
             plant,
         },
@@ -89,14 +103,23 @@ fn main() -> ExitCode {
     let print = &mut |l: String| println!("{l}");
     let (mut scenario, name) = match &args.source {
         Source::Seed {
-            seed, net, steps, ..
+            seed,
+            net,
+            faults,
+            steps,
+            ..
         } => {
-            let s = if *net {
-                Scenario::generate_net(*seed, *steps)
-            } else {
-                Scenario::generate(*seed, *steps)
+            let s = match (*net, *faults) {
+                (_, Some(m)) => fault_steps::generate(*seed, *steps, m),
+                (true, None) => Scenario::generate_net(*seed, *steps),
+                (false, None) => Scenario::generate(*seed, *steps),
             };
-            let kind = if *net { ".net" } else { "" };
+            let kind = match faults {
+                Some(Mode::Reliable) => ".r",
+                Some(Mode::Lossy) => ".l",
+                None if *net => ".net",
+                None => "",
+            };
             (s, format!("{seed:#x}{kind}.dst"))
         }
         Source::File(path) => {

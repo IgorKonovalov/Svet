@@ -43,6 +43,7 @@ enum Kind {
     Submit,
     Tick,
     Move,
+    Fault,
 }
 
 fn kind(s: &Step) -> Kind {
@@ -54,6 +55,7 @@ fn kind(s: &Step) -> Kind {
         Step::Submit(_) => Kind::Submit,
         Step::Tick => Kind::Tick,
         Step::Move(_) => Kind::Move,
+        Step::Fault(_) => Kind::Fault,
     }
 }
 
@@ -302,7 +304,7 @@ fn candidates(step: &Step, volumes: &[u64]) -> Vec<Step> {
                 at: half3(at),
             });
         }
-        Step::Collapse(_) | Step::Tick => {}
+        Step::Collapse(_) | Step::Tick | Step::Fault(_) => {}
         Step::Input { client, act } => {
             if client > 0 {
                 out.push(Step::Input { client: 0, act });

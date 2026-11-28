@@ -35,6 +35,8 @@ mod client;
 mod logic;
 mod message;
 mod server;
+#[cfg(feature = "sim")]
+pub mod sim;
 #[cfg(feature = "test-logic")]
 pub mod test_logic;
 mod world_host;
@@ -42,6 +44,8 @@ mod world_host;
 pub use channel::{Channel, Endpoint, MemChannel};
 pub use client::{Client, ClientWorld, Event};
 pub use logic::{ClientInput, Host, Logic, LogicError, NoLogic, TickOutput, cells_in};
-pub use message::{MSG_APPLIED, MSG_EVENT, MSG_INPUT, MSG_REFUSED, Message};
+pub use message::{
+    MSG_APPLIED, MSG_BOUNDARY, MSG_EVENT, MSG_INPUT, MSG_REFUSED, MSG_START, Message,
+};
 pub use server::{DEFAULT_SUPPORT, Server, TickReport, max_changed_cells};
 pub use world_host::WorldHost;

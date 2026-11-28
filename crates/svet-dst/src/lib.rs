@@ -7,7 +7,7 @@
 //!
 //! A world scenario ([`run`]) applies edits, stamps and collapses to one world; a net scenario
 //! ([`run_net`]) drives a server, two owned clients, a shared one and a walker over the same
-//! kind of world.
+//! kind of world; [`run_faults`] the same over a simulated network with channel faults.
 //!
 //! ```
 //! let summary = svet_dst::run(3, 8, None, &mut |_| {}).unwrap();
@@ -16,6 +16,7 @@
 //! assert!(net.steps >= 2 + 4 * 2);
 //! ```
 
+pub mod fault_steps;
 pub mod invariants;
 pub mod net_steps;
 pub mod report;
@@ -25,7 +26,8 @@ pub mod shrink;
 pub mod sim_steps;
 pub mod world_steps;
 
-pub use report::{Failure, Invariant, Plant, Summary};
+pub use fault_steps::Mode;
+pub use report::{Failure, Invariant, NetReading, Plant, Summary};
 pub use scenario::{Act, Scenario, ShapeSpec, Step, WorldSpec};
 pub use shrink::{Shrunk, shrink};
 pub use world_steps::Start;
@@ -65,6 +67,18 @@ pub fn run_net(
 ) -> Result<Summary, Failure> {
     let scenario = Scenario::generate_net(seed, ticks);
     run_traced(&Start::new(scenario.world), &scenario, plant, line).0
+}
+
+/// Runs seed `seed`'s net scenario of `ticks` ticks under mode `mode`'s channel faults
+/// ([`fault_steps::generate`]), as [`run`].
+pub fn run_faults(
+    seed: u64,
+    ticks: usize,
+    mode: Mode,
+    line: &mut dyn FnMut(String),
+) -> Result<Summary, Failure> {
+    let scenario = fault_steps::generate(seed, ticks, mode);
+    run_traced(&Start::new(scenario.world), &scenario, None, line).0
 }
 
 /// [`run`] over a generated scenario from its generated world (`start`), also returning the
@@ -139,6 +153,7 @@ fn execute(
             ops: runner.log.len(),
             voxel_hash: runner.world.voxel_hash(),
             log_bytes: runner.log.encode(),
+            net: NetReading::default(),
         })
     };
     let r = go();

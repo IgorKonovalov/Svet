@@ -130,6 +130,21 @@ pub struct Summary {
     pub ops: usize,
     pub voxel_hash: u64,
     pub log_bytes: Vec<u8>,
+    /// A net run's channel counts; zero for a world run.
+    pub net: NetReading,
+}
+
+/// What a net run's clients and links saw, summed over the clients.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NetReading {
+    /// Clients that raised `Lost`.
+    pub lost: u32,
+    /// Messages the clients dropped as duplicates.
+    pub duplicates: u64,
+    /// Messages the links dropped, both directions.
+    pub dropped: u64,
+    /// Messages sent into the links, both directions.
+    pub sent: u64,
 }
 
 /// The JSON line for a shrunk failure written to `file`: the original seed, step, invariant

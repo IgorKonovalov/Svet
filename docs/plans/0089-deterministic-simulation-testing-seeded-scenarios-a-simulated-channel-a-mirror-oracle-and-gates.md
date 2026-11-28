@@ -1,6 +1,6 @@
 # 0089: Deterministic simulation testing: a seeded scenario harness with invariants and a shrinker, a simulated channel, a mirror oracle, a simulated disk, and determinism gates
 
-> **Status:** in-progress (approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
+> **Status:** in-progress (Phases 1 to 5 done, 2026-11-28; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
 > draft it" on the architect's proposal after the "Deterministic Simulation Testing" article).
 > Owner answers 2026-11-17: question 1 (b), **all phases after Plan 0087 (the rename) merges**;
 > questions 2 to 6 the recommended option each (the dev-only crate, the hand-rolled `ddmin`, the
@@ -533,8 +533,8 @@ the recommended option.
 | 1: the walking skeleton | dev | done | 09aaa22b |
 | 2: the shrinker and the report | dev | done | 529ddb9e |
 | 3: the server, three clients and a walker | dev | done | 18997259 |
-| 4: fitness functions | dev | done | committed with this row |
-| 5: the simulated channel and the client's rule | dev | not started | |
+| 4: fitness functions | dev | done | 579dfa1c |
+| 5: the simulated channel and the client's rule | dev | done | committed with this row |
 | 6: the mirror oracle | dev | not started | |
 | 7: the simulated disk | dev | not started | |
 
@@ -569,6 +569,13 @@ Readings log: [logs/0089.md](logs/0089.md).
 - Phase 4: the moved float check no longer reads comments and strings (the old test read raw text); it adds `cos`, `sqrt` and the exponent and suffix literal forms.
 - Phase 4: CI runs the bite test through the existing `node --test "scripts/*.test.mjs"` step; the new step runs the script over the repository.
 - Phase 4: no finding against the engine.
+- Phase 5 (this row's commit): also edits `svet-net/src/message.rs` (`Message::Boundary`, tag 5, announcing the tick boundary's seq; `Message::Start`, tag 6, to a client attached after seqs were used) and `apps/flythrough/src/run/edit.rs` (an `Event::Lost` arm), outside its Files touched; without the boundary message the seq rule reads a gap at every tick with a submitted op.
+- Phase 5: `attach` and `Client::{shared, owned}` take `impl Channel + Send + Sync + 'static` and box it (no call site changes); the clients are `Box<dyn Channel + Send + Sync>`, so `Server` stays `Sync`.
+- Phase 5: a partition holds on an `ordered` link until it heals and drops on an unordered one (the plan: dropped; mode R has partitions and no `Lost`); `clog` is a hold added to every message; mode L is 5 % drop, ordered for even seeds and unordered for odd.
+- Phase 5: a logic broadcast for a tick at or before the last one seen is a duplicate too; a seq below the next after a gap (a late copy) counts as a duplicate; a shared client reports every gap, an owned one stops applying at its first.
+- Phase 5: also edits `svet-dst/src/{lib,main,net_steps,report,scenario,scenario_text,shrink,world_steps}.rs`: `Step::Fault` and its line, `Summary::net`, `run_faults`, `--faults r|l`; the runner's links are `SimNet` pairs (no faults until a fault step) to the harness and `MemChannel` pairs to the clients.
+- Phase 5: the fates vector's link uses `dup_ppm: 200_000`; at 100 000 its 32 messages held no duplicate.
+- Phase 5: no finding against the engine.
 
 ### Close triggers
 

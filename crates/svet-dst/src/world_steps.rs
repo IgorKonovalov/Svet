@@ -193,7 +193,7 @@ impl Runner {
                 Ok(summary(&r))
             }
             Step::Collapse(choice) => self.collapse(choice),
-            Step::Input { .. } | Step::Submit(_) | Step::Tick | Step::Move(_) => {
+            Step::Input { .. } | Step::Submit(_) | Step::Tick | Step::Move(_) | Step::Fault(_) => {
                 panic!("a net step ({step}) in a world scenario")
             }
         }

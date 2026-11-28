@@ -30,6 +30,7 @@
 
 use std::fmt::Write as _;
 
+use svet_net::sim::Faults;
 use svet_sim::MoveInput;
 use svet_world::{FIXED_ONE, MaterialId, Mode, Rot};
 
@@ -232,6 +233,37 @@ fn parse_step(t: &mut Tokens<'_>) -> Result<Step, String> {
         }
         "submit" => Ok(Step::Submit(parse_act(t)?)),
         "tick" => Ok(Step::Tick),
+        "fault" => {
+            t.word("delay")?;
+            let delay = (t.int()?, t.int()?);
+            t.word("drop")?;
+            let drop_ppm = t.int()?;
+            t.word("dup")?;
+            let dup_ppm = t.int()?;
+            t.word("partition")?;
+            let partition = if t.peek() == Some("none") {
+                t.word("none")?;
+                None
+            } else {
+                Some((t.int()?, t.int()?))
+            };
+            t.word("clog")?;
+            let clog = t.int()?;
+            let ordered = match t.next()? {
+                "ordered" => true,
+                "unordered" => false,
+                w => return Err(format!("expected ordered or unordered, found {w:?}")),
+            };
+            crate::fault_steps::validate(Faults {
+                delay,
+                drop_ppm,
+                dup_ppm,
+                partition,
+                clog,
+                ordered,
+            })
+            .map(Step::Fault)
+        }
         "move" => {
             let wish = [t.int()?, t.int()?];
             let (mut jump, mut climb) = (false, false);

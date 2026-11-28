@@ -540,7 +540,12 @@ Every reading against these budgets, with its machine and commit, is in
   seeds 0 to 3 of 64 ticks (a server running the harness's logic, two owned clients, a shared
   one and a 64-move walk) pin one hash each over the final voxel hash, the server's op and
   input logs and the walker's states (`crates/svet-dst/tests/net.rs`, `net_seed_0` to
-  `net_seed_3`), blessed on Linux; net seeds 4 to 203 of 512 ticks run in the soak tier.
+  `net_seed_3`), blessed on Linux; net seeds 4 to 203 of 512 ticks run in the soak tier. The
+  simulated channel's draws: one seed's fates for 32 messages under every fault (`svet-net`
+  `tests/sim.rs`, `the_fates_of_32_messages_on_one_seed_are_pinned`), and the same net seeds
+  0 to 3 of 64 ticks over it in mode R (ordered, lossless) and mode L (5 % dropped) pin one
+  hash each (`crates/svet-dst/tests/faults.rs`), blessed on Linux; seeds 4 to 203 in each
+  mode run in the soak tier.
 
 ## 7. Startup and build
 
