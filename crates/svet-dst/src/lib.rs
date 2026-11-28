@@ -1,0 +1,83 @@
+//! Deterministic simulation testing (ADR-0073): a scenario drawn from one seed runs over the
+//! engine's public APIs and invariants are checked after every step. A failure names its seed,
+//! its step, the invariant and what differed, so `svet-dst --seed N` reproduces it.
+//!
+//! The only randomness is the engine's `SplitMix64`, seeded by the scenario; the world, the
+//! steps and every pick a step makes follow from the seed alone.
+//!
+//! ```
+//! let summary = svet_dst::run(3, 8, None, &mut |_| {}).unwrap();
+//! assert_eq!(summary.steps, 8);
+//! ```
+
+pub mod invariants;
+pub mod report;
+pub mod scenario;
+pub mod world_steps;
+
+pub use report::{Failure, Invariant, Plant, Summary};
+pub use scenario::{Scenario, ShapeSpec, Step, WorldSpec};
+
+use svet_net::test_logic::SplitMix64;
+use svet_world::hash::Fnv1a;
+
+/// Keeps the planted step's stream apart from the scenario's.
+const PLANT_SALT: u64 = 0x0050_4c41_4e54;
+
+/// The step from which a plant is armed: seeded, in the first quarter of the run.
+pub fn plant_step(seed: u64, steps: usize) -> usize {
+    SplitMix64(seed ^ PLANT_SALT).range(0, (steps / 4) as i64) as usize
+}
+
+/// Runs the `steps` steps of seed `seed`'s scenario, with `plant` armed from
+/// [`plant_step`], passing one line per step to `line`, then the replay check.
+pub fn run(
+    seed: u64,
+    steps: usize,
+    plant: Option<Plant>,
+    line: &mut dyn FnMut(String),
+) -> Result<Summary, Failure> {
+    run_scenario(&Scenario::generate(seed, steps), plant, line)
+}
+
+/// [`run`] over a given scenario.
+pub fn run_scenario(
+    scenario: &Scenario,
+    plant: Option<Plant>,
+    line: &mut dyn FnMut(String),
+) -> Result<Summary, Failure> {
+    let n = scenario.steps.len();
+    let seed = scenario.seed;
+    let fail = |step: usize, (invariant, detail): (Invariant, String)| Failure {
+        seed,
+        step,
+        invariant,
+        detail,
+    };
+    let plant = plant.map(|p| (p, plant_step(seed, n)));
+    let mut runner = world_steps::Runner::new(scenario.world, plant);
+    runner.check_start().map_err(|e| fail(0, e))?;
+    for (i, step) in scenario.steps.iter().enumerate() {
+        runner.step = i + 1;
+        let out = runner.run(step).map_err(|e| fail(i + 1, e))?;
+        line(format!("step {} {step} -> {out}", i + 1));
+    }
+    runner.check_replay().map_err(|e| fail(n, e))?;
+    Ok(Summary {
+        steps: n,
+        ops: runner.log.len(),
+        voxel_hash: runner.world.voxel_hash(),
+        log_bytes: runner.log.encode(),
+    })
+}
+
+/// FNV-1a over each summary's final voxel hash (little-endian) and op log bytes, in order:
+/// the batch's cross-platform vector.
+pub fn combined_hash<'a>(summaries: impl IntoIterator<Item = &'a Summary>) -> u64 {
+    let mut h = Fnv1a::default();
+    for s in summaries {
+        h.write(&s.voxel_hash.to_le_bytes());
+        h.write(&s.log_bytes);
+    }
+    h.finish()
+}

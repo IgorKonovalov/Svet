@@ -1,6 +1,6 @@
 # 0089: Deterministic simulation testing: a seeded scenario harness with invariants and a shrinker, a simulated channel, a mirror oracle, a simulated disk, and determinism gates
 
-> **Status:** approved (the owner's go, 2026-11-17; drafted the same day from the owner's "yes
+> **Status:** in-progress (approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
 > draft it" on the architect's proposal after the "Deterministic Simulation Testing" article).
 > Owner answers 2026-11-17: question 1 (b), **all phases after Plan 0087 (the rename) merges**;
 > questions 2 to 6 the recommended option each (the dev-only crate, the hand-rolled `ddmin`, the
@@ -530,7 +530,7 @@ the recommended option.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | not started | |
+| 1: the walking skeleton | dev | done | committed with this row |
 | 2: the shrinker and the report | dev | not started | |
 | 3: the server, three clients and a walker | dev | not started | |
 | 4: fitness functions | dev | not started | |
@@ -538,11 +538,16 @@ the recommended option.
 | 6: the mirror oracle | dev | not started | |
 | 7: the simulated disk | dev | not started | |
 
+Readings log: [logs/0089.md](logs/0089.md).
+
 ### Notes
 
-_(Deviations from the plan, with the commit, stated without justification. Done-whens not
-satisfiable as stated, and what was done instead. Findings against the engine, each with its
-seed. Followups noticed and not acted on. One line each. Empty is fine.)_
+- Phase 1 (this row's commit): invariant 2 diffs a whole-world snapshot after every op instead of comparing per-chunk hashes; the tree has no per-chunk `World::write_hash` (drift table in the readings log).
+- Phase 1: drops and removals are checked by net count per solid material plus `moved` / `removed` against the named bricks before; a drop's rigid move of an indestructible voxel is checked as conserved, not unchanged.
+- Phase 1: stamps reaching missing chunks keep a pending placement (ADR-0066) and are not refused; `OutOfRange` comes from one edit in 32 drawn as a 1 200-voxel box; `PackedClass::Wide` cannot occur under `test_table`.
+- Phase 1: a collapse step follows every carve and any other edit or stamp with even odds; a region a resolving op left in place is fed back as a candidate (`before == after`) for the next round; the sixth round removes what is left.
+- Phase 1: root `Cargo.toml` gains `[profile.dev.package.svet-dst] opt-level = 2` beside the default-member entry.
+- Phase 1: no finding against the engine.
 
 ### Close triggers
 

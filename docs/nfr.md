@@ -531,6 +531,12 @@ Every reading against these budgets, with its machine and commit, is in
   (`crates/svet-entity/tests/determinism.rs`, `clip_poses_match_the_fixed_vectors`); degrees
   reach Q14 through a committed sine table, never the platform's `sin`. **Asserted** on Linux;
   the Windows arm confirms it on the CI run after the merge's push.
+- The seeded simulation batch (Plan 0089, ADR-0073; a proposal until the plan's close reads
+  it): seeds 0 to 7 of 256 steps each (edits of every shape and mode, stamps, collapses) pass
+  the harness's invariants after every step, and FNV-1a over each seed's final voxel hash and
+  op log bytes pins `0xf0a2_3a0c_6a37_7ebc` (`crates/svet-dst/tests/batch.rs`,
+  `the_batch_combined_hash_is_pinned`), blessed on Linux; the Windows arm confirms it on the
+  CI run after the merge's push. Seeds 8 to 1007 of 1 024 steps run in the soak tier.
 
 ## 7. Startup and build
 

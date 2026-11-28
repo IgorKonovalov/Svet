@@ -2905,6 +2905,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "svet-dst"
+version = "0.84.0"
+dependencies = [
+ "svet-net",
+ "svet-world",
+]
+
+[[package]]
 name = "svet-entity"
 version = "0.84.0"
 dependencies = [

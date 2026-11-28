@@ -12,6 +12,7 @@ default-members = [
     "crates/svet-app",
     "crates/svet-assets",
     "crates/svet-audio",
+    "crates/svet-dst",
     "crates/svet-entity",
     "crates/svet-net",
     "crates/svet-render",
@@ -131,6 +132,10 @@ debug = "line-tables-only"
 opt-level = 2
 
 [profile.dev.package.flythrough]
+opt-level = 2
+
+# The simulation harness snapshots and diffs its whole 2 M-voxel world after every op.
+[profile.dev.package.svet-dst]
 opt-level = 2
 
 # The collision tests generate six closure-source worlds and run 300-tick courses on them.
