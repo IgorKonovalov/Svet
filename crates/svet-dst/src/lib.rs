@@ -13,39 +13,75 @@
 pub mod invariants;
 pub mod report;
 pub mod scenario;
+pub mod scenario_text;
+pub mod shrink;
 pub mod world_steps;
 
 pub use report::{Failure, Invariant, Plant, Summary};
 pub use scenario::{Scenario, ShapeSpec, Step, WorldSpec};
+pub use shrink::{Shrunk, shrink};
+pub use world_steps::Start;
 
 use svet_net::test_logic::SplitMix64;
 use svet_world::hash::Fnv1a;
 
+use world_steps::Arm;
+
 /// Keeps the planted step's stream apart from the scenario's.
 const PLANT_SALT: u64 = 0x0050_4c41_4e54;
 
-/// The step from which a plant is armed: seeded, in the first quarter of the run.
+/// The step from which a seed's plant is armed: seeded, in the first quarter of the run.
 pub fn plant_step(seed: u64, steps: usize) -> usize {
     SplitMix64(seed ^ PLANT_SALT).range(0, (steps / 4) as i64) as usize
 }
 
 /// Runs the `steps` steps of seed `seed`'s scenario, with `plant` armed from
-/// [`plant_step`], passing one line per step to `line`, then the replay check.
+/// [`plant_step`] (it fires at the first step from there on where its check has input),
+/// passing one line per step to `line`, then the replay check.
 pub fn run(
     seed: u64,
     steps: usize,
     plant: Option<Plant>,
     line: &mut dyn FnMut(String),
 ) -> Result<Summary, Failure> {
-    run_scenario(&Scenario::generate(seed, steps), plant, line)
+    let scenario = Scenario::generate(seed, steps);
+    run_traced(&Start::new(scenario.world), &scenario, plant, line).0
 }
 
-/// [`run`] over a given scenario.
-pub fn run_scenario(
+/// [`run`] over a generated scenario from its generated world (`start`), also returning the
+/// step the plant fired at, so the plant can be attached to that step ([`Scenario::plant`]).
+pub fn run_traced(
+    start: &Start,
     scenario: &Scenario,
     plant: Option<Plant>,
     line: &mut dyn FnMut(String),
+) -> (Result<Summary, Failure>, Option<usize>) {
+    let arm = plant.map(|p| Arm::From(p, plant_step(scenario.seed, scenario.steps.len())));
+    execute(start, scenario, arm, line)
+}
+
+/// Runs a scenario with its own plant, if it carries one, firing only at its step.
+pub fn run_scenario(scenario: &Scenario, line: &mut dyn FnMut(String)) -> Result<Summary, Failure> {
+    run_from(&Start::new(scenario.world), scenario, line)
+}
+
+/// [`run_scenario`] from an already generated world (`start` must be `scenario.world`'s).
+pub fn run_from(
+    start: &Start,
+    scenario: &Scenario,
+    line: &mut dyn FnMut(String),
 ) -> Result<Summary, Failure> {
+    let arm = scenario.plant.map(|(p, i)| Arm::At(p, i + 1));
+    execute(start, scenario, arm, line).0
+}
+
+fn execute(
+    start: &Start,
+    scenario: &Scenario,
+    arm: Option<Arm>,
+    line: &mut dyn FnMut(String),
+) -> (Result<Summary, Failure>, Option<usize>) {
+    debug_assert_eq!(start.spec, scenario.world);
     let n = scenario.steps.len();
     let seed = scenario.seed;
     let fail = |step: usize, (invariant, detail): (Invariant, String)| Failure {
@@ -54,21 +90,24 @@ pub fn run_scenario(
         invariant,
         detail,
     };
-    let plant = plant.map(|p| (p, plant_step(seed, n)));
-    let mut runner = world_steps::Runner::new(scenario.world, plant);
-    runner.check_start().map_err(|e| fail(0, e))?;
-    for (i, step) in scenario.steps.iter().enumerate() {
-        runner.step = i + 1;
-        let out = runner.run(step).map_err(|e| fail(i + 1, e))?;
-        line(format!("step {} {step} -> {out}", i + 1));
-    }
-    runner.check_replay().map_err(|e| fail(n, e))?;
-    Ok(Summary {
-        steps: n,
-        ops: runner.log.len(),
-        voxel_hash: runner.world.voxel_hash(),
-        log_bytes: runner.log.encode(),
-    })
+    let mut runner = world_steps::Runner::new(start, arm);
+    let mut go = || {
+        start.check().map_err(|e| fail(0, e))?;
+        for (i, step) in scenario.steps.iter().enumerate() {
+            runner.step = i + 1;
+            let out = runner.run(step).map_err(|e| fail(i + 1, e))?;
+            line(format!("step {} {step} -> {out}", i + 1));
+        }
+        runner.check_replay(start).map_err(|e| fail(n, e))?;
+        Ok(Summary {
+            steps: n,
+            ops: runner.log.len(),
+            voxel_hash: runner.world.voxel_hash(),
+            log_bytes: runner.log.encode(),
+        })
+    };
+    let r = go();
+    (r, runner.fired)
 }
 
 /// FNV-1a over each summary's final voxel hash (little-endian) and op log bytes, in order:

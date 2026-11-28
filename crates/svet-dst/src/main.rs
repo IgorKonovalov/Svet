@@ -1,13 +1,18 @@
-//! `svet-dst --seed N [--steps K] [--plant counts|locality|support]`: runs one seed's scenario,
-//! prints a line per step, and exits 1 on a failed check with the seed, step, invariant and
-//! detail on the last line.
+//! `svet-dst (--seed N [--steps K] [--plant counts|locality|support] | --scenario FILE)
+//! [--out DIR]`: runs one seed's scenario or a scenario file, printing a line per step. On a
+//! failed check it prints the seed, step, invariant and detail, shrinks the scenario to a
+//! minimal one, writes it to `DIR/<seed>.dst` (a file run: `DIR/<file stem>.min.dst`), prints
+//! one JSON line naming it, and exits 1.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use svet_dst::{Plant, run};
+use svet_dst::report::{json_line, write_scenario};
+use svet_dst::{Plant, Scenario, Start, run_from, run_traced, scenario_text, shrink};
 
-const USAGE: &str = "usage: svet-dst --seed N [--steps K] [--plant counts|locality|support]\n\
-                     N and K decimal or 0x-prefixed hex; K defaults to 256";
+const USAGE: &str = "usage: svet-dst (--seed N [--steps K] [--plant counts|locality|support] \
+                     | --scenario FILE) [--out DIR]\n\
+                     N and K decimal or 0x-prefixed hex; K defaults to 256; DIR to target/dst";
 
 fn number(s: &str) -> Result<u64, String> {
     let r = match s.strip_prefix("0x") {
@@ -17,26 +22,48 @@ fn number(s: &str) -> Result<u64, String> {
     r.map_err(|e| format!("bad number {s:?}: {e}"))
 }
 
+enum Source {
+    Seed {
+        seed: u64,
+        steps: usize,
+        plant: Option<Plant>,
+    },
+    File(PathBuf),
+}
+
 struct Args {
-    seed: u64,
-    steps: usize,
-    plant: Option<Plant>,
+    source: Source,
+    out: PathBuf,
 }
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
-    let (mut seed, mut steps, mut plant) = (None, 256, None);
+    let (mut seed, mut steps, mut plant, mut file) = (None, None, None, None);
+    let mut out = PathBuf::from("target/dst");
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--seed" => seed = Some(number(&value()?)?),
-            "--steps" => steps = usize::try_from(number(&value()?)?).map_err(|e| e.to_string())?,
+            "--steps" => {
+                steps = Some(usize::try_from(number(&value()?)?).map_err(|e| e.to_string())?);
+            }
             "--plant" => plant = Some(value()?.parse()?),
+            "--scenario" => file = Some(PathBuf::from(value()?)),
+            "--out" => out = PathBuf::from(value()?),
             "-h" | "--help" => return Err(String::new()),
             _ => return Err(format!("unknown argument {flag:?}")),
         }
     }
-    let seed = seed.ok_or("--seed is required")?;
-    Ok(Args { seed, steps, plant })
+    let source = match (seed, file) {
+        (Some(seed), None) => Source::Seed {
+            seed,
+            steps: steps.unwrap_or(256),
+            plant,
+        },
+        (None, Some(f)) if steps.is_none() && plant.is_none() => Source::File(f),
+        (None, Some(_)) => return Err("a scenario file carries its own steps and plant".into()),
+        _ => return Err("give one of --seed and --scenario".into()),
+    };
+    Ok(Args { source, out })
 }
 
 fn main() -> ExitCode {
@@ -50,17 +77,58 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match run(args.seed, args.steps, args.plant, &mut |l| println!("{l}")) {
+    let print = &mut |l: String| println!("{l}");
+    let (mut scenario, name) = match &args.source {
+        Source::Seed { seed, steps, .. } => {
+            (Scenario::generate(*seed, *steps), format!("{seed:#x}.dst"))
+        }
+        Source::File(path) => {
+            let text = match std::fs::read_to_string(path) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("{}: {e}", path.display());
+                    return ExitCode::from(2);
+                }
+            };
+            match scenario_text::parse(&text) {
+                Ok(s) => {
+                    let stem = path
+                        .file_stem()
+                        .map_or("scenario".into(), |s| s.to_string_lossy());
+                    (s, format!("{stem}.min.dst"))
+                }
+                Err(e) => {
+                    eprintln!("{}: {e}", path.display());
+                    return ExitCode::from(2);
+                }
+            }
+        }
+    };
+    let start = Start::new(scenario.world);
+    let result = match args.source {
+        Source::Seed { plant, .. } => {
+            let (r, fired) = run_traced(&start, &scenario, plant, print);
+            // The plant rides on the step it fired at, so the shrink keeps it with that step.
+            scenario.plant = plant.zip(fired.map(|s| s - 1));
+            r
+        }
+        Source::File(_) => run_from(&start, &scenario, print),
+    };
+    let failure = match result {
         Ok(s) => {
             println!(
                 "seed {:#x} ok: {} steps, {} ops, voxel hash {:#018x}",
-                args.seed, s.steps, s.ops, s.voxel_hash
+                scenario.seed, s.steps, s.ops, s.voxel_hash
             );
-            ExitCode::SUCCESS
+            return ExitCode::SUCCESS;
         }
-        Err(f) => {
-            println!("{f}");
-            ExitCode::FAILURE
-        }
+        Err(f) => f,
+    };
+    println!("{failure}");
+    let shrunk = shrink(&start, &scenario, &failure);
+    match write_scenario(&args.out, &name, &shrunk) {
+        Ok(path) => println!("{}", json_line(&shrunk, &path)),
+        Err(e) => eprintln!("{}: {e}", args.out.join(&name).display()),
     }
+    ExitCode::FAILURE
 }

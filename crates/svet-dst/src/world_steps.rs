@@ -6,9 +6,9 @@ use std::mem;
 
 use svet_world::hash::mix64;
 use svet_world::{
-    AIR, Anchors, BRICK_EDGE, CellChange, CellCoord, CoarseGrid, EditError, InputLog, LogFile,
-    MaterialId, Op, OpLog, OpResult, PrefabRegistry, Region, SupportParams, VoxelCoord, World,
-    find_unsupported,
+    AIR, Anchors, BRICK_EDGE, CellChange, CellCoord, Chunk, ChunkCoord, CoarseGrid, EditError,
+    InputLog, LogFile, MaterialId, Op, OpLog, OpResult, PrefabRegistry, Region, SupportParams,
+    VoxelCoord, World, WorldSource, find_unsupported,
 };
 
 use crate::invariants::{
@@ -31,6 +31,89 @@ const ROUNDS: u64 = 6;
 /// The rubble material of piles and removals.
 const RUBBLE: MaterialId = 2;
 
+/// A spec's generated world, kept so each run (and each shrink trial) starts from a copy
+/// instead of generating it again; with the grid, the snapshot and the start check over it.
+pub struct Start {
+    pub spec: WorldSpec,
+    chunks: Vec<(ChunkCoord, Chunk)>,
+    grid: CoarseGrid,
+    snap: Snapshot,
+    check: Check,
+    prefabs: PrefabRegistry,
+    ids: Vec<u64>,
+}
+
+/// A source that hands out copies of generated chunks.
+struct Copies<'a>(&'a [(ChunkCoord, Chunk)]);
+
+impl WorldSource for Copies<'_> {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        if let Some((_, c)) = self.0.iter().find(|(at, _)| *at == coord) {
+            out.clone_from(c);
+        }
+    }
+}
+
+impl Start {
+    /// Generates `spec`'s world and checks its grid and support.
+    pub fn new(spec: WorldSpec) -> Self {
+        let world = spec.build();
+        let chunks = world
+            .store()
+            .coords()
+            .into_iter()
+            .filter_map(|c| {
+                let chunk = world.store().get(c)?;
+                let chunk = chunk
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                Some((c, chunk.clone()))
+            })
+            .collect();
+        let grid = CoarseGrid::build(&world);
+        let snap = Snapshot::take(&world);
+        let cells = invariants::cells(&world);
+        let check = invariants::grid_matches(&grid, &cells).and_then(|()| {
+            let brute = unsupported(&cells, world.materials(), &PARAMS);
+            same_cells(&[], &brute)
+        });
+        let (prefabs, ids) = spec.registry();
+        Self {
+            spec,
+            chunks,
+            grid,
+            snap,
+            check,
+            prefabs,
+            ids,
+        }
+    }
+
+    /// The generated world's grid and support, before any step.
+    pub fn check(&self) -> Check {
+        self.check.clone()
+    }
+
+    /// A fresh copy of the generated world, voxel for voxel.
+    pub fn world(&self) -> World {
+        World::generate_with_threads(
+            self.spec.extent(),
+            &Copies(&self.chunks),
+            &svet_net::test_logic::test_table(),
+            1,
+        )
+    }
+}
+
+/// When a planted fault fires: at the first step from `From`'s on where its check has input
+/// (a seed's run), or only at step `At` (a scenario carrying the plant on one of its steps,
+/// so the plant follows that step through a shrink). Steps count from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arm {
+    From(Plant, usize),
+    At(Plant, usize),
+}
+
 /// A world, its grid and log, and the state of the checks.
 pub struct Runner {
     pub spec: WorldSpec,
@@ -43,45 +126,41 @@ pub struct Runner {
     snap: Snapshot,
     /// Cells the grid reported changed since the last collapse step.
     pending: Vec<CellChange>,
-    /// The planted fault, armed from this step on until it fires once.
-    plant: Option<(Plant, usize)>,
+    /// The planted fault until it fires once.
+    plant: Option<Arm>,
+    /// The step the plant fired at.
+    pub fired: Option<usize>,
     pub step: usize,
 }
 
 impl Runner {
-    pub fn new(spec: WorldSpec, plant: Option<(Plant, usize)>) -> Self {
-        let world = spec.build();
-        let grid = CoarseGrid::build(&world);
-        let (prefabs, ids) = spec.registry();
-        let snap = Snapshot::take(&world);
+    pub fn new(start: &Start, plant: Option<Arm>) -> Self {
         Self {
-            spec,
-            world,
-            grid,
-            prefabs,
-            ids,
+            spec: start.spec,
+            world: start.world(),
+            grid: start.grid.clone(),
+            prefabs: start.prefabs.clone(),
+            ids: start.ids.clone(),
             log: OpLog::new(),
             results: Vec::new(),
-            snap,
+            snap: start.snap.clone(),
             pending: Vec::new(),
             plant,
+            fired: None,
             step: 0,
         }
     }
 
-    /// The generated world's grid and support, before any step.
-    pub fn check_start(&self) -> Check {
-        let cells = invariants::cells(&self.world);
-        invariants::grid_matches(&self.grid, &cells)?;
-        let brute = unsupported(&cells, self.world.materials(), &PARAMS);
-        same_cells(&[], &brute)
-    }
-
     /// Whether `plant` fires now; it fires once.
     fn fire(&mut self, plant: Plant) -> bool {
-        let armed = matches!(self.plant, Some((p, from)) if p == plant && self.step >= from);
+        let armed = match self.plant {
+            Some(Arm::From(p, from)) => p == plant && self.step >= from,
+            Some(Arm::At(p, at)) => p == plant && self.step == at,
+            None => false,
+        };
         if armed {
             self.plant = None;
+            self.fired = Some(self.step);
         }
         armed
     }
@@ -311,9 +390,9 @@ impl Runner {
         Ok(())
     }
 
-    /// The log round-trips as a log file, and replays on a freshly generated world to the
-    /// live world's hash and every op's result.
-    pub fn check_replay(&self) -> Check {
+    /// The log round-trips as a log file, and replays on a fresh copy of the generated world
+    /// to the live world's hash and every op's result.
+    pub fn check_replay(&self, start: &Start) -> Check {
         let file = LogFile {
             seed: self.spec.noise_seed,
             source_version: SOURCE_VERSION,
@@ -332,10 +411,11 @@ impl Runner {
             let d = "the log file decodes to a different file".to_string();
             return Err((Invariant::Replay, d));
         }
-        let fresh = WorldSpec {
-            noise_seed: back.seed,
+        if back.seed != start.spec.noise_seed {
+            let d = format!("the log file names noise seed {:#x}", back.seed);
+            return Err((Invariant::Replay, d));
         }
-        .build();
+        let fresh = start.world();
         let results = fresh.replay(&back.ops, &back.prefabs);
         if let Some(i) = (0..results.len().max(self.results.len()))
             .find(|&i| results.get(i) != self.results.get(i))

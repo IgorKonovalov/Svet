@@ -11,6 +11,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use svet_net::test_logic::SplitMix64;
+
+use crate::report::Plant;
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{
     AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, MaterialId, Mode, Prefab,
@@ -189,6 +191,9 @@ pub struct Scenario {
     pub seed: u64,
     pub world: WorldSpec,
     pub steps: Vec<Step>,
+    /// A planted fault attached to the step at this index of `steps`: it fires at that step
+    /// only, so it follows the step when a shrink removes others.
+    pub plant: Option<(Plant, usize)>,
 }
 
 impl Scenario {
@@ -218,6 +223,7 @@ impl Scenario {
             seed,
             world,
             steps: out,
+            plant: None,
         }
     }
 }
@@ -306,13 +312,21 @@ fn draw_step(rng: &mut SplitMix64) -> Step {
     Step::Edit { shape, mode }
 }
 
-/// A fixed-point length in voxels with three decimals: exact for eighths.
+/// A fixed-point length in voxels, as short as it is exact: `9`, `9.125`, `0.00390625`.
 pub(crate) struct Voxels(pub i64);
 
 impl fmt::Display for Voxels {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (whole, frac) = (self.0.div_euclid(FIXED_ONE), self.0.rem_euclid(FIXED_ONE));
-        write!(f, "{whole}.{:03}", frac * 1000 / FIXED_ONE)
+        let sign = if self.0 < 0 { "-" } else { "" };
+        let a = self.0.unsigned_abs();
+        let one = FIXED_ONE.unsigned_abs();
+        let (whole, frac) = (a / one, a % one);
+        if frac == 0 {
+            return write!(f, "{sign}{whole}");
+        }
+        // 256 divides 10^8, so eight decimals are exact.
+        let digits = format!("{:08}", frac * 100_000_000 / one);
+        write!(f, "{sign}{whole}.{}", digits.trim_end_matches('0'))
     }
 }
 
@@ -320,7 +334,7 @@ pub(crate) struct V3(pub [i32; 3]);
 
 impl fmt::Display for V3 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "({},{},{})", self.0[0], self.0[1], self.0[2])
+        write!(f, "{} {} {}", self.0[0], self.0[1], self.0[2])
     }
 }
 
@@ -331,32 +345,36 @@ impl fmt::Display for ModeText {
         match self.0 {
             Mode::Carve => f.write_str("carve"),
             Mode::Fill(m) => write!(f, "fill {m}"),
-            Mode::Replace { from, to } => write!(f, "replace {from}->{to}"),
+            Mode::Replace { from, to } => write!(f, "replace {from} {to}"),
         }
     }
 }
 
+/// The step in the scenario file's grammar (`scenario_text`), which the command's step lines
+/// print too: `edit sphere X Y Z r R MODE`, `edit box X0 Y0 Z0 X1 Y1 Z1 MODE`,
+/// `edit capsule AX AY AZ BX BY BZ r R MODE`, `edit tool OX OY OZ dir DX DY DZ t T r R MODE`
+/// with `MODE` one of `carve`, `fill M`, `replace FROM TO`; `stamp P rot R at X Y Z`;
+/// `collapse SEED`. Lengths are in voxels, exact to 1/256; a tool's direction is in 1/256
+/// voxel per unit of `t`.
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Self::Edit { shape, mode } => {
                 f.write_str("edit ")?;
                 match shape {
-                    ShapeSpec::Sphere { c, r } => write!(f, "sphere c={} r={}", V3(c), Voxels(r)),
-                    ShapeSpec::Box { min, max } => {
-                        write!(f, "box min={} max={}", V3(min), V3(max))
-                    }
+                    ShapeSpec::Sphere { c, r } => write!(f, "sphere {} r {}", V3(c), Voxels(r)),
+                    ShapeSpec::Box { min, max } => write!(f, "box {} {}", V3(min), V3(max)),
                     ShapeSpec::Capsule { a, b, r } => {
-                        write!(f, "capsule a={} b={} r={}", V3(a), V3(b), Voxels(r))
+                        write!(f, "capsule {} {} r {}", V3(a), V3(b), Voxels(r))
                     }
                     ShapeSpec::Tool { o, dir, max_t, r } => write!(
                         f,
-                        "tool o={} dir=({},{},{}) t={} r={}",
+                        "tool {} dir {} {} {} t {} r {}",
                         V3(o),
                         dir[0],
                         dir[1],
                         dir[2],
-                        max_t,
+                        Voxels(max_t),
                         Voxels(r)
                     ),
                 }?;

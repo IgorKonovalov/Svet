@@ -102,3 +102,66 @@ pub struct Summary {
     pub voxel_hash: u64,
     pub log_bytes: Vec<u8>,
 }
+
+/// The JSON line for a shrunk failure written to `file`: the original seed, step, invariant
+/// and detail, the original and minimal step counts, the minimal scenario's failing step and
+/// detail, the trial count and the file.
+pub fn json_line(s: &crate::Shrunk, file: &std::path::Path) -> String {
+    let o = &s.original;
+    format!(
+        "{{\"seed\":{},\"step\":{},\"invariant\":{},\"detail\":{},\"steps\":{},\"minimal\":{},\
+         \"minimal_step\":{},\"minimal_detail\":{},\"trials\":{},\"file\":{}}}",
+        json_str(&format!("{:#x}", o.seed)),
+        o.step,
+        json_str(o.invariant.name()),
+        json_str(&o.detail),
+        s.original_steps,
+        s.minimal.steps.len(),
+        s.failure.step,
+        json_str(&s.failure.detail),
+        s.trials,
+        json_str(&file.to_string_lossy()),
+    )
+}
+
+/// `s` as a JSON string literal.
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Writes the minimal scenario of `s` to `dir/name`, creating `dir`, with the failure it
+/// reproduces as a comment; returns the path.
+pub fn write_scenario(
+    dir: &std::path::Path,
+    name: &str,
+    s: &crate::Shrunk,
+) -> std::io::Result<std::path::PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(name);
+    let text = crate::scenario_text::format(&s.minimal, Some(&s.failure));
+    std::fs::write(&path, text)?;
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn strings_escape() {
+        assert_eq!(
+            super::json_str("a\"b\\c\n\u{1}"),
+            "\"a\\\"b\\\\c\\n\\u0001\""
+        );
+    }
+}

@@ -530,8 +530,8 @@ the recommended option.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | done | committed with this row |
-| 2: the shrinker and the report | dev | not started | |
+| 1: the walking skeleton | dev | done | 09aaa22b |
+| 2: the shrinker and the report | dev | done | committed with this row |
 | 3: the server, three clients and a walker | dev | not started | |
 | 4: fitness functions | dev | not started | |
 | 5: the simulated channel and the client's rule | dev | not started | |
@@ -548,6 +548,12 @@ Readings log: [logs/0089.md](logs/0089.md).
 - Phase 1: a collapse step follows every carve and any other edit or stamp with even odds; a region a resolving op left in place is fed back as a candidate (`before == after`) for the next round; the sixth round removes what is left.
 - Phase 1: root `Cargo.toml` gains `[profile.dev.package.svet-dst] opt-level = 2` beside the default-member entry.
 - Phase 1: no finding against the engine.
+- Phase 2 (this row's commit): also edits `src/{lib,scenario,world_steps}.rs`, outside its Files touched: a generated world kept and copied per run and trial (`Start`; the replay check runs on a copy, not a second generation), and a plant attached to a step (`Scenario::plant`, fires only there).
+- Phase 2: step lines print the file grammar (`edit sphere -11 10 -31 r 0.125 replace 2 1`), not Phase 1's `c=(..)` form; lengths in voxels exact to 1/256; a collapse prints its seed (`collapse 0x..01`), not a choice name.
+- Phase 2: the file header adds `seed` and `plant P step N`, and a `# fails:` comment; the JSON line adds `minimal_step`, `minimal_detail` and `trials`; the command gains `--out DIR`; a `--scenario` run writes `<stem>.min.dst`.
+- Phase 2: the parameter shrink also halves a box's size, a capsule's length and a tool's reach, and turns a stamp to the identity rotation.
+- Phase 2: the 5 s bound is a reading (readings log), not a test assertion.
+- Phase 2: no finding against the engine.
 
 ### Close triggers
 
