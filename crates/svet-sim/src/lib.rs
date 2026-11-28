@@ -20,6 +20,9 @@
 //! assert_eq!(s.moved, Fixed3([0, 0, -256]));
 //! assert!(s.contact.unwrap().is_floor());
 //! ```
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 mod arc;
 mod body;

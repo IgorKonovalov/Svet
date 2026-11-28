@@ -26,6 +26,9 @@
 //! let events = client.poll();
 //! assert!(matches!(&events[..], [Event::Applied { seq: 0, result: OpResult::Edit(r), .. }] if r.changed_from == [(rock, 33)]));
 //! ```
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 mod channel;
 mod client;

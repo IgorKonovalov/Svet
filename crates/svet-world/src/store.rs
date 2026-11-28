@@ -294,6 +294,9 @@ impl World {
         let coords = extent.coords();
         let threads = threads.clamp(1, coords.len().max(1));
         let store = ChunkStore::new();
+        // Each thread generates disjoint chunks into the store; no chunk's voxels read another's.
+        // determinism: results independent of thread order, asserted by
+        // tests/edits.rs::results_do_not_depend_on_generation_thread_count
         std::thread::scope(|s| {
             let workers: Vec<_> = (0..threads)
                 .map(|t| {

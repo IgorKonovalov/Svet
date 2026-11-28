@@ -532,8 +532,8 @@ the recommended option.
 |---|---|---|---|
 | 1: the walking skeleton | dev | done | 09aaa22b |
 | 2: the shrinker and the report | dev | done | 529ddb9e |
-| 3: the server, three clients and a walker | dev | done | committed with this row |
-| 4: fitness functions | dev | not started | |
+| 3: the server, three clients and a walker | dev | done | 18997259 |
+| 4: fitness functions | dev | done | committed with this row |
 | 5: the simulated channel and the client's rule | dev | not started | |
 | 6: the mirror oracle | dev | not started | |
 | 7: the simulated disk | dev | not started | |
@@ -563,6 +563,12 @@ Readings log: [logs/0089.md](logs/0089.md).
 - Phase 3: `Clients` also holds the owned clients' events equal to the shared client's, and the shared client's applied seqs and ops equal to the tick's op log entries; `Resim` also replays the op log on a fresh world to the server's hash.
 - Phase 3: the command gains `--net` (`--steps` counts ticks, default 64; files `<seed>.net.dst`).
 - Phase 3: no finding against the engine.
+- Phase 4 (this row's commit): `CLAUDE.md`'s scripts tree is not in this repository (the local `.claude/` repo); its line is handed to the orchestrator, not edited here.
+- Phase 4: four `#[expect(clippy::iter_over_hash_type)]`, all in `svet-world` (`collapse/compose.rs`, three in `stream/residency.rs`); the lint sees `for` loops only, so `ChunkStore::coords` and `take_dirty` carry none.
+- Phase 4: the marker names a test as `<file>::<fn>`, and the script fails a marker whose test is gone; the two spawn sites also gain a mechanism comment above the marker.
+- Phase 4: the moved float check no longer reads comments and strings (the old test read raw text); it adds `cos`, `sqrt` and the exponent and suffix literal forms.
+- Phase 4: CI runs the bite test through the existing `node --test "scripts/*.test.mjs"` step; the new step runs the script over the repository.
+- Phase 4: no finding against the engine.
 
 ### Close triggers
 

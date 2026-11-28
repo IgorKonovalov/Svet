@@ -17,6 +17,9 @@
 //! let r = world.apply(&EditOp::sphere(centre_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
 //! assert_eq!(r.changed_from, [(rock, 33)]);
 //! ```
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 /// The repository README, compiled as this crate's doctests: its `rust` fences build and run
 /// against this API, so a renamed item or a changed edit count turns `cargo test --doc` red.

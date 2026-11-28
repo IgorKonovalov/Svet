@@ -210,6 +210,11 @@ impl Streamer {
                 let shared = shared.clone();
                 let source = source.clone();
                 let tx = tx.clone();
+                // A worker turns one coordinate into one chunk, a pure function of the source;
+                // which poll applies a result follows the finishing order, the settled
+                // residency does not.
+                // determinism: results independent of thread order, asserted by
+                // tests/stream.rs::residency_hash_does_not_depend_on_worker_count
                 std::thread::spawn(move || worker(&shared, &*source, &tx))
             })
             .collect();

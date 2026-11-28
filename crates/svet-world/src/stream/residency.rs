@@ -224,6 +224,10 @@ impl ResidencyPlan {
             eval.insert(at(o));
         }
         let mut shifted = Vec::new();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "per-coord updates are independent; the jobs are sorted on their unique key below"
+        )]
         for c in eval {
             let Some(tier) = self.wanted_tier(c) else {
                 continue;
@@ -413,6 +417,10 @@ impl ResidencyPlan {
             };
         let full_scan = |s: &Self| {
             let (mut evict, mut demote) = (Vec::new(), Vec::new());
+            #[expect(
+                clippy::iter_over_hash_type,
+                reason = "classify pushes per coord; both lists are sorted on the unique coord below"
+            )]
             for (&c, &tier) in &s.resident {
                 classify(s, c, tier, &mut evict, &mut demote);
             }
@@ -436,6 +444,10 @@ impl ResidencyPlan {
                 // At the same focus the deferred lists are kept whole and sorted; only the
                 // chunks visited now are classified and merged in.
                 let (kept_evict, kept_demote) = (evict.len(), demote.len());
+                #[expect(
+                    clippy::iter_over_hash_type,
+                    reason = "classify pushes per coord; the lists are sorted and deduped below"
+                )]
                 for c in visit {
                     if let Some(&tier) = self.resident.get(&c) {
                         classify(self, c, tier, &mut evict, &mut demote);

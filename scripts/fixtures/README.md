@@ -164,6 +164,31 @@ of test code`. The tree is one crate, `crates/seeded`, and its own `scripts/test
 them, one of the two rows used, and a floor on the repository: at least 100 files of test code
 scanned and at least 5 allow-list rows matching a site, which a dead detector takes to zero.
 
+## `determinism/`: for `check-determinism.mjs`
+
+```
+node scripts/check-determinism.mjs scripts/fixtures/determinism
+node --test scripts/check-determinism.test.mjs
+```
+
+Expect **exit 1 and exactly three findings**, then the count line `3 finding(s) across 4 files`.
+The tree is laid out like the repository's deterministic crates:
+
+| Case | Seeded as | Expected |
+|------|-----------|----------|
+| a spawn with no marker | `crates/svet-world/src/edit.rs` line 9, `std::thread::spawn` | ``crates/svet-world/src/edit.rs:9 -> a thread spawn `thread::spawn` without the determinism marker`` |
+| an environment read | `edit.rs` line 14, `std::env::var` | ``crates/svet-world/src/edit.rs:14 -> an environment read `std::env` `` |
+| a float in an edit-path file | `edit.rs` line 19, `as f32` | ``crates/svet-world/src/edit.rs:19 -> floating point `f32` `` |
+| tokens in a comment and a string, a tuple index `p.0.1`, a range `0..2`, a hex `0x1e3`, `env!` | `edit.rs` | not reported |
+| a spawn carrying the marker, whose test exists | `src/store.rs`, citing `tests/gen.rs::thread_count_does_not_change_the_hash` | not reported |
+| floats in an exempt file | `src/material.rs` | not reported |
+| a float in `svet-net` | `crates/svet-net/src/lib.rs` | not reported; svet-net is read for spawns and environment reads only |
+
+The test file asserts the three lines and nothing beyond them, the repository's scan clean over
+at least 60 files, and, in throwaway git trees, the forms the fixture keeps silent on: a marker
+naming a test that is gone, a `thread::Builder` chain, `rayon`, `env::args` after `use std::env`,
+and the float literals `1e3`, `2f64` and `1_000.25` against `isqrt`, `p.0.1`, `0x1e3` and `7u32`.
+
 ## `file-size/`: for `check-file-size.mjs`
 
 ```
