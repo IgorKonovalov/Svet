@@ -382,3 +382,19 @@ consumer's `sample` dominates, which is why it is a callback the consumer can ca
 ### Close triggers
 
 ## Followups
+
+## Review notes for the Fable pass (orchestrator, 2026-11-28, owner: "yes add")
+
+A read of Plans 0115 and 0116 side by side, drafted the same day. Not rulings; the Fable pass
+decides each.
+
+1. **A name clash.** Plan 0115's `prefab::scatter` (a builder of loose single voxels) and this
+   plan's scatter (the placement, ADR-0091) share a word; one is renamed (Plan 0115's note 1).
+2. **Two placement paths.** Plan 0115 places clumps and flowers through Plan 0113's anchors, so
+   they get no spacing and no far copies. Free-standing vegetation of any kind belongs to this
+   plan's scatter; growth attached to a shape stays Plan 0113's (Plan 0115's note 2).
+3. **Two far-field tree rules.** Plan 0033's brief 5 shipped the sampled canopy envelope as the
+   default for the classic trees at levels 2 and 3 (the owner's answer of 2026-11-27). Phase 5
+   here answers the far field from each prefab's own mips. Say whether the far copies replace
+   the envelope for planted prefabs and keep it for the classic trees, or retire it, and what
+   Plan 0033's tests then pin.

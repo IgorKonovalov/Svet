@@ -160,3 +160,25 @@ scale to a canyon of them), and **denser world foliage on the rich profile** (AD
 ### Close triggers
 
 ## Followups
+
+## Review notes for the Fable pass (orchestrator, 2026-11-28, owner: "yes add")
+
+A read of Plans 0115 and 0116 side by side, drafted the same day. Not rulings; the Fable pass
+decides each.
+
+1. **A name clash.** This plan's `prefab::scatter` (a builder of loose single voxels, for
+   flowers) and Plan 0116's scatter (the spaced placement over a lattice, ADR-0091) share a
+   word for two mechanisms. Rename one; for example this builder becomes `prefab::sprinkle`.
+2. **Two placement paths.** Phases 1 and 2 place clumps and flowers through Plan 0113's anchors
+   and long pieces as ADR-0066 placements; Plan 0116 then adds the spaced scatter with spacing
+   between layers and far copies. Free-standing clumps and flower patches placed by anchors get
+   neither. Draw the line: Plan 0113 for growth attached to a shape (moss, vines under lips),
+   Plan 0116 for anything free-standing (trees, clumps, logs, flower patches), and amend Phase 2
+   to match.
+3. **The rich form's cost.** `Leaf` goes on every face of a foliage row, side faces included.
+   Plan 0081's brief 3f' measured that listing side faces costs about 1 ms on Floor's detail
+   pass against a 0.05 to 0.2 ms projection (its readings log, "Brief 3f'"; the amendment "the
+   foot run's cost"). The 1.0 to 2.5 ms Rich guess here should be re-derived from those
+   readings before it is counted against Plan 0112's Rich forms line.
+4. **A cross-reference.** "What this plan does NOT do" says no trees as a growth system; Plan
+   0116 is that system. Point to it.
