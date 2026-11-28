@@ -1,6 +1,6 @@
 # 0089: Deterministic simulation testing: a seeded scenario harness with invariants and a shrinker, a simulated channel, a mirror oracle, a simulated disk, and determinism gates
 
-> **Status:** in-progress (Phases 1 to 5 done, 2026-11-28; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
+> **Status:** in-progress (Phases 1 to 6 done, 2026-11-28; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
 > draft it" on the architect's proposal after the "Deterministic Simulation Testing" article).
 > Owner answers 2026-11-17: question 1 (b), **all phases after Plan 0087 (the rename) merges**;
 > questions 2 to 6 the recommended option each (the dev-only crate, the hand-rolled `ddmin`, the
@@ -534,8 +534,8 @@ the recommended option.
 | 2: the shrinker and the report | dev | done | 529ddb9e |
 | 3: the server, three clients and a walker | dev | done | 18997259 |
 | 4: fitness functions | dev | done | 579dfa1c |
-| 5: the simulated channel and the client's rule | dev | done | committed with this row |
-| 6: the mirror oracle | dev | not started | |
+| 5: the simulated channel and the client's rule | dev | done | db3a0771 |
+| 6: the mirror oracle | dev | done | committed with this row |
 | 7: the simulated disk | dev | not started | |
 
 Readings log: [logs/0089.md](logs/0089.md).
@@ -576,6 +576,12 @@ Readings log: [logs/0089.md](logs/0089.md).
 - Phase 5: also edits `svet-dst/src/{lib,main,net_steps,report,scenario,scenario_text,shrink,world_steps}.rs`: `Step::Fault` and its line, `Summary::net`, `run_faults`, `--faults r|l`; the runner's links are `SimNet` pairs (no faults until a fault step) to the harness and `MemChannel` pairs to the clients.
 - Phase 5: the fates vector's link uses `dup_ppm: 200_000`; at 100 000 its 32 messages held no duplicate.
 - Phase 5: no finding against the engine.
+- Phase 6 (this row's commit): the schedule's steps are `svet_dst::stream_steps::StreamStep::{Edit, Focus, Poll, Settle, Sync}`, an enum of their own, not variants of `Step` (no scenario file, shrinker or runner for them); also edits `svet-dst/src/lib.rs` (the module line).
+- Phase 6: adds a `Settle` step (`Streamer::wait_idle`, odds 1 in 8): without it no chunk loaded during a 64-step schedule, every edit was refused and the mirror synced only in the drain.
+- Phase 6: edits are centred in the focus chunk; residency has no hysteresis; each sync also has a 3 ms time budget on a clock stepping 1 ms per chunk uploaded; the streamer's workers pack slot images, the oracle packs inline.
+- Phase 6: a chunk is never split across syncs (the sync uploads the chunk that crosses its budget whole); the budget's path is read as syncs that leave chunks pending.
+- Phase 6: four gate tests (three seeds and the plant); the plant writes a brick after the drain; the column map is compared texel by texel; `svet-dst` is a bare path dev-dependency of `svet-render`.
+- Phase 6: no finding against the engine.
 
 ### Close triggers
 

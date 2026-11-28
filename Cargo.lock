@@ -2939,6 +2939,7 @@ dependencies = [
  "log",
  "png",
  "pollster",
+ "svet-dst",
  "svet-entity",
  "svet-render",
  "svet-world",
