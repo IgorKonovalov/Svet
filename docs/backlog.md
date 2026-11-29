@@ -27,6 +27,14 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 - **The hitch line is read at 720p only.** Phase 7's tester runs were at 1280 x 720, Phase 3's at 2560 x 1440; the line's reading on record is the 720p one, and the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame** (the amendment "6e''s backlog bar"): a line naming the peak's frame and the frames it took to drain would turn the slab's 7 to 9 frames late from arithmetic into a reading. Pick up with the fades' rewrite, the entry below.
 
+### Authoring previews: a source's density as slices and a volume (owner, 2026-11-29)
+
+From jedjoud10's VoxelTerrain (Unity), which previews an SDF, a volume or a slice in the editor. The engine has no authoring view of a source: terrain, the castle and the demo's canyon are tuned by flying the fly-through. **What it takes:** a headless tool (an `apps/` binary or a fly-through mode) that evaluates a source's chunks over a region and writes slice images (material per voxel, height and slope shading) and a coarse volume view. It is consumer-side tooling that reads the source like any chunk pull, with no engine change. **Pick up:** before the terrain work of Plans 0113 and 0114, or with the castle rebuild.
+
+### A node graph for terrain rules, consumer side (owner, 2026-11-29)
+
+The same source's "voxel graph": terrain rules authored as nodes (noise, shaping, splines, biome fields) and evaluated in code. It meets gap 6 of `docs/references/procedural-terrain-and-vegetation.md` (parameter fields owned by the consumer, not biomes in the engine) and the authoring goal of ADR-0072 (text, then a compiler, then WASM). **What it takes:** a text graph format that compiles to a deterministic integer source, so the engine stays rule-free. **Pick up:** after the demo (Plan 0114) needs more than one biome.
+
 ### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
 
 The owner asked for a castle rebuild. The generator is `apps/flythrough/src/castle.rs`: integer parts, 8 palette slots, one blue glass, and it is stamped in a cave hall, so no daylight reaches it.

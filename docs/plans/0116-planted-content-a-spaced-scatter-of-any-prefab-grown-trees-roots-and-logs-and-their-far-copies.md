@@ -398,3 +398,8 @@ decides each.
    here answers the far field from each prefab's own mips. Say whether the far copies replace
    the envelope for planted prefabs and keep it for the classic trees, or retire it, and what
    Plan 0033's tests then pin.
+4. **Impostors, considered again (owner, 2026-11-29).** jedjoud10's VoxelTerrain draws far props
+   as impostors captured at start-up (albedo, mask and normal cards in a texture array). ADR-0028
+   rejected impostors for terrain: a shadow, probe or reflection ray cannot trace them. A far
+   tree is a smaller case. Say whether Phase 5's mip copies stay the only answer, or whether an
+   impostor arm for trees past the last clip level is read for cost and stillness under jitter.
