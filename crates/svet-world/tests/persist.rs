@@ -484,3 +484,81 @@ fn a_spilled_chunk_reloads_with_the_placements_it_missed() {
     );
     assert_eq!(world.material_at([28, 28, 40]), Some(5));
 }
+
+/// The durable write leaves the file and no `.tmp` beside it, and replaces an older file whole.
+#[test]
+fn a_durable_write_leaves_no_temporary_file() {
+    let dir = TempDir::new("durable-write");
+    let path = dir.0.join("save.bin");
+    write_durable(&path, b"first, longer contents").unwrap();
+    write_durable(&path, b"second").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"second");
+    assert_eq!(dir.files(), std::slice::from_ref(&path));
+    assert_eq!(tmp_path(&path), dir.0.join("save.bin.tmp"));
+}
+
+/// A spill through the caller's file operations: the write lands there, not in the
+/// directory, and a read it refuses is reported for its chunk, which stays out.
+#[test]
+fn the_spill_goes_through_the_callers_io() {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct MemIo {
+        files: Mutex<BTreeMap<PathBuf, Vec<u8>>>,
+        refuse_reads: AtomicBool,
+    }
+    impl SpillIo for MemIo {
+        fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), SpillError> {
+            self.files
+                .lock()
+                .unwrap()
+                .insert(path.to_owned(), bytes.to_vec());
+            Ok(())
+        }
+        fn read(&self, path: &Path) -> Result<Vec<u8>, SpillError> {
+            if self.refuse_reads.load(Ordering::SeqCst) {
+                return Err(SpillError::Io);
+            }
+            self.files
+                .lock()
+                .unwrap()
+                .get(path)
+                .cloned()
+                .ok_or(SpillError::Io)
+        }
+        fn remove(&self, path: &Path) {
+            self.files.lock().unwrap().remove(path);
+        }
+    }
+
+    let dir = TempDir::new("spill-io");
+    let world = World::new(&test_table());
+    let persist = PersistConfig {
+        ram_cap_bytes: 0,
+        spill_dir: Some(dir.0.clone()),
+        world_key: 1,
+    };
+    let io = Arc::new(MemIo::default());
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 2));
+    s.set_spill_io(io.clone());
+    carve_at_origin(&world, &mut s);
+    move_away(&world, &mut s);
+    assert!(dir.files().is_empty());
+    assert_eq!(io.files.lock().unwrap().len(), 1);
+
+    io.refuse_reads.store(true, Ordering::SeqCst);
+    s.update(&world, &[at_chunk([0, 0, 0])]);
+    let ev = s.wait_idle(&world);
+    assert_eq!(
+        ev.errors,
+        [StreamError::Spill {
+            coord: ORIGIN,
+            kind: SpillError::Io
+        }]
+    );
+    assert!(!world.store().contains(ORIGIN));
+    assert_eq!(io.files.lock().unwrap().len(), 1);
+}

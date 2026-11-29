@@ -1,6 +1,6 @@
 # 0089: Deterministic simulation testing: a seeded scenario harness with invariants and a shrinker, a simulated channel, a mirror oracle, a simulated disk, and determinism gates
 
-> **Status:** in-progress (Phases 1 to 6 done, 2026-11-28; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
+> **Status:** in-progress (Phases 1 to 7 done, 2026-11-29; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
 > draft it" on the architect's proposal after the "Deterministic Simulation Testing" article).
 > Owner answers 2026-11-17: question 1 (b), **all phases after Plan 0087 (the rename) merges**;
 > questions 2 to 6 the recommended option each (the dev-only crate, the hand-rolled `ddmin`, the
@@ -535,8 +535,8 @@ the recommended option.
 | 3: the server, three clients and a walker | dev | done | 18997259 |
 | 4: fitness functions | dev | done | 579dfa1c |
 | 5: the simulated channel and the client's rule | dev | done | db3a0771 |
-| 6: the mirror oracle | dev | done | committed with this row |
-| 7: the simulated disk | dev | not started | |
+| 6: the mirror oracle | dev | done | 0aabead8 |
+| 7: the simulated disk | dev | done | committed with this row |
 
 Readings log: [logs/0089.md](logs/0089.md).
 
@@ -583,6 +583,9 @@ Readings log: [logs/0089.md](logs/0089.md).
 - Phase 6: four gate tests (three seeds and the plant); the plant writes a brick after the drain; the column map is compared texel by texel; `svet-dst` is a bare path dev-dependency of `svet-render`.
 - Phase 6: the soak test (30 seeds of 256 steps) is written and `#[ignore = "soak"]`, not run.
 - Phase 6: no finding against the engine.
+- Phase 7 (this row's commit): `SpillIo`/`StdIo` plus public `write_durable` and `tmp_path` in `svet-world`; the temporary file is now `<path>.tmp` (was the extension swapped to `.tmp`), and the directory is synced after the rename where it opens. The save's write is `flythrough::write_log_file`, its test is in `apps/flythrough/tests/replay.rs`.
+- Phase 7: the streamer keeps no index of spill files across processes, so after the crash the new streamer runs over the disk (and spills there) while the durable files are decoded directly, each against the chunk its name gives.
+- Phase 7: faults at 5 % (writes, renames, reads) give few spill writes per 128-step seed (3 to 13); that every fault kind fires is asserted in the 200-seed soak, not in the four gate seeds.
 
 ### Close triggers
 

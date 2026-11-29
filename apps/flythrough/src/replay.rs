@@ -148,6 +148,13 @@ pub fn replay_file_with(
     Ok((world, hash))
 }
 
+/// Writes `file` to `path` as `--save` does: to `<path>.tmp`, synced, then renamed over
+/// `path` ([`svet_world::write_durable`]), so a power cut leaves the old save or the whole new
+/// one.
+pub fn write_log_file(path: &Path, file: &LogFile) -> std::io::Result<()> {
+    svet_world::write_durable(path, &file.encode())
+}
+
 /// Reads and decodes the save at `path`.
 pub fn read_log_file(path: impl AsRef<std::path::Path>) -> Result<LogFile, ReplayError> {
     let mut f = std::fs::File::open(path).map_err(ReplayError::Io)?;

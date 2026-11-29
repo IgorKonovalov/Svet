@@ -193,15 +193,69 @@ pub(crate) fn spill_path(dir: &Path, coord: ChunkCoord, seq: u64) -> PathBuf {
     dir.join(format!("chunk_{x}_{y}_{z}_{seq}.vxs"))
 }
 
-/// Writes `bytes` to `path` through a temporary file and a rename, so a reader never sees a
-/// half-written file.
-pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<(), SpillError> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|_| SpillError::Io)?;
-    std::fs::rename(&tmp, path).map_err(|_| {
+/// The file operations the streamer's spill goes through ([`Streamer::set_spill_io`]): the
+/// operating system's files ([`StdIo`], the default) or a caller's stand-in, such as a
+/// simulated disk that injects faults.
+///
+/// [`Streamer::set_spill_io`]: crate::Streamer::set_spill_io
+pub trait SpillIo: Send + Sync {
+    /// Writes `bytes` to `path` so that, on `Ok`, the file holds them and survives a power
+    /// cut; a reader never sees a half-written file, and on `Err` the file at `path` is as it
+    /// was.
+    fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), SpillError>;
+    /// The whole file at `path`.
+    fn read(&self, path: &Path) -> Result<Vec<u8>, SpillError>;
+    /// Deletes the file at `path`, if there is one; a failure leaves only disk behind.
+    fn remove(&self, path: &Path);
+}
+
+/// [`SpillIo`] over `std::fs`, writing through [`write_durable`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StdIo;
+
+impl SpillIo for StdIo {
+    fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), SpillError> {
+        write_durable(path, bytes).map_err(|_| SpillError::Io)
+    }
+
+    fn read(&self, path: &Path) -> Result<Vec<u8>, SpillError> {
+        std::fs::read(path).map_err(|_| SpillError::Io)
+    }
+
+    fn remove(&self, path: &Path) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// `path` with `.tmp` appended: where [`write_durable`] writes before the rename.
+pub fn tmp_path(path: &Path) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".tmp");
+    PathBuf::from(s)
+}
+
+/// Writes `bytes` to `path` through [`tmp_path`]: the temporary file is written, synced to
+/// the device (`File::sync_all`) and renamed over `path`, and the directory is synced where
+/// the platform opens one. A reader never sees a half-written file, and a power cut after
+/// `Ok` leaves the whole file; on an error the temporary file is removed.
+pub fn write_durable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = tmp_path(path);
+    let written = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    let r = written.and_then(|()| std::fs::rename(&tmp, path));
+    if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        SpillError::Io
-    })
+        return r;
+    }
+    // The rename's own durability: a directory opens as a file on Unix; elsewhere this is a
+    // no-op error.
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    Ok(())
 }
 
 /// One chunk persisted in RAM.
