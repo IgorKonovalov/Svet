@@ -27,6 +27,10 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 - **The hitch line is read at 720p only.** Phase 7's tester runs were at 1280 x 720, Phase 3's at 2560 x 1440; the line's reading on record is the 720p one, and the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame** (the amendment "6e''s backlog bar"): a line naming the peak's frame and the frames it took to drain would turn the slab's 7 to 9 frames late from arithmetic into a reading. Pick up with the fades' rewrite, the entry below.
 
+### Grass: stronger wind, and less uniform than nature (owner, 2026-11-29)
+
+Plan 0081's 3f'' window, run 7 (`[2,8]@24`, clumps 4,0.35, patches 48,0.4, wind 3,1): "nice wind, but it must be stronger. also grass is too uniform and same across, its not really how it is in nature". Run 6 (the same without wind) "flickers a bit"; the owner picked `[2,6]@16` (runs 2 and 3). **What it takes:** a stronger default wind, and variety beyond height (colour, density, bare patches, a mix of kinds). **Pick up:** as an architect amendment to Plan 0081 before its Phase 5 window. Held on 2026-11-29 because the owner was low on tokens.
+
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
 From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading.
