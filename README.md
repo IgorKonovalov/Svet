@@ -6,9 +6,7 @@ A Rust voxel engine for worlds you dig, ray-marched on the GPU.
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Release](https://img.shields.io/github/v/release/IgorKonovalov/svet)](https://github.com/IgorKonovalov/svet/releases)
 
-![A forest of round voxel tree crowns on red trunks over green rolling hills, seen from the ground under a pale evening sky](docs/images/hero.webp)
-
-<sub>The forest on the hills at 18:10, from under the trees.</sub>
+![The Svet banner: the title "SVET", "a voxel engine in Rust" and "wgpu · ray marching · deterministic edits" over sunlit voxel hills with grass, round tree crowns and a blue sky](docs/images/banner.webp)
 
 Svet streams worlds of small voxels that you can dig, fill and build on. Compute shaders
 ray-march the voxels directly, with no meshes. The name is Slavic: *svet* means "light", and
