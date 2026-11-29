@@ -27,9 +27,23 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 - **The hitch line is read at 720p only.** Phase 7's tester runs were at 1280 x 720, Phase 3's at 2560 x 1440; the line's reading on record is the 720p one, and the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame** (the amendment "6e''s backlog bar"): a line naming the peak's frame and the frames it took to drain would turn the slab's 7 to 9 frames late from arithmetic into a reading. Pick up with the fades' rewrite, the entry below.
 
-### Grass: stronger wind, and less uniform than nature (owner, 2026-11-29)
+### Tall grass, wind and variety: a separate plan; Plan 0081 is parked (owner, 2026-11-29)
 
-Plan 0081's 3f'' window, run 7 (`[2,8]@24`, clumps 4,0.35, patches 48,0.4, wind 3,1): "nice wind, but it must be stronger. also grass is too uniform and same across, its not really how it is in nature". Run 6 (the same without wind) "flickers a bit"; the owner picked `[2,6]@16` (runs 2 and 3). **What it takes:** a stronger default wind, and variety beyond height (colour, density, bare patches, a mix of kinds). **Pick up:** as an architect amendment to Plan 0081 before its Phase 5 window. Held on 2026-11-29 because the owner was low on tokens.
+The owner parked Plan 0081's lane on 2026-11-29: "I think we should park it for now, and come back later as a separate plan". The branch `plan-0081` stays at 8e8198f4 and is not merged. Its readings log `docs/plans/logs/0081.md` holds every reading and verdict; the two 3f'' riser bars at 99 % still fail (97.5 % and 95.9 %).
+
+**What the windows showed:**
+- **Tall blades are cut.** The owner picked `[2,6]@16`. Blades 2 to 6 voxels tall are cut at every edge: flat tops at the next step's floor, crests against the sky, and the side of a dug hole. The cut moves with the view. The layer finds blades only within the cells near a ray's hit, and a tall blade's top often stands outside them. This held with the full foot cap, so the cap is not the cause.
+- **Wind.** "stronger is better" (8,3 over 3,1), "but there is two problems - wobble on the far grass, and wind is even. it should have some kind of noise function and direction".
+- **Variety.** "grass is too uniform and same across, its not really how it is in nature".
+- **Clumps and patches.** `[2,8]` with clumps and patches "flickers a bit".
+
+**What it takes:**
+- A design for tall grass: short blades on Floor with tall ones on Rich, a march over the whole frame, or tall growth as voxels (Plan 0115).
+- A wind field with direction and noise.
+- Variety: colour, density, bare patches, a mix of kinds.
+- A cure for the far wobble.
+
+**Pick up:** a new architect plan, when the owner says. Read Plan 0081's log first.
 
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
