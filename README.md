@@ -2,9 +2,9 @@
 
 A Rust voxel engine for worlds you dig, ray-marched on the GPU.
 
-[![CI](https://github.com/IgorKonovalov/svet/actions/workflows/ci.yml/badge.svg)](https://github.com/IgorKonovalov/svet/actions/workflows/ci.yml)
+[![CI](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml/badge.svg)](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![Release](https://img.shields.io/github/v/release/IgorKonovalov/svet)](https://github.com/IgorKonovalov/svet/releases)
+[![Release](https://img.shields.io/github/v/release/IgorKonovalov/Svet)](https://github.com/IgorKonovalov/Svet/releases)
 
 ![The Svet banner: the title "SVET", "a voxel engine in Rust" and "wgpu · ray marching · deterministic edits" over sunlit voxel hills with grass, round tree crowns and a blue sky](docs/images/banner.webp)
 
@@ -23,7 +23,7 @@ entities.
 ## Quickstart
 
 Download the archive for Linux or Windows from the
-[releases page](https://github.com/IgorKonovalov/svet/releases). Unpack it and run
+[releases page](https://github.com/IgorKonovalov/Svet/releases). Unpack it and run
 `svet-tester`. Its menu opens each scene in a window.
 
 To build from source, install Rust; the repository pins the toolchain. On Linux the build needs
@@ -55,7 +55,7 @@ repository:
 
 ```toml
 [dependencies]
-svet-world = { git = "https://github.com/IgorKonovalov/svet" }
+svet-world = { git = "https://github.com/IgorKonovalov/Svet" }
 ```
 
 The world on its own, with no GPU: a ground, one carve, its result and a ray.
