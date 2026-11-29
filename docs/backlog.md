@@ -27,6 +27,39 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 - **The hitch line is read at 720p only.** Phase 7's tester runs were at 1280 x 720, Phase 3's at 2560 x 1440; the line's reading on record is the 720p one, and the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame** (the amendment "6e''s backlog bar"): a line naming the peak's frame and the frames it took to drain would turn the slab's 7 to 9 frames late from arithmetic into a reading. Pick up with the fades' rewrite, the entry below.
 
+### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
+
+The owner asked for a castle rebuild. The generator is `apps/flythrough/src/castle.rs`: integer parts, 8 palette slots, one blue glass, and it is stamped in a cave hall, so no daylight reaches it.
+
+**The owner's brief:**
+- The church inside is "lighted up with a lot of lights that are coming from the top, with beautiful mosaics and stained glass", in the Gothic manner.
+- "for the rest of castle just use all imagination and inspiration from crusades castle on middle east".
+
+**The orchestrator's recommendations (not rulings):**
+- **The church's structure.** Today it is a single nave, 24 x 16 m, with a vault at 19 m. Recommended:
+  - a three-storey wall (arcade, triforium, clerestory);
+  - side aisles;
+  - a transept with a lantern tower over the crossing;
+  - an apse with an ambulatory;
+  - lierne vaults with bosses, and clustered piers;
+  - flying buttresses and pinnacles.
+- **Light from above.** Clerestory and apse windows become self-lit stained glass (emitters in several hues: medallions, borders, rose tracery). Add a lantern and an oculus as bright openings, and keep only a few candles at floor level.
+- **Mosaics.** A Byzantine gold-ground mosaic in the apse (as in the Church of the Nativity and the Holy Sepulchre), and a Cosmatesque geometric floor.
+- **The fortress.** Inspired by Krak des Chevaliers, Margat, Kerak and Atlit:
+  - concentric walls and a talus glacis;
+  - round towers with machicolations;
+  - a bent entrance ramp;
+  - honey limestone with basalt and ablaq bands, flat roof terraces in place of slate spires;
+  - in the ward: a great hall with a loggia, cisterns, stables, a windmill on the wall, palms and mashrabiya.
+
+**What it takes:**
+- More palette slots (about 20).
+- Emitter materials in colour, checked against the light list's capacity.
+- New parts in `castle.rs`, with its goldens re-blessed.
+- Sunlight through coloured glass would need the castle placed outdoors (`--vox` is ignored outdoors today) and coloured transmission: engine work and an ADR, later.
+
+**Pick up:** an architect plan after the token reset, when the owner says. Start with the clerestory glass, the apse, the mosaic and the floor.
+
 ### Tall grass, wind and variety: a separate plan; Plan 0081 is parked (owner, 2026-11-29)
 
 The owner parked Plan 0081's lane on 2026-11-29: "I think we should park it for now, and come back later as a separate plan". The branch `plan-0081` stays at 8e8198f4 and is not merged. Its readings log `docs/plans/logs/0081.md` holds every reading and verdict; the two 3f'' riser bars at 99 % still fail (97.5 % and 95.9 %).
