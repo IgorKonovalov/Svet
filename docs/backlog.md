@@ -86,6 +86,10 @@ The owner parked Plan 0081's lane on 2026-11-29: "I think we should park it for 
 
 **Pick up:** a new architect plan, when the owner says. Read Plan 0081's log first.
 
+**Seen since (2026-11-29):** iolite's "in action" video draws grass as thick blades of real
+voxels in the world, not drawn detail. They read as grass at their scale and are never cut at an
+edge. That is the "tall growth as voxels" arm above, and the new plan should read it first.
+
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
 From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading.
@@ -1966,7 +1970,19 @@ counter, which can hold it to rule 1. **Weakened 2026-11-20** by the review
 [`reviews/2026-11-20-crystal-islands-look.md`](reviews/2026-11-20-crystal-islands-look.md)
 (trait 10): the Crystal Islands frames show faint bloom at most, with sharp crystal edges at
 2:00 and 3:40, so the look the owner liked does not rest on it; it ranks last of that review's
-engine levers.
+engine levers. **Strengthened 2026-11-29** by iolite's "in action" video
+(`iolite-engine.com`, stills 2026-11-29): its warm look rests visibly on bloom around the sun,
+lit windows and lanterns. The owner asked to take it. Pair it with the self-lit stained glass of
+the castle entry.
+
+### Depth of field and motion blur, as a photo and trailer mode (owner, 2026-11-29)
+
+From iolite's "in action" video, where both carry much of the cinematic feel. ADR-0076 and the
+owner's "stable image first" rule out blur in normal play, so these are **render settings, off in
+every profile**: a photo mode and camera-path renders (trailers, the README's images) turn them
+on. **What it takes:** a depth-of-field pass from the depth target (focus distance and aperture as
+settings) and a motion-blur pass from the motion vectors FSR 2 already reads. **Pick up after**
+bloom, with a camera path that shows them.
 
 ### Lit world-space sprites (cards)
 
@@ -2015,6 +2031,36 @@ fly-through are the testbed's, and an editor app reopens them), and whether it w
 ADR-0072's text formats (recommended: the level file first, so the editor has something to edit).
 Pick up after ADR-0072's spike, or earlier as a placement-only editor over today's entities if
 the owner asks.
+
+**Sharpened 2026-11-29 (owner: "lets add an editor details - this is really needed").** The
+reference is iolite's editor in its "in action" video. It shows a world inspector (a tree of
+chunks and placed prefabs, with visibility toggles), a prefab browser, a palette, brush and
+procedural tool panels, and a camera speed shown on screen, all over the live render.
+
+**What the editor holds:**
+- **Panels.**
+  - A scene tree: placements, entities, lights and the source's settings.
+  - An inspector of the selection's parameters, generated from the type, like the annotation-driven inspector in "Ideas from another voxel engine".
+  - An asset browser with thumbnails: prefabs, `.vox`, `.rig`, materials.
+  - A material palette, and a console that shows the edit result of every operation.
+- **The viewport.**
+  - Gizmos to move, turn and scale, with their limits shown in place.
+  - Snapping to the grid, a surface or a footprint (the placing entry below).
+  - A preview of what an operation clears or adds before it is applied.
+  - The live render with a quality toggle.
+  - A free camera with its speed shown, and a play mode that runs the consumer's logic and returns to edit with the world restored.
+- **Voxel tools.**
+  - Brushes: add, remove and paint, with sphere, box, cylinder and noise shapes.
+  - Symmetry and mirroring; a selection volume; copy and paste as a prefab.
+  - Procedural tools: scatter (the shared scatter of Plan 0116), grow overgrowth (Plan 0113) and erode.
+  - The authoring previews entry (a source's density as slices and a volume) as a panel.
+- **Undo and saving.**
+  - Every tool emits engine operations, so undo rewinds the op log (ADR-0007) and every change reports what it touched.
+  - Saving writes ADR-0072's level text in canonical layout, plus prefabs as `.vox`, never a format of the editor's own.
+- **Headless first.** Every tool is a function that takes operations and returns results, tested without a window; the panels are a view over it.
+
+**Raised 2026-11-29:** the owner called it "really needed". Ask at the next roadmap review whether
+it moves ahead of ADR-0072's spike, as a placement and voxel-tool editor over today's formats.
 
 ### The placing interface, from best practices (part of the editor epic)
 
