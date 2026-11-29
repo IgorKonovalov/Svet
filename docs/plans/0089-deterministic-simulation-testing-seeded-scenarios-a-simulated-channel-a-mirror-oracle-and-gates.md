@@ -581,6 +581,7 @@ Readings log: [logs/0089.md](logs/0089.md).
 - Phase 6: edits are centred in the focus chunk; residency has no hysteresis; each sync also has a 3 ms time budget on a clock stepping 1 ms per chunk uploaded; the streamer's workers pack slot images, the oracle packs inline.
 - Phase 6: a chunk is never split across syncs (the sync uploads the chunk that crosses its budget whole); the budget's path is read as syncs that leave chunks pending.
 - Phase 6: four gate tests (three seeds and the plant); the plant writes a brick after the drain; the column map is compared texel by texel; `svet-dst` is a bare path dev-dependency of `svet-render`.
+- Phase 6: the soak test (30 seeds of 256 steps) is written and `#[ignore = "soak"]`, not run.
 - Phase 6: no finding against the engine.
 
 ### Close triggers
