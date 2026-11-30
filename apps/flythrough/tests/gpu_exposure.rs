@@ -190,6 +190,9 @@ fn the_caves_curve_after_the_lamp_goes_off() {
 }
 
 /// From a pose facing a vein (VEIN_POSE), whose lamp-off meter settles above `max`'s clamp.
+/// Highlight protection (Plan 0097 Phase 3a, `the_highlight_caps_the_eye_at_the_bright_tail`
+/// in `svet-render`) is off here: the vein's glow is the view's bright tail, and the cap holds
+/// the eye under it, outside the stepped model this test reads.
 #[test]
 #[ignore = "soak"]
 fn the_curve_facing_a_vein_follows_the_stepped_model() {
@@ -200,7 +203,10 @@ fn the_curve_facing_a_vein_follows_the_stepped_model() {
     let states = lamp_off_states(
         &level,
         &camera(p, yaw, pitch),
-        Exposure::Auto(AutoExposure::eye()),
+        Exposure::Auto(AutoExposure {
+            highlight_percentile: 0.0,
+            ..AutoExposure::eye()
+        }),
     );
     check_curve("vein", &states);
 }
