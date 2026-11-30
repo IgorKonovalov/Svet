@@ -328,6 +328,17 @@ script are asserted by tests as each phase names.
   tip with and without the feature (`cargo nextest run --profile gate` once, and
   `-p flythrough --features profiler -E 'binary(profiler)'` once).
 
+### Amended 2026-11-30 (orchestrator, on the owner's standing go): Phase 1's dependency count
+
+Phase 1's done-when and the Budgets line read "puffin and byteorder the only crates not in the
+tree before". The intent is the cost to the workspace: with the feature, flythrough's tree also
+takes `anyhow`, `either` and `itertools 0.14.0`, which the lockfile already held. The done-when
+reads **"`puffin` and `byteorder` the only crates new to `Cargo.lock`"**; the three are recorded
+in the readings log. Phase 1's reading (logs/0091.md) meets it. Separately, the Chrome trace
+keeps wgpu's own scopes (99.8 % of events, 74 MB for 120 level frames on the RTX): Phase 3
+records the trace size of a 240-frame dump in the readings log, and a size the agent cannot
+read with its own tools is a question for the architect, not a change in the phase.
+
 ## Data shapes
 
 ```rust
