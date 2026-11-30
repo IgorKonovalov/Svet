@@ -1041,7 +1041,8 @@ fn only_a_split_frame_allocates_the_split_list() {
 // ---- The default look and the opt-in field look (Plan 0054 Phase 4c) ----
 
 /// The fly-through's default look is `face` (ADR-0041): `LookPreset::DEFAULT` is
-/// `LookPreset::FACE` with the far normal at `[2, 6]`, and on lavapipe the level (`--level --seed 1`) at the spawn (looking
+/// `LookPreset::FACE` with the far normal at `[4, 8]` (ADR-0082's band, the default since
+/// Plan 0098 Phase 4), and on lavapipe the level (`--level --seed 1`) at the spawn (looking
 /// +x), `VEIN_POSE` and `PATCH_POSE` (384 x 216, the hit-mask view) reads in the default look
 /// over a mirror with no band slot (the fly-through's default mirror) the same hit position
 /// (bits) and hit record at every pixel as over a mirror with the field's band slots.
@@ -1051,7 +1052,7 @@ fn the_default_look_reads_the_same_hit_records_with_and_without_band_slots() {
     assert_eq!(
         flythrough::LookPreset::DEFAULT,
         flythrough::LookPreset {
-            far_normal: [2.0, 6.0],
+            far_normal: [4.0, 8.0],
             ..flythrough::LookPreset::FACE
         },
         "the default look is face with the far normal"
