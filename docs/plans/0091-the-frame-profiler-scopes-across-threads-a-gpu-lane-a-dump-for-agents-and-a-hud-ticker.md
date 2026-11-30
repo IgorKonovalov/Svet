@@ -339,6 +339,14 @@ keeps wgpu's own scopes (99.8 % of events, 74 MB for 120 level frames on the RTX
 records the trace size of a 240-frame dump in the readings log, and a size the agent cannot
 read with its own tools is a question for the architect, not a change in the phase.
 
+### Amended 2026-12-01 (orchestrator, on the owner's standing go): Phase 3's spike fixture
+
+Phase 3's fixed frame set put one 20 ms `sync` spike in 100 frames and expected p99 20 ms. The
+fly-through's one rank statistic (`report::nearest_rank`) puts that frame at rank 100, so p99
+reads 1.0 ms; that is correct, not a fault. The fixture takes **two** spike frames (frames 50
+and 51), so p99 reads 20 ms and `max` 20 ms; the percentile definition stays the one the
+fly-through already uses. The fix lands as its own commit before Phase 4.
+
 ## Data shapes
 
 ```rust
