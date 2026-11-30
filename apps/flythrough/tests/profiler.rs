@@ -214,13 +214,18 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
 }
 
 /// A fixed frame set: 100 frames on `main`, each a `frame` holding `encode` (2.0 ms) then
-/// `sync` (`sync_ms`, or `spike_ms` on frame 50).
+/// `sync` (`sync_ms`, or `spike_ms` on frames 50 and 51).
 fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
     const MS: f64 = 1e6;
     let mut t = 0i64;
     let frames = (0..100u64)
         .map(|k| {
-            let sync = (if k == 50 { spike_ms } else { sync_ms } * MS) as i64;
+            let ms = if (50..=51).contains(&k) {
+                spike_ms
+            } else {
+                sync_ms
+            };
+            let sync = (ms * MS) as i64;
             let encode = (2.0 * MS) as i64;
             let start = t;
             let scopes = vec![
@@ -280,9 +285,9 @@ fn hot_rows(tree: &str) -> Vec<(f64, f64, f64, f64, String)> {
 }
 
 /// The fixed frame set's `tree.txt` and `run.json` read one aggregate: the first hot row is
-/// `encode` at self p50 2.0 ms, and `sync`'s per-frame self is 1.0 ms at p50 with the 20 ms
-/// spike as its one frame over. Nearest rank over 100 frames puts that one frame at rank 100:
-/// p99 (rank 99) reads 1.0, the longest call 20.0. `scopes_top` holds the same two rows.
+/// `encode` at self p50 2.0 ms, and `sync`'s per-frame self is 1.0 ms at p50 and 20 ms at p99
+/// and max: nearest rank (`report::nearest_rank`) over 100 frames puts the two 20 ms frames at
+/// ranks 99 and 100. `scopes_top` holds the same two rows.
 #[test]
 fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
     let dump = fixed(1.0, 20.0);
@@ -296,7 +301,7 @@ fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
     );
     assert_eq!(
         hot[1],
-        (119.0, 1.0, 1.0, 1.0, "[main] frame / sync".to_owned())
+        (138.0, 1.0, 20.0, 1.0, "[main] frame / sync".to_owned())
     );
     let sync_row = tree
         .lines()
@@ -309,7 +314,7 @@ fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
         .collect();
     assert_eq!(
         cols,
-        [100.0, 119.0, 119.0, 20.0, 1.0, 1.0],
+        [100.0, 138.0, 138.0, 20.0, 1.0, 20.0],
         "calls, total, self, max, p50, p99"
     );
     assert_eq!(
@@ -342,12 +347,12 @@ fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
     );
     assert_eq!(
         row(1),
-        ("frame / sync".into(), "main".into(), 1.0, 1.0, 1.0)
+        ("frame / sync".into(), "main".into(), 1.0, 20.0, 1.0)
     );
     assert_eq!(row(2), ("frame".into(), "main".into(), 0.0, 0.0, 1.0));
 }
 
-/// The halved copy (`sync` 0.5 ms, its spike 10 ms) is the `--against` fixture.
+/// The halved copy (`sync` 0.5 ms, its two spikes 10 ms) is the `--against` fixture.
 #[test]
 fn the_halved_fixture_is_the_tree_of_the_halved_frame_set() {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-tree-halved");

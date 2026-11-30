@@ -1,6 +1,6 @@
 // Tests for scripts/profile-top.mjs on the fixture dumps under scripts/fixtures/profile-top/
 // (the fly-through's profiler test writes both trees byte for byte: 100 frames, `encode`
-// 2.0 ms a frame, `sync` 1.0 ms with a 20 ms frame; `halved` has `sync` at half).
+// 2.0 ms a frame, `sync` 1.0 ms with two 20 ms frames; `halved` has `sync` at half).
 // Run: node --test scripts/profile-top.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,9 +21,9 @@ test("the_tree_parses_into_paths_with_their_columns", () => {
   assert.deepEqual(
     tree.rows.map((r) => [r.thread, r.path, r.calls, r.totalMs, r.selfMs, r.maxMs, r.p50, r.p99]),
     [
-      ["main", "frame", 100, 319, 0, 22, 0, 0],
+      ["main", "frame", 100, 338, 0, 22, 0, 0],
       ["main", "frame / encode", 100, 200, 200, 2, 2, 2],
-      ["main", "frame / sync", 100, 119, 119, 20, 1, 1],
+      ["main", "frame / sync", 100, 138, 138, 20, 1, 20],
     ],
   );
 });
@@ -33,7 +33,7 @@ test("the_hot_list_puts_encode_first_at_self_p50_2_and_sync_second", () => {
   assert.equal(out[0], `profile-top: ${BASE}, 100 frames`);
   assert.deepEqual(out.slice(2, 4), [
     "     200.000      2.000      2.000         1.00  [main] frame / encode",
-    "     119.000      1.000      1.000         1.00  [main] frame / sync",
+    "     138.000      1.000     20.000         1.00  [main] frame / sync",
   ]);
   assert.deepEqual(run(BASE, "--top", "1").slice(2), [
     "     200.000      2.000      2.000         1.00  [main] frame / encode",

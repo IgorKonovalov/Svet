@@ -454,7 +454,7 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 |---|---|---|---|
 | 1: the walking skeleton | dev | done; deviations in Notes | 7dbbfc1c |
 | 2: scopes across the threads | dev | done; deviations in Notes | 2eb3cc7b |
-| 3: tree, `scopes_top`, script | dev | done; a done-when not met as written, in Notes | committed with this row |
+| 3: tree, `scopes_top`, script | dev | done; done-when met after the 2026-12-01 amendment; deviations in Notes | 79e3d9a7; amendment's fixture in the next commit |
 | 4: the GPU lane | dev | not started | |
 | 5: budget scopes | dev | not started | |
 | 6: allocation counting | dev | not started | |
@@ -501,10 +501,10 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   step's last lap, built into a copy of the binary and not committed. The readings are loaded
   (1-minute load 7.1 and 7.7), not quiet.
 - Phase 2: no gpu tier run (no `gpu_*` binary named or touched).
-- Phase 3, done-when not met as written: the fixed set's `sync` p99 reads 1.0 ms, not 20 ms.
-  Over 100 frames nearest rank (the fly-through's one rank statistic, `report::nearest_rank`)
-  puts the one 20 ms frame at rank 100; p99 is rank 99. The tests assert p99 1.0 and the
-  20 ms as `sync`'s max (one call) column; the 20 ms frame is in p99 from 2 such frames in 100.
+- Phase 3: at 79e3d9a7 the fixed set's one 20 ms `sync` frame read p99 1.0 ms (nearest rank
+  puts it at rank 100). After the 2026-12-01 amendment the set has two 20 ms frames (50, 51) and
+  the test asserts `sync` p99 20.0 and max 20.0; the done-when is met. The two fixture trees and
+  `profile-top.test.mjs` follow.
 - Phase 3: changed outside Files touched: `run/tour.rs` (the report's `scopes_top` from
   `profiler::scopes_top()`), `tests/path.rs` (two `RunReport` literals gain the field),
   `scripts/fixtures/README.md` (the `profile-top/` section). `RunReport` gains a field in
