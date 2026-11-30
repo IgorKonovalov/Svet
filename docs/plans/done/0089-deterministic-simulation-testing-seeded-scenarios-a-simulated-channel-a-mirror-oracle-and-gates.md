@@ -586,7 +586,7 @@ Readings log: [logs/0089.md](../logs/0089.md).
 - Phase 7 (this row's commit): `SpillIo`/`StdIo` plus public `write_durable` and `tmp_path` in `svet-world`; the temporary file is now `<path>.tmp` (was the extension swapped to `.tmp`), and the directory is synced after the rename where it opens. The save's write is `flythrough::write_log_file`, its test is in `apps/flythrough/tests/replay.rs`.
 - Phase 7: the streamer keeps no index of spill files across processes, so after the crash the new streamer runs over the disk (and spills there) while the durable files are decoded directly, each against the chunk its name gives.
 - Phase 7: faults at 5 % (writes, renames, reads) give few spill writes per 128-step seed (3 to 13); that every fault kind fires is asserted in the 200-seed soak, not in the four gate seeds.
-- Fix pass (review at 83066e10; this note's commit): `scripts/test-changed.test.mjs`'s sim-change case expects `flythrough, svet-app, svet-dst, svet-render, svet-sim, svet-tester` (svet-dst depends on svet-sim, svet-render dev-depends on svet-dst); `svet-dst` joins `[workspace.dependencies]` and `svet-render` takes it with `workspace = true`.
+- Fix pass (review at 83066e10; ad4a8277): `scripts/test-changed.test.mjs`'s sim-change case expects `flythrough, svet-app, svet-dst, svet-render, svet-sim, svet-tester` (svet-dst depends on svet-sim, svet-render dev-depends on svet-dst); `svet-dst` joins `[workspace.dependencies]` and `svet-render` takes it with `workspace = true`.
 
 ### Close triggers
 
@@ -644,3 +644,6 @@ build changed.
   fates) on the first CI run after the merge's push. `CLAUDE.md`'s tree gains `svet-dst` and
   `check-determinism.mjs` (it lives in the local `.claude/` repository; the orchestrator applies
   the lines). The Followups above are in `docs/backlog.md`, "Plan 0089's followups".
+- **Fix pass:** `ad4a8277` updates `scripts/test-changed.test.mjs`'s sim-change case to the
+  workspace with `svet-dst` (51 of 51 script bite tests pass) and moves `svet-dst` into
+  `[workspace.dependencies]` (the nit above); the close is reapplied on top of it.
