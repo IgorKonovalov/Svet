@@ -80,6 +80,7 @@ impl Run {
             over_33ms: 0,
             over_100ms: 0,
             peak_rss_bytes: peak_rss_bytes(),
+            scopes_top: crate::profiler::scopes_top(),
             streaming: None,
             load_ms: None,
             load_stages: Vec::new(),

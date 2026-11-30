@@ -119,6 +119,9 @@ pub struct RunReport {
     pub over_33ms: u32,
     pub over_100ms: u32,
     pub peak_rss_bytes: Option<u64>,
+    /// The frame profiler's top scopes by self p50; `None` without a collector (feature
+    /// `profiler` and `--profiler-dump`).
+    pub scopes_top: Option<Vec<crate::profiler::report::ScopeTop>>,
     /// The mirror sync's stages over the measured frames that ran one; `None` without
     /// streaming.
     pub streaming: Option<SyncPercentiles>,
@@ -507,6 +510,8 @@ impl RunReport {
             }
             None => o.push_str("null"),
         }
+        field(&mut o, "scopes_top");
+        crate::profiler::report::write_json(&mut o, self.scopes_top.as_deref());
         field(&mut o, "streaming");
         match &self.streaming {
             None => o.push_str("null"),
@@ -932,6 +937,7 @@ mod tests {
             over_33ms: 0,
             over_100ms: 0,
             peak_rss_bytes: Some(123_456_789),
+            scopes_top: None,
             streaming: None,
             load_ms: None,
             load_stages: Vec::new(),
@@ -1077,6 +1083,7 @@ mod tests {
         };
         let v = parse(&r.to_json()).expect("parses");
         assert_eq!(v.get("peak_rss_bytes"), Some(&Value::Null));
+        assert_eq!(v.get("scopes_top"), Some(&Value::Null));
         assert_eq!(v.get("adapter"), Some(&Value::Null));
         assert_eq!(v.get("surface"), Some(&Value::Null));
         let headless = RunReport {

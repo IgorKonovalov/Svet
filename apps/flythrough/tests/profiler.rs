@@ -1,8 +1,12 @@
 //! The frame profiler's exporter on frames puffin recorded (feature `profiler`): a loop of
 //! scopes shaped like the fly-through's frame (`frame`, with `encode` inside), collected by
-//! `flythrough::profiler::Collector`, written as `trace.json` and read back. CPU only.
+//! `flythrough::profiler::Collector`, written as `trace.json` and read back; and a frame set
+//! built by hand, written as `tree.txt` and `run.json`'s `scopes_top`. CPU only.
 
-use flythrough::profiler::{Collector, Dump};
+use flythrough::profiler::report::scopes_top;
+use flythrough::profiler::tree::Aggregate;
+use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord};
+use flythrough::report::RunReport;
 use flythrough::report::json::{self, Value};
 use std::hint::black_box;
 
@@ -207,4 +211,198 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
         }
     }
     assert_eq!(under, 4);
+}
+
+/// A fixed frame set: 100 frames on `main`, each a `frame` holding `encode` (2.0 ms) then
+/// `sync` (`sync_ms`, or `spike_ms` on frame 50).
+fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
+    const MS: f64 = 1e6;
+    let mut t = 0i64;
+    let frames = (0..100u64)
+        .map(|k| {
+            let sync = (if k == 50 { spike_ms } else { sync_ms } * MS) as i64;
+            let encode = (2.0 * MS) as i64;
+            let start = t;
+            let scopes = vec![
+                scope("frame", start, start + encode + sync, 0),
+                scope("encode", start, start + encode, 1),
+                scope("sync", start + encode, start + encode + sync, 1),
+            ];
+            t += encode + sync;
+            FrameRecord {
+                index: k,
+                start_ns: start,
+                end_ns: t,
+                scopes,
+            }
+        })
+        .collect();
+    Dump {
+        frames,
+        threads: vec!["main".to_owned()],
+    }
+}
+
+fn scope(name: &str, start_ns: i64, end_ns: i64, depth: u32) -> ScopeRecord {
+    ScopeRecord {
+        tid: 0,
+        name: name.to_owned(),
+        cat: Category::App,
+        start_ns,
+        end_ns,
+        depth,
+    }
+}
+
+/// The fixture dumps `scripts/profile-top.test.mjs` reads: the tree this test writes, byte for
+/// byte.
+fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/fixtures/profile-top")
+        .join(name)
+        .join("tree.txt")
+}
+
+/// The hot list's rows of a `tree.txt`: `(self_ms, p50, p99, calls/frame, "[thread] path")`.
+fn hot_rows(tree: &str) -> Vec<(f64, f64, f64, f64, String)> {
+    let mut lines = tree.lines().skip_while(|l| !l.starts_with("hot list:"));
+    lines.next();
+    lines.next(); // the column header
+    lines
+        .map(|l| {
+            let mut f = l.split_whitespace();
+            let mut n = || f.next().unwrap().parse::<f64>().unwrap();
+            let row = (n(), n(), n(), n());
+            let rest = l.split_once("  [").map(|(_, r)| format!("[{r}")).unwrap();
+            (row.0, row.1, row.2, row.3, rest)
+        })
+        .collect()
+}
+
+/// The fixed frame set's `tree.txt` and `run.json` read one aggregate: the first hot row is
+/// `encode` at self p50 2.0 ms, and `sync`'s per-frame self is 1.0 ms at p50 with the 20 ms
+/// spike as its one frame over. Nearest rank over 100 frames puts that one frame at rank 100:
+/// p99 (rank 99) reads 1.0, the longest call 20.0. `scopes_top` holds the same two rows.
+#[test]
+fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
+    let dump = fixed(1.0, 20.0);
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-tree");
+    dump.write(&dir).unwrap();
+    let tree = std::fs::read_to_string(dir.join("tree.txt")).unwrap();
+    let hot = hot_rows(&tree);
+    assert_eq!(
+        hot[0],
+        (200.0, 2.0, 2.0, 1.0, "[main] frame / encode".to_owned())
+    );
+    assert_eq!(
+        hot[1],
+        (119.0, 1.0, 1.0, 1.0, "[main] frame / sync".to_owned())
+    );
+    let sync_row = tree
+        .lines()
+        .find(|l| l.ends_with("    sync") && !l.contains('['))
+        .unwrap();
+    let cols: Vec<f64> = sync_row
+        .split_whitespace()
+        .take(6)
+        .map(|c| c.parse().unwrap())
+        .collect();
+    assert_eq!(
+        cols,
+        [100.0, 119.0, 119.0, 20.0, 1.0, 1.0],
+        "calls, total, self, max, p50, p99"
+    );
+    assert_eq!(
+        tree,
+        std::fs::read_to_string(fixture("base")).unwrap(),
+        "scripts/fixtures/profile-top/base/tree.txt is this tree"
+    );
+
+    let agg = Aggregate::of(&dump.engine_view());
+    let r = RunReport {
+        scopes_top: Some(scopes_top(&agg)),
+        ..report()
+    };
+    let v = json::parse(&r.to_json()).unwrap();
+    let top = v.get("scopes_top").and_then(Value::as_array).unwrap();
+    let row = |i: usize| {
+        let t = &top[i];
+        (
+            text(t, "name").to_owned(),
+            text(t, "thread").to_owned(),
+            num(t, "self_p50_ms"),
+            num(t, "self_p99_ms"),
+            num(t, "calls_per_frame"),
+        )
+    };
+    assert_eq!(top.len(), 3, "the fixed set's three paths");
+    assert_eq!(
+        row(0),
+        ("frame / encode".into(), "main".into(), 2.0, 2.0, 1.0)
+    );
+    assert_eq!(
+        row(1),
+        ("frame / sync".into(), "main".into(), 1.0, 1.0, 1.0)
+    );
+    assert_eq!(row(2), ("frame".into(), "main".into(), 0.0, 0.0, 1.0));
+}
+
+/// The halved copy (`sync` 0.5 ms, its spike 10 ms) is the `--against` fixture.
+#[test]
+fn the_halved_fixture_is_the_tree_of_the_halved_frame_set() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-tree-halved");
+    fixed(0.5, 10.0).write(&dir).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("tree.txt")).unwrap(),
+        std::fs::read_to_string(fixture("halved")).unwrap(),
+        "scripts/fixtures/profile-top/halved/tree.txt is this tree"
+    );
+}
+
+/// Without a session (no `--profiler-dump`) there is nothing to rank: `scopes_top` is `None`
+/// and `run.json` writes `null`.
+#[test]
+fn scopes_top_is_null_without_a_session() {
+    let top = flythrough::profiler::scopes_top();
+    assert_eq!(top, None);
+    let r = RunReport {
+        scopes_top: top,
+        ..report()
+    };
+    let v = json::parse(&r.to_json()).unwrap();
+    assert_eq!(v.get("scopes_top"), Some(&Value::Null));
+}
+
+/// A report with every other field empty.
+fn report() -> RunReport {
+    RunReport {
+        version: "0.0.0",
+        commit: "abc",
+        scene: "cave",
+        path: "cave",
+        mode: "bench",
+        output: [1280, 720],
+        internal: [853, 480],
+        internal_scale: "1.5",
+        upscaler: "fsr2",
+        lamp: false,
+        adapter: None,
+        surface: None,
+        path_s: 10.0,
+        frames: 0,
+        warmup_frames: 0,
+        warmup_s: 0.0,
+        wall_ms: None,
+        cpu_ms: None,
+        gpu_ms: None,
+        over_33ms: 0,
+        over_100ms: 0,
+        peak_rss_bytes: None,
+        scopes_top: None,
+        streaming: None,
+        load_ms: None,
+        load_stages: Vec::new(),
+        queue: None,
+        ended: "completed",
+    }
 }

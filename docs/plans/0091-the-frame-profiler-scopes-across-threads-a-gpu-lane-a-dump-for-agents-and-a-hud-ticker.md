@@ -445,8 +445,8 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the walking skeleton | dev | done; deviations in Notes | 7dbbfc1c |
-| 2: scopes across the threads | dev | done; deviations in Notes | committed with this row |
-| 3: tree, `scopes_top`, script | dev | not started | |
+| 2: scopes across the threads | dev | done; deviations in Notes | 2eb3cc7b |
+| 3: tree, `scopes_top`, script | dev | done; a done-when not met as written, in Notes | committed with this row |
 | 4: the GPU lane | dev | not started | |
 | 5: budget scopes | dev | not started | |
 | 6: allocation counting | dev | not started | |
@@ -493,6 +493,22 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   step's last lap, built into a copy of the binary and not committed. The readings are loaded
   (1-minute load 7.1 and 7.7), not quiet.
 - Phase 2: no gpu tier run (no `gpu_*` binary named or touched).
+- Phase 3, done-when not met as written: the fixed set's `sync` p99 reads 1.0 ms, not 20 ms.
+  Over 100 frames nearest rank (the fly-through's one rank statistic, `report::nearest_rank`)
+  puts the one 20 ms frame at rank 100; p99 is rank 99. The tests assert p99 1.0 and the
+  20 ms as `sync`'s max (one call) column; the 20 ms frame is in p99 from 2 such frames in 100.
+- Phase 3: changed outside Files touched: `run/tour.rs` (the report's `scopes_top` from
+  `profiler::scopes_top()`), `tests/path.rs` (two `RunReport` literals gain the field),
+  `scripts/fixtures/README.md` (the `profile-top/` section). `RunReport` gains a field in
+  `report.rs` beside the writer's call. `CLAUDE.md`'s scripts roster is not in this repository's
+  tree: its line goes to the orchestrator.
+- Phase 3: `scopes_top`'s `name` and the hot list's rows are the scope's path (`frame / sync /
+  alloc`), the hot list's prefixed `[thread]`; `tree.txt`'s siblings sort by self total.
+- Phase 3: the session's collector is a process global, so the report's writer takes the frames
+  (`profiler::scopes_top`) and the dump at exit writes those same frames; frames after the
+  report's write are not in the dump.
+- Phase 3: `profile-top.mjs` reads `tree.txt`, never `trace.json`; `--against DIR2` prints
+  DIR2's self p50 less DIR's.
 
 ### Close triggers
 

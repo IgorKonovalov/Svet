@@ -2,12 +2,16 @@
 //! `profiling` facade's scopes, which compile to nothing unless the `profiler` feature turns
 //! puffin on as the collector. Under the feature a [`Collector`] keeps the last [`RING`] frames
 //! puffin closed, as [`FrameRecord`]s, and `--profiler-dump DIR` writes them at exit as a
-//! Chrome trace ([`chrome`], `DIR/trace.json`, which Perfetto opens).
+//! Chrome trace ([`chrome`], `DIR/trace.json`, which Perfetto opens) and as the engine view's
+//! text tree ([`tree`], `DIR/tree.txt`); `run.json`'s `scopes_top` ([`report`]) reads the same
+//! frames.
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
 
 pub mod chrome;
+pub mod report;
+pub mod tree;
 
 use std::path::{Path, PathBuf};
 
@@ -136,11 +140,14 @@ impl Dump {
         }
     }
 
-    /// Writes `dir/trace.json` (creating `dir`) and gives the file's path.
+    /// Writes `dir/trace.json` (every scope) and `dir/tree.txt` (the engine view's
+    /// [`tree::Aggregate`]), creating `dir`, and gives the trace's path.
     pub fn write(&self, dir: &Path) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
         let path = dir.join("trace.json");
         std::fs::write(&path, chrome::trace(self, std::process::id()))?;
+        let tree = tree::Aggregate::of(&self.engine_view());
+        std::fs::write(dir.join("tree.txt"), tree.text())?;
         Ok(path)
     }
 }
@@ -161,7 +168,7 @@ pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing>
     crate::cli::table::Flag::value(
         &["--profiler-dump"],
         "DIR",
-        "write the frame profiler's last frames to DIR/trace.json at exit (feature `profiler`)",
+        "write the frame profiler's last frames to DIR/trace.json and DIR/tree.txt at exit (feature `profiler`)",
         |p: &mut crate::cli::flags::Parsing, v| {
             if !BUILT {
                 return Err(NOT_BUILT.to_owned());
@@ -303,11 +310,49 @@ mod collect {
     }
 }
 
+/// The session's collector and where it writes, once `--profiler-dump` asked for a dump: one a
+/// process, reachable from the report's writer, which takes the frames first.
+#[cfg(feature = "profiler")]
+struct Active {
+    collector: Collector,
+    dir: PathBuf,
+    /// The frames taken for `run.json`'s `scopes_top`; the dump at exit writes these, so the
+    /// trace, the tree and the report read the same frames.
+    taken: Option<Dump>,
+}
+
+#[cfg(feature = "profiler")]
+static ACTIVE: std::sync::Mutex<Option<Active>> = std::sync::Mutex::new(None);
+
+#[cfg(feature = "profiler")]
+fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
+    ACTIVE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `run.json`'s `scopes_top`: the session's frames (taken now, and kept for the dump at exit)
+/// ranked by [`report::scopes_top`]; `None` without a collecting session.
+pub fn scopes_top() -> Option<Vec<report::ScopeTop>> {
+    #[cfg(feature = "profiler")]
+    {
+        let mut guard = active();
+        let a = guard.as_mut()?;
+        let dump = a.taken.get_or_insert_with(|| a.collector.dump());
+        Some(report::scopes_top(&tree::Aggregate::of(
+            &dump.engine_view(),
+        )))
+    }
+    #[cfg(not(feature = "profiler"))]
+    {
+        None
+    }
+}
+
 /// The session's profiler: a collector when the build has one and `--profiler-dump` asked for a
 /// dump, which [`Session::finish`] writes. A no-op otherwise.
 pub struct Session {
-    #[cfg(feature = "profiler")]
-    collector: Option<(Collector, PathBuf)>,
+    _private: (),
 }
 
 impl Session {
@@ -315,32 +360,32 @@ impl Session {
     /// feature, so here `dump` is `None` in such a build).
     pub fn start(dump: Option<&Path>) -> Self {
         #[cfg(feature = "profiler")]
-        {
-            Self {
-                collector: dump.map(|d| (Collector::start(), d.to_path_buf())),
-            }
+        if let Some(d) = dump {
+            *active() = Some(Active {
+                collector: Collector::start(),
+                dir: d.to_path_buf(),
+                taken: None,
+            });
         }
         #[cfg(not(feature = "profiler"))]
-        {
-            let _ = dump;
-            Self {}
-        }
+        let _ = dump;
+        Self { _private: () }
     }
 
-    /// Writes the dump, when one was asked for, and prints where; a failed write is printed,
-    /// not fatal.
+    /// Writes the dump, when one was asked for (the frames `run.json` read, when it read
+    /// them), and prints where; a failed write is printed, not fatal.
     pub fn finish(self) {
         #[cfg(feature = "profiler")]
-        if let Some((collector, dir)) = self.collector {
-            let dump = collector.dump();
-            match dump.write(&dir) {
+        if let Some(a) = active().take() {
+            let dump = a.taken.unwrap_or_else(|| a.collector.dump());
+            match dump.write(&a.dir) {
                 Ok(path) => println!(
-                    "profiler: {} frames, {} threads -> {}",
+                    "profiler: {} frames, {} threads -> {} and tree.txt",
                     dump.frames.len(),
                     dump.threads.len(),
                     path.display()
                 ),
-                Err(e) => eprintln!("profiler: writing {}: {e}", dir.display()),
+                Err(e) => eprintln!("profiler: writing {}: {e}", a.dir.display()),
             }
         }
     }
