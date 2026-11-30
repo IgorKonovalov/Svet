@@ -184,7 +184,7 @@ impl Run {
                     ops.push(Some(event));
                     continue;
                 }
-                Event::Desync { .. } => continue,
+                Event::Desync { .. } | Event::Lost { .. } => continue,
             };
             for line in String::from_utf8_lossy(&bytes).lines() {
                 let DigEvent::Op { index, verb } = DigEvent::decode(line) else {
@@ -336,7 +336,7 @@ impl Run {
             prefabs: net.server.prefabs().subset(net.server.ops().prefab_ids()),
         };
         println!("world hash 0x{:016x}", self.world.voxel_hash());
-        let written = std::fs::File::create(path).and_then(|mut f| file.write_to(&mut f));
+        let written = crate::write_log_file(path, &file);
         match written {
             Ok(()) => println!(
                 "saved {} inputs, {} ops to {}",

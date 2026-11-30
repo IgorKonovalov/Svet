@@ -40,7 +40,7 @@ use crate::chunk::Chunk;
 use crate::coords::{ChunkCoord, VoxelCoord};
 #[cfg(doc)]
 use crate::mips::ChunkMips;
-use crate::persist::{PersistConfig, Persisted, SpillError};
+use crate::persist::{PersistConfig, Persisted, SpillError, SpillIo, StdIo};
 use crate::source::WorldSource;
 use crate::store::{World, read};
 use residency::{Job, Key, Refocus, ResidencyPlan};
@@ -202,6 +202,7 @@ impl Streamer {
             persisted: Mutex::new(Persisted::default()),
             spill_dir: cfg.persist.spill_dir.clone(),
             world_key: cfg.persist.world_key,
+            io: RwLock::new(Arc::new(StdIo)),
             prep: RwLock::new(None),
         });
         let (tx, results) = mpsc::channel();
@@ -210,6 +211,11 @@ impl Streamer {
                 let shared = shared.clone();
                 let source = source.clone();
                 let tx = tx.clone();
+                // A worker turns one coordinate into one chunk, a pure function of the source;
+                // which poll applies a result follows the finishing order, the settled
+                // residency does not.
+                // determinism: results independent of thread order, asserted by
+                // tests/stream.rs::residency_hash_does_not_depend_on_worker_count
                 std::thread::spawn(move || worker(&shared, &*source, &tx))
             })
             .collect();
@@ -238,6 +244,17 @@ impl Streamer {
             .prep
             .write()
             .unwrap_or_else(PoisonError::into_inner) = prep;
+    }
+
+    /// Sets the file operations the spill writes, reads and removes its files through from
+    /// now on; [`StdIo`] until set. A file written through the earlier one is read through
+    /// this one.
+    pub fn set_spill_io(&mut self, io: Arc<dyn SpillIo>) {
+        *self
+            .shared
+            .io
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = io;
     }
 
     /// Changes the full and LOD radii, keeping the hysteresis. The queue is rebuilt for the

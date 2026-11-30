@@ -40,6 +40,9 @@
 //! assert_eq!((hit.entity, hit.voxel, hit.face), (id, [0, 4, 4], Some(Face::NegX)));
 //! assert_eq!(hit.t, 9 * 256 + 128);
 //! ```
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 mod clip;
 mod model;

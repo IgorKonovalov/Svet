@@ -1,25 +1,25 @@
 # 0089: Deterministic simulation testing: a seeded scenario harness with invariants and a shrinker, a simulated channel, a mirror oracle, a simulated disk, and determinism gates
 
-> **Status:** approved (the owner's go, 2026-11-17; drafted the same day from the owner's "yes
+> **Status:** done (2026-11-30, v0.85.0, closed by a fresh architect review: every phase's done-when met or its drift disclosed, no finding against the engine, the gate green at `83066e10`; ADR-0073 accepted with an Outcome; see "Closed 2026-11-30"). Was: in-progress (Phases 1 to 7 done, 2026-11-29; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
 > draft it" on the architect's proposal after the "Deterministic Simulation Testing" article).
 > Owner answers 2026-11-17: question 1 (b), **all phases after Plan 0087 (the rename) merges**;
 > questions 2 to 6 the recommended option each (the dev-only crate, the hand-rolled `ddmin`, the
 > `Lost` rule in Phase 5, Phase 7 kept, local fixes else a backlog entry with the seed)
 > **Created:** 2026-11-17
-> **Milestone:** cross-cutting in [`docs/roadmap.md`](../roadmap.md): M5's simulation split
+> **Milestone:** cross-cutting in [`docs/roadmap.md`](../../roadmap.md): M5's simulation split
 > (the seams it uses), the road to M9 (the simulated channel precedes the transport), and the
 > test tiers of Plans 0043 and 0066
-> **Related ADRs:** [ADR-0073](../adrs/0073-deterministic-simulation-testing-is-an-in-tree-seeded-harness-at-the-seams-the-engine-has.md)
+> **Related ADRs:** [ADR-0073](../../adrs/0073-deterministic-simulation-testing-is-an-in-tree-seeded-harness-at-the-seams-the-engine-has.md)
 > (proposed: in-tree, message-level channel, a delta-debugging shrinker, no framework);
-> builds on [ADR-0007](../adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md)
+> builds on [ADR-0007](../../adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md)
 > (the op log, the channel, the owned client's check),
-> [ADR-0010](../adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md),
-> [ADR-0003](../adrs/0003-sphere-residency-with-lod-ring-and-edit-persistence.md) (the spill) and
-> [ADR-0008](../adrs/0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md) (the support query).
-> **Sources:** [Deterministic simulation testing: external sources](../references/deterministic-simulation-testing.md).
+> [ADR-0010](../../adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md),
+> [ADR-0003](../../adrs/0003-sphere-residency-with-lod-ring-and-edit-persistence.md) (the spill) and
+> [ADR-0008](../../adrs/0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md) (the support query).
+> **Sources:** [Deterministic simulation testing: external sources](../../references/deterministic-simulation-testing.md).
 > **Starts after:** see "Where it sits" below; the recommendation is Phases 1 to 3 now as a
 > side lane (they add a crate and touch no engine source), Phases 4 to 7 after
-> [Plan 0087](done/0087-the-rename-to-svet-crates-env-vars-wit-package-archives-docs-and-the-repository.md)
+> [Plan 0087](0087-the-rename-to-svet-crates-env-vars-wit-package-archives-docs-and-the-repository.md)
 > (the rename) merges, since they edit four engine crates. The owner chose the whole plan after
 > 0087 (question 1 (b)). Crate paths below carry the prefix of the day they were written;
 > Plan 0087's Phase 4 substitutes the new one in every active plan, this one included, so the
@@ -530,19 +530,63 @@ the recommended option.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | not started | |
-| 2: the shrinker and the report | dev | not started | |
-| 3: the server, three clients and a walker | dev | not started | |
-| 4: fitness functions | dev | not started | |
-| 5: the simulated channel and the client's rule | dev | not started | |
-| 6: the mirror oracle | dev | not started | |
-| 7: the simulated disk | dev | not started | |
+| 1: the walking skeleton | dev | done | 09aaa22b |
+| 2: the shrinker and the report | dev | done | 529ddb9e |
+| 3: the server, three clients and a walker | dev | done | 18997259 |
+| 4: fitness functions | dev | done | 579dfa1c |
+| 5: the simulated channel and the client's rule | dev | done | db3a0771 |
+| 6: the mirror oracle | dev | done | 0aabead8 |
+| 7: the simulated disk | dev | done | committed with this row |
+
+Readings log: [logs/0089.md](../logs/0089.md).
 
 ### Notes
 
-_(Deviations from the plan, with the commit, stated without justification. Done-whens not
-satisfiable as stated, and what was done instead. Findings against the engine, each with its
-seed. Followups noticed and not acted on. One line each. Empty is fine.)_
+- Phase 1 (this row's commit): invariant 2 diffs a whole-world snapshot after every op instead of comparing per-chunk hashes; the tree has no per-chunk `World::write_hash` (drift table in the readings log).
+- Phase 1: drops and removals are checked by net count per solid material plus `moved` / `removed` against the named bricks before; a drop's rigid move of an indestructible voxel is checked as conserved, not unchanged.
+- Phase 1: stamps reaching missing chunks keep a pending placement (ADR-0066) and are not refused; `OutOfRange` comes from one edit in 32 drawn as a 1 200-voxel box; `PackedClass::Wide` cannot occur under `test_table`.
+- Phase 1: a collapse step follows every carve and any other edit or stamp with even odds; a region a resolving op left in place is fed back as a candidate (`before == after`) for the next round; the sixth round removes what is left.
+- Phase 1: root `Cargo.toml` gains `[profile.dev.package.svet-dst] opt-level = 2` beside the default-member entry.
+- Phase 1: no finding against the engine.
+- Phase 2 (this row's commit): also edits `src/{lib,scenario,world_steps}.rs`, outside its Files touched: a generated world kept and copied per run and trial (`Start`; the replay check runs on a copy, not a second generation), and a plant attached to a step (`Scenario::plant`, fires only there).
+- Phase 2: step lines print the file grammar (`edit sphere -11 10 -31 r 0.125 replace 2 1`), not Phase 1's `c=(..)` form; lengths in voxels exact to 1/256; a collapse prints its seed (`collapse 0x..01`), not a choice name.
+- Phase 2: the file header adds `seed` and `plant P step N`, and a `# fails:` comment; the JSON line adds `minimal_step`, `minimal_detail` and `trials`; the command gains `--out DIR`; a `--scenario` run writes `<stem>.min.dst`.
+- Phase 2: the parameter shrink also halves a box's size, a capsule's length and a tool's reach, and turns a stamp to the identity rotation.
+- Phase 2: the 5 s bound is a reading (readings log), not a test assertion.
+- Phase 2: no finding against the engine.
+- Phase 3 (this row's commit): also edits `src/{lib,main,report,scenario_text,shrink,world_steps}.rs`, `scenarios/README.md` and `docs/nfr.md` section 6, outside its Files touched.
+- Phase 3: `Step::Input` carries `Option<Act>` (an edit or a stamp, sent as its op's wire bytes; `None` an empty input), not raw bytes; one logic, `DstLogic`, hands empty inputs to `SeededLogic`; `Scenario` gains `net` (a `net` file line), and a file does not mix world and net steps.
+- Phase 3: the start cavity is two steps (a submitted box carve, a tick) heading every generated net scenario, so a 64-tick seed runs 65 ticks and 64 moves; the server keeps `DEFAULT_SUPPORT` (`Server::resimulate` takes no support parameters).
+- Phase 3: the walker check is `overlaps == MoveResult::embedded` after every move, not `overlaps` false; the replay runs at the end over a fresh world with the op log entries each move saw, failing at the move's step.
+- Phase 3: the planted desync rewrites client 0's applied message on a harness relay (each client's channel is two `MemChannel` pairs through the harness).
+- Phase 3: the net seeds pin one hash each in their own gate tests instead of joining Phase 1's combined-hash test (which reruns its eight seeds, 9.1 s loaded).
+- Phase 3: `Clients` also holds the owned clients' events equal to the shared client's, and the shared client's applied seqs and ops equal to the tick's op log entries; `Resim` also replays the op log on a fresh world to the server's hash.
+- Phase 3: the command gains `--net` (`--steps` counts ticks, default 64; files `<seed>.net.dst`).
+- Phase 3: no finding against the engine.
+- Phase 4 (this row's commit): `CLAUDE.md`'s scripts tree is not in this repository (the local `.claude/` repo); its line is handed to the orchestrator, not edited here.
+- Phase 4: four `#[expect(clippy::iter_over_hash_type)]`, all in `svet-world` (`collapse/compose.rs`, three in `stream/residency.rs`); the lint sees `for` loops only, so `ChunkStore::coords` and `take_dirty` carry none.
+- Phase 4: the marker names a test as `<file>::<fn>`, and the script fails a marker whose test is gone; the two spawn sites also gain a mechanism comment above the marker.
+- Phase 4: the moved float check no longer reads comments and strings (the old test read raw text); it adds `cos`, `sqrt` and the exponent and suffix literal forms.
+- Phase 4: CI runs the bite test through the existing `node --test "scripts/*.test.mjs"` step; the new step runs the script over the repository.
+- Phase 4: no finding against the engine.
+- Phase 5 (this row's commit): also edits `svet-net/src/message.rs` (`Message::Boundary`, tag 5, announcing the tick boundary's seq; `Message::Start`, tag 6, to a client attached after seqs were used) and `apps/flythrough/src/run/edit.rs` (an `Event::Lost` arm), outside its Files touched; without the boundary message the seq rule reads a gap at every tick with a submitted op.
+- Phase 5: `attach` and `Client::{shared, owned}` take `impl Channel + Send + Sync + 'static` and box it (no call site changes); the clients are `Box<dyn Channel + Send + Sync>`, so `Server` stays `Sync`.
+- Phase 5: a partition holds on an `ordered` link until it heals and drops on an unordered one (the plan: dropped; mode R has partitions and no `Lost`); `clog` is a hold added to every message; mode L is 5 % drop, ordered for even seeds and unordered for odd.
+- Phase 5: a logic broadcast for a tick at or before the last one seen is a duplicate too; a seq below the next after a gap (a late copy) counts as a duplicate; a shared client reports every gap, an owned one stops applying at its first.
+- Phase 5: also edits `svet-dst/src/{lib,main,net_steps,report,scenario,scenario_text,shrink,world_steps}.rs`: `Step::Fault` and its line, `Summary::net`, `run_faults`, `--faults r|l`; the runner's links are `SimNet` pairs (no faults until a fault step) to the harness and `MemChannel` pairs to the clients.
+- Phase 5: the fates vector's link uses `dup_ppm: 200_000`; at 100 000 its 32 messages held no duplicate.
+- Phase 5: no finding against the engine.
+- Phase 6 (this row's commit): the schedule's steps are `svet_dst::stream_steps::StreamStep::{Edit, Focus, Poll, Settle, Sync}`, an enum of their own, not variants of `Step` (no scenario file, shrinker or runner for them); also edits `svet-dst/src/lib.rs` (the module line).
+- Phase 6: adds a `Settle` step (`Streamer::wait_idle`, odds 1 in 8): without it no chunk loaded during a 64-step schedule, every edit was refused and the mirror synced only in the drain.
+- Phase 6: edits are centred in the focus chunk; residency has no hysteresis; each sync also has a 3 ms time budget on a clock stepping 1 ms per chunk uploaded; the streamer's workers pack slot images, the oracle packs inline.
+- Phase 6: a chunk is never split across syncs (the sync uploads the chunk that crosses its budget whole); the budget's path is read as syncs that leave chunks pending.
+- Phase 6: four gate tests (three seeds and the plant); the plant writes a brick after the drain; the column map is compared texel by texel; `svet-dst` is a bare path dev-dependency of `svet-render`.
+- Phase 6: the soak test (30 seeds of 256 steps) is written and `#[ignore = "soak"]`, not run.
+- Phase 6: no finding against the engine.
+- Phase 7 (this row's commit): `SpillIo`/`StdIo` plus public `write_durable` and `tmp_path` in `svet-world`; the temporary file is now `<path>.tmp` (was the extension swapped to `.tmp`), and the directory is synced after the rename where it opens. The save's write is `flythrough::write_log_file`, its test is in `apps/flythrough/tests/replay.rs`.
+- Phase 7: the streamer keeps no index of spill files across processes, so after the crash the new streamer runs over the disk (and spills there) while the durable files are decoded directly, each against the chunk its name gives.
+- Phase 7: faults at 5 % (writes, renames, reads) give few spill writes per 128-step seed (3 to 13); that every fault kind fires is asserted in the 200-seed soak, not in the four gate seeds.
+- Fix pass (review at 83066e10; ad4a8277): `scripts/test-changed.test.mjs`'s sim-change case expects `flythrough, svet-app, svet-dst, svet-render, svet-sim, svet-tester` (svet-dst depends on svet-sim, svet-render dev-depends on svet-dst); `svet-dst` joins `[workspace.dependencies]` and `svet-render` takes it with `workspace = true`.
 
 ### Close triggers
 
@@ -563,3 +607,43 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 - Plan 0079's surface mover (`svet-sim/src/surface.rs`) as a second walker in Phase 3's loop:
   the same `overlaps` invariant and state hash over a seeded crawl (pre-flight 2026-11-19; not
   added to the approved scope).
+
+## Closed 2026-11-30 (architect)
+
+A fresh architect review closes the plan at v0.85.0. All seven phases landed, one commit each,
+and each named test was read for what it asserts: the plants fail at the planted step and name
+the material, voxel or cell; the shrinks keep exactly one and exactly two steps; mode L asserts
+`Lost` at the tap's first gap with the oracle's `expected` and the owned client's world equal to
+the log replayed below it; the mirror oracle compares logical words and the column map, and its
+plant names the chunk and the brick; the disk's plant is caught by the trailer and reported for
+its chunk. No seed found a bug in the engine. ADR-0073 is accepted, with an Outcome for what the
+build changed.
+
+- **Gate at `83066e10`:** the gate tier ran 1585, passed 1585 and skipped 257, in 1447.9 s,
+  loaded (another session building beside it; `docs/nfr.md` section 7). The castle tests, two
+  of which had timed out in the dev's loaded quick tier, all passed in the gate (12 of 12). Workspace clippy `-D warnings`,
+  `cargo fmt --all --check`, `cargo deny check` and the doctests (12) exited 0; so did
+  `check-doc-links`, `check-comment-hygiene`, `check-index-rows` (and `--self-test`),
+  `check-test-tiers`, `check-file-size`, `check-test-clocks`, `check-plan-size`,
+  `check-determinism` and its bite test.
+- **Deviations accepted as disclosed:** `Message::Boundary` and `Message::Start` in `svet-net`
+  (outside Phase 5's Files touched; without them the plan's own seq rule reads a gap at every
+  tick with a submitted op, so they are inside the rule the owner chose in question 4; recorded
+  in ADR-0073's Outcome as additions to ADR-0007's message set); invariant 2 as a whole-world
+  diff (the tree has no per-chunk `write_hash`; the diff is the stronger check); the net seeds
+  pinning a hash each instead of joining the batch's combined hash; the walker's invariant as
+  `overlaps == embedded` (a fill can legitimately embed the walker); the mirror schedule as its
+  own `StreamStep` enum with a `Settle` step.
+- **Nits, not fixed:** `svet-render`'s dev-dependency on `svet-dst` is a bare path
+  (`crates/svet-render/Cargo.toml`), not a `workspace = true` row with an exact version like
+  the other internal crates; harmless while `svet-dst` is `publish = false`. The plan's
+  `### Close triggers` block was left as the template; this section carries its facts. Two of
+  the plan's CPU tests read over the 10 s line in the loaded gate and stay in it by the owner's
+  rule.
+- **Owed:** the Windows arm reads the pinned vectors (the batch, the net and fault seeds, the
+  fates) on the first CI run after the merge's push. `CLAUDE.md`'s tree gains `svet-dst` and
+  `check-determinism.mjs` (it lives in the local `.claude/` repository; the orchestrator applies
+  the lines). The Followups above are in `docs/backlog.md`, "Plan 0089's followups".
+- **Fix pass:** `ad4a8277` updates `scripts/test-changed.test.mjs`'s sim-change case to the
+  workspace with `svet-dst` (51 of 51 script bite tests pass) and moves `svet-dst` into
+  `[workspace.dependencies]` (the nit above); the close is reapplied on top of it.

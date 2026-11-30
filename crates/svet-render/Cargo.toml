@@ -28,4 +28,6 @@ log.workspace = true
 pollster.workspace = true
 png.workspace = true
 svet-render = { workspace = true, features = ["test-support"] }
+# The seeded schedule the mirror oracle drives; it links no GPU API.
+svet-dst.workspace = true
 criterion.workspace = true

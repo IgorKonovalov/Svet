@@ -7,12 +7,21 @@
 //! every later result would differ for the same reason. An owned client resolves stamps in
 //! its own [`PrefabRegistry`], which the application fills with the same prefabs as the
 //! server's; a stamp of an id it lacks is refused on its side, which is a desync (ADR-0014).
+//!
+//! Every seq reaches a client once over a reliable channel (an `Applied`, a `Refused` or a
+//! tick's `Boundary`), from 0 or from the seq of the server's `Start`. A client tracks the next
+//! seq it expects. A seq below it is a duplicate (or a late copy), dropped and counted
+//! ([`Client::duplicates`]); a seq above it means messages went missing: the client reports
+//! [`Event::Lost`], and an owned client applies nothing after it ([`Client::desynced`]), since
+//! its world lacks the missing ops. A shared client reports the gap the same way and keeps
+//! reading: its world is the server's. A logic broadcast for a tick at or before the last one
+//! seen is a duplicate as well. Ordering and retransmission are the transport's.
 
 use std::sync::Arc;
 
 use svet_world::{EditError, Op, OpResult, Prefab, PrefabCollision, PrefabRegistry, World};
 
-use crate::channel::{Channel, Endpoint};
+use crate::channel::Channel;
 use crate::message::Message;
 
 /// The world a client reads.
@@ -50,36 +59,70 @@ pub enum Event {
         ours: Option<OpResult>,
         theirs: OpResult,
     },
+    /// The client expected seq `expected` and got the later `got`: the messages between went
+    /// missing. An owned client applies nothing after this.
+    Lost { expected: u32, got: u32 },
 }
 
-#[derive(Debug)]
 pub struct Client {
     world: ClientWorld,
-    endpoint: Endpoint,
+    endpoint: Box<dyn Channel + Send + Sync>,
     desynced: bool,
     prefabs: PrefabRegistry,
+    /// The seq the next announcement should carry.
+    next_seq: u32,
+    /// Whether any announcement or `Start` arrived yet; a `Start` after one is stale.
+    started: bool,
+    duplicates: u64,
+    /// The tick of the last logic broadcast reported.
+    last_logic: Option<u64>,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client")
+            .field("world", &self.world)
+            .field("desynced", &self.desynced)
+            .field("next_seq", &self.next_seq)
+            .field("duplicates", &self.duplicates)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the seq rule makes of one announcement.
+enum Slot {
+    /// The expected seq.
+    Next,
+    /// Below the expected seq.
+    Duplicate,
+    /// Above it: `expected` went missing.
+    Gap { expected: u32 },
 }
 
 impl Client {
-    /// A client that reads the server's world, `world`, which must be the server's own.
-    pub fn shared(world: Arc<World>, endpoint: Endpoint) -> Self {
+    fn new(world: ClientWorld, endpoint: impl Channel + Send + Sync + 'static) -> Self {
         Self {
-            world: ClientWorld::Shared(world),
-            endpoint,
+            world,
+            endpoint: Box::new(endpoint),
             desynced: false,
             prefabs: PrefabRegistry::new(),
+            next_seq: 0,
+            started: false,
+            duplicates: 0,
+            last_logic: None,
         }
+    }
+
+    /// A client that reads the server's world, `world`, which must be the server's own, over
+    /// `endpoint`, any [`Channel`].
+    pub fn shared(world: Arc<World>, endpoint: impl Channel + Send + Sync + 'static) -> Self {
+        Self::new(ClientWorld::Shared(world), endpoint)
     }
 
     /// A client that keeps its own `world` in step with the server's: it must start equal to
     /// the server's world, and every applied op is applied to it and its result compared.
-    pub fn owned(world: World, endpoint: Endpoint) -> Self {
-        Self {
-            world: ClientWorld::Owned(Box::new(world)),
-            endpoint,
-            desynced: false,
-            prefabs: PrefabRegistry::new(),
-        }
+    pub fn owned(world: World, endpoint: impl Channel + Send + Sync + 'static) -> Self {
+        Self::new(ClientWorld::Owned(Box::new(world)), endpoint)
     }
 
     /// Registers `prefab` for the stamps an owned client applies, and returns its id; a
@@ -110,22 +153,86 @@ impl Client {
         self.endpoint.send(Message::Input { bytes }.encode().into());
     }
 
-    /// True once an owned client has seen a result differ from the server's.
+    /// True once an owned client has seen a result differ from the server's, or a seq go
+    /// missing ([`Event::Lost`]).
     pub fn desynced(&self) -> bool {
         self.desynced
     }
 
+    /// The seq the next announcement should carry: one past the last seq taken in order (or
+    /// past a gap's later seq).
+    pub fn next_seq(&self) -> u32 {
+        self.next_seq
+    }
+
+    /// Announcements and logic broadcasts dropped as duplicates (or late copies) so far.
+    pub fn duplicates(&self) -> u64 {
+        self.duplicates
+    }
+
+    /// The seq rule for an announcement of `seq`; moves the expected seq past it unless it is
+    /// a duplicate.
+    fn slot(&mut self, seq: u32) -> Slot {
+        self.started = true;
+        let expected = self.next_seq;
+        if seq < expected {
+            self.duplicates += 1;
+            return Slot::Duplicate;
+        }
+        self.next_seq = seq + 1;
+        if seq == expected {
+            Slot::Next
+        } else {
+            Slot::Gap { expected }
+        }
+    }
+
     /// Every pending message, decoded, in arrival order. Bytes that do not decode as a
-    /// server message are dropped. An owned client applies each applied op to its world
-    /// first and reports [`Event::Desync`] instead of [`Event::Applied`] when its result
-    /// differs; once desynced, applied ops pass through as [`Event::Applied`] with the
-    /// server's result and are not applied.
+    /// server message are dropped, and so are duplicates (see the module documentation). A
+    /// missing seq is reported as [`Event::Lost`] before the message that reveals it. An
+    /// owned client applies each applied op to its world first and reports [`Event::Desync`]
+    /// instead of [`Event::Applied`] when its result differs; once desynced (or after a
+    /// `Lost`), applied ops pass through as [`Event::Applied`] with the server's result and
+    /// are not applied.
     pub fn poll(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         while let Some(bytes) = self.endpoint.try_recv() {
             let Ok(msg) = Message::decode(&bytes) else {
                 continue;
             };
+            let seq = match &msg {
+                Message::Applied { seq, .. }
+                | Message::Refused { seq, .. }
+                | Message::Boundary { seq, .. } => Some(*seq),
+                Message::Event { tick, .. } => {
+                    if self.last_logic.is_some_and(|t| *tick <= t) {
+                        self.duplicates += 1;
+                        continue;
+                    }
+                    self.last_logic = Some(*tick);
+                    None
+                }
+                Message::Start { seq } => {
+                    if !self.started {
+                        self.started = true;
+                        self.next_seq = *seq;
+                    }
+                    continue;
+                }
+                Message::Input { .. } => continue,
+            };
+            if let Some(seq) = seq {
+                match self.slot(seq) {
+                    Slot::Next => {}
+                    Slot::Duplicate => continue,
+                    Slot::Gap { expected } => {
+                        if matches!(self.world, ClientWorld::Owned(_)) {
+                            self.desynced = true;
+                        }
+                        events.push(Event::Lost { expected, got: seq });
+                    }
+                }
+            }
             let event = match msg {
                 Message::Applied {
                     tick,
@@ -160,7 +267,9 @@ impl Client {
                     error,
                 },
                 Message::Event { tick, bytes } => Event::Logic { tick, bytes },
-                Message::Input { .. } => continue,
+                Message::Boundary { .. } | Message::Start { .. } | Message::Input { .. } => {
+                    continue;
+                }
             };
             events.push(event);
         }

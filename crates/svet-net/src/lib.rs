@@ -26,12 +26,17 @@
 //! let events = client.poll();
 //! assert!(matches!(&events[..], [Event::Applied { seq: 0, result: OpResult::Edit(r), .. }] if r.changed_from == [(rock, 33)]));
 //! ```
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 mod channel;
 mod client;
 mod logic;
 mod message;
 mod server;
+#[cfg(feature = "sim")]
+pub mod sim;
 #[cfg(feature = "test-logic")]
 pub mod test_logic;
 mod world_host;
@@ -39,6 +44,8 @@ mod world_host;
 pub use channel::{Channel, Endpoint, MemChannel};
 pub use client::{Client, ClientWorld, Event};
 pub use logic::{ClientInput, Host, Logic, LogicError, NoLogic, TickOutput, cells_in};
-pub use message::{MSG_APPLIED, MSG_EVENT, MSG_INPUT, MSG_REFUSED, Message};
+pub use message::{
+    MSG_APPLIED, MSG_BOUNDARY, MSG_EVENT, MSG_INPUT, MSG_REFUSED, MSG_START, Message,
+};
 pub use server::{DEFAULT_SUPPORT, Server, TickReport, max_changed_cells};
 pub use world_host::WorldHost;

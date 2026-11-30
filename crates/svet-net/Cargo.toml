@@ -14,12 +14,15 @@ workspace = true
 # The test logics and fixtures in `test_logic`, for this crate's tests, the WebAssembly host's
 # tests and its guests.
 test-logic = []
+# The simulated network in `sim`: a `Channel` with seeded delays, drops, duplicates,
+# partitions and clogs, for deterministic simulation tests.
+sim = []
 
 [dependencies]
 svet-world.workspace = true
 
 [dev-dependencies]
-svet-net = { workspace = true, features = ["test-logic"] }
+svet-net = { workspace = true, features = ["test-logic", "sim"] }
 criterion.workspace = true
 
 [[bench]]

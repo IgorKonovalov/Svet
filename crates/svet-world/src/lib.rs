@@ -17,6 +17,9 @@
 //! let r = world.apply(&EditOp::sphere(centre_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
 //! assert_eq!(r.changed_from, [(rock, 33)]);
 //! ```
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 /// The repository README, compiled as this crate's doctests: its `rust` fences build and run
 /// against this API, so a renamed item or a changed edit count turns `cargo test --doc` red.
@@ -82,7 +85,10 @@ pub use log::{
 pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};
 pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, majority};
 pub use packed::PackedStats;
-pub use persist::{PersistConfig, SPILL_VERSION, SpillError, decode_spill, encode_spill};
+pub use persist::{
+    PersistConfig, SPILL_VERSION, SpillError, SpillIo, StdIo, decode_spill, encode_spill, tmp_path,
+    write_durable,
+};
 pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
