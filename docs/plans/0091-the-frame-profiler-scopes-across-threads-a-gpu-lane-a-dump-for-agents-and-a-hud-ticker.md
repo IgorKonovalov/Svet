@@ -454,8 +454,8 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 |---|---|---|---|
 | 1: the walking skeleton | dev | done; deviations in Notes | 7dbbfc1c |
 | 2: scopes across the threads | dev | done; deviations in Notes | 2eb3cc7b |
-| 3: tree, `scopes_top`, script | dev | done; done-when met after the 2026-12-01 amendment; deviations in Notes | 79e3d9a7; amendment's fixture in the next commit |
-| 4: the GPU lane | dev | not started | |
+| 3: tree, `scopes_top`, script | dev | done; done-when met after the 2026-12-01 amendment; deviations in Notes | 79e3d9a7; amendment 28647802 |
+| 4: the GPU lane | dev | code and CPU test landed; the lavapipe done-when not met (lavapipe has timestamps), stopped; in Notes | committed with this row |
 | 5: budget scopes | dev | not started | |
 | 6: allocation counting | dev | not started | |
 | 7: the ticker and the frozen frame | dev | not started | |
@@ -517,6 +517,27 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   report's write are not in the dump.
 - Phase 3: `profile-top.mjs` reads `tree.txt`, never `trace.json`; `--against DIR2` prints
   DIR2's self p50 less DIR's.
+- Phase 4, done-when not met as written: lavapipe here (llvmpipe, LLVM 23.1.3) has
+  `TIMESTAMP_QUERY`; with `--hud` its `PassTimer` is `Some` and the dump carries `gpu` (15 of
+  16 frames) and `gpu bake` lanes. The debug run of `--level --hud --frames 16 --render 64x36`
+  took 79.1 s (load 22). `gpu_profiler.rs` asserting no lane is not committed; it sits untracked
+  at `live/gpu_profiler.rs`.
+- Phase 4: `FRAME_PASSES` holds 22 passes, not 23.
+- Phase 4: changed outside Files touched: `crates/svet-render/src/frame/timer.rs`
+  (`PassTimer::try_read_all_ms_aged`, the set's age in resolves, which places a set on the
+  frame that drew it), `profiler/mod.rs` (`Category::Gpu`, `FrameRecord`'s `gpu_ms` and
+  `bake_gpu_ms`, the collector's filing), `run/frame.rs` (the read becomes `read_passes`, one
+  call). `hud_feed.rs`'s `read_passes` does the read and the hand-over.
+- Phase 4: the lanes are built at write time from `FrameRecord`'s sets: `Dump::engine_view`
+  (the tree, `scopes_top`) turns them into scopes on `gpu` / `gpu bake`; `chrome.rs` writes
+  them with `args.placement` and `args.ms` (the handed-over `f64`). Span ends are the running
+  sum rounded to the nanosecond. A frame without a `submit` scope starts its spans at its start.
+- Phase 4: the bake lane is one `gpu:bake` span a frame: the live queue's step's `ms` when its
+  `read_submits` > 0, filed on the frame the step ran in (the queue's stats carry no submit
+  frame), from that frame's `submit`.
+- Phase 4: no new timestamps: the lane fills only on frames the timer already runs on (HUD
+  shown, the autopilot's flight, `--report`, the last 30 frames of `--frames`); a headless
+  `--frames N` run without `--hud` has a lane on its last 30 frames only.
 
 ### Close triggers
 

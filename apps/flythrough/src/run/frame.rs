@@ -13,7 +13,7 @@ use crate::profiler::scoped;
 use crate::run::Run;
 use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_lamp, fade_report};
 use crate::run::hud_feed::Overlay;
-use crate::run::hud_feed::{SAMPLES, Samples, crack_shares, print_moving_exposure};
+use crate::run::hud_feed::{SAMPLES, Samples, crack_shares, print_moving_exposure, read_passes};
 use crate::run::hud_lines::{
     band_census_line, belt_line, bins_line, field_line, key_ray_steps, key_steps_line,
     probe_passes_ms, shadow_steps_line, steps_line, window_line,
@@ -635,13 +635,7 @@ impl Run {
         // `None` on a frame with nothing new. `--lamp-toggle` and `--fade-reading` file each set
         // under the frame that drew it, so they wait for this frame's.
         let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
-        let pass_ms = timer.and_then(|t| {
-            if exact {
-                Some(t.read_all_ms(&gpu.device))
-            } else {
-                t.try_read_all_ms(&gpu.device)
-            }
-        });
+        let pass_ms = read_passes(timer, &gpu.device, exact, self.queue.stats.as_ref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
         let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms(&gpu.device));
         let hud_ms = hud_timer.and_then(|t| t.try_read_ms(&gpu.device));

@@ -992,6 +992,30 @@ fn sky_row(modes: &crate::hud::Modes, pass_ms: Option<&[f64]>) -> Option<hud::Sk
     })
 }
 
+/// The frame timer's newest pass set: waiting for this frame's when `exact`, else the newest
+/// finished without waiting (`None` with nothing new). Hands it, with its age in resolves and
+/// the live queue's last step, to the profiler's GPU lanes.
+pub(crate) fn read_passes(
+    timer: Option<&svet_render::PassTimer>,
+    device: &svet_render::wgpu::Device,
+    exact: bool,
+    queue: Option<&svet_render::QueueStats>,
+) -> Option<Vec<f64>> {
+    let read = timer.and_then(|t| {
+        if exact {
+            Some((t.read_all_ms(device), 0))
+        } else {
+            t.try_read_all_ms_aged(device)
+        }
+    });
+    crate::profiler::gpu::hand_over(crate::profiler::gpu::HandOver {
+        resolved: timer.is_some(),
+        set: read.as_ref().map(|(ms, age)| (ms.as_slice(), *age)),
+        bake: queue.map(|s| (s.steps, s.read_submits, s.ms)),
+    });
+    read.map(|(ms, _)| ms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

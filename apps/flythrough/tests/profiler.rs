@@ -1,11 +1,12 @@
 //! The frame profiler's exporter on frames puffin recorded (feature `profiler`): a loop of
 //! scopes shaped like the fly-through's frame (`frame`, with `encode` inside), collected by
 //! `flythrough::profiler::Collector`, written as `trace.json` and read back; and a frame set
-//! built by hand, written as `tree.txt` and `run.json`'s `scopes_top`. CPU only.
+//! built by hand, written as `tree.txt` and `run.json`'s `scopes_top`; and the frame timer's
+//! sets handed over a frame late, read back as the `gpu` lane. CPU only.
 
 use flythrough::profiler::report::scopes_top;
 use flythrough::profiler::tree::Aggregate;
-use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord};
+use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord, gpu};
 use flythrough::report::RunReport;
 use flythrough::report::json::{self, Value};
 use std::hint::black_box;
@@ -213,6 +214,136 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
     assert_eq!(under, 4);
 }
 
+/// The frames the GPU lane's test hands sets over for.
+const GPU_FRAMES: u64 = 10;
+
+/// Frame `k`'s pass durations, `FRAME_PASSES` order: not whole nanoseconds, so the lane's
+/// rounding to its scopes' nanoseconds is in play.
+fn passes(k: u64) -> Vec<f64> {
+    (0..gpu::PASSES)
+        .map(|i| 0.1 + 0.013_579 * i as f64 + 0.000_123_4 * k as f64)
+        .collect()
+}
+
+/// `GPU_FRAMES + 2` frames of `frame` holding a `submit`; from the second frame on, each hands
+/// over the frame before's set, one resolve old (as `try_read_all_ms_aged` gives it with the GPU
+/// a frame behind), so frames 0 to 9 carry a set and the last two none. Each frame resolves.
+fn record_gpu() -> Dump {
+    let collector = Collector::start();
+    for k in 0..GPU_FRAMES + 2 {
+        profiling::finish_frame!();
+        profiling::scope!("frame");
+        black_box(work(2_000));
+        {
+            profiling::scope!("submit");
+            black_box(work(2_000));
+        }
+        let set = (1..=GPU_FRAMES).contains(&k).then(|| passes(k - 1));
+        gpu::hand_over(gpu::HandOver {
+            resolved: true,
+            set: set.as_deref().map(|s| (s, 1)),
+            bake: None,
+        });
+    }
+    collector.dump()
+}
+
+/// The `gpu` lane: after the test's thread, named by an `M` event; in each of the first 10
+/// frames 22 spans `gpu:<pass>` in `FRAME_PASSES` order, contiguous from that frame's `submit`
+/// (the frame that drew the set, not the one that read it), whose `args.ms` are the handed-over
+/// `f64`s and sum to the set's total exactly; the placement marked approximate. The tree holds
+/// the lane's rows, and `scopes_top` ranks them.
+#[test]
+fn the_gpu_lane_places_each_frames_passes_end_to_end_from_its_submit() {
+    let _puffin = take_puffin();
+    let dump = record_gpu();
+    let main = std::thread::current().name().unwrap().to_owned();
+    assert_eq!(dump.threads, std::slice::from_ref(&main));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-gpu");
+    let path = dump.write(&dir).unwrap();
+    let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let events = events.as_array().unwrap();
+    let names: Vec<(f64, &str)> = events
+        .iter()
+        .filter(|e| text(e, "ph") == "M")
+        .map(|e| {
+            let n = e.get("args").and_then(|a| a.get("name"));
+            (num(e, "tid"), n.and_then(Value::as_str).unwrap())
+        })
+        .collect();
+    assert_eq!(names, [(0.0, main.as_str()), (1.0, gpu::LANE)]);
+
+    // Nanoseconds from the trace's microseconds, written to three decimals.
+    let ns = |us: f64| (us * 1e3).round() as i64;
+    let submits: Vec<i64> = events
+        .iter()
+        .filter(|e| text(e, "ph") == "X" && text(e, "name") == "submit")
+        .map(|e| ns(num(e, "ts")))
+        .collect();
+    assert_eq!(submits.len() as u64, GPU_FRAMES + 2);
+    let lane: Vec<&Value> = events
+        .iter()
+        .filter(|e| text(e, "ph") == "X" && num(e, "tid") == 1.0)
+        .collect();
+    assert_eq!(lane.len(), GPU_FRAMES as usize * gpu::PASSES);
+    for (k, spans) in lane.chunks(gpu::PASSES).enumerate() {
+        let given = passes(k as u64);
+        let mut at = submits[k];
+        let mut sum = 0.0;
+        for (i, e) in spans.iter().enumerate() {
+            assert_eq!(
+                text(e, "name"),
+                format!("gpu:{}", svet_render::FRAME_PASSES[i])
+            );
+            assert_eq!(text(e, "cat"), "gpu");
+            let args = e.get("args").unwrap();
+            assert_eq!(args.get("thread").and_then(Value::as_str), Some(gpu::LANE));
+            assert_eq!(
+                args.get("placement").and_then(Value::as_str),
+                Some(gpu::PLACEMENT)
+            );
+            let ms = args.get("ms").and_then(Value::as_f64).unwrap();
+            assert_eq!(ms, given[i], "frame {k} pass {i}: the handed-over f64");
+            sum += ms;
+            assert_eq!(
+                ns(num(e, "ts")),
+                at,
+                "frame {k} pass {i} starts where the last ended"
+            );
+            at += ns(num(e, "dur"));
+        }
+        let total: f64 = given.iter().sum();
+        assert_eq!(sum, total, "frame {k}: the spans sum to the set's total");
+        assert_eq!(
+            at - submits[k],
+            (total * 1e6).round() as i64,
+            "frame {k}'s span in ns"
+        );
+    }
+
+    let agg = Aggregate::of(&dump.engine_view());
+    assert_eq!(agg.threads, [main, gpu::LANE.to_owned()]);
+    let first = format!("gpu:{}", svet_render::FRAME_PASSES[0]);
+    let row = agg.rows.iter().find(|r| r.path == [first.clone()]).unwrap();
+    assert_eq!((row.tid, row.calls), (1, GPU_FRAMES));
+    let want: i64 = (0..GPU_FRAMES)
+        .map(|k| (passes(k)[0] * 1e6).round() as i64)
+        .sum();
+    assert_eq!(
+        (row.total_ns, row.self_ns),
+        (want, want),
+        "self is the duration"
+    );
+    let tree = std::fs::read_to_string(dir.join("tree.txt")).unwrap();
+    assert!(tree.contains("\nthread gpu\n"), "{tree}");
+    let top = scopes_top(&agg);
+    assert!(
+        top.iter()
+            .any(|t| t.thread == gpu::LANE && t.name.starts_with("gpu:")),
+        "{top:?}"
+    );
+}
+
 /// A fixed frame set: 100 frames on `main`, each a `frame` holding `encode` (2.0 ms) then
 /// `sync` (`sync_ms`, or `spike_ms` on frames 50 and 51).
 fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
@@ -239,6 +370,8 @@ fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
                 start_ns: start,
                 end_ns: t,
                 scopes,
+                gpu_ms: None,
+                bake_gpu_ms: None,
             }
         })
         .collect();

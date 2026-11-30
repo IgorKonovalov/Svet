@@ -2,9 +2,11 @@
 //! and `chrome://tracing` open. One `M` (metadata) event names each thread; one `X` (complete)
 //! event a scope, with `ts` and `dur` in microseconds from the dump's first frame start, `pid`
 //! the process, `tid` the thread's index in [`Dump::threads`], `cat` the scope's [`super::Category`]
-//! and `args.thread` the thread's name.
+//! and `args.thread` the thread's name. The GPU lanes ([`super::gpu`]) follow the CPU threads:
+//! their spans carry `cat` `gpu`, `args.placement` ([`super::gpu::PLACEMENT`]) and `args.ms`,
+//! the duration as the timer handed it over.
 
-use super::Dump;
+use super::{Dump, ScopeRecord, gpu};
 use crate::report::write_json_string;
 use std::fmt::Write;
 
@@ -19,7 +21,14 @@ pub fn trace(dump: &Dump, pid: u32) -> String {
         }
         first = false;
     };
-    for (tid, name) in dump.threads.iter().enumerate() {
+    let lanes = gpu::lanes(dump);
+    let threads: Vec<String> = dump
+        .threads
+        .iter()
+        .cloned()
+        .chain(gpu::lane_names(dump))
+        .collect();
+    for (tid, name) in threads.iter().enumerate() {
         sep(&mut out);
         let _ = write!(
             out,
@@ -31,23 +40,36 @@ pub fn trace(dump: &Dump, pid: u32) -> String {
     for frame in &dump.frames {
         for s in &frame.scopes {
             sep(&mut out);
-            out.push_str(r#"{"name":"#);
-            write_json_string(&mut out, &s.name);
-            let _ = write!(
-                out,
-                r#","cat":"{}","ph":"X","ts":{:.3},"dur":{:.3},"pid":{pid},"tid":{},"args":{{"thread":"#,
-                s.cat.name(),
-                micros(s.start_ns - origin),
-                micros(s.end_ns - s.start_ns),
-                s.tid,
-            );
-            let thread = dump.threads.get(s.tid as usize).map_or("", String::as_str);
-            write_json_string(&mut out, thread);
+            event(&mut out, s, origin, pid, &threads);
             out.push_str("}}");
+        }
+        for g in gpu::spans(frame, lanes) {
+            sep(&mut out);
+            event(&mut out, &g.scope, origin, pid, &threads);
+            out.push_str(r#","placement":"#);
+            write_json_string(&mut out, gpu::PLACEMENT);
+            // `{}` writes the shortest text that reads back as the same `f64`, no exponent.
+            let _ = write!(out, r#","ms":{}}}}}"#, g.ms);
         }
     }
     out.push_str("\n]\n");
     out
+}
+
+/// An `X` event of `s` up to its `args.thread`, leaving `args` open.
+fn event(out: &mut String, s: &ScopeRecord, origin: i64, pid: u32, threads: &[String]) {
+    out.push_str(r#"{"name":"#);
+    write_json_string(out, &s.name);
+    let _ = write!(
+        out,
+        r#","cat":"{}","ph":"X","ts":{:.3},"dur":{:.3},"pid":{pid},"tid":{},"args":{{"thread":"#,
+        s.cat.name(),
+        micros(s.start_ns - origin),
+        micros(s.end_ns - s.start_ns),
+        s.tid,
+    );
+    let thread = threads.get(s.tid as usize).map_or("", String::as_str);
+    write_json_string(out, thread);
 }
 
 /// Nanoseconds as microseconds.
@@ -85,6 +107,8 @@ mod tests {
                     scope(0, "frame", 1_000_000, 4_000_000, 0),
                     scope(0, "say \"hi\"", 2_500_000, 3_000_000, 1),
                 ],
+                gpu_ms: None,
+                bake_gpu_ms: None,
             }],
             threads: vec!["main".to_owned()],
         };

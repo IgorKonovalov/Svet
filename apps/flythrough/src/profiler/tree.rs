@@ -267,6 +267,8 @@ mod tests {
                         scope(0, "b", 0, 1_000_000, 2),
                         scope(0, "a", 5_000_000, 7_000_000, 1),
                     ],
+                    gpu_ms: None,
+                    bake_gpu_ms: None,
                 },
                 FrameRecord {
                     index: 1,
@@ -276,6 +278,8 @@ mod tests {
                         scope(0, "frame", 10_000_000, 16_000_000, 0),
                         scope(1, "w", 10_000_000, 13_000_000, 0),
                     ],
+                    gpu_ms: None,
+                    bake_gpu_ms: None,
                 },
             ],
             threads: vec!["main".to_owned(), "worker".to_owned()],

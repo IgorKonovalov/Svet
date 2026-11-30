@@ -4,12 +4,14 @@
 //! puffin closed, as [`FrameRecord`]s, and `--profiler-dump DIR` writes them at exit as a
 //! Chrome trace ([`chrome`], `DIR/trace.json`, which Perfetto opens) and as the engine view's
 //! text tree ([`tree`], `DIR/tree.txt`); `run.json`'s `scopes_top` ([`report`]) reads the same
-//! frames.
+//! frames. The frame timer's pass durations and the bake's GPU time join each frame as the
+//! `gpu` and `gpu bake` lanes ([`gpu`]).
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
 
 pub mod chrome;
+pub mod gpu;
 pub mod report;
 pub mod tree;
 
@@ -25,12 +27,13 @@ pub const RING: usize = crate::hud::RING;
 pub const NOT_BUILT: &str = "profiler: built without the feature";
 
 /// Where a scope came from, the Chrome trace's `cat`: the engine's crates, wgpu's, or the
-/// fly-through's own.
+/// fly-through's own; or a GPU span ([`gpu`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     Engine,
     Wgpu,
     App,
+    Gpu,
 }
 
 impl Category {
@@ -51,6 +54,7 @@ impl Category {
             Self::Engine => "engine",
             Self::Wgpu => "wgpu",
             Self::App => "app",
+            Self::Gpu => "gpu",
         }
     }
 }
@@ -76,6 +80,11 @@ pub struct FrameRecord {
     pub start_ns: i64,
     pub end_ns: i64,
     pub scopes: Vec<ScopeRecord>,
+    /// The frame timer's pass durations, `FRAME_PASSES` order, where a set read later was
+    /// this frame's ([`gpu::hand_over`]).
+    pub gpu_ms: Option<[f64; gpu::PASSES]>,
+    /// The GPU time of the bake submits the live queue's step read back in this frame.
+    pub bake_gpu_ms: Option<f64>,
 }
 
 /// What `--profiler-dump` writes: the last frames, oldest first, and the threads' names by
@@ -102,7 +111,8 @@ impl Dump {
     /// The dump as the tree and the HUD read it: every frame's scopes less those that
     /// [`ScopeRecord::folds`], whose time stays in the engine scope that called them (its
     /// total holds it, so with them gone its self time does). A kept scope under folded ones
-    /// moves up by their count. The Chrome trace writes the dump itself, every scope.
+    /// moves up by their count. The GPU sets become the lanes' scopes ([`gpu::into_lanes`]),
+    /// after the CPU threads. The Chrome trace writes the dump itself, every scope.
     pub fn engine_view(&self) -> Self {
         let frames = self
             .frames
@@ -131,13 +141,15 @@ impl Dump {
                     start_ns: f.start_ns,
                     end_ns: f.end_ns,
                     scopes,
+                    gpu_ms: f.gpu_ms,
+                    bake_gpu_ms: f.bake_gpu_ms,
                 }
             })
             .collect();
-        Self {
+        gpu::into_lanes(Self {
             frames,
             threads: self.threads.clone(),
-        }
+        })
     }
 
     /// Writes `dir/trace.json` (every scope) and `dir/tree.txt` (the engine view's
@@ -184,9 +196,31 @@ pub use collect::Collector;
 
 #[cfg(feature = "profiler")]
 mod collect {
+    use super::gpu::{Feed, HandOver, Pending};
     use super::{Category, Dump, FrameRecord, RING, ScopeRecord};
     use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, PoisonError};
+
+    /// Whether a [`Collector`] runs, so a hand-over without one files nothing.
+    static COLLECTING: AtomicBool = AtomicBool::new(false);
+
+    /// The frame loop's GPU hand-overs: the feed's count of frames and resolves, and the sets
+    /// filed since the last frame closed, which the sink places when it closes.
+    static FEED: Mutex<(Feed, Vec<Pending>)> = Mutex::new((Feed::new(), Vec::new()));
+
+    fn feed() -> std::sync::MutexGuard<'static, (Feed, Vec<Pending>)> {
+        FEED.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Files `h` for the frame in flight while a collector runs.
+    pub(super) fn hand_over(h: HandOver<'_>) {
+        if COLLECTING.load(Ordering::Relaxed) {
+            let mut f = feed();
+            let p = f.0.take(h);
+            f.1.extend(p);
+        }
+    }
 
     /// puffin's sink: every frame puffin closes (at `profiling::finish_frame!`) is read into a
     /// [`FrameRecord`] and kept in a ring of the last [`RING`].
@@ -219,6 +253,8 @@ mod collect {
             // The scopes registered before the sink existed reach it with the next frame.
             global.emit_scope_snapshot();
             drop(global);
+            *feed() = (Feed::new(), Vec::new());
+            COLLECTING.store(true, Ordering::Relaxed);
             puffin::set_scopes_on(true);
             Self { ring, sink }
         }
@@ -239,6 +275,7 @@ mod collect {
 
     impl Drop for Collector {
         fn drop(&mut self) {
+            COLLECTING.store(false, Ordering::Relaxed);
             puffin::set_scopes_on(false);
             puffin::GlobalProfiler::lock().remove_sink(self.sink);
         }
@@ -271,7 +308,10 @@ mod collect {
                 start_ns,
                 end_ns,
                 scopes,
+                gpu_ms: None,
+                bake_gpu_ms: None,
             });
+            super::gpu::file(&mut self.frames, std::mem::take(&mut feed().1));
         }
 
         /// Reads the scopes `reader` yields at `depth`, each followed by its children.
@@ -429,6 +469,8 @@ mod tests {
                     scope(1, "bake step", Category::Engine, 0),
                     scope(1, "setup", Category::Engine, 1),
                 ],
+                gpu_ms: None,
+                bake_gpu_ms: None,
             }],
             threads: vec!["main".to_owned(), "svet bake".to_owned()],
         };
