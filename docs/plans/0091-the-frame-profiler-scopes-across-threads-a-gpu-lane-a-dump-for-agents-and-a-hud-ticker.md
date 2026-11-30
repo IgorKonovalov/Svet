@@ -468,7 +468,7 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 | 1: the walking skeleton | dev | done; deviations in Notes | 7dbbfc1c |
 | 2: scopes across the threads | dev | done; deviations in Notes | 2eb3cc7b |
 | 3: tree, `scopes_top`, script | dev | done; done-when met after the 2026-12-01 amendment; deviations in Notes | 79e3d9a7; amendment 28647802 |
-| 4: the GPU lane | dev | code and CPU test landed; the lavapipe done-when not met (lavapipe has timestamps), stopped; in Notes | committed with this row |
+| 4: the GPU lane | dev | done after the 2026-12-01 amendment; deviations in Notes | a4b113ba; amendment committed with this row |
 | 5: budget scopes | dev | not started | |
 | 6: allocation counting | dev | not started | |
 | 7: the ticker and the frozen frame | dev | not started | |
@@ -533,8 +533,10 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
 - Phase 4, done-when not met as written: lavapipe here (llvmpipe, LLVM 23.1.3) has
   `TIMESTAMP_QUERY`; with `--hud` its `PassTimer` is `Some` and the dump carries `gpu` (15 of
   16 frames) and `gpu bake` lanes. The debug run of `--level --hud --frames 16 --render 64x36`
-  took 79.1 s (load 22). `gpu_profiler.rs` asserting no lane is not committed; it sits untracked
-  at `live/gpu_profiler.rs`.
+  took 79.1 s (load 22). After the 2026-12-01 amendment `tests/gpu_profiler.rs` asserts the
+  `gpu` lane (contiguous sets of 22 from a `submit`, each set's length its `args.ms` sum) and
+  the `gpu bake` lane, `#[ignore = "soak"]` (71.8 s on lavapipe, load 2.74), required-features
+  `profiler`, and `soak.yml` runs it in its own step.
 - Phase 4: `FRAME_PASSES` holds 22 passes, not 23.
 - Phase 4: changed outside Files touched: `crates/svet-render/src/frame/timer.rs`
   (`PassTimer::try_read_all_ms_aged`, the set's age in resolves, which places a set on the

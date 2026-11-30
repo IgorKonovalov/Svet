@@ -55,6 +55,10 @@ required-features = ["wasm"]
 name = "profiler"
 required-features = ["profiler"]
 
+[[test]]
+name = "gpu_profiler"
+required-features = ["profiler"]
+
 [[bench]]
 name = "acoustics"
 harness = false

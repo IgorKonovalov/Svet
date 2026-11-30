@@ -33,3 +33,7 @@ jobs:
       - run: cargo nextest run --workspace --profile ci-soak --run-ignored only --no-fail-fast --status-level pass
         env:
           SVET_REQUIRE_SOFTWARE_ADAPTER: "1"
+      # The profiler's lavapipe dump: the workspace step above builds without the feature.
+      - run: cargo nextest run -p flythrough --features profiler --profile ci-soak --run-ignored only --no-fail-fast --status-level pass -E 'binary(gpu_profiler)'
+        env:
+          SVET_REQUIRE_SOFTWARE_ADAPTER: "1"
