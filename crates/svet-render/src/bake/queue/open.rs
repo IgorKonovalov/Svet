@@ -22,6 +22,8 @@ impl BakeQueue {
         let eye = view.eye.map(|v| (v / 64.0).floor() as i32);
         let order = self.order;
         self.score_and_census(run, store, view, eye);
+        // To the function's end: the checks, with the listings inside it its nested `list`s.
+        profiling::scope!("checks");
         let steps = self.steps;
         let checks = if view.samples.is_some() {
             QUEUE_CHECKS_UNSLICED
@@ -45,8 +47,7 @@ impl BakeQueue {
                 ..
             }
         );
-        let (mut checked, mut reach, mut lights) = ([0usize; 2], 0u64, 0u64);
-        let mut ready0 = 0usize;
+        let (mut checked, mut reach, mut lights, mut ready0) = ([0usize; 2], 0u64, 0u64, 0usize);
         // A step without a slice (the pre-roll) gates up to `checks` candidates and lists them
         // across threads; a sliced step lists them in batches and stops at two slices of
         // samples.
@@ -103,6 +104,8 @@ impl BakeQueue {
                     break;
                 }
                 self.laps.lap(S_CHECKS);
+                // To the block's end: the bookkeeping after the lap is a few compares.
+                profiling::scope!("list");
                 let pushed = self.list_batch(run, store, eye, &classes, &mut batch, off_loop)?;
                 self.laps.lap(S_LIST);
                 left += pushed.samples;
@@ -169,6 +172,7 @@ impl BakeQueue {
             batch.push((class, c));
         }
         self.laps.lap(S_CHECKS);
+        profiling::scope!("list");
         self.stats.pool_guard += u64::from(self.pool_guard_full(off_loop, batch.len()));
         if !batch.is_empty() {
             let pushed = self.list_batch(run, store, eye, &classes, &mut batch, off_loop)?;
@@ -320,24 +324,28 @@ impl BakeQueue {
         let gpu = run.mirror;
         let order = self.order;
         let near = self.near;
-        self.sync_pool(run, store);
-        // The kept order is scored again when a candidate joined or changed class, or the view
-        // the scores read changed; else it is walked as it stands.
-        let key = OrderView {
-            eye,
-            forward: view.forward.map(f32::to_bits),
-            half_angle: view.half_angle.to_bits(),
-            order,
-            near,
-        };
-        if self.ordered.set_view(key, view.forward, view.half_angle) {
-            self.ordered.rebuild(self.pool.iter());
-            self.stats.rebuilt += 1;
+        {
+            profiling::scope!("candidates");
+            self.sync_pool(run, store);
+            // The kept order is scored again when a candidate joined or changed class, or the
+            // view the scores read changed; else it is walked as it stands.
+            let key = OrderView {
+                eye,
+                forward: view.forward.map(f32::to_bits),
+                half_angle: view.half_angle.to_bits(),
+                order,
+                near,
+            };
+            if self.ordered.set_view(key, view.forward, view.half_angle) {
+                self.ordered.rebuild(self.pool.iter());
+                self.stats.rebuilt += 1;
+            }
         }
         self.laps.lap(S_CANDIDATES);
         let census = self.census_every_opening || std::mem::take(&mut self.census_due);
         let steps = self.steps;
         if census {
+            profiling::scope!("census");
             let t = stopwatch();
             self.entered
                 .retain(|c, _| gpu.is_mirrored(ChunkCoord(*c)) && !gpu.is_lod(ChunkCoord(*c)));
@@ -370,9 +378,12 @@ impl BakeQueue {
             self.stats.census_ms = seconds_since(t) * 1e3;
         }
         self.laps.lap(S_CENSUS);
-        self.stats.depth = self.pool.len() as u64;
-        self.stats.sealed = self.sealed.count();
-        self.counted_idle = self.lp.chunks().next().is_none();
+        {
+            profiling::scope!("sort");
+            self.stats.depth = self.pool.len() as u64;
+            self.stats.sealed = self.sealed.count();
+            self.counted_idle = self.lp.chunks().next().is_none();
+        }
         self.laps.lap(S_SORT);
     }
 

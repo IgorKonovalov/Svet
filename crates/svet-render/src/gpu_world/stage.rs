@@ -133,6 +133,7 @@ impl Belt {
         offset: u64,
         bytes: &[u8],
     ) {
+        profiling::scope!("belt copy");
         let Some(size) = wgpu::BufferSize::new(bytes.len() as u64) else {
             return;
         };
@@ -154,6 +155,7 @@ impl Belt {
     /// [`BELT_KEEP_CHUNKS`], replaces the belt: the old one's free chunks drop now and its
     /// in-flight ones when their copies complete.
     pub(super) fn finish(&mut self, enc: &wgpu::CommandEncoder) {
+        profiling::scope!("belt finish");
         self.belt.finish_and_recall_on_submit(enc);
         if self.chunks.len() > BELT_KEEP_CHUNKS {
             self.belt = wgpu::util::StagingBelt::new(self.device.clone(), BELT_CHUNK_BYTES);
@@ -283,6 +285,7 @@ impl GpuWorld {
         st: &mut SyncStats,
     ) {
         let left = self.lap(Stage::Copy);
+        profiling::scope!("copy");
         let len = (self.up.rec_stage.len() / RECORD_WORDS) as u32;
         if len > 0 && (rec != self.up.rec_start + len || len >= STAGE_RECORDS) {
             self.flush_records(enc, st);

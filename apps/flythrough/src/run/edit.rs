@@ -158,7 +158,7 @@ impl Run {
             }
         }
         let t = now();
-        let report = net.server.tick();
+        let report = crate::profiler::scoped!("server tick", net.server.tick());
         let ms = ms_since(t);
         let failures: Vec<String> = [report.restart, report.logic_error]
             .into_iter()

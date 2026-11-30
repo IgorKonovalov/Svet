@@ -82,7 +82,60 @@ pub struct Dump {
     pub threads: Vec<String>,
 }
 
+/// Name prefixes of the scopes [`Dump::engine_view`] folds into their callers, beside every
+/// scope of [`Category::Wgpu`]: wgpu's own scopes, which light up with the collector.
+pub const FOLD: [&str; 2] = ["wgpu_core::", "wgpu_hal::"];
+
+impl ScopeRecord {
+    /// Whether [`Dump::engine_view`] folds this scope: wgpu's (by its source file) or named
+    /// under a [`FOLD`] prefix.
+    pub fn folds(&self) -> bool {
+        self.cat == Category::Wgpu || FOLD.iter().any(|p| self.name.starts_with(p))
+    }
+}
+
 impl Dump {
+    /// The dump as the tree and the HUD read it: every frame's scopes less those that
+    /// [`ScopeRecord::folds`], whose time stays in the engine scope that called them (its
+    /// total holds it, so with them gone its self time does). A kept scope under folded ones
+    /// moves up by their count. The Chrome trace writes the dump itself, every scope.
+    pub fn engine_view(&self) -> Self {
+        let frames = self
+            .frames
+            .iter()
+            .map(|f| {
+                // The depths of the folded scopes on the path to the scope read; a thread's
+                // scopes follow each other in pre-order, so each thread starts at depth 0 and
+                // clears the path.
+                let mut folded: Vec<u32> = Vec::new();
+                let mut scopes = Vec::with_capacity(f.scopes.len());
+                for s in &f.scopes {
+                    while folded.last().is_some_and(|&d| d >= s.depth) {
+                        folded.pop();
+                    }
+                    if s.folds() {
+                        folded.push(s.depth);
+                    } else {
+                        scopes.push(ScopeRecord {
+                            depth: s.depth - folded.len() as u32,
+                            ..s.clone()
+                        });
+                    }
+                }
+                FrameRecord {
+                    index: f.index,
+                    start_ns: f.start_ns,
+                    end_ns: f.end_ns,
+                    scopes,
+                }
+            })
+            .collect();
+        Self {
+            frames,
+            threads: self.threads.clone(),
+        }
+    }
+
     /// Writes `dir/trace.json` (creating `dir`) and gives the file's path.
     pub fn write(&self, dir: &Path) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
@@ -290,5 +343,72 @@ impl Session {
                 Err(e) => eprintln!("profiler: writing {}: {e}", dir.display()),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Category, Dump, FrameRecord, ScopeRecord};
+
+    fn scope(tid: u32, name: &str, cat: Category, depth: u32) -> ScopeRecord {
+        ScopeRecord {
+            tid,
+            name: name.to_owned(),
+            cat,
+            start_ns: 0,
+            end_ns: 1,
+            depth,
+        }
+    }
+
+    /// wgpu's scopes (by category or by a `wgpu_core::`/`wgpu_hal::` name) leave the engine
+    /// view, an engine scope under one moves up to its depth, and the next thread's scopes
+    /// keep theirs.
+    #[test]
+    fn the_engine_view_folds_wgpus_scopes_into_their_callers() {
+        let (app, wgpu) = (Category::App, Category::Wgpu);
+        let dump = Dump {
+            frames: vec![FrameRecord {
+                index: 0,
+                start_ns: 0,
+                end_ns: 1,
+                scopes: vec![
+                    scope(0, "frame", app, 0),
+                    scope(0, "sync", Category::Engine, 1),
+                    scope(0, "Queue::write_buffer", wgpu, 2),
+                    scope(0, "copy", wgpu, 3),
+                    scope(0, "wgpu_core::submit", app, 1),
+                    scope(0, "wgpu_hal::submit", app, 2),
+                    scope(0, "inside", app, 3),
+                    scope(0, "present", app, 1),
+                    scope(1, "bake step", Category::Engine, 0),
+                    scope(1, "setup", Category::Engine, 1),
+                ],
+            }],
+            threads: vec!["main".to_owned(), "svet bake".to_owned()],
+        };
+        let view = dump.engine_view();
+        let kept: Vec<(u32, &str, u32)> = view.frames[0]
+            .scopes
+            .iter()
+            .map(|s| (s.tid, s.name.as_str(), s.depth))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (0, "frame", 0),
+                (0, "sync", 1),
+                (0, "inside", 1),
+                (0, "present", 1),
+                (1, "bake step", 0),
+                (1, "setup", 1),
+            ]
+        );
+        assert_eq!(view.threads, dump.threads);
+        assert_eq!(
+            dump.frames[0].scopes.len(),
+            10,
+            "the dump itself keeps them"
+        );
     }
 }

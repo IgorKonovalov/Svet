@@ -251,8 +251,10 @@ fn spawn() -> Worker {
     let spawned = std::thread::Builder::new()
         .name("entity icons".into())
         .spawn(move || {
+            profiling::register_thread!();
             for (i, id, model, table) in jobs {
-                if done.send((i, id, icon(&model, &table))).is_err() {
+                let made = crate::profiler::scoped!("icon", icon(&model, &table));
+                if done.send((i, id, made)).is_err() {
                     break;
                 }
             }

@@ -248,7 +248,7 @@ impl Run {
                 self.fly.camera = camera;
             }
         }
-        self.audio_step();
+        scoped!("audio", self.audio_step());
         if let Some(n) = self.args.frames
             && self.frame + SAMPLES as u32 == n
         {
@@ -717,7 +717,7 @@ impl Run {
         gpu: &Gpu,
         dt: f32,
     ) -> Result<(wgpu::CommandEncoder, Option<f64>, bool), Flow> {
-        self.tick(gpu);
+        scoped!("tick", self.tick(gpu));
         if let Some(v) = self.args.glide {
             let step = if self.args.headless {
                 1.0 / 60.0
@@ -865,8 +865,11 @@ impl Run {
         self.poll_materials(gpu);
         self.aim_entities();
         // The walkers walk before their eye lights are read, so a light rides with its head.
-        self.modes.walkers.step(step);
-        self.modes.walkers.tick_movers(step, &self.world);
+        scoped!("walkers step", self.modes.walkers.step(step));
+        scoped!(
+            "walkers tick",
+            self.modes.walkers.tick_movers(step, &self.world)
+        );
         let mut lights = self.modes.lights.list();
         // The walkers' eye lights take the list's free slots, newest walkers last.
         let free =
@@ -880,13 +883,17 @@ impl Run {
         if self.args.light_hooks != svet_render::LightHooks::default() {
             gfx.frame.set_light_hooks(self.args.light_hooks);
         }
-        if let Some(words) = crate::entities::feed(
-            &mut self.modes.walkers,
-            &self.world,
-            self.fly.camera.position.to_array(),
-            &mut gfx.frame,
-            &gpu.queue,
-        ) {
+        let fed = scoped!(
+            "entities feed",
+            crate::entities::feed(
+                &mut self.modes.walkers,
+                &self.world,
+                self.fly.camera.position.to_array(),
+                &mut gfx.frame,
+                &gpu.queue,
+            )
+        );
+        if let Some(words) = fed {
             println!("{words}");
             self.modes.show_lights(words, ms_since(self.start));
         }

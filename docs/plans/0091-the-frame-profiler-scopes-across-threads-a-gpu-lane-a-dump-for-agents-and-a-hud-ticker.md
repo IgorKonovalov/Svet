@@ -444,8 +444,8 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | done; deviations in Notes | committed with this row |
-| 2: scopes across the threads | dev | not started | |
+| 1: the walking skeleton | dev | done; deviations in Notes | 7dbbfc1c |
+| 2: scopes across the threads | dev | done; deviations in Notes | committed with this row |
 | 3: tree, `scopes_top`, script | dev | not started | |
 | 4: the GPU lane | dev | not started | |
 | 5: budget scopes | dev | not started | |
@@ -473,6 +473,26 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   exit 0.
 - Phase 1: Perfetto's UI did not open the RTX run's `trace.json` in this lane (no windows); the
   file parses as JSON and every `X` event carries the five fields.
+- Phase 2: changed outside Files touched: `gpu_world/mod.rs` and `gpu_world/slot.rs` (lap sites
+  of the sync), `bake/queue/open.rs` (the opening's laps), `frame/baked.rs` (the lockstep step's
+  `setup` stage), `run/edit.rs` (`server tick`). `bake/stages.rs` is unchanged.
+- Phase 2: scope names are `SYNC_FIELDS` without `_us` (`light_place`, `light_note`) and
+  `STEP_STAGES` as written. Where a stage's region crosses a loop or a call, its scope runs to
+  the end of the enclosing function or block, so `list` nests in `checks` and `touched` in
+  `forget`; the reading takes each stage scope's time less its stage-scope children's.
+- Phase 2: threads keep their tree names (`start-up build`, `entity icons`, `svet bake`); the
+  world's generation threads, unnamed before, are `gen <n>`. `register_thread!` is a no-op
+  under puffin, which names a lane by the std thread name.
+- Phase 2: the fold is `Dump::engine_view` in `profiler/mod.rs`, not `chrome.rs`; it folds by
+  the `FOLD` prefixes and by the `wgpu` category (the scope's source file): wgpu's scope names
+  carry no module path (0 of 742 228 wgpu events in the cave dump start with `wgpu_core::`).
+- Phase 2: scopes beyond the phase's list: `bake step` and `books` (bake thread), `belt copy`,
+  `belt finish`, `bake submit`, `bake wait`, `generate`, `build gfx`, `icon`, `tick`, `audio`,
+  `walkers step`, `entities feed`.
+- Phase 2: the 5 % readings' oracle is a temporary `eprintln!` at `StageClock::stop` and the
+  step's last lap, built into a copy of the binary and not committed. The readings are loaded
+  (1-minute load 7.1 and 7.7), not quiet.
+- Phase 2: no gpu tier run (no `gpu_*` binary named or touched).
 
 ### Close triggers
 

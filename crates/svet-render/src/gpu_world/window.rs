@@ -509,13 +509,19 @@ impl GpuWorld {
                         Src::Full(chunk) => {
                             let ch = self.stages.locked(|| chunk.read());
                             let left = self.lap(Stage::Size);
-                            let r = self.need(world, coord, &Bricks::Chunk(&ch), rec, &mut bands);
+                            let r = {
+                                profiling::scope!("size");
+                                self.need(world, coord, &Bricks::Chunk(&ch), rec, &mut bands)
+                            };
                             self.lap(left);
                             r
                         }
                         Src::Lod(mips) => {
                             let left = self.lap(Stage::Size);
-                            let r = self.need(world, coord, &Bricks::Mips(mips), None, &mut bands);
+                            let r = {
+                                profiling::scope!("size");
+                                self.need(world, coord, &Bricks::Mips(mips), None, &mut bands)
+                            };
                             self.lap(left);
                             r
                         }
@@ -617,9 +623,11 @@ impl GpuWorld {
                 }
                 Some(ch) => {
                     self.lap(Stage::Size);
-                    let n = self
-                        .need(world, coord, &Bricks::Chunk(ch), rec, &mut bands)
-                        .0;
+                    let n = {
+                        profiling::scope!("size");
+                        self.need(world, coord, &Bricks::Chunk(ch), rec, &mut bands)
+                            .0
+                    };
                     self.lap(Stage::Alloc);
                     n
                 }

@@ -279,6 +279,7 @@ pub(crate) fn bake_step(
     picked: Picked,
     hand: Hand<'_, Made>,
 ) -> Vec<Made> {
+    profiling::scope!("bake step");
     // The step's laps read this thread's clock and `wgpu` call tally (thread-local): its start
     // is the bake thread's, taken when it picks the message up, not the render thread's send.
     m.msg.start = StepStart::now();
@@ -333,6 +334,7 @@ pub(crate) fn bake_step(
     if let Some(hook) = side.books_hook.as_mut() {
         hook(frame);
     }
+    profiling::scope!("books");
     let at = stopwatch();
     side.queue.answer_rule_hashes(&side.store);
     let books = Arc::new(Books::of(&side.queue, &side.store, frame, eye));

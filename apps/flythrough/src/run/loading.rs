@@ -142,7 +142,11 @@ impl Build {
         let (device, queue, done) = (gpu.device.clone(), gpu.queue.clone(), built.clone());
         let worker = std::thread::Builder::new()
             .name("start-up build".to_owned())
-            .spawn(move || build_gfx(&device, &queue, plan, true, &done))
+            .spawn(move || {
+                profiling::register_thread!();
+                profiling::scope!("build gfx");
+                build_gfx(&device, &queue, plan, true, &done)
+            })
             .expect("the start-up build's thread starts");
         Self {
             worker: Some(worker),
