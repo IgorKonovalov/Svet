@@ -283,6 +283,7 @@ mod tests {
                 },
             ],
             threads: vec!["main".to_owned(), "worker".to_owned()],
+            marks: Vec::new(),
         };
         let agg = Aggregate::of(&dump);
         let rows: Vec<(String, u64, i64, i64, i64, f64, f64)> = agg

@@ -295,6 +295,18 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--residency R_FULL,R_LOD` | The streamed full and LOD radii in chunks, hysteresis 1 [16,24] |
 | `--mirror-budget MIB` | The VRAM the mirror reserves at startup [3072 streamed; on the level what it needs plus dig headroom]. While streaming, the full radius drops a chunk after 30 frames with the mirror's pressure over 0.9 and returns after 300 frames under 0.7, down to 6 |
 
+Budget scopes (`profiler::budget`, every build, feature or not) time a stage against its line
+from one table, the same lines the stats HUD colours its rows by: `frame` (16.67 ms), `sync`
+(the mirror's sync, the streaming line 1.0 ms), `queue step` (1.0 ms, provisional: `nfr.md` has
+no line for it yet), and the frame timer's GPU groups when a set is read: `gpu march` (the
+frame's GPU total, 3.0), `gpu lighting` (light, temporal, probes, gather; 6.0), `gpu denoise`
+(atrous; 3.0), `gpu upscale` (composite and FSR 2's passes; 1.5). With `--report`, `run.json`'s
+`budget_overruns` holds one `{scope, line_ms, frames, over}` a budget: the readings and those
+over the line, over the whole run. The stats HUD's row under `cpu`, `over: frame 3/240  sync
+12/240  queue step 0/240`, counts over the last 240 frames those that read each CPU budget and
+those with a reading over it, yellow with any. Under `--profiler-dump` each overrun is an
+instant event (`ph` `i`) `over: <scope>` in `trace.json`, with `args.ms` and `args.line_ms`.
+
 ### Session
 
 | Flag | Does |

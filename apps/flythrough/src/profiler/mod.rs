@@ -5,11 +5,13 @@
 //! Chrome trace ([`chrome`], `DIR/trace.json`, which Perfetto opens) and as the engine view's
 //! text tree ([`tree`], `DIR/tree.txt`); `run.json`'s `scopes_top` ([`report`]) reads the same
 //! frames. The frame timer's pass durations and the bake's GPU time join each frame as the
-//! `gpu` and `gpu bake` lanes ([`gpu`]).
+//! `gpu` and `gpu bake` lanes ([`gpu`]). A budget scope ([`budget`]) counts its overruns in
+//! every build and, with a collector, marks the trace with each ([`Mark`]).
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
 
+pub mod budget;
 pub mod chrome;
 pub mod gpu;
 pub mod report;
@@ -87,12 +89,26 @@ pub struct FrameRecord {
     pub bake_gpu_ms: Option<f64>,
 }
 
-/// What `--profiler-dump` writes: the last frames, oldest first, and the threads' names by
-/// index.
+/// A budget scope's overrun ([`budget`]), the trace's instant event `over: <scope>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    /// The thread's index in [`Dump::threads`].
+    pub tid: u32,
+    /// The budget's scope name.
+    pub scope: &'static str,
+    /// When the scope closed, on puffin's clock.
+    pub at_ns: i64,
+    pub ms: f64,
+    pub line_ms: f64,
+}
+
+/// What `--profiler-dump` writes: the last frames, oldest first, the threads' names by index,
+/// and the budget scopes' overruns in those frames, oldest first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dump {
     pub frames: Vec<FrameRecord>,
     pub threads: Vec<String>,
+    pub marks: Vec<Mark>,
 }
 
 /// Name prefixes of the scopes [`Dump::engine_view`] folds into their callers, beside every
@@ -149,6 +165,7 @@ impl Dump {
         gpu::into_lanes(Self {
             frames,
             threads: self.threads.clone(),
+            marks: self.marks.clone(),
         })
     }
 
@@ -191,13 +208,22 @@ pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing>
     )
 }
 
+/// Marks the trace with a budget scope's overrun of `ms` over `line_ms`, on the calling
+/// thread, while a collector runs; a no-op otherwise.
+pub(crate) fn mark(scope: &'static str, ms: f64, line_ms: f64) {
+    #[cfg(feature = "profiler")]
+    collect::mark(scope, ms, line_ms);
+    #[cfg(not(feature = "profiler"))]
+    let _ = (scope, ms, line_ms);
+}
+
 #[cfg(feature = "profiler")]
 pub use collect::Collector;
 
 #[cfg(feature = "profiler")]
 mod collect {
     use super::gpu::{Feed, HandOver, Pending};
-    use super::{Category, Dump, FrameRecord, RING, ScopeRecord};
+    use super::{Category, Dump, FrameRecord, Mark, RING, ScopeRecord};
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, PoisonError};
@@ -211,6 +237,36 @@ mod collect {
 
     fn feed() -> std::sync::MutexGuard<'static, (Feed, Vec<Pending>)> {
         FEED.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A budget's overrun before the frame it fell in closes: its thread's name for the tid.
+    struct PendingMark {
+        thread: String,
+        mark: Mark,
+    }
+
+    /// The overruns since the last frame closed, which the sink files when it closes.
+    static MARKS: Mutex<Vec<PendingMark>> = Mutex::new(Vec::new());
+
+    fn marks() -> std::sync::MutexGuard<'static, Vec<PendingMark>> {
+        MARKS.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Files an overrun, timed now on puffin's clock, while a collector runs.
+    pub(super) fn mark(scope: &'static str, ms: f64, line_ms: f64) {
+        if COLLECTING.load(Ordering::Relaxed) {
+            let thread = std::thread::current().name().unwrap_or_default().to_owned();
+            marks().push(PendingMark {
+                thread,
+                mark: Mark {
+                    tid: 0,
+                    scope,
+                    at_ns: puffin::now_ns(),
+                    ms,
+                    line_ms,
+                },
+            });
+        }
     }
 
     /// Files `h` for the frame in flight while a collector runs.
@@ -237,6 +293,8 @@ mod collect {
         scopes: puffin::ScopeCollection,
         /// A thread's index is its place here, kept across frames.
         threads: Vec<puffin::ThreadInfo>,
+        /// The overruns filed in the ring's frames, oldest first.
+        marks: VecDeque<Mark>,
     }
 
     impl Collector {
@@ -254,6 +312,7 @@ mod collect {
             global.emit_scope_snapshot();
             drop(global);
             *feed() = (Feed::new(), Vec::new());
+            marks().clear();
             COLLECTING.store(true, Ordering::Relaxed);
             puffin::set_scopes_on(true);
             Self { ring, sink }
@@ -269,6 +328,7 @@ mod collect {
             Dump {
                 frames: ring.frames.iter().cloned().collect(),
                 threads: ring.threads.iter().map(|t| t.name.clone()).collect(),
+                marks: ring.marks.iter().cloned().collect(),
             }
         }
     }
@@ -312,6 +372,17 @@ mod collect {
                 bake_gpu_ms: None,
             });
             super::gpu::file(&mut self.frames, std::mem::take(&mut feed().1));
+            for p in std::mem::take(&mut *marks()) {
+                let tid = self.threads.iter().position(|t| t.name == p.thread);
+                self.marks.push_back(Mark {
+                    tid: tid.unwrap_or(0) as u32,
+                    ..p.mark
+                });
+            }
+            let first = self.frames.front().map_or(0, |f| f.start_ns);
+            while self.marks.front().is_some_and(|m| m.at_ns < first) {
+                self.marks.pop_front();
+            }
         }
 
         /// Reads the scopes `reader` yields at `depth`, each followed by its children.
@@ -473,6 +544,7 @@ mod tests {
                 bake_gpu_ms: None,
             }],
             threads: vec!["main".to_owned(), "svet bake".to_owned()],
+            marks: Vec::new(),
         };
         let view = dump.engine_view();
         let kept: Vec<(u32, &str, u32)> = view.frames[0]

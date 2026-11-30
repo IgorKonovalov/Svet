@@ -81,6 +81,7 @@ impl Run {
             over_100ms: 0,
             peak_rss_bytes: peak_rss_bytes(),
             scopes_top: crate::profiler::scopes_top(),
+            budget_overruns: crate::profiler::budget::overruns(),
             streaming: None,
             load_ms: None,
             load_stages: Vec::new(),

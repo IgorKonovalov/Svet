@@ -468,8 +468,8 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 | 1: the walking skeleton | dev | done; deviations in Notes | 7dbbfc1c |
 | 2: scopes across the threads | dev | done; deviations in Notes | 2eb3cc7b |
 | 3: tree, `scopes_top`, script | dev | done; done-when met after the 2026-12-01 amendment; deviations in Notes | 79e3d9a7; amendment 28647802 |
-| 4: the GPU lane | dev | done after the 2026-12-01 amendment; deviations in Notes | a4b113ba; amendment committed with this row |
-| 5: budget scopes | dev | not started | |
+| 4: the GPU lane | dev | done after the 2026-12-01 amendment; deviations in Notes | a4b113ba; amendment dfdbcc53 |
+| 5: budget scopes | dev | done; deviations in Notes | committed with this row |
 | 6: allocation counting | dev | not started | |
 | 7: the ticker and the frozen frame | dev | not started | |
 | 8: the owner's window | human | not started | |
@@ -553,6 +553,28 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
 - Phase 4: no new timestamps: the lane fills only on frames the timer already runs on (HUD
   shown, the autopilot's flight, `--report`, the last 30 frames of `--frames`); a headless
   `--frames N` run without `--hud` has a lane on its last 30 frames only.
+- Phase 5: seven budgets, not five: `frame`, `sync`, `queue step` and the GPU groups `gpu
+  march`, `gpu lighting`, `gpu denoise`, `gpu upscale` (one line each; the HUD's lighting row
+  compares two). `run.json`'s `budget_overruns` holds all seven; the HUD row names the three
+  CPU ones.
+- Phase 5: the HUD's lighting, denoise and upscale lines (6.0, 3.0, 1.5) are the ones before
+  Plan 0069's rebalance; `nfr.md` section 2 reads 4.0, 2.0 and 3.0. The table keeps the HUD's
+  values and says so in each row's `nfr` text.
+- Phase 5: the `sync` budget reads the sync time the fly-through already measured (the
+  streamed and the bounded path), not a second clock pair; the `frame` budget is the `frame`
+  scope (`budget_scope!(Budget::Frame)`), loading frames included; the `queue step` is
+  `budget_scope!(Budget::Step, ...)` in place of its `scoped!`.
+- Phase 5: the HUD row counts a window of the last 240 frames (frames that read the budget,
+  frames with a reading over), rolled when the `frame` budget closes; `run.json` counts the
+  whole run. The row sits under `cpu`, hidden while `HudStats::over` is `None` (`fixed()`).
+- Phase 5: the overrun marks are `Dump::marks` (not in `FrameRecord`), filed by the collector
+  when the frame closes, written as `i` events with `args.ms` and `args.line_ms`.
+- Phase 5: changed outside Files touched: `profiler/mod.rs` (`Mark`, `Dump::marks`, the
+  collector's filing), `profiler/tree.rs` (a test literal), `run/hud_feed.rs` (one line: the
+  row's counts), `report.rs` (`RunReport::budget_overruns` and its writer), `run/tour.rs` (the
+  report's field), `tests/path.rs` (two literals).
+- Phase 5: no headless level run writes `run.json` (`--report` needs `--path`); the reading is
+  a `--path cave` run.
 
 ### Close triggers
 

@@ -378,6 +378,7 @@ fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
     Dump {
         frames,
         threads: vec!["main".to_owned()],
+        marks: Vec::new(),
     }
 }
 
@@ -537,10 +538,94 @@ fn report() -> RunReport {
         over_100ms: 0,
         peak_rss_bytes: None,
         scopes_top: None,
+        budget_overruns: Vec::new(),
         streaming: None,
         load_ms: None,
         load_stages: Vec::new(),
         queue: None,
         ended: "completed",
+    }
+}
+
+/// A budget scope with a 1.0 ms line (the queue step's) read over 100 frames, 7 of them over
+/// it (1.5 ms) and the rest under (0.5 ms): its totals read `{frames: 100, over: 7}`, in
+/// `run.json`'s `budget_overruns` too; the HUD's window reads 7 of 100; and with a collector
+/// the trace holds 7 instant events `over: queue step` on the test's thread, each carrying
+/// the reading and the line.
+#[test]
+fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
+    use flythrough::profiler::budget::{self, Budget};
+    let _puffin = take_puffin();
+    let collector = Collector::start();
+    for k in 0..100u32 {
+        profiling::finish_frame!();
+        profiling::scope!("frame");
+        let ms = if (40..47).contains(&k) { 1.5 } else { 0.5 };
+        assert_eq!(budget::record(Budget::Step, ms), ms > 1.0);
+        budget::record(Budget::Frame, 0.0);
+    }
+    let dump = collector.dump();
+
+    let rows = budget::overruns();
+    let step = rows.iter().find(|r| r.scope == "queue step").unwrap();
+    assert_eq!((step.line_ms, step.frames, step.over), (1.0, 100, 7));
+    let frame = rows.iter().find(|r| r.scope == "frame").unwrap();
+    assert_eq!((frame.frames, frame.over), (100, 0));
+    let w = budget::window().0;
+    assert_eq!(
+        (w[2].frames, w[2].over),
+        (100, 7),
+        "the window's queue step"
+    );
+    assert_eq!((w[0].frames, w[0].over), (100, 0), "the window's frame");
+    assert_eq!((w[1].frames, w[1].over), (0, 0), "no sync read");
+
+    let r = RunReport {
+        budget_overruns: rows.clone(),
+        ..report()
+    };
+    let v = json::parse(&r.to_json()).unwrap();
+    let json_rows = v.get("budget_overruns").and_then(Value::as_array).unwrap();
+    let scopes: Vec<&str> = json_rows.iter().map(|r| text(r, "scope")).collect();
+    assert_eq!(
+        scopes,
+        [
+            "frame",
+            "sync",
+            "queue step",
+            "gpu march",
+            "gpu lighting",
+            "gpu denoise",
+            "gpu upscale"
+        ]
+    );
+    let j = &json_rows[2];
+    assert_eq!(
+        (num(j, "line_ms"), num(j, "frames"), num(j, "over")),
+        (1.0, 100.0, 7.0)
+    );
+
+    let main = std::thread::current().name().unwrap().to_owned();
+    assert_eq!(dump.marks.len(), 7, "{:?}", dump.marks);
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-budget");
+    let path = dump.write(&dir).unwrap();
+    let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let marks: Vec<&Value> = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| text(e, "ph") == "i")
+        .collect();
+    assert_eq!(marks.len(), 7);
+    for m in marks {
+        assert_eq!(text(m, "name"), "over: queue step");
+        assert_eq!(num(m, "tid"), 0.0);
+        let args = m.get("args").unwrap();
+        assert_eq!(
+            args.get("thread").and_then(Value::as_str),
+            Some(main.as_str())
+        );
+        assert_eq!(args.get("ms").and_then(Value::as_f64), Some(1.5));
+        assert_eq!(args.get("line_ms").and_then(Value::as_f64), Some(1.0));
     }
 }

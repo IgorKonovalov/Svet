@@ -9,6 +9,7 @@ use crate::hud::{self};
 use crate::now;
 use crate::path::{TesterAction, TesterInput, tester_action};
 use crate::percentile;
+use crate::profiler::budget::{self, Budget, budget_scope};
 use crate::profiler::scoped;
 use crate::run::Run;
 use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_lamp, fade_report};
@@ -55,6 +56,7 @@ impl Run {
         let ts = now();
         let synced = gfx.mirror.sync(&self.world, &gpu.queue, enc);
         let sync_ms = ms_since(ts);
+        budget::record(Budget::Sync, sync_ms);
         let cpu = ms_since(t);
         stream.stages_ms = [update_ms, poll_ms, apply_ms, sync_ms];
         if let Some(p) = self.hud.run.slow.pending.as_mut() {
@@ -196,7 +198,7 @@ impl Run {
     ) -> Flow {
         // The profiler's frame closes here: the previous frame's scopes are all finished.
         profiling::finish_frame!();
-        profiling::scope!("frame");
+        budget_scope!(Budget::Frame);
         if self.is_loading() {
             return self.loading_frame(gpu, input, surface);
         }
@@ -636,6 +638,7 @@ impl Run {
         // under the frame that drew it, so they wait for this frame's.
         let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
         let pass_ms = read_passes(timer, &gpu.device, exact, self.queue.stats.as_ref());
+        budget::passes(pass_ms.as_deref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
         let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms(&gpu.device));
         let hud_ms = hud_timer.and_then(|t| t.try_read_ms(&gpu.device));
@@ -739,6 +742,7 @@ impl Run {
             match gfx.mirror.sync(&self.world, &gpu.queue, &mut enc) {
                 Ok(s) => {
                     let ms = ms_since(t);
+                    budget::record(Budget::Sync, ms);
                     if let Some(p) = self.hud.run.slow.pending.as_mut() {
                         p.sync_from(ms, Some(&s));
                     }
@@ -748,7 +752,7 @@ impl Run {
                 Err(e) => return Err(self.mirror_failed(e)),
             }
         }
-        let enc = scoped!("queue step", self.step_bake_queue_timed(gpu, enc));
+        let enc = budget_scope!(Budget::Step, self.step_bake_queue_timed(gpu, enc));
         self.pilot_sample();
         let overlay = Overlay::of(self.args.tester, self.menu.is_open(), self.hud.visible);
         let hud = overlay == Overlay::Stats;

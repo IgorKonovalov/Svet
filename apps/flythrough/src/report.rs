@@ -122,6 +122,8 @@ pub struct RunReport {
     /// The frame profiler's top scopes by self p50; `None` without a collector (feature
     /// `profiler` and `--profiler-dump`).
     pub scopes_top: Option<Vec<crate::profiler::report::ScopeTop>>,
+    /// The budget scopes' totals (`profiler::budget`), every budget, feature or not.
+    pub budget_overruns: Vec<crate::profiler::budget::Overrun>,
     /// The mirror sync's stages over the measured frames that ran one; `None` without
     /// streaming.
     pub streaming: Option<SyncPercentiles>,
@@ -512,6 +514,8 @@ impl RunReport {
         }
         field(&mut o, "scopes_top");
         crate::profiler::report::write_json(&mut o, self.scopes_top.as_deref());
+        field(&mut o, "budget_overruns");
+        crate::profiler::budget::write_json(&mut o, &self.budget_overruns);
         field(&mut o, "streaming");
         match &self.streaming {
             None => o.push_str("null"),
@@ -938,6 +942,7 @@ mod tests {
             over_100ms: 0,
             peak_rss_bytes: Some(123_456_789),
             scopes_top: None,
+            budget_overruns: Vec::new(),
             streaming: None,
             load_ms: None,
             load_stages: Vec::new(),

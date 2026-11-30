@@ -4,7 +4,8 @@
 //! the process, `tid` the thread's index in [`Dump::threads`], `cat` the scope's [`super::Category`]
 //! and `args.thread` the thread's name. The GPU lanes ([`super::gpu`]) follow the CPU threads:
 //! their spans carry `cat` `gpu`, `args.placement` ([`super::gpu::PLACEMENT`]) and `args.ms`,
-//! the duration as the timer handed it over.
+//! the duration as the timer handed it over. A budget scope's overrun ([`super::Mark`]) is an
+//! `i` (instant) event named `over: <scope>` on its thread, with `args.ms` and `args.line_ms`.
 
 use super::{Dump, ScopeRecord, gpu};
 use crate::report::write_json_string;
@@ -51,6 +52,22 @@ pub fn trace(dump: &Dump, pid: u32) -> String {
             // `{}` writes the shortest text that reads back as the same `f64`, no exponent.
             let _ = write!(out, r#","ms":{}}}}}"#, g.ms);
         }
+    }
+    for m in &dump.marks {
+        sep(&mut out);
+        out.push_str(r#"{"name":"#);
+        write_json_string(&mut out, &format!("over: {}", m.scope));
+        let _ = write!(
+            out,
+            r#","cat":"app","ph":"i","s":"t","ts":{:.3},"pid":{pid},"tid":{},"args":{{"thread":"#,
+            micros(m.at_ns - origin),
+            m.tid,
+        );
+        write_json_string(
+            &mut out,
+            threads.get(m.tid as usize).map_or("", String::as_str),
+        );
+        let _ = write!(out, r#","ms":{},"line_ms":{}}}}}"#, m.ms, m.line_ms);
     }
     out.push_str("\n]\n");
     out
@@ -111,6 +128,7 @@ mod tests {
                 bake_gpu_ms: None,
             }],
             threads: vec!["main".to_owned()],
+            marks: Vec::new(),
         };
         let v = json::parse(&trace(&dump, 42)).unwrap();
         let events = v.as_array().unwrap();
