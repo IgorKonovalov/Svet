@@ -1,25 +1,25 @@
 # 0089: Deterministic simulation testing: a seeded scenario harness with invariants and a shrinker, a simulated channel, a mirror oracle, a simulated disk, and determinism gates
 
-> **Status:** done (2026-11-30, v0.85.0, closed by a fresh architect review: every phase's done-when met or its drift disclosed, no finding against the engine, the gate green at `83066e10`; ADR-0073 accepted with an Outcome; see "Closed 2026-11-30"). Was: in-progress (Phases 1 to 7 done, 2026-11-29; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
+> **Status:** in-progress (Phases 1 to 7 done, 2026-11-29; approved: the owner's go, 2026-11-17; drafted the same day from the owner's "yes
 > draft it" on the architect's proposal after the "Deterministic Simulation Testing" article).
 > Owner answers 2026-11-17: question 1 (b), **all phases after Plan 0087 (the rename) merges**;
 > questions 2 to 6 the recommended option each (the dev-only crate, the hand-rolled `ddmin`, the
 > `Lost` rule in Phase 5, Phase 7 kept, local fixes else a backlog entry with the seed)
 > **Created:** 2026-11-17
-> **Milestone:** cross-cutting in [`docs/roadmap.md`](../../roadmap.md): M5's simulation split
+> **Milestone:** cross-cutting in [`docs/roadmap.md`](../roadmap.md): M5's simulation split
 > (the seams it uses), the road to M9 (the simulated channel precedes the transport), and the
 > test tiers of Plans 0043 and 0066
-> **Related ADRs:** [ADR-0073](../../adrs/0073-deterministic-simulation-testing-is-an-in-tree-seeded-harness-at-the-seams-the-engine-has.md)
+> **Related ADRs:** [ADR-0073](../adrs/0073-deterministic-simulation-testing-is-an-in-tree-seeded-harness-at-the-seams-the-engine-has.md)
 > (proposed: in-tree, message-level channel, a delta-debugging shrinker, no framework);
-> builds on [ADR-0007](../../adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md)
+> builds on [ADR-0007](../adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md)
 > (the op log, the channel, the owned client's check),
-> [ADR-0010](../../adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md),
-> [ADR-0003](../../adrs/0003-sphere-residency-with-lod-ring-and-edit-persistence.md) (the spill) and
-> [ADR-0008](../../adrs/0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md) (the support query).
-> **Sources:** [Deterministic simulation testing: external sources](../../references/deterministic-simulation-testing.md).
+> [ADR-0010](../adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md),
+> [ADR-0003](../adrs/0003-sphere-residency-with-lod-ring-and-edit-persistence.md) (the spill) and
+> [ADR-0008](../adrs/0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md) (the support query).
+> **Sources:** [Deterministic simulation testing: external sources](../references/deterministic-simulation-testing.md).
 > **Starts after:** see "Where it sits" below; the recommendation is Phases 1 to 3 now as a
 > side lane (they add a crate and touch no engine source), Phases 4 to 7 after
-> [Plan 0087](0087-the-rename-to-svet-crates-env-vars-wit-package-archives-docs-and-the-repository.md)
+> [Plan 0087](done/0087-the-rename-to-svet-crates-env-vars-wit-package-archives-docs-and-the-repository.md)
 > (the rename) merges, since they edit four engine crates. The owner chose the whole plan after
 > 0087 (question 1 (b)). Crate paths below carry the prefix of the day they were written;
 > Plan 0087's Phase 4 substitutes the new one in every active plan, this one included, so the
@@ -538,7 +538,7 @@ the recommended option.
 | 6: the mirror oracle | dev | done | 0aabead8 |
 | 7: the simulated disk | dev | done | committed with this row |
 
-Readings log: [logs/0089.md](../logs/0089.md).
+Readings log: [logs/0089.md](logs/0089.md).
 
 ### Notes
 
@@ -606,40 +606,3 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 - Plan 0079's surface mover (`svet-sim/src/surface.rs`) as a second walker in Phase 3's loop:
   the same `overlaps` invariant and state hash over a seeded crawl (pre-flight 2026-11-19; not
   added to the approved scope).
-
-## Closed 2026-11-30 (architect)
-
-A fresh architect review closes the plan at v0.85.0. All seven phases landed, one commit each,
-and each named test was read for what it asserts: the plants fail at the planted step and name
-the material, voxel or cell; the shrinks keep exactly one and exactly two steps; mode L asserts
-`Lost` at the tap's first gap with the oracle's `expected` and the owned client's world equal to
-the log replayed below it; the mirror oracle compares logical words and the column map, and its
-plant names the chunk and the brick; the disk's plant is caught by the trailer and reported for
-its chunk. No seed found a bug in the engine. ADR-0073 is accepted, with an Outcome for what the
-build changed.
-
-- **Gate at `83066e10`:** the gate tier ran 1585, passed 1585 and skipped 257, in 1447.9 s,
-  loaded (another session building beside it; `docs/nfr.md` section 7). The castle tests, two
-  of which had timed out in the dev's loaded quick tier, all passed in the gate (12 of 12). Workspace clippy `-D warnings`,
-  `cargo fmt --all --check`, `cargo deny check` and the doctests (12) exited 0; so did
-  `check-doc-links`, `check-comment-hygiene`, `check-index-rows` (and `--self-test`),
-  `check-test-tiers`, `check-file-size`, `check-test-clocks`, `check-plan-size`,
-  `check-determinism` and its bite test.
-- **Deviations accepted as disclosed:** `Message::Boundary` and `Message::Start` in `svet-net`
-  (outside Phase 5's Files touched; without them the plan's own seq rule reads a gap at every
-  tick with a submitted op, so they are inside the rule the owner chose in question 4; recorded
-  in ADR-0073's Outcome as additions to ADR-0007's message set); invariant 2 as a whole-world
-  diff (the tree has no per-chunk `write_hash`; the diff is the stronger check); the net seeds
-  pinning a hash each instead of joining the batch's combined hash; the walker's invariant as
-  `overlaps == embedded` (a fill can legitimately embed the walker); the mirror schedule as its
-  own `StreamStep` enum with a `Settle` step.
-- **Nits, not fixed:** `svet-render`'s dev-dependency on `svet-dst` is a bare path
-  (`crates/svet-render/Cargo.toml`), not a `workspace = true` row with an exact version like
-  the other internal crates; harmless while `svet-dst` is `publish = false`. The plan's
-  `### Close triggers` block was left as the template; this section carries its facts. Two of
-  the plan's CPU tests read over the 10 s line in the loaded gate and stay in it by the owner's
-  rule.
-- **Owed:** the Windows arm reads the pinned vectors (the batch, the net and fault seeds, the
-  fates) on the first CI run after the merge's push. `CLAUDE.md`'s tree gains `svet-dst` and
-  `check-determinism.mjs` (it lives in the local `.claude/` repository; the orchestrator applies
-  the lines). The Followups above are in `docs/backlog.md`, "Plan 0089's followups".

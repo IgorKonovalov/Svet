@@ -17,17 +17,6 @@ Rules:
 
 ## Next up
 
-### Plan 0089's followups (close review, 2026-11-30)
-
-From [Plan 0089](plans/done/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md)'s close (deterministic simulation testing, ADR-0073). None blocked it.
-
-- **The byte-level channel seam** is owed to M9's transport plan, as a second `Channel` implementation beside `SimNet` (ADR-0073, Alternative A).
-- **The baked-light store under the mirror schedule**, as a reading first: the bake re-bakes dependents under a budget, so equality with a fresh bake is not the contract.
-- **The generator's inputs through the logic component** (`svet-script-wasm`); it would pull `wasmtime` into `svet-dst`'s build.
-- **A loom or shuttle pass** over the store's write lock and the eviction race.
-- **The surface mover as a second walker** in the net scenario: the same `overlaps` invariant and state hash over a seeded crawl.
-- **The soak batches' first reading:** the weekly soak run reads the five long batches (seeds `8..1008`, net `4..204` of 512 ticks, faults and disk `4..204`, the mirror's 30 schedules); the plan estimated 15 to 25 min CPU and about 10 min lavapipe.
-
 ### Plan 0111's leftovers (close review, 2026-11-28)
 
 From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md)'s close. None blocked it; the readings are in `docs/plans/logs/0111.md`.
