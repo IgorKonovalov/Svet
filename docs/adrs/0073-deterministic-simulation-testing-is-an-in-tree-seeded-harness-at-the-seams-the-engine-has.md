@@ -1,8 +1,8 @@
 # ADR-0073: Deterministic simulation testing is an in-tree seeded harness at the seams the engine already has: a message-level simulated channel, a delta-debugging shrinker, no framework
 
-> **Status:** proposed
+> **Status:** accepted (2026-11-30, at Plan 0089's close; see Outcome). Was: proposed (2026-11-17)
 > **Date:** 2026-11-17
-> **Related plan(s):** [Plan 0089](../plans/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md)
+> **Related plan(s):** [Plan 0089](../plans/done/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md)
 > (draft). Builds on ADR-0007 (the op log, the byte channel, the owned client's desync check),
 > ADR-0010 (the logic component and its deterministic WASI), ADR-0003 (the spill) and
 > ADR-0008 (the support query). Sources: [Deterministic simulation testing: external
@@ -145,6 +145,36 @@ crates (`rand`, `rand_chacha`, `regex-syntax`, `bit-set` and their trees) to a w
 pins and audits every one. Revisit if the generator grows a second value domain with a grammar
 (logic inputs as structured messages, say), where a strategy library earns its tree.
 
-## Outcome
+## Outcome (2026-11-30, Plan 0089's close)
 
-_(Added at acceptance if implementation falsifies something above.)_
+The harness shipped as decided, as `crates/svet-dst` (Plan 0089, v0.85.0): seeded scenarios with
+per-step invariants, a hand-rolled `ddmin` shrinker writing a scenario file and a JSON line,
+`SimNet` behind `svet-net`'s `sim` feature with the owned client's fail-safe rule, the GPU mirror
+oracle, a `SpillIo` seam with a simulated disk, and the determinism gates. No dependency was
+added. Where the build departs from the text above:
+
+- **A default member.** The Decision says "a dev-only crate that is not a default member". The
+  owner chose the opposite at the plan's pre-flight (2026-11-19, the plan's owner question 7):
+  `svet-dst` is in `default-members`, so a bare `cargo nextest run` reaches its gate tests. It
+  is still `publish = false` and depends on `svet-world`, `svet-net` (`test-logic`, `sim`) and
+  `svet-sim`, not on `svet-entity`.
+- **Two wire messages.** The fail-safe rule ("a seq gap or reversal is a desync") could not be
+  stated over the protocol as it stood: the op log's tick boundary takes a seq that no message
+  announced, so a next-seq rule read a false gap at every tick with a submitted op. `svet-net`
+  gained `Message::Boundary` (tag 5, the boundary's tick and seq) and `Message::Start` (tag 6,
+  the first seq a client attached late will see). Both are additions to ADR-0007's message set,
+  which this records; ordering and retransmission are still M9's.
+- **Thread spawns and environment reads are a script gate, not `disallowed-methods`.**
+  `scripts/check-determinism.mjs` reads the four deterministic crates' tracked sources for
+  spawns (allowed only under a marker naming the test that proves the order does not leak),
+  `std::env` reads and floating point; `clippy.toml` still bans the wall clock alone.
+  `iter_over_hash_type` is denied as decided; it sees `for` loops only, so four `#[expect]`s
+  were needed (all in `svet-world`), not the dozen guessed.
+- **The simulated network's partition** holds what is sent into it on an `ordered` link until it
+  heals and drops it on an unordered one, so the reliable mode keeps partitions without a loss.
+- **Locality is checked by a whole-world diff,** not per-chunk hashes, which the tree lacks;
+  the diff also names the changed voxel.
+
+No seed found a bug in the engine during the plan. The gate batch's seeds, the net seeds and the
+fates vector are pinned in `docs/nfr.md` section 6, blessed on Linux; the Windows arm confirms
+them on the first CI run after the merge's push.
