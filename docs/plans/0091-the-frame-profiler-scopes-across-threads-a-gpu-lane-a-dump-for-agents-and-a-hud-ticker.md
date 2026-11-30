@@ -347,6 +347,19 @@ reads 1.0 ms; that is correct, not a fault. The fixture takes **two** spike fram
 and 51), so p99 reads 20 ms and `max` 20 ms; the percentile definition stays the one the
 fly-through already uses. The fix lands as its own commit before Phase 4.
 
+### Amended 2026-12-01 (orchestrator, on the owner's standing go): Phase 4's lavapipe test
+
+Phase 4's GPU test assumed lavapipe has no `TIMESTAMP_QUERY`; llvmpipe on LLVM 23 has it, so
+the dump carries both lanes there, and the drafted run took 79 s (debug, loaded), not 4 s. The
+no-timer path keeps its CPU-test cover. The test turns around: `tests/gpu_profiler.rs` asserts
+that a lavapipe run's dump has a `gpu` lane whose spans per frame are contiguous from that
+frame's `submit` and sum to the timer's set for that frame, and a `gpu bake` lane. It is marked
+`#[ignore = "soak"]`, and `.github/workflows/soak.yml` gains a step
+`cargo nextest run -p flythrough --features profiler --profile ci-soak --run-ignored only -E
+'binary(gpu_profiler)'`, because the workspace soak step builds without the feature. Whether a
+profiler session should time every frame (today the lanes fill only on the timer's frames: a
+headless run without `--hud` gets its last 30) is an owner question for Phase 8's batch.
+
 ## Data shapes
 
 ```rust
