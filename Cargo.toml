@@ -72,6 +72,7 @@ sofar = { version = "=0.4.0", default-features = false }
 svet-app = { path = "crates/svet-app", version = "=0.84.0" }
 svet-assets = { path = "crates/svet-assets", version = "=0.84.0" }
 svet-audio = { path = "crates/svet-audio", version = "=0.84.0" }
+svet-dst = { path = "crates/svet-dst", version = "=0.84.0" }
 svet-entity = { path = "crates/svet-entity", version = "=0.84.0" }
 svet-net = { path = "crates/svet-net", version = "=0.84.0" }
 svet-render = { path = "crates/svet-render", version = "=0.84.0" }
