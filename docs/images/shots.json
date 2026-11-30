@@ -1,30 +1,5 @@
 {
   "shots": {
-    "hero": {
-      "kind": "still",
-      "file": "hero.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--trees", "forest", "--spawn", "forest", "--time", "18:10", "--render", "1920x1080", "--frames", "96", "--eye", "0,640,579,180,15", "--lamp", "off"],
-      "still_at": 95,
-      "tolerance": 0.02,
-      "cap_bytes": 300000,
-      "shows": "The hills at sunset from the forest spawn (the castle on a hill is not placeable: --vox is ignored outdoors)",
-      "candidates": [
-        ["--time", "17:40"],
-        ["--time", "18:10"],
-        ["--time", "18:40"],
-        ["--eye", "0,640,579,180,-5"],
-        ["--eye", "0,640,640,270,-10"],
-        ["--eye", "0,640,640,180,5", "--lamp", "off"],
-        ["--time", "18:40", "--eye", "0,640,640,180,5", "--lamp", "off"],
-        ["--eye", "0,640,579,180,15", "--lamp", "off"],
-        ["--eye", "0,640,800,180,-5", "--lamp", "off"]
-      ],
-      "note": "the flags are candidate 8, the owner's pick; tolerance: cell share at C 8, L 4; ten renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 45 pairs, largest pair 0.007743, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.614602 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
-    },
     "dig": {
       "kind": "still",
       "file": "dig.webp",
@@ -249,6 +224,7 @@
     }
   },
   "frozen": {
+    "banner.webp": "the README banner, composed by hand: the title over a render of the outdoor hills with grass from the parked plan-0081 binary (2026-11-29); no shot reproduces it",
     "light/hall-settled-8192-frames.png": "a closed light write-up's figure; the mechanism it shows is gone",
     "light/hall-diff-64-vs-8192-x8.png": "a closed light write-up's figure; the mechanism it shows is gone",
     "light/hall-diff-2048-vs-8192-x8.png": "a closed light write-up's figure; the mechanism it shows is gone"
