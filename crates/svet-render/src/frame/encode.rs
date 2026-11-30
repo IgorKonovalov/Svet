@@ -274,6 +274,7 @@ impl Frame {
         params: &Params,
         timer: Option<&PassTimer>,
     ) {
+        profiling::scope!("encode");
         self.encode_with(device, queue, encoder, world, params, timer, Keep::History);
     }
 

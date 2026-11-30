@@ -9,6 +9,7 @@ use crate::hud::{self};
 use crate::now;
 use crate::path::{TesterAction, TesterInput, tester_action};
 use crate::percentile;
+use crate::profiler::scoped;
 use crate::run::Run;
 use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_lamp, fade_report};
 use crate::run::hud_feed::Overlay;
@@ -41,10 +42,10 @@ impl Run {
         };
         let cam = voxel_of(self.fly.camera.position);
         let t = now();
-        stream.streamer.update(&self.world, &[cam]);
+        scoped!("update", stream.streamer.update(&self.world, &[cam]));
         let update_ms = ms_since(t);
         let tp = now();
-        let ev = stream.streamer.poll(&self.world);
+        let ev = scoped!("poll", stream.streamer.poll(&self.world));
         let poll_ms = ms_since(tp);
         let ta = now();
         gfx.mirror.apply_events(&ev);
@@ -193,6 +194,9 @@ impl Run {
         dt: f32,
         surface: &wgpu::TextureView,
     ) -> Flow {
+        // The profiler's frame closes here: the previous frame's scopes are all finished.
+        profiling::finish_frame!();
+        profiling::scope!("frame");
         if self.is_loading() {
             return self.loading_frame(gpu, input, surface);
         }
@@ -592,8 +596,8 @@ impl Run {
         }
         gfx.frame.copy_store_stats(&mut enc);
         gfx.frame.advance();
-        gfx.presenter
-            .encode(&gpu.device, &mut enc, gfx.frame.target(), surface);
+        let (p, dev, tgt) = (&gfx.presenter, &gpu.device, gfx.frame.target());
+        scoped!("present", p.encode(dev, &mut enc, tgt, surface));
         // The overlay draws on every frame: the stats HUD, or with it off the banner, whose
         // live queue row always shows.
         {
@@ -609,7 +613,7 @@ impl Run {
                 t.resolve(&mut enc);
             }
         }
-        self.hud.run.slow.submit(&gpu.queue, enc);
+        scoped!("submit", self.hud.run.slow.submit(&gpu.queue, enc));
         fade_loading(&mut self.loading, gpu, surface);
         if self.args.headless {
             diag(format_args!("frame {}: submitted", self.frame));
@@ -750,7 +754,7 @@ impl Run {
                 Err(e) => return Err(self.mirror_failed(e)),
             }
         }
-        let enc = self.step_bake_queue_timed(gpu, enc);
+        let enc = scoped!("queue step", self.step_bake_queue_timed(gpu, enc));
         self.pilot_sample();
         let overlay = Overlay::of(self.args.tester, self.menu.is_open(), self.hud.visible);
         let hud = overlay == Overlay::Stats;

@@ -1,6 +1,6 @@
 # 0091: The frame profiler: scopes across the threads, a GPU lane, a dump the agent ranks, budget scopes and a HUD ticker with a frozen frame
 
-> **Status:** approved 2026-11-19 (the owner: "all recommended": questions answered on their recommendations; slot after Plans 0087 and 0089, before Plan 0090)
+> **Status:** in-progress (approved 2026-11-19, the owner: "all recommended": questions answered on their recommendations; go re-confirmed 2026-11-30: "start plan 0091")
 > **Created:** 2026-11-19
 > **Milestone:** M7 in `docs/roadmap.md` ("an in-app profiler overlay with GPU timestamps")
 > **Related ADRs:** [ADR-0077](../adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md)
@@ -433,7 +433,7 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | not started | |
+| 1: the walking skeleton | dev | done; deviations in Notes | committed with this row |
 | 2: scopes across the threads | dev | not started | |
 | 3: tree, `scopes_top`, script | dev | not started | |
 | 4: the GPU lane | dev | not started | |
@@ -445,7 +445,23 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 
 ### Notes
 
-_(empty)_
+Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
+
+- Phase 1: `--profiler-dump`'s row lives in `profiler/mod.rs` (chained from `flags.rs`); the
+  collector is an inline module of `profiler/mod.rs`; `cli/parse.rs`, `lib.rs` and `main.rs`
+  changed outside Files touched (a field default, the module, the session's start and dump).
+- Phase 1: the `present` scope covers the presenter pass's encode; the surface's `present()`
+  call is in `svet-app`'s shell and has no scope. The `sync` scope is the engine's
+  (`GpuWorld::sync`), not the frame loop's.
+- Phase 1: CI runs the profiler test (`nextest -E 'binary(profiler)'`) in place of a `cargo
+  check`, and its clippy step adds `flythrough/profiler`.
+- Phase 1, done-when not met as written: with the feature, `cargo tree -p flythrough -e normal`
+  adds five crates, not two: `puffin`, `byteorder` and also `anyhow`, `either`, `itertools
+  0.14.0` (already in the workspace's lockfile and tree; `Cargo.lock` gains `puffin`,
+  `byteorder` and a `profiling-procmacros` entry that no build compiles). `cargo deny check`
+  exit 0.
+- Phase 1: Perfetto's UI did not open the RTX run's `trace.json` in this lane (no windows); the
+  file parses as JSON and every `X` event carries the five fields.
 
 ### Close triggers
 

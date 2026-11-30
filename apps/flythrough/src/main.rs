@@ -47,8 +47,10 @@ fn main() {
         eprintln!("flythrough: {e}");
         std::process::exit(2);
     }
+    let profiler = flythrough::profiler::Session::start(args.profiler_dump());
     let app = flythrough::setup::flythrough(start, args);
     let result = flythrough::app::run(app);
+    profiler.finish();
     log::info!("teardown: done, exiting the process");
     if let Err(e) = result {
         eprintln!("flythrough: {e}");

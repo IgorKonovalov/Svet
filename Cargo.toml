@@ -64,6 +64,11 @@ glam = { version = "=0.34.1", features = ["bytemuck"] }
 log = "=0.4.34"
 png = "=0.18.1"
 pollster = "=1.0.1"
+# The frame profiler's scope facade (ADR-0077): its macros expand to nothing unless a collector
+# feature is on, which only the fly-through's `profiler` feature turns on (puffin below).
+profiling = { version = "=1.0.18", default-features = false }
+# The fly-through's collector under its `profiler` feature (ADR-0077); no viewer, no packing.
+puffin = { version = "=0.20.0", default-features = false }
 # The HRIR packer example reads SOFA with it (ADR-0006); a dev-dependency only, reading
 # needs neither its renderer nor its resampler.
 sofar = { version = "=0.4.0", default-features = false }

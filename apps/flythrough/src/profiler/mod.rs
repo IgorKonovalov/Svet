@@ -1,0 +1,294 @@
+//! The frame profiler (ADR-0077): the engine and the fly-through mark their work with the
+//! `profiling` facade's scopes, which compile to nothing unless the `profiler` feature turns
+//! puffin on as the collector. Under the feature a [`Collector`] keeps the last [`RING`] frames
+//! puffin closed, as [`FrameRecord`]s, and `--profiler-dump DIR` writes them at exit as a
+//! Chrome trace ([`chrome`], `DIR/trace.json`, which Perfetto opens).
+//!
+//! The data types and the writer compile in every build, so the exporter is testable on frames
+//! built by hand; only the collector needs the feature.
+
+pub mod chrome;
+
+use std::path::{Path, PathBuf};
+
+/// Whether this build collects scopes: the `profiler` feature.
+pub const BUILT: bool = cfg!(feature = "profiler");
+
+/// The frames a dump holds: the HUD's ring, so the two views cover the same frames.
+pub const RING: usize = crate::hud::RING;
+
+/// What `--profiler-dump` refuses with in a build without the feature.
+pub const NOT_BUILT: &str = "profiler: built without the feature";
+
+/// Where a scope came from, the Chrome trace's `cat`: the engine's crates, wgpu's, or the
+/// fly-through's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Engine,
+    Wgpu,
+    App,
+}
+
+impl Category {
+    /// The category of a scope declared in the source file `file`.
+    pub fn of_file(file: &str) -> Self {
+        if file.contains("wgpu") {
+            Self::Wgpu
+        } else if file.contains("svet-") || file.contains("svet_") {
+            Self::Engine
+        } else {
+            Self::App
+        }
+    }
+
+    /// The name the trace writes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Engine => "engine",
+            Self::Wgpu => "wgpu",
+            Self::App => "app",
+        }
+    }
+}
+
+/// One closed scope on one thread.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScopeRecord {
+    /// The thread's index in [`Dump::threads`].
+    pub tid: u32,
+    pub name: String,
+    pub cat: Category,
+    pub start_ns: i64,
+    pub end_ns: i64,
+    /// 0 for a thread's outermost scope.
+    pub depth: u32,
+}
+
+/// One frame's closed scopes, every thread's, in stream order (a parent before its children).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameRecord {
+    /// The collector's frame counter (puffin's), from 0 at the collector's start.
+    pub index: u64,
+    pub start_ns: i64,
+    pub end_ns: i64,
+    pub scopes: Vec<ScopeRecord>,
+}
+
+/// What `--profiler-dump` writes: the last frames, oldest first, and the threads' names by
+/// index.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Dump {
+    pub frames: Vec<FrameRecord>,
+    pub threads: Vec<String>,
+}
+
+impl Dump {
+    /// Writes `dir/trace.json` (creating `dir`) and gives the file's path.
+    pub fn write(&self, dir: &Path) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join("trace.json");
+        std::fs::write(&path, chrome::trace(self, std::process::id()))?;
+        Ok(path)
+    }
+}
+
+/// `scoped!("name", expr)`: `expr` inside a `profiling::scope!` of that name, which compiles to
+/// `expr` alone without a collector. A macro, not a function, so each site keeps its own scope.
+macro_rules! scoped {
+    ($name:literal, $e:expr) => {{
+        profiling::scope!($name);
+        $e
+    }};
+}
+pub(crate) use scoped;
+
+/// `--profiler-dump DIR`'s row: refused in a build without the feature, so a script asking for
+/// a dump fails loudly (exit 2) instead of finding none.
+pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing> {
+    crate::cli::table::Flag::value(
+        &["--profiler-dump"],
+        "DIR",
+        "write the frame profiler's last frames to DIR/trace.json at exit (feature `profiler`)",
+        |p: &mut crate::cli::flags::Parsing, v| {
+            if !BUILT {
+                return Err(NOT_BUILT.to_owned());
+            }
+            p.args.profiler_dump = Some(v.text.into());
+            Ok(())
+        },
+    )
+}
+
+#[cfg(feature = "profiler")]
+pub use collect::Collector;
+
+#[cfg(feature = "profiler")]
+mod collect {
+    use super::{Category, Dump, FrameRecord, RING, ScopeRecord};
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    /// puffin's sink: every frame puffin closes (at `profiling::finish_frame!`) is read into a
+    /// [`FrameRecord`] and kept in a ring of the last [`RING`].
+    pub struct Collector {
+        ring: Arc<Mutex<Ring>>,
+        sink: puffin::FrameSinkId,
+    }
+
+    #[derive(Default)]
+    struct Ring {
+        frames: VecDeque<FrameRecord>,
+        /// Every scope's name and file, as puffin registers them (a frame carries the scopes
+        /// first seen in it).
+        scopes: puffin::ScopeCollection,
+        /// A thread's index is its place here, kept across frames.
+        threads: Vec<puffin::ThreadInfo>,
+    }
+
+    impl Collector {
+        /// Turns puffin's scopes on and starts keeping frames.
+        pub fn start() -> Self {
+            let ring = Arc::new(Mutex::new(Ring::default()));
+            let into = Arc::clone(&ring);
+            let mut global = puffin::GlobalProfiler::lock();
+            let sink = global.add_sink(Box::new(move |frame| {
+                into.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(&frame);
+            }));
+            // The scopes registered before the sink existed reach it with the next frame.
+            global.emit_scope_snapshot();
+            drop(global);
+            puffin::set_scopes_on(true);
+            Self { ring, sink }
+        }
+
+        /// Closes the frame in flight (the scopes finished since the last
+        /// `profiling::finish_frame!`) and gives the ring's frames, oldest first.
+        pub fn dump(&self) -> Dump {
+            // The global lock is taken and released before the ring's: the sink takes the
+            // ring's under the global one.
+            puffin::GlobalProfiler::lock().new_frame();
+            let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+            Dump {
+                frames: ring.frames.iter().cloned().collect(),
+                threads: ring.threads.iter().map(|t| t.name.clone()).collect(),
+            }
+        }
+    }
+
+    impl Drop for Collector {
+        fn drop(&mut self) {
+            puffin::set_scopes_on(false);
+            puffin::GlobalProfiler::lock().remove_sink(self.sink);
+        }
+    }
+
+    impl Ring {
+        fn push(&mut self, frame: &puffin::FrameData) {
+            for s in &frame.scope_delta {
+                self.scopes.insert(Arc::clone(s));
+            }
+            let Ok(data) = frame.unpacked();
+            let (start_ns, end_ns) = data.range_ns();
+            let mut scopes = Vec::new();
+            for (info, stream) in &data.thread_streams {
+                let tid = match self.threads.iter().position(|t| t == info) {
+                    Some(i) => i,
+                    None => {
+                        self.threads.push(info.clone());
+                        self.threads.len() - 1
+                    }
+                };
+                let reader = puffin::Reader::from_start(&stream.stream);
+                self.read(&stream.stream, reader, tid as u32, 0, &mut scopes);
+            }
+            if self.frames.len() == RING {
+                self.frames.pop_front();
+            }
+            self.frames.push_back(FrameRecord {
+                index: data.frame_index(),
+                start_ns,
+                end_ns,
+                scopes,
+            });
+        }
+
+        /// Reads the scopes `reader` yields at `depth`, each followed by its children.
+        fn read(
+            &self,
+            stream: &puffin::Stream,
+            reader: puffin::Reader<'_>,
+            tid: u32,
+            depth: u32,
+            out: &mut Vec<ScopeRecord>,
+        ) {
+            for scope in reader {
+                let Ok(scope) = scope else {
+                    // A malformed stream ends this level's reading; what was read stays.
+                    return;
+                };
+                let (name, cat) = match self.scopes.fetch_by_id(&scope.id) {
+                    Some(d) => (d.name().to_string(), Category::of_file(&d.file_path)),
+                    None => (format!("scope {}", scope.id.0), Category::App),
+                };
+                out.push(ScopeRecord {
+                    tid,
+                    name,
+                    cat,
+                    start_ns: scope.record.start_ns,
+                    end_ns: scope.record.stop_ns(),
+                    depth,
+                });
+                if let Ok(children) =
+                    puffin::Reader::with_offset(stream, scope.child_begin_position)
+                {
+                    self.read(stream, children, tid, depth + 1, out);
+                }
+            }
+        }
+    }
+}
+
+/// The session's profiler: a collector when the build has one and `--profiler-dump` asked for a
+/// dump, which [`Session::finish`] writes. A no-op otherwise.
+pub struct Session {
+    #[cfg(feature = "profiler")]
+    collector: Option<(Collector, PathBuf)>,
+}
+
+impl Session {
+    /// Starts collecting when `dump` names a directory (the flag refuses a build without the
+    /// feature, so here `dump` is `None` in such a build).
+    pub fn start(dump: Option<&Path>) -> Self {
+        #[cfg(feature = "profiler")]
+        {
+            Self {
+                collector: dump.map(|d| (Collector::start(), d.to_path_buf())),
+            }
+        }
+        #[cfg(not(feature = "profiler"))]
+        {
+            let _ = dump;
+            Self {}
+        }
+    }
+
+    /// Writes the dump, when one was asked for, and prints where; a failed write is printed,
+    /// not fatal.
+    pub fn finish(self) {
+        #[cfg(feature = "profiler")]
+        if let Some((collector, dir)) = self.collector {
+            let dump = collector.dump();
+            match dump.write(&dir) {
+                Ok(path) => println!(
+                    "profiler: {} frames, {} threads -> {}",
+                    dump.frames.len(),
+                    dump.threads.len(),
+                    path.display()
+                ),
+                Err(e) => eprintln!("profiler: writing {}: {e}", dir.display()),
+            }
+        }
+    }
+}

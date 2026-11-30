@@ -1051,6 +1051,7 @@ impl GpuWorld {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<SyncStats, MirrorError> {
+        profiling::scope!("sync");
         self.stages.start();
         self.clock.start = (self.clock.read)(SyncPoint::Start);
         let result = self.sync_into(world, queue, encoder);

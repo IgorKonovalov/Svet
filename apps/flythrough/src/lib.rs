@@ -25,6 +25,7 @@ pub mod materials;
 pub mod outdoor;
 mod pad;
 pub mod path;
+pub mod profiler;
 mod replay;
 pub mod report;
 mod run;

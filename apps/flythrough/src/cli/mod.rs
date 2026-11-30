@@ -805,6 +805,8 @@ pub struct Args {
     pub(crate) census: bool,
     /// `--save`: where the session's log file is written on exit.
     pub(crate) save: Option<std::path::PathBuf>,
+    /// `--profiler-dump`: where the frame profiler's dump is written at exit.
+    pub(crate) profiler_dump: Option<std::path::PathBuf>,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
     pub(crate) replay: Option<std::path::PathBuf>,
     /// `--logic`: the server's logic, native or the hosted component.
@@ -903,6 +905,11 @@ pub(crate) fn walk_allowed(streaming: bool) -> Result<(), &'static str> {
 }
 
 impl Args {
+    /// `--profiler-dump`'s directory (`flythrough::profiler`).
+    pub fn profiler_dump(&self) -> Option<&std::path::Path> {
+        self.profiler_dump.as_deref()
+    }
+
     /// Whether the run reads a gamepad: `--pad on` in a window, without the autopilot.
     pub(crate) fn wants_pad(&self) -> bool {
         self.pad && !self.headless && !self.autopilot

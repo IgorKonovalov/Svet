@@ -15,6 +15,9 @@ workspace = true
 # `--logic wasm`: hosts the logic component on `wasmtime` (`svet-script-wasm`). Off by default,
 # so the everyday build does not compile `wasmtime`.
 wasm = ["dep:svet-script-wasm"]
+# `--profiler-dump`: puffin collects the frame's `profiling` scopes, the engine's and wgpu's
+# (ADR-0077). Off by default: without it no collector is linked and the scopes compile out.
+profiler = ["dep:puffin", "profiling/profile-with-puffin"]
 
 [dependencies]
 env_logger.workspace = true
@@ -32,6 +35,8 @@ svet-assets.workspace = true
 svet-entity.workspace = true
 # `--still-at`'s PNGs.
 png.workspace = true
+profiling.workspace = true
+puffin = { workspace = true, optional = true }
 
 # The peak working set behind `run.json`'s `peak_rss_bytes` on Windows.
 [target.'cfg(windows)'.dependencies]
@@ -45,6 +50,10 @@ pollster.workspace = true
 [[test]]
 name = "component"
 required-features = ["wasm"]
+
+[[test]]
+name = "profiler"
+required-features = ["profiler"]
 
 [[bench]]
 name = "acoustics"
