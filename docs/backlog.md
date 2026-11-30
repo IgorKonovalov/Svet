@@ -23,7 +23,7 @@ The 2026-11-30 soak fix (branch `chore-soak`) greened nine tests that ADR-0082's
 
 - **`gpu_sun` `a_far_staircase_keeps_its_history`:** with light history now opted in, the printed "stair rules off" arm reads the same as the "on" arm (0.0004); only "on" is asserted, so the test may no longer show the stair rules matter.
 - **`gpu_exposure` vein pose:** the lamp-off meter reads -11.07 EV (below `max`'s clamp), not the documented about -4.9 EV; the pose may no longer test the regime it was written for. The test now runs with `highlight_percentile: 0`.
-- The three castle profile goldens were re-blessed for the history-off grain (pairs in the lane's `live/`, gone with the worktree); the owner may ask to see them.
+- The three castle profile goldens were re-blessed for the history-off grain (pairs in `docs/references/local/soak-2026-11-30/`, local only); the owner may ask to see them.
 
 ### Plan 0089's followups (close review, 2026-11-30)
 
