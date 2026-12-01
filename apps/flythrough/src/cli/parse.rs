@@ -54,6 +54,8 @@ impl Args {
     /// Every flag's default.
     pub(super) fn defaults() -> Self {
         let lighting = crate::default_lighting();
+        // The colour layers are the floor profile's, as every other setting is.
+        let floor_colour = svet_render::RenderSettings::profile(svet_render::Profile::Floor).colour;
         Args {
             seed: 1,
             render: None,
@@ -93,6 +95,11 @@ impl Args {
             hud: false,
             census: false,
             save: None,
+            profiler_dump: None,
+            profiler_dump_wgpu: false,
+            profiler_dump_all: false,
+            profiler_freeze_at: None,
+            profiler_tracy_sampling: false,
             replay: None,
             logic: LogicChoice::Native,
             pad: true,
@@ -138,6 +145,11 @@ impl Args {
                 jitter_phases: None,
                 dither: false,
                 upscaler: None,
+                colour: super::colour::ColourArgs {
+                    layers: floor_colour,
+                    speckle_amount: None,
+                    drift_amount: crate::PRESET_DRIFT_AMOUNT,
+                },
             },
             bake: BakeArgs {
                 budget: svet_render::Budget::default(),

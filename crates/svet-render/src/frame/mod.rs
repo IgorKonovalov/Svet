@@ -430,6 +430,62 @@ impl Frame {
         &self.state.styles
     }
 
+    /// The colour rows (`crate::colour`, ADR-0090) from the next frame on: each a material id
+    /// and its row, the ids not listed zero (the albedo as it is); a later row for an id
+    /// replaces an earlier one. The rows follow the style words in the emission-scale buffer,
+    /// which is re-created when the table outgrows it. Writes only when the rows change.
+    pub fn set_material_colours(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rows: &[(u16, crate::colour::MaterialColour)],
+    ) {
+        let table = crate::colour::ColourTable::new(rows);
+        if table == self.state.colours {
+            return;
+        }
+        let base = (3 * EMISSION_ROWS * 4) as u64;
+        if table.len() > self.state.colour_capacity {
+            let mut words = self.state.emission_cpu.clone();
+            words.extend(
+                (0..EMISSION_ROWS).map(|i| self.state.styles.get(i).map_or(0.0, |&w| w as f32)),
+            );
+            words.extend(table.words(table.len()));
+            self.state.emission_scale = wgpu::util::DeviceExt::create_buffer_init(
+                device,
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("emission scale"),
+                    contents: bytemuck::cast_slice(&words),
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                },
+            );
+            self.state.colour_capacity = table.len();
+        } else {
+            queue.write_buffer(
+                &self.state.emission_scale,
+                base,
+                bytemuck::cast_slice(&table.words(self.state.colour_capacity)),
+            );
+        }
+        self.state.colours = table;
+    }
+
+    /// The colour rows [`Frame::set_material_colours`] last set.
+    pub fn material_colours(&self) -> &crate::colour::ColourTable {
+        &self.state.colours
+    }
+
+    /// The colour layers drawn from the next frame on (`RenderSettings::colour`): each draws
+    /// for the materials whose row ([`Frame::set_material_colours`]) gives it an amplitude.
+    pub fn set_colour(&mut self, layers: crate::colour::ColourLayers) {
+        self.state.colour = layers;
+    }
+
+    /// The colour layers [`Frame::set_colour`] last set.
+    pub fn colour(&self) -> crate::colour::ColourLayers {
+        self.state.colour
+    }
+
     /// Scales material `material`'s emission by `pixels` in the light the frame's pixels
     /// sample (the light pass, the composite) and by `probes` in the light the probe rays
     /// sample. An emitter that varies over time passes its current scale and its time

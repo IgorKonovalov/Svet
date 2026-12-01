@@ -280,6 +280,7 @@ impl Store {
 
     /// Writes `block`'s summary into its words and records it: the parents follow.
     pub(super) fn summarise(&mut self, c: [i32; 3], block: &mut [u32]) {
+        profiling::scope!("light queue: summaries");
         let (t, calls_at) = (stopwatch(), calls().ms);
         let record = record_words(self.cell);
         let s = block_summary(block, record);
@@ -498,20 +499,24 @@ impl Store {
         // The parent table is world-aligned: a move re-bins no chunk, only its index moves, so
         // the whole table is written again with the chunk table.
         let t = stopwatch();
-        self.light.drop_chunks(&dropped);
-        let parents = ParentTable::of(window);
-        self.parents = Some(parents);
-        let mut header = vec![0u32; parents.first as usize];
-        for k in 0..3 {
-            header[4 + k] = window.min.0[k] as u32;
-            header[8 + k] = size[k] as u32;
-        }
-        header[STORE_FLAGS as usize] = self.flags();
-        for (c, (first, _)) in &self.blocks {
-            header[self.table_word(ChunkCoord(*c)) as usize] =
-                self.table_value(ChunkCoord(*c), *first);
-        }
-        header.extend(self.light.table_words(&parents));
+        let header = {
+            profiling::scope!("light queue: summaries");
+            self.light.drop_chunks(&dropped);
+            let parents = ParentTable::of(window);
+            self.parents = Some(parents);
+            let mut header = vec![0u32; parents.first as usize];
+            for k in 0..3 {
+                header[4 + k] = window.min.0[k] as u32;
+                header[8 + k] = size[k] as u32;
+            }
+            header[STORE_FLAGS as usize] = self.flags();
+            for (c, (first, _)) in &self.blocks {
+                header[self.table_word(ChunkCoord(*c)) as usize] =
+                    self.table_value(ChunkCoord(*c), *first);
+            }
+            header.extend(self.light.table_words(&parents));
+            header
+        };
         self.summary_ms += seconds_since(t) * 1e3;
         // Words 0 to 2 are unused; the frame's counters are a buffer of their own.
         self.emit(12, bytemuck::cast_slice(&header[3..]), W_TABLE, None);
@@ -624,7 +629,10 @@ impl Store {
                 None,
             );
             let (t, calls_at) = (stopwatch(), calls().ms);
-            self.set_summary(coord.0, None);
+            {
+                profiling::scope!("light queue: summaries");
+                self.set_summary(coord.0, None);
+            }
             self.summary_ms += seconds_since(t) * 1e3;
             self.summary_render_ms += calls().ms - calls_at;
             self.end_unit();

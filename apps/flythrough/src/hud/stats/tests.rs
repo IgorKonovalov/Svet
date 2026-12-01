@@ -692,3 +692,85 @@ fn the_steps_row_names_the_key_light_s_ray() {
         "{stats}"
     );
 }
+
+/// Each row's line is its budget scope's, read from one table: the frame, march, upload
+/// (the sync's streaming line), lighting, denoise and upscale lines equal
+/// `profiler::budget::LINES`' entries, and those are the values the rows have been coloured by.
+#[test]
+fn the_rows_lines_are_the_budget_scopes_lines() {
+    use crate::profiler::budget::LINES;
+    let line = |b: Budget| LINES.iter().find(|l| l.budget == b).unwrap().line_ms as f32;
+    for (row, b, ms) in [
+        (FRAME_LINE_MS, Budget::Frame, 1000.0 / 60.0),
+        (MARCH_LINE_MS, Budget::March, 3.0),
+        (UPLOAD_LINE_MS, Budget::Sync, 1.0),
+        (LIGHTING_LINE_MS, Budget::Lighting, 6.0),
+        (DENOISE_LINE_MS, Budget::Denoise, 3.0),
+        (UPSCALE_LINE_MS, Budget::Upscale, 1.5),
+    ] {
+        assert_eq!(row, line(b), "{b:?}");
+        assert_eq!(row, ms, "{b:?}");
+    }
+    assert_eq!(line(Budget::Step), 1.0, "the queue step's provisional line");
+}
+
+/// The budget row sits under the cpu row, reads the window's counts per scope, and is yellow
+/// with any overrun in the window, white with none; without counts it is hidden.
+#[test]
+fn the_over_row_counts_the_budget_scopes_overruns() {
+    use crate::profiler::budget::{Counts, OverRow};
+    let counts = |frame, sync| {
+        OverRow([
+            Counts {
+                frames: 240,
+                over: frame,
+            },
+            Counts {
+                frames: 240,
+                over: sync,
+            },
+            Counts {
+                frames: 240,
+                over: 0,
+            },
+        ])
+    };
+    let (mut out, mut colours) = (String::new(), Vec::new());
+    let mut s = HudStats::fixed();
+    s.write_rows(&mut out, &mut colours);
+    assert!(!out.contains("over:"), "{out}");
+    s.over = Some(counts(3, 12));
+    s.write_rows(&mut out, &mut colours);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[1], "cpu 4.125 ms");
+    assert_eq!(
+        lines[2],
+        "over: frame 3/240  mirror sync 12/240  light queue: step 0/240"
+    );
+    assert_eq!(colours[2], HudColour::Yellow);
+    s.over = Some(counts(0, 0));
+    s.write_rows(&mut out, &mut colours);
+    assert_eq!(
+        out.lines().nth(2),
+        Some("over: frame 0/240  mirror sync 0/240  light queue: step 0/240")
+    );
+    assert_eq!(colours[2], HudColour::White);
+}
+
+/// The allocation row sits under the cpu row (with no budget row) and reads the last frame's
+/// count and bytes in white; without a count it is hidden.
+#[test]
+fn the_allocs_row_reads_the_last_frames_count() {
+    use crate::profiler::alloc::Allocs;
+    let (mut out, mut colours) = (String::new(), Vec::new());
+    let mut s = HudStats::fixed();
+    s.write_rows(&mut out, &mut colours);
+    assert!(!out.contains("allocs/frame"), "{out}");
+    s.allocs = Some(Allocs {
+        count: 3,
+        bytes: 192,
+    });
+    s.write_rows(&mut out, &mut colours);
+    assert_eq!(out.lines().nth(2), Some("allocs/frame 3 (192 B)"));
+    assert_eq!(colours[2], HudColour::White);
+}

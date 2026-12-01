@@ -305,18 +305,25 @@ impl World {
             let workers: Vec<_> = (0..threads)
                 .map(|t| {
                     let coords = &coords;
-                    s.spawn(move || {
-                        coords
-                            .iter()
-                            .skip(t)
-                            .step_by(threads)
-                            .map(|&c| {
-                                let mut chunk = Chunk::default();
-                                source.chunk(c, &mut chunk);
-                                (c, chunk)
-                            })
-                            .collect::<Vec<_>>()
-                    })
+                    // Named so a profiler or a debugger reads it (the OS copies the spawner's
+                    // name to an unnamed thread).
+                    // determinism: results independent of thread order, asserted by
+                    // tests/edits.rs::results_do_not_depend_on_generation_thread_count
+                    std::thread::Builder::new()
+                        .name(format!("world gen {t}"))
+                        .spawn_scoped(s, move || {
+                            coords
+                                .iter()
+                                .skip(t)
+                                .step_by(threads)
+                                .map(|&c| {
+                                    let mut chunk = Chunk::default();
+                                    source.chunk(c, &mut chunk);
+                                    (c, chunk)
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .expect("the OS starts a thread")
                 })
                 .collect();
             for w in workers {

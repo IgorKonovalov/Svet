@@ -1,0 +1,14 @@
+profiler tree: 100 frames, 1 threads; wgpu's scopes folded into the scope that called them
+columns: calls; total, self and max (one call) ms over the frames; self p50 and p99 ms per frame; siblings by self total
+
+thread main
+     calls     total_ms      self_ms     max_ms   self_p50   self_p99  scope
+       100      338.000        0.000     22.000      0.000      0.000  frame
+       100      200.000      200.000      2.000      2.000      2.000    encode
+       100      138.000      138.000     20.000      1.000     20.000    sync
+
+hot list: the 25 scopes by self total
+     self_ms   self_p50   self_p99  calls/frame  scope
+     200.000      2.000      2.000         1.00  [main] frame / encode
+     138.000      1.000     20.000         1.00  [main] frame / sync
+       0.000      0.000      0.000         1.00  [main] frame

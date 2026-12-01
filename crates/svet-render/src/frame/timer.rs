@@ -138,12 +138,18 @@ impl PassTimer {
     /// call handed over, else `None` (none finished yet, or none new since). With the GPU
     /// keeping up the set is one or two frames old.
     pub fn try_read_all_ms(&self, device: &wgpu::Device) -> Option<Vec<f64>> {
+        self.try_read_all_ms_aged(device).map(|(ms, _)| ms)
+    }
+
+    /// As [`PassTimer::try_read_all_ms`], with the set's age in resolves: 0 for the last
+    /// [`PassTimer::resolve`] recorded, 1 for the one before it.
+    pub fn try_read_all_ms_aged(&self, device: &wgpu::Device) -> Option<(Vec<f64>, u64)> {
         let (ms, age) = self.ring.try_read(device, |b| self.to_ms(b))?;
         let next = self.ring.lock().copies - age;
         let handed = self
             .handed
             .fetch_max(next, std::sync::atomic::Ordering::Relaxed);
-        (next > handed).then_some(ms)
+        (next > handed).then_some((ms, age))
     }
 
     /// Milliseconds by pass from a resolve's timestamp bytes.

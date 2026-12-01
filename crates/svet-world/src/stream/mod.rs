@@ -280,7 +280,7 @@ impl Streamer {
         });
         let (tx, results) = mpsc::channel();
         let workers = (0..cfg.workers.max(1))
-            .map(|_| {
+            .map(|k| {
                 let shared = shared.clone();
                 let source = source.clone();
                 let tx = tx.clone();
@@ -289,7 +289,10 @@ impl Streamer {
                 // residency does not.
                 // determinism: results independent of thread order, asserted by
                 // tests/stream.rs::residency_hash_does_not_depend_on_worker_count
-                std::thread::spawn(move || worker(&shared, &*source, &tx))
+                std::thread::Builder::new()
+                    .name(format!("stream {k}"))
+                    .spawn(move || worker(&shared, &*source, &tx))
+                    .expect("the OS starts a stream worker")
             })
             .collect();
         Self {

@@ -26,6 +26,10 @@ pub mod materials;
 pub mod outdoor;
 mod pad;
 pub mod path;
+pub mod profiler;
+// The `profiling` facade takes one collector: its puffin and Tracy macros cannot both expand.
+#[cfg(all(feature = "profiler", feature = "profiler-tracy"))]
+compile_error!("the features `profiler` and `profiler-tracy` exclude each other");
 mod replay;
 pub mod report;
 mod run;

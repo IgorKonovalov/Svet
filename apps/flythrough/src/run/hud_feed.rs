@@ -224,7 +224,22 @@ pub(crate) struct Hud {
     pub(crate) queue_words: Cached<(svet_render::QueueOrder, bool)>,
     /// The whole run's frame times, shown or not.
     pub(crate) run: RunTimes,
+    /// The profiler's frozen ring while `profiler freeze` holds it, and the ticker's pick.
+    pub(crate) frozen: Option<crate::profiler::freeze::Frozen>,
+    pub(crate) pick: Option<usize>,
+    /// The overlay shows the profiler's page (`profiler page`) in place of the stats' rows;
+    /// it shows while frozen too.
+    pub(crate) profiler_page: bool,
+    /// The profiler freezes on the next frame over the frame's line (`profiler freeze`).
+    pub(crate) armed: bool,
+    /// The page's model and the shown frames since it last read the live ring.
+    pub(crate) page: hud::profiler_page::Page,
+    pub(crate) page_age: u32,
 }
+
+/// The shown frames between two reads of the live ring by the profiler page: a quarter of a
+/// second at 60 fps.
+pub(crate) const PAGE_EVERY: u32 = 15;
 
 /// The start banner's row naming the menu's keys, shown for `hud::BANNER_MS` outside
 /// `--tester`.
@@ -305,17 +320,50 @@ impl Hud {
             far_normal_words: Cached::default(),
             queue_words: Cached::default(),
             run: RunTimes::default(),
+            frozen: None,
+            pick: None,
+            profiler_page: false,
+            armed: false,
+            page: hud::profiler_page::Page::default(),
+            page_age: PAGE_EVERY,
         }
     }
 
-    /// Formats `stats` into the reused row and colour buffers, timing it, and copies the
-    /// frame window into the reused strip.
+    /// Formats `stats`, or the profiler's page while it shows (or while frozen), into the
+    /// reused row and colour buffers, timing it, and the ticker's bars into the reused strip.
+    /// Live, the page reads the ring's last frames every [`PAGE_EVERY`] shown frames; frozen,
+    /// the picked frame every time.
     pub(crate) fn format_rows(&mut self) {
         let t = now();
-        self.stats.write_rows(&mut self.text, &mut self.colours);
+        if let Some(f) = &self.frozen {
+            f.read_page(&mut self.page);
+            self.page_age = PAGE_EVERY;
+        } else if self.profiler_page {
+            if self.page_age >= PAGE_EVERY {
+                let shown = if self.armed {
+                    hud::profiler_page::Shown::Armed
+                } else {
+                    hud::profiler_page::Shown::Live
+                };
+                crate::profiler::read_live(&mut self.page, shown);
+                self.page_age = 0;
+            }
+            self.page_age += 1;
+        }
+        if self.frozen.is_some() || self.profiler_page {
+            self.text.clear();
+            self.colours.clear();
+            self.page.write(&mut self.text, &mut self.colours);
+        } else {
+            self.stats.write_rows(&mut self.text, &mut self.colours);
+        }
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
-        self.strip.clear();
-        self.strip.extend(self.frames.samples().map(|s| s * 1000.0));
+        self.pick = hud::write_ticker(
+            &self.frames,
+            self.frozen.as_ref(),
+            self.profiler_page,
+            &mut self.strip,
+        );
     }
 }
 
@@ -570,6 +618,8 @@ impl Run {
         s.fps = h.frames.fps();
         s.frame_ms = h.frames.frame_ms();
         s.cpu_ms = h.cpu_ms;
+        s.over = Some(crate::profiler::budget::window());
+        s.allocs = crate::profiler::alloc::last();
         s.pace = Some(self.args.pace.word());
         s.march_ms = h.march_ms;
         s.hud_ms = h.hud_ms;
@@ -868,6 +918,7 @@ impl Run {
             None => gfx.hud.set_lines(&gpu.queue, &h.text, &h.colours),
         }
         gfx.hud.set_samples(&gpu.queue, &h.strip, hud::CEILING_MS);
+        gfx.hud.set_pick(&gpu.queue, h.pick);
     }
 
     /// Prints the frame line over `samples`, under the field look with the smooth share of the
@@ -990,6 +1041,30 @@ fn sky_row(modes: &crate::hud::Modes, pass_ms: Option<&[f64]>) -> Option<hud::Sk
         ev: modes.exposure_ev(),
         body,
     })
+}
+
+/// The frame timer's newest pass set: waiting for this frame's when `exact`, else the newest
+/// finished without waiting (`None` with nothing new). Hands it, with its age in resolves and
+/// the live queue's last step, to the profiler's GPU lanes.
+pub(crate) fn read_passes(
+    timer: Option<&svet_render::PassTimer>,
+    device: &svet_render::wgpu::Device,
+    exact: bool,
+    queue: Option<&svet_render::QueueStats>,
+) -> Option<Vec<f64>> {
+    let read = timer.and_then(|t| {
+        if exact {
+            Some((t.read_all_ms(device), 0))
+        } else {
+            t.try_read_all_ms_aged(device)
+        }
+    });
+    crate::profiler::gpu::hand_over(crate::profiler::gpu::HandOver {
+        resolved: timer.is_some(),
+        set: read.as_ref().map(|(ms, age)| (ms.as_slice(), *age)),
+        bake: queue.map(|s| (s.steps, s.read_submits, s.ms)),
+    });
+    read.map(|(ms, _)| ms)
 }
 
 #[cfg(test)]

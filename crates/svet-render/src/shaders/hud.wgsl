@@ -3,7 +3,7 @@
 // pixel math on the fragment's own pixel, so the result is exact on every adapter.
 //
 // Bindings, group 0:
-//   0  uniform  params   scale, and the strip's sample count, ceiling and line
+//   0  uniform  params   scale, and the strip's sample count, ceiling, two lines and pick
 //   1  storage  cells    256 x 128 u32 cells, row-major with a fixed stride of 256:
 //                        bits 0..8 the ASCII byte (below 32 is blank), bits 8..16 the colour,
 //                        bit 16 the backdrop, bit 17 a tile, bits 18..23 its index, bits
@@ -17,7 +17,8 @@
 // The draw's first instance carries the target's height in pixels (see `vs_main`).
 //
 // A set glyph bit is opaque in its cell's colour. Otherwise, inside the strip, a sample's
-// bar is opaque white and the line row is opaque red where no bar covers it. Otherwise, in
+// bar is opaque white (the picked sample's yellow, and its column above the bar grey) and
+// the two line rows are opaque red where neither covers them. Otherwise, in
 // a tile cell whose tile pixel's alpha is at least one half, the tile pixel, opaque (the
 // glyph shadow mixed over it at 0.75). Otherwise a pixel whose up-left neighbour (-1, -1) is
 // a set glyph bit is the shadow: black at alpha 0.75. Otherwise a pixel in a cell with the
@@ -37,6 +38,10 @@ struct Params {
     ceiling_ms: f32,
     // Pixel rows above the strip's bottom row of the red line; NONE for no line.
     line_px: u32,
+    // The same for the second red line (two 60 Hz frames); NONE for none.
+    guide_px: u32,
+    // The picked sample's index; NONE for none.
+    pick: u32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -102,8 +107,9 @@ fn text_at(q: vec2<u32>) -> u32 {
     return (cell >> 8u) & 0xffu;
 }
 
-// The strip's colour at `q` on a target `height` pixels tall: 0 white (a bar), 2 red (the
-// line), or NONE outside the strip or where neither is.
+// The strip's colour at `q` on a target `height` pixels tall: 0 white (a bar), 1 yellow
+// (the picked sample's bar), 3 grey (the picked column above its bar), 2 red (a line), or
+// NONE outside the strip or where none is.
 fn strip_at(q: vec2<u32>, height: u32) -> u32 {
     let s = params.scale;
     let strip_px = 64u * s;
@@ -116,12 +122,17 @@ fn strip_at(q: vec2<u32>, height: u32) -> u32 {
         return NONE;
     }
     let up = base - 1u - q.y; // 0 on the strip's bottom row
-    let v = clamp(samples[q.x / s] / params.ceiling_ms, 0.0, 1.0);
+    let i = q.x / s;
+    let v = clamp(samples[i] / params.ceiling_ms, 0.0, 1.0);
     let bar = u32(floor(v * f32(strip_px) + 0.5));
+    let picked = i == params.pick;
     if up < bar {
-        return 0u;
+        return select(0u, 1u, picked);
     }
-    if up == params.line_px {
+    if picked {
+        return 3u;
+    }
+    if up == params.line_px || up == params.guide_px {
         return 2u;
     }
     return NONE;

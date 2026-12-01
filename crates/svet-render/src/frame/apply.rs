@@ -21,6 +21,7 @@ impl Frame {
         RenderSettings {
             lighting: self.state.lighting,
             look: self.state.look,
+            colour: self.state.colour,
             lod: self.state.lod,
             lighting_resolution: self.resolution,
             scale,
@@ -76,6 +77,9 @@ impl Frame {
         }
         if any("look.") {
             self.set_look(s.look);
+        }
+        if any("colour.") {
+            self.set_colour(s.colour);
         }
         if any("lod.") {
             self.set_lod(s.lod);

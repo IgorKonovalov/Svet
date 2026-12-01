@@ -3,6 +3,12 @@
 //!
 //! The flags and keys are documented on `flythrough::cli`; the run lives in the library.
 
+/// Under the frame profiler's feature, every allocation is counted for `allocs/frame`
+/// (`flythrough::profiler::alloc`); the tester's build, without it, keeps `System`.
+#[cfg(feature = "profiler")]
+#[global_allocator]
+static ALLOC: flythrough::profiler::alloc::Counting = flythrough::profiler::alloc::Counting;
+
 fn main() {
     // The fly-through's own lines and the shell's teardown trace show by default; RUST_LOG
     // overrides.
@@ -41,14 +47,20 @@ fn main() {
         println!("flythrough: arguments ok");
         return;
     }
+    // Under `profiler-tracy`, Tracy's client runs before any scope (its macros expect one) and
+    // before any thread is spawned; reading the flags runs neither.
+    flythrough::profiler::tracy::start(args.profiler_tracy_sampling);
     if let Some(path) = &args.model
         && let Err(e) = flythrough::viewer::Viewer::open(path, args.clip.clone())
     {
         eprintln!("flythrough: {e}");
         std::process::exit(2);
     }
+    let profiler =
+        flythrough::profiler::Session::start(args.profiler_dump(), args.profiler_export());
     let app = flythrough::setup::flythrough(start, args);
     let result = flythrough::app::run(app);
+    profiler.finish();
     log::info!("teardown: done, exiting the process");
     if let Err(e) = result {
         eprintln!("flythrough: {e}");

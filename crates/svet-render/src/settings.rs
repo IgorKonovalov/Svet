@@ -199,6 +199,10 @@ pub struct RenderSettings {
     /// The surface look ([`crate::Frame::set_look`]); `Live`, but for the view, which is
     /// `Settle` (it drops the upscaler's history).
     pub look: LookParams,
+    /// The colour layers drawn over the materials' albedo ([`crate::Frame::set_colour`],
+    /// ADR-0090); `Live`. The rows they read are a per-material input
+    /// ([`crate::Frame::set_material_colours`]), not a setting.
+    pub colour: crate::ColourLayers,
     /// The LOD rule ([`crate::Frame::set_lod`]); `Live`.
     pub lod: LodParams,
     /// The lighting passes' resolution ([`crate::Frame::set_resolution`]); `Settle`.
@@ -268,6 +272,10 @@ pub enum Profile {
     /// A capable GPU at 1080p output: the floor with FSR 2 at internal scale 1. Not for the
     /// slow adapter (`docs/nfr.md` section 1).
     High,
+    /// The rich forms of the look features (ADR-0090) over the floor, held to its own budget on
+    /// the RTX 3080 Laptop (`docs/nfr.md` section 2): the floor's values except in
+    /// [`RenderSettings::RICH_FIELDS`].
+    Rich,
 }
 
 crate::frame::named_enum!(Profile {
@@ -275,6 +283,7 @@ crate::frame::named_enum!(Profile {
     Portable => "portable",
     Performance => "performance",
     High => "high",
+    Rich => "rich",
 });
 
 /// The far normal's band every profile holds, in pixels a voxel (ADR-0082: window W1's pick, a
@@ -289,20 +298,26 @@ impl RenderSettings {
     /// `p`'s settings. Every profile keeps the floor's image-stability choices (the far
     /// normal, the shadow walk, the filter, the temporal and FSR 2's settings).
     ///
-    /// | field | Floor | Portable | Performance | High |
-    /// |---|---|---|---|---|
-    /// | `output_hint` | 1920 x 1080 | 1280 x 720 | none | 1920 x 1080 |
-    /// | `scale` | 1.5 | 1.5 | 2 | 1 |
-    /// | `upscaler` | FSR 2 | FSR 2 | FSR 2 | FSR 2 |
-    /// | `look.translucent_layers` | 4 | 2 | 4 | 4 |
-    /// | `light_cap` | 16 | 4 | 16 | 16 |
-    /// | `lighting.lamp_bounce` | on | off | on | on |
-    /// | `build.residency` | 16, 24, 1 | 12, 18, 1 | 16, 24, 1 | 16, 24, 1 |
-    /// | `lod.r_full` | 16 | 12 | 16 | 16 |
-    /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB |
-    /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
-    /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
-    /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
+    /// | field | Floor | Portable | Performance | High | Rich |
+    /// |---|---|---|---|---|---|
+    /// | `output_hint` | 1920 x 1080 | 1280 x 720 | none | 1920 x 1080 | 1920 x 1080 |
+    /// | `scale` | 1.5 | 1.5 | 2 | 1 | 1.5 |
+    /// | `upscaler` | FSR 2 | FSR 2 | FSR 2 | FSR 2 | FSR 2 |
+    /// | `look.translucent_layers` | 4 | 2 | 4 | 4 | 4 |
+    /// | `light_cap` | 16 | 4 | 16 | 16 | 16 |
+    /// | `lighting.lamp_bounce` | on | off | on | on | on |
+    /// | `build.residency` | 16, 24, 1 | 12, 18, 1 | 16, 24, 1 | 16, 24, 1 | 16, 24, 1 |
+    /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
+    /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB | 3 GiB |
+    /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
+    /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
+    /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
+    /// | `colour.ao_ramp` | off | off | off | off | on |
+    ///
+    /// Every profile draws the colour's floor form, the speckle and the drift over cells of
+    /// [`crate::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
+    /// draw only on the materials a consumer gives a colour row
+    /// ([`crate::Frame::set_material_colours`]), so with none set the image is the albedo's.
     pub fn profile(p: Profile) -> Self {
         let floor = Self {
             lighting: Lighting {
@@ -315,6 +330,11 @@ impl RenderSettings {
             look: LookParams {
                 far_normal: DEFAULT_FAR_NORMAL,
                 ..LookParams::default()
+            },
+            colour: crate::ColourLayers {
+                speckle: true,
+                drift: true,
+                ..crate::ColourLayers::default()
             },
             lod: LodParams::default(),
             lighting_resolution: LightingResolution::Half,
@@ -376,6 +396,11 @@ impl RenderSettings {
                 scale: RenderScale::One,
                 ..floor
             },
+            Profile::Rich => {
+                let mut s = floor;
+                s.colour.ao_ramp = true;
+                s
+            }
         }
     }
 }
@@ -389,12 +414,15 @@ impl RenderSettings {
     /// `--settings` test read it.
     #[doc(hidden)]
     pub const PROFILE_PICKS: &'static [(&'static str, [&'static str; Profile::ALL.len()])] = &[
-        ("scale", ["OneHalf", "OneHalf", "Two", "One"]),
-        ("upscaler", ["Fsr2", "Fsr2", "Fsr2", "Fsr2"]),
-        ("look.translucent_layers", ["4", "2", "4", "4"]),
-        ("light_cap", ["16", "4", "16", "16"]),
-        ("lighting.lamp_bounce", ["true", "false", "true", "true"]),
-        ("lod.r_full", ["16", "12", "16", "16"]),
+        ("scale", ["OneHalf", "OneHalf", "Two", "One", "OneHalf"]),
+        ("upscaler", ["Fsr2", "Fsr2", "Fsr2", "Fsr2", "Fsr2"]),
+        ("look.translucent_layers", ["4", "2", "4", "4", "4"]),
+        ("light_cap", ["16", "4", "16", "16", "16"]),
+        (
+            "lighting.lamp_bounce",
+            ["true", "false", "true", "true", "true"],
+        ),
+        ("lod.r_full", ["16", "12", "16", "16", "16"]),
         (
             "build.residency",
             [
@@ -402,17 +430,25 @@ impl RenderSettings {
                 "Residency { r_full: 12, r_lod: 18, hysteresis: 1, clip: None }",
                 "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
                 "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
+                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
             ],
         ),
         (
             "build.mirror_budget_bytes",
-            ["3221225472", "1358954496", "3221225472", "3221225472"],
+            [
+                "3221225472",
+                "1358954496",
+                "3221225472",
+                "3221225472",
+                "3221225472",
+            ],
         ),
         (
             "bake.budget",
             [
                 "PerFrame { ms: 1.5 }",
                 "PerFrame { ms: 0.75 }",
+                "PerFrame { ms: 1.5 }",
                 "PerFrame { ms: 1.5 }",
                 "PerFrame { ms: 1.5 }",
             ],
@@ -424,6 +460,7 @@ impl RenderSettings {
                 "[1024, 256, 256]",
                 "[4096, 1024, 256]",
                 "[4096, 1024, 256]",
+                "[4096, 1024, 256]",
             ],
         ),
         (
@@ -431,6 +468,7 @@ impl RenderSettings {
             [
                 "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
                 "Some(Drain { drain_ms: 6.0, line_ms: 1.0 })",
+                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
                 "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
                 "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
             ],
@@ -442,9 +480,19 @@ impl RenderSettings {
                 "Some([1280, 720])",
                 "None",
                 "Some([1920, 1080])",
+                "Some([1920, 1080])",
             ],
         ),
+        (
+            "colour.ao_ramp",
+            ["false", "false", "false", "false", "true"],
+        ),
     ];
+
+    /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
+    /// [`RenderSettings::PROFILE_PICKS`] whose fifth column differs from its first (ADR-0090,
+    /// the rich forms). Every other field is the floor's.
+    pub const RICH_FIELDS: &'static [&'static str] = &["colour.ao_ramp"];
 
     /// Each setting's name, a leaf of the struct (an enum, an `Option` or an array counts as
     /// one), and its apply class.
@@ -495,6 +543,14 @@ impl RenderSettings {
         ("look.cutaway", Live),
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
+        ("colour.speckle", Live),
+        ("colour.drift", Live),
+        ("colour.drift_cell_m", Live),
+        ("colour.drift_octave", Live),
+        ("colour.ao_ramp", Live),
+        ("colour.grain", Live),
+        ("colour.grain_px", Live),
+        ("colour.grain_cells", Live),
         ("lod.r_full", Live),
         ("lod.forced_level", Live),
         ("lighting_resolution", Settle),
@@ -544,6 +600,7 @@ impl RenderSettings {
     pub const SETTERS: &'static [(&'static str, &'static [&'static str])] = &[
         ("set_lighting", &["lighting."]),
         ("set_look", &["look."]),
+        ("set_colour", &["colour."]),
         ("set_lod", &["lod."]),
         ("set_resolution", &["lighting_resolution"]),
         ("set_upscaler_kind", &["upscaler", "fsr2."]),
@@ -661,6 +718,11 @@ impl RenderSettings {
             "a per-material input: the consumer's render-side style of each material (SHADOW_AS_BRICK, SHADOW_ABSORB)",
         ),
         (
+            "set_material_colours",
+            "a per-material input: the consumer's colour row of each material (crate::colour); \
+             the layers drawn are the colour field's",
+        ),
+        (
             "set_light_hooks",
             "a reading hook: takes the key light or the history's material and normal tests out",
         ),
@@ -718,6 +780,10 @@ impl RenderSettings {
             "set_samples",
             "HudOverlay's own method: the overlay's graph samples",
         ),
+        (
+            "set_pick",
+            "HudOverlay's own method: the graph's picked sample",
+        ),
     ];
 
     /// `self` with field `name` given a value other than its own, the others as they are: the
@@ -743,6 +809,14 @@ impl RenderSettings {
             "look.cutaway" => flip(&mut s.look.cutaway),
             "look.tuning.face_mix" => s.look.tuning.face_mix = 0.5 - s.look.tuning.face_mix,
             "look.far_normal" => s.look.far_normal = s.look.far_normal.map(|v| v + 1.0),
+            "colour.speckle" => flip(&mut s.colour.speckle),
+            "colour.drift" => flip(&mut s.colour.drift),
+            "colour.drift_cell_m" => s.colour.drift_cell_m += 8.0,
+            "colour.drift_octave" => flip(&mut s.colour.drift_octave),
+            "colour.ao_ramp" => flip(&mut s.colour.ao_ramp),
+            "colour.grain" => flip(&mut s.colour.grain),
+            "colour.grain_px" => s.colour.grain_px = s.colour.grain_px.map(|v| v + 4.0),
+            "colour.grain_cells" => s.colour.grain_cells += 1,
             "lod.r_full" => s.lod.r_full += 1,
             "lod.forced_level" => {
                 s.lod.forced_level = if s.lod.forced_level.is_some() {

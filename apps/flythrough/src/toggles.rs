@@ -72,6 +72,8 @@ pub enum Needs {
     Sky,
     /// The outdoor hills (`--source outdoor`): their trees.
     Outdoor,
+    /// A build with the frame profiler's feature (`crate::profiler::freeze`).
+    Profiler,
 }
 
 impl Needs {
@@ -91,6 +93,7 @@ impl Needs {
                 m.source.is_some_and(|s| s.starts_with("outdoor")),
                 "needs --source outdoor",
             ),
+            Self::Profiler => return crate::profiler::freeze::needs(crate::profiler::BUILT),
         };
         if ok { Ok(()) } else { Err(why) }
     }
@@ -117,29 +120,8 @@ fn on(b: bool) -> &'static str {
     if b { "on" } else { "off" }
 }
 
-/// A lighting toggle: `hud::Modes::press` of its mode, bound to `key` or (without one) the
-/// menu's only.
-macro_rules! lighting {
-    ($key:ident, $name:literal, $mode:ident, $get:expr) => {
-        lighting!(@ Press::Key(KeyCode::$key, None), $name, $mode, $get)
-    };
-    ($name:literal, $mode:ident, $get:expr) => {
-        lighting!(@ Press::Menu, $name, $mode, $get)
-    };
-    (@ $press:expr, $name:literal, $mode:ident, $get:expr) => {
-        Toggle {
-            press: $press,
-            name: $name,
-            group: Group::Lighting,
-            row: HudRow::Lighting,
-            get: $get,
-            flip: |m, now| m.press(hud::ModeKey::$mode, now),
-            needs: None,
-            number: None,
-        }
-    };
-}
-
+#[macro_use]
+mod macros;
 mod cycle;
 pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
 
@@ -272,6 +254,13 @@ pub enum Act {
     /// FSR 2's next jitter phase count (its own, 8, 32), applied from the next frame
     /// (`Run::cycle_jitter_phases`).
     JitterPhases,
+    /// The frame profiler's ring frozen or running again (`crate::profiler::freeze`).
+    ProfilerFreeze,
+    /// The frame profiler's ring written to a directory at once.
+    ProfilerDump,
+    /// The stats overlay's profiler page shown or the stats' rows again
+    /// (`crate::hud::profiler_page`).
+    ProfilerPage,
 }
 
 impl Act {
@@ -616,6 +605,9 @@ pub static ACTIONS: &[Action] = &[
         [],
         Some(Needs::Coarse)
     ),
+    crate::profiler::freeze::FREEZE,
+    crate::profiler::freeze::DUMP,
+    crate::profiler::freeze::PAGE,
 ];
 
 /// A trim's range in words, `-24..+12 dB`.
@@ -645,27 +637,6 @@ fn step_queue_angle(m: &mut Modes, d: i32) {
         0.0
     } else {
         a * 0.5
-    };
-}
-
-/// A diagnosis switch of the debug page (menu only, free when off): its mode in words on the
-/// lighting row and in the banner, which a flip shows again from `now`.
-macro_rules! diag {
-    ($name:literal, $get:expr, $set:expr) => {
-        Toggle {
-            press: Press::Menu,
-            name: $name,
-            group: Group::Debug,
-            row: HudRow::Lighting,
-            get: $get,
-            flip: |m, now| {
-                let set: fn(&mut Modes) = $set;
-                set(m);
-                m.banner_at = now;
-            },
-            needs: None,
-            number: None,
-        }
     };
 }
 
@@ -748,6 +719,24 @@ pub static TOGGLES: &[Toggle] = &[
             m.show_look(&m.preset.clone(), m.look.far_normal, now);
         },
     },
+    // The voxels' colour layers (ADR-0090), each named on the look row while on.
+    colour!("voxel colour", hud::colour_words, |m| {
+        m.colour = hud::next_colour(m.colour)
+    }),
+    colour!("speckle amount", hud::speckle_words, hud::step_speckle),
+    colour!(
+        "drift amount",
+        hud::drift_amount_words,
+        hud::step_drift_amount
+    ),
+    colour!(
+        "drift octave",
+        |m| hud::octave_words(m.colour),
+        hud::step_octave
+    ),
+    colour!("voxel grain", |m| hud::grain_words(m.colour), |m| {
+        m.colour.grain = !m.colour.grain
+    }),
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",

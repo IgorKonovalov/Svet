@@ -965,6 +965,15 @@ pub fn lamp_readings(kind: UpscalerKind, label: &str, full: bool) -> Option<Vec<
 /// (output pixels whose nearest internal sample hit) and the 31 consecutive pairs of the
 /// largest channel difference, and the share of (pixel, pair) values above 4/255.
 pub fn still_vein_flicker(kind: UpscalerKind) -> Option<(f64, f64)> {
+    still_vein_flicker_with(kind, |_, _, _| {}).map(|(m, o, _)| (m, o))
+}
+
+/// [`still_vein_flicker`] with `setup` run on the frame before its first step; also returns
+/// the last frame read back.
+pub fn still_vein_flicker_with(
+    kind: UpscalerKind,
+    setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, &mut Frame),
+) -> Option<(f64, f64, Vec<u8>)> {
     assert!(kind.is_fsr2(), "the still vein renders at 1.5 under FSR 2");
     let source = scene_source();
     let world = World::generate(
@@ -989,6 +998,7 @@ pub fn still_vein_flicker(kind: UpscalerKind) -> Option<(f64, f64)> {
         lamp: false,
         ..svet_render::Lighting::default()
     });
+    setup(&device, &queue, &mut frame);
     let camera = svet_render::Camera {
         position: [264.5, 120.5, 376.5].into(),
         yaw: 15f32.to_radians(),
@@ -1037,7 +1047,8 @@ pub fn still_vein_flicker(kind: UpscalerKind) -> Option<(f64, f64)> {
             n += 1;
         }
     }
-    Some((sum / n as f64, over as f64 / n as f64))
+    let last = frames.pop().unwrap_or_default();
+    Some((sum / n as f64, over as f64 / n as f64, last))
 }
 
 // ---- The leak scenes (tests/gpu_look.rs's cracks view) ----

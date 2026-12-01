@@ -452,7 +452,7 @@ fn the_route_is_one_function() {
 }
 
 /// `F1` opens a flat page of every entry of every group with its binds under the fixed keys'
-/// block; `F1` again closes it; `Tab` from the Keys page shows the root.
+/// block, the lamp's `F7` row reached by walking the selection down; `F1` again closes it; `Tab` from the Keys page shows the root.
 #[test]
 fn f1_opens_the_keys_page() {
     use flythrough::hud::menu::{FIXED_ROWS, Row};
@@ -483,11 +483,20 @@ fn f1_opens_the_keys_page() {
     let (text, _) = drawn(&menu, &m);
     assert!(text.starts_with("menu  >  keys"), "{text}");
     assert!(text.contains("W A S D"), "{text}");
-    assert!(
-        text.lines()
-            .any(|l| l.split_whitespace().collect::<Vec<_>>() == ["F7", "lamp", "on"]),
-        "{text}"
-    );
+    // The lamp's row lies past the first screen; walking the selection down scrolls the page
+    // until it is drawn, within one step per selectable row.
+    let lamp = |t: &str| {
+        t.lines()
+            .any(|l| l.split_whitespace().collect::<Vec<_>>() == ["F7", "lamp", "on"])
+    };
+    let selectable = rows.iter().filter(|r| r.selectable()).count();
+    let mut steps = 0;
+    while !lamp(&drawn(&menu, &m).0) && steps < selectable {
+        key(&mut menu, &m, KeyCode::ArrowDown);
+        steps += 1;
+    }
+    assert!(lamp(&drawn(&menu, &m).0), "{}", drawn(&menu, &m).0);
+    assert_eq!(menu.page(), Some(PageId::Keys));
     key(&mut menu, &m, KeyCode::F1);
     assert!(!menu.is_open());
     key(&mut menu, &m, KeyCode::F1);
@@ -498,10 +507,12 @@ fn f1_opens_the_keys_page() {
 /// The shortcut rows of ADR-0061's key table as the owner answered it (Plan 0080's "The
 /// keys"), the render profile's `F4` (ADR-0055) and the belt's (Plan 0077's placement mode;
 /// the dig radius is the menu's only; the digits are the belt's slots while the belt is shown,
-/// a fixed row, and enter no mode), and the mirror's packing (Plan 0107 Phase 3): each entry
-/// that keeps a bind and its binds as the menu shows them.
-const SHORTCUTS: [(&str, &str); 21] = [
+/// a fixed row, and enter no mode), the mirror's packing (Plan 0107 Phase 3) and the
+/// profiler freeze's `F3` (Plan 0091 Phase 13): each entry that keeps a bind and its binds as
+/// the menu shows them.
+const SHORTCUTS: [(&str, &str); 22] = [
     ("profile", "F4"),
+    ("profiler freeze", "F3"),
     ("walk", "G / pad North"),
     ("resume the tour", "T"),
     ("upscaler", "F10"),
@@ -634,7 +645,8 @@ fn key_in(menu: &mut Menu, m: &Modes, v: &RunView, k: KeyCode) -> Vec<Activated>
 /// to it among the matches (in a run that has what every entry needs: `--pan`, the outdoor
 /// source and a sky among the modes, the rest in the view), and `Enter` hands the run that entry's own flip or action,
 /// the change its former key made; on a number `Enter` opens its edit mode and `Up` hands the
-/// run its step up.
+/// run its step up. In a build without the profiler's feature its entries refuse with
+/// `profiler: built without the feature`.
 #[test]
 fn every_menu_only_entry_is_reached_by_its_words() {
     use flythrough::hud::menu::{EntryKind, Row, typed};
@@ -679,6 +691,9 @@ fn every_menu_only_entry_is_reached_by_its_words() {
                 assert_eq!(press(got, &mut a, 1.0), press(t, &mut b, 1.0));
             }
             (EntryKind::Action(a), [Activated::Action(got)]) => assert_eq!(a.act, *got),
+            // The profiler's entries need the build's feature, which no run view gives.
+            (_, [Activated::Refused(why)])
+                if !flythrough::profiler::BUILT && *why == flythrough::profiler::NOT_BUILT => {}
             _ => panic!("{}: {acts:?}", e.label),
         }
     }

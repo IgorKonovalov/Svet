@@ -302,12 +302,14 @@ use svet_render::{
 };
 use svet_world::Residency;
 
+mod colour;
 pub mod flags;
 mod loading;
 mod model;
 mod outdoor;
 mod parse;
 mod queue_flags;
+mod run_mode;
 mod settings;
 mod still;
 pub mod table;
@@ -318,87 +320,9 @@ pub use flags::{
 pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
+pub use run_mode::RunMode;
 pub use settings::settings_lines;
 pub(crate) use still::StillArgs;
-
-/// The world a run builds; the flags that pick one (`--source`, `--level`, `--room`,
-/// `--thin-rig`, `--seam-rig`) exclude each other.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunMode {
-    /// The streamed cave (the default), with the castle or the vault if asked.
-    Cave,
-    /// The bounded level.
-    Level,
-    /// The bounded showcase cavern.
-    Showcase,
-    /// The streamed outdoor hills (`flythrough::outdoor`).
-    Outdoor,
-    /// The streamed ruins demo world (the `ruins` crate).
-    Ruins,
-    /// A closed cube of air of this edge in voxels inside 2 m of rock.
-    Room(i32),
-    /// The bounded thin-feature scene.
-    ThinRig,
-    /// The bounded seam scene.
-    SeamRig,
-}
-
-impl RunMode {
-    pub(crate) fn is_level(self) -> bool {
-        self == RunMode::Level
-    }
-
-    pub(crate) fn is_showcase(self) -> bool {
-        self == RunMode::Showcase
-    }
-
-    pub(crate) fn is_outdoor(self) -> bool {
-        self == RunMode::Outdoor
-    }
-
-    pub(crate) fn is_ruins(self) -> bool {
-        self == RunMode::Ruins
-    }
-
-    /// The world lies under an open sky: the outdoor hills and the ruins. A sky is set and the
-    /// exposure starts from the sun's unless a flag says otherwise.
-    pub(crate) fn open_sky(self) -> bool {
-        matches!(self, RunMode::Outdoor | RunMode::Ruins)
-    }
-
-    /// The world streams around the camera: the cave, the outdoor hills and the ruins.
-    pub(crate) fn streams(self) -> bool {
-        matches!(self, RunMode::Cave | RunMode::Outdoor | RunMode::Ruins)
-    }
-
-    /// The `--source` value naming this world; `None` for a room or a rig.
-    pub fn source_name(self) -> Option<&'static str> {
-        match self {
-            RunMode::Cave => Some("cave"),
-            RunMode::Level => Some("level"),
-            RunMode::Showcase => Some("showcase"),
-            RunMode::Outdoor => Some("outdoor"),
-            RunMode::Ruins => Some("ruins"),
-            RunMode::Room(_) | RunMode::ThinRig | RunMode::SeamRig => None,
-        }
-    }
-
-    pub(crate) fn is_thin_rig(self) -> bool {
-        self == RunMode::ThinRig
-    }
-
-    pub(crate) fn is_seam_rig(self) -> bool {
-        self == RunMode::SeamRig
-    }
-
-    /// The room's edge in voxels, for [`RunMode::Room`].
-    pub(crate) fn room(self) -> Option<i32> {
-        match self {
-            RunMode::Room(edge) => Some(edge),
-            _ => None,
-        }
-    }
-}
 
 /// The audio's flags.
 #[derive(Clone)]
@@ -578,6 +502,8 @@ pub struct LookArgs {
     pub(crate) dither: bool,
     /// `--upscaler off|fsr2`, when given.
     pub(crate) upscaler: Option<hud::UpscalerMode>,
+    /// The voxels' colour flags (`colour::ColourArgs`).
+    pub(crate) colour: colour::ColourArgs,
 }
 
 /// The light store's and the live queue's flags.
@@ -825,6 +751,16 @@ pub struct Args {
     pub(crate) census: bool,
     /// `--save`: where the session's log file is written on exit.
     pub(crate) save: Option<std::path::PathBuf>,
+    /// `--profiler-dump`: where the frame profiler's dump is written at exit.
+    pub(crate) profiler_dump: Option<std::path::PathBuf>,
+    /// `--profiler-dump-wgpu`: the dump's trace keeps wgpu's own scopes.
+    pub(crate) profiler_dump_wgpu: bool,
+    /// `--profiler-dump-all`: the dump's trace writes every call, no run folded.
+    pub(crate) profiler_dump_all: bool,
+    /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
+    pub(crate) profiler_freeze_at: Option<u32>,
+    /// `--profiler-tracy-sampling`: Tracy's sampling and system tracing on.
+    pub profiler_tracy_sampling: bool,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
     pub(crate) replay: Option<std::path::PathBuf>,
     /// `--logic`: the server's logic, native or the hosted component.
@@ -923,6 +859,20 @@ pub(crate) fn walk_allowed(streaming: bool) -> Result<(), &'static str> {
 }
 
 impl Args {
+    /// `--profiler-dump`'s directory (`flythrough::profiler`).
+    pub fn profiler_dump(&self) -> Option<&std::path::Path> {
+        self.profiler_dump.as_deref()
+    }
+
+    /// What the dump's trace keeps: wgpu's own scopes (`--profiler-dump-wgpu`), every call
+    /// unfolded (`--profiler-dump-all`).
+    pub fn profiler_export(&self) -> crate::profiler::Export {
+        crate::profiler::Export {
+            wgpu: self.profiler_dump_wgpu,
+            all: self.profiler_dump_all,
+        }
+    }
+
     /// Whether the run reads a gamepad: `--pad on` in a window, without the autopilot.
     pub(crate) fn wants_pad(&self) -> bool {
         self.pad && !self.headless && !self.autopilot
@@ -1041,6 +991,7 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
+        self.colour_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.light_cap = self.light_cap;
         m.profile = self.profile_row(&self.render_settings(), &[]);

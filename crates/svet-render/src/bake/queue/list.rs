@@ -43,8 +43,9 @@ impl BakeQueue {
             std::thread::scope(|scope| {
                 let handles: Vec<_> = batch
                     .chunks(per)
-                    .map(|part| {
-                        scope.spawn(move || {
+                    .enumerate()
+                    .map(|(k, part)| {
+                        crate::spawn_scoped_named(scope, format!("bake list {k}"), move || {
                             part.iter()
                                 .map(|&(_, c)| this.list(run.world, ChunkCoord(c), classes))
                                 .collect::<Vec<_>>()
