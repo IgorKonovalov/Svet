@@ -94,7 +94,8 @@ modes (`--stream`, `--source`, `--veins`, `--surface`).
 ### Profiling
 
 The fly-through's frame profiler (ADR-0077, ADR-0092) has two builds; without either the
-engine's scopes compile to nothing.
+engine's scopes compile to nothing. [`docs/profiling.md`](profiling.md) is the guide: Tracy's
+setup, what its tracks are, and how to find a slow frame.
 
 - **`--features profiler-tracy`: Tracy, the deep view.** The scopes, both GPU lanes, a
   `frame ms` plot and a message per settings change stream to Tracy's viewer on localhost.

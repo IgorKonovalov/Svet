@@ -741,8 +741,8 @@ with red spans.
 | 9: names and counters | dev | done; 9b (2026-12-01 amendment): the dump folds runs, the cave dump 3.5 MB (bar 20); deviations in the readings log | d6edbcc5; 9b e2cb5bf0 |
 | 10: the stat overlay | dev | done (exploration); the entry is `profiler page`; still for Phase 12 in the readings log; deviations there | b4228baf |
 | 11: the live viewer | dev | done; the level-run stream test is soak (170 s), the gate's is a CPU stream test; deviations in the readings log | 5ae9946c |
-| 12: the owner's window, again | human | done 2026-12-01: the views do not place it (owner; the 2026-12-01 amendment). 12a (dev): `profiler-tracy` done, a headless capture read by `tracy-csvexport`; deviations in the readings log. 12b (human): awaits the owner's window | 12a committed with this row |
-| 13: picks, readings, lines | dev | not started | |
+| 12: the owner's window, again | human | done 2026-12-01: the views do not place it (owner; the 2026-12-01 amendment). 12a (dev): `profiler-tracy` done, a headless capture read by `tracy-csvexport`; deviations in the readings log. 12b (human): done 2026-12-01, Tracy stays (owner; the 2026-12-01 amendment) | 12a 9289d947 |
+| 13: picks, readings, lines | dev | in progress: noise, puffin_viewer out, setup, guide landed; overlay, golden and readings owed (resume notes in the readings log) | 97f7f4c1, f0b055fe, noise and guide commits |
 
 ### Notes
 
