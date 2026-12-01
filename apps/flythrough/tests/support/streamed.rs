@@ -84,6 +84,7 @@ pub fn streamed_with(
         r_full: r,
         r_lod: s.hold.map_or(r + 2, |h| h.r_lod),
         hysteresis: 1,
+        clip: None,
     };
     let side = 2 * (residency.r_lod + residency.hysteresis) + 1;
     let budget = s

@@ -17,6 +17,14 @@ Rules:
 
 ## Next up
 
+### The soak tier's two open readings (chore-soak, 2026-11-30)
+
+The 2026-11-30 soak fix (branch `chore-soak`) greened nine tests that ADR-0082's history-off default and Plan 0097's highlight cap had broken unseen (the gate tier never runs soak tests). Two readings are left for the architect:
+
+- **`gpu_sun` `a_far_staircase_keeps_its_history`:** with light history now opted in, the printed "stair rules off" arm reads the same as the "on" arm (0.0004); only "on" is asserted, so the test may no longer show the stair rules matter.
+- **`gpu_exposure` vein pose:** the lamp-off meter reads -11.07 EV (below `max`'s clamp), not the documented about -4.9 EV; the pose may no longer test the regime it was written for. The test now runs with `highlight_percentile: 0`.
+- The three castle profile goldens were re-blessed for the history-off grain (pairs in `docs/references/local/soak-2026-11-30/`, local only); the owner may ask to see them.
+
 ### Plan 0089's followups (close review, 2026-11-30)
 
 From [Plan 0089](plans/done/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md)'s close (deterministic simulation testing, ADR-0073). None blocked it.
@@ -40,7 +48,7 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 
 ### Authoring previews: a source's density as slices and a volume (owner, 2026-11-29)
 
-From jedjoud10's VoxelTerrain (Unity), which previews an SDF, a volume or a slice in the editor. The engine has no authoring view of a source: terrain, the castle and the demo's canyon are tuned by flying the fly-through. **What it takes:** a headless tool (an `apps/` binary or a fly-through mode) that evaluates a source's chunks over a region and writes slice images (material per voxel, height and slope shading) and a coarse volume view. It is consumer-side tooling that reads the source like any chunk pull, with no engine change. **Pick up:** before the terrain work of Plans 0113 and 0114, or with the castle rebuild.
+Taken by Plan 0114 (Fable pass, 2026-12-01): its Phase 1 ships the preview example (height, slope and a material slice as PNGs) in `apps/ruins`, and its Followups name the castle's use of it. The coarse volume view stays unplanned.
 
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
@@ -101,9 +109,38 @@ The owner parked Plan 0081's lane on 2026-11-29: "I think we should park it for 
 voxels in the world, not drawn detail. They read as grass at their scale and are never cut at an
 edge. That is the "tall growth as voxels" arm above, and the new plan should read it first.
 
+
+**Also owed to this plan (owner, 2026-12-01):** Plan 0115's rich form, moved out of it. The phase as drafted:
+
+#### Plan 0115's Phase 6: The rich form, `Leaf` and `Hang` (held: after the detail layer's element path is on main)
+- **Owner skill:** dev
+- **What:** two element kinds in the detail layer's style table, a style row each for the
+  foliage and vine rows, faded with its band and swayed by its wind; `Profile::RICH_FIELDS`
+  (Plan 0112) gains their switch. **Cost, re-derived from Plan 0081's readings log, brief 3f'
+  bar 5 (RTX, Floor, 1080p):** the layer on top faces alone read 0.97 to 1.25 ms over off
+  outside; listing side faces (the foot run) raised it to +1.44 and +1.60, and at the owner's
+  pose from +0.92 to +2.03, so side faces cost 0.5 to 1.1 ms on a scene whose side faces are
+  terrace risers. `Leaf` runs on **every** face of every clump in view, so its share is of
+  the order of 2 to 3 ms at Rich, not the 1.0 to 2.5 the first draft guessed; against Plan
+  0112's Rich forms line of 6.0 ms that is a third to a half, beside Plan 0034's traced
+  reflection and Plan 0035's clouds. A guess anchored to those readings until Phase 6 reads
+  its own.
+- **Files touched:** the detail layer's shader and style table as its successor plan lands
+  them, `crates/svet-render/src/settings.rs`, its tests, the successor's `gpu_detail`
+  binary.
+- **Done when:**
+  1. CPU: the style table round-trips both kinds; Plan 0112's
+     `the_rich_profile_differs_from_floor_only_in_its_listed_fields` holds with them listed.
+  2. A probe test (GPU, about 3 s on lavapipe): a `Hang` element's lowest point at wind 0 is
+     its row's length below the face, within one 32nd of a voxel.
+  3. Readings: cost at Rich on the RTX on the hills and the ruins; stillness at wind 0 on the
+     layer's rig; a golden `vegetation_rich.png` on lavapipe (SSIM floor 0.98) after its own
+     window pass, and the cost table's Rich row replaced by the reading.
+
+
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
-From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading.
+Taken 2026-12-01 by Plan 0113 (its Phase 4: decoration rules on the coarse grid with the reach scaled, barred against the downsample; the seam's on-screen check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far copies) and [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) Phase 5 (far prefabs from each item's mips or supplied; ADR-0091 rejects a density field as Alternative C).
 
 ### Trees by space colonisation, leaf masses at the tips (2026-11-28)
 

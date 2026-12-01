@@ -8,6 +8,7 @@
 
 mod support;
 
+use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -35,24 +36,35 @@ fn run(extra: &[&str], bound: Duration) -> Option<String> {
         .stderr(Stdio::piped())
         .spawn()
         .expect("the fly-through starts");
+    // Both pipes drain while the child runs: a child whose output fills a pipe's buffer
+    // blocks on its next write until the guard kills it.
+    let read_all = |mut r: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = r.read_to_string(&mut s);
+            s
+        })
+    };
+    let out_reader = read_all(Box::new(child.stdout.take().expect("stdout is piped")));
+    let err_reader = read_all(Box::new(child.stderr.take().expect("stderr is piped")));
     let t = Instant::now();
-    while child.try_wait().expect("waits").is_none() {
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("waits") {
+            break status;
+        }
         if t.elapsed() > bound {
             let _ = child.kill();
-            break;
+            break child.wait().expect("the killed run's status");
         }
         std::thread::sleep(Duration::from_millis(50));
-    }
-    let out = child.wait_with_output().expect("the run's output");
+    };
     println!(
         "the headless fly-through ran {:.1} s of its {bound:?} guard",
         t.elapsed().as_secs_f64()
     );
-    let (stdout, stderr) = (
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    );
-    if !out.status.success() && stderr.contains("no adapter") {
+    let stdout = out_reader.join().unwrap_or_default();
+    let stderr = err_reader.join().unwrap_or_default();
+    if !status.success() && stderr.contains("no adapter") {
         if std::env::var("SVET_REQUIRE_SOFTWARE_ADAPTER").as_deref() == Ok("1") {
             panic!("SVET_REQUIRE_SOFTWARE_ADAPTER=1 but no adapter: {stderr}");
         }
@@ -60,7 +72,7 @@ fn run(extra: &[&str], bound: Duration) -> Option<String> {
         return None;
     }
     assert!(
-        out.status.success() && t.elapsed() <= bound,
+        status.success() && t.elapsed() <= bound,
         "the run failed or ran over {bound:?}; stdout:\n{stdout}\nstderr:\n{stderr}"
     );
     Some(stdout)
@@ -610,6 +622,7 @@ mod reading {
             r_full: 6,
             r_lod: 8,
             hysteresis: 1,
+            clip: None,
         };
         let side = 2 * (residency.r_lod + residency.hysteresis) + 1;
         let budget = 256u64 << 20;

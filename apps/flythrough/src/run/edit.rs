@@ -40,6 +40,10 @@ impl Run {
         if let Some(c) = self.coarse.as_mut() {
             c.update(&self.world, r);
         }
+        // The far field's clip chunks over the touched chunks take their new mips (ADR-0028).
+        if let Some(stream) = self.stream.as_mut() {
+            stream.streamer.note_edits(&self.world, &r.touched);
+        }
         // The frame's history dies wherever the world changed.
         if let (Some(gfx), Some((min, max))) = (self.gfx.as_mut(), r.aabb) {
             gfx.frame.invalidate(min.0, max.0);

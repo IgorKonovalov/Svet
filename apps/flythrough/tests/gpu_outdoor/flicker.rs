@@ -13,7 +13,9 @@ mod flicker {
     /// itself; the still pairs printed);
     /// at N the lighting pixels outside the dilated box that cast the sky ray are no more than
     /// at N - 1 and those of age 0 no more than the most of the 8 still frames before, the
-    /// history's two bits set, neither change bit raised and the restarts unchanged. The share
+    /// history bits as at N - 1 with the upscaler's (bit 1) set and the light history's (bit 0)
+    /// clear, the light history being off by default (ADR-0082, Plan 0098 Phase 4), neither
+    /// change bit raised and the restarts unchanged. The share
     /// inside the dilated box is printed (Phase 21's bars hold there).
     #[test]
     #[ignore = "soak"]
@@ -50,7 +52,8 @@ mod flicker {
         );
         let age0 = still.iter().map(|r| r.age0_out).max().unwrap_or(0);
         assert!(n.age0_out <= age0, "age 0 outside: {} at N, at most {age0} still", n.age0_out);
-        assert_eq!(n.history, 0b11, "the history bits at N");
+        assert_eq!(n.history, still[b - 1].history, "the history bits at N and N - 1");
+        assert_eq!(n.history & 0b11, 0b10, "the history bits 0 and 1 at N");
         assert!(!n.flags_changed, "no change bit at N");
         assert_eq!(n.restarts, still[b - 1].restarts, "no restart at N");
     }

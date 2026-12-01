@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0117** (0089 deterministic simulation testing, closed 2026-11-30, v0.85.0; 0116 planted content, a scatter of any prefab and grown trees, drafted 2026-11-28 on Opus, Fable pass owed; 0112 to 0115 the target look, drafted 2026-11-28 on Opus, awaiting a Fable second pass and the owner's approval; 0111 the stagger in flight on streamed scenes, closed 2026-11-28; 0110 the math hot paths, measured then cut, drafted 2026-11-27 after Plan 0091; 0109 a blocked chunk is checked again when its blocker clears, closed 2026-11-27; 0108 the start-up readings, closed 2026-11-27; 0107 the mirror's slot image packed on the stream workers, closed 2026-11-27; 0106 no gate test passes by a clock, closed 2026-11-26; 0093 the README rewrite, closed 2026-11-27; 0105 the dig's flash at depth, closed 2026-11-27; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, closed 2026-11-26; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
+**Next free number: 0117** (0112 to 0116 approved 2026-12-01 after their Fable second pass; 0089 deterministic simulation testing, closed 2026-11-30, v0.85.0; 0116 planted content, a scatter of any prefab and grown trees, drafted 2026-11-28 on Opus, Fable pass owed; 0112 to 0115 the target look, drafted 2026-11-28 on Opus, awaiting a Fable second pass and the owner's approval; 0111 the stagger in flight on streamed scenes, closed 2026-11-28; 0110 the math hot paths, measured then cut, drafted 2026-11-27 after Plan 0091; 0109 a blocked chunk is checked again when its blocker clears, closed 2026-11-27; 0108 the start-up readings, closed 2026-11-27; 0107 the mirror's slot image packed on the stream workers, closed 2026-11-27; 0106 no gate test passes by a clock, closed 2026-11-26; 0093 the README rewrite, closed 2026-11-27; 0105 the dig's flash at depth, closed 2026-11-27; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, closed 2026-11-26; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
 the sky around the camera; 0098 the calm light by default, closed 2026-11-24; 0099 the bake
 step off the main thread, closed 2026-11-26; 0100 a sun fixed in the world, closed 2026-11-25; ADRs are a separate sequence, see `../adrs/README.md` for its next
 free number). Plan 0095, the motion wobble (a calm key light in motion), closed 2026-11-21,
@@ -38,7 +38,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 <!-- roster:begin cap=320 -->
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
-| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | approved | M10, ADR-0028 (proposed, revised). Re-read 2026-11-26: Phase 6 by the column horizon; 4 questions. World briefs beside 0081, render after it. |
+| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | approved | M10, ADR-0028 (proposed). World half (1a-3, 5) merges into main 2026-12-01 (owner); render half (1b, 4a, 4b, 6, 7) after 0112 on the look track. |
 | [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | M10, ADR-0029 (proposed). Re-read 2026-11-17 (the reflected hit reads 0086's baked sky). After Plan 0033. |
 | [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | approved | M10, ADR-0030 (proposed). Re-read 2026-11-17: `E_sky` reads `cloud_sky`; questions answered. After 0034. |
 | [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | M10, ADR-0031 (proposed). Re-read 2026-11-17, questions answered. After Plan 0037. |
@@ -46,7 +46,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0071](0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md) | The consumer's path: a render example as the contract, a renderer tested alone, one name per thing, errors | approved | Cross-cutting, ADR-0057. From the 2026-11-12 review. After 0045, 0069 and 0044's Phase 8. |
 | [0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) | A settings menu and a settings file for the fly-through and the tester | approved | ADR-0058. Apps only. After 0069, 0071 and 0080; amended 2026-11-16 (owner). |
 | [0076](0076-a-key-help-overlay-for-the-fly-through-from-the-key-table.md) | A key help overlay for the fly-through: `F1` (readings move to `Enter`), written from the key tables, modes live, 80 x 45 | superseded | Apps only, no ADR. Folded into 0080 (owner, 2026-11-16). |
-| [0081](0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md) | A surface detail layer: blades, caps and pebbles marched above styled faces, lit as hits, faded by size on screen | approved | M10, ADR-0063 (proposed). Re-read 11-26, questions answered. After 0107 and 0108. |
+| [0081](0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md) | A surface detail layer: blades, caps and pebbles marched above styled faces, lit as hits, faded by size on screen | parked 11-29 | M10, ADR-0063. Branch unmerged; tall grass returns as a separate plan. |
 | [0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) | Squash and stretch: a scale per axis per part in the pose and the clips, a slime in the library with a bounce | approved | M6, ADR-0064 (proposed). Approved 2026-11-16. After 0063, the clip chore, 0078 and 0079 P1-3. |
 | [0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) | Staged structures: stages from a `.vox`'s layers, a stamp with a write policy and a region, a reveal over ticks, a demolish | approved | M7, ADR-0067. Approved 2026-11-16. After Plan 0083 closes. |
 | [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | M6, ADR-0068, ADR-0069 (proposed). Approved 2026-11-16. After 0063, the chore, 0078 and 0082. |
@@ -55,14 +55,29 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0092](0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md) | WGSL hot reload in the fly-through: an mtime poll, pipelines rebuilt from disk, the old kept on an error | approved | M7, no ADR. After 0091 in its lane, before 0090 (owner). |
 | [0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) | A pipeline cache for the renderer: the driver's cache through wgpu in an engine envelope, bytes the consumer keeps | draft, parked 11-24 | ADR-0087 (proposed). Parked: the driver's cache already warms a second start (logs/0103.md). |
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. After M10 (0033-0037) and 0091 (owner). P2 the owner's clock sweep; keep at >= 5 % on RENOIR. |
-| [0112](0112-the-rich-profile-and-the-voxels-colour-in-layers.md) | The rich profile and the voxels' colour in layers: a fifth profile with its own budget, then speckle, drift and a grain | draft 11-28 | M10, ADR-0090 (proposed). Fable pass owed. After 0081, before 0035's aerial brief. |
-| [0113](0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) | Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies | draft 11-28 | M10, `svet-world`, headless. Fable pass owed. World lane, after 0114 P1-2. |
-| [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | draft 11-28 | M10, apps only. Fable pass owed; owner q5 (where it lives). World lane, after 0033's world briefs. |
-| [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | draft 11-28 | M10, ADR-0090. Fable pass owed. P1-2 after 0113 (world lane); P3-6 after 0034. |
-| [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | draft 11-28 | M10, ADR-0091. Fable pass owed. World lane, after 0113, 0115 P1; P5 after 0033 1a, 2a. |
+| [0112](0112-the-rich-profile-and-the-voxels-colour-in-layers.md) | The rich profile and the voxels' colour in layers: a fifth profile with its own budget, then speckle, drift and a grain | approved 12-01 | M10, ADR-0090 (proposed). Fable pass done 12-01: needs nothing from 0081; first on the look track. |
+| [0113](0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) | Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies | approved 12-01 | M10, `svet-world`. Fable pass 12-01; ADR owed at go. After 0114 P1-2. |
+| [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | approved 12-01 | M10, `apps/ruins`. Fable pass 12-01. World lane first. |
+| [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | approved 12-01 | M10, ADR-0090. Fable pass done 12-01; P6 to 0081's successor. P1-2 after 0113. |
+| [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. Fable pass 12-01; cards a trial (6b). |
 <!-- roster:end -->
 
 ## Sequence
+
+### From 2026-12-01 (Plan 0081 parked, the Fable pass done)
+
+The owner parked Plan 0081 on 2026-11-29, which left the look track's head and Plan 0033's
+render half waiting on a plan that will not merge. The Fable pass of 2026-12-01 found that
+nothing in Plans 0112 to 0116 needs 0081, and the owner had Plan 0033's world half (briefs 1a,
+2a to 2c, 3 and 5) merged into main on 2026-12-01. This replaces the order below; Plan 0091's
+lane (its Phase 8 window, then Phase 9) runs ahead of both tracks.
+
+1. **Look track (serial):** **0112** → 0035 brief 5a → 0033's render half (1b, 4a, 4b, 6, 7)
+   → 0034 → 0115 Phases 3 to 5 → 0035's cloud phases → 0037 → 0036 → Plan 0110. 0115 Phase 6
+   (the rich `Leaf` and `Hang` forms) moved to 0081's successor (owner, 2026-12-01).
+2. **World lane beside it:** **0114 Phases 1 and 2** → **0113** → 0114 Phases 3 and 4 →
+   **0115 Phases 1 and 2** → **0116** (Phases 1 to 5 headless; 6, 6b and 7 after 0033's render
+   half) → 0114 Phases 5 and 6.
 
 ### From 2026-11-28 (the target look)
 

@@ -1,16 +1,15 @@
 # 0112: The rich profile and the voxels' colour in layers: a fifth profile with its own budget, then speckle, drift and a grain
 
-> **Status:** draft (2026-11-28), awaits the owner's approval
-> **Drafted on Opus 2026-11-28 (Fable exhausted for the week); a Fable second pass reviews and
-> fixes this draft after the weekly reset (owner).**
+> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
 > **Created:** 2026-11-28
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look's first plan
 > **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (proposed with this plan: floor and rich forms, the rich profile's budget),
 > [ADR-0055](../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
-> (the profiles this adds to),
+> (the profiles this adds to, the picks table the rich form is a column of),
 > [ADR-0063](../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
-> (the render-side per-material style table the amplitudes join, and the fade by size),
+> (the principle this follows: a look described per material on the render side, bound to a
+> material id on the frame, nothing in the world; and the fade by the voxel's size on screen),
 > [ADR-0043](../adrs/0043-emissive-light-from-a-world-space-per-face-table-and-a-lamp-bounce-probe-channel.md) (the voxel key
 > `floor(p - 0.5 n)` the hash reads)
 > **Source:** the owner, 2026-11-28 (the target look, `docs/references/local/wbk-voxel-2026/`;
@@ -18,8 +17,11 @@
 > backlog entries this plan takes: "Surface colour as the voxels' texture, in three layers",
 > "Per-voxel albedo variation by a seeded hash" and "Ambient occlusion driving a per-material
 > colour ramp" (as an arm of layer 2).
-> **Starts after:** Plan 0081 closes (its style table and fade rule are this plan's). On the
-> look track, before Plan 0035's aerial brief.
+> **Starts:** on main, now; the first plan of the look track. It needs nothing from Plan 0081
+> (parked by the owner on 2026-11-29, its branch unmerged): the colour rows are a render-side
+> table of this plan's own, bound by material id as `Frame::set_material_styles` binds the
+> shadow word, and the grain's fade band is this plan's own setting. Plan 0035's brief 5a
+> follows this plan's close.
 > **Exploration (lane rules 2b):** Phases 2 to 4 are exploration; the owner's window in Phase 5
 > is their gate. Each lands its CPU and probe tests of data, determinism and API; every image
 > judgement is a reading in `docs/plans/logs/0112.md` until Phase 6.
@@ -28,14 +30,15 @@
 
 ADR-0090 splits every look feature into a floor form and a rich form. This plan builds the
 fifth render profile that applies the rich forms, `Profile::Rich` (name provisional), with its
-own 16.6 ms budget on the RTX 3080 Laptop in `docs/nfr.md` section 2, and a test that the
-profile differs from Floor only in fields a look plan lists. Then it builds the first feature
-in both forms, the voxels' colour, cheapest first: a fixed per-voxel speckle of a few shades
-(layer 1) and a world-space drift of hue and brightness over tens of metres with an optional
-AO-driven colour ramp (layer 2) as the floor form, and a sub-voxel procedural grain faded by
-the voxel's size on screen (layer 3) as the rich form. All three are stateless: no history,
-no random stream, a static pattern under FSR 2. The first thing seen is `--profile rich` in
-the banner, reading the same frame as Floor until a rich form exists.
+own 16.6 ms budget on the RTX 3080 Laptop in `docs/nfr.md` section 2, as a fifth column of
+`RenderSettings::PROFILE_PICKS`; `RICH_FIELDS` names the rows whose Rich value differs from
+Floor's, and a test holds that the profile differs from Floor in exactly those. Then it builds
+the first feature in both forms, the voxels' colour, cheapest first: a fixed per-voxel speckle
+of four shades (layer 1) and a world-space drift of hue and brightness over tens of metres with
+an optional AO-driven colour ramp (layer 2) as the floor form, and a sub-voxel procedural grain
+faded by the voxel's size on screen (layer 3) as the rich form. All three are stateless: no
+history, no random stream, a static pattern under FSR 2. The first thing seen is
+`profile: rich` in the HUD's mode row, reading the same frame as Floor until a rich form exists.
 
 ## Context & problem
 
@@ -45,110 +48,167 @@ the banner, reading the same frame as Floor until a rich form exists.
 - Image textures are refused (the backlog's "Surface colour" entry: they outline every cube,
   go sub-pixel past a few metres and sparkle under FSR 2).
 - ADR-0055's profiles spend a faster card only on internal resolution; nothing above the
-  floor buys look. The RTX 3080 Laptop reads Floor frames of 2.9 to 6.8 ms (`docs/nfr.md`
-  section 2), two thirds unspent.
+  floor buys look. The RTX 3080 Laptop reads Floor frames of 2.9 to 4.3 ms in the vein, the
+  hall and the castle and 6.7 to 6.8 ms on the hills and in the forest (`docs/nfr.md` section
+  2, loaded, indicative): more than half the frame unspent.
 - Touches `docs/nfr.md` section 2 (a new profile's lines; the composite's cost inside the
-  Floor "upscale, tone map, post" line, which is already over: the reading is a delta).
+  Floor "upscale, tone map, post" line, which is already over: the reading is a delta) and
+  section 3 (the colour table's bytes).
 
 ## Decision
 
 `svet-render` gains `Profile::Rich`, applied by `RenderSettings::profile` like the others,
-whose values are Floor's plus the fields listed in one constant, `Profile::RICH_FIELDS` (the
-rich forms; empty at Phase 1). The colour layers are computed in the composite at the hit,
-from the voxel key and the world position only: layer 1, `albedo * (1 + a * s)` with `s` one
-of four shades from `hash3(seed, key)` and `a` the material's amplitude in the render-side
-style table; layer 2, a value noise over world position at a cell of 16 to 64 m (a setting)
-shifting hue and brightness by per-material amounts, and an arm where corner AO at the hit
-(the face's 8 neighbours) picks a colour along a per-material ramp; layer 3, a 2D value noise
-in the face plane at 4 to 8 cells a voxel, its amplitude scaled by `smoothstep` over the
-voxel's projected size with Plan 0081's fade band. Layers 1 and 2 are the floor form; layer 3
-is the rich form. We rejected image textures (above), colour on the material row (the owner,
-2026-11-20: amplitudes are render settings), and a colour baked into the world per voxel (it
-would cost storage and change the world per profile, against ADR-0090 rule 1).
+whose values are Floor's except in the rows of `PROFILE_PICKS` whose fifth column differs;
+`RenderSettings::RICH_FIELDS` lists those rows (empty at Phase 1), and
+`the_profiles_hold_the_owners_picks` already proves no other field moves. The colour comes
+from a render-side table of `MaterialColour` rows, one per material id, set by the consumer
+(`Frame::set_material_colours`) and read by the composite at the hit from the voxel key and
+the world position only: layer 1, `albedo * (1 + a * s)` with `s` one of `{-1, -1/3, 1/3, 1}`
+from two bits of `hash_u32` over the key and the row's seed, `a` the row's speckle amplitude;
+layer 2, a smoothstep-blended value noise over world position at a cell of 16 to 64 m (a
+setting) shifting hue and brightness by the row's amounts, and an arm where corner AO at the
+hit (the face's 8 neighbours in the face plane, one voxel out) picks a colour along the row's
+three-colour ramp; layer 3, a 2D value noise in the face plane at `c` cells a voxel (4 to 8),
+its amplitude scaled by `smoothstep` over the voxel's projected size with this plan's band.
+Layers 1 and 2 are the floor form; layer 3 is the rich form. A row with every amplitude 0 (the
+default for every material) leaves the frame byte for byte as it is. We rejected image
+textures (above), colour on the material row (the owner, 2026-11-20: amplitudes are render
+settings), a colour baked into the world per voxel (it would cost storage and change the world
+per profile, against ADR-0090 rule 1), and waiting for Plan 0081's style table (parked; its
+rows and these are both bound by material id, and the plan that resumes it may fold the colour
+fields into its rows then).
 
 ## Implementation phases
 
-### Phase 1: The rich profile, its budget lines and the banner (walking skeleton)
+### Phase 1: The rich profile, its budget lines and the mode row (walking skeleton)
 - **Owner skill:** dev
-- **What:** `Profile::Rich` in `Profile::ALL` after High; `RICH_FIELDS` holds Plan 0081's rich
-  picks from its window (its 2026-11-28 amendment), else nothing; the fly-through's
-  `--profile rich` and its cycle; the tester's quality menu offers it; the banner names it;
-  `docs/nfr.md` section 2 gains the Rich lines (Data shapes) as proposals.
+- **What:** `Profile::Rich` in `Profile::ALL` after High, with its `named_enum!` name `rich`;
+  `PROFILE_PICKS` gains a fifth column equal to Floor's in every row; `RICH_FIELDS` is empty;
+  the fly-through's `--profile rich`, its `F4` cycle and the HUD mode row; the tester's
+  `Profile` and its quality row offer it; `docs/nfr.md` section 2 gains the Rich lines (Data
+  shapes) as proposals.
 - **Files touched:** `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/tests.rs`,
-  `apps/flythrough/src/cli/settings.rs`, `apps/tester/src/menu.rs`, `apps/tester/tests/run.rs`,
-  `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0112.md`.
+  `apps/flythrough/src/cli/settings.rs` (`PROFILE_NAMES`, the mode row and its tests),
+  `apps/flythrough/src/run/menu_tests.rs`, `apps/tester/src/run.rs` (its `Profile` and `ALL`),
+  `apps/tester/tests/run.rs`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0112.md`.
 - **Done when:**
-  1. `the_rich_profile_differs_from_floor_only_in_its_listed_fields` (CPU, under 1 s): every
-     `FIELDS` row's value under Rich equals Floor's unless the field is in `RICH_FIELDS`, and
-     every listed field differs; with the list empty, the two values are equal.
-  2. The banner test names `profile rich` after the cycle steps past High.
-  3. A reading, RTX 3080 Laptop, `--profile rich` against `--profile floor` on the hills, the
-     forest and the castle, three runs each, quiet, logged with the power state: with no field
-     listed, the frame's GPU time is within the Floor runs' range; with Plan 0081's picks
-     listed, the difference is that plan's own reading of those arms within the same range.
+  1. `the_rich_profile_differs_from_floor_only_in_its_listed_fields` (`settings/tests.rs`, CPU,
+     under 1 s): `floor.changed_fields(&RenderSettings::profile(Profile::Rich))` equals
+     `RICH_FIELDS` as a set, and every name in `RICH_FIELDS` is a `PROFILE_PICKS` row whose
+     fifth column differs from its first; with the list empty, the two settings are equal.
+     `the_profiles_hold_the_owners_picks` holds with five profiles.
+  2. The mode row reads `profile: rich` after `F4` steps past `high` (the existing mode-row test
+     in `cli/settings.rs` gains the step), and `--profile rich` parses; the tester's spec line
+     for a Rich run carries `--profile rich` (`apps/tester/tests/run.rs`).
+  3. A reading, RTX 3080 Laptop, `--profile rich` against `--profile floor`, headless 1920 x
+     1080, 600 frames, on the hills, the forest (`--trees forest`) and the castle, three runs
+     each, quiet, logged with the power state: the Rich frame's GPU time is within the Floor
+     runs' range (the profile has no field of its own yet).
 
 ### Phase 2: Layer 1, the per-voxel speckle (exploration)
 - **Owner skill:** dev
-- **What:** the speckle in the composite's albedo read, amplitude per style row (0 for an
-  unstyled material, so the frame is unchanged by default), the hash seeded by the settings'
-  seed; `--colour-speckle on|off` and a toggle with the banner.
-- **Files touched:** `crates/svet-render/src/shaders/composite.wgsl`, the style table's module
-  from Plan 0081, `crates/svet-render/src/settings.rs`, new `crates/svet-render/tests/gpu_colour.rs`,
-  the fly-through's toggles and CLI, `docs/flythrough.md`.
+- **What:** the `MaterialColour` table (`crates/svet-render/src/colour.rs`: the row, its 64-byte
+  packing, `Frame::set_material_colours`, a storage buffer of `highest set id + 1` rows bound
+  to the composite, in `SETTERS`); the speckle in the composite's albedo read; the settings
+  `colour.speckle: bool` (Live); the fly-through's `--colour-speckle on|off`, its presets (an
+  amplitude on the showcase's palette rows and the hills' grass and rock, applied only when the
+  flag is on), and a menu row `colour` that names the layers on (`colour: speckle`, `colour:
+  off`).
+- **Files touched:** new `crates/svet-render/src/colour.rs`, `crates/svet-render/src/lib.rs`,
+  `crates/svet-render/src/frame/mod.rs`, `frame/state.rs`, `frame/pipelines.rs` (the binding),
+  `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/settings.rs`,
+  `settings/tests.rs`, new `crates/svet-render/tests/gpu_colour.rs`, the fly-through's
+  `toggles.rs`, `cli/flags.rs`, `scene.rs` (the presets), `apps/flythrough/tests/toggles.rs`,
+  `docs/flythrough.md`.
 - **Done when:**
-  1. `the_speckle_is_a_function_of_the_voxel_alone` (`gpu_colour.rs`, about 3 s on lavapipe):
-     a probe dispatch of the speckle function returns the same value for every hit point on
-     one voxel's six faces and for frame indices 0 and 7; over 4096 voxels of one material at
-     `a = 0.2` the four shades each occur between 20 % and 30 % of the time.
-  2. With every amplitude 0 the composite's bytes equal the base commit's at one pose.
-  3. Readings: the composite pass's time on and off, both adapters, the hills and the
-     showcase; stills for the window.
+  1. `the_speckle_is_a_function_of_the_voxel_alone` (`gpu_colour`, about 3 s on lavapipe): a
+     probe dispatch of the speckle function returns one value for hit points on all six faces
+     of one voxel and for frame indices 0 and 7; over the 4096 voxels of a 16^3 block of one
+     material at `a = 0.2`, each of the four shades occurs between 20 % and 30 % of the time
+     (1024 expected each; the bound is 3.7 standard deviations of a fair draw, so a hash that
+     passes is spread, not a proof of randomness).
+  2. `a_zero_row_leaves_the_composite_unchanged` (`gpu_colour`, about 3 s): at one pose over a
+     160 x 90 one-material box, the composite's read-back with `set_material_colours` never
+     called equals byte for byte the read-back with a row of every amplitude 0 set for that
+     material, and differs from the read-back at `a = 0.2` in more than 1 % of pixels.
+  3. `the_table_round_trips` (CPU, `colour.rs` unit test, under 1 s): a row packs and unpacks
+     to itself, and `set_material_colours` on ids 3 and 200 sizes the buffer to 201 rows.
+  4. `the_colour_row_names_its_layers` (`apps/flythrough/tests/toggles.rs`, CPU, under 1 s):
+     the mode row reads `colour: off` by default and `colour: speckle` with the flag on.
+  5. Readings (`docs/plans/logs/0112.md`): the `composite` pass's GPU time with the speckle on
+     and off, both adapters, the hills and the showcase hall at `a = 0.1` and `0.3`; stills of
+     both (`--still-at`) for the window.
 
 ### Phase 3: Layer 2, the drift and the AO ramp arm (exploration)
 - **Owner skill:** dev
-- **What:** the world-space drift (cell and per-material hue and brightness amounts in the
-  style row); the AO ramp as an arm (`--colour-ao-ramp on|off`, default off), its corner AO
-  from the 8 neighbours at the hit and a three-colour ramp per style row.
-- **Files touched:** `composite.wgsl`, the style table, `settings.rs`, `gpu_colour.rs`, the
-  fly-through's toggles and CLI.
+- **What:** the world-space drift (`colour.drift: bool`, `colour.drift_cell_m: f32` in 16 to
+  64, the hue turn and brightness fraction per row); the AO ramp as an arm (`colour.ao_ramp:
+  bool`, default off), its corner AO from the face's 8 in-plane neighbours one voxel out, read
+  from the mirror at the hit, and the row's dark, mid and bright colours with two thresholds;
+  `--colour-drift on|off`, `--colour-ramp on|off`, the `colour` row reads the layers on.
+- **Files touched:** `composite.wgsl`, `colour.rs`, `settings.rs`, `settings/tests.rs`,
+  `gpu_colour.rs`, the fly-through's `toggles.rs`, `cli/flags.rs`, `scene.rs`,
+  `docs/flythrough.md`.
 - **Done when:**
-  1. `the_drift_is_continuous_across_voxels` (`gpu_colour.rs`, about 2 s): along a 64-voxel
-     row the drift factor between neighbours changes by at most `amount / (cell / 0.1 m)` times
-     the noise's derivative bound (the bound computed in the test from the cell).
-  2. `the_ao_ramp_reads_the_open_face_as_its_bright_colour` (about 2 s): a probe at the centre
-     of a face with all 8 neighbours air returns the ramp's bright colour exactly.
-  3. Readings: cost of the drift and of the ramp separately, both adapters (the ramp's 8
-     lookups are the likely cost); stills.
+  1. `the_drift_is_continuous_across_voxels` (`gpu_colour`, about 2 s): along a 64-voxel row the
+     drift's brightness factor changes between neighbours by at most
+     `amount * 1.5 * 0.1 / cell` (smoothstep's largest slope is 1.5 over a cell of `cell`
+     metres, and voxels are 0.1 m apart; at `amount = 0.1` and `cell = 16` m that is
+     `9.4e-4`), and the factor's mean over the row is within `amount / 10` of 1.
+  2. `the_ao_ramp_reads_the_open_face_as_its_bright_colour` (`gpu_colour`, about 2 s): a probe at
+     the centre of a face with all 8 neighbours air returns the row's bright colour exactly
+     (`smoothstep(t_high, 1, 1) = 1`), and one with all 8 solid returns the dark colour exactly.
+  3. Readings: the `composite` pass's time with the drift on and with the ramp on, each alone
+     against off, both adapters (the ramp's 8 mirror reads are the likely cost); stills of the
+     cave source and the showcase hall with the ramp.
 
 ### Phase 4: Layer 3, the grain, the rich form (exploration)
 - **Owner skill:** dev
-- **What:** the face-plane grain faded by projected size with Plan 0081's fade band; its
-  amplitude a style field; `RICH_FIELDS` gains the grain's switch, on under Rich only.
-- **Files touched:** `composite.wgsl`, the style table, `settings.rs`, `settings/tests.rs`,
-  `gpu_colour.rs`, the fly-through.
+- **What:** the face-plane grain (`colour.grain: bool`, the row's grain amplitude, `c` cells a
+  voxel) faded by projected size over `colour.grain_px: [f32; 2]` in pixels per voxel, whose
+  low end is `2 * c` so a grain cell is never drawn under 2 output pixels (at `c = 4`,
+  `[8, 16]`); `RICH_FIELDS` gains `colour.grain`, `true` under Rich only;
+  `--colour-grain on|off`.
+- **Files touched:** `composite.wgsl`, `colour.rs`, `settings.rs`, `settings/tests.rs`,
+  `gpu_colour.rs`, `apps/flythrough/tests/gpu_fsr2.rs` (a `mod reading` test on its still-vein
+  rig), the fly-through's `toggles.rs`, `cli/flags.rs`, `docs/flythrough.md`.
 - **Done when:**
-  1. `the_grain_fades_to_nothing_below_the_band` (about 2 s): a probe at a projected size
-     below the band's low end returns a grain factor of exactly 1.
-  2. Phase 1's test holds with the grain's field listed.
-  3. Readings: the grain's cost at Rich on the RTX; a stillness reading on Plan 0081's 3c rig
-     (or Plan 0090's scenes if merged) at wind 0, grain on against off.
+  1. `the_grain_fades_to_nothing_below_the_band` (`gpu_colour`, about 2 s): a probe at a
+     projected size of `grain_px[0] - 1` pixels a voxel returns a grain factor of exactly 1,
+     and one at `grain_px[1] + 1` returns the full amplitude's range.
+  2. Phase 1's test holds with `colour.grain` listed: Rich differs from Floor in that field
+     alone.
+  3. Readings: the grain's `composite` cost at Rich on the RTX, the showcase hall and the
+     hills; a stillness reading on `gpu_fsr2.rs`'s still-vein rig (the dark cave at scale 1.5,
+     320 x 180: FSR 2's mean step and share of values over 4/255, the rig's two figures) with
+     the vein's row given a grain amplitude of 0.2, on against off, in `mod reading`.
 
 ### Phase 5: The owner's window
 - **Owner skill:** human
-- **What:** the owner flies the ruins demo (Plan 0114, if its first phases have merged; else
-  the hills and the showcase) at Floor and at Rich and picks: the amplitudes per material,
-  the drift cell, the AO ramp on or off at Floor, the grain at Rich or dropped.
+- **What:** the owner flies the hills, the cave source and the showcase hall at Floor and at
+  Rich (Plan 0114's canyon too if its first phases have merged; nothing waits for it) and picks:
+  the amplitudes per material, the drift cell, the AO ramp on or off at Floor, the grain at
+  Rich or dropped.
 - **Done when:** the picks are written in the readings log, each with the profile it applies to.
 
 ### Phase 6: The picks as tests, and the cost per profile
 - **Owner skill:** dev
-- **What:** the picks as defaults and profile values; goldens `colour_floor.png` and
-  `colour_rich.png` (the showcase's hero pose, lavapipe, SSIM floor 0.98); the cost per profile
-  table in `docs/nfr/02-frame-budget.md`.
-- **Files touched:** `settings.rs`, the style table's presets, `gpu_colour.rs`, the goldens,
-  `docs/nfr/02-frame-budget.md`, `docs/flythrough.md`.
-- **Done when:** both goldens pass at their floor; the table names each layer's form and its
-  reading per profile on both adapters (the RENOIR at Portable).
+- **What:** the picks as the presets' defaults and the profile values; goldens
+  `colour_floor_hall.png` and `colour_rich_hall.png` (the showcase hall, lavapipe, following
+  `profile_hall_golden`); the cost per profile table in `docs/nfr/02-frame-budget.md` and the
+  Rich lines' first readings in `docs/nfr.md` section 2.
+- **Files touched:** `settings.rs`, `scene.rs` (the presets), new
+  `apps/flythrough/tests/gpu_colour_golden.rs` and its goldens under `tests/golden/`,
+  `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/flythrough.md`.
+- **Done when:**
+  1. `colour_floor_hall_golden` and `colour_rich_hall_golden` (`gpu_colour_golden`, born
+     `#[ignore = "soak"]` like `profile_hall_golden`, whose frame count puts it over 10 s): each
+     image differs from its blessed golden in at most 0.1 % of pixels by more than 2/255, and
+     the Rich image differs from the Floor image in more than 0.1 % of pixels (the grain is
+     visible) if the grain was picked; if it was dropped, one golden and no Rich test.
+  2. The table names each layer's form and its reading per profile on both adapters (the RADV
+     RENOIR at Portable 1280 x 720, the RTX at Floor and Rich 1920 x 1080), and the Rich
+     lines carry the Phase 1 and Phase 4 readings with the power state.
 
 ## Data shapes
 
@@ -163,38 +223,48 @@ them; the owner's question 2 of the 2026-11-28 batch):
 | Total | 16.6 |
 
 ```rust
-// illustrative: a style row gains, beside Plan 0081's element fields
-pub struct ColourStyle {
-    pub speckle: f32,          // layer 1 amplitude, 0..=0.3
-    pub drift: [f32; 2],       // layer 2: hue (turns), brightness (fraction)
-    pub ramp: Option<[[f32; 3]; 3]>, // the AO arm's dark, mid, bright
-    pub grain: f32,            // layer 3 amplitude, rich form
+// illustrative: one row per material id, 16 words (64 bytes) packed for the composite
+pub struct MaterialColour {
+    pub seed: u32,
+    pub speckle: f32,            // layer 1 amplitude, 0..=0.3
+    pub drift: [f32; 2],         // layer 2: hue (turns), brightness (fraction)
+    pub ramp: [[f32; 3]; 3],     // the AO arm's dark, mid, bright (unused when ramp_t is zero)
+    pub ramp_t: [f32; 2],        // the arm's t_mid, t_high; [0, 0] means no ramp
+    pub grain: f32,              // layer 3 amplitude, the rich form
 }
 ```
+
+The table is a storage buffer of `highest set id + 1` rows, re-created when it grows: 16 KiB
+for 256 materials. The 65536-id ceiling of the style word would be 4 MiB and is not reserved.
 
 ## Budgets
 
 | profile | form | projection (a guess) | how the close measures it |
 |---|---|---|---|
-| Portable | layer 1 only | under 0.05 ms RENOIR | Phase 6, RENOIR, Portable 1280 x 720 |
-| Floor | layers 1 and 2 (the ramp if picked) | 0.05 to 0.3 ms RTX, inside the composite's delta | Phase 2 to 3 readings, both adapters |
-| Rich | layers 1 to 3 | +0.1 to 0.4 ms RTX for the grain | Phase 4, RTX |
+| Portable | layer 1 only | under 0.05 ms RADV RENOIR | Phase 6, RENOIR, Portable 1280 x 720 |
+| Floor | layers 1 and 2 (the ramp if picked) | 0.05 to 0.3 ms RTX, inside the composite's delta against the "upscale, tone map, post" line | Phases 2 and 3 readings, both adapters |
+| Rich | layers 1 to 3 | +0.1 to 0.4 ms RTX for the grain, against the "Rich forms" line | Phase 4, RTX |
 
-No VRAM beyond the style table's rows; no world or streaming cost.
+VRAM (`docs/nfr.md` section 3): the colour table's bytes, 64 B a material row set; no world,
+streaming or CPU cost. The Rich profile's lines are proposals until Phase 1 and the look plans
+after it read them.
 
 ## Risks & open questions
 
 - **The speckle reads as Lego at a near distance** (each voxel a flat tile). The shades stay
   within `a <= 0.3`, and the window judges; the drift is the larger-scale fallback.
-- **The grain sparkles under FSR 2** if the fade band is wrong; the stillness reading in
-  Phase 4 gates it, and ADR-0090 rule 2 keeps it out of every default if it fails.
-- **The AO ramp's 8 lookups in the composite** may cost on the RENOIR what 0081's 2b found in
-  the hit pass (occupancy); it is an arm, default off, and read before the window.
+- **The grain sparkles under FSR 2** if the band is wrong; the still-vein reading in Phase 4
+  gates it, and ADR-0090 rule 2 keeps it out of every default if it fails.
+- **The AO ramp's 8 mirror reads in the composite** may cost on the RENOIR; it is an arm,
+  default off, and read before the window.
+- **Two render-side tables bound by material id** once Plan 0081's successor lands its style
+  rows. That plan decides whether its rows absorb the colour fields; nothing here blocks it.
 
 ## What this plan does NOT do
 
 - No image textures, no atlas, no per-face UVs.
 - No colour written into the world (ADR-0090 rule 1); overgrowth colour by shape is Plan 0113's.
+- No surface detail elements (Plan 0081, parked 2026-11-29) and no wind.
 - No hue-keeping tone map (the backlog's "Overlapping coloured lights go white").
 
 ## Implementation log
@@ -205,7 +275,7 @@ No VRAM beyond the style table's rows; no world or streaming cost.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the rich profile, its budget lines and the banner | dev | not started | |
+| 1: the rich profile, its budget lines and the mode row | dev | not started | |
 | 2: layer 1, the speckle | dev | not started | |
 | 3: layer 2, the drift and the AO ramp arm | dev | not started | |
 | 4: layer 3, the grain | dev | not started | |

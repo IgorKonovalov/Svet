@@ -121,6 +121,15 @@ mod canopy {
                 self.f.step(&rig.device, &rig.queue, &rig.gpu, cam, light);
                 self.steps += 1;
             }
+
+            /// Turns the light history on (`Lighting::light_history`, off by default,
+            /// ADR-0082): the ages the history bars read are its.
+            pub(in super::super) fn with_light_history(&mut self) {
+                self.f.set_lighting(Lighting {
+                    light_history: true,
+                    ..self.f.lighting()
+                });
+            }
         }
 
         /// The defaults' frame on the forest rig under `sky` (none: the headlamp alone), FSR 2

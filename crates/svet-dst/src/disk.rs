@@ -239,6 +239,7 @@ pub fn config() -> StreamConfig {
             r_full: 1,
             r_lod: 1,
             hysteresis: 0,
+            clip: None,
         },
         workers: 2,
         persist: PersistConfig {

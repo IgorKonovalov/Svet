@@ -17,6 +17,7 @@ fn config(r_full: i32, r_lod: i32, hysteresis: i32, workers: usize) -> StreamCon
             r_full,
             r_lod,
             hysteresis,
+            clip: None,
         },
         workers,
         persist: PersistConfig::default(),
