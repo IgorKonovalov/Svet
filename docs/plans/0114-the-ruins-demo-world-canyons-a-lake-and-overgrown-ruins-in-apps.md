@@ -265,8 +265,8 @@ against the threading rules).
 |---|---|---|---|
 | 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
 | 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
-| 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), committed with this row |
-| 4: the overgrowth rules | dev | not started | |
+| 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
+| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md) | 5608f56b (wip), committed with this row |
 | 5: the vegetation | dev | not started | |
 | 6: the tester scene and the shots | dev | not started | |
 | 7: the owner's window | human | not started | |
@@ -316,6 +316,21 @@ against the threading rules).
 - Phase 3: as first written, the bar failed at level 1 on 225 cells, all in a structure's
   flattened margin (888f5a68, wip); the owner's exemption (3ee1a04c) is in the test, which
   counts and prints the exempt cells.
+- Phase 4: **unmet:** amendment (b)'s bar, pass-on generation at most 2.5x pass-off per chunk
+  on the canyon: read 18.5x (24.6 to 26.6 against 1.3 to 1.4 ms, loaded); residency to idle
+  306.6 against 21.7 s.
+- Phase 4: Plan 0115's `blob` is not in this tree; the anchors place the crate's own tufts
+  (`overgrowth::tufts`: half ellipsoids of radius 1 to 3 in the foliage row).
+- Phase 4: the field's cell is 64 voxels (6.4 m), the power of two nearest the plan's 8 m
+  (`ValueNoise` cells are powers of two). The tufts sit with their footprint's minimum
+  corner over the anchoring top, unrotated.
+- Phase 4: files outside `Files touched`: `apps/ruins/src/lib.rs` (`RuinsSource::halo`, the
+  `overgrowth` module and its re-exports, `far_columns_at`), the workspace `Cargo.toml`
+  (`[profile.dev.package.ruins] opt-level = 2`: the decoration pass is monomorphised in the
+  crate naming the rules, about 0.25 s a decorated chunk unoptimized).
+- Phase 4: `coarse_halo` was already direct (Phase 3); this phase adds no coarse code. Added
+  tests beside the plan's: `the_direct_halo_is_the_default` and the order test's witness
+  counts.
 
 ### Close triggers
 

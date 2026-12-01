@@ -11,8 +11,8 @@
 //!   stain when moss lies within a hashed [`STAIN`] voxels above it in its column, through
 //!   stone or sand only.
 //! - **Anchors** (pass 1, full detail only): on one mossed top in [`TUFT_ODDS`], hashed, a
-//!   foliage tuft ([`tufts`]) stands over it when the voxels under its footprint are stone,
-//!   sand or would-be moss and its box is air.
+//!   foliage tuft ([`tufts`]) stands over it, the top under the footprint's minimum corner,
+//!   when the voxels under its footprint are stone or sand and its box is air.
 //!
 //! Every distance is in the [`Neighbourhood`]'s units through [`Neighbourhood::cells`], so the
 //! same rules answer the far field's coarse grid, where a cell is the unit and the reach
