@@ -1949,6 +1949,13 @@ which touches its layout. Size M. **Pick up when** far entities or decals are as
 Taken by [Plan 0091](plans/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md) Phase 6 (approved 2026-11-19): a counting `#[global_allocator]` wrapper in the apps under its feature, the count on the HUD and in `run.json`.
 
 
+### ADR-0007 does not name Plan 0089's two wire messages
+
+Owed from the 2026-12-01 review (finding m5): Plan 0089 added `Message::Boundary` and
+`Message::Start` to the wire, and ADR-0007 (accepted) does not list them. **What it takes:** a
+short new ADR, or a dated Outcome on ADR-0007 if the messages falsify something it recorded.
+This is architect work. **Pick up:** at the next architect pass on `svet-net`.
+
 ## Later apps
 
 ### The in-window menu's future beside the inspector
