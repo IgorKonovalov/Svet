@@ -451,6 +451,10 @@ after it read them.
 - Phase 6: Portable's `composite` delta on the RENOIR reads +0.075 to +0.195 ms against the
   Budgets guess of under 0.05 (Portable draws the speckle and the drift). Phase 1's quiet
   re-read and the zero-row test's quiet timing are owed: the box never went quiet.
+- Fix pass (close review, `67f7a59f`): finding 1, `face_solid_bits` and `face_of` store no
+  runtime vector component (FXC); finding 2, the drift's mean asserted at `DRIFT_CELL_M`;
+  finding 3, `a_zero_row_leaves_the_composite_unchanged` marked sole. Readings in
+  `logs/0112.md`, "Fix pass (close review)".
 
 ### Close triggers
 
