@@ -1,6 +1,6 @@
 # 0117: The streamed cave's main thread, measured then cut: the belt's copies coalesced, `alloc`, `light_place`, `update`'s spikes, and the queue's forget and census
 
-> **Status:** draft (2026-12-01; the owner: "yes, draft plan and move beside 110". The go is owed.)
+> **Status:** approved 2026-12-01 (the owner: "approve plan"; Phase 7 mandatory, measured first)
 > **Created:** 2026-12-01
 > **Milestone:** cross-cutting: the Floor frame line and the streaming lines of `docs/nfr.md`
 > section 2 (M10's streamed scenes are where they are missed); the instrument is M7's profiler
@@ -391,10 +391,11 @@ host CPU is the same machine.
   Phase 1 read no spike quiet: skip, the reading stands.
 - **Beside the lanes:** yes; no open plan edits `bake/queue/` or `frame/baked.rs`.
 
-### Phase 7 (optional): The outdoor's `books` made incremental, the settle's lever
+### Phase 7: The outdoor's `books` made incremental, the settle's lever (mandatory, measured first)
 - **Owner skill:** dev
-- **What:** Runs only if Phases 2 to 6 landed inside their holds and the owner has not said
-  skip. `Books::of` (`bake/queue/books.rs`) runs after every bake step and **clones
+- **What:** Mandatory (owner, 2026-12-01), but measured first: Phase 1's quiet outdoor
+  reading names `books`' share of the bake step and whether the in-view landed time tracks the
+  step's mean; if `books` reads under 1.0 ms p50 there, the phase records that and does no fix. `Books::of` (`bake/queue/books.rs`) runs after every bake step and **clones
   `store.blocks` whole** and builds five sets from the queue, 2.8 ms p50 and 6.9 p99 of an
   11 ms outdoor step: the thread's second-largest cost, and every ms of the bake step is
   settle time (the forest's in-view landed at 17.9 and 19.0 s against 10 on the RTX, Plan
@@ -510,10 +511,8 @@ soak line (10 s on lavapipe) bounds every test named; none is born soak.
   Phase 1's table and leaves to Plan 0110 and the backlog.
 - **The 21 s stutter may not reproduce quiet**, since Plan 0111 found the quiet cave printed no
   slow frame. Phase 1's stutter run decides; the window's reading (110 ms) stands either way.
-- **Owner question 1 (the only one): Phase 7, in this plan or parked?** Recommended: in this
-  plan as written, optional, since the bake step's cost is the settle's lever and the owner's
-  rule is no waiting for light. Alternative: park it with its reading in the backlog's "The
-  bake thread's feed on the RTX" and keep this plan to the main thread.
+- **Owner question 1, answered 2026-12-01:** Phase 7 stays in this plan and is mandatory,
+  measured first ("keep phase 7 as mandatory, but under question - measure first").
 
 ## What this plan does NOT do
 
@@ -551,7 +550,7 @@ soak line (10 s on lavapipe) bounds every test named; none is born soak.
 | 4: `light_place`'s wanted set in order | dev | not started | |
 | 5: `update`'s spikes off the render thread | dev | not started | |
 | 6: the queue step's render share, the forget and census | dev | not started | |
-| 7 (optional): `books` incremental | dev | not started | |
+| 7: `books` incremental (measured first) | dev | not started | |
 | 8: the readings against the lines | dev | not started | |
 
 ### Notes

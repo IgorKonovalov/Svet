@@ -60,7 +60,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | approved 12-01 | M10, `apps/ruins`. Fable pass 12-01. World lane first. |
 | [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | approved 12-01 | M10, ADR-0090. Fable pass done 12-01; P6 to 0081's successor. P1-2 after 0113. |
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. Fable pass 12-01; cards a trial (6b). |
-| [0117](0117-the-streamed-caves-main-thread-measured-then-cut-the-belts-copies-alloc-light-place-update-and-the-queues-forget.md) | The streamed cave's main thread, measured then cut: the belt's copies, `alloc`, `light_place`, the queue | draft 12-01 | Cross-cutting, no ADR yet. After 0091 merges; beside 0110. |
+| [0117](0117-the-streamed-caves-main-thread-measured-then-cut-the-belts-copies-alloc-light-place-update-and-the-queues-forget.md) | The streamed cave's main thread, measured then cut: the belt's copies, `alloc`, `light_place`, the queue | approved 12-01 | Cross-cutting, no ADR yet. After 0091 merges; beside 0110. |
 <!-- roster:end -->
 
 ## Sequence
