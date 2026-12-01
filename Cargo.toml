@@ -69,9 +69,6 @@ pollster = "=1.0.1"
 profiling = { version = "=1.0.18", default-features = false }
 # The fly-through's collector under its `profiler` feature (ADR-0077).
 puffin = { version = "=0.20.0", default-features = false }
-# The live stream to puffin_viewer 0.23.0 under the same feature (ADR-0092); it turns on
-# puffin's packing (lz4, bincode) for the wire.
-puffin_http = { version = "=0.17.0", default-features = false }
 # The Tracy trial under the fly-through's `profiler-tracy` feature (ADR-0092 Alternative A).
 # `profiling` 1.0.18 takes `tracy-client ^0.18` with its default features (sampling, system
 # tracing, the crash handler, broadcast), which this table cannot turn off; it adds

@@ -27,7 +27,6 @@ pub mod freeze;
 pub mod gpu;
 pub mod names;
 pub mod report;
-pub mod serve;
 pub mod tracy;
 pub mod tree;
 
@@ -263,15 +262,12 @@ pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing>
 }
 
 /// The profiler's flag rows, in `--help`'s order.
-pub(crate) fn flags() -> [crate::cli::table::Flag<crate::cli::flags::Parsing>; 6] {
-    let [serve, viewer] = serve::flags();
+pub(crate) fn flags() -> [crate::cli::table::Flag<crate::cli::flags::Parsing>; 4] {
     [
         dump_flag(),
         dump_wgpu_flag(),
         dump_all_flag(),
         freeze_flag(),
-        serve,
-        viewer,
     ]
 }
 
@@ -410,15 +406,9 @@ mod collect {
     /// Files `h` for the frame in flight while a collector runs.
     pub(super) fn hand_over(h: HandOver<'_>) {
         if COLLECTING.load(Ordering::Relaxed) {
-            let p = {
-                let mut f = feed();
-                let p = f.0.take(h);
-                f.1.extend(p.iter().cloned());
-                p
-            };
-            // Outside the feed's lock: the report takes puffin's, under which the sink takes
-            // the feed's.
-            super::gpu::report_live(&p);
+            let mut f = feed();
+            let p = f.0.take(h);
+            f.1.extend(p);
         }
     }
 
@@ -449,13 +439,10 @@ mod collect {
             let ring = Arc::new(Mutex::new(Ring::default()));
             let into = Arc::clone(&ring);
             let mut global = puffin::GlobalProfiler::lock();
-            // The live server's sink runs after the read ([`super::serve::forward`]), so the
-            // frame read is never one the server has packed.
             let sink = global.add_sink(Box::new(move |frame| {
                 into.lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(&frame);
-                super::serve::forward(frame);
             }));
             // The scopes registered before the sink existed reach it with the next frame.
             global.emit_scope_snapshot();
@@ -537,17 +524,11 @@ mod collect {
                 counters().clear();
                 return;
             }
-            let Ok(data) = frame.unpacked() else {
-                return;
-            };
+            // Without puffin's `packing` feature a frame is kept unpacked: the read cannot fail.
+            let Ok(data) = frame.unpacked();
             let (start_ns, end_ns) = data.range_ns();
             let mut scopes = Vec::new();
             for (info, stream) in &data.thread_streams {
-                // The live stream's GPU lanes ([`super::gpu::report_live`]): the frame record
-                // holds the sets themselves, which the dump places as its own lanes.
-                if info.name == super::gpu::LANE || info.name == super::gpu::BAKE_LANE {
-                    continue;
-                }
                 let tid = match self.threads.iter().position(|t| t == info) {
                     Some(i) => i,
                     None => {
@@ -632,9 +613,6 @@ struct Active {
     dir: Option<PathBuf>,
     /// What the trace keeps (`--profiler-dump-wgpu`, `--profiler-dump-all`).
     export: Export,
-    /// The live server, while `--profiler-serve` or `--profiler-viewer` asked for one; held
-    /// for its lifetime, which ends with the session.
-    _serving: Option<serve::Serving>,
     /// The frames taken for `run.json`'s `scopes_top`; the dump at exit writes these, so the
     /// trace, the tree and the report read the same frames.
     taken: Option<Dump>,
@@ -713,8 +691,8 @@ pub struct Session {
 impl Session {
     /// Starts collecting in a build with the feature, to write at exit when `dump` names a
     /// directory (the flag refuses a build without the feature, so there `dump` is `None`),
-    /// the trace as `export` asks, and serving live as `live` asks ([`serve`]).
-    pub fn start(dump: Option<&Path>, export: Export, live: &serve::Live) -> Self {
+    /// the trace as `export` asks.
+    pub fn start(dump: Option<&Path>, export: Export) -> Self {
         #[cfg(feature = "profiler")]
         {
             let collector = Collector::start();
@@ -723,11 +701,10 @@ impl Session {
                 dir: dump.map(Path::to_path_buf),
                 export,
                 taken: None,
-                _serving: serve::Serving::start(live),
             });
         }
         #[cfg(not(feature = "profiler"))]
-        let _ = (dump, export, live);
+        let _ = (dump, export);
         Self { _private: () }
     }
 

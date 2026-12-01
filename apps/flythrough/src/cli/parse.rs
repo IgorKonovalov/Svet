@@ -96,7 +96,6 @@ impl Args {
             profiler_dump_wgpu: false,
             profiler_dump_all: false,
             profiler_freeze_at: None,
-            profiler_live: Default::default(),
             replay: None,
             logic: LogicChoice::Native,
             pad: true,

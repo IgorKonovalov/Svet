@@ -54,6 +54,15 @@ scripts/build-guests.sh
 cargo run --release -p flythrough --features wasm -- --level --logic wasm
 ```
 
+[`scripts/setup-dev.sh`](../scripts/setup-dev.sh) installs the developer tools in one step, each
+at an exact version: the pinned Rust toolchain and the WebAssembly target through `rustup`, the
+cargo tools the checks and the tester archives use (`cargo install --locked` at a pinned
+version, skipped when already there), and Tracy through `scripts/install-tracy.sh`. The script
+is the source of the pins. `--dry-run` prints every pin, with each download's URL and sha256,
+and installs nothing; `--no-tracy` leaves Tracy out. It installs no system packages: on Linux
+the libraries above come from the distribution, and Windows (under Git Bash) needs only the
+MSVC build tools `rustup` asks for.
+
 ### The fly-through
 
 With no flags it streams an unbounded seeded cave around the camera. Digs, fills and the bench
@@ -84,31 +93,15 @@ modes (`--stream`, `--source`, `--veins`, `--surface`).
 
 ### Profiling
 
-The fly-through's frame profiler (ADR-0077, ADR-0092) is built in with `--features profiler`;
-without it the engine's scopes compile to nothing. It has two views of the same scopes:
+The fly-through's frame profiler (ADR-0077, ADR-0092) has two builds; without either the
+engine's scopes compile to nothing.
 
-- **The profiler page, in the window.** The menu's `profiler page` entry (readings page) shows
-  the frame graph (240 bars with the 16.6 and 33.3 ms guides), a glance row of `frame`, `main`,
-  `bake` and `gpu` ms coloured against their lines, a timers table per thread (calls,
-  inclusive ms, % of the parent, self ms) and the counters.
-- **puffin_viewer, beside it.** `--profiler-serve [ADDR]` streams every frame to
-  `127.0.0.1:8585` (or `ADDR`) over puffin_http; `--profiler-viewer` serves too and starts
-  `puffin_viewer --url ADDR` with the first frame when it is on the `PATH`, or prints the
-  install line. The viewer
-  shows each thread's scopes as a flame timeline, with the frame's GPU passes as a thread named
-  `gpu` (placed at the CPU's hand-over, not on the GPU's clock). It stays open after the run.
-
-```sh
-scripts/install-profiler-viewer.sh            # puffin_viewer 0.23.0 into ~/.cargo/bin, once
-cargo run --release -p flythrough --features profiler -- --source cave --glide 300 --profiler-viewer
-```
-
-To find a spike: open the page, pause on the tall bar with the menu's `profiler freeze`, pick
-it with `Left` and `Right`, and read its table; the header names the frame (`frozen on frame
-N`). In the viewer, pause, find the same frame number among the recorded frames, and open its
-flame view. For an agent, `--profiler-dump DIR` writes the last 240 frames as a Chrome trace and
-a text tree, which `node scripts/profile-top.mjs DIR` ranks; the flags are in
-[the fly-through's guide](flythrough.md).
+- **`--features profiler-tracy`: Tracy, the deep view.** The scopes, both GPU lanes, a
+  `frame ms` plot and a message per settings change stream to Tracy's viewer on localhost.
+- **`--features profiler`: puffin, for agents and the overlay.** `--profiler-dump DIR` writes
+  the last 240 frames as a Chrome trace and a text tree, which `node scripts/profile-top.mjs
+  DIR` ranks, and `run.json` gains `scopes_top`; the menu's `profiler page` shows the frame
+  graph in the window. The flags are in [the fly-through's guide](flythrough.md).
 
 ## Checks
 

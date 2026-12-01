@@ -813,8 +813,6 @@ pub struct Args {
     pub(crate) profiler_dump_all: bool,
     /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
     pub(crate) profiler_freeze_at: Option<u32>,
-    /// `--profiler-serve` and `--profiler-viewer`: the live view.
-    pub(crate) profiler_live: crate::profiler::serve::Live,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
     pub(crate) replay: Option<std::path::PathBuf>,
     /// `--logic`: the server's logic, native or the hosted component.
@@ -925,11 +923,6 @@ impl Args {
             wgpu: self.profiler_dump_wgpu,
             all: self.profiler_dump_all,
         }
-    }
-
-    /// The live view `--profiler-serve` and `--profiler-viewer` asked for.
-    pub fn profiler_live(&self) -> &crate::profiler::serve::Live {
-        &self.profiler_live
     }
 
     /// Whether the run reads a gamepad: `--pad on` in a window, without the autopilot.
