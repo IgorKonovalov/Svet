@@ -365,6 +365,11 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
   the generation-time class and `--vox castle.vox --vox-op` for the run-time class.
 - **Lane overlap with Plan 0114.** Both edit `setup.rs`, `cli/*` and `scene.rs`; this lane
   starts after 0114's Phases 1 and 2 merge and rebases on each later 0114 merge.
+- **Answered 2026-12-01 (the owner):** 1 (a), 2 (a), **3 (b)**, 4 (a). The tester's `castle`
+  scene moves outdoors (`--source outdoor --castle --time 12:00`); there is no fifth scene. The
+  cave's castle stays for the fly-through and its goldens. The tester's castle bench starts a
+  new history at Phase 8, and the readings log names the last cave reading as the break.
+  Phase 8's tester work follows (b).
 - **Owner question 1: the ruins world.** (a) **Recommended:** the castle on the hills in this
   plan; a landmark in the ruins world is a phase of the demo's content plan after Plan 0114's
   window (Phase 7), placed through `castle::castle_source` over `RuinsSource` at a fixed site.
