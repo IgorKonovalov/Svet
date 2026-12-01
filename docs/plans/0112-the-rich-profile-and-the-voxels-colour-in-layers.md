@@ -155,6 +155,11 @@ fields into its rows then).
      `amount * 1.5 * 0.1 / cell` (smoothstep's largest slope is 1.5 over a cell of `cell`
      metres, and voxels are 0.1 m apart; at `amount = 0.1` and `cell = 16` m that is
      `9.4e-4`), and the factor's mean over the row is within `amount / 10` of 1.
+     *Amended 2026-12-01 (orchestrator, architect's kind):* the mean clause was wrong as
+     written: a 6.4 m row sits inside one 16 m cell, so its mean is the local noise value,
+     not 1. The mean is taken over a sample spanning at least two cells (the 4096-voxel
+     sample the test already prints, 1.00048) and asserted within `amount / 10` of 1 in
+     Phase 6 with the picked cell; the row asserts only the neighbour step.
   2. `the_ao_ramp_reads_the_open_face_as_its_bright_colour` (`gpu_colour`, about 2 s): a probe at
      the centre of a face with all 8 neighbours air returns the row's bright colour exactly
      (`smoothstep(t_high, 1, 1) = 1`), and one with all 8 solid returns the dark colour exactly.
