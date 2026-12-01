@@ -7,7 +7,8 @@ use std::sync::Arc;
 use crate::brick::Brick;
 use crate::chunk::Chunk;
 use crate::clip::{ClipCoord, ClipFill};
-use crate::coords::{BRICK_EDGE, CHUNK_BRICKS, ChunkCoord, VoxelCoord, brick_of_slot};
+use crate::coords::{BRICK_EDGE, CHUNK_BRICKS, CHUNK_EDGE, ChunkCoord, VoxelCoord, brick_of_slot};
+use crate::decorate::Halo;
 use crate::material::MaterialId;
 use crate::mips::MipRule;
 use crate::prefab::{Prefab, Rot};
@@ -31,6 +32,31 @@ pub trait WorldSource {
     fn coarse_chunk(&self, _at: ClipCoord, _rule: MipRule, _out: &mut Chunk) -> ClipFill {
         ClipFill::Unsupported
     }
+
+    /// The voxels of chunk `coord` grown by `margin` voxels on every side, written into
+    /// `out`, which arrives as all air over exactly that box ([`Halo::around`]). A
+    /// decoration pass reads its neighbourhoods from it. Pure in `coord` and `margin`, and
+    /// every voxel equals what [`WorldSource::chunk`] gives for the chunk holding it.
+    ///
+    /// The default generates every chunk the box meets (27 for a margin of 1 to 64) and
+    /// copies the box out of them: correct for any source, and 27 chunk generations per
+    /// call. A source that can answer a voxel directly implements it ([`FnSource`] does).
+    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
+        let m = i32::from(margin);
+        let base = coord.0;
+        // Chunks the box [64 c - m, 64 c + 64 + m) meets on each axis.
+        let span = (m + CHUNK_EDGE - 1) / CHUNK_EDGE;
+        for dz in -span..=span {
+            for dy in -span..=span {
+                for dx in -span..=span {
+                    let c = ChunkCoord([base[0] + dx, base[1] + dy, base[2] + dz]);
+                    let mut chunk = Chunk::default();
+                    self.chunk(c, &mut chunk);
+                    out.copy_chunk(c, &chunk);
+                }
+            }
+        }
+    }
 }
 
 /// Every voxel is one material.
@@ -46,6 +72,10 @@ impl WorldSource for UniformSource {
 
     fn coarse_chunk(&self, _at: ClipCoord, _rule: MipRule, _out: &mut Chunk) -> ClipFill {
         ClipFill::Uniform(self.0)
+    }
+
+    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+        out.fill(self.0);
     }
 }
 
@@ -73,6 +103,11 @@ impl<F: Fn([i32; 3]) -> MaterialId> WorldSource for FnSource<F> {
                 Brick::from_fn(|l| (self.0)([0, 1, 2].map(|k| base[k] + b[k] * BRICK_EDGE + l[k]))),
             );
         }
+    }
+
+    /// The function at every voxel of the box: no chunk is generated.
+    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+        out.fill_with(&self.0);
     }
 }
 

@@ -1,6 +1,6 @@
 # 0113: Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
+> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926` and the `plan-0033` branch; this file is the result. Changed: the coarse
 > answer (new Phase 4, the backlog's "Vegetation and overgrowth in the far field", taken), the
@@ -309,13 +309,22 @@ the same counts per clip chunk.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the wrapper, one pass, moss on an open top | dev | not started | |
+| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | committed with this row |
 | 2: the helpers, the second pass and the skip | dev | not started | |
 | 3: anchors and small prefabs | dev | not started | |
 | 4: the coarse answer | dev | not started | |
 | 5: cross-platform vectors and the readings | dev | not started | |
 
 ### Notes
+
+- Phase 1: `Neighbourhood::hash(salt)` hashes the pass's seed, a salt and the voxel (the plan's
+  `hash(seed, v)` with the seed taken from the pass); `Neighbourhood` also offers `material()`
+  and `get(offset)`, a read past the reach panics. `exposed` means the face's neighbour is
+  `AIR`. `decorate::chunk_hash` and `Halo::with_box` are public (the tests' oracle and the
+  hand-built neighbourhoods of Phase 2 use them). `UniformSource` implements `halo` directly.
+  `DecoratedSource::coarse_chunk` answers `Unsupported` until Phase 4. A reach outside
+  `1..=16` is a compile error (`const` assert in `DecoratedSource::new`), not a
+  `DecorateError`. The ADR for the pass's shape is not yet written (owed at the go).
 
 ### Close triggers
 
