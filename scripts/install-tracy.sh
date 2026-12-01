@@ -9,12 +9,23 @@
 # xkbcommon, D-Bus, freetype, pugixml, libcurl) must already be there, and a missing one is
 # listed and the build stops.
 #
-# Usage: scripts/install-tracy.sh [--tools-only] [--jobs N] [--prefix DIR]
-#   --tools-only  builds tracy-capture and tracy-csvexport only (no GUI, no GUI libraries)
+# On Windows (Git Bash, MSYS or Cygwin, told apart by `uname -s`) nothing is built: the script
+# downloads Tracy's official prebuilt release archive for the same version, checks it against
+# the sha256 below (the same digest GitHub publishes for the asset), and extracts the binaries
+# into DIR/bin with `unzip` or, when Git Bash has none, PowerShell's Expand-Archive. That path
+# has not been run on a Windows machine yet; only its dry run has been read.
+#
+# Usage: scripts/install-tracy.sh [--tools-only] [--jobs N] [--prefix DIR] [--dry-run]
+#   --tools-only  builds tracy-capture and tracy-csvexport only (no GUI, no GUI libraries);
+#                 on Windows, installs only those two from the archive
+#   --jobs N      parallel build jobs (Linux only)
 #   --prefix DIR  default ~/.local/opt/tracy-0.14.0; binaries land in DIR/bin
+#   --dry-run     prints every pin (URL and sha256) and the prefix, checks and downloads
+#                 nothing, and exits 0
 #
 # The binaries: DIR/bin/tracy-profiler (the GUI viewer), tracy-capture (records a run to a
-# .tracy file headless), tracy-csvexport (reads a .tracy file as CSV). The fly-through:
+# .tracy file headless), tracy-csvexport (reads a .tracy file as CSV); `.exe` on Windows. The
+# fly-through:
 #   cargo build --release -p flythrough --features profiler-tracy
 # then start it; the viewer connects to 127.0.0.1 (port 8086).
 set -euo pipefail
@@ -23,15 +34,20 @@ TRACY_VERSION=0.14.0
 TRACY_SHA=a932cf2a90adbf63f87b449fa4374a52f18a36c4a3858d4d69d3e75d62fa5f6a
 CMAKE_VERSION=3.31.12
 CMAKE_SHA=0dc2e9a6860f06bf10bd8fadc03e35d9eeb4df46e33763a7e480e987758f385c
+# Windows: the release's prebuilt archive; its binaries sit at the archive's top level.
+TRACY_WIN_URL="https://github.com/wolfpld/tracy/releases/download/v$TRACY_VERSION/windows-$TRACY_VERSION.zip"
+TRACY_WIN_SHA=2b4b013b52a6473ff699c6e018566ad70e3098a14967c384d014c2c24dcf8167
 
 prefix="$HOME/.local/opt/tracy-$TRACY_VERSION"
 jobs=4
 gui=1
+dry_run=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --tools-only) gui=0 ;;
     --jobs) jobs="$2"; shift ;;
     --prefix) prefix="$2"; shift ;;
+    --dry-run) dry_run=1 ;;
     *) echo "install-tracy: unknown argument $1" >&2; exit 2 ;;
   esac
   shift
@@ -67,6 +83,79 @@ declare -A PATCHES=(
   [PPQSort]="ppqsort-nodebug.patch ppqsort-semaphore.patch"
   [tidy]="tidy-cmake.patch"
 )
+
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) windows=1 ;;
+  *) windows=0 ;;
+esac
+win_bins=(tracy-capture.exe tracy-csvexport.exe)
+if [ "$gui" = 1 ]; then win_bins+=(tracy-profiler.exe); fi
+
+if [ "$dry_run" = 1 ]; then
+  echo "install-tracy: dry run; nothing is checked, downloaded or built"
+  echo "  prefix:  $prefix (binaries in $prefix/bin)"
+  if [ "$windows" = 1 ]; then
+    echo "  tracy    v$TRACY_VERSION prebuilt  $TRACY_WIN_URL  sha256 $TRACY_WIN_SHA"
+    echo "  installs: ${win_bins[*]}"
+  else
+    echo "  tracy    v$TRACY_VERSION source  https://github.com/wolfpld/tracy/archive/refs/tags/v$TRACY_VERSION.tar.gz  sha256 $TRACY_SHA"
+    echo "  cmake    $CMAKE_VERSION  https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz  sha256 $CMAKE_SHA"
+    dry_deps=("${TOOL_DEPS[@]}")
+    if [ "$gui" = 1 ]; then dry_deps+=("${GUI_DEPS[@]}"); fi
+    for d in "${dry_deps[@]}"; do
+      read -r name url sha <<<"$d"
+      echo "  cpm      $name  $url  sha256 $sha"
+    done
+    if [ "$gui" = 1 ]; then
+      for m in "${SUBMODULES[@]}"; do
+        read -r pkg path murl msha <<<"$m"
+        echo "  submodule $pkg/$path  $murl  sha256 $msha"
+      done
+    fi
+  fi
+  exit 0
+fi
+
+if [ "$windows" = 1 ]; then
+  missing=()
+  for tool in curl sha256sum; do
+    command -v "$tool" >/dev/null || missing+=("$tool (command)")
+  done
+  if ! command -v unzip >/dev/null && ! command -v powershell.exe >/dev/null; then
+    missing+=("unzip or powershell.exe (command)")
+  fi
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "install-tracy: missing from the system:" >&2
+    printf '  %s\n' "${missing[@]}" >&2
+    exit 1
+  fi
+  work="$prefix/build"
+  mkdir -p "$work/dl" "$prefix/bin"
+  file="$work/dl/windows-$TRACY_VERSION.zip"
+  if [ ! -f "$file" ]; then
+    curl -fsSL -o "$file.part" "$TRACY_WIN_URL"
+    mv "$file.part" "$file"
+  fi
+  if ! echo "$TRACY_WIN_SHA  $file" | sha256sum --check --status; then
+    echo "install-tracy: sha256 mismatch for $TRACY_WIN_URL (got $(sha256sum "$file" | cut -c1-64))" >&2
+    rm -f "$file"
+    exit 1
+  fi
+  stage="$work/windows"
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  if command -v unzip >/dev/null; then
+    unzip -q -o "$file" -d "$stage"
+  else
+    powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$file")' -DestinationPath '$(cygpath -w "$stage")' -Force"
+  fi
+  for bin in "${win_bins[@]}"; do
+    install -m 755 "$stage/$bin" "$prefix/bin/$bin"
+    echo "install-tracy: $prefix/bin/$bin"
+  done
+  echo "install-tracy: Tracy v$TRACY_VERSION in $prefix/bin"
+  exit 0
+fi
 
 # What the build needs from the system, checked before anything is downloaded.
 missing=()
