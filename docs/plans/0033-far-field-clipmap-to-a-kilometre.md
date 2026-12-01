@@ -376,9 +376,10 @@ bits, the binding, the GPU lock). So 0081 before 0033 stands for the render half
 
 ## Amended 2026-11-28 (architect, the target look: cost per profile, the ruins, haze first)
 
-Drafted on Opus 2026-11-28 (Fable exhausted for the week); a Fable second pass reviews and fixes
-this draft after the weekly reset (owner). Awaits the owner's approval with ADR-0090. Placed
-here, ahead of the TL;DR, so it does not meet the lane's own sections.
+Drafted on Opus 2026-11-28, read in the Fable second pass of 2026-12-01 (the level extents
+check: Floor's third level is guaranteed to 1024 m, Portable's second to 512 m, a fourth would
+be to 2048 m). Awaits the owner's approval with ADR-0090. Placed here, ahead of the TL;DR, so
+it does not meet the lane's own sections.
 
 The owner's target look (2026-11-28: overgrown ruins in canyons under a very long hazy view)
 and [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)

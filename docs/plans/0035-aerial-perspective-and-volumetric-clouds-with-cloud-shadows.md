@@ -1037,7 +1037,8 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
 ## Amended 2026-11-28 (architect, the target look: aerial perspective first)
 
-Drafted on Opus 2026-11-28 (Fable exhausted for the week); a Fable second pass reviews and fixes this draft after the weekly reset (owner). Awaits the owner's approval with ADR-0090.
+Drafted on Opus 2026-11-28, read in the Fable second pass of 2026-12-01. Awaits the owner's
+approval with ADR-0090.
 
 The owner's target look (2026-11-28) leans on a very long view in haze, and his order is the
 cheap features first. Aerial perspective is this plan's Phase 5, under 0.1 ms on the RTX by

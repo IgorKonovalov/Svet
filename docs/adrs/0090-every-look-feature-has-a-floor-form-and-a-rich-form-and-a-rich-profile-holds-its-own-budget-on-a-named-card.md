@@ -1,6 +1,7 @@
 # ADR-0090: Every look feature has a floor form and a rich form, and a rich profile holds its own frame budget on a named card
 
-> **Status:** proposed (draft awaiting the owner's approval)
+> **Status:** proposed (the owner answered its eight questions on 2026-11-28, below; accepted at
+> Plan 0112's close)
 > **Date:** 2026-11-28
 > **Related plan(s):** [Plan 0112](../plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
 > (builds the profile and its budget lines); the amendments of 2026-11-28 to Plans
@@ -9,13 +10,13 @@
 > [0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
 > [0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md),
 > [0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) and
-> [0081](../plans/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md);
+> [0081](../plans/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md)
+> (parked by the owner on 2026-11-29; its amendment binds the plan that resumes that work);
 > Plans [0113](../plans/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md),
 > [0114](../plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) and
 > [0115](../plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
 
-Drafted on Opus 2026-11-28 (Fable exhausted for the week); a Fable second pass reviews and fixes
-this draft after the weekly reset (owner).
+Drafted on Opus 2026-11-28; read and corrected in the Fable second pass of 2026-12-01.
 
 ## Context
 
@@ -29,8 +30,9 @@ The floor (`docs/nfr.md` section 1) is a 2019 mid-range desktop card, GTX 1660 /
 6 GB, no RT hardware, 60 fps at 1080p output with FSR 2 at internal scale 1.5, held as a split
 of 16.6 ms (section 2). The baseline card is not acquired; the floor's figures are bracketed
 by the RTX 3080 Laptop above it and the Cezanne iGPU below it. The RTX reads a Floor frame of
-about 2.9 to 6.8 ms today on the testbed's scenes, so on the card the owner works and judges
-on, two thirds of the frame is unspent. ADR-0055 gave four named profiles (Floor, Portable,
+2.9 to 4.3 ms in the vein, the hall and the castle and 6.7 to 6.8 ms on the hills and in the
+forest (`docs/nfr.md` section 2, loaded, indicative), so on the card the owner works and judges
+on, more than half of the frame is unspent. ADR-0055 gave four named profiles (Floor, Portable,
 Performance, High). None of them spends more on the look: Performance and High change only the
 internal scale.
 
@@ -59,7 +61,9 @@ reading against that profile's line. Three rules bound the rich form:
    "stable image first"); it is judged in the same owner window as the floor form, and a rich
    form that cannot hold still is not shipped as a default of any profile.
 3. **The rich form is a setting, not a branch.** It is one or more `RenderSettings` fields
-   whose values the rich profile picks (ADR-0055); a consumer may raise one feature alone on a
+   whose values the rich profile picks (ADR-0055): a column of the profile picks table, as the
+   other profiles' values are, so the existing test that a profile differs from Floor in no
+   field outside its picks covers Rich unchanged. A consumer may raise one feature alone on a
    Floor base. Nothing chooses a form by adapter.
 
 A feature whose floor form is "off" (for example the traced reflection, whose floor form is the
@@ -121,8 +125,9 @@ RTX 3080 Laptop; the Rich budget is 16.6 ms at 1080p output with FSR 2 at 1.5 (t
 guess until read); a profile never changes the world; `Rich` is a profile of its own, not folded
 into `High`; Floor's water reflects the sky with a screen-space arm tried in the window; the demo
 world lives in `apps/ruins`; Plan 0035's haze brief runs before Plan 0033's render half; Plan
-0033 reads a fourth level for Rich. The ADR stays proposed until the Fable second pass and the
-owner's go on the plans that carry it.
+0033 reads a fourth level for Rich. The ADR stays proposed until the owner's go on Plan 0112,
+and is accepted at that plan's close. Plan 0081's parking (owner, 2026-11-29) changes none of
+the answers: Plan 0112 is the first plan on the look track and starts on main.
 
 ## Outcome
 
