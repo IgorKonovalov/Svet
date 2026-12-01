@@ -17,7 +17,7 @@ use crate::coords::{
     BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, ChunkCoord, ChunkExtent, VoxelCoord,
     brick_of_slot, index_in_brick,
 };
-use crate::hash::{Fnv1a, hash3, mix64};
+use crate::hash::{Fnv1a, ValueNoise, hash3, mix64};
 use crate::material::{AIR, MaterialId};
 use crate::raycast::Face;
 use crate::source::WorldSource;
@@ -216,6 +216,29 @@ impl<'a> Neighbourhood<'a> {
     pub fn hash(&self, salt: u64) -> u64 {
         hash3(self.seed ^ mix64(salt), self.at)
     }
+
+    /// Whether the `max` voxels straight above (`+z` 1 to `max`) are all air.
+    pub fn sky_above(&self, max: u8) -> bool {
+        (1..=i32::from(max)).all(|k| self.get([0, 0, k]) == AIR)
+    }
+
+    /// Whether the voxel is the lip of a ledge toward `face`: it is not air, and the voxel
+    /// across `face` and the one below that are air. Meant for the four side faces.
+    pub fn lip(&self, face: Face) -> bool {
+        let d = face_offset(face);
+        self.material() != AIR && self.get(d) == AIR && self.get([d[0], d[1], d[2] - 1]) == AIR
+    }
+
+    /// The distance down to the first voxel below that is not air, `1..=within`, or `None`
+    /// when the `within` voxels below are all air.
+    pub fn below_solid(&self, within: u8) -> Option<u8> {
+        (1..=within).find(|&k| self.get([0, 0, -i32::from(k)]) != AIR)
+    }
+
+    /// `noise` sampled at the voxel.
+    pub fn noise(&self, noise: &ValueNoise) -> i64 {
+        noise.sample(self.at)
+    }
 }
 
 /// The offset to the voxel across `face`.
@@ -232,29 +255,54 @@ fn face_offset(face: Face) -> [i32; 3] {
 
 /// A consumer's decoration rule.
 ///
-/// **The contract.** [`Decoration::decide`] is a pure function of the neighbourhood (the inner
+/// **The contract.** [`Decoration::decide`] is a pure function of the neighbourhood (the
 /// voxels within [`Decoration::REACH`]), the pass's seed and the voxel: no state that one call
 /// leaves for another, no clock, no unseeded randomness. And it returns the voxel's own
-/// material when every voxel within its reach is that material (no contrast, no decoration).
-/// [`order_check`] catches a rule that depends on generation order.
+/// material when every voxel within its reach is that material (no contrast, no decoration):
+/// the pass relies on it to skip every brick whose neighbourhood is one material without
+/// calling `decide`. [`order_check`] catches a rule that depends on generation order.
 pub trait Decoration: Sync {
     /// Voxels the rule reads on each axis around the decided voxel, `1..=MAX_REACH`.
     const REACH: u8;
+
+    /// Set only by [`NoPass`]: the pass is skipped.
+    #[doc(hidden)]
+    const PASS_THROUGH: bool = false;
 
     /// The material of voxel `v` (equal to `n.at()`) after the pass.
     fn decide(&self, n: &Neighbourhood<'_>, v: VoxelCoord) -> MaterialId;
 }
 
-/// A source whose chunks are `inner`'s with `rule` applied to every voxel: generation-time
-/// decoration. A chunk reads the inner source over the chunk grown by the rule's reach
-/// ([`WorldSource::halo`]) and writes only its own voxels.
+/// The absent second pass of a [`DecoratedSource`] built without [`DecoratedSource::then`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoPass;
+
+impl Decoration for NoPass {
+    const REACH: u8 = 0;
+    const PASS_THROUGH: bool = true;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        n.material()
+    }
+}
+
+/// A source whose chunks are `inner`'s with one or two rule passes applied to every voxel:
+/// generation-time decoration. Pass 1 reads the inner source; pass 2, when present, reads
+/// pass 1's output. A chunk reads the inner source over the chunk grown by both reaches
+/// ([`WorldSource::halo`]), evaluates pass 1 over the chunk grown by pass 2's reach, and
+/// writes only its own voxels.
+///
+/// A brick (or, for pass 1, a brick-lattice tile of the grown chunk) whose box grown by the
+/// pass's reach is one material in what the pass reads is that material, without a call to
+/// `decide` (the rule's contract).
 ///
 /// The far field's coarse path is not decorated: `coarse_chunk` answers
 /// [`crate::ClipFill::Unsupported`].
 #[derive(Clone, Debug)]
-pub struct DecoratedSource<S, R> {
+pub struct DecoratedSource<S, R, R2 = NoPass> {
     inner: S,
-    rule: R,
+    first: R,
+    second: R2,
     seed: u64,
 }
 
@@ -268,43 +316,216 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
                 "a rule's reach is 1..=16 voxels"
             );
         }
-        Self { inner, rule, seed }
+        Self {
+            inner,
+            first: rule,
+            second: NoPass,
+            seed,
+        }
     }
 
+    /// This source with `rule` as a second pass over the first pass's output. The second
+    /// pass's [`Neighbourhood::hash`] is seeded by `mix64(seed)`, so the passes' hashes are
+    /// independent. A reach outside `1..=MAX_REACH` fails to compile.
+    pub fn then<R2: Decoration>(self, rule: R2) -> DecoratedSource<S, R, R2> {
+        const {
+            assert!(
+                R2::REACH >= 1 && R2::REACH <= MAX_REACH,
+                "a rule's reach is 1..=16 voxels"
+            );
+        }
+        DecoratedSource {
+            inner: self.inner,
+            first: self.first,
+            second: rule,
+            seed: self.seed,
+        }
+    }
+}
+
+impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
     pub fn inner(&self) -> &S {
         &self.inner
     }
 
     pub fn rule(&self) -> &R {
-        &self.rule
+        &self.first
+    }
+
+    pub fn second(&self) -> &R2 {
+        &self.second
     }
 
     pub fn seed(&self) -> u64 {
         self.seed
     }
 
-    /// The margin of inner voxels read around each chunk.
+    /// The margin of inner voxels read around each chunk: the sum of the passes' reaches.
     pub fn halo_margin(&self) -> u8 {
-        R::REACH
+        R::REACH + R2::REACH
     }
 }
 
-impl<S: WorldSource, R: Decoration> WorldSource for DecoratedSource<S, R> {
+impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSource<S, R, R2> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let margin = self.halo_margin();
-        let mut halo = Halo::around(coord, margin);
-        self.inner.halo(coord, margin, &mut halo);
-        let base = coord.min_voxel().0;
-        let reach = i32::from(R::REACH);
-        for slot in 0..CHUNK_BRICKS {
-            let b = brick_of_slot(slot);
-            let brick = Brick::from_fn(|l| {
-                let v = [0, 1, 2].map(|k| base[k] + b[k] * BRICK_EDGE + l[k]);
-                let n = Neighbourhood::within(&halo, reach, self.seed, v);
-                self.rule.decide(&n, VoxelCoord(v))
-            });
-            out.set_brick(slot, brick);
+        let mut inner = Halo::around(coord, margin);
+        self.inner.halo(coord, margin, &mut inner);
+        if R2::PASS_THROUGH {
+            write_chunk(&inner, &self.first, R::REACH, self.seed, coord, out);
+        } else {
+            let mut mid = Halo::around(coord, R2::REACH);
+            decide_into(&inner, &self.first, R::REACH, self.seed, &mut mid);
+            write_chunk(&mid, &self.second, R2::REACH, mix64(self.seed), coord, out);
         }
+    }
+}
+
+/// Per 8³ cell of the world's brick lattice that meets a halo, the one material of the
+/// cell's voxels inside the halo, or [`Cells::MIXED`].
+struct Cells<'a> {
+    halo: &'a Halo,
+    /// The first cell along each axis.
+    min: [i32; 3],
+    size: [i32; 3],
+    material: Vec<u32>,
+}
+
+impl<'a> Cells<'a> {
+    const MIXED: u32 = u32::MAX;
+
+    fn new(halo: &'a Halo) -> Self {
+        let lo = halo.min.map(|c| c.div_euclid(BRICK_EDGE));
+        let hi = [0, 1, 2].map(|k| (halo.min[k] + halo.size[k] - 1).div_euclid(BRICK_EDGE));
+        let size = [0, 1, 2].map(|k| hi[k] - lo[k] + 1);
+        let mut material = Vec::with_capacity(size.iter().map(|&s| s as usize).product());
+        for cz in lo[2]..=hi[2] {
+            for cy in lo[1]..=hi[1] {
+                for cx in lo[0]..=hi[0] {
+                    let c = [cx, cy, cz];
+                    let a = c.map(|v| v * BRICK_EDGE);
+                    let b = a.map(|v| v + BRICK_EDGE);
+                    material.push(match uniform_scan(halo, a, b) {
+                        Some(m) => u32::from(m),
+                        None => Self::MIXED,
+                    });
+                }
+            }
+        }
+        Self {
+            halo,
+            min: lo,
+            size,
+            material,
+        }
+    }
+
+    /// The one material of the halo's voxels in `[lo, hi)`, which lies inside the halo, or
+    /// `None` when they differ. The cells answer it when they agree; else the box is read.
+    fn uniform(&self, lo: [i32; 3], hi: [i32; 3]) -> Option<MaterialId> {
+        let clo = lo.map(|c| c.div_euclid(BRICK_EDGE));
+        let chi = hi.map(|c| (c - 1).div_euclid(BRICK_EDGE));
+        let mut first = None;
+        let mut agree = true;
+        'cells: for cz in clo[2]..=chi[2] {
+            for cy in clo[1]..=chi[1] {
+                for cx in clo[0]..=chi[0] {
+                    let l = [cx - self.min[0], cy - self.min[1], cz - self.min[2]];
+                    let i = l[0] + self.size[0] * (l[1] + self.size[1] * l[2]);
+                    let m = self.material[i as usize];
+                    if m == Self::MIXED || first.is_some_and(|f| f != m) {
+                        agree = false;
+                        break 'cells;
+                    }
+                    first = Some(m);
+                }
+            }
+        }
+        if agree {
+            // A cell is never MIXED here, and every id came from a MaterialId.
+            return first.map(|m| m as MaterialId);
+        }
+        uniform_scan(self.halo, lo, hi)
+    }
+}
+
+/// The one material of `halo`'s voxels in `[lo, hi)` clipped to the halo, or `None` when they
+/// differ. Stops at the first voxel that differs.
+fn uniform_scan(halo: &Halo, lo: [i32; 3], hi: [i32; 3]) -> Option<MaterialId> {
+    let lo = [0, 1, 2].map(|k| lo[k].max(halo.min[k]));
+    let hi = [0, 1, 2].map(|k| hi[k].min(halo.min[k] + halo.size[k]));
+    let first = halo.voxels[halo.index(lo)];
+    for z in lo[2]..hi[2] {
+        for y in lo[1]..hi[1] {
+            let row = halo.index([lo[0], y, z]);
+            let n = (hi[0] - lo[0]) as usize;
+            if halo.voxels[row..row + n].iter().any(|&m| m != first) {
+                return None;
+            }
+        }
+    }
+    Some(first)
+}
+
+/// `rule` over every voxel of `out`'s box, reading `read`, in tiles of the brick lattice: a
+/// tile whose box grown by `reach` is one material in `read` is filled with it.
+fn decide_into<R: Decoration>(read: &Halo, rule: &R, reach: u8, seed: u64, out: &mut Halo) {
+    let cells = Cells::new(read);
+    let r = i32::from(reach);
+    let lo = out.min.map(|c| c.div_euclid(BRICK_EDGE));
+    let hi = [0, 1, 2].map(|k| (out.min[k] + out.size[k] - 1).div_euclid(BRICK_EDGE));
+    for cz in lo[2]..=hi[2] {
+        for cy in lo[1]..=hi[1] {
+            for cx in lo[0]..=hi[0] {
+                let tile = [cx, cy, cz].map(|v| v * BRICK_EDGE);
+                let a = [0, 1, 2].map(|k| tile[k].max(out.min[k]));
+                let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(out.min[k] + out.size[k]));
+                let uniform = cells.uniform(a.map(|c| c - r), b.map(|c| c + r));
+                for z in a[2]..b[2] {
+                    for y in a[1]..b[1] {
+                        for x in a[0]..b[0] {
+                            let v = [x, y, z];
+                            let m = match uniform {
+                                Some(m) => m,
+                                None => rule.decide(
+                                    &Neighbourhood::within(read, r, seed, v),
+                                    VoxelCoord(v),
+                                ),
+                            };
+                            let i = out.index(v);
+                            out.voxels[i] = m;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `rule` over every voxel of chunk `coord`, reading `read`, written into `out`: a brick whose
+/// box grown by `reach` is one material in `read` is that material's `Uniform` brick.
+fn write_chunk<R: Decoration>(
+    read: &Halo,
+    rule: &R,
+    reach: u8,
+    seed: u64,
+    coord: ChunkCoord,
+    out: &mut Chunk,
+) {
+    let cells = Cells::new(read);
+    let r = i32::from(reach);
+    let base = coord.min_voxel().0;
+    for slot in 0..CHUNK_BRICKS {
+        let b = brick_of_slot(slot);
+        let lo = [0, 1, 2].map(|k| base[k] + b[k] * BRICK_EDGE);
+        let brick = match cells.uniform(lo.map(|c| c - r), lo.map(|c| c + BRICK_EDGE + r)) {
+            Some(m) => Brick::Uniform(m),
+            None => Brick::from_fn(|l| {
+                let v = [0, 1, 2].map(|k| lo[k] + l[k]);
+                rule.decide(&Neighbourhood::within(read, r, seed, v), VoxelCoord(v))
+            }),
+        };
+        out.set_brick(slot, brick);
     }
 }
 

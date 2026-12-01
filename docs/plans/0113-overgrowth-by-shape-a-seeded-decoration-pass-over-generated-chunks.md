@@ -309,8 +309,8 @@ the same counts per clip chunk.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | committed with this row |
-| 2: the helpers, the second pass and the skip | dev | not started | |
+| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 41796a33 |
+| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | committed with this row |
 | 3: anchors and small prefabs | dev | not started | |
 | 4: the coarse answer | dev | not started | |
 | 5: cross-platform vectors and the readings | dev | not started | |
@@ -325,6 +325,16 @@ the same counts per clip chunk.
   `DecoratedSource::coarse_chunk` answers `Unsupported` until Phase 4. A reach outside
   `1..=16` is a compile error (`const` assert in `DecoratedSource::new`), not a
   `DecorateError`. The ADR for the pass's shape is not yet written (owed at the go).
+- Phase 2: the second pass is `DecoratedSource::then(rule)`, a type parameter defaulting to
+  `NoPass` (a hidden `Decoration::PASS_THROUGH` const marks it); its `hash` is seeded by
+  `mix64(seed)`. `lip(face)`: the voxel is not air, the voxel across `face` and the one
+  below that are air. `below_solid(within)` returns the distance to the first non-air voxel
+  below (`Option<u8>`). The skip reads per-8³-cell materials of the halo, then the grown box
+  itself when the cells disagree. The reading ran on the canyon (Plan 0114 Phase 1 and 2,
+  on this lane's base), whose `RuinsSource` has no direct `halo`, so the default (27 chunk
+  generations) is in the figure; the plan's 2x projection at `H = 8` is not met by that path
+  (readings log). A per-voxel `FnSource(material)` wrapper of the canyon took 1.6 s a chunk
+  and was dropped from the reading. `lib.rs` re-exports `NoPass` (outside the phase's files).
 
 ### Close triggers
 

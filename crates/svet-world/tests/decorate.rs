@@ -191,3 +191,140 @@ fn the_default_halo_agrees_with_the_direct_one() {
         );
     }
 }
+
+/// A hand-built neighbourhood box `[-10, 30)³`: a ledge of stone at `x` and `z` in `0..=10` and `0..=5`, air
+/// elsewhere.
+fn ledge_box() -> Halo {
+    let mut h = Halo::with_box(VoxelCoord([-10, -10, -10]), [40, 40, 40]);
+    h.fill_with(|v| {
+        if (0..=10).contains(&v[0]) && (0..=5).contains(&v[2]) {
+            STONE
+        } else {
+            AIR
+        }
+    });
+    h
+}
+
+#[test]
+fn the_helpers_read_the_neighbourhood() {
+    let h = ledge_box();
+    let at = |v: [i32; 3]| Neighbourhood::new(&h, 6, 3, VoxelCoord(v));
+
+    // The ledge's last stone voxel toward +x, and one voxel back.
+    assert!(at([10, 10, 5]).lip(Face::PosX));
+    assert!(!at([9, 10, 5]).lip(Face::PosX), "its +x neighbour is stone");
+    assert!(
+        !at([10, 10, 5]).lip(Face::NegX),
+        "its -x neighbour is stone"
+    );
+    assert!(!at([11, 10, 5]).lip(Face::PosX), "air is no lip");
+    assert!(at([10, 10, 5]).exposed(Face::PosX));
+    assert!(at([10, 10, 5]).exposed(Face::PosZ));
+    assert!(!at([10, 10, 5]).exposed(Face::NegX));
+    assert!(!at([10, 10, 4]).exposed(Face::PosZ));
+
+    // The top at z = 5 has 6 voxels of air above it; one voxel down, stone is above.
+    assert!(at([5, 10, 5]).sky_above(6));
+    assert!(!at([5, 10, 4]).sky_above(1));
+
+    // Above the ledge's top, the ground is 4 voxels down; beside it there is none in reach.
+    assert_eq!(at([5, 10, 9]).below_solid(6), Some(4));
+    assert_eq!(at([5, 10, 9]).below_solid(3), None);
+    assert_eq!(at([5, 10, 6]).below_solid(1), Some(1));
+    assert_eq!(at([13, 10, 9]).below_solid(6), None);
+
+    let noise = svet_world::hash::ValueNoise::new(11, 3);
+    assert_eq!(at([7, 8, 9]).noise(&noise), noise.sample([7, 8, 9]));
+    assert_eq!(at([7, 8, 9]).hash(1), at([7, 8, 9]).hash(1));
+    assert_ne!(at([7, 8, 9]).hash(1), at([7, 8, 9]).hash(2));
+    assert_ne!(at([7, 8, 9]).hash(1), at([7, 8, 10]).hash(1));
+    assert_ne!(
+        at([7, 8, 9]).hash(1),
+        Neighbourhood::new(&h, 6, 4, VoxelCoord([7, 8, 9])).hash(1),
+        "the seed moves the hash"
+    );
+}
+
+const STAIN: MaterialId = 5;
+
+/// Stone with an air face toward +x at most 6 voxels below a moss voxel of its column becomes
+/// stain.
+struct StainBelowMoss;
+
+impl Decoration for StainBelowMoss {
+    const REACH: u8 = 6;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        let m = n.material();
+        if m == STONE && n.exposed(Face::PosX) && (1..=6).any(|k| n.get([0, 0, k]) == MOSS) {
+            STAIN
+        } else {
+            m
+        }
+    }
+}
+
+#[test]
+fn a_stain_runs_down_from_a_ledge() {
+    // Ground below z = 58; a block at x in [40, 64), y in [20, 40), z in [58, 69) on it. The
+    // block's +x face (x = 63) shows 11 stone voxels per column, z = 58..=68, and crosses the
+    // z = 64 chunk boundary: the moss at z = 68 is in the upper chunks, stains down to z = 62
+    // reach the lower ones.
+    let world = FnSource(|v: [i32; 3]| {
+        let block =
+            (40..64).contains(&v[0]) && (20..40).contains(&v[1]) && (58..69).contains(&v[2]);
+        if v[2] < 58 || block { STONE } else { AIR }
+    });
+    let source = DecoratedSource::new(world, MossTop, 5).then(StainBelowMoss);
+    let mut stains = 0;
+    for c in ChunkExtent::new([0, 0, 0], [2, 2, 2]).coords() {
+        let chunk = generate(&source, c);
+        for (v, m) in voxels(c, &chunk) {
+            let face = v[0] == 63 && (20..40).contains(&v[1]);
+            if m == STAIN {
+                assert!(face && (62..=67).contains(&v[2]), "stain at {v:?}");
+                stains += 1;
+            }
+            if face && (58..=61).contains(&v[2]) {
+                assert_eq!(m, STONE, "under the stains at {v:?}");
+            }
+            if face && v[2] == 68 {
+                assert_eq!(m, MOSS, "the top at {v:?}");
+            }
+        }
+    }
+    assert_eq!(stains, 20 * 6);
+}
+
+/// Counts its calls; otherwise every voxel keeps its material.
+struct Counting(std::sync::atomic::AtomicU64);
+
+impl Decoration for Counting {
+    const REACH: u8 = 8;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        n.material()
+    }
+}
+
+#[test]
+fn a_uniform_neighbourhood_is_never_visited() {
+    // Stone over chunks [0, 2)³ but one air brick, voxels [56, 64)³: the last brick of chunk
+    // (0, 0, 0), at the corner it shares with the seven others. A brick's box grown by the
+    // reach of 8 meets the pocket exactly when the brick is the pocket or one of its 26
+    // neighbours (a brick two away starts 9 voxels past the pocket), so 27 bricks of 512
+    // voxels are decided, spread over all 8 chunks.
+    let pocket = |v: [i32; 3]| v.iter().all(|c| (56..64).contains(c));
+    let world = FnSource(move |v: [i32; 3]| if pocket(v) { AIR } else { STONE });
+    let source = DecoratedSource::new(world, Counting(0.into()), 0);
+    for c in ChunkExtent::new([0, 0, 0], [2, 2, 2]).coords() {
+        let chunk = generate(&source, c);
+        for (v, m) in voxels(c, &chunk) {
+            assert_eq!(m, if pocket(v) { AIR } else { STONE }, "voxel {v:?}");
+        }
+    }
+    let calls = source.rule().0.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(calls, 27 * 512);
+}
