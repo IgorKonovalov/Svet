@@ -560,3 +560,6 @@ By number, not anchor: the architect and dev skills cite `nfr.md` "section 7" an
   rewrite is limited to the superseded orderings and the roster headings, or waits for the
   owner.
 
+- **README: light touch only** (owner: "readme should not be touched heavily - its not that
+  bad"). The rewrite fixes facts and drops a duplicated line where it finds one, and keeps the
+  structure and the length.
