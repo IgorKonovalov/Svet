@@ -318,8 +318,8 @@ the same counts per clip chunk.
 | 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 41796a33 |
 | 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | c96006dc |
 | 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 80dc0301 |
-| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](logs/0113.md) | f66f917f, fix committed with this row |
-| 5: cross-platform vectors and the readings | dev | not started | |
+| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](logs/0113.md) | f66f917f, fix f3bd8fe3 |
+| 5: cross-platform vectors and the readings | dev | done on Linux; the Windows arm is read at the merge's CI (Notes); readings in [the log](logs/0113.md) | committed with this row |
 
 ### Notes
 
@@ -370,6 +370,10 @@ the same counts per clip chunk.
   `ClipFill`; `FnSource`'s `coarse_chunk` stays `Unsupported` while its `coarse_halo` is
   centre-sampled; `UniformSource` answers `coarse_halo` directly. An added test,
   `the_default_coarse_halo_reads_the_neighbours`, covers the default on `PlaneBoxSource`.
+- Phase 5: **unconfirmed:** the vector test on Windows CI (not run; no mingw gcc on this box);
+  it passes on Linux. The readings ran on the hills (Plan 0114 not merged), with the default
+  `halo` and `coarse_halo` (the hills implement neither), in the dev profile at opt-level 2,
+  not release. `nfr.md` section 5 gains a bullet, not a table row (the section has no table).
 
 ### Close triggers
 

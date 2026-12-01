@@ -493,6 +493,15 @@ Every reading against these budgets, with its machine and commit, is in
   13.3 and 25.6): `update + poll + sync` p99 18.3 and 15.7 ms, sync p99 15.5 and 14.5 ms, the
   sync's light p99 1.07 and 1.01 ms. Every figure: [Plan 0088's readings
   log](plans/logs/0088.md), Phase 2.
+- **The decoration pass on the hills (Plan 0113 Phase 5, 2026-12-01, f3bd8fe3 plus Phase 5's
+  tree, dev profile at opt-level 2, Ryzen 9 5900HS, one thread, exclusive perf lock, start load
+  21.1: loaded, indicative):** `OutdoorSource` seed 1 under one rule at reach 8 (`H = 8`) through
+  the trait's default halo (27 chunk generations), 64 chunks around the `outside` spawn, median
+  of three: 11.78 ms a chunk undecorated, 174.43 ms decorated (57.9 % of bricks skipped);
+  level-1 clip chunks, 8 around it: 1.24 ms undecorated, 30.18 ms decorated. Streaming the
+  fly-through's default residency on 4 workers: 85.5 s undecorated, 2240.4 s decorated. A
+  source with a direct `halo` and `coarse_halo` avoids the 27 generations; the hills have
+  neither. Every figure: [Plan 0113's readings log](plans/logs/0113.md), Phase 5.
 
 ## 6. Determinism and headless operation
 

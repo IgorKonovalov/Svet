@@ -434,3 +434,14 @@ and 35 520 to 35 776 B for a cave surface chunk and a forest canopy chunk. Proce
 `workers`: RTX cave 1651 and 1633 / 1671 and 1706 MB, forest 1319 and 1414 / 1304 and 1313,
 RENOIR cave 830 / 771, stand-in cave 1711 / 1635, stand-in fresh forest 1167 / 1342 (one run
 an arm). Under the default (`inline`) no image is made and nothing is held.
+
+**The decoration pass on the hills (Plan 0113 Phase 5, 2026-12-01, f3bd8fe3 plus Phase 5's
+tree, Ryzen 9 5900HS, exclusive perf lock).** `OutdoorSource` seed 1 streamed around the
+`outside` spawn at the fly-through's default residency (r_full 16, r_lod 24, h 1: 17 077 full
+and 40 700 LOD-only chunks), without and with one decoration rule (any non-air voxel under 8
+voxels of sky becomes a new material, reach 8). `Full` bricks of full chunks 770 391 and
+785 297 (+1.9 %); `Full` mip-bricks 551 378 and 561 742 (+1.9 %). CPU bytes 299 625 424 and
+339 278 464 B (+13.2 %). Mirror bytes in the uploader's layout (`world_budget`'s count:
+slots by bin, records, the `W^3` table, material rows) 304 608 556 and 345 676 716 B (290.5
+and 329.7 MiB, +13.5 %): full 143 755 008 and 165 774 016 B, LOD 160 322 176 and
+179 371 328 B. Rig and raw lines: [Plan 0113's readings log](../plans/logs/0113.md), Phase 5.
