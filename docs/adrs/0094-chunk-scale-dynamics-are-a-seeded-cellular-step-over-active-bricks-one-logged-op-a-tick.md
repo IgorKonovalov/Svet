@@ -246,10 +246,6 @@ Step the world on a background thread between ticks. Rejected now: the result mu
 at one fixed point of the tick in `seq` order, the floor machine has no idle core, and the
 checkerboard already gives a parallel step inside the tick when a reading asks for one.
 
-## Outcome
-
-_(Added at acceptance if the plan falsifies something above.)_
-
 ## Owner answers (2026-12-01)
 
 The five questions the draft raised, answered before its plan:
@@ -266,3 +262,6 @@ The five questions the draft raised, answered before its plan:
    plan's window reads whether that looks slow.
 5. **Plan 0034's "flow later" is this ADR's.** 0034 stays surfaces only.
 
+## Outcome
+
+_(Added at acceptance if the plan falsifies something above.)_
