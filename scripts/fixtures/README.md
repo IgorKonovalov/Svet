@@ -217,6 +217,22 @@ log is a nextest `--status-level pass` run of four tests: one CPU test at 0.012 
 under the line, one at exactly 10.000 s (on the line, not over it) and the one at 12.000 s. With
 `--over 60`, CI's line, it exits 0.
 
+## `profile-top/`: for `profile-top.mjs`
+
+```
+node scripts/profile-top.mjs scripts/fixtures/profile-top/base
+node scripts/profile-top.mjs scripts/fixtures/profile-top/base --against scripts/fixtures/profile-top/halved
+```
+
+Two profiler dumps' `tree.txt`, written by the fly-through's own tree writer: the test
+`the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set` and its `halved` twin in
+`apps/flythrough/tests/profiler.rs` compare the trees they write against these files byte for
+byte, so a change to the format fails there first. `base`: 100 frames of `frame` holding
+`encode` (2.0 ms) and `sync` (1.0 ms, 20 ms on frames 50 and 51, so its self p99 reads 20.000). Expect exit 0 with
+`[main] frame / encode` first at self p50 2.000 and `[main] frame / sync` second; `halved` has
+`sync` at 0.5 ms (10 ms on frames 50 and 51), and `--against` it prints `sync` first at `-0.500`.
+`node --test scripts/profile-top.test.mjs` asserts both, with the exact lines.
+
 ## No tree: `test-changed.mjs`
 
 `node --test scripts/test-changed.test.mjs` reads the workspace's own `cargo metadata --no-deps`

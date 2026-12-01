@@ -385,8 +385,9 @@ impl GpuWorld {
         // The record has held an emissive material while mirrored: without one no brick of it
         // has an emitter.
         let left = self.lap(Stage::LightPlace);
-        let emits = !lod
-            && match &image {
+        let emits = !lod && {
+            profiling::scope!("mirror sync: place lights");
+            match &image {
                 Some(img) => img.emits,
                 None => {
                     kept_emits
@@ -395,7 +396,8 @@ impl GpuWorld {
                                 && matches!(bricks.get(i), Brick::Full(p) if self.mats.emits(p))
                         })
                 }
-            };
+            }
+        };
         self.lap(left);
         st.light_fresh_records += u64::from(every && emits);
         let mut rescan = RescanSet::default();
@@ -475,22 +477,25 @@ impl GpuWorld {
             // A written brick changes its own exposed voxels and those of its neighbours'
             // faces toward it.
             let left = self.lap(Stage::LightNote);
-            match image {
-                Some(img) => {
-                    let lists = std::mem::take(&mut img.lights);
-                    #[cfg(debug_assertions)]
-                    {
-                        let scanned: Vec<_> = (0..bricks.len())
-                            .filter_map(|i| {
-                                let found = self.mats.scan(coord, i, |s| bricks.get(s))?;
-                                (!found.is_empty()).then_some((i as u16, found))
-                            })
-                            .collect();
-                        assert_eq!(lists, scanned, "{coord:?}: the image's light lists");
+            {
+                profiling::scope!("mirror sync: note lit bricks");
+                match image {
+                    Some(img) => {
+                        let lists = std::mem::take(&mut img.lights);
+                        #[cfg(debug_assertions)]
+                        {
+                            let scanned: Vec<_> = (0..bricks.len())
+                                .filter_map(|i| {
+                                    let found = self.mats.scan(coord, i, |s| bricks.get(s))?;
+                                    (!found.is_empty()).then_some((i as u16, found))
+                                })
+                                .collect();
+                            assert_eq!(lists, scanned, "{coord:?}: the image's light lists");
+                        }
+                        self.take_lights(coord, lists);
                     }
-                    self.take_lights(coord, lists);
+                    None => self.note_lights(coord, rescan, &bricks, st),
                 }
-                None => self.note_lights(coord, rescan, &bricks, st),
             }
             self.lap(left);
             if self.lights.chunks.contains_key(&coord) {

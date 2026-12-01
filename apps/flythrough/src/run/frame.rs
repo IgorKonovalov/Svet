@@ -9,10 +9,12 @@ use crate::hud::{self};
 use crate::now;
 use crate::path::{TesterAction, TesterInput, tester_action};
 use crate::percentile;
+use crate::profiler::budget::{self, Budget, budget_scope};
+use crate::profiler::scoped;
 use crate::run::Run;
 use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_lamp, fade_report};
 use crate::run::hud_feed::Overlay;
-use crate::run::hud_feed::{SAMPLES, Samples, crack_shares, print_moving_exposure};
+use crate::run::hud_feed::{SAMPLES, Samples, crack_shares, print_moving_exposure, read_passes};
 use crate::run::hud_lines::{
     band_census_line, belt_line, bins_line, field_line, key_ray_steps, key_steps_line,
     probe_passes_ms, shadow_steps_line, steps_line, window_line,
@@ -41,10 +43,13 @@ impl Run {
         };
         let cam = voxel_of(self.fly.camera.position);
         let t = now();
-        stream.streamer.update(&self.world, &[cam]);
+        scoped!(
+            "stream: request chunks",
+            stream.streamer.update(&self.world, &[cam])
+        );
         let update_ms = ms_since(t);
         let tp = now();
-        let ev = stream.streamer.poll(&self.world);
+        let ev = scoped!("stream: take arrivals", stream.streamer.poll(&self.world));
         let poll_ms = ms_since(tp);
         let ta = now();
         gfx.mirror.apply_events(&ev);
@@ -54,6 +59,7 @@ impl Run {
         let ts = now();
         let synced = gfx.mirror.sync(&self.world, &gpu.queue, enc);
         let sync_ms = ms_since(ts);
+        budget::record(Budget::Sync, sync_ms);
         let cpu = ms_since(t);
         stream.stages_ms = [update_ms, poll_ms, apply_ms, sync_ms];
         if let Some(p) = self.hud.run.slow.pending.as_mut() {
@@ -63,6 +69,7 @@ impl Run {
             p.demoted = ev.demoted.len() as u32;
             p.sync_from(sync_ms, synced.as_ref().ok());
         }
+        crate::profiler::counters::stream(ev.loaded.len(), ev.evicted.len());
         self.hud.run.poll_ms.push(poll_ms);
         stream.tick_ms.push(ms_since(self.start));
         stream.cpu_ms.push(cpu);
@@ -193,6 +200,14 @@ impl Run {
         dt: f32,
         surface: &wgpu::TextureView,
     ) -> Flow {
+        // The profiler's frame closes here: the previous frame's scopes are all finished, and
+        // so is its allocation count, closed first so the collector files it on that frame.
+        crate::profiler::alloc::frame();
+        profiling::finish_frame!();
+        budget_scope!(Budget::Frame);
+        crate::profiler::tracy::frame(f64::from(dt) * 1e3, || {
+            (self.args.profile, self.live_settings())
+        });
         if self.is_loading() {
             return self.loading_frame(gpu, input, surface);
         }
@@ -207,6 +222,7 @@ impl Run {
         if self.frame > 0 {
             self.hud.frames.record(dt);
             self.hud.run.wall_ms.push(f64::from(dt) * 1e3);
+            self.freeze_if_over(dt * 1e3);
         }
         if self.frame == 0 {
             for _ in 0..self.args.bench {
@@ -223,6 +239,12 @@ impl Run {
             self.bench();
         }
         self.switch |= self.args.switch_at.contains(&self.frame);
+        if self.args.profiler_freeze_at == Some(self.frame) {
+            self.freeze_with(crate::profiler::freeze::freeze());
+            if let Some(f) = self.hud.frozen.as_mut() {
+                f.pick_tallest();
+            }
+        }
         let driven = match self.path_step(input, dt) {
             Some(Flow::Exit) => return Flow::Exit,
             Some(Flow::Continue) => true,
@@ -244,7 +266,7 @@ impl Run {
                 self.fly.camera = camera;
             }
         }
-        self.audio_step();
+        scoped!("audio feed", self.audio_step());
         if let Some(n) = self.args.frames
             && self.frame + SAMPLES as u32 == n
         {
@@ -592,8 +614,8 @@ impl Run {
         }
         gfx.frame.copy_store_stats(&mut enc);
         gfx.frame.advance();
-        gfx.presenter
-            .encode(&gpu.device, &mut enc, gfx.frame.target(), surface);
+        let (p, dev, tgt) = (&gfx.presenter, &gpu.device, gfx.frame.target());
+        scoped!("present encode", p.encode(dev, &mut enc, tgt, surface));
         // The overlay draws on every frame: the stats HUD, or with it off the banner, whose
         // live queue row always shows.
         {
@@ -609,7 +631,7 @@ impl Run {
                 t.resolve(&mut enc);
             }
         }
-        self.hud.run.slow.submit(&gpu.queue, enc);
+        scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
         fade_loading(&mut self.loading, gpu, surface);
         if self.args.headless {
             mark(format_args!("frame {}: submitted", self.frame));
@@ -631,13 +653,8 @@ impl Run {
         // `None` on a frame with nothing new. `--lamp-toggle` and `--fade-reading` file each set
         // under the frame that drew it, so they wait for this frame's.
         let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
-        let pass_ms = timer.and_then(|t| {
-            if exact {
-                Some(t.read_all_ms(&gpu.device))
-            } else {
-                t.try_read_all_ms(&gpu.device)
-            }
-        });
+        let pass_ms = read_passes(timer, &gpu.device, exact, self.queue.stats.as_ref());
+        budget::passes(pass_ms.as_deref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
         let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms(&gpu.device));
         let hud_ms = hud_timer.and_then(|t| t.try_read_ms(&gpu.device));
@@ -713,7 +730,7 @@ impl Run {
         gpu: &Gpu,
         dt: f32,
     ) -> Result<(wgpu::CommandEncoder, Option<f64>, bool), Flow> {
-        self.tick(gpu);
+        scoped!("fixed tick", self.tick(gpu));
         if let Some(v) = self.args.glide {
             let step = if self.args.headless {
                 1.0 / 60.0
@@ -741,6 +758,7 @@ impl Run {
             match gfx.mirror.sync(&self.world, &gpu.queue, &mut enc) {
                 Ok(s) => {
                     let ms = ms_since(t);
+                    budget::record(Budget::Sync, ms);
                     if let Some(p) = self.hud.run.slow.pending.as_mut() {
                         p.sync_from(ms, Some(&s));
                     }
@@ -750,7 +768,9 @@ impl Run {
                 Err(e) => return Err(self.mirror_failed(e)),
             }
         }
-        let enc = self.step_bake_queue_timed(gpu, enc);
+        let enc = budget_scope!(Budget::Step, self.step_bake_queue_timed(gpu, enc));
+        let placed = self.modes.walkers.placed.len();
+        crate::profiler::counters::frame(&self.hud.sync.0, self.queue.stats.as_ref(), placed);
         self.pilot_sample();
         let overlay = Overlay::of(self.args.tester, self.menu.is_open(), self.hud.visible);
         let hud = overlay == Overlay::Stats;
@@ -861,8 +881,11 @@ impl Run {
         self.poll_materials(gpu);
         self.aim_entities();
         // The walkers walk before their eye lights are read, so a light rides with its head.
-        self.modes.walkers.step(step);
-        self.modes.walkers.tick_movers(step, &self.world);
+        scoped!("walkers: step", self.modes.walkers.step(step));
+        scoped!(
+            "walkers: move",
+            self.modes.walkers.tick_movers(step, &self.world)
+        );
         let mut lights = self.modes.lights.list();
         // The walkers' eye lights take the list's free slots, newest walkers last.
         let free =
@@ -872,17 +895,22 @@ impl Run {
             return;
         };
         gfx.frame.set_lights(&lights);
+        crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.frame.set_light_cap(self.args.light_cap);
         if self.args.light_hooks != svet_render::LightHooks::default() {
             gfx.frame.set_light_hooks(self.args.light_hooks);
         }
-        if let Some(words) = crate::entities::feed(
-            &mut self.modes.walkers,
-            &self.world,
-            self.fly.camera.position.to_array(),
-            &mut gfx.frame,
-            &gpu.queue,
-        ) {
+        let fed = scoped!(
+            "entities: feed",
+            crate::entities::feed(
+                &mut self.modes.walkers,
+                &self.world,
+                self.fly.camera.position.to_array(),
+                &mut gfx.frame,
+                &gpu.queue,
+            )
+        );
+        if let Some(words) = fed {
             println!("{words}");
             self.modes.show_lights(words, ms_since(self.start));
         }

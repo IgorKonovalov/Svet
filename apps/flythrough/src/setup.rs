@@ -493,8 +493,7 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
              diagonal branch and two sheets of wood, {:?} chunks",
             source.extent().max.0
         );
-        let generation =
-            std::thread::spawn(move || Ok(World::generate(source.extent(), &source, &table)));
+        let generation = spawn_gen(move || Ok(World::generate(source.extent(), &source, &table)));
         (source.spawn(), Pending::Level(generation))
     } else if args.mode.is_seam_rig() {
         let source = crate::thin_rig::SeamRig {
@@ -506,8 +505,7 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
              rock floor, {:?} chunks",
             source.extent().max.0
         );
-        let generation =
-            std::thread::spawn(move || Ok(World::generate(source.extent(), &source, &table)));
+        let generation = spawn_gen(move || Ok(World::generate(source.extent(), &source, &table)));
         (source.spawn(), Pending::Level(generation))
     } else if let Some(edge) = args.mode.room() {
         let source = RoomSource::new(edge);
@@ -517,13 +515,12 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
             edge as f32 * METRES_PER_VOXEL,
             source.extent.max.0
         );
-        let generation =
-            std::thread::spawn(move || Ok(World::generate(source.extent, &source, &table)));
+        let generation = spawn_gen(move || Ok(World::generate(source.extent, &source, &table)));
         (source.spawn(), Pending::Level(generation))
     } else if args.mode.is_showcase() {
         let source = ShowcaseSource::new(seed);
         let table = world_table(args, &materials(args));
-        let generation = std::thread::spawn(move || {
+        let generation = spawn_gen(move || {
             let t = now();
             let extent = source.extent();
             let world = World::generate(extent, &source, &table);
@@ -567,7 +564,7 @@ fn replay_world(args: &mut Args, path: &Path, failure: &Failure) -> (VoxelCoord,
                 );
             }
             let path = path.to_path_buf();
-            let generation = std::thread::spawn(move || {
+            let generation = spawn_gen(move || {
                 let (world, ops) = crate::replay_log_on(
                     &file,
                     crate::Mode::Inputs,
@@ -605,7 +602,7 @@ fn level_world(args: &Args) -> (VoxelCoord, Pending) {
     }
     let table = world_table(args, &materials(args));
     let with_vault = args.vault;
-    let generation = std::thread::spawn(move || {
+    let generation = spawn_gen(move || {
         let t = now();
         let world = if with_vault {
             World::generate(source.extent, &source.with_vault(), &table)
@@ -651,7 +648,7 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
         // The castle's prefabs build on a thread of their own, so the window, the device and
         // the first loading frame do not wait for them; the run joins it after the device.
         let out = args.castle_out.clone();
-        let build = std::thread::spawn(move || {
+        let build = spawn_gen(move || {
             let streamer = Streamer::new(Arc::new(castle_source(seed, out.as_deref())), cfg);
             Box::new(start_streaming(world, streamer, workers, spawn, pack))
         });
@@ -800,4 +797,18 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
         splash: None,
         switching: None,
     }
+}
+
+/// Spawns a world's generation (or the castle's build) on a thread named `gen <n>`, `n`
+/// counting the process's generation threads, so a profile names its lane.
+fn spawn_gen<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> std::thread::JoinHandle<T> {
+    static SPAWNED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = SPAWNED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    svet_render::spawn_named(format!("gen {n}"), move || {
+        profiling::scope!("stream: generate chunks");
+        f()
+    })
+    .expect("the generation thread starts")
 }

@@ -109,33 +109,25 @@ impl Lister {
         let mut threads = Vec::new();
         for k in 0..count.max(1) {
             let (jobs, done, world) = (jobs.clone(), done.clone(), world.clone());
-            threads.push(
-                std::thread::Builder::new()
-                    .name(format!("svet-bake-list-{k}"))
-                    .spawn(move || {
-                        loop {
-                            let req = {
-                                let jobs = jobs.lock().unwrap_or_else(|p| p.into_inner());
-                                jobs.recv()
-                            };
-                            let Ok(r) = req else { return };
-                            let listed =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    list_chunk_read(
-                                        &world,
-                                        r.coord,
-                                        &r.classes,
-                                        r.own.as_deref(),
-                                        &r.held,
-                                    )
-                                }))
-                                .map_err(|p| crate::bake::thread::panic_text(&*p));
-                            if done.send((r.seq, r.coord.0, listed)).is_err() {
-                                return;
-                            }
+            threads.push(crate::spawn_named(
+                format!("svet-bake-list-{k}"),
+                move || {
+                    loop {
+                        let req = {
+                            let jobs = jobs.lock().unwrap_or_else(|p| p.into_inner());
+                            jobs.recv()
+                        };
+                        let Ok(r) = req else { return };
+                        let listed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            list_chunk_read(&world, r.coord, &r.classes, r.own.as_deref(), &r.held)
+                        }))
+                        .map_err(|p| crate::bake::thread::panic_text(&*p));
+                        if done.send((r.seq, r.coord.0, listed)).is_err() {
+                            return;
                         }
-                    })?,
-            );
+                    }
+                },
+            )?);
         }
         Ok(Self {
             tx: Some(tx),

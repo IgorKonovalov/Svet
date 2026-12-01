@@ -496,3 +496,201 @@ fn the_tester_banner_carries_the_live_frame_row() {
         );
     }
 }
+
+/// A ring of 240 frames fed by hand, 16 ms each but frame 200 at 30 ms: on `main` a `frame`
+/// scope with `sync` (4 ms, 20 ms in frame 100) and `present` (2 ms) inside, and a 3 ms
+/// `bake step` on `svet bake`.
+fn fed_ring() -> crate::profiler::Dump {
+    use crate::profiler::{Category, FrameRecord, ScopeRecord};
+    let ms = 1_000_000i64;
+    let frames = (0..240u64)
+        .map(|k| {
+            let start = k as i64 * 40 * ms;
+            let (len, sync) = if k == 200 { (30, 20) } else { (16, 4) };
+            let s = |tid, name: &str, from: i64, to: i64, depth| ScopeRecord {
+                tid,
+                name: name.to_owned(),
+                cat: Category::Engine,
+                start_ns: start + from * ms,
+                end_ns: start + to * ms,
+                depth,
+            };
+            FrameRecord {
+                index: k,
+                start_ns: start,
+                end_ns: start + len * ms,
+                scopes: vec![
+                    s(0, "frame", 0, len, 0),
+                    s(0, "sync", 0, sync, 1),
+                    s(0, "present", sync, sync + 2, 1),
+                    s(1, "bake step", 0, 3, 0),
+                ],
+                gpu_ms: None,
+                bake_gpu_ms: None,
+                allocs: None,
+                counters: Vec::new(),
+            }
+        })
+        .collect();
+    crate::profiler::Dump {
+        frames,
+        threads: vec!["main".to_owned(), "svet bake".to_owned()],
+        marks: Vec::new(),
+    }
+}
+
+/// Plan 0091 Phases 7 and 13: frozen on a fed ring of 240 frames, the snapshot keeps the
+/// last 2 s (frames 116 to 239: 123 of 16 ms and frame 200's 30 ms, 1998 ms), the pick starts
+/// on the newest bar and the overlay shows; 39 `Left` presses move it to frame 200, the 30 ms
+/// one; the overlay's two rows are then the page on that frame: `frame 30.00  main 30.00
+/// bake 3.00` at a glance in red, and the state row naming the frame and its bar (the
+/// banner's rows follow); the
+/// ticker's bars are the 124 frames with the pick on bar 84. Turned on with the stats overlay
+/// hidden, the `profiler page` entry shows the overlay and the page, live; turned off, the
+/// stats' rows come back.
+#[test]
+fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
+    let mut run = bare_run(carved_rock());
+    run.hud = crate::run::hud_feed::Hud::new(false);
+    run.freeze_with(Some(fed_ring()));
+    assert!(run.hud.visible);
+    assert_eq!(run.hud.frozen.as_ref().map(|f| f.pick()), Some(123));
+    let mut input = svet_app::Input::default();
+    for _ in 0..39 {
+        input.end_frame();
+        input.key_up(svet_app::KeyCode::ArrowLeft);
+        input.key_down(svet_app::KeyCode::ArrowLeft);
+        run.handle_input(&input);
+    }
+    run.start = crate::now();
+    run.fill_hud(None);
+    assert_eq!(run.hud.pick, Some(84));
+    assert_eq!(run.hud.strip.len(), 124);
+    assert_eq!((run.hud.strip[83], run.hud.strip[84]), (16.0, 30.0));
+    let text = run.hud.text.clone();
+    let rows: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms",
+        "{text}"
+    );
+    assert_eq!(run.hud.colours[0], svet_render::HudColour::Red);
+    assert_eq!(
+        rows[1], "profiler: frozen on frame 200, bar 85/124, Left/Right pick",
+        "{text}"
+    );
+    run.freeze_with(None);
+    run.hud.visible = false;
+    run.act(crate::toggles::Act::ProfilerPage);
+    assert!(run.hud.visible && run.modes.diag.profiler_page);
+    run.fill_hud(None);
+    assert!(
+        run.hud.text.contains("\nprofiler: live"),
+        "{}",
+        run.hud.text
+    );
+    run.act(crate::toggles::Act::ProfilerPage);
+    run.fill_hud(None);
+    assert!(!run.hud.text.contains("profiler: "), "{}", run.hud.text);
+}
+
+/// Plan 0091 Phase 13: `F3` (the `profiler freeze` entry's key) arms the freeze: the entry
+/// reads `armed`, the overlay and the page show, and the state row says it waits for a frame
+/// over 16.7 ms. A 16 ms frame leaves it armed; a 30 ms frame freezes it (with the feature;
+/// without it nothing collects and the run says so, unarmed). A second `F3` while armed
+/// freezes at once; one while frozen runs again.
+#[test]
+fn f3_arms_a_freeze_on_the_next_frame_over_the_line() {
+    let mut run = bare_run(carved_rock());
+    run.hud = crate::run::hud_feed::Hud::new(false);
+    let mut input = svet_app::Input::default();
+    let mut press = |run: &mut Run| {
+        input.end_frame();
+        input.key_up(crate::profiler::freeze::KEY_FREEZE);
+        input.key_down(crate::profiler::freeze::KEY_FREEZE);
+        run.handle_input(&input);
+    };
+    press(&mut run);
+    if !crate::profiler::BUILT {
+        assert!(!run.hud.armed && run.hud.frozen.is_none());
+        return;
+    }
+    assert!(run.hud.armed && run.modes.diag.profiler_armed);
+    assert!(run.hud.visible && run.hud.profiler_page);
+    assert_eq!(
+        crate::profiler::freeze::mode_words(
+            run.modes.diag.profiler_frozen,
+            run.modes.diag.profiler_armed
+        ),
+        "armed"
+    );
+    run.start = crate::now();
+    run.fill_hud(None);
+    assert!(
+        run.hud
+            .text
+            .contains("profiler: armed, freezes on the next frame over 16.7 ms"),
+        "{}",
+        run.hud.text
+    );
+    run.freeze_if_over(16.0);
+    assert!(run.hud.armed && run.hud.frozen.is_none());
+    // No collecting session in a unit test: the freeze over the line finds no ring, disarms
+    // and runs on; the frozen path is the fed ring's, above.
+    run.freeze_if_over(30.0);
+    assert!(!run.hud.armed && !run.modes.diag.profiler_armed);
+    press(&mut run);
+    assert!(run.hud.armed);
+    press(&mut run);
+    assert!(!run.hud.armed);
+}
+
+/// The `profiler freeze` entry's row in its three states and the banner: `off` at the start;
+/// `frozen at frame 239` with the banner's row `profiler: frozen at frame 239` once frozen;
+/// `off` again with no frozen row after a second press; and, in a build without the feature,
+/// grey with `profiler: built without the feature` (both entries), which a build with it
+/// never shows.
+#[test]
+fn the_freeze_entry_reads_off_frozen_and_built_without_the_feature() {
+    let mut run = bare_run(carved_rock());
+    let row = |run: &Run, label: &str| {
+        let mut tree = String::new();
+        crate::hud::menu::write_tree(&run.modes, &run.run_view(), &mut tree);
+        tree.lines()
+            .find(|l| l.trim_start().starts_with(label))
+            .unwrap_or_else(|| panic!("{label} in the tree: {tree}"))
+            .to_owned()
+    };
+    let not_built = "unavailable: profiler: built without the feature";
+    let off = row(&run, "profiler freeze");
+    assert!(off.split_whitespace().nth(2) == Some("off"), "{off}");
+    assert_eq!(off.ends_with(not_built), !crate::profiler::BUILT, "{off}");
+    assert_eq!(
+        row(&run, "profiler dump").ends_with(not_built),
+        !crate::profiler::BUILT
+    );
+    run.freeze_with(Some(fed_ring()));
+    let frozen = row(&run, "profiler freeze");
+    assert!(frozen.contains("frozen at frame 239"), "{frozen}");
+    let banner = run.banner().expect("the banner");
+    assert!(
+        banner.lines().any(|l| l == "profiler: frozen at frame 239"),
+        "{banner}"
+    );
+    run.freeze_with(None);
+    assert!(row(&run, "profiler freeze").split_whitespace().nth(2) == Some("off"));
+    assert!(
+        !run.banner()
+            .expect("the banner")
+            .contains("profiler: frozen")
+    );
+    // `--profiler-freeze-at`, the entry's headless lever, parses only with the feature.
+    let freeze_at = crate::cli::parse_args_from(argv(&["--profiler-freeze-at", "12"]))
+        .map(|a| a.profiler_freeze_at)
+        .map_err(|e| e.contains(crate::profiler::NOT_BUILT));
+    let want = if crate::profiler::BUILT {
+        Ok(Some(12))
+    } else {
+        Err(true)
+    };
+    assert_eq!(freeze_at, want);
+}

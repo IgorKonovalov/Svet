@@ -566,6 +566,15 @@ reading or the owner's flight asks.
 
 ## Performance and the frame
 
+### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
+
+Plan 0091 Phase 13's sampled Tracy capture (the level, 60 frames, `--profiler-tracy-sampling`)
+held 761 threads named `bake list <n>`: the live queue's scoped listing in `svet-render` starts
+one thread per batch and joins it, so the frame pays a spawn and a join each time. A pool, or
+one standing lister, would keep the parallel listing without the spawns. The readings are in
+`docs/plans/logs/0091.md`, Phase 13. Pick up with Plan 0117 (the CPU cuts), which owns the
+queue step's main-thread cost.
+
 ### The landing fade rewrites every fading block each step for 16 frames (2026-11-28)
 
 Read at Plan 0111 Phase 6e: `advance_fades` (`crates/svet-render/src/bake/queue/digs.rs`) calls
@@ -1317,16 +1326,21 @@ colour), drawn by one pass after the composite and depth-tested against the hit 
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
 debug view, after Plan 0118.
 
-### Allocation counting per frame in the apps
-
-Taken by [Plan 0091](plans/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
-Phase 6: a counting `#[global_allocator]` wrapper under its feature, the count on the HUD and in
-`run.json`.
-
 ## Close-review leftovers, by plan
 
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
+
+### Plan 0091's leftovers (close review, 2026-12-01)
+
+Its Phase 13 readings were all taken loaded (1-minute load 6.8 to 31.4; the figures are in
+`docs/nfr/02-frame-budget.md`, "The frame profiler's overhead"). Owed in a quiet slot, RTX,
+release, headless, three rounds: the `profiler` build's frame CPU p50 against the feature-off
+build on the level and the `--glide 300` cave (the cave's 4522 scopes a frame are fifteen times
+the line's premise); the `profiler` and `profiler-tracy` builds' added compile time; and the cave
+dump's write time (7.5 s for 240 frames against 7.5 ms on the level: profile `Dump::write`'s
+fold, engine view and aggregate before an agent or the window's `profiler dump` entry leans on
+it). The queue step's 1.0 ms line stays provisional until Plan 0117 has cut the step.
 
 ### Plan 0111's leftovers (close review, 2026-11-28)
 

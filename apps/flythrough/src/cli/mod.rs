@@ -805,6 +805,16 @@ pub struct Args {
     pub(crate) census: bool,
     /// `--save`: where the session's log file is written on exit.
     pub(crate) save: Option<std::path::PathBuf>,
+    /// `--profiler-dump`: where the frame profiler's dump is written at exit.
+    pub(crate) profiler_dump: Option<std::path::PathBuf>,
+    /// `--profiler-dump-wgpu`: the dump's trace keeps wgpu's own scopes.
+    pub(crate) profiler_dump_wgpu: bool,
+    /// `--profiler-dump-all`: the dump's trace writes every call, no run folded.
+    pub(crate) profiler_dump_all: bool,
+    /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
+    pub(crate) profiler_freeze_at: Option<u32>,
+    /// `--profiler-tracy-sampling`: Tracy's sampling and system tracing on.
+    pub profiler_tracy_sampling: bool,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
     pub(crate) replay: Option<std::path::PathBuf>,
     /// `--logic`: the server's logic, native or the hosted component.
@@ -903,6 +913,20 @@ pub(crate) fn walk_allowed(streaming: bool) -> Result<(), &'static str> {
 }
 
 impl Args {
+    /// `--profiler-dump`'s directory (`flythrough::profiler`).
+    pub fn profiler_dump(&self) -> Option<&std::path::Path> {
+        self.profiler_dump.as_deref()
+    }
+
+    /// What the dump's trace keeps: wgpu's own scopes (`--profiler-dump-wgpu`), every call
+    /// unfolded (`--profiler-dump-all`).
+    pub fn profiler_export(&self) -> crate::profiler::Export {
+        crate::profiler::Export {
+            wgpu: self.profiler_dump_wgpu,
+            all: self.profiler_dump_all,
+        }
+    }
+
     /// Whether the run reads a gamepad: `--pad on` in a window, without the autopilot.
     pub(crate) fn wants_pad(&self) -> bool {
         self.pad && !self.headless && !self.autopilot

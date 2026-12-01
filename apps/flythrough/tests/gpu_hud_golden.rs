@@ -53,7 +53,7 @@ struct Frame {
 }
 
 fn render(hud: bool) -> Option<Frame> {
-    render_overlay(hud, None, None)
+    render_overlay(hud, None, None, None)
 }
 
 /// The menu's text as the overlay draws it: the rows, their colours, the paint laid over
@@ -65,10 +65,25 @@ struct MenuText<'a> {
     tiles: &'a [(u32, Vec<u8>)],
 }
 
+/// The profiler page as the overlay draws it: its rows and their colours, the strip's bars
+/// and the picked bar.
+struct PageText<'a> {
+    text: &'a str,
+    colours: &'a [HudColour],
+    strip: &'a [f32],
+    pick: Option<usize>,
+}
+
 /// [`render`], or with `banner` the overlay drawing that one line alone, yellow, with no
 /// strip: the fly-through's mode banner with the stats HUD off; with `menu` the overlay
-/// drawing the menu's rows over their backdrop, with no strip.
-fn render_overlay(hud: bool, banner: Option<&str>, menu: Option<MenuText<'_>>) -> Option<Frame> {
+/// drawing the menu's rows over their backdrop, with no strip; with `page` the profiler
+/// page's rows over its strip and pick.
+fn render_overlay(
+    hud: bool,
+    banner: Option<&str>,
+    menu: Option<MenuText<'_>>,
+    page: Option<PageText<'_>>,
+) -> Option<Frame> {
     let world = carved_world();
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device((full + 4096) * 512)?;
@@ -128,6 +143,17 @@ fn render_overlay(hud: bool, banner: Option<&str>, menu: Option<MenuText<'_>>) -
         overlay.set_lines_painted(&queue, m.text, m.colours, m.paint);
         overlay.set_samples(&queue, &[], 0.0);
     }
+    if let Some(p) = &page {
+        let rows: Vec<(&[u8], HudColour)> = p
+            .text
+            .lines()
+            .map(str::as_bytes)
+            .zip(p.colours.iter().copied())
+            .collect();
+        overlay.set_rows(&queue, &rows);
+        overlay.set_samples(&queue, p.strip, CEILING_MS);
+        overlay.set_pick(&queue, p.pick);
+    }
 
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_texture(
@@ -135,7 +161,7 @@ fn render_overlay(hud: bool, banner: Option<&str>, menu: Option<MenuText<'_>>) -
         target.as_image_copy(),
         size,
     );
-    if hud || banner.is_some() || menu.is_some() {
+    if hud || banner.is_some() || menu.is_some() || page.is_some() {
         let view = target.create_view(&Default::default());
         overlay.encode(&mut encoder, &view, WIDTH, HEIGHT);
     }
@@ -248,7 +274,7 @@ fn mode_banner_golden_shows_the_modes_with_the_hud_off() {
     )
     .banner(0.0)
     .expect("the banner shows at the start");
-    let Some(frame) = render_overlay(false, Some(&line), None) else {
+    let Some(frame) = render_overlay(false, Some(&line), None, None) else {
         return;
     };
     let img = &frame.composed;
@@ -331,7 +357,7 @@ fn menu_over_the_carved_view() {
         },
         tiles: &[],
     };
-    let Some(frame) = render_overlay(false, None, Some(menu)) else {
+    let Some(frame) = render_overlay(false, None, Some(menu), None) else {
         return;
     };
     let img = &frame.composed;
@@ -454,7 +480,7 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
         tiles: &pixels,
     };
     for (name, overlay) in [("chooser.png", chooser), ("belt.png", belt)] {
-        let Some(frame) = render_overlay(false, None, Some(overlay)) else {
+        let Some(frame) = render_overlay(false, None, Some(overlay), None) else {
             return;
         };
         let img = &frame.composed;
@@ -546,7 +572,7 @@ fn the_structures_chooser() {
         },
         tiles: &pixels,
     };
-    let Some(frame) = render_overlay(false, None, Some(chooser)) else {
+    let Some(frame) = render_overlay(false, None, Some(chooser), None) else {
         return;
     };
     let img = &frame.composed;
@@ -560,6 +586,109 @@ fn the_structures_chooser() {
     }
     let grey = img.chunks(4).filter(|p| p[..3] == [153, 153, 153]).count();
     assert!(grey > 0, "the castle before its build is grey");
+}
+
+/// Plan 0091 Phase 13: `profiler_page.png`, the profiler page frozen on a spike over the
+/// carved view at scale 1: a fed ring of 240 frames (a 12 to 15.6 ms sawtooth under the
+/// frame's line, frame 230 at 40 ms, a 10 ms `mirror sync` and 3 ms `bake step` in each), frozen, so the snapshot
+/// keeps its last 2 s, and the pick on the newest frame over the frame's line (the armed
+/// freeze's), frame 230. The overlay draws the two rows (the glance red: 40 ms is over 1.5
+/// times the line) and the snapshot's bars with the picked one yellow. Pixel exact against the
+/// golden blessed on lavapipe.
+#[test]
+fn the_profiler_page_frozen_on_a_spike() {
+    use flythrough::profiler::freeze::Frozen;
+    use flythrough::profiler::{Category, Dump, FrameRecord, ScopeRecord};
+    let ms = 1_000_000i64;
+    let frames = (0..240u64)
+        .map(|k| {
+            let len = if k == 230 {
+                40.0
+            } else {
+                12.0 + (k % 10) as f64 * 0.4
+            };
+            let start = k as i64 * 50 * ms;
+            let end = start + (len * 1e6) as i64;
+            let s = |tid, name: &str, from: i64, to: i64| ScopeRecord {
+                tid,
+                name: name.to_owned(),
+                cat: Category::Engine,
+                start_ns: start + from,
+                end_ns: start + to,
+                depth: if name == "frame" || tid == 1 { 0 } else { 1 },
+            };
+            FrameRecord {
+                index: k,
+                start_ns: start,
+                end_ns: end,
+                scopes: vec![
+                    s(0, "frame", 0, end - start),
+                    s(0, "mirror sync", 0, 10 * ms),
+                    s(1, "bake step", 0, 3 * ms),
+                ],
+                gpu_ms: None,
+                bake_gpu_ms: None,
+                allocs: None,
+                counters: Vec::new(),
+            }
+        })
+        .collect();
+    let ring = Dump {
+        frames,
+        threads: vec!["main".to_owned(), "svet bake".to_owned()],
+        marks: Vec::new(),
+    };
+    let mut frozen = Frozen::of(&ring).expect("240 frames");
+    let line = flythrough::hud::profiler_page::frame_line_ms() as f32;
+    assert!(frozen.pick_newest_over(line));
+    assert_eq!(frozen.picked_frame(), (230, 40.0));
+    let mut page = flythrough::hud::profiler_page::Page::default();
+    frozen.read_page(&mut page);
+    let (mut text, mut colours) = (String::new(), Vec::new());
+    page.write(&mut text, &mut colours);
+    let bars = frozen.bars().len();
+    assert_eq!(
+        text,
+        format!(
+            "frame 40.00  main 40.00  bake 3.00  gpu - ms\n\
+             profiler: frozen on frame 230, bar {}/{bars}, Left/Right pick\n",
+            frozen.pick() + 1
+        )
+    );
+    assert_eq!(colours, [HudColour::Red, HudColour::Yellow]);
+    let shown = PageText {
+        text: &text,
+        colours: &colours,
+        strip: frozen.bars(),
+        pick: Some(frozen.pick()),
+    };
+    let Some(frame) = render_overlay(false, None, None, Some(shown)) else {
+        return;
+    };
+    let img = &frame.composed;
+    let path = golden_path("profiler_page.png");
+    if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
+        write_png(&path, img, WIDTH, HEIGHT);
+        println!("blessed {path:?}");
+        return;
+    }
+    let (golden, w, h) = read_png(&path);
+    assert_eq!((w, h), (WIDTH, HEIGHT));
+    let differing = differing_bytes(img, &golden);
+    assert_eq!(differing, 0, "profiler_page.png: {differing} bytes differ");
+    // Only the two rows (and their shadow) and the strip's columns change.
+    let strip_top = HEIGHT - CELL - STRIP;
+    for (i, (p, q)) in img.chunks(4).zip(frame.march.chunks(4)).enumerate() {
+        let (x, y) = (i as u32 % WIDTH, i as u32 / WIDTH);
+        let in_text = y < 2 * CELL + 1;
+        let in_strip = (strip_top..HEIGHT - CELL).contains(&y) && x < bars as u32;
+        if !in_text && !in_strip {
+            assert_eq!(p, q, "pixel ({x}, {y}) outside the page changed");
+        }
+    }
+    // The glance's red row, the state's yellow row and the picked bar, the red line.
+    let count = |rgb: [u8; 3]| img.chunks(4).filter(|p| p[..3] == rgb).count();
+    assert!(count([255, 204, 0]) > 0 && count([255, 64, 64]) > 0);
 }
 
 /// Readings run by hand (`--run-ignored only -E 'test(=reading::<name>)'`).

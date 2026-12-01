@@ -180,6 +180,7 @@ impl RenderHalf for GpuHalf<'_> {
             if issuer.in_flight.len() <= unread {
                 return None;
             }
+            profiling::scope!("bake: wait on GPU");
             let _ = wgpu_call(|| device.poll(wgpu::PollType::wait_indefinitely()));
         }
         let f = issuer.in_flight.pop_front().expect("front read above");
@@ -355,7 +356,10 @@ impl GpuHalf<'_> {
             u64::from(count) * FACE_BYTES,
         );
         let t = stopwatch();
-        queue.submit([enc.finish()]);
+        {
+            profiling::scope!("bake: GPU submit");
+            queue.submit([enc.finish()]);
+        }
         let ready = Arc::new(std::sync::atomic::AtomicU8::new(0));
         let flag = ready.clone();
         staging.map_async(wgpu::MapMode::Read, ..size, move |r| {

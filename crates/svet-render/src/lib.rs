@@ -151,7 +151,7 @@ pub use settings::{
     ApplyClass, BakeKnobs, BuildSettings, DEFAULT_FAR_NORMAL, Profile, RenderSettings,
     SettingsChange, UpscalerChoice,
 };
-pub use threads::{ThreadPlan, logical_cpus};
+pub use threads::{ThreadPlan, logical_cpus, spawn_named, spawn_scoped_named};
 pub use {glam, wgpu};
 
 /// The hit pass's modules (`common`, `mirror`, `walk`, `hitrec`, `field_walk`, `hit`), which

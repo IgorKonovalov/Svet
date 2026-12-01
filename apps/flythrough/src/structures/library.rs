@@ -316,23 +316,21 @@ impl Library {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let map = castle_map(table);
-        let spawned = std::thread::Builder::new()
-            .name("castle structure".into())
-            .spawn(move || {
-                let built = map.and_then(|map| {
-                    let file = crate::castle::castle_vox();
-                    let scene = VoxScene::load(&file, &map, SceneOptions::default())
-                        .map_err(|e| e.to_string())?;
-                    // One coarse volume serves the icon (when the scene fits no model of a
-                    // part per placement) and the ghost's body.
-                    let body = coarse_volume(&scene).map(|(v, k)| (Arc::new(v), k));
-                    let icon = scene_model(&scene)
-                        .or_else(|| body.as_ref().and_then(|(v, _)| one_part(v)))
-                        .map(Arc::new);
-                    Ok((Arc::new(scene), icon, body))
-                });
-                let _ = tx.send(built);
+        let spawned = svet_render::spawn_named("castle structure", move || {
+            let built = map.and_then(|map| {
+                let file = crate::castle::castle_vox();
+                let scene = VoxScene::load(&file, &map, SceneOptions::default())
+                    .map_err(|e| e.to_string())?;
+                // One coarse volume serves the icon (when the scene fits no model of a
+                // part per placement) and the ghost's body.
+                let body = coarse_volume(&scene).map(|(v, k)| (Arc::new(v), k));
+                let icon = scene_model(&scene)
+                    .or_else(|| body.as_ref().and_then(|(v, _)| one_part(v)))
+                    .map(Arc::new);
+                Ok((Arc::new(scene), icon, body))
             });
+            let _ = tx.send(built);
+        });
         *c = match spawned {
             Ok(_) => Castle::Building(Arc::new(Mutex::new(rx))),
             Err(e) => {
@@ -493,19 +491,17 @@ impl Library {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let table = table.clone();
-        let spawned = std::thread::Builder::new()
-            .name("structure ghost".into())
-            .spawn(move || {
-                let scene = match have {
-                    Some(s) => Ok(s),
-                    None => super::scene(&file, &table, scale).map(Arc::new),
-                };
-                let made = scene.map(|scene| {
-                    let body = coarse_volume(&scene).map(|(v, k)| (Arc::new(v), k));
-                    (scene, body)
-                });
-                let _ = tx.send(made);
+        let spawned = svet_render::spawn_named("structure ghost", move || {
+            let scene = match have {
+                Some(s) => Ok(s),
+                None => super::scene(&file, &table, scale).map(Arc::new),
+            };
+            let made = scene.map(|scene| {
+                let body = coarse_volume(&scene).map(|(v, k)| (Arc::new(v), k));
+                (scene, body)
             });
+            let _ = tx.send(made);
+        });
         let state = match spawned {
             Ok(_) => BodyState::Making(Arc::new(Mutex::new(rx))),
             Err(_) => BodyState::Made(None),
