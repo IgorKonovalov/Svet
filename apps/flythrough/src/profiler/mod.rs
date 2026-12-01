@@ -725,13 +725,25 @@ impl Session {
                 Some(t) => format!(", allocs/frame p50 {} max {}", t.p50, t.max),
                 None => String::new(),
             };
-            match dump.write(dir, a.export) {
-                Ok(path) => println!(
-                    "profiler: {} frames, {} threads{allocs} -> {} and tree.txt",
-                    dump.frames.len(),
-                    dump.threads.len(),
-                    path.display()
-                ),
+            let t = crate::now();
+            let written = dump.write(dir, a.export);
+            let write_ms = (crate::now() - t).as_secs_f64() * 1e3;
+            match written {
+                Ok(path) => {
+                    println!(
+                        "profiler: {} frames, {} threads{allocs} -> {} and tree.txt",
+                        dump.frames.len(),
+                        dump.threads.len(),
+                        path.display()
+                    );
+                    let mut per: Vec<usize> = dump.frames.iter().map(|f| f.scopes.len()).collect();
+                    per.sort_unstable();
+                    println!(
+                        "profiler: the dump written in {write_ms:.1} ms; scopes a frame p50 {} max {}",
+                        per.get(per.len() / 2).copied().unwrap_or(0),
+                        per.last().copied().unwrap_or(0)
+                    );
+                }
                 Err(e) => eprintln!("profiler: writing {}: {e}", dir.display()),
             }
         }

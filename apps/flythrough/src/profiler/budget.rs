@@ -62,7 +62,7 @@ pub const LINES: [Line; 7] = [
         budget: Budget::Step,
         scope: "light queue: step",
         line_ms: 1.0,
-        nfr: "provisional: nfr.md has no line for the queue's step yet",
+        nfr: "provisional: section 2's row for the live queue's step",
     },
     Line {
         budget: Budget::March,
