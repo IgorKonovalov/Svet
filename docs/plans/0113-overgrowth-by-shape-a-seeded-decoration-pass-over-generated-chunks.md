@@ -318,7 +318,7 @@ the same counts per clip chunk.
 | 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 41796a33 |
 | 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | c96006dc |
 | 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 80dc0301 |
-| 4: the coarse answer | dev | done but for done-when 1's downsample half (unmet, Notes); readings in [the log](logs/0113.md) | committed with this row |
+| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](logs/0113.md) | f66f917f, fix committed with this row |
 | 5: cross-platform vectors and the readings | dev | not started | |
 
 ### Notes
@@ -356,8 +356,9 @@ the same counts per clip chunk.
   has 0 moss cells at cell `z = 31` (4096 stone): the moss voxels at `z = 63` lie on the face
   between full chunks `z = 0` and `z = 1`, and the downsample reads exposure inside a chunk
   only, so no child of those cells is exposed and the all-children majority ties 4 moss to 4
-  stone, going to the lower id (stone). The coarse half (4096 moss cells, nothing else) is
-  asserted; the downsample half is a reading (`reading::the_downsampled_slab_top`).
+  stone, going to the lower id (stone). Met in the Phase 4 fix after the amendment of
+  2026-12-01 (slab below `z = 60`, moss cells at cell `z = 29`): both halves asserted, the
+  reading `reading::the_downsampled_slab_top` removed.
   Deviations: `Neighbourhood` gains `level()` and `cells(voxels)` (`max(1, voxels >> level)`,
   0 stays 0); `sky_above` and `below_solid` scale their distance by it and count cells on the
   coarse grid; a rule reading a raw offset past `cells(REACH)` panics on the coarse grid as

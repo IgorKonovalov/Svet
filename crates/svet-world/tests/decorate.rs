@@ -529,28 +529,36 @@ fn downsampled(source: &impl WorldSource, at: ClipCoord) -> ClipChunk {
 
 #[test]
 fn a_coarse_slab_has_a_moss_top() {
-    // Stone below z = 64 under air, as the level-1 clip chunk over chunks [0, 2)³: cell z is
-    // voxels 2 z and 2 z + 1, centre-sampled at 2 z + 1, so cells z < 32 are stone and the
-    // moss rule (reach 1, one cell) mosses the 64 x 64 cells at z = 31.
-    let slab = FnSource(|v: [i32; 3]| if v[2] < 64 { STONE } else { AIR });
+    // Stone below z = 60 under air, inside chunk z = 0 so the moss voxels (z = 59) are not on
+    // a chunk face. As the level-1 clip chunk over chunks [0, 2)³: cell z is voxels 2 z and
+    // 2 z + 1, centre-sampled at 2 z + 1, so cells z < 30 are stone and the moss rule (reach
+    // 1, one cell) mosses the 64 x 64 cells at z = 29. The downsample of the decorated voxels
+    // agrees: a cell at z = 29 holds stone at z = 58 (covered) and moss at z = 59 (exposed),
+    // and the exposed majority is moss.
+    let slab = FnSource(|v: [i32; 3]| if v[2] < 60 { STONE } else { AIR });
     let source = DecoratedSource::new(slab, MossTop, 1);
-    let clip = coarse(&source, ClipCoord::new(1, [0, 0, 0]));
-    let mut moss = 0;
-    for z in 0..64 {
-        for y in 0..64 {
-            for x in 0..64 {
-                let want = match z {
-                    31 => MOSS,
-                    z if z < 31 => STONE,
-                    _ => AIR,
-                };
-                let m = clip.cell([x, y, z]);
-                assert_eq!(m, want, "cell {:?}", [x, y, z]);
-                moss += u32::from(m == MOSS);
+    let at = ClipCoord::new(1, [0, 0, 0]);
+    for (half, clip) in [
+        ("coarse", coarse(&source, at)),
+        ("downsample", downsampled(&source, at)),
+    ] {
+        let mut moss = 0;
+        for z in 0..64 {
+            for y in 0..64 {
+                for x in 0..64 {
+                    let want = match z {
+                        29 => MOSS,
+                        z if z < 29 => STONE,
+                        _ => AIR,
+                    };
+                    let m = clip.cell([x, y, z]);
+                    assert_eq!(m, want, "{half}: cell {:?}", [x, y, z]);
+                    moss += u32::from(m == MOSS);
+                }
             }
         }
+        assert_eq!(moss, 64 * 64, "{half}");
     }
-    assert_eq!(moss, 64 * 64);
     // A clip chunk whose halo is all one material is answered as that material.
     let below = coarse(&source, ClipCoord::new(1, [0, 0, -1]));
     assert_eq!(below, ClipChunk::Uniform(STONE));
@@ -693,25 +701,4 @@ fn the_default_coarse_halo_reads_the_neighbours() {
         s.coarse_halo(under, 2, MipRule::Half, &mut deep),
         ClipFill::Uniform(3)
     );
-}
-
-mod reading {
-    use super::*;
-
-    /// The `Half` downsample of the decorated slab over the level-1 clip chunk at the origin:
-    /// its cells at z = 31 by material.
-    #[test]
-    #[ignore = "reading"]
-    fn the_downsampled_slab_top() {
-        let slab = FnSource(|v: [i32; 3]| if v[2] < 64 { STONE } else { AIR });
-        let source = DecoratedSource::new(slab, MossTop, 1);
-        let d = downsampled(&source, ClipCoord::new(1, [0, 0, 0]));
-        let mut by = std::collections::BTreeMap::<MaterialId, u32>::new();
-        for y in 0..64 {
-            for x in 0..64 {
-                *by.entry(d.cell([x, y, 31])).or_default() += 1;
-            }
-        }
-        println!("downsample cells at z = 31 by material: {by:?}");
-    }
 }
