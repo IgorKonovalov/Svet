@@ -8,7 +8,7 @@
 //! The schedule ([`svet_dst::stream_steps`]) streams the noise world of the harness's
 //! scenarios with two workers at `r_full` 1 and `r_lod` 2 (no hysteresis) into a following
 //! window of side 3, so the window holds full chunks and LOD-only ones; the workers pack
-//! slot images ([`Packing::Workers`]), which an edit since drops. Each sync writes at most
+//! slot images (`Packing::Workers`, `ChunkWork`'s default), which an edit since drops. Each sync writes at most
 //! [`SYNC_BYTES`] plus one chunk, and stops at [`SYNC_TIME`] on a clock that advances
 //! [`CLOCK_STEP`] per chunk uploaded. The workers' timing is not seeded: which chunks have
 //! loaded at a step differs between runs, and the oracle holds for every order.
@@ -20,10 +20,7 @@ use support::*;
 use std::sync::Arc;
 use std::time::Duration;
 use svet_dst::stream_steps::{NoiseSource, Schedule, StreamStep, focus_voxel, table};
-use svet_render::{
-    COLUMN_CELLS, ChunkWork, DEFAULT_IMAGE_CAP_BYTES, GpuWorld, ImageHook, MirrorConfig, Packing,
-    SyncPoint, Window, wgpu,
-};
+use svet_render::{COLUMN_CELLS, ChunkWork, GpuWorld, MirrorConfig, SyncPoint, Window, wgpu};
 use svet_world::*;
 
 /// The following window's side in chunks.
@@ -75,7 +72,6 @@ fn run(
     let schedule = Schedule::generate(seed, steps);
     let table = table();
     let world = World::new(&table);
-    let hook = ImageHook::new(&table, Packing::Workers, DEFAULT_IMAGE_CAP_BYTES);
     let mut streamer = Streamer::new(
         Arc::new(NoiseSource(schedule.world)),
         StreamConfig {
@@ -89,7 +85,7 @@ fn run(
             persist: PersistConfig::default(),
         },
     );
-    streamer.set_prep(Some(Arc::new(ChunkWork::new(&table, Some(hook)))));
+    streamer.set_prep(Some(Arc::new(ChunkWork::new(&table))));
     let mut gpu = GpuWorld::with_config(
         device,
         MirrorConfig {

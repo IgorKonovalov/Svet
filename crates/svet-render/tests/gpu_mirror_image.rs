@@ -128,9 +128,8 @@ impl Arm {
                 persist: PersistConfig::default(),
             },
         );
-        streamer.set_prep(Some(Arc::new(ChunkWork::new(&table, Some(hook.clone())))));
+        streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook.clone()))));
         let cfg = MirrorConfig {
-            packing,
             budget_bytes: budget,
             ..small(Window::Follow {
                 side: 2 * (r_lod + 1) + 1,

@@ -576,7 +576,7 @@ impl RenderSettings {
         ("set_dt", "a per-frame input: the frame's step in seconds"),
         (
             "set_packing",
-            "where the mirror's new records are packed (MirrorConfig::packing, ADR-0056): the \
+            "where the mirror's new records are packed (ImageHook's switch, ADR-0056): the \
              mirror's bytes are the same under either, so the image does not depend on it",
         ),
         (
