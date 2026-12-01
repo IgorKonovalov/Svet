@@ -1254,7 +1254,20 @@ arm, not attributed and not re-read. Against the plan's bar (a 20 % cut of the s
 both RTX scenes) the gain is short, so the default stays `inline`; section 2's lines for
 `alloc` and `update + poll + sync` carry both arms' figures.
 
-**The voxels' colour per profile (Plan 0112 Phase 6, ADR-0090; 2026-12-01, release
+## The Rich profile and the voxels' colour per profile (Plan 0112)
+
+**The Rich profile with no rich form (Plan 0112 Phase 1, d6307cf0; 2026-12-01, release
+`flythrough`, RTX 3080 Laptop, `--headless --hud --frames 600 --render 1920x1080`, three rounds,
+one exclusive perf lock per run, AC power on every run; the 1-minute load 15.96 to 37.29, so
+every figure is loaded (indicative)).** The `frames:` line's `march GPU` p50: the hills Rich
+10.371 to 11.070 ms against Floor 10.896 to 12.438; the forest (`--trees forest`, 15:00) Rich
+9.538 to 10.476 against 9.978 to 10.422; the castle gate Rich 5.441 to 6.932 against 4.637 to
+6.612. Rich equalled Floor in every setting then, so the spread is the load's. The hills and the
+forest read over the Rich table's 8.0 ms Floor-work line on this card as read. A quiet re-read
+is owed (the plan's readings log, Phase 6, "Owed"). The rows are in
+[the plan's readings log](../plans/logs/0112.md), Phase 1.
+
+**The voxels' colour per profile (Plan 0112 Phase 6, ADR-0090; 2026-12-01, d16f4dc1, release
 `flythrough` built from Phase 6 Step 2's tree on 7b13f212, headless, `--hud --frames 300`, each
 profile's defaults against the same profile with `--colour-speckle off --colour-drift off
 --colour-ramp off --colour-grain off`; hills `--source outdoor --time 12:00`, the showcase hall
