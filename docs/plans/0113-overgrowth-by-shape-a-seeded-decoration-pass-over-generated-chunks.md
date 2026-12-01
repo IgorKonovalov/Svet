@@ -211,6 +211,12 @@ both CI arms.
      and the `Half` downsample of the decorated full-detail chunks over the same footprint
      has the same 4096 moss cells (the moss voxels are the only exposed children of those
      cells, so the exposed majority is moss).
+     *Amended 2026-12-01 (orchestrator, architect's kind):* the slab top moves inside chunk
+     `z = 0`: stone below `z = 60`, so the moss voxels sit at `z = 59` and the moss cells at
+     cell `z = 29`, for both halves. At `z = 64` the moss lies on the face between two
+     full-detail chunks; the mips read exposure inside a chunk only, so no child counts as
+     exposed and the all-children tie goes to stone. That is a property of the mips, not of
+     this pass, and is parked in `docs/backlog.md` (mip exposure at a chunk face).
   2. `coarse_decoration_sits_within_a_cell_of_the_downsample` (about 5 s): on the Phase 1
      noise terrain over 4 x 4 x 2 chunks (one 2 x 2 x 1 region of level-1 clip chunks), every
      cell where the coarse pass and the `Half` downsample of the decorated full-detail chunks

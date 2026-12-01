@@ -142,6 +142,16 @@ edge. That is the "tall growth as voxels" arm above, and the new plan should rea
 
 Taken 2026-12-01 by Plan 0113 (its Phase 4: decoration rules on the coarse grid with the reach scaled, barred against the downsample; the seam's on-screen check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far copies) and [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) Phase 5 (far prefabs from each item's mips or supplied; ADR-0091 rejects a density field as Alternative C).
 
+### Mip exposure at a chunk face: a surface on the face between two chunks downsamples to the material below (Plan 0113 Phase 4, 2026-12-01)
+
+The `Half` downsample reads exposure inside its own chunk, so a voxel whose air neighbour sits
+in the next chunk is not exposed; a cell whose exposed children all lie on that face falls back
+to the all-children majority (ties to the lower id). On terrain, a thin surface material (moss,
+snow, sand over stone) vanishes from the mips on every chunk-face layer, a band every 6.4 m of
+height at distance. Plan 0113's decorated slab at `z = 64` read 0 moss cells against 4096 on
+the coarse grid. Fix in the mips (read the neighbour chunk's face, or the coarse grid's
+exposure); measure the on-screen band first.
+
 ### Trees by space colonisation, leaf masses at the tips (2026-11-28)
 
 Taken 2026-11-28 by [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) (ADR-0091) with the shared scatter (gap 4). Still parked from the same reading: gap 2 (smooth integer gradient noise with derivatives) and gap 3 (an erosion filter, a clean reimplementation from runevision's description or skipped; no MPL port), for a terrain plan for Plan 0114's canyon.
