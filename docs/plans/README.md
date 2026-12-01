@@ -77,16 +77,16 @@ nothing in Plans 0112 to 0116 needs 0081, and the owner had Plan 0033's world ha
 lane (its Phase 8 window, then Phase 9) runs ahead of both tracks.
 
 1. **Look track (serial):** **0112** → **0119** (bloom, drafted 2026-12-01; small, shares
-   `settings.rs` and the mode row with 0112) → 0035 brief 5a → 0033's render half (1b, 4a, 4b, 6, 7)
-   → 0034 → 0115 Phases 3 to 5 → 0035's cloud phases → 0037 → 0036 → Plan 0110
-   (the cave's main thread, drafted 2026-12-01 beside 0110 on the owner's "move beside 110";
-   it needs 0091's profiler and shares no file with 0110). 0115 Phase 6
-   (the rich `Leaf` and `Hang` forms) moved to 0081's successor (owner, 2026-12-01).
-2. **World lane beside it:** **0114 Phases 1 and 2** → **0120** (the castle under the sun,
-   drafted 2026-12-01; `apps/castle` and the fly-through's outdoor seam, so it serialises
-   with 0114's later phases on `setup.rs`, `cli/*` and `scene.rs`, and may run beside 0113)
-   → **0113** → 0114 Phases 3 and 4 → **0115 Phases 1 and 2** → **0116** (Phases 1 to 5
-   headless; 6, 6b and 7 after 0033's render half) → 0114 Phases 5 and 6.
+   `settings.rs` and the mode row with 0112) → 0035 brief 5a → 0033's render half (brief 0,
+   the far-field spike of 2026-12-01, then the briefs the spike's pick keeps) → 0034 → 0115
+   Phases 3 to 5 → **the tall-grass plan** (0081's successor, to be drafted; it also takes 0115's
+   rich `Leaf` and `Hang` forms; after 0115 Phases 1 to 5, owner 2026-12-01) → 0035's cloud
+   phases → 0037 → 0036 → Plan 0110.
+2. **World lane beside it:** **0114 Phases 1 and 2** (done) → **0113** (in flight, stacked on
+   0114) → 0114 Phases 3 and 4 → **0115 Phases 1 and 2** → **0116** (Phases 1 to 5 headless;
+   6, 6b and 7 after 0033's render half) → 0114 Phases 5 and 6. **0120** (the castle under the
+   sun, drafted 2026-12-01) may run beside 0113; it serialises with 0114's later phases on
+   `setup.rs`, `cli/*` and `scene.rs`.
 3. **Tools lane, apps only, beside both:** Plan 0091 Phases 9 to 13 → its merge → **0118**
    (the inspector app and the window's glance row; approved 2026-12-01; it shares `hud/stats` and
    the banner with 0091, so it never starts before that merge). Plan 0073's place beside it
