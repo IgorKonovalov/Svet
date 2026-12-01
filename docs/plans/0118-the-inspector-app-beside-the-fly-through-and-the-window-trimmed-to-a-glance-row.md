@@ -1,7 +1,7 @@
 # 0118: The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row
 
-> **Status:** draft (2026-12-01; the owner's picks of 2026-12-01 on the HUD reading, the
-> rest on its recommendations; the four owner questions answered 2026-12-01; the go is owed)
+> **Status:** approved 2026-12-01 (the owner: "approve 118"; drafted 2026-12-01; the owner's picks of 2026-12-01 on the HUD reading, the
+> rest on its recommendations; the four owner questions answered 2026-12-01)
 > **Created:** 2026-12-01
 > **Milestone:** M7 in `docs/roadmap.md` (tooling: the testbed's readout and its debug views).
 > Apps only: `apps/flythrough` and a new `apps/inspector`; nothing under `crates/`.

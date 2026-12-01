@@ -61,7 +61,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | approved 12-01 | M10, ADR-0090. Fable pass done 12-01; P6 to 0081's successor. P1-2 after 0113. |
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. Fable pass 12-01; cards a trial (6b). |
 | [0117](0117-the-streamed-caves-main-thread-measured-then-cut-the-belts-copies-alloc-light-place-update-and-the-queues-forget.md) | The streamed cave's main thread, measured then cut: the belt's copies, `alloc`, `light_place`, the queue | approved 12-01 | Cross-cutting, no ADR yet. After 0091 merges; beside 0110. |
-| [0118](0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md) | The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row | draft 12-01 | M7, ADR-0093 (proposed). Apps only. After 0091 merges; a lane beside the tracks. |
+| [0118](0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md) | The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row | approved 12-01 | M7, ADR-0093 (proposed). Apps only. After 0091 merges; a lane beside the tracks. |
 <!-- roster:end -->
 
 ## Sequence
@@ -83,7 +83,7 @@ lane (its Phase 8 window, then Phase 9) runs ahead of both tracks.
    **0115 Phases 1 and 2** → **0116** (Phases 1 to 5 headless; 6, 6b and 7 after 0033's render
    half) → 0114 Phases 5 and 6.
 3. **Tools lane, apps only, beside both:** Plan 0091 Phases 9 to 13 → its merge → **0118**
-   (the inspector app and the window's glance row; draft, awaits go; it shares `hud/stats` and
+   (the inspector app and the window's glance row; approved 2026-12-01; it shares `hud/stats` and
    the banner with 0091, so it never starts before that merge). Plan 0073's place beside it
    is 0118's owner question 1.
 4. **Performance, beside the look track:** **Plan 0117** (approved 2026-12-01) opens when Plan
