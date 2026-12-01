@@ -211,7 +211,6 @@ impl Run {
                 self.end_pre_roll(frame, &p, &s);
                 l.progress.enter(COARSE);
                 l.progress.next();
-                diag(format_args!("pre-roll done"));
                 if self.args.still.settled {
                     Stage::Settle(Box::default())
                 } else {
@@ -230,7 +229,7 @@ impl Run {
         } else {
             None
         });
-        diag(format_args!(
+        mark(format_args!(
             "sync budget after the pre-roll: {}",
             mirror
                 .sync_budget_time()

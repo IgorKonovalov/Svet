@@ -71,11 +71,11 @@ fn pre_roll(stdout: &str) -> (u64, u64, u64) {
     (n[0], n[1], n[2])
 }
 
-/// The world frames the run submitted: its `diag: frame N: submitted` log lines.
+/// The world frames the run submitted: its `mark: frame N: submitted` log lines.
 fn world_frames(stderr: &str) -> usize {
     stderr
         .lines()
-        .filter(|l| l.contains("diag: frame ") && l.contains(": submitted"))
+        .filter(|l| l.contains("mark: frame ") && l.contains(": submitted"))
         .count()
 }
 
@@ -119,11 +119,11 @@ fn a_sliced_pre_roll_bakes_what_an_unsliced_one_bakes() {
     assert_eq!(world_frames(&on_err), 3, "3 world frames on");
 }
 
-/// Each loading frame's `(stage, fraction)` from its `diag: loading frame N: <stage> <f>` line.
+/// Each loading frame's `(stage, fraction)` from its `mark: loading frame N: <stage> <f>` line.
 fn loading_frames(stderr: &str) -> Vec<(String, f32)> {
     stderr
         .lines()
-        .filter_map(|l| l.split_once("diag: loading frame ").map(|(_, r)| r))
+        .filter_map(|l| l.split_once("mark: loading frame ").map(|(_, r)| r))
         .map(|r| {
             let (_, rest) = r.split_once(": ").expect("a frame number");
             let rest = rest.rsplit_once(" at ").map_or(rest, |(a, _)| a);
@@ -347,8 +347,8 @@ fn a_source_switch_shows_the_loading_frames_before_the_new_world() {
             .position(|l| l.contains(what))
             .map(|i| from + i)
     };
-    let first_world = at(0, "diag: frame 0: submitted").expect("the showcase's frame 0");
-    let splash = at(first_world, "diag: switch splash drawn: ")
+    let first_world = at(0, "mark: frame 0: submitted").expect("the showcase's frame 0");
+    let splash = at(first_world, "mark: switch splash drawn: ")
         .unwrap_or_else(|| panic!("no switch splash after the first world frame in\n{stderr}"));
     assert!(
         lines[splash].contains(
@@ -357,7 +357,7 @@ fn a_source_switch_shows_the_loading_frames_before_the_new_world() {
         "{}",
         lines[splash]
     );
-    let next_world = at(splash, "diag: frame 0: submitted")
+    let next_world = at(splash, "mark: frame 0: submitted")
         .unwrap_or_else(|| panic!("no frame 0 of the switched run in\n{stderr}"));
     let between = loading_frames(&lines[splash..next_world].join("\n"));
     let stages: Vec<&str> = between.iter().map(|(s, _)| s.as_str()).collect();
@@ -383,7 +383,7 @@ fn a_source_switch_shows_the_loading_frames_before_the_new_world() {
     );
     let budget = lines[splash..next_world]
         .iter()
-        .find_map(|l| l.split_once("diag: sync budget after the pre-roll: "))
+        .find_map(|l| l.split_once("mark: sync budget after the pre-roll: "))
         .map(|(_, r)| r.rsplit_once(" at ").map_or(r, |(a, _)| a));
     assert_eq!(
         budget,
