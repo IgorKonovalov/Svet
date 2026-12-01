@@ -56,6 +56,8 @@ The same source's "voxel graph": terrain rules authored as nodes (noise, shaping
 
 ### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
 
+**Taken 2026-12-01 by [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) (draft)**, with "A castle under the sun" below (the README entry's bullet); coloured light through the glass stays here as engine work. The body stays until its go.
+
 The owner asked for a castle rebuild. The generator is `apps/flythrough/src/castle.rs`: integer parts, 8 palette slots, one blue glass, and it is stamped in a cave hall, so no daylight reaches it.
 
 **The owner's brief:**
@@ -1825,7 +1827,7 @@ From [Plan 0093](plans/done/0093-the-readme-rewrite-with-reproducible-screenshot
 - **The dig after Plan 0105.** The `dig` entry was shot on the dig before Plan 0105's default (a still of the settled dig instead of the loop if the log's Phase 5d read a flash). **Pick it up when** Plan 0105 is in main: `node scripts/shoot-images.mjs --only dig,skylight`, the loop back in place of a still, and the two entries' noise sets read again.
 - **The stepped pre-roll after Plan 0106. Ready since v0.79.0** (close review, 2026-11-27): `--pre-roll-stepped` was in the tree at the final shoot (main `cbedce57` merged), and the entries were shot without it as the plan's G2 ruled before the merge. It is the first follow-up to take: it may also make `walkers` judged. The `flythrough` entries shoot on `--settled-start` with the pre-roll's wall box, so the hero may hold the patch of the entry above ("A settled start's still differs in one patch"). **Pick it up when** the flag is in main: the entries take it, `validate` asks for it, and the hero's set and every entry marked `unjudged` in `docs/images/shots.json` (`node scripts/check-images.mjs` names them) are read again.
 - **The noise sets kept by the script.** Every `--check` in that plan's last phases drew a render outside some entry's six-render set, and the sets were enlarged by hand from rigs under an untracked `live/` (its G13). The script could keep each entry's set renders and read the tolerances itself (`--noise N` adds N renders to the sets; `--check` on unchanged sources offers its render to the set), and a new set after a change of the look should start nearer fourteen renders than six. **Pick it up when** the entries are next re-shot.
-- **A castle under the sun.** His "castle 2, maybe its better under sunlight". The castle stands in the streamed cave; `--vox` is ignored on `--source outdoor`. A castle placed on a hill is code and scene work, a plan of its own if he wants the shot.
+- **A castle under the sun.** His "castle 2, maybe its better under sunlight". The castle stands in the streamed cave; `--vox` is ignored on `--source outdoor`. A castle placed on a hill is code and scene work, a plan of its own if he wants the shot. **Taken 2026-12-01 by Plan 0120 (draft):** its Phase 1 stamps the castle on the hills, its Phase 8 re-shoots this entry by owner question 4.
 
 **What the close review saw on the page (2026-11-27), for him to correct:**
 
@@ -2008,6 +2010,8 @@ small: a range (`@ui_value_range`), a skip (`@ui_skip`) and an escape to a hand-
 (`@custom_ui`), as that engine's `render_settings.h` uses them; the derive needs no more at first.
 
 ### Bloom from HDR emission
+
+**Taken 2026-12-01 by [Plan 0119](plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) (draft)** with ADR-0095: after FSR 2, before the tone pass; the body stays until its go.
 
 That engine gathers emission above 1.0 into a luminance target and blurs it through a three-level
 downsample and upsample chain (`src/engine/bloom.h`, `shaders/bloom_*`). We have no bloom.

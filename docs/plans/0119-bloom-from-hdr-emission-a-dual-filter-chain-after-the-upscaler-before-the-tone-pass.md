@@ -1,0 +1,328 @@
+# 0119: Bloom from HDR emission: a soft knee and a dual-filter chain after the upscaler, before the tone pass, in a floor and a rich form
+
+> **Status:** draft (the owner asked for it on 2026-11-29 and queued it at the backlog review
+> of 2026-12-01; the go is owed)
+> **Created:** 2026-12-01
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the look track
+> **Related ADRs:** [ADR-0095](../adrs/0095-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
+> (proposed: the placement after FSR 2 and the chain's shape),
+> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> (a floor and a rich form, a cost per profile),
+> [ADR-0086](../adrs/0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md)
+> (FSR 2 is the only upscaler),
+> [ADR-0076](../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)
+> (the stillness rules), ADR-0055 (a mechanism lands as render settings with profile rows),
+> ADR-0061 (a menu entry, not a key)
+> **Source:** the backlog's "Bloom from HDR emission" (strengthened 2026-11-29 by iolite's
+> "in action" video; the owner asked to take it, paired with the castle's self-lit glass);
+> the owner's "stable image first" (2026-11-03).
+> **Starts after:** Plan 0112 closes and merges (first on the look track; this plan is the
+> next, ahead of Plan 0035's brief 5a). It shares `settings.rs`, the profile picks and the
+> mode row with 0112, so it does not start beside it. It needs nothing from Plan 0120 (the
+> castle): the castle's glass is one more thing to look at in the window if 0120 has merged.
+> **Interview skipped** (the owner asked for the plan). The guesses, in one line: the knee is
+> on exposed luminance at 1.0 with a soft width of 0.5 and a strength of 0.04 of the halo's
+> energy; the floor form is 3 levels, the rich form 5; Portable stays off until the RENOIR
+> reads it under 1.0 ms.
+
+## TL;DR
+
+`svet-render` gains a bloom pass: the part of each pixel's exposed luminance above a soft
+knee, blurred by a dual-filter chain (downsample by a 13-tap filter, upsample by a tent) over
+the upscaled image and added back before the tone map, so a lamp, an ore vein, a torch, a
+stained-glass window or the sun's disc glows past its own pixels. It sits after FSR 2's
+accumulation and before RCAS and the tone pass (ADR-0095), is stateless, and is a render
+setting with a level count: 0 off, 3 the floor form, 5 the rich form (ADR-0090), shown in the
+fly-through's mode row and set from the menu. The first thing seen: the cave's ore vein with a
+soft halo in the fly-through, and in a test a 16 x 16 patch of radiance 100 on black whose
+glow reaches 8 pixels out and is exactly zero past 32.
+
+## Context & problem
+
+- Emitters clip at their own pixels: the castle's torch (`emission 3.0 1.7 0.6`) and the
+  cave's ore (`emission 1.6 0.9 0.35`) read as flat white or orange tiles with a hard edge.
+  iolite's warm look (stills 2026-11-29) rests on the glow around the sun, lit windows and
+  lanterns; the Crystal Islands frames (`docs/reviews/2026-11-20-crystal-islands-look.md`,
+  trait 10) show faint bloom at most, so the owner's pick is for the iolite class.
+- The first consumer is a delve lit by lamps and ore in the dark: a glow that reads as light
+  spilling, not a tile, serves it directly.
+- The frame's order (`frame/encode.rs`, `FRAME_PASSES`) is composite (linear HDR before
+  exposure, `rgba32float` under FSR 2) → FSR 2 → our tone pass (exposure, tone map, display
+  encode; folded into RCAS when sharpening) → the exposure meter. The bloom's place in that
+  order is ADR-0095's decision.
+- Touches `docs/nfr.md` section 2 (the Floor's "upscale, tone map, post" 3.0 ms line, already
+  near its edge under FSR 2; the Rich lines Plan 0112 Phase 1 adds) and section 3 (frame
+  targets, the "everything else in VRAM" 1.5 GB line).
+
+## Decision
+
+The bloom is one chain over the image the tone arithmetic reads (the accumulate pass's
+output, or the composite's colour when FSR 2 is bypassed), at output resolution, between
+`fsr2 accumulate` and `fsr2 rcas` in `FRAME_PASSES`: a threshold pass computes
+`Y_e = exposure * luma(c)` and a soft knee `k(Y_e)` (zero below `threshold - knee`, the full
+`Y_e - threshold` above `threshold + knee`, a quadratic between), writing `c * k / Y_e` at half
+resolution; `L - 1` further downsamples by the 13-tap filter, the first with a
+luminance-weighted (Karis) average; `L` tent upsamples add the levels; the result times
+`strength / L` is added into the image in place. Four `RenderSettings` fields, all `Live`:
+`bloom_levels` (0 to 5), `bloom_threshold`, `bloom_knee`, `bloom_strength`. The level count is
+the form: 3 at Floor, Performance and High, 5 at Rich, 0 at Portable until read. The term has
+no history (ADR-0076: nothing to keep in the world, its input is FSR 2's accumulation of a
+world-space-lit image), and every switch of its settings is a `Live` step, as the other
+`Live` fields are. We rejected a pre-upscale bloom at internal resolution (cheaper, but FSR 2
+would reproject a glow as geometry; ADR-0095 A), a single wide separable blur (fifty times the
+reads for the rich reach; ADR-0095 B), and a glow folded into the tone pass (a ring, not a
+halo; ADR-0095 C).
+
+## Architecture diagram
+
+```mermaid
+flowchart LR
+    subgraph svet-render
+        C[composite: linear HDR, internal res] --> F[FSR 2 accumulate: output res, still HDR]
+        F --> T[threshold + soft knee, half res]
+        T --> D[13-tap downsample x L-1, Karis on the first]
+        D --> U[tent upsample x L, levels summed]
+        U -->|"+ strength / L, in place"| F
+        F --> R[RCAS + tone, or the tone pass]
+        C -->|meter tiles, unchanged| E[exposure pass]
+    end
+    R --> P[present]
+```
+
+## Implementation phases
+
+Each phase ships as its own commit. `dev` implements all phases in one session with no review
+between phases. The architect reviews once at the end, in a fresh session. Phases 2 and 3 are
+**exploration**: readings and data tests, no image tests, until the owner's window (Phase 4);
+Phase 5 writes the goldens against the picks.
+
+### Phase 1: The chain on a synthetic image (walking skeleton)
+- **Owner skill:** dev
+- **What:** `crates/svet-render/src/frame/bloom.rs` (the textures for 5 levels at the output
+  size, resized with the frame; the pipelines; the encode of the passes) and
+  `shaders/bloom.wgsl` (the threshold, the 13-tap downsample, the tent upsample, one source
+  with an entry point each); `FRAME_PASSES` gains `bloom threshold`, `bloom down` and
+  `bloom up` between `fsr2 accumulate` and `fsr2 rcas` (a `PassTimer` scope each, so Plan
+  0091's `gpu` lane reads them); the four `RenderSettings` fields with the `Live` class, their
+  `set_*` as field setters (Plan 0069 Phase 2's gate), `PROFILE_PICKS` rows (the Data shapes
+  table; `RICH_FIELDS` gains `bloom_levels`); with `bloom_levels == 0` no bloom pass is
+  dispatched.
+- **Files touched:** new `crates/svet-render/src/frame/bloom.rs`,
+  `crates/svet-render/src/shaders/bloom.wgsl`, `crates/svet-render/tests/gpu_bloom.rs`;
+  `crates/svet-render/src/frame/encode.rs` (the three names and the call; the file is at
+  1122 of 1200 lines, so the encode of the passes lives in `bloom.rs`),
+  `crates/svet-render/src/frame/mod.rs`, `crates/svet-render/src/frame/pipelines.rs`,
+  `crates/svet-render/src/frame/targets.rs` (bytes), `crates/svet-render/src/settings.rs`,
+  `crates/svet-render/src/settings/tests.rs`, `crates/svet-render/tests/gpu_settings.rs`.
+- **Done when** (all in `gpu_bloom`, lavapipe, a 256 x 144 frame with FSR 2 bypassed so the
+  chain reads the composite's colour; the input is written through the test support's HDR
+  seam, or a test-only `Frame::set_tone_input` if none exists, disclosed in the log):
+  1. `the_knee_is_soft_and_exact` (about 2 s): with `threshold 1.0`, `knee 0.5`, exposure 1
+     and `strength 1`, a uniform image at exposed luminance 0.4 gives a bloom term of exactly
+     0 everywhere; at 2.0 the term's luminance at the image's centre equals `1.0` (the part
+     above the threshold) within 1/256 after the chain's `1/L` scaling; at 0.75 it lies
+     strictly between 0 and `0.75 - 1.0 + 0.5 = 0.25` (the knee's band).
+  2. `the_halo_reaches_two_to_the_l_and_stops_at_two_to_the_l_plus_two` (about 3 s): a
+     16 x 16 patch of radiance 100 centred on black, Karis off; with `L = 3` the pixel 8 from
+     the patch's edge reads above 0 and every pixel farther than 32 reads exactly 0; with
+     `L = 5` the pixel 32 out reads above 0 and every pixel farther than 128 reads exactly 0
+     (the downsample reads 2 texels and the tent 1 texel of the level below, so the reach is
+     `2 * sum(2^i, i = 1..L) = 2^(L+2) - 4` plus the bilinear half texels, under `2^(L+2)`).
+  3. `the_chain_keeps_the_energy` (about 2 s): the same patch, Karis off, `strength 1`: the
+     sum of the term's luminance over the image equals the sum of the thresholded input's
+     luminance within 2 % (the 13-tap and tent weights each sum to 1; the patch sits more
+     than 128 pixels from every edge, so no tap is clamped).
+  4. `a_lone_pixel_cannot_flash` (about 2 s): one pixel at exposed luminance 10 000 on black;
+     with the Karis average on, the term's peak is under 1 % of its peak with the average off.
+  5. `off_is_byte_for_byte_off` (about 2 s): with `bloom_levels 0` the frame's bytes equal
+     the frame's bytes at the commit before this phase's shader exists (the test renders with
+     the pass list filtered, `Fsr2::dispatched`-style, and compares), and no `bloom` name is
+     dispatched.
+  6. `the_bloom_fields_are_settings` (`gpu_settings`, existing pattern, under 1 s): the four
+     fields carry the `Live` class, and `the_profiles_hold_the_owners_picks` holds with the
+     rows of the Data shapes table.
+
+### Phase 2: The fly-through: the mode row, the menu, the first stills (exploration)
+- **Owner skill:** dev
+- **What:** `--bloom off|3|5|N` and the Look page's entry (ADR-0061; `bloom: off | 3 | 5`
+  cycles), the mode row reads `bloom: off|3|5`, a changed-settings notice; the four fields in
+  the settings file (Plan 0073's page when it lands; until then the CLI flags
+  `--bloom-threshold`, `--bloom-knee`, `--bloom-strength`); stills by `--still-at` for the
+  readings log: the cave's ore vein (`--source cave`, the README's `dig` pose with the lamp
+  on), the showcase hall's lamps, the castle's torches (`--castle --castle-shot nave`), the
+  hills at noon with the sun in view (`--source outdoor --time 12:00`), each at `off`, `3`
+  and `5`.
+- **Files touched:** `apps/flythrough/src/cli/settings.rs` (the flag, the mode row and its
+  test), `apps/flythrough/src/cli/parse.rs`, `apps/flythrough/src/run/menu.rs` and
+  `menu_tests.rs`, `apps/flythrough/src/hud/modes.rs` (at its cap: the row's text comes from
+  `settings.rs`), `docs/flythrough.md`, `docs/plans/logs/0119.md`.
+- **Done when:**
+  1. The mode row test in `cli/settings.rs` reads `bloom: 3` by default and `bloom: 5` after
+     the menu entry cycles twice from `off`; `--bloom 7` is refused with the range in the
+     message (CPU, under 1 s).
+  2. `the_menu_entry_sets_the_field` (`run/menu_tests.rs`, CPU, under 1 s): the Look page's
+     entry calls `set_bloom_levels` and the notice text names the new value.
+  3. The twelve stills are in the lane's `live/` and named in the readings log with their
+     flags, each with the HUD's exposure line, and the readings log says which pixels clip in
+     each (the stills are readings, not tests).
+
+### Phase 3: The cost per profile and the stillness readings (exploration)
+- **Owner skill:** dev
+- **What:** the bloom passes' GPU time by `PassTimer` at `3` and `5` levels, headless 1920 x
+  1080 at Floor and Rich on the RTX 3080 Laptop and 1280 x 720 at Portable on the RADV RENOIR,
+  on the hills at noon, the cave and the castle, 600 frames, three runs each, quiet under the
+  perf lock with the power state logged; the frame's p50 and p99 beside them; the VRAM of the
+  chain's textures from `targets.rs`'s bytes; the stillness arm: the vein wall with the lamp
+  off at `3` and `5` levels, the luma flicker over `the_vein_wall_holds_still_with_the_lamp_off`'s
+  window; and a slow pan over the hills with the sun in view, the halo's per-frame luma
+  change at a fixed pixel ring around the disc (a reading of how the halo moves under
+  motion, since FSR 2's jitter is under it).
+- **Files touched:** `apps/flythrough/tests/gpu_emissive_stillness.rs` (the bloom arm of the
+  existing test, `#[ignore = "soak"]` as its siblings are if over 10 s), `docs/plans/logs/0119.md`,
+  `docs/nfr/02-frame-budget.md` (the readings).
+- **Done when:**
+  1. `the_vein_wall_holds_still_with_bloom` (`gpu_emissive_stillness`, about 12 s on lavapipe,
+     born `#[ignore = "soak"]`): the luma flicker of the bloomed frame at `3` and at `5`
+     levels over the same window is under the existing arm's absolute bar, 0.06 (the chain is
+     a positive low-pass of a still input, so it cannot add flicker; the test says so by
+     measuring the picture, not by comparing arms).
+  2. The readings table is in the log: per adapter and profile, the bloom passes' ms at 3 and
+     5, the frame's p50 and p99 with and without, the textures' bytes; against the Floor
+     "upscale, tone map, post" 3.0 ms line and the Rich line. The RENOIR's reading decides
+     Portable's row for Phase 5 (3 if the passes read under 1.0 ms at 720p, else 0).
+
+### Phase 4: The owner's window
+- **Owner skill:** human
+- **What:** on Linux, in a window, the owner flies the cave's ore vein with the lamp on and
+  off, the showcase hall, the castle's nave (and its stained glass if Plan 0120 has merged)
+  and the hills at noon and at dusk (`--time 18:30`), at Floor and at Rich, cycling the menu
+  entry, and judges: the glow's reach at 3 and 5, the knee (does a lit wall bloom, which it
+  should not), the strength, whether the glow pulses as the exposure adapts in the cave, and
+  whether the sun's halo is still under a slow pan. The orchestrator prepares the runs; no
+  camera is held.
+- **Done when:** the picks (levels per profile, threshold, knee, strength, or "drop it") are
+  in the readings log with the scene each came from.
+
+### Phase 5: The picks as defaults, the goldens, the cost per profile
+- **Owner skill:** dev
+- **What:** the picks as the fields' defaults and the profile rows; goldens
+  `bloom_floor_hall.png` and `bloom_rich_hall.png` (the showcase hall, lavapipe, following
+  Plan 0112 Phase 6's `colour_*_hall` pattern) and `bloom_vein_lamp.png` (the cave's ore
+  vein at the README `dig` pose with the lamp on, Floor); the cost per profile table in
+  `docs/nfr/02-frame-budget.md` and the Floor and Rich lines' readings in `docs/nfr.md`
+  section 2; the backlog's entry marked done.
+- **Files touched:** `crates/svet-render/src/settings.rs`, new
+  `apps/flythrough/tests/gpu_bloom_golden.rs` and its goldens under `tests/golden/`,
+  `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/flythrough.md`, `docs/backlog.md`.
+- **Done when:**
+  1. `bloom_floor_hall_golden`, `bloom_rich_hall_golden` and `bloom_vein_lamp_golden`
+     (`gpu_bloom_golden`, each about 8 to 12 s on lavapipe, born `#[ignore = "soak"]` like
+     `profile_hall_golden`): each image differs from its blessed golden in at most 0.1 % of
+     pixels by more than 2/255; the Rich hall differs from the Floor hall in more than 0.1 %
+     of pixels if the rich form was picked (the wider halo is visible), else one hall golden.
+  2. `the_glow_is_outside_the_emitter` (`gpu_bloom_golden`, about 8 s): in the vein still,
+     the mean luma of the ring 4 to 12 pixels outside the ore's own pixels (found by the
+     emitter mask of the composite at `bloom 0`) is higher with the picked levels than at
+     `bloom 0` by at least 4/255, and the ring 40 pixels out is unchanged at the floor form.
+  3. The cost per profile table names the form per profile and its reading per adapter.
+  4. If Plan 0090 has merged by this phase, its counter runs on the bloom-on tree in the
+     close's gate: rule 1's count on its scenes may not rise (the pop counter's ratchet).
+
+## Data shapes
+
+```rust
+// illustrative: the fields in RenderSettings (all `Live`)
+pub bloom_levels: u32,    // 0 off; 1..=5 the chain's depth; the form
+pub bloom_threshold: f32, // exposed luminance where the knee is centred, 1.0
+pub bloom_knee: f32,      // half width of the soft knee, 0.5
+pub bloom_strength: f32,  // the halo's share of the thresholded energy, 0.04
+```
+
+| field | Floor | Portable | Performance | High | Rich |
+|---|---|---|---|---|---|
+| `bloom_levels` | 3 | 0 (3 if the Phase 3 RENOIR reading is under 1.0 ms) | 3 | 3 | 5 |
+| the other three | the defaults in every profile | | | | |
+
+WGSL: the threshold, downsample and upsample entry points share one source; the levels are
+`rgba16float` storage textures, level `i` at `ceil(output / 2^i)`, allocated for 5 at the
+frame's size and resized with it; level 1 at 1920 x 1080 is 960 x 540 x 8 B = 4.15 MB, the
+five together 5.5 MB (one chain; the upsample writes level `i-1` in place), under 10 MB at
+2560 x 1440. The last upsample adds into the tone input in place (`read_write`).
+
+## Budgets
+
+| `nfr.md` figure | profile | form | projection (a guess) | how the close measures it |
+|---|---|---|---|---|
+| Section 2, Floor "upscale, tone map, post" 3.0 ms (FSR 2 reads 2.1 to 2.4 ms of it on the RTX today) | Floor | 3 levels | +0.2 to 0.4 ms RTX at 1080p; the line may go over by that, which the table says | Phase 3, `PassTimer`, RTX, quiet |
+| Section 2, Portable 33.3 ms (FSR 2 reads 15.7 to 16.1 ms on the RENOIR today) | Portable | 0, or 3 | +0.5 to 1.0 ms RENOIR at 720p if on | Phase 3, RENOIR, Portable |
+| Section 2, the Rich line Plan 0112 Phase 1 adds | Rich | 5 levels | +0.3 to 0.5 ms RTX | Phase 3, RTX, Rich |
+| Section 3, "everything else in VRAM" 1.5 GB | all | | 5.5 MB at 1080p, under 10 MB at 1440p | Phase 3, `targets.rs` bytes |
+| Section 7, the gate's 19 min | | | +6 CPU-and-lavapipe tests of 2 to 3 s; the goldens and the stillness arm are soak | the gate at the tip, `test-times.mjs` |
+
+No world, streaming or CPU cost: the chain is GPU-only and stateless.
+
+## Risks & open questions
+
+- **The exposure pulses the glow.** The knee is on exposed luminance, so as the eye adapts the
+  same lamp's halo grows or shrinks at the exposure's rate (capped by ADR-0076 rule 5 at
+  3.75 EV/s). The Phase 2 cave stills and the window judge it; the fallback is a knee on
+  absolute radiance scaled by the scene's anchor, a setting.
+- **The RTX Floor line is already at its edge** (2.93 to 2.96 ms under FSR 2 since Plan 0055).
+  The table above says the line may go over by the chain's cost; the close records it as a
+  reading and the owner decides whether the line moves (ADR-0090 kept the floor's budget).
+- **Fireflies through the knee.** A one-voxel emitter far away is one bright pixel; the Karis
+  average on the first level bounds it (Phase 1 bar 4), and FSR 2's accumulation already
+  averages the jittered samples under it.
+- **`encode.rs` at its cap** (1122 of 1200): the bloom's encode is in `bloom.rs`; if the three
+  names and the call cross the cap, the FSR section of `encode.rs` splits to a sibling first,
+  disclosed in the log.
+- **No translucent emitters today**: the castle's glass is translucent and not emissive; a
+  self-lit pane is Plan 0120's, and this plan blooms whatever radiance reaches the tone input.
+
+## What this plan does NOT do
+
+- No depth of field and no motion blur (the backlog's photo-mode entry, after this plan).
+- No lens dirt, streaks, anamorphic shapes or a per-material bloom weight.
+- No hue-keeping tone map (the backlog's "Overlapping coloured lights go white"); the chain
+  adds radiance before the same tone map.
+- No change to the exposure meter or to FSR 2's inputs; no bloom at internal resolution.
+- No change to the world or to any emitter's radiance; the castle's stained glass is Plan
+  0120's.
+- No Windows run (owner, 2026-11-15).
+
+## Implementation log
+
+> Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
+> above are the contract. This section records what happened.** Observations, never conclusions:
+> no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
+> Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
+> resume notes go to the plan's readings log, [`docs/plans/logs/0119.md`](logs/0119.md).
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: the chain on a synthetic image | dev | not started | |
+| 2: the fly-through: mode row, menu, stills | dev | not started | |
+| 3: the cost per profile and the stillness readings | dev | not started | |
+| 4: the owner's window | human | not started | |
+| 5: the picks, the goldens, the cost table | dev | not started | |
+
+### Notes
+
+_(Deviations from the plan, with the commit, stated without justification. Done-whens not
+satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
+each. Empty is fine.)_
+
+### Close triggers
+
+_(Facts for the architect. No recommendations, and no suggested version bump.)_
+
+- **What shipped:** feature / fix-only / docs-chore-only
+- **Public API changed:** types, traits, functions, shader interfaces, config (list them, or none)
+- **Budget readings:** each `nfr.md` figure touched, with its measured value, machine and commit
+- **Gate at the tip:** the commands run (build, nextest, doctests, clippy, fmt, deny), exit codes, test counts
+- **Outstanding `human` phases:** which, or none
+
+## Followups
+
+- Depth of field and motion blur as a photo mode (the backlog, owner 2026-11-29).
+- A per-material bloom weight, if the window asks for a glow a material's radiance does not earn.
