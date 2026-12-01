@@ -566,6 +566,15 @@ reading or the owner's flight asks.
 
 ## Performance and the frame
 
+### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
+
+Plan 0091 Phase 13's sampled Tracy capture (the level, 60 frames, `--profiler-tracy-sampling`)
+held 761 threads named `bake list <n>`: the live queue's scoped listing in `svet-render` starts
+one thread per batch and joins it, so the frame pays a spawn and a join each time. A pool, or
+one standing lister, would keep the parallel listing without the spawns. The readings are in
+`docs/plans/logs/0091.md`, Phase 13. Pick up with Plan 0117 (the CPU cuts), which owns the
+queue step's main-thread cost.
+
 ### The landing fade rewrites every fading block each step for 16 frames (2026-11-28)
 
 Read at Plan 0111 Phase 6e: `advance_fades` (`crates/svet-render/src/bake/queue/digs.rs`) calls
@@ -1094,6 +1103,25 @@ ships the library.
 
 ## Tooling, tests and process
 
+### Builds write less: one gpu test binary, smaller debug info (owner, 2026-12-01)
+
+Two close reviews and three lanes left the desktop disk-bound (IO full-stall 73 %): each
+`tests/gpu_*.rs` links the whole engine, about 40 links per gate per worktree. (a) Fold the gpu
+tests into one or two binaries: an order of magnitude fewer writes and a smaller `target/`, but
+`check-test-tiers`, `test-changed.mjs --binaries`, the gpu map and every plan's binary names move
+to test-name filters. (b) `debug = "line-tables-only"` for test builds: one line, but
+`-Csplit-debuginfo=unpacked` (2026-12-01) already keeps debug info out of the links, so read
+`target/` size and link time before and after. Pick up: (b) as a quick reading when lanes are
+idle; (a) only if `target/` stays a problem after the prune and the bfq + IOWeight fix.
+
+### One cap for all lanes: a systemd slice (owner, 2026-12-01)
+
+Each lane caps itself (4 jobs, 6 GiB); nothing caps the sum (about 20 rustc and linkers on
+2026-12-01). Put every lane scope in `--slice=svet-lanes.slice` with one CPU weight, one memory
+cap and one IOWeight. Gains one knob and no cross-lane OOM; costs lanes slowing each other, a
+shared OOM when the slice hits its cap, and noisier timing readings. Needs the io delegation from
+the bfq fix. Pick up only if the lag returns with bfq + IOWeight=10 in place.
+
 ### The gate tier's tests over the 10 s line, and its wall time
 
 The gate's readings live in `docs/nfr.md` section 7 and `docs/nfr/07-startup-and-build.md`
@@ -1298,16 +1326,21 @@ colour), drawn by one pass after the composite and depth-tested against the hit 
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
 debug view, after Plan 0118.
 
-### Allocation counting per frame in the apps
-
-Taken by [Plan 0091](plans/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
-Phase 6: a counting `#[global_allocator]` wrapper under its feature, the count on the HUD and in
-`run.json`.
-
 ## Close-review leftovers, by plan
 
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
+
+### Plan 0091's leftovers (close review, 2026-12-01)
+
+Its Phase 13 readings were all taken loaded (1-minute load 6.8 to 31.4; the figures are in
+`docs/nfr/02-frame-budget.md`, "The frame profiler's overhead"). Owed in a quiet slot, RTX,
+release, headless, three rounds: the `profiler` build's frame CPU p50 against the feature-off
+build on the level and the `--glide 300` cave (the cave's 4522 scopes a frame are fifteen times
+the line's premise); the `profiler` and `profiler-tracy` builds' added compile time; and the cave
+dump's write time (7.5 s for 240 frames against 7.5 ms on the level: profile `Dump::write`'s
+fold, engine view and aggregate before an agent or the window's `profiler dump` entry leans on
+it). The queue step's 1.0 ms line stays provisional until Plan 0117 has cut the step.
 
 ### Plan 0111's leftovers (close review, 2026-11-28)
 
@@ -1649,6 +1682,102 @@ billboard, tint, alpha cutoff, one sprite array. Uses: markers, decals, cheap de
 "Hundreds or thousands of entities" names; Plan 0116's Phase 6b trials cards for far trees. **What
 it takes:** sprites traced or merged into `svet-render`'s hit buffer, which touches its layout.
 Size M. **Pick up when** far entities or decals are asked for.
+
+### From Archreon's devlog (owner, 2026-12-01): what makes it pretty, and what we can take
+
+Source: the devlog video "Building a ray-traced voxel engine from scratch" (Archreon Labs,
+2026-10-14) and archreon.com/journal (eight entries, August to November 2026). It is a one-person
+C#/Vulkan engine: 5 cm voxels, one byte each, sparse 8^3 bricks, hardware ray tracing with one
+path-traced sample per pixel and one bounce, an SVGF-family denoiser, nothing baked. The owner:
+"I wish our engine would look that pretty". **Not taken from it:** per-frame path tracing and its
+denoiser (our floor card has no hardware RT, wgpu exposes no intersection shaders, and we chose
+a stable image over live bounce, ADR-0043 and ADR-0046); its first far field, rings of 10 and 20 cm
+voxels (it dropped them after edits went wrong at a distance; our clip levels are its current
+design). Each idea below is a separate entry.
+
+### Colour from a picture, one colour per voxel by world position (Archreon, 2026-12-01)
+
+Archreon bakes a photo texture to one colour per voxel, read at the voxel's world position, so
+neighbouring cubes join without a seam: bark, stone floors and soil read as material, not paint.
+That is not the image-on-faces the owner refused on 2026-11-27 (no sub-voxel picture, no per-cube
+outline, nothing to sparkle under FSR 2). It is a fourth colour layer after Plan 0112's three: a
+material row names a small tileable image, and the voxel's colour is its pixel at (x, z) or by
+its face axis. Its props share one palette of at most 112 colours, k-means in Oklab, about one
+just-noticeable difference of error. **Pick up** after Plan 0112 closes, as a Rich-form trial on
+the castle's stone and the hills' bark.
+
+### Detail carved into geometry: stone joints, displaced rock (Archreon, 2026-12-01)
+
+Archreon carves stone joints up to 3 voxels deep into its walls, and displaces rock and earth
+surfaces by up to most of a metre from a texture; the journal finds the carved joint cheaper to
+draw than one faked in the shader. For us it is generation-time work: a joint pattern as a stamp
+rule in the decoration pass (ADR-0097) or in the castle's prefabs, and a displacement term in the
+hills and canyon sources. **Pick up** with Plan 0114's ruins or the next castle pass; it pays
+only once the decoration pass's cost is fixed (the entry "The decoration pass's own cost",
+on `plan-0114` until it merges; the owner picked that fix first on 2026-12-01).
+
+### The atmosphere and the palette do most of the work (Archreon, 2026-12-01)
+
+Most of the video's beauty is not voxel detail: aerial haze and backlight at golden hour, the sun
+drawn 4x its real angular size (softer shadows with distance), haze a quarter as thick as
+physical, a bold autumn palette with three shades per tree crown, five flower colours, water with
+Beer-Lambert absorption (red absorbed fastest: clear rims, teal centres), and one look file per
+scene (sun, haze, fill, leaf transmission, grade). **What it takes:** an owner window on the
+hills with the sky, haze and grade knobs we have, plus per-crown shade variation in the tree
+generator; a look file per scene is close to our render profiles (ADR-0055). **Pick up** at the
+next look plan after 0112, as the first window.
+
+### Building by hand: a belt of materials, a ghost preview, brushes, undo (Archreon, 2026-12-01)
+
+The owner liked the video's interface: a belt of material slots on screen, dig and place with the
+picked material, a ghost preview of the brush before the click, brushes (sphere, cube, cylinder,
+slab; line, wall, floor, smooth, flatten), and undo per player. Our fly-through digs with one
+tool and places entities from a list. **What it takes:** a fly-through feature (no gameplay in
+`crates/`): a belt bound to material ids, place as a fill op, the brush as an op preview drawn by
+`svet-render`, undo from the op log (ADR-0007 already records every op). It pairs with "Edit
+algebra, layered brushes" in "World". Size M. **Pick up** as a testbed plan after the restart.
+
+### Sculptures: props voxelised from meshes (Archreon, 2026-12-01)
+
+The video's courtyard holds statues and props imported from meshes: an exterior flood fill (with a
+lid under the model) or a winding-number test for closed meshes, colours snapped to the shared
+Oklab palette. Ours import `.vox` only (`svet-assets`). **What it takes:** a mesh importer (glTF
+or OBJ) to a prefab at a chosen detail, offline, deterministic; a dependency, so an ADR. Pairs
+with the castle and ruins scenes. **Pick up** when a scene asks for props we cannot draw in `.vox`.
+
+### Flames made of real voxels (Archreon, 2026-12-01)
+
+The owner liked fire built of voxels: Archreon runs a 30 Hz heat-spread simulation like its water
+(heat goes up and downwind, scaled by flammability and wetness; grass fire creeps about 16 cm/s),
+its flames are lit voxels, and only the brightest are kept as real lights. The roadmap has fire as
+a separate coarse volume; the Noita-style dynamics entry ("World") holds the cellular step. **The
+scale question:** at our 10 cm a flame voxel is twice Archreon's; the finer path is entity parts at
+`detail` 2 or 4 (5 or 2.5 cm, `docs/entities.md`), short-lived flame parts on the emitter, lit by
+the fired-light list. **Pick up** with the cellular dynamics plan, or a fire look trial before it.
+
+### Finer than 10 cm where it shows: grass, flowers, flames (owner, 2026-12-01)
+
+The owner's worry: Archreon's grass blades are one 5 cm voxel wide and its flowers 1 to 2 voxels;
+at our 10 cm a one-voxel blade is twice as wide and a flower is a single cube. Paths we have, none
+taken: the render-side grass layer (Plan 0081, parked: sub-voxel blades drawn at the hit; its cut
+edges were the fault), entity parts at `detail` 2 or 4 (finer, but capped by
+`svet_render::MAX_ENTITIES` a frame), and Plan 0115's sprinkle of single-voxel flowers. A finer
+world grid only for vegetation (a sub-voxel brick kind) is the big option: an ADR on storage and
+the mirror. At Archreon's scale 1 km^2 costs about 28 GB on the GPU; ours is 8x fewer voxels.
+**Pick up** at the tall-grass plan (Plan 0081's successor) and decide there by an owner window.
+
+### Methods worth copying: stutter, timing, determinism, wind (Archreon, 2026-12-01)
+
+- **Stutter:** its visible-brick lists were rebuilt every 2 m of flight (over 500,000 bricks,
+  125 to 200 ms); patching only the columns crossing a border, under a 1.5 ms budget a frame, cut
+  the slowest 1 % of frames from 155 to 19 ms. Read against "The loading frames stutter".
+- **Timing:** time the work as well as the frame (an edit read 2 ms alone and 6 ms in the engine,
+  from machine load); paired, interleaved A/B builds compared by median; when the noise exceeds
+  the effect, say "I don't know yet" and run more rounds. For the lanes' loaded readings.
+- **Determinism:** a region's hash matches built alone, beside neighbours, in any order or thread
+  count; trees seeded per world cell and stamped per region (our `order_check`'s property).
+- **Wind:** leaf blocks move as rigid pieces every frame with a box refit (about 0.05 ms), with
+  motion vectors for the history; trees and grass share one wind wave. For Plan 0081's successor.
 
 ## Later apps
 

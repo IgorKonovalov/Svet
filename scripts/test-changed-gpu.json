@@ -1,3 +1,4 @@
 {
-  "crates/svet-render/src/shaders/": ["gpu_shader_portability"]
+  "crates/svet-render/src/shaders/": ["gpu_shader_portability"],
+  "crates/svet-render/src/shaders/hud.wgsl": ["gpu_hud", "gpu_hud_golden"]
 }

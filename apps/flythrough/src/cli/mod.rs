@@ -562,28 +562,8 @@ pub struct LookArgs {
     pub(crate) dither: bool,
     /// `--upscaler off|fsr2`, when given.
     pub(crate) upscaler: Option<hud::UpscalerMode>,
-    /// `--colour-speckle off|on|A`: the colour's layer 1 on the scene's preset rows
-    /// (`crate::colour_preset`); the profile's.
-    pub(crate) colour_speckle: bool,
-    /// `--colour-speckle A`: the speckle's amplitude on every preset row; none for each row's
-    /// own pick.
-    pub(crate) colour_speckle_amount: Option<f32>,
-    /// `--colour-drift on|off`: the colour's layer 2 on the preset rows; the profile's.
-    pub(crate) colour_drift: bool,
-    /// `--colour-drift-cell M`: the drift's cell in metres, 16 to 64.
-    pub(crate) colour_drift_cell: f32,
-    /// `--colour-drift-octave on|off`: the drift's second octave; the profile's.
-    pub(crate) colour_drift_octave: bool,
-    /// `--colour-drift-amount A`: the drift's brightness amount on every preset row.
-    pub(crate) colour_drift_amount: f32,
-    /// `--colour-ramp on|off`: layer 2's arm, the AO ramp, on the preset rows.
-    pub(crate) colour_ramp: bool,
-    /// `--colour-grain on|off`: layer 3, the grain, on the preset rows; off in every profile.
-    pub(crate) colour_grain: bool,
-    /// `--colour-grain-px LO,HI`: the grain's fade band in output pixels a voxel.
-    pub(crate) colour_grain_px: [f32; 2],
-    /// `--colour-grain-cells C`: the grain's cells a voxel, 4 to 8.
-    pub(crate) colour_grain_cells: u32,
+    /// The voxels' colour flags (`colour::ColourArgs`).
+    pub(crate) colour: colour::ColourArgs,
 }
 
 /// The light store's and the live queue's flags.
@@ -828,6 +808,16 @@ pub struct Args {
     pub(crate) census: bool,
     /// `--save`: where the session's log file is written on exit.
     pub(crate) save: Option<std::path::PathBuf>,
+    /// `--profiler-dump`: where the frame profiler's dump is written at exit.
+    pub(crate) profiler_dump: Option<std::path::PathBuf>,
+    /// `--profiler-dump-wgpu`: the dump's trace keeps wgpu's own scopes.
+    pub(crate) profiler_dump_wgpu: bool,
+    /// `--profiler-dump-all`: the dump's trace writes every call, no run folded.
+    pub(crate) profiler_dump_all: bool,
+    /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
+    pub(crate) profiler_freeze_at: Option<u32>,
+    /// `--profiler-tracy-sampling`: Tracy's sampling and system tracing on.
+    pub profiler_tracy_sampling: bool,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
     pub(crate) replay: Option<std::path::PathBuf>,
     /// `--logic`: the server's logic, native or the hosted component.
@@ -926,6 +916,20 @@ pub(crate) fn walk_allowed(streaming: bool) -> Result<(), &'static str> {
 }
 
 impl Args {
+    /// `--profiler-dump`'s directory (`flythrough::profiler`).
+    pub fn profiler_dump(&self) -> Option<&std::path::Path> {
+        self.profiler_dump.as_deref()
+    }
+
+    /// What the dump's trace keeps: wgpu's own scopes (`--profiler-dump-wgpu`), every call
+    /// unfolded (`--profiler-dump-all`).
+    pub fn profiler_export(&self) -> crate::profiler::Export {
+        crate::profiler::Export {
+            wgpu: self.profiler_dump_wgpu,
+            all: self.profiler_dump_all,
+        }
+    }
+
     /// Whether the run reads a gamepad: `--pad on` in a window, without the autopilot.
     pub(crate) fn wants_pad(&self) -> bool {
         self.pad && !self.headless && !self.autopilot
@@ -1044,10 +1048,7 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
-        m.colour = self.colour_layers();
-        m.colour_rows = self.colour_rows();
-        m.speckle = self.look.colour_speckle_amount;
-        m.drift_amount = self.look.colour_drift_amount;
+        self.colour_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.light_cap = self.light_cap;
         m.profile = self.profile_row(&self.render_settings(), &[]);

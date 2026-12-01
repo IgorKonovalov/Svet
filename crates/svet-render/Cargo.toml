@@ -19,6 +19,8 @@ test-support = ["dep:pollster"]
 bytemuck.workspace = true
 glam.workspace = true
 pollster = { workspace = true, optional = true }
+# Frame profiler scopes (ADR-0077): no-ops unless the application turns a collector on.
+profiling.workspace = true
 svet-entity.workspace = true
 svet-world.workspace = true
 wgpu.workspace = true

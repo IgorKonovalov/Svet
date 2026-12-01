@@ -72,6 +72,8 @@ pub enum Needs {
     Sky,
     /// The outdoor hills (`--source outdoor`): their trees.
     Outdoor,
+    /// A build with the frame profiler's feature (`crate::profiler::freeze`).
+    Profiler,
 }
 
 impl Needs {
@@ -91,6 +93,7 @@ impl Needs {
                 m.source.is_some_and(|s| s.starts_with("outdoor")),
                 "needs --source outdoor",
             ),
+            Self::Profiler => return crate::profiler::freeze::needs(crate::profiler::BUILT),
         };
         if ok { Ok(()) } else { Err(why) }
     }
@@ -251,6 +254,13 @@ pub enum Act {
     /// FSR 2's next jitter phase count (its own, 8, 32), applied from the next frame
     /// (`Run::cycle_jitter_phases`).
     JitterPhases,
+    /// The frame profiler's ring frozen or running again (`crate::profiler::freeze`).
+    ProfilerFreeze,
+    /// The frame profiler's ring written to a directory at once.
+    ProfilerDump,
+    /// The stats overlay's profiler page shown or the stats' rows again
+    /// (`crate::hud::profiler_page`).
+    ProfilerPage,
 }
 
 impl Act {
@@ -595,6 +605,9 @@ pub static ACTIONS: &[Action] = &[
         [],
         Some(Needs::Coarse)
     ),
+    crate::profiler::freeze::FREEZE,
+    crate::profiler::freeze::DUMP,
+    crate::profiler::freeze::PAGE,
 ];
 
 /// A trim's range in words, `-24..+12 dB`.

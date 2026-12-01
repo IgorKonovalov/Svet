@@ -250,11 +250,10 @@ fn the_overlay_is_chosen_by_tester_menu_and_stats() {
 /// The keys the menu-only entries had before the minimal key set (ADR-0061's table, the Menu
 /// rows; the profile's `PageDown`, the source's `Home`, the hour's `PageUp`, the day cycle's
 /// `End` and the trees' `CapsLock`): text here, bound to nothing now (`Delete` is bound again,
-/// to the remove key of the entities; `2`, `3`, `5`, `7`, `8` and `R` to the belt's
+/// to the remove key of the entities; `F3` to the profiler's freeze; `2`, `3`, `5`, `7`, `8` and `R` to the belt's
 /// placement mode and turn; `F` to the structures' snap; `E` places only in the mode).
 // keys:typed-begin
-const FORMER_KEYS: [KeyCode; 37] = [
-    KeyCode::F3,
+const FORMER_KEYS: [KeyCode; 36] = [
     KeyCode::PageDown,
     KeyCode::Home,
     KeyCode::PageUp,

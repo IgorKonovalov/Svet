@@ -539,70 +539,76 @@ impl Frame {
         view: &crate::bake::QueueView,
         t0: crate::bake::StepStart,
     ) -> Option<Result<crate::bake::QueueStats, crate::bake::BakeError>> {
-        let settings = match (&self.baked.queue, &self.baked.thread) {
-            (Some(q), _) => q.settings.clone(),
-            (None, Some(link)) => link.settings.clone(),
-            (None, None) => return None,
-        };
-        let w = gpu.window();
-        let f = gpu.focus().0;
-        let size = w.size();
-        let far: i64 = (0..3)
-            .map(|k| {
-                let lo = i64::from(w.min.0[k] - f[k]).abs();
-                let hi = i64::from(w.min.0[k] + size[k] - 1 - f[k]).abs();
-                lo.max(hi).pow(2)
-            })
-            .sum();
-        gpu.hold_lights(
-            view.hold
-                .unwrap_or((far as f64).sqrt().ceil() as i32 + gpu.light_radius() + 1),
-        );
-        let params = self.bake_params(gpu, &settings);
-        // The bind group is a `wgpu` call: the render thread's share of the step's setup.
-        let world_bind = crate::bake::wgpu_call(|| self.queue_world_bind(device, gpu));
-        if self.baked.pipeline.is_none() {
-            self.baked.pipeline = Some(crate::bake::BakePipeline::new(
-                device,
-                &self.pipes.world_layout,
-            ));
-        }
-        // The frame's message to the bake half, one owned value: the view, the mirror's changes
-        // and its state for them, the sky and key, the settings, and the mailbox's arrivals.
-        let (changed, light_changed) = (gpu.take_changes(), gpu.take_light_changes());
-        let notes = crate::bake::notes(&*gpu, changed, light_changed, self.baked.shadow_seen);
-        self.baked.shadow_seen = notes.window;
-        let lighting = &self.state.lighting;
-        let settings = crate::bake::StepSettings {
-            column_wait: lighting.column_wait,
-            key_step: lighting.key_step,
-            landing_fade: lighting.landing_fade,
-            dig_store_hold: lighting.dig_hold == crate::DigHold::On,
-            dig_estimate: lighting.dig_estimate,
-            // The frame's number for a first block's landing word (a pre-roll's step, which
-            // draws a fixed sample count, writes 0).
-            landed_word: lighting.source_fade.then(|| {
-                if view.samples.is_some() {
-                    0
-                } else {
-                    self.state.frame.wrapping_add(1)
-                }
-            }),
-            far_normal: self.state.look.far_normal,
-        };
-        let (sky, key) = (self.bake_sky(), self.bake_key());
-        self.baked.messages += 1;
-        let frame = self.baked.messages;
-        let mut msg = crate::bake::FrameMessage {
-            frame,
-            start: t0,
-            view: view.clone(),
-            notes,
-            sky,
-            key,
-            settings,
-            arrivals: self.baked.inbox.take(frame),
-            landed: self.baked.lists.report(frame),
+        // The step's setup stage on this thread (the light hold, the parameters, the bind
+        // group, the message), in a profiler scope named for its `STEP_STAGES` stage.
+        let (params, world_bind, frame, mut msg) = {
+            profiling::scope!("light queue: setup");
+            let settings = match (&self.baked.queue, &self.baked.thread) {
+                (Some(q), _) => q.settings.clone(),
+                (None, Some(link)) => link.settings.clone(),
+                (None, None) => return None,
+            };
+            let w = gpu.window();
+            let f = gpu.focus().0;
+            let size = w.size();
+            let far: i64 = (0..3)
+                .map(|k| {
+                    let lo = i64::from(w.min.0[k] - f[k]).abs();
+                    let hi = i64::from(w.min.0[k] + size[k] - 1 - f[k]).abs();
+                    lo.max(hi).pow(2)
+                })
+                .sum();
+            gpu.hold_lights(
+                view.hold
+                    .unwrap_or((far as f64).sqrt().ceil() as i32 + gpu.light_radius() + 1),
+            );
+            let params = self.bake_params(gpu, &settings);
+            // The bind group is a `wgpu` call: the render thread's share of the step's setup.
+            let world_bind = crate::bake::wgpu_call(|| self.queue_world_bind(device, gpu));
+            if self.baked.pipeline.is_none() {
+                self.baked.pipeline = Some(crate::bake::BakePipeline::new(
+                    device,
+                    &self.pipes.world_layout,
+                ));
+            }
+            // The frame's message to the bake half, one owned value: the view, the mirror's changes
+            // and its state for them, the sky and key, the settings, and the mailbox's arrivals.
+            let (changed, light_changed) = (gpu.take_changes(), gpu.take_light_changes());
+            let notes = crate::bake::notes(&*gpu, changed, light_changed, self.baked.shadow_seen);
+            self.baked.shadow_seen = notes.window;
+            let lighting = &self.state.lighting;
+            let settings = crate::bake::StepSettings {
+                column_wait: lighting.column_wait,
+                key_step: lighting.key_step,
+                landing_fade: lighting.landing_fade,
+                dig_store_hold: lighting.dig_hold == crate::DigHold::On,
+                dig_estimate: lighting.dig_estimate,
+                // The frame's number for a first block's landing word (a pre-roll's step, which
+                // draws a fixed sample count, writes 0).
+                landed_word: lighting.source_fade.then(|| {
+                    if view.samples.is_some() {
+                        0
+                    } else {
+                        self.state.frame.wrapping_add(1)
+                    }
+                }),
+                far_normal: self.state.look.far_normal,
+            };
+            let (sky, key) = (self.bake_sky(), self.bake_key());
+            self.baked.messages += 1;
+            let frame = self.baked.messages;
+            let msg = crate::bake::FrameMessage {
+                frame,
+                start: t0,
+                view: view.clone(),
+                notes,
+                sky,
+                key,
+                settings,
+                arrivals: self.baked.inbox.take(frame),
+                landed: self.baked.lists.report(frame),
+            };
+            (params, world_bind, frame, msg)
         };
         // A sliced step with the setting on runs on the bake thread, once a stopped one's
         // leftovers have gone through a lockstep step.

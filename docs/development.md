@@ -54,6 +54,15 @@ scripts/build-guests.sh
 cargo run --release -p flythrough --features wasm -- --level --logic wasm
 ```
 
+[`scripts/setup-dev.sh`](../scripts/setup-dev.sh) installs the developer tools in one step, each
+at an exact version: the pinned Rust toolchain and the WebAssembly target through `rustup`, the
+cargo tools the checks and the tester archives use (`cargo install --locked` at a pinned
+version, skipped when already there), and Tracy through `scripts/install-tracy.sh`. The script
+is the source of the pins. `--dry-run` prints every pin, with each download's URL and sha256,
+and installs nothing; `--no-tracy` leaves Tracy out. It installs no system packages: on Linux
+the libraries above come from the distribution, and Windows (under Git Bash) needs only the
+MSVC build tools `rustup` asks for.
+
 ### The fly-through
 
 With no flags it streams an unbounded seeded cave around the camera. Digs, fills and the bench
@@ -81,6 +90,19 @@ Each crate's examples are under its `examples/` and its benches under `benches/`
 figures of [`docs/nfr.md`](nfr.md) section 3 come from `cargo run --release -p flythrough
 --example world_budget -- --chunks 20,20,8 --census`; the example's usage line names its other
 modes (`--stream`, `--source`, `--veins`, `--surface`).
+
+### Profiling
+
+The fly-through's frame profiler (ADR-0077, ADR-0099) has two builds; without either the
+engine's scopes compile to nothing. [`docs/profiling.md`](profiling.md) is the guide: Tracy's
+setup, what its tracks are, and how to find a slow frame.
+
+- **`--features profiler-tracy`: Tracy, the deep view.** The scopes, both GPU lanes, a
+  `frame ms` plot and a message per settings change stream to Tracy's viewer on localhost.
+- **`--features profiler`: puffin, for agents and the overlay.** `--profiler-dump DIR` writes
+  the last 240 frames as a Chrome trace and a text tree, which `node scripts/profile-top.mjs
+  DIR` ranks, and `run.json` gains `scopes_top`; the menu's `profiler page` shows the frame
+  graph in the window. The flags are in [the fly-through's guide](flythrough.md).
 
 ## Checks
 

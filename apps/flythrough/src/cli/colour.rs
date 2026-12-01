@@ -7,32 +7,38 @@ use super::Args;
 use super::flags::Parsing;
 use super::table::Flag;
 
+/// The voxels' colour flags on the scene's preset rows (`crate::colour_preset`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ColourArgs {
+    /// The layers, the profile's: `--colour-speckle off|on|A`, `--colour-drift on|off`,
+    /// `--colour-drift-cell M` (16 to 64), `--colour-drift-octave on|off`, `--colour-ramp
+    /// on|off`, `--colour-grain on|off` (off in every profile), `--colour-grain-px LO,HI`,
+    /// `--colour-grain-cells C`.
+    pub(crate) layers: svet_render::ColourLayers,
+    /// `--colour-speckle A`: the speckle's amplitude on every preset row; none for each row's
+    /// own pick.
+    pub(crate) speckle_amount: Option<f32>,
+    /// `--colour-drift-amount A`: the drift's brightness amount on every preset row.
+    pub(crate) drift_amount: f32,
+}
+
 impl Args {
+    /// The HUD's colour modes at the start: the layers, the scene's rows and the amounts.
+    pub(crate) fn colour_modes(&self, m: &mut crate::hud::Modes) {
+        m.colour = self.colour_layers();
+        m.colour_rows = self.colour_rows();
+        m.speckle = self.look.colour.speckle_amount;
+        m.drift_amount = self.look.colour.drift_amount;
+    }
+
     /// The colour layers the flags turn on (`RenderSettings::colour`).
     pub(crate) fn colour_layers(&self) -> svet_render::ColourLayers {
-        svet_render::ColourLayers {
-            speckle: self.look.colour_speckle,
-            drift: self.look.colour_drift,
-            drift_cell_m: self.look.colour_drift_cell,
-            drift_octave: self.look.colour_drift_octave,
-            ao_ramp: self.look.colour_ramp,
-            grain: self.look.colour_grain,
-            grain_px: self.look.colour_grain_px,
-            grain_cells: self.look.colour_grain_cells,
-        }
+        self.look.colour.layers
     }
 
     /// Sets the colour layers' flags to `c`'s (a profile's seed; the profile cycle's step).
     pub(crate) fn set_colour_layers(&mut self, c: svet_render::ColourLayers) {
-        let k = &mut self.look;
-        k.colour_speckle = c.speckle;
-        k.colour_drift = c.drift;
-        k.colour_drift_cell = c.drift_cell_m;
-        k.colour_drift_octave = c.drift_octave;
-        k.colour_ramp = c.ao_ramp;
-        k.colour_grain = c.grain;
-        k.colour_grain_px = c.grain_px;
-        k.colour_grain_cells = c.grain_cells;
+        self.look.colour.layers = c;
     }
 
     /// The scene's colour rows at the owner's picks (`crate::colour_preset`), the ramp's colours from the scene's
@@ -59,7 +65,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
              row names the layers on, its `speckle amount` row steps A [the profile's: on]",
             |p: &mut Parsing, v| {
                 let k = &mut p.args.look;
-                (k.colour_speckle, k.colour_speckle_amount) = match v.text {
+                (k.colour.layers.speckle, k.colour.speckle_amount) = match v.text {
                     "off" => (false, None),
                     "on" => (true, None),
                     t => {
@@ -84,7 +90,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
              --colour-drift-amount, the brighter half's hue turned toward a dry yellow \
              [the profile's: on]",
             |p: &mut Parsing, v| {
-                p.args.look.colour_drift = v.on_off()?;
+                p.args.look.colour.layers.drift = v.on_off()?;
                 Ok(())
             },
         ),
@@ -101,7 +107,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
                 if !(lo..=hi).contains(&m) {
                     return Err(format!("--colour-drift-cell {m} is outside {lo}..{hi}"));
                 }
-                p.args.look.colour_drift_cell = m;
+                p.args.look.colour.layers.drift_cell_m = m;
                 Ok(())
             },
         ),
@@ -111,7 +117,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             "the drift's second octave: a noise over 6 m cells at half the weight added to the \
              first; the menu's `drift octave` row turns it [the profile's: off]",
             |p: &mut Parsing, v| {
-                p.args.look.colour_drift_octave = v.on_off()?;
+                p.args.look.colour.layers.drift_octave = v.on_off()?;
                 Ok(())
             },
         ),
@@ -129,7 +135,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
                 if !(0.0..=1.0).contains(&a) {
                     return Err(format!("--colour-drift-amount {a} is outside 0..1"));
                 }
-                p.args.look.colour_drift_amount = a;
+                p.args.look.colour.drift_amount = a;
                 Ok(())
             },
         ),
@@ -140,7 +146,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
              along a dark, mid and bright colour by the openness of the face's corners [the \
              profile's: on at rich, else off]",
             |p: &mut Parsing, v| {
-                p.args.look.colour_ramp = v.on_off()?;
+                p.args.look.colour.layers.ao_ramp = v.on_off()?;
                 Ok(())
             },
         ),
@@ -151,7 +157,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
              --colour-grain-cells cells a voxel on the preset rows, faded in over \
              --colour-grain-px output pixels a voxel; the menu's `voxel grain` row turns it [off]",
             |p: &mut Parsing, v| {
-                p.args.look.colour_grain = v.on_off()?;
+                p.args.look.colour.layers.grain = v.on_off()?;
                 Ok(())
             },
         ),
@@ -173,7 +179,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
                 if !(lo >= 0.0 && lo <= hi && hi.is_finite()) {
                     return Err(err());
                 }
-                p.args.look.colour_grain_px = [lo, hi];
+                p.args.look.colour.layers.grain_px = [lo, hi];
                 Ok(())
             },
         ),
@@ -187,7 +193,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
                 if !(lo..=hi).contains(&c) {
                     return Err(format!("--colour-grain-cells {c} is outside {lo}..{hi}"));
                 }
-                p.args.look.colour_grain_cells = c;
+                p.args.look.colour.layers.grain_cells = c;
                 Ok(())
             },
         ),

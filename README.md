@@ -294,6 +294,25 @@ Try it:
 cargo run --release -p flythrough -- --source showcase --hud --shot crystals
 ```
 
+### Profiling
+
+- Scopes across every thread (the frame loop, the light bake, streaming and generation) and a
+  lane per GPU pass, all compiled out unless a profiler feature is on.
+- [Tracy](https://github.com/wolfpld/tracy) as the deep view: a live timeline while you play,
+  the frame graph, statistics, saved captures. `scripts/setup-dev.sh` installs the pinned
+  version.
+- A dump for agents: a Chrome trace and a ranked text tree of the last 240 frames, and two
+  dumps diffed by `scripts/profile-top.mjs`.
+- In the window, a stat row over a 2 s frame-time strip; `F3` freezes on the next slow frame.
+
+Try it, with the Tracy viewer open:
+
+```sh
+cargo run --release -p flythrough --features profiler-tracy -- --source cave --glide 300 --hud
+```
+
+The guide is [docs/profiling.md](docs/profiling.md).
+
 ## Gallery
 
 ![Looking straight up out of a dug shaft at a blue sky, the shaft's stepped walls dark on both sides, grass at their rims](docs/images/skylight.webp)

@@ -318,21 +318,30 @@ impl World {
             let workers: Vec<_> = (0..threads)
                 .map(|t| {
                     let coords = &coords;
-                    s.spawn(move || {
-                        coords
-                            .iter()
-                            .skip(t)
-                            .step_by(threads)
-                            .filter_map(|&at| {
-                                let mut out = Chunk::default();
-                                match source.coarse_chunk(at, rule, &mut out) {
-                                    ClipFill::Unsupported => None,
-                                    ClipFill::Uniform(m) => Some((at, ClipChunk::Uniform(m))),
-                                    ClipFill::Cells => Some((at, ClipChunk::Cells(Box::new(out)))),
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                    })
+                    // Named so a profiler or a debugger reads it (the OS copies the spawner's
+                    // name to an unnamed thread).
+                    // determinism: results independent of thread order, asserted by
+                    // tests/clip.rs::generate_clip_does_not_depend_on_the_thread_count
+                    std::thread::Builder::new()
+                        .name(format!("clip gen {t}"))
+                        .spawn_scoped(s, move || {
+                            coords
+                                .iter()
+                                .skip(t)
+                                .step_by(threads)
+                                .filter_map(|&at| {
+                                    let mut out = Chunk::default();
+                                    match source.coarse_chunk(at, rule, &mut out) {
+                                        ClipFill::Unsupported => None,
+                                        ClipFill::Uniform(m) => Some((at, ClipChunk::Uniform(m))),
+                                        ClipFill::Cells => {
+                                            Some((at, ClipChunk::Cells(Box::new(out))))
+                                        }
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .expect("the OS starts a thread")
                 })
                 .collect();
             for w in workers {
