@@ -1,13 +1,13 @@
 # 0116: Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, and their far copies
 
 > **Status:** draft (2026-11-28), awaits the owner's approval
-> **Drafted on Opus 2026-11-28 (Fable exhausted for the week); a Fable second pass reviews and
-> fixes this draft after the weekly reset, with Plans 0112 to 0115 (owner).**
+> **Drafted on Opus 2026-11-28; the Fable second pass of 2026-12-01 rewrote it in place** (the
+> owner's roots, review notes and impostor question honoured; the ground read, the far rule
+> for the classic trees and the dependencies changed; the arithmetic redone).
 > **Created:** 2026-11-28
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
 > **Related ADRs:** [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
-> (proposed with this plan: the scatter, `PlantedSource`, far copies from prefab mips, the
-> grower as one supplier),
+> (proposed with this plan),
 > [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the source's coarse path the far copies answer),
 > [ADR-0066](../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
@@ -15,17 +15,20 @@
 > [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (rule 1: a generation pass has no profile)
 > **Source:** the owner, 2026-11-28, answering
-> [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md):
-> trees by space colonisation as their own plan after Plan 0115; the far field shows
-> vegetation; scope "trees + scatter"; the grower generic in the engine; forms broadleaf,
-> conifer, shrub and bare **plus roots and fallen logs**; far trees as shrunk copies; and
-> "consumers should be able to provide trees themselves". The backlog's "Trees by space
-> colonisation, leaf masses at the tips" and "Sunlit tree crowns sparkle in motion".
-> **Starts after:** Plan 0115's Phase 1 (its blob builder, which the grower calls at the tips)
-> on the world lane, after Plan 0113 (its `WorldSource::halo`, which the roots read the
-> ground through); Phase 5 after Plan 0033's world briefs 1a and 2a (`ClipCoord`,
-> `MipRule`, `coarse_chunk`). The smooth gradient noise and the erosion filter (the reading's
-> gaps 2 and 3) are **not** here: they go to a terrain plan for Plan 0114's canyon.
+> [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md)
+> (gaps 1, 4 and 5): trees by space colonisation as their own plan after Plan 0115; the far
+> field shows vegetation; the grower generic in the engine; forms broadleaf, conifer, shrub and
+> bare **plus roots and fallen logs**; far trees as shrunk copies; "consumers should be able to
+> provide trees themselves"; **roots follow the ground 100 %** (08c5608e). The backlog's "Trees
+> by space colonisation" and "Sunlit tree crowns sparkle in motion".
+> **Starts after:** Plan 0115's Phase 1 (its blob builder, which Phase 2's tips call). **The lane
+> is based on branch `plan-0033`**, whose commits so far are all world side: Phase 5 uses brief
+> 1a's `ClipCoord`, `MipRule` and `WorldSource::coarse_chunk`, and Phase 1 rewrites the
+> `trees.rs` that briefs 2a and 2c changed (a rewrite on main would conflict at 0033's merge).
+> Nothing is cut loose from 0033. Phases 1 to 5 are headless and need none of 0033's render
+> half; only Phase 6's far-switch reading and Phase 7's judgement of the far trees wait for
+> 0033's briefs 1b, 4a and 4b (behind Plan 0081). This plan takes nothing from Plan 0113; the
+> world lane keeps it after 0113 only so two lanes do not rewrite `outdoor.rs` at once.
 > **Exploration (lane rules 2b):** Phases 4 and 6 are exploration; the owner's window in
 > Phase 7 is their gate. Every phase lands its CPU tests of data, determinism and API.
 
@@ -34,90 +37,95 @@
 `svet-world` gains a **scatter** (candidates on a lattice, a hashed priority, a radius per
 layer and a cross radius between layers, a density the consumer supplies; pull-safe and
 integer), **`PlantedSource`**, a source wrapper that stamps any prefab the scatter (or the
-consumer's own `Planting`) puts down, across chunk edges in any order, and answers the far
-field with each prefab's own mips, and a **grower**: space colonisation in fixed point inside
-an envelope, branch radii by the pipe model, Plan 0115's dense blobs at the tips, rasterised
-to a prefab. The grower is one supplier. A `.vox` tree or a consumer-built prefab goes through
-the same table and gets the same spacing and far copies. The fly-through's hills grow
-broadleaf, conifer, shrub and bare trees with surface roots, and fallen logs between them,
-beside today's trees under `--tree-form classic|grown`. **Roots are laid on the ground per
-plant at generation time, read from the inner source's voxels, and never float: a test
-asserts zero exceptions** (owner, 2026-11-28). The first thing seen is a CPU test: a
-scatter decides the same survivors in any chunk order, and no two survivors of a layer are
-closer than its radius. Then the hills, with the classic trees spaced by it.
+consumer's own `Planting`) puts down across chunk edges in any order, lays each item's
+**drape** (a skeleton laid on the ground read from the inner source's voxels: roots, in the
+fly-through) and answers the far field with each item's far prefabs (its own mips, or
+supplied), and a **grower**: space colonisation in fixed point inside an envelope, the pipe
+model's radii, Plan 0115's blobs at the tips, rasterised to a prefab. The grower is one
+supplier: a `.vox` tree gets the same spacing, drape and far copies. The hills grow broadleaf,
+conifer, shrub and bare trees with surface roots and fallen logs under `--tree-form
+classic|grown`. **No root floats: a test counts the exceptions and asserts 0.** The first thing
+seen is a CPU test: the same survivors in any chunk order, none closer than the radius.
 
 ## Context & problem
 
-- **Where:** `trees.rs` keeps a tree per 48-voxel cell by a hash. Trees clump and gap at
-  random, and there is no way to keep shrubs off trunks or logs out of crowns. The placement
-  is written inside `OutdoorSource`, so Plan 0114's demo and the first consumer would each
-  rewrite it.
-- **What:** the classic crown is a sphere whose voxels are kept by a hash (`--leaf-fill` 64,
-  a quarter), a sparse volume that sparkles under jitter and FSR 2 (the backlog). The target
+- **Where:** `apps/flythrough/src/trees.rs` keeps a tree per `TREE_CELL` (48 voxels) by a
+  hash. Trees clump and gap at random, nothing keeps shrubs off trunks or logs out of crowns,
+  and the placement is written inside the outdoor source, so every consumer rewrites it.
+- **What:** the classic crown is a sphere whose voxels are kept by a hash (`LEAF_FILL` 64, a
+  quarter), a sparse volume that sparkles under jitter and FSR 2 (the backlog). The target
   look's crowns are layered masses with gaps between them.
-- **How far:** ADR-0028's far field asks the source for coarse chunks. Plan 0033 answers the
-  classic trees with a special canopy-envelope rule at levels 2 and 3 (its owner answer 2).
-  Nothing answers a consumer's own trees.
-- **Who:** the owner wants consumers to provide trees themselves (2026-11-28). The engine must
-  not assume it built the prefab.
+- **How far:** Plan 0033's briefs 2a and 2c answer the classic trees with the canopy envelope
+  as solid leaf (owner, 2026-11-17) and a sampled arm, inside the outdoor source; its "What
+  this plan does NOT do" leaves stamped prefabs absent from the clip levels. Nothing answers a
+  consumer's own trees, which the owner wants consumers to provide.
 - Touches `docs/nfr.md` section 5 (a chunk's generation, near and coarse), section 3 (denser
-  crowns: mixed bricks in RAM and in the mirror, near and far) and the start-up readings
-  (the grower runs at load).
+  crowns: mixed bricks in RAM and in the mirror, near and far) and section 7 (the grower at
+  load).
 
 ## Decision
 
 ADR-0091. In brief:
 
-- **Scatter.** One candidate per lattice cell per layer, jittered by `hash3(seed, layer,
-  cell)`. The consumer's `PlantSurface::sample(layer, xy) -> Option<(z, density u16)>` gives
-  each candidate its ground and its density (slope, sky, moisture, a painted mask: the
-  consumer's call), and the candidate passes when a second hash is under the density. A
-  passing candidate survives when no passing candidate of its layer within `radius` has a
-  higher priority (ties to the lower cell), and no survivor of an earlier layer lies within
-  the cross radius. The rule is not recursive, so the bound is fixed: the cells within
-  `radius` (and, for the cross rule, the earlier layers' cells within the cross radius, each
-  with its own radius).
-- **`Planting` and `PlantedSource<S, P: Planting>`.** `Planting::plants_near(xy_box, out)`
-  lists the plants (item, position, `Rot` about z with an optional mirror) whose footprint
-  meets a column box. The scatter implements it with per-layer item tables (`Arc<Prefab>`,
-  anchor, weight, picked by hash), and a consumer may implement it directly. `PlantedSource`
-  writes the plants' voxels into each chunk over the inner source through the stamp's masked
-  write. Its `coarse_chunk` writes each item's mip at the plant's position snapped to the
-  level's cell, over the inner coarse answer.
+- **Scatter.** One candidate per lattice cell per layer, jittered by `hash3(seed ^ layer salt,
+  [cx, cy, 0])`. The consumer's `PlantSurface::sample(layer, xy) -> Option<(z, density u16)>`
+  gives each candidate its ground z and its density (slope, sky, moisture, a painted mask: the
+  consumer's call; it must be a pure function of `xy`), and the candidate passes when a second
+  hash is under the density. A passing candidate survives when no passing candidate of its
+  layer within `radius` has a higher priority (ties to the lower `(cy, cx)`), and no survivor
+  of an earlier layer lies within the cross radius. The rule is not recursive, so the bound is
+  fixed: the cells within `radius`, and for the cross rule the earlier layers' cells within
+  the cross radius, each with its own radius. A chunk evaluates each candidate cell once
+  (memoised for the call) and compares priorities in integers.
+- **`Planting` and `PlantedSource<S, P: Planting>`.** `Planting::plants_near(xy_min, xy_max,
+  out)` lists the plants (item, position, one of the four z turns of `Rot`; `Rot` is a proper
+  rotation, so a mirrored variant is another item) whose footprint meets a column box. The
+  scatter implements it with per-layer item tables (`Arc<Prefab>`, anchor, weight, picked by
+  hash), and a consumer may implement it directly. `PlantedSource::chunk` writes the plants'
+  voxels into each chunk over the inner source through the stamp's masked write.
+- **The drape follows the ground exactly** (owner: "100 %"). An item may carry a drape: a
+  flat skeleton (nodes with a parent and a thickness) that `PlantedSource` lays per plant on
+  the ground at generation time, from the inner source's **voxels**, never from the consumer's
+  `sample` z. The ground of a column is its top voxel that `PlantSurface::is_ground` accepts
+  (default: not air, so water is refused), searched within `DRAPE_WINDOW` (32) voxels above
+  and below the plant's base. The read is `WorldSource::column(xy, z_lo, z_hi, out)`, a new
+  optional method: a per-voxel source answers it directly (64 evaluations), and the default
+  generates the chunks the column crosses, memoised within one `chunk` call (correct, slow;
+  the doc says so). A drape node of thickness `t` at column `c` fills from `g(c) - sink` up
+  to `g(c) + t`; where the next column along its path has lower ground (a step, a cliff) it
+  also fills down to that ground, so it hugs the face. A node whose ground leaves the window,
+  or whose ancestor's did, is not written: a drape ends where the ground leaves the window.
+  The columns read are the skeleton's own (a few hundred), not the footprint's box, and a
+  drape is a function of the seed and the inner source only, so it stays pull-safe. Logs rest
+  on the same read: the column under a log is filled to the ground.
+- **Far copies.** Each item has far prefabs at levels 1 to 3: **built** at registration from
+  the prefab under the residency's `MipRule`, or **supplied** by the consumer (the classic
+  tree's canopy envelope as solid leaf is a supplied far prefab, built in `trees.rs` from its
+  `in_canopy`; so Plan 0033's two far-tree arms become supplied against built, and the
+  engine has one far path). `PlantedSource::coarse_chunk` writes each plant's far prefab at
+  its position snapped to the level's cell, over the inner coarse answer. The drape is laid
+  at level 1 only, on the inner source's coarse column: at levels 2 and 3 a drape is thinner
+  than a cell and the mip rule drops it, as it drops any sub-cell feature.
 - **Grower.** `grow::colonise(seed, &dyn Envelope, Params) -> Skeleton`, in 1/256-voxel fixed
   point (`fixed.rs`'s unit). Attraction points are hashed inside the envelope. Each round,
   every point pulls its nearest node within the influence radius, found through a uniform
-  grid with ties to the lower node index. A node grows one step along the normalised sum of
-  its pulls, using the integer root. Points within the kill radius go. Then
-  `Skeleton::radii(pipe)` (a parent's area is the sum of its children's) and
-  `rasterise(&Skeleton, wood, Option<TipBlobs>) -> Prefab`, with tips from Plan 0115's
-  `prefab::blob`. The envelopes are `Ellipsoid`, `Cone`, `Disc` (roots: flattened, opening
-  downward) and `Capsule`; `Envelope` is a public trait. A log is a skeleton grown in a
-  `Capsule` lying along x, with no tip blobs, and it is placed by its own layer.
-- **Roots follow the ground exactly (owner, 2026-11-28: "100%").** Roots are **not** in the
-  prefab. A variant carries a flat root skeleton: a colonisation in a `Disc` envelope in xy
-  from the trunk's base, with radii by the pipe model. `PlantedSource` lays it on the ground
-  per plant, at generation time. The ground of a column is the top voxel of the **inner
-  source** that `PlantSurface::is_ground` accepts (default: not air, so water can be
-  refused), searched in a window of `ROOT_WINDOW` voxels (32) above and below the plant's
-  base. A root voxel of thickness `t` at column `c` fills from `g(c) - sink` up to `g(c) + t`.
-  Where a root's neighbouring column along its path has lower ground (a step, a cliff), the
-  column is also filled down to that lower ground, so the root hugs the face with nothing
-  under it. Where the ground leaves the window, the root ends at that node with its
-  children. The ground is read from the inner source's voxels, not from the consumer's
-  `sample` z, so the guarantee holds for any inner source. It is read through Plan 0113's
-  `WorldSource::halo`: the direct path for per-voxel sources, and the default (neighbouring
-  chunks generated) otherwise. A root depends only on the seed and the inner source, never
-  on another chunk's output, so it stays pull-safe.
-- **Species in `apps/`.** Broadleaf, conifer, shrub and bare are parameter rows in
-  `apps/flythrough/src/trees.rs`; broadleaf and bare carry roots. Logs are a layer whose
-  density is 0 where the ground under their footprint varies by more than one voxel; the same
-  ground read fills under a log down to the ground, so no log floats either.
+  grid with ties to the lower node index; a node grows one step along the normalised sum of
+  its pulls, using an integer root (`svet-sim`'s `isqrt` is the model; `svet-world` gets its
+  own). Points within the kill radius go. Then `Skeleton::radii(pipe)` (a parent's area is
+  the sum of its children's) and `rasterise(&Skeleton, wood, Option<TipBlobs>) -> Prefab`,
+  with tips from Plan 0115's `prefab::blob`. The envelopes are `Ellipsoid`, `Cone`, `Disc`
+  (flat, for a drape grown from the base node, kept as a skeleton) and `Capsule`; `Envelope`
+  is a public trait. A log is a skeleton grown in a `Capsule` along x with no tip blobs.
+- **In `apps/`.** Broadleaf, conifer, shrub and bare are parameter rows in `trees.rs`;
+  broadleaf and bare carry a root drape. Logs are a layer whose density is 0 where the
+  consumer's ground under the footprint varies by more than one voxel. Plan 0115's
+  free-standing clumps and flower patches are items in this plan's layers once both land;
+  growth attached to a shape (moss, vines under a lip) stays Plan 0113's.
 
-We rejected (ADR-0091): placements as ADR-0066's list (an unbounded world cannot be listed),
-trees as Plan 0113 anchors (a reach of 100 voxels reads about 70 times a chunk), a
-canopy-density far field (the owner's pick), and L-systems as the engine's grower (no
-competition for space; a consumer can still hand in L-system prefabs).
+We rejected (ADR-0091, Alternatives A to F): ADR-0066's list, Plan 0113 anchors, a
+canopy-density far field, roots inside the prefab or on the consumer's z, L-systems as the
+engine's grower, and impostors for far trees (a card is in no column map and casts no far
+shadow; the far copies' stillness is read before any card is weighed).
 
 ## Architecture diagram
 
@@ -125,16 +133,16 @@ competition for space; a consumer can still hand in L-system prefabs).
 flowchart LR
     subgraph consumer[the consumer: apps/flythrough, later apps/ruins]
         SP[species rows\nenvelope + params]
-        PS[PlantSurface\nground z, density]
-        OWN[own prefabs\n.vox, own builder]
-        T[inner WorldSource]
+        PS[PlantSurface\nground z, density, is_ground]
+        OWN[own prefabs\n.vox, own builder, far prefabs]
+        T[inner WorldSource\nchunk, column, coarse_chunk]
     end
     subgraph world[svet-world]
-        G[grow: colonise,\npipe radii, rasterise] --> TAB[item tables\nArc Prefab + mips]
+        G[grow: colonise,\npipe radii, rasterise] --> TAB[item tables\nprefab, drape, far 1..3]
         SC[Scatter: layers,\nradius, cross radius] --> PL[PlantedSource]
         TAB --> PL
-        PL --> C[chunk: inner + stamped plants]
-        PL --> CC[coarse_chunk: inner + item mips]
+        PL --> C[chunk: inner + plants + drapes]
+        PL --> CC[coarse_chunk: inner + far prefabs]
     end
     SP --> G
     OWN --> TAB
@@ -147,9 +155,12 @@ flowchart LR
 ### Phase 1: The scatter and `PlantedSource`, the classic trees spaced (walking skeleton)
 - **Owner skill:** dev
 - **What:** `scatter.rs` (layers, radius, cross radius, `PlantSurface`, the survival rule),
-  `Planting`, `PlantedSource::chunk` over item tables; the fly-through's outdoor source moves
-  its classic trees onto it (one layer, the same 16 variants), keeping `--trees
-  none|sparse|forest` as densities.
+  `Planting`, `PlantedSource::chunk` over item tables; the outdoor source moves its classic
+  trees onto it (one layer, the same 16 variants, the four z turns), keeping `--trees
+  none|sparse|forest` as densities. The `forest` layer's radius is set so the tree count over
+  `tree_box` is within 20 % of today's (a count in the log, not a guess: one tree per 48² cells
+  at 94 % today, and a radius `r` packs at most about one per `0.9 r²`). Plan 0033's forest
+  tests that pin positions are re-blessed, noted in the log.
 - **Files touched:** new `crates/svet-world/src/scatter.rs`, `crates/svet-world/src/plant.rs`
   (and their `tests.rs`), `crates/svet-world/src/lib.rs`, `apps/flythrough/src/trees.rs`,
   `apps/flythrough/src/outdoor.rs`, the fly-through's source tests.
@@ -165,15 +176,17 @@ flowchart LR
      trees at `forest` over 4 × 4 × 2 chunks, built ascending, descending and on 4 threads,
      give equal `voxel_hash` per chunk, and each chunk equals a brute-force stamp of every
      survivor into one array.
-  4. Density 0 everywhere gives the inner source's bytes exactly.
-  5. The fly-through opens `--source outdoor --trees forest` with the spaced classic trees.
-     The banner names the placement (`scatter`).
+  4. `scatter_vector` (CPU, under 1 s): a fixed seed, two layers and a fixed `PlantSurface`
+     give a pinned hash of the survivor list over 1024², asserted on both CI arms.
+  5. Density 0 everywhere gives the inner source's bytes exactly.
+  6. The fly-through opens `--source outdoor --trees forest` with the spaced classic trees; the
+     banner names the placement (`scatter`).
 
 ### Phase 2: The grower
 - **Owner skill:** dev
 - **What:** `grow.rs`: `Envelope` and its four shapes, `colonise`, `Skeleton::radii`,
-  `rasterise` with tip blobs, and the flat root skeleton (a `Disc` colonisation from the base
-  node, kept as a skeleton, not rasterised: Phase 3 lays it).
+  `rasterise` with tip blobs, and the drape skeleton (a `Disc` colonisation from the base
+  node, kept as a skeleton; Phase 3 lays it). The integer root in `svet-world`.
 - **Files touched:** new `crates/svet-world/src/grow.rs` (and `grow/tests.rs`),
   `crates/svet-world/src/lib.rs`; `prefab.rs` only if `rasterise` needs a builder helper.
 - **Done when:**
@@ -185,90 +198,92 @@ flowchart LR
   3. `pipe_radii_hold` (CPU, under 1 s): at every branching node, the squared radius in
      fixed point is within one unit of the sum of its children's squared radii, before the
      floor of one voxel.
-  4. `growth_is_pure` (CPU): equal seeds and params give equal prefab ids. A fixed vector of
-     ids (one per envelope, plus roots) is asserted on both CI arms.
-  5. `growth_ends` (CPU): `colonise` stops by the round cap or when no point is in reach,
-     and a run that hits the cap is reported in the skeleton, not looped.
+  4. `growth_is_pure` (CPU, under 1 s): equal seeds and params give equal prefab ids; a fixed
+     vector of ids (one per envelope, plus a drape skeleton's hash) is asserted on both CI
+     arms.
+  5. `growth_ends` (CPU): `colonise` stops by the round cap or when no point is in reach, and
+     a run that hits the cap is reported in the skeleton, not looped.
   6. A reading: build time per variant (median of 16 seeds per envelope, the RTX host, one
      thread) and prefab bytes.
 
-### Phase 3: Roots laid on the ground
+### Phase 3: The drape laid on the ground
 - **Owner skill:** dev
-- **What:** the root drape in `PlantedSource` (the ground read through `halo`,
-  `PlantSurface::is_ground`, the face fill, the window's end), and the same ground read
-  filling under logs. The read needs a vertical margin of `ROOT_WINDOW` and a horizontal
-  margin of one voxel (the face fill reads the neighbouring column): if Plan 0113's `halo`
-  takes one margin for all axes, this phase gives it a per-axis margin, since a cubic margin
-  of 32 would read 128³, eight times the chunk.
-- **Files touched:** `crates/svet-world/src/plant.rs` (or `plant/roots.rs`), its tests.
+- **What:** `WorldSource::column` with its default and `FnSource`'s direct answer; the drape
+  in `PlantedSource` (the ground read, `is_ground`, the face fill, the window's end along the
+  path) and the fill under logs.
+- **Files touched:** `crates/svet-world/src/source.rs`, `crates/svet-world/src/plant.rs` (or
+  `plant/drape.rs`), their tests.
 - **Done when:**
-  1. `roots_never_float` (CPU, about 3 s): on six test grounds (flat, slopes of 1 in 2 and 2
+  1. `drapes_never_float` (CPU, about 3 s): on six test grounds (flat, slopes of 1 in 2 and 2
      in 1, a 10-voxel step, a dome of radius 40, and value-noise hills) under 64 seeds each,
-     for every root voxel at `(x, y, z)`, every voxel of its column from the ground `g(x, y)`
-     up to `z` is root or inner solid, and `z <= g(x, y) + t_max`. **Zero exceptions**:
-     the test counts the violations and asserts 0.
-  2. `roots_hug_a_cliff` (CPU, under 1 s): a root crossing the 10-voxel step stays
+     for every drape voxel at `(x, y, z)`, every voxel of its column from the ground `g(x, y)`
+     up to `z` is drape or inner solid, and `z <= g(x, y) + t_max`. **Zero exceptions**: the
+     test counts the violations and asserts 0.
+  2. `a_drape_hugs_a_cliff` (CPU, under 1 s): a drape crossing the 10-voxel step stays
      6-connected from the upper ground to the lower ground, and every voxel it adds on the
      face has the face (inner solid) as a neighbour.
-  3. `roots_stop_at_the_window` (CPU, under 1 s): over a pit deeper than `ROOT_WINDOW`, no
-     root voxel lies over the pit, and the root's nodes beyond its edge are not written.
-  4. `roots_refuse_water` (CPU, under 1 s): with `is_ground` refusing a water row, a root
-     reaching a lake ends at the shore and no root voxel lies on or in the water.
+  3. `a_drape_stops_at_the_window` (CPU, under 1 s): over a pit deeper than `DRAPE_WINDOW`, no
+     drape voxel lies over the pit, and no node beyond the pit's edge is written.
+  4. `a_drape_refuses_water` (CPU, under 1 s): with `is_ground` refusing a water row, a drape
+     reaching a lake ends at the shore and no drape voxel lies on or in the water.
   5. `logs_never_float` (CPU, under 1 s): over the six grounds, every log voxel's column
      holds no air between the log's lowest voxel and the ground.
-  6. `planting_is_the_same_in_any_chunk_order` holds with roots, on a source with a direct
-     `halo` and on one using the default.
-  7. A reading: chunk generation time with roots, against without, on both `halo` paths
+  6. `planting_is_the_same_in_any_chunk_order` holds with drapes, on a source with a direct
+     `column` and on one using the default, to equal hashes.
+  7. A reading: chunk generation time with drapes against without, on both `column` paths
      (median of 64 chunks, RTX host).
 
 ### Phase 4: The forms on the hills, consumer trees beside them (exploration)
 - **Owner skill:** dev
-- **What:** the species rows (broadleaf, conifer, shrub, bare; roots on broadleaf and bare),
-  the log layer, three layers on the hills (trees, shrubs, logs) with cross radii, built at
-  load on the worker threads behind the loading screen; `--tree-form classic|grown` (the
-  classic trees stay as a setting, owner 2026-11-12) shown in the banner; **a consumer tree
-  from `.vox`**: a test fixture `.vox` tree (a small model made for this repo, under
-  `apps/flythrough/assets/`) through `svet-assets` into the same item
-  table.
+- **What:** the species rows (broadleaf, conifer, shrub, bare; a root drape on broadleaf and
+  bare), the log layer, three layers on the hills (trees, shrubs, logs) with cross radii,
+  the variants built at load on the fly-through's existing load workers (the engine starts no
+  thread); `--tree-form classic|grown` (the classic trees stay as a setting, owner 2026-11-12)
+  shown in the banner; **a consumer tree from `.vox`**: a fixture `.vox` tree made for this
+  repo under `apps/flythrough/assets/plants/`, through `svet-assets` into the same table.
 - **Files touched:** `apps/flythrough/src/trees.rs`, `apps/flythrough/src/outdoor.rs`, the
-  fly-through's flag table and `docs/flythrough.md`, a new fixture under
-  `apps/flythrough/assets/plants/`, its tests, `docs/plans/logs/0116.md`.
+  fly-through's flag table and `docs/flythrough.md`, the fixture, its tests,
+  `docs/plans/logs/0116.md`.
 - **Done when:**
   1. `a_vox_tree_plants_like_a_grown_one` (CPU, under 2 s): the fixture loads to a prefab,
      joins a layer's table, and `planting_is_the_same_in_any_chunk_order` holds with it.
-  2. The order test holds for `grown` with all three layers.
-  3. `roots_never_float` holds on the hills with every root-bearing species row.
-  4. Readings: load time of all variants on 1 and 4 threads, chunk generation time (median of
-     64 chunks) for classic and grown, mixed bricks and mirror bytes at the default
-     residency, all on the RTX host.
+  2. The order test holds for `grown` with all three layers; `drapes_never_float` holds on the
+     hills with every root-bearing row.
+  3. Readings: load time of all variants on 1 and 4 threads, chunk generation time (median of
+     64 chunks) for classic and grown, mixed bricks and mirror bytes at the default residency,
+     all on the RTX host.
 
 ### Phase 5: Far copies
 - **Owner skill:** dev
-- **What:** item mips at levels 1 to 3 under the residency's `MipRule`, built at
-  registration; `PlantedSource::coarse_chunk` over the inner coarse answer; roots laid at
-  each level on that level's coarse ground (the inner source's coarse cells), by the same
-  rule with radii divided by the cell; the outdoor source's `grown` form takes it (the
-  classic form keeps Plan 0033's envelope rule).
+- **What:** far prefabs per item (built under the residency's `MipRule` at registration, or
+  supplied); `PlantedSource::coarse_chunk` over the inner coarse answer; the drape at level 1
+  on the inner source's coarse column; the outdoor source answers both forms through it, the
+  classic form supplying its envelope prefabs (Plan 0033's `ForestSource::coarse_chunk` goes;
+  its bars 1 to 3 on the coarse path stand, and brief 2b's census is retaken at the new
+  positions, noted in 0033's log).
 - **Files touched:** `crates/svet-world/src/plant.rs`, its tests, `prefab.rs` (a prefab mip
-  helper), `apps/flythrough/src/outdoor.rs`.
+  under `MipRule`), `apps/flythrough/src/trees.rs`, `apps/flythrough/src/outdoor.rs`.
 - **Done when:**
-  1. `far_copies_sit_within_a_cell_of_the_downsample` (CPU, about 5 s): for the hills with
-     grown trees over 2 × 2 level-1 clip chunks and one level-3 clip chunk, every cell of
-     `coarse_chunk` equals the `MipRule` downsample of the full-detail chunks, or differs
-     only within one cell of a plant's box (the snap).
-  2. `a_consumer_prefab_has_far_copies` (CPU, under 1 s): the `.vox` fixture's mips are
-     built at registration and appear in a level-2 clip chunk at the snapped position.
-  3. `far_roots_never_float` (CPU, about 2 s): `roots_never_float`'s property at levels 1
-     to 3, against each level's coarse ground, zero exceptions.
-  3. Readings: coarse generation per clip chunk at each level, with and without plants, and
-     the far field's VRAM with grown trees at 0033's default levels, against its 0.5 GB
-     line.
+  1. `far_copies_match_the_downsample` (CPU, about 5 s): for the hills with grown trees over
+     2 × 2 level-1 clip chunks and one level-3 clip chunk, every cell of `coarse_chunk`
+     outside the plants' boxes widened by one cell equals the `MipRule` downsample of the
+     full-detail chunks, and every wood or leaf cell of the downsample has a wood or leaf cell
+     of `coarse_chunk` within one cell (the snap).
+  2. `a_consumer_prefab_has_far_copies` (CPU, under 1 s): the `.vox` fixture's built far
+     prefabs appear in a level-2 clip chunk at the snapped position; a supplied far prefab is
+     written as given.
+  3. `far_drapes_never_float` (CPU, about 2 s): `drapes_never_float`'s property at level 1
+     against the coarse ground, zero exceptions; at levels 2 and 3 no drape cell is written.
+  4. Readings: coarse generation per clip chunk at each level, with and without plants, and
+     the forest's `Full` bricks per surface clip chunk at each level against the arithmetic in
+     Budgets.
 
 ### Phase 6: Stillness and cost against the classic trees (exploration)
 - **Owner skill:** dev
 - **What:** readings only: pixels changing per frame on a slow pan over the hills' forest,
-  classic against grown, on Plan 0115 Phase 3's rig, near and across the first far-level
-  switch; the hit pass's time on both adapters.
+  classic against grown, on Plan 0115 Phase 3's rig, near; the hit pass's time on both
+  adapters. The reading across the first far-level switch runs only once Plan 0033's briefs
+  1b, 4a and 4b have merged; otherwise it is owed to 0033's brief 7, and the log says so.
 - **Files touched:** `docs/plans/logs/0116.md`, the reading's `mod reading`.
 - **Done when:** the readings log holds the table for both adapters, by form.
 
@@ -276,17 +291,18 @@ flowchart LR
 - **Owner skill:** human
 - **What:** the owner flies the hills (and Plan 0114's ruins if merged) with `classic` and
   `grown`. He picks the default form and the per-species rows (crown size, tip blob size,
-  roots, log density), and judges the far trees at the level switches.
+  roots, log density), and, if 0033's render half is in, judges the far trees at the switches.
 - **Done when:** the picks are in the readings log.
 
 ### Phase 8: The picks as defaults and tests
 - **Owner skill:** dev
 - **What:** the picked rows as defaults; a fixed cross-platform vector (seed, layers, the
   species rows, expected per-chunk hashes over 2 × 2 × 1 chunks) on both CI arms; the golden
-  `planted_hills.png` on lavapipe (SSIM floor 0.98); the readings into `docs/nfr/`.
-- **Files touched:** `crates/svet-world/tests/plant_vectors.rs`, `apps/flythrough/tests/`
-  (the golden's `gpu_*` binary, named at the phase's start), `docs/nfr/03-memory.md`,
-  `docs/nfr.md` section 5.
+  `planted_hills.png` in `gpu_outdoor_golden` on lavapipe (SSIM floor 0.98); the readings into
+  `docs/nfr/`.
+- **Files touched:** `crates/svet-world/tests/plant_vectors.rs`,
+  `apps/flythrough/tests/gpu_outdoor_golden.rs`, `docs/nfr/03-memory.md`, `docs/nfr.md`
+  sections 5 and 7.
 - **Done when:** the vector passes on Linux and Windows CI (under 3 s); the golden passes
   (under 10 s on lavapipe); the nfr readings name machine and commit.
 
@@ -297,67 +313,70 @@ flowchart LR
 pub trait PlantSurface: Sync {
     /// Ground z and density (0..=65535) for `layer` at column `xy`, or None: no candidate.
     fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)>;
-    /// Whether roots and logs may rest on `m` (default: not air).
+    /// Whether a drape or a log may rest on `m` (default: not air).
     fn is_ground(&self, m: MaterialId) -> bool { m != AIR }
 }
 pub struct Layer { pub cell_log2: u8, pub radius: u16, pub cross: Vec<(u8, u16)>, pub items: Vec<Item> }
-pub struct Item { pub prefab: Arc<Prefab>, pub anchor: [i32; 3], pub weight: u16 /* + mips, built at registration */ }
+pub struct Item { pub prefab: Arc<Prefab>, pub anchor: [i32; 3], pub weight: u16,
+                  pub drape: Option<Skeleton>, pub far: [Option<Arc<Prefab>>; 3] /* built unless supplied */ }
 pub struct Plant { pub item: u32, pub at: VoxelCoord, pub rot: Rot }
 pub trait Planting: Sync { fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>); }
 pub trait Envelope: Sync { fn bounds(&self) -> ([i32; 3], [i32; 3]); fn contains(&self, p: Fixed3) -> bool; }
+// on WorldSource, optional: fn column(&self, xy: [i32; 2], z: Range<i32>, out: &mut [MaterialId])
 ```
 
-**The scatter's neighbourhood, worked.** A chunk is 64 voxels across. With the largest
-item's footprint radius `F` (a root disc up to 48 voxels, wider than a crown of up to 40),
-the plants whose footprint meets a chunk have their positions in the chunk's xy box widened
-by `F`, which is 160 voxels.
-Each of those candidates checks its layer's candidates within `radius` (60 voxels). With a
-32-voxel cell the box is about 5 × 5 cells, and each candidate checks about 5 × 5 cells
-around itself, so about 625 hash-and-sample calls per layer per chunk column. A coarse
-level-3 chunk covers 512 voxels, so about 19 × 19 candidate cells and about 9 000 calls (more
-with the cross-layer checks). The
-consumer's `sample` dominates, which is why it is a callback the consumer can cache per column.
+**The scatter's neighbourhood, worked.** A chunk is 64 voxels across. With the largest item's
+footprint radius `F` (a root drape up to 48 voxels, wider than a crown of up to 40) and a
+layer radius of 60, the candidates a chunk needs are those within `F + radius` = 108 voxels of
+its xy box: with a 32-voxel cell that is about 9 × 9 = 81 cells, each sampled once. Each of
+the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 neighbours: about
+625 integer compares and no further samples. A level-3 clip chunk covers 512 voxels, so about
+23 × 23 = 529 samples and 19 × 19 × 25 compares, plus the cross layers' cells. The consumer's
+`sample` is the only non-trivial call, which is why it is a callback the consumer can cache.
 
 ## Budgets
 
-| `nfr.md` figure | projection (a guess) | how the close measures it |
+| `nfr.md` figure | projection (a guess unless worked) | how the close measures it |
 |---|---|---|
-| Section 5, a chunk's generation | grown planting within 1.5x the inner source on the hills | Phase 3 and 4 readings, 64 chunks, median, RTX host |
-| Section 5, coarse generation | read, per level; no projection before 0033's own reading | Phase 5 reading |
-| Section 3, RAM and mirror | denser crowns (blobs at fill 0.85 or more against 0.25) add mixed bricks; read | Phases 4 and 5 readings |
-| Section 3, far field VRAM | inside 0033's 0.5 GB forest line, or the plan reports it | Phase 5 reading |
-| Start-up | the grower at load: under 1 s for all variants on 4 threads (a guess) | Phase 4 reading; over it, fewer variants per form |
+| Section 5, a chunk's generation | grown planting within 1.5x the inner source on the hills; a chunk with drapes adds a few hundred 64-voxel columns on a direct `column` (under 0.1 of the chunk's voxels) | Phase 3 and 4 readings, 64 chunks, median, RTX host |
+| Section 5, coarse generation | read, per level; the far prefabs are a few bricks each at level 3 (about 10 × 10 × 13 cells), a stamp, not a sample | Phase 5 reading |
+| Section 3, RAM and mirror, near | a grown tree's box (about 80 × 80 × 100 voxels, 1300 bricks, the crown dense) holds about 2x the `Full` bricks of a classic one (58 × 58 × 70, 576 bricks); at a comparable count the forest's mixed bricks rise up to 2x, read | Phase 4 reading |
+| Section 3, far field VRAM | worked: a level-1 clip chunk (128² voxels) meets 3 to 5 trees of 100 to 120 `Full` bricks each, bounded by the canopy slab (about 5 to 6 bricks tall, 320 to 384 bricks) against Plan 0033's 270 for the classic canopy: about 1.3x at each level, so +0.2 to 0.33 GB over the bare levels, 0.33 to 0.54 GB in all **at Plan 0033's 0.5 GB forest line**; the forest layer's radius is the lever | Phase 5's bricks per clip chunk; Plan 0033 brief 8's forest runs once its render half lands |
+| Section 3, RAM, the tables | 64 variants × about 220 far bricks × about 600 B, under 10 MB | Phase 4 reading |
+| Section 7, start-up | the grower at load: under 1 s for all variants on 4 threads (a guess) | Phase 4 reading; over it, fewer variants per form |
 | Section 2, frame | none on any profile (ADR-0090 rule 1); the march over denser crowns is read | Phase 6 reading |
 
 ## Risks & open questions
 
 - **Determinism:** colonisation is iterative, and the nearest-node search and the step's
   normalisation are where float would creep in. Everything is integer, ties go to the lower
-  index, and the fixed vector on both CI arms is the guard. `PlantSurface::sample` is
-  consumer code, and the order test catches only the engine's order dependence.
-- **The roots' ground read costs generation time.** A root reads the inner source's ground
-  in its columns over a window of 64 voxels, which can cross into the chunks above and
-  below. On a source without a direct `halo` the default generates them (up to three
-  chunks' worth per chunk with roots). Phase 3 reads both paths; the lever is a direct
-  `halo` (or a column-top method) on the demo's sources, never a looser rule.
-- **Ground changed after generation** (a dig under a root) can leave a root over air. That
-  is an edit, and ADR-0008's support and collapse apply as to any voxel.
-- **Far copies jump at the switch** by up to half a cell. Plan 0033's band hides it, and
-  Phase 6 reads it.
+  index, and the vectors on both CI arms (Phases 1, 2 and 8) are the guard. `PlantSurface` is
+  consumer code; the order test catches only the engine's order dependence.
+- **The default `column` is slow:** it generates every chunk a drape's columns cross (up to
+  3 × 3 × 2 around the plant), memoised per call. The demo's sources answer `column`
+  directly; Phase 3 reads both paths. The lever is a direct `column`, never a looser rule.
+- **Ground changed after generation** (a dig under a root) leaves a root over air. That is an
+  edit, and ADR-0008's support and collapse apply as to any voxel.
+- **Far copies jump at the switch** by up to half a cell (40 cm at level 3). Plan 0033's
+  dithered band is what hides it; read in Phase 6 or 0033's brief 7, whichever runs first.
 - **Crowns still shimmer at the silhouette** if the tip blobs are small against the pixel at
   the switch distance. The blob size is the lever, and Phase 6 measures it before the window.
-- **Plan 0115's blob builder** is a dependency. If 0115 changes its builder at its window,
-  Phase 2's tips follow it.
+- **Plan 0115's blob builder** is a dependency; if 0115 changes it at its window, Phase 2's
+  tips follow. **Plan 0033's branch** is the base; if its world half merges into main first,
+  the lane takes main by a merge. Phase 1 re-places the classic forest under 0033's census and
+  position tests; both are noted in 0033's log at the phase.
 
 ## What this plan does NOT do
 
 - No smooth gradient noise and no erosion filter (the reading's gaps 2 and 3): a terrain plan
-  for Plan 0114's canyon, the erosion as a clean reimplementation or skipped (owner).
-- No plant names in `crates/`: the engine has envelopes, skeletons and layers.
+  for Plan 0114's canyon.
+- No plant names in `crates/`: the engine has envelopes, skeletons, drapes, layers and items.
 - No growth over time, no wind sway of trunks or branches (Plan 0081's and Plan 0036's wind
   stays on the detail layer), no felling physics (a cut tree is a dug voxel; ADR-0008's
-  collapse applies as to any voxel).
+  collapse applies).
 - No stacked-ledge candidates beyond one surface per layer.
+- No impostors or cards for far trees (ADR-0091); the backlog's "lit world-space sprites" entry
+  is where that would start if Phase 6 or 0033's brief 7 reads the far copies as unstill.
 - No rich form of its own: Plan 0115's `Leaf` elements apply to the tip blobs' rows.
 - No Plan 0114 wiring: its Phase 5 takes the scatter for the ruins when both have merged.
 
@@ -370,7 +389,7 @@ consumer's `sample` dominates, which is why it is a callback the consumer can ca
 |---|---|---|---|
 | 1: the scatter and `PlantedSource` | dev | not started | |
 | 2: the grower | dev | not started | |
-| 3: roots laid on the ground | dev | not started | |
+| 3: the drape laid on the ground | dev | not started | |
 | 4: the forms on the hills, consumer trees | dev | not started | |
 | 5: far copies | dev | not started | |
 | 6: stillness and cost | dev | not started | |
@@ -382,24 +401,3 @@ consumer's `sample` dominates, which is why it is a callback the consumer can ca
 ### Close triggers
 
 ## Followups
-
-## Review notes for the Fable pass (orchestrator, 2026-11-28, owner: "yes add")
-
-A read of Plans 0115 and 0116 side by side, drafted the same day. Not rulings; the Fable pass
-decides each.
-
-1. **A name clash.** Plan 0115's `prefab::scatter` (a builder of loose single voxels) and this
-   plan's scatter (the placement, ADR-0091) share a word; one is renamed (Plan 0115's note 1).
-2. **Two placement paths.** Plan 0115 places clumps and flowers through Plan 0113's anchors, so
-   they get no spacing and no far copies. Free-standing vegetation of any kind belongs to this
-   plan's scatter; growth attached to a shape stays Plan 0113's (Plan 0115's note 2).
-3. **Two far-field tree rules.** Plan 0033's brief 5 shipped the sampled canopy envelope as the
-   default for the classic trees at levels 2 and 3 (the owner's answer of 2026-11-27). Phase 5
-   here answers the far field from each prefab's own mips. Say whether the far copies replace
-   the envelope for planted prefabs and keep it for the classic trees, or retire it, and what
-   Plan 0033's tests then pin.
-4. **Impostors, considered again (owner, 2026-11-29).** jedjoud10's VoxelTerrain draws far props
-   as impostors captured at start-up (albedo, mask and normal cards in a texture array). ADR-0028
-   rejected impostors for terrain: a shadow, probe or reflection ray cannot trace them. A far
-   tree is a smaller case. Say whether Phase 5's mip copies stay the only answer, or whether an
-   impostor arm for trees past the last clip level is read for cost and stillness under jitter.
