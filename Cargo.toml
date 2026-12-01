@@ -137,6 +137,11 @@ opt-level = 2
 [profile.dev.package.flythrough]
 opt-level = 2
 
+# The demo world's tests decorate it: the decoration pass is generic, so it is compiled in the
+# crate that names the rules, and unoptimized a decorated chunk takes about 0.25 s.
+[profile.dev.package.ruins]
+opt-level = 2
+
 # The simulation harness snapshots and diffs its whole 2 M-voxel world after every op.
 [profile.dev.package.svet-dst]
 opt-level = 2

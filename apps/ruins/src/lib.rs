@@ -4,23 +4,26 @@
 //!
 //! [`canyon`] is the terrain and its lakes, [`ruins`] a structure's voxel rule, [`sites`] what
 //! each region of the site lattice holds and the ground its structures flatten.
-//! [`RuinsSource`] is the source; [`materials`] the demo's own table (air, then its rows);
+//! [`RuinsSource`] is the source and [`overgrowth`] its decoration rules ([`overgrown`] wraps
+//! the source in them); [`materials`] the demo's own table (air, then its rows);
 //! [`preview`] draws a source's height, slope and a material slice as images without a GPU;
 //! [`RuinsSource::shot`] names the cameras a viewer starts at.
 
 pub mod canyon;
+pub mod overgrowth;
 pub mod preview;
 pub mod ruins;
 pub mod sites;
 
 pub use canyon::{Canyon, Column, Columns, Lake, ROW_NAMES, Rows};
+pub use overgrowth::{Moss, Overgrown, Stain, overgrown};
 pub use ruins::{Kind, MAX_HEIGHT, Structure};
 pub use sites::{MAX_WADE, Site, Sites};
 
 use svet_assets::MaterialFile;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, Halo,
-    MaterialId, MaterialTable, MipRule, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, BRICK_VOXELS, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord,
+    ClipFill, Halo, MaterialId, MaterialTable, MipRule, WorldSource, brick_of_slot, index_in_brick,
 };
 
 /// The demo's material file, in the `.rig` line grammar.
@@ -134,8 +137,9 @@ impl RuinsSource {
         })
     }
 
-    /// The sites of the regions `regions` names, each built once, for the far path's column
-    /// pass; with [`RuinsSource::ruins`] off, their lakes alone.
+    /// The sites of the regions `regions` names, each built once, for a pass over a box's
+    /// columns (the far path's, the halo's); with [`RuinsSource::ruins`] off, their lakes
+    /// alone.
     fn far_sites(&self, regions: impl Iterator<Item = [i32; 2]>) -> Vec<Site> {
         let mut sites: Vec<Site> = Vec::new();
         for r in regions {
@@ -217,6 +221,24 @@ impl RuinsSource {
     /// The brick with minimum voxel `b`, the columns under it in `cols` (x fastest), the
     /// structures of `site` that reach it in `ruins`.
     fn brick(&self, b: [i32; 3], cols: &[Column; 64], site: &Site, ruins: &[usize]) -> Brick {
+        let mut v = [AIR; BRICK_VOXELS];
+        match self.brick_voxels(b, cols, site, ruins, &mut v) {
+            Some(m) => Brick::Uniform(m),
+            None => Brick::from_fn(|l| v[index_in_brick(l)]),
+        }
+    }
+
+    /// [`RuinsSource::brick`] without the encoding: the one material when the brick is all air
+    /// over every column and structure or all stone under every column's sand, else `None`
+    /// with its voxels written into `v` in brick order (they may still agree).
+    fn brick_voxels(
+        &self,
+        b: [i32; 3],
+        cols: &[Column; 64],
+        site: &Site,
+        ruins: &[usize],
+        v: &mut [MaterialId; BRICK_VOXELS],
+    ) -> Option<MaterialId> {
         let top = b[2] + BRICK_EDGE - 1;
         let (low, mut high) = cols.iter().fold((i32::MAX, i32::MIN), |(lo, hi), c| {
             (lo.min(c.ground - canyon::SAND_DEPTH), hi.max(c.surface()))
@@ -225,20 +247,34 @@ impl RuinsSource {
             high = high.max(site.structures[i].top());
         }
         if b[2] > high {
-            return Brick::Uniform(AIR);
+            return Some(AIR);
         }
         if top <= low {
-            return Brick::Uniform(self.rows.stone);
+            return Some(self.rows.stone);
         }
-        Brick::from_fn(|l| {
-            let p = [b[0] + l[0], b[1] + l[1], b[2] + l[2]];
-            if ruins
-                .iter()
-                .any(|&i| site.structures[i].solid(p[0], p[1], p[2]))
-            {
-                return self.rows.stone;
+        let mut i = 0;
+        for lz in 0..BRICK_EDGE {
+            let z = b[2] + lz;
+            for ly in 0..BRICK_EDGE {
+                for lx in 0..BRICK_EDGE {
+                    let (x, y) = (b[0] + lx, b[1] + ly);
+                    v[i] = if ruins.iter().any(|&r| site.structures[r].solid(x, y, z)) {
+                        self.rows.stone
+                    } else {
+                        cols[(lx + BRICK_EDGE * ly) as usize].material(z, &self.rows)
+                    };
+                    i += 1;
+                }
             }
-            cols[(l[0] + BRICK_EDGE * l[1]) as usize].material(p[2], &self.rows)
+        }
+        None
+    }
+
+    /// The 64 columns of the brick column from `(x, y)` in `site` (x fastest).
+    fn brick_columns(&self, site: &Site, x: i32, y: i32) -> [Column; 64] {
+        std::array::from_fn(|i| {
+            let (lx, ly) = ((i % 8) as i32, (i / 8) as i32);
+            site.column(&self.canyon, x + lx, y + ly)
         })
     }
 }
@@ -340,6 +376,66 @@ impl WorldSource for RuinsSource {
             Some(m) => ClipFill::Uniform(m),
             None => ClipFill::Cells,
         }
+    }
+
+    /// Direct: the bricks of the 8³ lattice that meet the box, each built as
+    /// [`WorldSource::chunk`] builds it (a brick lies inside one region, its 64 columns read
+    /// once for its whole column of bricks), written without the encoding; the sites of the
+    /// regions the box meets built once.
+    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+        let min = out.min().0;
+        let size = out.size();
+        if size.contains(&0) {
+            return;
+        }
+        let lo = min.map(|c| c.div_euclid(BRICK_EDGE) * BRICK_EDGE);
+        let hi = [0, 1, 2].map(|k| (min[k] + size[k] - 1).div_euclid(BRICK_EDGE) * BRICK_EDGE);
+        let n = [0, 1, 2].map(|k| (hi[k] - lo[k] + BRICK_EDGE) as usize);
+        let r0 = canyon::region_of(lo[0], lo[1]);
+        let r1 = canyon::region_of(hi[0], hi[1]);
+        let sites =
+            self.far_sites((r0[1]..=r1[1]).flat_map(|y| (r0[0]..=r1[0]).map(move |x| [x, y])));
+        let e = BRICK_EDGE as usize;
+        let mut cover = vec![AIR; n[0] * n[1] * n[2]];
+        let mut v = [AIR; BRICK_VOXELS];
+        let mut ruins = Vec::new();
+        for by in (0..n[1]).step_by(e) {
+            for bx in (0..n[0]).step_by(e) {
+                let (x, y) = (lo[0] + bx as i32, lo[1] + by as i32);
+                let r = canyon::region_of(x, y);
+                let site = sites
+                    .iter()
+                    .find(|s| s.region == r)
+                    .expect("every region of the box is built");
+                let cols = self.brick_columns(site, x, y);
+                for bz in (0..n[2]).step_by(e) {
+                    let b = [x, y, lo[2] + bz as i32];
+                    ruins.clear();
+                    ruins.extend(
+                        (0..site.structures.len())
+                            .filter(|&i| meets(&site.structures[i], b, BRICK_EDGE)),
+                    );
+                    let one = self.brick_voxels(b, &cols, site, &ruins, &mut v);
+                    for lz in 0..e {
+                        for ly in 0..e {
+                            let row = bx + n[0] * (by + ly + n[1] * (bz + lz));
+                            let dst = &mut cover[row..row + e];
+                            match one {
+                                Some(m) => dst.fill(m),
+                                None => {
+                                    let src = e * (ly + e * lz);
+                                    dst.copy_from_slice(&v[src..src + e]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out.fill_with(|p| {
+            let l = [0, 1, 2].map(|k| (p[k] - lo[k]) as usize);
+            cover[l[0] + n[0] * (l[1] + n[1] * l[2])]
+        });
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
