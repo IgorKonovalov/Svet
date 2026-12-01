@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0117** (0112 to 0116 approved 2026-12-01 after their Fable second pass; 0089 deterministic simulation testing, closed 2026-11-30, v0.85.0; 0116 planted content, a scatter of any prefab and grown trees, drafted 2026-11-28 on Opus, Fable pass owed; 0112 to 0115 the target look, drafted 2026-11-28 on Opus, awaiting a Fable second pass and the owner's approval; 0111 the stagger in flight on streamed scenes, closed 2026-11-28; 0110 the math hot paths, measured then cut, drafted 2026-11-27 after Plan 0091; 0109 a blocked chunk is checked again when its blocker clears, closed 2026-11-27; 0108 the start-up readings, closed 2026-11-27; 0107 the mirror's slot image packed on the stream workers, closed 2026-11-27; 0106 no gate test passes by a clock, closed 2026-11-26; 0093 the README rewrite, closed 2026-11-27; 0105 the dig's flash at depth, closed 2026-11-27; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, closed 2026-11-26; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
+**Next free number: 0119** (0118 the inspector app beside the fly-through, drafted 2026-12-01 with ADR-0093; 0117 drafted in parallel the same day; 0112 to 0116 approved 2026-12-01 after their Fable second pass; 0089 deterministic simulation testing, closed 2026-11-30, v0.85.0; 0116 planted content, a scatter of any prefab and grown trees, drafted 2026-11-28 on Opus, Fable pass owed; 0112 to 0115 the target look, drafted 2026-11-28 on Opus, awaiting a Fable second pass and the owner's approval; 0111 the stagger in flight on streamed scenes, closed 2026-11-28; 0110 the math hot paths, measured then cut, drafted 2026-11-27 after Plan 0091; 0109 a blocked chunk is checked again when its blocker clears, closed 2026-11-27; 0108 the start-up readings, closed 2026-11-27; 0107 the mirror's slot image packed on the stream workers, closed 2026-11-27; 0106 no gate test passes by a clock, closed 2026-11-26; 0093 the README rewrite, closed 2026-11-27; 0105 the dig's flash at depth, closed 2026-11-27; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, closed 2026-11-26; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
 the sky around the camera; 0098 the calm light by default, closed 2026-11-24; 0099 the bake
 step off the main thread, closed 2026-11-26; 0100 a sun fixed in the world, closed 2026-11-25; ADRs are a separate sequence, see `../adrs/README.md` for its next
 free number). Plan 0095, the motion wobble (a calm key light in motion), closed 2026-11-21,
@@ -60,6 +60,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | approved 12-01 | M10, `apps/ruins`. Fable pass 12-01. World lane first. |
 | [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | approved 12-01 | M10, ADR-0090. Fable pass done 12-01; P6 to 0081's successor. P1-2 after 0113. |
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. Fable pass 12-01; cards a trial (6b). |
+| [0118](0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md) | The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row | draft 12-01 | M7, ADR-0093 (proposed). Apps only. After 0091 merges; a lane beside the tracks. |
 <!-- roster:end -->
 
 ## Sequence
@@ -78,6 +79,10 @@ lane (its Phase 8 window, then Phase 9) runs ahead of both tracks.
 2. **World lane beside it:** **0114 Phases 1 and 2** → **0113** → 0114 Phases 3 and 4 →
    **0115 Phases 1 and 2** → **0116** (Phases 1 to 5 headless; 6, 6b and 7 after 0033's render
    half) → 0114 Phases 5 and 6.
+3. **Tools lane, apps only, beside both:** Plan 0091 Phases 9 to 13 → its merge → **0118**
+   (the inspector app and the window's glance row; draft, awaits go; it shares `hud/stats` and
+   the banner with 0091, so it never starts before that merge). Plan 0073's place beside it
+   is 0118's owner question 1.
 
 ### From 2026-11-28 (the target look)
 
