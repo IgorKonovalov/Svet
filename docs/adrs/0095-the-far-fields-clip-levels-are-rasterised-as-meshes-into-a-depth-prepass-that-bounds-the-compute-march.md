@@ -59,7 +59,8 @@ A clip chunk is re-meshed when the overlay patches it.
 
 The near field stays marched in compute, as does every secondary ray (the list lights' shadow
 rays, the lamp's probes, the translucent walk, a traced reflection): no secondary ray has a far
-field. Shading happens nowhere in the raster pass. The shader is WGSL and branches on no
+field. On the Rich profile the clip bricks are also mirrored beside the meshes (owner,
+2026-12-01), so a traced reflection sees the far field there; Floor and below keep the limit. Shading happens nowhere in the raster pass. The shader is WGSL and branches on no
 backend; MSAA on the prepass is a setting read against stillness, not a default.
 
 ## Consequences
@@ -82,8 +83,8 @@ backend; MSAA on the prepass is a setting read against stillness, not a default.
 - A second representation of the far cells, built from them and kept beside them; the mesher
   runs on the stream workers (tens of microseconds a chunk by Morley's figure, unread here) and
   again at every overlay patch.
-- No secondary ray sees the far field: a traced reflection of a far ridge is the sky unless the
-  clip bricks are also mirrored, at their VRAM.
+- Below Rich, no secondary ray sees the far field: a traced reflection of a far ridge is the
+  sky. Rich mirrors the clip bricks too, at their VRAM (owner, 2026-12-01).
 - Micro-triangles: a riser quad of one cell at level 3's far edge is half a pixel and still
   rasterises as a 2 x 2 fragment quad; the fill cost at the horizon is per quad, not per pixel.
 - The level switch is a hard edge per clip chunk that pops by up to half a cell as the ring
