@@ -156,7 +156,7 @@ fn no_two_inputs_share_a_key() {
 }
 
 /// The menu's `voxel colour` row (the light's `colour` row is another) names the colour layers on: `colour: off` at the start,
-/// `colour: speckle` under `--colour-speckle on` and `colour: drift 24 m + ramp` under
+/// `colour: speckle 0.2` under `--colour-speckle on` and `colour: drift 24 m + ramp` under
 /// `--colour-drift on --colour-drift-cell 24 --colour-ramp on`, which the HUD's look row then
 /// names too (it names none at the start); its flip steps the layers' cycle.
 #[test]
@@ -172,8 +172,8 @@ fn the_colour_row_names_its_layers() {
     let args = flythrough::cli::parse_args_from(argv).expect("--colour-speckle on parses");
     let mut on = start();
     on.colour = args.render_settings().colour;
-    assert_eq!((colour.get)(&on), "colour: speckle");
-    assert!(row_of(&grid(&on), colour.row).contains("colour: speckle"));
+    assert_eq!((colour.get)(&on), "colour: speckle 0.2");
+    assert!(row_of(&grid(&on), colour.row).contains("colour: speckle 0.2"));
     // Layer 2 and its arm: the drift with its cell, the ramp.
     let argv = [
         "--colour-drift",
@@ -200,12 +200,96 @@ fn the_colour_row_names_its_layers() {
     assert_eq!(
         seen,
         [
-            "colour: speckle",
+            "colour: speckle 0.2",
             "colour: drift 32 m",
             "colour: ramp",
-            "colour: speckle + drift 32 m",
-            "colour: speckle + drift 32 m + ramp",
+            "colour: speckle 0.2 + drift 32 m",
+            "colour: speckle 0.2 + drift 32 m + ramp",
             "colour: off",
         ]
     );
+}
+
+/// The look row names the speckle's amplitude and the grain's cells and fade band: the menu's
+/// `speckle amount` row steps 0.3, 0.1, 0.2 from the default 0.2, turns the speckle on and sets
+/// the amplitude on every colour row; the `voxel grain` row turns the grain on and off live,
+/// named `grain 4@8-16px` at the defaults and `grain 8@16-20px` under `--colour-grain-cells 8
+/// --colour-grain-px 10,20` (the low end raised to twice the cells); the `voxel colour` row
+/// names the grain bare and holds within the menu's room for an entry's words at every layer
+/// on.
+#[test]
+fn the_look_row_names_the_speckle_amount_and_the_grain_band() {
+    let named = |name: &str| {
+        TOGGLES
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap_or_else(|| panic!("{name} is a toggle"))
+    };
+    let (amount, grain, colour) = (
+        named("speckle amount"),
+        named("voxel grain"),
+        named("voxel colour"),
+    );
+    let mut m = start();
+    m.colour_rows = vec![(
+        3,
+        svet_render::MaterialColour {
+            speckle: 0.2,
+            ..Default::default()
+        },
+    )];
+    assert_eq!((amount.get)(&m), "speckle 0.2");
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        (amount.flip)(&mut m, 0.0);
+        let look = row_of(&grid(&m), HudRow::Look).to_owned();
+        seen.push(((amount.get)(&m), m.colour_rows[0].1.speckle, look));
+    }
+    let want = [("0.3", 0.3), ("0.1", 0.1), ("0.2", 0.2)];
+    for ((words, a, look), (w, wa)) in seen.iter().zip(want) {
+        assert_eq!(words, &format!("speckle {w}"));
+        assert_eq!(*a, wa, "the row's amplitude");
+        assert!(look.ends_with(&format!(", colour: speckle {w}")), "{look}");
+    }
+    assert_eq!((grain.get)(&m), "grain off");
+    (grain.flip)(&mut m, 0.0);
+    assert_eq!((grain.get)(&m), "grain 4@8-16px");
+    assert!(
+        row_of(&grid(&m), HudRow::Look).ends_with(", colour: speckle 0.2 + grain 4@8-16px"),
+        "{}",
+        row_of(&grid(&m), HudRow::Look)
+    );
+    assert_eq!((colour.get)(&m), "colour: speckle 0.2 + grain");
+    (grain.flip)(&mut m, 0.0);
+    assert_eq!((grain.get)(&m), "grain off");
+    assert!(row_of(&grid(&m), HudRow::Look).ends_with(", colour: speckle 0.2"));
+    // The band as the flags set it, the low end held at twice the cells.
+    let argv = [
+        "--colour-grain",
+        "on",
+        "--colour-grain-cells",
+        "8",
+        "--colour-grain-px",
+        "10,20",
+    ]
+    .map(str::to_owned);
+    let args = flythrough::cli::parse_args_from(argv).expect("the grain's flags parse");
+    let mut g = start();
+    g.colour = args.render_settings().colour;
+    assert_eq!((grain.get)(&g), "grain 8@16-20px");
+    assert!(row_of(&grid(&g), HudRow::Look).ends_with(", colour: grain 8@16-20px"));
+    // Every layer on, the widest drift cell and a two-place amplitude: the menu row's words
+    // fit an entry's room (the key column, less the selection mark and a gap).
+    let mut all = start();
+    all.speckle = 0.15;
+    all.colour = svet_render::ColourLayers {
+        speckle: true,
+        drift: true,
+        drift_cell_m: 64.0,
+        ao_ramp: true,
+        ..g.colour
+    };
+    let words = (colour.get)(&all);
+    assert_eq!(words, "colour: speckle 0.15 + drift 64 m + ramp + grain");
+    assert!(words.len() <= flythrough::hud::menu::KEY_COL - 4, "{words}");
 }

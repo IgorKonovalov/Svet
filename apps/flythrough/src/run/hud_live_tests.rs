@@ -57,7 +57,7 @@ const UNNAMED: &[(&str, &str)] = &[
     ),
     (
         "colour.grain_px",
-        "--colour-grain-px: the grain's fade band, a start-up value",
+        "--colour-grain-px: named on the look row while the grain is on",
     ),
     (
         "lighting.light_floor",
@@ -514,4 +514,38 @@ fn the_tester_banner_carries_the_live_frame_row() {
             "{text}"
         );
     }
+}
+
+/// `F4` (the menu's `profile` entry) into the rich profile turns the colour's grain on and out
+/// of it turns it off, from the next frame (`colour.grain` is `Live`): the run's settings, the
+/// look row (`grain 4@8-16px`) and the profile row follow, and the profile row never lists the
+/// grain under `restart for:`.
+#[test]
+fn the_profile_cycle_applies_the_grain() {
+    let mut run = run_of(sky_args());
+    assert_eq!(run.args.profile, svet_render::Profile::Floor);
+    assert!(!run.live_settings().colour.grain);
+    for _ in svet_render::Profile::ALL {
+        run.cycle_profile();
+        let p = run.args.profile;
+        let want = svet_render::RenderSettings::profile(p).colour.grain;
+        assert_eq!(want, p == svet_render::Profile::Rich, "{p:?}");
+        assert_eq!(run.live_settings().colour.grain, want, "{p:?}");
+        assert_eq!(run.modes.colour.grain, want, "{p:?}");
+        assert!(
+            !run.modes.profile.contains("colour.grain"),
+            "{p:?}: {}",
+            run.modes.profile
+        );
+        assert_eq!(
+            run.modes
+                .row(crate::hud::HudRow::Look)
+                .contains("grain 4@8-16px"),
+            want,
+            "{p:?}: {}",
+            run.modes.row(crate::hud::HudRow::Look)
+        );
+    }
+    assert_eq!(run.args.profile, svet_render::Profile::Floor);
+    assert!(!run.live_settings().colour.grain, "back at the floor");
 }

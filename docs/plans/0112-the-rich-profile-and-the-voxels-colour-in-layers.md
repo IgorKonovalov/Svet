@@ -283,7 +283,7 @@ after it read them.
 | 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md); quiet re-read owed | d6307cf0 |
 | 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | 90c9352d |
 | 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
-| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain | committed with this row |
+| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix committed with this row |
 | 5: the owner's window | human | not started | |
 | 6: the picks as tests | dev | not started | |
 
@@ -380,6 +380,19 @@ after it read them.
   0.2 (a voxel reaches 8 output pixels only within about 16 voxels of the eye there), so its
   two figures equal the grain-off ones. A stillness reading of the grain on a near surface is
   not taken.
+- Phase 4 fix pass (the owner's "1 fix pass first", before the window; the rehearsal's
+  findings in `logs/0112.md`, Phase 5): the menu's `voxel grain` row turns `colour.grain` on
+  and off live; `Run::cycle_profile` applies `colour.grain`, so `F4` into Rich turns it on and
+  out turns it off, and the profile row no longer lists it under `restart for:`; the look row
+  names the speckle's amplitude and the grain's cells and band (`colour: speckle 0.2 + drift
+  32 m + ramp + grain 4@8-16px`), and the menu's `voxel colour` row names the grain bare so it
+  holds within an entry's room; a `speckle amount` row steps the amplitude 0.1, 0.2, 0.3 on the
+  scene's colour rows and turns the speckle on. Tests `the_profile_cycle_applies_the_grain`
+  (`run/hud_live_tests.rs`) and `the_look_row_names_the_speckle_amount_and_the_grain_band`
+  (`apps/flythrough/tests/toggles.rs`). Files outside Phase 4's list: `hud/colour.rs` (the
+  colour words, moved out of `hud/modes.rs`), `toggles/macros.rs` (the table's entry macros,
+  moved so `toggles.rs` stays under its 1200-line cap), `cli/mod.rs`, `run/profile.rs`,
+  `run/hud_live_tests.rs`, `apps/flythrough/tests/toggles.rs`.
 
 ### Close triggers
 

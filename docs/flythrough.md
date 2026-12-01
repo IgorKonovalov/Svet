@@ -108,9 +108,13 @@ row showing the new value.
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
 look presets and far normal, the `voxel colour` row (the voxels' colour layers on, `colour: off` or the layers joined by
-` + `, as `colour: speckle + drift 32 m + ramp`; `Enter` steps off, speckle, drift, ramp,
-speckle + drift, all three, keeping the grain, `grain 4` with its cells, which `--colour-grain`
-and the profile set; the look row names them while one is on),
+` + `, as `colour: speckle 0.2 + drift 32 m + ramp + grain`; `Enter` steps off, speckle, drift,
+ramp, speckle + drift, all three, keeping the grain), the `speckle amount` row (`speckle 0.2`;
+`Enter` steps the amplitude on the scene's colour rows 0.1, 0.2, 0.3 and turns the speckle on),
+the `voxel grain` row (`grain 4@8-16px`, its cells a voxel and fade band in output pixels a voxel,
+or `grain off`; `Enter` turns it on and off, and `F4` sets it as the profile does: on at `rich`
+only); the look row names the layers while one is on, as
+`colour: speckle 0.2 + drift 32 m + ramp + grain 4@8-16px`,
 the sharpening and pan, the lighting modes but the lamp, the lights' carry, colour and bounce
 flag, the light queue's order, weights, withdrawal, budget, full-first, missing light and
 reach, the wander (`wander` under `entities`: every placed body wanders, the built-in walkers
@@ -389,11 +393,11 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (`.` stops and starts it) |
 | `--jitter-phases N` | FSR 2's jitter phase count, 1 to 1024 |
 | `--dither on\|off` | FSR 2's static one-level dither [off] |
-| `--colour-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows, the hills' grass and rock and the cave's rock, ore and shell at amplitude `A`, 0 to 0.3 (`on` is 0.2), none on another source; the menu's `voxel colour` row steps the layers [off] |
+| `--colour-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows, the hills' grass and rock and the cave's rock, ore and shell at amplitude `A`, 0 to 0.3 (`on` is 0.2), none on another source; the menu's `voxel colour` row steps the layers, its `speckle amount` row steps `A` [off] |
 | `--colour-drift on\|off` | The voxels' colour, layer 2 (ADR-0090): the hue turned and the brightness scaled by value noises over cells of `--colour-drift-cell` metres, read at each voxel's centre, on the same preset rows [off] |
 | `--colour-drift-cell M` | The drift's cell in metres, 16 to 64 [32] |
 | `--colour-ramp on\|off` | Layer 2's arm, the AO ramp: the preset rows' albedo replaced by a colour along a dark, mid and bright one (0.3 to 0.35 of the albedo toward a damp green, 0.7 of it, the albedo) by the openness of the hit face's corners, from its 8 neighbours one voxel out [off] |
-| `--colour-grain on\|off` | The voxels' colour, layer 3, the rich form (ADR-0090): the albedo times `1 + g w n`, `n` a value noise in each face's plane at `--colour-grain-cells` cells a voxel, `g` the preset rows' amplitude (0.15), `w` a smoothstep over the voxel's size on screen in output pixels across `--colour-grain-px`, none under its low end [the profile's: on at `rich`, else off] |
+| `--colour-grain on\|off` | The voxels' colour, layer 3, the rich form (ADR-0090): the albedo times `1 + g w n`, `n` a value noise in each face's plane at `--colour-grain-cells` cells a voxel, `g` the preset rows' amplitude (0.15), `w` a smoothstep over the voxel's size on screen in output pixels across `--colour-grain-px`, none under its low end; the menu's `voxel grain` row turns it [the profile's: on at `rich`, else off] |
 | `--colour-grain-px LO,HI` | The grain's fade band in output pixels a voxel; LO is raised to twice the cells, so a grain cell is drawn over 2 output pixels or not at all [8,16] |
 | `--colour-grain-cells C` | The grain's cells a voxel on each of a face's axes, 4 to 8 [4] |
 

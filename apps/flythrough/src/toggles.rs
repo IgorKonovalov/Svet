@@ -117,29 +117,8 @@ fn on(b: bool) -> &'static str {
     if b { "on" } else { "off" }
 }
 
-/// A lighting toggle: `hud::Modes::press` of its mode, bound to `key` or (without one) the
-/// menu's only.
-macro_rules! lighting {
-    ($key:ident, $name:literal, $mode:ident, $get:expr) => {
-        lighting!(@ Press::Key(KeyCode::$key, None), $name, $mode, $get)
-    };
-    ($name:literal, $mode:ident, $get:expr) => {
-        lighting!(@ Press::Menu, $name, $mode, $get)
-    };
-    (@ $press:expr, $name:literal, $mode:ident, $get:expr) => {
-        Toggle {
-            press: $press,
-            name: $name,
-            group: Group::Lighting,
-            row: HudRow::Lighting,
-            get: $get,
-            flip: |m, now| m.press(hud::ModeKey::$mode, now),
-            needs: None,
-            number: None,
-        }
-    };
-}
-
+#[macro_use]
+mod macros;
 mod cycle;
 pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
 
@@ -648,27 +627,6 @@ fn step_queue_angle(m: &mut Modes, d: i32) {
     };
 }
 
-/// A diagnosis switch of the debug page (menu only, free when off): its mode in words on the
-/// lighting row and in the banner, which a flip shows again from `now`.
-macro_rules! diag {
-    ($name:literal, $get:expr, $set:expr) => {
-        Toggle {
-            press: Press::Menu,
-            name: $name,
-            group: Group::Debug,
-            row: HudRow::Lighting,
-            get: $get,
-            flip: |m, now| {
-                let set: fn(&mut Modes) = $set;
-                set(m);
-                m.banner_at = now;
-            },
-            needs: None,
-            number: None,
-        }
-    };
-}
-
 /// The toggle table: every key of the fly-through that switches a mode.
 pub static TOGGLES: &[Toggle] = &[
     lighting!("shadow walk", ShadowWalk, |m| format!(
@@ -748,16 +706,20 @@ pub static TOGGLES: &[Toggle] = &[
             m.show_look(&m.preset.clone(), m.look.far_normal, now);
         },
     },
-    Toggle {
-        press: Press::Menu,
-        name: "voxel colour",
-        group: Group::Look,
-        needs: None,
-        number: None,
-        row: HudRow::Look,
-        get: |m| crate::hud::colour_words(m.colour),
-        flip: |m, _| m.colour = crate::hud::next_colour(m.colour),
-    },
+    // The voxels' colour layers (ADR-0090), each named on the look row while on.
+    colour!(
+        "voxel colour",
+        |m| hud::colour_words(m.colour, m.speckle),
+        |m| { m.colour = hud::next_colour(m.colour) }
+    ),
+    colour!(
+        "speckle amount",
+        |m| hud::speckle_words(m.speckle),
+        hud::step_speckle
+    ),
+    colour!("voxel grain", |m| hud::grain_words(m.colour), |m| {
+        m.colour.grain = !m.colour.grain
+    }),
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",

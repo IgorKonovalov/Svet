@@ -118,6 +118,9 @@ pub struct Modes {
     pub colour: svet_render::ColourLayers,
     /// The scene's colour rows (`crate::colour_preset`), set on the frame while a layer is on.
     pub colour_rows: Vec<(svet_world::MaterialId, svet_render::MaterialColour)>,
+    /// The speckle's amplitude on [`Modes::colour_rows`] (`--colour-speckle`; the menu's
+    /// `speckle amount` row).
+    pub speckle: f32,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     pub(crate) banner_at: f64,
@@ -266,55 +269,6 @@ pub enum HudRow {
     Mirror,
 }
 
-/// The menu's `voxel colour` row: the colour layers on, joined by ` + ` (`colour: speckle +
-/// drift 32 m + ramp + grain 4`, the drift with its cell, the grain with its cells a voxel),
-/// or `colour: off`.
-pub fn colour_words(c: svet_render::ColourLayers) -> String {
-    let mut on = Vec::new();
-    if c.speckle {
-        on.push("speckle".to_owned());
-    }
-    if c.drift {
-        on.push(format!("drift {} m", c.drift_cell_m));
-    }
-    if c.ao_ramp {
-        on.push("ramp".to_owned());
-    }
-    if c.grain {
-        on.push(format!("grain {}", c.grain_cells()));
-    }
-    if on.is_empty() {
-        "colour: off".to_owned()
-    } else {
-        format!("colour: {}", on.join(" + "))
-    }
-}
-
-/// The `voxel colour` row's next layers: off, speckle, drift, ramp, speckle + drift, speckle +
-/// drift + ramp, then off again; a set off the cycle goes to off. The drift's cell and the
-/// grain (`--colour-grain`, the profile's) are kept.
-pub fn next_colour(c: svet_render::ColourLayers) -> svet_render::ColourLayers {
-    const CYCLE: [(bool, bool, bool); 6] = [
-        (false, false, false),
-        (true, false, false),
-        (false, true, false),
-        (false, false, true),
-        (true, true, false),
-        (true, true, true),
-    ];
-    let now = (c.speckle, c.drift, c.ao_ramp);
-    let next = CYCLE
-        .iter()
-        .position(|&s| s == now)
-        .map_or(CYCLE[0], |i| CYCLE[(i + 1) % CYCLE.len()]);
-    svet_render::ColourLayers {
-        speckle: next.0,
-        drift: next.1,
-        ao_ramp: next.2,
-        ..c
-    }
-}
-
 /// The mirror's packing row of the HUD and the banner: `mirror pack inline` or
 /// `mirror pack workers`.
 pub fn mirror_pack_row(p: svet_render::Packing) -> String {
@@ -381,6 +335,7 @@ impl Modes {
             leaf_shadow: crate::LeafShadow::default(),
             colour: svet_render::ColourLayers::default(),
             colour_rows: Vec::new(),
+            speckle: crate::DEFAULT_SPECKLE,
             dump_black: false,
             banner_at: now_ms,
             auto: match lighting.exposure {
@@ -495,7 +450,7 @@ impl Modes {
                 // The colour layers while one is on (`colour_words`); none at the default.
                 if self.colour.any() {
                     out.push_str(", ");
-                    out.push_str(&colour_words(self.colour));
+                    write_colour_words(out, self.colour, self.speckle, true);
                 }
             }
             HudRow::Lighting => self.write_line(out),

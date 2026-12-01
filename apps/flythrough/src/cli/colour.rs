@@ -44,7 +44,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             "off|on|A",
             "the voxels' colour, layer 1: a fixed per-voxel speckle of four shades on the \
              scene's preset rows (the showcase's palette, the hills' grass and rock, the \
-             cave's rock, ore and shell) at amplitude A, 0 to 0.3 (`on` is 0.2); the menu's `voxel colour` row names the layers on [off]",
+             cave's rock, ore and shell) at amplitude A, 0 to 0.3 (`on` is 0.2); the menu's `voxel colour` row names the layers on, its `speckle amount` row steps A [off]",
             |p: &mut Parsing, v| {
                 p.args.look.colour_speckle = match v.text {
                     "off" => None,
@@ -105,7 +105,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             "on|off",
             "the voxels' colour, layer 3, the rich form: a value noise in each face's plane at \
              --colour-grain-cells cells a voxel on the preset rows, faded in over \
-             --colour-grain-px output pixels a voxel [the profile's: on at rich, else off]",
+             --colour-grain-px output pixels a voxel; the menu's `voxel grain` row turns it [the profile's: on at rich, else off]",
             |p: &mut Parsing, v| {
                 p.args.look.colour_grain = v.on_off()?;
                 Ok(())

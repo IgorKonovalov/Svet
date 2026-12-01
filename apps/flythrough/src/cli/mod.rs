@@ -1039,6 +1039,7 @@ impl Args {
         m.leaf_shadow = self.outdoor.leaf_shadow;
         m.colour = self.colour_layers();
         m.colour_rows = self.colour_rows();
+        m.speckle = self.look.colour_speckle.unwrap_or(crate::DEFAULT_SPECKLE);
         m.dump_black = self.outdoor.dump_black;
         m.light_cap = self.light_cap;
         m.profile = self.profile_row(&self.render_settings(), &[]);

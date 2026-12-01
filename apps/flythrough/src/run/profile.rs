@@ -23,7 +23,7 @@ impl Run {
     }
 
     /// Cycles to the next profile: its translucent layers, lamp bounce, light cap, internal
-    /// scale and bake budget apply from the next frame; the fields it still differs in (its
+    /// scale, bake budget and colour grain apply from the next frame; the fields it still differs in (its
     /// residency, its mirror budget and the LOD radius that follows the residency) wait for a
     /// restart with `--profile`, and the profile row names them.
     pub(crate) fn cycle_profile(&mut self) {
@@ -44,6 +44,9 @@ impl Run {
         self.args.light_cap = to.light_cap;
         self.modes.light_cap = to.light_cap;
         self.args.output_hint = to.output_hint;
+        // The colour's grain is the rich form (ADR-0090): on into the rich profile, off out.
+        self.args.look.colour_grain = to.colour.grain;
+        self.modes.colour.grain = to.colour.grain;
         // The portable profile's output is its hint in a window too: a change resizes the
         // frame with the upscaler's rebuild.
         self.upscaler_changed |= self.args.fixed_output() != fixed;
