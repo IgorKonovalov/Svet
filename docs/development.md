@@ -16,11 +16,12 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-script-wasm`](../crates/svet-script-wasm) | The `wasmtime` host for logic components; `guests/` holds the test components. Not in the default build. |
 | [`crates/svet-audio`](../crates/svet-audio) | `cpal` output, the HRTF mixer on the device callback, occlusion and early reflections through the material table; the HRIR pack under `assets/`. Depends on `svet-world` only. |
 | [`crates/svet-entity`](../crates/svet-entity) | Voxel-model entities: rigid parts as prefabs, poses in fixed point and Q14 quaternions, clips sampled by tick, the entity ray query. Headless and deterministic; depends on `svet-world` only. |
+| [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios over the world's ops, the server and its clients, the walker, the channel's faults and the streamed spill, with invariants after every step and a shrinker to a `.dst` file. Dev-only (`publish = false`, no engine crate depends on it), but a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries. |
 | [`scripts/`](../scripts) | Repository gates (doc links, images, comment hygiene, index rows, test tiers, test clocks, file and plan size), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
-| [`docs/`](.) | [Roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md). |
+| [`docs/`](.) | [Roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [architecture reviews](reviews/), [annotated references](references/). |
 
 Further crates (Lua scripting, the network transport) are added one plan at a time; the
 roadmap names them.
@@ -127,9 +128,15 @@ GPU tests run headless on a software Vulkan adapter (a pinned build of Mesa's la
 CI's Linux arm, where the golden baselines are blessed, so every feature has a test that needs
 no window. CI also prints readings, not gates: the gate tests' times against the line in
 `docs/nfr.md` section 7, each compute pass's pipeline creation time, and the tester's system
-report. [`ci.yml`](../.github/workflows/ci.yml) is the full list; the soak tier runs weekly
-([`soak.yml`](../.github/workflows/soak.yml)) and a `v*` tag builds the tester archives
-([`release.yml`](../.github/workflows/release.yml)).
+report. [`ci.yml`](../.github/workflows/ci.yml) is the full list, and a `v*` tag builds the
+tester archives ([`release.yml`](../.github/workflows/release.yml)).
+
+The soak tier (`#[ignore = "soak"]` and the `sole:` marks) is in no gate and not in CI's push
+run. It runs weekly on the dev box under the perf lock, its log kept under the main checkout's
+`live/soak/` and its reading in [`docs/nfr/07-startup-and-build.md`](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box);
+[`docs/nfr.md`](nfr.md) section 7 gives the exact commands (owner, 2026-12-01: a hosted 4-vCPU
+runner could not finish it). [`soak.yml`](../.github/workflows/soak.yml) has no schedule and
+runs the same tier on CI only when dispatched by hand from the Actions tab.
 
 ## The README's images
 
