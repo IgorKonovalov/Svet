@@ -1,0 +1,99 @@
+# NFR section 5: streaming, the readings
+
+> The budgets are in `../nfr.md` section 5; this file holds every reading taken against them,
+> in the order recorded, each naming its machine, scene and commit. New readings go here. A
+> reading that replaces a proposal also updates the budget line in `nfr.md`. A bare `§N` in
+> this text is a section of `nfr.md`. The streaming CPU line itself (1.0 ms a frame) is §2's;
+> its readings are in `02-frame-budget.md`. Moved here from `nfr.md` on 2026-12-01.
+
+## Generation throughput and residency latency in the cave (Plans 0001 to 0023)
+
+- **Reading (dev reference, AMD Ryzen 9 5900HS, 16 threads, 2026-10-16, Plan 0001 Phase 4
+  commit):** the `flythrough` cave generates at 1.03e8 voxels per second per thread at
+  20 × 20 × 8 chunks (0.509 s) and 1.12e8 at 32 × 32 × 32 (4.785 s), bounded and synchronous,
+  from `world_budget`.
+- **Residency latency (dev reference, Plan 0002 Phase 8, 05334d7, and the close review at
+  ffc73e8, headless autopilot as below):** wanted-to-mirrored p95 431 to 481 ms over four
+  runs, under the 500 ms proposal; max 1678 to 3669 ms, over it. The proposal stands as a p95
+  figure; the tail is the streaming-CPU plan's.
+- An edited chunk that is evicted and later reloaded reproduces the edit.
+  **Asserted** headlessly by `crates/svet-world/tests/persist.rs` (RAM, spill file, racing
+  eviction) and under motion by `flythrough --autopilot` (`return: 2 chunks, hash match`
+  after flying 300 m out and back), Plan 0002 Phase 8.
+- **Reading under motion (dev reference, Plan 0002 Phase 8, headless `flythrough
+  --autopilot`, unbounded cave seed 1, r_full 16, r_lod 24, 15 workers, RTX 3080 Laptop GPU,
+  Ryzen 9 5900HS):** at 10 m/s, 0 frames out of 2775 and 2772 had a chunk wanted full within
+  14 chunks of the camera's not yet resident and mirrored. Wanted-to-mirrored latency of the
+  73 000 chunks loaded full: p95 462 and 455 ms, max 1779 and 2359 ms. Generation under
+  streaming: 6.95e7 voxels/s/worker over the flight (both tiers, 15 workers beside the render
+  thread), against 1.23e8 to 1.34e8 headless in `world_budget --stream`.
+- **With the packed brick (dev reference, Plan 0021 Phase 8, 8440aa9 with Phase 8's two
+  printouts, Ryzen 9 5900HS, RTX 3080 Laptop GPU, exclusive perf lock, not quiet, alternated
+  with main at 5ca4151):** generation encodes each `Full` brick. `world_budget --chunks
+  20,20,8` reads 1.254e8 voxels/s/thread (load 10.1) and `--stream 16,24` 1.344e8
+  voxels/s/worker (load 10.1), beside Plan 0001's 1.03e8 and 1.12e8. The autopilot at load
+  8.4 to 13.2: residency latency wanted-to-mirrored p95 611 ms, max 2449 ms over 72 614 chunks
+  against main's 1031 ms and 6523 ms in the same window, both over the 500 ms proposal at this
+  load (Plan 0015's quiet reading was 493 ms; the quiet-box re-read is below); streaming CPU per frame p50 5.352 ms, p99
+  64.449 ms against 7.575 and 80.785 ms; march GPU p50 1.745 ms against 1.576 ms (Plan 0015's
+  spawn march 1.95 ms). A second Phase 8 run (load 10.2 to 14.2) read p95 658 ms, max 2456 ms;
+  CPU p50 5.227, p99 63.362 ms; march p50 1.636 ms. The per-chunk mip build, which decodes
+  each `Full` brick, reads 0.202 ms per chunk on one thread over the level's 3200 chunks (no
+  proposal).
+- **Quiet-box re-read under motion (dev reference, 2796062, Ryzen 9 5900HS, RTX 3080 Laptop
+  GPU, exclusive perf lock, `flythrough --autopilot --headless --seed 1`, each run started at
+  a 1-minute load of 1.7 to 1.9, alternated with `--look plain`):** with `--look plain` (face
+  mode, `r_full` 16 throughout) the residency latency p95 reads **381 and 381 ms**, max 574
+  and 518 ms over 73 193 and 73 124 chunks, under the 500 ms proposal; streaming CPU per frame
+  p50 4.993 and 4.966 ms, p99 32.840 and 32.640 ms. With the default contour look, p95 reads
+  904 and 270 ms, max 6014 and 2017 ms over 45 537 and 46 470 chunks; streaming CPU p50 4.740
+  and 4.505 ms, p99 65.300 and 35.261 ms. The contour run at 904 ms had 196 syncs with a
+  deferral (1531 chunks waiting for space at one tick) against 3 in the other, so the default
+  look's latency follows mirror pressure (r_full 16 to 12, ending 13; peak live 0.8894 of the
+  budget in both), the footprint ADR-0012's mirror-slot plan owns. The streaming line (1.0 ms)
+  stays a recorded miss.
+- **After Plan 0023 (same machine and protocol, quiet re-read, 2026-10-21):** plain p95 403
+  and 385 ms over the flight, under the 500 ms proposal (the plan's 381 ms bar, set at one
+  pre-plan reading, missed by 22 and 4 ms; the pre-plan binary read 383 ms in the same
+  session). The default reads 188 and 191 ms. In the owner's windowed default flight the mirror
+  sat at its 3 GiB budget with `r_full` 13 and deferral streaks of up to 2015 syncs, which
+  ADR-0012's mirror-slot plan owns.
+- **Noted 2026-11-04:** the deferrals above are history. Plan 0028 (v0.29.0) closed the
+  mirror-slot plan: the default reaches full residency at `r_full` 16 with 0.87 GB live, and the
+  pressure rule no longer fires. The "default contour look" of these rows no longer exists
+  (Plan 0054, v0.39.0: honest cubes, no attribute pass). No residency p95 has been re-read since
+  Plan 0023; that re-read is owed to a plan that touches streaming.
+
+## Re-reads under the loaded light and after the sync cuts (Plans 0059 and 0070)
+
+- **Re-read under the loaded light (Plan 0059 Phase 12, 393aa68 plus the pre-roll's tick fix, same
+  protocol at 2530 x 1378, 2026-11-09, loaded by the flight's own workers to 5 to 15):** RTX 3080
+  Laptop GPU, the default live queue: p95 365 ms (FSR 2 at 1.5) and 379 ms (native), max 445 and
+  488 ms over 73 381 chunks; the table: p95 302 and 296 ms, max 371 and 350 ms. RADV RENOIR at
+  1280 x 720: queue p95 319 ms, max 404; table p95 321, max 394. Streaming CPU per frame p50 3.2 to
+  19.8 ms (the RTX queue runs at load 12 to 15 read 10.0 and 19.8).
+- **After Plan 0070 (ef0b55c against bdca60a, 2026-11-13, `hpet` clocksource, `--seed 1` at 1280
+  x 720, RTX, three alternated rounds loaded by the flights' workers to 6.8 to 8.9):** residency
+  p95 212 to 213 ms, max 303 to 321, against 311 to 333 and 376 to 413 at the base.
+
+## The outdoor worlds (Plans 0032 and 0088)
+
+- **The outdoor hills (Plan 0032 Phase 7, a68f2659 plus Phase 7's tree, `flythrough --source
+  outdoor --autopilot --headless --seed 1 --render 1280x720`, one run per adapter, exclusive
+  perf lock, loaded by the flight's workers):** the flight 30 m over the `outside` spawn, the
+  dig 1 m at the hill along +x (`return: 4 chunks, hash match` on both). RTX 3080 Laptop GPU
+  (driver 615.78.08, start load 2.7): streaming CPU per frame p50 1.857 ms, p99 18.915 ms over
+  2640 frames; residency p95 125 ms, max 248 over 77 115 chunks; 4 unready-near frames. RADV
+  RENOIR (Mesa 26.2.5, `--adapter AMD`, start load 5.9): p50 13.029 ms, p99 23.535 ms over 787
+  frames; residency p95 233 ms, max 672; 2 unready-near frames.
+- **The outdoor tester benchmark (Plan 0088 Phase 2, 2026-11-17, release at fa8394ea, before
+  Plan 0086; the tester's outdoor bench flags at 1280 x 720 in the Floor profile, headless, one
+  run per adapter, exclusive perf lock, loaded: start load 19.5 and 25.6 with two other lanes
+  building):** `update + poll + sync` p99 23.1 ms on the RTX 3080 Laptop and 17.5 ms on RADV
+  RENOIR, against the 16.6 ms line; `run.json`'s `streaming` `sync_us` p99 19.2 and 16.0 ms,
+  `light_us` p99 1.23 and 1.27 ms, `alloc_us` p99 9.0 and 7.7 ms (the cave's tester readings:
+  18.0 to 23.7 ms). Sparse against forest, a 40 s glide north from the `forest` spawn at 30
+  voxels a second on the RTX (`--spawn forest --glide 30 --frames 2400`, no path; start load
+  13.3 and 25.6): `update + poll + sync` p99 18.3 and 15.7 ms, sync p99 15.5 and 14.5 ms, the
+  sync's light p99 1.07 and 1.01 ms. Every figure: [Plan 0088's readings
+  log](../plans/logs/0088.md), Phase 2.
