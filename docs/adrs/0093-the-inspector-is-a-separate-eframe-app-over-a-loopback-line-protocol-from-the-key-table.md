@@ -1,15 +1,19 @@
 # ADR-0093: The inspector is a separate eframe app over a loopback line protocol from the key table; the window keeps a glance row and a changed-only notice
 
-> **Status:** proposed (draft, 2026-12-01)
+> **Status:** proposed (draft, 2026-12-01; refreshed 2026-12-01 after Plan 0091's close, against
+> ADR-0099)
 > **Date:** 2026-12-01
 > **Related plan(s):** [Plan 0118](../plans/0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md)
 > (builds it). Rests on [ADR-0009](0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md)
 > (the overlay), [ADR-0061](0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
 > (the menu and the key table), [ADR-0054](0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md)
 > (the tester), [ADR-0072](0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
-> (both workflows, line-based text) and ADR-0092 (the profiler's two views; on branch
-> `plan-0091` until Plan 0091 merges). It reverses none of them: see "What this does not
-> reverse".
+> (both workflows, line-based text), [ADR-0077](0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md)
+> (the `profiling` facade, puffin behind `profiler`) and
+> [ADR-0099](0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md)
+> (the profiler's views: Tracy is the deep view, the window keeps a stat row, a 2 s strip and
+> `F3`; accepted 2026-12-01, superseding ADR-0092). It reverses none of them: see "What this
+> does not reverse".
 
 ## Context
 
@@ -49,9 +53,7 @@ needs `wgpu ^30.0`, which match the workspace's `=0.30.13` and `=30.0.1`. But ef
 feature is `["wgpu_no_default_features", "egui-wgpu/default"]`, and `egui-wgpu`'s `default`
 is `wgpu/default` plus `wgpu/webgl` and `wgpu/metal`: every backend. One `cargo build` of the
 workspace unifies features per crate version, so an inspector on that backend would switch
-the fly-through's own `wgpu` from ADR-0001's two backends to all of them. `puffin_viewer`
-0.23.0 and `puffin_egui` 0.30.0 depend on `eframe`/`egui ^0.33.3`, whose `egui-wgpu` wants
-`wgpu ^27`: puffin's viewer and the newest egui are two versions apart. `Cargo.lock` holds no
+the fly-through's own `wgpu` from ADR-0001's two backends to all of them. `Cargo.lock` holds no
 `egui` crate; it already holds `ahash 0.8.12`, `bytemuck 1.25.2`, `parking_lot 0.12.5`,
 `profiling 1.0.18`, `raw-window-handle 0.6.2`, `web-time 1.1.0`, `thiserror 2.0.21` and
 `document-features 0.2.12`, which egui's tree also uses.
@@ -63,6 +65,23 @@ entry has a label, a group, its value in words from the same getter its HUD row 
 of the run (`needs --audio`). `flythrough --keys` already prints that tree. Plan 0073's field
 table will add every `RenderSettings` leaf with a typed setter and a source
 (profile, file, flag, window).
+
+What Plan 0091 settled before this record was refreshed (ADR-0099, accepted at its close on
+2026-12-01). The profiler's deep view for a person is **Tracy's viewer**, a separate C++
+program fed by the fly-through's `profiler-tracy` feature on Tracy's own loopback port (8086):
+the timeline of every thread, the GPU lanes, a frame graph to pause and pick from, zoom,
+statistics, capture comparison, and a timeline message for every setting change, key or menu
+line (`Run::say` sends each one). For an agent, the `profiler` feature's dump (`trace.json`,
+`tree.txt`, `scopes_top`) stays. `puffin_viewer`, `puffin_http`, `--profiler-serve` and
+`--profiler-viewer` are gone, so the version gap between `puffin_egui` (egui 0.33) and the
+newest egui no longer bears on anything here. In the window, under `profiler`, the readings
+page's `profiler page` entry shows one row, `frame  main  bake  gpu` in ms, coloured by its
+worst figure against the budget table (`hud/stats/profiler_page.rs`, `profiler/budget.rs`, both
+compiled in every build), and a state row over a frame-time strip of the last 2 s; `F3` arms a
+freeze on the next frame over the line, `Left`/`Right` pick a bar. That row is shown on
+request and only in a profiler build: the default window still draws the mode banner and, on
+`F2`, the full stats overlay. ADR-0099's Alternative B, our own profiler view as a tab of this
+inspector, lost for now and stays open only if Tracy's build or version pin binds.
 
 ## Decision
 
@@ -115,19 +134,38 @@ The parts, each with its reason:
    replies`) is the same code with no thread, which is what the tests drive (the lockstep rule
    of `best-practices.md`, Threading).
 5. **Discovery and launch.** `--inspect [ADDR]` opens the port; `--inspector` also starts the
-   `inspector` binary beside the fly-through's with `--url ADDR` as a child process (as Plan
-   0091's `--profiler-viewer` starts `puffin_viewer`), or prints why not; the Debug page gains
+   `inspector` binary beside the fly-through's with `--url ADDR` as a child process (as the
+   tester's launcher starts the fly-through, ADR-0054), or prints why not; the Debug page gains
    an `inspector` action that does the same at run time, and the banner reads `inspector:
    listening on 127.0.0.1:8586`. A `--tester` child refuses `--inspect`: a tester's machine
    opens no port, and the tester's launcher never passes the flag.
 6. **What stays in the window.** The owner judges in the window, so every state it needs is
-   there: the crosshair; a glance row, always on, `frame 16.8  main 9.1  gpu 7.2 ms` coloured
-   against the budget table; a one-row notice for 3 s naming only the entry that changed and
+   there: the crosshair; a glance row, always on and in every build, in ADR-0099's shape
+   (`frame  main  bake  gpu` in ms, the row coloured by its worst figure against the budget
+   table through the same `glance_colour` and lines; whether the default row drops `bake` is
+   Plan 0118's owner question); a one-row notice for 3 s naming only the entry that changed and
    its new value, with the profile's value when the entry is a profile field; a `N off
    profile` badge in a corner while any setting differs from its profile or a diagnosis
    switch is on; the menu of ADR-0061 on `Tab`; and `F2` cycling a few fixed pages (place,
-   perf, light, memory), each under 15 rows. The modes line and the first frame's `light:`
-   banner leave the window for the inspector's panels, stdout, `--mode-text` and `run.json`.
+   perf, light, memory), each under 15 rows. The `perf` page is the stats overlay's frame and
+   GPU rows; under `profiler` ADR-0099's profiler page (its two rows and the 2 s strip) draws
+   in their place while its entry is on or `F3` has armed or frozen it, and `F3` arming moves
+   the cycle to `perf`. `F3`, `Left`/`Right` and the strip are ADR-0099's and unchanged. The
+   modes line and the first frame's `light:` banner leave the window for the inspector's
+   panels, stdout, `--mode-text` and `run.json`.
+7. **What the inspector owns, and what it leaves to Tracy.** The inspector owns the run's
+   state where it is changed and read: the settings (every entry of the key table, and Plan
+   0073's fields when they land, by `tree`, `get`, `flip`, `step`, `set`, `act`), the scene and
+   run state as text (the place row, the readings pages `rows` returns, the notices' log), and
+   the line protocol that serves an agent the same verbs. It draws no profiler: no timeline,
+   no frame graph with a pick or zoom, no scope tree, no counters, no freeze, no capture.
+   Those are Tracy's for a person, the puffin dump's for an agent and, for "is this frame
+   over", the window's row, strip and `F3` (ADR-0099). The `glance` stream stays in the
+   protocol because an agent reads it with `nc` and the inspector's header shows its numbers;
+   it is a figure, not a view. A setting changed over the socket goes through `Run::say` as a
+   key does, so under `profiler-tracy` Tracy's timeline marks it with no code of the
+   inspector's: Tracy and the inspector run side by side, the inspector as the hand on the
+   settings, Tracy as the eye on the frames.
 
 ```mermaid
 flowchart LR
@@ -162,8 +200,12 @@ flowchart LR
   the same table, and every entry stays reachable in the window without it. Whether the
   window's menu later shrinks once the inspector exists is Plan 0118's owner question, not
   this record.
-- **ADR-0092 stands.** `puffin_viewer` stays its own process; the inspector does not host
-  `puffin_egui` (Alternative C below). The stat overlay is the window's `perf` page.
+- **ADR-0099 and ADR-0077 stand.** Tracy behind `profiler-tracy` is the deep view and its
+  own process; the puffin dump behind `profiler` is the agent's; the inspector hosts neither
+  and draws no profiler view (Alternative C below). ADR-0099's stat row is the glance row's
+  shape and its writer, its strip and `F3` are unchanged, and its profiler page is what the
+  `perf` page shows under `profiler`. ADR-0099's Alternative B (a profiler tab here) stays
+  where that record left it: open only if Tracy's build or pin binds, and then by a new ADR.
 - **ADR-0054 stands.** The tester archive ships the launcher and the fly-through, no port
   and no inspector; testers see the one frame row they see today.
 - **ADR-0055 and ADR-0058 stand.** The engine stays file-free and name-free; the protocol
@@ -187,6 +229,8 @@ flowchart LR
   testbed.
 - The engine's GPU stack is untouched: no `wgpu` in the inspector, no feature unification, no
   bump held by egui's train.
+- The inspector and Tracy compose without code: a setting flipped over the socket is a
+  `Run::say` like a key, so a `profiler-tracy` run shows its message on Tracy's timeline.
 
 ### Negative
 
@@ -208,6 +252,11 @@ flowchart LR
   unaffected). The owner's machines have both.
 - **The window's state is terser than before.** A tester or an agent watching the screen no
   longer sees the modes line; they have `--mode-text`, stdout and the socket.
+- **An always-on `gpu` figure times the GPU every frame.** The frame's pass timer runs today
+  only while the HUD shows (or a reading asks for it); a glance row that is always on keeps it
+  on, a timestamp resolve and read each frame. Plan 0118 reads its cost and asks the owner.
+- **Three windows when profiling.** A `profiler-tracy` session with the inspector is the game,
+  Tracy and the inspector on one laptop screen.
 
 ## Alternatives considered
 
@@ -228,15 +277,16 @@ over a frame whose goldens are bit-exact; a cursor in a mouse-look app; and pane
 very frame the owner judges. It would have reversed two accepted records to do what a second
 process does without touching them.
 
-### Alternative C: the inspector hosts `puffin_egui` instead of starting `puffin_viewer`
+### Alternative C: the inspector hosts the profiler's view
 
-Cheap in principle once egui is present: a flame tab in the inspector, one window fewer. It
-lost today on a version fact: `puffin_egui` 0.30.0 and `puffin_viewer` 0.23.0 are on egui
-0.33.3, and one process cannot run two egui versions under one context; hosting it would pin
-the inspector to egui 0.33 (whose `egui-winit` still matches `winit 0.30`) and, on the wgpu
-backend, a second `wgpu` at 27. It is Plan 0118's owner question 3, recommended as recorded
-here: the viewer stays separate, and a flame tab is a cheap followup the day `puffin_egui`
-releases against the inspector's egui.
+A profiler tab in the inspector, one window fewer: first drafted as `puffin_egui` in place of
+`puffin_viewer` (lost then on a version fact: `puffin_egui` 0.30.0 is on egui 0.33.3 and one
+process cannot run two egui versions under one context), and since Plan 0091 as our own frame
+graph, pick and zoom over this record's socket (ADR-0099 Alternative B). It lost to ADR-0099:
+at the owner's window Tracy placed the stutter, zoomed and showed a setting's step without a
+reload, and puffin's viewer is gone. A tab here would rebuild Tracy's frame graph, zoom and
+marks before it answered one stall. It comes back only through a new ADR, if Tracy's build or
+its version pin binds.
 
 ### Alternative D: eframe on its wgpu backend
 
