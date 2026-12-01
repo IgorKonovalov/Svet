@@ -116,6 +116,27 @@ writes `scopes_top` into `run.json`. The flags (`--profiler-dump-wgpu`, `--profi
 
 ## The overlay in the window
 
-The menu's `profiler page` (Readings) shows the frame, main-thread, bake and GPU times and the
-frame-time strip against the budget line; a freeze stops the strip on a frame over the budget.
-It answers "is this frame over"; the timeline is Tracy's.
+The stat overlay answers "is this frame over"; the timeline is Tracy's. Under `--features
+profiler` the menu's `profiler page` (Readings) shows two rows over a frame-time strip of the
+last 2 s:
+
+```
+frame 19.20  main 18.70  bake 4.00  gpu 9.10 ms
+profiler: live, mean of the last 60 frames, F3 freezes
+```
+
+- **The row:** the frame, the main thread's and the bake thread's outermost scopes, and the
+  GPU's pass total, in ms (the mean of the last 60 frames), white under the budget line,
+  yellow up to 1.5 times it, red above (`frame`, `main` and `bake` against the frame's
+  16.67 ms, `gpu` against `gpu march`'s 3 ms).
+- **The strip:** one bar a frame, the newest at the right; the lower red line is the frame's
+  budget (16.7 ms), the upper one two frames (33.3 ms).
+- **`F3` freezes on the next slow frame.** The first press arms it (the page shows, the state
+  row reads `armed`); the next frame over 16.7 ms pauses the collector and holds the last 2 s,
+  the pick on that frame and the row on its figures. `Left` and `Right` move the pick. A
+  second `F3` while armed freezes at once; one while frozen runs again. The same entry is
+  the Debug page's `profiler freeze`.
+
+The page tells which part of the frame is over; why is Tracy's. The two features exclude each
+other (the `profiling` facade takes one collector), so the next step is the `profiler-tracy`
+build on the same scene and Tracy's frame graph, as above.

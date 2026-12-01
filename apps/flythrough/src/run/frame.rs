@@ -222,6 +222,7 @@ impl Run {
         if self.frame > 0 {
             self.hud.frames.record(dt);
             self.hud.run.wall_ms.push(f64::from(dt) * 1e3);
+            self.freeze_if_over(dt * 1e3);
         }
         if self.frame == 0 {
             for _ in 0..self.args.bench {
@@ -239,7 +240,7 @@ impl Run {
         }
         self.switch |= self.args.switch_at.contains(&self.frame);
         if self.args.profiler_freeze_at == Some(self.frame) {
-            self.act(crate::toggles::Act::ProfilerFreeze);
+            self.freeze_with(crate::profiler::freeze::freeze());
             if let Some(f) = self.hud.frozen.as_mut() {
                 f.pick_tallest();
             }

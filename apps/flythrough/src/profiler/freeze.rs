@@ -1,7 +1,9 @@
-//! The frozen frame: the HUD's `profiler freeze` entry pauses the session's collector and takes
-//! its ring of the last [`super::RING`] frames as a [`Frozen`] snapshot: the ticker's bars
-//! (each frame's length) and a pick over them that `Left` and `Right` move. The `profiler
-//! page` ([`crate::hud::profiler_page`]) reads the picked frame of the engine view
+//! The frozen frame: the HUD's `profiler freeze` entry ([`KEY_FREEZE`]) arms a freeze on the
+//! next frame over the frame's budget line; pressed while armed it freezes at once, and while
+//! frozen it lets the collector run again. A freeze pauses the session's collector and takes
+//! its ring's last [`crate::hud::STRIP_MS`] of frames as a [`Frozen`] snapshot: the ticker's
+//! bars (each frame's length) and a pick over them that `Left` and `Right` move. The
+//! `profiler page` ([`crate::hud::profiler_page`]) reads the picked frame of the engine view
 //! (wgpu's scopes folded, the GPU lanes after the CPU threads) while frozen, and the live
 //! ring's last frames otherwise. `profiler dump` writes the ring as it stands (the frozen
 //! frames while frozen) to a `profile-<secs>` directory at once.
@@ -12,8 +14,14 @@
 use super::Dump;
 use crate::hud::menu::Group;
 use crate::hud::profiler_page::{Page, Shown};
-use crate::toggles::{Act, Action, Needs};
+use crate::toggles::{Act, Action, Bind, Needs};
 use std::path::{Path, PathBuf};
+use svet_app::KeyCode;
+
+/// The `profiler freeze` entry's shortcut (ADR-0061: an accelerator on the entry).
+pub const KEY_FREEZE: KeyCode = KeyCode::F3;
+/// [`KEY_FREEZE`] as the page's state row names it.
+pub const KEY_NAME: &str = "F3";
 
 /// The readings page's `profiler page` entry (menu only, ADR-0061): the stats overlay shows
 /// the profiler's page in place of its rows; its row reads `on` or `off`, grey with
@@ -28,13 +36,13 @@ pub const PAGE: Action = Action {
     range: None,
 };
 
-/// The debug page's `profiler freeze` entry (menu only, ADR-0061): its row reads `off` or
-/// `frozen at frame N`, grey with [`super::NOT_BUILT`] in a build without the feature.
+/// The debug page's `profiler freeze` entry, on [`KEY_FREEZE`]: its row reads `off`, `armed`
+/// or `frozen at frame N`, grey with [`super::NOT_BUILT`] in a build without the feature.
 pub const FREEZE: Action = Action {
-    binds: &[],
+    binds: &[Bind::Key(KEY_FREEZE)],
     label: "profiler freeze",
     group: Group::Debug,
-    mode: Some(|m, _| mode_words(m.diag.profiler_frozen)),
+    mode: Some(|m, _| mode_words(m.diag.profiler_frozen, m.diag.profiler_armed)),
     act: Act::ProfilerFreeze,
     needs: Some(Needs::Profiler),
     range: None,
@@ -61,15 +69,19 @@ pub struct Frozen {
 }
 
 impl Frozen {
-    /// The snapshot of `dump`'s frames, the pick on the newest; `None` for a dump without a
-    /// frame.
+    /// The snapshot of `dump`'s newest frames whose lengths sum to at most
+    /// [`crate::hud::STRIP_MS`] (the page's strip), the pick on the newest; `None` for a dump
+    /// without a frame.
     pub fn of(dump: &Dump) -> Option<Self> {
-        let view = dump.engine_view();
-        let bars: Vec<f32> = view
+        let mut view = dump.engine_view();
+        let mut bars: Vec<f32> = view
             .frames
             .iter()
             .map(|f| ((f.end_ns - f.start_ns) as f64 / 1e6) as f32)
             .collect();
+        let from = crate::hud::strip_start(bars.iter().copied(), crate::hud::STRIP_MS);
+        bars.drain(..from);
+        view.frames.drain(..from);
         let pick = bars.len().checked_sub(1)?;
         Some(Self { view, bars, pick })
     }
@@ -120,6 +132,18 @@ impl Frozen {
         self.pick = best;
     }
 
+    /// Moves the pick to the newest bar over `line_ms` (the frame the armed freeze waited
+    /// for); `false`, the pick unmoved, when no bar is over it.
+    pub fn pick_newest_over(&mut self, line_ms: f32) -> bool {
+        match self.bars.iter().rposition(|&b| b > line_ms) {
+            Some(k) => {
+                self.pick = k;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Moves the pick `by` bars (negative is older, `Left`), held to the ring.
     pub fn step(&mut self, by: i32) {
         self.pick =
@@ -127,9 +151,14 @@ impl Frozen {
     }
 }
 
-/// The `profiler freeze` entry's mode in words: `off`, or `frozen at frame N`.
-pub fn mode_words(frozen: Option<u64>) -> String {
-    frozen.map_or_else(|| "off".to_owned(), |n| format!("frozen at frame {n}"))
+/// The `profiler freeze` entry's mode in words: `off`, `armed` (freezing on the next frame
+/// over the line), or `frozen at frame N`.
+pub fn mode_words(frozen: Option<u64>, armed: bool) -> String {
+    match frozen {
+        Some(n) => format!("frozen at frame {n}"),
+        None if armed => "armed".to_owned(),
+        None => "off".to_owned(),
+    }
 }
 
 /// Whether the profiler's entries act in a build with (`built`) or without the feature: the
@@ -258,14 +287,39 @@ mod tests {
         assert_eq!(f.pick(), 2);
         f.step(-9);
         assert_eq!(f.pick(), 0);
+        assert!(f.pick_newest_over(15.0));
+        assert_eq!(f.pick(), 2);
+        assert!(!f.pick_newest_over(30.0));
+        assert_eq!(f.pick(), 2);
         assert!(Frozen::of(&Dump::default()).is_none());
+    }
+
+    /// The snapshot keeps the newest frames whose lengths sum to at most 2 s: of 300 frames
+    /// of 10 ms, the last 200 (frames 100 to 299), and of one 2.5 s frame, that frame.
+    #[test]
+    fn the_snapshot_keeps_the_last_two_seconds() {
+        let dump = Dump {
+            frames: (0..300).map(|k| frame(k, 10)).collect(),
+            threads: vec!["main".to_owned()],
+            marks: Vec::new(),
+        };
+        let f = Frozen::of(&dump).expect("frames");
+        assert_eq!(f.bars().len(), 200);
+        assert_eq!((f.pick(), f.at()), (199, 299));
+        let long = Dump {
+            frames: vec![frame(0, 10), frame(1, 2500)],
+            threads: vec!["main".to_owned()],
+            marks: Vec::new(),
+        };
+        assert_eq!(Frozen::of(&long).expect("a frame").bars(), [2500.0]);
     }
 
     /// The menu's words, the reason without the feature, the banner and the dump's directory.
     #[test]
     fn the_words_the_reason_and_the_dump_dir() {
-        assert_eq!(mode_words(None), "off");
-        assert_eq!(mode_words(Some(1842)), "frozen at frame 1842");
+        assert_eq!(mode_words(None, false), "off");
+        assert_eq!(mode_words(None, true), "armed");
+        assert_eq!(mode_words(Some(1842), true), "frozen at frame 1842");
         assert_eq!(needs(true), Ok(()));
         assert_eq!(needs(false), Err("profiler: built without the feature"));
         let mut out = String::new();

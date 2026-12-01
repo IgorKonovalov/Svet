@@ -497,7 +497,7 @@ fn the_tester_banner_carries_the_live_frame_row() {
     }
 }
 
-/// A ring of 240 frames fed by hand, 16 ms each but frame 100 at 30 ms: on `main` a `frame`
+/// A ring of 240 frames fed by hand, 16 ms each but frame 200 at 30 ms: on `main` a `frame`
 /// scope with `sync` (4 ms, 20 ms in frame 100) and `present` (2 ms) inside, and a 3 ms
 /// `bake step` on `svet bake`.
 fn fed_ring() -> crate::profiler::Dump {
@@ -506,7 +506,7 @@ fn fed_ring() -> crate::profiler::Dump {
     let frames = (0..240u64)
         .map(|k| {
             let start = k as i64 * 40 * ms;
-            let (len, sync) = if k == 100 { (30, 20) } else { (16, 4) };
+            let (len, sync) = if k == 200 { (30, 20) } else { (16, 4) };
             let s = |tid, name: &str, from: i64, to: i64, depth| ScopeRecord {
                 tid,
                 name: name.to_owned(),
@@ -539,22 +539,24 @@ fn fed_ring() -> crate::profiler::Dump {
     }
 }
 
-/// Plan 0091 Phases 7 and 10: frozen on a fed ring of 240 frames, the pick starts on the
-/// newest bar and the overlay shows; 139 `Left` presses move it to frame 100, the 30 ms one;
-/// the overlay's rows are then the profiler page on that frame: its header, `frame 30.00` at
-/// a glance in red, and under `main` the `frame` scope with `sync` first (20.00 ms, 66.7 %),
-/// then `present`; the ticker's bars are the ring's frames with the pick on bar 100. Turned
-/// on with the stats overlay hidden, the `profiler page` entry shows the overlay and the
-/// page; turned off, the stats' rows come back.
+/// Plan 0091 Phases 7 and 13: frozen on a fed ring of 240 frames, the snapshot keeps the
+/// last 2 s (frames 116 to 239: 123 of 16 ms and frame 200's 30 ms, 1998 ms), the pick starts
+/// on the newest bar and the overlay shows; 39 `Left` presses move it to frame 200, the 30 ms
+/// one; the overlay's two rows are then the page on that frame: `frame 30.00  main 30.00
+/// bake 3.00` at a glance in red, and the state row naming the frame and its bar (the
+/// banner's rows follow); the
+/// ticker's bars are the 124 frames with the pick on bar 84. Turned on with the stats overlay
+/// hidden, the `profiler page` entry shows the overlay and the page, live; turned off, the
+/// stats' rows come back.
 #[test]
 fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
     let mut run = bare_run(carved_rock());
     run.hud = crate::run::hud_feed::Hud::new(false);
     run.freeze_with(Some(fed_ring()));
     assert!(run.hud.visible);
-    assert_eq!(run.hud.frozen.as_ref().map(|f| f.pick()), Some(239));
+    assert_eq!(run.hud.frozen.as_ref().map(|f| f.pick()), Some(123));
     let mut input = svet_app::Input::default();
-    for _ in 0..139 {
+    for _ in 0..39 {
         input.end_frame();
         input.key_up(svet_app::KeyCode::ArrowLeft);
         input.key_down(svet_app::KeyCode::ArrowLeft);
@@ -562,36 +564,19 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
     }
     run.start = crate::now();
     run.fill_hud(None);
-    assert_eq!(run.hud.pick, Some(100));
-    assert_eq!(run.hud.strip.len(), 240);
-    assert_eq!((run.hud.strip[99], run.hud.strip[100]), (16.0, 30.0));
+    assert_eq!(run.hud.pick, Some(84));
+    assert_eq!(run.hud.strip.len(), 124);
+    assert_eq!((run.hud.strip[83], run.hud.strip[84]), (16.0, 30.0));
     let text = run.hud.text.clone();
     let rows: Vec<&str> = text.lines().collect();
     assert_eq!(
-        rows[0], "profiler: frozen on frame 100, bar 101/240, Left/Right pick",
+        rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms",
         "{text}"
     );
-    assert!(
-        rows[1].starts_with("frame 30.00  main 30.00"),
-        "{}",
-        rows[1]
-    );
-    assert_eq!(run.hud.colours[1], svet_render::HudColour::Red);
-    assert_eq!(rows[3], "main");
-    let cells = |r: &str| {
-        r.split_whitespace()
-            .take(5)
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(cells(rows[4]), ["frame", "1", "30.00", "100.0", "8.00"]);
-    assert_eq!(cells(rows[5]), ["sync", "1", "20.00", "66.7", "20.00"]);
-    assert_eq!(cells(rows[6]), ["present", "1", "2.00", "6.7", "2.00"]);
-    // A bar of `#` cells, 20 for the whole frame: sync's 20 of 30 ms is 13.
-    assert!(
-        rows[5].ends_with(&format!("  {}", "#".repeat(13))),
-        "{}",
-        rows[5]
+    assert_eq!(run.hud.colours[0], svet_render::HudColour::Red);
+    assert_eq!(
+        rows[1], "profiler: frozen on frame 200, bar 85/124, Left/Right pick",
+        "{text}"
     );
     run.freeze_with(None);
     run.hud.visible = false;
@@ -599,13 +584,64 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
     assert!(run.hud.visible && run.modes.diag.profiler_page);
     run.fill_hud(None);
     assert!(
-        run.hud.text.starts_with("profiler: live"),
+        run.hud.text.contains("\nprofiler: live"),
         "{}",
         run.hud.text
     );
     run.act(crate::toggles::Act::ProfilerPage);
     run.fill_hud(None);
-    assert!(!run.hud.text.contains("thread / scope"), "{}", run.hud.text);
+    assert!(!run.hud.text.contains("profiler: "), "{}", run.hud.text);
+}
+
+/// Plan 0091 Phase 13: `F3` (the `profiler freeze` entry's key) arms the freeze: the entry
+/// reads `armed`, the overlay and the page show, and the state row says it waits for a frame
+/// over 16.7 ms. A 16 ms frame leaves it armed; a 30 ms frame freezes it (with the feature;
+/// without it nothing collects and the run says so, unarmed). A second `F3` while armed
+/// freezes at once; one while frozen runs again.
+#[test]
+fn f3_arms_a_freeze_on_the_next_frame_over_the_line() {
+    let mut run = bare_run(carved_rock());
+    run.hud = crate::run::hud_feed::Hud::new(false);
+    let mut input = svet_app::Input::default();
+    let mut press = |run: &mut Run| {
+        input.end_frame();
+        input.key_up(crate::profiler::freeze::KEY_FREEZE);
+        input.key_down(crate::profiler::freeze::KEY_FREEZE);
+        run.handle_input(&input);
+    };
+    press(&mut run);
+    if !crate::profiler::BUILT {
+        assert!(!run.hud.armed && run.hud.frozen.is_none());
+        return;
+    }
+    assert!(run.hud.armed && run.modes.diag.profiler_armed);
+    assert!(run.hud.visible && run.hud.profiler_page);
+    assert_eq!(
+        crate::profiler::freeze::mode_words(
+            run.modes.diag.profiler_frozen,
+            run.modes.diag.profiler_armed
+        ),
+        "armed"
+    );
+    run.start = crate::now();
+    run.fill_hud(None);
+    assert!(
+        run.hud
+            .text
+            .contains("profiler: armed, freezes on the next frame over 16.7 ms"),
+        "{}",
+        run.hud.text
+    );
+    run.freeze_if_over(16.0);
+    assert!(run.hud.armed && run.hud.frozen.is_none());
+    // No collecting session in a unit test: the freeze over the line finds no ring, disarms
+    // and runs on; the frozen path is the fed ring's, above.
+    run.freeze_if_over(30.0);
+    assert!(!run.hud.armed && !run.modes.diag.profiler_armed);
+    press(&mut run);
+    assert!(run.hud.armed);
+    press(&mut run);
+    assert!(!run.hud.armed);
 }
 
 /// The `profiler freeze` entry's row in its three states and the banner: `off` at the start;

@@ -498,10 +498,12 @@ fn f1_opens_the_keys_page() {
 /// The shortcut rows of ADR-0061's key table as the owner answered it (Plan 0080's "The
 /// keys"), the render profile's `F4` (ADR-0055) and the belt's (Plan 0077's placement mode;
 /// the dig radius is the menu's only; the digits are the belt's slots while the belt is shown,
-/// a fixed row, and enter no mode), and the mirror's packing (Plan 0107 Phase 3): each entry
-/// that keeps a bind and its binds as the menu shows them.
-const SHORTCUTS: [(&str, &str); 21] = [
+/// a fixed row, and enter no mode), the mirror's packing (Plan 0107 Phase 3) and the
+/// profiler freeze's `F3` (Plan 0091 Phase 13): each entry that keeps a bind and its binds as
+/// the menu shows them.
+const SHORTCUTS: [(&str, &str); 22] = [
     ("profile", "F4"),
+    ("profiler freeze", "F3"),
     ("walk", "G / pad North"),
     ("resume the tour", "T"),
     ("upscaler", "F10"),

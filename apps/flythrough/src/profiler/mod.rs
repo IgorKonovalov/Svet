@@ -483,14 +483,18 @@ mod collect {
                 .paused = paused;
         }
 
-        /// Reads the ring's last frames into `page` in place, live.
-        pub fn read_live(&self, page: &mut crate::hud::profiler_page::Page) {
+        /// Reads the ring's last frames into `page` in place, live (`shown` is live or armed).
+        pub fn read_live(
+            &self,
+            page: &mut crate::hud::profiler_page::Page,
+            shown: crate::hud::profiler_page::Shown,
+        ) {
             let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
             let n = crate::hud::profiler_page::LIVE_FRAMES;
             page.read(
                 ring.frames.iter().skip(ring.frames.len().saturating_sub(n)),
                 ring.threads.iter().map(|t| t.name.as_str()),
-                crate::hud::profiler_page::Shown::Live,
+                shown,
             );
         }
 
@@ -652,18 +656,18 @@ fn with_taken<T>(f: impl FnOnce(&Dump) -> Option<T>) -> Option<T> {
 }
 
 /// Reads the session's last [`crate::hud::profiler_page::LIVE_FRAMES`] frames into the
-/// profiler page, live, without copying the ring; no frame without a collector.
-pub fn read_live(page: &mut crate::hud::profiler_page::Page) {
+/// profiler page as `shown` (live or armed), without copying the ring; no frame without a
+/// collector.
+pub fn read_live(
+    page: &mut crate::hud::profiler_page::Page,
+    shown: crate::hud::profiler_page::Shown,
+) {
     #[cfg(feature = "profiler")]
-    let read = with_active(|a| a.collector.read_live(page)).is_some();
+    let read = with_active(|a| a.collector.read_live(page, shown)).is_some();
     #[cfg(not(feature = "profiler"))]
     let read = false;
     if !read {
-        page.read(
-            std::iter::empty(),
-            std::iter::empty(),
-            crate::hud::profiler_page::Shown::Live,
-        );
+        page.read(std::iter::empty(), std::iter::empty(), shown);
     }
 }
 

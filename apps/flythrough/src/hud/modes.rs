@@ -186,6 +186,8 @@ pub struct Diag {
     pub queue_frozen: bool,
     /// The frame profiler's ring is frozen at this frame (`profiler freeze`).
     pub profiler_frozen: Option<u64>,
+    /// The profiler freezes on the next frame over the frame's line (`profiler freeze`, armed).
+    pub profiler_armed: bool,
     /// The stats overlay shows the profiler's page (`profiler page`).
     pub profiler_page: bool,
 }

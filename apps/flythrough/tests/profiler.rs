@@ -763,15 +763,16 @@ fn refresh(
         }
     }
     let f = (shows == Shows::Frozen).then_some(frozen);
-    flythrough::hud::write_ticker(frames, f, &mut page.strip)
+    flythrough::hud::write_ticker(frames, f, shows != Shows::Stats, &mut page.strip)
 }
 
 /// Plan 0016's allocation-free HUD refresh, read by the counting allocator: after two refreshes
 /// that grow the buffers, 240 frames of `FrameStats::record` and the overlay's refresh with
 /// unchanged inputs, the ticker's bars included, allocate nothing, on any thread. On the
-/// stats page the row reads `allocs/frame 0 (0 B)`; on the profiler page live (reading the
-/// fed ring's last 60 frames every refresh) and frozen on the ring (its pick the ticker's),
-/// the page's rows show.
+/// stats page the row reads `allocs/frame 0 (0 B)` and the strip holds the 240 frames; on
+/// the profiler page live (reading the fed ring's last 60 frames every refresh) its strip
+/// holds the last 2 s (120 frames of 1/60 s); frozen on the ring, the 2 s snapshot (frames
+/// 116 to 239, 124 bars) with its pick the ticker's.
 #[test]
 fn the_hud_refresh_allocates_nothing_over_240_frames() {
     let ring = fed_ring();
@@ -792,20 +793,25 @@ fn the_hud_refresh_allocates_nothing_over_240_frames() {
         assert_eq!(after.since(before), Allocs::default(), "{shows:?}");
         assert_eq!(alloc::last(), Some(Allocs::default()));
         let out = &page.out;
-        assert_eq!(page.strip.len(), 240);
-        assert_eq!(pick, (shows == Shows::Frozen).then_some(239));
+        let strip = match shows {
+            Shows::Stats => 240,
+            Shows::Live => 120,
+            Shows::Frozen => 124,
+        };
+        assert_eq!(page.strip.len(), strip, "{shows:?}");
+        assert_eq!(pick, (shows == Shows::Frozen).then_some(123));
         let want = match shows {
             Shows::Stats => "\nallocs/frame 0 (0 B)\n",
-            Shows::Live => "profiler: live, mean of the last 60 frames\n",
-            Shows::Frozen => "profiler: frozen on frame 239, bar 240/240",
+            Shows::Live => "\nprofiler: live, mean of the last 60 frames, F3 freezes\n",
+            Shows::Frozen => "\nprofiler: frozen on frame 239, bar 124/124",
         };
         assert!(out.contains(want), "{shows:?}: {out}");
     }
 }
 
-/// A fed ring of 240 frames, frame `k` starting at `k * 40` ms: 16 ms long, frame 100 30 ms.
+/// A fed ring of 240 frames, frame `k` starting at `k * 40` ms: 16 ms long, frame 200 30 ms.
 /// On `main`: `frame` (the whole frame), inside it `mirror sync` at 2, 3 or 5 ms (`k % 3`),
-/// 20 ms in frame 100, then seven children of 0.5 ms (`light queue: step`, `frame submit`,
+/// 20 ms in frame 200, then seven children of 0.5 ms (`light queue: step`, `frame submit`,
 /// `present` and four more), so `frame` has eight children. On `svet bake`: `bake step`,
 /// 3 ms. Each frame files the counter `light queue: depth` at `k % 10`.
 fn fed_ring() -> Dump {
@@ -813,8 +819,8 @@ fn fed_ring() -> Dump {
     let frames = (0..240u64)
         .map(|k| {
             let start = k as i64 * 40 * ms;
-            let len = if k == 100 { 30 * ms } else { 16 * ms };
-            let sync = if k == 100 {
+            let len = if k == 200 { 30 * ms } else { 16 * ms };
+            let sync = if k == 200 {
                 20 * ms
             } else {
                 [2, 3, 5][(k % 3) as usize] * ms
@@ -863,117 +869,71 @@ fn fed_ring() -> Dump {
     }
 }
 
-/// The cells of a page row after its name: calls, inclusive ms, % of the parent, self ms.
-fn page_cells(row: &str) -> Vec<String> {
-    let at = row.find(|c: char| c.is_ascii_digit()).expect("a number");
-    // Names in the fed ring hold no digit, so the first digit starts the cells.
-    row[at..]
-        .split_whitespace()
-        .take(4)
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Plan 0091 Phase 10: the page frozen on the fed ring's frame 100 (139 `Left` steps from the
-/// newest): the header names the frame; at a glance `frame 30.00` (30 ms over 1.5 times the
-/// 16.67 ms line) colours its row red; under `main`, `frame` (1 call, 30.00 ms, 100 % of the
-/// thread, 6.50 self) and as its first child `mirror sync`, 20.00 ms, 66.7 % of `frame`,
-/// 20.00 self;
-/// `frame`'s eight children show five and fold three into `3 other entries  1.50 ms`; the
-/// selected row is `mirror sync` (the most self time) with its line from the names table; the
-/// counter reads frame 100's `light queue: depth`, 0.
+/// Plan 0091 Phase 13: the page frozen on the fed ring's frame 200 (39 `Left` steps from the
+/// newest of the 2 s snapshot) is two rows: at a glance `frame 30.00  main 30.00  bake 3.00
+/// gpu - ms`, red (30 ms is over 1.5 times the 16.67 ms line), and the state row naming the
+/// frame and its bar, 85 of 124. No scope tree, counter or selected row shows.
 #[test]
 fn the_page_frozen_on_a_spike_reads_its_frame() {
     let ring = fed_ring();
     let mut frozen = Frozen::of(&ring).expect("240 frames");
-    frozen.step(-139);
+    assert_eq!(frozen.bars().len(), 124);
+    frozen.step(-39);
     let mut page = Page::default();
     frozen.read_page(&mut page);
     let (mut out, mut colours) = (String::new(), Vec::new());
     page.write(&mut out, &mut colours);
     let rows: Vec<&str> = out.lines().collect();
-    assert_eq!(rows.len(), colours.len(), "{out}");
+    assert_eq!(rows.len(), 2, "{out}");
+    assert_eq!(colours.len(), 2);
+    assert_eq!(rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms");
+    assert_eq!(colours[0], HudColour::Red);
     assert_eq!(
-        rows[0],
-        "profiler: frozen on frame 100, bar 101/240, Left/Right pick"
+        rows[1],
+        "profiler: frozen on frame 200, bar 85/124, Left/Right pick"
     );
-    assert!(
-        rows[1].starts_with("frame 30.00  main 30.00  bake 3.00"),
-        "{}",
-        rows[1]
-    );
-    assert_eq!(colours[1], HudColour::Red);
-    assert_eq!(rows[3], "main");
-    assert_eq!(rows[4].trim_start().split("  ").next(), Some("frame"));
-    assert_eq!(page_cells(rows[4]), ["1", "30.00", "100.0", "6.50"]);
-    assert!(
-        rows[5].trim_start().starts_with("mirror sync "),
-        "{}",
-        rows[5]
-    );
-    assert_eq!(page_cells(rows[5]), ["1", "20.00", "66.7", "20.00"]);
-    let fold = rows
-        .iter()
-        .position(|r| r.trim_start() == "3 other entries  1.50 ms")
-        .unwrap_or_else(|| panic!("the fold row: {out}"));
-    assert_eq!(fold, 10, "{out}");
-    assert_eq!(colours[fold], HudColour::Grey);
-    assert_eq!(rows[11], "svet bake");
-    assert!(
-        rows[12].trim_start().starts_with("bake step "),
-        "{}",
-        rows[12]
-    );
-    let what = flythrough::profiler::names::lookup("mirror sync")
-        .unwrap()
-        .what;
-    assert_eq!(rows[13], format!("selected: mirror sync - {what}"));
-    assert_eq!(rows[14], "counters");
-    assert_eq!(
-        rows[15].split_whitespace().collect::<Vec<_>>(),
-        ["light", "queue:", "depth", "0.0"]
-    );
+    assert_eq!(colours[1], HudColour::Yellow);
     assert_eq!(page.glance_ms(0), Some(30.0));
+    let mut armed = frozen.clone();
+    armed.step(10);
+    assert!(armed.pick_newest_over(16.67));
+    assert_eq!(armed.picked_frame(), (200, 30.0));
 }
 
-/// Plan 0091 Phase 10: live, the page reads the mean of the ring's last 60 frames (180 to
-/// 239): `frame 16.00`, white (under the 16.67 ms line); `frame` 9.17 ms self (16 less
-/// 3.33 and 3.5); `mirror sync` at 3.33 ms (2, 3 and 5 ms, 20 frames each), 20.8 % of `frame`;
-/// one call a frame; the counter's mean 4.5 (0 to 9, six times each).
+/// Plan 0091 Phases 10 and 13: live, the page reads the mean of the ring's last 60 frames
+/// (180 to 239, frame 200's 30 ms among 59 of 16): `frame 16.23  main 16.23  bake 3.00`, white
+/// (under the 16.67 ms line), and
+/// the state row names the mean and the freeze key; armed, the state row names the line the
+/// next frame must cross.
 #[test]
 fn the_live_page_reads_the_mean_of_the_last_60_frames() {
     let ring = fed_ring();
     let mut page = Page::default();
-    page.read(
-        ring.frames[180..].iter(),
-        ring.threads.iter().map(String::as_str),
-        Shown::Live,
-    );
-    let (mut out, mut colours) = (String::new(), Vec::new());
-    page.write(&mut out, &mut colours);
-    let rows: Vec<&str> = out.lines().collect();
-    assert_eq!(rows[0], "profiler: live, mean of the last 60 frames");
-    assert!(
-        rows[1].starts_with("frame 16.00  main 16.00  bake 3.00"),
-        "{}",
-        rows[1]
-    );
-    assert_eq!(colours[1], HudColour::White);
-    assert_eq!(page_cells(rows[4]), ["1", "16.00", "100.0", "9.17"]);
-    assert!(
-        rows[5].trim_start().starts_with("mirror sync "),
-        "{}",
-        rows[5]
-    );
-    assert_eq!(page_cells(rows[5]), ["1", "3.33", "20.8", "3.33"]);
-    let depth = rows
-        .iter()
-        .find(|r| r.trim_start().starts_with("light queue: depth"));
-    assert_eq!(
-        depth.map(|r| r.split_whitespace().last()),
-        Some(Some("4.5")),
-        "{out}"
-    );
+    for (shown, state) in [
+        (
+            Shown::Live,
+            "profiler: live, mean of the last 60 frames, F3 freezes",
+        ),
+        (
+            Shown::Armed,
+            "profiler: armed, freezes on the next frame over 16.7 ms",
+        ),
+    ] {
+        page.read(
+            ring.frames[180..].iter(),
+            ring.threads.iter().map(String::as_str),
+            shown,
+        );
+        let (mut out, mut colours) = (String::new(), Vec::new());
+        page.write(&mut out, &mut colours);
+        let rows: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            rows,
+            ["frame 16.23  main 16.23  bake 3.00  gpu - ms", state],
+            "{out}"
+        );
+        assert_eq!(colours[0], HudColour::White);
+    }
 }
 
 /// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes.

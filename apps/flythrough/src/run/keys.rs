@@ -424,12 +424,17 @@ impl Run {
                 self.say("switch: the next source, after this frame");
             }
             Act::ProfilerFreeze => {
-                let frames = if self.hud.frozen.is_some() {
-                    None
+                if self.hud.frozen.is_some() {
+                    self.freeze_with(None);
+                } else if self.hud.armed || !crate::profiler::BUILT {
+                    self.freeze_with(freeze::freeze());
                 } else {
-                    freeze::freeze()
-                };
-                self.freeze_with(frames);
+                    self.arm_freeze(true);
+                    self.say(format!(
+                        "profiler: armed, freezes on the next frame over {:.1} ms",
+                        crate::hud::profiler_page::frame_line_ms()
+                    ));
+                }
             }
             Act::ProfilerPage => {
                 let on = !self.modes.diag.profiler_page;
@@ -459,10 +464,37 @@ impl Run {
         }
     }
 
+    /// The profiler armed to freeze on the next frame over the frame's line, or disarmed.
+    /// Arming shows the overlay and the profiler page, whose state row says so.
+    pub(crate) fn arm_freeze(&mut self, on: bool) {
+        self.hud.armed = on;
+        self.modes.diag.profiler_armed = on;
+        if on {
+            self.hud.visible = true;
+            self.hud.profiler_page = true;
+            self.modes.diag.profiler_page = true;
+            self.hud.page_age = super::hud_feed::PAGE_EVERY;
+        }
+    }
+
+    /// While armed, a frame of `ms` (the frame just closed) over the frame's line freezes the
+    /// profiler with the pick on the newest frame over the line.
+    pub(crate) fn freeze_if_over(&mut self, ms: f32) {
+        let line = crate::hud::profiler_page::frame_line_ms() as f32;
+        if !self.hud.armed || ms <= line {
+            return;
+        }
+        self.freeze_with(freeze::freeze());
+        if let Some(f) = self.hud.frozen.as_mut() {
+            f.pick_newest_over(line);
+        }
+    }
+
     /// The profiler frozen on `frames` (the collector's ring, paused) with the pick on the
     /// newest frame, named in the banner; with `None`, or a ring without a frame, running
     /// again.
     pub(crate) fn freeze_with(&mut self, frames: Option<crate::profiler::Dump>) {
+        self.arm_freeze(false);
         match frames.as_ref().and_then(freeze::Frozen::of) {
             Some(f) => {
                 let at = f.at();

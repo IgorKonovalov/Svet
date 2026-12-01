@@ -288,7 +288,7 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--profiler-dump DIR` | Under the `profiler` feature (`cargo run -p flythrough --features profiler`): at exit, write the frame profiler's last 240 frames (the `profiling` scopes of the engine, the fly-through and wgpu, collected by puffin; ADR-0077) to `DIR/trace.json`, a Chrome trace that Perfetto opens (wgpu's own scopes left out unless `--profiler-dump-wgpu`; one `X` event a scope: `ts` and `dur` in microseconds from the first frame, `tid` the thread, `args.thread` its name) and `DIR/tree.txt`, the engine view (wgpu's scopes folded into the scope that called them): one row per scope path per thread with calls, total, self and max (one call) ms over the frames and the per-frame self p50 and p99, indented as a tree, then the 25 paths by self total; print `profiler: N frames, T threads -> DIR/trace.json and tree.txt`. With `--report`, `run.json`'s `scopes_top` holds the 20 paths by self p50 (`name` the path, `thread`, `self_p50_ms`, `self_p99_ms`, `calls_per_frame`) from the same frames (`null` without the flag). `node scripts/profile-top.mjs DIR [--against DIR2] [--top n] [--thread name]` ranks a dump's `tree.txt`, or prints the change of self p50 per path from `DIR` to `DIR2`. A build without the feature refuses the flag (`profiler: built without the feature`, exit 2) |
 | `--profiler-dump-wgpu` | Under the `profiler` feature: `--profiler-dump`'s `trace.json` keeps wgpu's own scopes too (nearly every event of a frame; a streamed run's trace grows to hundreds of MB); refused without the feature |
 | `--profiler-dump-all` | Under the `profiler` feature: `--profiler-dump`'s `trace.json` writes every call of a scope as its own event. Without it, more than 64 calls of one scope under one parent in one frame fold into one `X` event named as the scope, from the first call's start to the last call's end, with `args.calls`, `args.total_ms` and `args.max_ms` (the calls' children read as that event's); `tree.txt` and `scopes_top` count every call either way; refused without the feature |
-| `--profiler-freeze-at F` | Under the `profiler` feature: at drawn frame `F` (counted from 0, as `--dig-at` counts) freeze the profiler as the menu's `profiler freeze` does, the pick on the tallest bar, so a headless run's `--still-at` frames show the profiler page on the frozen frame; refused without the feature |
+| `--profiler-freeze-at F` | Under the `profiler` feature: at drawn frame `F` (counted from 0, as `--dig-at` counts) freeze the profiler as a second `F3` (`profiler freeze`) does, the pick on the tallest bar of the held 2 s, so a headless run's `--still-at` frames show the profiler page on the frozen frame; refused without the feature |
 | `--profiler-tracy-sampling` | Under the `profiler-tracy` feature: turn on Tracy's call-stack sampling, context switches and system tracing (Tracy's `TRACY_NO_SYS_TRACE` left unset). Off by default: a capture then holds the engine's zones and named threads only, with no `[unknown]` ghost zones and none of the driver's threads ([`docs/profiling.md`](profiling.md)); refused without the feature |
 | `--eye X,Y,Z,YAW,PITCH` | Start the camera at this point in voxels (as the HUD reads it), facing YAW degrees (counter-clockwise from +x, 90 north) and PITCH degrees up, on any source, in place of its spawn, shot, castle shot or pose; a streamed world centres on it. Refused with `--path`; a source switch starts the next source at its own camera (a live session's, a rehearsal's or a still's pose) |
 | `--settled-start` | With `--headless` only (refused in a window): after the light pre-roll and before frame 0, step the stream until full residency (nothing queued or in flight, nothing pending on the mirror), then the stream and the live queue in lockstep at 40 ms a step until the queue has no job and nothing to refine on 3 steps in a row; ended by that state, never by wall time. Prints `settled: F full, L lod chunks, J jobs, C to refine, P provisional after S steps (R to residency, Q of the queue), T ms`; past 50 000 steps it prints `settled start: not settled ...` and the run exits non-zero without drawing a frame |
@@ -313,30 +313,33 @@ instant event (`ph` `i`) `over: <scope>` in `trace.json`, with `args.ms` and `ar
 
 The stats HUD's strip is the frame ticker: one bar a frame, the last 240, the newest at the
 right, with red lines at one and two 60 Hz frames (16.7 and 33.3 ms; the strip's top is
-33.3). Under the `profiler` feature a run always collects its last 240 frames (`--profiler-dump`
-only adds the dump at exit), and the debug page has two entries with no key: `profiler freeze`
-(`off`, `frozen at frame N`) pauses the collector and holds its ring; the banner's row reads
-`profiler: frozen at frame N` while frozen, the ticker shows the ring's frames, `Left` and
-`Right` move the pick (its bar yellow, the column above it grey; the clips' keys while not
-frozen), and the stats overlay shows (if hidden) with the profiler page on the picked frame,
-described below. A second `Enter` runs the collector again. `profiler dump`
-writes the ring as it stands (the frozen frames while frozen) at once to `profile-<secs>`
-under `--profiler-dump`'s directory, or under the working directory without it, and says where.
-A build without the feature shows both grey, `profiler: built without the feature`.
+33.3; the first line is the frame's budget, `nfr.md` section 2). Under the `profiler` feature
+a run always collects its last 240 frames (`--profiler-dump` only adds the dump at exit), and
+the debug page has two entries: `profiler freeze` (`F3`; `off`, `armed`, `frozen at frame
+N`) and `profiler dump` (no key). The first `F3` arms the freeze and shows the stats overlay
+with the profiler page: the next frame over the 16.7 ms line pauses the collector and holds
+its last 2 s of frames, the pick on that frame. A second `F3` while armed freezes at once, the
+pick on the newest frame; one while frozen runs the collector again. While frozen the
+banner's row reads `profiler: frozen at frame N`, the ticker shows the held frames, and `Left`
+and `Right` move the pick (its bar yellow, the column above it grey; the clips' keys while not
+frozen). `profiler dump` writes the ring as it stands (the frozen frames while frozen) at once
+to `profile-<secs>` under `--profiler-dump`'s directory, or under the working directory
+without it, and says where. A build without the feature shows both grey, `profiler: built
+without the feature`.
 
 The readings page's `profiler page` entry (`on`, `off`; no key, ADR-0092) shows the stats
-overlay with the profiler page in place of the stats rows, under the ticker; it also shows
-while frozen. Top to bottom: a header, `profiler: live, mean of the last 60 frames` (the live
-ring read every 15 shown frames) or `profiler: frozen on frame N, bar K/240, Left/Right pick`;
-at a glance `frame  main  bake  gpu` in ms (`main` and `bake` the outermost scopes of the
-`main` and `svet bake` threads, `gpu` the frame's pass total, `-` when absent), the row white
-under its line, yellow up to 1.5 times it, red above, from its worst figure (`frame`, `main`
-and `bake` against the frame's 16.67 ms, `gpu` against `gpu march`'s 3 ms); the timers table,
-per thread the scope tree indented, each row `calls`, `incl ms`, `%` of its parent, `self ms`
-and a bar of `#` (20 cells for the whole frame), siblings by inclusive time with the top 5
-shown and the rest folded into a grey `N other entries  x.xx ms`; `selected:` the row with the
-most self time and its line from `names.rs`; then `counters`, each counter's value in the frame
-(its mean live). A build without the feature shows the entry grey.
+overlay with the profiler page in place of the stats rows; it also shows while armed or
+frozen. The page is two rows over a strip of the last 2 s of frames (the ticker cut to the
+frames whose lengths sum to 2 s, about 120 at 60 fps): at a glance `frame  main  bake  gpu` in
+ms (`main` and `bake` the outermost scopes of the `main` and `svet bake` threads, `gpu` the
+frame's pass total, `-` when absent), the row white under its line, yellow up to 1.5 times it,
+red above, from its worst figure (`frame`, `main` and `bake` against the frame's 16.67 ms,
+`gpu` against `gpu march`'s 3 ms), the mean of the last 60 frames live (read every 15 shown
+frames) or the picked frame's frozen; then the state, `profiler: live, mean of the last 60
+frames, F3 freezes`, `profiler: armed, freezes on the next frame over 16.7 ms` or `profiler:
+frozen on frame N, bar K/M, Left/Right pick`. The scope tree of a frame is Tracy's
+(`profiler-tracy`, [`docs/profiling.md`](profiling.md)) or the dump's. A build without the
+feature shows the entry grey.
 
 Every name the profiler shows reads without its parent (`mirror sync: place lights`, `light
 queue: forget unheld`, `frame submit`) and has a row in `apps/flythrough/src/profiler/names.rs`:

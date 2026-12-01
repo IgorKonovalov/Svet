@@ -230,6 +230,8 @@ pub(crate) struct Hud {
     /// The overlay shows the profiler's page (`profiler page`) in place of the stats' rows;
     /// it shows while frozen too.
     pub(crate) profiler_page: bool,
+    /// The profiler freezes on the next frame over the frame's line (`profiler freeze`).
+    pub(crate) armed: bool,
     /// The page's model and the shown frames since it last read the live ring.
     pub(crate) page: hud::profiler_page::Page,
     pub(crate) page_age: u32,
@@ -321,6 +323,7 @@ impl Hud {
             frozen: None,
             pick: None,
             profiler_page: false,
+            armed: false,
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,
         }
@@ -337,7 +340,12 @@ impl Hud {
             self.page_age = PAGE_EVERY;
         } else if self.profiler_page {
             if self.page_age >= PAGE_EVERY {
-                crate::profiler::read_live(&mut self.page);
+                let shown = if self.armed {
+                    hud::profiler_page::Shown::Armed
+                } else {
+                    hud::profiler_page::Shown::Live
+                };
+                crate::profiler::read_live(&mut self.page, shown);
                 self.page_age = 0;
             }
             self.page_age += 1;
@@ -350,7 +358,12 @@ impl Hud {
             self.stats.write_rows(&mut self.text, &mut self.colours);
         }
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
-        self.pick = hud::write_ticker(&self.frames, self.frozen.as_ref(), &mut self.strip);
+        self.pick = hud::write_ticker(
+            &self.frames,
+            self.frozen.as_ref(),
+            self.profiler_page,
+            &mut self.strip,
+        );
     }
 }
 

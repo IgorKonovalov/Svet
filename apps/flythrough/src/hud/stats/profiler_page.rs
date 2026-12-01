@@ -1,32 +1,25 @@
-//! The profiler page (ADR-0092), the menu's `profiler page` entry: the profiler's view in
-//! the window, in the stats overlay's place, under the ticker (the frame graph,
-//! [`super::write_ticker`]). Top to bottom:
-//! - a header: `live, mean of the last 60 frames`, or the frozen frame picked;
+//! The profiler page (ADR-0092), the menu's `profiler page` entry: the stat overlay an engine
+//! keeps always on, in the stats overlay's place over its strip (the frame-time strip of the
+//! last [`super::STRIP_MS`], [`super::write_ticker`], against the 16.6 ms line, which is the
+//! frame's budget line). Two rows:
 //! - at a glance: `frame  main  bake  gpu` in ms, each against the budget table's line
 //!   ([`glance_colour`]); the row takes its worst figure's colour;
-//! - the timers table: per thread, the scope tree indented, each row `calls`, inclusive ms,
-//!   inclusive % of its parent, self ms and a bar of [`BAR_CELLS`] for the whole frame. Rows
-//!   are sorted by inclusive time; under each parent the top [`TOP_CHILDREN`] show and the rest
-//!   fold into `N other entries  x.xx ms`;
-//! - the selected row's line from [`crate::profiler::names`]: the row with the most self time;
-//! - counters: each filed counter's value in the frame, or its mean when live.
+//! - the state: `live, mean of the last 60 frames`, armed to freeze on the next frame over the
+//!   frame's line, or the frozen frame picked.
 //!
-//! [`Page::read`] aggregates frames into reused buffers and [`Page::write`] writes the rows, so
-//! neither allocates once the buffers have grown. A frame's wgpu scopes fold into the scope
-//! that called them, as in the engine view ([`crate::profiler::Dump::engine_view`]); its GPU
-//! pass set and bake time read as the `gpu` and `gpu bake` threads.
+//! The scope trees, the counters and the per-frame rows are the deep view's, Tracy's
+//! (`profiler-tracy`), and the dump's. [`Page::read`] sums frames into fixed slots and reused
+//! buffers and [`Page::write`] writes the rows, so neither allocates once the buffers have
+//! grown. A frame's wgpu scopes fold into the scope that called them, as in the engine view
+//! ([`crate::profiler::Dump::engine_view`]), so a thread's outermost engine scopes are its
+//! time; its GPU pass set, or its `gpu` lane's spans, is the `gpu` figure.
 
-use crate::profiler::{FrameRecord, budget, counters, gpu, names};
-use std::cmp::Reverse;
+use crate::profiler::{FrameRecord, budget, gpu};
 use std::fmt::Write as _;
 use svet_render::HudColour;
 
 /// The frames the live page's mean reads.
 pub const LIVE_FRAMES: usize = 60;
-/// The children a parent shows before the rest fold into one row.
-pub const TOP_CHILDREN: usize = 5;
-/// The cells a row's bar takes for the whole frame.
-pub const BAR_CELLS: usize = 20;
 /// The figures at a glance, in the row's order.
 pub const GLANCE: [&str; 4] = ["frame", "main", "bake", "gpu"];
 /// The threads the glance's `main` and `bake` read.
@@ -45,61 +38,54 @@ pub fn glance_colour(ms: f64, line_ms: f64) -> HudColour {
     }
 }
 
-/// The line each glance figure is held to: the frame's for `frame`, `main` and `bake` (the
-/// table has no thread lines), the GPU total's (`gpu march`) for `gpu`.
-fn glance_line(k: usize) -> f64 {
-    let b = if k == 3 {
-        budget::Budget::March
-    } else {
-        budget::Budget::Frame
-    };
+/// The frame's budget line in ms (`nfr.md` section 2, [`budget::Budget::Frame`]): the
+/// glance's `frame`, `main` and `bake` line and the line the armed freeze waits to cross.
+pub fn frame_line_ms() -> f64 {
+    line_of(budget::Budget::Frame)
+}
+
+fn line_of(b: budget::Budget) -> f64 {
     budget::LINES
         .iter()
         .find(|l| l.budget == b)
         .map_or(f64::INFINITY, |l| l.line_ms)
 }
 
-/// One aggregated scope path.
-#[derive(Debug, Default)]
-struct Node {
-    tid: usize,
-    /// The parent's index plus one; 0 for a thread's outermost scope.
-    parent: usize,
-    depth: u32,
-    name: String,
-    calls: u64,
-    incl_ns: i64,
-    child_ns: i64,
-    /// The children's run in [`Page::order`].
-    kids: (usize, usize),
+/// The line each glance figure is held to: the frame's for `frame`, `main` and `bake` (the
+/// table has no thread lines), the GPU total's (`gpu march`) for `gpu`.
+fn glance_line(k: usize) -> f64 {
+    if k == 3 {
+        line_of(budget::Budget::March)
+    } else {
+        frame_line_ms()
+    }
 }
 
-/// What the page shows: live (a mean) or a frozen frame.
+/// What the page shows: live (a mean), live and armed to freeze on the next frame over the
+/// frame's line, or a frozen frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shown {
     #[default]
     Live,
-    /// The frozen frame: its index, its bar's place and the ring's frames.
-    Frozen { index: u64, bar: usize, of: usize },
+    Armed,
+    /// The frozen frame: its index, its bar's place and the strip's frames.
+    Frozen {
+        index: u64,
+        bar: usize,
+        of: usize,
+    },
 }
 
 /// The page's model: its buffers are kept across reads, so a steady page allocates nothing.
 #[derive(Debug, Default)]
 pub struct Page {
-    nodes: Vec<Node>,
-    len: usize,
     threads: Vec<String>,
     tlen: usize,
-    /// The node indices sorted by thread, parent and inclusive time, largest first.
-    order: Vec<usize>,
-    /// The open path while reading a frame: each kept scope's node, and the depths of the
-    /// folded (wgpu) scopes on it.
-    path: Vec<usize>,
+    /// The depths of the folded (wgpu) scopes open on the thread being read.
     folded: Vec<u32>,
-    frames: usize,
     /// Sums over the frames read: frame, main, bake, gpu ms, and the frames with each.
     glance: [(f64, u32); 4],
-    counters: Vec<(&'static str, f64, u32)>,
+    frames: usize,
     shown: Shown,
 }
 
@@ -115,91 +101,32 @@ impl Page {
         self.shown = shown;
         self.tlen = 0;
         for t in threads {
-            self.thread_slot(t);
+            if self.tlen == self.threads.len() {
+                self.threads.push(String::new());
+            }
+            let slot = &mut self.threads[self.tlen];
+            slot.clear();
+            slot.push_str(t);
+            self.tlen += 1;
         }
-        let cpu_threads = self.tlen;
-        self.len = 0;
         self.frames = 0;
         self.glance = [(0.0, 0); 4];
-        self.counters.clear();
         for f in frames {
             self.frames += 1;
-            self.read_frame(f, cpu_threads);
+            self.read_frame(f);
         }
-        self.sort();
     }
 
-    /// The slot of thread `name`, added after the others when new.
-    fn thread_slot(&mut self, name: &str) -> usize {
-        if let Some(k) = self.threads[..self.tlen].iter().position(|t| t == name) {
-            return k;
-        }
-        if self.tlen == self.threads.len() {
-            self.threads.push(String::new());
-        }
-        let t = &mut self.threads[self.tlen];
-        t.clear();
-        t.push_str(name);
-        self.tlen += 1;
-        self.tlen - 1
-    }
-
-    /// The node of `name` under `parent` (index plus one, 0 for a root) on thread `tid`,
-    /// made when new.
-    fn node(&mut self, tid: usize, parent: usize, depth: u32, name: &str) -> usize {
-        if let Some(k) = self.nodes[..self.len]
-            .iter()
-            .position(|n| n.tid == tid && n.parent == parent && n.name == name)
-        {
-            return k;
-        }
-        if self.len == self.nodes.len() {
-            self.nodes.push(Node::default());
-        }
-        let n = &mut self.nodes[self.len];
-        n.tid = tid;
-        n.parent = parent;
-        n.depth = depth;
-        n.name.clear();
-        n.name.push_str(name);
-        n.calls = 0;
-        n.incl_ns = 0;
-        n.child_ns = 0;
-        self.len += 1;
-        self.len - 1
-    }
-
-    /// Adds one call of `ns` to the node of `name` under `parent`.
-    fn add(&mut self, tid: usize, parent: usize, depth: u32, name: &str, ns: i64) -> usize {
-        let k = self.node(tid, parent, depth, name);
-        self.nodes[k].calls += 1;
-        self.nodes[k].incl_ns += ns;
-        if parent > 0 {
-            self.nodes[parent - 1].child_ns += ns;
-        }
-        k
-    }
-
-    fn read_frame(&mut self, f: &FrameRecord, cpu_threads: usize) {
-        let frame_ms = (f.end_ns - f.start_ns) as f64 / 1e6;
-        self.glance[0].0 += frame_ms;
-        self.glance[0].1 += 1;
-        let main = self.threads[..cpu_threads]
-            .iter()
-            .position(|t| t == MAIN_THREAD);
-        let bake = self.threads[..cpu_threads]
-            .iter()
-            .position(|t| t == BAKE_THREAD);
-        let gpu_lane = self.threads[..cpu_threads]
-            .iter()
-            .position(|t| t == gpu::LANE);
+    fn read_frame(&mut self, f: &FrameRecord) {
+        let threads = &self.threads[..self.tlen];
+        let slot = |name: &str| threads.iter().position(|t| t == name);
+        let (main, bake, lane) = (slot(MAIN_THREAD), slot(BAKE_THREAD), slot(gpu::LANE));
         let (mut main_ns, mut bake_ns, mut lane_ns) = (0i64, 0i64, 0i64);
         let mut lane_spans = false;
         let mut tid_open = u32::MAX;
         for s in &f.scopes {
             if s.tid != tid_open {
                 tid_open = s.tid;
-                self.path.clear();
                 self.folded.clear();
             }
             while self.folded.last().is_some_and(|&d| d >= s.depth) {
@@ -209,90 +136,35 @@ impl Page {
                 self.folded.push(s.depth);
                 continue;
             }
-            let depth = s.depth - self.folded.len() as u32;
-            self.path.truncate(depth as usize);
-            let tid = s.tid as usize;
-            let ns = s.end_ns - s.start_ns;
-            if depth == 0 {
-                if Some(tid) == main {
-                    main_ns += ns;
-                } else if Some(tid) == bake {
-                    bake_ns += ns;
-                } else if Some(tid) == gpu_lane {
-                    lane_ns += ns;
-                    lane_spans = true;
-                }
+            if s.depth as usize != self.folded.len() {
+                continue;
             }
-            let parent = self.path.last().map_or(0, |&p| p + 1);
-            let k = self.add(tid, parent, depth, &s.name, ns);
-            self.path.push(k);
+            let ns = s.end_ns - s.start_ns;
+            let tid = Some(s.tid as usize);
+            if tid == main {
+                main_ns += ns;
+            } else if tid == bake {
+                bake_ns += ns;
+            } else if tid == lane {
+                lane_ns += ns;
+                lane_spans = true;
+            }
         }
-        let mut add_glance = |k: usize, ms: f64| {
+        let mut add = |k: usize, ms: f64| {
             self.glance[k].0 += ms;
             self.glance[k].1 += 1;
         };
+        add(0, (f.end_ns - f.start_ns) as f64 / 1e6);
         if main.is_some() {
-            add_glance(1, main_ns as f64 / 1e6);
+            add(1, main_ns as f64 / 1e6);
         }
         if bake.is_some() {
-            add_glance(2, bake_ns as f64 / 1e6);
+            add(2, bake_ns as f64 / 1e6);
         }
         if let Some(set) = &f.gpu_ms {
-            add_glance(3, set.iter().sum());
-            let tid = self.thread_slot(gpu::LANE);
-            for (pass, ms) in svet_render::FRAME_PASSES.iter().zip(set) {
-                let name = names::NAMES
-                    .iter()
-                    .find(|n| n.name.strip_prefix("gpu:") == Some(pass))
-                    .map_or(*pass, |n| n.name);
-                self.add(tid, 0, 0, name, (ms * 1e6) as i64);
-            }
+            add(3, set.iter().sum());
         } else if lane_spans {
-            add_glance(3, lane_ns as f64 / 1e6);
-        }
-        if let Some(ms) = f.bake_gpu_ms {
-            let tid = self.thread_slot(gpu::BAKE_LANE);
-            self.add(tid, 0, 0, gpu::BAKE_SPAN, (ms * 1e6) as i64);
-        }
-        for c in counters::of(f) {
-            match self.counters.iter_mut().find(|(n, ..)| *n == c.name) {
-                Some((_, sum, n)) => {
-                    *sum += c.value;
-                    *n += 1;
-                }
-                None => self.counters.push((c.name, c.value, 1)),
-            }
-        }
-    }
-
-    /// Orders the nodes by thread, parent and inclusive time, largest first, and notes each
-    /// node's run of children in the order.
-    fn sort(&mut self) {
-        self.order.clear();
-        self.order.extend(0..self.len);
-        let nodes = &self.nodes;
-        self.order.sort_unstable_by_key(|&k| {
-            let n = &nodes[k];
-            (n.tid, n.parent, Reverse(n.incl_ns), k)
-        });
-        for n in &mut self.nodes[..self.len] {
-            n.kids = (0, 0);
-        }
-        let mut i = 0;
-        while i < self.order.len() {
-            let n = &self.nodes[self.order[i]];
-            let (tid, parent) = (n.tid, n.parent);
-            let mut j = i;
-            while j < self.order.len() && {
-                let m = &self.nodes[self.order[j]];
-                m.tid == tid && m.parent == parent
-            } {
-                j += 1;
-            }
-            if parent > 0 {
-                self.nodes[parent - 1].kids = (i, j - i);
-            }
-            i = j;
+            add(3, lane_ns as f64 / 1e6);
         }
     }
 
@@ -302,30 +174,9 @@ impl Page {
         (n > 0).then(|| sum / f64::from(n))
     }
 
-    /// The frames read, for the mean.
-    fn per_frame(&self) -> f64 {
-        self.frames.max(1) as f64
-    }
-
-    /// Writes the page's rows to `out`, a colour per row to `colours`.
+    /// Writes the page's two rows to `out`, a colour per row to `colours`: the glance, then
+    /// the state.
     pub fn write(&self, out: &mut String, colours: &mut Vec<HudColour>) {
-        match self.shown {
-            Shown::Live => {
-                let _ = writeln!(
-                    out,
-                    "profiler: live, mean of the last {} frames",
-                    self.frames
-                );
-            }
-            Shown::Frozen { index, bar, of } => {
-                let _ = writeln!(
-                    out,
-                    "profiler: frozen on frame {index}, bar {}/{of}, Left/Right pick",
-                    bar + 1
-                );
-            }
-        }
-        colours.push(HudColour::Yellow);
         let mut worst = HudColour::White;
         for (k, label) in GLANCE.iter().enumerate() {
             if k > 0 {
@@ -343,144 +194,31 @@ impl Page {
         }
         out.push_str(" ms\n");
         colours.push(worst);
-        let _ = writeln!(
-            out,
-            "{:<40} {:>6} {:>8} {:>6} {:>8}",
-            "thread / scope", "calls", "incl ms", "%", "self ms"
-        );
-        colours.push(HudColour::White);
-        let frame_ns = self.glance_ms(0).unwrap_or(0.0) * 1e6;
-        let mut hot: Option<usize> = None;
-        for tid in 0..self.tlen {
-            let start = self.order[..].partition_point(|&k| self.nodes[k].tid < tid);
-            let end = self.order[..].partition_point(|&k| {
-                let n = &self.nodes[k];
-                n.tid < tid || (n.tid == tid && n.parent == 0)
-            });
-            if start == end {
-                continue;
-            }
-            out.push_str(&self.threads[tid]);
-            out.push('\n');
-            colours.push(HudColour::Yellow);
-            let total: i64 = self.order[start..end]
-                .iter()
-                .map(|&k| self.nodes[k].incl_ns)
-                .sum();
-            self.write_run(
-                (start, end - start),
-                total,
-                frame_ns,
-                1,
-                out,
-                colours,
-                &mut hot,
-            );
-        }
-        out.push_str("selected: ");
-        match hot.map(|k| &self.nodes[k]) {
-            Some(n) => {
-                out.push_str(&n.name);
-                if let Some(row) = names::lookup(&n.name) {
-                    out.push_str(" - ");
-                    out.push_str(row.what);
-                }
-            }
-            None => out.push_str("none"),
-        }
-        out.push('\n');
-        colours.push(HudColour::White);
-        if !self.counters.is_empty() {
-            out.push_str("counters\n");
-            colours.push(HudColour::Yellow);
-            for &(name, sum, n) in &self.counters {
-                let v = sum / f64::from(n.max(1));
-                let _ = writeln!(out, "  {name:<38} {v:>10.1}");
-                colours.push(HudColour::White);
-            }
-        }
-    }
-
-    /// Writes the run `(at, n)` of [`Page::order`] (siblings, largest first) at `indent`, the
-    /// top [`TOP_CHILDREN`] and their subtrees, the rest as one fold row; `parent_ns` is the
-    /// parent's inclusive time per frame read, for the % column.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the recursion's state: the run, the shares' bases, the buffers and the hot row"
-    )]
-    fn write_run(
-        &self,
-        (at, n): (usize, usize),
-        parent_ns: i64,
-        frame_ns: f64,
-        indent: usize,
-        out: &mut String,
-        colours: &mut Vec<HudColour>,
-        hot: &mut Option<usize>,
-    ) {
-        let per = self.per_frame();
-        let ms = |ns: i64| ns as f64 / 1e6 / per;
-        for (i, &k) in self.order[at..at + n].iter().enumerate() {
-            if i == TOP_CHILDREN {
-                let rest = &self.order[at + i..at + n];
-                let rest_ns: i64 = rest.iter().map(|&r| self.nodes[r].incl_ns).sum();
-                for _ in 0..indent {
-                    out.push_str("  ");
-                }
-                let _ = writeln!(out, "{} other entries  {:.2} ms", rest.len(), ms(rest_ns));
-                colours.push(HudColour::Grey);
-                break;
-            }
-            let node = &self.nodes[k];
-            let self_ns = node.incl_ns - node.child_ns;
-            if hot.is_none_or(|h| {
-                let m = &self.nodes[h];
-                self_ns > m.incl_ns - m.child_ns
-            }) {
-                *hot = Some(k);
-            }
-            let width = 40usize.saturating_sub(2 * indent);
-            for _ in 0..indent {
-                out.push_str("  ");
-            }
-            let shown_name = truncate(&node.name, width);
-            let share = if parent_ns > 0 {
-                100.0 * node.incl_ns as f64 / parent_ns as f64
-            } else {
-                0.0
-            };
-            let _ = write!(
-                out,
-                "{shown_name:<width$} {:>6.0} {:>8.2} {:>6.1} {:>8.2}  ",
-                node.calls as f64 / per,
-                ms(node.incl_ns),
-                share,
-                ms(self_ns),
-            );
-            let cells = if frame_ns > 0.0 {
-                (node.incl_ns as f64 / per / frame_ns * BAR_CELLS as f64)
-                    .round()
-                    .clamp(0.0, BAR_CELLS as f64) as usize
-            } else {
-                0
-            };
-            for _ in 0..cells {
-                out.push('#');
-            }
-            out.push('\n');
-            colours.push(HudColour::White);
-            if node.kids.1 > 0 {
-                self.write_run(
-                    node.kids,
-                    node.incl_ns,
-                    frame_ns,
-                    indent + 1,
+        let key = crate::profiler::freeze::KEY_NAME;
+        match self.shown {
+            Shown::Live => {
+                let _ = writeln!(
                     out,
-                    colours,
-                    hot,
+                    "profiler: live, mean of the last {} frames, {key} freezes",
+                    self.frames
+                );
+            }
+            Shown::Armed => {
+                let _ = writeln!(
+                    out,
+                    "profiler: armed, freezes on the next frame over {:.1} ms",
+                    frame_line_ms()
+                );
+            }
+            Shown::Frozen { index, bar, of } => {
+                let _ = writeln!(
+                    out,
+                    "profiler: frozen on frame {index}, bar {}/{of}, Left/Right pick",
+                    bar + 1
                 );
             }
         }
+        colours.push(HudColour::Yellow);
     }
 }
 
@@ -492,14 +230,6 @@ fn worse(a: HudColour, b: HudColour) -> HudColour {
         _ => 0,
     };
     if rank(b) > rank(a) { b } else { a }
-}
-
-/// `s` cut to at most `width` characters.
-fn truncate(s: &str, width: usize) -> &str {
-    match s.char_indices().nth(width) {
-        Some((at, _)) => &s[..at],
-        None => s,
-    }
 }
 
 #[cfg(test)]
