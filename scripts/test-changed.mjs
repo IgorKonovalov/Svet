@@ -37,7 +37,14 @@
 // own `tests/gpu_*.rs` file the change touched, and builds only the packages that own them. A
 // name two packages share (`gpu_exposure`) selects both when named; a touched file selects its
 // own package's by `binary_id`. Shared support files under `tests/support/` join no binary.
-// The whole gpu tier runs at a plan's tip. The soak line the tiers exclude is docs/nfr.md
+// The named binaries are a floor: the change picks more. A changed `.rs` file under a
+// package's `src/` names the public items its diff touched (a `pub` item declared on a changed
+// line, or the `pub` item, and its `impl`'s type, enclosing a changed line; every `pub` item
+// of a new file), and every gpu binary whose own files (`tests/gpu_x.rs` and `tests/gpu_x/`)
+// name one of them as a word joins; names too generic to tell binaries apart (`new`, `tick`,
+// under four letters, [`GENERIC`]) pick nothing. A path map beside this script,
+// `test-changed-gpu.json` (`{ "<path prefix>": ["gpu_a", ...] }`), adds the binaries for the
+// files no item names (the shaders). The whole gpu tier runs at a plan's tip. The soak line the tiers exclude is docs/nfr.md
 // section 7's: 10 s on the dev reference's lavapipe, 60 s on CI.
 //
 // The sole marks: a test over the soak line that is the gate's only test of its mechanism, and
@@ -64,7 +71,7 @@
 // Tests: `node --test scripts/test-changed.test.mjs`.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -151,6 +158,118 @@ export function gpuTargets(metadata, root = ROOT) {
   );
 }
 
+// Item names that every binary's files hold: they pick nothing.
+export const GENERIC = new Set([
+  "new", "default", "from", "into", "clone", "fmt", "drop", "hash", "build", "tick", "step",
+  "apply", "update", "reset", "with", "read", "write", "load", "save", "parse", "render",
+  "frame", "world", "tests", "test", "size", "len", "get", "set", "run", "main",
+]);
+
+const ITEM =
+  /^(\s*)(pub\s+)?(?:(?:const|unsafe|async|extern\s+"[^"]*")\s+)*(fn|struct|enum|trait|type|const|static|mod|union)\s+([A-Za-z_][A-Za-z0-9_]*)/;
+const IMPL = /^(\s*)(?:unsafe\s+)?impl\b(?:<[^{]*?>)?\s+(?:[A-Za-z_][\w:]*(?:<[^{]*?>)?\s+for\s+)?(?:[\w]+::)*([A-Za-z_][A-Za-z0-9_]*)/;
+
+// A declaration on `line`: { indent, pub, name, impl } or null.
+function declaration(line) {
+  const m = ITEM.exec(line);
+  if (m) return { indent: m[1].length, pub: !!m[2], name: m[4], impl: false };
+  const i = IMPL.exec(line);
+  if (i) return { indent: i[1].length, pub: false, name: i[2], impl: true };
+  return null;
+}
+
+// The names of the `pub` items declared in `text`.
+export function publicItems(text) {
+  return text.split("\n").flatMap((l) => {
+    const d = declaration(l);
+    return d && d.pub ? [d.name] : [];
+  });
+}
+
+// The names of the `pub` items enclosing line `at` (0-based) of `lines`: walking up, each
+// declaration indented no deeper than the level reached so far encloses it; a `pub` one gives
+// its name, and an `impl` around a `pub` one its type's.
+export function enclosingItems(lines, at) {
+  const out = [];
+  const first = lines[at] ?? "";
+  let level = first.trim() ? first.length - first.trimStart().length : Infinity;
+  let inner = false;
+  for (let i = Math.min(at, lines.length - 1); i >= 0 && level >= 0; i--) {
+    const d = declaration(lines[i]);
+    if (!d || d.indent > level) continue;
+    if (d.impl) {
+      if (inner) out.push(d.name);
+    } else {
+      inner = d.pub;
+      if (d.pub) out.push(d.name);
+    }
+    level = d.indent - 1;
+  }
+  return out;
+}
+
+// The public item names a unified diff (`-U0`) of one file changed, `after` the file's text
+// now (empty when deleted): the `pub` items declared on its `+` and `-` lines and those
+// enclosing each hunk's lines in `after`.
+export function changedItems(diff, after) {
+  const lines = after.split("\n");
+  const names = new Set();
+  for (const l of diff.split("\n")) {
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(l);
+    if (h) {
+      const start = Number(h[1]);
+      const count = h[2] === undefined ? 1 : Number(h[2]);
+      // A pure removal sits after line `start`; a change covers `start .. start + count`.
+      const at = count === 0 ? [start] : Array.from({ length: count }, (_, k) => start + k);
+      for (const n of at) for (const name of enclosingItems(lines, Math.max(n - 1, 0))) names.add(name);
+    } else if (/^[+-](?![+-]{2} )/.test(l)) {
+      for (const name of publicItems(l.slice(1))) names.add(name);
+    }
+  }
+  return names;
+}
+
+// The gpu binaries whose own files name one of `items` as a word, generic names aside.
+// `readOwn(target)` gives the text of a target's own files.
+export function binariesNaming(targets, items, readOwn) {
+  const names = [...items].filter((n) => n.length >= 4 && !GENERIC.has(n));
+  if (names.length === 0) return [];
+  const word = new RegExp(`\\b(${names.join("|")})\\b`);
+  return targets.filter((t) => word.test(readOwn(t)));
+}
+
+// The binaries the path map gives the changed files: every entry whose key prefixes one.
+export function binariesMapped(map, files) {
+  const out = new Set();
+  for (const [prefix, names] of Object.entries(map)) {
+    if ([...files].some((f) => f.startsWith(prefix))) for (const n of names) out.add(n);
+  }
+  return [...out];
+}
+
+// The text of a gpu target's own files: `tests/gpu_x.rs` and everything under `tests/gpu_x/`.
+export function readOwnFiles(root = ROOT) {
+  return (t) => {
+    const dir = resolve(root, t.src.replace(/\.rs$/, ""));
+    const texts = [readFileSync(resolve(root, t.src), "utf8")];
+    const walk = (d) => {
+      let entries;
+      try {
+        entries = readdirSync(d, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        const p = resolve(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name.endsWith(".rs")) texts.push(readFileSync(p, "utf8"));
+      }
+    };
+    walk(dir);
+    return texts.join("\n");
+  };
+}
+
 const SOLE = /^[ \t]*#\[\s*ignore\s*=\s*"sole:\s*([^"]+?)\s*"\s*\]/gm;
 
 // Every sole-marked test of the workspace, from the tracked `.rs` files under crates/ and
@@ -200,7 +319,9 @@ export function soleCommand({ metadata, files, profile, sole, passthrough = [], 
 
 // The cargo arguments for a change. Returns { args, notes } or { args: null, notes } when
 // nothing changed that a crate covers. `files` is a Set of repo-relative paths.
-export function buildCommand({ metadata, files, profile = "quick", binaries, clippy = false, passthrough = [], root = ROOT }) {
+// `picked` (gpu targets, with `binaries` only) are the binaries the change picks on top of the
+// named ones ([`binariesNaming`], [`binariesMapped`]).
+export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, passthrough = [], root = ROOT }) {
   const notes = [];
   const { everything, selected } = selectPackages(metadata, files, root);
 
@@ -211,7 +332,8 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, cli
     const terms = new Set(binaries.map((b) => `binary(=${b})`));
     const owners = new Set(targets.filter((t) => binaries.includes(t.name)).map((t) => t.pkg));
     const touched = targets.filter((t) => files.has(t.src) && !binaries.includes(t.name));
-    for (const t of touched) {
+    const pickedOnly = picked.filter((p) => !binaries.includes(p.name) && !touched.some((t) => t.id === p.id));
+    for (const t of [...touched, ...pickedOnly]) {
       const shared = targets.filter((u) => u.name === t.name).length > 1;
       terms.add(shared ? `binary_id(=${t.id})` : `binary(=${t.name})`);
       owners.add(t.pkg);
@@ -219,7 +341,8 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, cli
     binaryExpr = [...terms].join(" | ");
     binaryPackages = [...owners].sort();
     const joined = touched.length ? `; joined by the change: ${touched.map((t) => t.id).join(", ")}` : "";
-    notes.push(`binaries ${binaries.join(", ")}${joined}`);
+    const byChange = pickedOnly.length ? `; picked by the change's items or the path map: ${pickedOnly.map((t) => t.id).join(", ")}` : "";
+    notes.push(`binaries ${binaries.join(", ")}${joined}${byChange}`);
   }
 
   if (!binaryExpr && !everything && selected.size === 0) {
@@ -258,6 +381,38 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, cli
   }
   args.push(...passthrough);
   return { args, notes };
+}
+
+// The gpu targets the change picks: those whose own files name a public item the diff over
+// `range` touched in a package's `src/`, and those the path map gives.
+function pickBinaries(metadata, files, range, root = ROOT) {
+  const targets = gpuTargets(metadata, root);
+  const untracked = new Set(
+    execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n"),
+  );
+  const srcDirs = packageDirs(metadata, root).map((p) => `${p.dir}/src/`);
+  const items = new Set();
+  for (const f of files) {
+    if (!f.endsWith(".rs") || !srcDirs.some((d) => f.startsWith(d))) continue;
+    const path = resolve(root, f);
+    const after = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const found = untracked.has(f)
+      ? publicItems(after)
+      : changedItems(
+          execFileSync("git", ["diff", "-U0", ...range, "--", f], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }),
+          range.length === 2 ? execFileSync("git", ["show", `${range[1]}:${f}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }) : after,
+        );
+    for (const n of found) items.add(n);
+  }
+  const byName = binariesNaming(targets, items, readOwnFiles(root));
+  const mapPath = resolve(root, "scripts/test-changed-gpu.json");
+  const map = existsSync(mapPath) ? JSON.parse(readFileSync(mapPath, "utf8")) : {};
+  const mapped = binariesMapped(map, files);
+  const unknown = mapped.filter((n) => !targets.some((t) => t.name === n));
+  if (unknown.length) console.error(`test-changed: the path map names no gpu test binary: ${unknown.join(", ")}`);
+  const out = new Map(byName.map((t) => [t.id, t]));
+  for (const t of targets.filter((t) => mapped.includes(t.name))) out.set(t.id, t);
+  return [...out.values()];
 }
 
 function main(argv) {
@@ -344,20 +499,26 @@ function main(argv) {
     ...git("ls-files", "--others", "--exclude-standard"),
   ]);
   let described = "the working tree against HEAD";
+  // The `git diff` range the files' hunks are read over.
+  let range = ["HEAD"];
   if (since) {
     const base = git("merge-base", since, "HEAD")[0];
     for (const f of git("diff", "--name-only", base, "HEAD")) files.add(f);
     described += ` and the commits since ${base.slice(0, 7)} (merge base with ${since})`;
+    range = [base];
   }
   if (files.size === 0) {
     files = new Set(git("diff", "--name-only", "HEAD~1", "HEAD"));
     described = "the last commit (the working tree is clean)";
+    range = ["HEAD~1", "HEAD"];
   }
   console.error(`test-changed: ${files.size} changed file(s), ${described}`);
 
+  const picked = binaries ? pickBinaries(metadata, files, range) : [];
+
   const runs = [];
   if (!soleOnly) {
-    const { args, notes } = buildCommand({ metadata, files, profile, binaries, clippy, passthrough });
+    const { args, notes } = buildCommand({ metadata, files, profile, binaries, picked, clippy, passthrough });
     for (const n of notes) console.error(`test-changed: ${n}`);
     if (!args) process.exit(0);
     runs.push(args);
