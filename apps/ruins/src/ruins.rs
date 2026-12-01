@@ -23,6 +23,9 @@ use svet_world::hash::hash3;
 
 /// A storey's height in voxels (4 m).
 pub const STOREY: i32 = 40;
+/// The tallest intact height a structure is drawn with, in voxels: a tower's six storeys. The
+/// far field's air bound stands on it.
+pub const MAX_HEIGHT: i32 = 6 * STOREY;
 /// The flattened border around a structure's footprint, in voxels: its ledges stand over it.
 pub const FLAT_MARGIN: i32 = 2;
 /// The collapse's salt.

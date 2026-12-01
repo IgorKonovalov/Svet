@@ -258,8 +258,8 @@ against the threading rules).
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
-| 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
-| 3: the far path | dev | not started | |
+| 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
+| 3: the far path | dev | wip: the bar fails on the flattened margins; readings in [the log](logs/0114.md) | committed with this row |
 | 4: the overgrowth rules | dev | not started | |
 | 5: the vegetation | dev | not started | |
 | 6: the tester scene and the shots | dev | not started | |
@@ -303,6 +303,13 @@ against the threading rules).
   top non-air voxel, the slice includes the ruins' stone). `RuinsSource` gains a `ruins` flag
   (on in `new`; off gives the bare canyon, used by the generation reading).
 - Phase 2: the ruins are the `stone` row; no ruin row was added to `assets/materials.txt`.
+- Phase 3: `coarse_chunk` and `coarse_halo` live in `src/lib.rs` (outside `Files touched`:
+  `RuinsSource`'s trait impl is there); `canyon.rs` gains `Column::coarse`, `ruins.rs`
+  `MAX_HEIGHT`. A second test, `the_coarse_halo_is_the_coarse_path`, checks the direct
+  halo against the trait default.
+- Phase 3: the done-when bar fails at level 1: 225 cells farther than a cell from the
+  downsample's surface, all in a structure's flattened margin (a 2-voxel trench the `Half`
+  downsample closes and the centre sample opens). Unmet; options in the log.
 
 ### Close triggers
 

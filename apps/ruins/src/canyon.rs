@@ -171,6 +171,20 @@ impl Column {
             AIR
         }
     }
+
+    /// The far field's coarse cell of `e` voxels on an edge whose lowest voxel is `zl`,
+    /// centre-sampled at its test voxel `zt = zl + e / 2 - 1`: air over the surface, water
+    /// over the ground up to the water's top, and under the ground the test voxel's material,
+    /// except that the top solid cell (the ground's top voxel in `[zt, zt + e)`) takes the
+    /// ground's top voxel's, so a sandy floor reads sand at every level.
+    pub fn coarse(&self, zl: i32, e: i32, rows: &Rows) -> MaterialId {
+        let zt = zl + e / 2 - 1;
+        if zt <= self.ground && self.ground < zt + e {
+            self.material(self.ground, rows)
+        } else {
+            self.material(zt, rows)
+        }
+    }
 }
 
 /// `v` floored to a multiple of [`RISER`].

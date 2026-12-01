@@ -14,13 +14,13 @@ pub mod ruins;
 pub mod sites;
 
 pub use canyon::{Canyon, Column, Columns, Lake, ROW_NAMES, Rows};
-pub use ruins::{Kind, Structure};
+pub use ruins::{Kind, MAX_HEIGHT, Structure};
 pub use sites::{MAX_WADE, Site, Sites};
 
 use svet_assets::MaterialFile;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, MaterialId, MaterialTable,
-    WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, Halo,
+    MaterialId, MaterialTable, MipRule, WorldSource, brick_of_slot,
 };
 
 /// The demo's material file, in the `.rig` line grammar.
@@ -134,6 +134,86 @@ impl RuinsSource {
         })
     }
 
+    /// The sites of the regions `regions` names, each built once, for the far path's column
+    /// pass; with [`RuinsSource::ruins`] off, their lakes alone.
+    fn far_sites(&self, regions: impl Iterator<Item = [i32; 2]>) -> Vec<Site> {
+        let mut sites: Vec<Site> = Vec::new();
+        for r in regions {
+            if sites.iter().all(|s| s.region != r) {
+                let mut site = self.canyon.site(r);
+                if !self.ruins {
+                    site.structures.clear();
+                }
+                sites.push(site);
+            }
+        }
+        sites
+    }
+
+    /// The far path's cell columns of `e`-voxel cells from cell column `min`, `dim` of them on
+    /// each axis, x fastest: each the column at its test column `c * e + e / 2 - 1` and the
+    /// structure that flattens it, if any (flattened rectangles do not overlap).
+    pub fn far_columns(&self, min: [i32; 2], dim: [i32; 2], e: i32) -> Vec<FarColumn> {
+        let test = |c: i32| c * e + e / 2 - 1;
+        let corners = [0, 1].map(|k| [test(min[k]), test(min[k] + dim[k] - 1)]);
+        let r0 = canyon::region_of(corners[0][0], corners[1][0]);
+        let r1 = canyon::region_of(corners[0][1], corners[1][1]);
+        let sites =
+            self.far_sites((r0[1]..=r1[1]).flat_map(|y| (r0[0]..=r1[0]).map(move |x| [x, y])));
+        let mut out = Vec::with_capacity((dim[0] * dim[1]) as usize);
+        for cy in 0..dim[1] {
+            for cx in 0..dim[0] {
+                let t = [test(min[0] + cx), test(min[1] + cy)];
+                let r = canyon::region_of(t[0], t[1]);
+                let site = sites
+                    .iter()
+                    .find(|s| s.region == r)
+                    .expect("every region of the box is built");
+                out.push(FarColumn {
+                    test: t,
+                    column: site.column(&self.canyon, t[0], t[1]),
+                    ruin: site
+                        .structures
+                        .iter()
+                        .find(|s| s.flattens(t[0], t[1]))
+                        .copied(),
+                });
+            }
+        }
+        out
+    }
+
+    /// The far path's cell at cell height `cz` (cells of `e` voxels) over `col`: stone where
+    /// the column's structure holds the test voxel, else [`Column::coarse`].
+    pub fn far_cell(&self, col: &FarColumn, cz: i32, e: i32) -> MaterialId {
+        let zl = cz * e;
+        if let Some(s) = &col.ruin
+            && s.solid(col.test[0], col.test[1], zl + e / 2 - 1)
+        {
+            return self.rows.stone;
+        }
+        col.column.coarse(zl, e, &self.rows)
+    }
+
+    /// The coarse brick of 8³ cells of `e` voxels whose lowest cell height is `cz0`, its cell
+    /// columns `cols` (x fastest): air when every cell's test voxel is over every column's
+    /// surface and structure, stone when every cell lies under every column's top solid cell
+    /// and sand, else [`RuinsSource::far_cell`] per cell.
+    fn far_brick(&self, cols: &[FarColumn; 64], cz0: i32, e: i32) -> Brick {
+        let (low, high) = cols.iter().fold((i32::MAX, i32::MIN), |(lo, hi), c| {
+            let top = c.ruin.map_or(i32::MIN, |s| s.top());
+            (lo.min(c.column.ground), hi.max(c.column.surface()).max(top))
+        });
+        let off = e / 2 - 1;
+        if cz0 * e + off > high {
+            return Brick::Uniform(AIR);
+        }
+        if (cz0 + BRICK_EDGE - 1) * e + off <= low - e.max(canyon::SAND_DEPTH) {
+            return Brick::Uniform(self.rows.stone);
+        }
+        Brick::from_fn(|l| self.far_cell(&cols[(l[0] + BRICK_EDGE * l[1]) as usize], cz0 + l[2], e))
+    }
+
     /// The brick with minimum voxel `b`, the columns under it in `cols` (x fastest), the
     /// structures of `site` that reach it in `ruins`.
     fn brick(&self, b: [i32; 3], cols: &[Column; 64], site: &Site, ruins: &[usize]) -> Brick {
@@ -163,6 +243,17 @@ impl RuinsSource {
     }
 }
 
+/// One cell column of the far path ([`RuinsSource::far_columns`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FarColumn {
+    /// The test column: the voxel column every cell over it is sampled at.
+    pub test: [i32; 2],
+    /// The canyon's column there, flattened under its structure.
+    pub column: Column,
+    /// The structure whose flattened rectangle holds the test column.
+    pub ruin: Option<Structure>,
+}
+
 /// Whether the cube of `edge` voxels from `min` meets structure `s`'s box: its flattened
 /// rectangle from its lowest voxel to its top.
 fn meets(s: &Structure, min: [i32; 3], edge: i32) -> bool {
@@ -178,6 +269,79 @@ fn meets(s: &Structure, min: [i32; 3], edge: i32) -> bool {
 const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 
 impl WorldSource for RuinsSource {
+    /// The far field's coarse path, centre-sampled: every cell is [`RuinsSource::far_cell`]
+    /// at its test voxel `lo + e / 2 - 1` on each axis (lo its minimum voxel, `e` its edge).
+    /// `Uniform(AIR)` with no column read when the lowest cells' test voxels are over
+    /// [`canyon::Z_HIGH`] plus [`MAX_HEIGHT`] (no ground, water or structure reaches there),
+    /// `Uniform(stone)` when the highest cells' lie that far under [`canyon::Z_LOW`] that
+    /// neither the top solid cell nor the sand reaches them; else the 64 x 64 cell columns read
+    /// once and each brick bounded as [`RuinsSource::far_brick`] does, the same bounds over
+    /// the whole clip chunk answering one material. The rule is not read.
+    fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
+        let e = at.cell_edge();
+        let off = e / 2 - 1;
+        let cmin = at.chunk.0.map(|c| c * CHUNK_EDGE);
+        let z_first = cmin[2] * e + off;
+        let z_last = (cmin[2] + CHUNK_EDGE - 1) * e + off;
+        let deep = e.max(canyon::SAND_DEPTH);
+        if z_first > canyon::Z_HIGH + MAX_HEIGHT {
+            return ClipFill::Uniform(AIR);
+        }
+        if z_last <= canyon::Z_LOW - deep {
+            return ClipFill::Uniform(self.rows.stone);
+        }
+        let cols = self.far_columns([cmin[0], cmin[1]], [CHUNK_EDGE; 2], e);
+        let (low, high) = cols.iter().fold((i32::MAX, i32::MIN), |(lo, hi), c| {
+            let top = c.ruin.map_or(i32::MIN, |s| s.top());
+            (lo.min(c.column.ground), hi.max(c.column.surface()).max(top))
+        });
+        if z_first > high {
+            return ClipFill::Uniform(AIR);
+        }
+        if z_last <= low - deep {
+            return ClipFill::Uniform(self.rows.stone);
+        }
+        let edge = CHUNK_EDGE as usize;
+        for slot in 0..CHUNK_BRICKS {
+            let bc = brick_of_slot(slot);
+            let o = [0, 1].map(|k| (bc[k] * BRICK_EDGE) as usize);
+            let under: [FarColumn; 64] = std::array::from_fn(|i| {
+                let (lx, ly) = (i % 8, i / 8);
+                cols[(o[0] + lx) + edge * (o[1] + ly)]
+            });
+            out.set_brick(
+                slot,
+                self.far_brick(&under, cmin[2] + bc[2] * BRICK_EDGE, e),
+            );
+        }
+        ClipFill::Cells
+    }
+
+    /// Direct: the box's cell columns read once ([`RuinsSource::far_columns`]), then every
+    /// cell [`RuinsSource::far_cell`], so each is [`WorldSource::coarse_chunk`]'s. `Uniform`
+    /// when every cell of the box is one material.
+    fn coarse_halo(&self, at: ClipCoord, _margin: u8, _rule: MipRule, out: &mut Halo) -> ClipFill {
+        let e = at.cell_edge();
+        let min = out.min().0;
+        let size = out.size();
+        if size.contains(&0) {
+            return ClipFill::Cells;
+        }
+        let cols = self.far_columns([min[0], min[1]], [size[0], size[1]], e);
+        let w = size[0];
+        let mut one = Some(self.far_cell(&cols[0], min[2], e));
+        out.fill_with(|c| {
+            let col = &cols[(c[0] - min[0] + w * (c[1] - min[1])) as usize];
+            let m = self.far_cell(col, c[2], e);
+            one = one.filter(|&o| o == m);
+            m
+        });
+        match one {
+            Some(m) => ClipFill::Uniform(m),
+            None => ClipFill::Cells,
+        }
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let base = coord.min_voxel().0;
         // A chunk lies inside one region (`canyon::REGION` is a multiple of its edge).
