@@ -83,6 +83,7 @@ fn run(
                 r_full: 1,
                 r_lod: 2,
                 hysteresis: 0,
+                clip: None,
             },
             workers: 2,
             persist: PersistConfig::default(),
