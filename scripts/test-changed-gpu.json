@@ -1,0 +1,3 @@
+{
+  "crates/svet-render/src/shaders/": ["gpu_shader_portability"]
+}

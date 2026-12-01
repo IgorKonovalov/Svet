@@ -10,7 +10,7 @@
 //! [`LoadProgress`] of the stages below, weighted by their share of the loading time read on
 //! the RTX 3080 Laptop.
 
-use crate::app::{diag, ms_since};
+use crate::app::{mark, ms_since};
 use crate::cli::{Args, PreRollMode, RunMode};
 use crate::edits::{ball, voxel_of};
 use crate::now;
@@ -55,7 +55,7 @@ pub(crate) fn pre_roll_limits(args: &Args) -> (f64, f64) {
     }
 }
 
-/// The stages' names, as the loading frame and the `loading frame` diag lines show them.
+/// The stages' names, as the loading frame and the `loading frame` mark lines show them.
 pub(crate) const PIPELINES: &str = "building the pipelines";
 pub(crate) const ARMS: &str = "building the light pass arms";
 pub(crate) const UPLOAD: &str = "uploading the level";
@@ -83,10 +83,6 @@ pub(crate) const NEAR_WEIGHT: f32 = 0.30;
 pub(crate) const COARSE_WEIGHT: f32 = 0.63;
 pub(crate) const FIELD_WEIGHT: f32 = 0.02;
 
-/// A loading frame that starts longer than this after the one before logs a `loading gap`
-/// diag line naming the stage, in ms.
-const GAP_LOG_MS: f64 = 50.0;
-
 /// The coarse stage's count: thousandths of the larger of its chunks passed and its box spent.
 const COARSE_UNITS: u64 = 1000;
 
@@ -98,7 +94,6 @@ pub(crate) struct Residency {
     light_us: u64,
     syncs: u32,
     mirrored: usize,
-    diag_next: Instant,
 }
 
 /// The level's first upload between steps: the syncs' totals.
@@ -253,9 +248,7 @@ impl Loading {
         let Stage::Build(b) = &mut self.stage else {
             return None;
         };
-        let gfx = b.join();
-        diag(format_args!("start-up build joined at the run's end"));
-        gfx
+        b.join()
     }
 
     /// The current stage's name.
@@ -437,17 +430,12 @@ impl Run {
             .into_iter()
             .map(|o| ChunkCoord([0, 1, 2].map(|k| spawn.0[k] + o[k])))
             .collect();
-        diag(format_args!(
-            "mirror created, streaming {} near chunks",
-            near.len()
-        ));
         Stage::Residency(Residency {
             near,
             first_light: None,
             light_us: 0,
             syncs: 0,
             mirrored: 0,
-            diag_next: now(),
         })
     }
 
@@ -515,7 +503,6 @@ impl Run {
                 timed_prepare(&gfx.frame, ENTITY_SET, || {
                     gfx.frame.prepare_entities(&gpu.device)
                 });
-                diag(format_args!("entity pipelines built"));
                 loading.progress.next();
                 if self.light_arms_at_start() {
                     Stage::Arms(next)
@@ -527,7 +514,6 @@ impl Run {
                 timed_prepare(&gfx.frame, ARMS_SET, || {
                     gfx.frame.prepare_light_arms(&gpu.device)
                 });
-                diag(format_args!("light pass arms built"));
                 loading.progress.next();
                 *next
             }
@@ -539,7 +525,6 @@ impl Run {
                     println!("{}", field_pass_line("initial fill", gfx.timed_field(gpu)));
                     println!("{}", field_line(&gfx.mirror));
                 }
-                diag(format_args!("field filled"));
                 loading.progress.finish();
                 Stage::Done
             }
@@ -599,7 +584,6 @@ impl Run {
             s.light_bricks,
             s.light_us as f64 / 1e3
         );
-        diag(format_args!("first sync done"));
         self.enter_pre_roll(gpu, gfx, l)
     }
 
@@ -617,15 +601,6 @@ impl Run {
             return self.enter_pre_roll(gpu, gfx, l);
         };
         let mirror = &mut gfx.mirror;
-        if now() >= r.diag_next {
-            diag(format_args!(
-                "streaming, {} syncs, {} of {} near chunks mirrored",
-                r.syncs,
-                r.mirrored,
-                r.near.len()
-            ));
-            r.diag_next = now() + Duration::from_secs(2);
-        }
         stream.streamer.update(&self.world, &[self.spawn]);
         stream.tick_ms.push(ms_since(self.start));
         let ev = stream.streamer.poll(&self.world);
@@ -676,7 +651,6 @@ impl Run {
             r.near.len(),
             ms_since(self.start)
         );
-        diag(format_args!("near residency done"));
         self.enter_pre_roll(gpu, gfx, l)
     }
 
@@ -715,7 +689,6 @@ impl Run {
                 *said = at;
             }
         }
-        diag(format_args!("init done"));
     }
 
     /// One loading frame: waits for the previous slice's GPU work (so a present never queues
@@ -748,13 +721,6 @@ impl Run {
         let dt = loading.last.replace(t0).map_or(0.0, |last| {
             let ms = (t0 - last).as_secs_f64() * 1e3;
             loading.intervals.push(ms);
-            if ms > GAP_LOG_MS {
-                diag(format_args!(
-                    "loading gap {ms:.1} ms before loading frame {} ({})",
-                    loading.frames,
-                    loading.stage_name()
-                ));
-            }
             ms * 1e-3
         });
         while !loading.done() && ms_since(t0) < loading.slice_ms {
@@ -790,7 +756,7 @@ impl Run {
             loading.bar.update(loading.progress.fraction(), dt as f32);
         }
         draw_loading(gpu, surface, &mut loading, 1.0);
-        diag(format_args!(
+        mark(format_args!(
             "loading frame {}: {} {:.6}",
             loading.frames,
             loading.stage_name(),
@@ -822,12 +788,7 @@ pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu
     let Some(ended) = loading.ended else {
         return;
     };
-    if let Some(last) = loading.last.take() {
-        diag(format_args!(
-            "first world frame drawn {:.1} ms after the last loading frame began",
-            (now() - last).as_secs_f64() * 1e3
-        ));
-    }
+    loading.last = None;
     let alpha = if loading.fade_ms > 0.0 {
         1.0 - (now() - ended).as_secs_f64() * 1e3 / loading.fade_ms
     } else {

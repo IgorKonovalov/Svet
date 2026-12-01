@@ -142,9 +142,9 @@ For a full loop with streaming, creatures, lights and sound, read [the fly-throu
 - Integer math: the same edits give identical voxels on Linux and Windows.
 - Unsupported rock falls as one piece or crumbles to rubble.
 
-![A cave dug open by a sphere, its stepped rock walls lit pale by the headlamp](docs/images/dig.webp)
+![The headlamp's pale pool of light on the cave's stepped rock; a sphere is dug into the rock and the light holds steady](docs/images/dig.webp)
 
-<sub>A dug cave lit by the headlamp, its light settled.</sub>
+<sub>A sphere dug into the cave under the headlamp, the light steady through the dig (one second, slowed to a third).</sub>
 
 Try it:
 
@@ -174,7 +174,8 @@ cargo run --release -p flythrough -- --source showcase --shot crystals
 
 - Glowing voxels light the world; a dig re-lights what it opens.
 - Light bakes per chunk in the background, off the render thread.
-- Up to sixteen point and spot lights, each casting a shadow.
+- Up to sixteen point and spot lights (four in the 720p profile), each casting a shadow unless
+  its flag turns it off.
 - The headlamp's light bounces off the rock around you.
 - Exposure adapts like an eye: quick to light, slow to dark.
 
@@ -216,9 +217,9 @@ cargo run --release -p flythrough -- --source outdoor --trees forest --spawn for
 
 The models we ship and how to make one: [the entities guide](docs/entities.md).
 
-![A black voxel spider with purple markings standing on a dark floor among glowing cyan, pink, blue and green crystals, seen from above; it turns on the spot and its legs shift](docs/images/walkers.webp)
+![A black voxel spider with purple markings walking across a dark floor among glowing cyan, pink, blue and green crystals, seen from above, to the crystals and up onto one](docs/images/walkers.webp)
 
-<sub>One spider standing among the lit crystals of the showcase hall, turning on its legs (one second of motion, slowed to a third).</sub>
+<sub>One spider walking among the lit crystals of the showcase hall and climbing one (three seconds, at its own pace).</sub>
 
 Try it:
 
@@ -278,7 +279,8 @@ cargo run --release -p flythrough -- --castle-shot nave
 
 - A testbed to fly, dig, and place lights, creatures and structures.
 - One searchable menu; every setting shows its live value.
-- A stats overlay with frame times and every render pass.
+- A stats overlay with frame times, and each render pass's time on a GPU with timestamp
+  queries.
 - Headless runs that write stills, run reports and golden images.
 - A tester build for Linux and Windows that benchmarks fixed camera paths.
 

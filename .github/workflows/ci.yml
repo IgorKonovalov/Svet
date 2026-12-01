@@ -2,7 +2,8 @@
 # Windows for every push. GPU tests run on the Linux arm only, on a software
 # Vulkan adapter (Mesa's lavapipe), where golden baselines are blessed;
 # SVET_REQUIRE_SOFTWARE_ADAPTER=1 fails them if lavapipe is missing. The
-# Windows arm runs the CPU tests and DX12 pipeline creation on WARP.
+# Windows arm runs the CPU tests and creates every pipeline on DX12 (on the runner's WARP,
+# which runs no GPU test).
 # Real-vendor GPU checks stay manual (docs/nfr.md).
 name: CI
 

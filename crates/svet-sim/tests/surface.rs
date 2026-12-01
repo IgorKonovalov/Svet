@@ -261,3 +261,53 @@ fn a_crawler_on_the_staircase_leans_with_it() {
     assert!(off.attached, "{off:?}");
     assert_eq!(off.smooth_normal, off.normal);
 }
+
+/// A crawler of six voxels' radius (1536 fixed units, 1.5 voxels of reach, 64 units a tick:
+/// 15 voxels a second at 60 Hz) on a ramp stepped one voxel at a time in both x and y
+/// (solid iff `z < (2x + y) / 5`), its edges and corners grazed at every step: set off in
+/// eight headings 45 degrees apart from the ramp's middle, each crawls straight on for 5 s
+/// and covers at least 10 voxels in every second, never stopping for a tick. A crawler that
+/// stopped against a box it grazed, or in the crease between two steps, turned on the spot.
+#[test]
+fn a_crawler_on_a_stepped_ramp_keeps_moving() {
+    let world = world(|[x, y, z]| z < (2 * x + y).div_euclid(5));
+    let params = SurfaceParams {
+        radius: 1536,
+        attach_reach: 384,
+        speed_max: 64,
+        gravity: -16,
+        max_fall: 1024,
+        smooth: true,
+    };
+    let m = SurfaceMover::new(params);
+    let headings: [[i64; 3]; 8] = [
+        [256, 0, 0],
+        [181, 181, 0],
+        [0, 256, 0],
+        [-181, 181, 0],
+        [-256, 0, 0],
+        [-181, -181, 0],
+        [0, -256, 0],
+        [181, -181, 0],
+    ];
+    for f in headings {
+        // Over the ramp at (0, 0), a voxel clear of it; the first tick attaches it.
+        let mut st = SurfaceState::new(Fixed3([0, 0, 1536 + 256]), [0, 0, 256], f);
+        let steps = run_surface(&world, &m, &mut st, 300, crawl(64));
+        let still = (1..)
+            .zip(&steps)
+            .find(|(_, s)| s.r.moved == Fixed3::default());
+        assert_eq!(
+            still.map(|(t, _)| t),
+            None,
+            "heading {f:?}: still at a tick"
+        );
+        for (k, second) in steps.chunks(60).enumerate() {
+            let a = second[0].s.centre.0;
+            let b = second[59].s.centre.0;
+            let d = isqrt((0..3).map(|i| ((b[i] - a[i]) as i128).pow(2) as u128).sum()) as i64;
+            assert!(d >= 10 * 256, "heading {f:?}: second {k} covered {d} units");
+            assert!(second.iter().all(|s| s.s.attached), "heading {f:?}: let go");
+        }
+    }
+}

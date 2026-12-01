@@ -34,16 +34,14 @@ pub(crate) fn ms_since(t: Instant) -> f64 {
     (now() - t).as_secs_f64() * 1e3
 }
 
-// DIAGNOSTIC: the headless start-up and frame markers (the `diag:` lines) read on CI's WARP
-// adapter, where a 3-frame headless run hangs before its teardown (the backlog's WARP
-// exposure-hang entry). They come out with the fix for that hang.
-static DIAG_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+static MARK_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
-/// DIAGNOSTIC: logs `diag: <what> at <ms> ms` at info, timed from the process start, so a
-/// run killed mid-way shows the last stage it reached and when.
-pub(crate) fn diag(what: std::fmt::Arguments<'_>) {
-    let start = *DIAG_START.get_or_init(now);
-    log::info!("diag: {what} at {:.0} ms", ms_since(start));
+/// Logs `mark: <what> at <ms> ms` at info, timed from the session's start: the run's markers
+/// a test reads from the log (each world frame submitted, each loading frame's stage, the
+/// switch's splash, the sync budget after the pre-roll, the spawn hash's wait).
+pub(crate) fn mark(what: std::fmt::Arguments<'_>) {
+    let start = *MARK_START.get_or_init(now);
+    log::info!("mark: {what} at {:.0} ms", ms_since(start));
 }
 
 /// The process's peak resident set in bytes: on Windows `GetProcessMemoryInfo`'s
@@ -117,9 +115,7 @@ impl Flythrough {
             .args
             .autopilot
             .then(|| Autopilot::new(self.start, self.camera.position, self.args.residency.r_full));
-        diag(format_args!("generation joined"));
         let coarse = stream.is_none().then(|| Coarse::build(&world));
-        diag(format_args!("coarse grid built"));
         let world = Arc::new(world);
         let logic = self
             .logic
@@ -239,7 +235,6 @@ impl Flythrough {
 
 impl App for Flythrough {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        diag(format_args!("window and adapter ready"));
         match self.pending.take() {
             Some(Pending::Level(g)) => {
                 match g.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
@@ -257,18 +252,12 @@ impl App for Flythrough {
                 // A streamed world's limits do not read its content: its run is built in
                 // `init`, after the device and the first loading frame.
                 self.pending = Some(streamed);
-                let request = crate::run::device_request_for(adapter, STREAM_POOL_BYTES);
-                diag(format_args!("device limits sized"));
-                return request;
+                return crate::run::device_request_for(adapter, STREAM_POOL_BYTES);
             }
             None => {}
         }
         match self.run.as_mut() {
-            Some(run) => {
-                let request = run.device_request(adapter);
-                diag(format_args!("device limits sized"));
-                request
-            }
+            Some(run) => run.device_request(adapter),
             None => (wgpu::Features::empty(), wgpu::Limits::default()),
         }
     }
@@ -294,7 +283,6 @@ impl App for Flythrough {
                 alpha: 1.0,
             },
         );
-        diag(format_args!("splash drawn"));
         self.splash = Some(screen);
         true
     }
@@ -361,10 +349,10 @@ impl App for Flythrough {
     }
 }
 
-/// The session's start, which [`diag`]'s lines are timed from.
+/// The session's start, which [`mark`]'s lines are timed from.
 pub fn start_clock() -> Instant {
     let start = now();
-    DIAG_START.get_or_init(|| start);
+    MARK_START.get_or_init(|| start);
     start
 }
 
@@ -390,7 +378,6 @@ pub fn run(app: Flythrough) -> Result<(), String> {
             start: Some(app.start),
             ..shell_config(&app.args, size, app.args.pace)
         };
-        diag(format_args!("set up, the shell starting"));
         svet_app::run(config, app)
             .map_err(|e| e.to_string())
             .and_then(|()| session_outcome(&failure))
