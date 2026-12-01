@@ -48,7 +48,7 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 
 ### Authoring previews: a source's density as slices and a volume (owner, 2026-11-29)
 
-From jedjoud10's VoxelTerrain (Unity), which previews an SDF, a volume or a slice in the editor. The engine has no authoring view of a source: terrain, the castle and the demo's canyon are tuned by flying the fly-through. **What it takes:** a headless tool (an `apps/` binary or a fly-through mode) that evaluates a source's chunks over a region and writes slice images (material per voxel, height and slope shading) and a coarse volume view. It is consumer-side tooling that reads the source like any chunk pull, with no engine change. **Pick up:** before the terrain work of Plans 0113 and 0114, or with the castle rebuild.
+Taken by Plan 0114 (Fable pass, 2026-12-01): its Phase 1 ships the preview example (height, slope and a material slice as PNGs) in `apps/ruins`, and its Followups name the castle's use of it. The coarse volume view stays unplanned.
 
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
@@ -111,7 +111,7 @@ edge. That is the "tall growth as voxels" arm above, and the new plan should rea
 
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
-From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading.
+Taken by Plan 0113 (Fable pass, 2026-12-01): its Phase 4 runs the decoration rules on the coarse grid with the reach scaled, barred against the downsample as Plan 0033's census test is, with the seam's on-screen check owed to 0033's brief 7. Plan 0115 states its coarse answer (strands vanish by the half rule's arithmetic; blobs ride Plan 0116 Phase 5's far copies).
 
 ### Trees by space colonisation, leaf masses at the tips (2026-11-28)
 

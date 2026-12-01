@@ -1,40 +1,64 @@
 # 0114: The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` where the target look is judged
 
-> **Status:** draft (2026-11-28), awaits the owner's approval (and his pick of where it lives,
-> owner question 5 of the 2026-11-28 batch)
-> **Drafted on Opus 2026-11-28 (Fable exhausted for the week); a Fable second pass reviews and
-> fixes this draft after the weekly reset (owner).**
+> **Status:** draft (2026-11-28), awaits the owner's approval. Owner question 5 of the
+> 2026-11-28 batch (where the demo lives) is answered in ADR-0090's owner answers:
+> `apps/ruins`.
+> **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
+> main `d2900926` and the `plan-0033` branch; this file is the result. Changed: the
+> fly-through flag is `--source`, not `--scene`; the ruins are site functions on a region
+> lattice, not an ADR-0066 placement list (a list cannot cover an unbounded world, ADR-0091's
+> own finding); the authoring preview (the backlog's entry of 2026-11-29) is taken into Phase
+> 1; what Phases 1 and 2 need from Plan 0033 (nothing); Phase 4's share bar is an oracle;
+> Phase 5 follows Plan 0116's line; the generation arithmetic.
 > **Created:** 2026-11-28
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
 > **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md),
-> [ADR-0066](../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
-> (the ruins as placements), [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
-> (the source's coarse path for the far field)
+> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> (the source's coarse path for the far field),
+> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> (the scatter the vegetation rides),
+> [ADR-0072](../adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
+> (authoring as text; the preview is its reading side)
 > **Source:** the owner, 2026-11-28: "for what game provides, I think we can include small demo
 > here in this repo, so it would be able to showcase engine capabilities, and we keep all in
 > one place. just something generic but beautiful"; the target look
-> (`docs/references/local/wbk-voxel-2026/`).
-> **Starts after:** Phases 1 and 2 start on the world lane after Plan 0033's world briefs; each
-> later phase names the plan it waits for. It is the scene every target-look window flies.
+> (`docs/references/local/wbk-voxel-2026/`); [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md)
+> ("Regions on a jittered lattice", the pattern the sites use); the backlog's "Authoring
+> previews" (owner, 2026-11-29), taken here.
+> **Starts after:** **Phases 1 and 2 need nothing from Plan 0033 and may start now** on the
+> world lane: they implement `WorldSource::chunk`, which is on main; the `plan-0033` branch
+> adds `coarse_chunk` with a default (`ClipFill::Unsupported`), so the crate compiles against
+> either tree. **Phase 3 needs Plan 0033's world half on main** (brief 1a's `coarse_chunk`,
+> `ClipCoord`, `ClipFill`, `MipRule`; brief 2a's census bar as the pattern), which sits
+> unmerged on `plan-0033` behind the parked Plan 0081 (its render half's "after 0081
+> merges"). The owner's call (question 1 below): merge that world half into main on its own,
+> or wait. Each later phase names the plan it waits for. It is the scene every target-look
+> window flies.
 
 ## TL;DR
 
-A new library crate under `apps/` (recommended `apps/ruins`, crate `ruins`; question 5) holds
-the "game's side" of the target look with no gameplay: a seeded canyon terrain with terraced
-cliffs and a lake, procedural ruins (blocks, towers and walls with window grids, recesses and
-arches, partly collapsed) placed on the canyon floors and ledges, the overgrowth rules for Plan
-0113's pass (moss on tops, spills over lips, stains under ledges), the vegetation placements of
-Plan 0115, named camera shots and a tester path. The fly-through opens it as `--scene ruins`
-and the tester as its fifth scene. Nothing under `crates/` names it. The first thing seen is
-the canyon and its lake in the fly-through, from a named shot.
+A new library crate `apps/ruins` (crate `ruins`) holds the "game's side" of the target look
+with no gameplay: a seeded canyon terrain with terraced cliffs and a lake, procedural ruins
+(blocks, towers and walls with window grids, recesses and arches, partly collapsed) on the
+canyon floors and ledges, the overgrowth rules for Plan 0113's pass (moss on tops, spills
+over lips, stains under ledges), the vegetation layers for Plan 0116's scatter and the vines
+for Plan 0113's anchors (Plan 0115's shapes), named camera shots and a tester path. Every
+value is a pure integer function of the seed and the voxel coordinate; non-local things (the
+lake's level, a ruin's footprint) are decided per site on a 256 m region lattice from a hash
+of the seed and the site, so the world is unbounded without any list. The fly-through opens
+it as `--source ruins` and the tester as its fifth scene. Nothing under `crates/` names it.
+The first thing seen is the canyon on paper: a height image and a slice at the lake's level
+from the preview example, then the canyon and its lake in the fly-through from a named shot.
 
 ## Context & problem
 
 - The target look needs a scene that has its shapes: cliffs, ledges, water, built forms. The
-  testbed's scenes (vein, hall, castle, showcase cavern, outdoor hills) have none of canyons,
-  lake and ruins together, and every look plan from 0112 on needs one place to be judged.
+  testbed's scenes (cave, showcase hall, castle, outdoor hills) have none of canyons, lake and
+  ruins together, and every look plan from 0112 on needs one place to be judged.
 - The rules of overgrowth and the content are the consumer's (CLAUDE.md: the engine knows no
   gameplay). The owner wants them in this repo, generic and beautiful.
+- Terrain today is tuned by flying it. A headless picture of a source (height, slope, a slice)
+  shortens every iteration of this plan's shapes and serves the castle rebuild later.
 - Touches `docs/nfr.md` sections 3 and 5 (a denser world: mixed bricks, generation time) and
   section 2 through every look plan read in it.
 
@@ -42,80 +66,133 @@ the canyon and its lake in the fly-through, from a named shot.
 
 The demo is a library crate under `apps/`, depended on by the fly-through and the tester,
 every value a pure integer function of the seed and the voxel coordinate (as the showcase
-is), with direct `halo` support for Plan 0113 and a coarse path for Plan 0033. The ruins are
-generated as prefabs from integer rules and placed through `StampedSource` (ADR-0066). The
-world is unbounded: content repeats per 256 m region cell by seed. We rejected (question 5)
-**a module inside the fly-through** beside `showcase` (fewest moving parts, but the testbed
-grows again and a later standalone demo or the web demo could not reuse the world without the
-testbed), and **a standalone demo binary now** (its own loop and UI before the look settles;
-it stays a followup on top of the crate).
+is), with direct `halo` and `coarse_halo` support for Plan 0113 and a `coarse_chunk` for Plan
+0033. **Sites, not lists:** the lake and each ruin are sites on a 256 m (2560-voxel) region
+lattice; a site's parameters (kind, footprint, height, collapse seed) are `hash3(seed, site)`,
+and a chunk recomputes the sites whose influence box reaches it (at most the 3 x 3 regions
+around its own), then evaluates each site's integer rules per voxel (a block is a box test, a
+window grid a modulus, an arch a circle test, the collapse a hashed threshold). No prefab is
+built and no placement list exists, so the world is unbounded and pull-safe. `StampedSource`
+(ADR-0066) is kept for hand-made `.vox` ruins a consumer may add; this plan places none. We
+rejected (question 5, answered) **a module inside the fly-through** beside `showcase` (fewest
+moving parts, but the testbed grows again and a later standalone demo or the web demo could
+not reuse the world without the testbed), and **a standalone demo binary now** (its own loop
+and UI before the look settles; it stays a followup on top of the crate). We rejected **ruins
+as prefabs stamped by `StampedSource`** (a 30 m block is 300 voxels an axis; a list of
+placements is bounded, and a per-site prefab cache would need a lock across generation,
+against the threading rules).
 
 ## Implementation phases
 
-### Phase 1: The canyon and the lake (walking skeleton)
+### Phase 1: The canyon on paper, then the lake in the fly-through (walking skeleton)
 - **Owner skill:** dev
-- **What:** the crate; a canyon source (a heightfield of integer noise, terraced into cliffs by
-  a quantised height, carved by a winding channel), a lake at a fixed level filled with the
-  water row (a translucent row until Plan 0034's liquid row lands), rows for stone, sand,
-  moss, stain, foliage and water in a material table file; `--scene ruins` with three named
-  shots; the direct `halo`.
+- **What:** the crate; a canyon source (a heightfield of `ValueNoise` octaves, terraced into
+  cliffs by a quantised height with a riser of at least 3 m, carved by a winding channel
+  where a low-frequency noise crosses zero), a lake at each lake site's level filled with the
+  testbed's water row (translucent; Plan 0034's liquid row replaces it when it lands), rows
+  for stone, sand, moss, stain, foliage and water in a material table file; the **preview
+  example** `cargo run -p ruins --example preview -- --seed N --region X,Y,W,H --out DIR`,
+  which writes three PNGs with the workspace's `png`: height (grey by z), slope (grey by the
+  height difference to the `+x` and `+y` neighbours) and a material slice at a given `z`
+  (one colour per row from the table file); `--source ruins` in the fly-through with three
+  named shots, and `--shot` widened from the showcase to any source that has shots (today it
+  refuses outside the showcase, `cli/parse.rs`); the direct `halo`.
 - **Files touched:** new `apps/ruins/` (`Cargo.toml`, `src/lib.rs`, `src/canyon.rs`,
-  `assets/materials.txt` (the table file in the `.rig` grammar, as the fly-through's), `src/tests.rs`), the workspace
-  `Cargo.toml`, `apps/flythrough/src/scene.rs`, `apps/flythrough/src/cli/parse.rs`,
-  `docs/flythrough.md`, `docs/development.md`.
+  `src/preview.rs`, `examples/preview.rs`, `assets/materials.txt` in the grammar of
+  `apps/flythrough/assets/materials.txt`, `tests/canyon.rs`), the workspace `Cargo.toml`
+  (members and default-members), `apps/flythrough/src/scene.rs`,
+  `apps/flythrough/src/cli/parse.rs`, `apps/flythrough/src/cli/mod.rs`, `docs/flythrough.md`,
+  `docs/development.md`.
 - **Done when:**
-  1. `the_canyon_is_the_same_in_any_order` (CPU, about 2 s): 4 x 4 x 2 chunks generated in two
-     orders and on 4 threads give equal per-chunk hashes, and a fixed vector of 8 chunk
-     hashes at seed 1 matches on both CI arms.
-  2. `the_lake_fills_to_its_level` (CPU, under 1 s): in a named column at the lake's centre,
-     every voxel from the bed up to the lake level is water and the one above is air.
-  3. The fly-through opens `--scene ruins --shot lake` and shows the scene name in the banner.
+  1. `the_canyon_is_the_same_in_any_order` (CPU, about 2 s): 4 x 4 x 2 chunks generated
+     ascending, descending and on 4 threads give equal per-chunk `voxel_hash`es, and a fixed
+     vector of 8 chunk hashes at seed 1 matches on both CI arms (as
+     `apps/flythrough/tests/determinism.rs`'s `outdoor_vector` does for the hills).
+  2. `the_lake_fills_to_its_level` (CPU, under 1 s): at seed 1, in the column at the first
+     lake site's centre, every voxel from the bed up to the site's level is water and the one
+     above is air; and no water voxel exists anywhere in a 4 x 4 x 2 chunk extent above that
+     level (the lake is flat).
+  3. `a_terrace_riser_is_at_least_the_minimum` (CPU, under 1 s): over 256 x 256 columns at
+     seed 1, every pair of 4-neighbour columns differs in height by 0 or by at least the
+     riser constant (30 voxels), never in between: the terracing is exact.
+  4. `the_preview_draws_the_source` (CPU, under 2 s): the height PNG's pixel at the lake
+     centre equals the lake level's grey and the slice PNG's pixel there is the water row's
+     colour; the slope PNG is 0 on the lake and the riser's value at a cliff.
+  5. The fly-through opens `--source ruins --shot lake` and shows `ruins` in the banner.
 
 ### Phase 2: The ruins
 - **Owner skill:** dev
-- **What:** a seeded ruin generator (blocks of 4 to 30 m, towers, wall runs; facades with
-  window grids, recesses, ledges and arches; a collapse mask that removes a seeded share from
-  the top) placed on canyon floors and ledges, never over water deeper than a set limit.
-- **Files touched:** `apps/ruins/src/ruins.rs`, `apps/ruins/src/lib.rs`, `apps/ruins/src/tests.rs`.
+- **What:** ruin sites (blocks of 4 to 30 m, towers, wall runs; facades with window grids,
+  recesses, ledges and arches; a collapse mask that removes a seeded share from the top), each
+  evaluated per voxel from the site's hashed parameters, placed on canyon floors and ledges,
+  never where the water at the footprint is deeper than `MAX_WADE` (10 voxels); the terrain
+  under a footprint is flattened to the site's base by the same rule.
+- **Files touched:** `apps/ruins/src/ruins.rs`, `apps/ruins/src/sites.rs`,
+  `apps/ruins/src/lib.rs`, `apps/ruins/tests/ruins.rs`.
 - **Done when:**
-  1. `no_ruin_voxel_floats` (CPU, about 3 s): over a 4 x 4 x 4 chunk extent at seed 1,
-     `svet-world`'s support query from the ground finds every ruin voxel supported.
-  2. The order test of Phase 1 holds with the ruins.
-  3. A reading: generation time per chunk and mixed-brick share against Phase 1's.
+  1. `no_ruin_voxel_floats` (CPU, about 3 s): over a 4 x 4 x 4 chunk extent at seed 1 holding
+     at least two ruin sites, `svet_world::support::find_unsupported` anchored at the ground
+     returns zero ruin voxels.
+  2. `no_ruin_stands_in_deep_water` (CPU, under 1 s): every ruin voxel's column has water
+     depth at most `MAX_WADE` at the site's base.
+  3. The order test and the vector of Phase 1 hold with the ruins (the vector re-pinned once,
+     disclosed in the log).
+  4. A reading: generation time per chunk and mixed-brick share against Phase 1's.
 
-### Phase 3: The far path (after Plan 0033's coarse source path lands)
+### Phase 3: The far path (after Plan 0033's world half is on main)
 - **Owner skill:** dev
-- **What:** the source's coarse generation for Plan 0033's clip levels.
-- **Files touched:** `apps/ruins/src/canyon.rs`, `apps/ruins/src/ruins.rs`, `apps/ruins/src/tests.rs`.
-- **Done when:** Plan 0033's census test, pointed at this source, holds: each coarse voxel
-  equals the census of the full-detail voxels it covers, at three named regions.
+- **What:** `coarse_chunk` and `coarse_halo` for the canyon and the ruins: a column-height
+  bound answers `Uniform(air)` above the highest surface and `Uniform(stone)` well below the
+  lowest, else cells by the centre-sampled rule, the water surface's cells water, and a ruin
+  site's cells from the site's rules at the cell's centre (Plan 0033 Phase 2's pattern for
+  the hills).
+- **Files touched:** `apps/ruins/src/canyon.rs`, `apps/ruins/src/ruins.rs`,
+  `apps/ruins/tests/far_field.rs` (new).
+- **Done when:** `coarse_cells_sit_within_a_cell_of_the_downsample` (CPU, about 5 s over a
+  4 x 4 x 2 region of level-1 clip chunks, 256 full chunks generated), the bar of Plan 0033
+  Phase 2 pointed at this source: every cell where the coarse path and the `Half` downsample
+  differ lies within one cell of a solid-air change of the downsample, at the lake, a cliff
+  and a ruin; the test prints the share of exposed cells whose material differs.
 
-### Phase 4: The overgrowth rules (after Plan 0113 merges)
+### Phase 4: The overgrowth rules (after Plan 0113 Phase 3 merges)
 - **Owner skill:** dev
-- **What:** pass 1: stone and sand with sky above become moss where a noise field over 8 m
+- **What:** pass 1: stone and sand with sky above become moss where a `ValueNoise` over 8 m
   cells is above a threshold; air over a mossed lip becomes a 1 to 3 voxel spill. Pass 2:
   stone faces under moss within a seeded 3 to 10 voxels become stain. Anchors for small
-  foliage tufts on moss.
-- **Files touched:** new `apps/ruins/src/overgrowth.rs`, `apps/ruins/src/tests.rs`.
-- **Done when:** the order test holds with the pass on; a test states the moss share of the
-  open stone tops at seed 1 within 2 % of the rule's threshold share; readings of generation
-  time and mirror bytes with the pass on and off (Plan 0113 Phase 4's).
+  foliage tufts on moss (Plan 0115's `blob` at radii up to 3). The coarse answer comes with
+  Plan 0113 Phase 4 for free; this phase implements `coarse_halo` directly.
+- **Files touched:** new `apps/ruins/src/overgrowth.rs`, `apps/ruins/tests/overgrowth.rs`.
+- **Done when:** `decorate::order_check` on the decorated source over 4 x 4 x 2 chunks is
+  `Ok`; `the_moss_follows_the_field` (CPU, about 2 s): over the open stone tops of that
+  extent at seed 1, the set of mossed tops equals the set of tops whose field sample is above
+  the threshold (an oracle over the same field, exact, not a nominal share); readings of
+  generation time and mirror bytes with the pass on and off (Plan 0113 Phase 5's).
 
-### Phase 5: The vegetation (after Plan 0115 Phase 2)
+### Phase 5: The vegetation (after Plan 0115 Phase 2 and Plan 0116 Phase 1)
 - **Owner skill:** dev
-- **What:** clumps on mossed tops and ledges, vines down cliffs and facades, flowers in grass,
-  placed with Plan 0115's shape builders through anchors and placements.
-- **Files touched:** `apps/ruins/src/overgrowth.rs`, `apps/ruins/src/vegetation.rs`, tests.
-- **Done when:** the order test holds; the share of ledges with a clump is the rule's within 2 %.
+- **What:** the free-standing forms through Plan 0116's scatter: a `PlantSurface` over the
+  canyon's floors and mossed ledges with layers for clumps (Plan 0115's `blob` prefabs) and
+  flower patches (its `sprinkle` prefabs); the attached forms through Plan 0113's anchors:
+  short vines (Plan 0115's `strand`, up to the reach) under lips and arches.
+- **Files touched:** `apps/ruins/src/overgrowth.rs`, `apps/ruins/src/vegetation.rs`,
+  `apps/ruins/tests/vegetation.rs`.
+- **Done when:** the order test holds; `every_vine_hangs_from_a_lip` (CPU, about 2 s): every
+  strand's top voxel is adjacent to a voxel where `lip` holds, zero exceptions;
+  `no_clump_or_patch_floats`: every placed prefab's lowest voxels rest on stone, sand or moss
+  (Plan 0116's ground rule), zero exceptions; a reading of the counts per layer over the
+  extent.
 
 ### Phase 6: The tester scene and the shots
 - **Owner skill:** dev
-- **What:** the tester's fifth scene with a computed camera path (canyon flight, lake, a
+- **What:** the tester's fifth scene (`Scene::Ruins` in `apps/flythrough/src/path.rs`'s
+  enum, which the tester's menu cycles) with a computed camera path (canyon flight, lake, a
   facade close-up); five named shots; a README image row in `docs/images/shots.json` if the
   owner picks it in Phase 7.
-- **Files touched:** `apps/tester/src/menu.rs`, `apps/tester/tests/run.rs`, the fly-through's
-  path module, `apps/ruins/src/lib.rs` (shots).
-- **Done when:** `each_choice_gives_its_exact_flag_list` and `the_flythrough_accepts_every_choice` (`apps/tester/tests/run.rs`, existing) cover the `ruins` scene, and the scene's path runs headless in the tester's benchmark mode.
+- **Files touched:** `apps/flythrough/src/path.rs`, `apps/tester/src/menu.rs`,
+  `apps/tester/tests/run.rs`, `apps/ruins/src/lib.rs` (shots).
+- **Done when:** `each_choice_gives_its_exact_flag_list` and
+  `the_flythrough_accepts_every_choice` (`apps/tester/tests/run.rs`, existing) cover the
+  `ruins` scene, and the scene's path runs headless in the tester's benchmark mode.
 
 ### Phase 7: The owner's window
 - **Owner skill:** human
@@ -128,22 +205,33 @@ it stays a followup on top of the crate).
 - **What:** the picks as the crate's defaults; the fixed vectors re-blessed; a golden of the
   `lake` shot at Floor on lavapipe (SSIM floor 0.98).
 - **Files touched:** `apps/ruins/src/*`, `apps/flythrough/tests/gpu_ruins.rs` (new).
-- **Done when:** the vectors pass on both CI arms; the golden passes (`gpu_ruins`, about 6 s).
+- **Done when:** the vectors pass on both CI arms; the golden passes (`gpu_ruins`, about 6 s
+  on lavapipe).
 
 ## Budgets
 
 | `nfr.md` figure | projection (a guess) | how the close measures it |
 |---|---|---|
-| Section 5, generation per chunk | canyon about the hills source's; ruins and overgrowth up to 3x it | Phases 2 and 4 readings, RTX host |
+| Section 5, generation per chunk | the cave reads 1.03e8 to 1.25e8 voxels/s/thread, 2.1 to 2.5 ms a 64³ chunk; the canyon about the hills' (a heightfield: one noise column per 64 voxels of a brick column); ruins and overgrowth up to 3x it, about 7 ms | Phases 2 and 4 readings, RTX host |
 | Section 3, mirror and RAM | the densest scene we have; read, not projected | Phase 4 reading |
 | Section 2, frame, per profile | the scene each look plan reads; its own frame read at Floor (RTX, RENOIR at Portable) and Rich (RTX) | Phase 8 |
 
 ## Risks & open questions
 
 - **Generation time** on the stream workers may be the scene's limit before the frame is; the
-  readings in Phases 2 and 4 come first, and region-level caching of ruin prefabs is the lever.
+  readings in Phases 2 and 4 come first, and the sites' per-voxel rules are kept to box,
+  modulus and circle tests so a chunk under a ruin stays cheap.
 - **Beauty is a judgement:** Phase 7 can send content back; the phases keep seeds and
-  densities as constants for that.
+  densities as constants for that, and the preview is where a new shape is read first.
+- **Owner question 1: Plan 0033's world half.** Phase 3 needs brief 1a's trait on main.
+  Options: (a) merge `plan-0033`'s world briefs (1a, 2a to 2c, 3, 5) into main on their own,
+  ahead of the render half, once their lane's log says they are green (**recommended**: the
+  world half is headless and judged by CPU bars, and Plans 0113 Phase 4 and 0116 Phase 5 wait
+  on the same trait); (b) wait for 0033's render half, which waits on Plan 0081's successor.
+- **Owner question 2: the authoring preview** is taken into Phase 1 here (**recommended**: the
+  `png` dependency exists, the terrain is tuned by it from the first phase, and the castle
+  rebuild reuses `preview.rs` by calling it from a fly-through example). The alternative is
+  to leave it in the backlog and tune by flying.
 
 ## What this plan does NOT do
 
@@ -151,6 +239,9 @@ it stays a followup on top of the crate).
 - No standalone demo binary (a followup on the crate) and no web demo (a separate app, owner
   2026-10-21).
 - No engine mechanism: every mechanism it uses is another plan's.
+- No erosion filter and no gradient noise (the reading's gaps 2 and 3): the canyon uses
+  `ValueNoise`; a terrain plan after the window if the cliffs read as lattice.
+- No node graph for the terrain rules (the backlog's entry of 2026-11-29).
 
 ## Implementation log
 
@@ -159,7 +250,7 @@ it stays a followup on top of the crate).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the canyon and the lake | dev | not started | |
+| 1: the canyon on paper, then the lake | dev | not started | |
 | 2: the ruins | dev | not started | |
 | 3: the far path | dev | not started | |
 | 4: the overgrowth rules | dev | not started | |
@@ -175,3 +266,4 @@ it stays a followup on top of the crate).
 ## Followups
 
 - A standalone demo binary on top of the crate, once the look settles.
+- The preview as a fly-through example over the castle (`castle.rs`), for the castle rebuild.
