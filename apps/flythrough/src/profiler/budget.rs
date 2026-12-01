@@ -31,7 +31,7 @@ pub enum Budget {
     Lighting,
     /// The a-trous filter.
     Denoise,
-    /// The composite and FSR 2's passes.
+    /// The composite, FSR 2's passes and the bloom's.
     Upscale,
 }
 
@@ -117,7 +117,9 @@ impl Budget {
             Self::March => |_| true,
             Self::Lighting => |n| matches!(n, "light" | "temporal" | "probes" | "gather"),
             Self::Denoise => |n| n == "atrous",
-            Self::Upscale => |n| n == "composite" || n.starts_with("fsr2 "),
+            Self::Upscale => {
+                |n| n == "composite" || n.starts_with("fsr2 ") || n.starts_with("bloom ")
+            }
         };
         Some(
             passes
@@ -394,7 +396,8 @@ mod tests {
     }
 
     /// The GPU groups sum the passes the HUD's rows sum: lighting is light, temporal, probes
-    /// and gather; denoise atrous; upscale the composite and FSR 2's passes; march them all.
+    /// and gather; denoise atrous; upscale the composite, FSR 2's passes and the bloom's;
+    /// march them all.
     #[test]
     fn the_gpu_groups_sum_their_passes() {
         let set: Vec<f64> = (1..=svet_render::FRAME_PASSES.len())
@@ -420,7 +423,7 @@ mod tests {
         assert_eq!(of(Budget::Denoise), Some(at("atrous")));
         let fsr: f64 = svet_render::FRAME_PASSES
             .iter()
-            .filter(|n| n.starts_with("fsr2 "))
+            .filter(|n| n.starts_with("fsr2 ") || n.starts_with("bloom "))
             .map(|n| at(n))
             .sum();
         assert_eq!(of(Budget::Upscale), Some(at("composite") + fsr));

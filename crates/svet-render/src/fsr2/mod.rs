@@ -167,6 +167,16 @@ impl Fsr2 {
         self.stages = on;
     }
 
+    /// The image the tone pass reads with the bloom off, for the frame writing copy `cur`: the
+    /// accumulate pass's output, or bypassed the composite's colour.
+    pub(crate) fn tone_input(&self, cur: usize) -> &wgpu::Texture {
+        if self.bypass {
+            &self.res.colour
+        } else {
+            &self.res.upscaled[cur]
+        }
+    }
+
     /// Bytes FSR's resources occupy.
     pub fn bytes(&self) -> u64 {
         self.res.bytes()
@@ -307,11 +317,23 @@ mod tests {
         assert_eq!(Fsr2Stage::decode(16_777_216.0), None);
     }
 
-    /// FSR's passes are the frame's last slots but the exposure pass, in their order.
+    /// FSR's passes are the frame's last slots but the exposure pass, in their order, with the
+    /// bloom's slots between the accumulate pass and RCAS.
     #[test]
     fn fsrs_passes_close_the_frame_passes() {
-        let n = crate::FRAME_PASSES.len() - 1 - FSR2_PASSES.len();
-        assert_eq!(crate::FRAME_PASSES[n..n + FSR2_PASSES.len()], FSR2_PASSES);
+        let bloom = crate::BLOOM_PASSES.len();
+        let n = crate::FRAME_PASSES.len() - 1 - FSR2_PASSES.len() - bloom;
+        let acc = FSR2_PASSES.len() - 2;
+        assert_eq!(crate::FRAME_PASSES[n..n + acc], FSR2_PASSES[..acc]);
+        assert_eq!(
+            crate::FRAME_PASSES[n + acc..n + acc + bloom],
+            crate::BLOOM_PASSES
+        );
+        assert_eq!(
+            crate::FRAME_PASSES[n + acc + bloom..n + acc + bloom + 2],
+            FSR2_PASSES[acc..]
+        );
+        assert_eq!(FSR2_PASSES[acc - 1], "fsr2 accumulate");
         assert_eq!(crate::FRAME_PASSES.last(), Some(&"exposure"));
         assert_eq!(crate::FRAME_PASSES[n - 1], "composite");
     }

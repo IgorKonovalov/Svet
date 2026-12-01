@@ -32,6 +32,10 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("fsr2.reactive_light", "FSR 2's default"),
     ("fsr2.metres_per_voxel", "FSR 2's default"),
     ("field_split", "on in the fly-through"),
+    ("bloom_levels", "the profile's, until the bloom's flags"),
+    ("bloom_threshold", "the profile's, until the bloom's flags"),
+    ("bloom_knee", "the profile's, until the bloom's flags"),
+    ("bloom_strength", "the profile's, until the bloom's flags"),
     (
         "probe_axis",
         "none in the fly-through: the volume follows the lamp's reach",

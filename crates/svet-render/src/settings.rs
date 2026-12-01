@@ -248,6 +248,18 @@ pub struct RenderSettings {
     /// The colours a consumer marks entities with, the first and the second
     /// ([`crate::Frame::set_mark_colours`], ADR-0074); `Live`, the same in every profile.
     pub mark_colours: [[f32; 3]; 2],
+    /// The bloom chain's level count, 0 (off) to [`crate::MAX_BLOOM_LEVELS`]: its form, 3 the
+    /// floor's and 5 the rich one (ADR-0096, ADR-0090; [`crate::Frame::set_bloom_levels`]);
+    /// `Live`.
+    pub bloom_levels: u32,
+    /// The exposed luminance the bloom's soft knee is centred on
+    /// ([`crate::Frame::set_bloom_threshold`]); `Live`.
+    pub bloom_threshold: f32,
+    /// The knee's half width ([`crate::Frame::set_bloom_knee`]); `Live`.
+    pub bloom_knee: f32,
+    /// The halo's share of the thresholded energy ([`crate::Frame::set_bloom_strength`]);
+    /// `Live`.
+    pub bloom_strength: f32,
 }
 
 impl Default for RenderSettings {
@@ -313,6 +325,7 @@ impl RenderSettings {
     /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
     /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
     /// | `colour.ao_ramp` | off | off | off | off | on |
+    /// | `bloom_levels` | 3 | 0 | 3 | 3 | 5 |
     ///
     /// Every profile draws the colour's floor form, the speckle and the drift over cells of
     /// [`crate::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
@@ -359,6 +372,10 @@ impl RenderSettings {
             },
             output_hint: Some([1920, 1080]),
             mark_colours: crate::entities::MARK_COLOURS,
+            bloom_levels: 3,
+            bloom_threshold: crate::DEFAULT_BLOOM_THRESHOLD,
+            bloom_knee: crate::DEFAULT_BLOOM_KNEE,
+            bloom_strength: crate::DEFAULT_BLOOM_STRENGTH,
         };
         match p {
             Profile::Floor => floor,
@@ -371,6 +388,7 @@ impl RenderSettings {
                 };
                 let mut s = floor;
                 s.output_hint = Some([1280, 720]);
+                s.bloom_levels = 0;
                 s.look.translucent_layers = 2;
                 s.light_cap = 4;
                 s.lighting.lamp_bounce = false;
@@ -399,6 +417,7 @@ impl RenderSettings {
             Profile::Rich => {
                 let mut s = floor;
                 s.colour.ao_ramp = true;
+                s.bloom_levels = 5;
                 s
             }
         }
@@ -487,12 +506,13 @@ impl RenderSettings {
             "colour.ao_ramp",
             ["false", "false", "false", "false", "true"],
         ),
+        ("bloom_levels", ["3", "0", "3", "3", "5"]),
     ];
 
     /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
     /// [`RenderSettings::PROFILE_PICKS`] whose fifth column differs from its first (ADR-0090,
     /// the rich forms). Every other field is the floor's.
-    pub const RICH_FIELDS: &'static [&'static str] = &["colour.ao_ramp"];
+    pub const RICH_FIELDS: &'static [&'static str] = &["colour.ao_ramp", "bloom_levels"];
 
     /// Each setting's name, a leaf of the struct (an enum, an `Option` or an array counts as
     /// one), and its apply class.
@@ -593,6 +613,10 @@ impl RenderSettings {
         ("build.workers", Rebuild),
         ("output_hint", Rebuild),
         ("mark_colours", Live),
+        ("bloom_levels", Live),
+        ("bloom_threshold", Live),
+        ("bloom_knee", Live),
+        ("bloom_strength", Live),
     ];
 
     /// Each `pub fn set_*` of the crate that sets a field, and the fields it sets: a name, or a
@@ -626,6 +650,10 @@ impl RenderSettings {
         ("set_field_surface", &["build.field_surface"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
         ("set_mark_colours", &["mark_colours"]),
+        ("set_bloom_levels", &["bloom_levels"]),
+        ("set_bloom_threshold", &["bloom_threshold"]),
+        ("set_bloom_knee", &["bloom_knee"]),
+        ("set_bloom_strength", &["bloom_strength"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -733,6 +761,14 @@ impl RenderSettings {
         (
             "set_debug",
             "a test hook on Fsr2: writes its history weight",
+        ),
+        (
+            "set_bloom_karis",
+            "a test hook: the bloom's threshold pass without its Karis average",
+        ),
+        (
+            "set_tone_input",
+            "a test hook: an image copied over the tone pass's input",
         ),
         (
             "set_debug_stages",
@@ -932,6 +968,10 @@ impl RenderSettings {
                 }
             }
             "mark_colours" => s.mark_colours.swap(0, 1),
+            "bloom_levels" => s.bloom_levels = if s.bloom_levels == 3 { 5 } else { 3 },
+            "bloom_threshold" => s.bloom_threshold += 0.5,
+            "bloom_knee" => s.bloom_knee /= 2.0,
+            "bloom_strength" => s.bloom_strength *= 2.0,
             "bake_thread" => flip(&mut s.bake_thread),
             _ => return None,
         }

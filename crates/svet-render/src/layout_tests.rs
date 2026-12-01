@@ -147,6 +147,12 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             reactive_light
         }),
         (_, "Fsr2Constants") => fsr2_constants(),
+        (_, "BloomUniform") => mirror!(crate::frame::BloomUniform {
+            threshold,
+            knee,
+            scale,
+            karis
+        }),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
         (_, "BakeJob") => raw("bake::JOB_BYTES", crate::bake::JOB_BYTES as usize),

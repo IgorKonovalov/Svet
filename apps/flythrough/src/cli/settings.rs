@@ -298,6 +298,8 @@ impl Args {
             },
             output_hint: self.render_fixed().or(self.output_hint),
             mark_colours: svet_render::MARK_COLOURS,
+            // The bloom's fields are the profile's.
+            ..RenderSettings::profile(self.profile)
         }
     }
 }

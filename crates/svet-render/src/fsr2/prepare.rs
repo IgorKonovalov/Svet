@@ -69,6 +69,9 @@ pub(crate) struct FrameInputs<'a> {
     pub dt: f32,
     /// The frame's bind groups, which FSR's join.
     pub binds: &'a BindCache,
+    /// The bloomed image (`crate::Bloom::output`) RCAS or the tone pass reads in place of
+    /// [`Fsr2::tone_input`] while the bloom chain runs.
+    pub bloomed: Option<&'a wgpu::Texture>,
 }
 
 impl Fsr2 {
@@ -303,7 +306,7 @@ impl Fsr2 {
                     device,
                     &self.rcas.layout,
                     &[
-                        Tex(&r.upscaled[w]),
+                        Tex(f.bloomed.unwrap_or(&r.upscaled[w])),
                         Tex(&r.exposure),
                         Tex(f.output),
                         Tex(f.blue_noise),
@@ -312,11 +315,7 @@ impl Fsr2 {
                 r.display.map(|n| n.div_ceil(16)),
             )
         });
-        let tone_in = if self.bypass {
-            &r.colour
-        } else {
-            &r.upscaled[w]
-        };
+        let tone_in = f.bloomed.unwrap_or(self.tone_input(w));
         let tone = f
             .binds
             .io(device, &self.tone.layout, &[Tex(tone_in), Tex(f.output)]);

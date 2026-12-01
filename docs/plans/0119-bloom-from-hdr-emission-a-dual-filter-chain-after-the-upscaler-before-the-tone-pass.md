@@ -1,7 +1,7 @@
 # 0119: Bloom from HDR emission: a soft knee and a dual-filter chain after the upscaler, before the tone pass, in a floor and a rich form
 
-> **Status:** approved 2026-12-01 (the owner: "approve both plans"; asked for it on 2026-11-29 and queued it at the backlog review
-> of 2026-12-01; answered and approved)
+> **Status:** in-progress (approved 2026-12-01: the owner, "approve both plans"; asked for it on
+> 2026-11-29 and queued it at the backlog review of 2026-12-01)
 > **Created:** 2026-12-01
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the look track
 > **Related ADRs:** [ADR-0096](../adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
@@ -300,7 +300,7 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the chain on a synthetic image | dev | not started | |
+| 1: the chain on a synthetic image | dev | wip: done-when 2 not met (reach 37 / 171 px against 32 / 128); stopped for the architect | committed with this row |
 | 2: the fly-through: mode row, menu, stills | dev | not started | |
 | 3: the cost per profile and the stillness readings | dev | not started | |
 | 4: the owner's window | human | not started | |
