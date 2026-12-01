@@ -152,6 +152,8 @@ test that flips the lamp and cycles. With Plan 0073's settings pages, which show
 
 ### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
 
+**Taken 2026-12-01 by [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) (draft)**; the body stays until its go.
+
 The owner asked for a castle rebuild (`apps/flythrough/src/castle.rs`: integer parts, 8 palette
 slots, one blue glass, stamped in a cave hall, so no daylight reaches it). **His brief:** the
 church "lighted up with a lot of lights that are coming from the top, with beautiful mosaics and
@@ -1614,6 +1616,8 @@ by the apps (a range, a skip, an escape to a hand-written row); `crates/` gains 
 Size M. **Pick up with** Plan 0118's inspector or the editor entry (Later apps).
 
 ### Bloom from HDR emission
+
+**Taken 2026-12-01 by [Plan 0119](plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) (draft)** with ADR-0096; the body stays until its go.
 
 Emission above 1.0 gathered into a luminance target and blurred through a three-level downsample
 and upsample chain. We have no bloom. **What it takes:** a pass in `svet-render` after the
