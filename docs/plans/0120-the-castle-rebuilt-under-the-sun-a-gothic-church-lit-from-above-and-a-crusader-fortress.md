@@ -1,7 +1,7 @@
 # 0120: The castle rebuilt under the sun: a Gothic church lit from above through self-lit glass, inside a crusader fortress, stamped on the outdoor hills
 
-> **Status:** draft (the owner asked for the rebuild on 2026-11-29 and queued it at the
-> backlog review of 2026-12-01; the go is owed)
+> **Status:** approved 2026-12-01 (the owner: "approve both plans"; asked for the rebuild on 2026-11-29 and queued it at the
+> backlog review of 2026-12-01; answered and approved)
 > **Created:** 2026-12-01
 > **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md) (the testbed's scenes; Plan
 > 0042 built the first castle there), judged on M10's look track
