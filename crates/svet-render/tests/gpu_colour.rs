@@ -1,0 +1,267 @@
+//! The voxels' colour in layers (ADR-0090): the speckle's function probed headless, and the
+//! composite with and without a colour row, read back on the software adapter.
+
+use svet_render::{
+    Camera, ColourLayers, Frame, GpuWorld, LightParams, MaterialColour, glam::Vec3, wgpu,
+};
+use svet_world::*;
+
+fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
+}
+
+/// Runs `entry` (a WGSL compute entry point `probe`, 64 wide, over `colour.wgsl`'s functions)
+/// on `input`, `vec4<f32>` words at group 1 binding 0, and returns `n` `f32`s from group 1
+/// binding 1.
+fn probe(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    entry: &str,
+    input: &[[f32; 4]],
+    n: usize,
+) -> Vec<f32> {
+    use wgpu::util::DeviceExt;
+    let source = svet_render::internals::colour_probe_source(entry);
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("colour probe"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("colour probe"),
+        layout: None,
+        module: &module,
+        entry_point: Some("probe"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("probe in"),
+        contents: bytemuck::cast_slice(input),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let output = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("probe out"),
+        size: (n * 4) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("probe"),
+        layout: &pipeline.get_bind_group_layout(1),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: input.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: output.as_entire_binding(),
+            },
+        ],
+    });
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(1, &bind, &[]);
+        pass.dispatch_workgroups(n.div_ceil(64) as u32, 1, 1);
+    }
+    queue.submit([enc.finish()]);
+    let bytes = svet_render::debug::read_buffer(device, queue, &output, 0, (n * 4) as u64);
+    bytemuck::cast_slice(&bytes).to_vec()
+}
+
+/// The speckle at a hit: each input pair is a hit point `p` (xyz) with the row's seed in w,
+/// then its face normal (xyz) with the amplitude in w; the output is `speckle_factor` of the
+/// voxel behind the face (`store_voxel(p, n)`, the composite's key).
+const SPECKLE_PROBE: &str = "
+@group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read_write> probe_out: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= arrayLength(&probe_out)) {
+        return;
+    }
+    let p = probe_in[2u * i];
+    let n = probe_in[2u * i + 1u];
+    probe_out[i] = speckle_factor(store_voxel(p.xyz, n.xyz), u32(p.w), n.w);
+}
+";
+
+const SEED: u32 = 0x5EED;
+
+/// A hit at the centre of each of voxel `v`'s six faces, its outward normal, seed and `a`.
+fn six_faces(v: [i32; 3], seed: u32, a: f32) -> Vec<[f32; 4]> {
+    let c = v.map(|x| x as f32 + 0.5);
+    let mut out = Vec::new();
+    for axis in 0..3 {
+        for sign in [-1.0f32, 1.0] {
+            let mut p = c;
+            p[axis] += 0.5 * sign;
+            let mut n = [0.0; 3];
+            n[axis] = sign;
+            out.push([p[0], p[1], p[2], seed as f32]);
+            out.push([n[0], n[1], n[2], a]);
+        }
+    }
+    out
+}
+
+/// The speckle is a function of the voxel alone: the six faces of one voxel read one factor,
+/// and over the 4096 voxels of a 16^3 block at `a = 0.2` each of the four shades
+/// (0.8, 0.9333, 1.0667, 1.2) occurs between 20 % and 30 % of the time (1024 expected each; the
+/// bound is 3.7 standard deviations of a fair draw). `speckle_factor` takes no frame index
+/// (`colour.wgsl`), so the frame cannot move it.
+#[test]
+fn the_speckle_is_a_function_of_the_voxel_alone() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let a = 0.2;
+    for v in [[5, -3, 7], [-40, 12, 0], [1000, 2000, -3000]] {
+        let got = probe(&device, &queue, SPECKLE_PROBE, &six_faces(v, SEED, a), 6);
+        assert!(
+            got.iter().all(|&f| f == got[0]),
+            "voxel {v:?}: the six faces read {got:?}"
+        );
+    }
+    let mut input = Vec::with_capacity(2 * 4096);
+    for z in 0..16 {
+        for y in 0..16 {
+            for x in 0..16 {
+                // The +z face's centre of voxel (x, y, z) in a block at (100, -50, 20).
+                let v = [100 + x, -50 + y, 20 + z];
+                input.push([
+                    v[0] as f32 + 0.5,
+                    v[1] as f32 + 0.5,
+                    (v[2] + 1) as f32,
+                    SEED as f32,
+                ]);
+                input.push([0.0, 0.0, 1.0, a]);
+            }
+        }
+    }
+    let got = probe(&device, &queue, SPECKLE_PROBE, &input, 4096);
+    let shades = [-1.0f32, -1.0 / 3.0, 1.0 / 3.0, 1.0].map(|s| 1.0 + a * s);
+    let mut counts = [0usize; 4];
+    for &f in &got {
+        let k = shades
+            .iter()
+            .position(|&s| (s - f).abs() < 1e-5)
+            .unwrap_or_else(|| panic!("factor {f} is none of the four shades {shades:?}"));
+        counts[k] += 1;
+    }
+    for (k, &c) in counts.iter().enumerate() {
+        assert!(
+            (819..=1228).contains(&c),
+            "shade {k} ({}) occurs {c} times of 4096: {counts:?}",
+            shades[k]
+        );
+    }
+}
+
+/// The box's material, albedo 0.6.
+const STONE: MaterialId = 1;
+
+/// One chunk: a hollow box of `STONE` four voxels thick around air.
+fn hollow_box() -> World {
+    let mut t = MaterialTable::new();
+    assert_eq!(
+        t.push(Material {
+            albedo: [0.6, 0.6, 0.6],
+            ..Material::named("stone")
+        }),
+        STONE
+    );
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|v: [i32; 3]| {
+            if v.iter().any(|&c| !(4..60).contains(&c)) {
+                STONE
+            } else {
+                AIR
+            }
+        }),
+        &t,
+    )
+}
+
+/// The composite's 160 x 90 image at one pose in the box, lit by a lamp at the eye, the
+/// speckle layer on; `rows` the colour rows set, none when `None` (the setter never called).
+/// One image per entry of `rows`, each a render of the same frame after setting that entry's
+/// rows (none set for `None`).
+fn box_image(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    world: &World,
+    rows: &[Option<&[(u16, MaterialColour)]>],
+) -> Vec<Vec<u8>> {
+    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(world, queue, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    let mut frame = Frame::new(device, 160, 90);
+    frame.set_colour(ColourLayers { speckle: true });
+    let camera = Camera {
+        position: Vec3::new(20.5, 32.5, 32.5),
+        yaw: 0.3,
+        pitch: -0.35,
+        vfov: 1.0,
+    };
+    rows.iter()
+        .map(|r| {
+            if let Some(r) = r {
+                frame.set_material_colours(device, queue, r);
+            }
+            frame.render(device, queue, &gpu, &camera, &LightParams::at_eye());
+            svet_render::debug::read_rgba8(device, queue, frame.target())
+        })
+        .collect()
+}
+
+/// A row of every amplitude 0 leaves the composite as it is byte for byte, on a frame's first
+/// render (the buffer grown to hold it) and its next, against a frame whose colour rows were
+/// never set; a row at `a = 0.2` written into the grown buffer then differs from the unset
+/// frame's third render in more than 1 % of the pixels.
+#[test]
+fn a_zero_row_leaves_the_composite_unchanged() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let world = hollow_box();
+    let row = |speckle| {
+        [(
+            STONE,
+            MaterialColour {
+                seed: SEED,
+                speckle,
+                ..MaterialColour::default()
+            },
+        )]
+    };
+    let (zero, speckled) = (row(0.0), row(0.2));
+    let unset = box_image(&device, &queue, &world, &[None, None, None]);
+    let set = box_image(
+        &device,
+        &queue,
+        &world,
+        &[Some(&zero), None, Some(&speckled)],
+    );
+    assert!(unset[0] == set[0], "a zero row changed the composite");
+    assert!(
+        unset[1] == set[1],
+        "a zero row changed the composite's next frame"
+    );
+    let differ = unset[2]
+        .chunks_exact(4)
+        .zip(set[2].chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    let pixels = 160 * 90;
+    assert!(
+        differ * 100 > pixels,
+        "the speckle at 0.2 changed {differ} of {pixels} pixels"
+    );
+}

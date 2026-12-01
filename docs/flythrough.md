@@ -107,7 +107,8 @@ row showing the new value.
 | debug | `U` | `mirror pack`: workers (the default) or inline (`--mirror-pack`); the mirror uses or drops the images that arrive from the next sync, the workers follow from their next chunk |
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
-look presets and far normal,
+look presets and far normal, the `voxel colour` row (the voxels' colour layers on: `colour: off` or
+`colour: speckle`; the look row names them while one is on),
 the sharpening and pan, the lighting modes but the lamp, the lights' carry, colour and bounce
 flag, the light queue's order, weights, withdrawal, budget, full-first, missing light and
 reach, the wander (`wander` under `entities`: every placed body wanders, the built-in walkers
@@ -386,6 +387,7 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (`.` stops and starts it) |
 | `--jitter-phases N` | FSR 2's jitter phase count, 1 to 1024 |
 | `--dither on\|off` | FSR 2's static one-level dither [off] |
+| `--colour-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows and the hills' grass and rock at amplitude `A`, 0 to 0.3 (`on` is 0.2), none on another source; the menu's `voxel colour` row turns it on or off [off] |
 
 ### Lighting
 

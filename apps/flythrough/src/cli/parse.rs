@@ -137,6 +137,7 @@ impl Args {
                 jitter_phases: None,
                 dither: false,
                 upscaler: None,
+                colour_speckle: None,
             },
             bake: BakeArgs {
                 budget: svet_render::Budget::default(),

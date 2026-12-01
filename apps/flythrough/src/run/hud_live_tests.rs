@@ -174,6 +174,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.preset.tuning = s.look.tuning;
     k.preset.far_normal = s.look.far_normal;
     k.view = s.look.view;
+    k.colour_speckle = s.colour.speckle.then_some(crate::DEFAULT_SPECKLE);
     if s.build.field_surface {
         k.preset.normal_mode = svet_render::NormalMode::Contour;
     }

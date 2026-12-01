@@ -749,6 +749,16 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     Toggle {
+        press: Press::Menu,
+        name: "voxel colour",
+        group: Group::Look,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| crate::hud::colour_words(m.colour).to_owned(),
+        flip: |m, _| m.colour.speckle = !m.colour.speckle,
+    },
+    Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",
         group: Group::Debug,

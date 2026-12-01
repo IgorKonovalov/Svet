@@ -43,7 +43,9 @@
 //                              Declared by light.wgsl
 //  11  storage  emission_scale [material]f32, the frame's emission scale in the light the
 //                              pixels sample, then EMISSION_ROWS more in the light the probe
-//                              rays sample (`emission_base`)
+//                              rays sample (`emission_base`), then EMISSION_ROWS style words,
+//                              then the colour rows (colour.wgsl), 16 words a material id up
+//                              to the highest set
 //  12  texture  blue_noise     128 x 128 r8unorm blue noise (void and cluster)
 //  13  uniform  exposure_state the exposure state the last frame's exposure pass wrote
 //                              (exposure.wgsl, ADR-0033): `exposure_now` and `exposure_ratio`
@@ -204,8 +206,8 @@ struct ExposureState {
 
 const BIG: f32 = 3.0e38;
 
-// Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY and
-// FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
+// Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
+// FLAG_COLOUR_SPECKLE (colour.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
 // field brick and hands the ray to `field_resume`, `split_pixel`), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;

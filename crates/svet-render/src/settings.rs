@@ -199,6 +199,10 @@ pub struct RenderSettings {
     /// The surface look ([`crate::Frame::set_look`]); `Live`, but for the view, which is
     /// `Settle` (it drops the upscaler's history).
     pub look: LookParams,
+    /// The colour layers drawn over the materials' albedo ([`crate::Frame::set_colour`],
+    /// ADR-0090); `Live`. The rows they read are a per-material input
+    /// ([`crate::Frame::set_material_colours`]), not a setting.
+    pub colour: crate::ColourLayers,
     /// The LOD rule ([`crate::Frame::set_lod`]); `Live`.
     pub lod: LodParams,
     /// The lighting passes' resolution ([`crate::Frame::set_resolution`]); `Settle`.
@@ -321,6 +325,7 @@ impl RenderSettings {
                 far_normal: DEFAULT_FAR_NORMAL,
                 ..LookParams::default()
             },
+            colour: crate::ColourLayers::default(),
             lod: LodParams::default(),
             lighting_resolution: LightingResolution::Half,
             scale: RenderScale::OneHalf,
@@ -520,6 +525,7 @@ impl RenderSettings {
         ("look.cutaway", Live),
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
+        ("colour.speckle", Live),
         ("lod.r_full", Live),
         ("lod.forced_level", Live),
         ("lighting_resolution", Settle),
@@ -569,6 +575,7 @@ impl RenderSettings {
     pub const SETTERS: &'static [(&'static str, &'static [&'static str])] = &[
         ("set_lighting", &["lighting."]),
         ("set_look", &["look."]),
+        ("set_colour", &["colour."]),
         ("set_lod", &["lod."]),
         ("set_resolution", &["lighting_resolution"]),
         ("set_upscaler_kind", &["upscaler", "fsr2."]),
@@ -691,6 +698,11 @@ impl RenderSettings {
             "a per-material input: the consumer's render-side style of each material (SHADOW_AS_BRICK, SHADOW_ABSORB)",
         ),
         (
+            "set_material_colours",
+            "a per-material input: the consumer's colour row of each material (crate::colour); \
+             the layers drawn are the colour field's",
+        ),
+        (
             "set_light_hooks",
             "a reading hook: takes the key light or the history's material and normal tests out",
         ),
@@ -773,6 +785,7 @@ impl RenderSettings {
             "look.cutaway" => flip(&mut s.look.cutaway),
             "look.tuning.face_mix" => s.look.tuning.face_mix = 0.5 - s.look.tuning.face_mix,
             "look.far_normal" => s.look.far_normal = s.look.far_normal.map(|v| v + 1.0),
+            "colour.speckle" => flip(&mut s.colour.speckle),
             "lod.r_full" => s.lod.r_full += 1,
             "lod.forced_level" => {
                 s.lod.forced_level = if s.lod.forced_level.is_some() {

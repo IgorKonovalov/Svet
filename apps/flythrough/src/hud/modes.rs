@@ -114,6 +114,10 @@ pub struct Modes {
     pub sky: bool,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
+    /// The colour layers drawn (`RenderSettings::colour`; the menu's `voxel colour` row).
+    pub colour: svet_render::ColourLayers,
+    /// The scene's colour rows (`crate::colour_preset`), set on the frame while a layer is on.
+    pub colour_rows: Vec<(svet_world::MaterialId, svet_render::MaterialColour)>,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     pub(crate) banner_at: f64,
@@ -262,6 +266,15 @@ pub enum HudRow {
     Mirror,
 }
 
+/// The menu's `voxel colour` row: the colour layers on, `colour: speckle`, or `colour: off`.
+pub fn colour_words(c: svet_render::ColourLayers) -> &'static str {
+    if c.speckle {
+        "colour: speckle"
+    } else {
+        "colour: off"
+    }
+}
+
 /// The mirror's packing row of the HUD and the banner: `mirror pack inline` or
 /// `mirror pack workers`.
 pub fn mirror_pack_row(p: svet_render::Packing) -> String {
@@ -326,6 +339,8 @@ impl Modes {
             sky: false,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
+            colour: svet_render::ColourLayers::default(),
+            colour_rows: Vec::new(),
             dump_black: false,
             banner_at: now_ms,
             auto: match lighting.exposure {
@@ -437,6 +452,11 @@ impl Modes {
                     out.push_str("off");
                 }
                 let _ = write!(out, ", view {}", self.look.view.name());
+                // The colour layers while one is on (`colour_words`); none at the default.
+                if self.colour != svet_render::ColourLayers::default() {
+                    out.push_str(", ");
+                    out.push_str(colour_words(self.colour));
+                }
             }
             HudRow::Lighting => self.write_line(out),
             HudRow::Mirror => {

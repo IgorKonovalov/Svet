@@ -12,6 +12,7 @@ impl Run {
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
         s.lighting = self.modes.lighting;
         s.look = self.modes.look;
+        s.colour = self.modes.colour;
         s.lighting_resolution = self.modes.resolution;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;

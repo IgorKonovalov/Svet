@@ -154,3 +154,23 @@ fn no_two_inputs_share_a_key() {
         assert_ne!(m.row(HudRow::Queue), before, "{name} changes the queue row");
     }
 }
+
+/// The menu's `voxel colour` row (the light's `colour` row is another) names the colour layers on: `colour: off` at the start, and
+/// `colour: speckle` under `--colour-speckle on`, which the HUD's look row then names too (it
+/// names none at the start).
+#[test]
+fn the_colour_row_names_its_layers() {
+    let colour = TOGGLES
+        .iter()
+        .find(|t| t.name == "voxel colour")
+        .expect("voxel colour is a toggle");
+    let m = start();
+    assert_eq!((colour.get)(&m), "colour: off");
+    assert!(!row_of(&grid(&m), colour.row).contains("colour"));
+    let argv = ["--colour-speckle", "on"].map(str::to_owned);
+    let args = flythrough::cli::parse_args_from(argv).expect("--colour-speckle on parses");
+    let mut on = start();
+    on.colour = args.render_settings().colour;
+    assert_eq!((colour.get)(&on), "colour: speckle");
+    assert!(row_of(&grid(&on), colour.row).contains("colour: speckle"));
+}

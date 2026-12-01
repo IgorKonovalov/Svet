@@ -217,7 +217,8 @@ impl Frame {
             flags: if light.shadows { FLAG_SHADOWS } else { 0 }
                 | if light.masks { FLAG_MASKS } else { 0 }
                 | if light.skips { FLAG_SKIPS } else { 0 }
-                | self.state.look.flags(),
+                | self.state.look.flags()
+                | self.state.colour.flags(),
             units_per_shard: world.shard_layout().units_per_shard,
             forced_level: self.state.lod.forced_level.unwrap_or(0),
             lod1_r2: (2 * self.state.lod.r_full).pow(2),

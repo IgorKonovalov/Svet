@@ -388,6 +388,38 @@ pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
     v
 }
 
+/// The speckle's amplitude under `--colour-speckle on` (ADR-0090's layer 1; exploration, the
+/// owner's window picks).
+pub const DEFAULT_SPECKLE: f32 = 0.2;
+
+/// The colour rows the fly-through sets while a colour layer is on (`--colour-speckle`,
+/// the menu's `voxel colour` row): on the showcase every row of [`showcase_materials`] after air, on
+/// the outdoor hills `outdoor::GRASS` and `cave::ROCK`, each at speckle amplitude `speckle`
+/// with a seed of its own; none on another source.
+pub fn colour_preset(
+    showcase: bool,
+    outdoor: bool,
+    speckle: f32,
+) -> Vec<(MaterialId, svet_render::MaterialColour)> {
+    let ids: Vec<MaterialId> = if showcase {
+        (1..=showcase::SAPPHIRE).collect()
+    } else if outdoor {
+        vec![crate::outdoor::GRASS, cave::ROCK]
+    } else {
+        Vec::new()
+    };
+    ids.into_iter()
+        .map(|m| {
+            let row = svet_render::MaterialColour {
+                seed: 0x9E37 * u32::from(m) + 1,
+                speckle,
+                ..svet_render::MaterialColour::default()
+            };
+            (m, row)
+        })
+        .collect()
+}
+
 /// `table` (the cave's four rows after air) with the castle's seven rows appended at
 /// `castle::MATERIAL_BASE` on, in palette order: stone, trim (darker stone for ribs, tracery
 /// and merlons), slate, wood and iron, opaque; glass, translucent and tinted blue; and torch,

@@ -275,8 +275,8 @@ after it read them.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md) | committed with this row |
-| 2: layer 1, the speckle | dev | not started | |
+| 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md); quiet re-read owed | d6307cf0 |
+| 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | committed with this row |
 | 3: layer 2, the drift and the AO ramp arm | dev | not started | |
 | 4: layer 3, the grain | dev | not started | |
 | 5: the owner's window | human | not started | |
@@ -291,7 +291,32 @@ after it read them.
 - Phase 1 done-when 3 not met as stated: every run read a 1-minute load of 15.96 to 37.29
   (loaded, not quiet), and the castle's Rich runs read 6.696 and 6.932 ms against Floor's range
   of 4.637 to 6.612 ms (the hills and the forest each have Rich runs below Floor's range). The
-  readings are in `logs/0112.md`, Phase 1.
+  readings are in `logs/0112.md`, Phase 1. A quiet re-read is owed (the orchestrator,
+  2026-12-01): the same three scenes x 3 rounds with nothing else building, when the machine
+  is quiet.
+- Phase 2: the colour rows live in the frame's emission-scale buffer after its style words
+  (group 0 binding 11, grown and re-created when the table outgrows it), not in a storage
+  buffer bound to the composite: the composite's stage already binds 13 storage buffers,
+  `STORAGE_BUFFERS_NEEDED`, and a fourteenth would raise the adapter floor. The words of a row
+  are `f32` (the seed an integer under 2^24, as the style words are).
+- Phase 2: `set_material_colours` is listed in `RenderSettings::NOT_SETTINGS` (a per-material
+  input, as `set_material_styles` is), not in `SETTERS`; `set_colour` is the `colour.` group's
+  setter in `SETTERS`.
+- Phase 2: the menu row is `voxel colour` (the lights' `colour` toggle holds the name); its
+  words are `colour: off` and `colour: speckle`, and the HUD's look row names them only while a
+  layer is on, so the default HUD grid and its goldens are unchanged. `--colour-speckle` takes
+  `off`, `on` (0.2) or an amplitude 0 to 0.3, for the readings at 0.1 and 0.3.
+- Phase 2 files outside its list: `crates/svet-render/src/frame/{apply,compose,encode,
+  settings,upscale}.rs` and `shaders/{common,colour}.wgsl` (the flag bit, the
+  prelude's `COLOUR_WORDS`, the module joined before the composite in both its variants),
+  `apps/flythrough/src/{cli/mod.rs,cli/parse.rs,cli/settings.rs,cli/colour.rs,hud/modes.rs,
+  run/frame.rs,run/profile.rs,run/hud_live_tests.rs}` (the flag's arg and its own module, as
+  `cli/flags.rs` was at its 1200-line cap; the row; the frame's rows and layer; the settings
+  test's flag hold).
+- Phase 2: `a_zero_row_leaves_the_composite_unchanged` read 35.5 s and 58.0 s on lavapipe at
+  1-minute loads of about 25 and 34, over the 10 s soak line; the plan's about 3 s is not
+  met loaded. A quiet timing is owed with Phase 1's re-read; over 10 s quiet it is marked
+  `soak`.
 
 ### Close triggers
 

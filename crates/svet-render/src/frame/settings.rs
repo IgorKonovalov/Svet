@@ -407,6 +407,10 @@ pub(crate) const FLAG_SKIPS: u32 = 1 << 9;
 /// (`LookParams::cutaway`).
 pub(crate) const FLAG_CUTAWAY: u32 = 1 << 10;
 
+/// `Params::flags` bit: the colour's layer 1, the speckle (`ColourLayers::speckle`,
+/// `colour.wgsl`).
+pub(crate) const FLAG_COLOUR_SPECKLE: u32 = 1 << 11;
+
 /// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
 /// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit
 /// in (a band brick of a full chunk with a smooth solid voxel in it or its shell), and a second
