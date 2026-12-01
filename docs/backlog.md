@@ -1112,13 +1112,7 @@ lane rules' power check (`scaling_max_freq` against `cpuinfo_max_freq`) so the n
 
 ### `svet-render::exposure` hangs on WARP since Plan 0057 Phase 7
 
-On WARP (DX12, wgpu `=30.0.1`) frame 0 never finished whenever the per-face table's preload ran;
-ruled 2026-11-09 (owner): no GPU tests on WARP (`ci-windows` runs the CPU tests only; Windows
-still creates every pipeline on DX12). Plan 0059 deleted the preload; the fly-through's `diag:`
-lines stay (`apps/flythrough/src/app.rs`). The record is in this file's history at `193cae15`.
-**Owed, the owner's call:** one push that runs a GPU smoke set on WARP again (clean, the `diag:`
-lines go and this closes; still hung, the hang was not the preload's), or drop WARP for good and
-remove the lines.
+Taken 2026-12-01 by `chore-backlog-1201` (owner: close it): WARP is dropped for good and the fly-through's `diag:` lines go. The record is in this file's history at `193cae15`.
 
 ### llvmpipe on CI is built from the Mesa 26.2.6 tarball
 
@@ -1129,11 +1123,7 @@ is in this file's history at `193cae15`.
 
 ### `split-debuginfo` on Linux only (owner question)
 
-Parked 2026-11-13 at Plan 0072's close. `split-debuginfo = "unpacked"` cut the `svet-world`
-quick-tier rebuild to 12.2 to 12.5 s from 17.8 to 22.4 and the target dir to 7.6 GB from 12.2,
-but rustc rejects it on `x86_64-pc-windows-msvc` and wasm32, so the form is `rustflags =
-["-Csplit-debuginfo=unpacked"]` under `[target.x86_64-unknown-linux-gnu]` in a new
-`.cargo/config.toml`; it changes every Linux build's flags, CI's too. The owner's call.
+Taken 2026-12-01 by `chore-backlog-1201` (owner: go): `-Csplit-debuginfo=unpacked` under `[target.x86_64-unknown-linux-gnu]` in `.cargo/config.toml`.
 
 ### The harness after Plan 0098's windows: what the settings walk left open
 
@@ -1250,20 +1240,6 @@ letters on a non-QWERTY layout). **What it takes:** `Input::cursor` from `Cursor
 unlocked and shown while the menu is open (the Wayland grab quirks), a hit test per row,
 `KeyEvent::text` as bytes for the filter. **Pick up** with "The in-window menu's future beside the
 inspector" (Later apps), or when a non-QWERTY layout types wrong.
-
-### A radial or hold menu for the pad
-
-Parked 2026-11-16 (Plan 0080's question 5): a radial menu held on a button, a second view over the
-same `menu::entries()` drawn as a ring of labels. Pick up if the owner plays with the pad and the
-tree is too slow.
-
-### A bugs journal: date, hours lost, tags, the lesson
-
-Raised 2026-11-19 (another voxel engine's `bugs.md`). Our defects live in plan logs and close
-reviews, so the same class of mistake (a held lock, an unstable clock, a stale golden) is not
-counted. **What it takes:** `docs/bugs.md` with one heading per bug, appended at every fix pass and
-close review; `scripts/velocity.mjs` counts its headings by tag later. Size S, low priority.
-**Pick up** at a review that finds the same defect twice.
 
 ### A documentation site
 
