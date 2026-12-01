@@ -1,7 +1,7 @@
 # 0115: Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands on their faces
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass; Phase 6 moved to Plan
-> 0081's successor)
+> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass; Phase 6
+> moved to Plan 0081's successor)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926`, the `plan-0081` branch's readings log and the review notes of 76e35989
 > (handled: `scatter` renamed `sprinkle`; the line against Plan 0116 drawn and Phase 2 cut to
@@ -199,11 +199,11 @@ holds this phase's text. This plan closes at Phase 5 as the floor form.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0115.md`.
+> attempts and resume notes go to [`docs/plans/logs/0115.md`](logs/0115.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the shape builders | dev | not started | |
+| 1: the shape builders | dev | done; deviation: `prefab.rs` gains `pub mod build;` and `lib.rs` makes `prefab` public, for the `prefab::build` path | committed with this row |
 | 2: vines under lips through the overgrowth pass | dev | not started | |
 | 3: the floor form's stillness | dev | not started | |
 | 4: the owner's window | human | not started | |

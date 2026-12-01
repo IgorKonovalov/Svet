@@ -46,7 +46,7 @@ mod mips;
 #[doc(hidden)]
 pub mod packed;
 mod persist;
-mod prefab;
+pub mod prefab;
 mod query;
 mod raycast;
 mod shape;
