@@ -941,6 +941,7 @@ impl Run {
         );
         gfx.frame.set_resolution(&gpu.device, self.modes.resolution);
         gfx.frame.set_look(self.modes.look);
+        gfx.frame.set_colour(self.modes.colour);
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.
         gfx.frame.set_count_store(
@@ -1105,6 +1106,14 @@ pub(super) fn set_sky_and_styles(
         Vec::new()
     };
     frame.set_material_styles(&gpu.queue, &styles);
+    // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
+    // as it is) while all are off.
+    let rows = if modes.colour.any() {
+        crate::hud::drawn_rows(modes)
+    } else {
+        Vec::new()
+    };
+    frame.set_material_colours(&gpu.device, &gpu.queue, &rows);
 }
 
 impl Run {

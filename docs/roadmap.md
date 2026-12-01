@@ -768,7 +768,7 @@ a cheap query.
   positional voice as an audio source through M4's occlusion.
 - **ADRs expected:** transport; voice codec.
 
-### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0)
+### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0; Plan 0112 closed 2026-12-01, v0.87.0)
 
 The open-sky half of the "Floor, profiles and scene scale" decision, as general engine
 mechanisms: the first consumer is underground, so nothing here is on its P0 list, and terrain
@@ -974,13 +974,14 @@ against the baked store: no probe or store term takes sun or sky light.
   albedo by the voxel's size on screen, swayed by a wind the game sets; a render-side table
   per material id, cosmetic and client-only, nothing in the world, the op log, the queries or
   the bake. After Plan 0032, before Plan 0033; it takes Plan 0036's wind when that lands.
-- **The target look** (drafted 2026-11-28 on Opus, a Fable second pass owed, then the owner's
-  go; [ADR-0090](adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
-  proposed): the owner's reference is overgrown voxel ruins in canyons
+- **The target look** (drafted 2026-11-28 on Opus, the Fable second pass and the owner's
+  go 2026-12-01; [ADR-0090](adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+  accepted 2026-12-01): the owner's reference is overgrown voxel ruins in canyons
   (`docs/references/local/wbk-voxel-2026/`). The floor's budget stays; each look feature gets a
   floor form and a rich form, and a fifth profile, Rich, has its own 16.6 ms on the RTX 3080
-  Laptop. Cheap features first: [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
-  (the Rich profile, the voxels' colour in layers), Plan 0035's aerial perspective moved ahead
+  Laptop. Cheap features first: [Plan 0112](plans/done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
+  (the Rich profile, the voxels' colour in layers; **closed 2026-12-01, v0.87.0**, ADR-0090
+  accepted: speckle and drift at every profile, the AO ramp at Rich, the grain an off setting), Plan 0035's aerial perspective moved ahead
   of its clouds, [Plan 0113](plans/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)
   (overgrowth by shape, a generation pass whose rules the consumer supplies) and
   [Plan 0114](plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)

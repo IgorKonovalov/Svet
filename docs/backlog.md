@@ -455,25 +455,6 @@ trait 2), so this is ranked second of that review's levers, after Plan 0112's co
 or dimmer lights; either moves goldens and is the owner's eye. **Pick up:** the look plan after
 Plan 0112.
 
-### Per-voxel albedo variation by a seeded hash, an amplitude per material
-
-Taken by [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md) (approved
-2026-12-01) as its layer 1; the amplitude lives in the render settings' per-material style word,
-not on the material row (owner, 2026-11-20).
-
-### Surface colour as the voxels' texture, in three layers, before any image texture
-
-Taken by [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md) (approved
-2026-12-01): layers 1 and 2 the floor form, layer 3 the rich form. No image textures on faces
-(owner, 2026-11-27): a tiled picture outlines every cube, goes sub-pixel past a few metres and
-sparkles under FSR 2.
-
-### Ambient occlusion driving a per-material colour ramp
-
-Taken by [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md) (approved
-2026-12-01) as an arm of its layer 2 (corner AO at the hit, a `light`/`mid`/`dark` ramp per
-material; the source video is in the plan).
-
 ### The target look: overgrown ruins in canyons, from wbk's Vulkan voxel renderer
 
 Taken 2026-11-28 by ADR-0090 (floor and rich forms, a Rich profile) and Plans 0112 to 0116,
@@ -1330,6 +1311,18 @@ debug view, after Plan 0118.
 
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
+
+### Plan 0112's leftovers (close review, 2026-12-01)
+
+From [Plan 0112](plans/done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md). Every
+reading was taken loaded (1-minute load 1.8 to 39; the figures are in
+`docs/nfr/02-frame-budget.md`, "The Rich profile and the voxels' colour per profile"). Owed in a
+quiet slot, RTX, release, headless: Phase 1's re-read of the Rich profile against Floor (the
+hills, the forest and the castle gate, three rounds; the castle's loaded Rich runs read over
+Floor's range), and a quiet timing of `a_zero_row_leaves_the_composite_unchanged` (marked
+`sole`, 13 to 95 s loaded; it leaves the sole mark if it reads under the 10 s line). Portable's
+`composite` delta on the RENOIR (+0.075 to +0.195 ms against a guess of under 0.05) is accepted
+as a reading. The grain stays an off setting in every profile (ADR-0090's Outcome).
 
 ### Plan 0091's leftovers (close review, 2026-12-01)
 

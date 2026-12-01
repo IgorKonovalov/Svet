@@ -298,6 +298,7 @@ use svet_render::{
 };
 use svet_world::Residency;
 
+mod colour;
 pub mod flags;
 mod loading;
 mod model;
@@ -561,6 +562,8 @@ pub struct LookArgs {
     pub(crate) dither: bool,
     /// `--upscaler off|fsr2`, when given.
     pub(crate) upscaler: Option<hud::UpscalerMode>,
+    /// The voxels' colour flags (`colour::ColourArgs`).
+    pub(crate) colour: colour::ColourArgs,
 }
 
 /// The light store's and the live queue's flags.
@@ -1045,6 +1048,7 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
+        self.colour_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.light_cap = self.light_cap;
         m.profile = self.profile_row(&self.render_settings(), &[]);

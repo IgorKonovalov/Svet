@@ -13,6 +13,7 @@ pub mod queue;
 pub mod rigs;
 pub mod rules;
 pub mod settle;
+pub mod showcase;
 pub mod stillness;
 pub mod streamed;
 pub mod terms;

@@ -33,8 +33,10 @@ adapter's readings stand in for it, labelled as its own.
 Target: **60 fps at 1080p output** on the baseline, the upscaler allowed. The budget is held per
 render profile (`svet_render::Profile`, ADR-0055): **Floor** (1080p, FSR 2 at 1.5) is the gate,
 16.6 ms split below; **Portable** (720p, FSR 2 at 1.5) is one line, 33.3 ms; Performance and
-High have no gate. Read by the fly-through's exit `frames:` line (`flythrough --headless
---source outdoor|cave --render 1920x1080 --adapter A --profile P`) and the tester's benches
+High have no gate; **Rich** (Floor with the look features' rich forms, ADR-0090; 1080p, FSR 2 at
+1.5) is 16.6 ms on the RTX 3080 Laptop, split in the Rich table below. Read by the
+fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave --render
+1920x1080 --adapter A --profile P`) and the tester's benches
 (`--path <scene> --report DIR`); release, exclusive perf lock, quiet unless marked loaded.
 
 | Floor line | ms | RTX 3080 Laptop (dev reference) | RADV RENOIR (below the floor's class; Portable where said) |
@@ -77,6 +79,19 @@ proposed (Plan 0069's close) and they differ until a plan moves one. Every readi
 sweep behind the profiles' values, the superseded tables and the lab modes since removed are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).
 
+The Rich profile's split of its 16.6 ms on the RTX 3080 Laptop, 1080p output, FSR 2 at 1.5
+(proposals, ADR-0090; each look plan names its share of the rich forms' line in its cost per
+profile table). Every reading is loaded (indicative); the rows are in
+[`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md), "The Rich profile and the voxels' colour
+per profile".
+
+| Rich line | ms | RTX 3080 Laptop |
+|---|---|---|
+| The Floor profile's work, as read on this card | 8.0 | missed on the hills and in the forest (Floor `march GPU` p50 10.0-12.4 ms), met at the castle (4.6-6.6) (d6307cf0, loaded) |
+| Rich forms | 6.0 | the voxels' colour's AO ramp +0.24-0.39 ms of `composite` (d16f4dc1, loaded); no other rich form yet |
+| Headroom (entities, game work) | 2.6 | not read |
+| **The Rich frame, GPU** | 16.6 | met 4.8-10.4 ms on the hills and in the showcase hall (d16f4dc1, loaded) |
+
 ## 3. Memory
 
 | | Budget | Standing |
@@ -91,7 +106,9 @@ world_budget`), `VmHWM` for the process. When the VRAM line is exceeded far chun
 LOD-only residency rather than the frame dropping; the world figure rests on the uniform-brick
 assumption (`roadmap.md`), and a prefab is stored as 8³ bricks (ADR-0066). Readings with no line
 of their own: the stream workers' shells map (about 50 MB at the Floor residency, 91003891), the
-mirror's slot images under `--mirror-pack workers` (capped at 64 MiB, 103e6715). Every reading is
+mirror's slot images under `--mirror-pack workers` (capped at 64 MiB, 103e6715), the voxels'
+colour rows (64 B a row up to the highest id set, 16 KiB for 256 materials; arithmetic, Plan
+0112). Every reading is
 in [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits

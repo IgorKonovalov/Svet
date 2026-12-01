@@ -28,7 +28,7 @@ fn sections() -> Vec<Section<Parsing>> {
             ),
             Flag::value(
                 &["--profile"],
-                "floor|portable|performance|high",
+                "floor|portable|performance|high|rich",
                 "the render profile (svet_render::Profile) every other flag edits; F4 (or \
                  the menu's profile entry) cycles it, applying its live and settle fields [floor]",
                 |p: &mut Parsing, v| {
@@ -122,7 +122,7 @@ fn sections() -> Vec<Section<Parsing>> {
 const DEFAULT_SURFACE: [u32; 2] = [1280, 720];
 
 /// The names `--profile` takes.
-const PROFILE_NAMES: &str = "floor, portable, performance or high";
+const PROFILE_NAMES: &str = "floor, portable, performance, high or rich";
 
 /// The profile `argv` names with `--profile NAME`, the last one given; `None` without one.
 /// The parser seeds the other flags' defaults from it before it reads them.
@@ -142,9 +142,9 @@ pub(super) fn profile_in(argv: &[String]) -> Result<Option<Profile>, String> {
 
 impl Args {
     /// Sets every flag's default that `p` gives a value of its own: the translucent layers,
-    /// the lamp's bounce, the internal scale, the residency, the bake budget, the light cap
-    /// and the output hint, and at internal scale 1 the upscaler (the fly-through's own
-    /// default there is `off`). The mirror budget of a streamed run follows the profile too
+    /// the lamp's bounce, the internal scale, the residency, the bake budget, the light cap,
+    /// the colour's layers (`Args::set_colour_layers`) and the output hint, and at internal
+    /// scale 1 the upscaler (the fly-through's own default there is `off`). The mirror budget of a streamed run follows the profile too
     /// (`Args::stream_mirror_budget`).
     pub(crate) fn seed_profile(&mut self, p: Profile) {
         let s = RenderSettings::profile(p);
@@ -162,6 +162,7 @@ impl Args {
         self.bake.tiers = s.bake.tiers;
         self.bake.drain = s.bake.drain;
         self.light_cap = s.light_cap;
+        self.set_colour_layers(s.colour);
         self.output_hint = s.output_hint;
     }
 
@@ -254,6 +255,7 @@ impl Args {
         RenderSettings {
             lighting: self.start_lighting(),
             look: self.start_look(),
+            colour: self.colour_layers(),
             lod: svet_render::LodParams {
                 r_full: self.residency.r_full,
                 forced_level: None,
@@ -398,10 +400,19 @@ mod tests {
             high.profile_row(&high.render_settings(), &[]),
             "profile: high"
         );
+        let rich = parse_args_from(argv(&["--profile", "rich"])).expect("parses");
+        assert_eq!(rich.render_settings(), fly_through(Profile::Rich, true));
+        assert_eq!(
+            rich.profile_row(&rich.render_settings(), &[]),
+            "profile: rich"
+        );
         let Err(e) = parse_args_from(argv(&["--profile", "fast"])) else {
             panic!("--profile fast parsed");
         };
-        assert!(e.contains("floor, portable, performance or high"), "{e}");
+        assert!(
+            e.contains("floor, portable, performance, high or rich"),
+            "{e}"
+        );
     }
 
     /// `--settings --profile P` prints each profile's picks (`RenderSettings::PROFILE_PICKS`,

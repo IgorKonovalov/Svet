@@ -1146,7 +1146,10 @@ pub(crate) fn table() -> Table<Parsing> {
         },
         Section {
             title: "Look",
-            flags: look_flags(),
+            flags: look_flags()
+                .into_iter()
+                .chain(super::colour::colour_flags())
+                .collect(),
         },
         Section {
             title: "Lighting",

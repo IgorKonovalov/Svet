@@ -9,6 +9,7 @@
 
 mod bake;
 mod camera;
+mod colour;
 mod entities;
 mod exposure;
 mod field;
@@ -60,6 +61,7 @@ pub mod internals {
         record_sky_stale, record_tier, record_visibility, rgb9e5_unpack, tone_level,
         unpack_direction, view_half_angle, view_half_angles,
     };
+    pub use crate::colour::colour_probe_source;
     pub use crate::entities::{EntityInstances, PoolUpload, RangeAlloc, VolumePool};
     pub use crate::exposure::{METER_LOG2_LIMIT, STATE_HELD};
     pub use crate::field::{
@@ -106,6 +108,11 @@ pub use bake::{
     queue_settings, reach_crosses, sky_over_floor,
 };
 pub use camera::{Camera, View};
+pub use colour::{
+    COLOUR_METRES_PER_VOXEL, COLOUR_WGSL, COLOUR_WORDS, ColourLayers, ColourTable, DRIFT_CELL_M,
+    DRIFT_CELL_RANGE_M, DRIFT_OCTAVE_CELL_M, GRAIN_CELLS, GRAIN_CELLS_RANGE, GRAIN_PX,
+    MaterialColour,
+};
 pub use entities::{
     DEFAULT_ENTITY_POOL_BYTES, DisplayPose, EntityMirror, EntityUploadError, FreedBytes,
     MARK_BUFFER_BYTES, MARK_COLOURS, MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, ModelHandle,

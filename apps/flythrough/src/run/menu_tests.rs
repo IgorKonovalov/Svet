@@ -468,6 +468,25 @@ fn a_shortcut_still_acts_and_shows() {
         "F4 cycles the profile closed: {}",
         run.modes.profile
     );
+    // Past `high` the cycle reaches the rich profile (ADR-0090), then wraps to the floor.
+    frame_keys(&mut run, &pressed(KeyCode::F4));
+    assert!(
+        run.modes.profile.starts_with("profile: high"),
+        "F4 steps to high: {}",
+        run.modes.profile
+    );
+    frame_keys(&mut run, &pressed(KeyCode::F4));
+    assert!(
+        run.modes.profile.starts_with("profile: rich"),
+        "F4 steps past high to rich: {}",
+        run.modes.profile
+    );
+    frame_keys(&mut run, &pressed(KeyCode::F4));
+    assert!(
+        run.modes.profile.starts_with("profile: floor"),
+        "F4 wraps from rich to floor: {}",
+        run.modes.profile
+    );
 }
 
 /// On a pad: `Start` opens the root; `DpadDown` and `South` open the second group; `East`

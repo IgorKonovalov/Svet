@@ -226,6 +226,7 @@ fn frame_params() -> Mirror {
         lod1_r2,
         lod2_r2,
         exposure,
+        colour_cell,
         candidates,
         light_table_base,
         history,
@@ -247,6 +248,12 @@ fn frame_params() -> Mirror {
         ("cam_chunk_x", cam),
         ("cam_chunk_y", cam + 4),
         ("cam_chunk_z", cam + 8),
+    ]);
+    let grain = offset_of!(Params, grain);
+    m.fields.extend([
+        ("grain_lo", grain),
+        ("grain_hi", grain + 4),
+        ("grain_cells", grain + 8),
     ]);
     m
 }

@@ -12,6 +12,7 @@ impl Run {
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
         s.lighting = self.modes.lighting;
         s.look = self.modes.look;
+        s.colour = self.modes.colour;
         s.lighting_resolution = self.modes.resolution;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
@@ -22,7 +23,7 @@ impl Run {
     }
 
     /// Cycles to the next profile: its translucent layers, lamp bounce, light cap, internal
-    /// scale and bake budget apply from the next frame; the fields it still differs in (its
+    /// scale, bake budget and colour layers apply from the next frame; the fields it still differs in (its
     /// residency, its mirror budget and the LOD radius that follows the residency) wait for a
     /// restart with `--profile`, and the profile row names them.
     pub(crate) fn cycle_profile(&mut self) {
@@ -43,6 +44,10 @@ impl Run {
         self.args.light_cap = to.light_cap;
         self.modes.light_cap = to.light_cap;
         self.args.output_hint = to.output_hint;
+        // The colour's rich form (ADR-0090), the AO ramp: on into the rich profile, off out;
+        // the rest of the layers the profile's too (the grain off in every profile).
+        self.args.set_colour_layers(to.colour);
+        self.modes.colour = to.colour;
         // The portable profile's output is its hint in a window too: a change resizes the
         // frame with the upscaler's rebuild.
         self.upscaler_changed |= self.args.fixed_output() != fixed;

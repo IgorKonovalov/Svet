@@ -48,6 +48,14 @@ const NO_FLAG: &[(&str, &str)] = &[
 /// a menu entry's mode (those show theirs, ADR-0055's rule on toggles).
 const UNNAMED: &[(&str, &str)] = &[
     (
+        "colour.grain_cells",
+        "--colour-grain-cells: named on the look row while the grain is on",
+    ),
+    (
+        "colour.grain_px",
+        "--colour-grain-px: named on the look row while the grain is on",
+    ),
+    (
         "lighting.light_floor",
         "--light-floor: a list light's reach, a start-up value",
     ),
@@ -177,6 +185,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     if s.build.field_surface {
         k.preset.normal_mode = svet_render::NormalMode::Contour;
     }
+    a.set_colour_layers(s.colour);
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.budget = s.bake.budget;
@@ -495,6 +504,37 @@ fn the_tester_banner_carries_the_live_frame_row() {
             "{text}"
         );
     }
+}
+
+/// `F4` (the menu's `profile` entry) into the rich profile turns the colour's AO ramp on and
+/// out of it turns it off, from the next frame (`colour.ao_ramp` is `Live`), and leaves the
+/// grain off in every profile: the run's settings, the look row (`+ ramp`, never `grain`) and
+/// the profile row follow, and the profile row never lists a colour field under `restart for:`.
+#[test]
+fn the_profile_cycle_applies_the_colour_layers() {
+    let mut run = run_of(sky_args());
+    assert_eq!(run.args.profile, svet_render::Profile::Floor);
+    assert!(!run.live_settings().colour.ao_ramp);
+    for _ in svet_render::Profile::ALL {
+        run.cycle_profile();
+        let p = run.args.profile;
+        let want = svet_render::RenderSettings::profile(p).colour.ao_ramp;
+        assert_eq!(want, p == svet_render::Profile::Rich, "{p:?}");
+        assert_eq!(run.live_settings().colour.ao_ramp, want, "{p:?}");
+        assert_eq!(run.modes.colour.ao_ramp, want, "{p:?}");
+        assert!(!run.live_settings().colour.grain, "{p:?}");
+        assert!(!run.modes.colour.grain, "{p:?}");
+        assert!(
+            !run.modes.profile.contains("colour."),
+            "{p:?}: {}",
+            run.modes.profile
+        );
+        let look = run.modes.row(crate::hud::HudRow::Look);
+        assert_eq!(look.contains("+ ramp"), want, "{p:?}: {look}");
+        assert!(!look.contains("grain"), "{p:?}: {look}");
+    }
+    assert_eq!(run.args.profile, svet_render::Profile::Floor);
+    assert!(!run.live_settings().colour.ao_ramp, "back at the floor");
 }
 
 /// A ring of 240 frames fed by hand, 16 ms each but frame 200 at 30 ms: on `main` a `frame`
