@@ -222,6 +222,9 @@ jitter in the far band (far rays through the pixel centre; Plan 0098 Phase 5's u
 jitter` arm, which wants a small phase since the hit pass has no previous hit to read). Proposed
 order: 3, then 2, 1 with Plan 0033. **Pick up:** with Plan 0033's render half; a plan that takes
 this takes the next entry too.
+**Read 2026-12-01** at Plan 0033's amendment: the 15 to 60 m band lies inside the near field under
+either drawing of the far field; the arm there stays Phase 9's flight at `r_full` 10, and beyond
+`s_1` a far tree is its envelope's cells under both arms of brief 0.
 
 ### Sunlit tree crowns sparkle in motion under the defaults (owner, 2026-11-26)
 
@@ -802,6 +805,9 @@ up:** read the steps view's histogram first; the spike reads both arms on the RE
 and the hall before Plan 0033's render half, whose rays are the long ones. The raster question is
 decided once, with "A hybrid far field" (Ideas): the owner's "leave open" of 2026-11-22 stands
 until Plan 0033's re-read.
+**The raster question is decided 2026-12-01** by Plan 0033's brief 0 and ADR-0095 (proposed): the
+rasterised arm is the far levels' meshes, not per-brick boxes; arm 1 (the beam pass over the far
+levels) is that plan's fallback C. The near field's beam prepass stays this entry's.
 
 ### The shader toolchain spike: another compiler, pipeline constants, narrower targets
 
@@ -1593,6 +1599,9 @@ Plan 0033's re-read.** Plan 0033 as approved marches the clipmap (ADR-0028) and 
 stand-in in that plan; its render half follows Plan 0112 on the look track and has not been re-read
 against this. **Pick up:** the re-read before Plan 0033's render half starts, as an ADR either way,
 together with "A beam prepass" (Performance) and "Distant trees" (Look).
+**Taken 2026-12-01** by Plan 0033's amendment "the far field's direction" (brief 0, a spike of the
+marched clipmap against the rasterised levels on both adapters) and ADR-0095 (proposed); this
+entry leaves at that plan's close with the spike's pick.
 
 ### Inspector rows derived from struct annotations
 
