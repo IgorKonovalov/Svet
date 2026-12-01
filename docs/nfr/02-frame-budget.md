@@ -1254,6 +1254,39 @@ arm, not attributed and not re-read. Against the plan's bar (a 20 % cut of the s
 both RTX scenes) the gain is short, so the default stays `inline`; section 2's lines for
 `alloc` and `update + poll + sync` carry both arms' figures.
 
+## The frame profiler's overhead (Plan 0091)
+
+**Plan 0091 Phase 13, 2026-12-01, ea5b2fb8 (the overhead binaries; the dump runs' binary is
+ea5b2fb8 plus the dump line's timing, committed with these readings), release, headless, RTX 3080 Laptop GPU (`--adapter RTX`), 600 frames,
+clocksource `tsc`, exclusive perf lock, loaded (1-minute load 6.8 to 31.4; indicative).** Three
+builds, three rounds alternated, each round base, off, `profiler` on the level (`--level`) and
+the cave glide (`--source cave --glide 300`); frame CPU p50 / p99 in ms from the exit `frames:`
+line:
+
+| Build | Level | Cave glide |
+|---|---|---|
+| (i) the plan's base 41581d21 | 6.048 / 11.556, 0.668 / 10.968, 1.008 / 10.236 | 19.453 / 169.735, 16.342 / 34.253, 15.337 / 32.422 |
+| (ii) the tip, no feature | 0.580 / 6.548, 0.713 / 6.413, 0.507 / 6.080 | 15.881 / 33.753, 15.536 / 32.649, 16.796 / 37.742 |
+| (iii) the tip, `profiler` (puffin collecting; no server since Phase 13) | 0.667 / 7.738, 1.095 / 10.446, 0.661 / 6.342 | 16.402 / 32.864, 15.618 / 36.712, 16.537 / 31.352 |
+
+- The tip carries main's merges since the base (Plan 0033's clip residency among them), so (i)
+  against (ii) is not the profiler alone. (ii) lies inside (i)'s spread on both scenes. A first
+  base level run before the rounds read 0.567 / 9.702.
+- (iii) against (ii), median against median: level +0.087 ms p50, cave +0.521 ms; the cave's
+  difference is inside (ii)'s own spread (1.26 ms).
+- The work, from `--profiler-dump` runs of build (iii) (the dump line gained `the dump written in
+  X ms; scopes a frame`): the level 227 scopes a frame p50 (max 532), the 240-frame dump written
+  in 7.5 ms, `trace.json` 1.6 MB; the cave 4522 scopes a frame p50 (max 6674; wgpu's and the
+  staging belt's writes among them), written in 7548.5 ms (load 10.7, a quick tier running
+  beside it). The proposal's "about 300 scopes" holds on the level, not in the cave.
+- The queue step, inclusive per call from the same dumps' `trace.json`: the level p50 0.117 ms,
+  p99 0.344, max 2.435; the cave p50 4.837, p99 23.454, max 115.510 (the headless cave steps
+  the queue lockstep on the main thread). The 1.0 ms line stays provisional: the two scenes
+  differ forty-fold, and Plan 0117 owns the step's cost.
+- The feature-off crate list (`cargo tree -p flythrough -e normal`) is the base's, 135 crates,
+  identical; neither the off nor the `profiler` tree holds `puffin_http`.
+- Rows in `docs/plans/logs/0091.md`, Phase 13.
+
 ## The close summaries that stood in `nfr.md` section 2 until 2026-12-01
 
 Section 2 held, under its table, one paragraph or table per close from Plan 0069's to Plan

@@ -689,7 +689,11 @@ a cheap query.
   a text tree and `run.json`'s `scopes_top` with a ranking script for agents; the GPU passes as
   a lane; budget scopes that count overruns against `docs/nfr.md`'s lines; allocation counting;
   the HUD's frame ticker with a frozen frame. **Order (owner, 2026-11-19): after Plans 0087 and
-  0089 (both closed), before Plan 0090**; `docs/plans/README.md` carries the sequence.
+  0089 (both closed), before Plan 0090**; `docs/plans/README.md` carries the sequence. As
+  built (2026-12-01, the owner's windows): Tracy is the deep view behind `profiler-tracy`
+  (ADR-0092), the overlay is one row over a 2 s strip with `F3` freezing on the next slow
+  frame, and the puffin dump stays for agents; the guide is `docs/profiling.md`, the
+  overhead readings are in `docs/nfr/02-frame-budget.md` ("The frame profiler's overhead").
 - WGSL hot reload in the fly-through: Plan 0092 (approved 2026-11-19, no ADR): an
   mtime poll, the frame's pipelines rebuilt from disk inside an error scope, the old ones kept
   and the error shown on the window on a compile failure. The owner placed it right

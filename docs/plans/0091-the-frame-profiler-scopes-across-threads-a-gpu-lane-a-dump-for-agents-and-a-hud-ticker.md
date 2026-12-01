@@ -742,7 +742,7 @@ with red spans.
 | 10: the stat overlay | dev | done (exploration); the entry is `profiler page`; still for Phase 12 in the readings log; deviations there | b4228baf |
 | 11: the live viewer | dev | done; the level-run stream test is soak (170 s), the gate's is a CPU stream test; deviations in the readings log | 5ae9946c |
 | 12: the owner's window, again | human | done 2026-12-01: the views do not place it (owner; the 2026-12-01 amendment). 12a (dev): `profiler-tracy` done, a headless capture read by `tracy-csvexport`; deviations in the readings log. 12b (human): done 2026-12-01, Tracy stays (owner; the 2026-12-01 amendment) | 12a 9289d947 |
-| 13: picks, readings, lines | dev | in progress: noise, puffin_viewer out, setup, guide landed; overlay, golden and readings owed (resume notes in the readings log) | 97f7f4c1, f0b055fe, noise and guide commits |
+| 13: picks, readings, lines | dev | done: the done-whens and readings in the readings log; the queue step's line stays provisional; the compile time's added cost not separable under load; deviations there | 97f7f4c1, f0b055fe, 080ba435, 338ddeeb, 01bd0b98; readings committed with this row |
 
 ### Notes
 

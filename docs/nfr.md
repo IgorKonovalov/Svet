@@ -54,6 +54,8 @@ High have no gate. Read by the fly-through's exit `frames:` line (`flythrough --
 | `alloc` p99 at most 3.0 ms (the tester's cave bench) | | missed 4.88 ms (fa3fe4a8) | not read |
 | `light place` p99 under 2 ms in a glide that evicts | | missed 6.2 ms in the window's evicting glide (1844a99b, loaded); 1.03 ms where nothing evicts (91003891) | not read |
 | The bake thread's outbox (at most 8 MiB) and its books' shadow (a guess, 0.5 MB) | | not read: nothing prints either (cde2e966) | not read |
+| The frame profiler's overhead: the fly-through without a profiler feature within the base's run-to-run spread; with `profiler` (puffin collecting every frame) under 0.2 ms of frame CPU p50 at about 300 scopes a frame (a guess until read) | 0.2 | off met: level p50 0.51-0.71 ms against the base's 0.67-6.05, cave 15.5-16.8 against 15.3-19.5; on: level +0.09 ms, cave +0.52 against off (medians of three; the cave's scopes 4522 a frame, inside off's 1.3 ms spread), loaded, indicative (ea5b2fb8) | not read |
+| The live queue's step (`light queue: step`, the budget scope's line) | 1.0 | provisional: inclusive p50 0.117 ms on the level, 4.837 ms in the headless cave glide, where the queue steps lockstep on the main thread (ea5b2fb8, loaded); Plan 0117 owns the step | not read |
 
 Open misses:
 
@@ -188,6 +190,13 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   on the streamed worlds, met 44-46 on the showcase, max 115-134 (559b48a4); the first loading
   frame within 300 ms of `device ready`: 153-477 ms (559b48a4). Accepted by the owner at Plan
   0075's windows.
+- **The profiler features' build cost** (read once, Plan 0091): `cargo build --release -p
+  flythrough` after touching every workspace source, deps warm, `CARGO_BUILD_JOBS=4`: 79.8 and
+  122.5 s without a feature, 53.1 and 129.8 s with `profiler` (loaded, 8.5 to 14.8); the
+  difference is inside the load's noise, so no added time is read (ea5b2fb8). Without a
+  feature the crate list is the base's (135 crates); `profiler` adds `puffin` and its
+  dependencies, `profiler-tracy` Tracy's C++ client
+  ([the readings file](nfr/02-frame-budget.md#the-frame-profilers-overhead-plan-0091)).
 - **Incremental build** of a one-crate change under 10 s on the dev reference: **met** 2.7-4.0 s
   (17fb491; `cargo build` after a `pub const` appended to `crates/svet-world/src/lib.rs`,
   `CARGO_BUILD_JOBS=4`). The default members compile no `wasmtime` or `tokio`.
