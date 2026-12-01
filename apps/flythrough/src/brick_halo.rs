@@ -2,7 +2,7 @@
 //! the testbed sources' direct [`svet_world::WorldSource::halo`] and `coarse_halo`, which
 //! generate the chunk and its margin only instead of the trait default's 27 chunks.
 
-use svet_world::{BRICK_EDGE, BRICK_VOXELS, Brick, Halo, MaterialId, index_in_brick};
+use svet_world::{BRICK_EDGE, BRICK_VOXELS, Brick, Halo, MaterialId};
 
 /// The box of whole bricks of the world's 8³ lattice that covers `out`'s box: its minimum
 /// corner and its size, both in the halo's units (voxels, or cells on a coarse halo).
@@ -21,43 +21,66 @@ pub(crate) fn fill_from_bricks(
     out: &mut Halo,
     mut brick: impl FnMut([i32; 3]) -> Brick,
 ) -> Option<MaterialId> {
+    fill_from_voxels(out, |b, v| match brick(b) {
+        Brick::Uniform(m) => Some(m),
+        full => {
+            full.decode(v);
+            None
+        }
+    })
+}
+
+/// [`fill_from_bricks`] without the encoding: `brick(lo, v)` answers the one material of a
+/// uniform brick, or `None` with its voxels written into `v` in brick order. Answers the one
+/// material when every brick answers it.
+pub(crate) fn fill_from_voxels(
+    out: &mut Halo,
+    mut brick: impl FnMut([i32; 3], &mut [MaterialId; BRICK_VOXELS]) -> Option<MaterialId>,
+) -> Option<MaterialId> {
     let (lo, size) = brick_cover(out);
-    if size.contains(&0) || out.size().contains(&0) {
+    if out.size().contains(&0) {
         return None;
     }
     let n = size.map(|s| s as usize);
+    let e = BRICK_EDGE as usize;
     let mut cover = vec![0 as MaterialId; n[0] * n[1] * n[2]];
     let mut scratch = [0 as MaterialId; BRICK_VOXELS];
     let mut one: Option<Option<MaterialId>> = None;
-    for bz in (0..size[2]).step_by(BRICK_EDGE as usize) {
-        for by in (0..size[1]).step_by(BRICK_EDGE as usize) {
-            for bx in (0..size[0]).step_by(BRICK_EDGE as usize) {
-                let b = brick([lo[0] + bx, lo[1] + by, lo[2] + bz]);
-                let here = match b {
-                    Brick::Uniform(m) => Some(m),
-                    Brick::Full(_) => None,
-                };
+    for bz in (0..n[2]).step_by(e) {
+        for by in (0..n[1]).step_by(e) {
+            for bx in (0..n[0]).step_by(e) {
+                let b = [bx, by, bz].map(|c| c as i32);
+                let here = brick([0, 1, 2].map(|k| lo[k] + b[k]), &mut scratch);
                 one = Some(match one {
                     None => here,
                     Some(prev) => prev.filter(|&p| here == Some(p)),
                 });
-                b.decode(&mut scratch);
-                for z in 0..BRICK_EDGE {
-                    for y in 0..BRICK_EDGE {
-                        let row =
-                            (bx as usize) + n[0] * ((by + y) as usize + n[1] * (bz + z) as usize);
-                        let src = index_in_brick([0, y, z]);
-                        let e = BRICK_EDGE as usize;
-                        cover[row..row + e].copy_from_slice(&scratch[src..src + e]);
+                for z in 0..e {
+                    for y in 0..e {
+                        let row = bx + n[0] * (by + y + n[1] * (bz + z));
+                        let dst = &mut cover[row..row + e];
+                        match here {
+                            Some(m) => dst.fill(m),
+                            None => {
+                                let src = e * (y + e * z);
+                                dst.copy_from_slice(&scratch[src..src + e]);
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    out.fill_with(|p| {
-        let l = [0, 1, 2].map(|k| (p[k] - lo[k]) as usize);
-        cover[l[0] + n[0] * (l[1] + n[1] * l[2])]
-    });
+    if lo == out.min().0 && size == out.size() {
+        // The box is whole bricks: the cover is the halo, in the same order.
+        let mut it = cover.into_iter();
+        out.fill_with(|_| it.next().unwrap_or(0));
+    } else {
+        out.fill_with(|p| {
+            let l = [0, 1, 2].map(|k| (p[k] - lo[k]) as usize);
+            cover[l[0] + n[0] * (l[1] + n[1] * l[2])]
+        });
+    }
     one.flatten()
 }
 

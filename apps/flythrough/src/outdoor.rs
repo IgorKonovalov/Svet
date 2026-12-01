@@ -14,11 +14,11 @@
 
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, Halo,
-    MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, BRICK_VOXELS, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord,
+    ClipFill, Halo, MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot, index_in_brick,
 };
 
-use crate::brick_halo::{brick_cover, fill_from_bricks};
+use crate::brick_halo::{brick_cover, fill_from_bricks, fill_from_voxels};
 use crate::cave::{CaveSource, ROCK};
 
 /// The surface's mean height in voxels.
@@ -273,36 +273,54 @@ impl OutdoorSource {
     /// The brick with minimum voxel `b`, the surface heights of its columns in `heights`
     /// (x fastest).
     fn brick(&self, b: [i32; 3], heights: &[i32; 64]) -> Brick {
+        let mut v = [AIR; BRICK_VOXELS];
+        match self.brick_voxels(b, heights, &mut v) {
+            Some(m) => Brick::Uniform(m),
+            None => Brick::from_fn(|l| v[index_in_brick(l)]),
+        }
+    }
+
+    /// [`OutdoorSource::brick`] before its encoding: the one material when an early-out
+    /// proves the brick uniform, else `None` with its voxels written into `v` (brick order).
+    fn brick_voxels(
+        &self,
+        b: [i32; 3],
+        heights: &[i32; 64],
+        v: &mut [MaterialId; BRICK_VOXELS],
+    ) -> Option<MaterialId> {
         let hi = b.map(|v| v + BRICK_EDGE - 1);
         let (min_h, max_h) = heights
             .iter()
             .fold((i32::MAX, i32::MIN), |(a, c), &h| (a.min(h), c.max(h)));
         let near = self.near_carve(b, hi);
         if !near && b[2] > max_h {
-            return Brick::Uniform(AIR);
+            return Some(AIR);
         }
         if !near && hi[2] < min_h - SOIL_DEPTH && hi[2] >= min_h - CAVE_DEPTH {
-            return Brick::Uniform(ROCK);
+            return Some(ROCK);
         }
-        if !near && hi[2] < min_h - CAVE_DEPTH {
+        let deep = !near && hi[2] < min_h - CAVE_DEPTH;
+        if deep {
             // The cave's own brick, its pocket and ore read as rock: deep under every column,
             // where only its caverns reach.
-            return match self.cave.brick(b) {
-                Brick::Uniform(m) => Brick::Uniform(if m == AIR { AIR } else { ROCK }),
-                _ => Brick::from_fn(|l| {
-                    let p = [0, 1, 2].map(|k| b[k] + l[k]);
-                    if self.cave.material(p) == AIR {
-                        AIR
-                    } else {
-                        ROCK
-                    }
-                }),
+            if let Brick::Uniform(m) = self.cave.brick(b) {
+                return Some(if m == AIR { AIR } else { ROCK });
+            }
+        }
+        for (i, out) in v.iter_mut().enumerate() {
+            let l = [i & 7, (i >> 3) & 7, i >> 6].map(|c| c as i32);
+            let p = [0, 1, 2].map(|k| b[k] + l[k]);
+            *out = if deep {
+                if self.cave.material(p) == AIR {
+                    AIR
+                } else {
+                    ROCK
+                }
+            } else {
+                self.material_at(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize])
             };
         }
-        Brick::from_fn(|l| {
-            let p = [0, 1, 2].map(|k| b[k] + l[k]);
-            self.material_at(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize])
-        })
+        None
     }
 }
 
@@ -458,7 +476,7 @@ impl WorldSource for OutdoorSource {
                 cols[x as usize + w * y as usize] = self.height(lo[0] + x, lo[1] + y);
             }
         }
-        fill_from_bricks(out, |b| {
+        fill_from_voxels(out, |b, v| {
             let mut heights = [0i32; 64];
             for ly in 0..BRICK_EDGE {
                 for lx in 0..BRICK_EDGE {
@@ -466,7 +484,7 @@ impl WorldSource for OutdoorSource {
                     heights[(lx + BRICK_EDGE * ly) as usize] = cols[x as usize + w * y as usize];
                 }
             }
-            self.brick(b, &heights)
+            self.brick_voxels(b, &heights, v)
         });
     }
 
