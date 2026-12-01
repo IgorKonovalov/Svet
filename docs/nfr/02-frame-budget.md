@@ -5,12 +5,16 @@
 > New readings go here. A reading that replaces a proposal also updates the budget line
 > in `nfr.md`. A bare `§N` in this text is a section of `nfr.md`.
 
+## Primary rays: 3.0 ms, the first reading (Plan 0001)
+
 **Primary rays, dev reference (not the baseline):** 1.59 ms with brick occupancy masks, 1.99 to
 2.01 ms without them. Timestamp queries around the march pass, median of the last 30 of 300
 frames, `flythrough --seed 1 --render 1920x1080 --frames 300` from the spawn pose, three runs
 each. The pass includes the headlamp's one shadow ray per lit pixel, so it covers more than the
 primary-ray line. NVIDIA GeForce RTX 3080 Laptop GPU, Vulkan, driver 610.57.04 (Plan 0001
 Phase 8). No baseline reading yet (§1).
+
+## Streaming, upload, light extraction: 1.0 ms, the first readings (Plans 0001 and 0002)
 
 **Streaming line, first observation (dev reference, Plan 0001 close, 1d61aba):** the
 fly-through's `B` key (100 radius-1 m carves near the camera, then one `GpuWorld::sync`)
@@ -30,6 +34,8 @@ the next work against it. Most frames spend it in `sync` narrowing and uploading
 about 2 MiB; the p99 frames are the ones whose focus chunk changed (queue rebuild, residency
 sweep and window shift over about 58 000 chunks). At rest after full residency a frame's CPU
 reads 0.35 ms.
+
+## Primary rays: 3.0 ms, the streamed world and the looks (Plans 0002 to 0015)
 
 **Primary rays in the streamed world: a recorded miss (dev reference, Plan 0002 Phase 8,
 05334d7, reproduced at ffc73e8):** the march pass from the unbounded cave's spawn at
@@ -96,6 +102,8 @@ settled view.
 mid-fill (1 640 292 full bricks, 1 867 584 964 B live; render-thread frame CPU 7.8 to 8.0 ms).
 Both are under the 3.0 ms line; the loaded readings above overstated them by 0.3 and 0.6 to
 1.1 ms.
+
+## Upscale, tone map, post: 3.0 ms, the engine's own upscaler and FSR 2 (Plans 0030 and 0041)
 
 **The upscaler at 1080p output (dev reference, Plan 0030 Phase 5, render code at 11a5bc9,
 the release `flythrough --headless --level --render 1920x1080 --frames 300` from the spawn
@@ -174,6 +182,8 @@ probe update and 0.6 ms of gather in every mode here). The adapter is chosen wit
 `--adapter` (a substring of the adapter's name): the NVIDIA GeForce RTX 3080 Laptop GPU
 (Vulkan, driver 615.78.08) and the AMD Radeon Graphics (RADV RENOIR) of the Ryzen 9 5900HS.
 
+## The hit pass and the attribute pass (Plans 0024 and 0028)
+
 **The hit pass, split from the shading (dev reference, Plan 0024 Phase 1, same machine,
 exclusive perf lock, 1-minute load 7.3 to 8.0 from other work on the box, not quiet; the
 default look, `flythrough --level --headless --seed 1 --render 1920x1080 --frames 300`, three
@@ -250,6 +260,8 @@ p99 25.1 to 25.5 ms: under the 1.0 ms proposal and the 250 ms line. With 4096 (a
 build, load 3.88), p99 0.563 ms and age p99 2306.4 ms. On the slow adapter (AMD Radeon
 Graphics, RADV RENOIR, `--adapter AMD`, load 7.27, no bar), 8192: p50 2.010 ms, p99 2.522 ms,
 age p99 5295.6 ms. The per-attempt readings are in Plan 0028's log.
+
+## The surface looks: face, contour and the field (Plans 0039 to 0054)
 
 **Face against contour at the level's spawn, both adapters (dev reference, Plan 0039 Phase 1,
 the binary of 99e7bee, exclusive perf lock, 1-minute load 4.2 to 18.8 from the other lanes:
@@ -367,6 +379,8 @@ and 0.188 ms (Radeon) for 1186 band slots. The owner's window (Plan 0054 owner a
 3080 Laptop, 2530 x 1378, `renders/plan-0054-live/session3-seam.log`): GPU frame 12.0 ms on the seam rig against
 `face`'s 3.8, 7.8 ms on the thin rig against 3.4.
 
+## The mirror's attribute pass and the streaming line after Plan 0023
+
 **Mirror attribute pass (contour look), render-thread CPU: p99 under 4 ms on the dev reference,
 deferred work visible as face-mode normals for at most 250 ms** (budget, Plan 0023, ADR-0017;
 dev reference only). **Reading: a recorded miss (Plan 0023 Phase 6 quiet re-read, the Phase 6
@@ -387,6 +401,8 @@ at `r_full` 12 against plain's 73 000), p99 12.3 to 24.3 ms, max 22.2 to 60.3 ms
 cut `update`'s max from 37.8 to under 3.2 ms. What remains is `sync`, led by
 `Queue::write_buffer` (41.8 % of its samples) ahead of narrowing (about 38 %); ADR-0017's
 Outcome names the next step.
+
+## Lighting: 4.0 ms, the shadow walk, the sampler and the probes (Plans 0024 and 0029)
 
 **The light pass by shadow walk (dev reference, Plan 0024 Phase 4, RTX 3080 Laptop GPU,
 exclusive perf lock, 1-minute load 6.3 to 8.1, not quiet; the default look with the ore
@@ -569,6 +585,8 @@ and its shadow ray are about a third of the pass. Over the autopilot's flight (`
 --headless --seed 1 --render 1920x1080`, 4429 frames, load 1.57): update p50 1.104, p99
 1.370 ms; gather p50 0.107, p99 0.294 ms.
 
+## Denoise: 2.0 ms (Plan 0024)
+
 **Denoise: the temporal pass and four a-trous iterations (dev reference, Plan 0024 Phase 6,
 RTX 3080 Laptop GPU, exclusive perf lock, 1-minute load 4.2 to 4.6; the default look with the
 ore emissive, median of the last 30 frames, 1920 x 1080 full-resolution lighting):** the
@@ -578,6 +596,8 @@ at the level's spawn (`--level --frames 300`, three runs) and 4.558 ms at the st
 The plan's projection was 1.2 to 2.0 ms for the iterations. Replacing the normal weight's
 `pow(x, 128)` by seven squarings moved the reading by less than run-to-run spread (4.673 ms),
 so the passes are bound by their texture loads (24 bytes of hit record per tap).
+
+## Streaming, upload, light extraction: 1.0 ms, the belt and the slots (Plans 0024 to 0028)
 
 **Light extraction inside `sync` (dev reference, Plan 0024 Phase 2, RTX 3080 Laptop GPU,
 Ryzen 9 5900HS, exclusive perf lock, 1-minute load 8.3 to 9.0 from other work, not quiet; the
@@ -624,6 +644,8 @@ The default look's flight (load 1.49) reads `sync` p50 3.086 ms, p99 29.199 ms, 
 surface masks computed in it; 1d1e67c's default flight settled at `r_full` 13 (p50 0.186 ms).
 On the slow adapter (`--adapter AMD`, load 0.69) the default flight reads `sync` p50 16.001 ms
 over 1275 frames.
+
+## The overlay, the cutaway, the showcase, exposure and the emissive history (Plans 0010 to 0047)
 
 **Stats HUD (dev reference, Plan 0010, f91726f, headless `flythrough [--level] --seed 1
 --render 1920x1080 --frames 300 [--hud]`, three runs each, NVIDIA GeForce RTX 3080 Laptop GPU,
@@ -706,6 +728,8 @@ on: gradient 0.454 to 0.460, light 7.004 to 7.132, temporal 0.618 to 0.626, a-tr
 32 768 slots on the CPU each frame), RTX: base 0.439 to 0.461 ms, tip 0.523 to 0.592 ms.
 `Frame::frame_bytes` reads 184 956 992 B on both: the slice hash adds 0 B.
 
+## The lab modes removed (Plan 0052)
+
 **The lab modes removed (Plan 0052 Phase 9, the close's reading at v0.37.0).** The upscaler's
 losing reconstructions, fetches, blends and still clips, their `UpTuning` selectors, and the
 uniform candidate draw are gone. `flythrough --level --headless --render 1920x1080 --frames 300
@@ -729,173 +753,22 @@ for this command line existed before this reading.
 No frame may stall on paging: work attributable to streaming on the render thread is capped at
 the streaming line above; the rest runs on background threads.
 
-### Frame ledger (2026-10-31)
+## The frame ledger of 2026-10-31 (retired)
 
-*Noted 2026-11-24 (Plan 0102):* the scenario tables below were read under `own`, the engine's
-own upscaler, which Plan 0102 removed (ADR-0086); FSR 2 is the only upscaler and a frame
-without it renders at its output size. The tables are kept as history; the live figures are
-the render profiles' rows ("The render profiles" below) and the re-based paragraph below. At
-Plan 0102's base (`be97152a`, Portable's 853 x 480 to 1280 x 720, loaded) `own`'s upscale and
-sharpen passes read 0.380 ms on the RTX 3080 Laptop and 1.790 ms on the RADV RENOIR against
-FSR 2's 0.640 and 4.077 ms ([Plan 0102's readings log](../plans/logs/0102.md), Phase 1).
+The ledger Plan 0054's field surface was judged against (three surface scenarios, the slices
+reserved for the systems not yet in the frame, read under the engine's own upscaler) is
+retired: Plan 0054 closed on honest cubes, Plan 0102 removed that upscaler (ADR-0086), and
+nothing cites its figures. It is read at commit `9a1613b8`, this file's lines 732 to 898. Two
+readings from its notes stand on their own. At Plan 0065's close (`03b00ab`) the default frame
+(FSR 2 at 1.5 to 2530 x 1378, half lighting tier, the baked store, lamp on, at rest) read
+4.097 ms GPU at the vein and 8.569 ms at the hall on the RTX 3080 Laptop, 30.450 and 72.922 ms
+on the RADV RENOIR, FSR 2's passes 2.144 to 2.170 and 15.715 to 15.720 ms of it ([Plan 0065's
+readings log](../plans/logs/0065.md), Phase 7). At Plan 0102's base (`be97152a`, Portable's
+853 x 480 to 1280 x 720, loaded) `own`'s upscale and sharpen passes read 0.380 ms on the RTX
+and 1.790 ms on the RENOIR against FSR 2's 0.640 and 4.077 ms ([Plan 0102's readings
+log](../plans/logs/0102.md), Phase 1).
 
-The frame the owner judges Plan 0054's field surface against at its Phase 4d: today's measured
-passes in three surface scenarios, beside a slice reserved for every planned system not yet in
-the frame, held against the 16.6 ms split above. It is a ledger, not a bar. Phase 4b's bar (RTX
-hit plus light at most 5 ms at the level's spawn, Plan 0054 owner answer 3) stands unchanged
-(owner, 2026-10-31: "do not tighten yet. maybe there is still a chance to have some smoothness,
-maybe only for certain types of materials"). Plain cubes everywhere, Teardown-style, are the
-owner's accepted fallback if the field cannot pay. A reading replaces a guess here as each plan
-closes. Plan 0054 closed on scenario A (owner answer 13, 2026-11-01: `face` the default, the
-field an opt-in look, its Phase 4d dropped); the close's readings are in the paragraphs "The
-default surface is honest cubes" above and "The `face` default carries no attribute" in §3.
-
-*Noted 2026-11-03:* the figures below read `own` at 1.5, but the default is now FSR 2 at 1.5 with the far normal at `[2, 6]`; the readings that exist are in [Plan 0055's readings log](../plans/logs/0055.md) and [its close](../plans/done/0055-clarity-pass-no-detail-fsr2-default-and-a-far-normal-spike.md), and re-basing this ledger is owed.
-
-*Re-based 2026-11-11 (Plan 0065 close, 03b00ab):* the default frame (FSR 2 at 1.5 to 2530 x 1378, half lighting tier, far normal `[2, 6]`, the baked store, lamp on, at rest) reads 4.097 ms GPU at the vein and 8.569 ms at the hall on the RTX 3080 Laptop, 30.450 and 72.922 ms on the RADV RENOIR; FSR 2's passes are 2.144 to 2.170 ms (RTX) and 15.715 to 15.720 ms (RENOIR) of it, the hall's hit pass 4.659 and 45.657 ms. Every pass, both lighting tiers, lamp off and walking: [Plan 0065's readings log](../plans/logs/0065.md), Phase 7, and the paragraph "The baked light's wasted work removed" below. The scenario tables that follow are the 2026-10-31 frame and stay as history.
-
-**Conditions.** The level's spawn, `flythrough --level --seed 1 --headless --render 1920x1080
---frames 300 --adapter NVIDIA|AMD [--look L]`: 1080p output from 1280 x 720 internal (`own` at
-1.5), half lighting tier, coarse shadow walk, lamp on, release, exclusive perf lock and memory
-cap, three alternated rounds started at a 1-minute load under 2, the median over the rounds of
-each run's frame line (itself the median of the last 30 frames). Sources, untracked logs in
-`renders/plan-0054-live/` (local):
-
-- cubes on the RTX: `face` at main `28948a5`, Plan 0054 Phase 4a's matrix (`renders/plan-0054-live/p4a/runs/`),
-  read while that matrix was still running; Phase 4a's log table supersedes it.
-- cubes on the Radeon: **no `face` reading at this tree.** The default `contour-sharp` (the cube
-  walk with contour planes and snap) at `811b37e` (`renders/plan-0054-live/cost/level-base-*.log`, Plan 0054 Phase
-  1's base) stands in as an upper bound: on the RTX at `28948a5` `face`'s hit reads 7.5 % under
-  the default's (0.567 against 0.613 ms).
-- the field: Plan 0054 Phase 3a's cost runs at `17045d8` (`renders/plan-0054-live/p3a/cost/`, its done-when 3).
-  `field-cubes` is the field with the crisp test, the nearest reading of Phase 4c's default (no
-  level material is crisp, so it shows the crisp test's cost and no cube); `field` is without it.
-
-The split's lines group the passes: primary rays = hit; lighting = gradient + light + probes +
-gather; denoise = temporal + a-trous; upscale and post = composite + upscale + sharpen +
-exposure. The CPU is the render thread's frame CPU, which runs beside the GPU; at rest at the
-spawn its `update + poll + sync` reads p50 0.03 to 0.09 ms and p99 0.05 to 0.16 ms in every run
-above, and under motion it is §2's recorded streaming miss. **The ledger keeps the whole 1.0 ms
-streaming line reserved and holds the GPU frame against the other 15.6 ms.**
-
-**1. Measured, per pass (ms).** RTX = NVIDIA GeForce RTX 3080 Laptop GPU, Radeon = AMD Radeon
-Graphics (RADV RENOIR), the slow adapter (§1).
-
-| line (budget) | pass | RTX `face` | RTX `field-cubes` | RTX `field` | Radeon default | Radeon `field-cubes` | Radeon `field` |
-|---|---|---|---|---|---|---|---|
-| primary rays (3.0) | hit | 0.567 | 5.497 | 4.936 | 4.296 | 42.101 | 40.146 |
-| lighting (6.0) | gradient | 0.092 | 0.096 | 0.099 | 0.486 | 0.498 | 0.497 |
-| | light | 0.905 | 0.950 | 0.975 | 7.021 | 7.218 | 7.216 |
-| | probes | 1.207 | 1.475 | 1.501 | 8.229 | 8.614 | 8.587 |
-| | gather | 0.110 | 0.108 | 0.110 | 0.609 | 0.610 | 0.609 |
-| denoise (3.0) | temporal | 0.080 | 0.085 | 0.084 | 0.623 | 0.619 | 0.622 |
-| | a-trous | 0.538 | 0.495 | 0.502 | 2.347 | 2.350 | 2.346 |
-| upscale, post (1.5) | composite | 0.180 | 0.193 | 0.196 | 1.323 | 1.327 | 1.323 |
-| | upscale | 0.593 | 0.497 | 0.504 | 2.979 | 2.997 | 2.983 |
-| | sharpen | 0.076 | 0.079 | 0.077 | 0.649 | 0.650 | 0.650 |
-| | exposure | 0.035 | 0.036 | 0.036 | 0.029 | 0.029 | 0.029 |
-| **GPU frame** | | **4.388** | **9.501** | **9.010** | **28.688** | **67.007** | **65.052** |
-| lighting line | | 2.314 | 2.629 | 2.685 | 16.345 | 16.940 | 16.909 |
-| denoise line | | 0.618 | 0.580 | 0.586 | 2.970 | 2.969 | 2.968 |
-| post line | | 0.884 | 0.805 | 0.813 | 4.980 | 5.003 | 4.985 |
-| CPU (beside the GPU) | frame CPU | 0.546 | 0.846 | 0.847 | 0.781 | 0.935 | 0.824 |
-
-Read off it: on the RTX every line but primary rays is inside its budget in every look, and the
-field's cost is its hit pass (8.7x to 9.7x `face`'s) plus about 0.3 ms more probe update than
-`face`'s. On the
-Radeon the frame is over 16.6 ms before the surface is chosen: its lighting line alone reads
-2.7x the 6.0 ms budget and its post line 3.3x the 1.5 ms one.
-
-**The owner's window (a scaling note).** Session 1's frame line reads the window at 2530 x 1378
-from 1687 x 919 (`own` at 1.5), 1.68x the internal pixels of the conditions above. Measured
-there on the RTX, Phase 4a's matrix (`--render 2530x1378`, shaded, lamp on; in progress, two
-or three rounds), GPU frame in ms:
-
-| pose | `face` (`28948a5`) | default (`28948a5`) | `field` (`17045d8`) | `field-cubes` (`17045d8`) |
-|---|---|---|---|---|
-| spawn | 6.639 | 6.816 | 13.873 | 14.393 |
-| vein | 6.403 | 6.846 | 11.743 | 11.906 |
-| patch | 6.243 | 6.528 | 13.396 | 13.191 |
-
-The window reads about 1.5x the 1080p frame (`face` 6.639 / 4.388 = 1.51, `field-cubes` at the
-spawn 14.393 / 9.647 in the same matrix = 1.49). **Projection, not read:** the Radeon at the
-window about 1.5x its rows above (default about 43 ms, `field-cubes` about 100 ms), and every
-per-pixel slice in table 2 about 1.5x on either adapter.
-
-**2. Reserved slices for the systems not yet in the frame**, at the conditions above. RTX
-figures are the plans' own where a plan exists. Where a plan gives no slow-adapter figure the
-Radeon column is 6.5x the RTX's, today's measured ratio of the default frame at `811b37e` (28.688 /
-4.413 = 6.5x; the field's hit reads 7.7x), a guess. "Budgeted" means a plan's Budgets table states the
-figure, itself a guess until that plan's close reads it; "guess" means no plan exists yet.
-
-| system | RTX ms | Radeon ms | status | source |
-|---|---|---|---|---|
-| light quality: the per-face table, its guard and fill, the lamp channel | 0.1 to 0.3 | 0.4 to 1.7 | guess | Plan 0057 (ADR-0043; its Budgets guess the default at `b --indirect off` plus 0.3 ms RTX, 2.0 ms Radeon, lamp on) reads it at its close; Plan 0048's bar 6 is moot under ADR-0043 and Plan 0049's guesses were dropped. Plan 0051 read its opt-in arms (loaded, indicative, c9ce8c9, spawn, 1080p from 720p): at rest on the RTX `a` probes 0.016 ms and light + gradient + temporal 0.424 ms (`off` 1.058, 0.973); `b --indirect off` light 0.122 ms, no probes, frame 3.255 ms against 5.224; in flight the light pass falls only 0.14 to 0.16 ms under `b`. No default moved, so nothing is counted until the verdict plan reads its mechanism |
-| liquids | 0.9 to 1.2 | 5.9 to 7.8 (6.5x) | budgeted | Plan 0034, ADR-0029: a half-screen lake in `Trace`, refraction walk 0.4 plus the liquid pass 0.5 to 0.8; under 0.5 in `Sky`; lava adds none |
-| voxel-model entities (creatures), with their shadows and motion | 0.5 to 2.2 | 4.6 to 23.0 | measured | Plan 0062 Phase 5 (c872cb1, `--level --seed 1`, spawn, 1920 x 1080, FSR 2 at 1.5, quiet): the frame's growth at 4 to 16 walkers, still to walking, their eye lights in the list, RTX 3080 Laptop and RADV RENOIR; most of it the light pass's shadow rays through the tree. 64 walkers: 3.5 to 4.5 RTX, 31 to 33 Radeon. Accepted by the owner as measured (2026-11-16) |
-| entity shadows and motion vectors | in the row above | in the row above | measured | Plan 0062 read them in one frame with the entities; probe and bake rays see no entity (ADR-0050) |
-| entity marks: an outline and a tint in the composite | 0.02 to 0.03 | 0.07 to 0.10 | measured | Plan 0077 Phase 6 (ADR-0074; the Phase 6 tree at 9abcd694, `gpu_entity_library`'s `reading::the_composite_cost_with_marks`, four library walkers in a rock box, 1920 x 1080 from FSR 2 at 1.5, loaded at a 1-minute load of 7 to 55, indicative): the composite's median with the mark test against the same tree with `mark_at` returning nothing, RTX 3080 Laptop and RADV RENOIR; 0, 1 or 4 marked read alike. lavapipe has no timestamp queries |
-| volumetrics: dust, fog, smoke | 0.3 to 0.6 | 2.0 to 3.9 (6.5x) | guess | M8 (`roadmap.md`): a coarse volume marched at half resolution with a fixed step count; scaled from Plan 0035's cloud march |
-| effects: debris particles | 0.1 to 0.3 | 0.7 to 2.0 (6.5x) | guess | M8, no plan |
-| **cave frame subtotal** (the first consumer's) | **1.92 to 4.63** | **13.67 to 38.5** | | the seven rows above (the entity rows measured at 4 to 16 walkers, Plan 0062; the marks, Plan 0077) |
-| sun and sky | 0.87 to 0.92 | 7.8 to 9.6 | measured | Plan 0032 Phase 7 (a68f2659 plus its tree, loaded, indicative; the table under "The sun and the sky on the outdoor hills" below), ADR-0026, ADR-0027: the light pass's growth over `--sky off` plus the three sky passes, at noon, midnight and inside the cave mouth, one sky ray, 1080p from FSR 2 at 1.5. RTX 3080 Laptop and RADV RENOIR; most of it the key ray and the sky ray in the light pass. Read before Plan 0086 (ADR-0070), which moves the sky ray's cost |
-| far field | 0.3 to 1.0 | 2.0 to 6.5 (6.5x) | budgeted | Plan 0033, ADR-0028: outdoor horizon view, primary rays; the sun ray's growth is unprojected |
-| clouds and aerial perspective | 0.5 to 1.0 | 3.6 to 7.7 | budgeted | Plan 0035, ADR-0030; it proposes a 1.0 ms sub-line on the floor |
-| weather | 0.25 to 0.8 | 0.75 to 8.0 | budgeted | Plan 0036, ADR-0031: fall map, precipitation, composite terms |
-| night sky | 0.25 to 0.65 | 2.0 to 5.2 | budgeted | Plan 0037, ADR-0032: aurora and the composite's stars and bodies; it proposes a 0.3 ms cap on the floor |
-| surface detail layer | 0.3 to 0.8 | 2.0 to 5.0 | budgeted | Plan 0081, ADR-0063 (row added 2026-11-17 at the M10 re-read): the hit pass's shell march with `grass` on half the screen at the `[6, 12]` fade, probes off; the slow adapter at about six times the RTX's hit pass, which is why the Portable profile is off. Plan 0086's baked sky visibility (ADR-0070) has no row: its close replaces the "sun and sky" figures |
-| **outdoor frame total** (cave rows plus M10) | **4.39 to 9.80** | **31.87 to 80.5** | | all rows (sun and sky measured, Plan 0032's close; the surface detail row added 2026-11-17) |
-
-Game work is the consumer's CPU, outside this GPU ledger; today's frame CPU (table 1) runs
-beside the GPU.
-
-**3. The ledger: three surface scenarios.** (A) plain cubes everywhere (`face`); (B) the field
-for every material that is not crisp (Plan 0054's Phase 4c default, read as `field-cubes` at
-the level, where no material is crisp); (C) smoothness for some material types only, the field's
-cost scaling with the smooth share `s` of the on-screen surface: GPU frame = A + `s` x (B - A),
-a **projection** that assumes Plan 0054 Phase 4c's amended per-brick rule (a brick with no
-smooth voxel near walks as cubes) and a cost linear in the smooth pixels; rays that cross smooth
-band bricks before a crisp hit pay more than it says. The floor (§1's baseline, not on hand) is
-projected at 2x to 3x the RTX, the factor §2's Plan 0005 paragraph uses. "Left" is 15.6 ms
-minus the GPU frame: what remains for table 2.
-
-| scenario | RTX GPU frame | RTX left | Radeon GPU frame | Radeon left | floor, projected (2x to 3x RTX) | floor left |
-|---|---|---|---|---|---|---|
-| A, cubes | 4.39 | 11.2 | 28.7 (default, upper bound) | -13.1 | 8.8 to 13.2 | 6.8 to 2.4 |
-| B, field but crisp | 9.50 | 6.1 | 67.0 | -51.4 | 19.0 to 28.5 | -3.4 to -12.9 |
-| C, `s` = 0.25 (projection) | 5.67 | 9.9 | 38.3 | -22.7 | 11.3 to 17.0 | 4.3 to -1.4 |
-| C, `s` = 0.5 (projection) | 6.94 | 8.7 | 47.8 | -32.2 | 13.9 to 20.8 | 1.7 to -5.2 |
-| C, `s` = 0.75 (projection) | 8.22 | 7.4 | 57.4 | -41.8 | 16.4 to 24.7 | -0.8 to -9.1 |
-
-**4. What each scenario leaves, and the field's cost at which it still fits** (RTX, dev
-reference, 1080p; the cave frame needs 1.9 to 3.7 ms of table 2, the outdoor frame 4.05 to
-9.05 ms):
-
-- **A** leaves 11.2 ms: the cave frame and the outdoor frame both fit at every guess. On the
-  floor's projection it leaves 6.8 to 2.4 ms: the cave frame (3.8 to 11.1 ms at the floor's
-  factor) fits only toward the 2x end with the low guesses.
-- **B** leaves 6.1 ms: the cave frame fits with 2.4 to 4.2 ms to spare; the outdoor frame fits
-  only at its low guesses. B's passes other than the hit read 4.00 ms (9.501 - 5.497), so B
-  fits while the field's hit is at most 15.6 - 4.00 - the systems: **at most 7.9 ms for the
-  cave frame at its high guesses** (today 5.50), **at most 2.55 to 7.55 ms for the outdoor
-  frame**. Under Phase 4b's bar (hit plus light at most 5 ms, so a hit near 4.05 ms) B's frame
-  is about 8.05 ms and leaves 7.55 ms: the cave frame at every guess, the outdoor frame up to its
-  low-middle guesses. On the floor's projection B fits nothing at today's cost: at the 2x end
-  with the cave's low guesses the field's hit would need to read about 1.9 ms or less on the RTX.
-- **C** leaves 11.2 - `s` x 5.11 ms (5.11 = B - A today). It fits while the field's extra over
-  cubes is at most (11.2 - the systems) / `s`: for the outdoor frame at its high guesses
-  (9.05 ms) that is 8.6 ms at `s` = 0.25 (today's 5.11 fits), 4.3 ms at 0.5 and 2.9 ms at 0.75;
-  for the cave frame at its high guesses it fits at every `s` at today's cost. On the floor's 2x
-  end with the cave's low guesses the budget is 15.6 / 2 = 7.8 ms of RTX time, 5.9 ms after the
-  systems: A fits, and the field's extra may be 1.5 / `s` ms, 6.0 at `s` = 0.25 (today's cost
-  fits), 3.0 at 0.5. At the 3x end nothing fits, cubes included.
-- **The Radeon misses in every scenario before any system is added** (A over by 13.1 ms; its
-  lighting line alone 16.3 ms). That is a profile question (§1's portable profile: internal
-  resolution, lighting tier), not a surface one; the field's 7.7x hit ratio there is the walk-speed
-  spike's (Plan 0054 owner answer 3).
-- **At the owner's window** the RTX's B leaves 1.2 to 3.7 ms by pose (the window table) against
-  the cave frame's projected 2.9 to 5.6 ms there (table 2 x 1.5, a projection): B misses at the
-  window at the spawn and the patch; A leaves 9.0 to 9.4 ms and fits.
+## The defaults since Plan 0055: no detail, FSR 2 at 1.5 and the far normal (Plans 0055 and 0056)
 
 **Procedural detail removed (Plan 0055 Phase 1, RTX 3080 Laptop GPU, showcase start, headless,
 2530 x 1378 from 1687 x 919, `--upscaler fsr2`, median of 30 of 300 frames, perf lock, 1-minute
@@ -940,6 +813,8 @@ start); cap and dither 54.961 and 43.231 (the vein's round 2 at load 11.3; round
 309 377 468 B at 1080p; FSR 2 at 1 reads 808 972 340 and 503 318 268 B. All three rounds and the
 per-pass lines are in `docs/plans/logs/0056.md`.
 
+## The baked light store and the live queue (Plans 0057 to 0067)
+
 **The table's fix pass (Plan 0057 Phase 7, 2de29c6, `preload_level_readings`, 1687 x 919, half-resolution lighting, cost only, exclusive perf lock, load 1.5 to 8.5, loaded in the base's runs; base 4cc0fa1's renderer).** Medians in ms, patch then vein. RTX 3080 Laptop GPU, walking: light 0.7265, 1.1694 (base 0.7447, 1.1320), preload 0.0558, 0.0510, temporal 0.1056, 0.1083, gradient 0.1238, 0.1507, blend 0.1345, 0.1926. At rest, every face in view capped: light 0.0518, 0.0501, temporal 0.1067, 0.1049, gradient 0.0089, 0.0092, blend 0.0076, 0.0081. Radeon (RADV RENOIR), walking: light 5.9693, 9.8796 (base 5.9214, 9.6856), preload 0.0872, 0.0683, temporal 0.8684, 0.9105, gradient 0.6146, 0.8524, blend 0.6398, 1.3835; at rest light 0.3273, 0.3216, temporal 0.8687, 0.8608, blend 0.0041, 0.0041. **Radeon lighting walking is over the 6.0 ms line at the vein, in the base and on the tip.** The walk's slice frames were not read on their own. Against the plan's bar of at most 0.25 ms added on the RTX: the blend's 0.13 and 0.19 ms walking and 0.008 ms at rest are under it, read beside loaded base rows. Per-pass rows are in `docs/plans/logs/0057.md`, Phase 7.
 
 **The loaded light's brick store against the table (Plan 0059 Phase 12, 393aa68 plus the pre-roll's tick fix, release, exclusive perf lock).** The lighting line here is gradient, preload, light, fill, blend, temporal, probes and gather (the amendment of 2026-11-09 adds the temporal pass). At rest (`rest_readings`, 120 timed frames after 1024 still frames, lamp off, far normal 1..2, load about 1): RTX 3080 Laptop GPU at 2530 x 1378, baked against table, native: vein 3.86 against 1.36 ms (temporal 3.52 against 0.92), hall 3.80 against 6.06 (temporal 3.41 against 1.12); FSR 2 at 1.5: vein 1.69 against 0.64 (temporal 1.54 against 0.39), hall 1.72 against 4.60 (temporal 1.55 against 0.48). RADV RENOIR at 1280 x 720, native: vein 3.22 against 3.04, hall 3.10 against 34.00 (light 20.26, blend 10.55 on the table); FSR 2 at 1.5: vein 1.37 against 1.35, hall 1.42 against 25.48. Walking (the autopilot of section 5's protocol, `--seed 1`, p50 per pass over the flight, loaded by the flight's own workers to 8 to 15): RTX at 2530 x 1378, FSR 2 at 1.5, queue against table: light 0.321 against 0.534, temporal 0.092 against 0.076, probes 0.191 against 0.165, gather 0.172 against 0.135, preload 0.000 against 0.061; native: light 0.771 against 0.863, temporal 0.267 against 0.155; march GPU p50 5.496 against 4.855 ms (FSR 2) and 7.219 against 5.019 (native). RADV RENOIR at 1280 x 720, FSR 2 at 1.5: light 0.697 against 2.603, temporal 0.145 against 0.145; march p50 8.536 against 11.004 ms. The queue's slice walking on the RTX: p50 weighted by submits 1.50 ms in both flights, max 10.82 (FSR 2) and 6.29 ms (native). At the hall with an empty queue: 0 bake submits a second. **The à-trous pass alone reads 2.96 to 6.95 ms on the RTX and 4.26 to 10.85 on the RENOIR in either light, over the 3.0 ms denoise line.** Rows in `docs/plans/logs/0059.md`, Phase 12.
@@ -954,13 +829,19 @@ per-pass lines are in `docs/plans/logs/0056.md`.
 
 **The live queue's step, the bake budget and the missing light (Plan 0067 Phase 7, the tip 98c10a0's code with main merged against Phase 1's binary 87bf0d2 = the start commit 4bc8100 plus timers, release, headless, exclusive perf lock, quiet starts at a 1-minute load of at most 2, 2026-11-12).** RTX 3080 Laptop GPU at 2530 x 1378 (FSR 2 at 1.5), RADV RENOIR at 1280 x 720. The patch at rest (`--level --pose patch`): the start commit's queue opens and withdraws the same job every step (step p50 3.262 ms RTX, 3.794 RENOIR; frame CPU p50 4.426 and 4.622); the tip drains in 155.9 s on the RTX with 0 withdrawn, drained step p50 0.075 ms, frame CPU p50 1.680, p99 4.916; the RENOIR is still refining at 200 s (step p50 0.283, frame CPU 1.118). The cave glide at 150: RTX regime B, step p50 14.716 before and 12.980 after, p99 29.468 and 28.767; RENOIR regime A, 0.447 and 0.541. The autopilot of section 5's protocol (`--seed 1`): regime A after 2 to 3 B lines on both binaries; A's step p50 0.93 to 1.29 ms before (3 runs) and 1.23 to 1.54 after (4 runs); step p99 18.5 to 23.2 and 16.5 to 21.4; frame CPU p50 10.6 to 36.8 ms on both binaries, swinging with `update + poll + sync` (p50 3.5 to 24.9), so no frame-CPU difference is read; residency p95 316 to 366 and 318 to 379 ms. Pinned: `--coarse 0` (A) non-opening p50 0.966 and 1.060 ms, opening 6.655 and 3.487, p99 13.718 and 10.319; `--near 0` (B) opening p50 10.706, then 7.982 under `black` and 9.180 to 9.404 under the default `chain`, whose first-block fallback fades (`fades` 1.05 to 1.10 ms p50) and their summaries (0.61 to 0.63) the B step pays. The temporal pass under `chain`: 0.126 ms (rest) and 0.182 (glide) on the RTX, 0.265 and 0.322 on the RENOIR. The store at the level: 15.5 MB, summaries 88 704 B, parent table 19 964 B; in the glide 10.2 MB, 54 600 B and 627 956 B. The owner's window (2f3450f, windowed, HUD, free pacing): the patch at rest wall p50 10.041 ms, p99 14.357, frame CPU 2.555, march 4.555; the streamed cave wall p99 51.6 to 78.4 ms with the sync's p99 36.8 to 48.3; the RENOIR at the window's size wall p50 46.9 to 51.0 ms, GPU-bound. Rows in `docs/plans/logs/0067.md`, Phases 6 and 7.
 
+## The sync's stages on the render thread (Plans 0070 and 0074)
+
 **The sync's stages cut on the render thread (Plan 0070 Phase 5, ef0b55c against bdca60a, release, exclusive perf lock, 2026-11-13, clocksource `hpet`).** The RTX 3080 Laptop host's kernel had marked the TSC unstable (`hpet`, about 1.7 us a clock read); figures on another clocksource are not compared with these. The tester's cave and castle benches headless (RTX 3080 Laptop GPU at 2530 x 1378, RADV RENOIR at 1280 x 720), three rounds alternated, each run started at a 1-minute load of 2 or less: `update + poll + sync` p99 cave 22.8 to 24.6 ms against 42.7 to 45.4 at the base, castle 24.4 to 28.2 against 44.6 to 47.2, over Plan 0067's 16.6 ms in both; sync p50 15 to 19 us against 180 to 184; the cave sync's `alloc` p99 6.9 to 7.4 ms against 26.0 to 27.2 (the emitter rescan set as dense bits) and `light_place` p50 2 to 3 us against 165 to 167 (the light walks on change); the tip's largest p99 stage is `light_note` (8.2 to 8.4 ms, `exposed_emitters`). The autopilot of section 5's protocol (`--seed 1`, 1280 x 720, RTX, three rounds, loaded by the flights' workers to 6.8 to 8.9): streaming CPU per frame p50 0.038 to 0.039 ms against 0.826 to 6.964, p99 26.4 to 27.9 against 47.6 to 74.1; residency p95 212 to 213 ms against 311 to 333. The fly-through `B` line's sync 2.05 to 2.06 ms against 2.59 to 2.62. The owner's window (Phase 6, windowed, HUD on, both adapters, runs started at loads of 0.1 to 7.7): "overall TIP is slightly better for fps, picture is same"; `update + poll + sync` p99 by hand 21.1 to 28.6 ms at the tip against 41.1 to 161.0 at the base; in the RTX's `--glide 300` cave flight the per-second `light place` p99 read over 20 ms in 19 of the tip's 30 lines (max 846 ms) and 12 of the base's 73 (max 330 ms), never seen headless. Rows in `docs/plans/logs/0070.md`, Phases 2 to 6.
 
 **The sync's light stages (Plan 0074 Phase 4, d20bf31 against its Phase 1 binary, release, exclusive perf lock, 2026-11-14, clocksource `hpet`, lamp off).** The tester's cave and castle benches headless (RTX 3080 Laptop GPU at 2530 x 1378, RADV RENOIR at 1280 x 720), three rounds alternated, each run started at a 1-minute load of 2 or less: `update + poll + sync` p99 cave 18.3 to 23.7 ms (RTX) and 18.0 to 18.7 (Radeon) against 23.5 to 26.2 at the base, castle 20.4 to 22.7 against 24.5 to 25.8, over Plan 0067's 16.6 ms in both; `light_note` p99 2.5 to 2.6 ms against 8.3 to 8.5 (exposed emitters by masks, the chunk's lists looked up per record; 68.0 to 70.5 % under), with one Radeon castle round at 4.2 ms; the tip's largest p99 stage is `alloc` (7.3 to 8.8 ms). The windowed `light place` spikes were not reproduced headless: glide 1000 at the headless step reads no line over 20 ms at the tip or the base (max 19.4 and 17.1 ms), no eviction in any run, and in Phase 1's thread-CPU reading build the place stage's CPU time stays about 3 ms while its wall above that is off-CPU. The glide's `update + poll + sync` p99 54.5 to 55.2 ms against 62.4 to 64.6. The autopilot of section 5's protocol (`--seed 1`, 1280 x 720, RTX, loaded by the flights' workers to 6.9 to 8.6): streaming CPU per frame p50 0.038 to 0.039 ms at both; residency p95 188 to 212 ms against 210 to 211. The fly-through `B` line's sync 1.89 to 1.92 ms against 2.02 to 2.11. The owner's window (Phase 5, windowed, RTX, HUD on, runs started at loads of 1.1 to 7.9): "no difference" in the picture, the hitches "mostly same"; by hand, in the castle and on the tester's cave path no line's `light place` over 20 ms and no eviction; in the `--glide 300` cave flight the light buffer fills and from about 4 s in every second's slowest sync is `light place` (up to 1186 ms at the tip and 1050 ms at the base, over up to 3697 evictions and 99.9 M scan steps, r 0.997 to 0.9996 against the scan steps), the owner's "staggers at 30 to 40 s, fps drops to 15", while `alloc` stays at 5.2 to 7.6 ms. Rows in `docs/plans/logs/0074.md`, Phases 1, 3, 4 and 5.
 
+## The list of lights and the frame's bind groups (Plans 0058 and 0044)
+
 **The list of analytic lights (Plan 0058, the Phase 3 cost table at a616204 and Phase 5g at 71b4478, release, headless, `--level --seed 1`, 1920 x 1080, FSR 2 at 1.5, the frame line's median of 30 timed frames after 900, exclusive perf lock, each run started at a 1-minute load of 2 or less except one 8-light arm at 9.4 that was rerun at 15.3, one round each against the plan's three).** RTX 3080 Laptop GPU, lamp off, at the spawn: the light pass reads 0.031 ms with no light, then 0.142, 0.328, 0.730, 1.430 and 2.699 ms at 1, 2, 4, 8 and 16 list lights. That is 0.167 to 0.175 ms per light in reach, against the plan's projection of 0.08 to 0.12. At the vein it reads 0.031 ms with none, 0.556 at 8 and 1.050 at 16. The GPU frame is 2.181 ms with none and 5.314 ms with sixteen (5.406 with the lamp and fifteen). RADV RENOIR at the spawn: the light pass reads 0.221 ms with none and 24.790 ms at sixteen, 1.54 ms per light, and the GPU frame 17.072 against 43.882 ms. At the vein it reads 8.974 ms at sixteen and the frame 26.900. **The RENOIR's light pass at sixteen is over section 2's 6.0 ms lighting line**. The plan claims no line, and Plan 0069's Portable profile caps the count (4, a guess). Denoise: any shaded light switches off Plan 0065's lamp-off skips, so with one light or more the a-trous at 4 iterations reads 0.537 to 0.562 ms (0.164 with none) on the RTX, 0.296 to 0.310 at 2 and 0.176 to 0.186 at 1. The RENOIR reads 3.220 to 3.243 ms at 4 with any light or the lamp, over the 3.0 ms denoise line. Temporal: 0.088 to 0.096 ms on the RTX against 0.055. Probes and gather with the lamp's bounce on: 0.006 and 0.126 to 0.161 ms with 0, 1 or 4 flagged lights at 900 frames, which is the frozen channel (0.138 ms probes at 300 frames). The steps view counts exactly one shadow ray per light in reach per casting pixel. The sync's stages are unmoved: the list never reaches the mirror. Rows in `docs/plans/logs/0058.md`, Phase 3 and Phase 5g.
 
 **The frame's bind groups kept and the march's discarded reads removed (Plan 0044 Phases 3 and 5, base 371fa7a, Phase 3 2056310, tip 777abc0, release, headless, `flythrough --autopilot --headless --seed 1`, the defaults: 1280 x 720 output, FSR 2 from 853 x 480, half lighting, streamed level; the three binaries alternated over two rounds, exclusive perf lock, each run started at a 1-minute load of 2.00 or less, 1.63 to 2.36 at the lock, 2026-11-15/16).** p50 in ms, base then tip, per round. RTX 3080 Laptop GPU: march GPU 1.574, 2.397 against 1.478, 1.436 (the base's rounds swing with the flight's frame count, 3434 and 2457 frames; the tip's read 4082 and 3969); hit pass 0.084, 0.127 against 0.081, 0.084; light pass 0.109, 0.191 against 0.089, 0.090. RADV RENOIR: march GPU 9.047, 8.799 against 8.941, 8.972; hit pass 0.906, 0.946 against 0.925, 0.852; light pass 0.644, 0.639 against 0.640, 0.641; the Phase 3 binary alone read 9.427 and 9.195 there, inside the flight-to-flight swing. Encode CPU (`gpu_frame.rs` `reading::encode_cpu_time_at_the_default_sizes`, 853 x 480 to 1280 x 720 under FSR 2, 300 encodes, loaded 3.7 to 9.5): p50 0.20 to 0.03 ms on the RTX and 0.22 to 0.06 ms on the RENOIR. The hit and light passes are far under the 3.0 and 6.0 ms lines here; the upscale line stays over under FSR 2 (above). Rows in `docs/plans/logs/0044.md`, Phase 3 and Close.
+
+## The outdoor frame: the sun, the sky and the tester's bench (Plans 0032 and 0088)
 
 **The sun and the sky on the outdoor hills (Plan 0032 Phase 7, a68f2659 plus Phase 7's tree, release, headless, `flythrough --source outdoor --headless --seed 1 --render 1920x1080 --frames 300` at main's defaults: FSR 2 at 1.5, the far normal 2..6, the coarse shadow walk, half lighting, one sky ray; median of the last 30 frames, three runs each, the median of the three; exclusive perf lock).** NVIDIA GeForce RTX 3080 Laptop GPU (driver 615.78.08, the default adapter, dev reference) and AMD Radeon Graphics, RADV RENOIR (Mesa 26.2.5, `--adapter AMD`, the slow adapter). The base rows are the level's and the cave's spawns with no sky at 356b32a1 (Plan 0069's tip, this branch's base). Every run's 1-minute load was 3.2 to 36.6 (the flights' own workers), so each reading is loaded (indicative). Every streamed run but one AMD noon and one AMD noon sky-off run reached full residency after its frame 270 (the ready time plus 270 median frames), so those are unsettled; the level is not streamed. Times in ms; "sky" sums the three sky passes.
 
@@ -1010,6 +891,8 @@ Ratios of the light pass: forest/open at fill 128 1.04 (RTX) and 1.17 (RADV), at
 
 At 1280 x 720 in the Floor profile (853 x 480 internal, FSR 2) the RTX's GPU frame p50 sits under Plan 0032's 1080p readings above (5.1 to 5.6 ms) and RADV's under its 37.5 to 45.8; the wall and CPU tails on the RTX are the loaded CPU's (the bake queue's step and the sync, section 5).
 
+## The render profiles (Plan 0069)
+
 **The render profiles (Plan 0069 Phase 7, 2026-11-17, release `flythrough` at the code of
 9390b033, `--headless --hud --frames 600 --adapter NVIDIA|Radeon --profile P`, the vein
 `--level --seed 1 --pose vein`, the hall `--source showcase --shot hall`, the castle `--castle
@@ -1035,6 +918,8 @@ hall / castle; the line each profile is held to is the owner's pick at Plan 0069
   2.01 to 2.04; hit 0.82 / 5.25 / 3.27. No gate.
 - *High, RADV RENOIR*: 38.64 / 68.46 / 60.07; FSR 2 15.34 to 15.82. Not a profile for this
   adapter (owner, Plan 0069's window: "no"). No gate.
+
+## Lighting: 4.0 ms outdoors, the sky visibility, the transitions and the key light (Plans 0086 to 0095)
 
 **Still outdoor light (Plan 0086, ADR-0070; the close review's readings of 2026-11-19, the plan's tip f8cbcb2d, release `flythrough --headless --frames 1500 --render 1920x1080 --bake-budget frame:40` at the defaults (FSR 2 at 1.5, half lighting, `leaf shadow voxel`, `penumbra disc`, `sky normal smoothed`, `sky anchor 4`, `key history 256`), the live queue drained (0 jobs, coarse 0 at the end), the frame line's median of the last 30 frames, exclusive perf lock; another lane's tests ran beside the runs, so the 1-minute loads at the starts read 3.2 to 13.4: loaded, indicative).** Times in ms. RTX 3080 Laptop (`--adapter NVIDIA`): the hills at noon GPU frame 6.665, hit 2.328, light 1.570, sky irradiance 0.039, temporal 0.477, a-trous 0.552; the forest at 15:00 (`--spawn forest --trees forest`) 6.795, hit 1.209, light 2.529, temporal 0.551, a-trous 0.679. RADV RENOIR (`--adapter AMD`): the hills 53.276, hit 21.868, **light 8.025**, temporal 3.461, a-trous 3.552; the forest 43.719, hit 10.733, **light 12.034**, temporal 3.742, a-trous 3.827. Against Plan 0032 Phase 7's hills at noon with the ray on everywhere (RENOIR light 10.5, RTX 0.9 to 1.4, loaded, not drained): the RENOIR's outdoor light pass at rest is still over the 4.0 ms lighting line, by 2 x on the hills and 3 x in the forest, and its denoise (7.0 to 7.6) over the 2.0 ms line; the RTX is within every Floor line. The plan's own readings along the way (`docs/plans/logs/0086.md`): the tunnel's stairs at rest (Phase 24c, `74f64334`, RTX) light 0.724 at 1080p and 1.13 at 1440p, temporal 0.37 / 0.60, a-trous 0.49 / 0.82, GPU frame 4.53 / 7.55 against a wall of 13.4 / 16.6 ms whose CPU half is the queue's step on the main thread (6.3 ms p50 against the 1.0 ms streaming line; 13.5 at the plan's base), the RENOIR there light 3.88 + sky 0.34, hit 13.99, frame 34.5; the hills and the forest at 1440p drained (the cost table of 2026-11-19, RTX) light 2.80 to 2.94 at noon, 4.06 to 4.16 at 17:00, 4.51 to 4.74 in the forest at 15:00, the temporal pass +0.11 to +0.24 from the fix of the dig's view-wide flash (`00805204`); the a-trous tap across the cast flag +0.008 RTX, +0.214 RENOIR (Phase 21 call 4); the ring's sky rays on a dig's frame +0.6 RTX, +1.28 RENOIR (Phase 24a). The bake under a sky lengthens the pre-roll on the RTX's hills from 7.3 s (Phase 4, 447 steps) to 14.4 s (Phase 9, the column wait off; 21.2 s with it on), and the queue's step with the channel reads 5.7 to 7.6 ms p50 while baking (Phase 5). `--leaf-shadow absorb` reads 17.4 to 18.1 ms of light pass on the RTX in the forest and 87.7 to 88.3 on the RENOIR (Phase 14; a setting, off). The frame targets at 1080p read 536 150 828 B on both adapters (the pair and the samples target +20 B a lighting pixel; `frame_bytes_hold_the_visibility_pair`).
 
@@ -1096,6 +981,8 @@ the dig's frame by +0.16 ms on the RTX (main +0.18) and +1.31 ms on the RENOIR (
 against 2.84 ms (RENOIR); the ring's samples a step on the RENOIR 424 442 against 514 367 (main),
 the same 1 971 264 on the RTX, each ring brick direction drawing `KEY_BAKE_RAYS` (64) key rays
 more (Plan 0095's readings log, Phase 10).
+
+## The live bake's slice: the queue's drain and step, the owner's windows and the calm light (Plans 0096 and 0098)
 
 **The bake queue's drain, step and the slow adapter's light pass (Plan 0096 Phase 9,
 2026-11-22/23, release `flythrough` at `91003891`'s tree, headless, `--source outdoor`, the
@@ -1215,6 +1102,8 @@ held, removed at `d6c58a04`) read 4.45 to 9.71 ms of temporal pass on the RENOIR
 Portable frame over the 33.3 ms line at window 98d (temporal 19.63 ms, GPU 36.5 ms). The bake
 step's main-thread time on a dig's frame is in `04-edits.md` ("An edit's light").
 
+## The bake step off the render thread (Plan 0099)
+
 **The bake step off the render thread (Plan 0099 Phases 4d and 6b, 2026-11-26, release
 `flythrough` at `cde2e966` (frozen as `live/bin/p4d`), headless, `--source outdoor`, the forest
 `--spawn forest --trees forest --time 15:00` and the hills `--time 17:00` from the spawn; RTX
@@ -1285,6 +1174,8 @@ Beside them, one run each (Phase 6b, quiet):
   the first dig are not the first steps after it, and no headless rig at `cde2e966` moves the
   camera to refill the view. Reading it needs a line or a rig changed and a rebuild.
 
+## The record by rule at every opening (Plan 0101)
+
 **The record by rule at every opening (Plan 0101 Phase 3, 2026-11-26, ADR-0085; release
 `flythrough` at `85bf694d`, headless, lockstep (the bake thread off), `--source outdoor` from the
 first world frame, the forest at 15:00 and the hills at noon; RTX 3080 Laptop at Floor 1920 x
@@ -1337,6 +1228,8 @@ over 9 494 blocks (a reading, no bar). One `--queue-rule-audit --bake-thread on`
 The lockstep step's p50 lies -6.9 to +5.6 % of Phase 1's base (14.347 ms). The lockstep in-view
 and residency readings beside Phase 3's one run (13.5 and 39.5 s) are not separable (the same
 behaviour read 12.0 to 33.0 s and 27.6 to 41.5 there). The lines of section 2 do not move.
+
+## The mirror's slot image (Plan 0107)
 
 **The mirror's slot image, `inline` against `workers` (Plan 0107 Phase 5, ADR-0056, 2026-11-27,
 release `flythrough` at `103e6715`, headless, the bake thread on, exclusive perf lock, quiet
@@ -1391,3 +1284,178 @@ on the hills and +0.296 to +0.388 in the hall (the guess for the grain it replac
 The GPU frames swing with the load by more than these deltas. Plan 0112's earlier per-layer
 readings (Phases 2 to 4, both adapters, loaded) and the rows are in
 [the plan's readings log](../plans/logs/0112.md), Phase 6.
+
+## The close summaries that stood in `nfr.md` section 2 until 2026-12-01
+
+Section 2 held, under its table, one paragraph or table per close from Plan 0069's to Plan
+0101's, in the order they happened. They are kept here as written (the standings they state are
+the standings of their day; `nfr.md`'s table holds the current ones). The full readings each
+summarises are the paragraphs above that name the same plan.
+
+The profiles at Plan 0069's tip (9390b033's code, loaded, indicative; the full rows are in
+[`docs/nfr/02-frame-budget.md`](02-frame-budget.md), "The render profiles"): the RTX 3080
+Laptop's frame GPU reads 2.9 to 4.3 ms at Floor in the vein, the hall and the castle, inside
+16.6; the RADV RENOIR's reads 19.8 to 34.8 ms at Floor, over 16.6 as expected below the floor's
+class, and 8.1 to 16.3 ms at Portable, inside 33.3. The Floor profile's bake budget is
+`frame:1.5` (below), over the 1.0 ms bake line; the owner took the lines as proposed, so the
+line and the budget differ until a plan moves one of them.
+
+The upscale line is over under the fly-through's FSR 2 default since Plan 0055: 2.932 to 2.958 ms on
+the RTX 3080 Laptop, 9.967 to 9.983 ms on the RADV RENOIR. The close keeps the line and records the
+reading; the default stands on the owner's eye. At Plan 0065's close (03b00ab, 2530 x 1378 output)
+FSR 2's passes read 2.103 to 2.424 ms on the RTX and 15.691 to 16.058 ms on the RADV RENOIR, still
+over; the lamp-on a-trous at the full lighting tier (3.088 to 3.321 ms RTX) is over the denoise line.
+Plan 0058's list of lights (2026-11-15, 71b4478, headless, 1920 x 1080, FSR 2 at 1.5) reads 0.167 to
+0.175 ms of light pass per light in reach on the RTX 3080 Laptop and 1.54 ms on the RADV RENOIR. At
+sixteen lights the RENOIR's light pass reads 24.8 ms, over the 6.0 ms lighting line. The cap per
+profile is Plan 0069's.
+Plan 0062's entities (c872cb1, the same conditions, quiet) draw on the headroom line: 16 walkers
+with their eye lights add 1.8 to 2.2 ms to the RTX 3080 Laptop's frame and 15 to 23 ms to the
+RADV RENOIR's, mostly light pass; with no part drawn the frame is within noise of its base. The
+owner accepted the costs as measured (2026-11-16); the outdoor plans' claim on the same line is
+the render-profile plan's to arbitrate. Readings in
+[`docs/nfr/02-frame-budget.md`](02-frame-budget.md), table 2. Plan 0079's movers (2026-11-18,
+e1894054, loaded) draw on the same line from the CPU side: 64 wandering walkers add 0.40 to
+0.42 ms of frame CPU p50 on the RTX 3080 Laptop host, 64 spiders +3.07 ms (36 drawn; the plan's
+guess was +1.5 ms), the readings and the profile owed in section 8 and `docs/backlog.md`.
+Plan 0063's clips cost the CPU, not the GPU: for 64 sixteen-part entities, `sample` twice reads
+0.14 ms and `DisplayPose::between` (two one-pass compositions and the `f32` blend) 0.50 ms on
+the RTX 3080 Laptop dev box's CPU (c5c655ad, release, perf lock, load about 9, so indicative),
+against a guess of 0.05 ms for both; the per-part recomposition it replaced read 15.1 ms.
+Readings in `docs/plans/logs/0063.md`.
+
+Two lines inside the streaming line (Plan 0067, 2026-11-12; RTX 3080 Laptop and RADV RENOIR,
+headless, quiet, against the start commit 4bc8100):
+
+- **The live bake queue's step** (render thread, every frame). At rest it drains and costs
+  0.075 ms p50 on the RTX (0.283 on the RENOIR while still refining) against 3.26 and 3.79 ms
+  of the start commit's opening loop; the frame CPU at rest reads 1.68 and 1.12 ms p50. In a
+  flight it depends on the regime: about 1.0 to 1.5 ms p50 when it is starved (A), 9 to 13 ms
+  when it keeps up (B, nearly every step opening), with p99 16.5 to 21.4 ms on the RTX against
+  a proposed 16.6. Under the default missing light (`chain`) a B step pays about 1.7 ms of
+  first-block fallback fades and summaries.
+- **The bake budget** is `frame:1.5`, a 1.5 ms slice a frame (ADR-0052's unit stays available
+  as `second:MS,CAP`): about 40 ms of bake a wall second on the RTX and 30 on the RENOIR in the
+  streamed glide.
+
+The mirror's sync, the third part of the streaming line (Plan 0074, 2026-11-14, `d20bf31`
+against its Phase 1 binary; RTX 3080 Laptop host on the `hpet` clocksource, the TSC marked
+unstable, so these figures are not compared with readings on another clocksource; release,
+exclusive perf lock, quiet starts, the tester's lamp off, so not compared with Plan 0070's
+lamp-on figures): in the tester's cave and castle benches (RTX GPU at 2530 x 1378, RADV RENOIR
+at 1280 x 720) `update + poll + sync` p99 reads 18.0 to 23.7 ms in the cave and 20.4 to 22.7 in
+the castle against 23.5 to 26.2 and 24.5 to 25.8 at the base, still over Plan 0067's 16.6 ms;
+`light_note` p99 2.5 to 2.6 ms against 8.3 to 8.5; the largest p99 stage left is `alloc` (7.3
+to 8.8 ms in the cave); `pack + size` is 17 to 18 % of the cave sync p99. In section 5's
+autopilot (RTX, 1280 x 720) the streaming CPU per frame reads p50 0.038 to 0.039 ms, under the
+1.0 ms line, and p99 22.5 to 32.9 ms, over it. In a windowed `--glide 300` cave flight the light
+buffer fills and the light placement's eviction scan reads up to 1.2 s a sync (not seen
+headless); the backlog carries it.
+
+**The outdoor light pass on the slow adapter is over the lighting line, at rest too** (Plan
+0086's close, 2026-11-19, f8cbcb2d's release fly-through, headless 1920 x 1080 at the defaults:
+FSR 2 at 1.5, half lighting, the sky visibility baked and the sky ray cast only where stale
+(ADR-0070), the live queue drained (`--bake-budget frame:40`, 1500 frames, 0 jobs); loaded
+runs, indicative): the RADV RENOIR's light pass reads 8.0 ms on the hills at noon (10.5 before
+ADR-0070, Plan 0032 Phase 7, the ray on everywhere) and 12.0 in the forest at 15:00 (12.5 at
+a 10-degree sun before), against the 4.0 ms line, inside a 53 and 44 ms frame whose largest
+pass is the hit (21.9 and 10.7 ms, the perf plan's); at the tunnel's stairs at rest it reads
+3.88 + 0.34 ms (Plan 0086 Phase 24c). The RTX 3080 Laptop reads 1.57 ms on the hills and 2.53
+in the forest (0.72 at the tunnel), the sky passes 0.04 more, and a 6.7 to 6.8 ms frame, within
+every Floor line. Plan 0032 Phase 6's table read the sky ray itself at about 4.8 ms a ray on
+the RENOIR and 0.25 on the RTX; what the RENOIR pays at rest now is the key light's disc ray
+and the baked read. Tables in [`docs/nfr/02-frame-budget.md`](02-frame-budget.md).
+
+**The approach penumbra puts the slow adapter's outdoor light pass further over the lighting
+line** (Plan 0095, ADR-0079, 2026-11-20, release at `b46cb3eb`'s render code, headless 1920 x
+1080, undrained and drained alike; RTX runs loaded): the fly-through's default on every adapter
+and profile (the owner's pick over keeping the disc on the slow adapter) reads 34.0 to 34.2 ms
+on the RADV RENOIR in the forest at 15:00 and 11.2 on the hills at noon, against 12.0 and 8.0
+under `key far ray` with `penumbra disc`. **Over the 4.0 ms line, named: approach's cost**;
+Plan 0096 Phase 6 takes it as a lever. The RTX 3080 Laptop reads 3.0 to 3.4 and 1.1 to 1.3 ms,
+inside it. The pre-roll is unchanged within 0.2 s (RTX) and 1.3 s (RENOIR); the key re-bake
+under the day cycle re-keys every marked block 2.3 to 5.7 s after a step on the RTX and 7.1 to
+49.5 s on the RENOIR.
+
+**The bake queue's drain and step** (Plan 0096, ADR-0080; pinned at its Phase 9, 2026-11-23,
+release at `91003891`'s tree, headless, `--source outdoor` from the first world frame, the
+forest at 15:00 and the hills at noon; RTX 3080 Laptop at Floor 1920 x 1080 with the drain
+slice 1.5 ms, RADV RENOIR at Portable 1280 x 720 with 6.0; exclusive perf lock, quiet unless
+said; "720p" and "1280 x 720" here are the output FSR 2 makes at 1.5 from a march and light pass
+at 853 x 480). The lines are the plan's, unmoved; a miss is disclosed with its cause and the plan that
+takes it.
+
+| line | RTX 3080 Laptop, Floor | RADV RENOIR, Portable | standing |
+|---|---|---|---|
+| In view landed after the first world frame: RTX at most 10 s, RENOIR at most 30 s | forest 36.5 s, hills 12.2 s | forest 27.1 s, hills 16.7 s | **RTX missed**: the queue's per-job cost on the render thread holds the step at 13 to 15 ms a frame; Plan 0099 (the bake step off the main thread) takes the line. RENOIR met on 2 of 3 quiet forest runs (37.6, 27.1 and 27.0 s; median 27.1) |
+| The whole residency empty: RTX at most 60 s, RENOIR at most 180 s | forest 49.1 s, hills 37.1 s | hills 152.5 s; forest not empty 220 s after the first world frame | **RENOIR forest missed**: once in view lands the slice is the 1.0 ms line, about 18 chunks a second there; Plan 0099 carries and re-reads the line |
+| The queue's step, regime B: p50 at most 1.0 ms, p99 at most 4.0 | forest 15.48 / 27.89, hills 12.86 / 25.85 | forest 1.04 / 9.55, hills 1.22 / 8.51 | **missed on both**: no longer the queue's depth (drained p50 0.076 ms on the RTX) but per job opened (`list`, `collect`, `submit`, `fades`, `summaries`) on the render thread; Plan 0099 |
+| The live bake's slice: the drain value while in view waits, 1.0 ms after; the Floor frame within 16.6 ms while draining | wall p50 26 ms (forest) and 30 (hills) while draining, 9 and 8 after | 46 and 37 while draining, 36 and 27 after | **the RTX's frame missed while draining**, CPU-bound by the step (above); Plan 0099. The submits draw 0.98 to 1.01 of the drain slice on both |
+| `update + poll + sync` p99 at most 16.6 ms (tester cave bench, RTX host) | 14.82 ms; Plan 0107 (2026-11-27, the bake thread on, quiet): 15.91 / 16.32 under `inline`, 13.90 / 14.30 under `--mirror-pack workers`. **Plan 0111 (2026-11-28, the defaults `--sync-ms 6` and `--mirror-pack workers`, ADR-0089; quiet, headless, 2560 x 1440):** 13.20 / 11.88 ms at 6d (`fa3fe4a8`) against 18.35 / 18.42 at its base, 12.01 at the tip (`0ba10948`) | not read against the line (cave at 720p Portable, Plan 0107: 16.08 inline, 13.86 workers) | met; 4.6 ms of room at Plan 0111's tip under the defaults |
+| Frames over 33.3 ms a minute of the tester's benchmark path, quiet, the RTX host's window: at most 5 on each streamed path, none over 100 ms outside a focus jump (Plan 0111, proposed 2026-11-27 from Phase 4's 25, 16 and 14 a minute) | Plan 0111 Phase 7 (2026-11-28, the owner's window, release of `1829ac16`, 1280 x 720, Floor, load1 0.05 at the start): cave 0 in 71.0 s, castle 2 in 31.5 s (3.8 a minute; both at a focus jump's 256 evictions, 40 ms), outdoor 0 in 73.4 s; none over 100 ms; the showcase 0 | not read | **met** on the RTX at 720p; not read at 1440p in the window or on the RENOIR |
+| `alloc` p99 at most 3.0 ms (the same bench) | 6.42 ms | not read | **missed**: the per-brick path as a whole (Plan 0096 Phase 7's profile). **Plan 0107 (2026-11-27):** 7.34 / 7.72 ms `inline`, 7.01 / 7.14 under `--mirror-pack workers` (RENOIR 7.46 / 7.06): the slot image moved `size` and `note`, not `alloc`, and stays a setting, off (ADR-0056's Outcome); **Plan 0111 (2026-11-28, quiet cave at 2560 x 1440, 6d `fa3fe4a8`):** 4.88 / 4.90 ms under the defaults `--sync-ms 6` and `workers`, against 8.56 / 8.54 at its base: the budget cuts the sync's slab, not the per-brick cost; still missed (the backlog's "Plan 0111's leftovers") |
+| `light place` p99 under 2 ms in a glide that evicts | met where nothing evicts: the cave bench 1.03 ms (p99, quiet, 2026-11-23); missed in an evicting glide: the window's 2.16 / 6.19 ms p50 / p99 at the default buffer, 6.84 / 8.84 on the 1/16 stress rig (loaded, indicative) | not read | **missed** in an evicting glide: the eviction scan's retries are gone (Phase 7b); the rest is the wanted set's collection and sort; taken by the backlog's "Plan 0096's leftovers" (the slot words on the workers plan) |
+| Lighting 4.0 ms: the Portable light pass on the hills at noon (RENOIR) | - | disc 2.42 ms; under the default approach penumbra 4.81 | **met on the disc base**; under approach (a setting since Plan 0098; the default on every profile is the disc setting, ADR-0082's Outcome), missed. **Plan 0098 (2026-11-23):** under the calm defaults the unshown key ray is not cast, and the RENOIR's light pass at Floor 1080p reads 1.61 to 2.07 ms (`docs/nfr/02-frame-budget.md`) |
+| The same in the forest at 15:00 (a reading held against the line) | approach 2.98 ms, disc 1.09 | approach 17.38 ms, disc 5.13 | **RENOIR missed** under either penumbra; no lever Plan 0096 holds reaches it (its "What this plan does NOT do") |
+
+The drain values come from the owner's rule over a sweep (frame rate first; an arm whose in-view
+drain is over twice the shortest is out; Plan 0096's readings log, Phase 9): the RTX took 1.5 ms
+(wall p50 26 ms while draining against 39 and 37 at 4.0 and 8.0, landing in 36.5 s against 29.5
+and 25.1), the RENOIR kept 6.0. The window's readings (the owner's Plan 0096 Phase 8 at 2530 x
+1378, not against these lines) are in [`docs/nfr/02-frame-budget.md`](02-frame-budget.md).
+
+**The bake step off the render thread** (Plan 0099, ADR-0083; pinned at its Phase 6b,
+2026-11-26, release `flythrough` at `cde2e966`, headless, `--source outdoor` from the first world
+frame, the forest at 15:00 and the hills at 17:00; the bake thread on (`--bake-thread on`), 16
+table rows, depth 3, the default order; RTX 3080 Laptop at Floor 1920 x 1080 (drain slice 1.5
+ms), RADV RENOIR at Portable 1280 x 720 (6.0 ms); exclusive perf lock per run, quiet (the
+1-minute load at the lock 0.6 to 1.5); two runs a scene on the RTX, one on the RENOIR (its
+forest twice: the second, of 10 000 frames, read the residency to its end); every row
+in `docs/plans/logs/0099.md`, Phases 4d and 6b). These rows supersede the table above's RTX
+standing for the in-view landing, the step and the frame while draining. The lines are the
+plan's, unmoved; a miss is disclosed with what holds it.
+
+| line | RTX 3080 Laptop, Floor | RADV RENOIR, Portable | standing |
+|---|---|---|---|
+| The render thread's bake share while in view waits (regime B): p50 at most 1.0 ms, p99 at most 4.0 | forest 0.784 / 1.247 and 0.758 / 1.215, hills 0.797 / 1.287 and 0.791 / 1.290 | forest 0.303 / 0.587 and 0.322 / 0.527, hills 0.312 / 0.537 | met on both |
+| The frame's wall p50 while in view waits: Floor at most 16.6 ms; Portable not over the step-on-the-render-thread base (Phase 1: 33.68 ms forest) by more than 2 % | forest 8.28 and 8.35 ms, hills 9.94 and 9.92 | forest 24.15 and 23.94 ms, hills 28.40 | met on both |
+| The submits fed at least 0.85 of the granted drain slice while in view waits | forest **0.611 and 0.599**: submits a frame 0.714 and 0.686 (a bake step takes 10.45 and 11.06 ms p50 from one pick-up to the next against a frame of 8.27 and 8.34), drawn a submit 0.856 and 0.874; hills **0.589 and 0.582**: submits a frame 0.842 and 0.879, drawn a submit 0.700 and 0.662 | forest 1.000 and 0.999, hills 0.996 | **RTX missed**, by both factors at once: the bake step is longer than the frame (no wait in it: 0 ms p50), and with every one of the 16 rows held a submit carries what sixteen jobs' live faces give in one pass (a hills chunk's fewer faces fill less of it). No single lever reaches 0.85; the backlog's entry on the feed names the one cheap change, unbuilt |
+| In view landed after the first world frame: RTX at most 10 s, RENOIR at most 30 s | forest **17.9 and 19.0 s**, hills 6.5 and 6.6 | forest 12.7 and 12.7 s, hills 11.5 | **RTX forest missed**, held by the order: the in-view chunks with no block land at 7.5 and 8.1 s, then 31 coarse blocks in view wait 10.4 and 10.9 s more behind the chunks with none (ADR-0048's tiered order, kept by Plan 0099's ruling after Phase 4d). RTX hills and the RENOIR met |
+| The whole residency empty after the first world frame: RTX at most 60 s, RENOIR at most 180 s | forest 26.2 and 29.1 s, hills 23.2 and 23.5 | forest 124.9 s, hills 92.6 | met on both |
+| The bake thread's outbox (at most 8 MiB) and its shadow of the books (a guess of 0.5 MB) at their peak | not read | not read | **not read**: no line at `cde2e966` prints either. The outbox is bounded by construction (the bake thread waits once it holds 8 MiB); the books' snapshot's bytes are counted (`Books::bytes`) but not printed |
+
+The figures beside these lines (the per-second budget, the `taskset` arm, the RENOIR dig's
+withdrawn samples, and the readings not taken) are in
+[`docs/nfr/02-frame-budget.md`](02-frame-budget.md). The dig's frame, an edit's wait and
+ring 1 on the bake thread are section 4's ("An edit's light"), pinned at Plan 0099's Phase 6d.
+
+**Disclosed at the close review (2026-11-23):** the record by rule (ADR-0080 rule 1)
+answered 236 of the 3 540 buried chunks of the RTX's forest (233 to 241 of 3 526 on the hills)
+and 1 to 12 of 1 019 on the RENOIR (6 of 1 066), because the opening applies it only to a
+first bake with a full reach under final columns; the others take GPU jobs, some twice (a
+provisional bake and its catch-up). Read at Plan 0096 Phase 10a (`f0b55422`, quiet): of the
+jobs opened before the in-view landing the rule would have answered 11.4 % in the RTX's forest
+(20.0 % on the hills) and 12.0 % in the RENOIR's (10.1 %), and 5.1 (8.9) and 5.1 (6.5) % of
+the samples, so the causes in the standing column are the larger part and this is the rest.
+Applying the rule there is the backlog's "The record by rule at every opening".
+
+**The rule at every opening** (Plan 0101 Phase 3, ADR-0085; 2026-11-26, release at `85bf694d`,
+headless, lockstep, the forest and the hills as above, one run a scene, quiet at the start;
+beside the same tree without it, Phase 1 at `67062697`). The zero records by the rule: RTX
+forest 3 589 (261 before), hills 3 702 (320); RENOIR forest 1 019 (14), hills 1 066 (6); the jobs
+opened 7 989 (12 183), 8 425 (11 351), 3 736 (4 451), 4 129 (5 218). The audit at the tip
+(`--queue-rule-audit`) differs on 0 blocks in every case on all four runs. In view landed: the
+RENOIR forest 14.1 s (17.3), hills 10.2 (13.7); the RTX's 13.5 (35.6) and 11.0 (20.2), and every
+residency, are inside the run-to-run spread of the same behaviour (not separable). The queue's
+step, regime B, RTX forest p50 / p99 13.008 / 33.734 ms (14.347 / 28.525). The lines above keep
+their standing. Every row: [`docs/nfr/02-frame-budget.md`](02-frame-budget.md).
+**Read again at the plan's fix pass and close** (release `2c1b860f` and `fca23ca9`, RTX forest,
+still camera, three runs a mode, quiet at the start but one): lockstep in view 37.9, 32.0 and
+30.0 s, residency 46.0, 39.8 and 38.2 s, step p50 13.356 to 15.148 ms and p99 35.877 to 40.431;
+with the bake thread on in view 14.7, 15.2 and 6.2 s, residency 22.9, 24.7 and 22.7 s. **The
+RTX's 13.5 s above is not a gain of the rule:** every run whose pre-roll ran 378 steps or more
+landed its view in 12.0 to 13.5 s (6.2 with the thread) and every run of 285 to 315 steps in 30.0
+to 37.9 s (14.7 to 19.7), on the base and at the tip alike; like against like the rule is not
+separable in lockstep and reads about 4.5 s sooner with the thread on, two runs a side
+(indicative). The zeroed chunks' blocks are equal chunk by chunk across the six runs (3 589
+chunks). The RENOIR and the hills were not read again.

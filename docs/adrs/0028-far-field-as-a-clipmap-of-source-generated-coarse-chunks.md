@@ -35,6 +35,14 @@
 > those chunks, so a source samples its own shapes (the default for the testbed's trees is
 > Plan 0033's census question 1, the owner's); and a thin feature's loss depends on its
 > alignment. The generation rate per worker in the Context is unconfirmed.
+> **Revised 2026-12-01 (architect, Plan 0033's third re-read, the owner's go; still proposed):**
+> the render clauses (a clip chunk mirrored as a chunk record, the level picked per point in
+> the march, any ray able to take the far field, "more steps per ray") are measured by Plan
+> 0033's brief 0 against
+> [ADR-0095](0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md)
+> (proposed: the clip levels rasterised as meshes into a depth prepass that bounds the march).
+> The world clauses (the levels, the source's coarse path, the half rule, the overlay, the
+> column horizon over the levels, no baked light at a clip hit) stand under either outcome.
 > **Date:** 2026-10-22
 > **Related plan(s):** [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md)
 > **Claims:** the founding-interview decision "Far-field clipmap (coarser rings beyond the

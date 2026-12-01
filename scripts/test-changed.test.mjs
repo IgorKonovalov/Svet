@@ -2,7 +2,11 @@
 // `cargo metadata --no-deps` (read once; no build). Run: node --test scripts/test-changed.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCommand, readMetadata, soleCommand, soleTests, withDependents } from "./test-changed.mjs";
+import { readFileSync } from "node:fs";
+import {
+  binariesMapped, binariesNaming, buildCommand, changedItems, enclosingItems, gpuTargets, publicItems, readMetadata, readOwnFiles,
+  soleCommand, soleTests, withDependents,
+} from "./test-changed.mjs";
 
 const metadata = readMetadata();
 
@@ -86,4 +90,88 @@ test("a_world_change_reaches_every_member_that_depends_on_it", () => {
   for (const p of ["svet-world", "svet-sim", "svet-render", "svet-net", "svet-script-wasm", "flythrough", "svet-tester", "svet-app"]) {
     assert.ok(set.includes(p), p);
   }
+});
+
+const RUST = `pub struct Queue {
+    order: u8,
+}
+
+impl Queue {
+    pub fn drain_some(&mut self) -> u8 {
+        let a = 1;
+        a + self.order
+    }
+
+    fn private_step(&self) {
+        let b = 2;
+    }
+}
+
+pub(crate) fn crate_only() {}
+
+pub const QUEUE_MARGIN: u32 = 4;
+`;
+
+test("the_public_items_of_a_file_are_its_pub_declarations", () => {
+  assert.deepEqual(publicItems(RUST), ["Queue", "drain_some", "QUEUE_MARGIN"]);
+});
+
+test("a_line_inside_a_pub_method_names_the_method_and_its_impl_type", () => {
+  const lines = RUST.split("\n");
+  // `a + self.order`, line 8 (0-based 7), in `pub fn drain_some` in `impl Queue`.
+  assert.deepEqual(enclosingItems(lines, 7), ["drain_some", "Queue"]);
+  // `let b = 2;` in the private `fn private_step`: no public item encloses it.
+  assert.deepEqual(enclosingItems(lines, 11), []);
+  // A field of `pub struct Queue`.
+  assert.deepEqual(enclosingItems(lines, 1), ["Queue"]);
+});
+
+test("a_diff_names_the_items_its_hunks_touch_and_declare", () => {
+  const diff = [
+    "diff --git a/x.rs b/x.rs",
+    "--- a/x.rs",
+    "+++ b/x.rs",
+    "@@ -8 +8 @@ impl Queue {",
+    "-        a",
+    "+        a + self.order",
+    "@@ -12,0 +13 @@ impl Queue {",
+    "+        let b = 2;",
+    "@@ -20 +19,0 @@",
+    "-pub fn removed_entry() {}",
+  ].join("\n");
+  // The removal sits after line 19, the blank line under `QUEUE_MARGIN`, which the walk up
+  // reaches first: a removal between items names the one above it too.
+  assert.deepEqual([...changedItems(diff, RUST)].sort(), ["QUEUE_MARGIN", "Queue", "drain_some", "removed_entry"]);
+});
+
+test("generic_and_short_names_pick_no_binary", () => {
+  const targets = [{ id: "p::gpu_a", name: "gpu_a" }, { id: "p::gpu_b", name: "gpu_b" }];
+  const text = { gpu_a: "w.tick(); let q = Queue::new(); f(QUEUE_MARGIN)", gpu_b: "w.tick(); x.new()" };
+  const read = (t) => text[t.name];
+  assert.deepEqual(binariesNaming(targets, new Set(["tick", "new", "f"]), read), []);
+  assert.deepEqual(binariesNaming(targets, new Set(["tick", "QUEUE_MARGIN"]), read).map((t) => t.id), ["p::gpu_a"]);
+  // A word match only: `Queue` is not in `QueueOrder`.
+  assert.deepEqual(binariesNaming(targets, new Set(["Queue"]), () => "QueueOrder").length, 0);
+});
+
+test("the_path_map_adds_the_binaries_of_a_prefix", () => {
+  const map = { "crates/svet-render/src/shaders/": ["gpu_shader_portability"], "apps/x/": ["gpu_x"] };
+  assert.deepEqual(binariesMapped(map, new Set(["crates/svet-render/src/shaders/frame.wgsl"])), ["gpu_shader_portability"]);
+  assert.deepEqual(binariesMapped(map, new Set(["crates/svet-render/src/lib.rs"])), []);
+});
+
+test("a_renderer_item_picks_the_gpu_binaries_that_name_it_on_top_of_the_named_ones", () => {
+  const targets = gpuTargets(metadata);
+  // `QueueOrder` is the bake queue's order, which `apps/flythrough/tests/gpu_queue.rs` names.
+  const picked = binariesNaming(targets, new Set(["QueueOrder"]), readOwnFiles());
+  const ids = picked.map((t) => t.id);
+  assert.ok(ids.includes("flythrough::gpu_queue"), ids.join(", "));
+  // A binary's own directory is read: `gpu_sun/` holds the sun's tests.
+  assert.ok(readOwnFiles()(targets.find((t) => t.id === "svet-render::gpu_sun")).length > readFileSync(new URL("../crates/svet-render/tests/gpu_sun.rs", import.meta.url), "utf8").length);
+  const files = new Set(["crates/svet-render/src/bake/order.rs"]);
+  const args = buildCommand({ metadata, files, profile: "gpu", binaries: ["gpu_frame"], picked }).args;
+  const expr = args[args.indexOf("-E") + 1];
+  assert.ok(expr.startsWith("binary(=gpu_frame) | "), expr);
+  assert.ok(expr.includes("binary(=gpu_queue)"), expr);
+  assert.ok(pFlags(args).includes("flythrough") && pFlags(args).includes("svet-render"));
 });

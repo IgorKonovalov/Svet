@@ -133,7 +133,8 @@ fn mover(w: &Walkers, id: EntityId) -> &Mover {
     p.mover.as_ref().expect("a mover")
 }
 
-/// Done-when 1: every tick's poses over the room's course hash to the pinned constant.
+/// Done-when 1: every tick's poses over the room's course hash to the pinned constant (blessed
+/// on Linux again with the surface mover's slide, `svet_sim::MAX_MOVE_SWEEPS`).
 #[test]
 fn the_room_course_hashes_to_the_pinned_constant() {
     let (world, _, mut w) = course();
@@ -144,7 +145,7 @@ fn the_room_course_hashes_to_the_pinned_constant() {
             feed_pose(&mut h, &p.mover.as_ref().expect("a mover").now);
         }
     }
-    assert_eq!(h.finish(), 0xe57c_02c6_8ac4_b2d8, "the room course's hash");
+    assert_eq!(h.finish(), 0x5be3_dd0e_5eb9_8d53, "the room course's hash");
 }
 
 /// Done-when 2: over the same course no tick embeds a body, every walker's foot stays inside
@@ -264,6 +265,45 @@ fn a_dig_under_a_wandering_walker_drops_it() {
         assert!(st.attached);
         assert_eq!(st.normal, [0, 0, 256]);
     }
+}
+
+/// The library spider placed as `--entities 1` places it in the showcase at the README's
+/// `walkers` pose (on the floor under the ring's point 30 voxels along `+x` from the eye at
+/// (680, 300, 215), facing the eye), wandering for 20 s: it moves on every tick and its path
+/// covers at least 10 voxels in every second (its speed is 15). A spider that stopped against
+/// the voxel edges it grazed turned on the spot for 15 s at a time here.
+#[test]
+fn a_wandering_spider_travels_in_the_showcase() {
+    let t = table();
+    let source = flythrough::showcase::ShowcaseSource::new(1);
+    let world = World::generate(source.extent(), &source, &t);
+    let mut w = walkers(&t);
+    let si = entry(&w, "spider");
+    let eye = [680.0, 300.0, 215.0];
+    let ring = Walkers::ring_points(1, eye)[0];
+    let o = Fixed3(ring.map(|v| (v * 256.0).round() as i64));
+    let drop = world
+        .raycast(o, [0, 0, -256], 200 * 256)
+        .expect("resident")
+        .expect("a floor under the ring")
+        .t as f32
+        / 256.0;
+    let feet = [ring[0], ring[1], ring[2] - drop];
+    w.place_entry(&t, Some(si), feet, walker::facing(feet, eye))
+        .expect("placed");
+    w.walking = true;
+    let mut path = Vec::new();
+    for tick in 0..1200 {
+        let s = w.tick(&world)[0].1;
+        let m = s.moved.0;
+        assert_ne!(m, [0; 3], "tick {tick}: the spider stood still");
+        let len = ((m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) as f64).sqrt();
+        if tick % 60 == 0 {
+            path.push(0.0);
+        }
+        *path.last_mut().expect("a second") += len / 256.0;
+    }
+    assert!(path.iter().all(|&p| p >= 10.0), "voxels a second: {path:?}");
 }
 
 mod reading {

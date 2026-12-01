@@ -1,0 +1,73 @@
+# NFR section 8: collision and coarse grids, the readings
+
+> The budgets and their table are in `../nfr.md` section 8; this file holds every reading
+> taken against them, in the order recorded, each naming its machine, bench and commit. New
+> readings go here. A reading that replaces a proposal also updates the table in `nfr.md`. A
+> bare `§N` in this text is a section of `nfr.md`. Moved here from `nfr.md` on 2026-12-01.
+
+## Plan 0004's lines: the controller tick, the sweep, the coarse grid and the walkable map
+
+**Readings (dev reference, quiet box, AMD Ryzen 9 5900HS laptop, Linux, commit b94622a (the
+merge of `main` into Plan 0004's branch; `svet-sim` identical to cf3bbc6), `cargo bench`,
+criterion median (low, high), exclusive perf lock, load average 1.7 to 2.3 at each start):**
+
+- **Controller tick:** `60 ticks of the F6 staircase, all on terrain` 156.01 µs (155.84,
+  156.21), **2.60 µs per tick**; `300 ticks of the F6 course` 522.16 µs, 1.74 µs per tick;
+  `1000 ticks of the F6 course` 772.89 µs, 0.77 µs per tick (most of those ticks are free fall
+  past the fixture's extent). Under the 20 µs line. The worst case, a 64-iteration grazing
+  corner sweep inside a tick, is not benched.
+- **Controller tick with depenetration (Plan 0016 Phase 1, an overlap test at every tick's
+  start):** `60 ticks of the F6 staircase, all on terrain` 108.17, 110.59 and 109.61 µs
+  against 108.56, 108.35 and 111.60 µs for the same bench at e23f309 (no overlap test),
+  alternated on the same box: AMD Ryzen 9 5900HS laptop, Linux, not quiet (load average 13.4
+  falling to 5.2, other processes running), no perf lock. About **1.8 µs per tick**; the two
+  arms do not separate. The 156.01 µs above was not reproduced on this day by either arm.
+- **Sweep:** `1000 sweeps of the F2 wall case` 26.303 ms (26.295, 26.312), and 26.264 ms on
+  a second run: **26.3 µs per sweep**, against the 5 µs proposal. The owner accepted the
+  measured figure as the line at 17.5 µs (fe50d6d); the walk-check fix pass (closes-on filter,
+  overlap guard, rounded-up step length; ADR-0005 Outcome) raised it to 26.3 µs. **The
+  owner accepted 26.3 µs as the line (2026-10-17)**, with a sweep profile scheduled only
+  when a scene sweeps more than about 100 bodies a tick.
+- **Coarse grid update** after a radius-10 (1 m) carve on the solid world: 100 updates
+  1.3544 ms (1.3528, 1.3560), **13.5 µs per update**. **Walkable update** from those changes:
+  807.17 µs (805.83, 808.64), **8.1 µs per update**. Both under their lines. Plan 0003's
+  `mixed` world was not on the branch; the bench runs on the solid world.
+- **Coarse grid update on the server path (Plan 0018 Phase 5):** the server updates its grid
+  over each applied op's aabb, in op order on the server thread. `cargo bench -p svet-net
+  --bench tick` (100 radius-1 m carves on `solid3_world()` each followed by
+  `CoarseGrid::update_aabb`, against the carves alone), AMD Ryzen 9 5900HS, Linux, a9014d0
+  plus the phase's bench arm, exclusive perf lock, not quiet (1-minute load 14.46 falling to
+  6.50), three alternated rounds: 1.4764, 1.4876 and 1.2249 ms per 100, **12.2 to 14.9 µs per
+  update**, under the 50 µs line and beside the 13.5 µs above.
+- **Coarse grid RAM:** 6 553 600 B at the level (3200 chunks, `flythrough --level --seed 1`,
+  fe50d6d). At 32 × 32 × 32 chunks it is 67 108 864 B by the same 2048 B per chunk
+  (arithmetic, not read). Grid build at the level, one thread (`world_budget --chunks 20x20x8
+  --seed 1`): 156.3 ms at the close review; grid plus walkable map in the fly-through 231 ms.
+
+## Plan 0079's lines: the surface mover, `solid_gradient` and the locomotion of 64 entities
+
+**Readings for Plan 0079's lines (AMD Ryzen 9 5900HS laptop, Linux, exclusive perf lock, each
+loaded: indicative, not quiet; the plan's readings log `docs/plans/logs/0079.md` has the
+runs):**
+
+- **Surface mover tick** (`cargo bench -p svet-sim --bench surface`, criterion median (low,
+  high), commit 22d62f05 plus the Phase 1 tree, load 18.7 falling to 9.1): one tick attached on
+  the F1 floor **431.19 ns** (429.17, 433.62); one tick rounding the cube's edge 870.92 ns
+  (837.22, 912.82); one `probe_ahead` on F2 365.36 ns (350.12, 383.26). Under the 20 µs
+  proposal.
+- **`solid_gradient`** (`cargo bench -p svet-world --bench gradient`, commit 26f63d9b, load 3.64
+  falling to 2.96) on `Full` bricks: at `half` 2 333.92 ns (333.25, 334.61); at `half` 6
+  **917.90 ns** (915.73, 920.44). Under the 5 µs proposal.
+- **Locomotion of 64 entities a tick** (Plan 0079 Phase 4, e1894054, release):
+  `reading::the_tick_cost_at_64` (`apps/flythrough/tests/wander.rs`, 64 bodies in the room
+  course, 300 ticks then 600 timed, load 4.87 falling to 2.31): walkers p50 **351.7 µs** (p99
+  577.8, max 632.8); spiders p50 **1412.8 µs** (p99 1745.2, max 1849.6). In the fly-through
+  (`--headless --render 1920x1080 --frames 2700 --adapter NVIDIA --entities 64 --entities-walk
+  on`, the exit row's `tick`, load 2.5 to 5.8): walkers 367 µs (`--level`) and 397 µs
+  (showcase); spiders on the showcase 2839 µs (36 drawn, 28 over the part cap), over the 1.5 ms
+  guess.
+- **The frame CPU those runs cost** (§2's streaming and CPU line, against the built-in walkers
+  with no mover at the same count and source, same binary): `--level` x16 1.857 to 1.942 ms
+  p50 (+0.09 ms, guess +0.3); `--level` x64 2.156 to 2.577 ms (+0.42 ms); showcase walkers x64
+  2.467 to 2.862 ms (+0.40 ms); showcase spiders x64 2.467 to 5.535 ms (**+3.07 ms**, guess
+  +1.5 ms). The owner's window (2026-11-18) did not notice the cost at either count.

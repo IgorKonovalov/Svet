@@ -220,6 +220,34 @@ start and 1.41 at the end, one run, not paired with a parent):** 100 carves thro
 component 1.8005 ms against native `EchoLogic` 1.6445 ms, **1.56 µs per host call**; empty
 component tick 1.007 µs; `Bench` 1.8380 against 1.7269 ms, **1.064×**. Both lines hold.
 
+### The budgets' terms, the fuel charges and the asserted cases (Plans 0011 and 0019)
+
+The bullet as `nfr.md` section 4 carried it until 2026-12-01; the charging rates are
+`WorkRates`' docs and the asserted cases are `crates/svet-script-wasm`'s tests.
+
+**Component boundary (budgets since the Plan 0011 close):** a host call from a logic
+component (the `apply` import of a radius-1 m carve: the op's wire bytes out, the tagged
+answer back) costs at most 2 µs more than a native `Host::apply`; the fly-through's `Bench`
+tick (100 carves) through the component costs under 2× native `DigLogic`. The per-call
+proposal was 1 µs, and the readings below missed it at 1.37 to 1.42 µs; the 2 µs budget was
+adopted at the close (an orchestrator call, overturnable by the owner). The empty component
+tick (1.1 to 1.25 µs) is a reading, not a budget. Host-call work is charged to fuel at the
+configured rates (Plan 0019): before any host work, `apply` and `unsupported` are charged
+`WorkRates::per_byte` (default 1) for each byte of their list argument (the op bytes; 12 per
+changed cell); after each import returns, the tick's fuel loses `per_call` (100), plus
+`per_voxel` (10) for each voxel an `apply`'s op bounds hold and 64 per chunk it touched,
+`per_step` (10) for each step of a `raycast`'s walk and for each cell the `unsupported`
+query looked at, and `per_voxel` for each voxel a `count_in_box` counted. A refused or
+undecodable call is charged its bytes and `per_call` only, and a charge past the fuel left
+is the same `Fuel` failure as an instruction overrun. The server's support query reads a
+`changed` list longer than one in-range edit can change (`(edit_axis_max / 8 + 1)^3`,
+2 146 689 cells at the defaults) as no regions. **Asserted:** a `count_in_box` over
+`1 024^3` resident voxels (`10 x 2^30` fuel) fails the tick on fuel at the default `10^10`;
+100 rays of `max_t = 2^22` through an empty world are charged exactly `100 x (100 + 10 s)`;
+an undecodable 4 096-byte `apply` costs `100 + 4 096`; `unsupported` over `K` cells costs
+`100 + 12 K + 10 s`. A cheap query's per-call cost is not read yet.
+Readings in `docs/nfr/04-edits.md`.
+
 ## An edit's light
 
 The lines are in `../nfr.md` section 4 ("An edit's light"), set by Plan 0099 and pinned at its
@@ -340,3 +368,68 @@ radius 5, `dig_depth::reading::dig_depth` and Phase 7c2's two asserting readings
   at most lockstep's bake call on the same dig frames, Plan 0099 Phase 6d) was not read again
   on this tree; the dig frame's wait above is one binary against another, loaded. Owed on a
   quiet machine (the same backlog entry).
+
+## Collapse cost
+
+The proposals (Plan 0009, then Plan 0022 and ADR-0016) stand as the budgets; every reading below
+is under its proposal. Moved here from `nfr.md` on 2026-12-01.
+
+**Collapse cost (proposals, Plan 0009):** `find_unsupported` after a radius-10 carve at the
+centre of a solid 4³-chunk world (every flood runs to the cap) under 1 ms; `drop_region` of
+the 9-cell test slab under 100 µs; `remove_region` of that slab with rubble 1/4 under
+200 µs; `drop_region` of a 4096-cell cube (2 097 152 voxels) under 20 ms (a guess at the
+proposal). **Readings (dev reference, AMD Ryzen 9 5900HS, Linux, `cargo bench -p svet-world
+--bench collapse`, criterion medians, exclusive perf lock; at b0d5565 with 1-minute load
+4.57 falling to 2.18, and at 09556ed after the brick-array pool merge with load 11.75 falling
+to 4.18):** `find_unsupported` 327 to 396 µs; slab drop by 32 72 µs and by 10 (not a
+multiple of the brick edge) 49 to 50 µs; `remove_region` 119 to 127 µs; cube drop by 64
+6.8 to 6.9 ms and by 60 8.1 to 8.6 ms; cube drop by 8 5.15 ms (no proposal). In the
+fly-through, the query after a 0.5 m dig on the seed-1 level reads 492 to 619 µs over six
+digs (release build, 25b483d; no proposal). Every reading is under its proposal; the
+proposals stand as budgets.
+**Yielding drop and rubble pile (proposals, Plan 0022, ADR-0016):** `drop_region_through` of
+the 9-cell slab through a 32-voxel sliver under the slab's 100 µs; of the 4096-cell cube at
+yield 64 under the cube's 20 ms; `pile_rubble` of 32 on the 9-cell slab under the removal's
+200 µs (a pile is the removal's second half). **Readings (dev reference, AMD Ryzen 9 5900HS,
+Linux, same bench, criterion medians, exclusive perf lock, at 7e42bbf, 1-minute load 2.2 to
+6.8, three runs):** slab through the sliver 91.5 to 94.7 µs; yielding cube 7.4 to 10.6 ms;
+pile 35.4 to 37.9 µs. In the same lock hold, paired with the pre-plan build (ec99160, load 4.5
+to 9.1), the plan build reads within noise of or under it on every older arm:
+`find_unsupported` 337 to 395 µs against 393; slab by 32 78 to 82 µs against 84 to 89; by 10
+57 µs against 62 to 68; `remove_region` 154 to 160 µs against 153 to 161; cube by 64 7.4 to
+8.7 ms against 10.2 to 11.0. Every reading is under its proposal; the proposals stand as
+budgets.
+
+## Log entry sizes
+
+An entry's size is the wire format's (ADR-0014), asserted in `crates/svet-world/tests/log.rs`;
+the figures as recorded at Plans 0007, 0018 and 0022, moved here from `nfr.md` on 2026-12-01.
+
+**Logs (Plan 0007, Plan 0018):** an op log entry is 47 bytes for a sphere carve (65 for a box
+fill, 75 for a capsule replace), 34 for a stamp (whatever the prefab's size: it names the
+prefab by content id, ADR-0014), `21 + 12n` for a drop of `n` cells and `31 + 12n` for a
+removal (49 173 bytes for a 4 096-cell drop), `23 + 12n` for a drop through sub-threshold
+cells (kind 5, Plan 0022: 131 bytes for 9 cells, 49 175 for 4 096) and `27 + 12n` for a
+rubble pile (kind 6: 135 bytes for 9 cells); a boundary entry 13, an input entry 14 bytes
+plus its payload. A log file adds a header of 60 fixed bytes, a 4-byte prefab count, and
+per prefab its stamps name an 8-byte id and its content (`12 + 2n` bytes for `n` voxels plus
+8 per 64 voxels of mask: 8 716 for the 16³ vault), once per prefab however often it is
+stamped. A falling region re-sends its cells every tick it drops (129 bytes a tick for a
+9-cell slab, 131 as kind 5), and a fall that crushed anything adds one kind-6 pile entry at
+its end. All asserted in `crates/svet-world/tests/log.rs`.
+
+## Parameter range
+
+`WorldLimits` (Plan 0019) as recorded in `nfr.md` until 2026-12-01; the type's docs are the
+source for the defaults.
+
+**Parameter range (Plan 0019):** every edit, ray, box query and region op is checked
+against the world's `WorldLimits` before any arithmetic and refused with
+`EditError::OutOfRange` outside it, changing nothing. Defaults: coordinates and radii within
+`±2^30` fixed units (±4 M voxels); a capsule's `b - a` within `2^30` per axis (the bound
+that keeps its `i128` products exact); an edit's voxel bounds at most 1 024 per axis (at
+most 4 913 chunk coordinates walked); a ray's reach `|dir[k]| x max_t / 256` at most `2^22`
+fixed units per axis (at most 258 cell steps along an axis through empty chunks, 772 on a
+diagonal); a box query at most 1 024 voxels per axis and `2^30` voxels; a drop or removal
+at most 4 096 cells. A world built `with_limits` takes its own; a server and an owned client
+hold the same limits or refuse different ops.
