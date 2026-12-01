@@ -12,7 +12,7 @@
 > [0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) and
 > [0081](../plans/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md)
 > (parked by the owner on 2026-11-29; its amendment binds the plan that resumes that work);
-> Plans [0113](../plans/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md),
+> Plans [0113](../plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md),
 > [0114](../plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) and
 > [0115](../plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
 

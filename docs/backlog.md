@@ -481,8 +481,8 @@ approved 2026-12-01 (`plans/README.md`, "From 2026-12-01").
 
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
-Taken 2026-12-01 by Plan 0113 (Phase 4: decoration rules on the coarse grid; the seam's on-screen
-check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far
+Taken 2026-12-01 by Plan 0113 (closed 2026-12-01: decoration rules on the coarse grid; the seam's
+on-screen check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far
 copies) and [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
 Phase 5 (far prefabs from each item's mips or supplied; ADR-0091 rejects a density field).
 
@@ -1591,6 +1591,17 @@ the contract); the generator's inputs through the logic component (it would pull
 `svet-dst`'s build); a loom or shuttle pass over the store's write lock and the eviction race; the
 surface mover as a second walker in the net scenario; the soak batches' first weekly reading
 (estimated 15 to 25 min CPU and about 10 min lavapipe).
+
+### Plan 0113's followups (close review, 2026-12-01)
+
+From [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)
+(ADR-0097). **Before Plan 0114 Phase 4's rules:** a rule's raw `Neighbourhood::get` past
+`cells(REACH)` panics on the coarse grid only (one cell at level 4 and up), on a stream worker
+whose panic resumes on the main thread, and `order_check` runs full detail only; give
+`order_check` a coarse arm over the far field's levels, or amend 0114 Phase 4 with a done-when
+that runs its rules' `coarse_chunk` at every level. **The direct-halo reading:** the 2x
+generation projection is unread until a source has a direct `halo` (Plan 0114 owes
+`RuinsSource` one); `docs/nfr.md` section 5.
 
 ## Ideas from another voxel engine
 

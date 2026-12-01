@@ -6,6 +6,15 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-01
+
+Plan 0113 (a minor bump: a new public module and two new default methods on `WorldSource`; ADR-0097 accepted). **Overgrowth by shape.** A source wrapper runs a consumer's rules over each generated chunk: stone under open sky becomes moss, a ledge's lip a spill, a face under moss a stain, and small prefabs are anchored on the shapes they grow from. Each chunk reads only the inner source's voxels in a bounded halo, so the result is the same in any generation order, on any thread and on both platforms. The far field's coarse chunks run the same rules on cells. No consumer uses it yet; Plan 0114's ruins are the first.
+
+- **Added (`svet-world`, `decorate`):** `DecoratedSource` (one pass, `then` for a second over the first's output, `with_prefabs` for an anchored prefab table), the `Decoration` trait (`REACH` 1 to 16, `decide`, `anchors`) and its contract (a pure function that returns the voxel's own material when its reach is one material, which lets the pass skip uniform bricks), `Neighbourhood` and its integer helpers (`exposed`, `sky_above`, `lip`, `below_solid`, `hash`, `noise`, `cells` for the coarse grid's units), `Halo`, `NoPass`, `DecorateError` (`ExtentOverReach`, `HaloOverCap`; the halo is capped at 32 voxels), `chunk_hash`, and `order_check`, which decorates an extent ascending, descending and threaded and compares the chunks, for a consumer's own rules.
+- **Added (`svet-world`, `WorldSource`):** `halo(coord, margin, out)` and `coarse_halo(at, margin, rule, out)`, with defaults that generate the 27 neighbouring chunks (correct for any source, and 27 generations a chunk) and direct answers on `FnSource` and `UniformSource`. A source without a direct `halo` pays for it: on the hills a decorated chunk reads 174 ms against 12 ms undecorated (`docs/nfr.md` section 5).
+- **Note:** on the coarse grid a rule's reach is `max(1, REACH >> level)` cells, and a raw `Neighbourhood::get` past it panics; a rule reads distances through `cells` or the helpers.
+- **Read:** the gate at the plan's tip, 1638 of 1638 passed in 1158.8 s, loaded (`docs/nfr.md` section 7). The fixed vectors are blessed on Linux; the Windows arm reads them at the first CI run after the merge.
+
 ## [0.85.0] - 2026-11-30
 
 Plan 0089 (a minor bump: new public items on `svet-net` and `svet-world`, one new variant on a public enum, three signatures widened; ADR-0073 accepted with an Outcome). **Deterministic simulation testing.** A new dev-only crate, `svet-dst`, draws a scenario from one seed (edits of every shape and mode, stamps, collapses; a server with two owned clients, a shared one and a walker; faults on the channel; edits and focus moves over a streamer and a simulated disk), checks invariants after every step, and shrinks a failing scenario to a minimal text file and one JSON line that a person or an agent reruns with `--seed N` or `--scenario FILE`. No seed found a bug in the engine. No dependency was added.

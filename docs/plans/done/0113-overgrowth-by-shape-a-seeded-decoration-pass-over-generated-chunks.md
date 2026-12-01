@@ -1,6 +1,6 @@
 # 0113: Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies
 
-> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass)
+> **Status:** done (closed 2026-12-01: the pass, its helpers, anchors and coarse answer as planned, every named test asserting its claim; the generation projection unread under its own condition, a source with a direct `halo`, owed to Plan 0114)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926` and the `plan-0033` branch; this file is the result. Changed: the coarse
 > answer (new Phase 4, the backlog's "Vegetation and overgrowth in the far field", taken), the
@@ -9,21 +9,21 @@
 > this plan needs from Plan 0033 (nothing until Phase 4). The ADR for the pass's shape is
 > written at the owner's go, with the next free number then.
 > **Created:** 2026-11-28
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
-> **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look
+> **Related ADRs:** [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (rule 1: a generation pass has no profile),
-> [ADR-0066](../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
+> [ADR-0066](../../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
 > (the stamp's masked write, which anchored prefabs reuse),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the far field asks the source for coarse chunks: the coarse answer of Phase 4),
-> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (free-standing content is the scatter's, not an anchor's: the line drawn below). An ADR for
 > this pass's shape (the pull rule, the bounded halo; the three rejected alternatives in
 > Decision) is owed at the owner's go.
 > **Source:** the owner, 2026-11-28 (the target look: moss on tops and ledges, foliage spilling
 > over edges, damp staining down stone); the backlog's "The target look" entry, which named
 > this "a placement rule over the world's geometry, offered as a general generation pass whose
-> rules the game supplies"; [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md),
+> rules the game supplies"; [the terrain and vegetation reading](../../references/procedural-terrain-and-vegetation.md),
 > gap 1 (the far field must see overgrowth; the owner said yes 2026-11-28).
 > **Starts after:** nothing. Phases 1 to 3 build on main's `WorldSource::chunk` and need no
 > other plan; they run on the world lane beside the look track. **Phase 4 needs
@@ -300,7 +300,7 @@ the same counts per clip chunk.
 - No growth over time, no spreading simulation (the backlog's "Noita-style dynamics").
 - No profile: the world is the same under every profile.
 - No free-standing content through anchors: trees, clumps on open ground, logs and flower
-  patches are [Plan 0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s
+  patches are [Plan 0116](../0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s
   scatter.
 - No coarse answer for anchored prefabs (under a cell at level 3; Plan 0116's far copies are
   the path if a window misses them).
@@ -315,11 +315,11 @@ the same counts per clip chunk.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 41796a33 |
-| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | c96006dc |
-| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 80dc0301 |
-| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](logs/0113.md) | f66f917f, fix f3bd8fe3 |
-| 5: cross-platform vectors and the readings | dev | done on Linux; the Windows arm is read at the merge's CI (Notes); readings in [the log](logs/0113.md) | committed with this row |
+| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | 41796a33 |
+| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | c96006dc |
+| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | 80dc0301 |
+| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](../logs/0113.md) | f66f917f, fix f3bd8fe3 |
+| 5: cross-platform vectors and the readings | dev | done on Linux; the Windows arm is read at the merge's CI (Notes); readings in [the log](../logs/0113.md) | committed with this row |
 
 ### Notes
 
@@ -377,4 +377,30 @@ the same counts per clip chunk.
 
 ### Close triggers
 
+- **Generation (`docs/nfr.md` section 5):** read on the hills through the trait's default halo
+  (27 chunk generations), 11.78 against 174.43 ms a chunk, 1.24 against 30.18 ms a level-1
+  clip chunk, residency to idle 85.5 against 2240.4 s (f3bd8fe3 plus Phase 5's tree, Ryzen 9
+  5900HS, loaded). The plan's 2x at `H = 8` assumed a direct `halo` (Risks); no source has one
+  yet, so the projection is unread under its condition, not met or missed. Phase 2's canyon
+  reading puts the rule's own work at about 2.5 ms a chunk over the default halo's 20.3.
+- **RAM and mirror (section 3):** read on the hills at the default residency: CPU bytes
+  +13.2 %, mirror bytes +13.5 % (290.5 to 329.7 MiB); `docs/nfr/03-memory.md`.
+- **Determinism:** the fixed vector is blessed on Linux; the Windows arm reads it at the merge's
+  CI run.
+
 ## Followups
+
+- **The coarse grid's reach is a trap for a rule written at full detail** (close review): a
+  raw `Neighbourhood::get` offset past `cells(REACH)` panics on the coarse grid only (at level
+  4 every reach is one cell), on a stream worker, and `Done::Panicked` resumes it on the main
+  thread; `order_check` runs full detail only, so a consumer's tests do not hit it. Owed before
+  Plan 0114 Phase 4's rules: either `order_check` gains a coarse arm over the far field's levels,
+  or 0114 Phase 4 gains a done-when that runs its rules' `coarse_chunk` at every level (an
+  architect amendment to 0114).
+- **The direct-halo reading** (close review): Plan 0114 owes `RuinsSource` a direct `halo`
+  (its Phase 1 note) and `coarse_halo` (its Phase 4); its Phase 4 readings are this plan's
+  generation projection read under its condition.
+- **Mip exposure at a chunk face:** `docs/backlog.md` (Phase 4's amendment).
+- **Process (close review):** Phase 5's decorated residency ran 37 min under the perf lock,
+  past the owner's 20-minute line, without a projection from its first arm (the inner arm's
+  85.5 s at the 15x per-chunk ratio projected about 21 min).

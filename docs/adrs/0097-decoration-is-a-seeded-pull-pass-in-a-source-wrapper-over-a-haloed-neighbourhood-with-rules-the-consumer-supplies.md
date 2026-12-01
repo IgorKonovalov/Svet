@@ -1,8 +1,8 @@
 # ADR-0097: Decoration is a seeded pull pass in a source wrapper over a halo'd neighbourhood, with rules the consumer supplies
 
-> **Status:** proposed
+> **Status:** accepted (Plan 0113 closed 2026-12-01)
 > **Date:** 2026-12-01
-> **Related plan(s):** [Plan 0113](../plans/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)
+> **Related plan(s):** [Plan 0113](../plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)
 > (Phases 1 and 2 built the wrapper, the helpers, the second pass and the skip before this
 > record was written; the plan owed it at the owner's go)
 
