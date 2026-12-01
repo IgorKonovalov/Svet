@@ -1,17 +1,20 @@
 {
   "shots": {
     "dig": {
-      "kind": "still",
+      "kind": "loop",
       "file": "dig.webp",
-      "width": 1600,
-      "quality": 82,
+      "width": 800,
+      "quality": 70,
       "source": "flythrough",
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--source", "cave", "--dig-at", "40", "--render", "1280x720", "--frames", "97", "--eye", "32,32,32,180,-10", "--lamp", "on"],
-      "still_at": 96,
-      "tolerance": 0.003,
-      "cap_bytes": 300000,
-      "shows": "A dug cave lit by the headlamp, its light settled (World and edits)",
+      "still_at": "36..96",
+      "fps": 20,
+      "tolerance": null,
+      "cap_bytes": 700000,
+      "fallback": "gif",
+      "shows": "A sphere dug into the cave by the headlamp's light, the light settling on the new walls (World and edits)",
+      "unjudged": "the loop back after Plan 0105 (2026-12-01, chore-backlog-1201); its noise set is not read yet (with the next re-shoot)",
       "candidates": [
         [],
         ["--eye", "32,32,32,90,0"],
@@ -19,7 +22,7 @@
         ["--eye", "32,32,32,180,-10", "--lamp", "off"],
         ["--eye", "32,32,32,180,-10", "--lamp", "off", "--exposure-comp", "1"]
       ],
-      "note": "the flags are candidate 3 with the lamp on, the owner's pick of 2026-11-27 ((a): the same pose, where the dig reads); candidate 4 (the lamp off) was the page's image from v0.79.1 until 2026-11-27; a still of the loop's last frame by G3's flash read on these flags (the mean over the changed pixels is over the last frame's by up to 1.236 (frame 50) at 54 of frames 40..95, the two renders apart by at most 0.003); the loop for the re-shoot was kind loop, still_at 36..96, fps 20, width 800, quality 70, cap_bytes 700000, fallback gif; --pre-roll-stepped left off (a render with it ran past the script's 300 s timeout); tolerance: cell share at C 8, L 4; thirteen renders of this entry (the shoot's, eleven more in one hold and the check's, G13; eleven PNGs identical, one other), 78 pairs, largest pair 0.001062, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.573407 (the yaw turned 2 degrees); 2026-11-27, the release binaries of b16a944e, RTX 3080 Laptop, loaded"
+      "note": "the loop back on 2026-12-01 (chore-backlog-1201; Plan 0105's held estimate in main since v0.80.0): kind loop, still_at 36..96, fps 20, width 800, quality 70, cap_bytes 700000, fallback gif, as the loop for the re-shoot below names; the release binaries of edc2326e, RTX 3080 Laptop, loaded. Before it: the flags are candidate 3 with the lamp on, the owner's pick of 2026-11-27 ((a): the same pose, where the dig reads); candidate 4 (the lamp off) was the page's image from v0.79.1 until 2026-11-27; a still of the loop's last frame by G3's flash read on these flags (the mean over the changed pixels is over the last frame's by up to 1.236 (frame 50) at 54 of frames 40..95, the two renders apart by at most 0.003); the loop for the re-shoot was kind loop, still_at 36..96, fps 20, width 800, quality 70, cap_bytes 700000, fallback gif; --pre-roll-stepped left off (a render with it ran past the script's 300 s timeout); tolerance: cell share at C 8, L 4; thirteen renders of this entry (the shoot's, eleven more in one hold and the check's, G13; eleven PNGs identical, one other), 78 pairs, largest pair 0.001062, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.573407 (the yaw turned 2 degrees); 2026-11-27, the release binaries of b16a944e, RTX 3080 Laptop, loaded"
     },
     "hall": {
       "kind": "still",
@@ -116,12 +119,12 @@
       "quality": 70,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "showcase", "--entities", "1", "--entities-walk", "on", "--shot", "crystals", "--render", "1280x720", "--frames", "121", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "680,300,215,0,-65"],
-      "still_at": "60..120",
+      "flags": ["--headless", "--settled-start", "--source", "showcase", "--entities", "1", "--entities-walk", "on", "--shot", "crystals", "--render", "1280x720", "--frames", "181", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "680,300,215,0,-65"],
+      "still_at": "0..180/3",
       "tolerance": null,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "shows": "One spider standing and turning on its legs among the lit crystals of the showcase (Entities)",
+      "shows": "One spider walking from the middle of the frame to the lit crystals of the showcase and onto one, three seconds at its own pace (Entities)",
       "candidates": [
         ["--shot", "hall"],
         ["--shot", "chasm"],
@@ -130,8 +133,8 @@
         ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "190,384,218,0,-65"],
         ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--shot", "crystals", "--eye", "680,300,215,0,-65"]
       ],
-      "unjudged": "twice the largest pair, 0.014828 (largest pair 0.007414 of 28, eight renders), is over the ceiling 0.011994, a third of the smallest wrong share 0.035982 (the loop started one frame late); G13, 2026-11-27",
-      "note": "the flags are candidate 6, a default picked by the bar (Plan 0093 Phase 5d) for the owner to correct; no tolerance: cell share at C 8, L 4 over the 61 frames; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.007414, twice it 0.014828 (G13) over the ceiling 0.011994; smallest wrong share 0.035982 (the loop started one frame late), the yaw turned 2 degrees 0.526575; unjudged (G2); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "unjudged": "re-shot 2026-12-01 after the surface mover's slide (the spider walks again); its noise set is not read yet (with the next re-shoot; a tolerance for a loop that moves this much is an architect's ruling)",
+      "note": "the flags are candidate 6 with --frames 181 and still_at 0..180/3 (2026-12-01, chore-backlog-1201: the spider walks from the middle of the frame to the pink and cyan crystals and climbs one; the release binaries of edc2326e, RTX 3080 Laptop, loaded); before it, candidate 6 was a default picked by the bar (Plan 0093 Phase 5d) for the owner to correct; no tolerance: cell share at C 8, L 4 over the 61 frames; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.007414, twice it 0.014828 (G13) over the ceiling 0.011994; smallest wrong share 0.035982 (the loop started one frame late), the yaw turned 2 degrees 0.526575; unjudged (G2); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
     },
     "spider-walk": {
       "kind": "loop",

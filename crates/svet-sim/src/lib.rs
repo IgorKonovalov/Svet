@@ -36,8 +36,8 @@ pub use controller::{
     CharacterController, CharacterState, ControllerParams, MAX_CONTACTS, MoveInput, MoveResult,
 };
 pub use surface::{
-    Ahead, SurfaceEvent, SurfaceInput, SurfaceMover, SurfaceParams, SurfaceResult, SurfaceState,
-    probe_ahead,
+    Ahead, MAX_MOVE_SWEEPS, SLIDE_LIFT, SurfaceEvent, SurfaceInput, SurfaceMover, SurfaceParams,
+    SurfaceResult, SurfaceState, probe_ahead,
 };
 pub use sweep::{
     MAX_SWEEP_ITERATIONS, Sweep, distance2, distance2_with_stats, overlaps, sphere_overlaps, sweep,

@@ -52,9 +52,7 @@ impl Run {
         frame.set_apply_cap(self.args.bake.apply_mib << 20);
         println!("{}", crate::hud::bake_apply_row(self.args.bake.apply_mib));
         frame.set_bake_slots(self.args.bake.slots);
-        let threads = svet_render::ThreadPlan::here(self.args.workers);
-        frame.set_bake_listers(threads.listers);
-        println!("{threads}");
+        println!("{}", frame.threads());
         if frame.bake_queue().is_some() {
             let (order, withdraw) = (self.args.queue_order(), self.args.bake.queue_withdraw);
             let (census, rule, audit) = (
@@ -213,7 +211,6 @@ impl Run {
                 self.end_pre_roll(frame, &p, &s);
                 l.progress.enter(COARSE);
                 l.progress.next();
-                diag(format_args!("pre-roll done"));
                 if self.args.still.settled {
                     Stage::Settle(Box::default())
                 } else {
@@ -232,7 +229,7 @@ impl Run {
         } else {
             None
         });
-        diag(format_args!(
+        mark(format_args!(
             "sync budget after the pre-roll: {}",
             mirror
                 .sync_budget_time()

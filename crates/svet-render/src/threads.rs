@@ -1,7 +1,9 @@
-//! The process's busy threads in one place: the stream workers, the bake's listing pool, the
-//! render thread and the bake thread. One function hands out the workers' default and the
-//! listers' count for the workers chosen, so the two fill the logical CPUs exactly at the
-//! default and the sum says by how much a chosen count runs over.
+//! The process's threads in one place: the stream workers, the bake's listing pool, the
+//! render thread and the bake thread, and the start-up's pipeline builders. One function hands
+//! out the workers' default and the listers' count for the workers chosen, so the two fill the
+//! logical CPUs exactly at the default and the sum says by how much a chosen count runs over.
+//! A consumer builds its thread plan once from its worker count and hands it to the frame
+//! ([`crate::Frame::with_threads`]), which lists on its listers.
 
 use std::fmt;
 
@@ -17,6 +19,13 @@ pub struct ThreadPlan {
     /// The bake's listing threads: what the workers and the render and bake threads leave, at
     /// least 1.
     pub listers: usize,
+    /// The threads the start-up pipelines are created on ([`crate::Frame::with_threads`]): 2,
+    /// the listing pool's on eight logical CPUs (the listers are idle while the start-up
+    /// builds, so the sum holds), or 4 on 16 and more. The drivers compile in parallel: on the
+    /// RTX 3080 Laptop and the RENOIR (16 logical CPUs) 4 threads cut the cold pipeline span by
+    /// 43 % and 38 % against 1, and read faster than 2 on both. Not counted in
+    /// [`ThreadPlan::total`]: they end before the pools start work.
+    pub pipelines: usize,
 }
 
 /// The render thread and the bake thread, counted beside the pools.
@@ -27,10 +36,12 @@ impl ThreadPlan {
     pub fn for_logical(logical: usize, workers: Option<usize>) -> Self {
         let workers = workers.unwrap_or((logical / 2).max(1));
         let listers = logical.saturating_sub(workers).saturating_sub(FIXED).max(1);
+        let pipelines = if logical >= 16 { 4 } else { 2 };
         Self {
             logical,
             workers,
             listers,
+            pipelines,
         }
     }
 
@@ -97,6 +108,22 @@ mod tests {
             assert_eq!(p.workers, (logical / 2).max(1), "workers on {logical}");
             let old_listers = logical.saturating_sub(logical / 2).saturating_sub(2).max(1);
             assert_eq!(p.listers, old_listers, "listers on {logical}");
+        }
+    }
+
+    /// The start-up's pipeline threads are 2 below 16 logical CPUs and 4 from 16 on, whatever
+    /// the workers chosen, and stay out of the busy threads' sum.
+    #[test]
+    fn the_pipeline_threads_follow_the_logical_cpus_alone() {
+        for (logical, pipelines) in [(1, 2), (4, 2), (8, 2), (15, 2), (16, 4), (32, 4)] {
+            for workers in [None, Some(1), Some(12)] {
+                let p = ThreadPlan::for_logical(logical, workers);
+                assert_eq!(
+                    p.pipelines, pipelines,
+                    "{logical} CPUs, {workers:?} workers"
+                );
+                assert_eq!(p.total(), p.workers + p.listers + 2);
+            }
         }
     }
 }

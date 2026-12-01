@@ -5,6 +5,8 @@
 > New readings go here. A reading that replaces a proposal also updates the budget line
 > in `nfr.md`. A bare `§N` in this text is a section of `nfr.md`.
 
+## World in VRAM: 3 GB, the mirror's bytes by look (Plans 0039 and 0054)
+
 **The contour-sharp default leaves the mirror's bytes unchanged (Plan 0039's fix pass, the
 merged binary of 4d68e91 against main's binary of dedd83c, both adapters):** the level reads
 157 872 640 B live and 259 203 264 B allocated under both, and the streamed flight's full
@@ -33,6 +35,8 @@ allocated in every frame; after the fix 130 267 216 B, main's plus the 32 B plac
 and the 16 B dispatch words. The full list is allocated by the first frame that runs the split
 walk (`--look field` with a crisp row); `only_a_split_frame_allocates_the_split_list` in
 `apps/flythrough/tests/gpu_look.rs` pins both.
+
+## Everything else in VRAM: 1.5 GB, the frame's targets (Plans 0024 to 0041)
 
 **The frame's targets (Plan 0024 Phase 11, `Frame::frame_bytes` printed by `flythrough
 --autopilot --headless --seed 1 --render 1920x1080`):** 308 736 000 B with full-resolution
@@ -72,6 +76,8 @@ writes into, the lock status twice, the luma history twice and the new locks) an
 for the luminance pyramid's two stored mips, the exposure texels and the 1 x 1 debug weight.
 `frame_bytes_under_fsr2_swap_the_histories_for_fsr2s_inventory` asserts the sum. FSR 2 at
 scale 1 reads 494 763 692 B; Plan 0024's frame with the probe volume 254 216 224 B.
+
+## World in VRAM and RAM: the first census and the streamed residency (Plans 0001 to 0015)
 
 **Readings (dev reference, 2026-10-16, Plan 0001 Phase 4 commit, `flythrough` cave seed 1,
 `cargo run --release -p flythrough --example world_budget`):**
@@ -128,6 +134,8 @@ allocated: about 217 MB more live and 283 MB more allocated, under the 3 GB line
 residency latency wanted-to-mirrored reads p95 493 ms, max 1804 ms over 72 849 chunks
 (p95 472 ms, max 2362 ms at e564f44), against the 500 ms proposal.
 
+## World in VRAM and RAM under motion: the 3 GB and 4 GB lines (Plan 0002)
+
 **Under motion (dev reference, Plan 0002 fix pass, 076b1c4, headless `flythrough --autopilot`,
 unbounded cave seed 1, r_full 16, r_lod 24, h 1, 15 workers, RTX 3080 Laptop GPU, NVIDIA
 610.57.04, Ryzen 9 5900HS, two runs):**
@@ -150,6 +158,8 @@ unbounded cave seed 1, r_full 16, r_lod 24, h 1, 15 workers, RTX 3080 Laptop GPU
   mapped chunks in host RAM: 1 to 2 chunks of 4 MiB in flight (§2's quiet runs), at most
   `BELT_KEEP_CHUNKS` (3, 12 MiB) between syncs, a transient burst of about 56 chunks during
   the bounded level's unbudgeted first sync, released once its copies complete.
+
+## Attribute pages and size-classed slots (Plans 0005 to 0028)
 
 **Attribute pages (dev reference, Plan 0005, RTX 3080 Laptop GPU).** The contour attribute
 (`u16` per voxel) lives in attribute pages of the pool: 1040 B more live per `Full` brick of a
@@ -218,6 +228,8 @@ full residency (the fly-through's `bins:` line): 11 908 spare units of 11 705 06
 in the default look over six bins (2, 3, 4, 6, 8 and 12 units), 3817 of 5 943 321 (0.06 %) in
 plain over two; the same figures on the slow adapter's runs.
 
+## The reserved budget and the pressure rule (Plans 0013 and 0017)
+
 **The reserved budget (dev reference, Plan 0017 Phase 4, ef37395, headless `flythrough
 --autopilot --headless`, unbounded cave seed 1, h 1, 15 workers, RTX 3080 Laptop GPU, Ryzen 9
 5900HS, exclusive perf lock, 1-minute load 10.6 to 23.2 from other builds on the box, two runs
@@ -281,6 +293,8 @@ match, `r_full` never under 14. Run 3 (b474737, partial sync with its per-chunk 
 (slots 0.9197, records 0.6488), peak live / budget 0.8836, hash match. At 3072 MiB the same
 flight makes no change (peak pressure 0.6363 and 0.6473, 0.6200).
 
+## World in RAM: 4 GB, the brick pool and the packed brick (Plans 0014 and 0021)
+
 **Brick-array pool (Plan 0014, retired by Plan 0021).** The pool added at most 8 MiB per world (8192 arrays x 1 KiB); the fly-through held a 4096-array reserve (2326 KiB pooled after the `B` bench, 5850218, dev reference). Plan 0021 retired it: a `Full` brick's box is 72 to 352 B and is allocated on the edit path (11.2 ns per expansion; below).
 
 **The packed brick (dev reference, Plan 0021 Phase 8, ADR-0012, Ryzen 9 5900HS, RTX 3080
@@ -299,6 +313,8 @@ or 3 to 4 (817); the streamed defaults' 1 640 292 `Full` bricks and 1 158 516 `F
 mip-bricks hold 1 or 2. Mirror bytes are unchanged by construction: the level reads
 232 436 992 B live.
 
+## The showcase cavern (Plan 0038)
+
 **The showcase cavern beside the level (Plan 0038 close, 2026-10-28, b9f4b08, `world_budget
 --source showcase --census` and `--chunks 20,20,8 --census`, seed 1, release, the dev
 reference; arithmetic from the generated worlds, no timing):** the showcase's 1176 chunks hold
@@ -311,6 +327,7 @@ of mirror in 134 604 480 B allocated. Light samples 29 806 of the 1 048 576 rese
 no new VRAM. Phase 5's census at 654d3c6, before Phase 6a moved the ore, read 71 282 `Full`
 bricks and 99 326 samples.
 
+## Everything else in VRAM: the overlay, exposure, the emissive history and the probe volume (Plans 0010 to 0052)
 
 **Stats HUD (arithmetic, Plan 0010; ADR-0009).** The overlay holds about 130 KiB of VRAM
 under "everything else": a 128 KiB cell buffer at the 256 x 128 cap layout (`u32` per cell),
@@ -347,6 +364,8 @@ frame targets 184 956 992 B, the 0047 figure above, of which the probe volume is
 With `--indirect off` it would hold 130 267 168 B (arithmetic, not read). The saving is every
 engine `Frame` at `Lighting::default()`, the render tests' host RAM among them.
 
+## Prefabs and the castle (Plans 0008, 0042 and 0083)
+
 **Prefabs (arithmetic, Plan 0008; no reading needed).** A `Prefab` holds 2 B of material plus
 one mask bit per voxel: a 16³ prefab is 8 KiB + 512 B, a 64³ one 512 KiB + 32 KiB. A parsed
 `.vox` model is capped at 256³ per axis (`MAX_MODEL_EDGE`), so the largest `to_prefab`
@@ -376,6 +395,8 @@ running):** the 21 kept tiles hold 44 966 592 B in bricks against the 343 566 46
 
 **`castle_gate_golden`'s build bar (2026-11-05, tree on 42e39ce, lavapipe, Ryzen 9 5900HS, exclusive perf lock, 1-minute load 4.53 to 5.59, so loaded).** `VmHWM` read right after `gate_world`, before a device opens, under a bar of 300 MiB: 164 642 816 B cold, 164 888 576 B warm, 173 621 248 B with `MESA_SHADER_CACHE_DISABLE=true`; 469 794 816 B with every tile built, which fails it. The whole process's peak, printed with no bar: 1 175 887 872 B cold, 1 002 000 384 B warm, 1 171 296 256 B with the cache disabled. This bar replaces the 1 GB figure in Plan 0042's Phase 3 done-when, whose whole-process peak is the frame's and cannot see the tiles it builds. The real RAM budget stays the autopilot's `VmHWM` in section 3.
 
+## Everything else in VRAM: the frame's targets since FSR 2 became the default (Plans 0055 to 0062)
+
 **`frame_bytes` under the fly-through's FSR 2 default (Plan 0055 Phase 2, tree on 4ec2b34).**
 The fly-through's `frame targets` line at scale 1.5: 1080p FSR 2 309 377 468 B against ours
 184 957 040 B; 2530 x 1378 FSR 2 483 147 556 B against ours 273 897 312 B. `Frame` alone at 1080p
@@ -390,11 +411,15 @@ output (`frame_bytes_under_fsr2_swap_the_histories_for_fsr2s_inventory`, lavapip
 
 **`frame_bytes` with the entity mirror (Plan 0062 Phase 5, c872cb1, `entity_bytes_are_in_the_inventory`, lavapipe, 192 x 108).** `Frame::frame_bytes` adds `EntityMirror::bytes()`: the tree (4096 B), the instances (65 536 B) and the default 8 MiB pool, 8 458 240 B in all, asserted against the layout constants. The frame reads 10 415 696 B with the default mirror and 2 027 088 B with no pool. The fly-through's report at 1920 x 1080 reads 531 067 340 B of frame targets, 8 458 240 B over the start commit's 522 609 100 B. Under 1 % of the 1.5 GB line.
 
+## The outdoor worlds' mirror and the entity pool (Plans 0032 and 0078)
+
 **The outdoor hills under the sky (Plan 0032 Phase 7, a68f2659 plus Phase 7's tree, release, headless, `flythrough --source outdoor --headless --seed 1 --render 1920x1080 --frames 300`, the frame line at the last frame).** `frame targets` 531 538 620 B with a sky and 531 067 340 B with `--sky off` (the sky's LUTs, 471 280 B), the same on the RTX 3080 Laptop GPU and on RADV RENOIR. The mirror's live bytes at the last frame: outside 12:00 285 238 700 B (RTX, the median run) and 304 608 364 B (RADV, whose slower frames reached full residency), inside 12:00 269 203 308 B and 306 412 780 B; at full residency (`full residency after` line, RTX) 304 608 364 B live of 3 221 014 080 B allocated, pressure 0.620, 17 077 full and 40 700 LOD-only chunks. The level and the cave with no sky at 356b32a1: 531 067 340 B targets, mirror 62 846 848 B and 472 331 756 B (RTX).
 
 **The forest (Plan 0032 Phase 8, a66a9463 plus Phase 8's tree, the runs of `docs/nfr/02-frame-budget.md`'s forest table, the frame line at the last frame).** The mirror's live bytes at the forest spawn: `--trees none` 268 186 796 B (RTX) and 298 150 124 B (RADV); fill 128 320 444 012 B and 341 251 244 B; fill 64 314 235 820 B and 340 823 788 B (every run unsettled at frame 270; RADV's slower frames streamed further). The tree library is 64 shared prefabs (16 variants, 4 turns), unmeasured.
 
 **The entity pool's bound and its waste (Plan 0078, `reload_n_times_keeps_the_pool_bounded`, `reading::the_waste_of_a_seeded_sequence` in `crates/svet-render/tests/entity_pool.rs`, deterministic, CPU).** The pool frees a model's volumes by handle into a coalescing free list, so its bytes in use equal the live models' distinct volume bytes after every free; the buffer stays 8 458 240 B at the defaults. Waste, over a seeded 10 000-call sequence of uploads and frees (one in three a free) over the default 8 MiB pool, sizes a one-voxel part, the walker's three parts, a 16-voxel and a 64-voxel cube, a quarter of them the largest: 6661 uploads; at the live peak (8 370 328 B of 8 388 608 B) the free bytes outside the largest hole are 0.16 % of the live bytes; the worst with the pool at least half live is 14.48 %. 875 refusals had the free bytes to hold the model in no one hole (a `clear` and re-upload answers them; the fly-through's `entity pool reset`), 648 found the pool full. Machine-independent; read at e8fcda3d.
+
+## The column map and the baked store's record (Plans 0086 to 0100)
 
 **The column map (Plan 0086 Phase 9, ADR-0070's amendment, arithmetic).** An `r32sint` texture of one texel per 2 x 2-voxel column over the mirror window's footprint, `(W 32)^2 x 4` B (`GpuWorld::column_map_bytes`): 10 653 696 B at the fly-through's streamed window of side 51 (r_lod 24, hysteresis 1), about 0.7 % of section 3's 1.5 GB line for everything else in VRAM. The CPU keeps a sheet of 1024 B per mirrored chunk that holds an opaque voxel. Not read on a device.
 
@@ -411,6 +436,8 @@ frame (the frame line's `store`): the forest at 15:00 12.7 MB over 1585 to 1596 
 adapters); the hills at noon 11.0 to 12.0 MB over 1581 to 1773 blocks. Plan 0086's close read
 11.9 MB in the forest over 1720 blocks and 10.6 MB on the hills over 1773 at 9 words. The frame
 targets are unchanged.
+
+## CPU memory beside the resident chunks: the shells map and the slot images (Plans 0096 and 0107)
 
 **The stream workers' shells map (Plan 0096, ADR-0080 rule 1; the `bake queue:` and `bake
 queue census:` lines of the lane's runs under `live/p9r/`, release at `91003891`'s tree,

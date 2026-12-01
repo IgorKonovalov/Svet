@@ -6,10 +6,14 @@
 //!
 //! 1. `f` is turned about `n` by the input's heading step, projected onto the tangent plane
 //!    and renormalised.
-//! 2. When attached, a sweep along `f` by the speed. A contact that stops it is a **concave**
-//!    edge: its normal becomes `n`, `f` is carried across by the shortest arc from the old
-//!    normal to the new one, and what is left of the speed is swept once more along the new
-//!    forward.
+//! 2. When attached, a sweep along `f` by the speed. A contact that stops it short with a
+//!    normal other than `n` is a **concave** edge: its normal becomes `n`, and `f` is carried
+//!    across by the shortest arc from the old normal to the new one. What is left of the speed
+//!    is swept again along the forward, up to [`MAX_MOVE_SWEEPS`] sweeps a tick, from the
+//!    body lifted [`SLIDE_LIFT`] off the contact (where that overlaps nothing) and with the
+//!    part of it into each contact met this tick taken off (the slide): a body grazing a
+//!    voxel's edge or corner, or in a crease between two surfaces, moves along them rather
+//!    than stopping against them.
 //! 3. When attached, a sweep along `-n` by the attach reach. A contact snaps the centre to it
 //!    and its normal becomes `n` (a **convex** edge when that differs from the tick's starting
 //!    normal and step 2 met nothing); no contact detaches the body and leaves the centre where
@@ -26,10 +30,18 @@
 
 use svet_world::{FIXED_ONE, Fixed3, VoxelCoord, World};
 
-use crate::arc::{DIR_ONE, cross, length, normalise, project, rdiv, rotate, shortest_arc};
+use crate::arc::{DIR_ONE, cross, dot, length, normalise, project, rdiv, rotate, shortest_arc};
 use crate::body::{Contact, Sphere};
 use crate::controller::{MAX_CONTACTS, depenetration_offsets};
 use crate::sweep::{Sweep, sphere_overlaps, sweep_sphere};
+
+/// The most sweeps a tick's move along the forward takes (step 2): the first, and one after
+/// each contact that stops it short.
+pub const MAX_MOVE_SWEEPS: usize = 3;
+
+/// How far a sweep stopped short lifts the body off the contact before the next, in fixed
+/// units (1/32 voxel): more than an advance's rounding off its line.
+pub const SLIDE_LIFT: i64 = 8;
 
 /// The sphere's size and motion limits, in fixed units (1/256 voxel) and fixed units per tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -174,6 +186,19 @@ fn turn(f: [i64; 3], n: [i64; 3], h: [i32; 2]) -> [i64; 3] {
     })
 }
 
+/// The move `d` after contacts with `planes` (the contacts' normals, not normalised): each
+/// part of it into a plane taken off, `d` projected onto the plane while it closes on it.
+fn slide(mut d: [i64; 3], planes: &[[i64; 3]]) -> [i64; 3] {
+    for _ in 0..2 {
+        for &m in planes {
+            if dot(d, m) < 0 {
+                d = project(d, m);
+            }
+        }
+    }
+    d
+}
+
 /// `d` scaled to length `len` (`d` of length [`DIR_ONE`]), each component toward zero.
 fn along(d: [i64; 3], len: i64) -> Fixed3 {
     Fixed3(d.map(|c| (i128::from(c) * i128::from(len) / i128::from(DIR_ONE)) as i64))
@@ -271,25 +296,31 @@ impl SurfaceMover {
             state.normal,
         );
         if state.attached {
-            let speed = input.speed.clamp(0, p.speed_max);
-            let s = self.sweep(world, c, along(state.forward, speed));
-            r.touch(&s);
-            c = add(c, s.moved);
-            if let Some(hit) = s.contact {
-                let rest = (speed - length(s.moved.0)).max(0);
-                let delta = if Self::take_normal(state, hit.normal) {
-                    r.event(SurfaceEvent::Concave);
-                    along(state.forward, rest)
-                } else {
-                    // The surface the body stands on: the rounded normal leaves the forward a
-                    // fraction of a unit into it. Glide off it by `rest / 64 + 1` along the
-                    // normal; the attach step takes the body back.
-                    let lift = along(state.normal, rest / 64 + 1);
-                    Fixed3(add(along(state.forward, rest).0, lift))
-                };
-                let s = self.sweep(world, c, delta);
+            let mut rest = input.speed.clamp(0, p.speed_max);
+            // The contact normals that stopped this tick's sweeps so far.
+            let mut planes = [[0i64; 3]; MAX_MOVE_SWEEPS];
+            for hits in 0..MAX_MOVE_SWEEPS {
+                // The contacts of the sweeps before this one.
+                let delta = slide(along(state.forward, rest).0, &planes[..hits]);
+                let s = self.sweep(world, c, Fixed3(delta));
                 r.touch(&s);
                 c = add(c, s.moved);
+                rest = (rest - length(s.moved.0)).max(0);
+                let Some(hit) = s.contact else { break };
+                planes[hits] = hit.normal;
+                if Self::take_normal(state, hit.normal) {
+                    r.event(SurfaceEvent::Concave);
+                }
+                if rest == 0 {
+                    break;
+                }
+                // Off the contact by [`SLIDE_LIFT`] where that overlaps nothing, so the next
+                // sweep's first advance, rounded off the line of its delta, cannot reach into
+                // a box the body grazes.
+                let lifted = add(c, along(normalise(hit.normal), SLIDE_LIFT));
+                if !sphere_overlaps(world, &self.sphere(lifted)) {
+                    c = lifted;
+                }
             }
             let reach = along(state.normal.map(|v| -v), p.attach_reach);
             let s = self.sweep(world, c, reach);
