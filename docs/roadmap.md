@@ -1009,8 +1009,8 @@ against the baked store: no probe or store term takes sun or sky light.
   desaturated night tint driven by scene luminance. After Plan 0036.
 - **The castle outdoors** (not drafted): Plan 0042's generated castle on open terrain under
   the sky, the owner's pick after its flight. After Plan 0032's outdoor source.
-- **Flowing liquids** (not drafted): a deterministic cellular flow in `svet-world` whose steps
-  are ops through the log, a later plan with its own ADR.
+- **Flowing liquids** (ADR-0094, drafted 2026-12-01): a `Liquid` row of the cellular step, one
+  logged op a tick in `svet-world`; its plan follows M10.
 - **Headless proof:** each plan's goldens on lavapipe (noon, sunset, night, cave mouth, far
   field, lake, under water, lava, overcast, cloud shadow, rain at a cave mouth, snow cover,
   lightning) and analytic bars (zenith transmittance, sun-lit floor irradiance, Fresnel and
