@@ -167,6 +167,13 @@ against the threading rules).
   extent at seed 1, the set of mossed tops equals the set of tops whose field sample is above
   the threshold (an oracle over the same field, exact, not a nominal share); readings of
   generation time and mirror bytes with the pass on and off (Plan 0113 Phase 5's).
+  *Amended 2026-12-01 (orchestrator, from Plan 0113's close review):* two more bars.
+  (a) `the_rules_answer_every_far_level` (CPU): the decorated source's `coarse_chunk` runs at
+  every level the far field uses, over the same extent, without a panic; a rule reads offsets
+  only within `Neighbourhood::cells(REACH)`, since the reach shrinks to one cell at level 4
+  and up and a raw read past it panics on a stream worker. (b) `RuinsSource` implements
+  `halo` and `coarse_halo` directly (the default generates 27 chunks a chunk); the pass-on
+  generation time per chunk is at most 2.5x pass-off, read on the canyon.
 
 ### Phase 5: The vegetation (after Plan 0115 Phase 2 and Plan 0116 Phase 1)
 - **Owner skill:** dev
