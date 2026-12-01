@@ -394,6 +394,14 @@ next to detachment, fracture and settle.
    picked up with this plan.
 7. **The crate's name:** `svet-body` (recommended) or `svet-physics`.
 
+### Answers (owner, 2026-12-01)
+
+Questions 1 to 6 take the recommended option. Question 7 is open: the owner leans to a physics
+crate with the materials kept apart, after Source's split (a rigid-body and constraint module
+that reads a shared surface-property table it does not own). The name follows the scope the
+owner picks: rigid bodies only (`svet-body`), or rigid bodies and later constraints, joints and
+ragdolls (`svet-physics`). The material rows stay in `svet-world`'s table either way.
+
 ## Outcome
 
 _(Added at acceptance if the plan falsifies something above.)_
