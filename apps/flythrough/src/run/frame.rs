@@ -237,6 +237,9 @@ impl Run {
         self.switch |= self.args.switch_at.contains(&self.frame);
         if self.args.profiler_freeze_at == Some(self.frame) {
             self.act(crate::toggles::Act::ProfilerFreeze);
+            if let Some(f) = self.hud.frozen.as_mut() {
+                f.pick_tallest();
+            }
         }
         let driven = match self.path_step(input, dt) {
             Some(Flow::Exit) => return Flow::Exit,

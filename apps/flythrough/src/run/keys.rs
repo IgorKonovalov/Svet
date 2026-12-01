@@ -425,6 +425,19 @@ impl Run {
                 };
                 self.freeze_with(frames);
             }
+            Act::ProfilerPage => {
+                let on = !self.modes.diag.profiler_page;
+                self.modes.diag.profiler_page = on;
+                self.hud.profiler_page = on;
+                if on {
+                    self.hud.visible = true;
+                }
+                self.say(if on {
+                    "profiler: page shown"
+                } else {
+                    "profiler: the stats rows again"
+                });
+            }
             Act::ProfilerDump => match freeze::dump_now(freeze::epoch_secs()) {
                 Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
                 Err(why) => self.say(why),
@@ -448,6 +461,7 @@ impl Run {
             Some(f) => {
                 let at = f.at();
                 self.hud.frozen = Some(f);
+                self.hud.visible = true;
                 self.modes.diag.profiler_frozen = Some(at);
                 let mut words = String::new();
                 freeze::write_banner(&mut words, at);

@@ -1,20 +1,32 @@
 //! The frozen frame: the HUD's `profiler freeze` entry pauses the session's collector and takes
 //! its ring of the last [`super::RING`] frames as a [`Frozen`] snapshot: the ticker's bars
-//! (each frame's length), a pick over them that `Left` and `Right` move, and the picked
-//! frame's rows per thread, its top [`TOP`] engine scopes by self time (the engine view:
-//! wgpu's scopes folded, the GPU lanes after the CPU threads). `profiler dump` writes the
-//! ring as it stands (the frozen frames while frozen) to a `profile-<secs>` directory at once.
+//! (each frame's length) and a pick over them that `Left` and `Right` move. The `profiler
+//! page` ([`crate::hud::profiler_page`]) reads the picked frame of the engine view
+//! (wgpu's scopes folded, the GPU lanes after the CPU threads) while frozen, and the live
+//! ring's last frames otherwise. `profiler dump` writes the ring as it stands (the frozen
+//! frames while frozen) to a `profile-<secs>` directory at once.
 //!
-//! The snapshot and its rows compile in every build, so the HUD's view is testable on frames
-//! built by hand; pausing and reading a collector needs the feature.
+//! The snapshot compiles in every build, so the HUD's view is testable on frames built by
+//! hand; pausing and reading a collector needs the feature.
 
-use super::{Dump, tree};
+use super::Dump;
 use crate::hud::menu::Group;
+use crate::hud::profiler_page::{Page, Shown};
 use crate::toggles::{Act, Action, Needs};
 use std::path::{Path, PathBuf};
 
-/// The scopes a thread's rows name under the pick.
-pub const TOP: usize = 8;
+/// The readings page's `profiler page` entry (menu only, ADR-0061): the stats overlay shows
+/// the profiler's page in place of its rows; its row reads `on` or `off`, grey with
+/// [`super::NOT_BUILT`] in a build without the feature.
+pub const PAGE: Action = Action {
+    binds: &[],
+    label: "profiler page",
+    group: Group::Readings,
+    mode: Some(|m, _| if m.diag.profiler_page { "on" } else { "off" }.to_owned()),
+    act: Act::ProfilerPage,
+    needs: Some(Needs::Profiler),
+    range: None,
+};
 
 /// The debug page's `profiler freeze` entry (menu only, ADR-0061): its row reads `off` or
 /// `frozen at frame N`, grey with [`super::NOT_BUILT`] in a build without the feature.
@@ -40,32 +52,12 @@ pub const DUMP: Action = Action {
     range: None,
 };
 
-/// One scope of the picked frame on one thread: its name (the path's last), its self and total
-/// time in the frame, and its calls.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ScopeRow {
-    pub name: String,
-    pub self_ms: f64,
-    pub total_ms: f64,
-    pub calls: u64,
-}
-
-/// The picked frame's rows on one thread: its name and its top [`TOP`] scopes by self time,
-/// largest first.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ThreadRows {
-    pub thread: String,
-    pub scopes: Vec<ScopeRow>,
-}
-
-/// A frozen ring: the engine view of its frames, the ticker's bars, the pick and the picked
-/// frame's rows (remade when the pick moves, never per drawn frame).
+/// A frozen ring: the engine view of its frames, the ticker's bars and the pick.
 #[derive(Clone, Debug)]
 pub struct Frozen {
     view: Dump,
     bars: Vec<f32>,
     pick: usize,
-    picked: Vec<ThreadRows>,
 }
 
 impl Frozen {
@@ -79,13 +71,7 @@ impl Frozen {
             .map(|f| ((f.end_ns - f.start_ns) as f64 / 1e6) as f32)
             .collect();
         let pick = bars.len().checked_sub(1)?;
-        let picked = rows_of(&view, pick);
-        Some(Self {
-            view,
-            bars,
-            pick,
-            picked,
-        })
+        Some(Self { view, bars, pick })
     }
 
     /// The newest frozen frame's index (the collector's frame counter): `frozen at frame N`.
@@ -108,56 +94,37 @@ impl Frozen {
         (self.view.frames[self.pick].index, self.bars[self.pick])
     }
 
-    /// The picked frame's rows per thread, threads in the dump's order, those with no scope
-    /// in the frame left out.
-    pub fn rows(&self) -> &[ThreadRows] {
-        &self.picked
+    /// Reads the picked frame into the profiler page, as shown frozen.
+    pub fn read_page(&self, page: &mut Page) {
+        let (index, _) = self.picked_frame();
+        page.read(
+            std::iter::once(&self.view.frames[self.pick]),
+            self.view.threads.iter().map(String::as_str),
+            Shown::Frozen {
+                index,
+                bar: self.pick,
+                of: self.bars.len(),
+            },
+        );
     }
 
-    /// Moves the pick `by` bars (negative is older, `Left`), held to the ring, and remakes the
-    /// picked frame's rows when it moved.
-    pub fn step(&mut self, by: i32) {
-        let to = (self.pick as i64 + i64::from(by)).clamp(0, self.bars.len() as i64 - 1) as usize;
-        if to != self.pick {
-            self.pick = to;
-            self.picked = rows_of(&self.view, to);
-        }
-    }
-}
-
-/// Frame `k` of `view` aggregated alone ([`tree::Aggregate`]): per thread, its scope paths by
-/// self time, the top [`TOP`].
-fn rows_of(view: &Dump, k: usize) -> Vec<ThreadRows> {
-    let one = Dump {
-        frames: vec![view.frames[k].clone()],
-        threads: view.threads.clone(),
-        marks: Vec::new(),
-    };
-    let agg = tree::Aggregate::of(&one);
-    let ms = |ns: i64| ns as f64 / 1e6;
-    (0..agg.threads.len() as u32)
-        .filter_map(|tid| {
-            let mut rows: Vec<&tree::Row> = agg.rows.iter().filter(|r| r.tid == tid).collect();
-            if rows.is_empty() {
-                return None;
+    /// Moves the pick to the tallest bar, the newest of equals: the spike a headless still
+    /// shows (`--profiler-freeze-at`).
+    pub fn pick_tallest(&mut self) {
+        let mut best = self.pick;
+        for (k, &b) in self.bars.iter().enumerate() {
+            if b >= self.bars[best] {
+                best = k;
             }
-            rows.sort_by(|a, b| b.self_ns.cmp(&a.self_ns).then_with(|| a.path.cmp(&b.path)));
-            let scopes = rows
-                .into_iter()
-                .take(TOP)
-                .map(|r| ScopeRow {
-                    name: r.leaf().to_owned(),
-                    self_ms: ms(r.self_ns),
-                    total_ms: ms(r.total_ns),
-                    calls: r.calls,
-                })
-                .collect();
-            Some(ThreadRows {
-                thread: agg.threads[tid as usize].clone(),
-                scopes,
-            })
-        })
-        .collect()
+        }
+        self.pick = best;
+    }
+
+    /// Moves the pick `by` bars (negative is older, `Left`), held to the ring.
+    pub fn step(&mut self, by: i32) {
+        self.pick =
+            (self.pick as i64 + i64::from(by)).clamp(0, self.bars.len() as i64 - 1) as usize;
+    }
 }
 
 /// The `profiler freeze` entry's mode in words: `off`, or `frozen at frame N`.
@@ -265,9 +232,8 @@ mod tests {
         }
     }
 
-    /// The pick starts on the newest bar, steps are held to the ring, and each step remakes
-    /// the rows: frame 1's are `frame` and `sync` at 10 ms self each on `main`, `bake step`
-    /// at 3 on `svet bake`.
+    /// The pick starts on the newest bar, steps are held to the ring, and the page reads the
+    /// picked frame: frame 8's glance is `frame 20.00`, `main 20.00` and `bake 3.00`.
     #[test]
     fn the_pick_starts_newest_and_holds_to_the_ring() {
         let dump = Dump {
@@ -282,17 +248,14 @@ mod tests {
         assert_eq!(f.pick(), 2);
         f.step(-1);
         assert_eq!(f.picked_frame(), (8, 20.0));
-        let rows = f.rows();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].thread, "main");
-        let main: Vec<(&str, f64, f64, u64)> = rows[0]
-            .scopes
-            .iter()
-            .map(|s| (s.name.as_str(), s.self_ms, s.total_ms, s.calls))
-            .collect();
-        assert_eq!(main, [("frame", 10.0, 20.0, 1), ("sync", 10.0, 10.0, 1)]);
-        assert_eq!(rows[1].thread, "svet bake");
-        assert_eq!(rows[1].scopes[0].self_ms, 3.0);
+        let mut page = Page::default();
+        f.read_page(&mut page);
+        assert_eq!(
+            [0, 1, 2].map(|k| page.glance_ms(k)),
+            [Some(20.0), Some(20.0), Some(3.0)]
+        );
+        f.pick_tallest();
+        assert_eq!(f.pick(), 2);
         f.step(-9);
         assert_eq!(f.pick(), 0);
         assert!(Frozen::of(&Dump::default()).is_none());

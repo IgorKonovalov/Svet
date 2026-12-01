@@ -227,7 +227,17 @@ pub(crate) struct Hud {
     /// The profiler's frozen ring while `profiler freeze` holds it, and the ticker's pick.
     pub(crate) frozen: Option<crate::profiler::freeze::Frozen>,
     pub(crate) pick: Option<usize>,
+    /// The overlay shows the profiler's page (`profiler page`) in place of the stats' rows;
+    /// it shows while frozen too.
+    pub(crate) profiler_page: bool,
+    /// The page's model and the shown frames since it last read the live ring.
+    pub(crate) page: hud::profiler_page::Page,
+    pub(crate) page_age: u32,
 }
+
+/// The shown frames between two reads of the live ring by the profiler page: a quarter of a
+/// second at 60 fps.
+pub(crate) const PAGE_EVERY: u32 = 15;
 
 /// The start banner's row naming the menu's keys, shown for `hud::BANNER_MS` outside
 /// `--tester`.
@@ -310,16 +320,34 @@ impl Hud {
             run: RunTimes::default(),
             frozen: None,
             pick: None,
+            profiler_page: false,
+            page: hud::profiler_page::Page::default(),
+            page_age: PAGE_EVERY,
         }
     }
 
-    /// Formats `stats` (and the frozen frame's rows under them while frozen) into the reused
-    /// row and colour buffers, timing it, and the ticker's bars into the reused strip.
+    /// Formats `stats`, or the profiler's page while it shows (or while frozen), into the
+    /// reused row and colour buffers, timing it, and the ticker's bars into the reused strip.
+    /// Live, the page reads the ring's last frames every [`PAGE_EVERY`] shown frames; frozen,
+    /// the picked frame every time.
     pub(crate) fn format_rows(&mut self) {
         let t = now();
-        self.stats.write_rows(&mut self.text, &mut self.colours);
         if let Some(f) = &self.frozen {
-            hud::write_frozen_rows(f, &mut self.text, &mut self.colours);
+            f.read_page(&mut self.page);
+            self.page_age = PAGE_EVERY;
+        } else if self.profiler_page {
+            if self.page_age >= PAGE_EVERY {
+                crate::profiler::read_live(&mut self.page);
+                self.page_age = 0;
+            }
+            self.page_age += 1;
+        }
+        if self.frozen.is_some() || self.profiler_page {
+            self.text.clear();
+            self.colours.clear();
+            self.page.write(&mut self.text, &mut self.colours);
+        } else {
+            self.stats.write_rows(&mut self.text, &mut self.colours);
         }
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
         self.pick = hud::write_ticker(&self.frames, self.frozen.as_ref(), &mut self.strip);

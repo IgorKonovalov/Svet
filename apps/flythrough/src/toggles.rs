@@ -279,6 +279,9 @@ pub enum Act {
     ProfilerFreeze,
     /// The frame profiler's ring written to a directory at once.
     ProfilerDump,
+    /// The stats overlay's profiler page shown or the stats' rows again
+    /// (`crate::hud::profiler_page`).
+    ProfilerPage,
 }
 
 impl Act {
@@ -625,6 +628,7 @@ pub static ACTIONS: &[Action] = &[
     ),
     crate::profiler::freeze::FREEZE,
     crate::profiler::freeze::DUMP,
+    crate::profiler::freeze::PAGE,
 ];
 
 /// A trim's range in words, `-24..+12 dB`.

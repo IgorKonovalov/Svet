@@ -478,6 +478,17 @@ mod collect {
                 .paused = paused;
         }
 
+        /// Reads the ring's last frames into `page` in place, live.
+        pub fn read_live(&self, page: &mut crate::hud::profiler_page::Page) {
+            let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+            let n = crate::hud::profiler_page::LIVE_FRAMES;
+            page.read(
+                ring.frames.iter().skip(ring.frames.len().saturating_sub(n)),
+                ring.threads.iter().map(|t| t.name.as_str()),
+                crate::hud::profiler_page::Shown::Live,
+            );
+        }
+
         /// The ring's frames as they stand, oldest first, without closing the frame in flight
         /// (so a snapshot mid-frame splits no frame).
         pub fn snapshot(&self) -> Dump {
@@ -631,6 +642,22 @@ fn with_taken<T>(f: impl FnOnce(&Dump) -> Option<T>) -> Option<T> {
     {
         let _ = f;
         None
+    }
+}
+
+/// Reads the session's last [`crate::hud::profiler_page::LIVE_FRAMES`] frames into the
+/// profiler page, live, without copying the ring; no frame without a collector.
+pub fn read_live(page: &mut crate::hud::profiler_page::Page) {
+    #[cfg(feature = "profiler")]
+    let read = with_active(|a| a.collector.read_live(page)).is_some();
+    #[cfg(not(feature = "profiler"))]
+    let read = false;
+    if !read {
+        page.read(
+            std::iter::empty(),
+            std::iter::empty(),
+            crate::hud::profiler_page::Shown::Live,
+        );
     }
 }
 

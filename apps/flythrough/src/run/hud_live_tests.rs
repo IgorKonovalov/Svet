@@ -539,16 +539,19 @@ fn fed_ring() -> crate::profiler::Dump {
     }
 }
 
-/// Plan 0091 Phase 7: frozen on a fed ring of 240 frames, the pick starts on the newest bar;
-/// 139 `Left` presses move it to frame 100, the 30 ms one; the stats page's rows then name
-/// that frame and its length, the thread `main` and its top scope by self time, `sync` at
-/// 20.00 ms self, before `frame` (8.00) and `present` (2.00); the ticker's bars are the ring's
-/// frames with the pick on bar 100.
+/// Plan 0091 Phases 7 and 10: frozen on a fed ring of 240 frames, the pick starts on the
+/// newest bar and the overlay shows; 139 `Left` presses move it to frame 100, the 30 ms one;
+/// the overlay's rows are then the profiler page on that frame: its header, `frame 30.00` at
+/// a glance in red, and under `main` the `frame` scope with `sync` first (20.00 ms, 66.7 %),
+/// then `present`; the ticker's bars are the ring's frames with the pick on bar 100. Turned
+/// on with the stats overlay hidden, the `profiler page` entry shows the overlay and the
+/// page; turned off, the stats' rows come back.
 #[test]
 fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
     let mut run = bare_run(carved_rock());
-    run.hud = crate::run::hud_feed::Hud::new(true);
+    run.hud = crate::run::hud_feed::Hud::new(false);
     run.freeze_with(Some(fed_ring()));
+    assert!(run.hud.visible);
     assert_eq!(run.hud.frozen.as_ref().map(|f| f.pick()), Some(239));
     let mut input = svet_app::Input::default();
     for _ in 0..139 {
@@ -562,33 +565,47 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
     assert_eq!(run.hud.pick, Some(100));
     assert_eq!(run.hud.strip.len(), 240);
     assert_eq!((run.hud.strip[99], run.hud.strip[100]), (16.0, 30.0));
-    let text = &run.hud.text;
-    let at = text
-        .find("profiler frame 100  30.00 ms  bar 101/240")
-        .unwrap_or_else(|| panic!("the frozen frame's header: {text}"));
-    let rows: Vec<&str> = text[at..].lines().take(9).collect();
+    let text = run.hud.text.clone();
+    let rows: Vec<&str> = text.lines().collect();
     assert_eq!(
-        rows[1].split_whitespace().collect::<Vec<_>>(),
-        ["scope", "self", "ms", "total", "ms", "calls"]
+        rows[0], "profiler: frozen on frame 100, bar 101/240, Left/Right pick",
+        "{text}"
     );
-    assert_eq!(rows[2], "main");
+    assert!(
+        rows[1].starts_with("frame 30.00  main 30.00"),
+        "{}",
+        rows[1]
+    );
+    assert_eq!(run.hud.colours[1], svet_render::HudColour::Red);
+    assert_eq!(rows[3], "main");
     let cells = |r: &str| {
         r.split_whitespace()
-            .take(4)
+            .take(5)
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    assert_eq!(cells(rows[3]), ["sync", "20.00", "20.00", "1"]);
-    assert_eq!(cells(rows[4]), ["frame", "8.00", "30.00", "1"]);
-    assert_eq!(cells(rows[5]), ["present", "2.00", "2.00", "1"]);
-    assert_eq!(rows[6], "svet bake");
-    assert_eq!(cells(rows[7]), ["bake", "step", "3.00", "3.00"]);
+    assert_eq!(cells(rows[4]), ["frame", "1", "30.00", "100.0", "8.00"]);
+    assert_eq!(cells(rows[5]), ["sync", "1", "20.00", "66.7", "20.00"]);
+    assert_eq!(cells(rows[6]), ["present", "1", "2.00", "6.7", "2.00"]);
     // A bar of `#` cells, 20 for the whole frame: sync's 20 of 30 ms is 13.
     assert!(
-        rows[3].ends_with(&format!("  {}", "#".repeat(13))),
+        rows[5].ends_with(&format!("  {}", "#".repeat(13))),
         "{}",
-        rows[3]
+        rows[5]
     );
+    run.freeze_with(None);
+    run.hud.visible = false;
+    run.act(crate::toggles::Act::ProfilerPage);
+    assert!(run.hud.visible && run.modes.diag.profiler_page);
+    run.fill_hud(None);
+    assert!(
+        run.hud.text.starts_with("profiler: live"),
+        "{}",
+        run.hud.text
+    );
+    run.act(crate::toggles::Act::ProfilerPage);
+    run.fill_hud(None);
+    assert!(!run.hud.text.contains("thread / scope"), "{}", run.hud.text);
 }
 
 /// The `profiler freeze` entry's row in its three states and the banner: `off` at the start;
