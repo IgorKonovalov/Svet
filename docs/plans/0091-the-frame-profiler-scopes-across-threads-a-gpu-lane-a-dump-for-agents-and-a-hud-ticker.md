@@ -470,8 +470,8 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 | 3: tree, `scopes_top`, script | dev | done; done-when met after the 2026-12-01 amendment; deviations in Notes | 79e3d9a7; amendment 28647802 |
 | 4: the GPU lane | dev | done after the 2026-12-01 amendment; deviations in Notes | a4b113ba; amendment dfdbcc53 |
 | 5: budget scopes | dev | done; deviations in Notes | 0e06fecd |
-| 6: allocation counting | dev | done; deviations in Notes | committed with this row |
-| 7: the ticker and the frozen frame | dev | not started | |
+| 6: allocation counting | dev | done; deviations in Notes | 748e2acc |
+| 7: the ticker and the frozen frame | dev | done; deviations in Notes | committed with this row |
 | 8: the owner's window | human | not started | |
 | 9: fixes, readings, lines | dev | not started | |
 
@@ -594,6 +594,7 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   literals), `run/frame.rs` (the one `alloc::frame()` call), `run/hud_feed.rs` (one line),
   `report.rs` (the field and its two keys), `run/tour.rs` (one line), `tests/path.rs` (two
   literals), `hud/stats/tests.rs` (the row's test). No new dependency.
+- Phase 7: its deviations are in the readings log's Phase 7 section (the log is at its cap).
 
 ### Close triggers
 

@@ -1130,7 +1130,7 @@ pub(crate) fn table() -> Table<Parsing> {
             flags: run_flags()
                 .into_iter()
                 .chain(super::still::still_flags())
-                .chain([crate::profiler::dump_flag()])
+                .chain([crate::profiler::dump_flag(), crate::profiler::freeze_flag()])
                 .collect(),
         },
         Section {

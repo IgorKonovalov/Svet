@@ -231,6 +231,9 @@ impl Run {
             self.bench();
         }
         self.switch |= self.args.switch_at.contains(&self.frame);
+        if self.args.profiler_freeze_at == Some(self.frame) {
+            self.act(crate::toggles::Act::ProfilerFreeze);
+        }
         let driven = match self.path_step(input, dt) {
             Some(Flow::Exit) => return Flow::Exit,
             Some(Flow::Continue) => true,

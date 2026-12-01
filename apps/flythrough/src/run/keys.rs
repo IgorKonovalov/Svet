@@ -14,10 +14,11 @@ use crate::lights;
 use crate::logic::DigInput;
 use crate::logic::REACH;
 use crate::path::Drive;
+use crate::profiler::freeze;
 use crate::run::Run;
 use crate::run::hud_feed::Samples;
 use crate::setup::{castle_banner, castle_camera};
-use crate::toggles::{ACTIONS, Act, BELT_KEYS, TOGGLES, press};
+use crate::toggles::{ACTIONS, Act, BELT_KEYS, KEY_CLIP_BACK, KEY_CLIP_ON, TOGGLES, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::{Command, PlayParams};
 use svet_render::Camera;
@@ -292,9 +293,16 @@ impl Run {
                 self.fill();
             }
         }
+        // While the profiler is frozen, `Left` and `Right` move the ticker's pick, not the
+        // clips.
+        let frozen = self.hud.frozen.is_some();
+        if let Some(f) = self.hud.frozen.as_mut() {
+            f.step(i32::from(input.pressed(KEY_CLIP_ON)) - i32::from(input.pressed(KEY_CLIP_BACK)));
+        }
         for a in ACTIONS.iter().filter(|a| a.pressed(input)) {
             let act = match a.act {
                 Act::DropLight | Act::Remove | Act::FireLight | Act::Knock if placing => continue,
+                Act::ClipBack | Act::ClipOn if frozen => continue,
                 act => act,
             };
             self.act(act);
@@ -409,6 +417,18 @@ impl Run {
                 self.switch = true;
                 self.say("switch: the next source, after this frame");
             }
+            Act::ProfilerFreeze => {
+                let frames = if self.hud.frozen.is_some() {
+                    None
+                } else {
+                    freeze::freeze()
+                };
+                self.freeze_with(frames);
+            }
+            Act::ProfilerDump => match freeze::dump_now(freeze::epoch_secs()) {
+                Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
+                Err(why) => self.say(why),
+            },
             Act::Trees => {
                 if self.args.mode.is_outdoor() {
                     self.retree = true;
@@ -416,6 +436,32 @@ impl Run {
                 } else {
                     self.say("trees: needs --source outdoor");
                 }
+            }
+        }
+    }
+
+    /// The profiler frozen on `frames` (the collector's ring, paused) with the pick on the
+    /// newest frame, named in the banner; with `None`, or a ring without a frame, running
+    /// again.
+    pub(crate) fn freeze_with(&mut self, frames: Option<crate::profiler::Dump>) {
+        match frames.as_ref().and_then(freeze::Frozen::of) {
+            Some(f) => {
+                let at = f.at();
+                self.hud.frozen = Some(f);
+                self.modes.diag.profiler_frozen = Some(at);
+                let mut words = String::new();
+                freeze::write_banner(&mut words, at);
+                self.say(words);
+            }
+            None => {
+                freeze::resume();
+                let was = self.hud.frozen.take().is_some();
+                self.modes.diag.profiler_frozen = None;
+                self.say(match (crate::profiler::BUILT, was) {
+                    (false, _) => crate::profiler::NOT_BUILT,
+                    (true, true) => "profiler: running",
+                    (true, false) => "profiler: no frames to freeze",
+                });
             }
         }
     }

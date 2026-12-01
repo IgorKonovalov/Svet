@@ -184,6 +184,8 @@ pub struct Diag {
     pub hooks: svet_render::LightHooks,
     /// The live queue takes no step: no record lands or starts while it is on.
     pub queue_frozen: bool,
+    /// The frame profiler's ring is frozen at this frame (`profiler freeze`).
+    pub profiler_frozen: Option<u64>,
 }
 
 /// The live queue's modes the keys step: `F` the order, `Tab` and `Slash` the score's angle
@@ -963,11 +965,16 @@ impl Modes {
         self.write_banner(now_ms, &mut out).then_some(out)
     }
 
-    /// Appends [`Modes::banner`]'s rows to `out` as banner rows ([`start_row`]); `false`, and
-    /// nothing written, when the banner does not show at `now_ms`.
+    /// Appends [`Modes::banner`]'s rows to `out` as banner rows ([`start_row`]), after the
+    /// profiler's frozen row, which shows while frozen; `false`, and nothing written, when
+    /// neither shows at `now_ms`.
     pub fn write_banner(&self, now_ms: f64, out: &mut String) -> bool {
+        if let Some(at) = self.diag.profiler_frozen {
+            start_row(out);
+            crate::profiler::freeze::write_banner(out, at);
+        }
         if now_ms - self.banner_at >= BANNER_MS {
-            return false;
+            return self.diag.profiler_frozen.is_some();
         }
         if self.look_words.is_some() || self.view.is_some() {
             start_row(out);

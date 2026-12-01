@@ -634,7 +634,8 @@ fn key_in(menu: &mut Menu, m: &Modes, v: &RunView, k: KeyCode) -> Vec<Activated>
 /// to it among the matches (in a run that has what every entry needs: `--pan`, the outdoor
 /// source and a sky among the modes, the rest in the view), and `Enter` hands the run that entry's own flip or action,
 /// the change its former key made; on a number `Enter` opens its edit mode and `Up` hands the
-/// run its step up.
+/// run its step up. In a build without the profiler's feature its entries refuse with
+/// `profiler: built without the feature`.
 #[test]
 fn every_menu_only_entry_is_reached_by_its_words() {
     use flythrough::hud::menu::{EntryKind, Row, typed};
@@ -679,6 +680,9 @@ fn every_menu_only_entry_is_reached_by_its_words() {
                 assert_eq!(press(got, &mut a, 1.0), press(t, &mut b, 1.0));
             }
             (EntryKind::Action(a), [Activated::Action(got)]) => assert_eq!(a.act, *got),
+            // The profiler's entries need the build's feature, which no run view gives.
+            (_, [Activated::Refused(why)])
+                if !flythrough::profiler::BUILT && *why == flythrough::profiler::NOT_BUILT => {}
             _ => panic!("{}: {acts:?}", e.label),
         }
     }

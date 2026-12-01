@@ -721,6 +721,10 @@ impl RenderSettings {
             "set_samples",
             "HudOverlay's own method: the overlay's graph samples",
         ),
+        (
+            "set_pick",
+            "HudOverlay's own method: the graph's picked sample",
+        ),
     ];
 
     /// `self` with field `name` given a value other than its own, the others as they are: the

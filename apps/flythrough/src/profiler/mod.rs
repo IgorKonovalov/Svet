@@ -8,7 +8,8 @@
 //! `gpu` and `gpu bake` lanes ([`gpu`]). A budget scope ([`budget`]) counts its overruns in
 //! every build and, with a collector, marks the trace with each ([`Mark`]). Under the feature
 //! the fly-through counts each frame's allocations ([`alloc`]), filed on the frame record and
-//! written as the trace's `allocs` counter.
+//! written as the trace's `allocs` counter. Under the feature a session always collects, so
+//! the HUD can freeze the last frames and read one ([`freeze`]).
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
@@ -16,6 +17,7 @@
 pub mod alloc;
 pub mod budget;
 pub mod chrome;
+pub mod freeze;
 pub mod gpu;
 pub mod report;
 pub mod tree;
@@ -214,6 +216,24 @@ pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing>
     )
 }
 
+/// `--profiler-freeze-at F`'s row: the profiler freezes at drawn frame `F` (counted from 0, as
+/// `--dig-at` counts), as the menu's `profiler freeze` does, so a headless run's stills can show
+/// the frozen frame; refused in a build without the feature.
+pub(crate) fn freeze_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing> {
+    crate::cli::table::Flag::value(
+        &["--profiler-freeze-at"],
+        "F",
+        "freeze the frame profiler at drawn frame F, as the menu's `profiler freeze` does (feature `profiler`)",
+        |p: &mut crate::cli::flags::Parsing, v| {
+            if !BUILT {
+                return Err(NOT_BUILT.to_owned());
+            }
+            p.args.profiler_freeze_at = Some(v.parse()?);
+            Ok(())
+        },
+    )
+}
+
 /// Marks the trace with a budget scope's overrun of `ms` over `line_ms`, on the calling
 /// thread, while a collector runs; a no-op otherwise.
 pub(crate) fn mark(scope: &'static str, ms: f64, line_ms: f64) {
@@ -301,6 +321,8 @@ mod collect {
         threads: Vec<puffin::ThreadInfo>,
         /// The overruns filed in the ring's frames, oldest first.
         marks: VecDeque<Mark>,
+        /// Frames closed while paused are dropped, so the ring keeps the frames it froze.
+        paused: bool,
     }
 
     impl Collector {
@@ -341,6 +363,28 @@ mod collect {
         }
     }
 
+    impl Collector {
+        /// Pauses the ring (the frames puffin closes are dropped, the scopes they register
+        /// kept) or lets it keep frames again.
+        pub fn pause(&self, paused: bool) {
+            self.ring
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .paused = paused;
+        }
+
+        /// The ring's frames as they stand, oldest first, without closing the frame in flight
+        /// (so a snapshot mid-frame splits no frame).
+        pub fn snapshot(&self) -> Dump {
+            let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+            Dump {
+                frames: ring.frames.iter().cloned().collect(),
+                threads: ring.threads.iter().map(|t| t.name.clone()).collect(),
+                marks: ring.marks.iter().cloned().collect(),
+            }
+        }
+    }
+
     impl Drop for Collector {
         fn drop(&mut self) {
             COLLECTING.store(false, Ordering::Relaxed);
@@ -353,6 +397,11 @@ mod collect {
         fn push(&mut self, frame: &puffin::FrameData) {
             for s in &frame.scope_delta {
                 self.scopes.insert(Arc::clone(s));
+            }
+            if self.paused {
+                feed().1.clear();
+                marks().clear();
+                return;
             }
             let Ok(data) = frame.unpacked();
             let (start_ns, end_ns) = data.range_ns();
@@ -432,12 +481,13 @@ mod collect {
     }
 }
 
-/// The session's collector and where it writes, once `--profiler-dump` asked for a dump: one a
-/// process, reachable from the report's writer, which takes the frames first.
+/// The session's collector and where `--profiler-dump` asked it to write, if it did: one a
+/// process, reachable from the report's writer, which takes the frames first, and from the
+/// HUD's freeze ([`freeze`]).
 #[cfg(feature = "profiler")]
 struct Active {
     collector: Collector,
-    dir: PathBuf,
+    dir: Option<PathBuf>,
     /// The frames taken for `run.json`'s `scopes_top`; the dump at exit writes these, so the
     /// trace, the tree and the report read the same frames.
     taken: Option<Dump>,
@@ -453,13 +503,19 @@ fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// `f` of the session, `None` without one.
+#[cfg(feature = "profiler")]
+fn with_active<T>(f: impl FnOnce(&Active) -> T) -> Option<T> {
+    active().as_ref().map(f)
+}
+
 /// `f` of the session's frames, taken now and kept for the dump at exit; `None` without a
-/// collecting session.
+/// session that `--profiler-dump` asked for.
 fn with_taken<T>(f: impl FnOnce(&Dump) -> Option<T>) -> Option<T> {
     #[cfg(feature = "profiler")]
     {
         let mut guard = active();
-        let a = guard.as_mut()?;
+        let a = guard.as_mut().filter(|a| a.dir.is_some())?;
         f(a.taken.get_or_insert_with(|| a.collector.dump()))
     }
     #[cfg(not(feature = "profiler"))]
@@ -485,21 +541,21 @@ pub fn allocs_per_frame() -> Option<report::AllocsTop> {
     with_taken(report::allocs_top)
 }
 
-/// The session's profiler: a collector when the build has one and `--profiler-dump` asked for a
-/// dump, which [`Session::finish`] writes. A no-op otherwise.
+/// The session's profiler: a collector whenever the build has one, and the dump at exit when
+/// `--profiler-dump` asked for one, which [`Session::finish`] writes. A no-op otherwise.
 pub struct Session {
     _private: (),
 }
 
 impl Session {
-    /// Starts collecting when `dump` names a directory (the flag refuses a build without the
-    /// feature, so here `dump` is `None` in such a build).
+    /// Starts collecting in a build with the feature, to write at exit when `dump` names a
+    /// directory (the flag refuses a build without the feature, so there `dump` is `None`).
     pub fn start(dump: Option<&Path>) -> Self {
         #[cfg(feature = "profiler")]
-        if let Some(d) = dump {
+        {
             *active() = Some(Active {
                 collector: Collector::start(),
-                dir: d.to_path_buf(),
+                dir: dump.map(Path::to_path_buf),
                 taken: None,
             });
         }
@@ -512,20 +568,22 @@ impl Session {
     /// them), and prints where; a failed write is printed, not fatal.
     pub fn finish(self) {
         #[cfg(feature = "profiler")]
-        if let Some(a) = active().take() {
+        if let Some(a) = active().take()
+            && let Some(dir) = &a.dir
+        {
             let dump = a.taken.unwrap_or_else(|| a.collector.dump());
             let allocs = match report::allocs_top(&dump) {
                 Some(t) => format!(", allocs/frame p50 {} max {}", t.p50, t.max),
                 None => String::new(),
             };
-            match dump.write(&a.dir) {
+            match dump.write(dir) {
                 Ok(path) => println!(
                     "profiler: {} frames, {} threads{allocs} -> {} and tree.txt",
                     dump.frames.len(),
                     dump.threads.len(),
                     path.display()
                 ),
-                Err(e) => eprintln!("profiler: writing {}: {e}", a.dir.display()),
+                Err(e) => eprintln!("profiler: writing {}: {e}", dir.display()),
             }
         }
     }

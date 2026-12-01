@@ -807,6 +807,8 @@ pub struct Args {
     pub(crate) save: Option<std::path::PathBuf>,
     /// `--profiler-dump`: where the frame profiler's dump is written at exit.
     pub(crate) profiler_dump: Option<std::path::PathBuf>,
+    /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
+    pub(crate) profiler_freeze_at: Option<u32>,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
     pub(crate) replay: Option<std::path::PathBuf>,
     /// `--logic`: the server's logic, native or the hosted component.

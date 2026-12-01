@@ -7,6 +7,12 @@ use crate::profiler::budget::{Budget, OverRow};
 use svet_render::HudColour;
 use svet_world::{BRICK_VOXELS, Chunk, MaterialId, WorldStats};
 
+mod frozen;
+mod ticker;
+
+pub use frozen::*;
+pub use ticker::*;
+
 /// Frame durations the window holds: 240 frames, 4 s at 60 fps.
 pub const RING: usize = 240;
 

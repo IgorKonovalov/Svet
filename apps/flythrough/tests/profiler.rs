@@ -6,6 +6,7 @@
 //! readings per frame, which this binary installs as the fly-through does. CPU only.
 
 use flythrough::profiler::alloc::{self, Allocs, Counting};
+use flythrough::profiler::freeze::Frozen;
 use flythrough::profiler::report::scopes_top;
 use flythrough::profiler::tree::Aggregate;
 use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord, gpu};
@@ -646,44 +647,113 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
     }
 }
 
+/// The reused buffers of a HUD refresh: the rows' text and colours and the ticker's bars,
+/// sized for the ring as the fly-through's HUD makes it.
+struct Page {
+    out: String,
+    colours: Vec<svet_render::HudColour>,
+    strip: Vec<f32>,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            out: String::new(),
+            colours: Vec::new(),
+            strip: Vec::with_capacity(flythrough::hud::RING),
+        }
+    }
+}
+
 /// One HUD refresh the way the frame loop runs it on a shown stats page: the frame's
-/// allocation count closes, the frame stats record a constant delta, and the rows the frame
-/// changes are refreshed in place and written into the reused text and colours.
+/// allocation count closes, the frame stats record a constant delta, the rows the frame
+/// changes are refreshed in place and written into the reused text and colours, the frozen
+/// frame's rows under them while `frozen`, and the ticker's bars into the reused strip.
 fn refresh(
     frames: &mut flythrough::hud::FrameStats,
     s: &mut flythrough::hud::HudStats,
-    out: &mut String,
-    colours: &mut Vec<svet_render::HudColour>,
-) {
+    frozen: Option<&Frozen>,
+    page: &mut Page,
+) -> Option<usize> {
     alloc::frame();
     frames.record(1.0 / 60.0);
     s.fps = frames.fps();
     s.frame_ms = frames.frame_ms();
     s.over = Some(flythrough::profiler::budget::window());
     s.allocs = alloc::last();
-    s.write_rows(out, colours);
+    s.write_rows(&mut page.out, &mut page.colours);
+    if let Some(f) = frozen {
+        flythrough::hud::write_frozen_rows(f, &mut page.out, &mut page.colours);
+    }
+    flythrough::hud::write_ticker(frames, frozen, &mut page.strip)
 }
 
 /// Plan 0016's allocation-free HUD refresh, read by the counting allocator: after two refreshes
-/// that grow the text and colours, 240 frames of `FrameStats::record` and the stats page's
-/// refresh with unchanged inputs allocate nothing, on any thread, and the row reads
-/// `allocs/frame 0 (0 B)`.
+/// that grow the buffers, 240 frames of `FrameStats::record` and the stats page's refresh with
+/// unchanged inputs, the ticker's bars included, allocate nothing, on any thread, and the row
+/// reads `allocs/frame 0 (0 B)`; the same with the ticker frozen on a ring of 240 frames,
+/// whose rows show under the stats and whose pick is the ticker's.
 #[test]
 fn the_hud_refresh_allocates_nothing_over_240_frames() {
-    let mut frames = flythrough::hud::FrameStats::new();
-    let mut s = flythrough::hud::HudStats::fixed();
-    let (mut out, mut colours) = (String::new(), Vec::new());
-    for _ in 0..2 {
-        refresh(&mut frames, &mut s, &mut out, &mut colours);
+    let ring = frozen_ring();
+    for frozen in [None, Some(&ring)] {
+        let mut frames = flythrough::hud::FrameStats::new();
+        let mut s = flythrough::hud::HudStats::fixed();
+        let mut page = Page::default();
+        for _ in 0..2 {
+            refresh(&mut frames, &mut s, frozen, &mut page);
+        }
+        let before = alloc::totals();
+        let mut pick = None;
+        for _ in 0..240 {
+            pick = refresh(&mut frames, &mut s, frozen, &mut page);
+        }
+        let after = alloc::totals();
+        assert_eq!(after.since(before), Allocs::default());
+        assert_eq!(alloc::last(), Some(Allocs::default()));
+        let out = &page.out;
+        assert!(out.contains("\nallocs/frame 0 (0 B)\n"), "{out}");
+        assert_eq!(page.strip.len(), 240);
+        assert_eq!(pick, frozen.map(|_| 239));
+        assert_eq!(
+            out.contains("profiler frame 239  16.00 ms  bar 240/240"),
+            frozen.is_some(),
+            "{out}"
+        );
     }
-    let before = alloc::totals();
-    for _ in 0..240 {
-        refresh(&mut frames, &mut s, &mut out, &mut colours);
-    }
-    let after = alloc::totals();
-    assert_eq!(after.since(before), Allocs::default());
-    assert_eq!(alloc::last(), Some(Allocs::default()));
-    assert!(out.contains("\nallocs/frame 0 (0 B)\n"), "{out}");
+}
+
+/// A frozen ring of 240 frames of 16 ms, each a `frame` scope on `main` with `sync` inside.
+fn frozen_ring() -> Frozen {
+    let ms = 1_000_000i64;
+    let frames = (0..240u64)
+        .map(|k| {
+            let start = k as i64 * 20 * ms;
+            let s = |name: &str, len: i64, depth| ScopeRecord {
+                tid: 0,
+                name: name.to_owned(),
+                cat: Category::Engine,
+                start_ns: start,
+                end_ns: start + len * ms,
+                depth,
+            };
+            FrameRecord {
+                index: k,
+                start_ns: start,
+                end_ns: start + 16 * ms,
+                scopes: vec![s("frame", 16, 0), s("sync", 4, 1)],
+                gpu_ms: None,
+                bake_gpu_ms: None,
+                allocs: None,
+            }
+        })
+        .collect();
+    let dump = Dump {
+        frames,
+        threads: vec!["main".to_owned()],
+        marks: Vec::new(),
+    };
+    Frozen::of(&dump).expect("240 frames")
 }
 
 /// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes.

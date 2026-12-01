@@ -496,3 +496,147 @@ fn the_tester_banner_carries_the_live_frame_row() {
         );
     }
 }
+
+/// A ring of 240 frames fed by hand, 16 ms each but frame 100 at 30 ms: on `main` a `frame`
+/// scope with `sync` (4 ms, 20 ms in frame 100) and `present` (2 ms) inside, and a 3 ms
+/// `bake step` on `svet bake`.
+fn fed_ring() -> crate::profiler::Dump {
+    use crate::profiler::{Category, FrameRecord, ScopeRecord};
+    let ms = 1_000_000i64;
+    let frames = (0..240u64)
+        .map(|k| {
+            let start = k as i64 * 40 * ms;
+            let (len, sync) = if k == 100 { (30, 20) } else { (16, 4) };
+            let s = |tid, name: &str, from: i64, to: i64, depth| ScopeRecord {
+                tid,
+                name: name.to_owned(),
+                cat: Category::Engine,
+                start_ns: start + from * ms,
+                end_ns: start + to * ms,
+                depth,
+            };
+            FrameRecord {
+                index: k,
+                start_ns: start,
+                end_ns: start + len * ms,
+                scopes: vec![
+                    s(0, "frame", 0, len, 0),
+                    s(0, "sync", 0, sync, 1),
+                    s(0, "present", sync, sync + 2, 1),
+                    s(1, "bake step", 0, 3, 0),
+                ],
+                gpu_ms: None,
+                bake_gpu_ms: None,
+                allocs: None,
+            }
+        })
+        .collect();
+    crate::profiler::Dump {
+        frames,
+        threads: vec!["main".to_owned(), "svet bake".to_owned()],
+        marks: Vec::new(),
+    }
+}
+
+/// Plan 0091 Phase 7: frozen on a fed ring of 240 frames, the pick starts on the newest bar;
+/// 139 `Left` presses move it to frame 100, the 30 ms one; the stats page's rows then name
+/// that frame and its length, the thread `main` and its top scope by self time, `sync` at
+/// 20.00 ms self, before `frame` (8.00) and `present` (2.00); the ticker's bars are the ring's
+/// frames with the pick on bar 100.
+#[test]
+fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
+    let mut run = bare_run(carved_rock());
+    run.hud = crate::run::hud_feed::Hud::new(true);
+    run.freeze_with(Some(fed_ring()));
+    assert_eq!(run.hud.frozen.as_ref().map(|f| f.pick()), Some(239));
+    let mut input = svet_app::Input::default();
+    for _ in 0..139 {
+        input.end_frame();
+        input.key_up(svet_app::KeyCode::ArrowLeft);
+        input.key_down(svet_app::KeyCode::ArrowLeft);
+        run.handle_input(&input);
+    }
+    run.start = crate::now();
+    run.fill_hud(None);
+    assert_eq!(run.hud.pick, Some(100));
+    assert_eq!(run.hud.strip.len(), 240);
+    assert_eq!((run.hud.strip[99], run.hud.strip[100]), (16.0, 30.0));
+    let text = &run.hud.text;
+    let at = text
+        .find("profiler frame 100  30.00 ms  bar 101/240")
+        .unwrap_or_else(|| panic!("the frozen frame's header: {text}"));
+    let rows: Vec<&str> = text[at..].lines().take(9).collect();
+    assert_eq!(
+        rows[1].split_whitespace().collect::<Vec<_>>(),
+        ["scope", "self", "ms", "total", "ms", "calls"]
+    );
+    assert_eq!(rows[2], "main");
+    let cells = |r: &str| {
+        r.split_whitespace()
+            .take(4)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cells(rows[3]), ["sync", "20.00", "20.00", "1"]);
+    assert_eq!(cells(rows[4]), ["frame", "8.00", "30.00", "1"]);
+    assert_eq!(cells(rows[5]), ["present", "2.00", "2.00", "1"]);
+    assert_eq!(rows[6], "svet bake");
+    assert_eq!(cells(rows[7]), ["bake", "step", "3.00", "3.00"]);
+    // A bar of `#` cells, 20 for the whole frame: sync's 20 of 30 ms is 13.
+    assert!(
+        rows[3].ends_with(&format!("  {}", "#".repeat(13))),
+        "{}",
+        rows[3]
+    );
+}
+
+/// The `profiler freeze` entry's row in its three states and the banner: `off` at the start;
+/// `frozen at frame 239` with the banner's row `profiler: frozen at frame 239` once frozen;
+/// `off` again with no frozen row after a second press; and, in a build without the feature,
+/// grey with `profiler: built without the feature` (both entries), which a build with it
+/// never shows.
+#[test]
+fn the_freeze_entry_reads_off_frozen_and_built_without_the_feature() {
+    let mut run = bare_run(carved_rock());
+    let row = |run: &Run, label: &str| {
+        let mut tree = String::new();
+        crate::hud::menu::write_tree(&run.modes, &run.run_view(), &mut tree);
+        tree.lines()
+            .find(|l| l.trim_start().starts_with(label))
+            .unwrap_or_else(|| panic!("{label} in the tree: {tree}"))
+            .to_owned()
+    };
+    let not_built = "unavailable: profiler: built without the feature";
+    let off = row(&run, "profiler freeze");
+    assert!(off.split_whitespace().nth(2) == Some("off"), "{off}");
+    assert_eq!(off.ends_with(not_built), !crate::profiler::BUILT, "{off}");
+    assert_eq!(
+        row(&run, "profiler dump").ends_with(not_built),
+        !crate::profiler::BUILT
+    );
+    run.freeze_with(Some(fed_ring()));
+    let frozen = row(&run, "profiler freeze");
+    assert!(frozen.contains("frozen at frame 239"), "{frozen}");
+    let banner = run.banner().expect("the banner");
+    assert!(
+        banner.lines().any(|l| l == "profiler: frozen at frame 239"),
+        "{banner}"
+    );
+    run.freeze_with(None);
+    assert!(row(&run, "profiler freeze").split_whitespace().nth(2) == Some("off"));
+    assert!(
+        !run.banner()
+            .expect("the banner")
+            .contains("profiler: frozen")
+    );
+    // `--profiler-freeze-at`, the entry's headless lever, parses only with the feature.
+    let freeze_at = crate::cli::parse_args_from(argv(&["--profiler-freeze-at", "12"]))
+        .map(|a| a.profiler_freeze_at)
+        .map_err(|e| e.contains(crate::profiler::NOT_BUILT));
+    let want = if crate::profiler::BUILT {
+        Ok(Some(12))
+    } else {
+        Err(true)
+    };
+    assert_eq!(freeze_at, want);
+}

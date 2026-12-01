@@ -30,7 +30,11 @@ pub(crate) const MAX_SAMPLES: usize = 256;
 pub(crate) const STRIP_PX: u32 = 64;
 /// The frame time the strip's red line marks when its ceiling is above it: one 60 Hz frame.
 pub(crate) const LINE_MS: f32 = 1000.0 / 60.0;
-/// `Params::line_px` for no line.
+/// The frame time the strip's second red line marks: two 60 Hz frames, drawn on the strip's
+/// top row when the ceiling rounds to it (`round(GUIDE_MS / ceiling * STRIP_PX)` at most the
+/// strip's height).
+pub(crate) const GUIDE_MS: f32 = 2000.0 / 60.0;
+/// `Params::line_px` and `guide_px` for no line, `pick` for no picked sample.
 const NO_LINE: u32 = u32::MAX;
 /// The backdrop bit of a cell word (bits 0..8 the byte, 8..16 the colour).
 pub(crate) const BACKDROP_BIT: u32 = 1 << 16;
@@ -153,6 +157,8 @@ pub(crate) struct Params {
     pub(crate) sample_count: u32,
     pub(crate) ceiling_ms: f32,
     pub(crate) line_px: u32,
+    pub(crate) guide_px: u32,
+    pub(crate) pick: u32,
 }
 
 /// The overlay's GPU state: its pipeline, the cell grid and the strip's samples, written by
@@ -172,6 +178,8 @@ pub struct HudOverlay {
     /// `set_scale` rewrites the uniform block whole.
     sample_count: u32,
     ceiling_ms: f32,
+    /// The picked sample's column ([`HudOverlay::set_pick`]), `NO_LINE` for none.
+    pick: u32,
     /// Rows of cells the last `set_text` wrote; the next one clears any it does not reuse.
     rows: u32,
     /// The CPU copy of the rows being written, reused between calls.
@@ -245,6 +253,8 @@ impl HudOverlay {
                 sample_count: 0,
                 ceiling_ms: 1.0,
                 line_px: NO_LINE,
+                guide_px: NO_LINE,
+                pick: NO_LINE,
             })),
         );
         let cells = buffer(
@@ -307,6 +317,7 @@ impl HudOverlay {
             scale,
             sample_count: 0,
             ceiling_ms: 0.0,
+            pick: NO_LINE,
             rows: 0,
             staging: Vec::new(),
             allocations: 0,
@@ -331,7 +342,7 @@ impl HudOverlay {
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
     }
 
-    /// The uniform block for the current scale, sample count and ceiling.
+    /// The uniform block for the current scale, sample count, ceiling and pick.
     fn params(&self) -> Params {
         let shown = self.sample_count > 0;
         let strip_px = STRIP_PX * self.scale;
@@ -344,7 +355,20 @@ impl HudOverlay {
             } else {
                 NO_LINE
             },
+            guide_px: match (GUIDE_MS / self.ceiling_ms * strip_px as f32).round() as u32 {
+                px if shown && px <= strip_px => px.min(strip_px - 1),
+                _ => NO_LINE,
+            },
+            pick: self.pick,
         }
+    }
+
+    /// Picks sample `pick` of the strip (its index in the last [`Self::set_samples`]'
+    /// slice after the cut to [`MAX_SAMPLES`]), or none: the picked sample's bar draws yellow
+    /// and the strip's height above it grey, a cursor over the bars. Writes the uniform block.
+    pub fn set_pick(&mut self, queue: &wgpu::Queue, pick: Option<usize>) {
+        self.pick = pick.map_or(NO_LINE, |p| p.min(MAX_SAMPLES) as u32);
+        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
     }
 
     /// The CPU allocations the overlay has made: each time its staging copy of the rows grew.
@@ -462,7 +486,8 @@ impl HudOverlay {
 
     /// Replaces the strip with `samples`, oldest first; past [`MAX_SAMPLES`] only the last
     /// ones are kept. A sample of `ceiling_ms` fills the strip's height and larger ones clamp;
-    /// when `ceiling_ms` is above [`LINE_MS`] a one-pixel red line marks that height. An empty
+    /// when `ceiling_ms` is above [`LINE_MS`] a one-pixel red line marks that height, and a second
+    /// marks [`GUIDE_MS`] on the strip's top row when the ceiling rounds to it. An empty
     /// slice or a `ceiling_ms` that is not above zero hides the strip.
     pub fn set_samples(&mut self, queue: &wgpu::Queue, samples: &[f32], ceiling_ms: f32) {
         let samples = &samples[samples.len().saturating_sub(MAX_SAMPLES)..];

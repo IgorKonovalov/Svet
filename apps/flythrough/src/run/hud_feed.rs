@@ -224,6 +224,9 @@ pub(crate) struct Hud {
     pub(crate) queue_words: Cached<(svet_render::QueueOrder, bool)>,
     /// The whole run's frame times, shown or not.
     pub(crate) run: RunTimes,
+    /// The profiler's frozen ring while `profiler freeze` holds it, and the ticker's pick.
+    pub(crate) frozen: Option<crate::profiler::freeze::Frozen>,
+    pub(crate) pick: Option<usize>,
 }
 
 /// The start banner's row naming the menu's keys, shown for `hud::BANNER_MS` outside
@@ -305,17 +308,21 @@ impl Hud {
             far_normal_words: Cached::default(),
             queue_words: Cached::default(),
             run: RunTimes::default(),
+            frozen: None,
+            pick: None,
         }
     }
 
-    /// Formats `stats` into the reused row and colour buffers, timing it, and copies the
-    /// frame window into the reused strip.
+    /// Formats `stats` (and the frozen frame's rows under them while frozen) into the reused
+    /// row and colour buffers, timing it, and the ticker's bars into the reused strip.
     pub(crate) fn format_rows(&mut self) {
         let t = now();
         self.stats.write_rows(&mut self.text, &mut self.colours);
+        if let Some(f) = &self.frozen {
+            hud::write_frozen_rows(f, &mut self.text, &mut self.colours);
+        }
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
-        self.strip.clear();
-        self.strip.extend(self.frames.samples().map(|s| s * 1000.0));
+        self.pick = hud::write_ticker(&self.frames, self.frozen.as_ref(), &mut self.strip);
     }
 }
 
@@ -870,6 +877,7 @@ impl Run {
             None => gfx.hud.set_lines(&gpu.queue, &h.text, &h.colours),
         }
         gfx.hud.set_samples(&gpu.queue, &h.strip, hud::CEILING_MS);
+        gfx.hud.set_pick(&gpu.queue, h.pick);
     }
 
     /// Prints the frame line over `samples`, under the field look with the smooth share of the
