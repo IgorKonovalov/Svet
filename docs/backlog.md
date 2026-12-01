@@ -1592,6 +1592,16 @@ the contract); the generator's inputs through the logic component (it would pull
 surface mover as a second walker in the net scenario; the soak batches' first weekly reading
 (estimated 15 to 25 min CPU and about 10 min lavapipe).
 
+### The decoration pass's own cost: a wide reach multiplies a cheap chunk (Plan 0114 Phase 4, 2026-12-01)
+
+Plan 0114's overgrowth reads 18.5x the plain canyon chunk (25 ms against 1.35 ms) and 307 s to
+idle against 22 s: its reaches (moss 6, stain 10, tufts 7) make a 23-voxel margin, a halo of
+5.08x the chunk's voxels, and the halo alone is 5.1x. Engine-side levers, not taken: run a
+later pass over only the margin it needs (a pass's halo shrinks by the passes after it), skip
+uniform bricks in the halo build as well as the rule run, share a chunk's halo with its
+neighbours' (a cache of generated columns), or a coarse pre-test per brick (no exposed face, no
+rule). Read the hills (2.56x at margin 8) and the canyon before and after.
+
 ### Plan 0113's followups (close review, 2026-12-01)
 
 From [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)

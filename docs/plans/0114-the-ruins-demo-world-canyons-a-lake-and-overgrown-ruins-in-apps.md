@@ -212,6 +212,13 @@ against the threading rules).
 - **What:** the owner flies the ruins at Floor and at Rich and judges the content (scale,
   density of ruins and overgrowth, colours); the look features are each plan's own windows.
 - **Done when:** the picks (seeds, densities, the material colours) are in the readings log.
+- *Amended 2026-12-01 (owner):* Phase 4's bar (b) ratio is replaced by a recorded reading:
+  overgrown generation 18.5x plain a chunk (25 ms against 1.35 ms; the rules' reach makes a
+  23-voxel halo margin, 5.08x the chunk's voxels) and 307 s to idle against 22 s, at load. The
+  rules stay as designed until the owner sees them. This window adds one question: does the
+  world fill in fast enough around the camera with the overgrowth on? If the look holds and
+  the fill is slow, Phase 8 shortens the stain (3 to 6) and the tufts (margin about 17) and
+  re-reads; the decoration pass's own speed is a backlog item.
 
 ### Phase 8: The picks as defaults and vectors
 - **Owner skill:** dev
