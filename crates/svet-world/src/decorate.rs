@@ -19,12 +19,14 @@ use std::sync::Arc;
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
+use crate::clip::{ClipCoord, ClipFill};
 use crate::coords::{
     BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, ChunkCoord, ChunkExtent, VoxelCoord,
     brick_of_slot, index_in_brick,
 };
 use crate::hash::{Fnv1a, ValueNoise, hash3, mix64};
 use crate::material::{AIR, MaterialId};
+use crate::mips::MipRule;
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::raycast::Face;
 use crate::source::WorldSource;
@@ -186,12 +188,22 @@ impl Halo {
 /// pass's seed and the voxel itself. Every read is integer; a read past the reach panics,
 /// because the halo holds only the reach and a rule reading further would see voxels that
 /// differ by which chunk is generating.
+///
+/// On the far field's coarse grid ([`WorldSource::coarse_chunk`] of a [`DecoratedSource`]) the
+/// unit is one cell of `2^level` voxels: offsets, [`Neighbourhood::get`] and the helpers' answers
+/// count cells, the reach is [`Neighbourhood::cells`] of the rule's, and [`Neighbourhood::at`],
+/// [`Neighbourhood::hash`] and [`Neighbourhood::noise`] take the cell's minimum voxel. A rule
+/// that reads raw offsets scales its distances with [`Neighbourhood::cells`]; the helpers that
+/// take a distance scale it themselves.
 #[derive(Clone, Copy, Debug)]
 pub struct Neighbourhood<'a> {
     halo: &'a Halo,
     reach: i32,
     seed: u64,
+    /// The decided voxel or cell, in the halo's units.
     at: [i32; 3],
+    /// 0 at full detail, the clip level on the coarse grid.
+    level: u8,
     /// Index of `at` in the halo.
     centre: usize,
 }
@@ -207,24 +219,36 @@ impl<'a> Neighbourhood<'a> {
             halo.contains(lo) && halo.contains(hi),
             "the reach {reach} of {at:?} leaves the halo"
         );
-        Self::within(halo, r, seed, at.0)
+        Self::within(halo, r, seed, at.0, 0)
     }
 
     /// [`Neighbourhood::new`] for a caller that has placed `at` at least `reach` inside the
-    /// halo.
-    fn within(halo: &'a Halo, reach: i32, seed: u64, at: [i32; 3]) -> Self {
+    /// halo, on the grid of `level` (0 is full detail).
+    fn within(halo: &'a Halo, reach: i32, seed: u64, at: [i32; 3], level: u8) -> Self {
         Self {
             halo,
             reach,
             seed,
             at,
+            level,
             centre: halo.index(at),
         }
     }
 
-    /// The voxel being decided.
+    /// The voxel being decided; on the coarse grid, the decided cell's minimum voxel.
     pub fn at(&self) -> VoxelCoord {
-        VoxelCoord(self.at)
+        VoxelCoord(self.at.map(|c| c * (1 << self.level)))
+    }
+
+    /// 0 at full detail; on the coarse grid, the clip level, a cell being `2^level` voxels.
+    pub fn level(&self) -> u8 {
+        self.level
+    }
+
+    /// A distance of `voxels` in this grid's units: `voxels` at full detail, and on the coarse
+    /// grid `max(1, voxels >> level)` cells (0 stays 0).
+    pub fn cells(&self, voxels: u8) -> i32 {
+        coarse_reach(voxels, self.level).into()
     }
 
     /// The inner material of the voxel being decided.
@@ -253,12 +277,13 @@ impl<'a> Neighbourhood<'a> {
     /// A hash of the pass's seed, `salt` and the voxel: the same at this voxel in every chunk
     /// order, independent between salts.
     pub fn hash(&self, salt: u64) -> u64 {
-        hash3(self.seed ^ mix64(salt), self.at)
+        hash3(self.seed ^ mix64(salt), self.at().0)
     }
 
-    /// Whether the `max` voxels straight above (`+z` 1 to `max`) are all air.
+    /// Whether the `max` voxels straight above (`+z` 1 to `max`) are all air; on the coarse
+    /// grid, the [`Neighbourhood::cells`] of `max` cells above.
     pub fn sky_above(&self, max: u8) -> bool {
-        (1..=i32::from(max)).all(|k| self.get([0, 0, k]) == AIR)
+        (1..=self.cells(max)).all(|k| self.get([0, 0, k]) == AIR)
     }
 
     /// Whether the voxel is the lip of a ledge toward `face`: it is not air, and the voxel
@@ -269,14 +294,26 @@ impl<'a> Neighbourhood<'a> {
     }
 
     /// The distance down to the first voxel below that is not air, `1..=within`, or `None`
-    /// when the `within` voxels below are all air.
+    /// when the `within` voxels below are all air. On the coarse grid both count cells, over
+    /// the [`Neighbourhood::cells`] of `within`.
     pub fn below_solid(&self, within: u8) -> Option<u8> {
+        let within = coarse_reach(within, self.level);
         (1..=within).find(|&k| self.get([0, 0, -i32::from(k)]) != AIR)
     }
 
-    /// `noise` sampled at the voxel.
+    /// `noise` sampled at the voxel (on the coarse grid, the cell's minimum voxel).
     pub fn noise(&self, noise: &ValueNoise) -> i64 {
-        noise.sample(self.at)
+        noise.sample(self.at().0)
+    }
+}
+
+/// `voxels` in cells of `2^level` voxels: `max(1, voxels >> level)`, 0 staying 0; `voxels` at
+/// level 0.
+fn coarse_reach(voxels: u8, level: u8) -> u8 {
+    if voxels == 0 {
+        0
+    } else {
+        (voxels >> level).max(1)
     }
 }
 
@@ -352,8 +389,9 @@ impl Decoration for NoPass {
 /// anchor, a later write winning where two overlap. Every chunk a prefab meets finds the same
 /// anchors in the same order, so the prefab is whole across chunk edges.
 ///
-/// The far field's coarse path is not decorated: `coarse_chunk` answers
-/// [`crate::ClipFill::Unsupported`].
+/// The far field's coarse path runs the same passes on the inner source's coarse cells
+/// ([`WorldSource::coarse_chunk`] here, [`WorldSource::coarse_halo`] of the inner), without
+/// anchors.
 #[derive(Clone, Debug)]
 pub struct DecoratedSource<S, R, R2 = NoPass> {
     inner: S,
@@ -508,7 +546,13 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
         let inner_cells = Cells::new(&inner);
         let mut found = Vec::new();
         if R2::PASS_THROUGH {
-            write_chunk(&inner_cells, &self.first, R::REACH, self.seed, coord, out);
+            write_chunk(
+                &inner_cells,
+                &self.first,
+                (R::REACH, self.seed, 0),
+                coord,
+                out,
+            );
             if e > 0 {
                 find_anchors(
                     &inner_cells,
@@ -522,10 +566,15 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
             }
         } else {
             let mut mid = Halo::around(coord, R2::REACH + e);
-            decide_into(&inner_cells, &self.first, R::REACH, self.seed, &mut mid);
+            decide_into(
+                &inner_cells,
+                &self.first,
+                (R::REACH, self.seed, 0),
+                &mut mid,
+            );
             let mid_cells = Cells::new(&mid);
             let seed2 = mix64(self.seed);
-            write_chunk(&mid_cells, &self.second, R2::REACH, seed2, coord, out);
+            write_chunk(&mid_cells, &self.second, (R2::REACH, seed2, 0), coord, out);
             if e > 0 {
                 find_anchors(
                     &inner_cells,
@@ -549,6 +598,44 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
         }
         if !found.is_empty() {
             self.place(coord, found, out);
+        }
+    }
+
+    /// The rules over the inner source's coarse cells ([`WorldSource::coarse_halo`]), a cell
+    /// the unit and each reach `max(1, REACH >> level)` cells; anchors are not run. A clip
+    /// chunk whose halo the inner answers as one material is that material (the rule's
+    /// contract), so is one whose decided cells are all one material, and an inner source
+    /// without a coarse path has none here either.
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        let level = at.level;
+        let r1 = coarse_reach(R::REACH, level);
+        let r2 = coarse_reach(R2::REACH, level);
+        let mut inner = Halo::around(at.chunk, r1 + r2);
+        match self.inner.coarse_halo(at, r1 + r2, rule, &mut inner) {
+            ClipFill::Cells => {}
+            other => return other,
+        }
+        let inner_cells = Cells::new(&inner);
+        if R2::PASS_THROUGH {
+            write_chunk(
+                &inner_cells,
+                &self.first,
+                (r1, self.seed, level),
+                at.chunk,
+                out,
+            );
+        } else {
+            let mut mid = Halo::around(at.chunk, r2);
+            decide_into(&inner_cells, &self.first, (r1, self.seed, level), &mut mid);
+            let mid_cells = Cells::new(&mid);
+            let pass2 = (r2, mix64(self.seed), level);
+            write_chunk(&mid_cells, &self.second, pass2, at.chunk, out);
+        }
+        match out.brick(0) {
+            &Brick::Uniform(m) if out.bricks().iter().all(|b| *b == Brick::Uniform(m)) => {
+                ClipFill::Uniform(m)
+            }
+            _ => ClipFill::Cells,
         }
     }
 }
@@ -641,7 +728,12 @@ fn uniform_scan(halo: &Halo, lo: [i32; 3], hi: [i32; 3]) -> Option<MaterialId> {
 
 /// `rule` over every voxel of `out`'s box, reading `read`, in tiles of the brick lattice: a
 /// tile whose box grown by `reach` is one material in `read` is filled with it.
-fn decide_into<R: Decoration>(cells: &Cells<'_>, rule: &R, reach: u8, seed: u64, out: &mut Halo) {
+fn decide_into<R: Decoration>(
+    cells: &Cells<'_>,
+    rule: &R,
+    (reach, seed, level): (u8, u64, u8),
+    out: &mut Halo,
+) {
     let read = cells.halo;
     let r = i32::from(reach);
     let lo = out.min.map(|c| c.div_euclid(BRICK_EDGE));
@@ -660,8 +752,8 @@ fn decide_into<R: Decoration>(cells: &Cells<'_>, rule: &R, reach: u8, seed: u64,
                             let m = match uniform {
                                 Some(m) => m,
                                 None => rule.decide(
-                                    &Neighbourhood::within(read, r, seed, v),
-                                    VoxelCoord(v),
+                                    &Neighbourhood::within(read, r, seed, v, level),
+                                    VoxelCoord(v.map(|c| c * (1 << level))),
                                 ),
                             };
                             let i = out.index(v);
@@ -679,8 +771,7 @@ fn decide_into<R: Decoration>(cells: &Cells<'_>, rule: &R, reach: u8, seed: u64,
 fn write_chunk<R: Decoration>(
     cells: &Cells<'_>,
     rule: &R,
-    reach: u8,
-    seed: u64,
+    (reach, seed, level): (u8, u64, u8),
     coord: ChunkCoord,
     out: &mut Chunk,
 ) {
@@ -694,7 +785,8 @@ fn write_chunk<R: Decoration>(
             Some(m) => Brick::Uniform(m),
             None => Brick::from_fn(|l| {
                 let v = [0, 1, 2].map(|k| lo[k] + l[k]);
-                rule.decide(&Neighbourhood::within(read, r, seed, v), VoxelCoord(v))
+                let n = Neighbourhood::within(read, r, seed, v, level);
+                rule.decide(&n, n.at())
             }),
         };
         out.set_brick(slot, brick);
@@ -734,7 +826,7 @@ fn find_anchors<R: Decoration>(
                     for y in a[1]..b[1] {
                         for x in a[0]..b[0] {
                             let v = [x, y, z];
-                            let n = Neighbourhood::within(read, r, seed, v);
+                            let n = Neighbourhood::within(read, r, seed, v, 0);
                             if let Some((id, rot)) = rule.anchors(&n, VoxelCoord(v)) {
                                 found.push(Anchored {
                                     pass,

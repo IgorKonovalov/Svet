@@ -50,7 +50,7 @@ impl Decoration for Mixed {
             .any(|f| n.exposed(f))
         {
             LICHEN
-        } else if n.get([0, 0, 2]) == AIR {
+        } else if n.get([0, 0, n.cells(2)]) == AIR {
             DAMP
         } else {
             STONE
@@ -429,7 +429,7 @@ fn the_helpers_read_the_neighbourhood() {
 const STAIN: MaterialId = 5;
 
 /// Stone with an air face toward +x at most 6 voxels below a moss voxel of its column becomes
-/// stain.
+/// stain (on the coarse grid, the cells of 6 voxels).
 struct StainBelowMoss;
 
 impl Decoration for StainBelowMoss {
@@ -437,7 +437,8 @@ impl Decoration for StainBelowMoss {
 
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
-        if m == STONE && n.exposed(Face::PosX) && (1..=6).any(|k| n.get([0, 0, k]) == MOSS) {
+        let below_moss = (1..=n.cells(6)).any(|k| n.get([0, 0, k]) == MOSS);
+        if m == STONE && n.exposed(Face::PosX) && below_moss {
             STAIN
         } else {
             m
@@ -507,4 +508,210 @@ fn a_uniform_neighbourhood_is_never_visited() {
     }
     let calls = source.rule().0.load(std::sync::atomic::Ordering::Relaxed);
     assert_eq!(calls, 27 * 512);
+}
+
+/// The cells of clip chunk `at` from `source`'s coarse path, as a clip chunk.
+fn coarse(source: &impl WorldSource, at: ClipCoord) -> ClipChunk {
+    let mut out = Chunk::default();
+    match source.coarse_chunk(at, MipRule::Half, &mut out) {
+        ClipFill::Cells => ClipChunk::Cells(Box::new(out)),
+        ClipFill::Uniform(m) => ClipChunk::Uniform(m),
+        ClipFill::Unsupported => panic!("{at:?} has no coarse answer"),
+    }
+}
+
+/// The `Half` downsample of `source`'s full detail over clip chunk `at`.
+fn downsampled(source: &impl WorldSource, at: ClipCoord) -> ClipChunk {
+    let mut out = Chunk::default();
+    downsample_clip(at, MipRule::Half, source, &mut out);
+    ClipChunk::Cells(Box::new(out))
+}
+
+#[test]
+fn a_coarse_slab_has_a_moss_top() {
+    // Stone below z = 64 under air, as the level-1 clip chunk over chunks [0, 2)³: cell z is
+    // voxels 2 z and 2 z + 1, centre-sampled at 2 z + 1, so cells z < 32 are stone and the
+    // moss rule (reach 1, one cell) mosses the 64 x 64 cells at z = 31.
+    let slab = FnSource(|v: [i32; 3]| if v[2] < 64 { STONE } else { AIR });
+    let source = DecoratedSource::new(slab, MossTop, 1);
+    let clip = coarse(&source, ClipCoord::new(1, [0, 0, 0]));
+    let mut moss = 0;
+    for z in 0..64 {
+        for y in 0..64 {
+            for x in 0..64 {
+                let want = match z {
+                    31 => MOSS,
+                    z if z < 31 => STONE,
+                    _ => AIR,
+                };
+                let m = clip.cell([x, y, z]);
+                assert_eq!(m, want, "cell {:?}", [x, y, z]);
+                moss += u32::from(m == MOSS);
+            }
+        }
+    }
+    assert_eq!(moss, 64 * 64);
+    // A clip chunk whose halo is all one material is answered as that material.
+    let below = coarse(&source, ClipCoord::new(1, [0, 0, -1]));
+    assert_eq!(below, ClipChunk::Uniform(STONE));
+}
+
+/// The level-1 grid's 2 x 2 x 1 clip chunks over the Phase 1 terrain's 4 x 4 x 2 chunks.
+fn noise_region() -> [ClipCoord; 4] {
+    [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]].map(|c| ClipCoord::new(1, c))
+}
+
+#[test]
+fn coarse_decoration_sits_within_a_cell_of_the_downsample() {
+    let reach = i32::from(Mixed::REACH);
+    let f = noise_terrain(0x5EED, -reach, 256 + reach);
+    let source = DecoratedSource::new(FnSource(f), Mixed, 42);
+    // Both answers as one 128 x 128 x 64 array of cells.
+    let (mut coarse_cells, mut down) = (
+        Halo::with_box(VoxelCoord([0; 3]), [128, 128, 64]),
+        Halo::with_box(VoxelCoord([0; 3]), [128, 128, 64]),
+    );
+    for at in noise_region() {
+        let (c, d) = (coarse(&source, at), downsampled(&source, at));
+        let base = at.chunk.0.map(|v| v * 64);
+        for z in 0..64 {
+            for y in 0..64 {
+                for x in 0..64 {
+                    let v = VoxelCoord([base[0] + x, base[1] + y, base[2] + z]);
+                    coarse_cells.set(v, c.cell([x, y, z]));
+                    down.set(v, d.cell([x, y, z]));
+                }
+            }
+        }
+    }
+    let inside = |v: [i32; 3]| down.contains(VoxelCoord(v));
+    let around = |v: [i32; 3]| {
+        (-1..=1).flat_map(move |dz| {
+            (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| [v[0] + dx, v[1] + dy, v[2] + dz]))
+        })
+    };
+    let solid = |v: [i32; 3]| down.get(VoxelCoord(v)) != AIR;
+    // A cell where the downsample changes between solid and air: a 26-neighbour differs.
+    let change = |v: [i32; 3]| around(v).any(|n| inside(n) && solid(n) != solid(v));
+    let (mut differ, mut exposed, mut exposed_differ) = (0u64, 0u64, 0u64);
+    for z in 0..64 {
+        for y in 0..128 {
+            for x in 0..128 {
+                let v = [x, y, z];
+                let (c, d) = (coarse_cells.get(VoxelCoord(v)), down.get(VoxelCoord(v)));
+                let is_exposed = d != AIR
+                    && [[1, 0, 0], [0, 1, 0], [0, 0, 1]].iter().any(|o| {
+                        [-1, 1].iter().any(|s| {
+                            let n = [0, 1, 2].map(|k| v[k] + s * o[k]);
+                            inside(n) && !solid(n)
+                        })
+                    });
+                exposed += u64::from(is_exposed);
+                if c == d {
+                    continue;
+                }
+                differ += 1;
+                exposed_differ += u64::from(is_exposed);
+                assert!(
+                    around(v).any(|n| inside(n) && change(n)),
+                    "cell {v:?}: coarse {c}, downsample {d}, no solid-air change within a cell"
+                );
+            }
+        }
+    }
+    println!(
+        "cells differing {differ}; exposed cells {exposed}, of them differing {exposed_differ} \
+         ({:.1} %)",
+        exposed_differ as f64 * 100.0 / exposed as f64
+    );
+    assert!(differ > 0 && exposed > 0);
+}
+
+#[test]
+fn the_coarse_answer_is_the_same_in_any_order() {
+    let reach = i32::from(Mixed::REACH);
+    let f = noise_terrain(0x5EED, -reach, 256 + reach);
+    let source = DecoratedSource::new(FnSource(f), Mixed, 42).then(StainBelowMoss);
+    let hash = |at: ClipCoord| {
+        let mut out = Chunk::default();
+        assert_eq!(
+            source.coarse_chunk(at, MipRule::Half, &mut out),
+            ClipFill::Cells
+        );
+        (at, chunk_hash(&out))
+    };
+    let region = noise_region();
+    let ascending: Vec<_> = region.iter().map(|&at| hash(at)).collect();
+    let mut descending: Vec<_> = region.iter().rev().map(|&at| hash(at)).collect();
+    descending.reverse();
+    // One clip chunk a thread; the hashes are compared by coordinate.
+    // determinism: results independent of thread order, asserted here
+    let threaded: Vec<_> = std::thread::scope(|s| {
+        let workers: Vec<_> = region.iter().map(|&at| s.spawn(move || hash(at))).collect();
+        workers.into_iter().map(|w| w.join().unwrap()).collect()
+    });
+    assert_eq!(ascending, descending);
+    assert_eq!(ascending, threaded);
+    let distinct: std::collections::BTreeSet<_> = ascending.iter().map(|(_, h)| h).collect();
+    assert_eq!(distinct.len(), 4, "the four clip chunks differ");
+}
+
+#[test]
+fn the_default_coarse_halo_reads_the_neighbours() {
+    // PlaneBoxSource keeps the default: ground 3 below z = 0, a box of 5 straddling the faces
+    // of the level-1 clip chunk at the origin, which spans voxels [0, 128).
+    let s = PlaneBoxSource::new(3).with_box([120, 0, 0], [136, 16, 16], 5);
+    let at = ClipCoord::new(1, [0, 0, 0]);
+    let mut halo = Halo::around(at.chunk, 2);
+    assert_eq!(
+        s.coarse_halo(at, 2, MipRule::Half, &mut halo),
+        ClipFill::Cells
+    );
+    for (c, cells) in [([0, 0, 0], at), ([1, 0, 0], ClipCoord::new(1, [1, 0, 0]))] {
+        let clip = coarse(&s, cells);
+        for cell in [[60, 3, 3], [63, 7, 7], [0, 0, 0], [1, 5, 2], [10, 10, 10]] {
+            let v = [0, 1, 2].map(|k| c[k] * 64 + cell[k]);
+            if halo.contains(VoxelCoord(v)) {
+                assert_eq!(halo.get(VoxelCoord(v)), clip.cell(cell), "cell {v:?}");
+            }
+        }
+    }
+    assert_eq!(
+        halo.get(VoxelCoord([65, 3, 3])),
+        5,
+        "the box across the +x face"
+    );
+    assert_eq!(halo.get(VoxelCoord([65, 9, 3])), AIR, "past the box in y");
+    assert_eq!(
+        halo.get(VoxelCoord([3, 3, -1])),
+        3,
+        "the ground across the -z face"
+    );
+    let mut deep = Halo::around(ChunkCoord([0, 0, -3]), 2);
+    let under = ClipCoord::new(1, [0, 0, -3]);
+    assert_eq!(
+        s.coarse_halo(under, 2, MipRule::Half, &mut deep),
+        ClipFill::Uniform(3)
+    );
+}
+
+mod reading {
+    use super::*;
+
+    /// The `Half` downsample of the decorated slab over the level-1 clip chunk at the origin:
+    /// its cells at z = 31 by material.
+    #[test]
+    #[ignore = "reading"]
+    fn the_downsampled_slab_top() {
+        let slab = FnSource(|v: [i32; 3]| if v[2] < 64 { STONE } else { AIR });
+        let source = DecoratedSource::new(slab, MossTop, 1);
+        let d = downsampled(&source, ClipCoord::new(1, [0, 0, 0]));
+        let mut by = std::collections::BTreeMap::<MaterialId, u32>::new();
+        for y in 0..64 {
+            for x in 0..64 {
+                *by.entry(d.cell([x, y, 31])).or_default() += 1;
+            }
+        }
+        println!("downsample cells at z = 31 by material: {by:?}");
+    }
 }

@@ -57,6 +57,47 @@ pub trait WorldSource {
             }
         }
     }
+
+    /// The coarse cells of clip chunk `at` grown by `margin` cells on every side, written into
+    /// `out`, which arrives as all air over exactly that box in cell units
+    /// ([`Halo::around`] of `at.chunk`: a cell's coordinate is its clip chunk's coordinate
+    /// times 64 plus its place in it). A decoration pass reads its coarse neighbourhoods from
+    /// it. Answers [`ClipFill::Unsupported`] when the source has no coarse path,
+    /// [`ClipFill::Uniform`] when every cell of the box is that material (`out` is then
+    /// ignored), else [`ClipFill::Cells`]. Pure in `at`, `margin` and `rule`.
+    ///
+    /// The default asks [`WorldSource::coarse_chunk`] of every clip chunk the box meets (27
+    /// for a margin of 1 to 64) and copies the box out of them; a cell equals the coarse path's.
+    fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
+        let span = (i32::from(margin) + CHUNK_EDGE - 1) / CHUNK_EDGE;
+        let mut one = None;
+        let mut mixed = false;
+        for dz in -span..=span {
+            for dy in -span..=span {
+                for dx in -span..=span {
+                    let c = ChunkCoord([0, 1, 2].map(|k| at.chunk.0[k] + [dx, dy, dz][k]));
+                    let mut cells = Chunk::default();
+                    let fill = self.coarse_chunk(ClipCoord::new(at.level, c), rule, &mut cells);
+                    match fill {
+                        ClipFill::Unsupported => return ClipFill::Unsupported,
+                        ClipFill::Uniform(m) => {
+                            mixed |= one.is_some_and(|o| o != m);
+                            one = Some(m);
+                            out.copy_chunk(c, &Chunk::uniform(m));
+                        }
+                        ClipFill::Cells => {
+                            mixed = true;
+                            out.copy_chunk(c, &cells);
+                        }
+                    }
+                }
+            }
+        }
+        match one {
+            Some(m) if !mixed => ClipFill::Uniform(m),
+            _ => ClipFill::Cells,
+        }
+    }
 }
 
 /// Every voxel is one material.
@@ -76,6 +117,11 @@ impl WorldSource for UniformSource {
 
     fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
         out.fill(self.0);
+    }
+
+    fn coarse_halo(&self, _at: ClipCoord, _margin: u8, _rule: MipRule, out: &mut Halo) -> ClipFill {
+        out.fill(self.0);
+        ClipFill::Uniform(self.0)
     }
 }
 
@@ -108,6 +154,15 @@ impl<F: Fn([i32; 3]) -> MaterialId> WorldSource for FnSource<F> {
     /// The function at every voxel of the box: no chunk is generated.
     fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
         out.fill_with(&self.0);
+    }
+
+    /// Centre-sampled: each cell is the function at its centre voxel, `cell * 2^level +
+    /// 2^(level - 1)`, whatever `rule`. [`FnSource`]'s own `coarse_chunk` stays
+    /// [`ClipFill::Unsupported`]; this is what a wrapper reads.
+    fn coarse_halo(&self, at: ClipCoord, _margin: u8, _rule: MipRule, out: &mut Halo) -> ClipFill {
+        let edge = at.cell_edge();
+        out.fill_with(|c| (self.0)(c.map(|v| v * edge + edge / 2)));
+        ClipFill::Cells
     }
 }
 

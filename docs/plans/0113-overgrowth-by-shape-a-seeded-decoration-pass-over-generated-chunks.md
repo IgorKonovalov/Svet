@@ -311,8 +311,8 @@ the same counts per clip chunk.
 |---|---|---|---|
 | 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 41796a33 |
 | 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | c96006dc |
-| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | committed with this row |
-| 4: the coarse answer | dev | not started | |
+| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 80dc0301 |
+| 4: the coarse answer | dev | done but for done-when 1's downsample half (unmet, Notes); readings in [the log](logs/0113.md) | committed with this row |
 | 5: cross-platform vectors and the readings | dev | not started | |
 
 ### Notes
@@ -346,6 +346,23 @@ the same counts per clip chunk.
   the table panics. Rotated prefabs are cached per chunk call. `Cells` is built once per halo
   and shared by the decide and anchor walks. No test anchors from pass 2. `lib.rs` re-exports
   `DecorateError` (outside the phase's files); `prefab.rs` is unchanged.
+- Phase 4: **unmet:** done-when 1's second half. The `Half` downsample of the decorated slab
+  has 0 moss cells at cell `z = 31` (4096 stone): the moss voxels at `z = 63` lie on the face
+  between full chunks `z = 0` and `z = 1`, and the downsample reads exposure inside a chunk
+  only, so no child of those cells is exposed and the all-children majority ties 4 moss to 4
+  stone, going to the lower id (stone). The coarse half (4096 moss cells, nothing else) is
+  asserted; the downsample half is a reading (`reading::the_downsampled_slab_top`).
+  Deviations: `Neighbourhood` gains `level()` and `cells(voxels)` (`max(1, voxels >> level)`,
+  0 stays 0); `sky_above` and `below_solid` scale their distance by it and count cells on the
+  coarse grid; a rule reading a raw offset past `cells(REACH)` panics on the coarse grid as
+  past the reach anywhere, so the tests' `Mixed` and `StainBelowMoss` read `n.cells(2)` and
+  `n.cells(6)` (unchanged at full detail). `at()` on the coarse grid is the cell's minimum
+  voxel and is the `v` passed to `decide`. The inner's `Uniform` passes through when its whole
+  `coarse_halo` is one material (not when only the centre clip chunk is), and a decorated clip
+  chunk whose cells come out all one material is answered `Uniform`. `coarse_halo` returns a
+  `ClipFill`; `FnSource`'s `coarse_chunk` stays `Unsupported` while its `coarse_halo` is
+  centre-sampled; `UniformSource` answers `coarse_halo` directly. An added test,
+  `the_default_coarse_halo_reads_the_neighbours`, covers the default on `PlaneBoxSource`.
 
 ### Close triggers
 
