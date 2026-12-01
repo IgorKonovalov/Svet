@@ -108,7 +108,10 @@ pub use bake::{
     queue_settings, reach_crosses, sky_over_floor,
 };
 pub use camera::{Camera, View};
-pub use colour::{COLOUR_WGSL, COLOUR_WORDS, ColourLayers, ColourTable, MaterialColour};
+pub use colour::{
+    COLOUR_METRES_PER_VOXEL, COLOUR_WGSL, COLOUR_WORDS, ColourLayers, ColourTable, DRIFT_CELL_M,
+    DRIFT_CELL_RANGE_M, MaterialColour,
+};
 pub use entities::{
     DEFAULT_ENTITY_POOL_BYTES, DisplayPose, EntityMirror, EntityUploadError, FreedBytes,
     MARK_BUFFER_BYTES, MARK_COLOURS, MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, ModelHandle,

@@ -276,8 +276,8 @@ after it read them.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md); quiet re-read owed | d6307cf0 |
-| 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | committed with this row |
-| 3: layer 2, the drift and the AO ramp arm | dev | not started | |
+| 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | 90c9352d |
+| 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | committed with this row |
 | 4: layer 3, the grain | dev | not started | |
 | 5: the owner's window | human | not started | |
 | 6: the picks as tests | dev | not started | |
@@ -317,6 +317,40 @@ after it read them.
   1-minute loads of about 25 and 34, over the 10 s soak line; the plan's about 3 s is not
   met loaded. A quiet timing is owed with Phase 1's re-read; over 10 s quiet it is marked
   `soak`.
+- Phase 3: `the_drift_is_continuous_across_voxels` asserts the neighbour bound alone; the
+  row's mean (done-when 1's second clause) is printed as a reading and not asserted. Along the
+  64-voxel row at a 16 m cell it read 1.0378 against the bar's 1 +- 0.01: a 6.4 m row lies
+  inside one cell, so its mean is the local noise's value (the factor spans `amount` about 1,
+  `1 + amount * n`, `n` in [-0.5, 0.5)). The same test prints the mean over 4096 voxels two
+  cells apart, 1.00048. The clause is a question for the architect.
+- Phase 3: the drift and the ramp are read at the voxel (the drift's noises at the voxel's
+  centre, so a voxel is one colour); the ramp's openness blends the face's four corners
+  bilinearly over the hit's in-face position (each corner from its two edge neighbours and its
+  diagonal, both edges solid closed), so all 8 air reads 1 and all 8 solid 0 anywhere on the
+  face. The ramp's colour replaces the albedo; the speckle and the drift multiply it after.
+- Phase 3: the drift's cell reaches the shader as `Params::colour_cell` in voxels (the
+  `_pad4` word), at `COLOUR_METRES_PER_VOXEL` = 0.1, a constant in `colour.rs` and not a
+  setting. `ColourLayers` loses `Eq` (it holds the cell) and gains `any()`; the fly-through
+  tests `any()` where it compared with the default.
+- Phase 3: the composite (and its downsample and FSR 2 variants, and the colour probe's
+  source) joins `mirror.wgsl` and `walk.wgsl` for the ramp's `solid_at`; group 0 already binds
+  the pools, so the storage-buffer count is unchanged.
+- Phase 3: `--colour-drift-cell M` (16 to 64, default 32) is a flag the plan does not name;
+  `colour.drift_cell_m` is listed `UNNAMED` in `run/hud_live_tests.rs` (the look row names the
+  cell only while the drift is on). The menu's `voxel colour` row steps a cycle: off, speckle,
+  drift, ramp, speckle + drift, all three. The presets cover the cave source too (`cave::ROCK`,
+  `ORE`, `SHELL`), and the ramp's colours come from the scene's albedos (`Args::colour_rows`
+  reads the material file).
+- Phase 3 files outside its list: `crates/svet-render/src/{lib.rs,layout_tests.rs,
+  frame/{compose,encode,pipelines,settings,upscale}.rs,shaders/common.wgsl}` (the flags, the
+  cell word, the joins), `apps/flythrough/src/{cli/colour.rs,cli/mod.rs,cli/parse.rs,
+  cli/settings.rs,hud/modes.rs,run/frame.rs,run/hud_live_tests.rs}`, and
+  `apps/flythrough/tests/gpu_settings_rows.rs`: its sole test `every_settings_row_changes_
+  the_image_or_is_listed_inert` failed on the four `colour.` rows (`colour.speckle` among
+  them, from Phase 2), inert with no colour row set; they are listed `Why::Absent`.
+- Phase 3: the merge of main (`merge: main into plan-0112`) was gated together with this
+  phase's tree, not alone: the merge's own quick run was stopped once this phase's edits had
+  reached its build.
 
 ### Close triggers
 

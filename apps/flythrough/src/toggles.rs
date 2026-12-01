@@ -755,8 +755,8 @@ pub static TOGGLES: &[Toggle] = &[
         needs: None,
         number: None,
         row: HudRow::Look,
-        get: |m| crate::hud::colour_words(m.colour).to_owned(),
-        flip: |m, _| m.colour.speckle = !m.colour.speckle,
+        get: |m| crate::hud::colour_words(m.colour),
+        flip: |m, _| m.colour = crate::hud::next_colour(m.colour),
     },
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),

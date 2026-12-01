@@ -266,12 +266,47 @@ pub enum HudRow {
     Mirror,
 }
 
-/// The menu's `voxel colour` row: the colour layers on, `colour: speckle`, or `colour: off`.
-pub fn colour_words(c: svet_render::ColourLayers) -> &'static str {
+/// The menu's `voxel colour` row: the colour layers on, joined by ` + ` (`colour: speckle +
+/// drift 32 m + ramp`, the drift with its cell), or `colour: off`.
+pub fn colour_words(c: svet_render::ColourLayers) -> String {
+    let mut on = Vec::new();
     if c.speckle {
-        "colour: speckle"
+        on.push("speckle".to_owned());
+    }
+    if c.drift {
+        on.push(format!("drift {} m", c.drift_cell_m));
+    }
+    if c.ao_ramp {
+        on.push("ramp".to_owned());
+    }
+    if on.is_empty() {
+        "colour: off".to_owned()
     } else {
-        "colour: off"
+        format!("colour: {}", on.join(" + "))
+    }
+}
+
+/// The `voxel colour` row's next layers: off, speckle, drift, ramp, speckle + drift, speckle +
+/// drift + ramp, then off again; a set off the cycle goes to off. The drift's cell is kept.
+pub fn next_colour(c: svet_render::ColourLayers) -> svet_render::ColourLayers {
+    const CYCLE: [(bool, bool, bool); 6] = [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, true, false),
+        (true, true, true),
+    ];
+    let now = (c.speckle, c.drift, c.ao_ramp);
+    let next = CYCLE
+        .iter()
+        .position(|&s| s == now)
+        .map_or(CYCLE[0], |i| CYCLE[(i + 1) % CYCLE.len()]);
+    svet_render::ColourLayers {
+        speckle: next.0,
+        drift: next.1,
+        ao_ramp: next.2,
+        ..c
     }
 }
 
@@ -453,9 +488,9 @@ impl Modes {
                 }
                 let _ = write!(out, ", view {}", self.look.view.name());
                 // The colour layers while one is on (`colour_words`); none at the default.
-                if self.colour != svet_render::ColourLayers::default() {
+                if self.colour.any() {
                     out.push_str(", ");
-                    out.push_str(colour_words(self.colour));
+                    out.push_str(&colour_words(self.colour));
                 }
             }
             HudRow::Lighting => self.write_line(out),

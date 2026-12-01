@@ -526,6 +526,9 @@ impl RenderSettings {
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
         ("colour.speckle", Live),
+        ("colour.drift", Live),
+        ("colour.drift_cell_m", Live),
+        ("colour.ao_ramp", Live),
         ("lod.r_full", Live),
         ("lod.forced_level", Live),
         ("lighting_resolution", Settle),
@@ -781,6 +784,9 @@ impl RenderSettings {
             "look.tuning.face_mix" => s.look.tuning.face_mix = 0.5 - s.look.tuning.face_mix,
             "look.far_normal" => s.look.far_normal = s.look.far_normal.map(|v| v + 1.0),
             "colour.speckle" => flip(&mut s.colour.speckle),
+            "colour.drift" => flip(&mut s.colour.drift),
+            "colour.drift_cell_m" => s.colour.drift_cell_m += 8.0,
+            "colour.ao_ramp" => flip(&mut s.colour.ao_ramp),
             "lod.r_full" => s.lod.r_full += 1,
             "lod.forced_level" => {
                 s.lod.forced_level = if s.lod.forced_level.is_some() {

@@ -155,9 +155,10 @@ fn no_two_inputs_share_a_key() {
     }
 }
 
-/// The menu's `voxel colour` row (the light's `colour` row is another) names the colour layers on: `colour: off` at the start, and
-/// `colour: speckle` under `--colour-speckle on`, which the HUD's look row then names too (it
-/// names none at the start).
+/// The menu's `voxel colour` row (the light's `colour` row is another) names the colour layers on: `colour: off` at the start,
+/// `colour: speckle` under `--colour-speckle on` and `colour: drift 24 m + ramp` under
+/// `--colour-drift on --colour-drift-cell 24 --colour-ramp on`, which the HUD's look row then
+/// names too (it names none at the start); its flip steps the layers' cycle.
 #[test]
 fn the_colour_row_names_its_layers() {
     let colour = TOGGLES
@@ -173,4 +174,38 @@ fn the_colour_row_names_its_layers() {
     on.colour = args.render_settings().colour;
     assert_eq!((colour.get)(&on), "colour: speckle");
     assert!(row_of(&grid(&on), colour.row).contains("colour: speckle"));
+    // Layer 2 and its arm: the drift with its cell, the ramp.
+    let argv = [
+        "--colour-drift",
+        "on",
+        "--colour-drift-cell",
+        "24",
+        "--colour-ramp",
+        "on",
+    ]
+    .map(str::to_owned);
+    let args =
+        flythrough::cli::parse_args_from(argv).expect("--colour-drift and --colour-ramp parse");
+    let mut two = start();
+    two.colour = args.render_settings().colour;
+    assert_eq!((colour.get)(&two), "colour: drift 24 m + ramp");
+    assert!(row_of(&grid(&two), colour.row).contains("colour: drift 24 m + ramp"));
+    // The menu's flip steps the cycle: off, speckle, drift, ramp, speckle + drift, all three.
+    let mut m = start();
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        (colour.flip)(&mut m, 0.0);
+        seen.push((colour.get)(&m));
+    }
+    assert_eq!(
+        seen,
+        [
+            "colour: speckle",
+            "colour: drift 32 m",
+            "colour: ramp",
+            "colour: speckle + drift 32 m",
+            "colour: speckle + drift 32 m + ramp",
+            "colour: off",
+        ]
+    );
 }

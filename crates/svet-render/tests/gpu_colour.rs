@@ -1,5 +1,6 @@
-//! The voxels' colour in layers (ADR-0090): the speckle's function probed headless, and the
-//! composite with and without a colour row, read back on the software adapter.
+//! The voxels' colour in layers (ADR-0090): the speckle's, the drift's and the AO ramp's
+//! functions probed headless, and the composite with and without a colour row, read back on
+//! the software adapter.
 
 use svet_render::{
     Camera, ColourLayers, Frame, GpuWorld, LightParams, MaterialColour, glam::Vec3, wgpu,
@@ -203,7 +204,10 @@ fn box_image(
     gpu.sync(world, queue, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     let mut frame = Frame::new(device, 160, 90);
-    frame.set_colour(ColourLayers { speckle: true });
+    frame.set_colour(ColourLayers {
+        speckle: true,
+        ..ColourLayers::default()
+    });
     let camera = Camera {
         position: Vec3::new(20.5, 32.5, 32.5),
         yaw: 0.3,
@@ -263,5 +267,122 @@ fn a_zero_row_leaves_the_composite_unchanged() {
     assert!(
         differ * 100 > pixels,
         "the speckle at 0.2 changed {differ} of {pixels} pixels"
+    );
+}
+
+/// The drift's brightness factor along a row: each input is a voxel (xyz) with the cell in
+/// voxels in w; the output is `drift_brightness` at `SEED` and amount `DRIFT_AMOUNT`.
+const DRIFT_PROBE: &str = "
+@group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read_write> probe_out: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= arrayLength(&probe_out)) {
+        return;
+    }
+    let v = probe_in[i];
+    probe_out[i] = drift_brightness(vec3<i32>(v.xyz), v.w, 0x5EEDu, 0.1);
+}
+";
+
+/// The drift's amount in `DRIFT_PROBE`.
+const DRIFT_AMOUNT: f32 = 0.1;
+
+/// The drift is continuous across voxels: along a 64-voxel row at a cell of 16 m (160 voxels
+/// at 0.1 m) and amount 0.1, the brightness factor changes between neighbours by at most
+/// `amount * 1.5 * 0.1 / cell` = 9.375e-4 (smoothstep's largest slope 1.5 over a cell). The
+/// row runs along x across the lattice plane at x = 160. The factor's mean over the row and
+/// over 4096 voxels two cells apart are printed as readings, not asserted: a 6.4 m row lies
+/// inside one 16 m cell, so its mean is the local noise's value, anywhere in `1 +- amount / 2`.
+#[test]
+fn the_drift_is_continuous_across_voxels() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let cell_m = 16.0f32;
+    let cell = cell_m / 0.1;
+    let input: Vec<[f32; 4]> = (0..64)
+        .map(|x| [(x + 128) as f32, 37.0, -12.0, cell])
+        .collect();
+    let got = probe(&device, &queue, DRIFT_PROBE, &input, 64);
+    let bound = DRIFT_AMOUNT * 1.5 * 0.1 / cell_m;
+    let step = got
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0f32, f32::max);
+    let mean = got.iter().sum::<f32>() / got.len() as f32;
+    let spread: Vec<[f32; 4]> = (0..4096)
+        .map(|i| {
+            let (x, y) = ((i % 64) as f32, (i / 64) as f32);
+            [x * 2.0 * cell, y * 2.0 * cell, 5.0, cell]
+        })
+        .collect();
+    let wide = probe(&device, &queue, DRIFT_PROBE, &spread, 4096);
+    let wide_mean = wide.iter().sum::<f32>() / wide.len() as f32;
+    println!(
+        "drift row: largest step {step:.3e} (bound {bound:.3e}), row mean {mean:.5}, \
+         4096 voxels two cells apart mean {wide_mean:.5}"
+    );
+    assert!(
+        step <= bound,
+        "neighbours differ by {step:e}, over {bound:e}: {got:?}"
+    );
+}
+
+/// The ramp at a face: each input is the 8 neighbours' solid bits (`face_openness`'s order)
+/// in x and the in-face position in yz; the output is `ramp_colour` of the openness under
+/// `RAMP`, three words a probe.
+const RAMP_PROBE: &str = "
+@group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read_write> probe_out: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (3u * i + 2u >= arrayLength(&probe_out)) {
+        return;
+    }
+    let q = probe_in[i];
+    let t = face_openness(u32(q.x), q.yz);
+    let c = ramp_colour(
+        t,
+        vec3<f32>(0.11, 0.13, 0.07),
+        vec3<f32>(0.31, 0.29, 0.25),
+        vec3<f32>(0.62, 0.58, 0.51),
+        0.4,
+        0.75,
+    );
+    probe_out[3u * i] = c.x;
+    probe_out[3u * i + 1u] = c.y;
+    probe_out[3u * i + 2u] = c.z;
+}
+";
+
+/// The AO ramp reads the open face as its bright colour: at the centre of a face whose 8
+/// in-plane neighbours are air the ramp returns the bright colour exactly
+/// (`smoothstep(t_high, 1, 1) = 1`), and with all 8 solid the dark colour exactly; a face
+/// with one edge neighbour solid reads neither.
+#[test]
+fn the_ao_ramp_reads_the_open_face_as_its_bright_colour() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let all = (0..9u32).filter(|&i| i != 4).fold(0u32, |b, i| b | 1 << i);
+    let input = [
+        [0.0, 0.5, 0.5, 0.0],
+        [all as f32, 0.5, 0.5, 0.0],
+        [(1u32 << 5) as f32, 0.5, 0.5, 0.0],
+    ];
+    let got = probe(&device, &queue, RAMP_PROBE, &input, 9);
+    let dark = [0.11f32, 0.13, 0.07];
+    let bright = [0.62f32, 0.58, 0.51];
+    assert_eq!(&got[0..3], &bright, "the open face");
+    assert_eq!(&got[3..6], &dark, "the closed face");
+    assert!(
+        got[6..9] != bright && got[6..9] != dark,
+        "one solid edge neighbour reads {:?}",
+        &got[6..9]
     );
 }

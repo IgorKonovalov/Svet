@@ -92,7 +92,8 @@ struct Params {
     lod1_r2: i32,
     lod2_r2: i32,
     exposure: f32,
-    _pad4: u32,
+    // The colour drift's cell in voxels (colour.wgsl).
+    colour_cell: f32,
     candidates: u32,
     // The slot of light_samples where the frame's candidate table starts (light.wgsl).
     light_table_base: u32,
@@ -207,7 +208,7 @@ struct ExposureState {
 const BIG: f32 = 3.0e38;
 
 // Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
-// FLAG_COLOUR_SPECKLE (colour.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
+// FLAG_COLOUR_SPECKLE, FLAG_COLOUR_DRIFT and FLAG_COLOUR_RAMP (colour.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
 // field brick and hands the ray to `field_resume`, `split_pixel`), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;

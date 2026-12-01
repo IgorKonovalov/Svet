@@ -48,6 +48,10 @@ const NO_FLAG: &[(&str, &str)] = &[
 /// a menu entry's mode (those show theirs, ADR-0055's rule on toggles).
 const UNNAMED: &[(&str, &str)] = &[
     (
+        "colour.drift_cell_m",
+        "--colour-drift-cell: named on the look row while the drift is on",
+    ),
+    (
         "lighting.light_floor",
         "--light-floor: a list light's reach, a start-up value",
     ),
@@ -175,6 +179,9 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.preset.far_normal = s.look.far_normal;
     k.view = s.look.view;
     k.colour_speckle = s.colour.speckle.then_some(crate::DEFAULT_SPECKLE);
+    k.colour_drift = s.colour.drift;
+    k.colour_drift_cell = s.colour.drift_cell_m;
+    k.colour_ramp = s.colour.ao_ramp;
     if s.build.field_surface {
         k.preset.normal_mode = svet_render::NormalMode::Contour;
     }

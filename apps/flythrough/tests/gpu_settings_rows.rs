@@ -172,6 +172,22 @@ const INERT: &[(&str, Why)] = &[
         Why::Rebuild("a size the consumer reads; the engine never applies it"),
     ),
     ("mark_colours", Why::Absent("a marked entity")),
+    (
+        "colour.speckle",
+        Why::Absent("a colour row (Frame::set_material_colours)"),
+    ),
+    (
+        "colour.drift",
+        Why::Absent("a colour row (Frame::set_material_colours)"),
+    ),
+    (
+        "colour.drift_cell_m",
+        Why::Absent("a colour row and the drift on"),
+    ),
+    (
+        "colour.ao_ramp",
+        Why::Absent("a colour row (Frame::set_material_colours)"),
+    ),
 ];
 
 /// Settings set on the defaults before a row's flip.

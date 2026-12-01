@@ -1,7 +1,8 @@
 // The composite pass: turns the hit buffer, the translucent layers and the irradiance into
-// the `rgba8unorm` target the presenter draws. Compiled after common.wgsl, hitrec.wgsl,
-// sky_atmosphere.wgsl, sky.wgsl and colour.wgsl, whose bindings (group 0: the material rows,
-// the sky), hit-record helpers, sky lookups and colour layers it uses.
+// the `rgba8unorm` target the presenter draws. Compiled after common.wgsl, mirror.wgsl,
+// walk.wgsl, hitrec.wgsl, sky_atmosphere.wgsl, sky.wgsl and colour.wgsl, whose bindings
+// (group 0: the material rows, the mirror, the sky), hit-record helpers, sky lookups and colour
+// layers it uses (the walk only for the colour ramp's `solid_at`).
 //
 // Bindings, group 2:
 //   0  texture_2d<f32>   hit_pos_in      the hit pass's rgba32float position + t
@@ -308,7 +309,7 @@ fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
         return base;
     }
     let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
-    return coloured_albedo(base, rec.material, store_voxel(rec.p, nf));
+    return coloured_albedo(base, rec.material, store_voxel(rec.p, nf), rec.p, nf);
 }
 
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.

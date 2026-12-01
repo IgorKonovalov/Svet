@@ -224,6 +224,7 @@ fn frame_params() -> Mirror {
         lod1_r2,
         lod2_r2,
         exposure,
+        colour_cell,
         candidates,
         light_table_base,
         history,

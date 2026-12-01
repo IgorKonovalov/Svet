@@ -138,6 +138,9 @@ impl Args {
                 dither: false,
                 upscaler: None,
                 colour_speckle: None,
+                colour_drift: false,
+                colour_drift_cell: svet_render::DRIFT_CELL_M,
+                colour_ramp: false,
             },
             bake: BakeArgs {
                 budget: svet_render::Budget::default(),

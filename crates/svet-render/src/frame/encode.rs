@@ -224,6 +224,7 @@ impl Frame {
             lod1_r2: (2 * self.state.lod.r_full).pow(2),
             lod2_r2: (4 * self.state.lod.r_full).pow(2),
             exposure: self.state.lighting.manual_exposure(),
+            colour_cell: self.state.colour.drift_cell_voxels(),
             dither: u32::from(fsr.is_some_and(|f| f.dither)),
             output_size: if self.upscaling() {
                 self.output

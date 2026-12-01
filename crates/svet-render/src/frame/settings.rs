@@ -73,7 +73,8 @@ pub struct Params {
     /// The manual exposure ([`Exposure::Manual`]); 1.0 and unread in auto, where the exposure
     /// state's `current` is the frame's.
     pub exposure: f32,
-    pub _pad4: u32,
+    /// The colour drift's cell in voxels (`ColourLayers::drift_cell_voxels`, `colour.wgsl`).
+    pub colour_cell: f32,
     /// Emissive candidates per pixel ([`Lighting::candidates`]).
     pub candidates: u32,
     /// The slot of the light-sample buffer where the frame's candidate table starts.
@@ -410,6 +411,12 @@ pub(crate) const FLAG_CUTAWAY: u32 = 1 << 10;
 /// `Params::flags` bit: the colour's layer 1, the speckle (`ColourLayers::speckle`,
 /// `colour.wgsl`).
 pub(crate) const FLAG_COLOUR_SPECKLE: u32 = 1 << 11;
+
+/// `Params::flags` bit: the colour's layer 2, the drift (`ColourLayers::drift`, `colour.wgsl`).
+pub(crate) const FLAG_COLOUR_DRIFT: u32 = 1 << 12;
+
+/// `Params::flags` bit: layer 2's arm, the AO ramp (`ColourLayers::ao_ramp`, `colour.wgsl`).
+pub(crate) const FLAG_COLOUR_RAMP: u32 = 1 << 13;
 
 /// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
 /// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit

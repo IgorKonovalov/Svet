@@ -1081,7 +1081,7 @@ pub(super) fn set_sky_and_styles(
     };
     frame.set_material_styles(&gpu.queue, &styles);
     // The scene's colour rows while a layer is on; none (the albedo as it is) while all are off.
-    let rows: &[_] = if modes.colour != svet_render::ColourLayers::default() {
+    let rows: &[_] = if modes.colour.any() {
         &modes.colour_rows
     } else {
         &[]

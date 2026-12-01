@@ -254,9 +254,7 @@ impl Args {
         RenderSettings {
             lighting: self.start_lighting(),
             look: self.start_look(),
-            colour: svet_render::ColourLayers {
-                speckle: self.look.colour_speckle.is_some(),
-            },
+            colour: self.colour_layers(),
             lod: svet_render::LodParams {
                 r_full: self.residency.r_full,
                 forced_level: None,

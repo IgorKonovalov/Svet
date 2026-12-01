@@ -565,6 +565,12 @@ pub struct LookArgs {
     /// `--colour-speckle off|on|A`: the colour's layer 1 at amplitude `A` on the scene's preset
     /// rows (`crate::colour_preset`); none off.
     pub(crate) colour_speckle: Option<f32>,
+    /// `--colour-drift on|off`: the colour's layer 2 on the preset rows.
+    pub(crate) colour_drift: bool,
+    /// `--colour-drift-cell M`: the drift's cell in metres, 16 to 64.
+    pub(crate) colour_drift_cell: f32,
+    /// `--colour-ramp on|off`: layer 2's arm, the AO ramp, on the preset rows.
+    pub(crate) colour_ramp: bool,
 }
 
 /// The light store's and the live queue's flags.
@@ -1025,14 +1031,8 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
-        m.colour = svet_render::ColourLayers {
-            speckle: self.look.colour_speckle.is_some(),
-        };
-        m.colour_rows = crate::colour_preset(
-            self.mode.is_showcase(),
-            self.mode.is_outdoor(),
-            self.look.colour_speckle.unwrap_or(crate::DEFAULT_SPECKLE),
-        );
+        m.colour = self.colour_layers();
+        m.colour_rows = self.colour_rows();
         m.dump_black = self.outdoor.dump_black;
         m.light_cap = self.light_cap;
         m.profile = self.profile_row(&self.render_settings(), &[]);

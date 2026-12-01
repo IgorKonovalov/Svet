@@ -66,10 +66,13 @@ pub fn composite_hdr_source() -> String {
 }
 
 /// [`composite_hdr_source`] composed as the composite is: the prelude, `common.wgsl`,
-/// `hitrec.wgsl`, the sky's modules and `colour.wgsl` first.
+/// `mirror.wgsl`, `walk.wgsl` (the colour ramp's `solid_at`), `hitrec.wgsl`, the sky's modules
+/// and `colour.wgsl` first.
 pub(crate) fn composite_hdr_compose() -> String {
     compose(&[
         COMMON_WGSL,
+        MIRROR_WGSL,
+        WALK_WGSL,
         HITREC_WGSL,
         SKY_ATMOSPHERE_WGSL,
         SKY_WGSL,

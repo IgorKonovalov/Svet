@@ -392,27 +392,46 @@ pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
 /// owner's window picks).
 pub const DEFAULT_SPECKLE: f32 = 0.2;
 
+/// The drift's hue turn and brightness amount on every preset row (ADR-0090's layer 2;
+/// exploration, the owner's window picks).
+pub const PRESET_DRIFT: [f32; 2] = [0.04, 0.2];
+
+/// The AO ramp's `t_mid` and `t_high` on every preset row.
+pub const PRESET_RAMP_T: [f32; 2] = [0.35, 0.8];
+
 /// The colour rows the fly-through sets while a colour layer is on (`--colour-speckle`,
-/// the menu's `voxel colour` row): on the showcase every row of [`showcase_materials`] after air, on
-/// the outdoor hills `outdoor::GRASS` and `cave::ROCK`, each at speckle amplitude `speckle`
-/// with a seed of its own; none on another source.
+/// `--colour-drift`, `--colour-ramp`, the menu's `voxel colour` row): on the showcase every
+/// row of [`showcase_materials`] after air, on the outdoor hills `outdoor::GRASS` and
+/// `cave::ROCK`, in the cave `cave::ROCK`, `cave::ORE` and `cave::SHELL`; none on another
+/// source. Each row has a seed of its own, the speckle at amplitude `speckle`, the drift at
+/// [`PRESET_DRIFT`], and an AO ramp from `table`'s albedo (bright the albedo, mid 0.7 of it,
+/// dark 0.35 of it toward a damp green) at [`PRESET_RAMP_T`]; a row `table` lacks reads an
+/// albedo of 0.5.
 pub fn colour_preset(
-    showcase: bool,
-    outdoor: bool,
+    mode: crate::cli::RunMode,
     speckle: f32,
+    table: &MaterialTable,
 ) -> Vec<(MaterialId, svet_render::MaterialColour)> {
-    let ids: Vec<MaterialId> = if showcase {
-        (1..=showcase::SAPPHIRE).collect()
-    } else if outdoor {
-        vec![crate::outdoor::GRASS, cave::ROCK]
-    } else {
-        Vec::new()
+    use crate::cli::RunMode;
+    let ids: Vec<MaterialId> = match mode {
+        RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
+        RunMode::Outdoor => vec![crate::outdoor::GRASS, cave::ROCK],
+        RunMode::Cave => vec![cave::ROCK, cave::ORE, cave::SHELL],
+        _ => Vec::new(),
     };
     ids.into_iter()
         .map(|m| {
+            let a = table.get(m).map_or([0.5; 3], |r| r.albedo);
             let row = svet_render::MaterialColour {
                 seed: 0x9E37 * u32::from(m) + 1,
                 speckle,
+                drift: PRESET_DRIFT,
+                ramp: [
+                    [a[0] * 0.3, a[1] * 0.35, a[2] * 0.25],
+                    a.map(|c| c * 0.7),
+                    a,
+                ],
+                ramp_t: PRESET_RAMP_T,
                 ..svet_render::MaterialColour::default()
             };
             (m, row)

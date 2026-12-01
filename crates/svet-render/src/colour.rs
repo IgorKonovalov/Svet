@@ -2,7 +2,11 @@
 //! composite reads at the hit, from the voxel's key and the world position alone, with no
 //! history and no random stream. Layer 1, the speckle, multiplies the albedo by
 //! `1 + a * s`, `s` one of four shades `{-1, -1/3, 1/3, 1}` picked by two bits of a hash of the
-//! voxel key (`floor(p - 0.5 n)`, ADR-0043) and the row's seed.
+//! voxel key (`floor(p - 0.5 n)`, ADR-0043) and the row's seed. Layer 2, the drift, turns
+//! the hue and scales the brightness by value noises over cells tens of metres wide, read at
+//! the voxel's centre; its arm, the AO ramp, replaces the albedo by a colour along the row's
+//! dark, mid and bright ones, picked by the openness of the face's corners (the face's 8
+//! neighbours one voxel out, read from the mirror at the hit).
 //!
 //! The rows live in the frame's emission-scale buffer after its three blocks of
 //! `EMISSION_ROWS` words (the pixels' and the probes' emission scales, the style words), 16
@@ -25,11 +29,16 @@ pub struct MaterialColour {
     pub seed: u32,
     /// Layer 1, the speckle's amplitude `a`, 0 to 0.3: the albedo times `1 + a * s`.
     pub speckle: f32,
-    /// Layer 2: the drift's hue turn (turns) and brightness fraction. Unread until the drift.
+    /// Layer 2, the drift: the hue's turn (in turns of the hue circle) and the brightness
+    /// amount, each times a value noise over cells of [`ColourLayers::drift_cell_m`] in
+    /// [-0.5, 0.5): the brightness factor spans `drift[1]` about 1. Zeros are no drift.
     pub drift: [f32; 2],
-    /// Layer 2's arm: the AO ramp's dark, mid and bright colours. Unread until the ramp.
+    /// Layer 2's arm, the AO ramp: the dark, mid and bright linear colours that replace the
+    /// albedo by the openness of the hit's face (0 closed, 1 open).
     pub ramp: [[f32; 3]; 3],
-    /// The ramp's `t_mid` and `t_high`; `[0, 0]` is no ramp. Unread until the ramp.
+    /// The ramp's `t_mid` and `t_high`: dark toward mid by `smoothstep(0, t_mid, t)`, toward
+    /// bright by `smoothstep(t_high, 1, t)`; `0 < t_mid` and `t_high < 1`. A `t_high` of 0 is
+    /// no ramp.
     pub ramp_t: [f32; 2],
     /// Layer 3, the grain's amplitude, the rich form. Unread until the grain.
     pub grain: f32,
@@ -37,20 +46,64 @@ pub struct MaterialColour {
 
 /// The colour layers a frame draws ([`crate::RenderSettings::colour`], `Live`): each on draws
 /// its layer for the materials whose row gives it an amplitude.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColourLayers {
     /// Layer 1, the per-voxel speckle.
     pub speckle: bool,
+    /// Layer 2, the world-space drift of hue and brightness over cells of `drift_cell_m`.
+    pub drift: bool,
+    /// The drift's cell in metres, 16 to 64 ([`DRIFT_CELL_M`] by default); a voxel is
+    /// [`COLOUR_METRES_PER_VOXEL`].
+    pub drift_cell_m: f32,
+    /// Layer 2's arm: the AO ramp, the albedo picked along the row's three colours by the
+    /// openness of the hit's face corners.
+    pub ao_ramp: bool,
+}
+
+/// The drift's default cell in metres.
+pub const DRIFT_CELL_M: f32 = 32.0;
+
+/// The drift cell's range in metres; [`ColourLayers::drift_cell_voxels`] clamps to it.
+pub const DRIFT_CELL_RANGE_M: [f32; 2] = [16.0, 64.0];
+
+/// The metres a voxel spans in the drift's cell: 0.1, the light's and the sky's scale.
+pub const COLOUR_METRES_PER_VOXEL: f32 = 0.1;
+
+impl Default for ColourLayers {
+    fn default() -> Self {
+        Self {
+            speckle: false,
+            drift: false,
+            drift_cell_m: DRIFT_CELL_M,
+            ao_ramp: false,
+        }
+    }
 }
 
 impl ColourLayers {
+    /// Whether any layer is on.
+    pub fn any(&self) -> bool {
+        self.speckle || self.drift || self.ao_ramp
+    }
+
     /// The layers' bits of `Params::flags`.
     pub(crate) fn flags(&self) -> u32 {
-        if self.speckle {
-            crate::frame::FLAG_COLOUR_SPECKLE
+        let bit = |on: bool, b: u32| if on { b } else { 0 };
+        bit(self.speckle, crate::frame::FLAG_COLOUR_SPECKLE)
+            | bit(self.drift, crate::frame::FLAG_COLOUR_DRIFT)
+            | bit(self.ao_ramp, crate::frame::FLAG_COLOUR_RAMP)
+    }
+
+    /// The drift's cell in voxels: `drift_cell_m` held in [`DRIFT_CELL_RANGE_M`], over
+    /// [`COLOUR_METRES_PER_VOXEL`].
+    pub fn drift_cell_voxels(&self) -> f32 {
+        let [lo, hi] = DRIFT_CELL_RANGE_M;
+        let m = if self.drift_cell_m.is_finite() {
+            self.drift_cell_m.clamp(lo, hi)
         } else {
-            0
-        }
+            DRIFT_CELL_M
+        };
+        m / COLOUR_METRES_PER_VOXEL
     }
 }
 
@@ -150,12 +203,14 @@ impl ColourTable {
 /// `colour.wgsl`: the colour layers' functions, with no binding of their own.
 pub const COLOUR_WGSL: &str = include_str!("shaders/colour.wgsl");
 
-/// A probe's source: the prelude, `common.wgsl`, `hitrec.wgsl` and `colour.wgsl` (as the
-/// composite joins them), then `entry`, a compute entry point that calls the layers'
+/// A probe's source: the prelude, `common.wgsl`, `mirror.wgsl`, `walk.wgsl`, `hitrec.wgsl`
+/// and `colour.wgsl` (as the composite joins them), then `entry`, a compute entry point that calls the layers'
 /// functions. A test compiles it with an automatic layout, which binds only what `entry` uses.
 pub fn colour_probe_source(entry: &str) -> String {
     crate::frame::compose(&[
         crate::frame::COMMON_WGSL,
+        crate::frame::MIRROR_WGSL,
+        crate::frame::WALK_WGSL,
         crate::frame::HITREC_WGSL,
         COLOUR_WGSL,
         entry,

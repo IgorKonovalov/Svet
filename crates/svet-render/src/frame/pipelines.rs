@@ -214,6 +214,8 @@ pub(crate) const PASSES: [PassSpec; 15] = [
         label: "downsample",
         modules: &[
             COMMON_WGSL,
+            MIRROR_WGSL,
+            WALK_WGSL,
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
@@ -297,6 +299,8 @@ pub(crate) const PASSES: [PassSpec; 15] = [
         label: "composite",
         modules: &[
             COMMON_WGSL,
+            MIRROR_WGSL,
+            WALK_WGSL,
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
