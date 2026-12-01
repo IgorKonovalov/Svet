@@ -203,9 +203,13 @@ that nothing deterministic reads, as debris does; it never writes the world.
 
 ### Alternative B: Rigid-body debris (Noita's bodies, Teardown's pieces)
 
-Detached pieces as bodies that rotate, tumble and re-rasterise. Rejected by ADR-0008 and the
-roadmap's physics row: no rigid-body engine in the authoritative world, rotation rejected as
-lossy, debris cosmetic and client-side. The step adds nothing that changes that.
+Detached pieces as bodies that rotate, tumble and re-rasterise. **Not part of this ADR.** On
+2026-12-01 the owner reopened ADR-0008's collapse: "I don't like how collapse works now ...
+parts of materials just fails straight down with no ability to roll on terrain, get cut into
+pieces or depris. it should be reworked anyways". Collapse as bodies gets a separate ADR of
+its own, which supersedes ADR-0008's collapse section; it starts as an owner interview. This
+ADR's step stays a voxel step. The two meet where a body's smallest fragments become `Powder`
+voxels that this step settles.
 
 ### Alternative C: A whole-world or whole-chunk scan a tick
 
@@ -241,6 +245,22 @@ would also have to carry. `Op::Activate` is the only engine-side event primitive
 Step the world on a background thread between ticks. Rejected now: the result must be applied
 at one fixed point of the tick in `seq` order, the floor machine has no idle core, and the
 checkerboard already gives a parallel step inside the tick when a reading asks for one.
+
+## Owner answers (2026-12-01)
+
+The five questions the draft raised, answered before its plan:
+
+1. **The step runs after the logic's ops.** It is the usual order in falling-sand games: the
+   logic sees last tick's motion, and its own writes start moving in the same tick.
+2. **Moving material is lit by its last bake until it settles.** This is accepted for the
+   first plan, and the plan's window judges it. If it reads wrong there, the lever is a cheap
+   short-range shadow update for moving bricks, not a bake every tick.
+3. **Fire is a `Decay` row.** The consumer's reaction table maps a burning material to what it
+   becomes. The per-voxel attribute plane (ADR-0012's reservation) stays the answer if a game
+   needs a burning thing to keep its identity.
+4. **A liquid moves one voxel a tick** (6 m/s at 10 cm and 60 Hz) in the first plan, and the
+   plan's window reads whether that looks slow.
+5. **Plan 0034's "flow later" is this ADR's.** 0034 stays surfaces only.
 
 ## Outcome
 

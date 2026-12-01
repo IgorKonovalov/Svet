@@ -1,6 +1,6 @@
 //! The run's per-frame update: the frame, the stream step, the audio step and the draw.
 
-use crate::app::{diag, ms_since};
+use crate::app::{mark, ms_since};
 use crate::audio::{METRES_PER_VOXEL, MIC_VOICE, room_line, room_sent_line};
 use crate::autopilot::Leg;
 use crate::edits::voxel_of;
@@ -634,7 +634,7 @@ impl Run {
         scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
         fade_loading(&mut self.loading, gpu, surface);
         if self.args.headless {
-            diag(format_args!("frame {}: submitted", self.frame));
+            mark(format_args!("frame {}: submitted", self.frame));
         }
         let cpu_ms = ms_since(t0);
         self.hud.exposure = gfx.frame.exposure_readout(&gpu.device);
@@ -1078,9 +1078,7 @@ impl Run {
 /// Waits for the GPU to finish the first frame, which counts from then: prints when, from the
 /// session's `start`, and sets the `recorder`'s load time from its device-ready time.
 fn wait_first_frame(gpu: &Gpu, start: Instant, recorder: Option<&mut crate::report::Recorder>) {
-    diag(format_args!("frame 0: waiting for the GPU"));
     let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-    diag(format_args!("frame 0: the GPU finished"));
     println!("first frame after {:.0} ms", ms_since(start));
     // The report's load time: device ready to the first world frame.
     if let Some(rec) = recorder {

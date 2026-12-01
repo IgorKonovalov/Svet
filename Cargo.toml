@@ -135,8 +135,9 @@ lto = "thin"
 codegen-units = 1
 
 # The test profile inherits dev, and with it these settings. `split-debuginfo` is left at the
-# platform default: "unpacked" is rejected on x86_64-pc-windows-msvc and wasm32 targets, and a
-# profile cannot set it for Linux alone.
+# platform default here: "unpacked" is rejected on x86_64-pc-windows-msvc and wasm32 targets,
+# and a profile cannot set it for Linux alone; `.cargo/config.toml` sets it for the Linux
+# target as a rustflag.
 [profile.dev.package."*"]
 # Dependencies optimized even in dev builds, so a debug fly-through is usable. Their debug info
 # is line tables only: backtraces keep file and line, a debugger loses their variables.

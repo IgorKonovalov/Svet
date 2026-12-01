@@ -24,17 +24,16 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
+### `replay::a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries` times out under load (2026-12-01)
+
+It runs the dig session before cutting the save: 5 to 12 s alone, 33 to 42 s (the quick tier's
+timeout) at load 40 to 50, three times in three lanes on 2026-12-01. Either share one recorded
+dig session across the replay tests (a fixture built once) or move it to the gate tier; read it
+quiet before choosing.
+
 ### A wandering spider turns on the spot and does not travel (2026-11-27)
 
-With the wander on, the library spider changes heading but stays in one place for 15 to 20 s after
-about its first second, at four poses in the showcase (the crystals, the hall floor, 330,384 where
-it climbs a wall and stays, 560,300), alone and as three (chore `chore-readme-walkers-hud`, release
-binaries of `1febec75`, RTX 3080 Laptop, headless). The built-in walker on its fixed circle walks.
-Unread: the mover refusing the step (the look-ahead probe, the surface mover's climb), unreachable
-wander targets, or a near-zero gait stride. **What it takes:** a reading of the wander and the
-surface mover at one pose, a headless distance-per-second count as the test, then the fix.
-**Owner, 2026-11-27: queue its fix.** The README's `walkers` loop is re-shot after it with a pose
-or frame range where the spider crosses the frame, and its caption says it walks again.
+Done 2026-12-01 by chore-backlog-1201 (edc2326e).
 
 ### The README's images after the unattended close (owner, 2026-11-26)
 
@@ -42,8 +41,9 @@ From [Plan 0093](plans/done/0093-the-readme-rewrite-with-reproducible-screenshot
 (its "Amended 2026-11-26, late evening"; readings in `docs/plans/logs/0093.md`). The owner closed
 it on his word ("use what we have as images, merge and push") without his second look. Left:
 
-- **The `dig` loop after Plan 0105** (in main since v0.80.0): `node scripts/shoot-images.mjs
-  --only dig,skylight`, the loop back in place of the still, both noise sets read again.
+- **The `dig` loop after Plan 0105:** done 2026-12-01 by chore-backlog-1201 (48f1a997); its
+  noise set (and `skylight`'s, which re-rendered to the same bytes) not read again: with the
+  noise sets below.
 - **The stepped pre-roll on the entries** (`--pre-roll-stepped`, in main since v0.79.0): the
   `flythrough` entries shoot on `--settled-start` with the wall box, so a still may hold the
   load-dependent patch ("Renders on the RTX that differ run to run", Tooling). The entries take
@@ -53,7 +53,8 @@ it on his word ("use what we have as images, merge and push") without his second
 - **`walkers` has no judged tolerance** (twice its largest pair is over a third of its smallest
   wrong share, the loop one frame late): a wrong picture scaled to the motion (the loop late by
   the frames at which its share passes three times the doubled pair; the yaw turned 2 degrees
-  reads 0.526575), an architect's ruling. Waits on the spider's fix above.
+  reads 0.526575), an architect's ruling. The loop was re-shot with the spider walking
+  2026-12-01 (48f1a997, frames 0..180 every third, unjudged); its noise set is not read.
 - **The noise sets kept by the script:** `--noise N` adds N renders to an entry's set, `--check`
   on unchanged sources offers its render to the set, a new set starts nearer fourteen renders
   than six. With the next re-shoot.
@@ -62,9 +63,8 @@ it on his word ("use what we have as images, merge and push") without his second
 - **A castle under the sun** (his "castle 2, maybe its better under sunlight"): the castle stands
   in the streamed cave and `--vox` is ignored on `--source outdoor`; a plan of its own, with "The
   castle: a Gothic church lit from above" (Look and light).
-- Two README bullets say a little more than the code: "each casting a shadow" (a per-light flag,
-  on by default; the 720p profile caps the list at four) and "every render pass" in the overlay
-  (per-pass times need timestamp queries).
+- The two README bullets that said more than the code: done 2026-12-01 by chore-backlog-1201
+  (fb380894).
 
 ### Plan 0090 owes a stamp scene (a freshly placed castle under the sky) and a reading of the key mean's fade-in against `F`
 
@@ -151,6 +151,8 @@ test that flips the lamp and cycles. With Plan 0073's settings pages, which show
 ## Look and light
 
 ### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
+
+**Taken 2026-12-01 by [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) (draft)**; the body stays until its go.
 
 The owner asked for a castle rebuild (`apps/flythrough/src/castle.rs`: integer parts, 8 palette
 slots, one blue glass, stamped in a cave hall, so no daylight reaches it). **His brief:** the
@@ -880,6 +882,16 @@ lock, so it can run beside the look track. **ADR drafted 2026-12-01:
 [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
 (proposed); the plan after M10.**
 
+### Collapse as bodies: plan after M10, beside ADR-0094's plan (ADR-0098 proposed)
+
+Parked 2026-12-01 (the owner: collapse "should be reworked anyways", no roll, no pieces, no
+debris). [ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md)
+(proposed) records the shape: a `svet-physics` crate, three ops (`Detach`, `BodyStep`, `Settle`)
+through the log, a fixed-point integrator, seeded fracture over strength rows, fragments to
+`Powder`, voxels again at rest, chips and dust on the client; seven owner questions in the ADR.
+**What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at
+the powder spill). **Pick up:** the owner's go on the ADR; M10 closed.
+
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
 Terrain rules authored as nodes (noise, shaping, splines, biome fields) and evaluated in code: gap
@@ -1129,7 +1141,7 @@ lane rules' power check (`scaling_max_freq` against `cpuinfo_max_freq`) so the n
 
 ### `svet-render::exposure` hangs on WARP since Plan 0057 Phase 7
 
-Taken 2026-12-01 by `chore-backlog-1201` (owner: close it): WARP is dropped for good and the fly-through's `diag:` lines go. The record is in this file's history at `193cae15`.
+Done 2026-12-01 by chore-backlog-1201 (9e07594f).
 
 ### llvmpipe on CI is built from the Mesa 26.2.6 tarball
 
@@ -1140,7 +1152,7 @@ is in this file's history at `193cae15`.
 
 ### `split-debuginfo` on Linux only (owner question)
 
-Taken 2026-12-01 by `chore-backlog-1201` (owner: go): `-Csplit-debuginfo=unpacked` under `[target.x86_64-unknown-linux-gnu]` in `.cargo/config.toml`.
+Done 2026-12-01 by chore-backlog-1201 (46ac86d2).
 
 ### The harness after Plan 0098's windows: what the settings walk left open
 
@@ -1491,11 +1503,8 @@ From the close's reading of `bake/thread.rs` and `bake/link.rs`.
   letterbox; the owner called it acceptable). The fix: the hint's pixel count at the window's
   aspect; and the fixed output as a readable row of the engine's profile so a game that picks
   `Profile::Portable` is told.
-- **The per-phase GPU run picks its binaries from the changed files (the harness; awaits the
-  owner's go):** five tests in `gpu_queue` and `gpu_queue_reach` stayed red through Plan 0096's
-  phases because they did not name those binaries. `test-changed.mjs` adds every `gpu_*` binary
-  whose test file names a changed module's public items (or a path map beside the script); a
-  phase's named binaries are a floor.
+- **The per-phase GPU run picks its binaries from the changed files:** done 2026-12-01 by
+  chore-backlog-1201 (2c005552).
 
 ### Plan 0094's leftovers (close review, 2026-11-20)
 
@@ -1623,6 +1632,8 @@ by the apps (a range, a skip, an escape to a hand-written row); `crates/` gains 
 Size M. **Pick up with** Plan 0118's inspector or the editor entry (Later apps).
 
 ### Bloom from HDR emission
+
+**Taken 2026-12-01 by [Plan 0119](plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) (draft)** with ADR-0096; the body stays until its go.
 
 Emission above 1.0 gathered into a luminance target and blurred through a three-level downsample
 and upsample chain. We have no bloom. **What it takes:** a pass in `svet-render` after the

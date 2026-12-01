@@ -1,0 +1,442 @@
+# 0120: The castle rebuilt under the sun: a Gothic church lit from above through self-lit glass, inside a crusader fortress, stamped on the outdoor hills
+
+> **Status:** approved 2026-12-01 (the owner: "approve both plans"; asked for the rebuild on 2026-11-29 and queued it at the
+> backlog review of 2026-12-01; answered and approved)
+> **Created:** 2026-12-01
+> **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md) (the testbed's scenes; Plan
+> 0042 built the first castle there), judged on M10's look track
+> **Related ADRs:** [ADR-0066](../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
+> (prefabs as bricks, a stamp at generation time through `StampedSource`),
+> [ADR-0065](../adrs/0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md)
+> (every palette entry a material row, the table a text file),
+> [ADR-0067](../adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)
+> (stages from a `.vox`'s layers, Plan 0084),
+> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> rule 1 (a profile never changes the world: the castle is the same voxels under every
+> profile). No new ADR: the one engine-side alternative (coloured light through glass) is not
+> taken, and the content choices below are the owner's brief.
+> **Source:** the backlog's "The castle: a Gothic church lit from above, and a crusader
+> fortress" (owner, 2026-11-29) and its orchestrator recommendations; the owner's "castle 2,
+> maybe its better under sunlight" (the backlog's "The README's images after the unattended
+> close"); the backlog's "Plan 0090 owes a stamp scene (a freshly placed castle under the sky)".
+> **Starts after:** Plan 0114's Phases 1 and 2 (done on `plan-0114`) merge into main, on the
+> world lane; it needs none of their code, but `apps/ruins` set the shape this plan's crate
+> follows and its preview is reused. It shares `apps/flythrough/src/setup.rs`, `cli/*` and
+> `scene.rs` with Plan 0114's later phases, so the two lanes serialise on those files (0114
+> Phases 3 to 5 are headless and touch `apps/ruins` mostly). It does not wait for Plan 0119
+> (bloom): the windows run with bloom if 0119 has merged.
+> **Interview skipped** (the owner asked for the plan). The guesses, in one line: the castle
+> stands on the hills first (the ruins world as a landmark is owner question 1), the cave's
+> castle stays as it is, the fortress's footprint is 120 x 120 m around the church, and the
+> stained glass is self-lit (an emissive row) because coloured transmission is engine work the
+> backlog keeps.
+
+## TL;DR
+
+The castle generator leaves the fly-through for a library crate `apps/castle` (no gameplay;
+the testbed depends on it as it does on `apps/ruins`), grows from 8 palette slots to about 22
+rows in its own material file, and is rebuilt to the owner's brief: a Gothic church (a
+three-storey nave with aisles, a transept under a lantern tower, an apse with an ambulatory,
+lierne vaults, flying buttresses) lit from above through self-lit stained glass in several
+hues, a gold-ground mosaic in the apse and a Cosmatesque floor, inside a crusader fortress
+(concentric walls on a talus, round towers with machicolations, a bent entrance ramp, ablaq
+bands, flat roof terraces, a great hall with a loggia, cisterns, palms and mashrabiya). It
+stands **on the outdoor hills under the sun**: `--castle` and `--vox` are honoured on
+`--source outdoor` through the same `StampedSource` seam the cave uses, over a plinth that
+meets the hill. Every voxel stays a pure integer function of its coordinate, so the `.vox`,
+the prefabs and the world are bit-identical on every thread count and both CI arms. The first
+thing seen: `--source outdoor --castle --time 12:00 --castle-shot nave`, the nave under its
+vault with the noon sun through the lantern, and in a test the castle's gate threshold
+standing on stone at the hill's height with air above it.
+
+## Context & problem
+
+- The castle (`apps/flythrough/src/castle.rs`, 993 lines, 8 slots, one blue glass) is stamped
+  in a cave hall, so no daylight reaches it, and the owner's note on the README's `castle`
+  image was "castle 2, maybe its better under sunlight". `--vox` is ignored on `--source
+  outdoor` (`setup::outdoor_world` streams the bare hills), so nothing hand-made can stand
+  under the sun today.
+- The owner's brief (the backlog, 2026-11-29): the church "lighted up with a lot of lights
+  that are coming from the top, with beautiful mosaics and stained glass", in the Gothic
+  manner; "for the rest of castle just use all imagination and inspiration from crusades
+  castle on middle east".
+- `castle.rs` is at 993 of 1200 lines and the brief triples its parts; the file must split
+  anyway, and a crate beside `apps/ruins` lets the ruins demo place the castle later without
+  depending on the testbed.
+- The stamp-under-the-sky class of flicker (Plan 0083's session 83b: a castle placed from the
+  belt on the hills at noon, "castle flickers badly", queue depth 10 751) has no scene in the
+  pop counter's table; Plan 0090 owes an architect amendment for one. This plan makes that
+  scene a flag set.
+- Touches `docs/nfr.md` section 3 (the castle's prefab bytes, 45 MB today), section 5 (the
+  stamp's cost per generated chunk), section 7 (the castle's build at start-up: the first frame
+  reads 1087 to 2638 ms with the castle today; the test-build cost of the tests that build it,
+  21.6 to 26.4 s each; `castle_vector` at 17.9 to 18.7 s in the gate) and section 2 (the
+  frame on the castle scene per profile, a reading).
+
+## Decision
+
+**Where it stands: the hills, now; the ruins world later, by the owner's call.** The castle
+is stamped over `OutdoorSource` by the generic `StampedSource<S>` (ADR-0066), at a site near
+`--spawn outside` whose floor is the hill's height at the gate, over a `ClearedSource` box
+(air above the floor, `structures::source`'s mechanism) and a stone plinth the `.vox` writes
+below the floor; the cave's `--castle` stays as it is. The hills are on main, have the
+tester's path, the sun at `--time`, and no file in common with Plan 0114's open phases; the
+ruins world's Phases 3 to 8 are in flight and its window (Phase 7) judges content density, so
+a landmark there is that window's call (owner question 1), through the same crate, which
+exists for that reason. We rejected **the ruins world only** (it waits on 0114's far path and
+window, and the sun question is answerable now), **a hall under an open sky in the cave
+source** (a hole in the cave's roof is a new source and still no horizon), and **moving
+the cave's castle outdoors** (the cave bench, its goldens and the tester's `castle` scene keep
+their history).
+
+**The content.** The generator stays a list of parts, each a box and an integer rule, the last
+claim winning, built per tile on any thread count (`castle_vox_where` keeps building a view's
+tiles only). Its box grows to hold the fortress (1200 x 1200 x 700 voxels, `w` from -100;
+tiles of at most 256 an axis follow). Each part carries a **stage** (plinth, walls, towers,
+roofs, glass and fittings) and the writer puts each tile's voxels of a stage in a model on a
+layer named for it, so Plan 0084's reveal builds the castle stage by stage with no change
+there. The stained glass is **self-lit**: rows with `emission` in six hues (medallions,
+borders and rose tracery as modulus and circle rules), `translucent` too if the composite
+lights a translucent emitter, else opaque (Phase 4 checks and discloses). Coloured sunlight
+through the glass onto the floor is engine work with an ADR of its own; the backlog keeps it.
+We rejected **palms and trees as scattered prefabs** (Plan 0116's scatter is for the world's
+content; the ward's palms are parts, a trunk and a crown rule, so the castle is one `.vox`)
+and **a `.vox` authored by hand** (the owner's brief is a generator's, and a hand file cannot
+be re-pinned by a test).
+
+## Architecture diagram
+
+```mermaid
+flowchart LR
+    subgraph apps/castle
+        P[parts: box + integer rule + stage] --> T[tiles -> .vox models on stage layers]
+        T --> M[palette -> rows of assets/materials.txt]
+    end
+    subgraph apps/flythrough
+        O[OutdoorSource] --> C[ClearedSource: air above the floor]
+        C --> S[StampedSource: the castle's prefabs]
+        S --> W[Streamer / World]
+        T -->|castle_prefabs| S
+    end
+    subgraph svet-world
+        W
+    end
+```
+
+## Implementation phases
+
+Each phase ships as its own commit. `dev` implements all phases in one session with no review
+between phases. The architect reviews once at the end, in a fresh session. Phases 3 to 6 are
+**exploration** for the look (readings and stills, no image tests); their CPU tests of
+structure and determinism stay with them. Phase 8 writes the goldens against the picks.
+
+### Phase 1: The castle on the hills (walking skeleton)
+- **Owner skill:** dev
+- **What:** today's castle under the sun. `setup::outdoor_world` wraps `OutdoorSource` as
+  the cave's path does: `--castle` stamps `castle_prefabs` over a `ClearedSource` box (the
+  castle's box above the floor plus `CLEAR_MARGIN`) at a site whose `ORIGIN` z is
+  `hills.height` at the gate's column (the site's x, y a constant near `Spawn::Outside`);
+  `--vox` goes through `vox_source` the same way (it is generic over the base already). The
+  castle's dungeon tiles gain a **plinth** part: `STONE` everywhere in the footprint below the
+  floor that no other part claims, so the castle sits on rock where the hill falls away and
+  the dungeon stays carved. `--castle-shot` poses follow the site. `castle_source` takes the
+  base source as a type parameter.
+- **Files touched:** `apps/flythrough/src/setup.rs` (`outdoor_world`, `castle_source`),
+  `apps/flythrough/src/castle.rs` (the plinth part, `ORIGIN` as a function of the site),
+  `apps/flythrough/src/cli/parse.rs` and `cli/tests.rs` (`--castle` with `--source outdoor`),
+  `apps/flythrough/src/scene.rs`, `apps/flythrough/tests/determinism.rs`,
+  `apps/flythrough/tests/castle.rs` (or where `the_castle_stands_in_the_hall_with_its_gate_facing_the_spawn` lives),
+  `docs/flythrough.md`, `docs/plans/logs/0120.md`.
+- **Done when:**
+  1. `the_castle_stands_on_the_hill` (CPU, about 4 s: only the tiles meeting the gate's and
+     the nave's chunks are built, `castle_vox_where`): with `--source outdoor --castle` at
+     seed 1, the voxel under the gate's threshold is the castle's stone row and the voxel
+     above it air; the nave's centre column is air from the floor up to the vault's underside
+     (the rule's height there); a column 32 voxels outside the cleared box equals the plain
+     hills' column voxel for voxel; and at every column of the footprint
+     `hills.height(x, y) >= floor - 100`, so the plinth meets the ground (if not, the site
+     constant moves and the log says where).
+  2. `castle_outdoor_vector` (`determinism.rs`, CPU, under 10 s: eight chunks meeting the
+     gate's tiles): the per-chunk `voxel_hash`es at seed 1 match a pinned vector on both CI
+     arms and are equal built on 1 and on 4 threads. `castle_vector` (the cave) holds
+     unchanged except for the plinth's dungeon tiles, re-pinned once and disclosed.
+  3. `castle_refuses_the_level_the_vault_and_the_room` (`cli/tests.rs`) gains: `--castle
+     --source outdoor` parses, and `--vox chapel.vox --source outdoor` parses and the start-up
+     line prints the placements (CPU, under 1 s).
+  4. A reading in the log: `--source outdoor --castle --time 12:00 --castle-shot nave
+     --still-at 300` and `--castle-shot gate`, headless 1920 x 1080 on the RTX, with the first
+     frame's ms, the HUD's queue depth at frames 60, 300 and 600 and the frame at which `in
+     view` lands (the stamp-under-the-sky class the pop counter owes a scene for); and the same
+     stamp done at run time through `--vox castle.vox --vox-op` from `--castle-out`'s file.
+
+### Phase 2: The crate `apps/castle`, the palette, the stages
+- **Owner skill:** dev
+- **What:** `castle.rs` moves to a library crate `apps/castle` (crate `castle`: `src/lib.rs`,
+  `tiles.rs`, `parts.rs`, `palette.rs`, `shots.rs`, `church.rs`, `fortress.rs`; the
+  fly-through and the tester depend on it); the palette becomes `assets/materials.txt` in the
+  `.rig` grammar with about 22 rows (honey limestone, basalt, ablaq dark, trim, wood, iron,
+  six glass hues, gold, mosaic blue and red, floor white, green and red, torch, candle, palm
+  trunk and frond, cistern water), appended after the testbed's rows and found by name as
+  `ruins::Rows::from_table` does; `castle::material(i)` maps any index; each part carries a
+  `Stage`, the writer emits one model per non-empty tile and stage on a layer named for the
+  stage; `--castle-out` keeps writing the file; `apps/flythrough/examples/castle_preview.rs`
+  draws the castle's height, slope and a slice at the floor through `ruins::preview` over the
+  outdoor stamped source (Plan 0114's followup; dropped with a note if `preview` is not
+  generic over the source). The parts are unchanged in this phase.
+- **Files touched:** new `apps/castle/` (`Cargo.toml`, `src/*`, `assets/materials.txt`,
+  `tests/palette.rs`), the workspace `Cargo.toml` (members and default-members),
+  `apps/flythrough/Cargo.toml`, `apps/flythrough/src/castle.rs` (removed), `setup.rs`,
+  `materials.rs`, `cli/*`, `apps/tester/Cargo.toml`, new
+  `apps/flythrough/examples/castle_preview.rs`, `docs/development.md`.
+- **Done when:**
+  1. `every_index_maps_to_a_row_and_every_row_is_used` (`apps/castle/tests/palette.rs`, CPU,
+     under 1 s): every palette index a part can return maps to a row of the file, and every
+     row's name is returned by some part (the file lists no dead row; checked over the parts'
+     declared index sets, not by building the castle).
+  2. `the_stages_partition_the_castle` (CPU, about 6 s over the church's tiles): the sum of
+     `index_counts` over the stage layers equals `index_counts` of the whole, and no voxel is
+     in two stages.
+  3. `castle_vector` and `castle_outdoor_vector` hold unchanged across the move commit (the
+     move is byte-identical); the castle's goldens are not re-blessed in this phase.
+  4. `svet_assets` reads the written file's layers back by name (an existing scene test
+     extended: the layer names are the stage names, in stage order).
+
+### Phase 3: The church (exploration)
+- **Owner skill:** dev
+- **What:** the Gothic structure as parts: a three-storey nave wall (arcade, triforium,
+  clerestory), side aisles under lean-to roofs, a transept with a lantern tower over the
+  crossing (an oculus open to the sky), an apse with an ambulatory, clustered piers, lierne
+  vaults with bosses over the nave and the aisles, flying buttresses from the aisle walls to
+  the clerestory with pinnacles; the box grows (`BOX_HI`, `tiles()`); the church's shots
+  (`nave`, `crossing`, `apse`, `aisle`, `exterior`).
+- **Files touched:** `apps/castle/src/church.rs`, `parts.rs`, `tiles.rs`, `shots.rs`,
+  `apps/castle/tests/church.rs`, `docs/plans/logs/0120.md`.
+- **Done when:**
+  1. `the_nave_is_clear_to_its_vault` (CPU, about 5 s over the church's tiles): at every
+     column of the nave's floor polygon the voxels from the floor to one under the vault
+     rule's height are air, and the vault's voxel is a stone or trim row.
+  2. `the_elevation_has_three_storeys` (CPU, about 3 s): on the nave wall's plane, the arcade
+     band is more than half open (air cells over the band's area), the triforium band between
+     a quarter and a half, the clerestory band more than a third, and the three courses between
+     the bands are solid; the exact shares are in the test from the rules' constants.
+  3. `no_church_voxel_floats` (CPU, `#[ignore = "soak"]`, about 40 s: the whole church
+     built): `svet_world::support::find_unsupported` anchored at the plinth returns zero
+     church voxels (the flying buttresses, pinnacles and bosses are connected).
+  4. `castle_vector` and `castle_outdoor_vector` re-pinned once, disclosed; the test-build
+     time of every test that builds the whole castle is in the log.
+  5. Readings: the `.vox` bytes, `prefab_bytes` and `dense_prefab_bytes`, the release build of
+     the castle on the RTX host at the default workers (against Phase 1's reading of today's),
+     and the stills from the five shots at noon.
+
+### Phase 4: Light from above: the stained glass, the lantern, the candles (exploration)
+- **Owner skill:** dev
+- **What:** the clerestory, apse and rose windows filled by glass rules in six hues (a
+  medallion as a circle test, borders by modulus on the window's frame, the rose by angle and
+  radius in integers), the glass rows with `emission`; the oculus and the lantern's windows
+  open or clear; a few candle emitters at the floor (today's torches move to the fortress);
+  whether a `translucent` row with `emission` is lit by the composite is checked first on a
+  one-pane rig still, and the rows are opaque emitters if not (disclosed).
+- **Files touched:** `apps/castle/src/church.rs`, `assets/materials.txt`,
+  `apps/castle/tests/church.rs`, `docs/plans/logs/0120.md`.
+- **Done when:**
+  1. `every_window_cell_is_glass_or_tracery` (CPU, about 3 s): every cell of every window
+     opening (the rules' boxes) is a glass row, trim, or air only in the oculus and the
+     lantern.
+  2. `the_glass_rows_emit_in_six_hues` (CPU, under 1 s): the six glass rows have `emission`
+     above zero and pairwise distinct chromaticities (the hue, by the largest channel's index
+     and the ratio of the other two, in integers of 1/256).
+  3. Readings: stills from inside the nave at `--time 08:00`, `12:00` and `18:30`, the
+     HUD's exposure and queue lines, the frames to `in view` after the start on the RTX, and
+     the glass's luminance in the still against Plan 0119's knee if that plan has merged.
+
+### Phase 5: The mosaic and the floor (exploration)
+- **Owner skill:** dev
+- **What:** a gold-ground mosaic in the apse's conch and walls (gold with a low roughness,
+  figures as blue and red fields by seeded integer rules, a tessera grid by modulus), a
+  Cosmatesque floor over the nave and the crossing (a quincunx of discs by circle tests,
+  guilloche bands as concentric rings, diagonal bands by modulus, in white, green and red).
+- **Files touched:** `apps/castle/src/church.rs`, `apps/castle/tests/church.rs`.
+- **Done when:** `the_floor_is_one_course_and_patterned` (CPU, about 3 s): the nave's floor
+  is exactly one voxel thick over the plinth at every column, every floor voxel is one of the
+  three floor rows, and each of the three covers at least 10 % of the floor; `the_apse_is_gold`
+  (CPU, under 2 s): over the conch's cells the gold row is the majority; the stills of the
+  `apse` and `nave` shots at noon in the log.
+
+### Phase 6: The fortress (exploration)
+- **Owner skill:** dev
+- **What:** concentric curtain walls on a talus glacis around the church's ward, round towers
+  with machicolations and arrow slits, a bent entrance ramp from the hill to the gate (two
+  turns, a slope the character controller climbs), ablaq bands of basalt in the limestone,
+  flat roof terraces with parapets, a great hall with a loggia, a cistern court, stables, a
+  windmill on the wall, palms (a trunk and a crown rule) and mashrabiya screens (a lattice by
+  modulus) in the ward; the torches at the gate and the hall; the fortress's shots (`ward`,
+  `ramp`, `wall`, `loggia`).
+- **Files touched:** `apps/castle/src/fortress.rs`, `parts.rs`, `shots.rs`,
+  `apps/castle/tests/fortress.rs`.
+- **Done when:**
+  1. `the_ramp_is_walked_to_the_ward` (CPU, about 6 s): `svet_sim`'s character controller,
+     stepped along the ramp's axis from its foot on the hill to the gate's threshold, reaches
+     the ward with every step's rise at most its step height and never falls (the ramp's slope
+     rule bounds the riser at one voxel per two along the run).
+  2. `the_walls_are_concentric_and_closed` (CPU, about 4 s): every inner-wall voxel's column
+     lies inside the outer wall's footprint polygon, and a flood of air cells at the ward's
+     floor height inside the outer wall does not reach the box's edge except through the gate
+     (one opening).
+  3. `no_fortress_voxel_floats` (CPU, `#[ignore = "soak"]`, about 90 s: the whole castle):
+     `find_unsupported` anchored at the plinth returns zero castle voxels (machicolations and
+     the loggia's overhangs are corbelled to the wall).
+  4. The vectors re-pinned once; the build and bytes readings of Phase 3 taken again.
+
+### Phase 7: The owner's window
+- **Owner skill:** human
+- **What:** on Linux, the owner flies `--source outdoor --castle` at `--time 08:00`, `12:00`
+  and `18:30`, at Floor and at Rich, with Plan 0119's bloom if merged: the nave looking up,
+  the crossing under the lantern, the apse, the aisles, the exterior with the buttresses, the
+  ward, the ramp and the walls; and judges the shapes, the glass's hues and brightness, the
+  mosaic and floor, the fortress's palette and the castle's settle after the start (the stamp
+  under the sky). No camera is held; the orchestrator prepares the runs.
+- **Done when:** the picks (rows' colours and emission, shapes to cut or add, the tester and
+  README questions below) are in the readings log.
+
+### Phase 8: The picks, the goldens, the tester, the README shot
+- **Owner skill:** dev
+- **What:** the picks as the parts' and rows' values; the castle's goldens re-blessed (the
+  cave's, which the parts changed) and two under the sun; the tester's scene by owner
+  question 3; the README's `castle` entry in `docs/images/shots.json` re-shot under the sun
+  by owner question 4 (`node scripts/shoot-images.mjs --only castle` and its noise set); the
+  backlog entries marked done; the vectors' final pin.
+- **Files touched:** `apps/castle/src/*`, `apps/flythrough/tests/gpu_castle_golden.rs` and
+  its goldens, `apps/flythrough/src/path.rs`, `apps/tester/src/menu.rs`,
+  `apps/tester/tests/run.rs`, `docs/images/shots.json`, `docs/images/castle.webp`, `README.md`
+  (the caption), `docs/nfr.md`, `docs/nfr/*.md` (the readings), `docs/backlog.md`.
+- **Done when:**
+  1. `castle_sun_nave_golden` and `castle_sun_ward_golden` (`gpu_castle_golden`,
+     `#[ignore = "soak"]` as `castle_gate_golden` is: each builds the castle, about 30 s cold
+     on lavapipe): each differs from its blessed golden by the file's existing bar; the
+     cave's goldens re-blessed and listed in the log.
+  2. `castle_vector` and `castle_outdoor_vector` pass on both CI arms at the tip; each is
+     under 10 s by building only its tiles.
+  3. `each_choice_gives_its_exact_flag_list` and `the_flythrough_accepts_every_choice`
+     (`apps/tester/tests/run.rs`) cover the scene the owner picked in question 3.
+  4. `node scripts/check-images.mjs` exits 0 with the re-shot entry if question 4 is yes.
+
+## Data shapes
+
+```rust
+// illustrative: apps/castle
+pub enum Stage { Plinth, Walls, Towers, Roofs, Glass, Fittings }
+pub struct Part { lo: [i32; 3], hi: [i32; 3], stage: Stage, rule: Box<dyn Fn(i32, i32, i32) -> Option<u8> + Send + Sync> }
+pub struct Site { pub origin: [i32; 3] }          // the world voxel at castle-local (0, 0, 0); z the hill's height at the gate
+pub fn castle_source<S: WorldSource>(base: S, site: Site, placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>) -> StampedSource<ClearedSource<S>>;
+```
+
+The box: `u`, `v` in `0..1200`, `w` in `-100..600` (120 x 120 x 70 m); 5 x 5 x 3 = 75 tiles
+of at most 256 an axis. The `.vox` holds one model per non-empty tile and stage. The palette
+rows live in `apps/castle/assets/materials.txt`; the fly-through appends them after its own
+and the ruins' rows, as Plan 0114 Phase 1 did.
+
+## Budgets
+
+| `nfr.md` figure | today | projection (a guess) | how the close measures it |
+|---|---|---|---|
+| Section 3, the castle's prefab bytes in RAM | 45 MB (Plan 0083's close) | 100 to 200 MB: 5.6 times the voxel volume, but the ward's air and the plinth's stone are uniform bricks at one word each; a bar of 200 MB | Phases 3 and 6, `prefab_bytes` |
+| Section 3, the mirror on the castle scene | the tester's castle bench | read at Floor on the RTX and Portable on the RENOIR | Phase 8 |
+| Section 5, generation per chunk with the stamp | the cave's castle, not read | the stamp's blit per chunk is bounded by the placements a chunk meets; read | Phase 1 and Phase 6 readings on the RTX host |
+| Section 7, the castle's build at start-up (first frame 1087 to 2638 ms with the castle today) | | up to 5.6 times today's release build; a bar of 2 times, else the parts' per-column filter is tightened before Phase 7 | Phases 1, 3 and 6, release on the RTX host |
+| Section 7, the gate's 19 min line | `castle_vector` 17.9 to 18.7 s in the gate | each vector test under 10 s by building its tiles only; every whole-castle test a soak mark (three new, about 40 to 90 s each) | the gate at the tip, `test-times.mjs` |
+| Section 2, the frame on the castle scene | castle bench p50 4.2 ms on the RTX (Plan 0068) | unchanged class: more faces and six emitter rows, the same voxel size; a reading, Floor and Rich on the RTX, Portable on the RENOIR | Phase 8 |
+
+The emitters are material rows baked by the live queue, not list lights, so `MAX_LIGHTS` (16)
+is not touched; the bake's settle on a stamp under the sky is the reading of Phase 1 bar 4.
+
+## Risks & open questions
+
+- **The build cost.** 1200 x 1200 x 700 voxels is 5.6 times today's volume; the per-tile part
+  filter (`tile_model`'s "parts whose box covers each column") keeps empty sky and the ward's
+  open ground cheap only if no part's box spans the whole site, so the plinth and the ward's
+  ground are split per tile. Phase 1 reads today's build first; a 2x bar holds Phases 3 and 6.
+- **A translucent emitter** may not be lit by the composite (`layer` and `transmit_in` carry
+  the pane's reflected light and transmittance; emission is read at the hit's record). Phase 4
+  checks on a rig; opaque emissive glass is the fallback, and coloured light through glass is
+  out of scope.
+- **The settle under the sky.** A castle stamped at generation time bakes with the first
+  chunks; the owner saw a run-time stamp flicker (83b) before Plan 0086's fix. Phase 1 bar 4
+  reads both and gives Plan 0090's owed amendment its flags: `--source outdoor --castle` for
+  the generation-time class and `--vox castle.vox --vox-op` for the run-time class.
+- **Lane overlap with Plan 0114.** Both edit `setup.rs`, `cli/*` and `scene.rs`; this lane
+  starts after 0114's Phases 1 and 2 merge and rebases on each later 0114 merge.
+- **Answered 2026-12-01 (the owner):** 1 (a), 2 (a), **3 (b)**, 4 (a). The tester's `castle`
+  scene moves outdoors (`--source outdoor --castle --time 12:00`); there is no fifth scene. The
+  cave's castle stays for the fly-through and its goldens. The tester's castle bench starts a
+  new history at Phase 8, and the readings log names the last cave reading as the break.
+  Phase 8's tester work follows (b).
+- **Owner question 1: the ruins world.** (a) **Recommended:** the castle on the hills in this
+  plan; a landmark in the ruins world is a phase of the demo's content plan after Plan 0114's
+  window (Phase 7), placed through `castle::castle_source` over `RuinsSource` at a fixed site.
+  (b) A Phase 9 here that places it now, waiting on 0114 Phase 6's merge.
+- **Owner question 2: the cave's castle.** (a) **Recommended:** `--castle` on `--source
+  cave` stays and gets the new parts (its goldens re-blessed). (b) The cave's castle is
+  removed and `--castle` implies `--source outdoor`.
+- **Owner question 3: the tester's scene.** (a) **Recommended:** a fifth scene `castle-sun`
+  (`--source outdoor --castle --time 12:00`) beside `castle`, so the castle bench keeps its
+  history (Plan 0114's ruins scene becomes the sixth). (b) The `castle` scene moves outdoors.
+- **Owner question 4: the README's `castle` image.** (a) **Recommended:** re-shot under the
+  sun from the nave (his note). (b) Kept as it is; a second row for the sun.
+
+## What this plan does NOT do
+
+- No gameplay, no entities, no audio in the castle; nothing under `crates/` changes. If Phase
+  4 finds the composite needs a change for a translucent emitter, the lane stops and the
+  architect amends (ADR-0076's rules apply to any composite term).
+- No coloured light through the glass onto the floor (engine work and an ADR; the backlog's
+  entry stays).
+- No staged reveal, demolish or write policy: Plan 0084's; this plan only writes the layers it
+  reads.
+- No far copy of the castle: beyond residency the hills draw nothing today; when Plan 0033's
+  render half lands, the castle's far copy rides Plan 0116's far copies of prefabs (ADR-0091).
+- No placement in the ruins world (owner question 1) and no `.vox` authored by hand.
+- No change to Plan 0090's scene table (its amendment is the architect's, owed; this plan
+  gives it the flags).
+- No Windows run (owner, 2026-11-15).
+
+## Implementation log
+
+> Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
+> above are the contract. This section records what happened.** Observations, never conclusions:
+> no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
+> Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
+> resume notes go to the plan's readings log, [`docs/plans/logs/0120.md`](logs/0120.md).
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: the castle on the hills | dev | not started | |
+| 2: the crate, the palette, the stages | dev | not started | |
+| 3: the church | dev | not started | |
+| 4: light from above | dev | not started | |
+| 5: the mosaic and the floor | dev | not started | |
+| 6: the fortress | dev | not started | |
+| 7: the owner's window | human | not started | |
+| 8: the picks, the goldens, the tester, the README shot | dev | not started | |
+
+### Notes
+
+_(Deviations from the plan, with the commit, stated without justification. Done-whens not
+satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
+each. Empty is fine.)_
+
+### Close triggers
+
+_(Facts for the architect. No recommendations, and no suggested version bump.)_
+
+- **What shipped:** feature / fix-only / docs-chore-only
+- **Public API changed:** types, traits, functions, shader interfaces, config (list them, or none)
+- **Budget readings:** each `nfr.md` figure touched, with its measured value, machine and commit
+- **Gate at the tip:** the commands run (build, nextest, doctests, clippy, fmt, deny), exit codes, test counts
+- **Outstanding `human` phases:** which, or none
+
+## Followups
+
+- The castle as a landmark in the ruins world (owner question 1).
+- Coloured light through the stained glass onto the floor (the backlog; an ADR).
+- Plan 0090's stamp scene amendment, with this plan's flags (the backlog's "Plan 0090 owes a
+  stamp scene").

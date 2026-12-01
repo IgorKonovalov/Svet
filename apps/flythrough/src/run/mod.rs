@@ -1,6 +1,6 @@
 //! TODO
 
-use crate::app::{diag, ms_since};
+use crate::app::ms_since;
 use crate::audio::{Audio, RoomProbe};
 use crate::autopilot::Autopilot;
 use crate::castle;
@@ -213,16 +213,8 @@ pub(crate) fn build_gfx(
     let t = now();
     let mut frame = Frame::with_threads(device, plan.internal, plan.output, plan.threads);
     println!("{}", start_up_line(&frame, FRAME_SET, 0, ms_since(t)));
-    diag(format_args!(
-        "frame created, {} B of targets",
-        frame.frame_bytes()
-    ));
     built.fetch_add(FRAME_UNITS, Ordering::Relaxed);
     set_plan(&mut frame, device, &plan);
-    diag(format_args!(
-        "lighting set, {} B of targets",
-        frame.frame_bytes()
-    ));
     let mut mirror = reserve_mirror(device, plan.mirror, plan.field);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
@@ -243,9 +235,7 @@ pub(crate) fn build_gfx(
         timed_prepare(&gfx.frame, ENTITY_SET, || {
             gfx.frame.prepare_entities(device)
         });
-        diag(format_args!("entity pipelines built"));
         gfx.frame.prepare_bake(device);
-        diag(format_args!("bake pipeline built"));
         built.store(BUILD_UNITS, Ordering::Relaxed);
         if plan.arms {
             // The arms picked at start are built here, under the loading stage's bar
@@ -253,7 +243,6 @@ pub(crate) fn build_gfx(
             timed_prepare(&gfx.frame, ARMS_SET, || {
                 gfx.frame.prepare_light_arms(device)
             });
-            diag(format_args!("light pass arms built"));
             built.store(BUILD_UNITS + ARMS_UNITS, Ordering::Relaxed);
         }
     } else {
@@ -323,7 +312,6 @@ pub(crate) fn reserve_mirror(device: &wgpu::Device, cfg: MirrorConfig, field: bo
         GpuWorld::with_config(device, cfg)
     };
     let ms = ms_since(t);
-    diag(format_args!("mirror reserved"));
     let l = mirror.shard_layout();
     println!(
         "mirror: reserved {} B of a {} B budget ({} units over {} shards, {} records) in {ms:.1} ms",

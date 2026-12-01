@@ -10,7 +10,7 @@
 use super::hud_feed::HUD_SCALE;
 use super::loading::{draw_view, scene_title};
 use super::{GfxPlan, Run, reserve_mirror, set_plan};
-use crate::app::{Flythrough, Pending, diag, ms_since};
+use crate::app::{Flythrough, Pending, mark, ms_since};
 use crate::cli::{Args, SOURCES, next_source, parse_args_from};
 use crate::outdoor::{GRASS, SOIL};
 use crate::setup::{Gfx, build_world, load_logic, start_camera};
@@ -131,7 +131,7 @@ fn spawn_block(spawn: VoxelCoord) -> Vec<ChunkCoord> {
 
 /// After the run's last frame, blocks in `Streamer::wait_idle` until no stream job is queued
 /// or running, so the chunks around the spawn that the residency asked for are in the world
-/// whatever the workers' pace; logs `diag: spawn hash: waited <ms> ms for the stream, <n>
+/// whatever the workers' pace; logs `mark: spawn hash: waited <ms> ms for the stream, <n>
 /// chunks arrived (<f> full)`. The events' errors are printed as a frame prints them; the rest
 /// are dropped: no frame follows, and the mirror, the bake queue and the streamer they would
 /// feed are torn down next, while the chunks themselves are already in the world's store.
@@ -150,7 +150,7 @@ pub(crate) fn wait_for_stream(stream: Option<&mut Stream>, world: &World) {
     for e in ev.iter().flat_map(|ev| &ev.errors) {
         eprintln!("stream: {e:?}");
     }
-    diag(format_args!(
+    mark(format_args!(
         "spawn hash: waited {ms:.1} ms for the stream, {n} chunks arrived ({full} full)"
     ));
 }
@@ -294,7 +294,7 @@ impl Flythrough {
                     alpha: 1.0,
                 },
             );
-            diag(format_args!("switch splash drawn: {title}, {stage}"));
+            mark(format_args!("switch splash drawn: {title}, {stage}"));
             self.splash = Some(screen);
         }
         self.switching = Some((args, retree));
