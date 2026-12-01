@@ -305,28 +305,129 @@ script are asserted by tests as each phase names.
   said the profile does not place it; and has picked the HUD's shape (rows per thread as drawn,
   or fewer rows and a flame row) for Phase 9.
 
-### Phase 9: The window's fixes, the overhead readings and the budget lines
+### Phase 9: Names that read alone, and counters beside the timings
 - **Owner skill:** dev
-- **What:** the HUD changes the owner asked for in Phase 8; the overhead readings against
-  `nfr.md` section 2: the frame CPU p50 and p99 on the level and the `--glide 300` cave,
-  headless, RTX, quiet, (i) at the base commit, (ii) at the tip with the feature off, (iii) at
-  the tip with the feature on, 600 frames each, three runs each; the scope count per frame on
-  each scene; the dump's write time for 240 frames. `nfr.md` section 2 gains a line, "the
-  profiler's overhead": feature off, within the run-to-run noise of the base (a reading, and
-  the mechanism: the facade's macros expand to nothing); feature on, a figure in ms a frame at
-  the scope count read, proposed under 0.2 ms at about 300 scopes a frame (a guess until read:
-  puffin quotes its scope cost in the tens of nanoseconds, which the phase reads here). The
-  `queue step` budget scope's provisional 1.0 ms line is replaced by the reading's p50 times
-  1.5 or left provisional, stated in `nfr.md` either way. Section 7 records the feature build's
-  added compile time. `docs/roadmap.md` M7's profiler item points here.
-- **Files touched:** the files Phase 8 names, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`,
-  `docs/roadmap.md`, `docs/flythrough.md`, `docs/plans/logs/0091.md`.
-- **Done when:** the three readings and the scope counts are in `docs/nfr/02-frame-budget.md`
-  with machine, commit and clocksource; the feature-off frame CPU p50 at the tip is within the
-  base's three-run spread; `cargo build -p flythrough` without the feature at the tip and at
-  the base list the same crates (`cargo tree -e normal` diff empty); the gate tier passes at the
-  tip with and without the feature (`cargo nextest run --profile gate` once, and
-  `-p flythrough --features profiler -E 'binary(profiler)'` once).
+- **What:** (amended 2026-12-01, ADR-0092) every scope the level, the cave and the outdoor runs
+  emit gets a name that reads without its parent (`mirror sync`, `slot alloc: belt copies`,
+  `light queue: place`, not `sync`, `alloc`, `copy`), and a row in one table,
+  `profiler/names.rs`: the name, its group (`frame`, `world sync`, `light queue`, `bake`,
+  `stream`, `gpu`), and one line saying what it does. A scope missing from the table fails a
+  test. No two scopes share a name, which settles the two `submit` rows. A counter API in the
+  app, `profiler::counter(name, value)`, reads values the HUD already holds each frame: chunks
+  streamed in and out, bricks uploaded, bytes uploaded, the bake queue's depth, lights in the
+  list, allocations and bytes, entities. The values go into a ring beside the scopes' frames
+  and into the dump as `ph: "C"` events. The Chrome dump drops wgpu's own scopes unless
+  `--profiler-dump-wgpu` is given; they were 99.8 % of the events and made the cave's
+  276 MB.
+- **Files touched:** `apps/flythrough/src/profiler/{names.rs,counters.rs,chrome.rs,mod.rs}`,
+  the scope sites in `crates/svet-render`, `crates/svet-world` and `apps/flythrough` (names
+  only), `apps/flythrough/tests/profiler.rs`, `docs/flythrough.md`.
+- **Done when:**
+  - A test runs 60 headless level frames and 60 cave frames under the feature, and asserts
+    that every scope name seen has a row in `names.rs` and that the names are unique.
+  - A counter test feeds 240 frames and reads each counter's last value and maximum.
+  - The cave's 240-frame dump without `--profiler-dump-wgpu` is under 20 MB (a worked bound:
+    the engine's own events are about 0.2 % of 276 MB, under 1 MB, plus counters). The size
+    goes in the readings log.
+  - The feature-off build lists the same crates as before (`cargo tree -e normal` diff empty).
+
+### Phase 10: The stat overlay (exploration: the look is the owner's in Phase 12)
+- **Owner skill:** dev
+- **What:** the owner's first picture, drawn with the text overlay (ADR-0092). It replaces
+  Phase 7's frozen rows and keeps its ticker, freeze and pick. It is one menu page, `stats:
+  profiler`, with no shortcut by ADR-0061 (the owner may bind one). Top to bottom:
+  - **At a glance:** `frame 19.2  main 18.7  bake 4.0  gpu 9.1 ms`, each coloured against the
+    budget table: green under its line, yellow up to 1.5 times the line, red above.
+  - **The frame graph:** the 240-frame ticker with the 16.6 and 33.3 ms guides and the frame
+    line. Pause freezes it. `Left` and `Right` pick a frame; live, the table shows the last
+    60 frames' mean.
+  - **The timers table:** per thread group, the scope tree indented. The columns are calls,
+    inclusive ms, inclusive % of the parent, self ms, and a bar of the inclusive share. Rows
+    are sorted by inclusive time. The top 5 children of each parent are shown, and the rest
+    fold into `N other entries  x.xx ms`. Each row carries the `names.rs` name. The line of the
+    selected row shows below the table.
+  - **Counters:** the Phase 9 counters for the shown frame, or their mean when live.
+- **Files touched:** `apps/flythrough/src/hud/stats/{profiler_page.rs,ticker.rs,frozen.rs}`
+  (`frozen.rs` is folded into the page), `apps/flythrough/src/hud/menu/entries.rs`,
+  `apps/flythrough/src/profiler/freeze.rs`, `apps/flythrough/tests/profiler.rs`,
+  `docs/flythrough.md`.
+- **Done when:**
+  - A headless overlay test on a fed ring of 240 frames, frame 100 at 30 ms with `mirror sync`
+    at 20 of it, reads the page paused on frame 100: the at-a-glance `frame 30.00` in red,
+    `mirror sync` as the main thread's first child at 20.00 ms and 66.7 %, and a fold row when
+    a parent has over 5 children.
+  - Live, the table reads the 60-frame mean of the fed values.
+  - Phase 6's allocation test reads zero allocations with the page shown, live and paused.
+  - A still of the page on the RTX (the cave at `--glide 300`, paused on a spike) goes in the
+    readings log for Phase 12. No golden yet; Phase 13 writes it after the window.
+
+### Phase 11: The live viewer beside the fly-through
+- **Owner skill:** dev
+- **What:** `puffin_http = "=0.17.0"` under the `profiler` feature.
+  - `--profiler-serve [addr]` (default `127.0.0.1:8585`) starts the server at launch, and the
+    banner says where it is.
+  - `--profiler-viewer` also starts `puffin_viewer --url <addr>` as a child process when it is
+    on the PATH. Otherwise it prints the pinned install line once, as a reason.
+  - The GPU lane is reported as a thread named `gpu` through puffin's user-scope API, so its
+    passes show beside the CPU threads.
+  - `scripts/install-profiler-viewer.sh` runs `cargo install puffin_viewer --version =0.23.0
+    --locked`.
+  - `docs/development.md` gains a "Profiling" section: the two views, the flags, and how to
+    find a spike (pause on the tall bar in the overlay, then open the same frame in the
+    viewer).
+- **Files touched:** `Cargo.toml` (the exact pin), `apps/flythrough/Cargo.toml`,
+  `apps/flythrough/src/profiler/{serve.rs,gpu.rs,mod.rs}`, `apps/flythrough/tests/profiler.rs`,
+  `scripts/install-profiler-viewer.sh`, `docs/development.md`, `docs/flythrough.md`.
+- **Done when:**
+  - A test under the feature starts the server on an ephemeral port, runs 30 headless level
+    frames, and checks from a TCP client that the stream's frames carry the `frame` scope and
+    a `gpu` thread. It takes under 5 s, and is CPU-only apart from the headless run's adapter.
+  - `cargo deny check` passes, and the crates new to `Cargo.lock` are listed in the readings
+    log.
+  - The feature-off tree is unchanged.
+  - A manual check on the RTX shows the viewer connected, recorded in the readings log by
+    the agent with a still.
+
+### Phase 12: The owner's window, again: does the profile place a known stutter?
+- **Owner skill:** human
+- **What:** Phase 8's two runs: the cave at `--glide 300` and the outdoor hills' first 10 s,
+  with the overlay page shown and `--profiler-viewer`. In each run the owner pauses on a spike
+  in the overlay and reads its table, then finds the same frame in the viewer.
+- **Done when:** for each run, the owner has named the scope and thread they believe is the
+  fault, or said the views still do not place it. In that case the architect amends again,
+  and Tracy (ADR-0092 Alternative A) is the next candidate. The owner has also answered:
+  whether the overlay's layout stays as drawn; whether the GPU should be timed on every frame
+  under the feature; which counters are missing.
+
+### Phase 13: The window's picks, the overhead readings and the budget lines
+- **Owner skill:** dev
+- **What:** the overlay changes the owner asked for in Phase 12, and the overlay's golden on
+  lavapipe, a fed ring paused on a spike (`gpu_hud_golden`, the repo's golden floor). Then
+  the readings the old Phase 9 named:
+  - **The overhead against `nfr.md` section 2:** the frame CPU p50 and p99 on the level and
+    the `--glide 300` cave, headless, RTX, quiet, 600 frames, three runs each. Three builds:
+    (i) the base commit, (ii) the tip with the feature off, (iii) the tip with the feature on
+    and the server serving.
+  - **The size of the work:** the scope count per frame, and the dump's write time for 240
+    frames.
+  - **`nfr.md` section 2** gains "the profiler's overhead". With the feature off, it must be
+    within the base's run-to-run noise, because the facade's macros expand to nothing. With
+    the feature on, the figure in ms a frame, proposed under 0.2 ms at about 300 scopes, a
+    guess until read.
+  - **`queue step`'s provisional 1.0 ms line** is replaced by its p50 times 1.5, or stays
+    provisional, stated either way.
+  - **Section 7** records the feature build's added compile time. `docs/roadmap.md` M7's
+    profiler item points here.
+- **Files touched:** the files Phase 12 names, `apps/flythrough/tests/gpu_hud_golden.rs`,
+  `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/roadmap.md`, `docs/flythrough.md`,
+  `docs/plans/logs/0091.md`.
+- **Done when:**
+  - The three readings and the scope counts are in `docs/nfr/02-frame-budget.md`, with the
+    machine, the commit and the clocksource.
+  - The feature-off frame CPU p50 at the tip is within the base's three-run spread.
+  - The feature-off crate list matches the base's.
+  - The golden passes on lavapipe in under 10 s.
+  - The gate tier passes at the tip, with the feature and without.
 
 ### Amended 2026-11-30 (orchestrator, on the owner's standing go): Phase 1's dependency count
 
@@ -467,6 +568,27 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 - No mouse pointing on the overlay (question 1).
 - No world-space debug lines (the backlog's entry; M7's debug views).
 
+### Amended 2026-12-01 (architect, the owner's Phase 8 verdict): the views replaced, Phase 9 split into 9 to 13
+
+Phase 8 ran on 2026-12-01. The owner could place neither stutter with the HUD rows, Perfetto
+or the tree: "this profiler doesn't tell me absolutely anything ... it should maybe be a
+separate app opened together with ours ... research how performance profiling are done in
+unreal and godot engines, and make it usable. right now its not human readable and noone would
+use it". The research is
+[docs/references/frame-profilers-in-engines.md](../references/frame-profilers-in-engines.md).
+The owner picked both views, the overlay and the live viewer (ADR-0092), and declined a trial
+of Tracy first.
+
+The collection side (Phases 1 to 6) stands. Phase 7's ticker, freeze and pick stand; its
+frozen rows are replaced by Phase 10's page. The old Phase 9 becomes:
+- Phase 9: the names and the counters;
+- Phase 10: the overlay;
+- Phase 11: the live viewer;
+- Phase 12: the owner's second window;
+- Phase 13: the picks, the readings and the lines, the old Phase 9's work.
+
+The plan's title and TL;DR keep their wording. The HUD ticker is now the overlay's frame graph.
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
@@ -485,8 +607,12 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 | 5: budget scopes | dev | done; deviations in Notes | 0e06fecd |
 | 6: allocation counting | dev | done; deviations in Notes | 748e2acc |
 | 7: the ticker and the frozen frame | dev | done; deviations in Notes | committed with this row |
-| 8: the owner's window | human | not started | |
-| 9: fixes, readings, lines | dev | not started | |
+| 8: the owner's window | human | done 2026-12-01: the views place neither stutter (owner); the views are replaced by the 2026-12-01 amendment | |
+| 9: names and counters | dev | not started | |
+| 10: the stat overlay | dev | not started | |
+| 11: the live viewer | dev | not started | |
+| 12: the owner's window, again | human | not started | |
+| 13: picks, readings, lines | dev | not started | |
 
 ### Notes
 
@@ -505,8 +631,6 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   0.14.0` (already in the workspace's lockfile and tree; `Cargo.lock` gains `puffin`,
   `byteorder` and a `profiling-procmacros` entry that no build compiles). `cargo deny check`
   exit 0.
-- Phase 1: Perfetto's UI did not open the RTX run's `trace.json` in this lane (no windows); the
-  file parses as JSON and every `X` event carries the five fields.
 - Phase 2: changed outside Files touched: `gpu_world/mod.rs` and `gpu_world/slot.rs` (lap sites
   of the sync), `bake/queue/open.rs` (the opening's laps), `frame/baked.rs` (the lockstep step's
   `setup` stage), `run/edit.rs` (`server tick`). `bake/stages.rs` is unchanged.
@@ -526,7 +650,6 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
 - Phase 2: the 5 % readings' oracle is a temporary `eprintln!` at `StageClock::stop` and the
   step's last lap, built into a copy of the binary and not committed. The readings are loaded
   (1-minute load 7.1 and 7.7), not quiet.
-- Phase 2: no gpu tier run (no `gpu_*` binary named or touched).
 - Phase 3: at 79e3d9a7 the fixed set's one 20 ms `sync` frame read p99 1.0 ms (nearest rank
   puts it at rank 100). After the 2026-12-01 amendment the set has two 20 ms frames (50, 51) and
   the test asserts `sync` p99 20.0 and max 20.0; the done-when is met. The two fixture trees and
@@ -550,7 +673,6 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   `gpu` lane (contiguous sets of 22 from a `submit`, each set's length its `args.ms` sum) and
   the `gpu bake` lane, `#[ignore = "soak"]` (71.8 s on lavapipe, load 2.74), required-features
   `profiler`, and `soak.yml` runs it in its own step.
-- Phase 4: `FRAME_PASSES` holds 22 passes, not 23.
 - Phase 4: changed outside Files touched: `crates/svet-render/src/frame/timer.rs`
   (`PassTimer::try_read_all_ms_aged`, the set's age in resolves, which places a set on the
   frame that drew it), `profiler/mod.rs` (`Category::Gpu`, `FrameRecord`'s `gpu_ms` and
