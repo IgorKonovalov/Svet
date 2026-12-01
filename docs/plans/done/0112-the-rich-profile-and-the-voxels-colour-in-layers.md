@@ -1,16 +1,16 @@
 # 0112: The rich profile and the voxels' colour in layers: a fifth profile with its own budget, then speckle, drift and a grain
 
-> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass)
+> **Status:** done (closed 2026-12-01, v0.87.0; the re-close review after the fix pass found it clean: the colour composite compiles on FXC, the drift's mean is asserted, the gate is green). Approved 2026-12-01 by the owner, after the Fable second pass
 > **Created:** 2026-11-28
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look's first plan
-> **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look's first plan
+> **Related ADRs:** [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (proposed with this plan: floor and rich forms, the rich profile's budget),
-> [ADR-0055](../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
+> [ADR-0055](../../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
 > (the profiles this adds to, the picks table the rich form is a column of),
-> [ADR-0063](../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
+> [ADR-0063](../../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
 > (the principle this follows: a look described per material on the render side, bound to a
 > material id on the frame, nothing in the world; and the fade by the voxel's size on screen),
-> [ADR-0043](../adrs/0043-emissive-light-from-a-world-space-per-face-table-and-a-lamp-bounce-probe-channel.md) (the voxel key
+> [ADR-0043](../../adrs/0043-emissive-light-from-a-world-space-per-face-table-and-a-lamp-bounce-probe-channel.md) (the voxel key
 > `floor(p - 0.5 n)` the hash reads)
 > **Source:** the owner, 2026-11-28 (the target look, `docs/references/local/wbk-voxel-2026/`;
 > "make everything that we can do now ... and then maybe increase performance budget"); the
@@ -318,12 +318,12 @@ after it read them.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md); quiet re-read owed | d6307cf0 |
-| 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | 90c9352d |
-| 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
-| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix 2044283f |
+| 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](../logs/0112.md); quiet re-read owed | d6307cf0 |
+| 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](../logs/0112.md) | 90c9352d |
+| 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](../logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
+| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](../logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix 2044283f |
 | 5: the owner's window | human | done 2026-12-01 (`live/session5.log`); the picks in the 2026-12-01 amendment | d303e125 |
-| 6: the picks as tests | dev | done: Step 1 (the picks as defaults) 7d034a84; Step 1b (the owner's look) 7b13f212; Step 2 (the grain off at Rich, the goldens, the cost table); readings in [`logs/0112.md`](logs/0112.md); Phase 1's quiet re-read and the quiet timing owed (Notes) | 7d034a84; committed with this row |
+| 6: the picks as tests | dev | done: Step 1 (the picks as defaults) 7d034a84; Step 1b (the owner's look) 7b13f212; Step 2 (the grain off at Rich, the goldens, the cost table); readings in [`logs/0112.md`](../logs/0112.md); Phase 1's quiet re-read and the quiet timing owed (Notes) | 7d034a84; committed with this row |
 
 ### Notes
 
@@ -457,5 +457,7 @@ after it read them.
   `logs/0112.md`, "Fix pass (close review)".
 
 ### Close triggers
+
+Closed 2026-12-01, v0.87.0, by the re-close review after the fix pass (`67f7a59f`) and the merge of main (`ccbd70b3`): ADR-0090 accepted with an Outcome; what is owed is the backlog's "Plan 0112's leftovers".
 
 ## Followups
