@@ -861,7 +861,9 @@ a per-tick chunk scheduler (rejected: GPU-side authoritative simulation, a rigid
 a plan with a headless proof (a sand column released over a pit lands as the same pile with the
 same hash on both CI arms) and a per-tick line in `nfr.md`. **Pick up:** the owner's word; the
 lighting base is settled (the calm defaults accepted at Plans 0098 to 0104), and it needs no GPU
-lock, so it can run beside the look track.
+lock, so it can run beside the look track. **ADR drafted 2026-12-01:
+[ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
+(proposed); the plan after M10.**
 
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
