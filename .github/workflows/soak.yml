@@ -1,12 +1,12 @@
 # The soak tier (.config/nextest.toml, `ci-soak`): the long series marked `#[ignore = "soak"]`
 # that the push workflow leaves out; `--run-ignored only` selects them, and the profile leaves
-# out the hand-run readings (`mod reading`). Weekly, and on demand from the Actions tab. Linux only: the goldens are
-# blessed on lavapipe, and the series are readings against bars, not platform checks.
+# out the hand-run readings (`mod reading`). On demand from the Actions tab only: the weekly run
+# is the dev box's, under the perf lock (docs/nfr.md section 7; owner, 2026-12-01), since a
+# hosted 4-vCPU runner cannot finish the tier. Linux only: the goldens are blessed on lavapipe,
+# and the series are readings against bars, not platform checks.
 name: Soak
 
 on:
-  schedule:
-    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 env:

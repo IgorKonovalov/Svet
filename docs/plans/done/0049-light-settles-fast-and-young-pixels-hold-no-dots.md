@@ -10,7 +10,7 @@
 > (`apps/flythrough/tests/support/settle.rs`, `apps/flythrough/tests/settle.rs`, the
 > `stillness.rs` helpers, `Frame::set_composite_capture`). `live/` in the log is now
 > `renders/plan-0049-live/` (local, gitignored), `.git/lane-archive/plan-0049/` holds session 2,
-> and the session's owner words are in [`LIGHT-FEEDBACK.md`](../../../LIGHT-FEEDBACK.md).
+> and the session's owner words are in [`LIGHT-FEEDBACK.md`](../../references/LIGHT-FEEDBACK.md).
 > Note on the readings: the rig set no look, so they are face normals with no rock detail.
 > **Created:** 2026-10-28
 > **Approved:** 2026-10-28 (owner), with the answers under "Owner answers". The spike runs

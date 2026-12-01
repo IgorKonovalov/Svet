@@ -78,8 +78,8 @@ jobs:
       # every example build with its tests), so the tester's report and the fly-through's size
       # below read nextest's target/debug after it.
       #
-      # The gate tier (.config/nextest.toml): every test but the soak-marked ones, which soak.yml runs
-      # weekly. The `ci` profile runs the gate tier's tests with the GPU tests in parallel.
+      # The gate tier (.config/nextest.toml): every test but the soak-marked ones, which run
+      # weekly on the dev box (docs/nfr.md section 7). The `ci` profile runs the gate tier's tests with the GPU tests in parallel.
       # On Linux a missing lavapipe fails the golden tests instead of skipping them.
       # Per-test times go to a log, so the budget step below can read them.
       - name: Gate tier

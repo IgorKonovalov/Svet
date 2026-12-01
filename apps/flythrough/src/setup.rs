@@ -726,15 +726,10 @@ fn start_streaming(
     spawn: VoxelCoord,
     pack: svet_render::Packing,
 ) -> Streamed {
-    let images = svet_render::ImageHook::new(
-        world.materials(),
-        pack,
-        svet_render::DEFAULT_IMAGE_CAP_BYTES,
-    );
-    streamer.set_prep(Some(Arc::new(svet_render::ChunkWork::new(
-        world.materials(),
-        Some(images.clone()),
-    ))));
+    let work = svet_render::ChunkWork::new(world.materials());
+    work.images().set_packing(pack);
+    let images = work.images().clone();
+    streamer.set_prep(Some(Arc::new(work)));
     println!("{}", crate::hud::mirror_pack_row(pack));
     streamer.update(&world, &[spawn]);
     (world, streamer, workers, images)

@@ -1,0 +1,90 @@
+# NFR section 9: audio, the readings
+
+> The budgets are in `../nfr.md` section 9, one bullet per figure; this file holds every
+> reading taken against them, each naming its machine, bench and commit. New readings go here.
+> A reading that replaces a proposal also updates the bullet in `nfr.md`. A bare `§N` in this
+> text is a section of `nfr.md`. Moved here from `nfr.md` on 2026-12-01.
+
+The baseline CPU is not on hand, so every reading is dev reference: Ryzen 9 5900HS laptop,
+release, the quiet-box protocol of Plan 0006's close (exclusive machine lock, 1-minute load
+average under 2, no other process above 7 % CPU), 44a1582's tree unless stated. Readings taken
+under a load average of 9 to 21 are in Plan 0006's Close triggers as superseded figures.
+
+## The paired protocol for a relative mixer bound (ADR-0020)
+
+**Paired mixer readings (ADR-0020, 2026-10-21).** A plan's *relative* bound on `cargo bench -p
+svet-audio --bench mixer` (within N percent of the parent's) is read with both builds compiled
+with `RUSTFLAGS="-C llvm-args=-align-loops=64"` and `CARGO_TARGET_DIR=target/aligned`. Each build
+gets three alternating runs in one exclusive perf-lock hold, with the 1-minute load and the top
+processes stated, and each case's median of the three criterion medians is compared. The
+default-flag pair may be logged beside it, but it does not decide the bound: the placement of
+the FIR loop alone moved the static case by 5.8 percent in Plan 0020 Phase 13. The *absolute*
+mixer figures below are read on the default build, the code that ships, under the quiet-box
+protocol above. Other benches keep default-flag paired readings unless their plan adopts this.
+
+## The readings, by budget line
+
+- **Mixer callback, 32 HRTF voices, one 256-frame block:** 1.0 ms on the baseline CPU
+  (proposal; 32 x 2 x 128 x 256 = 2.1 million multiply-adds plus filters and taps).
+  **Reading (`cargo bench -p svet-audio --bench mixer`, 32 voices of looping noise, each
+  low-passed and carrying 16 taps):** 0.3619 ms (0.3615 to 0.3623) static; 0.6667 ms (0.6659
+  to 0.6673) with the listener yawing 90 degrees per block, every voice crossfading its HRIR.
+  **Silent voices (Plan 0052 Phase 5, 14f3841).** The voice smoothers (own gain, send, gain,
+  distance gain) settle on their target within `1e-7` at each block edge and the voice
+  low-pass state flushes under reverb's `FLUSH_BELOW`, so a voice at gain 0 no longer decays
+  into subnormal floats. **Reading** (`cargo bench -p svet-audio --bench mixer`,
+  `mixer_block_silent`, dev box, exclusive perf lock, load 1.36 to 2.96, default build, not the
+  ADR-0020 paired protocol): 64 voices at gain 0 after 10 s 1.7909 ms at the base (47 % over 64
+  fresh voices' 1.2177 ms), 1.1721 ms at the tip, inside the fresh case's spread (1.1951 to
+  1.2164 ms) and under it.
+- **HRTF ceiling (arithmetic, Plan 0052; no budget).** The HRIR convolution is the direct form:
+  2 ears x 128 taps per sample, 64 x 2 x 128 x 48 000 = 0.79 G multiply-adds a second at 64
+  voices (about 1 G with the filters and taps), twice
+  that while sources move and every voice crossfades two HRIRs. That is the mixer's ceiling on
+  voice count; a partitioned FFT convolution is the step when a consumer needs more voices.
+- **`Acoustics::update`, 32 sources:** about 1.0 ms per call, accepted by the owner
+  2026-10-17 (D2b) over the plan's 0.5 ms proposal, which had no arithmetic behind it: about
+  240 rays of about 100 voxel steps at about 40 ns, each step a chunk-map lookup and lock.
+  **Reading (`cargo bench -p flythrough --bench acoustics`, seed-1 level-size cave, listener
+  at the spawn, sources 2 to 12 m out, every source due, 512 taps sent):** 1.0294 ms (1.0278
+  to 1.0313). Speed-ups (a chunk handle cached across steps, a probe worker thread) are
+  followups.
+- **Audio RAM:** the pack plus 200 ms delay lines plus scratch (proposal). **Reading:** pack
+  3 194 204 B in memory (3 044 420 B on disk); delay line 39 424 B per voice, 2 523 136 B for
+  the 64-voice pool allocated at `Mixer::new`.
+- **Startup:** pack load under 10 ms (proposal). **Reading:** 13.5 to 13.6 ms in the release
+  fly-through over three runs (`--seed 1 --audio --headless --frames 10`, a null-ALSA
+  device); 7.1 to 8.9 ms in a release test build. Accepted as the reading (D2c): it runs once.
+- **Fly-through readings (`Enter`):** the callback times itself (`OutputStats::busy_max_ms`)
+  and the readings line (`Enter`; `F1` before Plan 0080) prints the longest callback over the
+  last second, the voices, the active taps and the last acoustics update's time. **Reading
+  by the owner, 2026-10-17, `main` at 7e8b3d2, taken under `F1`, with 8 voices playing:**
+  callback max 0.429 ms, 128 active taps.
+- **Determinism:** `World::trace_materials` is integer and its 500-ray hash is pinned in
+  `crates/svet-world/tests/queries.rs` on both arms; nothing else in `svet-audio` is
+  deterministic by contract (§6).
+- **Plan 0020 (the late tail, sixteen direction buses, the room fan, gliding taps; closed
+  2026-10-21, v0.24.0).** Proposals: mixer block, 32 HRTF voices, static at most 0.6 ms and
+  turning at most 1.0 ms; `Acoustics::update`, 32 sources with a 16-ray fan slice, at most
+  1.1 ms. **Readings at the close (recorded misses, accepted by the owner 2026-10-21; a
+  quiet-box re-read is a followup, then a mixer optimisation if it stays over):** the shipped
+  code (Phase 13, c85bac5), default build, dev box, release, exclusive perf lock, median of
+  three runs at load average 4.6 to 9.3 with other processes near 100 % CPU: mixer static
+  0.6897 ms, turning 1.1441 ms; with the direct delay on, 0.8011 and 1.2577 ms. The same code
+  aligned (ADR-0020, load 3.2 to 5.5): 0.657 and 1.110 ms. `Acoustics::update` at Phase 9's
+  rays (100 m range, load 13.6 to 9.8): 0.7370 ms. Audio RAM printed by the mixer bench: echo
+  lines 116 224 B per voice (7 438 336 B for the 64-voice pool, 600 ms), two tail networks
+  3 616 768 B, the pre-delay line 39 424 B, buses 24 512 B, tap slots 8 192 B. **Earlier
+  readings, dev box,
+  release, exclusive perf lock, svet-audio and both benches as at d7eb1f8, 2026-10-20; the box
+  was not quiet (1-minute load average 1.87 to 2.98, and other processes above 7 % CPU: one at
+  86 %, two at 37 %), so they read high against the protocol above:** mixer static 0.5078 ms
+  (0.5004 to 0.5162), turning 0.8786 ms (0.8700 to 0.8887) (`cargo bench -p svet-audio --bench
+  mixer`, 32 voices with 16 taps each into the buses, the 12 m room's tail running);
+  `Acoustics::update` 0.8388 ms (0.8327 to 0.8463) (`cargo bench -p flythrough --bench
+  acoustics`, the fan's first slice in every call; the fan's rays stop at the first solid
+  voxel). Audio RAM printed by the mixer bench: the tail's lines 323 584 B, the buses 24 512 B,
+  tap state 128 B per voice (8 192 B for the 64-voice pool); a streamed voice's ring 19 200 B.
+  Room estimates the fly-through prints headlessly (`--room N --headless --frames 600`, no
+  device): 12 m mfp 7.999 m and T60 2.257 s, 36 m T60 6.770 s, 4 m T60 0.752 s; the seed-1
+  streaming spawn mfp 16.082 m, T60 4.537 s, energy -7.5 dB.

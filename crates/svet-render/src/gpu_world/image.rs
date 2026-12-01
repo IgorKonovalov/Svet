@@ -378,7 +378,8 @@ impl ImageHook {
         }))
     }
 
-    /// Switches the hook from the next chunk on.
+    /// Switches the hook from the next chunk on; under `Inline` the mirror drops the images
+    /// it holds from this hook at its next sync.
     pub fn set_packing(&self, packing: Packing) {
         self.0
             .workers
@@ -443,6 +444,14 @@ pub(crate) struct HeldImage {
     hook: Arc<HookShared>,
 }
 
+impl HeldImage {
+    /// Whether the hook that made it still packs on the workers: the mirror uses no image of
+    /// a hook switched to [`Packing::Inline`].
+    fn wanted(&self) -> bool {
+        self.hook.workers.load(Ordering::Relaxed)
+    }
+}
+
 impl Drop for HeldImage {
     fn drop(&mut self) {
         self.hook.held.fetch_sub(self.bytes, Ordering::Relaxed);
@@ -458,8 +467,8 @@ pub(super) struct Images {
 
 impl GpuWorld {
     /// Takes the images among the stream workers' results ([`crate::ChunkWork`]) to wait for
-    /// their chunks' uploads; under [`Packing::Inline`] they are dropped here. A chunk's newer
-    /// image replaces an older one.
+    /// their chunks' uploads; an image whose hook was switched to [`Packing::Inline`] since it
+    /// was made is dropped here. A chunk's newer image replaces an older one.
     pub fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {
         for (c, p) in prepared {
             let Ok(p) = p.0.clone().downcast::<crate::bake::ChunkPrepared>() else {
@@ -471,24 +480,11 @@ impl GpuWorld {
                 .unwrap_or_else(PoisonError::into_inner)
                 .take();
             if let Some(image) = image
-                && self.cfg.packing == Packing::Workers
+                && image.wanted()
             {
                 self.images.held.insert(*c, image);
             }
         }
-    }
-
-    /// Switches the mirror's packing from the next sync on; `Inline` drops the images held.
-    /// The hook that makes them ([`ImageHook::set_packing`]) is switched by its owner.
-    pub fn set_packing(&mut self, packing: Packing) {
-        self.cfg.packing = packing;
-        if packing == Packing::Inline {
-            self.images.held.clear();
-        }
-    }
-
-    pub fn packing(&self) -> Packing {
-        self.cfg.packing
     }
 
     /// Images waiting for their chunks' uploads.
@@ -496,13 +492,14 @@ impl GpuWorld {
         self.images.held.len()
     }
 
-    /// Drops the images of chunks outside the window, which no upload takes.
+    /// Drops the images of chunks outside the window, which no upload takes, and those of a
+    /// hook switched to [`Packing::Inline`] ([`ImageHook::set_packing`]).
     pub(super) fn prune_images(&mut self) {
         if self.images.held.is_empty() {
             return;
         }
         let w = self.window();
-        self.images.held.retain(|c, _| w.contains(*c));
+        self.images.held.retain(|c, h| w.contains(*c) && h.wanted());
     }
 
     /// Selection's size of a new full record of `coord` from its held image, read with no

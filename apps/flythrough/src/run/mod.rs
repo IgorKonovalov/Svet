@@ -173,8 +173,9 @@ pub(crate) struct GfxPlan {
     /// The settings at start pick a light pass arm ([`Run::light_arms_at_start`]): the
     /// worker builds the arms' light pipelines too.
     arms: bool,
-    /// `--pipeline-threads`: the threads the start-up pipelines are created on.
-    threads: usize,
+    /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
+    /// on its pipeline threads, and the bake lists on its listers.
+    threads: svet_render::ThreadPlan,
 }
 
 /// How long (ms) the first `Esc` waits for the second before the question drops.
@@ -210,7 +211,7 @@ pub(crate) fn build_gfx(
     let timer = PassTimer::with_passes(device, queue, FRAME_PASSES.len() as u32);
     let field_timer = MarchTimer::new(device, queue);
     let t = now();
-    let mut frame = Frame::with_build_threads(device, plan.internal, plan.output, plan.threads);
+    let mut frame = Frame::with_threads(device, plan.internal, plan.output, plan.threads);
     println!("{}", start_up_line(&frame, FRAME_SET, 0, ms_since(t)));
     diag(format_args!(
         "frame created, {} B of targets",
@@ -421,7 +422,6 @@ impl Run {
                 sync_budget_bytes: self.args.sync_budget,
                 sync_budget_time: self.args.sync_time,
                 record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
-                packing: self.modes.mirror_pack,
                 ..MirrorConfig::new(Window::Follow {
                     side: crate::window_side(self.args.residency),
                 })
@@ -445,7 +445,7 @@ impl Run {
             field: self.args.field_surface(),
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
-            threads: self.args.loading.pipeline_threads(),
+            threads: self.args.thread_plan(),
         }
     }
 

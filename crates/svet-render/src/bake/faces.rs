@@ -236,27 +236,50 @@ impl svet_world::ChunkPrep for FacePrep {
 }
 
 /// The stream workers' hook (ADR-0017, ADR-0056): for each full chunk they load, the bake's
-/// masks ([`FacePrep`]) and, through an [`crate::ImageHook`], the mirror's slot image. Its
-/// results ([`svet_world::StreamEvents::prepared`]) go to both readers: the live queue's
-/// ([`crate::Frame::take_prepared`]) and the mirror's ([`crate::GpuWorld::take_images`]).
+/// masks ([`FacePrep`]) and, through its [`crate::ImageHook`], the mirror's slot image. Its
+/// results ([`svet_world::StreamEvents::prepared`]) have two takers, and the consumer hands
+/// each poll's events to both: the live queue's ([`crate::Frame::take_prepared`]) and the
+/// mirror's ([`crate::GpuWorld::apply_events`]).
+///
+/// The hook's switch is the one place the packing is held (ADR-0089: [`crate::Packing::Workers`]
+/// by default): [`crate::ImageHook::set_packing`] stops or starts the images, and the mirror
+/// drops the images it holds from a hook switched to `Inline`. A stream with no `ChunkWork`
+/// installed makes no images, and the mirror packs every record inline.
 pub struct ChunkWork {
     faces: FacePrep,
-    images: Option<crate::ImageHook>,
+    images: crate::ImageHook,
 }
 
 impl ChunkWork {
-    /// The hook over `materials`' face classes, with the mirror's images from `images`.
-    pub fn new(materials: &MaterialTable, images: Option<crate::ImageHook>) -> Self {
+    /// The hook over `materials`' face classes, its images on ([`crate::Packing::Workers`])
+    /// under [`crate::DEFAULT_IMAGE_CAP_BYTES`].
+    pub fn new(materials: &MaterialTable) -> Self {
+        let images = crate::ImageHook::new(
+            materials,
+            crate::Packing::Workers,
+            crate::DEFAULT_IMAGE_CAP_BYTES,
+        );
+        Self::with_images(materials, images)
+    }
+
+    /// The hook over `materials`' face classes, its images made by `images` (another start
+    /// packing or cap).
+    pub fn with_images(materials: &MaterialTable, images: crate::ImageHook) -> Self {
         Self {
             faces: FacePrep::new(Arc::new(face_classes(materials))),
             images,
         }
     }
+
+    /// The images' hook: the packing's switch and its counters. Clones share them.
+    pub fn images(&self) -> &crate::ImageHook {
+        &self.images
+    }
 }
 
 impl svet_world::ChunkPrep for ChunkWork {
     fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> svet_world::Prepared {
-        let image = self.images.as_ref().and_then(|h| h.make(coord, chunk));
+        let image = self.images.make(coord, chunk);
         ChunkPrepared::of(self.faces.masks(coord, chunk), image)
     }
 }

@@ -125,8 +125,6 @@ pub(super) struct BakeLink {
     pub(super) apply_cap: usize,
     /// The table slots the bake thread's steps open jobs into ([`Frame::set_bake_slots`]).
     pub(super) thread_slots: usize,
-    /// The listing pool's threads at the bake thread's start ([`Frame::set_bake_listers`]).
-    pub(super) thread_listers: usize,
     /// The reading [`Frame::bake_round_trip`] returns.
     pub(super) round_trip: crate::BakeRoundTrip,
 }
@@ -193,7 +191,6 @@ impl BakeLink {
             thread_depth: crate::THREAD_DEPTH,
             apply_cap: crate::DEFAULT_APPLY_CAP,
             thread_slots: crate::THREAD_SLOTS,
-            thread_listers: crate::ThreadPlan::here(None).listers,
             round_trip: Default::default(),
         }
     }

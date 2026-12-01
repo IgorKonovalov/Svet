@@ -13,7 +13,7 @@
 > **Source:** the owner, 2026-11-03: "yes, draft the aliasing spike", and "the main thing that I
 > care about for now is a stable image without any flicker or aliasing artiacts. we move towards
 > this image by any means possible, considering performance of course."
-> ([`LIGHT-FEEDBACK.md`](../../../LIGHT-FEEDBACK.md), "What the owner wants" and "The hero that never
+> ([`LIGHT-FEEDBACK.md`](../../references/LIGHT-FEEDBACK.md), "What the owner wants" and "The hero that never
 > settled".)
 > **Starts after:** [Plan 0051](0051-steady-light-spike-converge-and-freeze-and-a-world-space-emissive-cache.md)'s
 > Phase 4 verdict, and before [Plan 0044](0044-hot-path-and-defect-pass.md). See "Where it sits".

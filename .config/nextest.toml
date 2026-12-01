@@ -6,13 +6,14 @@
 #   cargo nextest run --profile gate     quick + gpu, everything but soak: a plan's tip, the close
 #                                        review, CI's push run (as `ci`)
 #   cargo nextest run --profile soak --run-ignored only
-#                                        the long series only; on request, and CI's weekly run
-#                                        (as `ci-soak`). Not part of any gate
+#                                        the long series only; weekly on the dev box under the
+#                                        perf lock, and on request. Not part of any gate
 #   cargo nextest run --profile full --run-ignored all
 #                                        everything but the readings; only when the owner asks
 #   cargo nextest run --profile ci       the gate tier with the GPU tests in parallel; CI only
 #   cargo nextest run --profile ci-soak --run-ignored only
-#                                        the soak tier with the GPU tests in parallel; CI only
+#                                        the soak tier with the GPU tests in parallel; soak.yml's,
+#                                        dispatched by hand
 #
 # A dev phase runs `node scripts/test-changed.mjs --profile quick`: the tier narrowed to the
 # crates the working tree changed and their dependents. When the change reaches the renderer it
@@ -36,7 +37,7 @@
 #          they run a soak mark, and `node scripts/test-changed.mjs` runs it whenever its
 #          package or a dependency changed (a second `--run-ignored only` run after the tier;
 #          `--sole` alone at a plan's tip, `--list-sole` names every one). CI's push run does
-#          not, so the weekly soak is its only other net.
+#          not, so the dev box's weekly soak is its only other net.
 # READING  a measurement run by hand (it prints numbers and asserts nothing a tier runs) is
 #          `#[ignore]`d inside a `mod reading`; soak and full leave out
 #          `test(/(^|::)reading::/)`. Run one with
@@ -110,7 +111,8 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 inherits = "ci"
 default-filter = 'not binary(/^gpu_/)'
 
-# The soak tier for CI's weekly run (.github/workflows/soak.yml), GPU tests in parallel as above.
+# The soak tier for a hand-dispatched CI run (.github/workflows/soak.yml), GPU tests in parallel
+# as above. The weekly run is the dev box's `soak` (docs/nfr.md section 7).
 [profile.ci-soak]
 inherits = "soak"
 

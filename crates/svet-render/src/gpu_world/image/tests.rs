@@ -281,3 +281,56 @@ fn the_hook_makes_no_image_past_the_cap() {
     );
     assert_eq!(hook.stats().made, 2);
 }
+
+/// The packing has one switch, the workers' hook: a `ChunkWork` made with no hook named packs
+/// on the workers (ADR-0089's default), so a consumer who installs it gets the images; the
+/// switch to `Inline` through `ChunkWork::images` stops them, and an image made before the
+/// switch reads unwanted, which is what the mirror drops it by (`take_images`, `prune_images`).
+#[test]
+fn the_chunk_work_packs_on_the_workers_by_default_and_its_hook_is_the_one_switch() {
+    use svet_world::ChunkPrep as _;
+    let table = table();
+    let mut next = {
+        let mut z = 0x1201_0002_u64;
+        move |n: u64| {
+            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            svet_world::hash::mix64(z) % n
+        }
+    };
+    let mut chunk = Chunk::uniform(AIR);
+    for slot in 0..CHUNK_BRICKS {
+        chunk.set_brick(slot, brick(&mut next));
+    }
+    let c = ChunkCoord([0, 0, 0]);
+    let image_of = |p: svet_world::Prepared| {
+        let p =
+            p.0.downcast::<crate::bake::ChunkPrepared>()
+                .unwrap_or_else(|_| panic!("ChunkWork hands back a ChunkPrepared"));
+        p.image.lock().expect("unpoisoned").take()
+    };
+
+    let work = crate::ChunkWork::new(&table);
+    assert_eq!(work.images().packing(), Packing::Workers);
+    let made = image_of(work.prepare(c, &chunk)).expect("the default packs on the workers");
+    let mut flags = MaterialFlags::new();
+    flags.read(&table);
+    assert_eq!(made.image, SlotImage::of(c, &chunk, &flags));
+    assert!(made.wanted(), "made under Workers");
+
+    let switch = work.images().clone();
+    switch.set_packing(Packing::Inline);
+    assert_eq!(
+        work.images().packing(),
+        Packing::Inline,
+        "clones share the switch"
+    );
+    assert!(
+        !made.wanted(),
+        "an image of a hook switched to Inline is not used"
+    );
+    assert!(
+        image_of(work.prepare(c, &chunk)).is_none(),
+        "switched to Inline: no image made"
+    );
+    assert_eq!(work.images().stats().made, 1);
+}
