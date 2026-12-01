@@ -388,48 +388,92 @@ pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
     v
 }
 
-/// The speckle's amplitude under `--colour-speckle on` (ADR-0090's layer 1; exploration, the
-/// owner's window picks).
-pub const DEFAULT_SPECKLE: f32 = 0.2;
+/// The speckle's amplitude on the grass and the soil rows (ADR-0090's layer 1; the owner's
+/// pick, Plan 0112 Phase 5): a 10 cm patch of grass averages many blades, so neighbours differ
+/// by a few per cent.
+pub const SPECKLE_FINE: f32 = 0.05;
 
-/// The drift's hue turn and brightness amount on every preset row (ADR-0090's layer 2;
-/// exploration, the owner's window picks).
-pub const PRESET_DRIFT: [f32; 2] = [0.04, 0.2];
+/// The speckle's amplitude on every other preset row: the rock, the ore, the shell and the
+/// showcase's palette (the owner's pick, Plan 0112 Phase 5).
+pub const SPECKLE_STONE: f32 = 0.1;
 
-/// The grain's amplitude on every preset row (ADR-0090's layer 3, the rich form;
-/// exploration, the owner's window picks).
+/// The drift's brightness amount on every preset row (ADR-0090's layer 2; the owner's pick,
+/// Plan 0112 Phase 5, "about doubled"): the factor `1 + 0.5 n` spans 0.85 to 1.15 over about
+/// 90 % of the ground (the one-octave value noise `n` reads -0.31 to 0.31 between its 5th
+/// and 95th percentiles) and 0.80 to 1.20 at its 1st and 99th.
+pub const PRESET_DRIFT_AMOUNT: f32 = 0.5;
+
+/// The drift's hue turn on a preset row at [`PRESET_DRIFT_AMOUNT`], in turns of the hue
+/// circle, toward [`DRY_HUE_DEG`] (the sign each row's [`drift_hue_turn`] gives): about 14
+/// degrees at the brightest patches.
+pub const PRESET_DRIFT_HUE: f32 = 0.04;
+
+/// The hue the drift turns a row toward, in degrees: a dry yellow.
+pub const DRY_HUE_DEG: f32 = 50.0;
+
+/// The grain's amplitude on every preset row (ADR-0090's layer 3, the rich form; the owner
+/// kept it at Rich, Plan 0112 Phase 5).
 pub const PRESET_GRAIN: f32 = 0.15;
 
 /// The AO ramp's `t_mid` and `t_high` on every preset row.
 pub const PRESET_RAMP_T: [f32; 2] = [0.35, 0.8];
 
+/// The drift's signed hue turn for a row of albedo `a`: [`PRESET_DRIFT_HUE`] toward
+/// [`DRY_HUE_DEG`] the short way round the hue circle (positive turns red toward green), none
+/// for a grey albedo or one more than 90 degrees from the dry hue (a blue gem does not dry).
+pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
+    let [r, g, b] = a;
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    if hi - lo < 1e-3 {
+        return 0.0;
+    }
+    let d = hi - lo;
+    let h = if hi == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if hi == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let to = (DRY_HUE_DEG - h + 540.0).rem_euclid(360.0) - 180.0;
+    if to.abs() > 90.0 || to == 0.0 {
+        0.0
+    } else {
+        PRESET_DRIFT_HUE.copysign(to)
+    }
+}
+
 /// The colour rows the fly-through sets while a colour layer is on (`--colour-speckle`,
-/// `--colour-drift`, `--colour-ramp`, the menu's `voxel colour` row): on the showcase every
-/// row of [`showcase_materials`] after air, on the outdoor hills `outdoor::GRASS` and
-/// `cave::ROCK`, in the cave `cave::ROCK`, `cave::ORE` and `cave::SHELL`; none on another
-/// source. Each row has a seed of its own, the speckle at amplitude `speckle`, the drift at
-/// [`PRESET_DRIFT`], and an AO ramp from `table`'s albedo (bright the albedo, mid 0.7 of it,
-/// dark 0.35 of it toward a damp green) at [`PRESET_RAMP_T`], and the grain at
-/// [`PRESET_GRAIN`]; a row `table` lacks reads an albedo of 0.5.
+/// `--colour-drift`, `--colour-ramp`, `--colour-grain`, the menu's `voxel colour` row), at the
+/// owner's picks: on the showcase every row of [`showcase_materials`] after air, on the
+/// outdoor hills `outdoor::GRASS`, `outdoor::SOIL` and `cave::ROCK`, in the cave `cave::ROCK`,
+/// `cave::ORE` and `cave::SHELL`; none on another source. Each row has a seed of its own, the
+/// speckle at [`SPECKLE_FINE`] on the grass and the soil and [`SPECKLE_STONE`] on the rest,
+/// the drift at [`PRESET_DRIFT_AMOUNT`] with the hue turn of [`drift_hue_turn`], an AO ramp
+/// from `table`'s albedo (bright the albedo, mid 0.7 of it, dark 0.35 of it toward a damp
+/// green) at [`PRESET_RAMP_T`], and the grain at [`PRESET_GRAIN`]; a row `table` lacks reads
+/// an albedo of 0.5. The menu's amounts apply over these (`crate::hud::drawn_rows`).
 pub fn colour_preset(
     mode: crate::cli::RunMode,
-    speckle: f32,
     table: &MaterialTable,
 ) -> Vec<(MaterialId, svet_render::MaterialColour)> {
     use crate::cli::RunMode;
     let ids: Vec<MaterialId> = match mode {
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
-        RunMode::Outdoor => vec![crate::outdoor::GRASS, cave::ROCK],
+        RunMode::Outdoor => vec![crate::outdoor::GRASS, crate::outdoor::SOIL, cave::ROCK],
         RunMode::Cave => vec![cave::ROCK, cave::ORE, cave::SHELL],
         _ => Vec::new(),
+    };
+    let fine = |m: MaterialId| {
+        mode == RunMode::Outdoor && [crate::outdoor::GRASS, crate::outdoor::SOIL].contains(&m)
     };
     ids.into_iter()
         .map(|m| {
             let a = table.get(m).map_or([0.5; 3], |r| r.albedo);
             let row = svet_render::MaterialColour {
                 seed: 0x9E37 * u32::from(m) + 1,
-                speckle,
-                drift: PRESET_DRIFT,
+                speckle: if fine(m) { SPECKLE_FINE } else { SPECKLE_STONE },
+                drift: [drift_hue_turn(a), PRESET_DRIFT_AMOUNT],
                 ramp: [
                     [a[0] * 0.3, a[1] * 0.35, a[2] * 0.25],
                     a.map(|c| c * 0.7),

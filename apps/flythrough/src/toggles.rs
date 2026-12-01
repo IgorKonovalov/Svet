@@ -707,15 +707,19 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
+    colour!("voxel colour", hud::colour_words, |m| {
+        m.colour = hud::next_colour(m.colour)
+    }),
+    colour!("speckle amount", hud::speckle_words, hud::step_speckle),
     colour!(
-        "voxel colour",
-        |m| hud::colour_words(m.colour, m.speckle),
-        |m| { m.colour = hud::next_colour(m.colour) }
+        "drift amount",
+        hud::drift_amount_words,
+        hud::step_drift_amount
     ),
     colour!(
-        "speckle amount",
-        |m| hud::speckle_words(m.speckle),
-        hud::step_speckle
+        "drift octave",
+        |m| hud::octave_words(m.colour),
+        hud::step_octave
     ),
     colour!("voxel grain", |m| hud::grain_words(m.colour), |m| {
         m.colour.grain = !m.colour.grain

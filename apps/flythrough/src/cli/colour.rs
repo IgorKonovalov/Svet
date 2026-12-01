@@ -1,5 +1,5 @@
-//! `--colour-speckle off|on|A`, `--colour-drift on|off`, `--colour-drift-cell M` and
-//! `--colour-ramp on|off`, `--colour-grain on|off`, `--colour-grain-px LO,HI` and
+//! `--colour-speckle off|on|A`, `--colour-drift on|off`, `--colour-drift-cell M`,
+//! `--colour-drift-octave on|off`, `--colour-drift-amount A` and `--colour-ramp on|off`, `--colour-grain on|off`, `--colour-grain-px LO,HI` and
 //! `--colour-grain-cells C`: the voxels' colour layers (ADR-0090) over the scene's preset rows
 //! (`crate::colour_preset`).
 
@@ -11,9 +11,10 @@ impl Args {
     /// The colour layers the flags turn on (`RenderSettings::colour`).
     pub(crate) fn colour_layers(&self) -> svet_render::ColourLayers {
         svet_render::ColourLayers {
-            speckle: self.look.colour_speckle.is_some(),
+            speckle: self.look.colour_speckle,
             drift: self.look.colour_drift,
             drift_cell_m: self.look.colour_drift_cell,
+            drift_octave: self.look.colour_drift_octave,
             ao_ramp: self.look.colour_ramp,
             grain: self.look.colour_grain,
             grain_px: self.look.colour_grain_px,
@@ -21,18 +22,27 @@ impl Args {
         }
     }
 
-    /// The scene's colour rows (`crate::colour_preset`), the ramp's colours from the scene's
+    /// Sets the colour layers' flags to `c`'s (a profile's seed; the profile cycle's step).
+    pub(crate) fn set_colour_layers(&mut self, c: svet_render::ColourLayers) {
+        let k = &mut self.look;
+        k.colour_speckle = c.speckle;
+        k.colour_drift = c.drift;
+        k.colour_drift_cell = c.drift_cell_m;
+        k.colour_drift_octave = c.drift_octave;
+        k.colour_ramp = c.ao_ramp;
+        k.colour_grain = c.grain;
+        k.colour_grain_px = c.grain_px;
+        k.colour_grain_cells = c.grain_cells;
+    }
+
+    /// The scene's colour rows at the owner's picks (`crate::colour_preset`), the ramp's colours from the scene's
     /// albedos; a material file that does not read leaves the table empty (the preset's
     /// grey), and the run's own load reports it.
     pub(crate) fn colour_rows(&self) -> Vec<(svet_world::MaterialId, svet_render::MaterialColour)> {
         let table = crate::materials::load(self.materials.as_deref())
             .and_then(|(file, _)| crate::materials::selection(self).compose(&file))
             .unwrap_or_default();
-        crate::colour_preset(
-            self.mode,
-            self.look.colour_speckle.unwrap_or(crate::DEFAULT_SPECKLE),
-            &table,
-        )
+        crate::colour_preset(self.mode, &table)
     }
 }
 
@@ -43,12 +53,15 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             &["--colour-speckle"],
             "off|on|A",
             "the voxels' colour, layer 1: a fixed per-voxel speckle of four shades on the \
-             scene's preset rows (the showcase's palette, the hills' grass and rock, the \
-             cave's rock, ore and shell) at amplitude A, 0 to 0.3 (`on` is 0.2); the menu's `voxel colour` row names the layers on, its `speckle amount` row steps A [off]",
+             scene's preset rows (the showcase's palette, the hills' grass, soil and rock, the \
+             cave's rock, ore and shell); `on` at each row's pick (0.05 on grass and soil, 0.1 \
+             on the rest), A at amplitude A on every row, 0 to 0.3; the menu's `voxel colour` \
+             row names the layers on, its `speckle amount` row steps A [the profile's: on]",
             |p: &mut Parsing, v| {
-                p.args.look.colour_speckle = match v.text {
-                    "off" => None,
-                    "on" => Some(crate::DEFAULT_SPECKLE),
+                let k = &mut p.args.look;
+                (k.colour_speckle, k.colour_speckle_amount) = match v.text {
+                    "off" => (false, None),
+                    "on" => (true, None),
                     t => {
                         let a: f32 = t.parse().map_err(|_| {
                             format!("--colour-speckle takes off, on or 0..0.3, not {t}")
@@ -56,7 +69,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
                         if !(0.0..=0.3).contains(&a) {
                             return Err(format!("--colour-speckle {a} is outside 0..0.3"));
                         }
-                        Some(a)
+                        (true, Some(a))
                     }
                 };
                 Ok(())
@@ -67,7 +80,9 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             "on|off",
             "the voxels' colour, layer 2: a world-space drift of hue and brightness over cells \
              of --colour-drift-cell metres on the scene's preset rows (the showcase's palette, \
-             the hills' grass and rock, the cave's rock, ore and shell) [off]",
+             the hills' grass, soil and rock, the cave's rock, ore and shell): brightness by \
+             --colour-drift-amount, the brighter half's hue turned toward a dry yellow \
+             [the profile's: on]",
             |p: &mut Parsing, v| {
                 p.args.look.colour_drift = v.on_off()?;
                 Ok(())
@@ -76,7 +91,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--colour-drift-cell"],
             "M",
-            "the drift's cell in metres, 16 to 64 [32]",
+            "the drift's cell in metres, 16 to 64 [48]",
             |p: &mut Parsing, v| {
                 let [lo, hi] = svet_render::DRIFT_CELL_RANGE_M;
                 let m: f32 = v
@@ -91,10 +106,39 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
+            &["--colour-drift-octave"],
+            "on|off",
+            "the drift's second octave: a noise over 6 m cells at half the weight added to the \
+             first; the menu's `drift octave` row turns it [the profile's: off]",
+            |p: &mut Parsing, v| {
+                p.args.look.colour_drift_octave = v.on_off()?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--colour-drift-amount"],
+            "A",
+            "the drift's brightness amount on every preset row, 0 to 1: the factor 1 + A n, n \
+             the noise (within +-0.31 over 90 % of the ground), the hue's turn scaled with it; \
+             the menu's `drift amount` row steps it [0.5]",
+            |p: &mut Parsing, v| {
+                let a: f32 = v
+                    .text
+                    .parse()
+                    .map_err(|_| format!("--colour-drift-amount takes 0..1, not {}", v.text))?;
+                if !(0.0..=1.0).contains(&a) {
+                    return Err(format!("--colour-drift-amount {a} is outside 0..1"));
+                }
+                p.args.look.colour_drift_amount = a;
+                Ok(())
+            },
+        ),
+        Flag::value(
             &["--colour-ramp"],
             "on|off",
             "the voxels' colour, layer 2's arm: the AO ramp, the preset rows' albedo picked \
-             along a dark, mid and bright colour by the openness of the face's corners [off]",
+             along a dark, mid and bright colour by the openness of the face's corners [the \
+             profile's: on at rich, else off]",
             |p: &mut Parsing, v| {
                 p.args.look.colour_ramp = v.on_off()?;
                 Ok(())

@@ -28,7 +28,7 @@ fn sections() -> Vec<Section<Parsing>> {
             ),
             Flag::value(
                 &["--profile"],
-                "floor|portable|performance|high",
+                "floor|portable|performance|high|rich",
                 "the render profile (svet_render::Profile) every other flag edits; F4 (or \
                  the menu's profile entry) cycles it, applying its live and settle fields [floor]",
                 |p: &mut Parsing, v| {
@@ -143,8 +143,8 @@ pub(super) fn profile_in(argv: &[String]) -> Result<Option<Profile>, String> {
 impl Args {
     /// Sets every flag's default that `p` gives a value of its own: the translucent layers,
     /// the lamp's bounce, the internal scale, the residency, the bake budget, the light cap,
-    /// the colour's grain and the output hint, and at internal scale 1 the upscaler (the fly-through's own
-    /// default there is `off`). The mirror budget of a streamed run follows the profile too
+    /// the colour's layers (`Args::set_colour_layers`) and the output hint, and at internal
+    /// scale 1 the upscaler (the fly-through's own default there is `off`). The mirror budget of a streamed run follows the profile too
     /// (`Args::stream_mirror_budget`).
     pub(crate) fn seed_profile(&mut self, p: Profile) {
         let s = RenderSettings::profile(p);
@@ -162,7 +162,7 @@ impl Args {
         self.bake.tiers = s.bake.tiers;
         self.bake.drain = s.bake.drain;
         self.light_cap = s.light_cap;
-        self.look.colour_grain = s.colour.grain;
+        self.set_colour_layers(s.colour);
         self.output_hint = s.output_hint;
     }
 

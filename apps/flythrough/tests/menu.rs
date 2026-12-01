@@ -452,7 +452,7 @@ fn the_route_is_one_function() {
 }
 
 /// `F1` opens a flat page of every entry of every group with its binds under the fixed keys'
-/// block; `F1` again closes it; `Tab` from the Keys page shows the root.
+/// block, the lamp's `F7` row reached by walking the selection down; `F1` again closes it; `Tab` from the Keys page shows the root.
 #[test]
 fn f1_opens_the_keys_page() {
     use flythrough::hud::menu::{FIXED_ROWS, Row};
@@ -483,11 +483,20 @@ fn f1_opens_the_keys_page() {
     let (text, _) = drawn(&menu, &m);
     assert!(text.starts_with("menu  >  keys"), "{text}");
     assert!(text.contains("W A S D"), "{text}");
-    assert!(
-        text.lines()
-            .any(|l| l.split_whitespace().collect::<Vec<_>>() == ["F7", "lamp", "on"]),
-        "{text}"
-    );
+    // The lamp's row lies past the first screen; walking the selection down scrolls the page
+    // until it is drawn, within one step per selectable row.
+    let lamp = |t: &str| {
+        t.lines()
+            .any(|l| l.split_whitespace().collect::<Vec<_>>() == ["F7", "lamp", "on"])
+    };
+    let selectable = rows.iter().filter(|r| r.selectable()).count();
+    let mut steps = 0;
+    while !lamp(&drawn(&menu, &m).0) && steps < selectable {
+        key(&mut menu, &m, KeyCode::ArrowDown);
+        steps += 1;
+    }
+    assert!(lamp(&drawn(&menu, &m).0), "{}", drawn(&menu, &m).0);
+    assert_eq!(menu.page(), Some(PageId::Keys));
     key(&mut menu, &m, KeyCode::F1);
     assert!(!menu.is_open());
     key(&mut menu, &m, KeyCode::F1);

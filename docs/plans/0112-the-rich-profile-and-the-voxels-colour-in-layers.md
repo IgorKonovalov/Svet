@@ -309,9 +309,9 @@ after it read them.
 | 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md); quiet re-read owed | d6307cf0 |
 | 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | 90c9352d |
 | 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
-| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix committed with this row |
-| 5: the owner's window | human | not started | |
-| 6: the picks as tests | dev | not started | |
+| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix 2044283f |
+| 5: the owner's window | human | done 2026-12-01 (`live/session5.log`); the picks in the 2026-12-01 amendment | d303e125 |
+| 6: the picks as tests | dev | Step 1 done (the picks as defaults, the drift's amount and octave live); readings in [`logs/0112.md`](logs/0112.md); Step 1b (the owner's look) and Step 2 owed | committed with this row |
 
 ### Notes
 
@@ -419,6 +419,17 @@ after it read them.
   colour words, moved out of `hud/modes.rs`), `toggles/macros.rs` (the table's entry macros,
   moved so `toggles.rs` stays under its 1200-line cap), `cli/mod.rs`, `run/profile.rs`,
   `run/hud_live_tests.rs`, `apps/flythrough/tests/toggles.rs`.
+- Phase 6 Step 1: files outside Phase 6's list: `apps/flythrough/src/cli/{colour,mod,parse,
+  settings}.rs` (the drift's amount and octave flags, `--colour-speckle on` as the picks, the
+  profile's colour layers seeded together, `--profile`'s help naming `rich`),
+  `apps/flythrough/src/hud/{colour,modes}.rs`, `apps/flythrough/src/run/{frame,profile,
+  hud_live_tests}.rs`, `apps/flythrough/src/toggles.rs` (the `drift amount` and `drift
+  octave` menu rows, the look row), `apps/flythrough/tests/{toggles,gpu_settings_rows,
+  menu}.rs` (`f1_opens_the_keys_page` walks the selection down to the `F7 lamp on` row, which
+  the two new rows put past the first screen), `crates/svet-render/src/{colour,lib}.rs`,
+  `crates/svet-render/src/frame/{compose,settings}.rs`, `crates/svet-render/src/settings/
+  tests.rs` and `crates/svet-render/src/shaders/colour.wgsl` (the octave, the one-sided hue
+  turn, the ramp in `PROFILE_PICKS`).
 
 ### Close triggers
 

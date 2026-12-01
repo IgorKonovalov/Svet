@@ -185,6 +185,10 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("a colour row and the drift on"),
     ),
     (
+        "colour.drift_octave",
+        Why::Absent("a colour row and the drift on"),
+    ),
+    (
         "colour.ao_ramp",
         Why::Absent("a colour row (Frame::set_material_colours)"),
     ),

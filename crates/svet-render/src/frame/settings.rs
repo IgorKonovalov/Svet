@@ -425,6 +425,10 @@ pub(crate) const FLAG_COLOUR_RAMP: u32 = 1 << 13;
 /// `Params::flags` bit: the colour's layer 3, the grain (`ColourLayers::grain`, `colour.wgsl`).
 pub(crate) const FLAG_COLOUR_GRAIN: u32 = 1 << 14;
 
+/// `Params::flags` bit: the drift's second octave (`ColourLayers::drift_octave`,
+/// `colour.wgsl`).
+pub(crate) const FLAG_COLOUR_DRIFT_OCTAVE: u32 = 1 << 15;
+
 /// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
 /// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit
 /// in (a band brick of a full chunk with a smooth solid voxel in it or its shell), and a second

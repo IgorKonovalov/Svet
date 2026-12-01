@@ -2,9 +2,10 @@
 //! composite reads at the hit, from the voxel's key and the world position alone, with no
 //! history and no random stream. Layer 1, the speckle, multiplies the albedo by
 //! `1 + a * s`, `s` one of four shades `{-1, -1/3, 1/3, 1}` picked by two bits of a hash of the
-//! voxel key (`floor(p - 0.5 n)`, ADR-0043) and the row's seed. Layer 2, the drift, turns
-//! the hue and scales the brightness by value noises over cells tens of metres wide, read at
-//! the voxel's centre; its arm, the AO ramp, replaces the albedo by a colour along the row's
+//! voxel key (`floor(p - 0.5 n)`, ADR-0043) and the row's seed. Layer 2, the drift, scales the
+//! brightness by a value noise over cells tens of metres wide, read at the voxel's centre
+//! (with [`ColourLayers::drift_octave`] a second noise at [`DRIFT_OCTAVE_CELL_M`] and half the
+//! weight added), and turns the hue of its brighter half one way by the same noise; its arm, the AO ramp, replaces the albedo by a colour along the row's
 //! dark, mid and bright ones, picked by the openness of the face's corners (the face's 8
 //! neighbours one voxel out, read from the mirror at the hit). Layer 3, the grain, the rich
 //! form, multiplies by `1 + g * w * n`: `n` a value noise in the face's plane at
@@ -34,9 +35,12 @@ pub struct MaterialColour {
     pub seed: u32,
     /// Layer 1, the speckle's amplitude `a`, 0 to 0.3: the albedo times `1 + a * s`.
     pub speckle: f32,
-    /// Layer 2, the drift: the hue's turn (in turns of the hue circle) and the brightness
-    /// amount, each times a value noise over cells of [`ColourLayers::drift_cell_m`] in
-    /// [-0.5, 0.5): the brightness factor spans `drift[1]` about 1. Zeros are no drift.
+    /// Layer 2, the drift: the hue's turn (in turns of the hue circle, signed: positive
+    /// turns red toward green) and the brightness amount. With `n` the drift's noise over cells
+    /// of [`ColourLayers::drift_cell_m`], in [-0.5, 0.5) (one octave), the brightness factor is
+    /// `1 + drift[1] * n`, spanning `drift[1]` about 1, and the hue turns by
+    /// `drift[0] * clamp(2 n, 0, 1)`: the brighter half of the ground turns, the darker keeps
+    /// its hue. Zeros are no drift.
     pub drift: [f32; 2],
     /// Layer 2's arm, the AO ramp: the dark, mid and bright linear colours that replace the
     /// albedo by the openness of the hit's face (0 closed, 1 open).
@@ -61,6 +65,10 @@ pub struct ColourLayers {
     /// The drift's cell in metres, 16 to 64 ([`DRIFT_CELL_M`] by default); a voxel is
     /// [`COLOUR_METRES_PER_VOXEL`].
     pub drift_cell_m: f32,
+    /// The drift's second octave: a value noise over cells of [`DRIFT_OCTAVE_CELL_M`] at half
+    /// the weight added to the first, so patches a few metres across vary inside the large
+    /// cells.
+    pub drift_octave: bool,
     /// Layer 2's arm: the AO ramp, the albedo picked along the row's three colours by the
     /// openness of the hit's face corners.
     pub ao_ramp: bool,
@@ -86,7 +94,10 @@ pub const GRAIN_CELLS_RANGE: [u32; 2] = [4, 8];
 pub const GRAIN_PX: [f32; 2] = [2.0 * GRAIN_CELLS as f32, 4.0 * GRAIN_CELLS as f32];
 
 /// The drift's default cell in metres.
-pub const DRIFT_CELL_M: f32 = 32.0;
+pub const DRIFT_CELL_M: f32 = 48.0;
+
+/// The drift's second octave's cell in metres ([`ColourLayers::drift_octave`]).
+pub const DRIFT_OCTAVE_CELL_M: f32 = 6.0;
 
 /// The drift cell's range in metres; [`ColourLayers::drift_cell_voxels`] clamps to it.
 pub const DRIFT_CELL_RANGE_M: [f32; 2] = [16.0, 64.0];
@@ -100,6 +111,7 @@ impl Default for ColourLayers {
             speckle: false,
             drift: false,
             drift_cell_m: DRIFT_CELL_M,
+            drift_octave: false,
             ao_ramp: false,
             grain: false,
             grain_px: GRAIN_PX,
@@ -119,6 +131,7 @@ impl ColourLayers {
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         bit(self.speckle, crate::frame::FLAG_COLOUR_SPECKLE)
             | bit(self.drift, crate::frame::FLAG_COLOUR_DRIFT)
+            | bit(self.drift_octave, crate::frame::FLAG_COLOUR_DRIFT_OCTAVE)
             | bit(self.ao_ramp, crate::frame::FLAG_COLOUR_RAMP)
             | bit(self.grain, crate::frame::FLAG_COLOUR_GRAIN)
     }
@@ -346,5 +359,40 @@ mod tests {
         };
         assert_eq!(nan.grain_band(), GRAIN_PX);
         assert!(ColourLayers { grain: true, ..c }.any());
+    }
+
+    /// Each layer and the drift's octave sets its own bit of `Params::flags`, and the default
+    /// sets none.
+    #[test]
+    fn each_layer_sets_its_own_flag() {
+        use crate::frame::{
+            FLAG_COLOUR_DRIFT, FLAG_COLOUR_DRIFT_OCTAVE, FLAG_COLOUR_GRAIN, FLAG_COLOUR_RAMP,
+            FLAG_COLOUR_SPECKLE,
+        };
+        let c = ColourLayers::default();
+        assert_eq!(c.flags(), 0);
+        let on = |f: fn(&mut ColourLayers)| {
+            let mut l = c;
+            f(&mut l);
+            l.flags()
+        };
+        let bits = [
+            on(|l| l.speckle = true),
+            on(|l| l.drift = true),
+            on(|l| l.drift_octave = true),
+            on(|l| l.ao_ramp = true),
+            on(|l| l.grain = true),
+        ];
+        assert_eq!(
+            bits,
+            [
+                FLAG_COLOUR_SPECKLE,
+                FLAG_COLOUR_DRIFT,
+                FLAG_COLOUR_DRIFT_OCTAVE,
+                FLAG_COLOUR_RAMP,
+                FLAG_COLOUR_GRAIN,
+            ]
+        );
+        assert_eq!(bits.iter().fold(0, |a, b| a | b).count_ones(), 5);
     }
 }

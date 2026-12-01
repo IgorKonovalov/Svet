@@ -163,14 +163,39 @@ fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
     if RenderSettings::RICH_FIELDS.is_empty() {
         assert_eq!(rich, floor);
     }
-    // The grain is the rich form of the voxels' colour: on under Rich alone.
+    // The grain and the AO ramp are the rich forms of the voxels' colour: on under Rich alone.
     for p in Profile::ALL {
+        let c = RenderSettings::profile(p).colour;
+        assert_eq!(c.grain, p == Profile::Rich, "{} grain", p.name());
+        assert_eq!(c.ao_ramp, p == Profile::Rich, "{} ramp", p.name());
+    }
+}
+
+/// The owner's colour picks (Plan 0112 Phase 5): every profile draws the speckle and the
+/// drift over 48 m cells with one octave; Rich adds the AO ramp and the grain at 4 cells a
+/// voxel over 8 to 16 output pixels a voxel.
+#[test]
+fn every_profile_holds_the_colour_picks() {
+    for p in Profile::ALL {
+        let c = RenderSettings::profile(p).colour;
+        let rich = p == Profile::Rich;
         assert_eq!(
-            RenderSettings::profile(p).colour.grain,
-            p == Profile::Rich,
+            c,
+            crate::ColourLayers {
+                speckle: true,
+                drift: true,
+                drift_cell_m: 48.0,
+                drift_octave: false,
+                ao_ramp: rich,
+                grain: rich,
+                grain_px: [8.0, 16.0],
+                grain_cells: 4,
+            },
             "{}",
             p.name()
         );
+        assert_eq!(c.grain_band(), [8.0, 16.0], "{}", p.name());
+        assert_eq!(c.drift_cell_voxels(), 480.0, "{}", p.name());
     }
 }
 

@@ -7,19 +7,20 @@
 // prelude's COLOUR_WORDS a material id (`svet_render::MaterialColour::pack`):
 //   0      the seed, an integer as f32
 //   1      the speckle's amplitude `a` (layer 1)
-//   2, 3   the drift's hue turn and brightness amount (layer 2)
+//   2, 3   the drift's hue turn (signed, turns) and brightness amount (layer 2)
 //   4..12  the AO ramp's dark, mid and bright colours (layer 2's arm)
 //   13, 14 the ramp's t_mid and t_high; t_high 0 is no ramp
 //   15     the grain's amplitude (layer 3)
-// `params.colour_cell` is the drift's cell in voxels (`ColourLayers::drift_cell_m`);
+// `params.colour_cell` is the drift's cell in voxels (`ColourLayers::drift_cell_m`), the
+// prelude's DRIFT_OCTAVE_CELL its second octave's (`DRIFT_OCTAVE_CELL_M`);
 // `params.grain_lo`, `grain_hi` and `grain_cells` the grain's fade band in output pixels a
 // voxel and its cells a voxel (`ColourLayers::grain_band`, `ColourLayers::grain_cells`).
 
 // The first colour word in `emission_scale`; a row is the prelude's COLOUR_WORDS.
 const COLOUR_BASE: u32 = 3u * EMISSION_ROWS;
 
-// The drift's second noise (the hue's) takes the row's seed xor this.
-const DRIFT_HUE_SALT: u32 = 0x68E31DA4u;
+// The drift's second octave takes the row's seed xor this.
+const DRIFT_OCTAVE_SALT: u32 = 0x68E31DA4u;
 
 // The colour rows the buffer holds: the highest id set plus one, 0 with none set.
 fn colour_rows() -> u32 {
@@ -99,13 +100,26 @@ fn hue_turn(c: vec3<f32>, turns: f32) -> vec3<f32> {
     return c * cs + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cs);
 }
 
-// Colour `c` of voxel `v` under the drift of row `m`: its hue turned by the row's hue amount
-// times a second noise and its brightness by `drift_brightness`.
+// The drift's noise at voxel `v` for row seed `seed`: the value noise over cells of `cell`
+// voxels, in [-0.5, 0.5), plus with `octave` half of a second over cells of DRIFT_OCTAVE_CELL
+// voxels, in [-0.75, 0.75) then.
+fn drift_value(v: vec3<i32>, cell: f32, seed: u32, octave: bool) -> f32 {
+    var n = drift_noise(v, cell, seed);
+    if (octave) {
+        n += 0.5 * drift_noise(v, f32(DRIFT_OCTAVE_CELL), seed ^ DRIFT_OCTAVE_SALT);
+    }
+    return n;
+}
+
+// Colour `c` of voxel `v` under the drift of row `m`: with `n` the drift's value, its
+// brightness times `1 + amount * n` and its hue turned by the row's signed turn times
+// `clamp(2 n, 0, 1)`, so the brighter half of the ground turns (toward the row's dry hue) and
+// the darker half keeps its own.
 fn drift_colour(c: vec3<f32>, m: u32, v: vec3<i32>) -> vec3<f32> {
     let seed = u32(colour_word(m, 0u));
-    let cell = params.colour_cell;
-    let turned = hue_turn(c, colour_word(m, 2u) * drift_noise(v, cell, seed ^ DRIFT_HUE_SALT));
-    return max(turned, vec3<f32>(0.0)) * drift_brightness(v, cell, seed, colour_word(m, 3u));
+    let n = drift_value(v, params.colour_cell, seed, colour_flag(FLAG_COLOUR_DRIFT_OCTAVE));
+    let turned = hue_turn(c, colour_word(m, 2u) * clamp(2.0 * n, 0.0, 1.0));
+    return max(turned, vec3<f32>(0.0)) * (1.0 + colour_word(m, 3u) * n);
 }
 
 // The openness of a face at in-face position `f` (0 to 1 on each of its two axes) from its 8

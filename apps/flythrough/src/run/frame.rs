@@ -1080,13 +1080,14 @@ pub(super) fn set_sky_and_styles(
         Vec::new()
     };
     frame.set_material_styles(&gpu.queue, &styles);
-    // The scene's colour rows while a layer is on; none (the albedo as it is) while all are off.
-    let rows: &[_] = if modes.colour.any() {
-        &modes.colour_rows
+    // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
+    // as it is) while all are off.
+    let rows = if modes.colour.any() {
+        crate::hud::drawn_rows(modes)
     } else {
-        &[]
+        Vec::new()
     };
-    frame.set_material_colours(&gpu.device, &gpu.queue, rows);
+    frame.set_material_colours(&gpu.device, &gpu.queue, &rows);
 }
 
 impl Run {

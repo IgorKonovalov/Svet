@@ -312,7 +312,13 @@ impl RenderSettings {
     /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
     /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
     /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
+    /// | `colour.ao_ramp` | off | off | off | off | on |
     /// | `colour.grain` | off | off | off | off | on |
+    ///
+    /// Every profile draws the colour's floor form, the speckle and the drift over cells of
+    /// [`crate::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
+    /// draw only on the materials a consumer gives a colour row
+    /// ([`crate::Frame::set_material_colours`]), so with none set the image is the albedo's.
     pub fn profile(p: Profile) -> Self {
         let floor = Self {
             lighting: Lighting {
@@ -326,7 +332,11 @@ impl RenderSettings {
                 far_normal: DEFAULT_FAR_NORMAL,
                 ..LookParams::default()
             },
-            colour: crate::ColourLayers::default(),
+            colour: crate::ColourLayers {
+                speckle: true,
+                drift: true,
+                ..crate::ColourLayers::default()
+            },
             lod: LodParams::default(),
             lighting_resolution: LightingResolution::Half,
             scale: RenderScale::OneHalf,
@@ -389,6 +399,7 @@ impl RenderSettings {
             },
             Profile::Rich => {
                 let mut s = floor;
+                s.colour.ao_ramp = true;
                 s.colour.grain = true;
                 s
             }
@@ -474,13 +485,17 @@ impl RenderSettings {
                 "Some([1920, 1080])",
             ],
         ),
+        (
+            "colour.ao_ramp",
+            ["false", "false", "false", "false", "true"],
+        ),
         ("colour.grain", ["false", "false", "false", "false", "true"]),
     ];
 
     /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
     /// [`RenderSettings::PROFILE_PICKS`] whose fifth column differs from its first (ADR-0090,
     /// the rich forms). Every other field is the floor's.
-    pub const RICH_FIELDS: &'static [&'static str] = &["colour.grain"];
+    pub const RICH_FIELDS: &'static [&'static str] = &["colour.ao_ramp", "colour.grain"];
 
     /// Each setting's name, a leaf of the struct (an enum, an `Option` or an array counts as
     /// one), and its apply class.
@@ -534,6 +549,7 @@ impl RenderSettings {
         ("colour.speckle", Live),
         ("colour.drift", Live),
         ("colour.drift_cell_m", Live),
+        ("colour.drift_octave", Live),
         ("colour.ao_ramp", Live),
         ("colour.grain", Live),
         ("colour.grain_px", Live),
@@ -795,6 +811,7 @@ impl RenderSettings {
             "colour.speckle" => flip(&mut s.colour.speckle),
             "colour.drift" => flip(&mut s.colour.drift),
             "colour.drift_cell_m" => s.colour.drift_cell_m += 8.0,
+            "colour.drift_octave" => flip(&mut s.colour.drift_octave),
             "colour.ao_ramp" => flip(&mut s.colour.ao_ramp),
             "colour.grain" => flip(&mut s.colour.grain),
             "colour.grain_px" => s.colour.grain_px = s.colour.grain_px.map(|v| v + 4.0),

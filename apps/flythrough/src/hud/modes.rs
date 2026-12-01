@@ -116,11 +116,16 @@ pub struct Modes {
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// The colour layers drawn (`RenderSettings::colour`; the menu's `voxel colour` row).
     pub colour: svet_render::ColourLayers,
-    /// The scene's colour rows (`crate::colour_preset`), set on the frame while a layer is on.
+    /// The scene's colour rows at their picks (`crate::colour_preset`); the frame draws them
+    /// with [`Modes::speckle`] and [`Modes::drift_amount`] applied (`crate::hud::drawn_rows`)
+    /// while a layer is on.
     pub colour_rows: Vec<(svet_world::MaterialId, svet_render::MaterialColour)>,
-    /// The speckle's amplitude on [`Modes::colour_rows`] (`--colour-speckle`; the menu's
-    /// `speckle amount` row).
-    pub speckle: f32,
+    /// The speckle's amplitude on every one of [`Modes::colour_rows`], or none for each row's
+    /// own pick (`--colour-speckle A`; the menu's `speckle amount` row).
+    pub speckle: Option<f32>,
+    /// The drift's brightness amount on every one of [`Modes::colour_rows`], the hue's turn
+    /// scaled with it (`--colour-drift-amount`; the menu's `drift amount` row).
+    pub drift_amount: f32,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     pub(crate) banner_at: f64,
@@ -335,7 +340,8 @@ impl Modes {
             leaf_shadow: crate::LeafShadow::default(),
             colour: svet_render::ColourLayers::default(),
             colour_rows: Vec::new(),
-            speckle: crate::DEFAULT_SPECKLE,
+            speckle: None,
+            drift_amount: crate::PRESET_DRIFT_AMOUNT,
             dump_black: false,
             banner_at: now_ms,
             auto: match lighting.exposure {
@@ -450,7 +456,7 @@ impl Modes {
                 // The colour layers while one is on (`colour_words`); none at the default.
                 if self.colour.any() {
                     out.push_str(", ");
-                    write_colour_words(out, self.colour, self.speckle, true);
+                    write_colour_words(out, self, true);
                 }
             }
             HudRow::Lighting => self.write_line(out),
