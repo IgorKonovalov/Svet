@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0116** (0112 to 0115 the target look, drafted 2026-11-28 on Opus, awaiting a Fable second pass and the owner's approval; 0111 the stagger in flight on streamed scenes, closed 2026-11-28; 0110 the math hot paths, measured then cut, drafted 2026-11-27 after Plan 0091; 0109 a blocked chunk is checked again when its blocker clears, closed 2026-11-27; 0108 the start-up readings, closed 2026-11-27; 0107 the mirror's slot image packed on the stream workers, closed 2026-11-27; 0106 no gate test passes by a clock, closed 2026-11-26; 0093 the README rewrite, closed 2026-11-27; 0105 the dig's flash at depth, closed 2026-11-27; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, closed 2026-11-26; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
+**Next free number: 0117** (0089 deterministic simulation testing, closed 2026-11-30, v0.85.0; 0116 planted content, a scatter of any prefab and grown trees, drafted 2026-11-28 on Opus, Fable pass owed; 0112 to 0115 the target look, drafted 2026-11-28 on Opus, awaiting a Fable second pass and the owner's approval; 0111 the stagger in flight on streamed scenes, closed 2026-11-28; 0110 the math hot paths, measured then cut, drafted 2026-11-27 after Plan 0091; 0109 a blocked chunk is checked again when its blocker clears, closed 2026-11-27; 0108 the start-up readings, closed 2026-11-27; 0107 the mirror's slot image packed on the stream workers, closed 2026-11-27; 0106 no gate test passes by a clock, closed 2026-11-26; 0093 the README rewrite, closed 2026-11-27; 0105 the dig's flash at depth, closed 2026-11-27; 0104 the wobble anchored to the owner's eye, closed 2026-11-26; 0101 the record by rule at every opening, closed 2026-11-26; 0102 the removal of `own`, closed 2026-11-25; 0103 a pipeline cache for the renderer, drafted 2026-11-24; 0096 the performance plan, closed; 0097 the exposure's anchor by
 the sky around the camera; 0098 the calm light by default, closed 2026-11-24; 0099 the bake
 step off the main thread, closed 2026-11-26; 0100 a sun fixed in the world, closed 2026-11-25; ADRs are a separate sequence, see `../adrs/README.md` for its next
 free number). Plan 0095, the motion wobble (a calm key light in motion), closed 2026-11-21,
@@ -50,7 +50,6 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) | Squash and stretch: a scale per axis per part in the pose and the clips, a slime in the library with a bounce | approved | M6, ADR-0064 (proposed). Approved 2026-11-16. After 0063, the clip chore, 0078 and 0079 P1-3. |
 | [0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) | Staged structures: stages from a `.vox`'s layers, a stamp with a write policy and a region, a reveal over ticks, a demolish | approved | M7, ADR-0067. Approved 2026-11-16. After Plan 0083 closes. |
 | [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | M6, ADR-0068, ADR-0069 (proposed). Approved 2026-11-16. After 0063, the chore, 0078 and 0082. |
-| [0089](0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md) | Deterministic simulation testing: seeded scenarios, a shrinker, a simulated channel, a mirror oracle, determinism gates | approved | ADR-0073. After 0087 (owner). Pre-flight 2026-11-19, q7 answered. |
 | [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | Cross-cutting, ADR-0076 (proposed). After 0092; does not hold 0081. |
 | [0091](0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md) | The frame profiler: scopes across the threads, a GPU lane, a dump the agent ranks, budget scopes, a HUD ticker | approved | M7, ADR-0077. After 0087 and 0089, before 0090 (owner). |
 | [0092](0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md) | WGSL hot reload in the fly-through: an mtime poll, pipelines rebuilt from disk, the old kept on an error | approved | M7, no ADR. After 0091 in its lane, before 0090 (owner). |
@@ -60,6 +59,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0113](0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) | Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies | draft 11-28 | M10, `svet-world`, headless. Fable pass owed. World lane, after 0114 P1-2. |
 | [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | draft 11-28 | M10, apps only. Fable pass owed; owner q5 (where it lives). World lane, after 0033's world briefs. |
 | [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | draft 11-28 | M10, ADR-0090. Fable pass owed. P1-2 after 0113 (world lane); P3-6 after 0034. |
+| [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | draft 11-28 | M10, ADR-0091. Fable pass owed. World lane, after 0113, 0115 P1; P5 after 0033 1a, 2a. |
 <!-- roster:end -->
 
 ## Sequence
@@ -82,7 +82,8 @@ and 2 of the list below; tracks 3 to 5 stand.
 2. **World lane beside it:** 0033's world briefs (in flight) → **0114 Phases 1 and 2** (the
    canyon, the lake, the ruins) → **0113** (overgrowth by shape) → 0114 Phases 3 and 4 (the far
    path, the overgrowth rules) → **0115 Phases 1 and 2** (shapes, vines, flowers) → 0114
-   Phases 5 and 6. 0114's window (Phase 7) is flown with 0115's (Phase 5).
+   Phases 5 and 6 → **0116** (planted content, grown trees; drafted later the same day). 0114's
+   window (Phase 7) is flown with 0115's (Phase 5); 0116's window (Phase 6) after both.
 
 ### From 2026-11-27 (owner: "make sequence for all plans that is appropriate")
 
@@ -98,7 +99,7 @@ replaces.
 2. **World briefs beside the look track:** Plan 0033's world brief 3 starts after 0111's quiet
    runs (Phases 2 and 3) and runs beside 0111's later phases and 0081. Its lane merges main
    first.
-3. **Tooling (one lane):** Plan 0089 (deterministic simulation testing) → 0091 (frame profiler)
+3. **Tooling (one lane):** Plan 0089 (deterministic simulation testing; closed 2026-11-30, v0.85.0) → 0091 (frame profiler)
    → 0092 (WGSL hot reload) → 0090 (pop counter), the owner's order of 2026-11-19. Plan 0090
    does not hold Plan 0081 (its question 4, answered "no wait" by the owner 2026-11-26). The M10 light plans that land
    after 0090 pass its ratchet.
@@ -247,7 +248,7 @@ the owner's "a castle being built... part of the map", approved 2026-11-16 with 
 
 **Plan 0087 closed 2026-11-24 (v0.73.0)**, so the lanes that waited on it (Plans 0089, 0091, 0093 and 0099) may start once it is merged; every open worktree merges main first. Its two owed steps, the owner's, are in the backlog ("The rename's two owed steps"). As it was sequenced: **Plan 0087** (the rename to `svet`, ADR-0071 accepted 2026-11-17 on the owner's "for renaming, I think svet is the best": `crates/svet-*`, `SVET_*` with no aliases, `svet:logic`, `svet-tester` and its archive, the documents and the harness, the owner's GitHub rename, a minor bump, a final grep; accepted ADRs, closed plans, logs, reviews and past CHANGELOG entries keep the old prefix; drafted 2026-11-17, approved 2026-11-17 on the owner's "Approve rename"): it touches every crate directory, so it runs **alone, when no lane is open**: after Plans 0069, 0032 and 0080 (and any other lane `git worktree list` shows then) merge, and after Plans 0077, 0079, 0083 and 0086 merge too (owner, 2026-11-17: "86 finish before").
 
-**Plan 0089** (deterministic simulation testing: a dev-only crate `svet-dst` that draws a scenario
+**Plan 0089** (closed 2026-11-30, v0.85.0; deterministic simulation testing: a dev-only crate `svet-dst` that draws a scenario
 from one seed, checks invariants after every step, shrinks a failing scenario by delta debugging
 and writes it as a text file and a JSON line; a message-level `SimNet` channel in `svet-net` with
 seeded drops, delays, duplicates, partitions and clogs and the owned client's `Lost` rule; a GPU
@@ -399,6 +400,7 @@ their figures for wall time and frame cost are estimates until a phase measures 
 <!-- roster:begin cap=320 -->
 | Plan | Title | Closed |
 |------|-------|--------|
+| [0089](done/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md) | Deterministic simulation testing: seeded scenarios and a shrinker, `SimNet` and the `Lost` rule, a mirror oracle, a simulated disk, determinism gates (ADR-0073) | 2026-11-30, v0.85.0 |
 | [0111](done/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md) | The stagger in flight on streamed scenes: the slab spread over frames, the mirror's sync budgeted at 6 ms on the workers' image (ADR-0089) | 2026-11-28, v0.84.0 |
 | [0107](done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md) | The mirror's slot image packed on the stream workers: built, byte-identical, a setting that stays off (`--mirror-pack`); the thread counts in one place | 2026-11-27, v0.83.0 |
 | [0108](done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) | The start-up readings: `--pre-roll near` in a window over a streamed source, the cold pipelines on 2 or 4 threads | 2026-11-27, v0.82.0 |

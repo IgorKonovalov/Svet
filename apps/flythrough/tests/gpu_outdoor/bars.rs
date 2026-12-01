@@ -215,7 +215,8 @@ fn the_forest_after_a_turn() {
 /// Plan 0094 Phase 3 bar 1: a still camera keeps its history. The forest of seed 1 at its
 /// spawn's view (`support::terms::forest_rig`), the sun at `10,180`, voxel leaves, the store
 /// baked whole (the queue drained), FSR 2 from 160 x 90 to 240 x 135 at the defaults (the
-/// settle off), the defaults' exposure: 64 still frames after a history reset. Over the trunk
+/// settle off), the defaults' exposure, the light history on (off by default, ADR-0082; the
+/// ages are its): 64 still frames after a history reset. Over the trunk
 /// and floor lighting pixels (`canopy::reading`'s classes) the share whose history age (the
 /// moments' `z`) is under 32 is at or under 1 % (Phase 1's table, the before: trunks 4.67 %,
 /// floor 1.08 % under age 64), and the history rejections at rest (material, normal and other,
@@ -233,6 +234,7 @@ fn a_still_camera_keeps_its_history() {
     let sky = reading::fixed_sun_sky(10.0);
     let base = flythrough::default_lighting();
     let mut r = frame_sized(&mut rig, Some(sky), true, base.exposure, [160, 90], [240, 135]);
+    r.with_light_history();
     let a = hold_capped(
         &rig,
         &cam,

@@ -415,3 +415,44 @@ fn the_session_through_the_component_saves_the_same_bytes() {
     assert_eq!(world.voxel_hash(), native_world.voxel_hash());
     assert_eq!(world.voxel_hash(), SESSION_HASH);
 }
+
+/// `--save`'s write: the save lands whole and leaves no `.tmp` beside it; a copy cut inside
+/// an op entry is refused at that entry's start, and the entries before the cut decode and
+/// replay onto the level.
+#[test]
+fn a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries() {
+    let (_, file, _) = run_session(Box::new(DigLogic::default()));
+    let dir = temp_path("save-durable");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("session.log");
+    flythrough::write_log_file(&path, &file).unwrap();
+    let names: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, [std::ffi::OsString::from("session.log")]);
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(LogFile::decode(&bytes).unwrap(), file);
+
+    let head = file.header_len();
+    let mut starts = vec![head];
+    for e in file.ops.entries() {
+        let mut b = Vec::new();
+        e.encode(&mut b);
+        starts.push(starts.last().unwrap() + b.len());
+    }
+    let n = file.ops.entries().len();
+    assert!(n >= 3, "{n} op entries");
+    let k = n / 2;
+    let cut = starts[k] + 5;
+    assert_eq!(
+        LogFile::decode(&bytes[..cut]),
+        Err(WireError::Truncated { at: starts[k] })
+    );
+    let kept = OpLog::decode(&bytes[head..starts[k]]).unwrap();
+    assert_eq!(kept.entries(), &file.ops.entries()[..k]);
+    let results = level().replay(&kept, &file.prefabs);
+    assert!(results.iter().all(Result::is_ok), "{results:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

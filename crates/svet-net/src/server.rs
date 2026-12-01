@@ -1,7 +1,8 @@
 //! The server: the authoritative world, its op and input logs, and the tick (ADR-0007).
 //!
 //! One [`Server::tick`] runs, in order: every directly submitted op in `seq` order, then,
-//! when there was at least one, a boundary entry in the op log that takes the next seq; then
+//! when there was at least one, a boundary entry in the op log that takes the next seq (and is
+//! announced to the clients, so every seq reaches them); then
 //! the inputs drained from every attached endpoint (endpoints in attach order, each in arrival
 //! order), appended to the input log; then the logic's tick, whose host applies, logs and
 //! announces each op it requests; then the logic's broadcast to every client. Seqs come from
@@ -30,7 +31,7 @@ use svet_world::{
     World,
 };
 
-use crate::channel::{Channel, Endpoint};
+use crate::channel::Channel;
 use crate::logic::{ClientInput, Host, Logic, LogicError};
 use crate::message::{Message, encode_applied, encode_refused};
 use crate::world_host::WorldHost;
@@ -72,7 +73,7 @@ pub struct Server {
     pending: Mutex<Vec<(u32, Op)>>,
     next_seq: AtomicU32,
     tick: u64,
-    clients: Vec<Endpoint>,
+    clients: Vec<Box<dyn Channel + Send + Sync>>,
     init_error: Option<LogicError>,
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
@@ -113,7 +114,7 @@ struct TickHost<'a> {
     coarse: &'a mut CoarseGrid,
     support: &'a Support,
     ops: &'a mut OpLog,
-    clients: &'a [Endpoint],
+    clients: &'a [Box<dyn Channel + Send + Sync>],
     next_seq: &'a AtomicU32,
     tick: u64,
     applied: u32,
@@ -197,7 +198,7 @@ pub fn max_changed_cells(world: &World) -> u64 {
     per_axis.saturating_mul(per_axis).saturating_mul(per_axis)
 }
 
-fn broadcast(clients: &[Endpoint], msg: &Message) {
+fn broadcast(clients: &[Box<dyn Channel + Send + Sync>], msg: &Message) {
     if clients.is_empty() {
         return;
     }
@@ -205,7 +206,7 @@ fn broadcast(clients: &[Endpoint], msg: &Message) {
 }
 
 /// One encode, shared: every client's queue holds the same allocation.
-fn send_all(clients: &[Endpoint], bytes: Vec<u8>) {
+fn send_all(clients: &[Box<dyn Channel + Send + Sync>], bytes: Vec<u8>) {
     let bytes: Arc<[u8]> = bytes.into();
     for c in clients {
         c.send(Arc::clone(&bytes));
@@ -304,9 +305,21 @@ impl Server {
         seq
     }
 
-    /// Attaches a client's endpoint and returns its index, from 0 in attach order.
-    pub fn attach(&mut self, endpoint: Endpoint) -> u32 {
-        self.clients.push(endpoint);
+    /// Attaches a client's endpoint, any [`Channel`], and returns its index, from 0 in attach
+    /// order. When seqs were used before (by `init`'s ops, or ops applied or submitted
+    /// earlier), the endpoint is first sent a [`Message::Start`] with the lowest seq it has
+    /// not missed: the first still queued for the next tick, or the next one handed out.
+    pub fn attach(&mut self, endpoint: impl Channel + Send + Sync + 'static) -> u32 {
+        let pending = self
+            .pending
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        let next = *self.next_seq.get_mut();
+        let start = pending.first().map_or(next, |(seq, _)| *seq);
+        if start != 0 {
+            endpoint.send(Message::Start { seq: start }.encode().into());
+        }
+        self.clients.push(Box::new(endpoint));
         u32::try_from(self.clients.len() - 1).expect("client count fits u32")
     }
 
@@ -332,7 +345,7 @@ impl Server {
     }
 
     /// One tick on `inputs`: the submitted ops `pending` under their seqs, the `boundary`
-    /// entry (not announced, not counted in the report), the inputs into the input log, the
+    /// entry (announced as a [`Message::Boundary`], not counted in the report), the inputs into the input log, the
     /// logic, the broadcast. Draining the channels and the submission queue touches no world
     /// state, so [`Server::tick`] drains before calling this and [`Server::resimulate`]
     /// passes logged inputs and logged submitted ops instead. The caller has already moved
@@ -362,6 +375,7 @@ impl Server {
         }
         if let Some(seq) = boundary {
             host.ops.record_boundary(tick, seq);
+            broadcast(host.clients, &Message::Boundary { tick, seq });
         }
         let out = logic.tick(&mut host, tick, &inputs);
         let logic_error = logic.take_error();
@@ -703,6 +717,10 @@ mod tests {
 
         let pairs: Vec<_> = (0..4).map(|_| MemChannel::pair()).collect();
         let (ours, theirs): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
+        let ours: Vec<Box<dyn Channel + Send + Sync>> = ours
+            .into_iter()
+            .map(|e| Box::new(e) as Box<dyn Channel + Send + Sync>)
+            .collect();
         // The first message on a fresh queue allocates the queue's block; send one first so
         // the measured broadcast counts only what the broadcast itself allocates.
         broadcast(&ours, &msg);

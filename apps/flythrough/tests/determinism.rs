@@ -164,40 +164,6 @@ fn same_seed_same_bytes_and_seeds_differ() {
     assert!(coords.iter().any(|&c| chunk(1, c) != chunk(2, c)));
 }
 
-/// Generation code paths stay integer: no floating-point type, transcendental call or float
-/// literal in the cave or in the engine's hash and noise helpers.
-#[test]
-fn generation_sources_contain_no_floating_point() {
-    let root = env!("CARGO_MANIFEST_DIR");
-    for path in [
-        "src/cave.rs",
-        "src/outdoor.rs",
-        "src/trees.rs",
-        "src/castle.rs",
-        "src/showcase/mod.rs",
-        "src/showcase/field.rs",
-        "src/showcase/source.rs",
-        "src/showcase/tests.rs",
-        "../../crates/svet-world/src/hash.rs",
-    ] {
-        let text = std::fs::read_to_string(format!("{root}/{path}")).unwrap();
-        for word in text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')) {
-            assert!(
-                !["f32", "f64", "sin", "exp", "powf"].contains(&word),
-                "{path} contains {word:?}"
-            );
-        }
-        let b = text.as_bytes();
-        for w in b.windows(3) {
-            assert!(
-                !(w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit()),
-                "{path} contains a float literal near {:?}",
-                String::from_utf8_lossy(w)
-            );
-        }
-    }
-}
-
 /// The unbounded cave is the bounded cave's noise without shell or extent: chunks away from
 /// both caves' shells and spawn pockets are byte-identical, and each is a pure function of
 /// the seed and coordinate.

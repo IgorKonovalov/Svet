@@ -324,6 +324,69 @@ impl Readback {
     }
 }
 
+/// One brick of a mirrored chunk as the marcher reads it, without where its slot lies: its
+/// record bit, then its entry with the slot's first unit masked, then, for a `Full` entry,
+/// the slot's words (the mask unit, the header with its band slot's unit masked, the
+/// payload units and the translucent unit, as the entry's class and translucent bit size
+/// it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogicalBrick {
+    pub bit: bool,
+    pub words: Vec<u32>,
+}
+
+/// A mirrored chunk without its record index and slot addresses: its table entry's
+/// `LOD_BIT` and `EMPTY_BIT`, and its record's bricks in entry order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogicalChunk {
+    pub lod: bool,
+    pub empty: bool,
+    pub bricks: Vec<LogicalBrick>,
+}
+
+impl Readback {
+    /// `coord`'s chunk as [`LogicalChunk`], `None` when its table entry is `ABSENT`.
+    pub fn logical(&self, gpu: &GpuWorld, coord: ChunkCoord) -> Option<LogicalChunk> {
+        let t = self.table[gpu.table_index(coord) as usize];
+        if t == ABSENT {
+            return None;
+        }
+        let base = (t & RECORD_MASK) as usize * RECORD_WORDS;
+        let record = &self.records[base..base + RECORD_WORDS];
+        let bricks = (0..CHUNK_BRICKS)
+            .map(|i| {
+                let e = record[ENTRY_WORD + i];
+                let bit = record[i / 32] >> (i % 32) & 1 != 0;
+                if e & FULL_BIT == 0 {
+                    return LogicalBrick {
+                        bit,
+                        words: vec![e],
+                    };
+                }
+                let code = class_of(e);
+                let translucent = code != CLASS_WIDE && e & TRANSLUCENT_BIT != 0;
+                let units = 2 + payload_units(code) as usize + usize::from(translucent);
+                let u = e & UNIT_MASK;
+                let mut words = vec![e & !UNIT_MASK];
+                words.extend((0..units * UNIT_WORDS).map(|w| {
+                    let x = self.word(u, w);
+                    if w == UNIT_WORDS + HEADER_BAND_WORD {
+                        x & !UNIT_MASK
+                    } else {
+                        x
+                    }
+                }));
+                LogicalBrick { bit, words }
+            })
+            .collect();
+        Some(LogicalChunk {
+            lod: t & LOD_BIT != 0,
+            empty: t & EMPTY_BIT != 0,
+            bricks,
+        })
+    }
+}
+
 pub fn full_bricks(world: &World, coords: &[ChunkCoord]) -> u32 {
     coords
         .iter()

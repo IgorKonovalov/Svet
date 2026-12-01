@@ -9,6 +9,13 @@
 //! | 2   | `Refused` | tick `u64`, seq `u32`, op, error                          |
 //! | 3   | `Event`   | tick `u64`, len `u32`, `len` bytes                        |
 //! | 4   | `Input`   | len `u16`, `len` bytes                                    |
+//! | 5   | `Boundary`| tick `u64`, seq `u32`                                     |
+//! | 6   | `Start`   | seq `u32`                                                 |
+//!
+//! Every seq the server hands out is announced once to every attached client, by an
+//! `Applied`, a `Refused` or a `Boundary` (the op log's tick boundary, which no op holds), so a
+//! client can tell a missing message from a gap in the count. `Start` goes to a client attached
+//! after seqs were used: the seq its first announcement will carry.
 //!
 //! An event's length is a `u32` because a logic's broadcast for one tick has no bound the
 //! engine sets; an input's is a `u16`, the input log's entry length.
@@ -27,6 +34,10 @@ pub const MSG_REFUSED: u8 = 2;
 pub const MSG_EVENT: u8 = 3;
 /// Tag of [`Message::Input`].
 pub const MSG_INPUT: u8 = 4;
+/// Tag of [`Message::Boundary`].
+pub const MSG_BOUNDARY: u8 = 5;
+/// Tag of [`Message::Start`].
+pub const MSG_START: u8 = 6;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
@@ -48,6 +59,10 @@ pub enum Message {
     Event { tick: u64, bytes: Vec<u8> },
     /// Client to server: one input for the logic, opaque to the engine.
     Input { bytes: Vec<u8> },
+    /// Server to client: this tick's op log boundary took this seq; no op holds it.
+    Boundary { tick: u64, seq: u32 },
+    /// Server to a client attached after seqs were used: the next seq announced to it.
+    Start { seq: u32 },
 }
 
 /// The bytes of [`Message::Applied`] for these fields, from borrowed parts.
@@ -101,6 +116,15 @@ impl Message {
                 out.extend_from_slice(&len.to_le_bytes());
                 out.extend_from_slice(bytes);
             }
+            Self::Boundary { tick, seq } => {
+                out.push(MSG_BOUNDARY);
+                out.extend_from_slice(&tick.to_le_bytes());
+                out.extend_from_slice(&seq.to_le_bytes());
+            }
+            Self::Start { seq } => {
+                out.push(MSG_START);
+                out.extend_from_slice(&seq.to_le_bytes());
+            }
         }
         out
     }
@@ -136,6 +160,11 @@ impl Message {
                     bytes: r.take(usize::from(len))?.to_vec(),
                 }
             }
+            MSG_BOUNDARY => Self::Boundary {
+                tick: r.u64()?,
+                seq: r.u32()?,
+            },
+            MSG_START => Self::Start { seq: r.u32()? },
             k => return Err(WireError::UnknownKind(k)),
         };
         if !r.is_empty() {

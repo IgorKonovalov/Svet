@@ -182,6 +182,8 @@ jobs:
         run: node scripts/check-test-clocks.mjs
       - name: Test clocks self-test
         run: node scripts/check-test-clocks.mjs --self-test
+      - name: Determinism
+        run: node scripts/check-determinism.mjs
       - name: File size
         run: node scripts/check-file-size.mjs
       - name: Plan size

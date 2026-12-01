@@ -261,6 +261,10 @@ impl<B: Composed> Compose<B> {
     /// by chunk.
     pub(super) fn commit(self, world: &World, map: &ChunkMap) {
         let mut by_chunk: BTreeMap<ChunkCoord, Vec<(usize, Brick)>> = BTreeMap::new();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "grouped into a BTreeMap by chunk; each slot is written once, so order within a chunk is free"
+        )]
         for (CellKey(c), b) in self.bricks {
             let (chunk, slot) = c.split();
             by_chunk

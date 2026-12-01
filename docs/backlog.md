@@ -17,6 +17,25 @@ Rules:
 
 ## Next up
 
+### The soak tier's two open readings (chore-soak, 2026-11-30)
+
+The 2026-11-30 soak fix (branch `chore-soak`) greened nine tests that ADR-0082's history-off default and Plan 0097's highlight cap had broken unseen (the gate tier never runs soak tests). Two readings are left for the architect:
+
+- **`gpu_sun` `a_far_staircase_keeps_its_history`:** with light history now opted in, the printed "stair rules off" arm reads the same as the "on" arm (0.0004); only "on" is asserted, so the test may no longer show the stair rules matter.
+- **`gpu_exposure` vein pose:** the lamp-off meter reads -11.07 EV (below `max`'s clamp), not the documented about -4.9 EV; the pose may no longer test the regime it was written for. The test now runs with `highlight_percentile: 0`.
+- The three castle profile goldens were re-blessed for the history-off grain (pairs in `docs/references/local/soak-2026-11-30/`, local only); the owner may ask to see them.
+
+### Plan 0089's followups (close review, 2026-11-30)
+
+From [Plan 0089](plans/done/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md)'s close (deterministic simulation testing, ADR-0073). None blocked it.
+
+- **The byte-level channel seam** is owed to M9's transport plan, as a second `Channel` implementation beside `SimNet` (ADR-0073, Alternative A).
+- **The baked-light store under the mirror schedule**, as a reading first: the bake re-bakes dependents under a budget, so equality with a fresh bake is not the contract.
+- **The generator's inputs through the logic component** (`svet-script-wasm`); it would pull `wasmtime` into `svet-dst`'s build.
+- **A loom or shuttle pass** over the store's write lock and the eviction race.
+- **The surface mover as a second walker** in the net scenario: the same `overlaps` invariant and state hash over a seeded crawl.
+- **The soak batches' first reading:** the weekly soak run reads the five long batches (seeds `8..1008`, net `4..204` of 512 ticks, faults and disk `4..204`, the mirror's 30 schedules); the plan estimated 15 to 25 min CPU and about 10 min lavapipe.
+
 ### Plan 0111's leftovers (close review, 2026-11-28)
 
 From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md)'s close. None blocked it; the readings are in `docs/plans/logs/0111.md`.
@@ -26,6 +45,77 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 - **`alloc` p99 is still over its 3.0 ms line** (`docs/nfr.md` section 2): 4.88 / 4.90 ms under the defaults on the quiet cave at 2560 x 1440. The budget spreads the slab; the per-brick cost is unchanged.
 - **The hitch line is read at 720p only.** Phase 7's tester runs were at 1280 x 720, Phase 3's at 2560 x 1440; the line's reading on record is the 720p one, and the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame** (the amendment "6e''s backlog bar"): a line naming the peak's frame and the frames it took to drain would turn the slab's 7 to 9 frames late from arithmetic into a reading. Pick up with the fades' rewrite, the entry below.
+
+### Authoring previews: a source's density as slices and a volume (owner, 2026-11-29)
+
+From jedjoud10's VoxelTerrain (Unity), which previews an SDF, a volume or a slice in the editor. The engine has no authoring view of a source: terrain, the castle and the demo's canyon are tuned by flying the fly-through. **What it takes:** a headless tool (an `apps/` binary or a fly-through mode) that evaluates a source's chunks over a region and writes slice images (material per voxel, height and slope shading) and a coarse volume view. It is consumer-side tooling that reads the source like any chunk pull, with no engine change. **Pick up:** before the terrain work of Plans 0113 and 0114, or with the castle rebuild.
+
+### A node graph for terrain rules, consumer side (owner, 2026-11-29)
+
+The same source's "voxel graph": terrain rules authored as nodes (noise, shaping, splines, biome fields) and evaluated in code. It meets gap 6 of `docs/references/procedural-terrain-and-vegetation.md` (parameter fields owned by the consumer, not biomes in the engine) and the authoring goal of ADR-0072 (text, then a compiler, then WASM). **What it takes:** a text graph format that compiles to a deterministic integer source, so the engine stays rule-free. **Pick up:** after the demo (Plan 0114) needs more than one biome.
+
+### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
+
+The owner asked for a castle rebuild. The generator is `apps/flythrough/src/castle.rs`: integer parts, 8 palette slots, one blue glass, and it is stamped in a cave hall, so no daylight reaches it.
+
+**The owner's brief:**
+- The church inside is "lighted up with a lot of lights that are coming from the top, with beautiful mosaics and stained glass", in the Gothic manner.
+- "for the rest of castle just use all imagination and inspiration from crusades castle on middle east".
+
+**The orchestrator's recommendations (not rulings):**
+- **The church's structure.** Today it is a single nave, 24 x 16 m, with a vault at 19 m. Recommended:
+  - a three-storey wall (arcade, triforium, clerestory);
+  - side aisles;
+  - a transept with a lantern tower over the crossing;
+  - an apse with an ambulatory;
+  - lierne vaults with bosses, and clustered piers;
+  - flying buttresses and pinnacles.
+- **Light from above.** Clerestory and apse windows become self-lit stained glass (emitters in several hues: medallions, borders, rose tracery). Add a lantern and an oculus as bright openings, and keep only a few candles at floor level.
+- **Mosaics.** A Byzantine gold-ground mosaic in the apse (as in the Church of the Nativity and the Holy Sepulchre), and a Cosmatesque geometric floor.
+- **The fortress.** Inspired by Krak des Chevaliers, Margat, Kerak and Atlit:
+  - concentric walls and a talus glacis;
+  - round towers with machicolations;
+  - a bent entrance ramp;
+  - honey limestone with basalt and ablaq bands, flat roof terraces in place of slate spires;
+  - in the ward: a great hall with a loggia, cisterns, stables, a windmill on the wall, palms and mashrabiya.
+
+**What it takes:**
+- More palette slots (about 20).
+- Emitter materials in colour, checked against the light list's capacity.
+- New parts in `castle.rs`, with its goldens re-blessed.
+- Sunlight through coloured glass would need the castle placed outdoors (`--vox` is ignored outdoors today) and coloured transmission: engine work and an ADR, later.
+
+**Pick up:** an architect plan after the token reset, when the owner says. Start with the clerestory glass, the apse, the mosaic and the floor.
+
+### Tall grass, wind and variety: a separate plan; Plan 0081 is parked (owner, 2026-11-29)
+
+The owner parked Plan 0081's lane on 2026-11-29: "I think we should park it for now, and come back later as a separate plan". The branch `plan-0081` stays at 8e8198f4 and is not merged. Its readings log `docs/plans/logs/0081.md` holds every reading and verdict; the two 3f'' riser bars at 99 % still fail (97.5 % and 95.9 %).
+
+**What the windows showed:**
+- **Tall blades are cut.** The owner picked `[2,6]@16`. Blades 2 to 6 voxels tall are cut at every edge: flat tops at the next step's floor, crests against the sky, and the side of a dug hole. The cut moves with the view. The layer finds blades only within the cells near a ray's hit, and a tall blade's top often stands outside them. This held with the full foot cap, so the cap is not the cause.
+- **Wind.** "stronger is better" (8,3 over 3,1), "but there is two problems - wobble on the far grass, and wind is even. it should have some kind of noise function and direction".
+- **Variety.** "grass is too uniform and same across, its not really how it is in nature".
+- **Clumps and patches.** `[2,8]` with clumps and patches "flickers a bit".
+
+**What it takes:**
+- A design for tall grass: short blades on Floor with tall ones on Rich, a march over the whole frame, or tall growth as voxels (Plan 0115).
+- A wind field with direction and noise.
+- Variety: colour, density, bare patches, a mix of kinds.
+- A cure for the far wobble.
+
+**Pick up:** a new architect plan, when the owner says. Read Plan 0081's log first.
+
+**Seen since (2026-11-29):** iolite's "in action" video draws grass as thick blades of real
+voxels in the world, not drawn detail. They read as grass at their scale and are never cut at an
+edge. That is the "tall growth as voxels" arm above, and the new plan should read it first.
+
+### Vegetation and overgrowth in the far field (2026-11-28)
+
+From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading. **The placements half is answered (2026-12-01):** [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) Phase 5 gives every planted item far prefabs from its own mips or supplied by the consumer (ADR-0091 rejects the density field as Alternative C); the decoration half stays with 0113.
+
+### Trees by space colonisation, leaf masses at the tips (2026-11-28)
+
+Taken 2026-11-28 by [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) (ADR-0091) with the shared scatter (gap 4). Still parked from the same reading: gap 2 (smooth integer gradient noise with derivatives) and gap 3 (an erosion filter, a clean reimplementation from runevision's description or skipped; no MPL port), for a terrain plan for Plan 0114's canyon.
 
 ### The landing fade rewrites every fading block each step for 16 frames (2026-11-28)
 
@@ -1899,7 +1989,19 @@ counter, which can hold it to rule 1. **Weakened 2026-11-20** by the review
 [`reviews/2026-11-20-crystal-islands-look.md`](reviews/2026-11-20-crystal-islands-look.md)
 (trait 10): the Crystal Islands frames show faint bloom at most, with sharp crystal edges at
 2:00 and 3:40, so the look the owner liked does not rest on it; it ranks last of that review's
-engine levers.
+engine levers. **Strengthened 2026-11-29** by iolite's "in action" video
+(`iolite-engine.com`, stills 2026-11-29): its warm look rests visibly on bloom around the sun,
+lit windows and lanterns. The owner asked to take it. Pair it with the self-lit stained glass of
+the castle entry.
+
+### Depth of field and motion blur, as a photo and trailer mode (owner, 2026-11-29)
+
+From iolite's "in action" video, where both carry much of the cinematic feel. ADR-0076 and the
+owner's "stable image first" rule out blur in normal play, so these are **render settings, off in
+every profile**: a photo mode and camera-path renders (trailers, the README's images) turn them
+on. **What it takes:** a depth-of-field pass from the depth target (focus distance and aperture as
+settings) and a motion-blur pass from the motion vectors FSR 2 already reads. **Pick up after**
+bloom, with a camera path that shows them.
 
 ### Lit world-space sprites (cards)
 
@@ -1948,6 +2050,36 @@ fly-through are the testbed's, and an editor app reopens them), and whether it w
 ADR-0072's text formats (recommended: the level file first, so the editor has something to edit).
 Pick up after ADR-0072's spike, or earlier as a placement-only editor over today's entities if
 the owner asks.
+
+**Sharpened 2026-11-29 (owner: "lets add an editor details - this is really needed").** The
+reference is iolite's editor in its "in action" video. It shows a world inspector (a tree of
+chunks and placed prefabs, with visibility toggles), a prefab browser, a palette, brush and
+procedural tool panels, and a camera speed shown on screen, all over the live render.
+
+**What the editor holds:**
+- **Panels.**
+  - A scene tree: placements, entities, lights and the source's settings.
+  - An inspector of the selection's parameters, generated from the type, like the annotation-driven inspector in "Ideas from another voxel engine".
+  - An asset browser with thumbnails: prefabs, `.vox`, `.rig`, materials.
+  - A material palette, and a console that shows the edit result of every operation.
+- **The viewport.**
+  - Gizmos to move, turn and scale, with their limits shown in place.
+  - Snapping to the grid, a surface or a footprint (the placing entry below).
+  - A preview of what an operation clears or adds before it is applied.
+  - The live render with a quality toggle.
+  - A free camera with its speed shown, and a play mode that runs the consumer's logic and returns to edit with the world restored.
+- **Voxel tools.**
+  - Brushes: add, remove and paint, with sphere, box, cylinder and noise shapes.
+  - Symmetry and mirroring; a selection volume; copy and paste as a prefab.
+  - Procedural tools: scatter (the shared scatter of Plan 0116), grow overgrowth (Plan 0113) and erode.
+  - The authoring previews entry (a source's density as slices and a volume) as a panel.
+- **Undo and saving.**
+  - Every tool emits engine operations, so undo rewinds the op log (ADR-0007) and every change reports what it touched.
+  - Saving writes ADR-0072's level text in canonical layout, plus prefabs as `.vox`, never a format of the editor's own.
+- **Headless first.** Every tool is a function that takes operations and returns results, tested without a window; the panels are a view over it.
+
+**Raised 2026-11-29:** the owner called it "really needed". Ask at the next roadmap review whether
+it moves ahead of ADR-0072's spike, as a placement and voxel-tool editor over today's formats.
 
 ### The placing interface, from best practices (part of the editor epic)
 

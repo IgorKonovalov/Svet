@@ -1,5 +1,8 @@
-//! A channel: two byte queues, one per direction. The in-memory implementation is the only
-//! one; a network transport is another implementation of the same trait (ADR-0007).
+//! A channel: two byte queues, one per direction. [`MemChannel`] delivers everything whole
+//! and in order; the simulated network (`sim`, behind the `sim` feature) delays, drops,
+//! duplicates and reorders; a network transport is another implementation of the same trait
+//! (ADR-0007). The server and the clients hold their channels as `Box<dyn Channel + Send +
+//! Sync>`.
 //!
 //! A message is an `Arc<[u8]>`, so one encoded message can go to every client without a copy
 //! per client; a transport that writes to a socket reads the slice.
@@ -7,7 +10,7 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// One end of a two-way byte channel. Messages arrive whole and in send order.
+/// One end of a two-way byte channel. Messages arrive whole; [`MemChannel`]'s in send order.
 pub trait Channel {
     /// Queues `bytes` for the other end. Bytes sent after the other end is dropped are lost.
     fn send(&self, bytes: Arc<[u8]>);

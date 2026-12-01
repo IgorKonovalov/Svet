@@ -13,7 +13,7 @@ use crate::chunk::Chunk;
 use crate::clip::{ClipChunk, ClipCoord, ClipFill};
 use crate::coords::ChunkCoord;
 use crate::mips::{ChunkMips, MipRule};
-use crate::persist::{self, Persisted, SpillError};
+use crate::persist::{self, Persisted, SpillError, SpillIo};
 use crate::source::WorldSource;
 use crate::store::read;
 
@@ -102,6 +102,8 @@ pub(super) struct Shared {
     pub(super) persisted: Mutex<Persisted>,
     pub(super) spill_dir: Option<PathBuf>,
     pub(super) world_key: u64,
+    /// The file operations the spill goes through ([`Streamer::set_spill_io`]).
+    pub(super) io: RwLock<Arc<dyn SpillIo>>,
     /// The caller's hook, run on each full chunk a worker loads ([`Streamer::set_prep`]).
     pub(super) prep: RwLock<Option<Arc<dyn ChunkPrep>>>,
     /// The rule the coarse calls pass ([`crate::ClipResidency::rule`]).
@@ -248,8 +250,21 @@ fn find_persisted(shared: &Shared, coord: ChunkCoord, keep: bool) -> Option<Foun
     p.spilled.get(&coord).cloned().map(Found::File)
 }
 
-fn read_spill(shared: &Shared, coord: ChunkCoord, path: &PathBuf) -> Result<Chunk, SpillError> {
-    let bytes = std::fs::read(path).map_err(|_| SpillError::Io)?;
+/// The spill's file operations as they are now.
+fn io(shared: &Shared) -> Arc<dyn SpillIo> {
+    shared
+        .io
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+fn read_spill(
+    shared: &Shared,
+    coord: ChunkCoord,
+    path: &std::path::Path,
+) -> Result<Chunk, SpillError> {
+    let bytes = io(shared).read(path)?;
     match persist::decode_spill(&bytes, shared.world_key)? {
         (c, chunk) if c == coord => Ok(chunk),
         _ => Err(SpillError::Corrupt),
@@ -272,7 +287,7 @@ fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkC
             Ok(chunk) => {
                 lock(&shared.persisted).spilled.remove(&coord);
                 // The chunk is restored either way; a file left behind is only disk.
-                let _ = std::fs::remove_file(&path);
+                io(shared).remove(&path);
                 Done::Full {
                     coord,
                     chunk: Arc::new(RwLock::new(chunk)),
@@ -341,7 +356,8 @@ fn spill(shared: &Shared, job: SpillJob) -> Done {
     };
     let bytes = persist::encode_spill(coord, &read(&chunk), shared.world_key);
     let path = persist::spill_path(dir, coord, seq);
-    if let Err(kind) = persist::write_file(&path, &bytes) {
+    let io = io(shared);
+    if let Err(kind) = io.write(&path, &bytes) {
         return Done::Spilled {
             coord,
             result: Err(kind),
@@ -353,7 +369,7 @@ fn spill(shared: &Shared, job: SpillJob) -> Done {
         p.spilled.insert(coord, path);
     } else {
         drop(p);
-        let _ = std::fs::remove_file(&path);
+        io.remove(&path);
     }
     Done::Spilled {
         coord,

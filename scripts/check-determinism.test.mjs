@@ -1,0 +1,102 @@
+// Bite tests for scripts/check-determinism.mjs: the seeded fixture's findings line for line, a
+// throwaway tree for the forms the fixture keeps silent, and the repository's own scan.
+// Run: node --test scripts/check-determinism.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { REPO_ROOT, format, scan } from "./check-determinism.mjs";
+
+test("the_fixture_names_the_spawn_the_env_read_and_the_f32_and_nothing_else", () => {
+  const { findings } = scan(resolve(REPO_ROOT, "scripts/fixtures/determinism"));
+  assert.deepEqual(findings.map(format), [
+    "crates/svet-world/src/edit.rs:9 -> a thread spawn `thread::spawn` without the determinism marker",
+    "crates/svet-world/src/edit.rs:14 -> an environment read `std::env`",
+    "crates/svet-world/src/edit.rs:19 -> floating point `f32`",
+  ]);
+});
+
+test("the_repository_passes_and_reads_every_deterministic_source", () => {
+  const { findings, read } = scan(REPO_ROOT);
+  assert.deepEqual(findings.map(format), []);
+  // A floor, not the count: a scan that lost its file list reads near zero.
+  assert.ok(read >= 60, `${read} files read`);
+});
+
+/** A git tree holding `files` (path -> text), tracked, removed after `fn` runs on it. */
+function withTree(files, fn) {
+  const root = mkdtempSync(join(tmpdir(), "check-determinism-"));
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    git("init", "-q");
+    git("add", "--", ...Object.keys(files));
+    return fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("a_stale_marker_a_builder_chain_and_rayon_are_findings", () => {
+  const src = [
+    "pub fn a() {", //                                                   1
+    "    // determinism: results independent of thread order, asserted by", // 2
+    "    // tests/gone.rs::removed_long_ago", //                         3
+    "    std::thread::spawn(|| ());", //                                 4
+    "    let _ = std::thread::Builder::new()", //                        5
+    '        .name("w".into())', //                                      6
+    "        .spawn(|| ());", //                                         7
+    "    rayon::join(|| (), || ());", //                                 8
+    "}", //                                                              9
+  ].join("\n");
+  const got = withTree({ "crates/svet-sim/src/lib.rs": src }, (root) => scan(root).findings.map(format));
+  assert.deepEqual(got, [
+    "crates/svet-sim/src/lib.rs:4 -> the determinism marker names `tests/gone.rs::removed_long_ago`, which is not found",
+    "crates/svet-sim/src/lib.rs:5 -> a thread spawn `thread::Builder` without the determinism marker",
+    "crates/svet-sim/src/lib.rs:8 -> a thread spawn `rayon` without the determinism marker",
+  ]);
+});
+
+test("float_literal_forms_are_findings_and_integer_forms_are_not", () => {
+  const src = [
+    "pub fn f(p: ((u32, u32), u32), x: u32) -> u32 {", // 1
+    "    let a = 1e3;", //                                   2
+    "    let b = 2f64;", //                                  3
+    "    let c = 1_000.25;", //                              4
+    "    let d = x.isqrt() + p.0.1 + 0x1e3 + 7u32;", //      5
+    "    let e = (a as u32).pow(2);", //                     6
+    "    for _ in 0..2 {}", //                               7
+    "    let g = (x as u64).sqrt();", //                     8
+    "    d + e + b as u32 + c as u32 + g as u32", //        9
+    "}", //                                                 10
+  ].join("\n");
+  const got = withTree(
+    { "crates/svet-entity/src/pose.rs": src, "crates/svet-net/src/wire.rs": "pub const R: f32 = 0.5;\n" },
+    (root) => scan(root).findings.map(format),
+  );
+  assert.deepEqual(got, [
+    "crates/svet-entity/src/pose.rs:2 -> a float literal `1e3`",
+    "crates/svet-entity/src/pose.rs:3 -> a float literal `2f64`",
+    "crates/svet-entity/src/pose.rs:4 -> a float literal `1_000.25`",
+    "crates/svet-entity/src/pose.rs:8 -> floating point `sqrt`",
+  ]);
+});
+
+test("an_env_read_after_a_use_is_a_finding_and_env_macros_are_not", () => {
+  const src = [
+    "use std::env;", //                                   1
+    'const N: &str = env!("CARGO_PKG_NAME");', //         2
+    'const O: Option<&str> = option_env!("X");', //       3
+    'pub fn n() -> usize { env::args().count() }', //     4
+  ].join("\n");
+  const got = withTree({ "crates/svet-net/src/lib.rs": src }, (root) => scan(root).findings.map(format));
+  assert.deepEqual(got, [
+    "crates/svet-net/src/lib.rs:1 -> an environment read `std::env`",
+    "crates/svet-net/src/lib.rs:4 -> an environment read `env::args`",
+  ]);
+});

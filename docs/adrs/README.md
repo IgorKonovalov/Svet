@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0091** (0090 is the target look's, drafted 2026-11-28 with Plans 0112 to 0115; 0089 accepted at Plan 0111's close, 2026-11-28; 0088 is Plan 0110's; 0085 accepted at Plan 0101's close, 2026-11-26; 0086 accepted at Plan 0102's close, 2026-11-25; 0087 is Plan 0103's; 0079 accepted at Plan 0095's close, 2026-11-21; 0080 accepted at Plan 0096's close, 2026-11-23; 0081 is Plan 0097's; 0082 accepted at Plan 0098's close, 2026-11-24; 0083 accepted at Plan 0099's close, 2026-11-26; 0084 accepted at Plan 0100's close, 2026-11-25).
+**Next free number: 0092** (0073 accepted at Plan 0089's close, 2026-11-30; 0091 is Plan 0116's, drafted 2026-11-28; 0090 is the target look's, drafted 2026-11-28 with Plans 0112 to 0115; 0089 accepted at Plan 0111's close, 2026-11-28; 0088 is Plan 0110's; 0085 accepted at Plan 0101's close, 2026-11-26; 0086 accepted at Plan 0102's close, 2026-11-25; 0087 is Plan 0103's; 0079 accepted at Plan 0095's close, 2026-11-21; 0080 accepted at Plan 0096's close, 2026-11-23; 0081 is Plan 0097's; 0082 accepted at Plan 0098's close, 2026-11-24; 0083 accepted at Plan 0099's close, 2026-11-26; 0084 accepted at Plan 0100's close, 2026-11-25).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -91,7 +91,7 @@ the status.
 | [0070](0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md) | Sky light is a visibility baked per brick direction, coloured by the sky at read; a long-history ray covers what the bake has not caught | accepted (Plan 0086), Outcomes 2026-11-19, 2026-11-20 (0094) |
 | [0071](0071-the-engine-takes-a-name-one-word-for-the-project-the-crate-prefix-the-repository-and-the-archive.md) | The engine takes a name: one word that is the project, the crate prefix, the repository and the archive | accepted (owner, 2026-11-17: `svet`; Plan 0087, closed 2026-11-24, v0.73.0) |
 | [0072](0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md) | Designer authoring is a layered text stack: text files, a separate compiler to the logic component, an optional editor over the same text | proposed 2026-11-17, unscheduled |
-| [0073](0073-deterministic-simulation-testing-is-an-in-tree-seeded-harness-at-the-seams-the-engine-has.md) | Deterministic simulation testing is an in-tree seeded harness at the seams the engine already has: a message-level simulated channel, a delta-debugging shrinker, no framework | proposed (Plan 0089, draft) |
+| [0073](0073-deterministic-simulation-testing-is-an-in-tree-seeded-harness-at-the-seams-the-engine-has.md) | Deterministic simulation testing is an in-tree seeded harness at the seams the engine already has: a message-level simulated channel, a delta-debugging shrinker, no framework | accepted (Plan 0089) |
 | [0074](0074-an-entity-instance-carries-a-mark-drawn-in-the-composite-as-an-outline-at-the-instance-edge-and-a-tint.md) | An entity carries a mark, drawn in the composite as an outline where the entity changes and a tint of its shaded colour | accepted (Plan 0077), Outcome |
 | [0075](0075-the-overlay-draws-image-tiles-in-its-cells-and-an-entitys-icon-is-a-still-made-once-on-the-cpu-through-the-entity-raycast.md) | The overlay draws image tiles in its cells, and an entity's icon is a still made once on the CPU through the entity raycast | accepted (Plan 0077), Outcome |
 | [0076](0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md) | A still world gives a still image: six light-stability rules, a world-space history per source, a fade per transition, and a pop counter that only ratchets down | proposed (Plan 0090) |
@@ -109,6 +109,7 @@ the status.
 | [0088](0088-half-precision-shader-math-from-one-source-built-per-adapter.md) | Half-precision shader math comes from one WGSL source, built per adapter as f16 or f32 | proposed (Plan 0110) |
 | [0089](0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md) | The streamed mirror's sync takes a 6 ms time budget a frame, on top of the workers' slot image | accepted at Plan 0111's close, 2026-11-28 (Outcome); supersedes ADR-0056's Alternative A |
 | [0090](0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md) | Every look feature has a floor form and a rich form, and a rich profile holds its own frame budget on a named card | proposed, draft (Plan 0112) |
+| [0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md) | Planted content is a pull-safe scatter over a table of prefabs, with far copies from each prefab's own mips | proposed, draft (Plan 0116) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

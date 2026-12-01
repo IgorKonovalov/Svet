@@ -7,7 +7,8 @@ type FarRun = (Vec<[u32; 4]>, Vec<f32>, Vec<[f32; 4]>);
 
 /// A far frame of `world` at `cam`: 320 x 180 under FSR 2 at 1.5 (480 x 270), half lighting,
 /// the store counters on, the key light alone (lamp off, no sky ray, filter on), manual
-/// exposure 1, `sky`, the stair rules hooked off with `no_stair`; `frames` frames, then per
+/// exposure 1, the light history on (off by default, ADR-0082; the history test is its), `sky`,
+/// the stair rules hooked off with `no_stair`; `frames` frames, then per
 /// frame of 64 more the history counters and, at the last, the direct accumulation's
 /// luminance and the lighting grid's hit positions.
 fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<FarRun> {
@@ -22,6 +23,7 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         lamp: false,
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
+        light_history: true,
         ..Lighting::default()
     });
     frame.set_light_hooks(svet_render::LightHooks {
@@ -30,7 +32,7 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
     });
     frame.set_count_store(true);
     frame.set_resolution(&device, LightingResolution::Full);
-    // The fly-through's default far normal.
+    // The far normal the bar was written at (the fly-through's default before ADR-0082's 4..8).
     frame.set_look(svet_render::LookParams {
         far_normal: [2.0, 6.0],
         ..svet_render::LookParams::default()
