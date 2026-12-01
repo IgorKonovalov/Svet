@@ -589,6 +589,31 @@ frozen rows are replaced by Phase 10's page. The old Phase 9 becomes:
 
 The plan's title and TL;DR keep their wording. The HUD ticker is now the overlay's frame graph.
 
+### Amended 2026-12-01 (orchestrator, architect's call): Phase 9b, the dump folds runs of a short scope
+
+Phase 9's cave dump read 52.0 MB against the 20 MB bar (d6edbcc5). The extra 38 MB is one
+scope, `staging belt: write`, at about 1200 events a frame. The bar's worked bound assumed
+wgpu's scopes were 99.8 % of the events; they were 64.7 %. That scope is the very cost Plan 0117
+targets, so it stays scoped; the fix goes in the export, not the instrument.
+
+**Phase 9b (dev):**
+- **What:** the Chrome dump folds a scope's calls under the same parent and frame into one
+  event when there are more than 64 of them. The folded event spans first start to last end,
+  is named as the scope, and carries `args.calls`, `args.total_ms` and `args.max_ms`.
+  `--profiler-dump-all` turns the fold off. `tree.txt` and `scopes_top` already aggregate and
+  stay as they are. The live stream to puffin_viewer (Phase 11) is not folded.
+- **Done when:**
+  - A test on a fed frame with 1200 calls of one scope under one parent reads one event with
+    `calls: 1200` and the summed time. With `--profiler-dump-all` it reads 1200 events.
+  - The cave's 240-frame dump (RTX, release, the same flags as Phase 9's reading) is under
+    20 MB. The size goes in the readings log.
+- **Beside it:** Phase 9's names test is soak-marked (234 s on lavapipe), so the gate holds no
+  check of the names table. Add a CPU test that asserts the table's rows are unique and that
+  every `budget_scope!` and counter name the code declares has a row. A source scan is
+  acceptable.
+
+Phase 9b's state goes in Phase 9's Implementation log row; there is no new row, because the log is at its cap.
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
