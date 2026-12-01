@@ -1602,6 +1602,11 @@ uniform bricks in the halo build as well as the rule run, share a chunk's halo w
 neighbours' (a cache of generated columns), or a coarse pre-test per brick (no exposed face, no
 rule). Read the hills (2.56x at margin 8) and the canyon before and after.
 
+**Owner, 2026-12-01: fix it before Plan 0115 Phase 3.** Plan 0115 Phase 2's vines (reach 16,
+anchor 16, margin 32) read 10.7 to 11.2x the bare hills chunk, and the vined residency run did
+not reach idle in 20 minutes against 82.1 s bare. The owner picked the engine fix over shorter
+vines; a plan for this entry is owed when the lanes restart, and 0115 waits on it.
+
 ### Plan 0113's followups (close review, 2026-12-01)
 
 From [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)
