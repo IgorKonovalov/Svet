@@ -1094,6 +1094,25 @@ ships the library.
 
 ## Tooling, tests and process
 
+### Builds write less: one gpu test binary, smaller debug info (owner, 2026-12-01)
+
+Two close reviews and three lanes left the desktop disk-bound (IO full-stall 73 %): each
+`tests/gpu_*.rs` links the whole engine, about 40 links per gate per worktree. (a) Fold the gpu
+tests into one or two binaries: an order of magnitude fewer writes and a smaller `target/`, but
+`check-test-tiers`, `test-changed.mjs --binaries`, the gpu map and every plan's binary names move
+to test-name filters. (b) `debug = "line-tables-only"` for test builds: one line, but
+`-Csplit-debuginfo=unpacked` (2026-12-01) already keeps debug info out of the links, so read
+`target/` size and link time before and after. Pick up: (b) as a quick reading when lanes are
+idle; (a) only if `target/` stays a problem after the prune and the bfq + IOWeight fix.
+
+### One cap for all lanes: a systemd slice (owner, 2026-12-01)
+
+Each lane caps itself (4 jobs, 6 GiB); nothing caps the sum (about 20 rustc and linkers on
+2026-12-01). Put every lane scope in `--slice=svet-lanes.slice` with one CPU weight, one memory
+cap and one IOWeight. Gains one knob and no cross-lane OOM; costs lanes slowing each other, a
+shared OOM when the slice hits its cap, and noisier timing readings. Needs the io delegation from
+the bfq fix. Pick up only if the lag returns with bfq + IOWeight=10 in place.
+
 ### The gate tier's tests over the 10 s line, and its wall time
 
 The gate's readings live in `docs/nfr.md` section 7 and `docs/nfr/07-startup-and-build.md`
