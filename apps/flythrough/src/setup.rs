@@ -11,6 +11,7 @@ use crate::edits::Failure;
 use crate::hud::{self};
 use crate::now;
 use crate::outdoor::OutdoorSource;
+use crate::outdoor::vines::vined;
 use crate::pad::Pad;
 use crate::run::hud_lines::look_line;
 use crate::showcase::{SHOWCASE_CHUNKS, Shot, ShowcaseSource};
@@ -749,8 +750,9 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     )
 }
 
-/// The outdoor hills of `args.seed`, with `--trees` stood on them, streamed around the camera
-/// as the cave is, over the same [`world_table`] as every other source.
+/// The outdoor hills of `args.seed`, with `--trees` stood on them and vines under their lips
+/// (`outdoor::vines`), streamed around the camera as the cave is, over the same
+/// [`world_table`] as every other source.
 fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let hills = OutdoorSource::new(args.seed);
     let spawn = eye_voxel(args).unwrap_or_else(|| hills.spawn(args.outdoor.spawn).0);
@@ -775,10 +777,10 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
     let streamer = if trees == crate::trees::TreeDensity::None {
-        Streamer::new(Arc::new(hills), cfg)
+        Streamer::new(Arc::new(vined(hills, args.seed)), cfg)
     } else {
         let forest = crate::trees::ForestSource::new(hills, trees, args.outdoor.leaf_fill());
-        Streamer::new(Arc::new(forest), cfg)
+        Streamer::new(Arc::new(vined(forest, args.seed)), cfg)
     };
     (
         spawn,

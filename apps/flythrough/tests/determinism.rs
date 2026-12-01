@@ -259,13 +259,16 @@ fn showcase_vector() {
     });
 }
 
-/// The outdoor source of seed 1 over the 4 x 4 x 4 chunks around its mouth: its hash is
-/// pinned, and every chunk generated alone on threads in reverse order is byte-identical.
+/// The outdoor source of seed 1 with its vines (`outdoor::vines::vined`, as the fly-through
+/// streams it) over the 4 x 4 x 4 chunks around its mouth: its hash is pinned, and every chunk
+/// generated alone on threads in reverse order is byte-identical.
 #[test]
 fn outdoor_vector() {
+    use flythrough::outdoor::vines::vined;
     use flythrough::outdoor::{MOUTH, OutdoorSource};
-    let source = OutdoorSource::new(1);
-    let top = source.height(MOUTH[0], MOUTH[1]).div_euclid(CHUNK_EDGE);
+    let hills = OutdoorSource::new(1);
+    let top = hills.height(MOUTH[0], MOUTH[1]).div_euclid(CHUNK_EDGE);
+    let source = vined(hills, 1);
     let (cx, cy) = (
         MOUTH[0].div_euclid(CHUNK_EDGE),
         MOUTH[1].div_euclid(CHUNK_EDGE),
@@ -365,7 +368,7 @@ fn forest_vector() {
 }
 
 const FOREST_HASH: u64 = 0x33fe_6694_e783_3288;
-const OUTDOOR_HASH: u64 = 0x0cfd_7df8_3d1c_2955;
+const OUTDOOR_HASH: u64 = 0x24a2_3dc3_775c_b04d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
 const CASTLE_VOX_HASH: u64 = 0x35a8_89ee_81c4_17e9;
 const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;

@@ -203,8 +203,8 @@ holds this phase's text. This plan closes at Phase 5 as the floor form.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the shape builders | dev | done; deviation: `prefab.rs` gains `pub mod build;` and `lib.rs` makes `prefab` public, for the `prefab::build` path | committed with this row |
-| 2: vines under lips through the overgrowth pass | dev | not started | |
+| 1: the shape builders | dev | done; deviation: `prefab.rs` gains `pub mod build;` and `lib.rs` makes `prefab` public, for the `prefab::build` path | 02a9024d |
+| 2: vines under lips through the overgrowth pass | dev | done; deviations: `setup.rs` streams the hills and the forest through `vined`; vines use the `LEAF` row; lips of grass or soil only, the top lip of a face; `items()` holds the blob and sprinkle (no 0116 table yet); `order_check` test 18 to 22 s (plan about 2 s), marked soak; the lip test 3.2 s (bar under 2 s); the vined residency reading stopped at 20 min | committed with this row |
 | 3: the floor form's stillness | dev | not started | |
 | 4: the owner's window | human | not started | |
 | 5: the picks as tests, the cost per profile | dev | not started | |

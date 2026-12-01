@@ -12,6 +12,8 @@
 //! [`TUNNEL_RADIUS`] from the surface at [`MOUTH`] to the chamber's centre, [`CHAMBER_RUN`]
 //! voxels along +x and [`CHAMBER_DEPTH`] under the surface there, a slope of about 1 in 4.
 
+pub mod vines;
+
 use svet_world::hash::ValueNoise;
 use svet_world::{
     AIR, BRICK_EDGE, BRICK_VOXELS, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord,
