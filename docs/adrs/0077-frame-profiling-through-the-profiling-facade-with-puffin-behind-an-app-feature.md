@@ -4,7 +4,7 @@
 > **Date:** 2026-11-19
 > **Wording edited 2026-11-27** on the owner's word: an outside project's name in Alternative B is
 > replaced by a neutral phrase. No decision changed.
-> **Related plan(s):** [Plan 0091](../plans/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
+> **Related plan(s):** [Plan 0091](../plans/done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
 
 ## Context
 
@@ -108,4 +108,20 @@ and the owner's "performance lacks" of 2026-11-17 was placed only after the wind
 
 ## Outcome
 
-_(none yet)_
+**2026-12-01, Plan 0091's close.** The decision stands: the `profiling` facade in `svet-render`
+and the apps, puffin behind the fly-through's `profiler` feature, the exporter's Chrome trace,
+`tree.txt` and `scopes_top`, the GPU lane from `PassTimer`. What the plan's windows changed:
+- **The in-app view** is not the ticker and frozen-frame rows: the owner could not read a
+  stall from them (Phase 8). The window keeps one row of frame, main, bake and GPU ms over a
+  2 s strip with an `F3` freeze (ADR-0099).
+- **Tracy is no longer "later"**: the `profiler-tracy` feature is the person's deep view
+  (ADR-0099, superseding ADR-0092). `profiling` 1.0.18's `tracy-client ^0.18` pin holds the
+  viewer at v0.14.0, as this record expected.
+- **`svet-world` names its threads** (`stream <n>`, `world gen <n>`, `clip gen <n>`) with
+  `std::thread::Builder`, no new dependency and still no scopes, so a profiler reads them.
+- **The fold** reads wgpu's scopes by their source file, not a `wgpu_core::` prefix (their
+  names carry no module path), and the Chrome dump drops them unless asked.
+- **The cost, read loaded** (`docs/nfr/02-frame-budget.md`, "The frame profiler's overhead"):
+  without a feature the crate list and the frame CPU are the base's; with `profiler` +0.09 ms
+  on the level at 227 scopes a frame, +0.52 ms in the cave at 4522 (inside the noise). A quiet
+  reading is owed (`docs/backlog.md`).

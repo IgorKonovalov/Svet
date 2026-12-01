@@ -1,7 +1,7 @@
 # Profiling the fly-through
 
 How to find out why a frame was slow. The decisions behind it are ADR-0077 (the `profiling`
-facade, a collector only behind a feature) and ADR-0092 (the views; Tracy is the deep view by
+facade, a collector only behind a feature) and ADR-0099 (the views: Tracy is the deep view, by
 the owner's pick of 2026-12-01). Without a profiler feature the engine's scopes compile to
 nothing.
 

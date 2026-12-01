@@ -327,7 +327,7 @@ to `profile-<secs>` under `--profiler-dump`'s directory, or under the working di
 without it, and says where. A build without the feature shows both grey, `profiler: built
 without the feature`.
 
-The readings page's `profiler page` entry (`on`, `off`; no key, ADR-0092) shows the stats
+The readings page's `profiler page` entry (`on`, `off`; no key, ADR-0099) shows the stats
 overlay with the profiler page in place of the stats rows; it also shows while armed or
 frozen. The page is two rows over a strip of the last 2 s of frames (the ticker cut to the
 frames whose lengths sum to 2 s, about 120 at 60 fps): at a glance `frame  main  bake  gpu` in

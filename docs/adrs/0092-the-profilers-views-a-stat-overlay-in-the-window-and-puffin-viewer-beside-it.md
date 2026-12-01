@@ -1,8 +1,8 @@
 # ADR-0092: The profiler's views are a stat overlay in the window and puffin_viewer beside it, live over puffin_http
 
-> **Status:** proposed
+> **Status:** superseded by ADR-0099 (2026-12-01, at Plan 0091's close; never accepted: puffin_viewer showed no data at the owner's Phase 12 window, and his Phase 12b pick kept Alternative A, Tracy)
 > **Date:** 2026-12-01
-> **Related plan(s):** [Plan 0091](../plans/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
+> **Related plan(s):** [Plan 0091](../plans/done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
 > (the 2026-12-01 amendment, Phases 9 to 13); builds on ADR-0077, which it does not change.
 
 ## Context

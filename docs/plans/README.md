@@ -31,7 +31,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 (no ADR; the owner kept today's start; what it left is the backlog's "Plan 0109's leftovers" and the three entries beside it). Plan 0108, the start-up readings, closed 2026-11-27, v0.82.0
 (no ADR; `--pre-roll near` by default in a window over a streamed source, the owner's pick; the start-up pipelines on 2 or 4 threads; what it left is the backlog's "Plan 0108's leftovers"). Plan 0107, the mirror's slot image packed on the stream workers, closed 2026-11-27, v0.83.0
 (ADR-0056's Outcome added to: built, byte-identical by test, a setting that stays off, `--mirror-pack workers`, since it cut the sync's p99 by 10 to 15 % against a 20 % bar; `ThreadPlan` hands out the thread counts; what it left is the backlog's "Plan 0107's leftovers", and `alloc` and `light place` are Plan 0111's). Plan 0111, the stagger in flight on streamed scenes, closed 2026-11-28, v0.84.0
-(ADR-0089 accepted: `--sync-ms 6` and `--mirror-pack workers` the defaults; the owner at his window "gone mostly"; what it left, its Phase 6g and 6h's cut half among it, is the backlog's "Plan 0111's leftovers").
+(ADR-0089 accepted: `--sync-ms 6` and `--mirror-pack workers` the defaults; the owner at his window "gone mostly"; what it left, its Phase 6g and 6h's cut half among it, is the backlog's "Plan 0111's leftovers"). Plan 0091, the frame profiler, closed 2026-12-01, v0.86.0 (ADR-0077 Outcome added, ADR-0099 accepted and superseding ADR-0092: Tracy is the deep view behind `profiler-tracy`; what it left is the backlog's "Plan 0091's leftovers").
 
 ## Active roster
 
@@ -51,7 +51,6 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) | Staged structures: stages from a `.vox`'s layers, a stamp with a write policy and a region, a reveal over ticks, a demolish | approved | M7, ADR-0067. Approved 2026-11-16. After Plan 0083 closes. |
 | [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | M6, ADR-0068, ADR-0069 (proposed). Approved 2026-11-16. After 0063, the chore, 0078 and 0082. |
 | [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | Cross-cutting, ADR-0076 (proposed). After 0092; does not hold 0081. |
-| [0091](0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md) | The frame profiler: scopes across the threads, a GPU lane, a dump the agent ranks, budget scopes, a HUD ticker | approved | M7, ADR-0077. After 0087 and 0089, before 0090 (owner). |
 | [0092](0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md) | WGSL hot reload in the fly-through: an mtime poll, pipelines rebuilt from disk, the old kept on an error | approved | M7, no ADR. After 0091 in its lane, before 0090 (owner). |
 | [0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) | A pipeline cache for the renderer: the driver's cache through wgpu in an engine envelope, bytes the consumer keeps | draft, parked 11-24 | ADR-0087 (proposed). Parked: the driver's cache already warms a second start (logs/0103.md). |
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. After M10 (0033-0037) and 0091 (owner). P2 the owner's clock sweep; keep at >= 5 % on RENOIR. |
@@ -130,7 +129,7 @@ replaces.
 2. **World briefs beside the look track:** Plan 0033's world brief 3 starts after 0111's quiet
    runs (Phases 2 and 3) and runs beside 0111's later phases and 0081. Its lane merges main
    first.
-3. **Tooling (one lane):** Plan 0089 (deterministic simulation testing; closed 2026-11-30, v0.85.0) → 0091 (frame profiler)
+3. **Tooling (one lane):** Plan 0089 (deterministic simulation testing; closed 2026-11-30, v0.85.0) → 0091 (frame profiler; closed 2026-12-01, v0.86.0)
    → 0092 (WGSL hot reload) → 0090 (pop counter), the owner's order of 2026-11-19. Plan 0090
    does not hold Plan 0081 (its question 4, answered "no wait" by the owner 2026-11-26). The M10 light plans that land
    after 0090 pass its ratchet.
@@ -431,6 +430,7 @@ their figures for wall time and frame cost are estimates until a phase measures 
 <!-- roster:begin cap=320 -->
 | Plan | Title | Closed |
 |------|-------|--------|
+| [0091](done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md) | The frame profiler: scopes across threads, a GPU lane, a dump agents rank, Tracy as the deep view, a one-row overlay (ADR-0099) | 2026-12-01, v0.86.0 |
 | [0089](done/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md) | Deterministic simulation testing: seeded scenarios and a shrinker, `SimNet` and the `Lost` rule, a mirror oracle, a simulated disk, determinism gates (ADR-0073) | 2026-11-30, v0.85.0 |
 | [0111](done/0111-the-stagger-in-flight-on-streamed-scenes-read-quiet-after-plan-0107-then-cut.md) | The stagger in flight on streamed scenes: the slab spread over frames, the mirror's sync budgeted at 6 ms on the workers' image (ADR-0089) | 2026-11-28, v0.84.0 |
 | [0107](done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md) | The mirror's slot image packed on the stream workers: built, byte-identical, a setting that stays off (`--mirror-pack`); the thread counts in one place | 2026-11-27, v0.83.0 |

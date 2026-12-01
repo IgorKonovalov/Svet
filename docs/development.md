@@ -93,7 +93,7 @@ modes (`--stream`, `--source`, `--veins`, `--surface`).
 
 ### Profiling
 
-The fly-through's frame profiler (ADR-0077, ADR-0092) has two builds; without either the
+The fly-through's frame profiler (ADR-0077, ADR-0099) has two builds; without either the
 engine's scopes compile to nothing. [`docs/profiling.md`](profiling.md) is the guide: Tracy's
 setup, what its tracks are, and how to find a slow frame.
 

@@ -1307,16 +1307,21 @@ colour), drawn by one pass after the composite and depth-tested against the hit 
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
 debug view, after Plan 0118.
 
-### Allocation counting per frame in the apps
-
-Taken by [Plan 0091](plans/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
-Phase 6: a counting `#[global_allocator]` wrapper under its feature, the count on the HUD and in
-`run.json`.
-
 ## Close-review leftovers, by plan
 
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
+
+### Plan 0091's leftovers (close review, 2026-12-01)
+
+Its Phase 13 readings were all taken loaded (1-minute load 6.8 to 31.4; the figures are in
+`docs/nfr/02-frame-budget.md`, "The frame profiler's overhead"). Owed in a quiet slot, RTX,
+release, headless, three rounds: the `profiler` build's frame CPU p50 against the feature-off
+build on the level and the `--glide 300` cave (the cave's 4522 scopes a frame are fifteen times
+the line's premise); the `profiler` and `profiler-tracy` builds' added compile time; and the cave
+dump's write time (7.5 s for 240 frames against 7.5 ms on the level: profile `Dump::write`'s
+fold, engine view and aggregate before an agent or the window's `profiler dump` entry leans on
+it). The queue step's 1.0 ms line stays provisional until Plan 0117 has cut the step.
 
 ### Plan 0111's leftovers (close review, 2026-11-28)
 

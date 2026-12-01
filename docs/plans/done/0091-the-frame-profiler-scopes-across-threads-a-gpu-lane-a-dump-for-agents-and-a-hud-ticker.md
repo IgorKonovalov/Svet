@@ -1,12 +1,12 @@
 # 0091: The frame profiler: scopes across the threads, a GPU lane, a dump the agent ranks, budget scopes and a HUD ticker with a frozen frame
 
-> **Status:** in-progress (approved 2026-11-19, the owner: "all recommended": questions answered on their recommendations; go re-confirmed 2026-11-30: "start plan 0091")
+> **Status:** done (2026-12-01, v0.86.0, closed by a fresh architect review: every phase done, the owner kept Tracy as the deep view at Phase 12b ("tracy can stay"); ADR-0099 accepted and superseding ADR-0092, ADR-0077's Outcome added; the loaded readings' quiet re-reads and the dump's write time are the backlog's "Plan 0091's leftovers"). Was: in-progress (approved 2026-11-19, the owner: "all recommended": questions answered on their recommendations; go re-confirmed 2026-11-30: "start plan 0091")
 > **Created:** 2026-11-19
 > **Milestone:** M7 in `docs/roadmap.md` ("an in-app profiler overlay with GPU timestamps")
-> **Related ADRs:** [ADR-0077](../adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md)
+> **Related ADRs:** [ADR-0077](../../adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md)
 > (proposed: the `profiling` facade, puffin behind an app feature); builds on
-> [ADR-0009](../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md) (the overlay
-> draws the view) and [ADR-0061](../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
+> [ADR-0009](../../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md) (the overlay
+> draws the view) and [ADR-0061](../../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
 > (a menu entry, not a key)
 
 ## TL;DR
@@ -575,7 +575,7 @@ or the tree: "this profiler doesn't tell me absolutely anything ... it should ma
 separate app opened together with ours ... research how performance profiling are done in
 unreal and godot engines, and make it usable. right now its not human readable and noone would
 use it". The research is
-[docs/references/frame-profilers-in-engines.md](../references/frame-profilers-in-engines.md).
+[docs/references/frame-profilers-in-engines.md](../../references/frame-profilers-in-engines.md).
 The owner picked both views, the overlay and the live viewer (ADR-0092), and declined a trial
 of Tracy first.
 
@@ -746,7 +746,7 @@ with red spans.
 
 ### Notes
 
-Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
+Readings, gate counts and the drift table: [`logs/0091.md`](../logs/0091.md).
 
 - Phase 1: `--profiler-dump`'s row lives in `profiler/mod.rs` (chained from `flags.rs`); the
   collector is an inline module of `profiler/mod.rs`; `cli/parse.rs`, `lib.rs` and `main.rs`
@@ -863,11 +863,11 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** feature (filled at the close review from the readings log).
+- **Public API changed:** `svet-render`: `spawn_named`, `spawn_scoped_named`, `PassTimer::try_read_all_ms_aged`, `HudOverlay::set_pick`.
+- **Budget readings:** `docs/nfr/02-frame-budget.md`, "The frame profiler's overhead" (ea5b2fb8, RTX, loaded 6.8 to 31.4).
+- **Gate at the tip:** close review at 02bd1e7b: 1651 of 1651 in 1131.4 s (load 16.1), clippy, fmt, deny, doctests 0.
+- **Outstanding `human` phases:** none (8, 12 and 12b done 2026-12-01).
 
 ## Followups
 

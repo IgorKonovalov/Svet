@@ -16,7 +16,7 @@
 > glance row and a one-row notice; the banner names only what changed, with a `N off profile`
 > badge. The reading's questions 3, 5 and 7 take their recommendations (the badge is enough,
 > `F2` cycles fixed pages, testers see one row).
-> **Starts after:** [Plan 0091](0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
+> **Starts after:** [Plan 0091](done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
 > has merged (its Phases 10 and 13 rewrite `hud/stats` and the banner this plan trims, and its
 > `perf` page is this plan's `F2` perf page). Beside the look track, as its own lane. Its
 > relation to [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
