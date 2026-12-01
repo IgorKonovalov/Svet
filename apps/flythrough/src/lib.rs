@@ -9,6 +9,7 @@ pub mod app;
 pub mod assets;
 mod audio;
 mod autopilot;
+mod brick_halo;
 pub mod castle;
 pub mod cave;
 mod census;

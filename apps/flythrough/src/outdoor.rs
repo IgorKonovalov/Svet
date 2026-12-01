@@ -14,10 +14,11 @@
 
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill,
+    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, Halo,
     MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot,
 };
 
+use crate::brick_halo::{brick_cover, fill_from_bricks};
 use crate::cave::{CaveSource, ROCK};
 
 /// The surface's mean height in voxels.
@@ -387,36 +388,47 @@ impl OutdoorSource {
             let col = |l: [i64; 2]| {
                 cols[(s[0] * be + l[0]) as usize + edge * (s[1] * be + l[1]) as usize]
             };
-            let zl0 = lo[2] + s[2] * be * e;
-            let (mut bmin, mut bmax) = (i64::MAX, i64::MIN);
-            for ly in 0..be {
-                for lx in 0..be {
-                    let h = col([lx, ly]);
-                    bmin = bmin.min(h);
-                    bmax = bmax.max(h);
-                }
-            }
-            let blo = [lo[0] + s[0] * be * e, lo[1] + s[1] * be * e, zl0];
-            let carve = self.meets_carve(blo, be * e);
-            let brick = if zl0 + e / 2 - 1 > bmax {
-                Brick::Uniform(AIR)
-            } else if !carve && zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
-                Brick::Uniform(ROCK)
-            } else {
-                Brick::from_fn(|l| {
-                    let l = l.map(i64::from);
-                    let m = coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e);
-                    let test = [0, 1, 2].map(|k| (blo[k] + l[k] * e + e / 2 - 1) as i32);
-                    if carve && m != AIR && self.carved(test) {
-                        AIR
-                    } else {
-                        m
-                    }
-                })
-            };
-            out.set_brick(slot, brick);
+            let blo = [0, 1, 2].map(|k| lo[k] + s[k] * be * e);
+            out.set_brick(slot, self.coarse_brick(blo, e, col));
         }
         ClipFill::Cells
+    }
+
+    /// The coarse brick of `8³` cells of `e` voxels whose minimum voxel is `blo`, `col(l)` the
+    /// surface height at the test column of its cell column `l`: air when its lowest cells'
+    /// test voxels are over every column, rock when its highest cells' lie more than
+    /// [`SOIL_DEPTH`] under every column and its box misses [`OutdoorSource::carve_bounds`],
+    /// else [`coarse_cell`] per cell, the carve's cells air. The clip chunk's own one-material
+    /// answers in [`OutdoorSource::coarse_scan`] and [`OutdoorSource::rock_bound`] imply this
+    /// brick's on every brick they cover, so a cell is the same read either way.
+    fn coarse_brick(&self, blo: [i64; 3], e: i64, col: impl Fn([i64; 2]) -> i64) -> Brick {
+        let be = i64::from(BRICK_EDGE);
+        let zl0 = blo[2];
+        let (mut bmin, mut bmax) = (i64::MAX, i64::MIN);
+        for ly in 0..be {
+            for lx in 0..be {
+                let h = col([lx, ly]);
+                bmin = bmin.min(h);
+                bmax = bmax.max(h);
+            }
+        }
+        let carve = self.meets_carve(blo, be * e);
+        if zl0 + e / 2 - 1 > bmax {
+            Brick::Uniform(AIR)
+        } else if !carve && zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
+            Brick::Uniform(ROCK)
+        } else {
+            Brick::from_fn(|l| {
+                let l = l.map(i64::from);
+                let m = coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e);
+                let test = [0, 1, 2].map(|k| (blo[k] + l[k] * e + e / 2 - 1) as i32);
+                if carve && m != AIR && self.carved(test) {
+                    AIR
+                } else {
+                    m
+                }
+            })
+        }
     }
 }
 
@@ -432,6 +444,57 @@ impl WorldSource for OutdoorSource {
             return ClipFill::Uniform(ROCK);
         }
         self.coarse_scan(at, out)
+    }
+
+    /// Direct: the surface heights of the box's columns read once, then each brick of the
+    /// world's 8³ lattice that meets the box built as [`WorldSource::chunk`] builds it, so
+    /// every voxel is the chunk's.
+    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+        let (lo, size) = brick_cover(out);
+        let w = size[0] as usize;
+        let mut cols = vec![0i32; w * size[1] as usize];
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                cols[x as usize + w * y as usize] = self.height(lo[0] + x, lo[1] + y);
+            }
+        }
+        fill_from_bricks(out, |b| {
+            let mut heights = [0i32; 64];
+            for ly in 0..BRICK_EDGE {
+                for lx in 0..BRICK_EDGE {
+                    let (x, y) = (b[0] - lo[0] + lx, b[1] - lo[1] + ly);
+                    heights[(lx + BRICK_EDGE * ly) as usize] = cols[x as usize + w * y as usize];
+                }
+            }
+            self.brick(b, &heights)
+        });
+    }
+
+    /// Direct: the heights at the box's cell columns read once, then each coarse brick of
+    /// the cell lattice that meets the box built as [`OutdoorSource::coarse_scan`] builds it
+    /// ([`OutdoorSource::coarse_brick`]), so every cell is [`WorldSource::coarse_chunk`]'s.
+    /// `Uniform` when every such brick is one material, the same one.
+    fn coarse_halo(&self, at: ClipCoord, _margin: u8, _rule: MipRule, out: &mut Halo) -> ClipFill {
+        let e = i64::from(at.cell_edge());
+        let (lo, size) = brick_cover(out);
+        let w = size[0] as usize;
+        let mut cols = vec![0i64; w * size[1] as usize];
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                let v = [lo[0] + x, lo[1] + y].map(|c| i64::from(c) * e + e / 2 - 1);
+                cols[x as usize + w * y as usize] =
+                    i64::from(self.height(v[0] as i32, v[1] as i32));
+            }
+        }
+        let one = fill_from_bricks(out, |b| {
+            let off = [0, 1].map(|k| i64::from(b[k] - lo[k]));
+            let col = |l: [i64; 2]| cols[(off[0] + l[0]) as usize + w * (off[1] + l[1]) as usize];
+            self.coarse_brick(b.map(|c| i64::from(c) * e), e, col)
+        });
+        match one {
+            Some(m) => ClipFill::Uniform(m),
+            None => ClipFill::Cells,
+        }
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {

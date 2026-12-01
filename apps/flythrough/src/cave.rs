@@ -15,10 +15,11 @@
 
 use std::sync::Arc;
 
+use crate::brick_halo::fill_from_bricks;
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, MaterialId,
-    Prefab, Rot, StampedSource, VoxelCoord, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, Halo,
+    MaterialId, Prefab, Rot, StampedSource, VoxelCoord, WorldSource, brick_of_slot,
 };
 
 pub const ROCK: MaterialId = 1;
@@ -335,6 +336,11 @@ impl WorldSource for HallSource {
             out.set_brick(slot, self.brick(b));
         }
     }
+
+    /// Direct: each brick that meets the box built as [`WorldSource::chunk`] builds it.
+    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+        fill_from_bricks(out, |b| self.brick(b));
+    }
 }
 
 /// Voxels of rock around a [`RoomSource`]'s air: 2 m at 10 cm.
@@ -406,6 +412,13 @@ impl WorldSource for CaveSource {
             let b = [0, 1, 2].map(|k| base[k] + b[k] * BRICK_EDGE);
             out.set_brick(slot, self.brick(b));
         }
+    }
+
+    /// Direct: each brick that meets the box built as [`WorldSource::chunk`] builds it. The
+    /// cave has no coarse path, so the default `coarse_halo` answers `Unsupported` on its
+    /// first ask.
+    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+        fill_from_bricks(out, |b| self.brick(b));
     }
 }
 

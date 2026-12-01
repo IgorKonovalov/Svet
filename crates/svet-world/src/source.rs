@@ -40,7 +40,9 @@ pub trait WorldSource {
     ///
     /// The default generates every chunk the box meets (27 for a margin of 1 to 64) and
     /// copies the box out of them: correct for any source, and 27 chunk generations per
-    /// call. A source that can answer a voxel directly implements it ([`FnSource`] does).
+    /// call, so a decorated source over it pays about that many times its plain generation
+    /// per chunk. A source that can answer its voxels directly should override it, evaluating
+    /// only the box ([`FnSource`] and [`UniformSource`] do).
     fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
         let m = i32::from(margin);
         let base = coord.0;
@@ -68,6 +70,8 @@ pub trait WorldSource {
     ///
     /// The default asks [`WorldSource::coarse_chunk`] of every clip chunk the box meets (27
     /// for a margin of 1 to 64) and copies the box out of them; a cell equals the coarse path's.
+    /// A source whose coarse path can answer a cell directly should override it, evaluating
+    /// only the box.
     fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
         let span = (i32::from(margin) + CHUNK_EDGE - 1) / CHUNK_EDGE;
         let mut one = None;
