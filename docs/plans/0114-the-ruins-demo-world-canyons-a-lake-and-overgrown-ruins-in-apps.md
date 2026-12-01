@@ -265,7 +265,7 @@ against the threading rules).
 |---|---|---|---|
 | 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
 | 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
-| 3: the far path | dev | wip: the bar fails on the flattened margins; readings in [the log](logs/0114.md) | committed with this row |
+| 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), committed with this row |
 | 4: the overgrowth rules | dev | not started | |
 | 5: the vegetation | dev | not started | |
 | 6: the tester scene and the shots | dev | not started | |
@@ -313,9 +313,9 @@ against the threading rules).
   `RuinsSource`'s trait impl is there); `canyon.rs` gains `Column::coarse`, `ruins.rs`
   `MAX_HEIGHT`. A second test, `the_coarse_halo_is_the_coarse_path`, checks the direct
   halo against the trait default.
-- Phase 3: the done-when bar fails at level 1: 225 cells farther than a cell from the
-  downsample's surface, all in a structure's flattened margin (a 2-voxel trench the `Half`
-  downsample closes and the centre sample opens). Unmet; options in the log.
+- Phase 3: as first written, the bar failed at level 1 on 225 cells, all in a structure's
+  flattened margin (888f5a68, wip); the owner's exemption (3ee1a04c) is in the test, which
+  counts and prints the exempt cells.
 
 ### Close triggers
 

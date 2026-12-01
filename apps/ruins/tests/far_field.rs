@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use ruins::canyon::{RISER, Z_HIGH, Z_LOW, region_of};
-use ruins::{MAX_HEIGHT, RuinsSource};
+use ruins::{MAX_HEIGHT, RuinsSource, Site};
 use svet_world::{
     AIR, BRICK_EDGE, Chunk, ChunkCoord, ChunkExtent, ChunkMips, ClipChunk, ClipCoord, ClipFill,
     Halo, MaterialId, MipRule, WorldSource, brick_slot, index_in_brick,
@@ -186,6 +186,7 @@ const GATE: ([i32; 3], [i32; 3]) = ([9, 8, 4], [13, 12, 6]);
 #[derive(Debug, Default)]
 struct Tally {
     differ: usize,
+    exempt: usize,
     far_count: usize,
     far: Vec<([usize; 3], MaterialId, MaterialId)>,
     exposed: usize,
@@ -203,6 +204,67 @@ struct Held {
     ruin_voxels: usize,
 }
 
+/// The 4-neighbour column pairs of the box from `vmin`, `vdim` voxels, whose grounds differ by
+/// a riser or more.
+fn riser_pairs(source: &RuinsSource, site: &Site, vmin: [i32; 3], vdim: [i32; 3]) -> usize {
+    let mut n = 0;
+    let rows: Vec<i32> = (0..vdim[1]).collect();
+    let ground: Vec<i32> = par_map(&rows, |&y| {
+        (0..vdim[0])
+            .map(|x| site.column(&source.canyon, vmin[0] + x, vmin[1] + y).ground)
+            .collect::<Vec<_>>()
+    })
+    .concat();
+    let w = vdim[0] as usize;
+    for y in 0..vdim[1] as usize - 1 {
+        for x in 0..w - 1 {
+            let g = ground[x + w * y];
+            for q in [ground[x + 1 + w * y], ground[x + w * (y + 1)]] {
+                n += usize::from((q - g).abs() >= RISER);
+            }
+        }
+    }
+    n
+}
+
+/// The structures' voxels inside the box from `vmin`, `vdim` voxels.
+fn ruin_voxels(site: &Site, vmin: [i32; 3], vdim: [i32; 3]) -> usize {
+    let mut n = 0;
+    // Over each structure's box clipped to the generated box.
+    for s in &site.structures {
+        let (rlo, rhi) = s.flat_rect();
+        let (lo, hi) = ([rlo[0], rlo[1], s.base + 1], [rhi[0], rhi[1], s.top() + 1]);
+        let lo = [0, 1, 2].map(|k| lo[k].max(vmin[k]));
+        let hi = [0, 1, 2].map(|k| hi[k].min(vmin[k] + vdim[k]));
+        for z in lo[2]..hi[2] {
+            for y in lo[1]..hi[1] {
+                for x in lo[0]..hi[0] {
+                    n += usize::from(s.solid(x, y, z));
+                }
+            }
+        }
+    }
+    n
+}
+
+/// Whether column `(x, y)` lies in a structure's flattened margin: inside its
+/// `Structure::flat_rect`, outside its footprint.
+fn in_margin(site: &Site, x: i32, y: i32) -> bool {
+    site.structures.iter().any(|s| {
+        let inside = (0..2).all(|k| [x, y][k] >= s.min[k] && [x, y][k] < s.min[k] + s.size[k]);
+        s.flattens(x, y) && !inside
+    })
+}
+
+/// The bar over [`GATE`] at seed 1: at level 1, every cell where the coarse path's occupancy
+/// and the `Half` downsample's differ lies within one cell (26-neighbourhood) of a solid-air
+/// change of the downsample, except a cell whose test column lies in a structure's flattened
+/// margin ([`in_margin`]: the 2-voxel trench between a higher terrace and a wall, a sub-cell
+/// gap the downsample closes and the centre sample opens), which is counted and printed as
+/// exempt. At levels 1 to 3 every coarse cell is the point sample of its test voxel
+/// `lo + e / 2 - 1`. Prints, per level, the differing, far, exempt and exposed cells and the
+/// share of exposed cells whose material differs; the box must hold the lake's surface, a
+/// riser and ruin voxels.
 #[test]
 fn coarse_cells_sit_within_a_cell_of_the_downsample() {
     let source = RuinsSource::standalone(1);
@@ -233,36 +295,8 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
         site.region,
         "the box lies in one region"
     );
-    let rows: Vec<i32> = (0..vdim[1]).collect();
-    let ground: Vec<i32> = par_map(&rows, |&y| {
-        (0..vdim[0])
-            .map(|x| site.column(&source.canyon, vmin[0] + x, vmin[1] + y).ground)
-            .collect::<Vec<_>>()
-    })
-    .concat();
-    let w = vdim[0] as usize;
-    for y in 0..vdim[1] as usize - 1 {
-        for x in 0..w - 1 {
-            let g = ground[x + w * y];
-            for q in [ground[x + 1 + w * y], ground[x + w * (y + 1)]] {
-                held.riser_pairs += usize::from((q - g).abs() >= RISER);
-            }
-        }
-    }
-    // Over each structure's box clipped to the generated box.
-    for s in &site.structures {
-        let (rlo, rhi) = s.flat_rect();
-        let (lo, hi) = ([rlo[0], rlo[1], s.base + 1], [rhi[0], rhi[1], s.top() + 1]);
-        let lo = [0, 1, 2].map(|k| lo[k].max(vmin[k]));
-        let hi = [0, 1, 2].map(|k| hi[k].min(vmin[k] + vdim[k]));
-        for z in lo[2]..hi[2] {
-            for y in lo[1]..hi[1] {
-                for x in lo[0]..hi[0] {
-                    held.ruin_voxels += usize::from(s.solid(x, y, z));
-                }
-            }
-        }
-    }
+    held.riser_pairs = riser_pairs(&source, &site, vmin, vdim);
+    held.ruin_voxels = ruin_voxels(&site, vmin, vdim);
     let water = source.rows.water;
 
     for level in 1..=3u8 {
@@ -291,7 +325,10 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
                     let (g, w) = (got.get(c), want.get(c));
                     if (g == AIR) != (w == AIR) {
                         t.differ += 1;
-                        if !want.changes_near(c) {
+                        let tc = [0, 1].map(|k| vmin[k] + c[k] as i32 * e + e / 2 - 1);
+                        if !want.changes_near(c) && in_margin(&site, tc[0], tc[1]) {
+                            t.exempt += 1;
+                        } else if !want.changes_near(c) {
                             t.far_count += 1;
                             if t.far.len() < 16 {
                                 t.far.push((c, g, w));
@@ -314,6 +351,7 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
         let mut t = Tally::default();
         for s in slabs {
             t.differ += s.differ;
+            t.exempt += s.exempt;
             t.far_count += s.far_count;
             t.exposed += s.exposed;
             t.exposed_differ += s.exposed_differ;
@@ -324,6 +362,7 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
         }
         let Tally {
             differ,
+            exempt,
             far_count,
             far,
             exposed,
@@ -336,7 +375,8 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
         }
         println!(
             "level {level}: {} judged cells, {differ} differ in occupancy, {far_count} of them farther \
-             than a cell from the downsample's surface; {exposed_differ} of {exposed} exposed \
+             than a cell from the downsample's surface and not exempt, {exempt} exempt (a \
+             structure's flattened margin); {exposed_differ} of {exposed} exposed \
              cells differ in material ({:.2} %); {point_fail} point-sample failures",
             dx * dy * dz,
             100.0 * exposed_differ as f64 / exposed.max(1) as f64,
