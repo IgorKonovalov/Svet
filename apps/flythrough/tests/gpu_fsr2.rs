@@ -1956,4 +1956,44 @@ mod reading {
             }
         }
     }
+
+    /// The colour grain on the still vein (Plan 0112 Phase 4): the grain on at its default
+    /// band with the ore's row at grain 0.2, then every cave row at 0.2, against no colour row;
+    /// FSR 2's two figures each, and the share of the last frame's pixels the grain moved.
+    #[test]
+    #[ignore]
+    fn the_grain_on_the_still_vein() {
+        use flythrough::cave::{ORE, ROCK, SHELL};
+        let row = svet_render::MaterialColour {
+            seed: 7,
+            grain: 0.2,
+            ..Default::default()
+        };
+        let run = |ids: &[u16]| {
+            let rows: Vec<_> = ids.iter().map(|&m| (m, row)).collect();
+            let layers = svet_render::ColourLayers {
+                grain: !rows.is_empty(),
+                ..Default::default()
+            };
+            still_vein_flicker_with(fsr2_kind(), |d, q, f: &mut Frame| {
+                f.set_colour(layers);
+                f.set_material_colours(d, q, &rows);
+            })
+            .unwrap()
+        };
+        let (_, _, base) = run(&[]);
+        for (label, ids) in [
+            ("off", &[][..]),
+            ("ore", &[ORE]),
+            ("cave", &[ROCK, ORE, SHELL]),
+        ] {
+            let (m, o, last) = run(ids);
+            let moved = last.chunks(4).zip(base.chunks(4)).filter(|p| p.0 != p.1);
+            println!(
+                "still vein, grain {label}: {m:.4}/255, {:.4} % over 4/255, {:.3} % of pixels moved",
+                o * 100.0,
+                moved.count() as f64 * 100.0 / (base.len() / 4) as f64
+            );
+        }
+    }
 }

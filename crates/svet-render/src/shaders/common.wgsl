@@ -127,6 +127,12 @@ struct Params {
     cam_chunk_x: i32,
     cam_chunk_y: i32,
     cam_chunk_z: i32,
+    // The colour grain's fade band in output pixels a voxel and its cells a voxel
+    // (colour.wgsl).
+    grain_lo: f32,
+    grain_hi: f32,
+    grain_cells: f32,
+    _pad_grain: f32,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };
@@ -208,7 +214,7 @@ struct ExposureState {
 const BIG: f32 = 3.0e38;
 
 // Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
-// FLAG_COLOUR_SPECKLE, FLAG_COLOUR_DRIFT and FLAG_COLOUR_RAMP (colour.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
+// FLAG_COLOUR_SPECKLE, FLAG_COLOUR_DRIFT, FLAG_COLOUR_RAMP and FLAG_COLOUR_GRAIN (colour.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
 // field brick and hands the ray to `field_resume`, `split_pixel`), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;

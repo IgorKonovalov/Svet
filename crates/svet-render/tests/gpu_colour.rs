@@ -386,3 +386,95 @@ fn the_ao_ramp_reads_the_open_face_as_its_bright_colour() {
         &got[6..9]
     );
 }
+
+/// The grain at a hit: the first input word holds the band's low and high ends in output
+/// pixels a voxel and the cells a voxel (xyz); then each input pair is a hit point `p` (xyz)
+/// with the voxel's size on screen in output pixels in w, and its face normal (xyz) with the
+/// amplitude in w. The output is `grain_factor` of the voxel behind the face at `SEED`.
+const GRAIN_PROBE: &str = "
+@group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read_write> probe_out: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= arrayLength(&probe_out)) {
+        return;
+    }
+    let band = probe_in[0];
+    let p = probe_in[2u * i + 1u];
+    let n = probe_in[2u * i + 2u];
+    let face = face_of(n.xyz);
+    probe_out[i] = grain_factor(
+        p.xyz,
+        store_voxel(p.xyz, n.xyz),
+        u32(face.w),
+        face.xyz,
+        0x5EEDu,
+        n.w,
+        p.w,
+        band.x,
+        band.y,
+        band.z,
+    );
+}
+";
+
+/// The grain fades to nothing below the band: with the default layers' band (8 to 16 output
+/// pixels a voxel at 4 cells a voxel), 4096 hits on the six face orientations at a voxel size
+/// of `grain_px[0] - 1` pixels read a factor of exactly 1; the same hits at `grain_px[1] + 1`,
+/// each on a lattice point of the grain (a multiple of 1/4 voxel on both in-face axes), read
+/// factors inside `[1 - g, 1 + g)` at `g = 0.2` whose least is under `1 - 0.9 g` and whose
+/// greatest over `1 + 0.9 g`: the full amplitude's range.
+#[test]
+fn the_grain_fades_to_nothing_below_the_band() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let layers = ColourLayers::default();
+    let [lo, hi] = layers.grain_band();
+    assert_eq!(
+        [lo, hi],
+        layers.grain_px,
+        "the default band is the setting's"
+    );
+    let cells = layers.grain_cells() as f32;
+    let g = 0.2f32;
+    let hits = |px: f32| {
+        let mut input = vec![[lo, hi, cells, 0.0]];
+        for i in 0..4096u32 {
+            let axis = (i % 3) as usize;
+            let sign = if (i / 3) % 2 == 0 { 1.0f32 } else { -1.0 };
+            let k = i / 6;
+            // The face plane at 40 on `axis`; the in-face position on the grain's lattice.
+            let (u, v) = ((k % 32) as f32 / cells, (k / 32) as f32 / cells);
+            let mut p = [0.0f32; 3];
+            p[axis] = 40.0;
+            p[(axis + 1) % 3] = 100.0 + u;
+            p[(axis + 2) % 3] = -50.0 + v;
+            let mut n = [0.0f32; 3];
+            n[axis] = sign;
+            input.push([p[0], p[1], p[2], px]);
+            input.push([n[0], n[1], n[2], g]);
+        }
+        probe(&device, &queue, GRAIN_PROBE, &input, 4096)
+    };
+    let below = hits(lo - 1.0);
+    assert!(
+        below.iter().all(|&f| f == 1.0),
+        "under the band the grain moved: {:?}",
+        below.iter().find(|&&f| f != 1.0)
+    );
+    let over = hits(hi + 1.0);
+    let least = over.iter().copied().fold(f32::INFINITY, f32::min);
+    let most = over.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    println!("grain over the band at g = {g}: factors {least:.5} to {most:.5}");
+    assert!(
+        over.iter().all(|&f| (1.0 - g..1.0 + g).contains(&f)),
+        "a factor outside [1 - g, 1 + g): {least} to {most}"
+    );
+    assert!(
+        least < 1.0 - 0.9 * g && most > 1.0 + 0.9 * g,
+        "the grain spans {least} to {most}, not the amplitude's range"
+    );
+}

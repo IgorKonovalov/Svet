@@ -571,6 +571,12 @@ pub struct LookArgs {
     pub(crate) colour_drift_cell: f32,
     /// `--colour-ramp on|off`: layer 2's arm, the AO ramp, on the preset rows.
     pub(crate) colour_ramp: bool,
+    /// `--colour-grain on|off`: layer 3, the grain, on the preset rows; the profile's.
+    pub(crate) colour_grain: bool,
+    /// `--colour-grain-px LO,HI`: the grain's fade band in output pixels a voxel.
+    pub(crate) colour_grain_px: [f32; 2],
+    /// `--colour-grain-cells C`: the grain's cells a voxel, 4 to 8.
+    pub(crate) colour_grain_cells: u32,
 }
 
 /// The light store's and the live queue's flags.

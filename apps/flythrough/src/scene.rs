@@ -396,6 +396,10 @@ pub const DEFAULT_SPECKLE: f32 = 0.2;
 /// exploration, the owner's window picks).
 pub const PRESET_DRIFT: [f32; 2] = [0.04, 0.2];
 
+/// The grain's amplitude on every preset row (ADR-0090's layer 3, the rich form;
+/// exploration, the owner's window picks).
+pub const PRESET_GRAIN: f32 = 0.15;
+
 /// The AO ramp's `t_mid` and `t_high` on every preset row.
 pub const PRESET_RAMP_T: [f32; 2] = [0.35, 0.8];
 
@@ -405,8 +409,8 @@ pub const PRESET_RAMP_T: [f32; 2] = [0.35, 0.8];
 /// `cave::ROCK`, in the cave `cave::ROCK`, `cave::ORE` and `cave::SHELL`; none on another
 /// source. Each row has a seed of its own, the speckle at amplitude `speckle`, the drift at
 /// [`PRESET_DRIFT`], and an AO ramp from `table`'s albedo (bright the albedo, mid 0.7 of it,
-/// dark 0.35 of it toward a damp green) at [`PRESET_RAMP_T`]; a row `table` lacks reads an
-/// albedo of 0.5.
+/// dark 0.35 of it toward a damp green) at [`PRESET_RAMP_T`], and the grain at
+/// [`PRESET_GRAIN`]; a row `table` lacks reads an albedo of 0.5.
 pub fn colour_preset(
     mode: crate::cli::RunMode,
     speckle: f32,
@@ -432,7 +436,7 @@ pub fn colour_preset(
                     a,
                 ],
                 ramp_t: PRESET_RAMP_T,
-                ..svet_render::MaterialColour::default()
+                grain: PRESET_GRAIN,
             };
             (m, row)
         })

@@ -1,5 +1,6 @@
 //! `--colour-speckle off|on|A`, `--colour-drift on|off`, `--colour-drift-cell M` and
-//! `--colour-ramp on|off`: the voxels' colour layers (ADR-0090) over the scene's preset rows
+//! `--colour-ramp on|off`, `--colour-grain on|off`, `--colour-grain-px LO,HI` and
+//! `--colour-grain-cells C`: the voxels' colour layers (ADR-0090) over the scene's preset rows
 //! (`crate::colour_preset`).
 
 use super::Args;
@@ -14,6 +15,9 @@ impl Args {
             drift: self.look.colour_drift,
             drift_cell_m: self.look.colour_drift_cell,
             ao_ramp: self.look.colour_ramp,
+            grain: self.look.colour_grain,
+            grain_px: self.look.colour_grain_px,
+            grain_cells: self.look.colour_grain_cells,
         }
     }
 
@@ -93,6 +97,53 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
              along a dark, mid and bright colour by the openness of the face's corners [off]",
             |p: &mut Parsing, v| {
                 p.args.look.colour_ramp = v.on_off()?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--colour-grain"],
+            "on|off",
+            "the voxels' colour, layer 3, the rich form: a value noise in each face's plane at \
+             --colour-grain-cells cells a voxel on the preset rows, faded in over \
+             --colour-grain-px output pixels a voxel [the profile's: on at rich, else off]",
+            |p: &mut Parsing, v| {
+                p.args.look.colour_grain = v.on_off()?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--colour-grain-px"],
+            "LO,HI",
+            "the grain's fade band in output pixels a voxel: none at LO and under, all at HI \
+             and over; LO is raised to 2 x the cells [8,16]",
+            |p: &mut Parsing, v| {
+                let err = || {
+                    format!(
+                        "--colour-grain-px takes LO,HI with 0 <= LO <= HI, not {}",
+                        v.text
+                    )
+                };
+                let (lo, hi) = v.text.split_once(',').ok_or_else(err)?;
+                let lo: f32 = lo.trim().parse().map_err(|_| err())?;
+                let hi: f32 = hi.trim().parse().map_err(|_| err())?;
+                if !(lo >= 0.0 && lo <= hi && hi.is_finite()) {
+                    return Err(err());
+                }
+                p.args.look.colour_grain_px = [lo, hi];
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--colour-grain-cells"],
+            "C",
+            "the grain's cells a voxel on each of a face's axes, 4 to 8 [4]",
+            |p: &mut Parsing, v| {
+                let [lo, hi] = svet_render::GRAIN_CELLS_RANGE;
+                let c: u32 = v.parse()?;
+                if !(lo..=hi).contains(&c) {
+                    return Err(format!("--colour-grain-cells {c} is outside {lo}..{hi}"));
+                }
+                p.args.look.colour_grain_cells = c;
                 Ok(())
             },
         ),

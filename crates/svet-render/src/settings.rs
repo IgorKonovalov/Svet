@@ -312,6 +312,7 @@ impl RenderSettings {
     /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
     /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
     /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
+    /// | `colour.grain` | off | off | off | off | on |
     pub fn profile(p: Profile) -> Self {
         let floor = Self {
             lighting: Lighting {
@@ -386,7 +387,11 @@ impl RenderSettings {
                 scale: RenderScale::One,
                 ..floor
             },
-            Profile::Rich => floor,
+            Profile::Rich => {
+                let mut s = floor;
+                s.colour.grain = true;
+                s
+            }
         }
     }
 }
@@ -469,12 +474,13 @@ impl RenderSettings {
                 "Some([1920, 1080])",
             ],
         ),
+        ("colour.grain", ["false", "false", "false", "false", "true"]),
     ];
 
     /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
     /// [`RenderSettings::PROFILE_PICKS`] whose fifth column differs from its first (ADR-0090,
     /// the rich forms). Every other field is the floor's.
-    pub const RICH_FIELDS: &'static [&'static str] = &[];
+    pub const RICH_FIELDS: &'static [&'static str] = &["colour.grain"];
 
     /// Each setting's name, a leaf of the struct (an enum, an `Option` or an array counts as
     /// one), and its apply class.
@@ -529,6 +535,9 @@ impl RenderSettings {
         ("colour.drift", Live),
         ("colour.drift_cell_m", Live),
         ("colour.ao_ramp", Live),
+        ("colour.grain", Live),
+        ("colour.grain_px", Live),
+        ("colour.grain_cells", Live),
         ("lod.r_full", Live),
         ("lod.forced_level", Live),
         ("lighting_resolution", Settle),
@@ -787,6 +796,9 @@ impl RenderSettings {
             "colour.drift" => flip(&mut s.colour.drift),
             "colour.drift_cell_m" => s.colour.drift_cell_m += 8.0,
             "colour.ao_ramp" => flip(&mut s.colour.ao_ramp),
+            "colour.grain" => flip(&mut s.colour.grain),
+            "colour.grain_px" => s.colour.grain_px = s.colour.grain_px.map(|v| v + 4.0),
+            "colour.grain_cells" => s.colour.grain_cells += 1,
             "lod.r_full" => s.lod.r_full += 1,
             "lod.forced_level" => {
                 s.lod.forced_level = if s.lod.forced_level.is_some() {

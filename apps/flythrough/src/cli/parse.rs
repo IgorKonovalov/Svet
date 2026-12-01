@@ -141,6 +141,9 @@ impl Args {
                 colour_drift: false,
                 colour_drift_cell: svet_render::DRIFT_CELL_M,
                 colour_ramp: false,
+                colour_grain: false,
+                colour_grain_px: svet_render::GRAIN_PX,
+                colour_grain_cells: svet_render::GRAIN_CELLS,
             },
             bake: BakeArgs {
                 budget: svet_render::Budget::default(),

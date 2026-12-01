@@ -267,7 +267,8 @@ pub enum HudRow {
 }
 
 /// The menu's `voxel colour` row: the colour layers on, joined by ` + ` (`colour: speckle +
-/// drift 32 m + ramp`, the drift with its cell), or `colour: off`.
+/// drift 32 m + ramp + grain 4`, the drift with its cell, the grain with its cells a voxel),
+/// or `colour: off`.
 pub fn colour_words(c: svet_render::ColourLayers) -> String {
     let mut on = Vec::new();
     if c.speckle {
@@ -279,6 +280,9 @@ pub fn colour_words(c: svet_render::ColourLayers) -> String {
     if c.ao_ramp {
         on.push("ramp".to_owned());
     }
+    if c.grain {
+        on.push(format!("grain {}", c.grain_cells()));
+    }
     if on.is_empty() {
         "colour: off".to_owned()
     } else {
@@ -287,7 +291,8 @@ pub fn colour_words(c: svet_render::ColourLayers) -> String {
 }
 
 /// The `voxel colour` row's next layers: off, speckle, drift, ramp, speckle + drift, speckle +
-/// drift + ramp, then off again; a set off the cycle goes to off. The drift's cell is kept.
+/// drift + ramp, then off again; a set off the cycle goes to off. The drift's cell and the
+/// grain (`--colour-grain`, the profile's) are kept.
 pub fn next_colour(c: svet_render::ColourLayers) -> svet_render::ColourLayers {
     const CYCLE: [(bool, bool, bool); 6] = [
         (false, false, false),

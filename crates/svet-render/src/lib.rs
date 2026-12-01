@@ -110,7 +110,7 @@ pub use bake::{
 pub use camera::{Camera, View};
 pub use colour::{
     COLOUR_METRES_PER_VOXEL, COLOUR_WGSL, COLOUR_WORDS, ColourLayers, ColourTable, DRIFT_CELL_M,
-    DRIFT_CELL_RANGE_M, MaterialColour,
+    DRIFT_CELL_RANGE_M, GRAIN_CELLS, GRAIN_CELLS_RANGE, GRAIN_PX, MaterialColour,
 };
 pub use entities::{
     DEFAULT_ENTITY_POOL_BYTES, DisplayPose, EntityMirror, EntityUploadError, FreedBytes,

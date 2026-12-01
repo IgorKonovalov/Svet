@@ -6,7 +6,12 @@
 //! the hue and scales the brightness by value noises over cells tens of metres wide, read at
 //! the voxel's centre; its arm, the AO ramp, replaces the albedo by a colour along the row's
 //! dark, mid and bright ones, picked by the openness of the face's corners (the face's 8
-//! neighbours one voxel out, read from the mirror at the hit).
+//! neighbours one voxel out, read from the mirror at the hit). Layer 3, the grain, the rich
+//! form, multiplies by `1 + g * w * n`: `n` a value noise in the face's plane at
+//! [`ColourLayers::grain_cells`] cells a voxel, in [-1, 1), `g` the row's grain amplitude and
+//! `w` a smoothstep over the voxel's size on screen in output pixels across
+//! [`ColourLayers::grain_band`], 0 below it, so a grain cell is drawn over 2 output pixels or
+//! not at all.
 //!
 //! The rows live in the frame's emission-scale buffer after its three blocks of
 //! `EMISSION_ROWS` words (the pixels' and the probes' emission scales, the style words), 16
@@ -40,7 +45,8 @@ pub struct MaterialColour {
     /// bright by `smoothstep(t_high, 1, t)`; `0 < t_mid` and `t_high < 1`. A `t_high` of 0 is
     /// no ramp.
     pub ramp_t: [f32; 2],
-    /// Layer 3, the grain's amplitude, the rich form. Unread until the grain.
+    /// Layer 3, the grain's amplitude `g`, the rich form: the albedo times `1 + g * w * n`,
+    /// `n` in [-1, 1) and `w` the fade by the voxel's size on screen.
     pub grain: f32,
 }
 
@@ -58,7 +64,26 @@ pub struct ColourLayers {
     /// Layer 2's arm: the AO ramp, the albedo picked along the row's three colours by the
     /// openness of the hit's face corners.
     pub ao_ramp: bool,
+    /// Layer 3, the grain, the rich form: a value noise in the face's plane, faded by the
+    /// voxel's size on screen.
+    pub grain: bool,
+    /// The grain's fade band in output pixels a voxel: none of it at or below the low end,
+    /// all of it at or over the high end ([`GRAIN_PX`] by default; [`ColourLayers::grain_band`]
+    /// holds the low end at `2 * grain_cells` or over).
+    pub grain_px: [f32; 2],
+    /// The grain's cells a voxel on each of the face's axes, held in [`GRAIN_CELLS_RANGE`].
+    pub grain_cells: u32,
 }
+
+/// The grain's cells a voxel by default.
+pub const GRAIN_CELLS: u32 = 4;
+
+/// The grain's cells a voxel at least and at most.
+pub const GRAIN_CELLS_RANGE: [u32; 2] = [4, 8];
+
+/// The grain's default fade band in output pixels a voxel: from `2 * GRAIN_CELLS`, where a
+/// grain cell spans 2 output pixels, to twice that.
+pub const GRAIN_PX: [f32; 2] = [2.0 * GRAIN_CELLS as f32, 4.0 * GRAIN_CELLS as f32];
 
 /// The drift's default cell in metres.
 pub const DRIFT_CELL_M: f32 = 32.0;
@@ -76,6 +101,9 @@ impl Default for ColourLayers {
             drift: false,
             drift_cell_m: DRIFT_CELL_M,
             ao_ramp: false,
+            grain: false,
+            grain_px: GRAIN_PX,
+            grain_cells: GRAIN_CELLS,
         }
     }
 }
@@ -83,7 +111,7 @@ impl Default for ColourLayers {
 impl ColourLayers {
     /// Whether any layer is on.
     pub fn any(&self) -> bool {
-        self.speckle || self.drift || self.ao_ramp
+        self.speckle || self.drift || self.ao_ramp || self.grain
     }
 
     /// The layers' bits of `Params::flags`.
@@ -92,6 +120,27 @@ impl ColourLayers {
         bit(self.speckle, crate::frame::FLAG_COLOUR_SPECKLE)
             | bit(self.drift, crate::frame::FLAG_COLOUR_DRIFT)
             | bit(self.ao_ramp, crate::frame::FLAG_COLOUR_RAMP)
+            | bit(self.grain, crate::frame::FLAG_COLOUR_GRAIN)
+    }
+
+    /// The grain's cells a voxel, `grain_cells` held in [`GRAIN_CELLS_RANGE`].
+    pub fn grain_cells(&self) -> u32 {
+        let [lo, hi] = GRAIN_CELLS_RANGE;
+        self.grain_cells.clamp(lo, hi)
+    }
+
+    /// The grain's fade band the shader reads, in output pixels a voxel: `grain_px` with its
+    /// low end raised to `2 * grain_cells()` (a grain cell under 2 output pixels is never
+    /// drawn) and its high end to the low end (a step there). A band that is not finite is
+    /// [`GRAIN_PX`]'s.
+    pub fn grain_band(&self) -> [f32; 2] {
+        let [lo, hi] = if self.grain_px.iter().all(|v| v.is_finite()) {
+            self.grain_px
+        } else {
+            GRAIN_PX
+        };
+        let lo = lo.max(2.0 * self.grain_cells() as f32);
+        [lo, hi.max(lo)]
     }
 
     /// The drift's cell in voxels: `drift_cell_m` held in [`DRIFT_CELL_RANGE_M`], over
@@ -258,5 +307,44 @@ mod tests {
         assert!(w[..3 * COLOUR_WORDS].iter().all(|&x| x == 0.0));
         assert_eq!(t.words(300).len(), 300 * COLOUR_WORDS);
         assert!(ColourTable::new(&[]).is_empty());
+    }
+
+    /// The grain's band keeps a grain cell at 2 output pixels or over: its low end is at
+    /// least `2 * cells`, its high end at least its low end, and the cells stay in 4 to 8.
+    #[test]
+    fn the_grain_band_holds_a_cell_at_two_pixels() {
+        let c = ColourLayers::default();
+        assert_eq!(c.grain_band(), [8.0, 16.0]);
+        let narrow = ColourLayers {
+            grain_px: [2.0, 6.0],
+            ..c
+        };
+        assert_eq!(narrow.grain_band(), [8.0, 8.0]);
+        let fine = ColourLayers {
+            grain_cells: 8,
+            ..c
+        };
+        assert_eq!(fine.grain_band(), [16.0, 16.0]);
+        let wide = ColourLayers {
+            grain_cells: 20,
+            grain_px: [10.0, 40.0],
+            ..c
+        };
+        assert_eq!(wide.grain_cells(), 8);
+        assert_eq!(wide.grain_band(), [16.0, 40.0]);
+        assert_eq!(
+            ColourLayers {
+                grain_cells: 1,
+                ..c
+            }
+            .grain_cells(),
+            4
+        );
+        let nan = ColourLayers {
+            grain_px: [f32::NAN, 3.0],
+            ..c
+        };
+        assert_eq!(nan.grain_band(), GRAIN_PX);
+        assert!(ColourLayers { grain: true, ..c }.any());
     }
 }

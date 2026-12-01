@@ -10,8 +10,10 @@
 //   2, 3   the drift's hue turn and brightness amount (layer 2)
 //   4..12  the AO ramp's dark, mid and bright colours (layer 2's arm)
 //   13, 14 the ramp's t_mid and t_high; t_high 0 is no ramp
-//   15     the grain's amplitude (layer 3), unread here
-// `params.colour_cell` is the drift's cell in voxels (`ColourLayers::drift_cell_m`).
+//   15     the grain's amplitude (layer 3)
+// `params.colour_cell` is the drift's cell in voxels (`ColourLayers::drift_cell_m`);
+// `params.grain_lo`, `grain_hi` and `grain_cells` the grain's fade band in output pixels a
+// voxel and its cells a voxel (`ColourLayers::grain_band`, `ColourLayers::grain_cells`).
 
 // The first colour word in `emission_scale`; a row is the prelude's COLOUR_WORDS.
 const COLOUR_BASE: u32 = 3u * EMISSION_ROWS;
@@ -173,10 +175,9 @@ fn face_solid_bits(v: vec3<i32>, axis: u32, n: vec3<i32>) -> u32 {
 
 // Row `m`'s ramp colour at a hit at `p` on the face of voxel `v` with normal `nf`.
 fn ao_ramp_at(m: u32, v: vec3<i32>, p: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
-    let an = abs(nf);
-    let axis = select(select(2u, 1u, an.y >= an.z), 0u, an.x >= an.y && an.x >= an.z);
-    var n = vec3<i32>(0);
-    n[axis] = select(-1, 1, nf[axis] > 0.0);
+    let face = face_of(nf);
+    let axis = u32(face.w);
+    let n = face.xyz;
     let ax = face_axes(axis);
     let local = clamp(p - vec3<f32>(v), vec3<f32>(0.0), vec3<f32>(1.0));
     let t = face_openness(face_solid_bits(v, axis, n), vec2<f32>(local[ax.x], local[ax.y]));
@@ -188,6 +189,75 @@ fn ao_ramp_at(m: u32, v: vec3<i32>, p: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
         colour_word(m, 13u),
         colour_word(m, 14u),
     );
+}
+
+// The grain's lattice takes the row's seed xor this.
+const GRAIN_SALT: u32 = 0x2C1B3C6Du;
+
+// The grain's fade at a voxel spanning `px` output pixels over the band [`lo`, `hi`]: exactly
+// 0 at or below `lo`, exactly 1 at or over `hi`, a smoothstep between (a step at `lo` when the
+// band is empty).
+fn grain_fade(px: f32, lo: f32, hi: f32) -> f32 {
+    if (px <= lo) {
+        return 0.0;
+    }
+    if (px >= hi) {
+        return 1.0;
+    }
+    return smoothstep(lo, hi, px);
+}
+
+// The grain's value noise at in-face position `q` (in grain cells, on the face's two axes) of
+// the face plane `plane` on axis `axis`, in [-1, 1): the four lattice values of the cell
+// holding `q`, hashed with the plane and the axis, blended by smoothstep weights. A lattice
+// point reads its own value, so the noise spans the lattice's range.
+fn grain_noise(q: vec2<f32>, axis: u32, plane: i32, seed: u32) -> f32 {
+    let i = floor(q);
+    let f = q - i;
+    let w = f * f * (3.0 - 2.0 * f);
+    let c = vec2<i32>(i);
+    let s = seed ^ GRAIN_SALT ^ hash_u32(axis);
+    let l00 = drift_lattice(vec3<i32>(c, plane), s);
+    let l10 = drift_lattice(vec3<i32>(c + vec2<i32>(1, 0), plane), s);
+    let l01 = drift_lattice(vec3<i32>(c + vec2<i32>(0, 1), plane), s);
+    let l11 = drift_lattice(vec3<i32>(c + vec2<i32>(1, 1), plane), s);
+    return 2.0 * mix(mix(l00, l10, w.x), mix(l01, l11, w.x), w.y);
+}
+
+// The grain's factor at a hit at `p` on the face of voxel `v` with outward axis normal `n`
+// (one component +-1 on `axis`), the voxel spanning `px` output pixels: `1 + a * w * n`,
+// `n` the noise at `cells` cells a voxel over the face plane's world position and `w` the
+// fade over [`lo`, `hi`]. Exactly 1 at or below `lo`. The pattern is fixed in the world: the
+// face plane's position and the in-plane position alone, no frame index.
+fn grain_factor(
+    p: vec3<f32>,
+    v: vec3<i32>,
+    axis: u32,
+    n: vec3<i32>,
+    seed: u32,
+    a: f32,
+    px: f32,
+    lo: f32,
+    hi: f32,
+    cells: f32,
+) -> f32 {
+    let w = grain_fade(px, lo, hi);
+    if (w == 0.0) {
+        return 1.0;
+    }
+    let ax = face_axes(axis);
+    let plane = v[axis] + max(n[axis], 0);
+    let q = vec2<f32>(p[ax.x], p[ax.y]) * cells;
+    return 1.0 + a * w * grain_noise(q, axis, plane, seed);
+}
+
+// The face of voxel `v` a hit with normal `nf` is on: its axis and its outward axis normal.
+fn face_of(nf: vec3<f32>) -> vec4<i32> {
+    let an = abs(nf);
+    let axis = select(select(2u, 1u, an.y >= an.z), 0u, an.x >= an.y && an.x >= an.z);
+    var n = vec3<i32>(0);
+    n[axis] = select(-1, 1, nf[axis] > 0.0);
+    return vec4<i32>(n, i32(axis));
 }
 
 // Whether layer bit `flag` is on this frame.
@@ -204,6 +274,10 @@ fn row_ramps(m: u32) -> bool {
     return colour_word(m, 14u) > 0.0;
 }
 
+fn row_grains(m: u32) -> bool {
+    return colour_word(m, 15u) != 0.0;
+}
+
 // Whether material `m`'s albedo takes a layer this frame: a layer's flag set and a row for `m`
 // that gives that layer an amplitude.
 fn colour_on(m: u32) -> bool {
@@ -212,19 +286,21 @@ fn colour_on(m: u32) -> bool {
     }
     return (colour_flag(FLAG_COLOUR_SPECKLE) && colour_word(m, 1u) != 0.0)
         || (colour_flag(FLAG_COLOUR_DRIFT) && row_drifts(m))
-        || (colour_flag(FLAG_COLOUR_RAMP) && row_ramps(m));
+        || (colour_flag(FLAG_COLOUR_RAMP) && row_ramps(m))
+        || (colour_flag(FLAG_COLOUR_GRAIN) && row_grains(m));
 }
 
-// Material `m`'s albedo `base` at a hit at `p` on the face of voxel `v` with normal `nf`,
-// under the layers `colour_on` finds: the ramp's colour in place of `base` where it is on,
-// times the speckle's factor, then the drift. A caller tests `colour_on` first; with it false
-// the albedo is `base`.
+// Material `m`'s albedo `base` at a hit at `p` on the face of voxel `v` with normal `nf`, the
+// voxel spanning `px` output pixels, under the layers `colour_on` finds: the ramp's colour in
+// place of `base` where it is on, times the speckle's factor and the grain's, then the drift.
+// A caller tests `colour_on` first; with it false the albedo is `base`.
 fn coloured_albedo(
     base: vec3<f32>,
     m: u32,
     v: vec3<i32>,
     p: vec3<f32>,
     nf: vec3<f32>,
+    px: f32,
 ) -> vec3<f32> {
     var c = base;
     if (colour_flag(FLAG_COLOUR_RAMP) && row_ramps(m)) {
@@ -232,6 +308,21 @@ fn coloured_albedo(
     }
     if (colour_flag(FLAG_COLOUR_SPECKLE)) {
         c *= speckle_factor(v, u32(colour_word(m, 0u)), colour_word(m, 1u));
+    }
+    if (colour_flag(FLAG_COLOUR_GRAIN) && row_grains(m)) {
+        let face = face_of(nf);
+        c *= grain_factor(
+            p,
+            v,
+            u32(face.w),
+            face.xyz,
+            u32(colour_word(m, 0u)),
+            colour_word(m, 15u),
+            px,
+            params.grain_lo,
+            params.grain_hi,
+            params.grain_cells,
+        );
     }
     if (colour_flag(FLAG_COLOUR_DRIFT) && row_drifts(m)) {
         c = drift_colour(c, m, v);

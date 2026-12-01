@@ -282,8 +282,8 @@ after it read them.
 |---|---|---|---|
 | 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md); quiet re-read owed | d6307cf0 |
 | 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | 90c9352d |
-| 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | committed with this row |
-| 4: layer 3, the grain | dev | not started | |
+| 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
+| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain | committed with this row |
 | 5: the owner's window | human | not started | |
 | 6: the picks as tests | dev | not started | |
 
@@ -356,6 +356,30 @@ after it read them.
 - Phase 3: the merge of main (`merge: main into plan-0112`) was gated together with this
   phase's tree, not alone: the merge's own quick run was stopped once this phase's edits had
   reached its build.
+
+- Phase 4: the grain's cells a voxel `c` is a setting, `colour.grain_cells` (4 to 8, default
+  4), and `ColourLayers::grain_band` raises the band's low end to `2 * c` and its high end to
+  the low end; `--colour-grain-px LO,HI` and `--colour-grain-cells C` are flags the plan does
+  not name. The noise is a value noise over the face plane's world position (continuous
+  across voxels in one plane, a lattice per plane and axis), `1 + g * w * n` with `n` in
+  [-1, 1). The band, the cells and a padding word reach the shader as `Params::grain`, four
+  words before `lamp` (no free word was left). The voxel's size on screen is the far
+  normal's arithmetic (`rect.z / ((tan_left + tan_right) * t)`) times output over internal
+  width. The preset rows carry `PRESET_GRAIN` 0.15 (`scene.rs`); `--profile rich` seeds
+  `--colour-grain on`, and the menu's `voxel colour` cycle keeps the grain as it is.
+- Phase 4 files outside its list: `crates/svet-render/src/{lib.rs,layout_tests.rs,frame/
+  {compose,encode,settings}.rs,shaders/common.wgsl}` (the flag bit, the `Params` words, the
+  exports), `apps/flythrough/src/{cli/colour.rs,cli/mod.rs,cli/parse.rs,cli/settings.rs,
+  hud/modes.rs,run/hud_live_tests.rs,scene.rs}` (the flags in `cli/colour.rs` as Phase 2's
+  were, the profile's seed, the row's words, the preset), `apps/flythrough/tests/
+  gpu_settings_rows.rs` (the three `colour.grain` rows listed `Why::Absent`) and
+  `apps/flythrough/tests/support/rigs.rs` (`still_vein_flicker_with`, the rig with a setup
+  hook and its last frame).
+- Phase 4 done-when 3's stillness reading drew no grain: on the still-vein rig (320 x 180
+  output) the grain at its default band moved 0 pixels with the ore's row or every cave row at
+  0.2 (a voxel reaches 8 output pixels only within about 16 voxels of the eye there), so its
+  two figures equal the grain-off ones. A stillness reading of the grain on a near surface is
+  not taken.
 
 ### Close triggers
 

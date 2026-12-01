@@ -52,6 +52,14 @@ const UNNAMED: &[(&str, &str)] = &[
         "--colour-drift-cell: named on the look row while the drift is on",
     ),
     (
+        "colour.grain_cells",
+        "--colour-grain-cells: named on the look row while the grain is on",
+    ),
+    (
+        "colour.grain_px",
+        "--colour-grain-px: the grain's fade band, a start-up value",
+    ),
+    (
         "lighting.light_floor",
         "--light-floor: a list light's reach, a start-up value",
     ),
@@ -182,6 +190,9 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.colour_drift = s.colour.drift;
     k.colour_drift_cell = s.colour.drift_cell_m;
     k.colour_ramp = s.colour.ao_ramp;
+    k.colour_grain = s.colour.grain;
+    k.colour_grain_px = s.colour.grain_px;
+    k.colour_grain_cells = s.colour.grain_cells;
     if s.build.field_surface {
         k.preset.normal_mode = svet_render::NormalMode::Contour;
     }

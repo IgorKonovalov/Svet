@@ -163,6 +163,15 @@ fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
     if RenderSettings::RICH_FIELDS.is_empty() {
         assert_eq!(rich, floor);
     }
+    // The grain is the rich form of the voxels' colour: on under Rich alone.
+    for p in Profile::ALL {
+        assert_eq!(
+            RenderSettings::profile(p).colour.grain,
+            p == Profile::Rich,
+            "{}",
+            p.name()
+        );
+    }
 }
 
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): the library's lighting by default takes the

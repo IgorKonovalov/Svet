@@ -301,15 +301,31 @@ fn undisplay(d: vec3<f32>) -> vec3<f32> {
 }
 
 // The albedo of hit `rec` at pixel `px`: its material row's, times the colour layers
-// (colour.wgsl) at the voxel behind the hit's entry face where `colour_on` finds one. An entity
-// hit keeps its row's albedo.
+// (colour.wgsl) at the voxel behind the hit's entry face where `colour_on` finds one, the grain
+// faded by the voxel's size on screen in output pixels. An entity hit keeps its row's albedo.
 fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
     let base = materials[rec.material * 4u].xyz;
     if (rec.entity || !colour_on(rec.material)) {
         return base;
     }
     let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
-    return coloured_albedo(base, rec.material, store_voxel(rec.p, nf), rec.p, nf);
+    return coloured_albedo(
+        base,
+        rec.material,
+        store_voxel(rec.p, nf),
+        rec.p,
+        nf,
+        voxel_output_px(vec2<u32>(px), rec.t),
+    );
+}
+
+// The output pixels a voxel at distance `t` voxels spans across view `px`'s width: the
+// internal pixels (walk.wgsl's `far_normal_weight`, the same arithmetic) times the upscaler's
+// output over internal width.
+fn voxel_output_px(px: vec2<u32>, t: f32) -> f32 {
+    let v = params.views[view_of(px)];
+    let internal = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(t, 1e-3));
+    return internal * f32(params.output_size.x) / f32(params.size.x);
 }
 
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.

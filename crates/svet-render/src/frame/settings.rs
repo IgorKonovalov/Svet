@@ -112,6 +112,10 @@ pub struct Params {
     /// The chunk of `views[0]`'s origin, which the LOD walk measures its levels from;
     /// [`Frame::encode`] sets it from the views.
     pub cam_chunk: [i32; 3],
+    /// The colour grain's fade band in output pixels a voxel and its cells a voxel
+    /// (`ColourLayers::grain_band`, `ColourLayers::grain_cells`, `colour.wgsl`), then a word
+    /// of padding.
+    pub grain: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as
     /// padding; the lights uniform (`common.wgsl`'s `lights`) is what they shade.
@@ -417,6 +421,9 @@ pub(crate) const FLAG_COLOUR_DRIFT: u32 = 1 << 12;
 
 /// `Params::flags` bit: layer 2's arm, the AO ramp (`ColourLayers::ao_ramp`, `colour.wgsl`).
 pub(crate) const FLAG_COLOUR_RAMP: u32 = 1 << 13;
+
+/// `Params::flags` bit: the colour's layer 3, the grain (`ColourLayers::grain`, `colour.wgsl`).
+pub(crate) const FLAG_COLOUR_GRAIN: u32 = 1 << 14;
 
 /// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
 /// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit
