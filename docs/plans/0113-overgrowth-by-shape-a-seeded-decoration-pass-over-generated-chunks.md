@@ -310,8 +310,8 @@ the same counts per clip chunk.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 41796a33 |
-| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | committed with this row |
-| 3: anchors and small prefabs | dev | not started | |
+| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | c96006dc |
+| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | committed with this row |
 | 4: the coarse answer | dev | not started | |
 | 5: cross-platform vectors and the readings | dev | not started | |
 
@@ -335,6 +335,17 @@ the same counts per clip chunk.
   generations) is in the figure; the plan's 2x projection at `H = 8` is not met by that path
   (readings log). A per-voxel `FnSource(material)` wrapper of the canyon took 1.6 s a chunk
   and was dropped from the reading. `lib.rs` re-exports `NoPass` (outside the phase's files).
+- Phase 3: the table is set by `DecoratedSource::with_prefabs(PrefabRegistry) ->
+  Result<_, DecorateError>`, which also returns `DecorateError::HaloOverCap` (`MAX_HALO` = 32);
+  `then` panics on a source that already has a table (call it before `with_prefabs`). The
+  rotated prefab's minimum corner sits at the anchor voxel. Both passes may anchor, each over
+  its own input; anchored prefabs are written after both passes (read by neither), pass 1's
+  before pass 2's, each in ascending `(z, y, x)`. Anchors are evaluated over the chunk grown
+  by `E - 1` toward `-` only (the prefab extends `+` from its anchor), with the uniform-tile
+  skip under the same contract as `decide` (stated on `anchors`). An anchored id missing from
+  the table panics. Rotated prefabs are cached per chunk call. `Cells` is built once per halo
+  and shared by the decide and anchor walks. No test anchors from pass 2. `lib.rs` re-exports
+  `DecorateError` (outside the phase's files); `prefab.rs` is unchanged.
 
 ### Close triggers
 

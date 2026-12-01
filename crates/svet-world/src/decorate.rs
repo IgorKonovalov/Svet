@@ -8,8 +8,14 @@
 //! a chunk reads only the inner source's voxels, never the pass's output in another chunk, so
 //! a chunk's result is the same in any generation order and on any thread. [`order_check`]
 //! asserts that for a consumer's own rules.
+//!
+//! A rule may also anchor small prefabs ([`Decoration::anchors`]) from a table given with
+//! [`DecoratedSource::with_prefabs`]. A chunk evaluates the anchors of every voxel whose
+//! prefab could reach it, so a prefab that crosses a chunk edge is written whole by each chunk
+//! it meets, through the stamp's masked write.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
@@ -19,11 +25,44 @@ use crate::coords::{
 };
 use crate::hash::{Fnv1a, ValueNoise, hash3, mix64};
 use crate::material::{AIR, MaterialId};
+use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::raycast::Face;
 use crate::source::WorldSource;
+use crate::stamp::blit_into;
 
-/// The largest reach a rule may declare, in voxels.
+/// The largest reach a rule may declare, in voxels; also the largest extent of an anchored
+/// prefab on any axis.
 pub const MAX_REACH: u8 = 16;
+
+/// The largest margin of inner voxels a [`DecoratedSource`] reads around a chunk: the passes'
+/// reaches plus the largest anchored prefab extent.
+pub const MAX_HALO: u8 = 32;
+
+/// A [`DecoratedSource`] built with a prefab table it cannot honour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecorateError {
+    /// Prefab `id` is `size` voxels, over [`MAX_REACH`] on some axis (so under some rotation).
+    ExtentOverReach { id: u64, size: [u32; 3] },
+    /// The passes' reaches plus the largest prefab extent come to `halo` voxels, over
+    /// [`MAX_HALO`].
+    HaloOverCap { halo: u32 },
+}
+
+impl std::fmt::Display for DecorateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ExtentOverReach { id, size } => write!(
+                f,
+                "prefab {id:#018x} is {size:?} voxels, over the anchor extent of {MAX_REACH}"
+            ),
+            Self::HaloOverCap { halo } => {
+                write!(f, "a halo of {halo} voxels is over the cap of {MAX_HALO}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DecorateError {}
 
 /// A box of voxels, x-fastest: a chunk grown by a margin on every side
 /// ([`Halo::around`]), or any box a test or a hand-built neighbourhood needs
@@ -271,6 +310,16 @@ pub trait Decoration: Sync {
 
     /// The material of voxel `v` (equal to `n.at()`) after the pass.
     fn decide(&self, n: &Neighbourhood<'_>, v: VoxelCoord) -> MaterialId;
+
+    /// The prefab anchored at voxel `v` (equal to `n.at()`), if any: its id in the source's
+    /// table ([`DecoratedSource::with_prefabs`]) and its rotation. The rotated prefab's
+    /// minimum corner sits at `v`, and its masked voxels are written over both passes' output
+    /// (neither pass reads them). Called only when the source has a table, under the same
+    /// contract as [`Decoration::decide`]: a pure function, and `None` when every voxel within
+    /// the reach is one material. An id missing from the table panics.
+    fn anchors(&self, _n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+        None
+    }
 }
 
 /// The absent second pass of a [`DecoratedSource`] built without [`DecoratedSource::then`].
@@ -296,6 +345,13 @@ impl Decoration for NoPass {
 /// pass's reach is one material in what the pass reads is that material, without a call to
 /// `decide` (the rule's contract).
 ///
+/// With a prefab table ([`DecoratedSource::with_prefabs`]) each pass's
+/// [`Decoration::anchors`] is evaluated over its own input at every voxel from which the
+/// largest prefab extent `E` could reach the chunk, and the anchored prefabs meeting the
+/// chunk are written last: pass 1's before pass 2's, each in ascending `(z, y, x)` of the
+/// anchor, a later write winning where two overlap. Every chunk a prefab meets finds the same
+/// anchors in the same order, so the prefab is whole across chunk edges.
+///
 /// The far field's coarse path is not decorated: `coarse_chunk` answers
 /// [`crate::ClipFill::Unsupported`].
 #[derive(Clone, Debug)]
@@ -304,6 +360,9 @@ pub struct DecoratedSource<S, R, R2 = NoPass> {
     first: R,
     second: R2,
     seed: u64,
+    prefabs: PrefabRegistry,
+    /// The largest axis of any prefab in `prefabs`, 0 without a table.
+    extent: u8,
 }
 
 impl<S, R: Decoration> DecoratedSource<S, R> {
@@ -321,12 +380,16 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
             first: rule,
             second: NoPass,
             seed,
+            prefabs: PrefabRegistry::new(),
+            extent: 0,
         }
     }
 
     /// This source with `rule` as a second pass over the first pass's output. The second
     /// pass's [`Neighbourhood::hash`] is seeded by `mix64(seed)`, so the passes' hashes are
-    /// independent. A reach outside `1..=MAX_REACH` fails to compile.
+    /// independent. A reach outside `1..=MAX_REACH` fails to compile. Called before
+    /// [`DecoratedSource::with_prefabs`], which checks the halo both passes need; panics on a
+    /// source that already has a table.
     pub fn then<R2: Decoration>(self, rule: R2) -> DecoratedSource<S, R, R2> {
         const {
             assert!(
@@ -334,11 +397,17 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
                 "a rule's reach is 1..=16 voxels"
             );
         }
+        assert!(
+            self.prefabs.is_empty(),
+            "add the second pass before the prefab table"
+        );
         DecoratedSource {
             inner: self.inner,
             first: self.first,
             second: rule,
             seed: self.seed,
+            prefabs: self.prefabs,
+            extent: 0,
         }
     }
 }
@@ -360,23 +429,126 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
         self.seed
     }
 
-    /// The margin of inner voxels read around each chunk: the sum of the passes' reaches.
-    pub fn halo_margin(&self) -> u8 {
-        R::REACH + R2::REACH
+    /// The prefab table the rules' anchors name.
+    pub fn prefabs(&self) -> &PrefabRegistry {
+        &self.prefabs
     }
+
+    /// The largest axis of any prefab in the table, 0 without one.
+    pub fn anchor_extent(&self) -> u8 {
+        self.extent
+    }
+
+    /// This source with `prefabs` as the table the rules' [`Decoration::anchors`] name.
+    /// Refuses a prefab over [`MAX_REACH`] on any axis (every rotation permutes the axes, so
+    /// this is the bound after rotation), and a table whose largest extent, added to the
+    /// passes' reaches, comes to a halo over [`MAX_HALO`].
+    pub fn with_prefabs(mut self, prefabs: PrefabRegistry) -> Result<Self, DecorateError> {
+        let mut extent = 0u32;
+        for (id, p) in prefabs.iter() {
+            let size = p.size();
+            if size.iter().any(|&s| s > u32::from(MAX_REACH)) {
+                return Err(DecorateError::ExtentOverReach { id, size });
+            }
+            extent = extent.max(size.into_iter().max().unwrap_or(0));
+        }
+        let halo = u32::from(R::REACH) + u32::from(R2::REACH) + extent;
+        if halo > u32::from(MAX_HALO) {
+            return Err(DecorateError::HaloOverCap { halo });
+        }
+        self.prefabs = prefabs;
+        // At most MAX_REACH, checked above.
+        self.extent = extent as u8;
+        Ok(self)
+    }
+
+    /// The margin of inner voxels read around each chunk: the sum of the passes' reaches and
+    /// the largest anchored prefab extent.
+    pub fn halo_margin(&self) -> u8 {
+        R::REACH + R2::REACH + self.extent
+    }
+
+    /// Writes the anchored prefabs of `found`, sorted, into chunk `coord`.
+    fn place(&self, coord: ChunkCoord, mut found: Vec<Anchored>, out: &mut Chunk) {
+        found.sort_unstable_by_key(|a| (a.pass, a.at[2], a.at[1], a.at[0]));
+        let mut turned: BTreeMap<(u64, u8), Arc<Prefab>> = BTreeMap::new();
+        for a in found {
+            let prefab = turned.entry((a.id, a.rot.index())).or_insert_with(|| {
+                let p = self.prefabs.get(a.id).unwrap_or_else(|| {
+                    panic!("anchored prefab {:#018x} is not in the table", a.id)
+                });
+                Arc::new(p.rotated(a.rot))
+            });
+            let lo = a.at.map(i64::from);
+            let size = prefab.size();
+            if size.contains(&0) {
+                continue;
+            }
+            let hi = [0, 1, 2].map(|k| lo[k] + i64::from(size[k]) - 1);
+            blit_into(out, coord, prefab, lo, hi);
+        }
+    }
+}
+
+/// An anchor a pass found: the pass (0 or 1), the anchor voxel, the prefab and its rotation.
+#[derive(Clone, Copy, Debug)]
+struct Anchored {
+    pass: u8,
+    at: [i32; 3],
+    id: u64,
+    rot: Rot,
 }
 
 impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSource<S, R, R2> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let margin = self.halo_margin();
+        let e = self.extent;
         let mut inner = Halo::around(coord, margin);
         self.inner.halo(coord, margin, &mut inner);
+        let inner_cells = Cells::new(&inner);
+        let mut found = Vec::new();
         if R2::PASS_THROUGH {
-            write_chunk(&inner, &self.first, R::REACH, self.seed, coord, out);
+            write_chunk(&inner_cells, &self.first, R::REACH, self.seed, coord, out);
+            if e > 0 {
+                find_anchors(
+                    &inner_cells,
+                    &self.first,
+                    R::REACH,
+                    self.seed,
+                    (coord, e),
+                    0,
+                    &mut found,
+                );
+            }
         } else {
-            let mut mid = Halo::around(coord, R2::REACH);
-            decide_into(&inner, &self.first, R::REACH, self.seed, &mut mid);
-            write_chunk(&mid, &self.second, R2::REACH, mix64(self.seed), coord, out);
+            let mut mid = Halo::around(coord, R2::REACH + e);
+            decide_into(&inner_cells, &self.first, R::REACH, self.seed, &mut mid);
+            let mid_cells = Cells::new(&mid);
+            let seed2 = mix64(self.seed);
+            write_chunk(&mid_cells, &self.second, R2::REACH, seed2, coord, out);
+            if e > 0 {
+                find_anchors(
+                    &inner_cells,
+                    &self.first,
+                    R::REACH,
+                    self.seed,
+                    (coord, e),
+                    0,
+                    &mut found,
+                );
+                find_anchors(
+                    &mid_cells,
+                    &self.second,
+                    R2::REACH,
+                    seed2,
+                    (coord, e),
+                    1,
+                    &mut found,
+                );
+            }
+        }
+        if !found.is_empty() {
+            self.place(coord, found, out);
         }
     }
 }
@@ -469,8 +641,8 @@ fn uniform_scan(halo: &Halo, lo: [i32; 3], hi: [i32; 3]) -> Option<MaterialId> {
 
 /// `rule` over every voxel of `out`'s box, reading `read`, in tiles of the brick lattice: a
 /// tile whose box grown by `reach` is one material in `read` is filled with it.
-fn decide_into<R: Decoration>(read: &Halo, rule: &R, reach: u8, seed: u64, out: &mut Halo) {
-    let cells = Cells::new(read);
+fn decide_into<R: Decoration>(cells: &Cells<'_>, rule: &R, reach: u8, seed: u64, out: &mut Halo) {
+    let read = cells.halo;
     let r = i32::from(reach);
     let lo = out.min.map(|c| c.div_euclid(BRICK_EDGE));
     let hi = [0, 1, 2].map(|k| (out.min[k] + out.size[k] - 1).div_euclid(BRICK_EDGE));
@@ -505,14 +677,14 @@ fn decide_into<R: Decoration>(read: &Halo, rule: &R, reach: u8, seed: u64, out: 
 /// `rule` over every voxel of chunk `coord`, reading `read`, written into `out`: a brick whose
 /// box grown by `reach` is one material in `read` is that material's `Uniform` brick.
 fn write_chunk<R: Decoration>(
-    read: &Halo,
+    cells: &Cells<'_>,
     rule: &R,
     reach: u8,
     seed: u64,
     coord: ChunkCoord,
     out: &mut Chunk,
 ) {
-    let cells = Cells::new(read);
+    let read = cells.halo;
     let r = i32::from(reach);
     let base = coord.min_voxel().0;
     for slot in 0..CHUNK_BRICKS {
@@ -526,6 +698,56 @@ fn write_chunk<R: Decoration>(
             }),
         };
         out.set_brick(slot, brick);
+    }
+}
+
+/// `rule`'s anchors at every voxel from which a prefab of extent `e` could meet chunk `coord`
+/// (the chunk's box grown by `e - 1` toward `-` on each axis, since a prefab's minimum corner
+/// sits at its anchor), reading `cells`' halo, pushed onto `found` tagged `pass`. A tile of the
+/// brick lattice whose box grown by `reach` is one material anchors nothing (the contract).
+fn find_anchors<R: Decoration>(
+    cells: &Cells<'_>,
+    rule: &R,
+    reach: u8,
+    seed: u64,
+    (coord, e): (ChunkCoord, u8),
+    pass: u8,
+    found: &mut Vec<Anchored>,
+) {
+    let read = cells.halo;
+    let r = i32::from(reach);
+    let cmin = coord.min_voxel().0;
+    let amin = cmin.map(|c| c - i32::from(e) + 1);
+    let aend = cmin.map(|c| c + CHUNK_EDGE);
+    let lo = amin.map(|c| c.div_euclid(BRICK_EDGE));
+    let hi = aend.map(|c| (c - 1).div_euclid(BRICK_EDGE));
+    for cz in lo[2]..=hi[2] {
+        for cy in lo[1]..=hi[1] {
+            for cx in lo[0]..=hi[0] {
+                let tile = [cx, cy, cz].map(|v| v * BRICK_EDGE);
+                let a = [0, 1, 2].map(|k| tile[k].max(amin[k]));
+                let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(aend[k]));
+                if cells.uniform(a.map(|c| c - r), b.map(|c| c + r)).is_some() {
+                    continue;
+                }
+                for z in a[2]..b[2] {
+                    for y in a[1]..b[1] {
+                        for x in a[0]..b[0] {
+                            let v = [x, y, z];
+                            let n = Neighbourhood::within(read, r, seed, v);
+                            if let Some((id, rot)) = rule.anchors(&n, VoxelCoord(v)) {
+                                found.push(Anchored {
+                                    pass,
+                                    at: v,
+                                    id,
+                                    rot,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -141,34 +141,214 @@ fn a_slab_under_sky_gains_a_moss_top_across_the_chunk_boundary() {
     assert_eq!(air, 192 * 192 * 64);
 }
 
+/// [`Mixed`], and a tuft anchored at one in 97 of the voxels it mosses, turned by the hash.
+struct MixedTufts {
+    tuft: u64,
+}
+
+impl Decoration for MixedTufts {
+    const REACH: u8 = Mixed::REACH;
+
+    fn decide(&self, n: &Neighbourhood<'_>, v: VoxelCoord) -> MaterialId {
+        Mixed.decide(n, v)
+    }
+
+    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+        let top = n.material() == STONE && n.exposed(Face::PosZ);
+        (top && n.hash(11).is_multiple_of(97))
+            .then(|| (self.tuft, Rot::from_index((n.hash(12) % 24) as u8).unwrap()))
+    }
+}
+
+/// A 3 x 2 x 5 prefab, a distinct material per cell from 10 up, with every third cell (by
+/// `x + y + z`) masked out.
+fn tuft() -> Prefab {
+    Prefab::from_fn([3, 2, 5], |l| {
+        ((l[0] + l[1] + l[2]) % 3 != 0).then(|| 10 + (l[0] + 3 * l[1] + 6 * l[2]) as MaterialId)
+    })
+}
+
 #[test]
 fn decoration_is_the_same_in_any_chunk_order() {
-    // Chunks [0, 4) x [0, 4) x [0, 2): voxels 0..256 in x and y, 0..128 in z.
-    let reach = i32::from(Mixed::REACH);
-    let f = noise_terrain(0x5EED, -reach, 256 + reach);
+    // Chunks [0, 4) x [0, 4) x [0, 2): voxels 0..256 in x and y, 0..128 in z. Run without a
+    // prefab table (the anchors are never asked) and with the tuft's.
+    let reach = i32::from(MixedTufts::REACH);
+    let e = 5;
+    let f = noise_terrain(0x5EED, -reach - e, 256 + reach + e);
     let extent = ChunkExtent::new([0, 0, 0], [4, 4, 2]);
-    let source = DecoratedSource::new(FnSource(f), Mixed, 42);
-    order_check(extent, &source, 4).unwrap();
+    let mut table = PrefabRegistry::new();
+    let tuft_id = table.register(std::sync::Arc::new(tuft())).unwrap();
+    let rule = || MixedTufts { tuft: tuft_id };
+    let plain = DecoratedSource::new(FnSource(f), rule(), 42);
+    let tufted = DecoratedSource::new(FnSource(f), rule(), 42)
+        .with_prefabs(table.clone())
+        .unwrap();
+    assert_eq!(tufted.anchor_extent(), 5);
+    assert_eq!(tufted.halo_margin(), 2 + 5);
 
-    // The oracle: the whole extent and its reach in one array, decided voxel by voxel.
-    let mut all = Halo::with_box(
-        VoxelCoord([-reach; 3]),
-        [256 + 2 * reach, 256 + 2 * reach, 128 + 2 * reach],
-    );
+    // The oracle: the whole extent and its halo in one array, decided voxel by voxel; then,
+    // for the tufted source, each anchor from `-(e - 1)` on in ascending (z, y, x) stamps its
+    // turned prefab's written voxels over the decided ones.
+    let h = reach + e;
+    let mut all = Halo::with_box(VoxelCoord([-h; 3]), [256 + 2 * h, 256 + 2 * h, 128 + 2 * h]);
     all.fill_with(f);
-    let mut counts = [0u64; 5];
-    for c in extent.coords() {
-        let chunk = generate(&source, c);
-        for (v, m) in voxels(c, &chunk) {
-            let n = Neighbourhood::new(&all, Mixed::REACH, 42, VoxelCoord(v));
-            assert_eq!(m, Mixed.decide(&n, VoxelCoord(v)), "voxel {v:?}");
-            counts[m as usize] += 1;
+    let mut decided = Halo::with_box(VoxelCoord([0; 3]), [256, 256, 128]);
+    decided.fill_with(|v| {
+        let n = Neighbourhood::new(&all, MixedTufts::REACH, 42, VoxelCoord(v));
+        rule().decide(&n, VoxelCoord(v))
+    });
+    let mut stamped = decided.clone();
+    let (mut anchors, mut crossing) = (0, 0);
+    for z in -(e - 1)..128 {
+        for y in -(e - 1)..256 {
+            for x in -(e - 1)..256 {
+                let n = Neighbourhood::new(&all, MixedTufts::REACH, 42, VoxelCoord([x, y, z]));
+                let Some((id, rot)) = rule().anchors(&n, VoxelCoord([x, y, z])) else {
+                    continue;
+                };
+                let p = table.get(id).unwrap().rotated(rot);
+                let s = p.size().map(|c| c as i32);
+                anchors += 1;
+                if (0..3).any(|k| {
+                    [x, y, z][k].div_euclid(64) != ([x, y, z][k] + s[k] - 1).div_euclid(64)
+                }) {
+                    crossing += 1;
+                }
+                for lz in 0..s[2] {
+                    for ly in 0..s[1] {
+                        for lx in 0..s[0] {
+                            let w = VoxelCoord([x + lx, y + ly, z + lz]);
+                            if let (Some(m), true) = (p.get([lx, ly, lz]), stamped.contains(w)) {
+                                stamped.set(w, m);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
-    println!("air, stone, moss, lichen, damp: {counts:?}");
-    for (m, n) in counts.iter().enumerate() {
-        assert!(*n > 0, "the terrain shows material {m}");
+    println!("anchors {anchors}, of them crossing a chunk edge {crossing}");
+    assert!(crossing > 0, "some tuft crosses a chunk edge");
+
+    for (source, oracle) in [(&plain, &decided), (&tufted, &stamped)] {
+        order_check(extent, source, 4).unwrap();
+        let mut counts = [0u64; 6];
+        for c in extent.coords() {
+            let chunk = generate(source, c);
+            for (v, m) in voxels(c, &chunk) {
+                assert_eq!(m, oracle.get(VoxelCoord(v)), "voxel {v:?}");
+                counts[usize::from(m).min(5)] += 1;
+            }
+        }
+        println!("air, stone, moss, lichen, damp, tuft: {counts:?}");
+        for (m, n) in counts.iter().take(5).enumerate() {
+            assert!(*n > 0, "the terrain shows material {m}");
+        }
+        assert_eq!(counts[5] > 0, std::ptr::eq(oracle, &stamped));
     }
+}
+
+/// A lone marker voxel anchors the prefab whose id the rule holds; nothing else is touched.
+const MARKER: MaterialId = 9;
+
+struct AtMarker {
+    prefab: u64,
+}
+
+impl Decoration for AtMarker {
+    const REACH: u8 = 1;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        n.material()
+    }
+
+    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+        (n.material() == MARKER).then_some((self.prefab, Rot::IDENTITY))
+    }
+}
+
+#[test]
+fn an_anchored_prefab_crosses_a_chunk_edge_whole() {
+    // A 5 x 5 x 5 prefab, cell (x, y, z) of material 10 + x + 5 y + 25 z, anchored at the
+    // marker (62, 10, 20): two voxels from the x = 64 edge, so x = 62, 63 lie in chunk
+    // (0, 0, 0) and x = 64..=66 in chunk (1, 0, 0), which finds the anchor through its halo.
+    let block = Prefab::from_fn([5, 5, 5], |l| {
+        Some(10 + (l[0] + 5 * l[1] + 25 * l[2]) as MaterialId)
+    });
+    let mut table = PrefabRegistry::new();
+    let id = table.register(std::sync::Arc::new(block)).unwrap();
+    let anchor = [62, 10, 20];
+    let world = FnSource(move |v: [i32; 3]| if v == anchor { MARKER } else { AIR });
+    let source = DecoratedSource::new(world, AtMarker { prefab: id }, 3)
+        .with_prefabs(table)
+        .unwrap();
+    let (a, b) = (ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0]));
+    let forward = [(a, generate(&source, a)), (b, generate(&source, b))];
+    let backward = [(b, generate(&source, b)), (a, generate(&source, a))];
+    for (c, chunk) in &backward {
+        let same = &forward.iter().find(|(f, _)| f == c).unwrap().1;
+        assert_eq!(chunk_hash(chunk), chunk_hash(same), "chunk {:?}", c.0);
+    }
+    let mut written = [0u32; 2];
+    for (i, (c, chunk)) in forward.iter().enumerate() {
+        for (v, m) in voxels(*c, chunk) {
+            let l = [0, 1, 2].map(|k| v[k] - anchor[k]);
+            if l.iter().all(|c| (0..5).contains(c)) {
+                assert_eq!(
+                    m,
+                    10 + (l[0] + 5 * l[1] + 25 * l[2]) as MaterialId,
+                    "voxel {v:?}"
+                );
+                written[i] += 1;
+            } else {
+                assert_eq!(m, AIR, "voxel {v:?}");
+            }
+        }
+    }
+    assert_eq!(written, [2 * 25, 3 * 25]);
+    assert_eq!(written[0] + written[1], 125);
+}
+
+/// Reads 16 voxels each way; keeps every voxel.
+struct Wide;
+
+impl Decoration for Wide {
+    const REACH: u8 = 16;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        n.material()
+    }
+}
+
+#[test]
+fn a_prefab_over_the_reach_is_refused() {
+    let table = |size: [u32; 3]| {
+        let mut t = PrefabRegistry::new();
+        let id = t
+            .register(std::sync::Arc::new(Prefab::uniform(size, STONE)))
+            .unwrap();
+        (t, id)
+    };
+    let (long, id) = table([3, 17, 2]);
+    let refused = DecoratedSource::new(UniformSource(AIR), MossTop, 0).with_prefabs(long);
+    assert_eq!(
+        refused.err(),
+        Some(DecorateError::ExtentOverReach {
+            id,
+            size: [3, 17, 2]
+        })
+    );
+
+    // 16 on every axis is in reach; with a reach of 16 the halo is the cap, 32.
+    let (cube, _) = table([16, 16, 16]);
+    let wide = DecoratedSource::new(UniformSource(AIR), Wide, 0)
+        .with_prefabs(cube.clone())
+        .unwrap();
+    assert_eq!(wide.halo_margin(), 32);
+    let over = DecoratedSource::new(UniformSource(AIR), Wide, 0)
+        .then(StainBelowMoss)
+        .with_prefabs(cube);
+    assert_eq!(over.err(), Some(DecorateError::HaloOverCap { halo: 38 }));
 }
 
 #[test]
