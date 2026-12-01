@@ -75,7 +75,7 @@ nothing in Plans 0112 to 0116 needs 0081, and the owner had Plan 0033's world ha
 lane (its Phase 8 window, then Phase 9) runs ahead of both tracks.
 
 1. **Look track (serial):** **0112** → 0035 brief 5a → 0033's render half (1b, 4a, 4b, 6, 7)
-   → 0034 → 0115 Phases 3 to 5 → 0035's cloud phases → 0037 → 0036 → Plan 0110 and Plan 0117
+   → 0034 → 0115 Phases 3 to 5 → 0035's cloud phases → 0037 → 0036 → Plan 0110
    (the cave's main thread, drafted 2026-12-01 beside 0110 on the owner's "move beside 110";
    it needs 0091's profiler and shares no file with 0110). 0115 Phase 6
    (the rich `Leaf` and `Hang` forms) moved to 0081's successor (owner, 2026-12-01).
@@ -86,6 +86,9 @@ lane (its Phase 8 window, then Phase 9) runs ahead of both tracks.
    (the inspector app and the window's glance row; draft, awaits go; it shares `hud/stats` and
    the banner with 0091, so it never starts before that merge). Plan 0073's place beside it
    is 0118's owner question 1.
+4. **Performance, beside the look track:** **Plan 0117** (approved 2026-12-01) opens when Plan
+   0091 merges, since every bar is read with the profiler; its quiet readings take the GPU lock
+   with nothing else building. Plan 0110 stays after M10.
 
 ### From 2026-11-28 (the target look)
 
