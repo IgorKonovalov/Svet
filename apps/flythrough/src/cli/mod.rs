@@ -578,7 +578,7 @@ pub struct LookArgs {
     pub(crate) colour_drift_amount: f32,
     /// `--colour-ramp on|off`: layer 2's arm, the AO ramp, on the preset rows.
     pub(crate) colour_ramp: bool,
-    /// `--colour-grain on|off`: layer 3, the grain, on the preset rows; the profile's.
+    /// `--colour-grain on|off`: layer 3, the grain, on the preset rows; off in every profile.
     pub(crate) colour_grain: bool,
     /// `--colour-grain-px LO,HI`: the grain's fade band in output pixels a voxel.
     pub(crate) colour_grain_px: [f32; 2],

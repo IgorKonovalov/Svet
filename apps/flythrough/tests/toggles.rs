@@ -375,7 +375,7 @@ fn the_look_row_names_the_colour_amounts_and_the_grain_band() {
 /// the showcase; the drift's brightness amount 0.5 on every row, its hue turned 0.04 of a turn
 /// toward the dry yellow (down from the grass's green, up from the soil's and the rock's
 /// browns, none for a grey or a blue row); the grain 0.15. With no flag the run draws the floor
-/// profile's layers over them, and `--profile rich` adds the AO ramp and the grain.
+/// profile's layers over them, and `--profile rich` adds the AO ramp; the grain is off in both.
 #[test]
 fn the_presets_hold_the_owners_picks() {
     use flythrough::cli::RunMode;
@@ -412,7 +412,7 @@ fn the_presets_hold_the_owners_picks() {
         0.04,
         "red turns up"
     );
-    // The run's layers: the floor's with no flag, the rich profile's ramp and grain on top.
+    // The run's layers: the floor's with no flag, the rich profile's ramp on top.
     let layers = |flags: &[&str]| {
         flythrough::cli::parse_args_from(flags.iter().map(|s| (*s).to_owned()))
             .expect("the flags parse")
@@ -428,10 +428,11 @@ fn the_presets_hold_the_owners_picks() {
         rich,
         svet_render::ColourLayers {
             ao_ramp: true,
-            grain: true,
             ..floor
         }
     );
     let edited = layers(&["--profile", "rich", "--colour-drift-octave", "on"]);
-    assert!(edited.drift_octave && edited.grain);
+    assert!(edited.drift_octave && edited.ao_ramp && !edited.grain);
+    let grain = layers(&["--profile", "rich", "--colour-grain", "on"]);
+    assert!(grain.grain, "the grain stays a setting a flag turns on");
 }

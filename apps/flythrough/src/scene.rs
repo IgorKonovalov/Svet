@@ -411,8 +411,8 @@ pub const PRESET_DRIFT_HUE: f32 = 0.04;
 /// The hue the drift turns a row toward, in degrees: a dry yellow.
 pub const DRY_HUE_DEG: f32 = 50.0;
 
-/// The grain's amplitude on every preset row (ADR-0090's layer 3, the rich form; the owner
-/// kept it at Rich, Plan 0112 Phase 5).
+/// The grain's amplitude on every preset row (ADR-0090's layer 3), drawn only while
+/// `colour.grain` is on, which no profile turns on (the owner's pick, Plan 0112 Phase 6).
 pub const PRESET_GRAIN: f32 = 0.15;
 
 /// The AO ramp's `t_mid` and `t_high` on every preset row.

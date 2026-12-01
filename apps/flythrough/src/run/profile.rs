@@ -44,8 +44,8 @@ impl Run {
         self.args.light_cap = to.light_cap;
         self.modes.light_cap = to.light_cap;
         self.args.output_hint = to.output_hint;
-        // The colour's rich forms (ADR-0090), the AO ramp and the grain: on into the rich
-        // profile, off out; the rest of the layers the profile's too.
+        // The colour's rich form (ADR-0090), the AO ramp: on into the rich profile, off out;
+        // the rest of the layers the profile's too (the grain off in every profile).
         self.args.set_colour_layers(to.colour);
         self.modes.colour = to.colour;
         // The portable profile's output is its hint in a window too: a change resizes the

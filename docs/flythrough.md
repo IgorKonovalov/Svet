@@ -116,8 +116,8 @@ row (`drift 0.5`; `Enter` steps the drift's brightness amount 0.3, 0.5, 0.7 on e
 hue's turn scaled with it, and turns the drift on), the `drift octave` row (`octave 6 m` or
 `octave off`; `Enter` turns the drift's second octave on, with the drift, and off), the `voxel
 grain` row (`grain 4@8-16px`, its cells a voxel and fade band in output pixels a voxel, or `grain
-off`; `Enter` turns it on and off); `F4` sets the layers as the profile does (the ramp and the
-grain on at `rich` only); the look row names the layers while one is on, as
+off`; `Enter` turns it on and off); `F4` sets the layers as the profile does (the ramp on at
+`rich` only, the grain off in every profile); the look row names the layers while one is on, as
 `colour: speckle 0.05-0.1 + drift 0.5@48 m + octave 6 m + ramp + grain 4@8-16px`,
 the sharpening and pan, the lighting modes but the lamp, the lights' carry, colour and bounce
 flag, the light queue's order, weights, withdrawal, budget, full-first, missing light and
@@ -403,7 +403,7 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--colour-drift-amount A` | The drift's brightness amount on every preset row, 0 to 1; at 0.5 the factor spans 0.85 to 1.15 over about 90 % of the ground; the hue's turn scales with it; the menu's `drift amount` row steps it [0.5] |
 | `--colour-drift-octave on\|off` | The drift's second octave: a value noise over 6 m cells at half the weight added to the first; the menu's `drift octave` row turns it [the profile's: off] |
 | `--colour-ramp on\|off` | Layer 2's arm, the AO ramp: the preset rows' albedo replaced by a colour along a dark, mid and bright one (0.3 to 0.35 of the albedo toward a damp green, 0.7 of it, the albedo) by the openness of the hit face's corners, from its 8 neighbours one voxel out [the profile's: on at `rich`, else off] |
-| `--colour-grain on\|off` | The voxels' colour, layer 3, the rich form (ADR-0090): the albedo times `1 + g w n`, `n` a value noise in each face's plane at `--colour-grain-cells` cells a voxel, `g` the preset rows' amplitude (0.15), `w` a smoothstep over the voxel's size on screen in output pixels across `--colour-grain-px`, none under its low end; the menu's `voxel grain` row turns it [the profile's: on at `rich`, else off] |
+| `--colour-grain on\|off` | The voxels' colour, layer 3 (ADR-0090; off in every profile): the albedo times `1 + g w n`, `n` a value noise in each face's plane at `--colour-grain-cells` cells a voxel, `g` the preset rows' amplitude (0.15), `w` a smoothstep over the voxel's size on screen in output pixels across `--colour-grain-px`, none under its low end; the menu's `voxel grain` row turns it [off] |
 | `--colour-grain-px LO,HI` | The grain's fade band in output pixels a voxel; LO is raised to twice the cells, so a grain cell is drawn over 2 output pixels or not at all [8,16] |
 | `--colour-grain-cells C` | The grain's cells a voxel on each of a face's axes, 4 to 8 [4] |
 
@@ -601,7 +601,7 @@ stage's step time).
 | Flag | Does |
 |------|------|
 | `--settings` | Print every render setting the flags give (`svet_render::RenderSettings`, ADR-0055), one line per field: its name, its apply class (`live`, `settle`, `rebuild`) and its value; then exit |
-| `--profile floor\|portable\|performance\|high\|rich` | The render profile (`svet_render::Profile`) the other flags edit, whatever their order: floor (1080p, FSR 2 at 1.5), portable (720p, FSR 2 at 1.5, fewer layers and lights, no lamp bounce, a smaller residency), performance (the window's size, FSR 2 at 2) high (1080p, FSR 2 at 1; not for the slow adapter) or rich (the floor with the look features' rich forms, ADR-0090, held to its own budget on the RTX 3080 Laptop: the voxels' colour's AO ramp and grain over the floor's speckle and drift); its output hint sizes a headless run with no `--render` and the window it opens; the portable profile's sizes its frame in a window too (`--render`). The HUD's first mode row reads `profile: portable +1` with one field edited [floor] |
+| `--profile floor\|portable\|performance\|high\|rich` | The render profile (`svet_render::Profile`) the other flags edit, whatever their order: floor (1080p, FSR 2 at 1.5), portable (720p, FSR 2 at 1.5, fewer layers and lights, no lamp bounce, a smaller residency), performance (the window's size, FSR 2 at 2) high (1080p, FSR 2 at 1; not for the slow adapter) or rich (the floor with the look features' rich forms, ADR-0090, held to its own budget on the RTX 3080 Laptop: the voxels' colour's AO ramp over the floor's speckle and drift); its output hint sizes a headless run with no `--render` and the window it opens; the portable profile's sizes its frame in a window too (`--render`). The HUD's first mode row reads `profile: portable +1` with one field edited [floor] |
 | `--light-cap N` | Slots of the list of lights shaded, the headlamp's included, 1 to 16 [the profile's] |
 | `--light-samples N` | The mirror's light-sample buffer in samples, 1024 to 1048576 (a reading lever: a smaller buffer fills and evicts) [1048576] |
 

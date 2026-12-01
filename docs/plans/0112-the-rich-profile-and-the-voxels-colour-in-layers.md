@@ -323,7 +323,7 @@ after it read them.
 | 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
 | 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix 2044283f |
 | 5: the owner's window | human | done 2026-12-01 (`live/session5.log`); the picks in the 2026-12-01 amendment | d303e125 |
-| 6: the picks as tests | dev | Step 1 done (the picks as defaults, the drift's amount and octave live); readings in [`logs/0112.md`](logs/0112.md); Step 1b (the owner's look) and Step 2 owed | committed with this row |
+| 6: the picks as tests | dev | done: Step 1 (the picks as defaults) 7d034a84; Step 1b (the owner's look) 7b13f212; Step 2 (the grain off at Rich, the goldens, the cost table); readings in [`logs/0112.md`](logs/0112.md); Phase 1's quiet re-read and the quiet timing owed (Notes) | 7d034a84; committed with this row |
 
 ### Notes
 
@@ -442,6 +442,15 @@ after it read them.
   `crates/svet-render/src/frame/{compose,settings}.rs`, `crates/svet-render/src/settings/
   tests.rs` and `crates/svet-render/src/shaders/colour.wgsl` (the octave, the one-sided hue
   turn, the ramp in `PROFILE_PICKS`).
+- Phase 6 Step 2: the grain leaves `PROFILE_PICKS` too; `the_profile_cycle_applies_the_grain`
+  is now `..._the_colour_layers`. Files outside the list: `crates/svet-render/src/{colour.rs,
+  settings/tests.rs}`, `apps/flythrough/src/{cli/colour.rs,cli/mod.rs,run/profile.rs,
+  run/hud_live_tests.rs}`, `apps/flythrough/tests/{toggles.rs,gpu_golden.rs,support/mod.rs}`
+  and new `tests/support/showcase.rs` (the hall's render moved out of `gpu_golden.rs` with a
+  colour rows argument). `colour_floor_hall_golden` also asserts a difference from no colour.
+- Phase 6: Portable's `composite` delta on the RENOIR reads +0.075 to +0.195 ms against the
+  Budgets guess of under 0.05 (Portable draws the speckle and the drift). Phase 1's quiet
+  re-read and the zero-row test's quiet timing are owed: the box never went quiet.
 
 ### Close triggers
 

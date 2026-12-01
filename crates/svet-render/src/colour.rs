@@ -7,8 +7,8 @@
 //! (with [`ColourLayers::drift_octave`] a second noise at [`DRIFT_OCTAVE_CELL_M`] and half the
 //! weight added), and turns the hue of its brighter half one way by the same noise; its arm, the AO ramp, replaces the albedo by a colour along the row's
 //! dark, mid and bright ones, picked by the openness of the face's corners (the face's 8
-//! neighbours one voxel out, read from the mirror at the hit). Layer 3, the grain, the rich
-//! form, multiplies by `1 + g * w * n`: `n` a value noise in the face's plane at
+//! neighbours one voxel out, read from the mirror at the hit). Layer 3, the grain (off in
+//! every profile), multiplies by `1 + g * w * n`: `n` a value noise in the face's plane at
 //! [`ColourLayers::grain_cells`] cells a voxel, in [-1, 1), `g` the row's grain amplitude and
 //! `w` a smoothstep over the voxel's size on screen in output pixels across
 //! [`ColourLayers::grain_band`], 0 below it, so a grain cell is drawn over 2 output pixels or
@@ -49,7 +49,7 @@ pub struct MaterialColour {
     /// bright by `smoothstep(t_high, 1, t)`; `0 < t_mid` and `t_high < 1`. A `t_high` of 0 is
     /// no ramp.
     pub ramp_t: [f32; 2],
-    /// Layer 3, the grain's amplitude `g`, the rich form: the albedo times `1 + g * w * n`,
+    /// Layer 3, the grain's amplitude `g`: the albedo times `1 + g * w * n`,
     /// `n` in [-1, 1) and `w` the fade by the voxel's size on screen.
     pub grain: f32,
 }
@@ -72,7 +72,7 @@ pub struct ColourLayers {
     /// Layer 2's arm: the AO ramp, the albedo picked along the row's three colours by the
     /// openness of the hit's face corners.
     pub ao_ramp: bool,
-    /// Layer 3, the grain, the rich form: a value noise in the face's plane, faded by the
+    /// Layer 3, the grain, off in every profile: a value noise in the face's plane, faded by the
     /// voxel's size on screen.
     pub grain: bool,
     /// The grain's fade band in output pixels a voxel: none of it at or below the low end,

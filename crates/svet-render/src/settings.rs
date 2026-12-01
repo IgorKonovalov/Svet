@@ -313,7 +313,6 @@ impl RenderSettings {
     /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
     /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
     /// | `colour.ao_ramp` | off | off | off | off | on |
-    /// | `colour.grain` | off | off | off | off | on |
     ///
     /// Every profile draws the colour's floor form, the speckle and the drift over cells of
     /// [`crate::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
@@ -400,7 +399,6 @@ impl RenderSettings {
             Profile::Rich => {
                 let mut s = floor;
                 s.colour.ao_ramp = true;
-                s.colour.grain = true;
                 s
             }
         }
@@ -489,13 +487,12 @@ impl RenderSettings {
             "colour.ao_ramp",
             ["false", "false", "false", "false", "true"],
         ),
-        ("colour.grain", ["false", "false", "false", "false", "true"]),
     ];
 
     /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
     /// [`RenderSettings::PROFILE_PICKS`] whose fifth column differs from its first (ADR-0090,
     /// the rich forms). Every other field is the floor's.
-    pub const RICH_FIELDS: &'static [&'static str] = &["colour.ao_ramp", "colour.grain"];
+    pub const RICH_FIELDS: &'static [&'static str] = &["colour.ao_ramp"];
 
     /// Each setting's name, a leaf of the struct (an enum, an `Option` or an array counts as
     /// one), and its apply class.

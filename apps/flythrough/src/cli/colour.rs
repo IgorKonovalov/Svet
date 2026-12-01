@@ -147,9 +147,9 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--colour-grain"],
             "on|off",
-            "the voxels' colour, layer 3, the rich form: a value noise in each face's plane at \
+            "the voxels' colour, layer 3: a value noise in each face's plane at \
              --colour-grain-cells cells a voxel on the preset rows, faded in over \
-             --colour-grain-px output pixels a voxel; the menu's `voxel grain` row turns it [the profile's: on at rich, else off]",
+             --colour-grain-px output pixels a voxel; the menu's `voxel grain` row turns it [off]",
             |p: &mut Parsing, v| {
                 p.args.look.colour_grain = v.on_off()?;
                 Ok(())

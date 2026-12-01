@@ -70,6 +70,18 @@ profile table):
 | Rich forms | 6.0 ms |
 | Headroom (entities, game work) | 2.6 ms |
 
+The Rich lines' first readings (Plan 0112, RTX 3080 Laptop, 1920 x 1080, AC power on every
+run, every 1-minute load over 2: loaded, indicative; the rows in
+[`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md), "The voxels' colour per profile"):
+with no rich form yet (Phase 1, 600 frames, `march GPU` p50) the Rich frame read 10.371 to
+11.070 ms on the hills, 9.538 to 10.476 in the forest and 5.441 to 6.932 at the castle,
+against Floor's 10.896 to 12.438, 9.978 to 10.422 and 4.637 to 6.612; the hills and the forest
+are over the 8.0 ms Floor-work line on this card as read. The rich forms' line holds the
+voxels' colour's AO ramp alone (Phase 6): +0.236 to +0.388 ms of `composite` over Floor's
+colour on the hills and in the showcase hall, the Rich GPU frame 4.758 to 10.406 ms. The grain
+(Phase 4, +0.017 to +0.028 ms of `composite` at Rich on the hills and in the hall) is off in
+every profile. The lines stay proposals until the look plans read theirs.
+
 The profiles at Plan 0069's tip (9390b033's code, loaded, indicative; the full rows are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md), "The render profiles"): the RTX 3080
 Laptop's frame GPU reads 2.9 to 4.3 ms at Floor in the vein, the hall and the castle, inside

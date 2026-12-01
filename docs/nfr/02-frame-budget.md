@@ -1360,3 +1360,34 @@ p99 36.4 against 31.6, `march GPU` p50 15.1 against 10.1 with frame CPU p50 equa
 arm, not attributed and not re-read. Against the plan's bar (a 20 % cut of the sync's p99 on
 both RTX scenes) the gain is short, so the default stays `inline`; section 2's lines for
 `alloc` and `update + poll + sync` carry both arms' figures.
+
+**The voxels' colour per profile (Plan 0112 Phase 6, ADR-0090; 2026-12-01, release
+`flythrough` built from Phase 6 Step 2's tree on 7b13f212, headless, `--hud --frames 300`, each
+profile's defaults against the same profile with `--colour-speckle off --colour-drift off
+--colour-ramp off --colour-grain off`; hills `--source outdoor --time 12:00`, the showcase hall
+`--source showcase --shot hall`; two rounds; one exclusive perf lock per run, AC power on all 24;
+the 1-minute load at the lock 1.83 to 28.83, so every figure is loaded (indicative)).** The
+`composite` pass and the GPU frame, median of 30 timed frames, in ms, round 1 / round 2. RTX
+3080 Laptop (`--adapter NVIDIA`, driver 615.78.08) at 1920 x 1080; RADV RENOIR (`--adapter
+Radeon`, "AMD Radeon Graphics (RADV RENOIR)", Mesa 26.2.5) at 1280 x 720. The forms: layer 1
+(the speckle) and layer 2 (the drift over 48 m cells) are the floor form, drawn in every
+profile; layer 2's arm, the AO ramp, is the rich form, drawn at Rich only; layer 3 (the grain)
+is off in every profile (the owner, Step 1b). The colour draws only on materials given a row:
+here the fly-through's presets.
+
+| profile, adapter, scene | forms drawn | composite off | composite on | GPU frame off | GPU frame on |
+|---|---|---|---|---|---|
+| Portable, RENOIR, hills | speckle, drift | 0.717 / 0.800 | 0.814 / 0.875 | 21.202 / 22.192 | 21.382 / 21.947 |
+| Portable, RENOIR, hall | speckle, drift | 0.735 / 0.742 | 0.930 / 0.908 | 16.807 / 16.910 | 17.207 / 17.081 |
+| Floor, RTX, hills | speckle, drift | 0.249 / 0.204 | 0.250 / 0.251 | 10.234 / 8.387 | 8.485 / 8.474 |
+| Floor, RTX, hall | speckle, drift | 0.183 / 0.196 | 0.271 / 0.229 | 4.313 / 4.708 | 5.088 / 4.336 |
+| Rich, RTX, hills | speckle, drift, AO ramp | 0.220 / 0.240 | 0.486 / 0.604 | 9.185 / 9.958 | 8.554 / 10.406 |
+| Rich, RTX, hall | speckle, drift, AO ramp | 0.192 / 0.195 | 0.567 / 0.617 | 4.615 / 4.674 | 4.758 / 5.135 |
+
+The composite's delta, on against off: Portable on the RENOIR +0.075 to +0.195 ms (the plan's
+guess for layer 1 alone: under 0.05); Floor on the RTX +0.001 to +0.088 (the guess: 0.05 to 0.3);
+Rich on the RTX +0.266 to +0.422, of which the ramp over Floor's on figures is +0.236 to +0.353
+on the hills and +0.296 to +0.388 in the hall (the guess for the grain it replaced: 0.1 to 0.4).
+The GPU frames swing with the load by more than these deltas. Plan 0112's earlier per-layer
+readings (Phases 2 to 4, both adapters, loaded) and the rows are in
+[the plan's readings log](../plans/logs/0112.md), Phase 6.
