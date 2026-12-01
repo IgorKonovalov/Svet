@@ -111,7 +111,7 @@ edge. That is the "tall growth as voxels" arm above, and the new plan should rea
 
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
-From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading.
+From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading. **The placements half is answered (2026-12-01):** [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) Phase 5 gives every planted item far prefabs from its own mips or supplied by the consumer (ADR-0091 rejects the density field as Alternative C); the decoration half stays with 0113.
 
 ### Trees by space colonisation, leaf masses at the tips (2026-11-28)
 
