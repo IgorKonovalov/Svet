@@ -71,7 +71,7 @@
 > [ADR-0041](../../adrs/0041-the-surface-is-the-trilinear-zero-set-of-the-27-count-field.md) (honest
 > cubes the default, the attribute gone). No ADR at draft: see Decision.
 > **Source:** the architect's assessment of 2026-10-29, after Plan 0049's live session 2
-> ([`LIGHT-FEEDBACK.md`](../../../LIGHT-FEEDBACK.md); the Phase 1 readings in
+> ([`LIGHT-FEEDBACK.md`](../../references/LIGHT-FEEDBACK.md); the Phase 1 readings in
 > [Plan 0049](0049-light-settles-fast-and-young-pixels-hold-no-dots.md)'s Implementation
 > log). The owner: "clearly something is wrong and we need to understand why", and, agreeing with
 > the assessment "mostly", a lean toward "simplification of lights, but steadiness".

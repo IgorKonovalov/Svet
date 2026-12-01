@@ -764,7 +764,7 @@ a cheap query.
   positional voice as an audio source through M4's occlusion.
 - **ADRs expected:** transport; voice codec.
 
-### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0)
+### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0)
 
 The open-sky half of the "Floor, profiles and scene scale" decision, as general engine
 mechanisms: the first consumer is underground, so nothing here is on its P0 list, and terrain
@@ -944,7 +944,8 @@ against the baked store: no probe or store term takes sun or sky light.
   closed 2026-11-27, v0.83.0; ADR-0056's Outcome added to): the stream workers' hook makes
   each full chunk's slot words, sizes and emitter lists, and the mirror copies them for a new
   full record of a never-edited chunk; the mirror's bytes are equal whichever thread packed,
-  by test. **It stays a setting, off** (`--mirror-pack workers`, `U`): it cuts the sync's p99
+  by test. **It stayed a setting, off** at this close (`--mirror-pack workers`, `U`; since
+  Plan 0111, 2026-11-28, `workers` is the default, ADR-0089): it cut the sync's p99
   by 10 to 15 % on the RTX host against the plan's 20 % bar, because a quarter to a half of
   the tail's packed bricks belong to records an image can stand for, and `alloc` still leads
   the tail (7.0 to 7.7 ms p99 against the 3.0 ms line, both arms). The thread counts come

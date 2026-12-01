@@ -331,15 +331,14 @@ pub struct MirrorConfig {
     pub light_radius: i32,
     /// Light samples one sync writes before carrying the rest over (at least one chunk).
     pub light_sync_samples: u32,
-    /// Where a new full record's slot words are packed ([`GpuWorld::take_images`]).
-    pub packing: Packing,
 }
 
 impl MirrorConfig {
     /// A window with no sync budget, no shard cap, the default budget,
-    /// [`DEFAULT_BUDGET_BYTES`], clamped to what the device can bind, and the workers' slot
-    /// images used where a hook makes them ([`Packing::Workers`]; with no hook every record is
-    /// packed inline). The time budget is the caller's share of its frame, so none here.
+    /// [`DEFAULT_BUDGET_BYTES`], clamped to what the device can bind. The workers' slot images
+    /// are used wherever the stream's [`crate::ChunkWork`] makes them (its hook's
+    /// [`Packing`]); with none, every record is packed inline. The time budget is the caller's
+    /// share of its frame, so none here.
     pub fn new(window: Window) -> Self {
         Self {
             window,
@@ -352,7 +351,6 @@ impl MirrorConfig {
             light_chunk_cap: DEFAULT_LIGHT_CHUNK_CAP,
             light_radius: DEFAULT_LIGHT_RADIUS,
             light_sync_samples: DEFAULT_LIGHT_SYNC_SAMPLES,
-            packing: Packing::Workers,
         }
     }
 }

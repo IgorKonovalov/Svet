@@ -227,7 +227,7 @@ From [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-th
 - **Two GPU tests stand at the 10 s line.** `gpu_loading::a_pre_roll_boxed_at_zero_ends_at_the_near_chunks` read 8.2 to 8.5 s at its phase, 12.3 s in the stack's loaded gate run and 10.6 s by name at the close (load1 7.4); `gpu_frame::the_passes_built_on_four_threads_are_the_passes_built_on_one` 6.6 to 8.1 s, 13.4 s and 10.0 s. The plan's Ruling 1 (its sixth point) already says what follows a reading over the line: the first takes `#[ignore = "soak"]`, its claim held in the gate by the CPU twin `a_zero_box_ends_the_pre_roll_the_step_after_the_near_moment`; the second has no twin and stays. A `dev` chore of one line, with the quiet reading the entry "The gate tier's tests over the 10 s line, and its wall time" owes.
 - **No gate test starts the fly-through itself under `near`.** A window's default over a streamed source is `near`, and every headless run and golden starts on `full`. What is tested: the engine's pre-roll at a 0 ms box (lavapipe and CPU), and the CLI's defaults, limits and rows. What is not: the loading stage's own wiring (`run/loading/pre_roll.rs`: the empty near list under `off`, the `ended by its 0 s box` line, the bar's fill). A headless `--pre-roll near` start ran clean by hand at the close (RTX, debug). A `dev` chore: one headless start with `--pre-roll near` beside the existing loading children (flythrough's `gpu_loading`), asserting the queue row's `pre-roll near` and the box text; on a bounded level if a streamed one is over the line on lavapipe.
 - **The window's `full` start comes 2.5 s after the headless one, not attributed.** 8980 and 9018 ms in the owner's window against 6430 ms headless with the same pre-roll (384 steps and 6287 ms of steps in the window, so about 2.7 s is outside the steps against 0.7 s headless). Under `near` the gap is 0.4 s (1882 against 1445). A reading: the `loading:` stage lines of one windowed `full` start beside a headless one. It belongs with a start-up plan.
-- **`--pipeline-threads`' default reads the logical CPU count** (4 from 16, else 2). The plan says it reads Plan 0107's thread plan once that exists: `svet_render::ThreadPlan` exists since v0.83.0 and does not count the build threads; a start-up plan takes it.
+- **`--pipeline-threads`' default reads the logical CPU count.** Done by the chore of [the review of 2026-12-01](reviews/2026-12-01-the-streamed-pipeline-and-its-test-net.md): the default is `ThreadPlan::pipelines`.
 - **The in-view wait after the first frame was read once an arm**, loaded, and the RENOIR's cave did not land in its run. `near` moves the wait from behind the bar to the first frames: 6.6 s against 4.9 on the RTX forest, 10.1 against 6.7 on the RENOIR. Three starts an arm at a quiet hour are owed before those figures are compared with anything.
 - **The tester's runs start on `near` over its streamed scenes** (the owner's answer 2 of 2026-11-26), so the first seconds of a tester run's path now hold the coarse pass's work that used to sit behind the bar. A run's frame figures from an archive before v0.82.0 are not comparable with one after over those seconds.
 - **The exposure, sky, FSR 2 and bake pipelines are not split** over the build threads (Phase 3's note); on the RTX the two `light` pipelines are 37 s of the 49 s cold at one thread and bound the span at any count.
@@ -597,7 +597,7 @@ From [the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md
 - **The tick, the logic and the movers on a tick thread, the frame blending poses** (its 3.4). Movers cost +0.40 ms (64 walkers) to +3.07 ms (64 spiders) of frame CPU (Plan 0079). They cannot leave alone: `svet-sim` is deterministic only if its queries see the world between ops, so the tick, the logic and the movers move together, and that loop is the consumer's. **Pick up when** the first consumer runs creatures on its server tick; the spider's profile ("The spider's mover tick costs twice the guess") comes first.
 - **A shared worker pattern lifted from the bake thread** (its section 4): premature with one user. A second user needs a coalescing typed message, a bounded result queue that makes the worker wait, the panic's text, and a lockstep mode. No job system and no `rayon` until three pools compete on a reading. **Pick up when** a second dedicated thread is planned.
 - **Two rules for the architect's best practices** (owner question 3 of the review): every thread has a lockstep mode and tests run in it; results cross as ordered data applied by the render thread at one fixed point. **Written 2026-11-26** (the owner's answer 3) into the architect's best practices, Threading, with a third: no job system or thread pool dependency without an ADR. Nothing left here.
-- **The thread count's sum lives in two crates.** `default_workers` (the fly-through: half the logical CPUs) and `lister_threads` (`svet-render`: the rest less two) fill the floor's 8 logical CPUs exactly (4 + 2 + render + bake) and agree by comment only; a consumer who picks another worker count breaks the sum silently. What it takes: one place that hands both counts out, or the lister's count taken from the workers' at start. **Taken 2026-11-26 by [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), Phase 7** (one function hands out both counts and the sum; the start-up prints it). **Done 2026-11-27, v0.83.0:** `svet_render::ThreadPlan`, `Frame::set_bake_listers`, the fly-through's `threads:` line.
+- **The thread count's sum lives in two crates.** Taken by [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md) Phase 7 (`svet_render::ThreadPlan`, v0.83.0); the library's listers follow the consumer's plan since the chore of [the review of 2026-12-01](reviews/2026-12-01-the-streamed-pipeline-and-its-test-net.md) (`Frame::with_threads`).
 - **`poll` applies every finished chunk in one frame, no cap**, under the store's write lock, which now also waits for the bake thread's and the listers' readers. Timed (`stages_ms`, `SyncStats::lock_us`), no pinned figure with the thread on. **Read by [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md), Phase 1** (`poll` and `lock` p99; either one larger than the packing stops that plan for an amendment). A cap is not in that plan. **Read 2026-11-27 (RTX host, quiet, the bake thread on):** `poll` p99 3.6 to 3.7 ms on the cave bench and 0.95 to 1.0 in the forest, `lock` p99 at most 0.05 ms; neither stopped the plan. Under `--mirror-pack workers` `poll` is larger than what is left of `size` and `note` together; still no cap, and Plan 0111's tables say whether a slow frame goes to it.
 - **A scene switch joins the world's build on the render thread** after one loading frame (`apps/flythrough/src/run/switch.rs`): the window does not answer meanwhile. Unread. The start-up build's thread and loading frames already exist. **Pick up with** a start-up plan.
 - **The fly-through ticks the server once a rendered frame**, not on a fixed step; a consumer who copies the loop gets a tick rate that follows the frame rate. A sentence for the consumer's guide, or a fixed-step accumulator in the testbed. **Pick up with** the next plan that touches the guide or the tick.
@@ -636,7 +636,7 @@ Plan 0093's Phase 4 rendered a hero candidate from 20 m above the forest floor a
 
 ### A soak dig test red since Plan 0098's defaults (2026-11-26)
 
-`gpu_outdoor`'s soak test `flicker::a_dig_changes_nothing_outside_its_reach` fails at `assert_eq!(n.history, 0b11)`: the word reads `0b10100010` at the dig's frame and at every still frame before it (Plan 0105 Phase 7a's log, lavapipe; its picture bars pass: outside the reach 0.574 % against a line of 0.852 %, no ray cast outside, no restart). Read from `frame/encode.rs` by Plan 0105's architect: bit 1 is the upscaler's history, bits 5 and 7 are `hold_digs` under `DigHold::On`, and bit 0 (the light history) is clear by default since ADR-0082. So the assertion is stale against the defaults Plan 0098 shipped (2026-11-23/24), not an engine fault; not bisected, and not run on the RTX. Nobody owned it: the soak tier is in no gate and Plan 0098's close ran none. The weekly soak fails on it. Its neighbour `gpu_sun` `a_reset_pixel_starts_from_its_record` broke the same way and is fixed (Plan 0106 Phase 9, `2c9389b7`). **What it takes:** a small `dev` chore, no plan: the clause restated to its claim, "the dig's frame changes no frame-wide history flag": the word at N equals the word at N - 1, bit 1 set, and bit 0 set where the rig's lighting keeps the light history; the test's other assertions as they are; one run by name on lavapipe (about 7.5 minutes).
+Done 2026-11-30 by the soak chore (`chore-soak`, `afeaf633`): `flicker::a_dig_changes_nothing_outside_its_reach` reads the history bits of the calm defaults.
 
 ### The RENOIR's line slice is mostly a dispatch's fixed cost (2026-11-25)
 
@@ -684,27 +684,7 @@ Found at the close ([Plan 0098](plans/done/0098-a-calm-light-by-default-no-scree
 
 ### The weekly soak's underground eye: the surface reference reads 157.49 (2026-11-24, done 2026-11-25)
 
-Read by the gate-time chore from the red weekly soak of 2026-11-23 (run 45165663078, main
-`123964e7`) and again on `909a2552` on the dev reference's lavapipe:
-`gpu_outdoor::the_underground_eye_reads_no_sky` fails at its surface reference, `surface stored
-157.49023807374985` against the bar's 149.7 within 5 % (+5.2 %; the reference was read at
-`2fe4598c`, Plan 0086), the same value on CI's and this box's lavapipe, so deterministic. The
-near-eye visibility bar passes; the underground parts after the reference are not reached. A
-real engine change, not a tier fault. **Done 2026-11-25 (chore-underground-eye, readings in
-`docs/plans/logs/chore-underground-eye.md`):** Plan 0086 Phase 17 (`ceb9dd0e`) moved it, on
-purpose: the smoothed sky normal as the default (`SkyNormal::Smoothed`, `sky_baked_term` in
-`temporal.wgsl`) reads 157.49 there and on main, the face normal 149.68 on both; Phase 17
-re-blessed the goldens but did not re-read this soak reference. The underground parts pass on
-main (all 0.0000). The stored reference moved to 157.49 by lane rule 2a, the bar and claim as
-written. Left open: the surface's direct part reads 1396.5 on main against the reference's
-1345 (+3.8 %, inside the 5 %), moved by a commit after Plan 0086 not looked for. Read with it: of the run's other four failures, the wobble table is
-a reading since Plan 0098 (`c46fb41a`), and the two still-camera upscaler bars and the shutdown
-bound pass here (since Plan 0102, 2026-11-25, neither bar exists: `gpu_upscale`'s test went with
-the engine's own upscaler, and `gpu_fsr2`'s asserted that upscaler alone and is the hand-run
-reading `reading::fsr2_from_the_linear_supersampled_render_on_a_still_camera`, so the next weekly
-run cannot trip on them) (`docs/nfr/07-startup-and-build.md`); the next weekly run shows whether CI's
-older LLVM 21 lavapipe or its parallel GPU tests still trip them. The weekly soak is the only
-CI net for soak and sole marks, so a red run is owed a reading each week.
+Done 2026-11-25 (chore-underground-eye, readings in `docs/plans/logs/chore-underground-eye.md`): the stored reference moved to 157.49 by lane rule 2a, after Plan 0086 Phase 17's smoothed sky normal. **Left open:** the surface's direct part reads 1396.5 on main against the reference's 1345 (+3.8 %, inside the 5 %), moved by a commit after Plan 0086 not looked for.
 
 ### Plan 0096's leftovers (close review's rulings and the close, 2026-11-23)
 
@@ -758,21 +738,11 @@ Drafted 2026-11-24 as [Plan 0103](plans/0103-a-pipeline-cache-for-the-renderer-b
 
 ### The cold first start: 36 s of pipeline creation on the RTX, 12 s on the Radeon (2026-11-24)
 
-From the reading for Plan 0103 ([logs/0103.md](plans/logs/0103.md); loaded, indicative). A first-ever start (a tester's first run, a driver update, a cache over its limit) builds every pipeline cold: the pipeline span reads 35.5 to 36.7 s on the RTX 3080 Laptop and 11.7 to 12.4 s on the Radeon at Portable, and the first world frame about 46 s and 20 s. No cache helps a first start.
-
-- **What it would take:** a census of which pipelines the default start needs before its first world frame; the rest built after it or while the loading screen shows; a look at why the RTX takes three times the Radeon (the NVIDIA compiler's cost per shader, or pipelines the Radeon's profile does not build). The pre-roll also runs about 2.5 s longer cold than warm on the RTX (one step 1253 ms against 50), so some shader work lands there.
-- **Pick up:** before the next tester archive, or when the owner asks for a faster first start. Not drafted.
-- **Added 2026-11-26** ([the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md), its 3.2, rank 3): the start-up build is one thread creating pipelines in turn, and a light arm picked live compiles on the render thread at its first use. The first reading: one cold start with the non-lazy passes split over four threads against the serial 36 s (whether the drivers then compile in parallel is unread; the gain is a guess). The same split builds the default-off arms behind the first world frame, the old pipeline drawing until the new one is ready, its state shown on screen.
-- **Read 2026-11-27 by [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) Phase 3** (closed, v0.82.0): both drivers compile in parallel. At 4 threads the cold pipeline span falls 43 % on the RTX and 38 % on the RENOIR, the first frame to 37.3 s from 58.8 and to 12.4 s from 16.9; `--pipeline-threads` defaults to 4 on 16 or more logical CPUs, else 2. On the RTX the two `light` pipelines are 37 s of the 49 s and are the span at any count. **Still here for a start-up plan:** the census acted on (which pipelines a default start needs before its first frame), the default-off arms built behind the first frame (`absorb`'s arms stage read 42 s at 1 thread, 25 s at 4), and why `light` costs the NVIDIA compiler 19 s.
+Taken by [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) Phase 3 (closed 2026-11-27, v0.82.0: the start-up pipelines on 4 threads from 16 logical CPUs, else 2). **Still here for a start-up plan:** which pipelines a default start needs before its first frame, the default-off arms built behind the first frame, and why `light` costs the NVIDIA compiler 19 s ([logs/0103.md](plans/logs/0103.md), [logs/0108.md](plans/logs/0108.md)).
 
 ### The light pre-roll holds the first frame 6 to 7 s on every start (2026-11-24)
 
-From the same reading: once the pipelines are warm, the first world frame comes at 6.5 to 9.5 s on the RTX and 6.8 to 7.1 s on the Radeon, of which 5.7 to 7 s is the two light pre-roll stages. `docs/nfr.md` section 7 proposes 3 s to the first frame.
-
-- **What it would take:** read what the pre-roll buys the first frame under the calm defaults (the coarse tier first, the rest after the frame shows), against the owner's rule of no waiting for light and no unlit first picture. Plan 0099 (the bake step off the main thread) changes what a pre-roll costs; read after it.
-- **Pick up:** after Plan 0099 closes. Not drafted.
-- **Due since Plan 0099's close (2026-11-26)** ([the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md), its 3.2, rank 2): with the bake thread on every in-view chunk of the forest has some light about 8 s after the first frame, at an 8.3 ms frame. The reading: two starts (forest, hall) with the pre-roll cut to its coarse tier and the thread on, the time to the first world frame and the owner's look at the 10 s after it. No flag shortens the pre-roll today, so the chore adds one setting. The gain (3 to 5 s) is a guess; a dark or popping first picture ends it.
-- **Taken 2026-11-27 by [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md)** (closed, v0.82.0): `--pre-roll full|near|off`; the owner picked `near` in a window where the world is streamed and `full` in a bounded scene; headless keeps `full`. The forest's first frame comes at 1.2 to 1.9 s. **Still over the 3 s proposal:** the cave under `near` (4.5 s, its near stage 3.9 to 4.0 s of steps), the tunnel (3.9 s in the window), the hall on the RENOIR (3.5 s). What the close left is "Plan 0108's leftovers".
+Taken by [Plan 0108](plans/done/0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md) (closed 2026-11-27, v0.82.0: `--pre-roll full|near|off`, `near` the window's default over a streamed world). **Still over the 3 s proposal:** the cave under `near` (4.5 s), the tunnel (3.9 s in the window), the hall on the RENOIR (3.5 s); what the close left is "Plan 0108's leftovers".
 
 ### Remove `own`, the engine's own upscaler
 
@@ -974,22 +944,7 @@ Parked 2026-11-15 from Plan 0058's re-window (step 1b, the plan-0058 worktree's 
 
 ### Per-voxel albedo variation by a seeded hash, an amplitude per material
 
-**Taken 2026-11-28 by Plan 0112 (draft) as its layer 1; the body stays until its go.**
-
-Parked 2026-11-20 from the review
-[`reviews/2026-11-20-crystal-islands-look.md`](reviews/2026-11-20-crystal-islands-look.md)
-(trait 4), the first of its engine levers. John Lin's Crystal Islands frames put a fixed
-per-voxel speckle of two to four shades on nearly every material (foliage crowns, crystal
-faces, rock), and it is most of what reads as texture there. We have one `albedo` per row and
-nothing varies it (`composite.wgsl` reads `materials[rec.material * 4u].xyz`); the procedural
-sources put one row on everything. **The mechanism:** at the composite, scale (or hue-shift)
-the albedo by a hash of the hit voxel's integer position (ADR-0043's key `floor(p - 0.5 n)`)
-times a per-material amplitude; optionally the emission too (the frames' crystal bodies are
-darker than their tips). Stateless, no history, no random stream: a static pattern under FSR 2
-and invisible to Plan 0090's pop counter. Cost a guess: one hash and one multiply a pixel.
-**Owner, 2026-11-20:** the amplitude lives in the render settings (ADR-0063's render-side
-per-material style word), not on the material row. Size S; a look spike with an owner window, the content pass it
-waited for is done (2026-11-20, the showcase's palette).
+Taken 2026-11-28 by [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md) as its layer 1 (approved 2026-12-01).
 
 ### FSR 2's accumulation past AMD's cap for still pixels
 
@@ -1003,18 +958,7 @@ counter's scenes (Plan 0090) and 3c's rig in `mod reading` of `apps/flythrough/t
 
 ### Surface colour as the voxels' texture, in three layers, before any image texture
 
-**Taken 2026-11-28 by Plan 0112 (draft) (layers 1 and 2 the floor form, layer 3 the rich form); the body stays until its go.**
-
-Parked 2026-11-27 (owner: "later", on the question of textures on the blocks). No image
-textures on faces: a tiled picture per face outlines every cube (the Lego look the owner
-refuses), goes sub-pixel past a few metres at 10 cm and sparkles under FSR 2, and needs an
-atlas, mips and per-face UVs. Instead, three stateless layers, cheapest first, each judged in
-an owner window before the next: (1) the per-voxel hash speckle above; (2) low-frequency
-world-space hue and brightness drift per material over tens of metres, with the AO-driven
-colour ramp below for crevices (the cave); (3) a sub-voxel procedural grain per material,
-faded by projected size with Plan 0081's fade-band rule so it never reaches sparkle sizes.
-Layers 1 and 2 only recolour and sit under 0081's geometric detail. Size: layer 1 is S (one
-look spike and one window); layer 3 waits until layers 1 and 2 have been looked at.
+Taken 2026-11-28 by [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md): layers 1 and 2 the floor form, layer 3 the rich form (approved 2026-12-01).
 
 ### The target look: overgrown ruins in canyons, from wbk's Vulkan voxel renderer
 
@@ -1026,19 +970,7 @@ Taken 2026-11-28: taller blades by Plan 0081 (its amendment before brief 4a), vi
 
 ### Ambient occlusion driving a per-material colour ramp
 
-**Taken 2026-11-28 by Plan 0112 (draft) as an arm of its layer 2; the body stays until its go.**
-
-Parked 2026-11-12 (owner, from the video "the voxel rendering tech nobody talks about", youtube.com/watch?v=1gxcNUUc37Y). Instead of darkening albedo by AO, AO picks a colour along a per-material ramp: snow white to cyan to deep blue in crevices, sand yellow to red, grass bright to deep green. The video's form: per material `light`/`mid`/`dark` colours plus `t_mid`/`t_high` thresholds, `mix(mix(dark, mid, smoothstep(0, t_mid, ao)), bright, smoothstep(t_high, 1, ao))`; AO is per-corner neighbour occupancy shaped by `pow(ao, 1.5)`; fixed face weights (up 1.0, down 0.1, x 0.5, z 0.9) and side faces capped at 0.7 of the ramp; each colour hue-rotated by low simplex noise over world xz for variety.
-- **Our gap:** `svet-render` has no AO term; ambient comes from the baked brick light (Plan 0059). `Material` carries one `albedo`.
-- **The cheap input:** at a ray hit the voxel and face are known, so the face's 8 neighbours give corner AO, interpolated at the hit point. Analytic, no noise, no history, so it keeps the image stable.
-- **Open look question:** drive the ramp by local corner AO, by the baked sky or ambient light, or both, so a cave reads tinted rather than only dark. Decide by eye in the window.
-- **What it takes:** a look spike (corner AO at the hit, an optional ramp beside `albedo`, the hue jitter) with an owner window; an ADR if the material row changes shape.
-
-Pick up after the current lighting plans close (0058 and those ahead of it). 2026-11-20: the
-hue jitter named here has its own entry now, "Per-voxel albedo variation by a seeded hash"
-(from the review [`reviews/2026-11-20-crystal-islands-look.md`](reviews/2026-11-20-crystal-islands-look.md)),
-whose frames show the jitter without any ramp; a spike on this entry shares its hash and its
-place in the composite.
+Taken 2026-11-28 by [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md) as an arm of its layer 2 (approved 2026-12-01).
 
 ### Darker scenes, and light intensity varied by seed
 
@@ -1325,35 +1257,7 @@ Sharpened 2026-11-19: Plan 0091's budget scopes (a scope that carries its `nfr.m
 
 ### Slot words packed on the workers
 
-The mirror packs and copies a chunk's bricks on the render thread; `docs/roadmap.md` names an
-"upload-copy ADR" that was never drafted. The workers already prepare face masks. Moving the
-packing there needs the mirror's slot format across a thread boundary, so it is an ADR and a
-plan. Read 2026-11-11 at Plan 0064's close: its time budget (`--sync-ms`, off by default) does
-leave residency short, p95 2.7 to 6.9 s at 2 to 8 ms against 0.30 s without one, at about
-0.3 ms of render-thread time a chunk (RTX, `docs/plans/logs/0064.md`, Phase 4b). A budget
-pays only once a chunk's upload is cheaper; this entry is that cheaper upload, and the
-budget's mechanism and flag are in the tree for it. Pick up after Plan 0067, with the
-upload-copy ADR.
-Drafted 2026-11-12 (the architecture review) as [Plan 0070](plans/done/0070-the-sync-off-the-frame-slot-words-packed-on-the-workers.md)
-and ADR-0056. Deferred 2026-11-13 by Plan 0070's Phase 1: the packing is about 1.5 ms of a cave
-sync p99 of 44 to 47 ms (RTX host). Read again at Plan 0070's Phase 5 (`ef0b55c`, the rescan set
-dense and the light walks on change, `hpet` clocksource): `pack + size` p99 is 2.8 to 3.1 ms of
-a cave sync p99 of 20.9 to 22.3 ms, 13.5 to 14.2 % on both adapters; the larger stages are
-`light_note` (8.2 to 8.4 ms, `note_lights` in `exposed_emitters`) and `alloc` (6.9 to 7.4 ms).
-Pick up when `pack + size` reads half or more of the sync p99 left after those two are cut;
-read again at Plan 0074's Phase 4 with `light_note` cut (`docs/plans/logs/0074.md`, lamp off):
-the tip cave's `size` p99 2.8 to 3.8 ms and `pack` 2 us, 17.1 to 17.9 % of the sync p99 on the
-RTX (16.5 to 21.1 ms) and 16.6 to 17.1 % on the Radeon (16.1 to 16.8), still under half;
-the lane's drafts (`live/p2_wire.py`, `live/p2-draft/`) stay untracked in the plan-0070
-worktree and leave with it. **Read 2026-11-22 at Plan 0096 Phase 7 (`8bb8857b`, RTX host, cave
-bench):** with `light_note` and the eviction scan cut, `alloc` p99 is 9.4 ms of a sync p99 of
-19.4 (48 %) and its profile is the per-brick packing path as a whole (about 9.5 µs a brick,
-13 383 bricks at the slowest sync; `pack + size` p99 3.0 ms beside it): the rule is met in
-substance, since `alloc` is the packing this entry moves. **Ripe since Plan 0096's close (2026-11-23), not drafted:** its
-own plan under ADR-0056 (the Outcome extended with this reading), the lines it chases Plan 0096's
-bar 3 (`alloc` p99 3.0 ms, `update + poll + sync` p99 16.6, the forest at leaf fill 128 sync p99
-6). Architect's routing, owner confirm owed. **Ranked first by [the review of 2026-11-26](reviews/2026-11-26-work-off-the-render-thread.md)** (its 3.1, owner question 1): the bake thread's idea with no new thread; its Phase 1 re-reads the sync's stages with `lock` and `poll` at v0.77.0 with the bake thread on (unread since the thread), and the lane starts after Plans 0101 and 0105 merge (`bake/faces.rs`). The same plan takes the glide's `light place` (the
-first of Plan 0096's leftovers) and closes "The sync's `alloc` stage". **Drafted 2026-11-26 as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)** (the owner's answer 1; awaits his go): Phase 1 the re-read with its stop line, then the image in steps, bytes identical by `gpu_mirror_image`. **Closed 2026-11-27, v0.83.0: built, and it stays a setting, off** (`--mirror-pack workers`; ADR-0056's Outcome of that date). It cut the sync's p99 by 10 to 15 % against a 20 % bar and left `alloc` where it was; what is left is "Plan 0107's leftovers" (Next up) and Plan 0111.
+Taken by [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md) and ADR-0056 (closed 2026-11-27, v0.83.0; the default since Plan 0111, ADR-0089). What is left is "Plan 0107's leftovers" (Next up).
 
 ### The slow adapter's walk-speed spike
 
