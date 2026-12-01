@@ -269,6 +269,7 @@ mod tests {
                     ],
                     gpu_ms: None,
                     bake_gpu_ms: None,
+                    allocs: None,
                 },
                 FrameRecord {
                     index: 1,
@@ -280,6 +281,7 @@ mod tests {
                     ],
                     gpu_ms: None,
                     bake_gpu_ms: None,
+                    allocs: None,
                 },
             ],
             threads: vec!["main".to_owned(), "worker".to_owned()],

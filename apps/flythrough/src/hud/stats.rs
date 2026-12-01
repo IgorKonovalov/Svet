@@ -2,6 +2,7 @@
 
 use std::fmt::{self, Write as _};
 
+use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
 use svet_render::HudColour;
 use svet_world::{BRICK_VOXELS, Chunk, MaterialId, WorldStats};
@@ -353,6 +354,9 @@ pub struct HudStats {
     pub cpu_ms: f32,
     /// The budget scopes' overruns over the last frames ([`OverRow`]); `None` hides the row.
     pub over: Option<OverRow>,
+    /// The last frame's allocations (`profiler::alloc`, feature `profiler`); `None` hides the
+    /// row.
+    pub allocs: Option<Allocs>,
     /// The window's pacing word (`svet_app::Pacing::word`); `None` hides the `pace` row.
     pub pace: Option<&'static str>,
     /// GPU time of the march and the HUD pass; `None` without `TIMESTAMP_QUERY`.
@@ -629,6 +633,7 @@ impl HudStats {
             },
             cpu_ms: 4.125,
             over: None,
+            allocs: None,
             pace: None,
             march_ms: Some(1.75),
             hud_ms: Some(0.0375),
@@ -714,6 +719,9 @@ impl HudStats {
                 HudColour::White
             };
             row(out, colour, format_args!("{o}"))?;
+        }
+        if let Some(a) = self.allocs {
+            row(out, HudColour::White, format_args!("{a}"))?;
         }
         if let Some(pace) = self.pace {
             // The frame window's median wall time beside this frame's CPU and GPU: with the

@@ -256,6 +256,7 @@ mod tests {
             scopes: Vec::new(),
             gpu_ms: None,
             bake_gpu_ms: None,
+            allocs: None,
         }
     }
 

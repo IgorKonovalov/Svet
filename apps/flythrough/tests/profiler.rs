@@ -2,14 +2,20 @@
 //! scopes shaped like the fly-through's frame (`frame`, with `encode` inside), collected by
 //! `flythrough::profiler::Collector`, written as `trace.json` and read back; and a frame set
 //! built by hand, written as `tree.txt` and `run.json`'s `scopes_top`; and the frame timer's
-//! sets handed over a frame late, read back as the `gpu` lane. CPU only.
+//! sets handed over a frame late, read back as the `gpu` lane; and the counting allocator's
+//! readings per frame, which this binary installs as the fly-through does. CPU only.
 
+use flythrough::profiler::alloc::{self, Allocs, Counting};
 use flythrough::profiler::report::scopes_top;
 use flythrough::profiler::tree::Aggregate;
 use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord, gpu};
 use flythrough::report::RunReport;
 use flythrough::report::json::{self, Value};
 use std::hint::black_box;
+
+/// The fly-through's allocator under the feature: every allocation in this process is counted.
+#[global_allocator]
+static ALLOC: Counting = Counting;
 
 /// The frames the loop runs.
 const FRAMES: usize = 24;
@@ -59,7 +65,7 @@ fn text<'a>(e: &'a Value, key: &str) -> &'a str {
 }
 
 /// Every event is a Chrome trace event (`M` names the thread; `X` carries `name`, `ts`, `dur`,
-/// `pid`, `tid`); the `frame` scopes number the frames run, one per dumped frame, and each
+/// `pid`, `tid`; `C` is a frame's `allocs` counter); the `frame` scopes number the frames run, one per dumped frame, and each
 /// `encode` lies inside a `frame` on its thread.
 #[test]
 fn the_trace_holds_one_frame_scope_per_frame_with_encode_inside() {
@@ -83,6 +89,7 @@ fn the_trace_holds_one_frame_scope_per_frame_with_encode_inside() {
     let pid = f64::from(std::process::id());
     let mut frames = Vec::new();
     let mut encodes = Vec::new();
+    let mut counters = 0;
     for e in events {
         match text(e, "ph") {
             "M" => {
@@ -108,9 +115,16 @@ fn the_trace_holds_one_frame_scope_per_frame_with_encode_inside() {
                     other => panic!("a scope the loop did not open: {other}"),
                 }
             }
+            // This binary counts allocations, so every frame carries its `allocs` counter.
+            "C" => {
+                assert_eq!(text(e, "name"), "allocs");
+                assert_eq!(num(e, "pid"), pid);
+                counters += 1;
+            }
             other => panic!("an event of phase {other}"),
         }
     }
+    assert_eq!(counters, dump.frames.len(), "allocs counters");
     assert_eq!(frames.len(), FRAMES, "frame scopes");
     assert_eq!(encodes.len(), FRAMES, "encode scopes");
     for (i, &(s, e)) in encodes.iter().enumerate() {
@@ -372,6 +386,7 @@ fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
                 scopes,
                 gpu_ms: None,
                 bake_gpu_ms: None,
+                allocs: None,
             }
         })
         .collect();
@@ -538,6 +553,7 @@ fn report() -> RunReport {
         over_100ms: 0,
         peak_rss_bytes: None,
         scopes_top: None,
+        allocs_per_frame: None,
         budget_overruns: Vec::new(),
         streaming: None,
         load_ms: None,
@@ -628,4 +644,157 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
         assert_eq!(args.get("ms").and_then(Value::as_f64), Some(1.5));
         assert_eq!(args.get("line_ms").and_then(Value::as_f64), Some(1.0));
     }
+}
+
+/// One HUD refresh the way the frame loop runs it on a shown stats page: the frame's
+/// allocation count closes, the frame stats record a constant delta, and the rows the frame
+/// changes are refreshed in place and written into the reused text and colours.
+fn refresh(
+    frames: &mut flythrough::hud::FrameStats,
+    s: &mut flythrough::hud::HudStats,
+    out: &mut String,
+    colours: &mut Vec<svet_render::HudColour>,
+) {
+    alloc::frame();
+    frames.record(1.0 / 60.0);
+    s.fps = frames.fps();
+    s.frame_ms = frames.frame_ms();
+    s.over = Some(flythrough::profiler::budget::window());
+    s.allocs = alloc::last();
+    s.write_rows(out, colours);
+}
+
+/// Plan 0016's allocation-free HUD refresh, read by the counting allocator: after two refreshes
+/// that grow the text and colours, 240 frames of `FrameStats::record` and the stats page's
+/// refresh with unchanged inputs allocate nothing, on any thread, and the row reads
+/// `allocs/frame 0 (0 B)`.
+#[test]
+fn the_hud_refresh_allocates_nothing_over_240_frames() {
+    let mut frames = flythrough::hud::FrameStats::new();
+    let mut s = flythrough::hud::HudStats::fixed();
+    let (mut out, mut colours) = (String::new(), Vec::new());
+    for _ in 0..2 {
+        refresh(&mut frames, &mut s, &mut out, &mut colours);
+    }
+    let before = alloc::totals();
+    for _ in 0..240 {
+        refresh(&mut frames, &mut s, &mut out, &mut colours);
+    }
+    let after = alloc::totals();
+    assert_eq!(after.since(before), Allocs::default());
+    assert_eq!(alloc::last(), Some(Allocs::default()));
+    assert!(out.contains("\nallocs/frame 0 (0 B)\n"), "{out}");
+}
+
+/// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes.
+#[test]
+fn a_vec_of_ten_reads_one_allocation() {
+    alloc::frame();
+    let v: Vec<u64> = black_box(vec![7; 10]);
+    alloc::frame();
+    drop(v);
+    assert_eq!(
+        alloc::last(),
+        Some(Allocs {
+            count: 1,
+            bytes: 80
+        })
+    );
+}
+
+/// With a collector, each closed frame carries the count the frame loop closed before it
+/// (`alloc::frame`, then `finish_frame!`), at least the frame's own `Vec` of ten; the trace
+/// holds one `allocs` counter event per frame at the frame's start with that count and its
+/// bytes, and `run.json` writes the frames' p50 and max.
+#[test]
+fn each_frame_carries_its_allocations_as_a_trace_counter() {
+    let _puffin = take_puffin();
+    let collector = Collector::start();
+    for _ in 0..FRAMES {
+        alloc::frame();
+        profiling::finish_frame!();
+        profiling::scope!("frame");
+        black_box(vec![0u64; 10]);
+    }
+    let dump = collector.dump();
+    drop(collector);
+    assert!(dump.frames.len() >= FRAMES - 1, "{}", dump.frames.len());
+    // The first frame closed opened before the loop; the rest each allocated their Vec.
+    for f in &dump.frames[1..] {
+        let a = f.allocs.expect("a counted frame");
+        assert!(a.count >= 1 && a.bytes >= 80, "frame {}: {a:?}", f.index);
+    }
+    let v = json::parse(&flythrough::profiler::chrome::trace(&dump, 1)).unwrap();
+    let origin = dump.frames.iter().map(|f| f.start_ns).min().unwrap();
+    let counters: Vec<&Value> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e.get("ph").and_then(Value::as_str) == Some("C"))
+        .collect();
+    assert_eq!(counters.len(), dump.frames.len());
+    for (c, f) in counters.iter().zip(&dump.frames) {
+        let a = f.allocs.unwrap();
+        assert_eq!(text(c, "name"), "allocs");
+        assert_eq!(num(c, "ts"), (f.start_ns - origin) as f64 / 1e3);
+        let args = c.get("args").unwrap();
+        assert_eq!(num(args, "allocs"), a.count as f64);
+        assert_eq!(num(args, "bytes"), a.bytes as f64);
+    }
+    let top = flythrough::profiler::report::allocs_top(&dump).unwrap();
+    let mut counts: Vec<u64> = dump
+        .frames
+        .iter()
+        .map(|f| f.allocs.unwrap().count)
+        .collect();
+    counts.sort_unstable();
+    assert_eq!(top.max, *counts.last().unwrap());
+    assert_eq!(top.p50, counts[counts.len().div_ceil(2) - 1]);
+    let r = RunReport {
+        allocs_per_frame: Some(top),
+        ..report()
+    };
+    let j = json::parse(&r.to_json()).unwrap();
+    assert_eq!(num(&j, "allocs_per_frame_p50"), top.p50 as f64);
+    assert_eq!(num(&j, "allocs_per_frame_max"), top.max as f64);
+}
+
+/// `allocs_top` over a hand-built set: counts 1..=9 and a frame without a count read p50 5 and
+/// max 9; a set without counts reads `None`.
+#[test]
+fn allocs_top_reads_the_counted_frames_by_nearest_rank() {
+    let frame = |i: u64, allocs| FrameRecord {
+        index: i,
+        start_ns: 0,
+        end_ns: 1,
+        scopes: Vec::new(),
+        gpu_ms: None,
+        bake_gpu_ms: None,
+        allocs,
+    };
+    let mut frames: Vec<FrameRecord> = (1..=9)
+        .rev()
+        .map(|n| {
+            frame(
+                n,
+                Some(Allocs {
+                    count: n,
+                    bytes: 8 * n,
+                }),
+            )
+        })
+        .collect();
+    frames.push(frame(10, None));
+    let dump = Dump {
+        frames,
+        ..Dump::default()
+    };
+    assert_eq!(
+        flythrough::profiler::report::allocs_top(&dump),
+        Some(flythrough::profiler::report::AllocsTop { p50: 5, max: 9 })
+    );
+    assert_eq!(
+        flythrough::profiler::report::allocs_top(&Dump::default()),
+        None
+    );
 }

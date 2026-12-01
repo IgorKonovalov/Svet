@@ -469,8 +469,8 @@ events for thread names, `i` instant events for overruns, `C` counter events for
 | 2: scopes across the threads | dev | done; deviations in Notes | 2eb3cc7b |
 | 3: tree, `scopes_top`, script | dev | done; done-when met after the 2026-12-01 amendment; deviations in Notes | 79e3d9a7; amendment 28647802 |
 | 4: the GPU lane | dev | done after the 2026-12-01 amendment; deviations in Notes | a4b113ba; amendment dfdbcc53 |
-| 5: budget scopes | dev | done; deviations in Notes | committed with this row |
-| 6: allocation counting | dev | not started | |
+| 5: budget scopes | dev | done; deviations in Notes | 0e06fecd |
+| 6: allocation counting | dev | done; deviations in Notes | committed with this row |
 | 7: the ticker and the frozen frame | dev | not started | |
 | 8: the owner's window | human | not started | |
 | 9: fixes, readings, lines | dev | not started | |
@@ -575,6 +575,25 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   report's field), `tests/path.rs` (two literals).
 - Phase 5: no headless level run writes `run.json` (`--report` needs `--path`); the reading is
   a `--path cave` run.
+- Phase 6: `run.json`'s `scopes_top` is an array, so `allocs_per_frame_p50` and
+  `allocs_per_frame_max` are top-level keys beside it (`RunReport::allocs_per_frame`), `null`
+  without a collector. The level run's figure is printed on the dump's line at exit
+  (`profiler: ... allocs/frame p50 N max M`), since a level run writes no `run.json`.
+- Phase 6: the count is the process's (every thread's), closed by `profiler::alloc::frame()` at
+  the top of `Run::frame`, just before `finish_frame!`; a `realloc` counts as one allocation of
+  its new size; `Collector::dump` closes the count of the frame in flight. The trace's `C` event
+  carries `args.allocs` and `args.bytes`, at the frame's start on tid 0.
+- Phase 6: the test's "HudStats refresh" is the stats page's per-frame fields (`fps`,
+  `frame_ms`, `over`, `allocs`) set by hand and `HudStats::write_rows` into reused buffers, as
+  Plan 0016's test did; `Run::refresh_hud_stats` needs a window. Two refreshes grow the buffers
+  before the reading.
+- Phase 6: `the_trace_holds_one_frame_scope_per_frame_with_encode_inside` gains a `C` arm (its
+  binary now installs the counter, so each frame carries an `allocs` counter).
+- Phase 6: changed outside Files touched: `profiler/mod.rs` (`FrameRecord::allocs`, the
+  collector's filing, `allocs_per_frame()`, the exit line), `profiler/{gpu.rs,tree.rs}` (test
+  literals), `run/frame.rs` (the one `alloc::frame()` call), `run/hud_feed.rs` (one line),
+  `report.rs` (the field and its two keys), `run/tour.rs` (one line), `tests/path.rs` (two
+  literals), `hud/stats/tests.rs` (the row's test). No new dependency.
 
 ### Close triggers
 

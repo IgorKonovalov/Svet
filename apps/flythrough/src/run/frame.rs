@@ -196,7 +196,9 @@ impl Run {
         dt: f32,
         surface: &wgpu::TextureView,
     ) -> Flow {
-        // The profiler's frame closes here: the previous frame's scopes are all finished.
+        // The profiler's frame closes here: the previous frame's scopes are all finished, and
+        // so is its allocation count, closed first so the collector files it on that frame.
+        crate::profiler::alloc::frame();
         profiling::finish_frame!();
         budget_scope!(Budget::Frame);
         if self.is_loading() {

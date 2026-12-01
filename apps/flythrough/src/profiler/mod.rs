@@ -6,11 +6,14 @@
 //! text tree ([`tree`], `DIR/tree.txt`); `run.json`'s `scopes_top` ([`report`]) reads the same
 //! frames. The frame timer's pass durations and the bake's GPU time join each frame as the
 //! `gpu` and `gpu bake` lanes ([`gpu`]). A budget scope ([`budget`]) counts its overruns in
-//! every build and, with a collector, marks the trace with each ([`Mark`]).
+//! every build and, with a collector, marks the trace with each ([`Mark`]). Under the feature
+//! the fly-through counts each frame's allocations ([`alloc`]), filed on the frame record and
+//! written as the trace's `allocs` counter.
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
 
+pub mod alloc;
 pub mod budget;
 pub mod chrome;
 pub mod gpu;
@@ -87,6 +90,8 @@ pub struct FrameRecord {
     pub gpu_ms: Option<[f64; gpu::PASSES]>,
     /// The GPU time of the bake submits the live queue's step read back in this frame.
     pub bake_gpu_ms: Option<f64>,
+    /// The frame's allocations, every thread's ([`alloc`]); `None` without a counter.
+    pub allocs: Option<alloc::Allocs>,
 }
 
 /// A budget scope's overrun ([`budget`]), the trace's instant event `over: <scope>`.
@@ -159,6 +164,7 @@ impl Dump {
                     scopes,
                     gpu_ms: f.gpu_ms,
                     bake_gpu_ms: f.bake_gpu_ms,
+                    allocs: f.allocs,
                 }
             })
             .collect();
@@ -321,6 +327,8 @@ mod collect {
         /// Closes the frame in flight (the scopes finished since the last
         /// `profiling::finish_frame!`) and gives the ring's frames, oldest first.
         pub fn dump(&self) -> Dump {
+            // The frame in flight's allocations so far are the count it files.
+            super::alloc::frame();
             // The global lock is taken and released before the ring's: the sink takes the
             // ring's under the global one.
             puffin::GlobalProfiler::lock().new_frame();
@@ -370,6 +378,9 @@ mod collect {
                 scopes,
                 gpu_ms: None,
                 bake_gpu_ms: None,
+                // The frame loop closed this frame's count ([`super::alloc::frame`]) just
+                // before puffin closed the frame.
+                allocs: super::alloc::last(),
             });
             super::gpu::file(&mut self.frames, std::mem::take(&mut feed().1));
             for p in std::mem::take(&mut *marks()) {
@@ -442,22 +453,36 @@ fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// `run.json`'s `scopes_top`: the session's frames (taken now, and kept for the dump at exit)
-/// ranked by [`report::scopes_top`]; `None` without a collecting session.
-pub fn scopes_top() -> Option<Vec<report::ScopeTop>> {
+/// `f` of the session's frames, taken now and kept for the dump at exit; `None` without a
+/// collecting session.
+fn with_taken<T>(f: impl FnOnce(&Dump) -> Option<T>) -> Option<T> {
     #[cfg(feature = "profiler")]
     {
         let mut guard = active();
         let a = guard.as_mut()?;
-        let dump = a.taken.get_or_insert_with(|| a.collector.dump());
-        Some(report::scopes_top(&tree::Aggregate::of(
-            &dump.engine_view(),
-        )))
+        f(a.taken.get_or_insert_with(|| a.collector.dump()))
     }
     #[cfg(not(feature = "profiler"))]
     {
+        let _ = f;
         None
     }
+}
+
+/// `run.json`'s `scopes_top`: the session's frames ranked by [`report::scopes_top`]; `None`
+/// without a collecting session.
+pub fn scopes_top() -> Option<Vec<report::ScopeTop>> {
+    with_taken(|dump| {
+        Some(report::scopes_top(&tree::Aggregate::of(
+            &dump.engine_view(),
+        )))
+    })
+}
+
+/// `run.json`'s `allocs_per_frame_p50` and `_max`: the same frames' [`report::allocs_top`];
+/// `None` without a collecting session or a counting allocator.
+pub fn allocs_per_frame() -> Option<report::AllocsTop> {
+    with_taken(report::allocs_top)
 }
 
 /// The session's profiler: a collector when the build has one and `--profiler-dump` asked for a
@@ -489,9 +514,13 @@ impl Session {
         #[cfg(feature = "profiler")]
         if let Some(a) = active().take() {
             let dump = a.taken.unwrap_or_else(|| a.collector.dump());
+            let allocs = match report::allocs_top(&dump) {
+                Some(t) => format!(", allocs/frame p50 {} max {}", t.p50, t.max),
+                None => String::new(),
+            };
             match dump.write(&a.dir) {
                 Ok(path) => println!(
-                    "profiler: {} frames, {} threads -> {} and tree.txt",
+                    "profiler: {} frames, {} threads{allocs} -> {} and tree.txt",
                     dump.frames.len(),
                     dump.threads.len(),
                     path.display()
@@ -542,6 +571,7 @@ mod tests {
                 ],
                 gpu_ms: None,
                 bake_gpu_ms: None,
+                allocs: None,
             }],
             threads: vec!["main".to_owned(), "svet bake".to_owned()],
             marks: Vec::new(),

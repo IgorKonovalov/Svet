@@ -1,9 +1,12 @@
 //! `run.json`'s `scopes_top`: the [`SCOPES_TOP`] scope paths by per-frame self p50, read from
 //! the same [`Aggregate`] as `tree.txt`. `null` in a run without a collector (a build without
 //! the `profiler` feature, or no `--profiler-dump`), like `peak_rss_bytes` where it is unknown.
+//! Beside it, `allocs_per_frame_p50` and `allocs_per_frame_max` ([`AllocsTop`]) read the same
+//! frames' allocation counts.
 
+use super::Dump;
 use super::tree::Aggregate;
-use crate::report::write_json_string;
+use crate::report::{nearest_rank, write_json_string};
 use std::fmt::Write;
 
 /// The rows `scopes_top` holds.
@@ -76,4 +79,37 @@ pub fn write_json(out: &mut String, top: Option<&[ScopeTop]>) {
         out.push('}');
     }
     out.push(']');
+}
+
+/// The allocations per frame over a dump's frames that carry a count ([`super::alloc`]): the
+/// nearest-rank p50 (`report::nearest_rank`) and the max.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AllocsTop {
+    pub p50: u64,
+    pub max: u64,
+}
+
+/// [`AllocsTop`] of `dump`'s frames; `None` when no frame carries a count.
+pub fn allocs_top(dump: &Dump) -> Option<AllocsTop> {
+    let mut counts: Vec<u64> = dump
+        .frames
+        .iter()
+        .filter_map(|f| f.allocs.map(|a| a.count))
+        .collect();
+    counts.sort_unstable();
+    let max = *counts.last()?;
+    Some(AllocsTop {
+        p50: nearest_rank(&counts, 50.0),
+        max,
+    })
+}
+
+/// Appends a count, or `null`.
+pub fn write_count(out: &mut String, v: Option<u64>) {
+    match v {
+        Some(v) => {
+            let _ = write!(out, "{v}");
+        }
+        None => out.push_str("null"),
+    }
 }

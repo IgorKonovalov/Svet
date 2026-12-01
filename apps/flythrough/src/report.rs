@@ -122,6 +122,9 @@ pub struct RunReport {
     /// The frame profiler's top scopes by self p50; `None` without a collector (feature
     /// `profiler` and `--profiler-dump`).
     pub scopes_top: Option<Vec<crate::profiler::report::ScopeTop>>,
+    /// The same frames' allocations per frame, p50 and max; `None` without a collector or a
+    /// counting allocator.
+    pub allocs_per_frame: Option<crate::profiler::report::AllocsTop>,
     /// The budget scopes' totals (`profiler::budget`), every budget, feature or not.
     pub budget_overruns: Vec<crate::profiler::budget::Overrun>,
     /// The mirror sync's stages over the measured frames that ran one; `None` without
@@ -514,6 +517,11 @@ impl RunReport {
         }
         field(&mut o, "scopes_top");
         crate::profiler::report::write_json(&mut o, self.scopes_top.as_deref());
+        let allocs = self.allocs_per_frame;
+        field(&mut o, "allocs_per_frame_p50");
+        crate::profiler::report::write_count(&mut o, allocs.map(|a| a.p50));
+        field(&mut o, "allocs_per_frame_max");
+        crate::profiler::report::write_count(&mut o, allocs.map(|a| a.max));
         field(&mut o, "budget_overruns");
         crate::profiler::budget::write_json(&mut o, &self.budget_overruns);
         field(&mut o, "streaming");
@@ -942,6 +950,7 @@ mod tests {
             over_100ms: 0,
             peak_rss_bytes: Some(123_456_789),
             scopes_top: None,
+            allocs_per_frame: None,
             budget_overruns: Vec::new(),
             streaming: None,
             load_ms: None,
@@ -1089,6 +1098,8 @@ mod tests {
         let v = parse(&r.to_json()).expect("parses");
         assert_eq!(v.get("peak_rss_bytes"), Some(&Value::Null));
         assert_eq!(v.get("scopes_top"), Some(&Value::Null));
+        assert_eq!(v.get("allocs_per_frame_p50"), Some(&Value::Null));
+        assert_eq!(v.get("allocs_per_frame_max"), Some(&Value::Null));
         assert_eq!(v.get("adapter"), Some(&Value::Null));
         assert_eq!(v.get("surface"), Some(&Value::Null));
         let headless = RunReport {

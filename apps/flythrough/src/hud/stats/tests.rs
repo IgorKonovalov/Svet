@@ -753,3 +753,21 @@ fn the_over_row_counts_the_budget_scopes_overruns() {
     );
     assert_eq!(colours[2], HudColour::White);
 }
+
+/// The allocation row sits under the cpu row (with no budget row) and reads the last frame's
+/// count and bytes in white; without a count it is hidden.
+#[test]
+fn the_allocs_row_reads_the_last_frames_count() {
+    use crate::profiler::alloc::Allocs;
+    let (mut out, mut colours) = (String::new(), Vec::new());
+    let mut s = HudStats::fixed();
+    s.write_rows(&mut out, &mut colours);
+    assert!(!out.contains("allocs/frame"), "{out}");
+    s.allocs = Some(Allocs {
+        count: 3,
+        bytes: 192,
+    });
+    s.write_rows(&mut out, &mut colours);
+    assert_eq!(out.lines().nth(2), Some("allocs/frame 3 (192 B)"));
+    assert_eq!(colours[2], HudColour::White);
+}

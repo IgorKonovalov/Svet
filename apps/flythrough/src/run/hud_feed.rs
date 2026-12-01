@@ -571,6 +571,7 @@ impl Run {
         s.frame_ms = h.frames.frame_ms();
         s.cpu_ms = h.cpu_ms;
         s.over = Some(crate::profiler::budget::window());
+        s.allocs = crate::profiler::alloc::last();
         s.pace = Some(self.args.pace.word());
         s.march_ms = h.march_ms;
         s.hud_ms = h.hud_ms;
