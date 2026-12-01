@@ -140,8 +140,8 @@ render setting off by default, and the window picks. If cards win, a new ADR sup
 alternative and records the shadow the card lacks. The case against, as drafted:
 
 Cards captured at start-up (albedo, mask and normal in a texture array, as jedjoud10's
-VoxelTerrain draws far props) are calm under jitter because the texture is filtered. They were
-rejected here for the reasons ADR-0028 rejected them for terrain, which hold for a tree: since
+VoxelTerrain draws far props) are calm under jitter because the texture is filtered. The draft
+rejected them for the reasons ADR-0028 rejected them for terrain, which hold for a tree: since
 the 2026-11-26 revision the far key light is the column map's horizon march over the clip
 levels, and a card is in no column map and casts no far shadow; a card needs a raster or a
 traced-quad path into the hit buffer (the backlog's "lit world-space sprites", ADR-0001's
