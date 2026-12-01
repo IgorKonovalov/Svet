@@ -2105,6 +2105,16 @@ compute-only fallback, not a first choice: it does not touch the grazing case.
 
 ### Owner questions (each with a recommendation)
 
+**Answered 2026-12-01 (the owner):**
+1. **Not the recommendation.** Under B, **the Rich profile keeps the clip bricks** in the mirror
+   beside the meshes, at A's VRAM, so a traced ray (Plan 0034's `Trace`) sees the far field.
+   Floor accepts the limit: a far ridge in a reflection reads as sky. Brief 0 reads the Rich
+   arm's VRAM.
+2. MSAA 4x is read as an arm (the recommendation).
+3. Both arms now, 36 runs (the recommendation).
+
+The questions as asked:
+
 1. **Secondary rays under B.** A reflection (Plan 0034's `Trace` at Rich) cannot see a far mesh.
    Recommended: **a recorded limit**: the reflection of a far ridge is the sky, and Plan 0034
    reads it at its window. Alternative: the clip bricks kept in the mirror beside the meshes as
