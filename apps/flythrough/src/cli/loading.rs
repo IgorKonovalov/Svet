@@ -207,7 +207,7 @@ mod tests {
     }
 
     /// `--pipeline-threads` takes 1 to 8; unset it is the thread plan's, 2 below 16 logical CPUs
-    /// and 4 from 16 on, in a window and headless alike, and the plan's listers follow
+    /// and 4 from 16 on, in a window and headless alike, and the thread plan's listers follow
     /// `--workers` whatever it is; 0, 9 and a word are refused. The `start-up:` line names
     /// the count (`1 thread`, `4 threads`), the build, its pipelines with their times in build
     /// order, and its wall time.
@@ -222,7 +222,7 @@ mod tests {
             })
         };
         // Unset: the thread plan's (2 below 16 logical CPUs, 4 from 16 on); the workers and
-        // the listers are the plan's for the workers chosen, whatever the pipeline count.
+        // the listers are the thread plan's for the workers chosen, whatever the pipeline count.
         assert_eq!(threads(&[]), Ok([(2, 4, 2), (4, 8, 6)]));
         assert_eq!(threads(&["--headless"]), Ok([(2, 4, 2), (4, 8, 6)]));
         assert_eq!(

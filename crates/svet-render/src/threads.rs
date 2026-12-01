@@ -2,7 +2,7 @@
 //! render thread and the bake thread, and the start-up's pipeline builders. One function hands
 //! out the workers' default and the listers' count for the workers chosen, so the two fill the
 //! logical CPUs exactly at the default and the sum says by how much a chosen count runs over.
-//! A consumer builds the plan once from its worker count and hands it to the frame
+//! A consumer builds its thread plan once from its worker count and hands it to the frame
 //! ([`crate::Frame::with_threads`]), which lists on its listers.
 
 use std::fmt;
