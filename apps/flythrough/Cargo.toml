@@ -16,8 +16,9 @@ workspace = true
 # so the everyday build does not compile `wasmtime`.
 wasm = ["dep:svet-script-wasm"]
 # `--profiler-dump`: puffin collects the frame's `profiling` scopes, the engine's and wgpu's
-# (ADR-0077). Off by default: without it no collector is linked and the scopes compile out.
-profiler = ["dep:puffin", "profiling/profile-with-puffin"]
+# (ADR-0077); `--profiler-serve` streams them to puffin_viewer (ADR-0092). Off by default:
+# without it no collector is linked and the scopes compile out.
+profiler = ["dep:puffin", "dep:puffin_http", "profiling/profile-with-puffin"]
 
 [dependencies]
 env_logger.workspace = true
@@ -37,6 +38,7 @@ svet-entity.workspace = true
 png.workspace = true
 profiling.workspace = true
 puffin = { workspace = true, optional = true }
+puffin_http = { workspace = true, optional = true }
 
 # The peak working set behind `run.json`'s `peak_rss_bytes` on Windows.
 [target.'cfg(windows)'.dependencies]

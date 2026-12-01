@@ -634,8 +634,8 @@ Phase 9b's state goes in Phase 9's Implementation log row; there is no new row, 
 | 7: the ticker and the frozen frame | dev | done; deviations in Notes | 18c0a8ad |
 | 8: the owner's window | human | done 2026-12-01: the views place neither stutter (owner); the views are replaced by the 2026-12-01 amendment | |
 | 9: names and counters | dev | done; 9b (2026-12-01 amendment): the dump folds runs, the cave dump 3.5 MB (bar 20); deviations in the readings log | d6edbcc5; 9b e2cb5bf0 |
-| 10: the stat overlay | dev | done (exploration); the entry is `profiler page`; still for Phase 12 in the readings log; deviations there | committed with this row |
-| 11: the live viewer | dev | not started | |
+| 10: the stat overlay | dev | done (exploration); the entry is `profiler page`; still for Phase 12 in the readings log; deviations there | b4228baf |
+| 11: the live viewer | dev | done; the level-run stream test is soak (170 s), the gate's is a CPU stream test; deviations in the readings log | committed with this row |
 | 12: the owner's window, again | human | not started | |
 | 13: picks, readings, lines | dev | not started | |
 

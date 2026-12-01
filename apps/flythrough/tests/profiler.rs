@@ -3,7 +3,8 @@
 //! `flythrough::profiler::Collector`, written as `trace.json` and read back; and a frame set
 //! built by hand, written as `tree.txt` and `run.json`'s `scopes_top`; and the frame timer's
 //! sets handed over a frame late, read back as the `gpu` lane; and the counting allocator's
-//! readings per frame, which this binary installs as the fly-through does. CPU only.
+//! readings per frame, which this binary installs as the fly-through does; and the live stream
+//! a TCP client reads from the server `--profiler-serve` starts. CPU only.
 
 use flythrough::hud::profiler_page::{LIVE_FRAMES, Page, Shown};
 use flythrough::profiler::alloc::{self, Allocs, Counting};
@@ -1140,4 +1141,129 @@ fn the_counters_read_their_last_value_and_their_most_over_240_frames() {
         .collect();
     assert_eq!(depth.len(), 240);
     assert_eq!(depth.iter().filter(|&&d| d == 50.0).count(), 1);
+}
+
+/// A free loopback port: one the system hands out, released for the server to bind.
+fn free_port() -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap().port()
+}
+
+/// What a frame of the live stream carries, read as puffin_viewer reads it: its threads'
+/// names, and every scope name on them (the scope table grows from each message's delta).
+fn live_frame(
+    msg: &puffin::FrameData,
+    scopes: &mut puffin::ScopeCollection,
+) -> (Vec<String>, Vec<String>) {
+    for s in &msg.scope_delta {
+        scopes.insert(std::sync::Arc::clone(s));
+    }
+    let data = msg.unpacked().expect("an unpacked frame");
+    let mut threads = Vec::new();
+    let mut names = Vec::new();
+    for (info, stream) in &data.thread_streams {
+        threads.push(info.name.clone());
+        let mut stack = vec![puffin::Reader::from_start(&stream.stream)];
+        while let Some(reader) = stack.pop() {
+            for scope in reader {
+                let scope = scope.expect("a well-formed stream");
+                let name = scopes
+                    .fetch_by_id(&scope.id)
+                    .map_or_else(|| format!("scope {}", scope.id.0), |d| d.name().to_string());
+                names.push(name);
+                if let Ok(r) =
+                    puffin::Reader::with_offset(&stream.stream, scope.child_begin_position)
+                {
+                    stack.push(r);
+                }
+            }
+        }
+    }
+    (threads, names)
+}
+
+/// The live view's stream: a server (`--profiler-serve`'s) on a free loopback port and a TCP
+/// client reading it as puffin_viewer does (the protocol version, then a frame), over 30 frames
+/// shaped like the fly-through's (`frame` holding `frame submit`; from the second, each hands
+/// over the frame before's set). A frame reaches the client carrying the `frame` scope and a
+/// thread named `gpu` whose scopes are the 22 `gpu:<pass>` in `FRAME_PASSES` order; the
+/// collector's own ring holds no `gpu` thread (the dump places its lanes itself).
+#[test]
+fn the_live_stream_carries_the_frame_scope_and_a_gpu_thread() {
+    use flythrough::profiler::serve::{Live, Serving};
+    let _puffin = take_puffin();
+    let collector = Collector::start();
+    let addr = format!("127.0.0.1:{}", free_port());
+    let live = Live {
+        serve: Some(addr.clone()),
+        viewer: false,
+    };
+    let serving = Serving::start(&live).expect("the server binds");
+    let mut client = std::net::TcpStream::connect(&addr).expect("the client connects");
+    client
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    for k in 0..30u64 {
+        profiling::finish_frame!();
+        profiling::scope!("frame");
+        {
+            profiling::scope!(gpu::SUBMIT);
+            black_box(work(2_000));
+        }
+        let set = (k > 0).then(|| passes(k - 1));
+        gpu::hand_over(gpu::HandOver {
+            resolved: true,
+            set: set.as_deref().map(|s| (s, 1)),
+            bake: None,
+        });
+    }
+    profiling::finish_frame!();
+
+    let mut scopes = puffin::ScopeCollection::default();
+    let want: Vec<String> = svet_render::FRAME_PASSES
+        .iter()
+        .map(|p| format!("gpu:{p}"))
+        .collect();
+    let mut read = 0;
+    let found = loop {
+        let msg = next_frame(&mut client).expect("a frame within 5 s");
+        read += 1;
+        let (threads, names) = live_frame(&msg, &mut scopes);
+        let Some(g) = threads.iter().position(|t| t == gpu::LANE) else {
+            continue;
+        };
+        if !names.iter().any(|n| n == "frame") {
+            continue;
+        }
+        // The `gpu` thread's scopes, alone: the frame's streams read one thread at a time.
+        let data = msg.unpacked().unwrap();
+        let (_, stream) = data.thread_streams.iter().nth(g).unwrap();
+        let lane: Vec<String> = puffin::Reader::from_start(&stream.stream)
+            .map(|s| {
+                let s = s.unwrap();
+                scopes.fetch_by_id(&s.id).unwrap().name().to_string()
+            })
+            .collect();
+        break (threads, lane);
+    };
+    let (threads, lane) = found;
+    assert_eq!(lane, want, "the gpu thread's spans, in FRAME_PASSES order");
+    assert!(threads.len() >= 2, "{threads:?}");
+    let dump = collector.dump();
+    drop(serving);
+    assert!(
+        !dump.threads.iter().any(|t| t == gpu::LANE),
+        "the ring keeps no live lane: {:?}",
+        dump.threads
+    );
+    println!("live stream: {read} frames read");
+}
+
+/// The next frame a puffin_http server sends, read as puffin_viewer reads it: the protocol
+/// version (puffin_http's), then one `FrameData`; `None` once the server closes.
+fn next_frame(s: &mut impl std::io::Read) -> Option<puffin::FrameData> {
+    let mut version = [0u8; 2];
+    s.read_exact(&mut version).ok()?;
+    assert_eq!(u16::from_le_bytes(version), puffin_http::PROTOCOL_VERSION);
+    puffin::FrameData::read_next(s).expect("a well-formed frame")
 }

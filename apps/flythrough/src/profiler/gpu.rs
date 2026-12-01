@@ -231,6 +231,88 @@ pub fn file(frames: &mut std::collections::VecDeque<FrameRecord>, pending: Vec<P
     }
 }
 
+/// Whether a live server runs ([`super::serve`]), so [`report_live`] sends the sets.
+#[cfg(feature = "profiler")]
+static SERVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turns [`report_live`] on while a server runs.
+#[cfg(feature = "profiler")]
+pub(super) fn serving(on: bool) {
+    SERVING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The lanes' scope ids in puffin, registered once: the passes', `FRAME_PASSES` order, and
+/// [`BAKE_SPAN`]'s.
+#[cfg(feature = "profiler")]
+fn live_ids() -> &'static (Vec<puffin::ScopeId>, puffin::ScopeId) {
+    static IDS: std::sync::OnceLock<(Vec<puffin::ScopeId>, puffin::ScopeId)> =
+        std::sync::OnceLock::new();
+    IDS.get_or_init(|| {
+        let details: Vec<puffin::ScopeDetails> = FRAME_PASSES
+            .iter()
+            .map(|p| format!("gpu:{p}"))
+            .chain([BAKE_SPAN.to_owned()])
+            .map(|n| puffin::ScopeDetails::from_scope_name(n).with_file("gpu timer"))
+            .collect();
+        let mut ids = puffin::GlobalProfiler::lock().register_user_scopes(&details);
+        let bake = ids.pop().expect("one id a scope");
+        (ids, bake)
+    })
+}
+
+/// One lane's spans for the live stream: each `(id, ms)` end to end from `t0`, at depth 0,
+/// with `data` on each.
+#[cfg(feature = "profiler")]
+fn live_stream(
+    t0: i64,
+    spans: impl Iterator<Item = (puffin::ScopeId, f64)>,
+    data: &str,
+) -> puffin::StreamInfo {
+    let mut info = puffin::StreamInfo::default();
+    let mut sum = 0.0;
+    for (id, ms) in spans {
+        let start = t0 + ns(sum);
+        sum += ms;
+        let (offset, _) = info.stream.begin_scope(|| start, id, data);
+        info.stream.end_scope(offset, t0 + ns(sum));
+        info.num_scopes += 1;
+    }
+    info.depth = usize::from(info.num_scopes > 0);
+    info.range_ns = (t0, t0 + ns(sum));
+    info
+}
+
+/// Sends `pending`'s sets to the live server's frame in flight, as the threads [`LANE`] and
+/// [`BAKE_LANE`] through puffin's user scopes: a set's passes end to end from now, each
+/// carrying how many frames back it was drawn; the bake's span from now too. Placed on the
+/// CPU's clock at the hand-over, as approximate as the dump's lanes. Nothing without a server.
+#[cfg(feature = "profiler")]
+pub(super) fn report_live(pending: &[Pending]) {
+    if pending.is_empty() || !SERVING.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let (ids, bake) = live_ids();
+    let now = puffin::now_ns();
+    let lane = |name: &str| puffin::ThreadInfo {
+        start_time_ns: None,
+        name: name.to_owned(),
+    };
+    for p in pending {
+        let (thread, info) = match p {
+            Pending::Passes { ago, ms } => {
+                let data = format!("drawn {ago} frames back");
+                let spans = ids.iter().copied().zip(ms.iter().copied());
+                (LANE, live_stream(now, spans, &data))
+            }
+            Pending::Bake { ms } => (
+                BAKE_LANE,
+                live_stream(now, std::iter::once((*bake, *ms)), ""),
+            ),
+        };
+        puffin::GlobalProfiler::lock().report_user_scopes(lane(thread), &info.as_stream_into_ref());
+    }
+}
+
 /// The frame loop's hand-over: filed for the frame in flight when a collector runs, nothing
 /// otherwise (and nothing at all in a build without the feature).
 pub fn hand_over(h: HandOver<'_>) {
