@@ -360,6 +360,19 @@ frame's `submit` and sum to the timer's set for that frame, and a `gpu bake` lan
 profiler session should time every frame (today the lanes fill only on the timer's frames: a
 headless run without `--hud` gets its last 30) is an owner question for Phase 8's batch.
 
+### Amended 2026-12-01 (orchestrator, on the owner's standing go): Phase 8's stutters
+
+Phase 8's (a) named the eviction-scan stagger and (b) the outdoor CPU settle; Plan 0096 (closed
+2026-11-23, "no stagger") took both, so they may not reproduce. Phase 7's reading found a
+stutter that exists today: on the streamed cave at `--glide 300` the slowest frames are led by
+the queue and recur about every 21 s (31.4, 52.6, 74.4, 95.7, 117.4 s; 110 ms at 31.4 s), with
+`queue step / forget` (self, outside its named stages) at 62.9 ms of a 71.3 ms step. **(a)
+becomes that stutter**: freeze at about 31 s or 53 s, pick the tall bar, read the rows, then
+Perfetto and `tree.txt`. **(b) stays** as written; if the settle no longer shows, the owner says
+so and that is (b)'s verdict. The batch also carries two owner questions: should a profiler
+session time the GPU on every frame (Phase 4), and should the frozen rows name a scope by its
+path rather than its leaf (two `submit` rows on one thread today, Phase 7).
+
 ## Data shapes
 
 ```rust
