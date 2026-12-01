@@ -174,7 +174,8 @@ cargo run --release -p flythrough -- --source showcase --shot crystals
 
 - Glowing voxels light the world; a dig re-lights what it opens.
 - Light bakes per chunk in the background, off the render thread.
-- Up to sixteen point and spot lights, each casting a shadow.
+- Up to sixteen point and spot lights (four in the 720p profile), each casting a shadow unless
+  its flag turns it off.
 - The headlamp's light bounces off the rock around you.
 - Exposure adapts like an eye: quick to light, slow to dark.
 
@@ -278,7 +279,8 @@ cargo run --release -p flythrough -- --castle-shot nave
 
 - A testbed to fly, dig, and place lights, creatures and structures.
 - One searchable menu; every setting shows its live value.
-- A stats overlay with frame times and every render pass.
+- A stats overlay with frame times, and each render pass's time on a GPU with timestamp
+  queries.
 - Headless runs that write stills, run reports and golden images.
 - A tester build for Linux and Windows that benchmarks fixed camera paths.
 
