@@ -241,6 +241,18 @@ lines, against the confirmed values. Phase 1's quiet re-read and the quiet timin
 `a_zero_row_leaves_the_composite_unchanged` are still owed; Step 2 takes them if the box is
 quiet, and says so if not.
 
+### Amended 2026-12-01 (owner, Step 1b): Floor confirmed, the grain dropped
+
+Step 1b ran on 2026-12-01 (`live/session6.log`). The owner: run 1 (hills, Floor) "all good on
+run 1, keep it"; "first one was good, we don't really need grain". The Floor values stand as
+Step 1 set them (speckle 0.05 grass/soil, 0.1 rock and the rest; drift 0.5 at 48 m; the 6 m
+octave stays an off-by-default setting). **The grain is dropped from Rich:** `colour.grain`
+leaves `RICH_FIELDS` and the Rich-differs test, its default is off everywhere, and the setting,
+its flags and its menu row stay as an off setting (cheap modes stay settings). Rich now
+differs from Floor by the AO ramp alone. Step 2's goldens: `colour_floor_hall` and
+`colour_rich_hall` both stay, the Rich one differing from Floor by the ramp; Phase 6's
+done-when 1 reads "the ramp is visible" where it read "the grain is visible".
+
 ## Data shapes
 
 The Rich lines in `docs/nfr.md` section 2 (proposals until Phase 1 and the look plans read
