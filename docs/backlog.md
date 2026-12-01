@@ -2047,6 +2047,15 @@ Taken by [Plan 0091](plans/0091-the-frame-profiler-scopes-across-threads-a-gpu-l
 
 ## Later apps
 
+### The in-window menu's future beside the inspector
+
+Parked 2026-12-01 (the owner, on Plan 0118's question 2: "keep but we should plan later on what
+to do with it as well - if we add a separate app on top of engine - menu should be there").
+Plan 0118 keeps ADR-0061's in-window menu whole and adds the inspector as a second front end.
+**What it takes:** after 0118's window (its Phase 6), a plan decides which pages stay in the
+game window and which live only in the inspector. Shrinking the menu means a superseding ADR
+for part of ADR-0061. **Pick up:** after Plan 0118 closes.
+
 ### Designer authoring: level and logic text, a separate compiler, an editor over the text
 
 Parked 2026-11-17 (owner: "letting non programmer build levels and game logic", "a layered
