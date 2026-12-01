@@ -545,3 +545,18 @@ By number, not anchor: the architect and dev skills cite `nfr.md` "section 7" an
    the closing version, and loses the per-plan dates, findings and readings (the CHANGELOG
    and `docs/plans/done/` keep them). **Recommended: yes**; it is the cut that makes the
    roadmap readable, and it removes the roster headings in the same pass.
+
+## The owner's answers (2026-12-01)
+
+- **Tone: leaner than the sample.** A budget table's cell holds only the standing and the
+  figure with its commit (`met 0.04 ms (d20bf31)`, `missed 22.5-32.9 ms (d20bf31)`), with no
+  cause words and no plan names. Below each table, an "Open misses" list gives one line per
+  miss with a pointer. `nfr.md` section 2 comes to about 30 lines.
+- **Question 1, yes:** delete the retired frame ledger in `02-frame-budget.md`, naming the commit
+  that holds it.
+- **Question 2, yes:** `flythrough.md` points at `--help`. The flag copy leaves the page, and the
+  long form and the output glossary move into the `flythrough::cli` module docs, as a dev chore.
+- **Question 3, not approved:** the roadmap keeps its per-milestone detail this round. Its
+  rewrite is limited to the superseded orderings and the roster headings, or waits for the
+  owner.
+
