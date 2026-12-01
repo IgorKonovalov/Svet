@@ -52,9 +52,7 @@ impl Run {
         frame.set_apply_cap(self.args.bake.apply_mib << 20);
         println!("{}", crate::hud::bake_apply_row(self.args.bake.apply_mib));
         frame.set_bake_slots(self.args.bake.slots);
-        let threads = svet_render::ThreadPlan::here(self.args.workers);
-        frame.set_bake_listers(threads.listers);
-        println!("{threads}");
+        println!("{}", frame.threads());
         if frame.bake_queue().is_some() {
             let (order, withdraw) = (self.args.queue_order(), self.args.bake.queue_withdraw);
             let (census, rule, audit) = (

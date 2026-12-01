@@ -311,6 +311,9 @@ impl World {
             .collect();
         let threads = threads.clamp(1, coords.len().max(1));
         let mut inserted = 0;
+        // Each thread generates disjoint clip chunks; they are inserted by coordinate.
+        // determinism: results independent of thread order, asserted by
+        // tests/clip.rs::generate_clip_does_not_depend_on_the_thread_count
         std::thread::scope(|s| {
             let workers: Vec<_> = (0..threads)
                 .map(|t| {

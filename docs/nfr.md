@@ -678,9 +678,9 @@ Every reading against these budgets, with its machine and commit, is in
   `tests/gpu_*.rs`, a long series is `#[ignore = "soak"]`, a test over the line that is the
   gate's only test of its mechanism and cannot be shortened is `#[ignore = "sole: <mechanism>"]`
   (owner, 2026-11-24: `scripts/test-changed.mjs` runs it whenever its crate or a dependency
-  changed, `--list-sole` names every one, and the weekly soak is its only CI net), and a
+  changed, `--list-sole` names every one, and the weekly soak is its only other net), and a
   hand-run measurement is `#[ignore]`d inside a `mod reading`. `--profile soak --run-ignored only` runs the long
-  series on request and weekly in CI (`soak.yml`), `--profile full --run-ignored all` only
+  series weekly on the dev box and on request, `--profile full --run-ignored all` only
   when the owner asks; both leave the readings out.
   Budgets, proposals until read on the dev reference, quiet: quick under 60 s, so a phase gate
   holds no lock; gpu under 10 min wall; gate under 19 min wall (12 min until 2026-11-18; the
@@ -689,9 +689,30 @@ Every reading against these budgets, with its machine and commit, is in
   30 s until 2026-11-10; the owner lowered it to bring the gate under 12 min, Plan 0066). A
   lavapipe test over the line is marked `#[ignore = "soak"]`; a CPU test over it stays in the
   gate on both arms, since it runs beside the lavapipe group and the cross-platform vectors
-  need the Windows arm (owner, 2026-11-11); the soak tier has no budget, runs weekly
-  in CI, and the close review runs the soak tests of the crates its plan changed. `node scripts/test-times.mjs <log>` reads a run logged
+  need the Windows arm (owner, 2026-11-11); the soak tier has no budget. `node scripts/test-times.mjs <log>` reads a run logged
   with `--status-level pass` and names the tests over the line.
+- The weekly soak (owner, 2026-12-01: off CI, since a hosted 4-vCPU runner could not finish
+  it; the 2026-12-01 review, M1): once a week, on the dev reference, from the main checkout at
+  main's tip, with no other lane's GPU work in the way. Build outside the lock, then run under
+  it:
+
+  ```
+  scripts/build-guests.sh
+  cargo nextest run --workspace --profile soak --run-ignored only --no-run
+  mkdir -p live/soak
+  flock /home/igor/Work/voxel-engine/.git/svet-perf.lock systemd-run --user --scope --quiet \
+    -p MemoryMax=16G -p MemorySwapMax=2G -- env SVET_REQUIRE_SOFTWARE_ADAPTER=1 \
+    cargo nextest run --workspace --profile soak --run-ignored only --no-fail-fast \
+    --status-level pass 2>&1 | tee "live/soak/$(date +%F)-$(git rev-parse --short HEAD).log"
+  node scripts/test-times.mjs "live/soak/<that log>"
+  ```
+
+  The whole log stays under the main checkout's untracked `live/soak/`, one file a run. Each
+  run's reading (the date, the commit, tests run, passed and failed by name, nextest's wall,
+  the load at the lock and at the end, and the tests `test-times.mjs` names) is added to
+  [the section's readings](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box) under
+  its date. A red soak test goes to `docs/backlog.md` the same day. `soak.yml` stays as a
+  hand-dispatched CI run (the `ci-soak` profile) and has no schedule.
   **Reading (Plan 0057 close review, 2026-11-05, bb5fa9d with the fix pass and main merged, 731 tests, dev reference on lavapipe, exclusive perf lock, 16G cap, built tree, `--status-level pass`, load 0.93 at the start and 2.03 at the end, nothing else running):** gate **1300.7 s, over the 12 min proposal**. Earlier the same day, with reads beside it, 1702.5 s, 730 tests, load 1.77 to 1.85; dev's run at 2de29c6 924.7 s. Sum of tests about 1636 s, `flythrough::settle` the largest at 358 s over 37 tests, then `golden` 218 s, `look` 182 s. Over the 30 s line: `a_corner_tie_ray_hits_the_same_voxel_through_the_same_face_with_and_without_skips` 40.4 s (69.1 s in the earlier run), `a_dug_hole_settles_within_the_bar` 31.8 s.
   **Reading (2026-11-05, 7cd77ad, 729 tests, all passed, dev reference on lavapipe, exclusive perf lock, 16G cap, built tree, `--status-level pass`, load 4.62 at the start and 2.81 at the end, so loaded, nothing else running):** gate **1313.4 s, over the 12 min proposal**, with those two tests on the soak list. Sum of tests about 1662 s, `flythrough::settle` 338 s over 36 tests. Over the 30 s line: `smoothed_normals_cut_the_normal_error_and_move_no_hit` 32.3 s, `the_tone_pass_reproduces_the_composites_bytes_on_every_golden_pose` 31.8 s, `castle_gate_golden` 31.1 s (its first render on that cache; alone 27.4 s cold, 11.4 to 13.3 s warm), `a_face_hidden_from_every_eye_is_settled_before_it_is_seen` 30.8 s.
   **Reading (Plan 0059 close review, 2026-11-09, d1e3468 with main merged, 725 tests, all passed, 75 skipped, dev reference on lavapipe, exclusive perf lock, 16G cap, build in the same timed run, `--status-level pass`, load 1.92 at the start and 2.34 at the end):** gate **850.2 s, over the 12 min proposal** but 35 % under the 1313.4 s before the table's deletion, with the `flythrough::settle` binary back in the gate. Sum of tests 20.0 min serial. None over the 30 s line; the slowest `the_castle_stands_in_the_hall_with_its_gate_facing_the_spawn` 25.7 s.

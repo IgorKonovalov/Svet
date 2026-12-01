@@ -386,9 +386,20 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
     let light = LightParams::headlamp();
     let build = |threads: usize| {
         let made = svet_render::debug::compute_pipelines_created();
-        let mut frame = Frame::with_build_threads(&device, [64, 48], [64, 48], threads);
+        // A consumer's plan: 12 stream workers on 16 logical CPUs leave the listers 2.
+        let plan = svet_render::ThreadPlan {
+            pipelines: threads,
+            ..svet_render::ThreadPlan::for_logical(16, Some(12))
+        };
+        let mut frame = Frame::with_threads(&device, [64, 48], [64, 48], plan);
         let created = svet_render::debug::compute_pipelines_created() - made;
         assert_eq!(frame.build_threads(), threads);
+        assert_eq!(frame.threads(), plan);
+        assert_eq!(
+            frame.threads().listers,
+            2,
+            "the listers the consumer's workers leave"
+        );
         assert_eq!(created, 13, "{threads} threads: the frame's creation");
         // The 13 less the exposure pass's, which the frame builds beside the table.
         assert_eq!(frame.pipeline_build_times().len(), 12, "{threads} threads");

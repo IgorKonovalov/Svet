@@ -226,3 +226,13 @@ reads under 3 s on the forest on both adapters headless (1.2 and 1.4 s) and in t
 RTX (1.9 s), and on the hall on the RTX (1.6 s headless); it reads over it on the cave (4.5 s on
 both adapters headless), the tunnel (3.9 s, window), the hall on the RENOIR (3.5 s headless) and
 every cold start (12.4 to 37.3 s at the default thread count).
+
+## The weekly soak on the dev box
+
+Since 2026-12-01 (owner) the soak tier runs weekly on the dev reference under the perf lock,
+by the commands in `../nfr.md` section 7, and not on CI's schedule. One reading a run, newest
+last: the date, main's commit, tests run, passed and failed (by name), nextest's wall, the
+1-minute load at the lock and at the end, and the tests `node scripts/test-times.mjs` names.
+The whole log is `live/soak/<date>-<commit>.log` in the main checkout (untracked).
+
+No run yet.

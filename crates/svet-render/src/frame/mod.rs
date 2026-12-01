@@ -105,6 +105,8 @@ pub struct Frame {
     sky: SkyState,
     /// [`Frame::set_mark_colours`].
     mark_colours: [[f32; 3]; 2],
+    /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
+    threads: crate::ThreadPlan,
 }
 
 impl Frame {
@@ -114,24 +116,34 @@ impl Frame {
     }
 
     /// A frame for an image presented at `output` pixels that renders at `internal` pixels
-    /// under FSR 2 ([`Frame::set_upscaler_kind`]); without FSR 2 it renders at `output`.
+    /// under FSR 2 ([`Frame::set_upscaler_kind`]); without FSR 2 it renders at `output`. Its
+    /// start-up pipelines build on the calling thread, and it lists on this machine's default
+    /// [`crate::ThreadPlan`]'s listers.
     pub fn with_sizes(device: &wgpu::Device, internal: [u32; 2], output: [u32; 2]) -> Self {
-        Self::with_build_threads(device, internal, output, 1)
+        let threads = crate::ThreadPlan {
+            pipelines: 1,
+            ..crate::ThreadPlan::here(None)
+        };
+        Self::with_threads(device, internal, output, threads)
     }
 
-    /// [`Frame::with_sizes`], with its start-up pipelines (the frame's own here, then
-    /// [`Frame::prepare_entities`]'s and [`Frame::prepare_light_arms`]'s) created on `threads`
-    /// scoped threads, 1 to 8 (clamped; 1 builds on the calling thread). Each pipeline is
-    /// built once whatever the count; [`Frame::pipeline_build_times`] reads their times.
-    pub fn with_build_threads(
+    /// [`Frame::with_sizes`] on `threads`: its start-up pipelines (the frame's own here, then
+    /// [`Frame::prepare_entities`]'s and [`Frame::prepare_light_arms`]'s) created on
+    /// `threads.pipelines` scoped threads, 1 to 8 (clamped; 1 builds on the calling thread),
+    /// and the bake thread's listing pool started on `threads.listers` ([`Frame::threads`]).
+    /// A consumer that picks its stream workers builds `threads` from that count
+    /// ([`crate::ThreadPlan::here`]). Each pipeline is built once whatever the count;
+    /// [`Frame::pipeline_build_times`] reads their times.
+    pub fn with_threads(
         device: &wgpu::Device,
         internal: [u32; 2],
         output: [u32; 2],
-        threads: usize,
+        threads: crate::ThreadPlan,
     ) -> Self {
         let [width, height] = output;
         Self {
-            pipes: Pipelines::new(device, threads),
+            threads,
+            pipes: Pipelines::new(device, threads.pipelines),
             binds: BindCache::default(),
             targets: Targets::new(
                 device,
@@ -711,9 +723,15 @@ impl Frame {
         self.pipes.prepare_entities(device);
     }
 
-    /// The threads the frame's start-up pipelines are created on ([`Frame::with_build_threads`]).
+    /// The threads the frame's start-up pipelines are created on, its plan's clamped to 1 to 8
+    /// ([`Frame::with_threads`]).
     pub fn build_threads(&self) -> usize {
         self.pipes.threads
+    }
+
+    /// The thread plan the frame was made on ([`Frame::with_threads`]).
+    pub fn threads(&self) -> crate::ThreadPlan {
+        self.threads
     }
 
     /// Each pipeline the frame's start-up builds have created so far (its creation, then

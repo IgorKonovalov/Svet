@@ -275,17 +275,19 @@ fn cpu_now() -> Option<f64> {
     FILE.with(|f| {
         let f = f.borrow();
         let f = f.as_ref()?;
-        let mut buf = [0u8; 96];
         #[cfg(unix)]
-        let n = std::os::unix::fs::FileExt::read_at(f, &mut buf, 0).ok()?;
+        {
+            let mut buf = [0u8; 96];
+            let n = std::os::unix::fs::FileExt::read_at(f, &mut buf, 0).ok()?;
+            let s = std::str::from_utf8(&buf[..n]).ok()?;
+            let ns: u64 = s.split_whitespace().next()?.parse().ok()?;
+            Some(ns as f64 * 1e-9)
+        }
         #[cfg(not(unix))]
-        let n: usize = {
-            let _ = (f, &mut buf);
-            return None;
-        };
-        let s = std::str::from_utf8(&buf[..n]).ok()?;
-        let ns: u64 = s.split_whitespace().next()?.parse().ok()?;
-        Some(ns as f64 * 1e-9)
+        {
+            let _ = f;
+            None
+        }
     })
 }
 
