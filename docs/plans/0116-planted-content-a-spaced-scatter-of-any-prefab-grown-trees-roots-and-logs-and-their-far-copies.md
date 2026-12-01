@@ -22,11 +22,12 @@
 > provide trees themselves"; **roots follow the ground 100 %** (08c5608e). The backlog's "Trees
 > by space colonisation" and "Sunlit tree crowns sparkle in motion".
 > **Starts after:** Plan 0115's Phase 1 (its blob builder, which Phase 2's tips call). **The lane
-> is based on branch `plan-0033`**, whose commits so far are all world side: Phase 5 uses brief
+> starts from main once Plan 0033's world half has merged there** (owner, 2026-12-01), whose
+> commits are all world side: Phase 5 uses brief
 > 1a's `ClipCoord`, `MipRule` and `WorldSource::coarse_chunk`, and Phase 1 rewrites the
 > `trees.rs` that briefs 2a and 2c changed (a rewrite on main would conflict at 0033's merge).
 > Nothing is cut loose from 0033. Phases 1 to 5 are headless and need none of 0033's render
-> half; only Phase 6's far-switch reading and Phase 7's judgement of the far trees wait for
+> half; only Phase 6's far-switch reading, Phase 6b's cards and Phase 7's judgement of the far trees wait for
 > 0033's briefs 1b, 4a and 4b (behind Plan 0081). This plan takes nothing from Plan 0113; the
 > world lane keeps it after 0113 only so two lanes do not rewrite `outdoor.rs` at once.
 > **Exploration (lane rules 2b):** Phases 4 and 6 are exploration; the owner's window in
@@ -122,10 +123,10 @@ ADR-0091. In brief:
   free-standing clumps and flower patches are items in this plan's layers once both land;
   growth attached to a shape (moss, vines under a lip) stays Plan 0113's.
 
-We rejected (ADR-0091, Alternatives A to F): ADR-0066's list, Plan 0113 anchors, a
-canopy-density far field, roots inside the prefab or on the consumer's z, L-systems as the
-engine's grower, and impostors for far trees (a card is in no column map and casts no far
-shadow; the far copies' stillness is read before any card is weighed).
+We rejected (ADR-0091, Alternatives A to E): ADR-0066's list, Plan 0113 anchors, a
+canopy-density far field, roots inside the prefab or on the consumer's z, and L-systems as the
+engine's grower. Impostors for far trees (Alternative F) are not rejected: the owner asked for
+them as a trial setting beside the mips (2026-12-01), Phase 6b, and the window picks.
 
 ## Architecture diagram
 
@@ -287,11 +288,38 @@ flowchart LR
 - **Files touched:** `docs/plans/logs/0116.md`, the reading's `mod reading`.
 - **Done when:** the readings log holds the table for both adapters, by form.
 
+### Phase 6b: Far trees as cards, a trial setting beside the mips (exploration)
+- **Owner skill:** dev
+- **What:** the owner's trial arm (2026-12-01). At load, each item's far prefab is captured
+  into cards: a few views around the vertical axis (four, a guess the phase reads), albedo,
+  normal and a coverage mask at about 64 x 64 texels, in one texture array in `svet-render`.
+  Beyond a switch distance, a far tree is drawn as an upright card traced in the compute march
+  into the hit buffer: a ray-quad test per candidate from a per-clip-chunk list of the trees'
+  anchors, the mask's alpha cutoff, depth-tested against the far march. It stays compute-only
+  (ADR-0001) and never branches on the backend. A render setting `far trees: mips | cards`, off
+  (`mips`) by default, shows its mode in the window; the switch distance is a number in the
+  menu. A card casts no far shadow and is in no column map: the arm shades the card with the
+  column map's key at its anchor, and the log discloses that the card's own shadow is missing.
+  Read on the same slow pan as Phase 6, mips against cards: pixels changing per frame beyond
+  the switch, the hit pass's time on both adapters, and the array's VRAM (worked: 64 variants x
+  4 views x 3 layers x 64 x 64 x 4 B is about 12.6 MB, read). It runs once Plan 0033's render
+  half has merged, because cards replace the far copies that half draws; until then the phase
+  waits and the log says so.
+- **Files touched:** `crates/svet-render/src/` (the card capture, the array, the card hit in the
+  far march's WGSL), `crates/svet-render`'s render settings, the fly-through's menu entry,
+  `docs/plans/logs/0116.md`.
+- **Done when:** a CPU test holds the per-clip-chunk anchor list equal under any pull order; in
+  the window the setting toggles both ways with its mode shown; the readings log holds the
+  mips-against-cards table on both adapters. If cards win the window, a new ADR supersedes
+  ADR-0091's Alternative F; if they lose, the setting stays off while it costs nothing when
+  off (owner rule, 2026-11-12), and goes otherwise.
+
 ### Phase 7: The owner's window
 - **Owner skill:** human
 - **What:** the owner flies the hills (and Plan 0114's ruins if merged) with `classic` and
   `grown`. He picks the default form and the per-species rows (crown size, tip blob size,
-  roots, log density), and, if 0033's render half is in, judges the far trees at the switches.
+  roots, log density), and, if 0033's render half is in, judges the far trees at the switches
+  and picks mips or cards (Phase 6b).
 - **Done when:** the picks are in the readings log.
 
 ### Phase 8: The picks as defaults and tests
@@ -345,6 +373,8 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 | Section 3, RAM, the tables | 64 variants × about 220 far bricks × about 600 B, under 10 MB | Phase 4 reading |
 | Section 7, start-up | the grower at load: under 1 s for all variants on 4 threads (a guess) | Phase 4 reading; over it, fewer variants per form |
 | Section 2, frame | none on any profile (ADR-0090 rule 1); the march over denser crowns is read | Phase 6 reading |
+| Section 3, VRAM, the card array (Phase 6b, off by default) | worked: about 12.6 MB at 64 variants, four views, three layers, 64 x 64 texels; allocated only when the setting is on | Phase 6b reading |
+| Section 2, frame, cards on | the card hits against the far march over the same trees, read on both adapters | Phase 6b reading |
 
 ## Risks & open questions
 
@@ -362,8 +392,8 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 - **Crowns still shimmer at the silhouette** if the tip blobs are small against the pixel at
   the switch distance. The blob size is the lever, and Phase 6 measures it before the window.
 - **Plan 0115's blob builder** is a dependency; if 0115 changes it at its window, Phase 2's
-  tips follow. **Plan 0033's branch** is the base; if its world half merges into main first,
-  the lane takes main by a merge. Phase 1 re-places the classic forest under 0033's census and
+  tips follow. **Plan 0033's world half** merges into main before this lane starts (owner,
+  2026-12-01). Phase 1 re-places the classic forest under 0033's census and
   position tests; both are noted in 0033's log at the phase.
 
 ## What this plan does NOT do
@@ -375,8 +405,8 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
   stays on the detail layer), no felling physics (a cut tree is a dug voxel; ADR-0008's
   collapse applies).
 - No stacked-ledge candidates beyond one surface per layer.
-- No impostors or cards for far trees (ADR-0091); the backlog's "lit world-space sprites" entry
-  is where that would start if Phase 6 or 0033's brief 7 reads the far copies as unstill.
+- No cards for anything but far trees: Phase 6b's cards are a trial setting for this plan's far
+  copies; markers, decals and debris stay in the backlog's "lit world-space sprites" entry.
 - No rich form of its own: Plan 0115's `Leaf` elements apply to the tip blobs' rows.
 - No Plan 0114 wiring: its Phase 5 takes the scatter for the ruins when both have merged.
 

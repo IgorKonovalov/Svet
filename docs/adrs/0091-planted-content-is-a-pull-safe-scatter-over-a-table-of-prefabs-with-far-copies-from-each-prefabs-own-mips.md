@@ -2,7 +2,7 @@
 
 > **Status:** proposed (drafted on Opus 2026-11-28; the Fable second pass of 2026-12-01 revised
 > it in place with Plan 0116: the drape and its column read, far prefabs supplied or built,
-> impostors as a rejected alternative)
+> impostors as Alternative F, a trial setting since 2026-12-01)
 > **Date:** 2026-11-28
 > **Related plan(s):** [Plan 0116](../plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
 
@@ -133,7 +133,12 @@ pruning to avoid self-intersection. They stay available to a consumer through th
 table. The engine's grower is colonisation because its crown is just an envelope, and
 competition gives natural gaps.
 
-### Alternative F: impostors for far trees (owner's question, 2026-11-29)
+### Alternative F: impostors for far trees (owner's question, 2026-11-29; open as a trial setting, 2026-12-01)
+**Not rejected yet.** The owner asked for cards as a trial setting beside the mips (2026-12-01):
+Plan 0116 Phase 6b traces captured cards into the hit buffer beyond a switch distance, under a
+render setting off by default, and the window picks. If cards win, a new ADR supersedes this
+alternative and records the shadow the card lacks. The case against, as drafted:
+
 Cards captured at start-up (albedo, mask and normal in a texture array, as jedjoud10's
 VoxelTerrain draws far props) are calm under jitter because the texture is filtered. They were
 rejected here for the reasons ADR-0028 rejected them for terrain, which hold for a tree: since
