@@ -204,8 +204,9 @@ impl BakeQueue {
         std::thread::scope(|scope| {
             let handles: Vec<_> = dug
                 .chunks(per)
-                .map(|part| {
-                    scope.spawn(move || {
+                .enumerate()
+                .map(|(k, part)| {
+                    crate::spawn_scoped_named(scope, format!("bake digs {k}"), move || {
                         part.iter()
                             .map(|(c, near)| {
                                 let faces = self.list(run.world, ChunkCoord(*c), classes).0;

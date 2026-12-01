@@ -806,12 +806,9 @@ fn spawn_gen<T: Send + 'static>(
 ) -> std::thread::JoinHandle<T> {
     static SPAWNED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = SPAWNED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::thread::Builder::new()
-        .name(format!("gen {n}"))
-        .spawn(move || {
-            profiling::register_thread!();
-            profiling::scope!("stream: generate chunks");
-            f()
-        })
-        .expect("the generation thread starts")
+    svet_render::spawn_named(format!("gen {n}"), move || {
+        profiling::scope!("stream: generate chunks");
+        f()
+    })
+    .expect("the generation thread starts")
 }

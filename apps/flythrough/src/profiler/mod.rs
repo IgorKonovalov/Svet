@@ -262,12 +262,13 @@ pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing>
 }
 
 /// The profiler's flag rows, in `--help`'s order.
-pub(crate) fn flags() -> [crate::cli::table::Flag<crate::cli::flags::Parsing>; 4] {
+pub(crate) fn flags() -> [crate::cli::table::Flag<crate::cli::flags::Parsing>; 5] {
     [
         dump_flag(),
         dump_wgpu_flag(),
         dump_all_flag(),
         freeze_flag(),
+        tracy::sampling_flag(),
     ]
 }
 

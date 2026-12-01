@@ -10,8 +10,6 @@
 static ALLOC: flythrough::profiler::alloc::Counting = flythrough::profiler::alloc::Counting;
 
 fn main() {
-    // Under `profiler-tracy`, Tracy's client runs before any scope (its macros expect one).
-    flythrough::profiler::tracy::start();
     // The fly-through's own lines and the shell's teardown trace show by default; RUST_LOG
     // overrides.
     env_logger::Builder::from_env(
@@ -49,6 +47,9 @@ fn main() {
         println!("flythrough: arguments ok");
         return;
     }
+    // Under `profiler-tracy`, Tracy's client runs before any scope (its macros expect one) and
+    // before any thread is spawned; reading the flags runs neither.
+    flythrough::profiler::tracy::start(args.profiler_tracy_sampling);
     if let Some(path) = &args.model
         && let Err(e) = flythrough::viewer::Viewer::open(path, args.clip.clone())
     {

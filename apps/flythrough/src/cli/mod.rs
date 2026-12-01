@@ -813,6 +813,8 @@ pub struct Args {
     pub(crate) profiler_dump_all: bool,
     /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
     pub(crate) profiler_freeze_at: Option<u32>,
+    /// `--profiler-tracy-sampling`: Tracy's sampling and system tracing on.
+    pub profiler_tracy_sampling: bool,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
     pub(crate) replay: Option<std::path::PathBuf>,
     /// `--logic`: the server's logic, native or the hosted component.

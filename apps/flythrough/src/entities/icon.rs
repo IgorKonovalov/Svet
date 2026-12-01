@@ -248,17 +248,14 @@ impl Icons {
 fn spawn() -> Worker {
     let (tx, jobs) = channel::<Job>();
     let (done, rx) = channel::<Done>();
-    let spawned = std::thread::Builder::new()
-        .name("entity icons".into())
-        .spawn(move || {
-            profiling::register_thread!();
-            for (i, id, model, table) in jobs {
-                let made = crate::profiler::scoped!("entity icons: render", icon(&model, &table));
-                if done.send((i, id, made)).is_err() {
-                    break;
-                }
+    let spawned = svet_render::spawn_named("entity icons", move || {
+        for (i, id, model, table) in jobs {
+            let made = crate::profiler::scoped!("entity icons: render", icon(&model, &table));
+            if done.send((i, id, made)).is_err() {
+                break;
             }
-        });
+        }
+    });
     if spawned.is_err() {
         println!("entity icons: no worker thread; the entries show their words");
     }

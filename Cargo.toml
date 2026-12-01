@@ -69,12 +69,16 @@ pollster = "=1.0.1"
 profiling = { version = "=1.0.18", default-features = false }
 # The fly-through's collector under its `profiler` feature (ADR-0077).
 puffin = { version = "=0.20.0", default-features = false }
-# The Tracy trial under the fly-through's `profiler-tracy` feature (ADR-0092 Alternative A).
-# `profiling` 1.0.18 takes `tracy-client ^0.18` with its default features (sampling, system
-# tracing, the crash handler, broadcast), which this table cannot turn off; it adds
-# `only-localhost`. The sys crate vendors Tracy's client: 0.29.0 is Tracy v0.14.0 (protocol
-# 82), the version `scripts/install-tracy.sh` builds the viewer at.
-tracy-client = { version = "=0.18.5", default-features = false, features = ["enable", "only-localhost"] }
+# Tracy, the frame profiler's deep view, under the fly-through's `profiler-tracy` feature
+# (ADR-0092 Alternative A, kept by the owner's Phase 12b pick). `profiling` 1.0.18 takes
+# `tracy-client ^0.18` with its default features (sampling, system tracing, the crash handler,
+# broadcast), which this table cannot turn off; it adds `only-localhost`, `manual-lifetime`
+# (the client starts in `main`, after the fly-through sets Tracy's runtime switches: no
+# sampling or system tracing unless asked) and `demangle` (sampled Rust symbols read
+# demangled; `rustc-demangle` is in the lockfile already). The sys crate vendors Tracy's
+# client: 0.29.0 is Tracy v0.14.0 (protocol 82), the version `scripts/install-tracy.sh`
+# installs the viewer at.
+tracy-client = { version = "=0.18.5", default-features = false, features = ["enable", "only-localhost", "manual-lifetime", "demangle"] }
 tracy-client-sys = { version = "=0.29.0", default-features = false }
 # The HRIR packer example reads SOFA with it (ADR-0006); a dev-dependency only, reading
 # needs neither its renderer nor its resampler.

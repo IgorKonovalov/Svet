@@ -140,14 +140,11 @@ impl Build {
         let built = Arc::new(AtomicU64::new(0));
         let arms = plan.arms;
         let (device, queue, done) = (gpu.device.clone(), gpu.queue.clone(), built.clone());
-        let worker = std::thread::Builder::new()
-            .name("start-up build".to_owned())
-            .spawn(move || {
-                profiling::register_thread!();
-                profiling::scope!("loading: build renderer");
-                build_gfx(&device, &queue, plan, true, &done)
-            })
-            .expect("the start-up build's thread starts");
+        let worker = svet_render::spawn_named("start-up build", move || {
+            profiling::scope!("loading: build renderer");
+            build_gfx(&device, &queue, plan, true, &done)
+        })
+        .expect("the start-up build's thread starts");
         Self {
             worker: Some(worker),
             built,

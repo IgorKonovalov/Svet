@@ -166,39 +166,37 @@ where
             picked: AtomicU64::new(0),
         });
         let sh = shared.clone();
-        let handle = std::thread::Builder::new()
-            .name("svet bake".into())
-            .spawn(move || {
-                // Wakes a render thread waiting on an entry when the thread ends, by its stop or
-                // by a panic (dropped as the panic unwinds).
-                let _ended = Ended(&*sh);
-                let mut free = crate::bake::stopwatch();
-                loop {
-                    let msg = {
-                        let mut slot = Shared::<M, O>::lock(&sh.inbox);
-                        loop {
-                            if sh.stop.load(Ordering::Acquire) {
-                                return side;
-                            }
-                            if let Some(m) = slot.take() {
-                                sh.picked.fetch_add(1, Ordering::Release);
-                                break m;
-                            }
-                            slot = sh
-                                .arrived
-                                .wait(slot)
-                                .unwrap_or_else(PoisonError::into_inner);
+        let handle = crate::spawn_named("svet bake", move || {
+            // Wakes a render thread waiting on an entry when the thread ends, by its stop or
+            // by a panic (dropped as the panic unwinds).
+            let _ended = Ended(&*sh);
+            let mut free = crate::bake::stopwatch();
+            loop {
+                let msg = {
+                    let mut slot = Shared::<M, O>::lock(&sh.inbox);
+                    loop {
+                        if sh.stop.load(Ordering::Acquire) {
+                            return side;
                         }
-                    };
-                    let took = crate::bake::stopwatch();
-                    let mut counted = false;
-                    let out = step(&mut side, msg, Picked { free, took }, &mut |o| {
-                        sh.put(o, &mut counted, false);
-                    });
-                    sh.put(out, &mut counted, true);
-                    free = crate::bake::stopwatch();
-                }
-            })?;
+                        if let Some(m) = slot.take() {
+                            sh.picked.fetch_add(1, Ordering::Release);
+                            break m;
+                        }
+                        slot = sh
+                            .arrived
+                            .wait(slot)
+                            .unwrap_or_else(PoisonError::into_inner);
+                    }
+                };
+                let took = crate::bake::stopwatch();
+                let mut counted = false;
+                let out = step(&mut side, msg, Picked { free, took }, &mut |o| {
+                    sh.put(o, &mut counted, false);
+                });
+                sh.put(out, &mut counted, true);
+                free = crate::bake::stopwatch();
+            }
+        })?;
         Ok(Self {
             shared,
             handle: Some(handle),

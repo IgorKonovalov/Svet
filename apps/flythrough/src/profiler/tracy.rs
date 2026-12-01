@@ -13,10 +13,15 @@
 //!   frame, the first frame's naming the profile and every field the run starts off it
 //!   ([`frame`]).
 //!
-//! The client starts at the top of `main` ([`start`]), before any scope runs: Tracy's scope
-//! macros expect a running client. Without a viewer connected the client keeps the run's
-//! events until one connects. Every function here is a no-op in a build without the feature.
-//! The feature excludes `profiler` (puffin): the facade takes one collector.
+//! The client starts in `main` once the flags are read ([`start`]), before any scope runs or
+//! any thread is spawned: Tracy's scope macros expect a running client (the build takes
+//! `tracy-client`'s `manual-lifetime`, so nothing of Tracy runs before `main`). Before it starts,
+//! [`start`] sets Tracy's runtime switches: call-stack sampling, context switches and system
+//! tracing stay off unless `--profiler-tracy-sampling` asks for them, so a capture holds our
+//! zones and threads, not `[unknown]` ghost zones and the driver's threads. Without a viewer
+//! connected the client keeps the run's events until one connects. Every function here is a
+//! no-op in a build without the feature. The feature excludes `profiler` (puffin): the facade
+//! takes one collector.
 
 use svet_render::{Profile, RenderSettings};
 
@@ -25,6 +30,26 @@ pub const BUILT: bool = cfg!(feature = "profiler-tracy");
 
 /// The plot of each frame's wall time, in ms.
 pub const FRAME_PLOT: &str = "frame ms";
+
+/// The environment switch Tracy's client reads as it starts: `1` turns off its system tracing,
+/// which carries the call-stack sampling, the context switches and the vsync capture.
+pub const NO_SYS_TRACE: &str = "TRACY_NO_SYS_TRACE";
+
+/// `--profiler-tracy-sampling`'s row: Tracy's sampling and system tracing on; refused in a build
+/// without the feature.
+pub(crate) fn sampling_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing> {
+    const NAMES: &[&str] = &["--profiler-tracy-sampling"];
+    if !BUILT {
+        return crate::cli::table::Flag::refused(NAMES, |_| {
+            "profiler-tracy: built without the feature".to_owned()
+        });
+    }
+    crate::cli::table::Flag::switch(
+        NAMES,
+        "turn on Tracy's call-stack sampling, context switches and system tracing, off by default (feature `profiler-tracy`)",
+        |p: &mut crate::cli::flags::Parsing| p.args.profiler_tracy_sampling = true,
+    )
+}
 
 /// The prefix of a render setting's message: `setting: <field> = <value>`.
 pub const SETTING: &str = "setting: ";
@@ -63,10 +88,14 @@ pub fn at_start(profile: Profile, now: &RenderSettings) -> Vec<String> {
     out
 }
 
-/// Starts Tracy's client and names the calling thread `main`; call it first in `main`.
-pub fn start() {
+/// Starts Tracy's client, its sampling and system tracing on only when `sampling`; call it in
+/// `main` before any scope runs and before any thread is spawned (it sets the process's
+/// environment).
+pub fn start(sampling: bool) {
     #[cfg(feature = "profiler-tracy")]
-    live::start();
+    live::start(sampling);
+    #[cfg(not(feature = "profiler-tracy"))]
+    let _ = sampling;
 }
 
 /// Puts `text` on Tracy's timeline as a message, on the calling thread.
@@ -104,6 +133,15 @@ mod live {
     use std::time::Instant;
     use svet_render::{FRAME_PASSES, Profile, RenderSettings};
     use tracy_client::{Client, GpuContext, GpuContextType, PlotConfiguration, PlotFormat};
+
+    // Sampled frames' Rust symbols read demangled in the viewer (`v0` names otherwise).
+    tracy_client::register_demangler!();
+
+    /// The GPU contexts' type. Tracy's viewer refuses `Invalid` (its server asserts on it and
+    /// the track reads `Invalid context N`); the type decides only the track's tooltip and that
+    /// a span is filed under the thread that sent it. The spans are the app's own placement of
+    /// the frame timer's readings on the CPU's clock, on every backend.
+    const CONTEXT_TYPE: GpuContextType = GpuContextType::Vulkan;
 
     /// The GPU clock the contexts read: nanoseconds since the client started, so a span's
     /// timestamps are on the CPU's clock, as Tracy maps them from each context's creation.
@@ -146,9 +184,15 @@ mod live {
     /// The render settings of the last frame, `None` before the first.
     static LAST: Mutex<Option<(Profile, RenderSettings)>> = Mutex::new(None);
 
-    pub(super) fn start() {
+    pub(super) fn start(sampling: bool) {
+        if !sampling && std::env::var_os(super::NO_SYS_TRACE).is_none() {
+            // SAFETY: `start` runs in `main` before the fly-through spawns a thread and before
+            // Tracy's client starts its own, so no other thread reads the environment.
+            unsafe { std::env::set_var(super::NO_SYS_TRACE, "1") };
+        }
+        // The main thread keeps the OS's name (Tracy shows it as `Main thread`): a name set here
+        // would be copied to every thread the main thread spawns unnamed, as the driver's are.
         let client = Client::start();
-        client.set_thread_name("main");
         client.plot_config(
             tracy_client::plot_name!("frame ms"),
             PlotConfiguration::default().format(PlotFormat::Number),
@@ -183,7 +227,7 @@ mod live {
         let t = now_ns();
         let ctx = c
             .clone()
-            .new_gpu_context(Some(name), GpuContextType::Invalid, t, 1.0)
+            .new_gpu_context(Some(name), CONTEXT_TYPE, t, 1.0)
             .ok()?;
         Some((ctx, t))
     }
