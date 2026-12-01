@@ -48,7 +48,7 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
 
 ### Authoring previews: a source's density as slices and a volume (owner, 2026-11-29)
 
-From jedjoud10's VoxelTerrain (Unity), which previews an SDF, a volume or a slice in the editor. The engine has no authoring view of a source: terrain, the castle and the demo's canyon are tuned by flying the fly-through. **What it takes:** a headless tool (an `apps/` binary or a fly-through mode) that evaluates a source's chunks over a region and writes slice images (material per voxel, height and slope shading) and a coarse volume view. It is consumer-side tooling that reads the source like any chunk pull, with no engine change. **Pick up:** before the terrain work of Plans 0113 and 0114, or with the castle rebuild.
+Taken by Plan 0114 (Fable pass, 2026-12-01): its Phase 1 ships the preview example (height, slope and a material slice as PNGs) in `apps/ruins`, and its Followups name the castle's use of it. The coarse volume view stays unplanned.
 
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
@@ -111,7 +111,7 @@ edge. That is the "tall growth as voxels" arm above, and the new plan should rea
 
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
-From [the terrain and vegetation reading](references/procedural-terrain-and-vegetation.md), gap 1; the owner said yes. Plans 0113 and 0115 define their output on full-detail chunks only, so ADR-0028's clip chunks would show distant ledges as bare stone. **What it takes:** every generation pass declares a coarse answer (decoration rules on the coarse grid with a scaled reach; a canopy-density field for placements). **Pick up:** at the Fable pass on 0113 and 0115, as an amendment to each, checked against Plan 0033's seam reading. **The placements half is answered (2026-12-01):** [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) Phase 5 gives every planted item far prefabs from its own mips or supplied by the consumer (ADR-0091 rejects the density field as Alternative C); the decoration half stays with 0113.
+Taken 2026-12-01 by Plan 0113 (its Phase 4: decoration rules on the coarse grid with the reach scaled, barred against the downsample; the seam's on-screen check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far copies) and [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) Phase 5 (far prefabs from each item's mips or supplied; ADR-0091 rejects a density field as Alternative C).
 
 ### Trees by space colonisation, leaf masses at the tips (2026-11-28)
 
