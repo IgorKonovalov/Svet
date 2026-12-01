@@ -220,12 +220,12 @@ pub fn resume() {
 pub fn dump_now(secs: u64) -> Result<PathBuf, String> {
     #[cfg(feature = "profiler")]
     {
-        let (dump, dir, wgpu) = super::with_active(|a| {
+        let (dump, dir, export) = super::with_active(|a| {
             let dir = dump_dir(a.dir.as_deref(), secs);
-            (a.collector.snapshot(), dir, a.wgpu)
+            (a.collector.snapshot(), dir, a.export)
         })
         .ok_or_else(|| "profiler: no collector".to_owned())?;
-        dump.write(&dir, wgpu)
+        dump.write(&dir, export)
             .map_err(|e| format!("profiler: writing {}: {e}", dir.display()))
     }
     #[cfg(not(feature = "profiler"))]

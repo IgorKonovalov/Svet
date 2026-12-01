@@ -94,6 +94,7 @@ impl Args {
             save: None,
             profiler_dump: None,
             profiler_dump_wgpu: false,
+            profiler_dump_all: false,
             profiler_freeze_at: None,
             replay: None,
             logic: LogicChoice::Native,

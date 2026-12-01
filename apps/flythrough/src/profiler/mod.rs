@@ -11,7 +11,9 @@
 //! written as the trace's `allocs` counter. Under the feature a session always collects, so
 //! the HUD can freeze the last frames and read one ([`freeze`]). Every name a view shows has a
 //! row in [`names`]; the frame loop's counters ([`counters`]) ride each frame beside its scopes.
-//! The trace leaves wgpu's own scopes out unless `--profiler-dump-wgpu` asks for them.
+//! The trace leaves wgpu's own scopes out unless `--profiler-dump-wgpu` asks for them, and
+//! folds a run of one scope's calls into one event unless `--profiler-dump-all` asks for every
+//! call ([`chrome::trace_with`]).
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
@@ -128,6 +130,23 @@ pub struct Dump {
 /// scope of [`Category::Wgpu`]: wgpu's own scopes, which light up with the collector.
 pub const FOLD: [&str; 2] = ["wgpu_core::", "wgpu_hal::"];
 
+/// What `--profiler-dump`'s trace keeps ([`Dump::write`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Export {
+    /// `--profiler-dump-wgpu`: wgpu's own scopes.
+    pub wgpu: bool,
+    /// `--profiler-dump-all`: every call its own event, no run folded.
+    pub all: bool,
+}
+
+impl Export {
+    /// Every scope and every call: the dump as the collector read it.
+    pub const EVERY: Self = Self {
+        wgpu: true,
+        all: true,
+    };
+}
+
 impl ScopeRecord {
     /// Whether [`Dump::engine_view`] folds this scope: wgpu's (by its source file) or named
     /// under a [`FOLD`] prefix.
@@ -191,17 +210,20 @@ impl Dump {
     }
 
     /// Writes `dir/trace.json` and `dir/tree.txt` (the engine view's [`tree::Aggregate`]),
-    /// creating `dir`, and gives the trace's path. The trace holds every scope with `wgpu` set
-    /// (`--profiler-dump-wgpu`), else the [`Dump::folded`] ones: wgpu's own scopes are nearly
-    /// every event of a frame and make a streamed run's trace hundreds of MB.
-    pub fn write(&self, dir: &Path, wgpu: bool) -> std::io::Result<PathBuf> {
+    /// creating `dir`, and gives the trace's path. The trace holds every scope with
+    /// `export.wgpu` set, else the [`Dump::folded`] ones: wgpu's own scopes are nearly every
+    /// event of a frame and make a streamed run's trace hundreds of MB. It folds each frame's
+    /// runs ([`chrome::trace_with`]) unless `export.all` is set: one scope called about 1200
+    /// times a frame under one parent made a streamed run's trace 52 MB.
+    pub fn write(&self, dir: &Path, export: Export) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
         let path = dir.join("trace.json");
         let pid = std::process::id();
-        let trace = if wgpu {
-            chrome::trace(self, pid)
+        let fold = !export.all;
+        let trace = if export.wgpu {
+            chrome::trace_with(self, pid, fold)
         } else {
-            chrome::trace(&self.folded(), pid)
+            chrome::trace_with(&self.folded(), pid, fold)
         };
         std::fs::write(&path, trace)?;
         let tree = tree::Aggregate::of(&self.engine_view());
@@ -238,8 +260,13 @@ pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing>
 }
 
 /// The profiler's flag rows, in `--help`'s order.
-pub(crate) fn flags() -> [crate::cli::table::Flag<crate::cli::flags::Parsing>; 3] {
-    [dump_flag(), dump_wgpu_flag(), freeze_flag()]
+pub(crate) fn flags() -> [crate::cli::table::Flag<crate::cli::flags::Parsing>; 4] {
+    [
+        dump_flag(),
+        dump_wgpu_flag(),
+        dump_all_flag(),
+        freeze_flag(),
+    ]
 }
 
 /// `--profiler-freeze-at F`'s row: the profiler freezes at drawn frame `F` (counted from 0, as
@@ -271,6 +298,20 @@ pub(crate) fn dump_wgpu_flag() -> crate::cli::table::Flag<crate::cli::flags::Par
         NAMES,
         "keep wgpu's own scopes in --profiler-dump's trace.json (feature `profiler`)",
         |p: &mut crate::cli::flags::Parsing| p.args.profiler_dump_wgpu = true,
+    )
+}
+
+/// `--profiler-dump-all`'s row: the dump's trace writes every call of a scope, no run folded;
+/// refused in a build without the feature.
+pub(crate) fn dump_all_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing> {
+    const NAMES: &[&str] = &["--profiler-dump-all"];
+    if !BUILT {
+        return crate::cli::table::Flag::refused(NAMES, |_| NOT_BUILT.to_owned());
+    }
+    crate::cli::table::Flag::switch(
+        NAMES,
+        "write every call in --profiler-dump's trace.json; without it, more than 64 calls of a scope under one parent fold into one event (feature `profiler`)",
+        |p: &mut crate::cli::flags::Parsing| p.args.profiler_dump_all = true,
     )
 }
 
@@ -554,8 +595,8 @@ mod collect {
 struct Active {
     collector: Collector,
     dir: Option<PathBuf>,
-    /// `--profiler-dump-wgpu`: the trace keeps wgpu's own scopes.
-    wgpu: bool,
+    /// What the trace keeps (`--profiler-dump-wgpu`, `--profiler-dump-all`).
+    export: Export,
     /// The frames taken for `run.json`'s `scopes_top`; the dump at exit writes these, so the
     /// trace, the tree and the report read the same frames.
     taken: Option<Dump>,
@@ -618,19 +659,19 @@ pub struct Session {
 impl Session {
     /// Starts collecting in a build with the feature, to write at exit when `dump` names a
     /// directory (the flag refuses a build without the feature, so there `dump` is `None`),
-    /// the trace with wgpu's own scopes when `wgpu` is set.
-    pub fn start(dump: Option<&Path>, wgpu: bool) -> Self {
+    /// the trace as `export` asks.
+    pub fn start(dump: Option<&Path>, export: Export) -> Self {
         #[cfg(feature = "profiler")]
         {
             *active() = Some(Active {
                 collector: Collector::start(),
                 dir: dump.map(Path::to_path_buf),
-                wgpu,
+                export,
                 taken: None,
             });
         }
         #[cfg(not(feature = "profiler"))]
-        let _ = (dump, wgpu);
+        let _ = (dump, export);
         Self { _private: () }
     }
 
@@ -646,7 +687,7 @@ impl Session {
                 Some(t) => format!(", allocs/frame p50 {} max {}", t.p50, t.max),
                 None => String::new(),
             };
-            match dump.write(dir, a.wgpu) {
+            match dump.write(dir, a.export) {
                 Ok(path) => println!(
                     "profiler: {} frames, {} threads{allocs} -> {} and tree.txt",
                     dump.frames.len(),

@@ -83,7 +83,9 @@ fn the_trace_holds_one_frame_scope_per_frame_with_encode_inside() {
     );
 
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-trace");
-    let path = dump.write(&dir, true).unwrap();
+    let path = dump
+        .write(&dir, flythrough::profiler::Export::EVERY)
+        .unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let events = events.as_array().unwrap();
 
@@ -183,7 +185,9 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
     assert_eq!(dump.threads, [main.clone(), WORKER.to_owned()]);
 
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-threads");
-    let path = dump.write(&dir, true).unwrap();
+    let path = dump
+        .write(&dir, flythrough::profiler::Export::EVERY)
+        .unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let events = events.as_array().unwrap();
     let names: Vec<(f64, &str)> = events
@@ -217,7 +221,9 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
     );
 
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-threads-engine");
-    let path = dump.write(&dir, false).unwrap();
+    let path = dump
+        .write(&dir, flythrough::profiler::Export::default())
+        .unwrap();
     let engine = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let named = |name: &str| -> Vec<(f64, f64)> {
         let events = engine.as_array().unwrap();
@@ -303,7 +309,9 @@ fn the_gpu_lane_places_each_frames_passes_end_to_end_from_its_submit() {
     let main = std::thread::current().name().unwrap().to_owned();
     assert_eq!(dump.threads, std::slice::from_ref(&main));
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-gpu");
-    let path = dump.write(&dir, true).unwrap();
+    let path = dump
+        .write(&dir, flythrough::profiler::Export::EVERY)
+        .unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let events = events.as_array().unwrap();
     let names: Vec<(f64, &str)> = events
@@ -471,7 +479,8 @@ fn hot_rows(tree: &str) -> Vec<(f64, f64, f64, f64, String)> {
 fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
     let dump = fixed(1.0, 20.0);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-tree");
-    dump.write(&dir, true).unwrap();
+    dump.write(&dir, flythrough::profiler::Export::EVERY)
+        .unwrap();
     let tree = std::fs::read_to_string(dir.join("tree.txt")).unwrap();
     let hot = hot_rows(&tree);
     assert_eq!(
@@ -535,7 +544,9 @@ fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
 #[test]
 fn the_halved_fixture_is_the_tree_of_the_halved_frame_set() {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-tree-halved");
-    fixed(0.5, 10.0).write(&dir, true).unwrap();
+    fixed(0.5, 10.0)
+        .write(&dir, flythrough::profiler::Export::EVERY)
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.join("tree.txt")).unwrap(),
         std::fs::read_to_string(fixture("halved")).unwrap(),
@@ -657,7 +668,9 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
     let main = std::thread::current().name().unwrap().to_owned();
     assert_eq!(dump.marks.len(), 7, "{:?}", dump.marks);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-budget");
-    let path = dump.write(&dir, true).unwrap();
+    let path = dump
+        .write(&dir, flythrough::profiler::Export::EVERY)
+        .unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let marks: Vec<&Value> = events
         .as_array()

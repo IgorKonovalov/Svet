@@ -468,6 +468,89 @@ mod tests {
         }
     }
 
+    /// The `.rs` files under `dir`, recursively.
+    fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                sources(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// The string literal each `token` in `text` opens with (after whitespace), skipping the
+    /// sites whose first argument is not a literal (a macro's `$name`, a constant).
+    fn literals_after<'a>(text: &'a str, token: &str) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        for (at, _) in text.match_indices(token) {
+            let rest = text[at + token.len()..].trim_start();
+            if let Some(body) = rest.strip_prefix('"') {
+                out.push(&body[..body.find('"').unwrap()]);
+            }
+        }
+        out
+    }
+
+    /// A source scan, so the gate checks the table without a GPU run: every scope literal in
+    /// the fly-through's and `svet-render`'s `src/` (`profiling::scope!("..")`,
+    /// `scoped!("..")`) has a scope row; every `budget_scope!(Budget::X` site names a budget
+    /// whose scope has a scope row; every counter, [`crate::profiler::counters::ALL`] and each
+    /// `counter("..")` literal, has a counter row.
+    #[test]
+    fn every_scope_budget_scope_and_counter_the_source_declares_has_a_row() {
+        let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        sources(&app.join("src"), &mut files);
+        sources(&app.join("../../crates/svet-render/src"), &mut files);
+        let (mut scopes, mut budgets, mut counters) = (0, 0, 0);
+        // This file's own table and scan name the tokens in strings.
+        files.retain(|f| !f.ends_with("profiler/names.rs"));
+        for f in &files {
+            // Comment lines dropped: a doc comment shows the macros with placeholder names.
+            let text: String = std::fs::read_to_string(f)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .flat_map(|l| [l, "\n"])
+                .collect();
+            for token in ["profiling::scope!(", "scoped!("] {
+                for name in literals_after(&text, token) {
+                    let row = lookup(name).map(|r| r.kind);
+                    assert_eq!(row, Some(Kind::Scope), "{name} ({})", f.display());
+                    scopes += 1;
+                }
+            }
+            for (at, _) in text.match_indices("budget_scope!(Budget::") {
+                let rest = &text[at + "budget_scope!(Budget::".len()..];
+                let variant: String = rest
+                    .chars()
+                    .take_while(char::is_ascii_alphanumeric)
+                    .collect();
+                let line = budget::LINES
+                    .iter()
+                    .find(|l| format!("{:?}", l.budget) == variant)
+                    .unwrap_or_else(|| panic!("Budget::{variant} ({})", f.display()));
+                assert_eq!(lookup(line.scope).map(|r| r.kind), Some(Kind::Scope));
+                budgets += 1;
+            }
+            for name in literals_after(&text, "counter(") {
+                assert_eq!(lookup(name).map(|r| r.kind), Some(Kind::Counter), "{name}");
+                counters += 1;
+            }
+        }
+        for name in crate::profiler::counters::ALL {
+            assert_eq!(lookup(name).map(|r| r.kind), Some(Kind::Counter), "{name}");
+            counters += 1;
+        }
+        // The scan reads the sites it means to: the engine's and the app's scope literals,
+        // the frame's and the step's budget scopes, the counters' constants.
+        assert!(scopes >= 60, "{scopes} scope literals");
+        assert!(budgets >= 2, "{budgets} budget scopes");
+        assert!(counters >= 10, "{counters} counters");
+    }
+
     /// The names built outside a scope literal: the GPU lanes' spans and the budget scopes'.
     #[test]
     fn the_gpu_lanes_and_the_budget_scopes_have_rows() {

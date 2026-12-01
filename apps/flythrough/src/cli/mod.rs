@@ -809,6 +809,8 @@ pub struct Args {
     pub(crate) profiler_dump: Option<std::path::PathBuf>,
     /// `--profiler-dump-wgpu`: the dump's trace keeps wgpu's own scopes.
     pub(crate) profiler_dump_wgpu: bool,
+    /// `--profiler-dump-all`: the dump's trace writes every call, no run folded.
+    pub(crate) profiler_dump_all: bool,
     /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
     pub(crate) profiler_freeze_at: Option<u32>,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
@@ -914,9 +916,13 @@ impl Args {
         self.profiler_dump.as_deref()
     }
 
-    /// `--profiler-dump-wgpu`: whether the dump's trace keeps wgpu's own scopes.
-    pub fn profiler_dump_wgpu(&self) -> bool {
-        self.profiler_dump_wgpu
+    /// What the dump's trace keeps: wgpu's own scopes (`--profiler-dump-wgpu`), every call
+    /// unfolded (`--profiler-dump-all`).
+    pub fn profiler_export(&self) -> crate::profiler::Export {
+        crate::profiler::Export {
+            wgpu: self.profiler_dump_wgpu,
+            all: self.profiler_dump_all,
+        }
     }
 
     /// Whether the run reads a gamepad: `--pad on` in a window, without the autopilot.
