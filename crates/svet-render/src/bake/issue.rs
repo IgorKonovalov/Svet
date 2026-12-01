@@ -180,7 +180,7 @@ impl RenderHalf for GpuHalf<'_> {
             if issuer.in_flight.len() <= unread {
                 return None;
             }
-            profiling::scope!("bake wait");
+            profiling::scope!("bake: wait on GPU");
             let _ = wgpu_call(|| device.poll(wgpu::PollType::wait_indefinitely()));
         }
         let f = issuer.in_flight.pop_front().expect("front read above");
@@ -357,7 +357,7 @@ impl GpuHalf<'_> {
         );
         let t = stopwatch();
         {
-            profiling::scope!("bake submit");
+            profiling::scope!("bake: GPU submit");
             queue.submit([enc.finish()]);
         }
         let ready = Arc::new(std::sync::atomic::AtomicU8::new(0));

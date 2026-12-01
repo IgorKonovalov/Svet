@@ -510,7 +510,7 @@ impl GpuWorld {
                             let ch = self.stages.locked(|| chunk.read());
                             let left = self.lap(Stage::Size);
                             let r = {
-                                profiling::scope!("size");
+                                profiling::scope!("mirror sync: size chunks");
                                 self.need(world, coord, &Bricks::Chunk(&ch), rec, &mut bands)
                             };
                             self.lap(left);
@@ -519,7 +519,7 @@ impl GpuWorld {
                         Src::Lod(mips) => {
                             let left = self.lap(Stage::Size);
                             let r = {
-                                profiling::scope!("size");
+                                profiling::scope!("mirror sync: size chunks");
                                 self.need(world, coord, &Bricks::Mips(mips), None, &mut bands)
                             };
                             self.lap(left);
@@ -624,7 +624,7 @@ impl GpuWorld {
                 Some(ch) => {
                     self.lap(Stage::Size);
                     let n = {
-                        profiling::scope!("size");
+                        profiling::scope!("mirror sync: size chunks");
                         self.need(world, coord, &Bricks::Chunk(ch), rec, &mut bands)
                             .0
                     };

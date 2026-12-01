@@ -43,10 +43,13 @@ impl Run {
         };
         let cam = voxel_of(self.fly.camera.position);
         let t = now();
-        scoped!("update", stream.streamer.update(&self.world, &[cam]));
+        scoped!(
+            "stream: request chunks",
+            stream.streamer.update(&self.world, &[cam])
+        );
         let update_ms = ms_since(t);
         let tp = now();
-        let ev = scoped!("poll", stream.streamer.poll(&self.world));
+        let ev = scoped!("stream: take arrivals", stream.streamer.poll(&self.world));
         let poll_ms = ms_since(tp);
         let ta = now();
         gfx.mirror.apply_events(&ev);
@@ -66,6 +69,7 @@ impl Run {
             p.demoted = ev.demoted.len() as u32;
             p.sync_from(sync_ms, synced.as_ref().ok());
         }
+        crate::profiler::counters::stream(ev.loaded.len(), ev.evicted.len());
         self.hud.run.poll_ms.push(poll_ms);
         stream.tick_ms.push(ms_since(self.start));
         stream.cpu_ms.push(cpu);
@@ -255,7 +259,7 @@ impl Run {
                 self.fly.camera = camera;
             }
         }
-        scoped!("audio", self.audio_step());
+        scoped!("audio feed", self.audio_step());
         if let Some(n) = self.args.frames
             && self.frame + SAMPLES as u32 == n
         {
@@ -604,7 +608,7 @@ impl Run {
         gfx.frame.copy_store_stats(&mut enc);
         gfx.frame.advance();
         let (p, dev, tgt) = (&gfx.presenter, &gpu.device, gfx.frame.target());
-        scoped!("present", p.encode(dev, &mut enc, tgt, surface));
+        scoped!("present encode", p.encode(dev, &mut enc, tgt, surface));
         // The overlay draws on every frame: the stats HUD, or with it off the banner, whose
         // live queue row always shows.
         {
@@ -620,7 +624,7 @@ impl Run {
                 t.resolve(&mut enc);
             }
         }
-        scoped!("submit", self.hud.run.slow.submit(&gpu.queue, enc));
+        scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
         fade_loading(&mut self.loading, gpu, surface);
         if self.args.headless {
             diag(format_args!("frame {}: submitted", self.frame));
@@ -719,7 +723,7 @@ impl Run {
         gpu: &Gpu,
         dt: f32,
     ) -> Result<(wgpu::CommandEncoder, Option<f64>, bool), Flow> {
-        scoped!("tick", self.tick(gpu));
+        scoped!("fixed tick", self.tick(gpu));
         if let Some(v) = self.args.glide {
             let step = if self.args.headless {
                 1.0 / 60.0
@@ -758,6 +762,8 @@ impl Run {
             }
         }
         let enc = budget_scope!(Budget::Step, self.step_bake_queue_timed(gpu, enc));
+        let placed = self.modes.walkers.placed.len();
+        crate::profiler::counters::frame(&self.hud.sync.0, self.queue.stats.as_ref(), placed);
         self.pilot_sample();
         let overlay = Overlay::of(self.args.tester, self.menu.is_open(), self.hud.visible);
         let hud = overlay == Overlay::Stats;
@@ -868,9 +874,9 @@ impl Run {
         self.poll_materials(gpu);
         self.aim_entities();
         // The walkers walk before their eye lights are read, so a light rides with its head.
-        scoped!("walkers step", self.modes.walkers.step(step));
+        scoped!("walkers: step", self.modes.walkers.step(step));
         scoped!(
-            "walkers tick",
+            "walkers: move",
             self.modes.walkers.tick_movers(step, &self.world)
         );
         let mut lights = self.modes.lights.list();
@@ -882,12 +888,13 @@ impl Run {
             return;
         };
         gfx.frame.set_lights(&lights);
+        crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.frame.set_light_cap(self.args.light_cap);
         if self.args.light_hooks != svet_render::LightHooks::default() {
             gfx.frame.set_light_hooks(self.args.light_hooks);
         }
         let fed = scoped!(
-            "entities feed",
+            "entities: feed",
             crate::entities::feed(
                 &mut self.modes.walkers,
                 &self.world,

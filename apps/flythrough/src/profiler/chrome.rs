@@ -7,7 +7,9 @@
 //! the duration as the timer handed it over. A budget scope's overrun ([`super::Mark`]) is an
 //! `i` (instant) event named `over: <scope>` on its thread, with `args.ms` and `args.line_ms`.
 //! A frame's allocation count ([`super::alloc`]) is a `C` (counter) event named `allocs` at
-//! the frame's start, on thread 0, with `args.allocs` (the count) and `args.bytes`.
+//! the frame's start, on thread 0, with `args.allocs` (the count) and `args.bytes`. Each
+//! counter the frame loop filed for the frame ([`super::counters`]) is a `C` event of its name
+//! at the frame's start, on thread 0, with `args.value`.
 
 use super::{Dump, ScopeRecord, gpu};
 use crate::report::write_json_string;
@@ -49,6 +51,17 @@ pub fn trace(dump: &Dump, pid: u32) -> String {
                 micros(frame.start_ns - origin),
                 a.count,
                 a.bytes,
+            );
+        }
+        for k in &frame.counters {
+            sep(&mut out);
+            out.push_str(r#"{"name":"#);
+            write_json_string(&mut out, k.name);
+            let _ = write!(
+                out,
+                r#","cat":"app","ph":"C","ts":{:.3},"pid":{pid},"tid":0,"args":{{"value":{}}}}}"#,
+                micros(frame.start_ns - origin),
+                k.value,
             );
         }
         for s in &frame.scopes {
@@ -139,6 +152,7 @@ mod tests {
                 gpu_ms: None,
                 bake_gpu_ms: None,
                 allocs: None,
+                counters: Vec::new(),
             }],
             threads: vec!["main".to_owned()],
             marks: Vec::new(),

@@ -743,13 +743,16 @@ fn the_over_row_counts_the_budget_scopes_overruns() {
     s.write_rows(&mut out, &mut colours);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "cpu 4.125 ms");
-    assert_eq!(lines[2], "over: frame 3/240  sync 12/240  queue step 0/240");
+    assert_eq!(
+        lines[2],
+        "over: frame 3/240  mirror sync 12/240  light queue: step 0/240"
+    );
     assert_eq!(colours[2], HudColour::Yellow);
     s.over = Some(counts(0, 0));
     s.write_rows(&mut out, &mut colours);
     assert_eq!(
         out.lines().nth(2),
-        Some("over: frame 0/240  sync 0/240  queue step 0/240")
+        Some("over: frame 0/240  mirror sync 0/240  light queue: step 0/240")
     );
     assert_eq!(colours[2], HudColour::White);
 }

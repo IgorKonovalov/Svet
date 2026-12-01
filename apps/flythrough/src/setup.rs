@@ -815,7 +815,7 @@ fn spawn_gen<T: Send + 'static>(
         .name(format!("gen {n}"))
         .spawn(move || {
             profiling::register_thread!();
-            profiling::scope!("generate");
+            profiling::scope!("stream: generate chunks");
             f()
         })
         .expect("the generation thread starts")

@@ -606,9 +606,9 @@ The plan's title and TL;DR keep their wording. The HUD ticker is now the overlay
 | 4: the GPU lane | dev | done after the 2026-12-01 amendment; deviations in Notes | a4b113ba; amendment dfdbcc53 |
 | 5: budget scopes | dev | done; deviations in Notes | 0e06fecd |
 | 6: allocation counting | dev | done; deviations in Notes | 748e2acc |
-| 7: the ticker and the frozen frame | dev | done; deviations in Notes | committed with this row |
+| 7: the ticker and the frozen frame | dev | done; deviations in Notes | 18c0a8ad |
 | 8: the owner's window | human | done 2026-12-01: the views place neither stutter (owner); the views are replaced by the 2026-12-01 amendment | |
-| 9: names and counters | dev | not started | |
+| 9: names and counters | dev | done; one done-when not met (the cave dump 52.0 MB, bar 20); deviations in the readings log | committed with this row |
 | 10: the stat overlay | dev | not started | |
 | 11: the live viewer | dev | not started | |
 | 12: the owner's window, again | human | not started | |
@@ -729,7 +729,7 @@ Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
   literals), `run/frame.rs` (the one `alloc::frame()` call), `run/hud_feed.rs` (one line),
   `report.rs` (the field and its two keys), `run/tour.rs` (one line), `tests/path.rs` (two
   literals), `hud/stats/tests.rs` (the row's test). No new dependency.
-- Phase 7: its deviations are in the readings log's Phase 7 section (the log is at its cap).
+- Phases 7 and 9: their deviations (and Phase 9's unmet dump-size bar) are in the readings log.
 
 ### Close triggers
 

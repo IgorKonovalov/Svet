@@ -280,7 +280,7 @@ impl Store {
 
     /// Writes `block`'s summary into its words and records it: the parents follow.
     pub(super) fn summarise(&mut self, c: [i32; 3], block: &mut [u32]) {
-        profiling::scope!("summaries");
+        profiling::scope!("light queue: summaries");
         let (t, calls_at) = (stopwatch(), calls().ms);
         let record = record_words(self.cell);
         let s = block_summary(block, record);
@@ -500,7 +500,7 @@ impl Store {
         // the whole table is written again with the chunk table.
         let t = stopwatch();
         let header = {
-            profiling::scope!("summaries");
+            profiling::scope!("light queue: summaries");
             self.light.drop_chunks(&dropped);
             let parents = ParentTable::of(window);
             self.parents = Some(parents);
@@ -630,7 +630,7 @@ impl Store {
             );
             let (t, calls_at) = (stopwatch(), calls().ms);
             {
-                profiling::scope!("summaries");
+                profiling::scope!("light queue: summaries");
                 self.set_summary(coord.0, None);
             }
             self.summary_ms += seconds_since(t) * 1e3;

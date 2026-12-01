@@ -9,7 +9,9 @@
 //! every build and, with a collector, marks the trace with each ([`Mark`]). Under the feature
 //! the fly-through counts each frame's allocations ([`alloc`]), filed on the frame record and
 //! written as the trace's `allocs` counter. Under the feature a session always collects, so
-//! the HUD can freeze the last frames and read one ([`freeze`]).
+//! the HUD can freeze the last frames and read one ([`freeze`]). Every name a view shows has a
+//! row in [`names`]; the frame loop's counters ([`counters`]) ride each frame beside its scopes.
+//! The trace leaves wgpu's own scopes out unless `--profiler-dump-wgpu` asks for them.
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
@@ -17,8 +19,10 @@
 pub mod alloc;
 pub mod budget;
 pub mod chrome;
+pub mod counters;
 pub mod freeze;
 pub mod gpu;
+pub mod names;
 pub mod report;
 pub mod tree;
 
@@ -94,6 +98,8 @@ pub struct FrameRecord {
     pub bake_gpu_ms: Option<f64>,
     /// The frame's allocations, every thread's ([`alloc`]); `None` without a counter.
     pub allocs: Option<alloc::Allocs>,
+    /// The counters filed for this frame ([`counters`]), in the order first filed.
+    pub counters: Vec<counters::Counter>,
 }
 
 /// A budget scope's overrun ([`budget`]), the trace's instant event `over: <scope>`.
@@ -137,6 +143,12 @@ impl Dump {
     /// moves up by their count. The GPU sets become the lanes' scopes ([`gpu::into_lanes`]),
     /// after the CPU threads. The Chrome trace writes the dump itself, every scope.
     pub fn engine_view(&self) -> Self {
+        gpu::into_lanes(self.folded())
+    }
+
+    /// The dump less the scopes that [`ScopeRecord::folds`], each kept scope moved up by the
+    /// folded ones above it; the GPU sets stay sets.
+    pub fn folded(&self) -> Self {
         let frames = self
             .frames
             .iter()
@@ -167,22 +179,31 @@ impl Dump {
                     gpu_ms: f.gpu_ms,
                     bake_gpu_ms: f.bake_gpu_ms,
                     allocs: f.allocs,
+                    counters: f.counters.clone(),
                 }
             })
             .collect();
-        gpu::into_lanes(Self {
+        Self {
             frames,
             threads: self.threads.clone(),
             marks: self.marks.clone(),
-        })
+        }
     }
 
-    /// Writes `dir/trace.json` (every scope) and `dir/tree.txt` (the engine view's
-    /// [`tree::Aggregate`]), creating `dir`, and gives the trace's path.
-    pub fn write(&self, dir: &Path) -> std::io::Result<PathBuf> {
+    /// Writes `dir/trace.json` and `dir/tree.txt` (the engine view's [`tree::Aggregate`]),
+    /// creating `dir`, and gives the trace's path. The trace holds every scope with `wgpu` set
+    /// (`--profiler-dump-wgpu`), else the [`Dump::folded`] ones: wgpu's own scopes are nearly
+    /// every event of a frame and make a streamed run's trace hundreds of MB.
+    pub fn write(&self, dir: &Path, wgpu: bool) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
         let path = dir.join("trace.json");
-        std::fs::write(&path, chrome::trace(self, std::process::id()))?;
+        let pid = std::process::id();
+        let trace = if wgpu {
+            chrome::trace(self, pid)
+        } else {
+            chrome::trace(&self.folded(), pid)
+        };
+        std::fs::write(&path, trace)?;
         let tree = tree::Aggregate::of(&self.engine_view());
         std::fs::write(dir.join("tree.txt"), tree.text())?;
         Ok(path)
@@ -216,6 +237,11 @@ pub(crate) fn dump_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing>
     )
 }
 
+/// The profiler's flag rows, in `--help`'s order.
+pub(crate) fn flags() -> [crate::cli::table::Flag<crate::cli::flags::Parsing>; 3] {
+    [dump_flag(), dump_wgpu_flag(), freeze_flag()]
+}
+
 /// `--profiler-freeze-at F`'s row: the profiler freezes at drawn frame `F` (counted from 0, as
 /// `--dig-at` counts), as the menu's `profiler freeze` does, so a headless run's stills can show
 /// the frozen frame; refused in a build without the feature.
@@ -232,6 +258,29 @@ pub(crate) fn freeze_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsin
             Ok(())
         },
     )
+}
+
+/// `--profiler-dump-wgpu`'s row: the dump's trace keeps wgpu's own scopes; refused in a build
+/// without the feature.
+pub(crate) fn dump_wgpu_flag() -> crate::cli::table::Flag<crate::cli::flags::Parsing> {
+    const NAMES: &[&str] = &["--profiler-dump-wgpu"];
+    if !BUILT {
+        return crate::cli::table::Flag::refused(NAMES, |_| NOT_BUILT.to_owned());
+    }
+    crate::cli::table::Flag::switch(
+        NAMES,
+        "keep wgpu's own scopes in --profiler-dump's trace.json (feature `profiler`)",
+        |p: &mut crate::cli::flags::Parsing| p.args.profiler_dump_wgpu = true,
+    )
+}
+
+/// Files `value` as the counter `name` of the frame in flight ([`counters`]), while a collector
+/// runs; a no-op otherwise. `name` has a row in [`names`].
+pub fn counter(name: &'static str, value: f64) {
+    #[cfg(feature = "profiler")]
+    collect::counter(name, value);
+    #[cfg(not(feature = "profiler"))]
+    let _ = (name, value);
 }
 
 /// Marks the trace with a budget scope's overrun of `ms` over `line_ms`, on the calling
@@ -295,6 +344,20 @@ mod collect {
         }
     }
 
+    /// The counters filed since the last frame closed, which the sink files when it closes.
+    static COUNTERS: Mutex<Vec<super::counters::Counter>> = Mutex::new(Vec::new());
+
+    fn counters() -> std::sync::MutexGuard<'static, Vec<super::counters::Counter>> {
+        COUNTERS.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Files a counter's value for the frame in flight, while a collector runs.
+    pub(super) fn counter(name: &'static str, value: f64) {
+        if COLLECTING.load(Ordering::Relaxed) {
+            super::counters::set(&mut counters(), name, value);
+        }
+    }
+
     /// Files `h` for the frame in flight while a collector runs.
     pub(super) fn hand_over(h: HandOver<'_>) {
         if COLLECTING.load(Ordering::Relaxed) {
@@ -341,6 +404,7 @@ mod collect {
             drop(global);
             *feed() = (Feed::new(), Vec::new());
             marks().clear();
+            counters().clear();
             COLLECTING.store(true, Ordering::Relaxed);
             puffin::set_scopes_on(true);
             Self { ring, sink }
@@ -401,6 +465,7 @@ mod collect {
             if self.paused {
                 feed().1.clear();
                 marks().clear();
+                counters().clear();
                 return;
             }
             let Ok(data) = frame.unpacked();
@@ -430,6 +495,7 @@ mod collect {
                 // The frame loop closed this frame's count ([`super::alloc::frame`]) just
                 // before puffin closed the frame.
                 allocs: super::alloc::last(),
+                counters: std::mem::take(&mut *counters()),
             });
             super::gpu::file(&mut self.frames, std::mem::take(&mut feed().1));
             for p in std::mem::take(&mut *marks()) {
@@ -488,6 +554,8 @@ mod collect {
 struct Active {
     collector: Collector,
     dir: Option<PathBuf>,
+    /// `--profiler-dump-wgpu`: the trace keeps wgpu's own scopes.
+    wgpu: bool,
     /// The frames taken for `run.json`'s `scopes_top`; the dump at exit writes these, so the
     /// trace, the tree and the report read the same frames.
     taken: Option<Dump>,
@@ -549,18 +617,20 @@ pub struct Session {
 
 impl Session {
     /// Starts collecting in a build with the feature, to write at exit when `dump` names a
-    /// directory (the flag refuses a build without the feature, so there `dump` is `None`).
-    pub fn start(dump: Option<&Path>) -> Self {
+    /// directory (the flag refuses a build without the feature, so there `dump` is `None`),
+    /// the trace with wgpu's own scopes when `wgpu` is set.
+    pub fn start(dump: Option<&Path>, wgpu: bool) -> Self {
         #[cfg(feature = "profiler")]
         {
             *active() = Some(Active {
                 collector: Collector::start(),
                 dir: dump.map(Path::to_path_buf),
+                wgpu,
                 taken: None,
             });
         }
         #[cfg(not(feature = "profiler"))]
-        let _ = dump;
+        let _ = (dump, wgpu);
         Self { _private: () }
     }
 
@@ -576,7 +646,7 @@ impl Session {
                 Some(t) => format!(", allocs/frame p50 {} max {}", t.p50, t.max),
                 None => String::new(),
             };
-            match dump.write(dir) {
+            match dump.write(dir, a.wgpu) {
                 Ok(path) => println!(
                     "profiler: {} frames, {} threads{allocs} -> {} and tree.txt",
                     dump.frames.len(),
@@ -630,6 +700,7 @@ mod tests {
                 gpu_ms: None,
                 bake_gpu_ms: None,
                 allocs: None,
+                counters: Vec::new(),
             }],
             threads: vec!["main".to_owned(), "svet bake".to_owned()],
             marks: Vec::new(),

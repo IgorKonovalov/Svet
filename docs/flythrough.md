@@ -285,7 +285,8 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--bench-at F,..` | A bench input at each of these frames |
 | `--still PATH`, `--mode-text PATH` | With `--headless` and `--frames`: write the last frame's output (no HUD) as a binary PPM, and the first frame's banner, the mode banner as it shows at its start, the mode rows and the stats HUD's rows as text; `scripts/rehearse-window.mjs` renders a live session's runs with them before the window opens |
 | `--still-at F,..`, `--still-dir DIR` | Write each listed drawn frame (counted from 0, as `--dig-at` counts) as an RGB PNG, `DIR/<scene>-<F:05>.png` (`showcase-hall`, `outdoor-15-00` from the start's clock, `castle-nave`, `cave`, `room-40`), headless or in a window, and print `still: DIR/<file> WxH frame F`; the frame's output, or with the stats HUD showing the output under the overlay as drawn. Under `--frames N` each frame is under `N`. `DIR` defaults to `target/stills` and is made if missing |
-| `--profiler-dump DIR` | Under the `profiler` feature (`cargo run -p flythrough --features profiler`): at exit, write the frame profiler's last 240 frames (the `profiling` scopes of the engine, the fly-through and wgpu, collected by puffin; ADR-0077) to `DIR/trace.json`, a Chrome trace that Perfetto opens (one `X` event a scope: `ts` and `dur` in microseconds from the first frame, `tid` the thread, `args.thread` its name) and `DIR/tree.txt`, the engine view (wgpu's scopes folded into the scope that called them): one row per scope path per thread with calls, total, self and max (one call) ms over the frames and the per-frame self p50 and p99, indented as a tree, then the 25 paths by self total; print `profiler: N frames, T threads -> DIR/trace.json and tree.txt`. With `--report`, `run.json`'s `scopes_top` holds the 20 paths by self p50 (`name` the path, `thread`, `self_p50_ms`, `self_p99_ms`, `calls_per_frame`) from the same frames (`null` without the flag). `node scripts/profile-top.mjs DIR [--against DIR2] [--top n] [--thread name]` ranks a dump's `tree.txt`, or prints the change of self p50 per path from `DIR` to `DIR2`. A build without the feature refuses the flag (`profiler: built without the feature`, exit 2) |
+| `--profiler-dump DIR` | Under the `profiler` feature (`cargo run -p flythrough --features profiler`): at exit, write the frame profiler's last 240 frames (the `profiling` scopes of the engine, the fly-through and wgpu, collected by puffin; ADR-0077) to `DIR/trace.json`, a Chrome trace that Perfetto opens (wgpu's own scopes left out unless `--profiler-dump-wgpu`; one `X` event a scope: `ts` and `dur` in microseconds from the first frame, `tid` the thread, `args.thread` its name) and `DIR/tree.txt`, the engine view (wgpu's scopes folded into the scope that called them): one row per scope path per thread with calls, total, self and max (one call) ms over the frames and the per-frame self p50 and p99, indented as a tree, then the 25 paths by self total; print `profiler: N frames, T threads -> DIR/trace.json and tree.txt`. With `--report`, `run.json`'s `scopes_top` holds the 20 paths by self p50 (`name` the path, `thread`, `self_p50_ms`, `self_p99_ms`, `calls_per_frame`) from the same frames (`null` without the flag). `node scripts/profile-top.mjs DIR [--against DIR2] [--top n] [--thread name]` ranks a dump's `tree.txt`, or prints the change of self p50 per path from `DIR` to `DIR2`. A build without the feature refuses the flag (`profiler: built without the feature`, exit 2) |
+| `--profiler-dump-wgpu` | Under the `profiler` feature: `--profiler-dump`'s `trace.json` keeps wgpu's own scopes too (nearly every event of a frame; a streamed run's trace grows to hundreds of MB); refused without the feature |
 | `--profiler-freeze-at F` | Under the `profiler` feature: at drawn frame `F` (counted from 0, as `--dig-at` counts) freeze the profiler as the menu's `profiler freeze` does, so a headless run's `--still-at` frames show the frozen frame's rows; refused without the feature |
 | `--eye X,Y,Z,YAW,PITCH` | Start the camera at this point in voxels (as the HUD reads it), facing YAW degrees (counter-clockwise from +x, 90 north) and PITCH degrees up, on any source, in place of its spawn, shot, castle shot or pose; a streamed world centres on it. Refused with `--path`; a source switch starts the next source at its own camera (a live session's, a rehearsal's or a still's pose) |
 | `--settled-start` | With `--headless` only (refused in a window): after the light pre-roll and before frame 0, step the stream until full residency (nothing queued or in flight, nothing pending on the mirror), then the stream and the live queue in lockstep at 40 ms a step until the queue has no job and nothing to refine on 3 steps in a row; ended by that state, never by wall time. Prints `settled: F full, L lod chunks, J jobs, C to refine, P provisional after S steps (R to residency, Q of the queue), T ms`; past 50 000 steps it prints `settled start: not settled ...` and the run exits non-zero without drawing a frame |
@@ -297,14 +298,14 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--mirror-budget MIB` | The VRAM the mirror reserves at startup [3072 streamed; on the level what it needs plus dig headroom]. While streaming, the full radius drops a chunk after 30 frames with the mirror's pressure over 0.9 and returns after 300 frames under 0.7, down to 6 |
 
 Budget scopes (`profiler::budget`, every build, feature or not) time a stage against its line
-from one table, the same lines the stats HUD colours its rows by: `frame` (16.67 ms), `sync`
-(the mirror's sync, the streaming line 1.0 ms), `queue step` (1.0 ms, provisional: `nfr.md` has
-no line for it yet), and the frame timer's GPU groups when a set is read: `gpu march` (the
+from one table, the same lines the stats HUD colours its rows by: `frame` (16.67 ms), `mirror
+sync` (the streaming line 1.0 ms), `light queue: step` (1.0 ms, provisional: `nfr.md` has no
+line for it yet), and the frame timer's GPU groups when a set is read: `gpu march` (the
 frame's GPU total, 3.0), `gpu lighting` (light, temporal, probes, gather; 6.0), `gpu denoise`
 (atrous; 3.0), `gpu upscale` (composite and FSR 2's passes; 1.5). With `--report`, `run.json`'s
 `budget_overruns` holds one `{scope, line_ms, frames, over}` a budget: the readings and those
-over the line, over the whole run. The stats HUD's row under `cpu`, `over: frame 3/240  sync
-12/240  queue step 0/240`, counts over the last 240 frames those that read each CPU budget and
+over the line, over the whole run. The stats HUD's row under `cpu`, `over: frame 3/240  mirror
+sync 12/240  light queue: step 0/240`, counts over the last 240 frames those that read each CPU budget and
 those with a reading over it, yellow with any. Under `--profiler-dump` each overrun is an
 instant event (`ph` `i`) `over: <scope>` in `trace.json`, with `args.ms` and `args.line_ms`.
 
@@ -322,6 +323,15 @@ callers, the GPU lanes after the CPU threads), `name  self ms  total ms  calls` 
 writes the ring as it stands (the frozen frames while frozen) at once to `profile-<secs>`
 under `--profiler-dump`'s directory, or under the working directory without it, and says where.
 A build without the feature shows both grey, `profiler: built without the feature`.
+
+Every name the profiler shows reads without its parent (`mirror sync: place lights`, `light
+queue: forget unheld`, `frame submit`) and has a row in `apps/flythrough/src/profiler/names.rs`:
+its group (`frame`, `world sync`, `light queue`, `bake`, `stream`, `gpu`) and one line saying what
+it times or counts. Beside the scopes each frame carries counters the frame loop already holds
+(`profiler/counters.rs`): `stream: chunks in` and `out`, `mirror sync: chunks`, `bricks` and
+`bytes uploaded`, `light queue: depth`, `frame lights`, `entities`, and the frame's
+`allocations` and `allocated bytes`; the dump's `trace.json` writes each as a counter event
+(`ph` `C`, `args.value`) at the frame's start.
 
 ### Session
 

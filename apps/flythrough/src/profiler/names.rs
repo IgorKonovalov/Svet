@@ -1,0 +1,488 @@
+//! Every name the profiler shows, in one table (ADR-0092): the scopes of the engine and the
+//! fly-through, the GPU lanes' spans and the counters. Each name reads without its parent
+//! (`mirror sync: place lights`, not `light_place` under `sync`), belongs to one [`Group`] and
+//! carries one line saying what it times or counts. A scope or counter missing from the table
+//! fails a test; no two rows share a name. A scope timed at two sites (one stage reached from
+//! two code paths) is one name and one row.
+//!
+//! wgpu's own scopes are not here: they light up with the collector, carry wgpu's names, and
+//! fold into the engine scope that called them ([`super::Dump::engine_view`]).
+
+/// What a row names, for the views that group them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    /// The frame loop on the main thread, and the fly-through's work around it.
+    Frame,
+    /// The mirror's sync: the world's chunks into the GPU's buffers.
+    WorldSync,
+    /// The live light queue's step: choosing, submitting and reading back the light bake.
+    LightQueue,
+    /// The bake thread's loop and the bake's GPU submits.
+    Bake,
+    /// Chunk streaming and generation.
+    Stream,
+    /// A GPU pass, placed on the `gpu` or `gpu bake` lane.
+    Gpu,
+}
+
+impl Group {
+    /// The group's name as the views write it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Frame => "frame",
+            Self::WorldSync => "world sync",
+            Self::LightQueue => "light queue",
+            Self::Bake => "bake",
+            Self::Stream => "stream",
+            Self::Gpu => "gpu",
+        }
+    }
+}
+
+/// Whether a row is a timed scope or a counter ([`super::counters`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Scope,
+    Counter,
+}
+
+/// One name's row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Name {
+    pub name: &'static str,
+    pub group: Group,
+    pub kind: Kind,
+    /// One line: what the scope times or the counter counts.
+    pub what: &'static str,
+}
+
+const fn scope(name: &'static str, group: Group, what: &'static str) -> Name {
+    Name {
+        name,
+        group,
+        kind: Kind::Scope,
+        what,
+    }
+}
+
+const fn counter(name: &'static str, group: Group, what: &'static str) -> Name {
+    Name {
+        name,
+        group,
+        kind: Kind::Counter,
+        what,
+    }
+}
+
+use Group::{Bake, Frame, Gpu, LightQueue, Stream, WorldSync};
+
+/// Every name the profiler shows.
+pub const NAMES: &[Name] = &[
+    // The frame loop and the fly-through.
+    scope(
+        "frame",
+        Frame,
+        "one frame of the main loop, from input to the frame's submit",
+    ),
+    scope(
+        "frame encode",
+        Frame,
+        "the renderer records the frame's passes into the encoder",
+    ),
+    scope(
+        "frame submit",
+        Frame,
+        "the frame's command buffer handed to the GPU queue",
+    ),
+    scope(
+        "present encode",
+        Frame,
+        "the presenter pass that draws the frame onto the window's surface",
+    ),
+    scope(
+        "fixed tick",
+        Frame,
+        "the fly-through's tick: the server's tick and the benches it completes",
+    ),
+    scope(
+        "net: server tick",
+        Frame,
+        "the server's tick: the logic's ops applied to the world",
+    ),
+    scope(
+        "audio feed",
+        Frame,
+        "the listener and the sources handed to the audio mixer",
+    ),
+    scope(
+        "walkers: step",
+        Frame,
+        "the walking entities' brains choose this frame's moves",
+    ),
+    scope(
+        "walkers: move",
+        Frame,
+        "the walking entities' movers sweep them through the world",
+    ),
+    scope(
+        "entities: feed",
+        Frame,
+        "the entities' poses and eye lights handed to the renderer",
+    ),
+    scope(
+        "entity icons: render",
+        Frame,
+        "one entity's menu icon drawn on the icon thread",
+    ),
+    scope(
+        "loading: build renderer",
+        Frame,
+        "the renderer's pipelines and buffers built while loading",
+    ),
+    // Streaming.
+    scope(
+        "stream: request chunks",
+        Stream,
+        "the streamer asks for the chunks around the camera",
+    ),
+    scope(
+        "stream: take arrivals",
+        Stream,
+        "the streamer collects the chunks its workers finished",
+    ),
+    scope(
+        "stream: generate chunks",
+        Stream,
+        "a start-up generation thread builds the world's chunks",
+    ),
+    // The mirror's sync.
+    scope(
+        "mirror sync",
+        WorldSync,
+        "the world's changed chunks uploaded into the GPU mirror",
+    ),
+    scope(
+        "mirror sync: select chunks",
+        WorldSync,
+        "the chunks to upload this sync chosen, nearest the focus first",
+    ),
+    scope(
+        "mirror sync: size chunks",
+        WorldSync,
+        "a chosen chunk's bricks counted, to reserve its slots",
+    ),
+    scope(
+        "mirror sync: allocate slots",
+        WorldSync,
+        "slots in the brick pool reserved and the chunks' bricks staged",
+    ),
+    scope(
+        "mirror sync: pack bands",
+        WorldSync,
+        "the field band's packed bricks rewritten around the camera",
+    ),
+    scope(
+        "mirror sync: belt copies",
+        WorldSync,
+        "staged bricks, records and tables copied through the staging belt",
+    ),
+    scope(
+        "mirror sync: place lights",
+        WorldSync,
+        "emitter samples placed into the light buffer, evicting the farthest",
+    ),
+    scope(
+        "mirror sync: note lit bricks",
+        WorldSync,
+        "the bricks whose emitters a write changed noted for the light",
+    ),
+    scope(
+        "staging belt: write",
+        WorldSync,
+        "one copy written into the staging belt's mapped memory",
+    ),
+    scope(
+        "staging belt: finish",
+        WorldSync,
+        "the belt's chunks closed for the frame's submit",
+    ),
+    // The live light queue's step.
+    scope(
+        "light queue: step",
+        LightQueue,
+        "the live light queue's step on the main thread, from message to apply",
+    ),
+    scope(
+        "light queue: setup",
+        LightQueue,
+        "the frame's message, landed blocks and light notes taken in",
+    ),
+    scope(
+        "light queue: follow window",
+        LightQueue,
+        "the store's window moved with the eye and its tiers set",
+    ),
+    scope(
+        "light queue: mirror changes",
+        LightQueue,
+        "the mirror's chunk changes since the last step read",
+    ),
+    scope(
+        "light queue: forget unheld",
+        LightQueue,
+        "the light of chunks the mirror no longer holds forgotten",
+    ),
+    scope(
+        "light queue: drop reach",
+        LightQueue,
+        "the reach of a forgotten chunk's neighbours dropped",
+    ),
+    scope(
+        "light queue: catch up edits",
+        LightQueue,
+        "the blocks an edit or a landing touched queued again",
+    ),
+    scope(
+        "light queue: edit boxes",
+        LightQueue,
+        "a dig's box of blocks re-baked as one list",
+    ),
+    scope(
+        "light queue: withdraw passed",
+        LightQueue,
+        "jobs the camera has passed withdrawn for nearer ones",
+    ),
+    scope(
+        "light queue: open digs",
+        LightQueue,
+        "the jobs of a dig's rings opened ahead of the rest",
+    ),
+    scope(
+        "light queue: open jobs",
+        LightQueue,
+        "candidates checked and opened as jobs, up to two slices of samples",
+    ),
+    scope(
+        "light queue: list faces",
+        LightQueue,
+        "a ready candidate's faces listed for the bake",
+    ),
+    scope(
+        "light queue: score candidates",
+        LightQueue,
+        "the waiting chunks scored by distance, view and class",
+    ),
+    scope(
+        "light queue: census",
+        LightQueue,
+        "the candidates counted by view and reach, when due",
+    ),
+    scope(
+        "light queue: sort candidates",
+        LightQueue,
+        "the scored candidates sorted into the opening's order",
+    ),
+    scope(
+        "light queue: refresh tables",
+        LightQueue,
+        "the open jobs' tables and the bake's parameters rewritten",
+    ),
+    scope(
+        "light queue: poll submits",
+        LightQueue,
+        "the bake submits finished on the GPU found",
+    ),
+    scope(
+        "light queue: collect samples",
+        LightQueue,
+        "a finished submit's samples read back from the GPU",
+    ),
+    scope(
+        "light queue: place",
+        LightQueue,
+        "the samples read back placed into their blocks",
+    ),
+    scope(
+        "light queue: submit",
+        LightQueue,
+        "the next bake submit planned and sent within the sample cap",
+    ),
+    scope(
+        "light queue: fades",
+        LightQueue,
+        "the fades of newly baked blocks advanced",
+    ),
+    scope(
+        "light queue: summaries",
+        LightQueue,
+        "the blocks' light summaries and their parents rewritten",
+    ),
+    scope(
+        "light queue: apply lists",
+        LightQueue,
+        "the step's write lists applied to the GPU's light pool",
+    ),
+    // The bake thread.
+    scope(
+        "bake thread: step",
+        Bake,
+        "the light queue's step on the bake thread",
+    ),
+    scope(
+        "bake thread: books",
+        Bake,
+        "the queue's books snapshotted for the main thread's views",
+    ),
+    scope(
+        "bake: GPU submit",
+        Bake,
+        "one bake dispatch handed to the GPU queue",
+    ),
+    scope(
+        "bake: wait on GPU",
+        Bake,
+        "the bake waits for its oldest submit to finish on the GPU",
+    ),
+    // The GPU lanes ([`super::gpu`]): each the frame timer's pass, placed from the frame's submit.
+    scope(
+        "gpu:sky transmittance",
+        Gpu,
+        "the sky's transmittance table",
+    ),
+    scope(
+        "gpu:sky multiscatter",
+        Gpu,
+        "the sky's multiple-scattering table",
+    ),
+    scope("gpu:sky view", Gpu, "the sky's view table toward the sun"),
+    scope(
+        "gpu:sky irradiance",
+        Gpu,
+        "the sky's irradiance on the ground",
+    ),
+    scope(
+        "gpu:hit",
+        Gpu,
+        "the primary rays marched through the world to their hits",
+    ),
+    scope("gpu:gradient", Gpu, "the hits' normals and depth gradients"),
+    scope("gpu:light", Gpu, "direct light and shadow rays at the hits"),
+    scope("gpu:temporal", Gpu, "the light accumulated over frames"),
+    scope("gpu:atrous", Gpu, "the a-trous denoise of the light"),
+    scope("gpu:probes", Gpu, "the probes' light updated"),
+    scope("gpu:gather", Gpu, "the probes' light gathered at the hits"),
+    scope(
+        "gpu:composite",
+        Gpu,
+        "the frame's colour composed from albedo, light and sky",
+    ),
+    scope("gpu:fsr2 input", Gpu, "FSR 2: the inputs prepared"),
+    scope("gpu:fsr2 spd", Gpu, "FSR 2: the luminance pyramid"),
+    scope("gpu:fsr2 spd tail", Gpu, "FSR 2: the pyramid's last levels"),
+    scope(
+        "gpu:fsr2 reconstruct",
+        Gpu,
+        "FSR 2: the previous depth reconstructed and dilated",
+    ),
+    scope(
+        "gpu:fsr2 depth clip",
+        Gpu,
+        "FSR 2: disocclusion found from depth",
+    ),
+    scope("gpu:fsr2 lock", Gpu, "FSR 2: thin features locked"),
+    scope(
+        "gpu:fsr2 accumulate",
+        Gpu,
+        "FSR 2: the upscaled frame accumulated",
+    ),
+    scope("gpu:fsr2 rcas", Gpu, "FSR 2: the sharpening"),
+    scope("gpu:fsr2 tone", Gpu, "FSR 2: the output's tone"),
+    scope("gpu:exposure", Gpu, "the exposure metered from the frame"),
+    scope(
+        "gpu:bake",
+        Gpu,
+        "the light bake's GPU time read back in this frame",
+    ),
+    // The counters ([`super::counters`]), one value a frame.
+    counter(
+        "stream: chunks in",
+        Stream,
+        "chunks the streamer delivered this frame",
+    ),
+    counter(
+        "stream: chunks out",
+        Stream,
+        "chunks the streamer evicted this frame",
+    ),
+    counter(
+        "mirror sync: chunks uploaded",
+        WorldSync,
+        "chunks whose record the sync wrote",
+    ),
+    counter(
+        "mirror sync: bricks uploaded",
+        WorldSync,
+        "full bricks the sync wrote",
+    ),
+    counter(
+        "mirror sync: bytes uploaded",
+        WorldSync,
+        "bytes the sync copied into the mirror",
+    ),
+    counter(
+        "light queue: depth",
+        LightQueue,
+        "mirrored chunks waiting for their first light",
+    ),
+    counter("frame lights", Frame, "lights in the frame's light list"),
+    counter("entities", Frame, "entities placed in the world"),
+    counter(
+        "allocations",
+        Frame,
+        "heap allocations this frame, every thread's",
+    ),
+    counter(
+        "allocated bytes",
+        Frame,
+        "bytes those allocations asked for",
+    ),
+];
+
+/// The row named `name`, if the table has one.
+pub fn lookup(name: &str) -> Option<&'static Name> {
+    NAMES.iter().find(|n| n.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, NAMES, lookup};
+    use crate::profiler::{budget, gpu};
+
+    #[test]
+    fn no_two_rows_share_a_name_and_every_row_says_what_it_does() {
+        for (i, a) in NAMES.iter().enumerate() {
+            assert!(!a.what.is_empty(), "{}", a.name);
+            for b in &NAMES[i + 1..] {
+                assert_ne!(a.name, b.name, "two rows");
+            }
+        }
+    }
+
+    /// The names built outside a scope literal: the GPU lanes' spans and the budget scopes'.
+    #[test]
+    fn the_gpu_lanes_and_the_budget_scopes_have_rows() {
+        for p in svet_render::FRAME_PASSES {
+            let n = format!("gpu:{p}");
+            assert_eq!(lookup(&n).map(|r| r.kind), Some(Kind::Scope), "{n}");
+        }
+        assert!(lookup(gpu::BAKE_SPAN).is_some());
+        assert!(lookup(gpu::SUBMIT).is_some());
+        for b in [
+            budget::Budget::Frame,
+            budget::Budget::Sync,
+            budget::Budget::Step,
+        ] {
+            assert!(lookup(b.scope()).is_some(), "{}", b.scope());
+        }
+    }
+}

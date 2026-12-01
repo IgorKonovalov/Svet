@@ -528,6 +528,7 @@ fn fed_ring() -> crate::profiler::Dump {
                 gpu_ms: None,
                 bake_gpu_ms: None,
                 allocs: None,
+                counters: Vec::new(),
             }
         })
         .collect();

@@ -23,7 +23,7 @@ impl BakeQueue {
         let order = self.order;
         self.score_and_census(run, store, view, eye);
         // To the function's end: the checks, with the listings inside it its nested `list`s.
-        profiling::scope!("checks");
+        profiling::scope!("light queue: open jobs");
         let steps = self.steps;
         let checks = if view.samples.is_some() {
             QUEUE_CHECKS_UNSLICED
@@ -105,7 +105,7 @@ impl BakeQueue {
                 }
                 self.laps.lap(S_CHECKS);
                 // To the block's end: the bookkeeping after the lap is a few compares.
-                profiling::scope!("list");
+                profiling::scope!("light queue: list faces");
                 let pushed = self.list_batch(run, store, eye, &classes, &mut batch, off_loop)?;
                 self.laps.lap(S_LIST);
                 left += pushed.samples;
@@ -172,7 +172,7 @@ impl BakeQueue {
             batch.push((class, c));
         }
         self.laps.lap(S_CHECKS);
-        profiling::scope!("list");
+        profiling::scope!("light queue: list faces");
         self.stats.pool_guard += u64::from(self.pool_guard_full(off_loop, batch.len()));
         if !batch.is_empty() {
             let pushed = self.list_batch(run, store, eye, &classes, &mut batch, off_loop)?;
@@ -325,7 +325,7 @@ impl BakeQueue {
         let order = self.order;
         let near = self.near;
         {
-            profiling::scope!("candidates");
+            profiling::scope!("light queue: score candidates");
             self.sync_pool(run, store);
             // The kept order is scored again when a candidate joined or changed class, or the
             // view the scores read changed; else it is walked as it stands.
@@ -345,7 +345,7 @@ impl BakeQueue {
         let census = self.census_every_opening || std::mem::take(&mut self.census_due);
         let steps = self.steps;
         if census {
-            profiling::scope!("census");
+            profiling::scope!("light queue: census");
             let t = stopwatch();
             self.entered
                 .retain(|c, _| gpu.is_mirrored(ChunkCoord(*c)) && !gpu.is_lod(ChunkCoord(*c)));
@@ -379,7 +379,7 @@ impl BakeQueue {
         }
         self.laps.lap(S_CENSUS);
         {
-            profiling::scope!("sort");
+            profiling::scope!("light queue: sort candidates");
             self.stats.depth = self.pool.len() as u64;
             self.stats.sealed = self.sealed.count();
             self.counted_idle = self.lp.chunks().next().is_none();

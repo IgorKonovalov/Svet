@@ -807,6 +807,8 @@ pub struct Args {
     pub(crate) save: Option<std::path::PathBuf>,
     /// `--profiler-dump`: where the frame profiler's dump is written at exit.
     pub(crate) profiler_dump: Option<std::path::PathBuf>,
+    /// `--profiler-dump-wgpu`: the dump's trace keeps wgpu's own scopes.
+    pub(crate) profiler_dump_wgpu: bool,
     /// `--profiler-freeze-at`: the drawn frame at which the profiler freezes, as its entry does.
     pub(crate) profiler_freeze_at: Option<u32>,
     /// `--replay`: the log file whose session is re-simulated before the first frame.
@@ -910,6 +912,11 @@ impl Args {
     /// `--profiler-dump`'s directory (`flythrough::profiler`).
     pub fn profiler_dump(&self) -> Option<&std::path::Path> {
         self.profiler_dump.as_deref()
+    }
+
+    /// `--profiler-dump-wgpu`: whether the dump's trace keeps wgpu's own scopes.
+    pub fn profiler_dump_wgpu(&self) -> bool {
+        self.profiler_dump_wgpu
     }
 
     /// Whether the run reads a gamepad: `--pad on` in a window, without the autopilot.

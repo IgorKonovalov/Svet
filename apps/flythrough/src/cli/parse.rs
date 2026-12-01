@@ -93,6 +93,7 @@ impl Args {
             census: false,
             save: None,
             profiler_dump: None,
+            profiler_dump_wgpu: false,
             profiler_freeze_at: None,
             replay: None,
             logic: LogicChoice::Native,

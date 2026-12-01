@@ -35,11 +35,11 @@ impl BakeQueue {
             arrivals,
             landed,
         } = msg;
-        // Each stage's code runs inside a profiler scope of its `STEP_STAGES` name, so a
+        // Each stage's code runs inside a profiler scope named for its `STEP_STAGES` stage, so a
         // profile's scopes split the step as the laps do; a stage whose time a lap moves to
         // another (the placement, the summaries) is a scope nested where that time is spent.
         {
-            profiling::scope!("setup");
+            profiling::scope!("light queue: setup");
             for (c, w) in landed {
                 store.landed(c, w);
             }
@@ -65,7 +65,7 @@ impl BakeQueue {
         store.out = Some(ListMaker::new(half.cap(), self.frame));
         let books = self.step_books(run, half, store, view, t0);
         let lists = {
-            profiling::scope!("apply");
+            profiling::scope!("light queue: apply lists");
             store.out.take().map(|mut m| m.finish()).unwrap_or_default()
         };
         self.apply_lists(half, store, lists, t0);
@@ -88,7 +88,7 @@ impl BakeQueue {
             .filter(|w| *w != 0)
             .map_or(0, |w| u64::from(w) - 1);
         {
-            profiling::scope!("apply");
+            profiling::scope!("light queue: apply lists");
             for (c, w) in half.apply(lists, frame) {
                 store.landed(c, w);
             }
@@ -114,7 +114,7 @@ impl BakeQueue {
         let (changes, unheld) = self.follow_window(run, store, view);
         let changed = changes.as_ref().is_none_or(|c| !c.is_empty());
         {
-            profiling::scope!("forget");
+            profiling::scope!("light queue: forget unheld");
             // The column tops are read again this step, after the mirror's sync: the memo of
             // the last step's opening would answer the rule from before an edit (a dig to the
             // sky).
@@ -127,12 +127,12 @@ impl BakeQueue {
         }
         self.forget_unheld(run.mirror, changes, &unheld);
         {
-            profiling::scope!("touched");
+            profiling::scope!("light queue: catch up edits");
             self.catch_up(run, view, changed);
         }
         self.laps.lap(S_TOUCHED);
         {
-            profiling::scope!("boxes");
+            profiling::scope!("light queue: edit boxes");
             // An edit's writes are one list, never carried (ADR-0083).
             if let Some(m) = store.out.as_mut() {
                 m.editing = true;
@@ -146,7 +146,7 @@ impl BakeQueue {
         self.laps.lap(S_BOXES);
         let (cap, opened_step) = self.open_step(run, store, view)?;
         {
-            profiling::scope!("refresh");
+            profiling::scope!("light queue: refresh tables");
             half.refresh_tables(&self.lp.open_tables());
             half.write_params();
         }
@@ -168,7 +168,7 @@ impl BakeQueue {
     ) -> (Option<Vec<ChunkCoord>>, Vec<[i32; 3]>) {
         let gpu = run.mirror;
         let window = {
-            profiling::scope!("rewindow");
+            profiling::scope!("light queue: follow window");
             self.steps += 1;
             // A job that joins the loop in this step is stamped with the newest message's
             // frame.
@@ -188,7 +188,7 @@ impl BakeQueue {
             window
         };
         self.laps.lap(S_REWINDOW);
-        profiling::scope!("gone");
+        profiling::scope!("light queue: mirror changes");
         let seen = (Some(window), gpu.mirrored_chunks());
         let moved = seen != self.mirror_seen;
         self.mirror_seen = seen;
@@ -254,7 +254,7 @@ impl BakeQueue {
         changes: Option<Vec<ChunkCoord>>,
         unheld: &[[i32; 3]],
     ) {
-        profiling::scope!("forget");
+        profiling::scope!("light queue: forget unheld");
         self.columns_final.clear();
         // What the queue knows of a chunk the mirror does not hold full goes with it, block or
         // none (a faceless or blocked chunk has none): the chunk is listed afresh if it returns.
@@ -317,11 +317,11 @@ impl BakeQueue {
                 }
                 self.laps.lap(S_FORGET);
                 {
-                    profiling::scope!("drop_reach");
+                    profiling::scope!("light queue: drop reach");
                     self.drop_reach(&ch, gpu.light_radius());
                 }
                 self.laps.lap(S_DROP_REACH);
-                profiling::scope!("touched");
+                profiling::scope!("light queue: catch up edits");
                 self.touched.extend(ch.iter().map(|c| c.0));
                 self.requeue_partial(gpu, Some(ch.as_slice()));
             }
@@ -331,11 +331,11 @@ impl BakeQueue {
                 }
                 self.laps.lap(S_FORGET);
                 {
-                    profiling::scope!("drop_reach");
+                    profiling::scope!("light queue: drop reach");
                     self.reach_cache.clear();
                 }
                 self.laps.lap(S_DROP_REACH);
-                profiling::scope!("touched");
+                profiling::scope!("light queue: catch up edits");
                 self.pool_stale = true;
                 self.requeue_partial(gpu, None);
             }
@@ -351,7 +351,7 @@ impl BakeQueue {
         view: &QueueView,
     ) -> Result<(u64, bool), BakeError> {
         let cap = {
-            profiling::scope!("withdraw");
+            profiling::scope!("light queue: withdraw passed");
             self.refresh_waiting(store, view, false);
             let cap = view.samples.unwrap_or_else(|| {
                 let slice = self.step_slice(view.interval_s);
@@ -363,7 +363,7 @@ impl BakeQueue {
         };
         self.laps.lap(S_WITHDRAW);
         {
-            profiling::scope!("digs");
+            profiling::scope!("light queue: open digs");
             // The key-only jobs push at the front before the digs, which go ahead of them.
             self.mark_keys(run, store);
             self.open_keys(run, store, view, cap)?;
@@ -371,7 +371,7 @@ impl BakeQueue {
         }
         self.laps.lap(S_DIGS);
         {
-            profiling::scope!("list");
+            profiling::scope!("light queue: list faces");
             // With the bake thread on, what the listing pool finished is pushed every step,
             // ahead of the gate that reads it ([`BakeQueue::take_listed`]).
             self.take_listed(
@@ -387,7 +387,7 @@ impl BakeQueue {
         // The projection walks every open face; the laps charge it to the candidates when the
         // step opens (the opening's first lap closes it), else to the refresh.
         let opens = {
-            profiling::scope!("candidates");
+            profiling::scope!("light queue: score candidates");
             self.projection() < level && self.steps >= self.quiet_until
         };
         if opens {
@@ -463,7 +463,7 @@ impl BakeQueue {
         };
         let pooled = view.samples.is_none() && self.lists_off_the_loop();
         {
-            profiling::scope!("poll");
+            profiling::scope!("light queue: poll submits");
             half.poll();
         }
         self.laps.lap(S_POLL);
@@ -510,14 +510,14 @@ impl BakeQueue {
         };
         let mut sink =
             |store: &mut Store, coord: ChunkCoord, first: u64, block: Vec<u32>, stamp| {
-                profiling::scope!("place");
+                profiling::scope!("light queue: place");
                 let (t, c) = (stopwatch(), calls().ms);
                 placement.place(store, coord, first, block, stamp);
                 place_ms.set(place_ms.get() + seconds_since(t) * 1e3);
                 place_render.set(place_render.get() + calls().ms - c);
             };
         let (mut d, settings) = {
-            profiling::scope!("collect");
+            profiling::scope!("light queue: collect samples");
             // The rule's zero records land through the same placement as a job's block.
             let now = self.lp.stamp;
             for (coord, first, faces, tier) in ruled {
@@ -556,7 +556,7 @@ impl BakeQueue {
         };
         lap(&mut self.laps, S_COLLECT);
         let (cap, stretched, projected, in_flight_full, sent) = {
-            profiling::scope!("submit");
+            profiling::scope!("light queue: submit");
             if !ring1.is_empty() {
                 let ctx = JobCtx {
                     run,
@@ -603,7 +603,7 @@ impl BakeQueue {
             // With nothing left to send, the pre-roll waits out what is in flight.
             let left = if sent { unread } else { 0 };
             let w = {
-                profiling::scope!("collect");
+                profiling::scope!("light queue: collect samples");
                 self.lp
                     .collect(run, half, store, &settings, &mut sink, &mut |_| {}, left)
             };
@@ -611,7 +611,7 @@ impl BakeQueue {
             lap(&mut self.laps, S_COLLECT);
         }
         // To the function's end, then again in `close_step` to its lap.
-        profiling::scope!("fades");
+        profiling::scope!("light queue: fades");
         self.read_stats(&d, cap, submitted, in_flight_full);
         self.stats.submits = u64::from(sent);
         // A step that sent nothing with a submit slot free: out of rounds, every table slot
@@ -678,7 +678,7 @@ impl BakeQueue {
         opened_step: bool,
     ) {
         {
-            profiling::scope!("fades");
+            profiling::scope!("light queue: fades");
             let record = record_words(self.settings.cell);
             // The ended jobs' samples by where their chunk lies now.
             let ended = self

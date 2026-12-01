@@ -253,7 +253,7 @@ fn spawn() -> Worker {
         .spawn(move || {
             profiling::register_thread!();
             for (i, id, model, table) in jobs {
-                let made = crate::profiler::scoped!("icon", icon(&model, &table));
+                let made = crate::profiler::scoped!("entity icons: render", icon(&model, &table));
                 if done.send((i, id, made)).is_err() {
                     break;
                 }

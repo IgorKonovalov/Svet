@@ -386,7 +386,7 @@ impl GpuWorld {
         // has an emitter.
         let left = self.lap(Stage::LightPlace);
         let emits = !lod && {
-            profiling::scope!("light_place");
+            profiling::scope!("mirror sync: place lights");
             match &image {
                 Some(img) => img.emits,
                 None => {
@@ -478,7 +478,7 @@ impl GpuWorld {
             // faces toward it.
             let left = self.lap(Stage::LightNote);
             {
-                profiling::scope!("light_note");
+                profiling::scope!("mirror sync: note lit bricks");
                 match image {
                     Some(img) => {
                         let lists = std::mem::take(&mut img.lights);

@@ -54,13 +54,13 @@ pub const LINES: [Line; 7] = [
     },
     Line {
         budget: Budget::Sync,
-        scope: "sync",
+        scope: "mirror sync",
         line_ms: 1.0,
         nfr: "section 2: streaming, upload, light extraction",
     },
     Line {
         budget: Budget::Step,
-        scope: "queue step",
+        scope: "light queue: step",
         line_ms: 1.0,
         nfr: "provisional: nfr.md has no line for the queue's step yet",
     },
@@ -317,9 +317,9 @@ pub fn window() -> OverRow {
     OverRow(ROW.map(|b| w.counts(b)))
 }
 
-/// The HUD's row, `over: frame 3/240  sync 12/240  queue step 0/240`: per [`ROW`] budget, of
-/// the window's frames that read it, those with a reading over its line. Written in place,
-/// nothing allocated.
+/// The HUD's row, `over: frame 3/240  mirror sync 12/240  light queue: step 0/240`: per
+/// [`ROW`] budget, of the window's frames that read it, those with a reading over its line.
+/// Written in place, nothing allocated.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OverRow(pub [Counts; ROW.len()]);
 
@@ -463,7 +463,7 @@ mod tests {
         ]);
         assert_eq!(
             row.to_string(),
-            "over: frame 3/240  sync 12/240  queue step 0/240"
+            "over: frame 3/240  mirror sync 12/240  light queue: step 0/240"
         );
     }
 }

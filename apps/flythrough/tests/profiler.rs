@@ -83,7 +83,7 @@ fn the_trace_holds_one_frame_scope_per_frame_with_encode_inside() {
     );
 
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-trace");
-    let path = dump.write(&dir).unwrap();
+    let path = dump.write(&dir, true).unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let events = events.as_array().unwrap();
 
@@ -172,8 +172,9 @@ fn record_two_threads() -> Dump {
 }
 
 /// Two named threads are two `tid`s, each named by an `M` event and in its scopes' args; a
-/// `wgpu_core::` scope is in the trace and not in the engine view (the tree's and the HUD's),
-/// where the scope under it moves up to its depth.
+/// `wgpu_core::` scope is in the trace written with wgpu's scopes and not in the engine view
+/// (the tree's and the HUD's) or the trace written without them, where the scope under it
+/// moves up to its depth.
 #[test]
 fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
     let _puffin = take_puffin();
@@ -182,7 +183,7 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
     assert_eq!(dump.threads, [main.clone(), WORKER.to_owned()]);
 
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-threads");
-    let path = dump.write(&dir).unwrap();
+    let path = dump.write(&dir, true).unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let events = events.as_array().unwrap();
     let names: Vec<(f64, &str)> = events
@@ -215,6 +216,24 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
         "the trace keeps it"
     );
 
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-threads-engine");
+    let path = dump.write(&dir, false).unwrap();
+    let engine = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let named = |name: &str| -> Vec<(f64, f64)> {
+        let events = engine.as_array().unwrap();
+        let x = events.iter().filter(|e| text(e, "ph") == "X");
+        x.filter(|e| text(e, "name") == name)
+            .map(|e| (num(e, "ts"), num(e, "dur")))
+            .collect()
+    };
+    assert!(named("wgpu_core::Queue::submit").is_empty(), "dropped");
+    assert_eq!(
+        named("under wgpu"),
+        scopes_at(events, "under wgpu"),
+        "kept as it was"
+    );
+    assert_eq!(named("work").len(), 1);
+
     let view = dump.engine_view();
     let mut under = 0;
     for f in &view.frames {
@@ -227,6 +246,15 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
         }
     }
     assert_eq!(under, 4);
+}
+
+/// The `ts` and `dur` of the `X` events named `name`.
+fn scopes_at(events: &[Value], name: &str) -> Vec<(f64, f64)> {
+    events
+        .iter()
+        .filter(|e| text(e, "ph") == "X" && text(e, "name") == name)
+        .map(|e| (num(e, "ts"), num(e, "dur")))
+        .collect()
 }
 
 /// The frames the GPU lane's test hands sets over for.
@@ -250,7 +278,7 @@ fn record_gpu() -> Dump {
         profiling::scope!("frame");
         black_box(work(2_000));
         {
-            profiling::scope!("submit");
+            profiling::scope!(gpu::SUBMIT);
             black_box(work(2_000));
         }
         let set = (1..=GPU_FRAMES).contains(&k).then(|| passes(k - 1));
@@ -275,7 +303,7 @@ fn the_gpu_lane_places_each_frames_passes_end_to_end_from_its_submit() {
     let main = std::thread::current().name().unwrap().to_owned();
     assert_eq!(dump.threads, std::slice::from_ref(&main));
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-gpu");
-    let path = dump.write(&dir).unwrap();
+    let path = dump.write(&dir, true).unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let events = events.as_array().unwrap();
     let names: Vec<(f64, &str)> = events
@@ -292,7 +320,7 @@ fn the_gpu_lane_places_each_frames_passes_end_to_end_from_its_submit() {
     let ns = |us: f64| (us * 1e3).round() as i64;
     let submits: Vec<i64> = events
         .iter()
-        .filter(|e| text(e, "ph") == "X" && text(e, "name") == "submit")
+        .filter(|e| text(e, "ph") == "X" && text(e, "name") == gpu::SUBMIT)
         .map(|e| ns(num(e, "ts")))
         .collect();
     assert_eq!(submits.len() as u64, GPU_FRAMES + 2);
@@ -388,6 +416,7 @@ fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
                 gpu_ms: None,
                 bake_gpu_ms: None,
                 allocs: None,
+                counters: Vec::new(),
             }
         })
         .collect();
@@ -442,7 +471,7 @@ fn hot_rows(tree: &str) -> Vec<(f64, f64, f64, f64, String)> {
 fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
     let dump = fixed(1.0, 20.0);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-tree");
-    dump.write(&dir).unwrap();
+    dump.write(&dir, true).unwrap();
     let tree = std::fs::read_to_string(dir.join("tree.txt")).unwrap();
     let hot = hot_rows(&tree);
     assert_eq!(
@@ -506,7 +535,7 @@ fn the_tree_and_scopes_top_read_one_aggregate_of_a_fixed_frame_set() {
 #[test]
 fn the_halved_fixture_is_the_tree_of_the_halved_frame_set() {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-tree-halved");
-    fixed(0.5, 10.0).write(&dir).unwrap();
+    fixed(0.5, 10.0).write(&dir, true).unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.join("tree.txt")).unwrap(),
         std::fs::read_to_string(fixture("halved")).unwrap(),
@@ -567,8 +596,8 @@ fn report() -> RunReport {
 /// A budget scope with a 1.0 ms line (the queue step's) read over 100 frames, 7 of them over
 /// it (1.5 ms) and the rest under (0.5 ms): its totals read `{frames: 100, over: 7}`, in
 /// `run.json`'s `budget_overruns` too; the HUD's window reads 7 of 100; and with a collector
-/// the trace holds 7 instant events `over: queue step` on the test's thread, each carrying
-/// the reading and the line.
+/// the trace holds 7 instant events `over: light queue: step` on the test's thread, each
+/// carrying the reading and the line.
 #[test]
 fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
     use flythrough::profiler::budget::{self, Budget};
@@ -584,7 +613,10 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
     let dump = collector.dump();
 
     let rows = budget::overruns();
-    let step = rows.iter().find(|r| r.scope == "queue step").unwrap();
+    let step = rows
+        .iter()
+        .find(|r| r.scope == "light queue: step")
+        .unwrap();
     assert_eq!((step.line_ms, step.frames, step.over), (1.0, 100, 7));
     let frame = rows.iter().find(|r| r.scope == "frame").unwrap();
     assert_eq!((frame.frames, frame.over), (100, 0));
@@ -608,8 +640,8 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
         scopes,
         [
             "frame",
-            "sync",
-            "queue step",
+            "mirror sync",
+            "light queue: step",
             "gpu march",
             "gpu lighting",
             "gpu denoise",
@@ -625,7 +657,7 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
     let main = std::thread::current().name().unwrap().to_owned();
     assert_eq!(dump.marks.len(), 7, "{:?}", dump.marks);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("profiler-budget");
-    let path = dump.write(&dir).unwrap();
+    let path = dump.write(&dir, true).unwrap();
     let events = json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let marks: Vec<&Value> = events
         .as_array()
@@ -635,7 +667,7 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
         .collect();
     assert_eq!(marks.len(), 7);
     for m in marks {
-        assert_eq!(text(m, "name"), "over: queue step");
+        assert_eq!(text(m, "name"), "over: light queue: step");
         assert_eq!(num(m, "tid"), 0.0);
         let args = m.get("args").unwrap();
         assert_eq!(
@@ -745,6 +777,7 @@ fn frozen_ring() -> Frozen {
                 gpu_ms: None,
                 bake_gpu_ms: None,
                 allocs: None,
+                counters: Vec::new(),
             }
         })
         .collect();
@@ -841,6 +874,7 @@ fn allocs_top_reads_the_counted_frames_by_nearest_rank() {
         gpu_ms: None,
         bake_gpu_ms: None,
         allocs,
+        counters: Vec::new(),
     };
     let mut frames: Vec<FrameRecord> = (1..=9)
         .rev()
@@ -867,4 +901,56 @@ fn allocs_top_reads_the_counted_frames_by_nearest_rank() {
         flythrough::profiler::report::allocs_top(&Dump::default()),
         None
     );
+}
+
+/// 240 frames each filing the counters the frame loop files: `stream: chunks in` the frame's
+/// number, `light queue: depth` 5 but 50 in frame 100, `entities` 3 filed twice (the second
+/// value kept, 7). The ring holds the 240 frames; each counter reads its newest value and its
+/// most, the allocations among them (this binary counts them); the trace writes one `C` event a
+/// frame per counter, `args.value` the value.
+#[test]
+fn the_counters_read_their_last_value_and_their_most_over_240_frames() {
+    use flythrough::profiler::counters::{self, CHUNKS_IN, ENTITIES, QUEUE_DEPTH};
+    let _puffin = take_puffin();
+    let collector = Collector::start();
+    for k in 0..240u32 {
+        alloc::frame();
+        profiling::finish_frame!();
+        profiling::scope!("frame");
+        flythrough::profiler::counter(CHUNKS_IN, f64::from(k));
+        flythrough::profiler::counter(QUEUE_DEPTH, if k == 100 { 50.0 } else { 5.0 });
+        flythrough::profiler::counter(ENTITIES, 3.0);
+        flythrough::profiler::counter(ENTITIES, 7.0);
+        black_box(vec![k; 4]);
+    }
+    let dump = collector.dump();
+    assert_eq!(dump.frames.len(), 240);
+    let r = counters::readings(&dump);
+    let read = |name: &str| {
+        let r = r.iter().find(|r| r.name == name).unwrap();
+        (r.last, r.max)
+    };
+    assert_eq!(read(CHUNKS_IN), (239.0, 239.0));
+    assert_eq!(read(QUEUE_DEPTH), (5.0, 50.0));
+    assert_eq!(read(ENTITIES), (7.0, 7.0));
+    let (last, max) = read(counters::ALLOCATIONS);
+    assert!(last >= 1.0 && max >= last, "{last} {max}");
+    let (last, max) = read(counters::ALLOCATED_BYTES);
+    assert!(last >= 16.0 && max >= last, "{last} {max}");
+
+    let v = json::parse(&flythrough::profiler::chrome::trace(&dump, 1)).unwrap();
+    let depth: Vec<f64> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| text(e, "ph") == "C" && text(e, "name") == QUEUE_DEPTH)
+        .map(|e| {
+            e.get("args")
+                .and_then(|a| a.get("value"))
+                .and_then(Value::as_f64)
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(depth.len(), 240);
+    assert_eq!(depth.iter().filter(|&&d| d == 50.0).count(), 1);
 }

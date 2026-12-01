@@ -144,7 +144,7 @@ impl Build {
             .name("start-up build".to_owned())
             .spawn(move || {
                 profiling::register_thread!();
-                profiling::scope!("build gfx");
+                profiling::scope!("loading: build renderer");
                 build_gfx(&device, &queue, plan, true, &done)
             })
             .expect("the start-up build's thread starts");

@@ -543,9 +543,9 @@ impl Frame {
         t0: crate::bake::StepStart,
     ) -> Option<Result<crate::bake::QueueStats, crate::bake::BakeError>> {
         // The step's setup stage on this thread (the light hold, the parameters, the bind
-        // group, the message), in a profiler scope of its `STEP_STAGES` name.
+        // group, the message), in a profiler scope named for its `STEP_STAGES` stage.
         let (params, world_bind, frame, mut msg) = {
-            profiling::scope!("setup");
+            profiling::scope!("light queue: setup");
             let settings = match (&self.baked.queue, &self.baked.thread) {
                 (Some(q), _) => q.settings.clone(),
                 (None, Some(link)) => link.settings.clone(),

@@ -23,7 +23,7 @@ pub const BAKE_SPAN: &str = "gpu:bake";
 pub const PLACEMENT: &str = "approximate: at the frame's submit";
 
 /// The CPU scope a frame's GPU spans start at.
-pub const SUBMIT: &str = "submit";
+pub const SUBMIT: &str = "frame submit";
 
 /// One GPU span: its scope, on a lane's `tid`, and its duration as handed over.
 #[derive(Clone, Debug, PartialEq)]
@@ -257,6 +257,7 @@ mod tests {
             gpu_ms: None,
             bake_gpu_ms: None,
             allocs: None,
+            counters: Vec::new(),
         }
     }
 

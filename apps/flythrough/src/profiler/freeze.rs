@@ -220,10 +220,12 @@ pub fn resume() {
 pub fn dump_now(secs: u64) -> Result<PathBuf, String> {
     #[cfg(feature = "profiler")]
     {
-        let (dump, dir) =
-            super::with_active(|a| (a.collector.snapshot(), dump_dir(a.dir.as_deref(), secs)))
-                .ok_or_else(|| "profiler: no collector".to_owned())?;
-        dump.write(&dir)
+        let (dump, dir, wgpu) = super::with_active(|a| {
+            let dir = dump_dir(a.dir.as_deref(), secs);
+            (a.collector.snapshot(), dir, a.wgpu)
+        })
+        .ok_or_else(|| "profiler: no collector".to_owned())?;
+        dump.write(&dir, wgpu)
             .map_err(|e| format!("profiler: writing {}: {e}", dir.display()))
     }
     #[cfg(not(feature = "profiler"))]
@@ -259,6 +261,7 @@ mod tests {
             gpu_ms: None,
             bake_gpu_ms: None,
             allocs: None,
+            counters: Vec::new(),
         }
     }
 

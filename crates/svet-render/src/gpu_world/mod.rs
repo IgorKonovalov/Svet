@@ -1051,13 +1051,13 @@ impl GpuWorld {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<SyncStats, MirrorError> {
-        profiling::scope!("sync");
+        profiling::scope!("mirror sync");
         self.stages.start();
         self.clock.start = (self.clock.read)(SyncPoint::Start);
         let result = self.sync_into(world, queue, encoder);
         self.lap(Stage::Copy);
         {
-            profiling::scope!("copy");
+            profiling::scope!("mirror sync: belt copies");
             self.up.belt.finish(encoder);
         }
         result.map(|mut st| {
@@ -1077,13 +1077,13 @@ impl GpuWorld {
         queue: &wgpu::Queue,
         enc: &mut wgpu::CommandEncoder,
     ) -> Result<SyncStats, MirrorError> {
-        // Each stage's code runs inside a profiler scope of the stage's name, so a profile's
+        // Each stage's code runs inside a profiler scope named for the stage, so a profile's
         // scopes split the sync as the stage clock's laps do; a lap nested in another stage
         // (`size` inside `select`, `copy` and the lights inside `alloc`) is a scope nested in
         // the other's.
         let mut st = SyncStats::default();
         {
-            profiling::scope!("select");
+            profiling::scope!("mirror sync: select chunks");
             if self.field.band.is_some() && self.queue.is_none() {
                 self.queue = Some(queue.clone());
             }
@@ -1092,12 +1092,12 @@ impl GpuWorld {
         }
         self.lap(Stage::LightPlace);
         {
-            profiling::scope!("light_place");
+            profiling::scope!("mirror sync: place lights");
             self.flush_dropped_lights(enc);
         }
         self.lap(Stage::Select);
         let short = {
-            profiling::scope!("select");
+            profiling::scope!("mirror sync: select chunks");
             for c in world.store().take_dirty() {
                 self.forget_size(c);
                 if self.in_window(c) {
@@ -1116,18 +1116,18 @@ impl GpuWorld {
         if !self.mats.written {
             // The flags are read while staging slots; the rows are written below, once a sync
             // writes anything.
-            profiling::scope!("select");
+            profiling::scope!("mirror sync: select chunks");
             self.mats.read(world.materials());
         }
         let mut short = short;
         self.lap(Stage::Alloc);
         let mut result = {
-            profiling::scope!("alloc");
+            profiling::scope!("mirror sync: allocate slots");
             self.upload(world, &mut short, enc, &mut st)
         };
         if result.is_ok() {
             self.lap(Stage::Pack);
-            profiling::scope!("pack");
+            profiling::scope!("mirror sync: pack bands");
             result = self.fix_band(world, enc, &mut st);
         }
         if result.is_ok()
@@ -1141,18 +1141,18 @@ impl GpuWorld {
         }
         self.lap(Stage::Copy);
         if !self.mats.written {
-            profiling::scope!("copy");
+            profiling::scope!("mirror sync: belt copies");
             let table = self.mats.rows_from.take();
             self.write_materials(table.as_ref().unwrap_or(world.materials()), enc, &mut st);
             self.mats.written = true;
         }
         self.lap(Stage::LightPlace);
         {
-            profiling::scope!("light_place");
+            profiling::scope!("mirror sync: place lights");
             self.place_lights(enc, &mut st);
         }
         self.lap(Stage::Copy);
-        profiling::scope!("copy");
+        profiling::scope!("mirror sync: belt copies");
         // Staged runs are written even after a failed allocation: their records name them.
         for k in 0..BIN_COUNT {
             self.flush_stage(k, enc, &mut st);
