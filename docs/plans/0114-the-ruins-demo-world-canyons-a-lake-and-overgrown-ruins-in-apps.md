@@ -153,6 +153,12 @@ against the threading rules).
   Phase 2 pointed at this source: every cell where the coarse path and the `Half` downsample
   differ lies within one cell of a solid-air change of the downsample, at the lake, a cliff
   and a ruin; the test prints the share of exposed cells whose material differs.
+  *Amended 2026-12-01 (owner, option 1):* cells whose test column lies in a structure's
+  flattened margin (`FLAT_MARGIN`) are exempt from the level-1 bar, as Plan 0033's bar exempts
+  the caverns. The 2-voxel trench between a higher terrace and a ruin wall is a sub-cell
+  feature no centre-sampled rule can match (225 of 10,837 differing cells, all in it). The test
+  counts and prints the exempt cells, and every other cell still meets the bar. Phase 7's
+  window looks at the trench up close: feature or artifact.
 
 ### Phase 4: The overgrowth rules (after Plan 0113 Phase 3 merges)
 - **Owner skill:** dev
