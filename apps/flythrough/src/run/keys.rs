@@ -54,6 +54,13 @@ pub(crate) const AIM_RANGE: f32 = 500.0;
 /// The ore pulse's time average, the scale the probe rays see the ore at, pulsing or not.
 pub(crate) const ORE_PULSE_MEAN: f32 = 1.0;
 
+/// Prints a key's or the menu's answer, and puts it on the profiler's timeline as a message
+/// under `profiler-tracy` (`crate::profiler::tracy`), so a change shows beside the frames.
+fn note(line: &str) {
+    println!("{line}");
+    crate::profiler::tracy::message(line);
+}
+
 impl Run {
     /// `G`: walk mode with the body under the camera, or back to flight.
     pub(crate) fn toggle_walk(&mut self) {
@@ -140,7 +147,7 @@ impl Run {
             } else if let Some(why) = self.inert_now(t.name) {
                 self.say(crate::inert::marked(&line, Some(why)));
             } else {
-                println!("{line}");
+                note(&line);
             }
         }
         if let Some(before) = before {
@@ -161,7 +168,7 @@ impl Run {
                 } else if (t.get)(&self.modes) == (t.get)(&before) {
                     self.say(line);
                 } else {
-                    println!("{line}");
+                    note(&line);
                 }
                 self.apply_modes(&before);
             }
@@ -173,7 +180,7 @@ impl Run {
                 let line = self.modes.row(t.row);
                 match self.inert_now(t.name) {
                     Some(why) => self.say(crate::inert::marked(&line, Some(why))),
-                    None => println!("{line}"),
+                    None => note(&line),
                 }
                 self.apply_modes(&before);
             }
@@ -212,7 +219,7 @@ impl Run {
     /// in the window.
     pub(crate) fn say(&mut self, line: impl Into<String>) {
         let line = line.into();
-        println!("{line}");
+        note(&line);
         self.notice = Some((line, ms_since(self.start)));
     }
 

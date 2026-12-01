@@ -205,6 +205,9 @@ impl Run {
         crate::profiler::alloc::frame();
         profiling::finish_frame!();
         budget_scope!(Budget::Frame);
+        crate::profiler::tracy::frame(f64::from(dt) * 1e3, || {
+            (self.args.profile, self.live_settings())
+        });
         if self.is_loading() {
             return self.loading_frame(gpu, input, surface);
         }

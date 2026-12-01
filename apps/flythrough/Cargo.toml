@@ -19,6 +19,10 @@ wasm = ["dep:svet-script-wasm"]
 # (ADR-0077); `--profiler-serve` streams them to puffin_viewer (ADR-0092). Off by default:
 # without it no collector is linked and the scopes compile out.
 profiler = ["dep:puffin", "dep:puffin_http", "profiling/profile-with-puffin"]
+# The Tracy trial (ADR-0092 Alternative A): the same scopes go to Tracy's client, which
+# `tracy-profiler` or `tracy-capture` reads on localhost; built by `scripts/install-tracy.sh`.
+# Excludes `profiler`: the facade takes one collector. Compiles Tracy's C++ client.
+profiler-tracy = ["dep:tracy-client", "dep:tracy-client-sys", "profiling/profile-with-tracy"]
 
 [dependencies]
 env_logger.workspace = true
@@ -39,6 +43,9 @@ png.workspace = true
 profiling.workspace = true
 puffin = { workspace = true, optional = true }
 puffin_http = { workspace = true, optional = true }
+tracy-client = { workspace = true, optional = true }
+# Not called: pinned here so the Tracy protocol, and so the viewer's version, stays fixed.
+tracy-client-sys = { workspace = true, optional = true }
 
 # The peak working set behind `run.json`'s `peak_rss_bytes` on Windows.
 [target.'cfg(windows)'.dependencies]

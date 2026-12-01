@@ -13,7 +13,8 @@
 //! row in [`names`]; the frame loop's counters ([`counters`]) ride each frame beside its scopes.
 //! The trace leaves wgpu's own scopes out unless `--profiler-dump-wgpu` asks for them, and
 //! folds a run of one scope's calls into one event unless `--profiler-dump-all` asks for every
-//! call ([`chrome::trace_with`]).
+//! call ([`chrome::trace_with`]). The `profiler-tracy` feature sends the same scopes to Tracy
+//! instead ([`tracy`]), with the GPU lanes, a frame-time plot and the settings' changes.
 //!
 //! The data types and the writer compile in every build, so the exporter is testable on frames
 //! built by hand; only the collector needs the feature.
@@ -27,6 +28,7 @@ pub mod gpu;
 pub mod names;
 pub mod report;
 pub mod serve;
+pub mod tracy;
 pub mod tree;
 
 use std::path::{Path, PathBuf};
@@ -333,7 +335,9 @@ pub fn counter(name: &'static str, value: f64) {
 pub(crate) fn mark(scope: &'static str, ms: f64, line_ms: f64) {
     #[cfg(feature = "profiler")]
     collect::mark(scope, ms, line_ms);
-    #[cfg(not(feature = "profiler"))]
+    #[cfg(feature = "profiler-tracy")]
+    tracy::message(&format!("over: {scope} {ms:.2} ms (line {line_ms} ms)"));
+    #[cfg(not(any(feature = "profiler", feature = "profiler-tracy")))]
     let _ = (scope, ms, line_ms);
 }
 

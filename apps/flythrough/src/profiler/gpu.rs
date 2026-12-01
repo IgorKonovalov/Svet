@@ -313,12 +313,14 @@ pub(super) fn report_live(pending: &[Pending]) {
     }
 }
 
-/// The frame loop's hand-over: filed for the frame in flight when a collector runs, nothing
-/// otherwise (and nothing at all in a build without the feature).
+/// The frame loop's hand-over: filed for the frame in flight when a collector runs, or sent to
+/// Tracy's GPU contexts under `profiler-tracy`; nothing otherwise.
 pub fn hand_over(h: HandOver<'_>) {
     #[cfg(feature = "profiler")]
     super::collect::hand_over(h);
-    #[cfg(not(feature = "profiler"))]
+    #[cfg(feature = "profiler-tracy")]
+    super::tracy::hand_over(h);
+    #[cfg(not(any(feature = "profiler", feature = "profiler-tracy")))]
     let _ = h;
 }
 
