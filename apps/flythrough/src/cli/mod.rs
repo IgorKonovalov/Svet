@@ -11,15 +11,19 @@
 //! `--autopilot`, `--room` or `--castle`. `--source outdoor` streams the outdoor hills
 //! (`flythrough::outdoor`) under a sky whose time of day the run's clock keeps
 //! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
-//! `--level`, `--castle`, `--vault`, `--room` or a rig. The menu's `source` entry switches it in process,
-//! through `cave`, `level`, `showcase` and `outdoor`, each with its own start settings. The
+//! `--level`, `--castle`, `--vault`, `--room` or a rig. `--source ruins` streams the ruins demo
+//! world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky,
+//! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`. The
+//! menu's `source` entry switches it in process,
+//! through `cave`, `level`, `showcase`, `outdoor` and `ruins`, each with its own start settings. The
 //! banner's line starts `source NAME` on every source.
-//! `--shot hall|chasm|crystals` (with the showcase) starts at that shot's pose and exposure
-//! instead of `hall`'s. `--pose vein|patch` (with `--level`) starts at the settle rig's still
+//! `--shot NAME` starts at a named shot of a source that has them: the showcase's
+//! `hall|chasm|crystals` (its pose and exposure instead of `hall`'s), the ruins'
+//! `lake|canyon|overlook` (`ruins::SHOT_NAMES`, placed by the first lake site). `--pose vein|patch` (with `--level`) starts at the settle rig's still
 //! camera of that name (`flythrough::VEIN_POSE`, `PATCH_POSE`) on auto exposure unless
 //! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
 //!
-//! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
+//! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
 //! [--castle-shot gate|nave|window|dungeon] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-budget MIB] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
 //! [--headless] [--look PRESET] [--face-mix K] [--far-normal LO,HI] [--band-census] [--view VIEW]
@@ -329,6 +333,8 @@ pub enum RunMode {
     Showcase,
     /// The streamed outdoor hills (`flythrough::outdoor`).
     Outdoor,
+    /// The streamed ruins demo world (the `ruins` crate).
+    Ruins,
     /// A closed cube of air of this edge in voxels inside 2 m of rock.
     Room(i32),
     /// The bounded thin-feature scene.
@@ -350,9 +356,19 @@ impl RunMode {
         self == RunMode::Outdoor
     }
 
-    /// The world streams around the camera: the cave and the outdoor hills.
+    pub(crate) fn is_ruins(self) -> bool {
+        self == RunMode::Ruins
+    }
+
+    /// The world lies under an open sky: the outdoor hills and the ruins. A sky is set and the
+    /// exposure starts from the sun's unless a flag says otherwise.
+    pub(crate) fn open_sky(self) -> bool {
+        matches!(self, RunMode::Outdoor | RunMode::Ruins)
+    }
+
+    /// The world streams around the camera: the cave, the outdoor hills and the ruins.
     pub(crate) fn streams(self) -> bool {
-        matches!(self, RunMode::Cave | RunMode::Outdoor)
+        matches!(self, RunMode::Cave | RunMode::Outdoor | RunMode::Ruins)
     }
 
     /// The `--source` value naming this world; `None` for a room or a rig.
@@ -362,6 +378,7 @@ impl RunMode {
             RunMode::Level => Some("level"),
             RunMode::Showcase => Some("showcase"),
             RunMode::Outdoor => Some("outdoor"),
+            RunMode::Ruins => Some("ruins"),
             RunMode::Room(_) | RunMode::ThinRig | RunMode::SeamRig => None,
         }
     }
@@ -739,6 +756,9 @@ pub struct Args {
     pub(crate) mode: RunMode,
     /// `--shot NAME`: the showcase shot the camera starts at, and its exposure.
     pub(crate) shot: Shot,
+    /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
+    /// (`ruins::SHOT_NAMES`).
+    pub(crate) ruins_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -965,9 +985,9 @@ impl Args {
         a
     }
 
-    /// A sky is set: `--sky`, else on for the outdoor source alone.
+    /// A sky is set: `--sky`, else on under an open sky (the outdoor hills and the ruins).
     pub(crate) fn sky_on(&self) -> bool {
-        self.outdoor.sky.unwrap_or(self.mode.is_outdoor())
+        self.outdoor.sky.unwrap_or(self.mode.open_sky())
     }
 
     /// The live queue's full-first radius: `--full-first`, else `--near`'s.

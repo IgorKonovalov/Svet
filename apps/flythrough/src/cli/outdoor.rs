@@ -128,11 +128,12 @@ pub const OUTDOOR_MIN: f32 = 1e-4;
 pub const OUTDOOR_MAX: f32 = 4.0;
 
 /// The `--source` values in the flag's order, which the in-process switch cycles through.
-pub const SOURCES: [RunMode; 4] = [
+pub const SOURCES: [RunMode; 5] = [
     RunMode::Cave,
     RunMode::Level,
     RunMode::Showcase,
     RunMode::Outdoor,
+    RunMode::Ruins,
 ];
 
 /// The source after `mode` in [`SOURCES`], back to the first after the last; a world that is
@@ -146,14 +147,16 @@ pub fn next_source(mode: RunMode) -> RunMode {
 pub(super) fn source_flags() -> Vec<Flag<Parsing>> {
     vec![Flag::value(
         &["--source"],
-        "cave|level|showcase|outdoor",
-        "the world: the streamed cave, the level, the showcase or the outdoor hills",
+        "cave|level|showcase|outdoor|ruins",
+        "the world: the streamed cave, the level, the showcase, the outdoor hills or the ruins \
+         demo's canyon",
         |p: &mut Parsing, v| {
             let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
-            let mode = v.word(&names, "cave, level, showcase or outdoor")?;
+            let mode = v.word(&names, "cave, level, showcase, outdoor or ruins")?;
             p.given.level = mode == RunMode::Level;
             p.given.showcase = mode == RunMode::Showcase;
             p.given.outdoor = mode == RunMode::Outdoor;
+            p.given.ruins = mode == RunMode::Ruins;
             Ok(())
         },
     )]

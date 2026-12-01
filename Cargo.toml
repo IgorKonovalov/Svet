@@ -20,6 +20,7 @@ default-members = [
     "crates/svet-world",
     "apps/flythrough",
     "apps/flythrough/logic",
+    "apps/ruins",
     "apps/tester",
 ]
 

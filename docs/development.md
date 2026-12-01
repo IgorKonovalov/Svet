@@ -17,6 +17,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-audio`](../crates/svet-audio) | `cpal` output, the HRTF mixer on the device callback, occlusion and early reflections through the material table; the HRIR pack under `assets/`. Depends on `svet-world` only. |
 | [`crates/svet-entity`](../crates/svet-entity) | Voxel-model entities: rigid parts as prefabs, poses in fixed point and Q14 quaternions, clips sampled by tick, the entity ray query. Headless and deterministic; depends on `svet-world` only. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
+| [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon of terraced cliffs with lakes as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries. |
 | [`scripts/`](../scripts) | Repository gates (doc links, images, comment hygiene, index rows, test tiers, test clocks, file and plan size), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
@@ -62,6 +63,8 @@ go through an in-process server, so every edit you see came back as a client eve
 cargo run --release -p flythrough -- --level                  # the bounded level: walk, collapse, coarse grid
 cargo run --release -p flythrough -- --source showcase        # a 72 m hall lit by four ores
 cargo run --release -p flythrough -- --source outdoor         # hills and a cave mouth under a sky
+cargo run --release -p flythrough -- --source ruins --shot lake  # the ruins demo's canyon and a lake
+cargo run -p ruins --example preview -- --seed 1 --out live/preview  # its height, slope and slice PNGs
 cargo run --release -p flythrough -- --level --walk --hud     # start walking, the stats overlay shown
 cargo run --release -p flythrough -- --profile portable       # a named render profile
 cargo run --release -p flythrough -- --help                   # every flag

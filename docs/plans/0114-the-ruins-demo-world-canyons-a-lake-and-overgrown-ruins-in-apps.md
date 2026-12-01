@@ -1,6 +1,6 @@
 # 0114: The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` where the target look is judged
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass). Owner question 5 of the
+> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass). Owner question 5 of the
 > 2026-11-28 batch (where the demo lives) is answered in ADR-0090's owner answers:
 > `apps/ruins`.
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
@@ -250,7 +250,7 @@ against the threading rules).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the canyon on paper, then the lake | dev | not started | |
+| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
 | 2: the ruins | dev | not started | |
 | 3: the far path | dev | not started | |
 | 4: the overgrowth rules | dev | not started | |
@@ -260,6 +260,27 @@ against the threading rules).
 | 8: the picks as defaults and vectors | dev | not started | |
 
 ### Notes
+
+- Phase 1: the plan's Plan-0033 names are the tree's (`WorldSource::coarse_chunk`, `ClipCoord`,
+  `ClipFill`, `MipRule` on main since ca8842d0); Phase 1 uses none of them.
+- Phase 1: the direct `halo` is not implemented: `WorldSource::halo` does not exist yet (Plan
+  0113 adds it, after this plan's Phases 1 and 2). Owed when 0113 lands.
+- Phase 1: files outside `Files touched`, needed for `--source ruins`: `apps/flythrough/Cargo.toml`
+  (the `ruins` dependency), `src/setup.rs` (the world, the camera, the table), `src/materials.rs`
+  (no material watch under the ruins), `src/cli/flags.rs` (`--shot` resolved after the source),
+  `src/cli/outdoor.rs` (`SOURCES`, the `--source` row), `src/cli/tests.rs`, `src/run/loading.rs`,
+  `src/run/still.rs`, `src/run/switch.rs` (the switch test's list). `Cargo.lock` gains the crate.
+- Phase 1: the lake sites live in `canyon.rs` (a lake's disc and berm stay inside its own
+  256 m region, so a column reads its own region's site only); `sites.rs` waits for Phase 2.
+- Phase 1: the ruins' rows come from `apps/ruins/assets/materials.txt`, appended after the
+  cave's four rows in the fly-through and found by name (`ruins::Rows::from_table`); the
+  fly-through's material reload is off under the ruins. Water is the crate's own translucent
+  row: the testbed has no water row.
+- Phase 1: the preview takes `--z` (default: the first lake's level) beside the plan's flags.
+- Phase 1: `scripts/test-changed.mjs` selects the whole workspace on a root `Cargo.toml`
+  change; the quick tier ran as `-p ruins -p flythrough -p svet-tester` instead.
+- Phase 1: `scripts/check-determinism.mjs` reports one finding at the base, not this lane's:
+  `crates/svet-world/src/clip.rs:314` (an unmarked `thread::scope`).
 
 ### Close triggers
 

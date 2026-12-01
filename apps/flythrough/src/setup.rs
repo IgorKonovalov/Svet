@@ -126,9 +126,13 @@ pub(crate) fn materials(args: &Args) -> MaterialTable {
         std::process::exit(1)
     };
     let (file, _) = crate::materials::load(args.materials.as_deref()).unwrap_or_else(|e| fail(e));
-    crate::materials::selection(args)
+    let mut t = crate::materials::selection(args)
         .compose(&file)
-        .unwrap_or_else(|e| fail(e))
+        .unwrap_or_else(|e| fail(e));
+    if args.mode.is_ruins() {
+        crate::materials::append_named(&mut t, &ruins::material_file(), ruins::ROW_NAMES);
+    }
+    t
 }
 
 /// `table` with the walker's rows, then a row for each palette entry of `--model`'s and
@@ -348,6 +352,8 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
         crate::seam_rig_camera()
     } else if args.mode.is_outdoor() {
         outdoor_camera(args)
+    } else if args.mode.is_ruins() {
+        ruins_camera(args)
     } else {
         Camera {
             position: spawn.0.map(|v| v as f32 + 0.5).into(),
@@ -389,6 +395,71 @@ pub(crate) fn outdoor_camera(args: &Args) -> Camera {
         pitch: z.atan2((x * x + y * y).sqrt()),
         vfov: 70f32.to_radians(),
     }
+}
+
+/// The ruins source of `args.seed` over `table`'s rows (`ruins::Rows`, found by name).
+fn ruins_source(args: &Args, table: &svet_world::MaterialTable) -> ruins::RuinsSource {
+    let rows = ruins::Rows::from_table(table).unwrap_or_else(|e| {
+        eprintln!("flythrough: {e}");
+        std::process::exit(1)
+    });
+    ruins::RuinsSource::new(args.seed, rows)
+}
+
+/// `--shot`'s ruins shot on the ruins of `args.seed`: its eye voxel's centre looking at its
+/// target, or `--eye`'s point and view when given; a seed without a lake near the origin
+/// starts over the origin's ground.
+pub(crate) fn ruins_camera(args: &Args) -> Camera {
+    if let Some(eye) = args.eye {
+        return eye_camera(eye);
+    }
+    let source = ruins::RuinsSource::standalone(args.seed);
+    let centre = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    match source.shot(args.ruins_shot) {
+        Some(s) => crate::camera_looking_at(centre(s.eye), centre(s.target)),
+        None => {
+            let g = source.canyon.column(0, 0).surface();
+            crate::camera_looking_at(centre([0, 0, g + 40]), centre([100, 0, g]))
+        }
+    }
+}
+
+/// The ruins' streamed world: `--shot`'s eye (or `--eye`'s) as the spawn.
+fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
+    let table = world_table(args, &materials(args));
+    let source = ruins_source(args, &table);
+    let spawn = eye_voxel(args).unwrap_or_else(|| {
+        let p = ruins_camera(args).position;
+        VoxelCoord([p.x, p.y, p.z].map(|v| v.floor() as i32))
+    });
+    let workers = args.workers.unwrap_or_else(default_workers);
+    let world = World::new(&table);
+    let cfg = StreamConfig {
+        residency: args.residency,
+        workers,
+        persist: PersistConfig::default(),
+    };
+    println!(
+        "streaming the ruins, seed {}, shot {}: spawn at {:?}, first lake {:?}, r_full {}, r_lod {}, {workers} workers",
+        args.seed,
+        args.ruins_shot,
+        spawn.0,
+        source.canyon.first_lake(),
+        args.residency.r_full,
+        args.residency.r_lod,
+    );
+    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
+    let streamer = Streamer::new(Arc::new(source), cfg);
+    (
+        spawn,
+        Pending::Stream(Box::new(start_streaming(
+            world,
+            streamer,
+            workers,
+            spawn,
+            args.mirror_pack,
+        ))),
+    )
 }
 
 /// The streamer's default generation workers: [`svet_render::ThreadPlan`]'s on this machine,
@@ -539,6 +610,8 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
         level_world(args)
     } else if args.mode.is_outdoor() {
         outdoor_world(args)
+    } else if args.mode.is_ruins() {
+        ruins_world(args)
     } else {
         streamed_world(args)
     }

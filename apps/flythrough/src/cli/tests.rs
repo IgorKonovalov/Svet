@@ -419,7 +419,7 @@ fn source_showcase_parses_with_the_lamp_off_and_refuses_what_it_cannot_take() {
     assert!(!cave.mode.is_level() && !cave.mode.is_showcase() && cave.light.lamp());
     assert_eq!(
         parse_args_from(argv(&["--source", "sky"])).err().as_deref(),
-        Some("--source takes cave, level, showcase or outdoor, not sky")
+        Some("--source takes cave, level, showcase, outdoor or ruins, not sky")
     );
     for extra in [
         &["--save", "a.log"][..],

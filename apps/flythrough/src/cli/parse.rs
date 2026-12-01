@@ -62,6 +62,7 @@ impl Args {
             bench: 0,
             mode: RunMode::Cave,
             shot: SHOTS[0],
+            ruins_shot: ruins::SHOT_NAMES[0],
             pose: None,
             eye: None,
             autopilot: false,
@@ -193,6 +194,9 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     if g.outdoor && (g.level || g.room.is_some() || g.thin_rig || g.seam_rig) {
         return Err(super::outdoor::OUTDOOR_REFUSES.to_owned());
     }
+    if g.ruins && (g.level || g.room.is_some() || g.thin_rig || g.seam_rig) {
+        return Err(RUINS_REFUSES.to_owned());
+    }
     Ok(if g.thin_rig {
         RunMode::ThinRig
     } else if g.seam_rig {
@@ -203,6 +207,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
         RunMode::Showcase
     } else if g.outdoor {
         RunMode::Outdoor
+    } else if g.ruins {
+        RunMode::Ruins
     } else if g.level {
         RunMode::Level
     } else {
@@ -210,6 +216,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     })
 }
 
+const RUINS_REFUSES: &str = "--source ruins builds its own canyon; it does not take --level, \
+     --castle, --vault, --room, --thin-rig, --seam-rig, --save or --replay";
 const SHOWCASE_REFUSES: &str = "--source showcase builds its own bounded hall; it does not take \
      --save, --replay, --vault, --autopilot, --room or --castle";
 const ROOM_REFUSES: &str = "--room builds its own world; it does not take --level, --autopilot, \
@@ -217,11 +225,38 @@ const ROOM_REFUSES: &str = "--room builds its own world; it does not take --leve
 const RIGS_REFUSE: &str = "--thin-rig and --seam-rig build their own world; they do not take \
      --level, --source showcase, --castle, --autopilot, --vault, --room, --save or --replay";
 
+/// `--shot NAME` on `mode`: a showcase shot or a ruins shot by name; another source has none.
+fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String> {
+    let takes = |names: &[&str]| format!("--shot takes {}, not {name}", names.join(", "));
+    match mode {
+        RunMode::Showcase => {
+            args.shot =
+                crate::showcase::Shot::named(name).ok_or_else(|| takes(&SHOTS.map(|s| s.name)))?;
+        }
+        RunMode::Ruins => {
+            args.ruins_shot = ruins::SHOT_NAMES
+                .into_iter()
+                .find(|&n| n == name)
+                .ok_or_else(|| takes(&ruins::SHOT_NAMES))?;
+        }
+        _ => {
+            return Err(
+                "--shot frames a source with shots; it needs --source showcase or --source ruins"
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// What every flag read settles: the world, the defaults that depend on the source, the
 /// look's parts, and the refusals of flags that do not combine.
 fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     args.mode = run_mode(given)?;
     let mode = args.mode;
+    if let Some(name) = &given.shot {
+        settle_shot(args, mode, name)?;
+    }
     // The showcase is lit by its ores alone, and its light radius keeps every emitter of the
     // hall in the buffer from any eye. A benchmark path runs with the lamp off too
     // (`PathMode::flags`), so its frame times read the world's own light.
@@ -243,16 +278,16 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
             names.join(", ")
         ));
     }
-    if given.shot && !mode.is_showcase() {
-        return Err("--shot frames the showcase; it needs --source showcase".to_owned());
-    }
     let saves = args.save.is_some() || args.replay.is_some();
     if mode.is_showcase() && (saves || args.vault || args.autopilot || args.castle) {
         return Err(SHOWCASE_REFUSES.to_owned());
     }
-    args.outdoor.auto = mode.is_outdoor() && !given.exposure && !given.adaptation;
+    args.outdoor.auto = mode.open_sky() && !given.exposure && !given.adaptation;
     if mode.is_outdoor() && (saves || args.vault || args.castle) {
         return Err(super::outdoor::OUTDOOR_REFUSES.to_owned());
+    }
+    if mode.is_ruins() && (saves || args.vault || args.castle) {
+        return Err(RUINS_REFUSES.to_owned());
     }
     args.look.preset.tuning.face_mix = given.face_mix.unwrap_or(args.look.preset.tuning.face_mix);
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
@@ -334,6 +369,7 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL)
             .then_some(Scene::Outdoor)
     } else if args.mode.is_level()
+        || args.mode.is_ruins()
         || args.mode.room().is_some()
         || args.mode.is_thin_rig()
         || args.mode.is_seam_rig()
