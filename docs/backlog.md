@@ -24,6 +24,13 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
+### `replay::a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries` times out under load (2026-12-01)
+
+It runs the dig session before cutting the save: 5 to 12 s alone, 33 to 42 s (the quick tier's
+timeout) at load 40 to 50, three times in three lanes on 2026-12-01. Either share one recorded
+dig session across the replay tests (a fixture built once) or move it to the gate tier; read it
+quiet before choosing.
+
 ### A wandering spider turns on the spot and does not travel (2026-11-27)
 
 Done 2026-12-01 by chore-backlog-1201 (edc2326e).
