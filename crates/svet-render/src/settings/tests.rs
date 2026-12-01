@@ -97,7 +97,8 @@ fn the_profiles_hold_the_owners_picks() {
             Profile::Floor,
             Profile::Portable,
             Profile::Performance,
-            Profile::High
+            Profile::High,
+            Profile::Rich
         ]
     );
     let floor = RenderSettings::profile(Profile::Floor);
@@ -118,6 +119,49 @@ fn the_profiles_hold_the_owners_picks() {
                 p.name()
             );
         }
+    }
+}
+
+/// The rich profile (ADR-0090) differs from the floor in the fields `RICH_FIELDS` lists and no
+/// other, and each listed field is a `PROFILE_PICKS` row whose Rich value differs from its Floor
+/// value; with the list empty, the two profiles' settings are equal.
+#[test]
+fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
+    use std::collections::BTreeSet;
+    let floor = RenderSettings::profile(Profile::Floor);
+    let rich = RenderSettings::profile(Profile::Rich);
+    let rich_column = Profile::ALL
+        .iter()
+        .position(|&p| p == Profile::Rich)
+        .expect("Rich is in Profile::ALL");
+    let changed: BTreeSet<&str> = floor.changed_fields(&rich).into_iter().collect();
+    let listed: BTreeSet<&str> = RenderSettings::RICH_FIELDS.iter().copied().collect();
+    assert_eq!(changed, listed);
+    assert_eq!(
+        listed.len(),
+        RenderSettings::RICH_FIELDS.len(),
+        "a field listed twice"
+    );
+    for f in RenderSettings::RICH_FIELDS {
+        let (_, values) = RenderSettings::PROFILE_PICKS
+            .iter()
+            .find(|(n, _)| n == f)
+            .unwrap_or_else(|| panic!("{f} is listed in RICH_FIELDS but is no PROFILE_PICKS row"));
+        assert_ne!(
+            values[rich_column], values[0],
+            "{f}: Rich's pick is Floor's"
+        );
+    }
+    for (f, values) in RenderSettings::PROFILE_PICKS {
+        if values[rich_column] != values[0] {
+            assert!(
+                listed.contains(f),
+                "{f} differs at Rich but is not in RICH_FIELDS"
+            );
+        }
+    }
+    if RenderSettings::RICH_FIELDS.is_empty() {
+        assert_eq!(rich, floor);
     }
 }
 

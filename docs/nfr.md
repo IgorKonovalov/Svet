@@ -43,6 +43,9 @@ owner's "take as is"):
 - **Portable** (720p output, FSR 2 at 1.5): **33.3 ms** (30 fps, the low end of the roadmap's
   30 to 60), one line, no split.
 - **Performance** (Floor at internal scale 2) and **High** (Floor at internal scale 1): no gate.
+- **Rich** (Floor with the look features' rich forms, ADR-0090; 1080p output, FSR 2 at 1.5):
+  **16.6 ms on the RTX 3080 Laptop**, split as the second table below. Proposed by Plan 0112;
+  the lines stand as proposals until its readings and the look plans' read them.
 
 The Floor profile's split of the 16.6 ms (rebalanced at Plan 0069's close; the lines before it
 were lighting 6.0, denoise 3.0, upscale 1.5, headroom 2.1 and no bake line):
@@ -56,6 +59,16 @@ were lighting 6.0, denoise 3.0, upscale 1.5, headroom 2.1 and no bake line):
 | The live bake's slice once nothing in view waits (while in view waits, the profile's drain value: Floor 1.5, Portable 6.0; Plan 0096) | 1.0 ms |
 | Upscale (FSR 2), tone map, post | 3.0 ms |
 | Headroom (entities, volumetrics, game work) | 2.6 ms |
+
+The Rich profile's split of its 16.6 ms on the RTX 3080 Laptop, 1080p output, FSR 2 at 1.5
+(proposals, Plan 0112; each look plan names its share of the rich forms' line in its cost per
+profile table):
+
+| Stage | Budget |
+|---|---|
+| The Floor profile's work, as read on this card | 8.0 ms |
+| Rich forms | 6.0 ms |
+| Headroom (entities, game work) | 2.6 ms |
 
 The profiles at Plan 0069's tip (9390b033's code, loaded, indicative; the full rows are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md), "The render profiles"): the RTX 3080

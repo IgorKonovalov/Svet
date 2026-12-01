@@ -122,7 +122,7 @@ fn sections() -> Vec<Section<Parsing>> {
 const DEFAULT_SURFACE: [u32; 2] = [1280, 720];
 
 /// The names `--profile` takes.
-const PROFILE_NAMES: &str = "floor, portable, performance or high";
+const PROFILE_NAMES: &str = "floor, portable, performance, high or rich";
 
 /// The profile `argv` names with `--profile NAME`, the last one given; `None` without one.
 /// The parser seeds the other flags' defaults from it before it reads them.
@@ -398,10 +398,19 @@ mod tests {
             high.profile_row(&high.render_settings(), &[]),
             "profile: high"
         );
+        let rich = parse_args_from(argv(&["--profile", "rich"])).expect("parses");
+        assert_eq!(rich.render_settings(), fly_through(Profile::Rich, true));
+        assert_eq!(
+            rich.profile_row(&rich.render_settings(), &[]),
+            "profile: rich"
+        );
         let Err(e) = parse_args_from(argv(&["--profile", "fast"])) else {
             panic!("--profile fast parsed");
         };
-        assert!(e.contains("floor, portable, performance or high"), "{e}");
+        assert!(
+            e.contains("floor, portable, performance, high or rich"),
+            "{e}"
+        );
     }
 
     /// `--settings --profile P` prints each profile's picks (`RenderSettings::PROFILE_PICKS`,

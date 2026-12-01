@@ -1,6 +1,6 @@
 # 0112: The rich profile and the voxels' colour in layers: a fifth profile with its own budget, then speckle, drift and a grain
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
+> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass)
 > **Created:** 2026-11-28
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look's first plan
 > **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
@@ -275,7 +275,7 @@ after it read them.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the rich profile, its budget lines and the mode row | dev | not started | |
+| 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md) | committed with this row |
 | 2: layer 1, the speckle | dev | not started | |
 | 3: layer 2, the drift and the AO ramp arm | dev | not started | |
 | 4: layer 3, the grain | dev | not started | |
@@ -283,6 +283,15 @@ after it read them.
 | 6: the picks as tests | dev | not started | |
 
 ### Notes
+
+- Phase 1: the F4 step to `rich` is asserted in `run/menu_tests.rs`
+  (`a_shortcut_still_acts_and_shows`), where the tree's F4 cycle test lives; `cli/settings.rs`
+  gains the `--profile rich` parse and its `profile: rich` row. The tester's menu cycles
+  `Profile::ALL` (`apps/tester/src/menu.rs`), so its quality row offers Rich with no edit there.
+- Phase 1 done-when 3 not met as stated: every run read a 1-minute load of 15.96 to 37.29
+  (loaded, not quiet), and the castle's Rich runs read 6.696 and 6.932 ms against Floor's range
+  of 4.637 to 6.612 ms (the hills and the forest each have Rich runs below Floor's range). The
+  readings are in `logs/0112.md`, Phase 1.
 
 ### Close triggers
 
