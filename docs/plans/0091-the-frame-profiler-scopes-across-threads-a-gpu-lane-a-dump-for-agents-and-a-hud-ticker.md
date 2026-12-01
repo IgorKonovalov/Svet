@@ -677,6 +677,48 @@ this in the Phase 12b window too.
 The Implementation log gets no new rows (it is at its cap). Phases 12a and 12b are recorded in
 Phase 12's row and the readings log.
 
+### Amended 2026-12-01 (architect, the owner's Phase 12b verdict): Tracy stays; Phase 13 rewritten
+
+Phase 12b ran on 2026-12-01 (cave, `--glide 300`, Tracy v0.14.0). The owner: "i think that it
+placed the stutter"; "i can zoom, read the step around the message without reload but in
+interface there is quite a bit of unknown"; "tracy can stay I think. can we install it
+automatically when someone wants to setup project? also we need a help readme on how to use
+it". The pick is **Tracy stays** as the deep view behind `profiler-tracy`. The noise in the
+owner's captures: eight threads named `main` (our workers never name themselves to Tracy);
+`[unknown]` and `_RNv...` ghost zones (Tracy's call-stack sampling, on through `profiling`'s
+default `tracy-client` features, which cannot demangle Rust v0 symbols); `gilrs` and the
+driver's `[vkps]`/`[vkcf]` threads (system tracing); `gpu bake` reading "Invalid context 1"
+with red spans.
+
+**Phase 13 is replaced by this list (dev).** Its readings and lines stay as written, plus:
+- **The noise.** Every thread the fly-through and the engine spawn registers its name with
+  Tracy under the feature (stream workers, mirror pack workers, the bake thread, the disk
+  thread), through one helper; `svet-world` and the other headless crates gain no Tracy
+  dependency (the name goes through `profiling::register_thread!` or the app's spawn sites).
+  Sampling, context switches and system tracing are off by default (Tracy's runtime switches,
+  set before the client starts) and `--profiler-tracy-sampling` turns them on. The `gpu bake`
+  context is fixed so its spans read valid.
+- **puffin_viewer goes.** `--profiler-serve`, `--profiler-viewer`, `puffin_http`,
+  `scripts/install-profiler-viewer.sh` and their docs are removed. `profiler` (puffin) stays
+  for the dump and `scopes_top` the agents read.
+- **Install at setup.** `scripts/setup-dev.sh` installs the pinned developer tools in one
+  step (the ones `docs/development.md` names, cargo-nextest, cargo-deny and the rest at their
+  pins), and Tracy through `scripts/install-tracy.sh` (Linux: the pinned source build;
+  Windows: Tracy's official prebuilt release archive by sha256). `--no-tracy` skips it.
+  `docs/development.md`'s setup section points at the script.
+- **The guide.** `docs/profiling.md`: build with the feature and open Tracy; what each track
+  is (our named threads, the GPU contexts, `frame ms`, Messages) and what to ignore; the
+  workflow the owner used (pause, the tallest frame, zoom and pan, Statistics, Find zone, a
+  setting change and the step after its message, Compare on two saved captures); the puffin
+  dump for agents. `CLAUDE.md`'s map and `docs/development.md` point at it.
+- **The overlay** shrinks as the Phase 12 verdict says (one row, a 2 s strip, freeze on the
+  next over-budget frame), and the golden is of that.
+- **Done when (additions):** a headless capture (`tracy-capture`, as Phase 12a) lists no
+  thread named `main` but the main thread, and no zone named `[unknown]` without
+  `--profiler-tracy-sampling`; the `gpu bake` GPU spans export with valid times; the feature
+  off and `profiler` builds' crate lists hold no `puffin_http`; `setup-dev.sh --dry-run`
+  prints every pin it would install.
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
