@@ -250,8 +250,8 @@ against the threading rules).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
-| 2: the ruins | dev | not started | |
+| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
+| 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
 | 3: the far path | dev | not started | |
 | 4: the overgrowth rules | dev | not started | |
 | 5: the vegetation | dev | not started | |
@@ -281,6 +281,21 @@ against the threading rules).
   change; the quick tier ran as `-p ruins -p flythrough -p svet-tester` instead.
 - Phase 1: `scripts/check-determinism.mjs` reports one finding at the base, not this lane's:
   `crates/svet-world/src/clip.rs:314` (an unmarked `thread::scope`).
+- Phase 2: a region's ruin site is a cluster of up to 8 structures around a jittered centre;
+  each structure's flattened rectangle stays inside its own region, so a column consults its
+  own region's site alone (not the 3 x 3 regions around it).
+- Phase 2: "at least two ruin sites" in a 4 x 4 x 4 chunk extent is read as two structures:
+  the 256 m lattice puts at most one site in 25.6 m. `no_ruin_voxel_floats` takes the first
+  4 x 4 chunk window (rings 0 to 4) holding two whole structures and cutting none, anchors the
+  bottom cell layer, and adds a voxel-level flood over each held structure beside the
+  brick-level `find_unsupported`.
+- Phase 2: the Phase 1 vector held unchanged (none of its 8 chunks meets a structure), so it
+  was not re-pinned; `the_ruins_vector_holds` (`tests/ruins.rs`) pins 8 chunks that meet a
+  structure.
+- Phase 2: files outside `Files touched`: `src/preview.rs` (draws the ruins: height is the
+  top non-air voxel, the slice includes the ruins' stone). `RuinsSource` gains a `ruins` flag
+  (on in `new`; off gives the bare canyon, used by the generation reading).
+- Phase 2: the ruins are the `stone` row; no ruin row was added to `assets/materials.txt`.
 
 ### Close triggers
 

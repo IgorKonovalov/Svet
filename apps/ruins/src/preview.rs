@@ -1,5 +1,5 @@
 //! The authoring preview: a source drawn as three images without a GPU, one pixel per column
-//! of a region. `height` is grey by the surface's z (water included) between
+//! of a region. `height` is grey by the top voxel's z (water and ruins included) between
 //! [`canyon::Z_LOW`] (black) and [`canyon::Z_HIGH`] (white); `slope` grey by the surface's
 //! height difference to the `+x` and `+y` neighbours, `|dx| + |dy|` voxels, capped at 255;
 //! `slice` the material at one `z`, each row its albedo in sRGB and air black. Row `j` of an
@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::RuinsSource;
-use crate::canyon::{self, Columns};
+use crate::canyon;
 use svet_world::{AIR, MaterialId, MaterialTable};
 
 /// The three images of one region: `width x height` pixels, the greys one byte a pixel, the
@@ -51,18 +51,22 @@ pub fn row_colour(table: &MaterialTable, m: MaterialId) -> [u8; 3] {
 pub fn draw(source: &RuinsSource, table: &MaterialTable, region: [i32; 4], z: i32) -> Preview {
     let [x0, y0, w, h] = region;
     let (wu, hu) = (w.max(0) as usize, h.max(0) as usize);
-    let mut columns = Columns::new(&source.canyon);
+    let mut sites = source.sites();
     // The surface over one more column along +x and +y, for the slope.
     let mut surface = vec![0i32; (wu + 1) * (hu + 1)];
     let mut slice = vec![0u8; wu * hu * 3];
     for j in 0..=hu {
         for i in 0..=wu {
             let (x, y) = (x0 + i as i32, y0 + j as i32);
-            let c = columns.column(x, y);
-            surface[i + (wu + 1) * j] = c.surface();
+            surface[i + (wu + 1) * j] = sites.top(x, y);
             if i < wu && j < hu {
                 let px = i + wu * (hu - 1 - j);
-                let m = c.material(z, &source.rows);
+                let site = sites.site(x, y);
+                let m = if site.ruin([x, y, z]) {
+                    source.rows.stone
+                } else {
+                    site.column(&source.canyon, x, y).material(z, &source.rows)
+                };
                 slice[3 * px..3 * px + 3].copy_from_slice(&row_colour(table, m));
             }
         }
