@@ -564,6 +564,15 @@ reading or the owner's flight asks.
 
 ## Performance and the frame
 
+### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
+
+Plan 0091 Phase 13's sampled Tracy capture (the level, 60 frames, `--profiler-tracy-sampling`)
+held 761 threads named `bake list <n>`: the live queue's scoped listing in `svet-render` starts
+one thread per batch and joins it, so the frame pays a spawn and a join each time. A pool, or
+one standing lister, would keep the parallel listing without the spawns. The readings are in
+`docs/plans/logs/0091.md`, Phase 13. Pick up with Plan 0117 (the CPU cuts), which owns the
+queue step's main-thread cost.
+
 ### The landing fade rewrites every fading block each step for 16 frames (2026-11-28)
 
 Read at Plan 0111 Phase 6e: `advance_fades` (`crates/svet-render/src/bake/queue/digs.rs`) calls
