@@ -614,6 +614,69 @@ targets, so it stays scoped; the fix goes in the export, not the instrument.
 
 Phase 9b's state goes in Phase 9's Implementation log row; there is no new row, because the log is at its cap.
 
+### Amended 2026-12-01 (architect, the owner's Phase 12 verdict): Tracy as a trial, then our own or Tracy
+
+Phase 12 ran on 2026-12-01. puffin_viewer stayed blank ("No profiling data") for the whole
+session; the overlay's page redraws every frame. The owner: "without ability to step through
+frames it doesnt really make sense. I need to be able to stop and see why this or that frame
+was slower than others ... a higher level graph indicating how long each frame took, and if
+there is a frame that longest ability to check it ... zoom in and out". On Tracy: "it is
+external dependency, we can use it as example but later reimplement something similar with
+only features we need. but lets check first ... if I need to load and reload things better
+drop this idea right away and build our own app". The workflow under test is **change a
+setting in the running fly-through and see the profile change, live, without a reload**.
+
+Phase 12 is done with the verdict "the views do not place it". The plan's own fallback (Phase
+12's done-when, ADR-0092 Alternative A) applies: Tracy is tried. Two phases go in before 13:
+
+**Phase 12a (dev): a `profiler-tracy` feature, the trial build.**
+- **What:**
+  - The fly-through gains a `profiler-tracy` feature that turns on `profiling`'s Tracy
+    backend: every existing scope, both CPU threads and the GPU lane, with no new call
+    sites. If `profiling` 1.0.18's `tracy-client` pin conflicts with the GPU lane's needs,
+    record that and use what the pin allows. The puffin feature stays and is not changed.
+  - A frame mark per frame and a plot of the frame's wall time.
+  - **A message on Tracy's timeline for every setting change**, from the menu, a key or a
+    flag at start (`colour.grain = on`, `profile = rich`). This is what makes "change a
+    setting, see the step" readable.
+  - `scripts/install-tracy.sh` builds the Tracy profiler, the version `tracy-client`'s pin
+    names, from its tagged source tarball with a pinned checksum. No distro package (owner
+    rule: nothing that cannot be pinned). If it needs system packages, it lists them and
+    stops.
+  - The capture is kept by the viewer when the fly-through exits; `--profiler-tracy-save`
+    is not built (Tracy's own save does it).
+- **Done when:**
+  - With the feature, a headless run of 120 level frames streams to Tracy's capture tool
+    (`tracy-capture`, built by the same script), and the capture holds the frame marks, a
+    named CPU scope from the main and bake threads, a GPU pass and one setting message. Read
+    with `tracy-csvexport`.
+  - With the feature off, the crate list matches the base's.
+  - `cargo deny check` passes with the new crates named in the readings log.
+
+**Phase 12b (human): the trial window.**
+- **What:** one run, the cave at `--glide 300`, with Tracy open beside it. The owner (1) pauses
+  on the frame graph, finds the tallest frame and opens it; (2) zooms the timeline in and out;
+  (3) changes one setting in the running fly-through (the AO ramp, or the profile) and reads
+  the step around its message on the timeline; (4) closes the fly-through and checks that the
+  capture stays.
+- **Done when:** the owner picks one of:
+  - **Tracy stays** as the deep view behind the feature. Phase 13 then drops puffin_viewer
+    and `--profiler-serve`, and keeps puffin for the dump only.
+  - **Tracy as the reference only.** Phase 13 drops the Tracy feature again, and a plan for
+    our own profiler view (a tab of Plan 0118's inspector app, ADR-0093, on the same
+    connection) is drafted, with Tracy's frame graph, pick, zoom and setting marks as its
+    scope.
+
+**The overlay on the screen (Phase 13's work, whichever pick):** the page shrinks to the stat
+overlay engines keep always on (Unreal's `stat unit` and `stat unitgraph`, Godot's frame-time
+view): one row of frame, main, bake and GPU in ms, and a small frame-time strip of the last
+2 s against the budget line. Tables, trees and the per-frame rows leave the screen for the
+deep view. A key freezes the strip on the next frame over the budget. The owner looks at
+this in the Phase 12b window too.
+
+The Implementation log gets no new rows (it is at its cap). Phases 12a and 12b are recorded in
+Phase 12's row and the readings log.
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
