@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
+use crate::clip::{ClipCoord, ClipFill};
 use crate::coords::{BRICK_EDGE, CHUNK_BRICKS, ChunkCoord, VoxelCoord, brick_of_slot};
 use crate::material::MaterialId;
+use crate::mips::MipRule;
 use crate::prefab::{Prefab, Rot};
 use crate::stamp::{blit_into, chunks_of, voxel_box};
 
@@ -17,6 +19,18 @@ use crate::stamp::{blit_into, chunks_of, voxel_box};
 /// `out` arrives as all air with every slot dirty.
 pub trait WorldSource {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk);
+
+    /// The far field's coarse path (ADR-0028): the 64³ cells of clip chunk `at`, each
+    /// `2^at.level` voxels on an edge, reduced under `rule` or approximated as the source sees
+    /// fit. Answers [`ClipFill::Cells`] with the cells written into `out` (x-fastest, laid out
+    /// as a chunk's voxels), [`ClipFill::Uniform`] when the whole clip chunk is one material
+    /// (`out` is then ignored), or [`ClipFill::Unsupported`], the default: a source that
+    /// answers it has no far field. Pure in `at` and `rule`, as [`WorldSource::chunk`] is.
+    ///
+    /// `out` arrives as all air with every slot dirty.
+    fn coarse_chunk(&self, _at: ClipCoord, _rule: MipRule, _out: &mut Chunk) -> ClipFill {
+        ClipFill::Unsupported
+    }
 }
 
 /// Every voxel is one material.
@@ -28,6 +42,10 @@ impl WorldSource for UniformSource {
         for slot in 0..CHUNK_BRICKS {
             out.set_brick(slot, Brick::Uniform(self.0));
         }
+    }
+
+    fn coarse_chunk(&self, _at: ClipCoord, _rule: MipRule, _out: &mut Chunk) -> ClipFill {
+        ClipFill::Uniform(self.0)
     }
 }
 

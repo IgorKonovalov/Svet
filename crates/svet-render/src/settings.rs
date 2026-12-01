@@ -165,6 +165,7 @@ impl Default for BuildSettings {
                 r_full: 16,
                 r_lod: 24,
                 hysteresis: 1,
+                clip: None,
             },
             workers: None,
         }
@@ -346,6 +347,7 @@ impl RenderSettings {
                     r_full: 12,
                     r_lod: 18,
                     hysteresis: 1,
+                    clip: None,
                 };
                 let mut s = floor;
                 s.output_hint = Some([1280, 720]);
@@ -396,10 +398,10 @@ impl RenderSettings {
         (
             "build.residency",
             [
-                "Residency { r_full: 16, r_lod: 24, hysteresis: 1 }",
-                "Residency { r_full: 12, r_lod: 18, hysteresis: 1 }",
-                "Residency { r_full: 16, r_lod: 24, hysteresis: 1 }",
-                "Residency { r_full: 16, r_lod: 24, hysteresis: 1 }",
+                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
+                "Residency { r_full: 12, r_lod: 18, hysteresis: 1, clip: None }",
+                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
+                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
             ],
         ),
         (

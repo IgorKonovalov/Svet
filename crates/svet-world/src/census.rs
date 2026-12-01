@@ -9,6 +9,7 @@
 //! planes of raw ids). Slots are counted separately, 16 B each, `Uniform` or not.
 
 use crate::brick::Brick;
+use crate::clip::{CLIP_LEVELS, ClipChunk};
 use crate::material::{AIR, MaterialFlags, MaterialId, MaterialTable};
 use crate::store::{World, read};
 
@@ -295,7 +296,60 @@ impl Distinct {
     }
 }
 
+/// The census of one clip level's clip chunks (ADR-0028): how many are one material (air, or
+/// solid) and how many hold cells, and the bricks of those that hold cells. A `Uniform` clip
+/// chunk adds no brick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ClipCensus {
+    pub uniform_air: u64,
+    pub uniform_solid: u64,
+    pub cells: u64,
+    /// The bricks of the `Cells` clip chunks.
+    pub bricks: BrickCensus,
+}
+
+impl ClipCensus {
+    /// Adds one clip chunk, its bricks' translucency read from `table`.
+    pub fn add(&mut self, chunk: &ClipChunk, table: &MaterialTable) {
+        match chunk {
+            ClipChunk::Uniform(m) if *m == AIR => self.uniform_air += 1,
+            ClipChunk::Uniform(_) => self.uniform_solid += 1,
+            ClipChunk::Cells(c) => {
+                self.cells += 1;
+                let mut scratch = Distinct::default();
+                for b in c.bricks() {
+                    self.bricks.add(b, table, &mut scratch);
+                }
+            }
+        }
+    }
+
+    /// Clip chunks of every kind.
+    pub fn chunks(&self) -> u64 {
+        self.uniform_air + self.uniform_solid + self.cells
+    }
+
+    /// Adds `other`'s counts.
+    pub fn merge(&mut self, other: &Self) {
+        self.uniform_air += other.uniform_air;
+        self.uniform_solid += other.uniform_solid;
+        self.cells += other.cells;
+        self.bricks.merge(&other.bricks);
+    }
+}
+
 impl World {
+    /// The census of every resident clip chunk, by level: index `k - 1` is level `k`.
+    pub fn clip_census(&self) -> [ClipCensus; CLIP_LEVELS as usize] {
+        let mut out = [ClipCensus::default(); CLIP_LEVELS as usize];
+        for at in self.clip_coords() {
+            if let Some(chunk) = self.clip(at) {
+                out[usize::from(at.level - 1)].add(&chunk, &self.materials);
+            }
+        }
+        out
+    }
+
     /// The census of every resident chunk's bricks and every LOD-only chunk's mip-bricks,
     /// read one chunk lock at a time.
     pub fn brick_census(&self) -> WorldCensus {

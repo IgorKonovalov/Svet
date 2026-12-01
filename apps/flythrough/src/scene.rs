@@ -94,6 +94,7 @@ pub const RESIDENCY: Residency = Residency {
     r_full: 16,
     r_lod: 24,
     hysteresis: 1,
+    clip: None,
 };
 
 /// The side of the mirror window that holds a residency: `2 (r_lod + h) + 1` chunks.

@@ -18,6 +18,7 @@ fn config(persist: PersistConfig, workers: usize) -> StreamConfig {
             r_full: 1,
             r_lod: 1,
             hysteresis: 1,
+            clip: None,
         },
         workers,
         persist,

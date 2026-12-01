@@ -31,6 +31,7 @@ pub struct ReadmeDoctests;
 mod brick;
 mod census;
 mod chunk;
+mod clip;
 mod coarse;
 mod collapse;
 mod coords;
@@ -61,8 +62,12 @@ pub use brick::Brick;
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub use brick::RawBrick;
-pub use census::{BrickCensus, WorldCensus, solid_mask, surface_mask};
+pub use census::{BrickCensus, ClipCensus, WorldCensus, solid_mask, surface_mask};
 pub use chunk::Chunk;
+pub use clip::{
+    CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource, downsample_clip,
+    write_mips, write_uniform,
+};
 pub use coarse::{CellChange, CellCoord, CoarseCell, CoarseGrid};
 pub use collapse::{DropResult, PileResult, RemoveResult};
 pub use coords::{
@@ -83,7 +88,7 @@ pub use log::{
     OpResult,
 };
 pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};
-pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, majority};
+pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, majority};
 pub use packed::PackedStats;
 pub use persist::{
     PersistConfig, SPILL_VERSION, SpillError, SpillIo, StdIo, decode_spill, encode_spill, tmp_path,
@@ -97,7 +102,7 @@ pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
 pub use store::{ChunkStore, StoreWriteGuard, World, WorldStats};
 pub use stream::{
     ChunkPrep, EVICT_PER_POLL, Prepared, Residency, StreamConfig, StreamError, StreamEvents,
-    StreamStats, Streamer, Tier, chunks_in_ball,
+    StreamStats, Streamer, Tier, chunks_entering, chunks_in_ball,
 };
 pub use support::{Anchors, Region, SupportParams, find_unsupported, find_unsupported_with_stats};
 pub use walkable::{WalkableMap, WalkableParams, WalkableStats};

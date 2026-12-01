@@ -622,6 +622,7 @@ mod reading {
             r_full: 6,
             r_lod: 8,
             hysteresis: 1,
+            clip: None,
         };
         let side = 2 * (residency.r_lod + residency.hysteresis) + 1;
         let budget = 256u64 << 20;

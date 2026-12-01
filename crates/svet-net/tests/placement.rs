@@ -22,6 +22,7 @@ fn streamed(foci: &[VoxelCoord]) -> (World, Streamer) {
                 r_full: 2,
                 r_lod: 2,
                 hysteresis: 1,
+                clip: None,
             },
             workers: 2,
             persist: PersistConfig::default(),

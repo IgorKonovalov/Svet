@@ -7,10 +7,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 
+use super::clip::ClipKey;
 use super::{Job, Key, Tier};
 use crate::chunk::Chunk;
+use crate::clip::{ClipChunk, ClipCoord, ClipFill};
 use crate::coords::ChunkCoord;
-use crate::mips::ChunkMips;
+use crate::mips::{ChunkMips, MipRule};
 use crate::persist::{self, Persisted, SpillError, SpillIo};
 use crate::source::WorldSource;
 use crate::store::read;
@@ -21,6 +23,14 @@ use super::{StreamEvents, Streamer};
 /// Write `coord`'s RAM entry of sequence number `seq` to a spill file.
 pub(super) struct SpillJob {
     pub(super) coord: ChunkCoord,
+    pub(super) seq: u64,
+}
+
+/// Build an edited full chunk's mips under the far field's rule, for the edit overlay. `seq`
+/// orders the overlay builds of one chunk: a later one read a later state of it.
+pub(super) struct OverlayJob {
+    pub(super) coord: ChunkCoord,
+    pub(super) chunk: Arc<RwLock<Chunk>>,
     pub(super) seq: u64,
 }
 
@@ -58,6 +68,17 @@ pub(super) enum Done {
         coord: ChunkCoord,
         result: Result<(), SpillError>,
     },
+    /// A coarse call's answer: `None` when the source answered [`ClipFill::Unsupported`].
+    Clip {
+        at: ClipCoord,
+        chunk: Option<ClipChunk>,
+    },
+    /// An overlay build's mips under the far field's rule.
+    Overlay {
+        coord: ChunkCoord,
+        seq: u64,
+        mips: Arc<ChunkMips>,
+    },
     Panicked(Box<dyn std::any::Any + Send>),
 }
 
@@ -68,6 +89,10 @@ pub(super) struct Queue {
     /// Spill writes and demotions, taken before any load.
     pub(super) io: VecDeque<SpillJob>,
     pub(super) demote: VecDeque<DemoteJob>,
+    /// Overlay builds, taken after the demotions and before any load.
+    pub(super) overlay: VecDeque<OverlayJob>,
+    /// Clip chunks to generate, sorted descending by key, taken after every load.
+    pub(super) clip: Vec<ClipKey>,
     pub(super) shutdown: bool,
 }
 
@@ -81,6 +106,8 @@ pub(super) struct Shared {
     pub(super) io: RwLock<Arc<dyn SpillIo>>,
     /// The caller's hook, run on each full chunk a worker loads ([`Streamer::set_prep`]).
     pub(super) prep: RwLock<Option<Arc<dyn ChunkPrep>>>,
+    /// The rule the coarse calls pass ([`crate::ClipResidency::rule`]).
+    pub(super) clip_rule: MipRule,
 }
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -91,6 +118,8 @@ enum Work {
     Load(Key),
     Spill(SpillJob),
     Demote(DemoteJob),
+    Overlay(OverlayJob),
+    Clip(ClipCoord),
 }
 
 /// Work the caller has the stream workers do on each full chunk they load (ADR-0017): a pure
@@ -154,8 +183,14 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 if let Some(job) = q.demote.pop_front() {
                     break Work::Demote(job);
                 }
+                if let Some(job) = q.overlay.pop_front() {
+                    break Work::Overlay(job);
+                }
                 if let Some(job) = q.jobs.pop() {
                     break Work::Load(job.key);
+                }
+                if let Some(key) = q.clip.pop() {
+                    break Work::Clip(key.at);
                 }
                 q = shared.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
             }
@@ -170,12 +205,29 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 coord,
                 mips: Arc::new(ChunkMips::build(&read(&chunk))),
             },
+            Work::Overlay(OverlayJob { coord, chunk, seq }) => Done::Overlay {
+                coord,
+                seq,
+                mips: Arc::new(ChunkMips::build_with(&read(&chunk), shared.clip_rule)),
+            },
+            Work::Clip(at) => load_clip(shared, source, at),
         }));
         let done = r.unwrap_or_else(Done::Panicked);
         if tx.send(done).is_err() {
             return;
         }
     }
+}
+
+/// Generates clip chunk `at` from the source's coarse path.
+fn load_clip<S: WorldSource + ?Sized>(shared: &Shared, source: &S, at: ClipCoord) -> Done {
+    let mut out = Chunk::default();
+    let chunk = match source.coarse_chunk(at, shared.clip_rule, &mut out) {
+        ClipFill::Unsupported => None,
+        ClipFill::Uniform(m) => Some(ClipChunk::Uniform(m)),
+        ClipFill::Cells => Some(ClipChunk::Cells(Box::new(out))),
+    };
+    Done::Clip { at, chunk }
 }
 
 /// Where a persisted chunk was found: in RAM (taken out, or shared when kept), or a file.

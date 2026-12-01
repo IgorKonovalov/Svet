@@ -22,14 +22,21 @@
 //! meets it, in cell order, a later placement winning where two overlap, as
 //! `svet_world::StampedSource` writes its placements; unlike it the placements share the
 //! rotated variants (64 prefabs, not one copy a placement).
+//!
+//! **The far field** (ADR-0028): under the canopy's envelope ([`FarCanopy::Envelope`], the
+//! default) every cell that meets a tree's box takes the envelope's material at its test
+//! voxel ([`FarTrees::Sampled`], the default), and no full chunk is generated; the
+//! [`FarTrees::Exact`] arm instead reduces it from that tree's chunks at full detail with the
+//! canopy solid. Under [`FarCanopy::Voxels`] the cells are always that reduction, with the
+//! canopy as the leaf fill keeps it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use svet_world::hash::hash3;
 use svet_world::{
-    BRICK_EDGE, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, MaterialId, Prefab, Rot, WorldSource,
-    brick_of_slot, index_in_brick,
+    BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkMips, ClipCoord, ClipFill,
+    MaterialId, MipRule, Prefab, Rot, WorldSource, brick_of_slot, brick_slot, index_in_brick,
 };
 
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
@@ -252,10 +259,100 @@ pub struct Placement {
     /// The axis column and the base: the surface height there.
     pub axis: [i32; 2],
     pub base: i32,
+    /// The variant's leaf row ([`leaf_row`]).
+    pub leaf: MaterialId,
     /// The rotated variant and its inclusive voxel box.
     prefab: Arc<Prefab>,
     lo: [i32; 3],
     hi: [i32; 3],
+}
+
+impl Placement {
+    /// The tree's inclusive voxel box: its minimum and maximum corners.
+    pub fn bounds(&self) -> [[i32; 3]; 2] {
+        [self.lo, self.hi]
+    }
+
+    /// The tree's voxel at `l` in its box's frame, `None` where it writes nothing: the
+    /// prefab's, or under `envelope` its trunk as [`BARK`] and every voxel of its canopy's
+    /// sphere as its leaf row. The trunk and the sphere are round about the axis column, the
+    /// box's centre in xy, so the quarter turns leave the envelope as it is.
+    fn voxel(&self, l: [i32; 3], envelope: bool) -> Option<MaterialId> {
+        if !envelope {
+            self.prefab.get(l)
+        } else if self.shape.is_trunk(l) {
+            Some(BARK)
+        } else if self.shape.in_canopy(l) {
+            Some(self.leaf)
+        } else {
+            None
+        }
+    }
+
+    /// The envelope's material at world voxel `p` ([`Placement::voxel`] under `envelope`),
+    /// `None` outside the tree's box or where the envelope writes nothing.
+    fn envelope_at(&self, p: [i32; 3]) -> Option<MaterialId> {
+        if (0..3).any(|k| p[k] < self.lo[k] || p[k] > self.hi[k]) {
+            return None;
+        }
+        self.voxel([0, 1, 2].map(|k| p[k] - self.lo[k]), true)
+    }
+
+    /// Whether the voxel box `lo..lo + edge` (half-open) meets the tree's box.
+    fn meets(&self, lo: [i32; 3], edge: i32) -> bool {
+        (0..3).all(|k| self.lo[k] < lo[k] + edge && lo[k] <= self.hi[k])
+    }
+}
+
+/// How the far field's coarse path ([`ForestSource`]'s `coarse_chunk`) reduces a tree: the
+/// residency's rule over the tree's full-detail voxels in both, the chunk's ground included,
+/// over a canopy that is either solid or the one the near world shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FarCanopy {
+    /// Every voxel of the canopy's sphere is leaf: the canopy's envelope, as solid at every
+    /// clip level whatever the leaf fill.
+    #[default]
+    Envelope,
+    /// The canopy's voxels as the leaf fill keeps them: the exact downsample of the near
+    /// world, under which a sparse canopy thins with each level.
+    Voxels,
+}
+
+impl FarCanopy {
+    pub const ALL: [Self; 2] = [Self::Envelope, Self::Voxels];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Envelope => "envelope",
+            Self::Voxels => "voxels",
+        }
+    }
+}
+
+/// How the coarse path finds the cells that meet a tree's box under [`FarCanopy::Envelope`].
+/// Under [`FarCanopy::Voxels`] it is always [`FarTrees::Exact`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FarTrees {
+    /// The residency's rule over the tree's full chunks, generated with their trees: the
+    /// exact downsample ([`svet_world::downsample_clip`]).
+    Exact,
+    /// The point sample, the default: a cell takes the envelope forest's material at its test
+    /// voxel (`lo + e / 2 - 1` on each axis, the hills' coarse path's) where a tree's envelope
+    /// writes it, the last placement winning, and keeps the hills' cell elsewhere. No full
+    /// chunk is generated.
+    #[default]
+    Sampled,
+}
+
+impl FarTrees {
+    pub const ALL: [Self; 2] = [Self::Exact, Self::Sampled];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Sampled => "sampled",
+        }
+    }
 }
 
 /// [`OutdoorSource`] with the trees of a density stood on it.
@@ -265,6 +362,8 @@ pub struct ForestSource {
     placements: Vec<Placement>,
     /// Per chunk a placement's box meets, the indices of every such placement, ascending.
     by_chunk: HashMap<ChunkCoord, Vec<u32>>,
+    far_canopy: FarCanopy,
+    far_trees: FarTrees,
 }
 
 impl ForestSource {
@@ -311,6 +410,7 @@ impl ForestSource {
                     shape,
                     axis,
                     base: ground,
+                    leaf: leaf_row(seed, variant),
                     prefab,
                     lo,
                     hi,
@@ -335,7 +435,30 @@ impl ForestSource {
             base,
             placements,
             by_chunk,
+            far_canopy: FarCanopy::default(),
+            far_trees: FarTrees::default(),
         }
+    }
+
+    /// This source with the coarse path's canopy rule `c`.
+    pub fn with_far_canopy(mut self, c: FarCanopy) -> Self {
+        self.far_canopy = c;
+        self
+    }
+
+    pub fn far_canopy(&self) -> FarCanopy {
+        self.far_canopy
+    }
+
+    /// This source with the coarse path's tree arm `t` (read under [`FarCanopy::Envelope`]
+    /// only).
+    pub fn with_far_trees(mut self, t: FarTrees) -> Self {
+        self.far_trees = t;
+        self
+    }
+
+    pub fn far_trees(&self) -> FarTrees {
+        self.far_trees
     }
 
     pub fn base(&self) -> &OutdoorSource {
@@ -360,9 +483,10 @@ impl ForestSource {
     }
 }
 
-impl WorldSource for ForestSource {
-    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        self.base.chunk(coord, out);
+impl ForestSource {
+    /// Writes the trees whose boxes meet chunk `coord` over `out`, the hills' chunk there, in
+    /// placement order; under `envelope` each as [`Placement::voxel`]'s envelope.
+    fn stamp(&self, coord: ChunkCoord, out: &mut Chunk, envelope: bool) {
         let Some(list) = self.by_chunk.get(&coord) else {
             return;
         };
@@ -374,7 +498,7 @@ impl WorldSource for ForestSource {
             let mut meets = list
                 .iter()
                 .map(|&i| &self.placements[i as usize])
-                .filter(|t| (0..3).all(|k| t.lo[k] <= bhi[k] && t.hi[k] >= blo[k]));
+                .filter(|t| t.meets(blo, BRICK_EDGE));
             let Some(first) = meets.next() else {
                 continue;
             };
@@ -387,7 +511,7 @@ impl WorldSource for ForestSource {
                         for y in a[1]..=b[1] {
                             for x in a[0]..=b[0] {
                                 let l = [x - t.lo[0], y - t.lo[1], z - t.lo[2]];
-                                if let Some(m) = t.prefab.get(l) {
+                                if let Some(m) = t.voxel(l, envelope) {
                                     v[index_in_brick([x - blo[0], y - blo[1], z - blo[2]])] = m;
                                 }
                             }
@@ -397,6 +521,174 @@ impl WorldSource for ForestSource {
             });
             out.set_brick(slot, brick);
         }
+    }
+}
+
+/// A step of [`ForestSource::coarse_chunk_marked`], reported to its `mark` as the step ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoarseStep {
+    /// The hills' coarse path over the whole clip chunk.
+    Hills,
+    /// One full chunk a tree's box meets generated with its trees.
+    Generate,
+    /// That full chunk's mips built.
+    Mips,
+    /// The cells meeting a tree's box copied from those mips.
+    Copy,
+    /// Under [`FarTrees::Sampled`], every cell meeting a tree's box point-sampled.
+    Sample,
+}
+
+impl CoarseStep {
+    pub const ALL: [Self; 5] = [
+        Self::Hills,
+        Self::Generate,
+        Self::Mips,
+        Self::Copy,
+        Self::Sample,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hills => "hills",
+            Self::Generate => "generate",
+            Self::Mips => "mips",
+            Self::Copy => "copy",
+            Self::Sample => "sample",
+        }
+    }
+}
+
+impl ForestSource {
+    /// The coarse path ([`WorldSource::coarse_chunk`]), calling `mark` as each
+    /// [`CoarseStep`] ends, so a caller can time the steps (this source reads no clock).
+    pub fn coarse_chunk_marked(
+        &self,
+        at: ClipCoord,
+        rule: MipRule,
+        out: &mut Chunk,
+        mark: &mut dyn FnMut(CoarseStep),
+    ) -> ClipFill {
+        let fulls: Vec<ChunkCoord> = at
+            .full_chunks()
+            .coords()
+            .into_iter()
+            .filter(|c| self.by_chunk.contains_key(c))
+            .collect();
+        let hills = self.base.coarse_chunk(at, rule, out);
+        mark(CoarseStep::Hills);
+        if fulls.is_empty() {
+            return hills;
+        }
+        if let ClipFill::Uniform(m) = hills {
+            for slot in 0..CHUNK_BRICKS {
+                out.set_brick(slot, Brick::Uniform(m));
+            }
+        }
+        let envelope = self.far_canopy == FarCanopy::Envelope;
+        if envelope && self.far_trees == FarTrees::Sampled {
+            self.sample_trees(at, &fulls, out);
+            mark(CoarseStep::Sample);
+            return ClipFill::Cells;
+        }
+        let level = usize::from(at.level);
+        let ce = at.cell_edge();
+        // Mip-bricks along a full chunk's edge at this level, and the full chunk's first brick
+        // in the clip chunk's cells.
+        let e = 8 >> at.level;
+        let ext = at.full_chunks();
+        for full in fulls {
+            let mut chunk = Chunk::default();
+            self.base.chunk(full, &mut chunk);
+            self.stamp(full, &mut chunk, envelope);
+            mark(CoarseStep::Generate);
+            let mips = ChunkMips::build_with(&chunk, rule);
+            mark(CoarseStep::Mips);
+            let trees: Vec<&Placement> = self.by_chunk[&full]
+                .iter()
+                .map(|&i| &self.placements[i as usize])
+                .collect();
+            let fmin = full.min_voxel().0;
+            let sub = [0, 1, 2].map(|k| (full.0[k] - ext.min.0[k]) * e);
+            for i in 0..(e * e * e) {
+                let b = [i % e, i / e % e, i / (e * e)];
+                let blo = [0, 1, 2].map(|k| fmin[k] + b[k] * BRICK_EDGE * ce);
+                if !trees.iter().any(|t| t.meets(blo, BRICK_EDGE * ce)) {
+                    continue;
+                }
+                let slot = brick_slot([0, 1, 2].map(|k| sub[k] + b[k]));
+                let old = out.brick(slot).clone();
+                let brick = Brick::from_fn(|l| {
+                    let lo = [0, 1, 2].map(|k| blo[k] + l[k] * ce);
+                    if trees.iter().any(|t| t.meets(lo, ce)) {
+                        mips.cell(level, [0, 1, 2].map(|k| b[k] * BRICK_EDGE + l[k]))
+                    } else {
+                        old.get(index_in_brick(l))
+                    }
+                });
+                out.set_brick(slot, brick);
+            }
+            mark(CoarseStep::Copy);
+        }
+        ClipFill::Cells
+    }
+
+    /// [`FarTrees::Sampled`] over clip chunk `at`, whose hills' cells `out` holds brick by
+    /// brick: every cell whose test voxel a tree's envelope writes (a tree of the full chunks
+    /// `fulls`) takes that material, the last placement winning.
+    fn sample_trees(&self, at: ClipCoord, fulls: &[ChunkCoord], out: &mut Chunk) {
+        let lo = at.min_voxel().map(|v| v as i32);
+        let span = at.span() as i32;
+        let mut idx: Vec<u32> = fulls
+            .iter()
+            .flat_map(|c| self.by_chunk[c].iter().copied())
+            .collect();
+        idx.sort_unstable();
+        idx.dedup();
+        let trees: Vec<&Placement> = idx
+            .iter()
+            .map(|&i| &self.placements[i as usize])
+            .filter(|t| t.meets(lo, span))
+            .collect();
+        let ce = at.cell_edge();
+        for slot in 0..CHUNK_BRICKS {
+            let s = brick_of_slot(slot);
+            let blo = [0, 1, 2].map(|k| lo[k] + s[k] * BRICK_EDGE * ce);
+            let here: Vec<&Placement> = trees
+                .iter()
+                .copied()
+                .filter(|t| t.meets(blo, BRICK_EDGE * ce))
+                .collect();
+            if here.is_empty() {
+                continue;
+            }
+            let old = out.brick(slot).clone();
+            let brick = Brick::from_fn(|l| {
+                let test = [0, 1, 2].map(|k| blo[k] + l[k] * ce + ce / 2 - 1);
+                here.iter()
+                    .rev()
+                    .find_map(|t| t.envelope_at(test))
+                    .unwrap_or_else(|| old.get(index_in_brick(l)))
+            });
+            out.set_brick(slot, brick);
+        }
+    }
+}
+
+impl WorldSource for ForestSource {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.base.chunk(coord, out);
+        self.stamp(coord, out, false);
+    }
+
+    /// The hills' coarse path, then over every full chunk a tree's box meets: that chunk
+    /// generated with its trees (under [`FarCanopy::Envelope`] their envelopes), its mips
+    /// built under `rule`, and the cells that meet a tree's box written from them. A tree's
+    /// cells are so the chunk-by-chunk downsample of its world ([`svet_world::downsample_clip`]),
+    /// and a clip chunk a tree's box reaches is never one material. Under the envelope and
+    /// [`FarTrees::Sampled`], the cells are [`FarTrees::Sampled`]'s point sample instead.
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        self.coarse_chunk_marked(at, rule, out, &mut |_| {})
     }
 }
 
