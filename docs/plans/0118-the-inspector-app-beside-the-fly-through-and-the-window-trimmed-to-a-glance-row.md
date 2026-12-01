@@ -629,6 +629,10 @@ new ADR if Tracy's build or pin binds (ADR-0099 Alternative B)".
    timer runs one frame in four and the row holds the last read. (b) The timer only while a
    page, the menu or a reading asks, as today; the default row reads `gpu -` otherwise.
 
+**Answered 2026-12-01 (owner):** 5 (a) ADR-0099's four, `frame  main  bake  gpu`, one writer;
+6 (a) the sparkline dropped; 7 (a) the pass timer on every frame the glance row shows, with
+the one-in-four fallback over 0.05 ms.
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
