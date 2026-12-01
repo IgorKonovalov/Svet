@@ -137,7 +137,8 @@ type SurfaceStart = (&'static str, fn() -> svet_world::World, [i64; 3]);
 /// The surface course: a crawler on each of F1 to F6, 600 ticks each, at a quarter voxel a
 /// tick, turning left and right in 30-tick halves; at tick 300 a sphere of 3 voxels is carved
 /// under it; the smoothed normal is on. Every tick's state and result is hashed with FNV-1a
-/// 64; the constant is blessed on Linux and asserted on every CI arm.
+/// 64; the constant is blessed on Linux and asserted on every CI arm (blessed again with the
+/// move's slide, [`MAX_MOVE_SWEEPS`] sweeps a tick).
 #[test]
 fn the_surface_course_hashes_to_the_pinned_constant() {
     let starts: [SurfaceStart; 6] = [
@@ -181,7 +182,7 @@ fn the_surface_course_hashes_to_the_pinned_constant() {
     }
     assert_eq!(
         h.finish(),
-        0x0a07_c86c_51f9_8d3c,
+        0x5c53_16e8_432b_4ce4,
         "surface course hash {:#018x}",
         h.finish()
     );
