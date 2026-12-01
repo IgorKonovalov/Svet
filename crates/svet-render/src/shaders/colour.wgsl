@@ -170,15 +170,17 @@ fn face_axes(axis: u32) -> vec2<u32> {
 fn face_solid_bits(v: vec3<i32>, axis: u32, n: vec3<i32>) -> u32 {
     let ax = face_axes(axis);
     let out = v + n;
+    // The offset is built by whole-vector selects against the axis index: FXC (D3D12) refuses
+    // a store to a vector component chosen at run time.
+    let k = vec3<u32>(0u, 1u, 2u);
     var bits = 0u;
     for (var dv = -1; dv <= 1; dv++) {
         for (var du = -1; du <= 1; du++) {
             if (du == 0 && dv == 0) {
                 continue;
             }
-            var o = vec3<i32>(0);
-            o[ax.x] = du;
-            o[ax.y] = dv;
+            let o = select(vec3<i32>(0), vec3<i32>(du), k == vec3<u32>(ax.x))
+                + select(vec3<i32>(0), vec3<i32>(dv), k == vec3<u32>(ax.y));
             if (solid_at(out + o)) {
                 bits |= 1u << u32(4 + du + 3 * dv);
             }
@@ -269,8 +271,12 @@ fn grain_factor(
 fn face_of(nf: vec3<f32>) -> vec4<i32> {
     let an = abs(nf);
     let axis = select(select(2u, 1u, an.y >= an.z), 0u, an.x >= an.y && an.x >= an.z);
-    var n = vec3<i32>(0);
-    n[axis] = select(-1, 1, nf[axis] > 0.0);
+    // A whole-vector select, not a store through `n[axis]` (FXC refuses a runtime component store).
+    let n = select(
+        vec3<i32>(0),
+        vec3<i32>(select(-1, 1, nf[axis] > 0.0)),
+        vec3<u32>(0u, 1u, 2u) == vec3<u32>(axis),
+    );
     return vec4<i32>(n, i32(axis));
 }
 

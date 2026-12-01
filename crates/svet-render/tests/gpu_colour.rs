@@ -3,7 +3,8 @@
 //! the software adapter.
 
 use svet_render::{
-    Camera, ColourLayers, Frame, GpuWorld, LightParams, MaterialColour, glam::Vec3, wgpu,
+    Camera, ColourLayers, DRIFT_CELL_M, Frame, GpuWorld, LightParams, MaterialColour, glam::Vec3,
+    wgpu,
 };
 use svet_world::*;
 
@@ -230,6 +231,7 @@ fn box_image(
 /// never set; a row at `a = 0.2` written into the grown buffer then differs from the unset
 /// frame's third render in more than 1 % of the pixels.
 #[test]
+#[ignore = "sole: the colour table's zero row"]
 fn a_zero_row_leaves_the_composite_unchanged() {
     let Some((device, queue)) = device() else {
         return;
@@ -290,12 +292,14 @@ fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
 /// The drift's amount in `DRIFT_PROBE`.
 const DRIFT_AMOUNT: f32 = 0.1;
 
-/// The drift is continuous across voxels: along a 64-voxel row at a cell of 16 m (160 voxels
-/// at 0.1 m) and amount 0.1, the brightness factor changes between neighbours by at most
-/// `amount * 1.5 * 0.1 / cell` = 9.375e-4 (smoothstep's largest slope 1.5 over a cell). The
-/// row runs along x across the lattice plane at x = 160. The factor's mean over the row and
-/// over 4096 voxels two cells apart are printed as readings, not asserted: a 6.4 m row lies
-/// inside one 16 m cell, so its mean is the local noise's value, anywhere in `1 +- amount / 2`.
+/// The drift is continuous across voxels and centred on 1. Along a 64-voxel row at a cell of
+/// 16 m (160 voxels at 0.1 m, the smallest cell and so the steepest slope) and amount 0.1, the
+/// brightness factor changes between neighbours by at most `amount * 1.5 * 0.1 / cell` =
+/// 9.375e-4 (smoothstep's largest slope 1.5 over a cell); the row runs along x across the
+/// lattice plane at x = 160, and the neighbour bound stays at 16 m. The mean over 4096 voxels
+/// two cells apart at the picked cell, [`DRIFT_CELL_M`] (48 m, 480 voxels), is within
+/// `amount / 10` of 1. The row's mean is printed as a reading, not asserted: a 6.4 m row lies
+/// inside one cell, so its mean is the local noise's value, anywhere in `1 +- amount / 2`.
 #[test]
 fn the_drift_is_continuous_across_voxels() {
     let Some((device, queue)) = device() else {
@@ -313,21 +317,27 @@ fn the_drift_is_continuous_across_voxels() {
         .map(|w| (w[1] - w[0]).abs())
         .fold(0.0f32, f32::max);
     let mean = got.iter().sum::<f32>() / got.len() as f32;
+    let picked = DRIFT_CELL_M / 0.1;
     let spread: Vec<[f32; 4]> = (0..4096)
         .map(|i| {
             let (x, y) = ((i % 64) as f32, (i / 64) as f32);
-            [x * 2.0 * cell, y * 2.0 * cell, 5.0, cell]
+            [x * 2.0 * picked, y * 2.0 * picked, 5.0, picked]
         })
         .collect();
     let wide = probe(&device, &queue, DRIFT_PROBE, &spread, 4096);
     let wide_mean = wide.iter().sum::<f32>() / wide.len() as f32;
     println!(
         "drift row: largest step {step:.3e} (bound {bound:.3e}), row mean {mean:.5}, \
-         4096 voxels two cells apart mean {wide_mean:.5}"
+         4096 voxels two {DRIFT_CELL_M} m cells apart mean {wide_mean:.5}"
     );
     assert!(
         step <= bound,
         "neighbours differ by {step:e}, over {bound:e}: {got:?}"
+    );
+    assert!(
+        (wide_mean - 1.0).abs() <= DRIFT_AMOUNT / 10.0,
+        "the mean over 4096 voxels two {DRIFT_CELL_M} m cells apart is {wide_mean}, \
+         over amount / 10 from 1"
     );
 }
 
