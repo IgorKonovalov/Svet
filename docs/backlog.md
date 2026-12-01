@@ -877,7 +877,7 @@ lock, so it can run beside the look track. **ADR drafted 2026-12-01:
 
 Parked 2026-12-01 (the owner: collapse "should be reworked anyways", no roll, no pieces, no
 debris). [ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md)
-(proposed) records the shape: a `svet-body` crate, three ops (`Detach`, `BodyStep`, `Settle`)
+(proposed) records the shape: a `svet-physics` crate, three ops (`Detach`, `BodyStep`, `Settle`)
 through the log, a fixed-point integrator, seeded fracture over strength rows, fragments to
 `Powder`, voxels again at rest, chips and dust on the client; seven owner questions in the ADR.
 **What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at

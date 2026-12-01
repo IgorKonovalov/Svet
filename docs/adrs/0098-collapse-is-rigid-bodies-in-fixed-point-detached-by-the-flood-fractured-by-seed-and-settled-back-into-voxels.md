@@ -77,18 +77,18 @@ effect on the client that reads the break events and writes nothing.
 
 ### Where bodies live
 
-A new headless, deterministic crate, **`svet-body`**, holds the `BodySet`, the integrator, the
+A new headless, deterministic crate, **`svet-physics`**, holds the `BodySet`, the integrator, the
 detachment, the fracture and the settle. It depends on `svet-world` (voxels, prefabs, the
 flood's `Region`, `Fixed3`, raycasts), `svet-entity` (`Quat`, the pose types, the integer bake
 of ADR-0069, the part-space grid walk) and `svet-sim` (the box distance and the sweep). Neither
 `svet-world`, `svet-entity` nor `svet-sim` depends on it, so each stays what it is; `svet-sim`
 gains one trait, `Occupancy`, the solid boxes in a region, which `World` implements and which
-`svet-body` implements for a world plus a body set, so the character controller's sweeps see
+`svet-physics` implements for a world plus a body set, so the character controller's sweeps see
 bodies as obstacles with no dependency on them. `svet-net`, the apps and `svet-dst` depend on
-`svet-body`; `svet-render` does not: it draws bodies as entities and reads the break events.
+`svet-physics`; `svet-render` does not: it draws bodies as entities and reads the break events.
 
 The body ops are op kinds of `svet-world`'s `Op` (the wire and the log know them), applied
-through a **`Dynamics` handler** trait `svet-world` declares and `svet-body` implements: the
+through a **`Dynamics` handler** trait `svet-world` declares and `svet-physics` implements: the
 server, the owned client, `LogFile::replay` and the harness each hold the same handler beside
 their world, and `Op::apply` delegates a body op to it. ADR-0094's `Step` applies inside the
 world because its state is in the world; a body's state is beside it, and the handler is the
@@ -134,7 +134,7 @@ fly-through's logic moves to `Detach`, and the drop is no longer the fall the en
 
 ### The integrator
 
-Hand-written, in `svet-body`, integer throughout. A body's state is its position (`Fixed3`,
+Hand-written, in `svet-physics`, integer throughout. A body's state is its position (`Fixed3`,
 1/256 voxel), its orientation (a quaternion in `i32` Q30 for integration, rounded to `i16` Q14
 for the pose the renderer and the hit test read), its linear velocity in 1/256 voxel a tick and
 its angular velocity in 1/65536 turn a tick (`i32`), its mass (the sum of its voxels' `density`)
@@ -230,7 +230,7 @@ sequenceDiagram
     participant L as Logic
     participant S as Server tick
     participant W as World (svet-world)
-    participant B as BodySet (svet-body)
+    participant B as BodySet (svet-physics)
     participant C as Clients
     participant R as svet-render
     L->>W: unsupported(cells)
@@ -296,7 +296,7 @@ sequenceDiagram
   it; the body is diggable again at rest. The consumer may `Detach` a settled piece again.
 - **Two more op kinds and a handler seam.** Every holder of a world that applies ops (server,
   owned client, replay, harness) must hold a `Dynamics` handler or refuse body ops; a save that
-  holds a `Detach` does not replay on a reader with no `svet-body`.
+  holds a `Detach` does not replay on a reader with no `svet-physics`.
 - **Fracture is a look to tune by eye.** Planes from a 26-direction table give flat, faceted
   pieces; the first window may ask for jitter in the plane position or a Voronoi cut, both
   seeded, neither in this ADR.
@@ -306,7 +306,7 @@ sequenceDiagram
 
 ### The plan after M10
 
-Walking skeleton: the `svet-body` crate, `Op::Detach` and `Op::BodyStep` on the wire, the
+Walking skeleton: the `svet-physics` crate, `Op::Detach` and `Op::BodyStep` on the wire, the
 `Dynamics` handler on the server, the owned client and replay, a one-body integrator with
 world contacts and rest, `Op::Settle` through ADR-0069's bake, and the headless proof: a slab
 detached over a 30-degree slope rolls, comes to rest and lands as the same voxels with the same
@@ -396,11 +396,12 @@ next to detachment, fracture and settle.
 
 ### Answers (owner, 2026-12-01)
 
-Questions 1 to 6 take the recommended option. Question 7 is open: the owner leans to a physics
-crate with the materials kept apart, after Source's split (a rigid-body and constraint module
-that reads a shared surface-property table it does not own). The name follows the scope the
-owner picks: rigid bodies only (`svet-body`), or rigid bodies and later constraints, joints and
-ragdolls (`svet-physics`). The material rows stay in `svet-world`'s table either way.
+Questions 1 to 6 take the recommended option. Question 7: the crate is **`svet-physics`**,
+scoped to rigid bodies and their joints, after Source's split (a rigid-body and constraint
+module that reads a shared surface-property table it does not own). This ADR's plan builds the
+bodies only; joints (hinges, ropes, ragdolls, bodies the character pushes and carries) come by a
+later plan into the same crate. The material rows stay in `svet-world`'s table; cellular
+dynamics stay in `svet-world` (ADR-0094) and the character controller in `svet-sim`.
 
 ## Outcome
 
