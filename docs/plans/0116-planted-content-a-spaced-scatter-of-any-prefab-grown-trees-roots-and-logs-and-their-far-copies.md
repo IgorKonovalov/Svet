@@ -1,6 +1,6 @@
 # 0116: Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, and their far copies
 
-> **Status:** draft (2026-11-28), awaits the owner's approval
+> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
 > **Drafted on Opus 2026-11-28; the Fable second pass of 2026-12-01 rewrote it in place** (the
 > owner's roots, review notes and impostor question honoured; the ground read, the far rule
 > for the classic trees and the dependencies changed; the arithmetic redone).

@@ -1,12 +1,13 @@
 # 0115: Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands on their faces
 
-> **Status:** draft (2026-11-28), awaits the owner's approval
+> **Status:** approved 2026-12-01 (the owner, after the Fable second pass; Phase 6 moved to Plan
+> 0081's successor)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926`, the `plan-0081` branch's readings log and the review notes of 76e35989
 > (handled: `scatter` renamed `sprinkle`; the line against Plan 0116 drawn and Phase 2 cut to
 > the attached forms; the rich form's cost re-derived from Plan 0081's brief 3f' bar 5; the
 > cross-reference to 0116). Changed besides: the blob is dense by construction (no `fill`:
-> hash thinning is the sparkle's cause), the rich form is **held** because Plan 0081 is parked
+> hash thinning is the sparkle's cause), the rich form was held because Plan 0081 is parked (moved out, owner 2026-12-01)
 > and its element path is not on main, the coarse answer (the backlog's "Vegetation and
 > overgrowth in the far field") is stated, and the wall times and tests' places follow the
 > tree.
@@ -14,7 +15,7 @@
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
 > **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (the two forms), [ADR-0063](../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
-> (the detail layer the held rich form would add element kinds to),
+> (the detail layer the moved rich form adds element kinds to),
 > [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (the scatter that places the free-standing forms, and their far copies),
 > [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
@@ -27,11 +28,11 @@
 > "tall growth as voxels", which this plan's builders make possible but do not design.
 > **Starts after:** Phases 1 and 2 (world side, headless) after Plan 0113 Phase 3 merges (its
 > anchors), on the world lane; Phase 3 is headless readings under the GPU lock; Phase 4 is
-> flown with Plan 0114's Phase 7; Phase 5 follows it. **Phase 6, the rich form, is held:** it
-> builds on the detail layer's element path, which is on the unmerged, parked `plan-0081`
+> flown with Plan 0114's Phase 7; Phase 5 follows it. **Phase 6, the rich form, moved to Plan
+> 0081's successor (owner, 2026-12-01):** it builds on the detail layer's element path, which is on the unmerged, parked `plan-0081`
 > branch; it starts when that path is on main through Plan 0081's successor (the backlog's
 > tall-grass plan), after Plan 0112 (the Rich profile) and, by ADR-0090's order, after Plan
-> 0034. Owner question 2 below asks whether it stays here or moves to that successor.
+> 0034.
 
 ## TL;DR
 
@@ -43,8 +44,8 @@ lips, tufts on moss) and Plan 0116's scatter (free-standing: clumps, flower patc
 world. They are dug, collided with and heard like any voxel, and cost no frame time beyond the
 march. **The rich form adds drawn detail on those voxels' faces** through the detail layer:
 two element kinds, `Leaf` (small tilted discs on the faces of a foliage row) and `Hang` (thin
-strands below the down faces of a vine row), applied by the Rich profile only; it is held until
-the layer's element path is on main. The first thing seen is a CPU test that the blob builder's
+strands below the down faces of a vine row), applied by the Rich profile only; it moves to Plan 0081's successor,
+which puts the layer's element path on main. The first thing seen is a CPU test that the blob builder's
 output is one solid piece inside its ellipsoid, then vines under the hills' tunnel mouth in
 the fly-through.
 
@@ -72,7 +73,7 @@ trees' hash thinning is the fault this plan removes. Who places a form follows t
 with Plan 0116: **attached** growth (a predicate at the attachment voxel, within Plan 0113's
 reach) is an anchor; **free-standing** growth (open ground, needs spacing and far copies) is
 the scatter. The rich form is render-side, two element kinds in the detail layer's style
-table, held. We rejected **the detail layer alone** (foliage as elements on grass faces: no
+table, moved to Plan 0081's successor. We rejected **the detail layer alone** (foliage as elements on grass faces: no
 volume, no silhouette at a distance, and nothing at Floor if the layer's cost keeps it off
 there), **entities with a fine grain** for foliage (ADR-0078's grain finer than a world voxel:
 an entity per clump would not scale to a canyon of them), **denser world foliage on the rich
@@ -151,43 +152,25 @@ own mips, Plan 0116 Phase 5. Nothing here adds a coarse path.
 - **Owner skill:** dev
 - **What:** defaults; a golden `vegetation_floor.png` on lavapipe (SSIM floor 0.98) of a
   named hills pose with vines and the scatter's clumps; the cost per profile table in
-  `docs/nfr/02-frame-budget.md`, with Rich reading "the floor form" until Phase 6 lands.
+  `docs/nfr/02-frame-budget.md`, with Rich reading "the floor form" until Plan 0081's successor adds it.
 - **Files touched:** `apps/flythrough/tests/gpu_outdoor_golden.rs` (or a new
   `gpu_vegetation.rs` if its file nears its cap), `docs/nfr/02-frame-budget.md`.
 - **Done when:** the golden passes (`gpu_outdoor_golden`, about 6 s on lavapipe); the table
   names the form per profile on both adapters with the march's delta against the bare hills.
 
-### Phase 6: The rich form, `Leaf` and `Hang` (held: after the detail layer's element path is on main)
-- **Owner skill:** dev
-- **What:** two element kinds in the detail layer's style table, a style row each for the
-  foliage and vine rows, faded with its band and swayed by its wind; `Profile::RICH_FIELDS`
-  (Plan 0112) gains their switch. **Cost, re-derived from Plan 0081's readings log, brief 3f'
-  bar 5 (RTX, Floor, 1080p):** the layer on top faces alone read 0.97 to 1.25 ms over off
-  outside; listing side faces (the foot run) raised it to +1.44 and +1.60, and at the owner's
-  pose from +0.92 to +2.03, so side faces cost 0.5 to 1.1 ms on a scene whose side faces are
-  terrace risers. `Leaf` runs on **every** face of every clump in view, so its share is of
-  the order of 2 to 3 ms at Rich, not the 1.0 to 2.5 the first draft guessed; against Plan
-  0112's Rich forms line of 6.0 ms that is a third to a half, beside Plan 0034's traced
-  reflection and Plan 0035's clouds. A guess anchored to those readings until Phase 6 reads
-  its own.
-- **Files touched:** the detail layer's shader and style table as its successor plan lands
-  them, `crates/svet-render/src/settings.rs`, its tests, the successor's `gpu_detail`
-  binary.
-- **Done when:**
-  1. CPU: the style table round-trips both kinds; Plan 0112's
-     `the_rich_profile_differs_from_floor_only_in_its_listed_fields` holds with them listed.
-  2. A probe test (GPU, about 3 s on lavapipe): a `Hang` element's lowest point at wind 0 is
-     its row's length below the face, within one 32nd of a voxel.
-  3. Readings: cost at Rich on the RTX on the hills and the ruins; stillness at wind 0 on the
-     layer's rig; a golden `vegetation_rich.png` on lavapipe (SSIM floor 0.98) after its own
-     window pass, and the cost table's Rich row replaced by the reading.
+### Phase 6: moved to Plan 0081's successor (owner, 2026-12-01)
+
+The rich form (`Leaf` and `Hang` on the foliage and vine rows' faces, about 2 to 3 ms at Rich
+on the RTX, re-derived from Plan 0081's brief 3f' bar 5) belongs to the plan that puts the
+detail layer's element path on main: the backlog's "Tall grass, wind and variety" entry, which
+holds this phase's text. This plan closes at Phase 5 as the floor form.
 
 ## Budgets
 
 | profile | form | projection (a guess) | how the close measures it |
 |---|---|---|---|
 | Portable, Floor | world voxels only | frame: the march's change from more surfaces, under 0.3 ms RTX; RAM and mirror: read | Phase 3 and 5 readings |
-| Rich | the floor form until Phase 6; then + `Leaf` and `Hang` | 2 to 3 ms RTX, re-derived above; inside the 6.0 ms Rich forms line (Plan 0112) with 3 to 4 ms left for the other look plans | Phase 6, RTX |
+| Rich | the floor form; `Leaf` and `Hang` move to Plan 0081's successor (2 to 3 ms RTX, re-derived from 0081's readings) | as Floor here | Phase 5 reading |
 | Section 5, generation | strands through anchors | within Plan 0113's 2x at `H = 8` | Phase 2 reading |
 
 ## Risks & open questions
@@ -197,11 +180,8 @@ own mips, Plan 0116 Phase 5. Nothing here adds a coarse path.
 - **Owner question 1 (the stillness arm):** if Phase 3 reads the dense blob no stiller than the
   thinned control, the sparkle's cause is not the interior and the wobble work (Plan 0104's
   log) is where to look; the plan stops at Phase 3 for an architect amendment then.
-- **Owner question 2 (the rich form's home).** Options: (a) **move Phase 6 to Plan 0081's
-  successor** (the backlog's tall-grass plan), which owns the element path, its cost and its
-  window; this plan closes at Phase 5 as the floor form, with the cost table's Rich row
-  saying so (**recommended**: one plan owns the layer, and this plan stays headless on the
-  world lane); (b) keep Phase 6 here, held, and leave the plan open across the look track.
+- **Owner question 2 (the rich form's home), answered 2026-12-01:** (a), Phase 6 moves to Plan
+  0081's successor; this plan closes at Phase 5.
 - **The far field:** blobs are seen at 1 km only through Plan 0116's far copies; if its Phase 5
   slips behind this plan's close, the hills' clumps vanish at the first clip level until it
   lands (a known gap, named in the log, not a defect of this plan).
@@ -228,7 +208,6 @@ own mips, Plan 0116 Phase 5. Nothing here adds a coarse path.
 | 3: the floor form's stillness | dev | not started | |
 | 4: the owner's window | human | not started | |
 | 5: the picks as tests, the cost per profile | dev | not started | |
-| 6: the rich form, `Leaf` and `Hang` (held) | dev | not started | |
 
 ### Notes
 

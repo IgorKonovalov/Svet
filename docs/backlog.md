@@ -109,6 +109,35 @@ The owner parked Plan 0081's lane on 2026-11-29: "I think we should park it for 
 voxels in the world, not drawn detail. They read as grass at their scale and are never cut at an
 edge. That is the "tall growth as voxels" arm above, and the new plan should read it first.
 
+
+**Also owed to this plan (owner, 2026-12-01):** Plan 0115's rich form, moved out of it. The phase as drafted:
+
+#### Plan 0115's Phase 6: The rich form, `Leaf` and `Hang` (held: after the detail layer's element path is on main)
+- **Owner skill:** dev
+- **What:** two element kinds in the detail layer's style table, a style row each for the
+  foliage and vine rows, faded with its band and swayed by its wind; `Profile::RICH_FIELDS`
+  (Plan 0112) gains their switch. **Cost, re-derived from Plan 0081's readings log, brief 3f'
+  bar 5 (RTX, Floor, 1080p):** the layer on top faces alone read 0.97 to 1.25 ms over off
+  outside; listing side faces (the foot run) raised it to +1.44 and +1.60, and at the owner's
+  pose from +0.92 to +2.03, so side faces cost 0.5 to 1.1 ms on a scene whose side faces are
+  terrace risers. `Leaf` runs on **every** face of every clump in view, so its share is of
+  the order of 2 to 3 ms at Rich, not the 1.0 to 2.5 the first draft guessed; against Plan
+  0112's Rich forms line of 6.0 ms that is a third to a half, beside Plan 0034's traced
+  reflection and Plan 0035's clouds. A guess anchored to those readings until Phase 6 reads
+  its own.
+- **Files touched:** the detail layer's shader and style table as its successor plan lands
+  them, `crates/svet-render/src/settings.rs`, its tests, the successor's `gpu_detail`
+  binary.
+- **Done when:**
+  1. CPU: the style table round-trips both kinds; Plan 0112's
+     `the_rich_profile_differs_from_floor_only_in_its_listed_fields` holds with them listed.
+  2. A probe test (GPU, about 3 s on lavapipe): a `Hang` element's lowest point at wind 0 is
+     its row's length below the face, within one 32nd of a voxel.
+  3. Readings: cost at Rich on the RTX on the hills and the ruins; stillness at wind 0 on the
+     layer's rig; a golden `vegetation_rich.png` on lavapipe (SSIM floor 0.98) after its own
+     window pass, and the cost table's Rich row replaced by the reading.
+
+
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
 Taken 2026-12-01 by Plan 0113 (its Phase 4: decoration rules on the coarse grid with the reach scaled, barred against the downsample; the seam's on-screen check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far copies) and [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) Phase 5 (far prefabs from each item's mips or supplied; ADR-0091 rejects a density field as Alternative C).

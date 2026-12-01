@@ -1,6 +1,6 @@
 # 0113: Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies
 
-> **Status:** draft (2026-11-28), awaits the owner's approval
+> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926` and the `plan-0033` branch; this file is the result. Changed: the coarse
 > answer (new Phase 4, the backlog's "Vegetation and overgrowth in the far field", taken), the

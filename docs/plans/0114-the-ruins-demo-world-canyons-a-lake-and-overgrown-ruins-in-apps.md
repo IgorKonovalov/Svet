@@ -1,6 +1,6 @@
 # 0114: The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` where the target look is judged
 
-> **Status:** draft (2026-11-28), awaits the owner's approval. Owner question 5 of the
+> **Status:** approved 2026-12-01 (the owner, after the Fable second pass). Owner question 5 of the
 > 2026-11-28 batch (where the demo lives) is answered in ADR-0090's owner answers:
 > `apps/ruins`.
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against

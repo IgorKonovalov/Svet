@@ -1,6 +1,6 @@
 # 0112: The rich profile and the voxels' colour in layers: a fifth profile with its own budget, then speckle, drift and a grain
 
-> **Status:** draft (2026-11-28; Fable second pass 2026-12-01), awaits the owner's approval
+> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
 > **Created:** 2026-11-28
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look's first plan
 > **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)

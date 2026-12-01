@@ -357,3 +357,15 @@ The owner's rule: cheap off-modes stay as settings, costly unused ones go.
    - (a) **Recommended:** move it to `docs/references/`, beside the other source material.
    - (b) Delete it (the plan it served was dropped; the tag `archive/plan-0049` keeps the rig).
    - (c) Keep it at the root and add it to the map.
+
+## 7. The owner's answers (2026-12-01)
+
+1. **(c)**: the soak tier leaves CI. It runs weekly on the dev box under the perf lock, and its
+   log is kept. `soak.yml` loses its schedule, and `nfr.md` section 7 and
+   `docs/development.md` say so. This goes in the chore of section 5.
+2. **(b)**: the weekly run only. `nfr.md:680` loses its sentence.
+3. to 5. were not asked. They take the recommended option under the owner's standing rule
+   ("other questions take the recommended option"): **3 (a)** the chore now; **4 (a)** one pass
+   that cuts the taken backlog entries; **5 (a)** `LIGHT-FEEDBACK.md` moves to
+   `docs/references/`.
+
