@@ -873,6 +873,16 @@ lock, so it can run beside the look track. **ADR drafted 2026-12-01:
 [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
 (proposed); the plan after M10.**
 
+### Collapse as bodies: plan after M10, beside ADR-0094's plan (ADR-0098 proposed)
+
+Parked 2026-12-01 (the owner: collapse "should be reworked anyways", no roll, no pieces, no
+debris). [ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md)
+(proposed) records the shape: a `svet-body` crate, three ops (`Detach`, `BodyStep`, `Settle`)
+through the log, a fixed-point integrator, seeded fracture over strength rows, fragments to
+`Powder`, voxels again at rest, chips and dust on the client; seven owner questions in the ADR.
+**What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at
+the powder spill). **Pick up:** the owner's go on the ADR; M10 closed.
+
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
 Terrain rules authored as nodes (noise, shaping, splines, biome fields) and evaluated in code: gap
