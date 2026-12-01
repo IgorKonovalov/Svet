@@ -1,7 +1,7 @@
 # 0118: The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row
 
 > **Status:** draft (2026-12-01; the owner's picks of 2026-12-01 on the HUD reading, the
-> rest on its recommendations; the owner questions below are open)
+> rest on its recommendations; the four owner questions answered 2026-12-01; the go is owed)
 > **Created:** 2026-12-01
 > **Milestone:** M7 in `docs/roadmap.md` (tooling: the testbed's readout and its debug views).
 > Apps only: `apps/flythrough` and a new `apps/inspector`; nothing under `crates/`.
@@ -449,7 +449,10 @@ egui = { workspace = true }     # "=0.37.0"
 
 ### Owner questions
 
-Numbered, the recommended option first.
+**Answered 2026-12-01 (the owner):** 1 (a), 2 (a), 3 (a), 4 (a): every recommended option. On 2,
+the owner adds: "keep but we should plan later on what to do with it as well - if we add a
+separate app on top of engine - menu should be there". That is a later plan, parked in the
+backlog's "The in-window menu's future beside the inspector". The questions as asked:
 
 1. **Plan 0073 (the settings file and menu pages).** (a) **Kept and independent**
    (recommended): 0073 runs as approved, its field table and layers being exactly what the
