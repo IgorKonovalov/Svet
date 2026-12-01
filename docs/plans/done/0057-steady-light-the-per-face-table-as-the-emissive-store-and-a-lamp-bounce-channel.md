@@ -14,7 +14,7 @@
 > is untouched (owner, the verdict's item 5).
 > **Source:** [Plan 0051](0051-steady-light-spike-converge-and-freeze-and-a-world-space-emissive-cache.md)'s
 > Phase 4 verdict (owner, 2026-11-04) and its close review's Followups; the readings in
-> [`logs/0051.md`](../logs/0051.md); [`LIGHT-FEEDBACK.md`](../../../LIGHT-FEEDBACK.md), "What the owner
+> [`logs/0051.md`](../logs/0051.md); [`LIGHT-FEEDBACK.md`](../../references/LIGHT-FEEDBACK.md), "What the owner
 > wants".
 > **Starts after:** Plan 0051's close (v0.41.0, on main). Runs beside
 > [Plan 0056](0056-aliasing-spike-what-moves-on-the-final-image.md)'s lane, which is read-only

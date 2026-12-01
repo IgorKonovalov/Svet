@@ -59,15 +59,15 @@ default is 64 frames. Differences are per pixel in 8-bit levels, the worst of th
 - **Still there at 8192 frames, so not settling:** hard-edged colour patches on the ceiling, dark
   holes in the cyan wall, rings on the floor, blocky white emitters.
 
-![The hall after 8192 frames: the speckle gone, the hard patches and the floor's rings still there](docs/images/light/hall-settled-8192-frames.png)
+![The hall after 8192 frames: the speckle gone, the hard patches and the floor's rings still there](../images/light/hall-settled-8192-frames.png)
 
 64 frames against 8192, the difference times 8:
 
-![The difference between 64 and 8192 frames, times 8](docs/images/light/hall-diff-64-vs-8192-x8.png)
+![The difference between 64 and 8192 frames, times 8](../images/light/hall-diff-64-vs-8192-x8.png)
 
 2048 frames against 8192, the difference times 8: what never settles:
 
-![The difference between 2048 and 8192 frames, times 8](docs/images/light/hall-diff-2048-vs-8192-x8.png)
+![The difference between 2048 and 8192 frames, times 8](../images/light/hall-diff-2048-vs-8192-x8.png)
 
 ### What the drift is made of
 
