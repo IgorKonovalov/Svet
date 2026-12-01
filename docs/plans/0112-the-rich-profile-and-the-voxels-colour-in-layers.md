@@ -215,6 +215,32 @@ fields into its rows then).
      RENOIR at Portable 1280 x 720, the RTX at Floor and Rich 1920 x 1080), and the Rich
      lines carry the Phase 1 and Phase 4 readings with the power state.
 
+### Amended 2026-12-01 (owner, the Phase 5 verdict): the picks, and a short look before the goldens
+
+Phase 5 ran on 2026-12-01 (`live/session5.log`). The owner: speckle 0.2 "rock is fine, grass is
+too much"; at 0.1 "it all went fine, with drift 32 and grain"; the drift cells 16, 32 and 64
+"havent found much difference", and "it would be nice to see even more gradual change in color
+on bigger chunks ... compare us to real scenery". The reading: per voxel a 10 cm patch of grass
+averages many blades (a few per cent between neighbours) and stones differ more; the visible
+variation in a real field is patches metres to tens of metres across at 10 to 20 % in tone,
+which is the drift's job, and the drift as built is too weak to show its cell.
+
+**The picks:**
+- **Speckle per material:** grass and soil 0.05; rock, ore, shell and the hall's rows 0.1.
+- **Drift:** on at Floor and Rich, amplitude about doubled (about +-15 % brightness, a slight
+  hue turn toward dry yellow), cell 48 m; a second, smaller drift octave at about 6 m is tried
+  and kept only if the look confirms it.
+- **AO ramp:** off at Floor, on at Rich (`RICH_FIELDS` gains it).
+- **Grain:** kept at Rich, 4 cells, band 8-16 px.
+
+**Phase 6 runs in two steps.** Step 1 (dev): the picks as preset and profile values, a live
+`drift amount` menu row (shown on the look row), then a runner for a short look. Step 1b
+(human, about 5 minutes): the owner flies the hills and the hall at Floor and Rich with the new
+values and confirms or names a change. Step 2 (dev): the goldens, the cost table and the
+lines, against the confirmed values. Phase 1's quiet re-read and the quiet timing of
+`a_zero_row_leaves_the_composite_unchanged` are still owed; Step 2 takes them if the box is
+quiet, and says so if not.
+
 ## Data shapes
 
 The Rich lines in `docs/nfr.md` section 2 (proposals until Phase 1 and the look plans read
