@@ -60,6 +60,8 @@ pub(crate) struct FrameStages {
     /// tiles it wrote (`SyncStats::column_tiles`).
     pub(crate) writes: u64,
     pub(crate) tiles: u64,
+    /// The staging belt's slices the sync allocated (`SyncStats::belt_copies`).
+    pub(crate) belt_copies: u64,
     /// The live queue's whole step on the render thread (`Run::step_bake_queue`).
     pub(crate) queue: f64,
     /// The bake thread's render laps in the frame, when it ran one.
@@ -185,7 +187,7 @@ impl FrameStages {
             |[s, minor, major]| format!("switches {s}, faults {minor} minor {major} major"),
         );
         format!(
-            "slow frame: {} at {:.1} s, wall {:.3} ms: acquire {:.3}, update {:.3}, poll {:.3} ({} chunks, {} evicted, {} demoted), events {:.3}, sync {:.3} ({}, other {:.3}; {} bricks, {} writes, {} tiles), queue {:.3} ({laps}), prepare {:.3}, encode {:.3}, submit {:.3}, after {:.3}, present {:.3}, rest {:.3}; {counters}",
+            "slow frame: {} at {:.1} s, wall {:.3} ms: acquire {:.3}, update {:.3}, poll {:.3} ({} chunks, {} evicted, {} demoted), events {:.3}, sync {:.3} ({}, other {:.3}; {} bricks, {} writes, {} tiles, {} belt copies), queue {:.3} ({laps}), prepare {:.3}, encode {:.3}, submit {:.3}, after {:.3}, present {:.3}, rest {:.3}; {counters}",
             self.frame,
             self.at_s,
             self.wall,
@@ -202,6 +204,7 @@ impl FrameStages {
             self.bricks,
             self.writes,
             self.tiles,
+            self.belt_copies,
             self.queue,
             self.prepare,
             self.encode,
@@ -449,6 +452,7 @@ impl FrameStages {
             self.bricks = s.packed_bricks;
             self.writes = s.writes;
             self.tiles = s.column_tiles;
+            self.belt_copies = s.belt_copies;
         }
     }
 }
@@ -583,6 +587,7 @@ mod tests {
             bricks: 900,
             writes: 41,
             tiles: 17,
+            belt_copies: 39,
             queue: 6.0,
             laps: Some([4.0, 0.5, 0.5, 0.25, 0.25, 0.0, 0.0]),
             applied: [300, 2, 98_304, 3, 1],
@@ -602,7 +607,7 @@ mod tests {
         assert_eq!(f.named(), 31.5);
         assert_eq!(
             f.line(),
-            "slow frame: 9 at 2.5 s, wall 40.000 ms: acquire 0.500, update 0.250, poll 1.000 (7 chunks, 5 evicted, 3 demoted), events 0.250, sync 16.000 (select 0.000, size 0.000, pack 0.000, place 0.000, note 0.000, copy 3.000, alloc 12.000, lock 0.000, other 1.000; 900 bricks, 41 writes, 17 tiles), queue 6.000 (build 4.000, take 0.500, issue 0.500, apply 0.250 (300 writes, 2 calls, 98304 bytes; 3 lists, 1 whole; waiting 4 lists, 5000 bytes), collect 0.250, send 0.000, wait 0.000, other 0.500), prepare 2.000, encode 3.000, submit 0.500, after 1.000, present 1.000, rest 8.500; switches 2, faults 300 minor 0 major"
+            "slow frame: 9 at 2.5 s, wall 40.000 ms: acquire 0.500, update 0.250, poll 1.000 (7 chunks, 5 evicted, 3 demoted), events 0.250, sync 16.000 (select 0.000, size 0.000, pack 0.000, place 0.000, note 0.000, copy 3.000, alloc 12.000, lock 0.000, other 1.000; 900 bricks, 41 writes, 17 tiles, 39 belt copies), queue 6.000 (build 4.000, take 0.500, issue 0.500, apply 0.250 (300 writes, 2 calls, 98304 bytes; 3 lists, 1 whole; waiting 4 lists, 5000 bytes), collect 0.250, send 0.000, wait 0.000, other 0.500), prepare 2.000, encode 3.000, submit 0.500, after 1.000, present 1.000, rest 8.500; switches 2, faults 300 minor 0 major"
         );
 
         // A frame of exactly 33.3 ms is not slow: no line, and only every frame's counters.
@@ -657,14 +662,15 @@ mod tests {
             packed_bricks: 0,
             writes: 23,
             column_tiles: 9,
+            belt_copies: 21,
             copy_us: 4_500,
             ..SyncStats::default()
         };
         f.sync_from(16.0, Some(&s));
-        assert_eq!((f.bricks, f.writes, f.tiles), (0, 23, 9));
+        assert_eq!((f.bricks, f.writes, f.tiles, f.belt_copies), (0, 23, 9, 21));
         assert!(
             f.line()
-                .contains(", copy 4.500, alloc 0.000, lock 0.000, other 11.500; 0 bricks, 23 writes, 9 tiles), queue "),
+                .contains(", copy 4.500, alloc 0.000, lock 0.000, other 11.500; 0 bricks, 23 writes, 9 tiles, 21 belt copies), queue "),
             "{}",
             f.line()
         );

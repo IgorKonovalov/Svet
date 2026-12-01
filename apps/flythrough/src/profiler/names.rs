@@ -197,6 +197,71 @@ pub const NAMES: &[Name] = &[
         "the bricks whose emitters a write changed noted for the light",
     ),
     scope(
+        "mirror sync: wanted lights",
+        WorldSync,
+        "the chunks inside the light radius that want a range, collected and sorted by distance",
+    ),
+    scope(
+        "mirror sync: write lights",
+        WorldSync,
+        "the wanted chunks' samples written into ranges, nearest first, to the sync's budget",
+    ),
+    scope(
+        "mirror sync: wait for chunk lock",
+        WorldSync,
+        "the sync waiting to take a chunk's lock that a worker or the bake may hold",
+    ),
+    scope(
+        "mirror sync: write record",
+        WorldSync,
+        "one chunk's record written: its bricks' slots, entries, lights and table entry",
+    ),
+    scope(
+        "mirror sync: take image",
+        WorldSync,
+        "a chunk's slot image from the stream's workers checked and taken for its upload",
+    ),
+    scope(
+        "mirror sync: fit chunk",
+        WorldSync,
+        "the allocator's check that one chunk's slots fit before any of it is written",
+    ),
+    scope(
+        "mirror sync: drop image",
+        WorldSync,
+        "a written chunk's slot image let go, its words freed",
+    ),
+    scope(
+        "mirror sync: note columns",
+        WorldSync,
+        "a written chunk's opaque columns noted for the column map",
+    ),
+    scope(
+        "mirror sync: upload set",
+        WorldSync,
+        "which of a record's bricks the upload writes: every one, or the dirty and their band",
+    ),
+    scope(
+        "mirror sync: write bricks",
+        WorldSync,
+        "a record's brick loop: each written brick's slot taken, packed and staged",
+    ),
+    scope(
+        "mirror sync: record entries",
+        WorldSync,
+        "a written record's bits, change note, staged entries and table entry",
+    ),
+    scope(
+        "mirror sync: pack slot",
+        WorldSync,
+        "one brick's slot words packed on the render thread",
+    ),
+    scope(
+        "mirror sync: stage slot",
+        WorldSync,
+        "one slot's words appended to its bin's staged run, the run written when it breaks",
+    ),
+    scope(
         "staging belt: write",
         WorldSync,
         "one copy written into the staging belt's mapped memory",

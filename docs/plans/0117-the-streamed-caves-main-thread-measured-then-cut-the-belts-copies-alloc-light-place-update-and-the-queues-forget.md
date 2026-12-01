@@ -1,6 +1,6 @@
 # 0117: The streamed cave's main thread, measured then cut: the belt's copies coalesced, `alloc`, `light_place`, `update`'s spikes, and the queue's forget and census
 
-> **Status:** approved 2026-12-01 (the owner: "approve plan"; Phase 7 mandatory, measured first)
+> **Status:** in-progress (approved 2026-12-01; the owner: "approve plan"; Phase 7 mandatory, measured first)
 > **Created:** 2026-12-01
 > **Milestone:** cross-cutting: the Floor frame line and the streaming lines of `docs/nfr.md`
 > section 2 (M10's streamed scenes are where they are missed); the instrument is M7's profiler
@@ -542,9 +542,11 @@ soak line (10 s on lavapipe) bounds every test named; none is born soak.
 > resume notes go to the plan's readings log, [`logs/0117.md`](logs/0117.md) (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
+Readings: [`logs/0117.md`](logs/0117.md).
+
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the measuring spike | dev | not started | |
+| 1: the measuring spike | dev | done; readings loaded (load 21 to 31), the quiet table owed; the stutter not identified under load; scopes added beyond the plan's list (see log) | committed with this row |
 | 2: the belt's copies coalesced | dev | not started | |
 | 3: `alloc` attributed, its largest child halved | dev | not started | |
 | 4: `light_place`'s wanted set in order | dev | not started | |
@@ -555,9 +557,11 @@ soak line (10 s on lavapipe) bounds every test named; none is born soak.
 
 ### Notes
 
-_(Deviations from the plan, with the commit, stated without justification. Done-whens not
-satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
-each. Empty is fine.)_
+- Phase 1: the scope names follow Plan 0091 Phase 9's table (`apps/flythrough/src/profiler/names.rs`, a file outside the phase's list, gains a row per new scope); the log's Phase 1 section maps the plan's names to the tree's.
+- Phase 1: `run.json`'s sync block is `apps/flythrough/src/report.rs`' `SYNC_FIELDS`, not `profiler/report.rs`.
+- Phase 1: scopes beyond the plan's list (`take image`, `fit chunk`, `drop image`, `note columns`, `upload set`, `write bricks`, `record entries`), added after the first reading left 67 % of `allocate slots`' total unnamed.
+- Phase 1: there is no writer trait over the belt; the `belt_copies` test is a lavapipe test in `gpu_mirror_alloc` against `writes`, counted at the call sites.
+- Phase 1: every run was taken at a 1-minute load of 21 to 31 (three lanes building); the plan's quiet table is owed.
 
 ### Close triggers
 

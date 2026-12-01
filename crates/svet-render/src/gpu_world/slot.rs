@@ -422,52 +422,58 @@ impl GpuWorld {
         }
         let mut result = Ok(());
         let band_on = self.field.band.is_some() && !lod;
-        let set = upload_set(bricks.len(), every, band_on, |i| bricks.is_dirty(i));
+        let set = {
+            profiling::scope!("mirror sync: upload set");
+            upload_set(bricks.len(), every, band_on, |i| bricks.is_dirty(i))
+        };
         debug_assert!(image.is_none() || (every && !band_on && !lod));
         let mut image_at = 0;
-        for (i, &up) in set.iter().enumerate() {
-            if !up {
-                continue;
-            }
-            if self.field.band.is_some() && !every && !lod && bricks.is_dirty(i) {
-                let b = brick_of_slot(i);
-                self.field
-                    .bricks
-                    .insert([0, 1, 2].map(|k| coord.0[k] * CHUNK_EDGE_BRICKS + b[k]));
-            }
-            // The upload's backstop computed the bands under the same write lock.
-            let band = band_on.then(|| self.field.bands.get(i).copied().flatten());
-            let at = base + ENTRY_WORD + i;
-            result = match image.as_deref() {
-                Some(img) => {
-                    self.upload_image_brick(img, i, at, &mut image_at, bricks.get(i), enc, st)
+        {
+            profiling::scope!("mirror sync: write bricks");
+            for (i, &up) in set.iter().enumerate() {
+                if !up {
+                    continue;
                 }
-                None => self.upload_brick(coord, i, at, bricks.get(i), band, enc, st),
-            };
-            if result.is_err() {
-                break;
-            }
-            if band_on {
-                let fresh = self
-                    .field
-                    .band
-                    .as_mut()
-                    .expect("band_on")
-                    .fresh
-                    .entry(coord);
-                fresh.or_default()[i / 64] |= 1 << (i % 64);
-            }
-            if emits && image.is_none() {
-                rescan.insert(i);
-                st.rescan_inserts += 1;
-                let b = brick_of_slot(i);
-                for k in 0..3 {
-                    for dir in [-1, 1] {
-                        let mut n = b;
-                        n[k] += dir;
-                        if (0..CHUNK_EDGE_BRICKS).contains(&n[k]) {
-                            rescan.insert(brick_slot(n));
-                            st.rescan_inserts += 1;
+                if self.field.band.is_some() && !every && !lod && bricks.is_dirty(i) {
+                    let b = brick_of_slot(i);
+                    self.field
+                        .bricks
+                        .insert([0, 1, 2].map(|k| coord.0[k] * CHUNK_EDGE_BRICKS + b[k]));
+                }
+                // The upload's backstop computed the bands under the same write lock.
+                let band = band_on.then(|| self.field.bands.get(i).copied().flatten());
+                let at = base + ENTRY_WORD + i;
+                result = match image.as_deref() {
+                    Some(img) => {
+                        self.upload_image_brick(img, i, at, &mut image_at, bricks.get(i), enc, st)
+                    }
+                    None => self.upload_brick(coord, i, at, bricks.get(i), band, enc, st),
+                };
+                if result.is_err() {
+                    break;
+                }
+                if band_on {
+                    let fresh = self
+                        .field
+                        .band
+                        .as_mut()
+                        .expect("band_on")
+                        .fresh
+                        .entry(coord);
+                    fresh.or_default()[i / 64] |= 1 << (i % 64);
+                }
+                if emits && image.is_none() {
+                    rescan.insert(i);
+                    st.rescan_inserts += 1;
+                    let b = brick_of_slot(i);
+                    for k in 0..3 {
+                        for dir in [-1, 1] {
+                            let mut n = b;
+                            n[k] += dir;
+                            if (0..CHUNK_EDGE_BRICKS).contains(&n[k]) {
+                                rescan.insert(brick_slot(n));
+                                st.rescan_inserts += 1;
+                            }
                         }
                     }
                 }
@@ -503,6 +509,31 @@ impl GpuWorld {
                 self.lights.touch(coord);
             }
         }
+        self.record_entries(coord, rec, lod, emits, new, enc, st);
+        result?;
+        st.chunks += 1;
+        self.unqueue(coord);
+        Ok(())
+    }
+
+    /// The tail of a record's write: its bits, its change note and mirrored entry, its
+    /// entries staged, and its table entry when it is new or changed.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the record's place and what its upload found"
+    )]
+    fn record_entries(
+        &mut self,
+        coord: ChunkCoord,
+        rec: u32,
+        lod: bool,
+        emits: bool,
+        new: bool,
+        enc: &mut wgpu::CommandEncoder,
+        st: &mut SyncStats,
+    ) {
+        profiling::scope!("mirror sync: record entries");
+        let base = rec as usize * RECORD_WORDS;
         let empty = self.recs.write_bits(base);
         self.note_change(coord);
         self.recs.mirrored.insert(
@@ -522,10 +553,6 @@ impl GpuWorld {
             self.window.table[t] = want;
             self.window.table_changed.push(t as u32);
         }
-        result?;
-        st.chunks += 1;
-        self.unqueue(coord);
-        Ok(())
     }
 
     /// Brings the band slots of the bricks this sync's writes reach across chunk faces up to
@@ -694,9 +721,11 @@ impl GpuWorld {
         };
         let header = ptr.zip(mask.as_ref());
         let mut words = std::mem::take(&mut self.up.slot_words);
-        let packed = self
-            .mats
-            .pack_brick(brick, header, ptr.is_some(), &mut words);
+        let packed = {
+            profiling::scope!("mirror sync: pack slot");
+            self.mats
+                .pack_brick(brick, header, ptr.is_some(), &mut words)
+        };
         let BrickWords::Slot { bin: k, .. } = packed else {
             self.up.slot_words = words;
             if let Some(u) = old_unit {

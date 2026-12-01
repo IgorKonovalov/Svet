@@ -146,7 +146,8 @@ pub struct RunReport {
 /// chunk locks' wait (a part of `select_us` and `alloc_us`), `light_us`'s two parts, the
 /// rescan set's inserts, the stage clock's reads, and the light counters ([`SyncStats`]'s
 /// `light_*` counts: bricks scanned, those decoded, fresh emitting records, chunks and samples
-/// written, evictions, refusals, the placement's search steps and the free ranges after).
+/// written, evictions, refusals, the placement's search steps and the free ranges after), and
+/// the staging belt's slices allocated.
 pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "sync_us",
     "select_us",
@@ -171,14 +172,15 @@ pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "light_fit_steps",
     "light_victim_steps",
     "light_free_ranges",
+    "belt_copies",
 ];
 
 /// Entries of [`SYNC_FIELDS`].
-pub const SYNC_N: usize = 23;
+pub const SYNC_N: usize = 24;
 
 /// The first of [`SYNC_FIELDS`]' light counters, and their short names on the `sync:` line.
 const LIGHT_FIELDS: usize = 13;
-const LIGHT_NAMES: [&str; SYNC_N - LIGHT_FIELDS] = [
+const LIGHT_NAMES: [&str; 10] = [
     "bricks",
     "emitter bricks",
     "fresh records",
@@ -229,6 +231,7 @@ pub fn sync_values(s: &SyncStats) -> [f64; SYNC_N] {
     {
         v[LIGHT_FIELDS + k] = x as f64;
     }
+    v[LIGHT_FIELDS + LIGHT_NAMES.len()] = s.belt_copies as f64;
     v
 }
 

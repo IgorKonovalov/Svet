@@ -268,6 +268,8 @@ pub struct SyncStats {
     pub chunks_visited: u64,
     /// Staged runs written: one belt copy command each.
     pub writes: u64,
+    /// Slices the staging belt allocated in this sync: one `allocate` call each.
+    pub belt_copies: u64,
     /// Chunks still waiting for an upload after this sync.
     pub pending_chunks: u64,
     /// Chunks selected this sync but deferred for space; they stay pending. 0 when everything
@@ -1052,6 +1054,7 @@ impl GpuWorld {
         profiling::scope!("mirror sync");
         self.stages.start();
         self.clock.start = (self.clock.read)(SyncPoint::Start);
+        let allocs = self.up.belt.allocs;
         let result = self.sync_into(world, queue, encoder);
         self.lap(Stage::Copy);
         {
@@ -1060,6 +1063,7 @@ impl GpuWorld {
         }
         result.map(|mut st| {
             self.stages.stop(&mut st);
+            st.belt_copies = self.up.belt.allocs - allocs;
             st
         })
     }

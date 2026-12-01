@@ -597,21 +597,28 @@ impl GpuWorld {
             }
         }
         let cap = self.cfg.light_chunk_cap;
-        let mut wanted: Vec<Wanted> = self
-            .lights
-            .chunks
-            .iter()
-            .filter(|(c, l)| d2(**c) <= r * r && (!l.placed || self.lights.dirty.contains(*c)))
-            .map(|(c, l)| Wanted {
-                d2: d2(*c),
-                coord: *c,
-                placed: l.placed,
-                n: thinned_len(l.bricks.values().map(Vec::len).sum(), cap) as u32,
-            })
-            .collect();
-        wanted.sort_unstable_by_key(|w| (w.d2, w.coord.0));
+        let wanted = {
+            profiling::scope!("mirror sync: wanted lights");
+            let mut wanted: Vec<Wanted> = self
+                .lights
+                .chunks
+                .iter()
+                .filter(|(c, l)| d2(**c) <= r * r && (!l.placed || self.lights.dirty.contains(*c)))
+                .map(|(c, l)| Wanted {
+                    d2: d2(*c),
+                    coord: *c,
+                    placed: l.placed,
+                    n: thinned_len(l.bricks.values().map(Vec::len).sum(), cap) as u32,
+                })
+                .collect();
+            wanted.sort_unstable_by_key(|w| (w.d2, w.coord.0));
+            wanted
+        };
         let budget = u64::from(self.cfg.light_sync_samples);
-        write_walk(&wanted, budget, &mut SyncWalk { gw: self, enc, st });
+        {
+            profiling::scope!("mirror sync: write lights");
+            write_walk(&wanted, budget, &mut SyncWalk { gw: self, enc, st });
+        }
         // A dirty chunk outside the radius is rewritten when it comes back inside it.
         self.lights.wait.retain(|c, _| d2(*c) <= r * r);
         st.light_oldest_wait = self
