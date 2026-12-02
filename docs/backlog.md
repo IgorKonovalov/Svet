@@ -607,6 +607,29 @@ voxel landscapes video's water rests on ([`reviews/2026-12-02-micro-voxel-landsc
 takes:** the liquid pass's miss adds `body_disc(r)`, with a bar for a glint. **Pick up:** Plan
 0034's phase that writes `liquid.wgsl`; this entry leaves then.
 
+### Ripple rings and wakes on liquid surfaces (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (water 4):
+crisp rings around a bobber or a splash, and wakes behind boats. Plan 0034's waves are a global
+Gerstner sum. **What it takes:** a short list of ring sources in `LiquidParams` (where, when,
+how strong), supplied by the game each frame and summed into the analytic normal. It is
+stateless and deterministic in time, so it fits ADR-0029 and ADR-0076. Small. **Pick up:** as
+an amendment to Plan 0034 Phase 3 before its go, or as its followup, whichever the owner picks.
+
+### Flowing water on screen: a flow field, flow-aligned waves, a river's slope (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (water 2
+and 3): a river's ripples stretch along its flow, the surface tilts downhill, and boats drift
+with the current. Under Plan 0034 a river is 10 cm flat terraces with risers and global waves.
+**What it takes:**
+- a flow vector per liquid surface column, supplied by the source and carried by the mirror;
+- the wave normal stretched along it and tilted by the river's gradient;
+- liquid risers shaded as surface, keeping the owner's flat faces (2026-11-03);
+- the same vector read by floating bodies.
+
+A river is static voxels plus this field. ADR-0094's one-voxel-a-tick step cannot run
+kilometres of river. **Pick up:** after Plan 0034's window.
+
 ## Performance and the frame
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
@@ -974,6 +997,19 @@ through the log, a fixed-point integrator, seeded fracture over strength rows, f
 **What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at
 the powder spill). **Pick up:** the owner's go on the ADR; M10 closed.
 
+### Felling and loose pieces: what ADR-0098's plan should weigh (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md)
+(destruction): an axe cuts a giant trunk into pieces that lie tilted on their own grid, stay
+editable while tilted, and are picked up whole. Three points meet ADR-0098:
+- **A fine cut.** A notch empties no 0.8 m brick layer of a thick trunk, and `Detach` lifts
+  whole bricks. The fix is a `Detach` from a seed voxel, flooding voxels in a capped box.
+- **Resting rotated.** Resting bodies kept as entities up to a cap, the oldest settling.
+- **Edits to a resting body.**
+
+Taking a body as an item is a consumer op whose result is its census. **Pick up:** with
+ADR-0098's plan; the owner's answers are in the review.
+
 ### Biomes beyond the planting (owner, 2026-12-02)
 
 At Plan 0116's near window the owner called the grown trees "a good start for biomes".
@@ -991,6 +1027,26 @@ kinds deciding the trees' densities, species mix and the ground's top row. **Lef
   run larger than its deserts (Plan 0122 takes one region size, 307 m, owner 2026-12-02).
 
 **Pick up:** after Plan 0122's window, by the owner's word.
+
+### Rivers and lakes by drainage at generation (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (water 1).
+MishMash's description: rivers, lakes and waterfalls come from "a terrain physics simulation",
+so rivers always flow downhill and erode a bed. A river is global, while our chunks generate
+alone and in any order. **What it takes:** a coarse drainage map built in integers over a
+coarse height grid, once per world or per large tile with fixed borders, read by chunks as they
+read noise. It lives in the consumer's source ("terrain stays the game's source"), with at most
+a `svet-world` helper. It feeds the flow field (Look and light). **Pick up:** with the terrain
+noise entries or Plan 0114's lake.
+
+### Giants clad in ivy, hollow logs under them (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (trees):
+redwood-like giants almost wholly under a two-green ivy, buttress roots and stumps at their
+feet, and hollow fallen logs among them. This is content over Plan 0122's giants: Plan 0115's
+vines at a high coverage on a giant's bark row, and a hollow log row in Plan 0116's log layer.
+Logs lying at any angle are the engine question in "Felling and loose pieces". **Pick up:** at
+Plan 0122's Phase 7 window.
 
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
