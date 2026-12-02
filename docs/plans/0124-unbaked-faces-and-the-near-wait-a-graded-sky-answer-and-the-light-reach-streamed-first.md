@@ -1,8 +1,7 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** draft (2026-12-02). **The owner's go is owed.** The design questions are
-> answered (below), so the go is the approval of this text. The lane starts after Plan 0122
-> merges into main (Plan 0122 is stacked on `plan-0116`, so after both).
+> **Status:** approved (2026-12-02, the owner's go). The lane starts after Plan 0122 merges
+> into main (Plan 0122 is stacked on `plan-0116`, so after both).
 > **Owner answers 2026-12-02** (the loading review's four questions, all recommended):
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -421,11 +420,13 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 - **The workers' image cap** (the backlog's "A long pre-roll fills the workers' image cap").
 - **Windows.** No Windows run is planned (owner, 2026-11-15).
 
-## Owner questions (open at the go)
+## Owner questions (answered at the go)
 
 1. **The flight's near shell.** The owner's answer 2 shrinks the pre-roll's near set.
    **(A, recommended)** Leave `full_first` at 2 in flight; the window can try `--full-first 1`
    as a side run. (B) Shrink both to 1 together.
+   **Answered 2026-12-02 (owner, at the go): (A).** `full_first` stays 2 in flight; the
+   window tries `--full-first 1` as a side run.
 
 ## Implementation log
 
