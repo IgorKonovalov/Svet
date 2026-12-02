@@ -827,3 +827,23 @@ bark (0.25, 0.17, 0.11).
 **Phase 8 now starts after 8b** and pins 8a's rows as the kinds' defaults with the region
 lattice of 3072, 384 and 288. Its region lookup per 8 x 8 block (the amendment above) stands
 unchanged. `biomes_vector` reads the ground lists and the family remaps.
+
+### Phase 8b answered 2026-12-02 (owner): distinct
+
+`live/session3.sh` at f4f8fd94, lamp off. The owner's notes: the edge "good", the high view
+"yes" (the kinds read as different patches), the grove "yes better"; in chat: "distinct enough
+... other than that all good". The verdict is **distinct**, so Phase 8a's table stands as built.
+
+- **The canopy bars of `the_kinds_read_apart` become readings** (the architect's option (c) of
+  the 8a stop): Phase 8 rewrites the three canopy floors, the mixed-against-glade and
+  mixed-against-grove colour margins and the conifer height ratio to the measured values of
+  f4f8fd94 less a margin of 20 % of each, as guards against a regression, not as targets; the
+  passing bars stay as written. The reading moves from `reading` into the gate once it reads
+  under 10 s quiet, else it is soak-marked.
+- **Phase 8 also owes:** the per-block region lookup (d88ba4e7), the three floats
+  `check-determinism` names in `crates/svet-world/src/regions/tests.rs` (lines 101 and 105),
+  the defaults and vectors, and the tip check.
+- **The owner's other finding** (run 2, the high pose): "it is so painfully long to wait for
+  land to arrive"; still in `live/session3-findings/5.png` (HUD: 17077 full + 7260 lod chunks,
+  the far distance empty). Not this plan's: the streamer's pace goes to Plan 0124 (its near
+  wait and footprint), the far distance to Plan 0033's render half.
