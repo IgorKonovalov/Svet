@@ -214,3 +214,22 @@ holds this phase's text. This plan closes at Phase 5 as the floor form.
 ### Close triggers
 
 ## Followups
+
+## Amended 2026-12-03 (orchestrator, from an architect reading; the owner can reopen): the vines off by default until a wall-time bar
+
+Plan 0122's close review found the default outdoor start about 190x slower after a source
+switch (`gpu_loading::a_source_switch_shows_the_loading_frames_before_the_new_world`: 5 loading
+frames on main, about 940 at 09f63bf1, this plan's Phase 2 commit that streams the hills and the
+forest through `vined(...)`). Plan 0121 Phases 1 to 5 bring it to about 135; the wait is the
+light reach's ball of about 1 000 full chunks times the vined chunk's cost (10.6x a bare chunk
+on the surface, the anchor search dominating), and every LOD-only chunk runs the vined pass too.
+The readings are in `docs/plans/logs/0122.md` ("Close review fix pass") and `docs/plans/logs/0121.md`.
+
+- **The vines become a setting, off by default:** `--vines on|off` on the fly-through, shown in
+  the streaming banner, landed on `plan-0121` before its merge (the vectors and tests that build
+  `vined()` directly are unchanged). With them off the switch count reads 5 at every point.
+- **The default flips back on** only against a wall-time bar on the switched pre-roll (the
+  `pre-roll: ... ms of steps` line, not the step count), read once the cheaper paths exist: LOD-only
+  chunks answered undecorated (a `WorldSource` LOD hook, ADR owed) and the reach streamed first
+  (Plan 0124, ADR-0104). Both are routed to Plan 0124. The anchor search's own cost stays with
+  this plan's vine work.

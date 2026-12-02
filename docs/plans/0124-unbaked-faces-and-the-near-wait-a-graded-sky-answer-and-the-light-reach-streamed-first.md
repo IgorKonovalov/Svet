@@ -449,3 +449,14 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 ### Close triggers
 
 ## Followups
+
+## Amended 2026-12-03 (orchestrator, routed from Plan 0115's amendment of the same day)
+
+Two items join this plan's near-wait work, to be placed as phases by the architect before the lane
+starts: (1) **LOD-only chunks answered undecorated**: a `WorldSource` hook for an LOD-only load
+whose default is `chunk`, answered by `Vined` (and any decorating source) from its inner source,
+so the about 40 700 LOD chunks of a residency skip the vines' pass they then mip away (an ADR:
+the rejected alternative is decorated mips; the cost is vines appearing at promotion to full).
+(2) **The vines' default flip** (`--vines`, off since 2026-12-03) as a verdict of this plan's
+window, against a wall-time bar on the switched pre-roll, read with the reach streamed first.
+Also read the start's fast/slow race (backlog, "A race in the start") before pinning the order.
