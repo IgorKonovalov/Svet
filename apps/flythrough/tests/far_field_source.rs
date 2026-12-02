@@ -978,6 +978,7 @@ fn far_copies_match_the_downsample() {
 /// (anchored at `[-5, 1059]`, its base at 562): the 2 x 2 level-1 clip chunks about its trunk
 /// at the base's z and the one over it, and the level-3 clip chunk holding its base.
 #[test]
+#[ignore = "soak"]
 fn giant_far_copies_match_the_downsample() {
     use flythrough::trees::Woods;
     let hills = OutdoorSource::new(1);

@@ -670,6 +670,7 @@ fn turned_copy(item: &svet_world::Item, rot: svet_world::Rot) -> svet_world::Ite
 /// and the clip chunks its far copies meet at levels 1 to 3 over the hills' cells, are equal
 /// through the view of the one stored prefab and through a stored turned copy.
 #[test]
+#[ignore = "soak"]
 fn a_turn_is_a_view_of_its_prefab() {
     use flythrough::trees::FAR_RULE;
     use svet_world::plant::z_turn;
@@ -1473,6 +1474,106 @@ mod reading {
                     t[1],
                     ats.len()
                 );
+            }
+        }
+    }
+    /// A core column of the region kind `kind` nearest the forest spawn on seed 1's map: the
+    /// first column on rings of 32 voxels about its nearest site whose sample is the site's
+    /// and lies at least the band from its border.
+    fn core_of(kind: flythrough::trees::biomes::Kind) -> [i32; 2] {
+        use flythrough::trees::biomes::{BAND, nearest_site, regions};
+        let map = regions(1);
+        let site = nearest_site(&map, kind, flythrough::outdoor::FOREST).expect("a site");
+        for r in 0..64i32 {
+            for i in -r..=r {
+                for p in [[i, -r], [i, r], [-r, i], [r, i]] {
+                    let xy = [site.at[0] + 32 * p[0], site.at[1] + 32 * p[1]];
+                    let s = map.sample(xy);
+                    if s.site.cell == site.cell && s.edge >= BAND as i32 {
+                        return xy;
+                    }
+                }
+            }
+        }
+        panic!("no core column")
+    }
+
+    /// Plan 0122 Phase 6: under `--woods biomes` at seed 1, chunk generation (median of the 64
+    /// surface chunks, 8 x 8, about each place, one thread) in a giant grove's core (the
+    /// `grove` spawn), a conifer stand's core, a glade's core and across the grove-glade border
+    /// (the `edge` spawn), against the bare hills there and the hills with the kinds' ground
+    /// rows alone; and coarse generation per clip chunk at levels 1 to 3 (16, 4 and 1 clip
+    /// chunks about each place, median of 3 passes).
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn biome_costs() {
+        use flythrough::outdoor::Spawn;
+        use flythrough::trees::biomes::Kind;
+        use flythrough::trees::{FAR_RULE, Woods};
+        use svet_world::ClipCoord;
+        let hills = OutdoorSource::new(1);
+        let start = Instant::now();
+        let biomes = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+        println!(
+            "biomes source built in {:.1} ms on 4 threads",
+            start.elapsed().as_secs_f64() * 1e3
+        );
+        let places = [
+            ("grove", hills.region_spawn(Spawn::Grove).expect("grove")),
+            ("conifer stand", core_of(Kind::ConiferStand)),
+            ("glade", core_of(Kind::Glade)),
+            ("edge", hills.region_spawn(Spawn::Edge).expect("edge")),
+        ];
+        // The hills with the kinds' ground rows alone: what the per-column region read costs.
+        let ground = hills.with_regions(flythrough::trees::biomes::regions(1));
+        let sources: [(&str, &dyn WorldSource); 3] =
+            [("bare", &hills), ("ground", &ground), ("biomes", &biomes)];
+        for (place, g) in places {
+            let z = hills.height(g[0], g[1]);
+            let cz = (z - 16).div_euclid(64);
+            let near: Vec<ChunkCoord> = (-4..4)
+                .flat_map(|y| (-4..4).map(move |x| (x, y)))
+                .map(|(x, y)| ChunkCoord([g[0].div_euclid(64) + x, g[1].div_euclid(64) + y, cz]))
+                .collect();
+            for (name, s) in sources {
+                println!(
+                    "{place} {g:?} near {name}: median {:.3} ms a chunk",
+                    median_ms(s, &near)
+                );
+            }
+            for (level, n) in [(1u8, 4i32), (2, 2), (3, 1)] {
+                let span = 64 << level;
+                let c = [
+                    g[0].div_euclid(span),
+                    g[1].div_euclid(span),
+                    z.div_euclid(span),
+                ];
+                let ats: Vec<ClipCoord> = (0..n)
+                    .flat_map(|y| (0..n).map(move |x| (x, y)))
+                    .map(|(x, y)| ClipCoord::new(level, [c[0] - n / 2 + x, c[1] - n / 2 + y, c[2]]))
+                    .collect();
+                for (name, s) in sources {
+                    let mut t: Vec<f64> = (0..3)
+                        .map(|_| {
+                            let start = Instant::now();
+                            for at in &ats {
+                                let mut out = Chunk::default();
+                                std::hint::black_box(s.coarse_chunk(*at, FAR_RULE, &mut out));
+                            }
+                            start.elapsed().as_secs_f64() * 1e3 / ats.len() as f64
+                        })
+                        .collect();
+                    t.sort_by(f64::total_cmp);
+                    println!(
+                        "{place} level {level} {name}: median {:.2} ms a clip chunk over {}",
+                        t[1],
+                        ats.len()
+                    );
+                }
             }
         }
     }
