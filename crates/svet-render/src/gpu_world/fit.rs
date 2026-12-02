@@ -14,6 +14,7 @@ const BLOCK_SHIFT: u32 = 8;
 /// lowest-start fit of the whole buffer, the answer a walk of every range by start gives (a
 /// range's start is where its samples land in the buffer, so the answer must be that one, not any
 /// fit).
+#[derive(Clone)]
 pub(super) struct FreeRanges {
     map: BTreeMap<u32, u32>,
     /// Leaves from `leaves`; node `i`'s children are `2 i` and `2 i + 1`.

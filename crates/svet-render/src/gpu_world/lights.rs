@@ -107,6 +107,7 @@ impl LightMirror {
 /// last entry is the farthest placed chunk, the victim a scan of every placed chunk would pick).
 /// The index is kept on placement and release, and rebuilt when an eviction asks for it at a
 /// focus other than its own.
+#[derive(Clone)]
 pub(super) struct Ranges {
     samples: u32,
     free: FreeRanges,
@@ -190,10 +191,16 @@ impl Ranges {
     }
 
     /// Places `n` samples of `coord`, which holds no range, at squared chunk distance `d2` from
-    /// `focus`: the lowest free run that holds them, else the samples above the high-water mark;
-    /// while neither fits, the farthest placed chunk beyond `d2` is released and pushed to
-    /// `evicted` with its range. `None` (refused) when nothing farther is left. The first fit's
-    /// steps go to `st.light_fit_steps`, the victims' to `st.light_victim_steps`.
+    /// `focus`: the lowest free run that holds them, else the samples above the high-water mark.
+    /// When neither fits, the placed chunks beyond `d2` are scanned from the farthest, at most
+    /// [`FIT_SCAN`] of them, for the first whose release frees a run of `n` (its range merged
+    /// with the free ranges beside it and the headroom, [`Ranges::frees`]); that one is
+    /// released, and the fit lands in the run it freed, the only run that changed. With none in
+    /// the scan, the farthest placed chunk beyond `d2` is released until a run holds `n`. Each
+    /// victim is pushed to `evicted` with its range. `None` (refused) when nothing farther is
+    /// left. Both ways end placed exactly when evicting every farther chunk would, and the scan's
+    /// one victim is never more than the farthest-first loop releases. The first fit's steps go
+    /// to `st.light_fit_steps`, the victims' to `st.light_victim_steps`.
     pub(super) fn place(
         &mut self,
         coord: ChunkCoord,
@@ -204,18 +211,100 @@ impl Ranges {
         st: &mut SyncStats,
     ) -> Option<u32> {
         debug_assert!(!self.held.contains_key(&coord));
+        if let Some(start) = self.alloc(n, &mut st.light_fit_steps) {
+            return Some(self.hold(coord, start, n));
+        }
+        if let Some(v) = self.fit_victim(n, focus, d2, &mut st.light_victim_steps) {
+            let r = self.release(v).expect("a victim holds a range");
+            evicted.push((v, r));
+        }
         loop {
             if let Some(start) = self.alloc(n, &mut st.light_fit_steps) {
-                self.held.insert(coord, (start, n, 0.0));
-                if let Some(f) = self.focus {
-                    self.by_distance
-                        .insert((coord.distance2(f), coord.0), coord);
-                }
-                return Some(start);
+                return Some(self.hold(coord, start, n));
             }
             let v = self.victim(focus, d2, &mut st.light_victim_steps)?;
             let r = self.release(v).expect("a victim holds a range");
             evicted.push((v, r));
+        }
+    }
+
+    /// Records `coord` placed at `start`, `n` samples, in the placed chunks and the index.
+    fn hold(&mut self, coord: ChunkCoord, start: u32, n: u32) -> u32 {
+        self.held.insert(coord, (start, n, 0.0));
+        if let Some(f) = self.focus {
+            self.by_distance
+                .insert((coord.distance2(f), coord.0), coord);
+        }
+        start
+    }
+
+    /// The samples of the free run releasing placed chunk `coord` would leave: its range, the
+    /// free ranges ending at its start and starting at its end, and the headroom above the
+    /// high-water mark when the merged run reaches it.
+    pub(super) fn frees(&self, coord: ChunkCoord) -> u64 {
+        let Some(&(s, l, _)) = self.held.get(&coord) else {
+            return 0;
+        };
+        let (start, before) = self.free.before(s).map_or((s, 0), |(b, bl)| (b, bl));
+        let after = self.free.get(s + l).unwrap_or(0);
+        let len = u64::from(before) + u64::from(l) + u64::from(after);
+        if u64::from(start) + len == u64::from(self.high) {
+            len + u64::from(self.samples - self.high)
+        } else {
+            len
+        }
+    }
+
+    /// Of the [`FIT_SCAN`] placed chunks farthest from `focus` beyond `d2`, the farthest whose
+    /// release frees a run of `n` samples ([`Ranges::frees`]); the chunks read go to `steps`.
+    fn fit_victim(
+        &mut self,
+        n: u32,
+        focus: ChunkCoord,
+        d2: i64,
+        steps: &mut u64,
+    ) -> Option<ChunkCoord> {
+        let n = u64::from(n.max(1));
+        #[cfg(test)]
+        if self.linear {
+            *steps += self.held.len() as u64;
+            let mut far: Vec<_> = self
+                .held
+                .keys()
+                .map(|c| (c.distance2(focus), c.0, *c))
+                .filter(|&(d, _, _)| d > d2)
+                .collect();
+            far.sort_unstable_by(|a, b| b.cmp(a));
+            return far
+                .into_iter()
+                .take(FIT_SCAN)
+                .map(|(_, _, c)| c)
+                .find(|&c| self.frees(c) >= n);
+        }
+        self.index(focus, steps);
+        for (&(d, _), &c) in self.by_distance.iter().rev().take(FIT_SCAN) {
+            *steps += 1;
+            if d <= d2 {
+                break;
+            }
+            if self.frees(c) >= n {
+                return Some(c);
+            }
+        }
+        None
+    }
+
+    /// Builds the eviction index at `focus` when it was built for another; the chunks indexed
+    /// go to `steps`.
+    fn index(&mut self, focus: ChunkCoord, steps: &mut u64) {
+        if self.focus != Some(focus) {
+            *steps += self.held.len() as u64;
+            self.by_distance = self
+                .held
+                .keys()
+                .map(|c| ((c.distance2(focus), c.0), *c))
+                .collect();
+            self.focus = Some(focus);
         }
     }
 
@@ -233,15 +322,7 @@ impl Ranges {
                 .max()
                 .map(|(_, _, c)| c);
         }
-        if self.focus != Some(focus) {
-            *steps += self.held.len() as u64;
-            self.by_distance = self
-                .held
-                .keys()
-                .map(|c| ((c.distance2(focus), c.0), *c))
-                .collect();
-            self.focus = Some(focus);
-        }
+        self.index(focus, steps);
         *steps += 1;
         self.by_distance
             .last_key_value()
@@ -411,6 +492,10 @@ impl WriteWalk for SyncWalk<'_> {
         self.gw.lights.wait.remove(&coord);
     }
 }
+
+/// The placed chunks, farthest first, a placement that does not fit scans for one victim whose
+/// release alone makes the fit ([`Ranges::place`]).
+pub(super) const FIT_SCAN: usize = 64;
 
 /// Light samples [`MirrorConfig::new`] reserves, and the samples one chunk keeps at most.
 pub const DEFAULT_LIGHT_SAMPLES: u32 = 1 << 20;
@@ -652,6 +737,12 @@ impl GpuWorld {
             profiling::scope!("mirror sync: write lights");
             write_walk(&wanted, budget, &mut SyncWalk { gw: self, enc, st });
         }
+        st.light_demand = self.lights.live
+            + wanted
+                .iter()
+                .filter(|w| self.lights.ranges.get(w.coord).is_none())
+                .map(|w| u64::from(w.n))
+                .sum::<u64>();
         // A dirty chunk outside the radius is rewritten when it comes back inside it.
         self.lights.wait.retain(|c, _| d2(*c) <= r * r);
         st.light_oldest_wait = self

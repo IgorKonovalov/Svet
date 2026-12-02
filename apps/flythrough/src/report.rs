@@ -150,7 +150,7 @@ pub struct RunReport {
 /// the staging belt's slices allocated, the chunks written, those the time budget deferred and
 /// those still pending after the sync, and the light placement's churn counts (the chunks
 /// written by what they were, the free samples and longest free range, the refusals with the
-/// samples free).
+/// samples free, the samples the placed and the waiting wanted chunks would take).
 pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "sync_us",
     "select_us",
@@ -185,10 +185,11 @@ pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "light_free_samples",
     "light_longest_free",
     "light_refused_free",
+    "light_demand",
 ];
 
 /// Entries of [`SYNC_FIELDS`].
-pub const SYNC_N: usize = 33;
+pub const SYNC_N: usize = 34;
 
 /// The first of [`SYNC_FIELDS`]' light counters, and their short names on the `sync:` line.
 const LIGHT_FIELDS: usize = 13;
@@ -254,6 +255,7 @@ pub fn sync_values(s: &SyncStats) -> [f64; SYNC_N] {
         s.light_free_samples,
         s.light_longest_free,
         s.light_refused_free,
+        s.light_demand,
     ];
     for (k, x) in tail.into_iter().enumerate() {
         v[LIGHT_FIELDS + LIGHT_NAMES.len() + k] = x as f64;

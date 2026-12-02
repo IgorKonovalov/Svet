@@ -572,3 +572,136 @@ fn the_churn_counts_split_every_written_chunk() {
         "every count is reached: {total:?}"
     );
 }
+
+/// Today's placement before the victim scan: while no run holds `n`, the farthest placed chunk
+/// beyond `d2` is released. The start and the victims, on a copy of the ranges.
+fn farthest_first(
+    mut r: Ranges,
+    n: u32,
+    d2: i64,
+    focus: ChunkCoord,
+) -> (Option<u32>, Vec<ChunkCoord>) {
+    let (mut steps, mut victims) = (0, Vec::new());
+    loop {
+        if let Some(start) = r.alloc(n, &mut steps) {
+            return (Some(start), victims);
+        }
+        let Some(v) = r.victim(focus, d2, &mut steps) else {
+            return (None, victims);
+        };
+        r.release(v);
+        victims.push(v);
+    }
+}
+
+/// Plan 0117 Phase 4b (1): the farthest chunk holds 10 samples between two placed ranges, the
+/// second farthest 40 beside a free run of 30; a writer of 60 nearer than both. The farthest-
+/// first loop releases both (the 10 frees no run of 60; the 40 merged with the 30 frees 70);
+/// the scan releases only the 40, the 10 stays placed, the writer at the freed run's start.
+#[test]
+fn the_victim_is_the_one_whose_release_makes_the_fit() {
+    let focus = ChunkCoord([0; 3]);
+    let mut r = Ranges::new(200);
+    let mut st = SyncStats::default();
+    let mut evicted = Vec::new();
+    let (p1, far10, p2, gap, s40, p3) = (
+        ChunkCoord([1, 0, 0]),
+        ChunkCoord([10, 0, 0]),
+        ChunkCoord([0, 1, 0]),
+        ChunkCoord([2, 2, 2]),
+        ChunkCoord([7, 1, 0]),
+        ChunkCoord([0, 0, 1]),
+    );
+    for (c, n, at) in [
+        (p1, 20, 0),
+        (far10, 10, 20),
+        (p2, 20, 30),
+        (gap, 30, 50),
+        (s40, 40, 80),
+        (p3, 80, 120),
+    ] {
+        assert_eq!(
+            r.place(c, n, c.distance2(focus), focus, &mut evicted, &mut st),
+            Some(at)
+        );
+    }
+    assert!(evicted.is_empty());
+    assert_eq!(r.release(gap), Some((50, 30)));
+    assert_eq!(r.high(), 200);
+    let writer = ChunkCoord([2, 0, 0]);
+    assert_eq!(
+        farthest_first(r.clone(), 60, 4, focus),
+        (Some(50), vec![far10, s40])
+    );
+    assert_eq!(
+        r.place(writer, 60, 4, focus, &mut evicted, &mut st),
+        Some(50)
+    );
+    assert_eq!(evicted, [(s40, (80, 40))]);
+    assert_eq!(r.get(far10), Some((20, 10)));
+    assert_eq!(r.get(writer), Some((50, 60)));
+    assert_eq!(r.free_ranges(), [(110, 10)]);
+}
+
+/// Plan 0117 Phase 4b (2): 2 000 seeded placements and releases on a 4 096-sample buffer,
+/// lengths 1 to 64, the writers at random distances. Each placement succeeds exactly when the
+/// farthest-first loop does on a copy, with at most as many victims, every one farther than the
+/// writer; after each step no two placed ranges overlap and the free samples, the placed ones
+/// and the headroom sum to 4 096.
+#[test]
+fn the_scanned_victim_places_as_the_farthest_first_loop_with_no_more_victims() {
+    const SAMPLES: u32 = 4_096;
+    let focus = ChunkCoord([0; 3]);
+    let mut r = Ranges::new(SAMPLES);
+    let mut st = SyncStats::default();
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut rand = move |m: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % m
+    };
+    let (mut placements, mut fewer, mut refused, mut evictions) = (0u32, 0u32, 0u32, 0u64);
+    for step in 0..2_000u32 {
+        let c = ChunkCoord([
+            rand(41) as i32 - 20,
+            rand(41) as i32 - 20,
+            rand(41) as i32 - 20,
+        ]);
+        if r.get(c).is_some() || rand(4) == 0 {
+            r.release(c);
+        } else {
+            let n = 1 + rand(64) as u32;
+            let d2 = c.distance2(focus);
+            let (want, oracle) = farthest_first(r.clone(), n, d2, focus);
+            let mut evicted = Vec::new();
+            let at = r.place(c, n, d2, focus, &mut evicted, &mut st);
+            assert_eq!(at.is_some(), want.is_some(), "step {step}");
+            assert!(evicted.len() <= oracle.len(), "step {step}");
+            assert!(
+                evicted.iter().all(|(v, _)| v.distance2(focus) > d2),
+                "step {step}"
+            );
+            placements += 1;
+            fewer += u32::from(evicted.len() < oracle.len());
+            refused += u32::from(at.is_none());
+            evictions += evicted.len() as u64;
+        }
+        let mut held: Vec<(u32, u32)> = r.placed().map(|(_, x)| x).collect();
+        held.sort_unstable();
+        assert!(
+            held.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0),
+            "step {step}"
+        );
+        let live: u64 = held.iter().map(|&(_, l)| u64::from(l)).sum();
+        assert_eq!(
+            r.free_samples() + live + u64::from(SAMPLES - r.high()),
+            u64::from(SAMPLES),
+            "step {step}"
+        );
+    }
+    println!(
+        "{placements} placements, {evictions} evictions, {fewer} with fewer victims, {refused} refused"
+    );
+    assert!(placements > 1_000 && evictions > 100 && fewer > 0 && refused > 0);
+}

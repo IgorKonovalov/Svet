@@ -267,6 +267,8 @@ pub struct SyncStats {
     pub light_longest_free: u64,
     /// Refusals while the free samples below the high-water mark held the refused count.
     pub light_refused_free: u64,
+    /// The live light samples plus the thinned counts of the walk's wanted chunks left unplaced.
+    pub light_demand: u64,
     /// Bytes copied into the mirror's buffers.
     pub bytes: u64,
     /// `Full` bricks written.
