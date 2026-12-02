@@ -39,7 +39,7 @@ fn camera() -> Camera {
     }
 }
 
-/// The plan's frame for the knee, the flash and the off check.
+/// The small frame for the knee, the flash and the off check.
 const SMALL: [u32; 2] = [256, 144];
 
 /// A frame that holds a 16 x 16 patch at least 128 + 64 pixels from every edge.
