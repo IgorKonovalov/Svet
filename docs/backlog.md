@@ -24,28 +24,6 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
-### The headlamp off by default (owner, 2026-12-02)
-
-The owner, after Plan 0119's vein golden (the lamp-lit wall clipped and bloomed over the ore's
-glow): "lamp should be off by default from now on". Today `apps/flythrough/src/cli/parse.rs:241`
-sets it on unless the source is the showcase or a `--path` benchmark (`cli/mod.rs:504` "else
-on"). **What it takes, a chore lane after Plan 0119 merges** (both touch `cli/`): the default
-becomes off on every source; `docs/flythrough.md`'s `--lamp` row, the CLI test that pins the
-default ("the lamp's bounce is on by default", `cli/tests.rs:678`, reads whether it still
-holds), every golden and vector that rendered on the implicit lamp (re-blessed, named in the
-commit), the tester's scenes and `docs/images/shots.json` (entries that want the lamp already
-pass `--lamp on`; read each), and the live runners (`--lamp on` named where a run judges the
-lamp). Until it lands, window runs pass `--lamp off` unless the run is about the lamp.
-
-**And a warmer lamp (owner, same day):** "color of light of lamp should be more yellowish, like
-an old vacuum lightbulb". `LightParams` (`crates/svet-render/src/light.rs`) carries an
-intensity and no colour today, so the headlamp is white. The chore adds a colour to
-`LightParams` (linear RGB, unit luminance so `intensity` keeps its meaning and exposure does
-not move), defaults the headlamp to a vacuum tungsten bulb of about 2400 K (a guess to judge:
-linear roughly `1.0, 0.62, 0.30` before the luminance normalisation), threads it to the slot-0
-light and the probes' lamp channel, and shows it in the mode text. The owner picks the
-temperature in a short window among about 2000, 2400 and 2700 K, lamp on in the cave.
-
 ### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
 
 A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
@@ -119,6 +97,11 @@ it on his word ("use what we have as images, merge and push") without his second
   0.888 (0), `castle` 0.701 (0.003), `hud` 0.635 (0.03); `dig` and `walkers` unjudged. The check
   does not split the bloom's share from what Plans 0112, 0115 and 0117 changed before it; the
   walks' near-total shares are more than a glow. All of them go in the re-shoot above.
+- **The lamp chore (2026-12-02, chore-lamp):** the headlamp starts off and is a 2400 K bulb
+  (`--lamp-kelvin`), so `canopy`, `skylight` and `castle` now render with the lamp off and `dig`
+  and `lamp-cave` with a warm lamp; `--check` on its tip read the same 0 of 9 as above
+  (`lamp-cave` 0.758, `canopy` 0.122, `castle` 0.705). Whether `castle` passes `--lamp on` is
+  the owner's call at the re-shoot.
 
 ### Plan 0090 owes a stamp scene (a freshly placed castle under the sky) and a reading of the key mean's fade-in against `F`
 
