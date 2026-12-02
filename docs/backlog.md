@@ -721,7 +721,11 @@ voxel of them. It drives the normal, ADR-0029 Alternative A's slab silhouette (R
 the flow vector of "Flowing water on screen". It never writes a voxel and no deterministic
 reader sees it. Rejected: the GPU simulation as the truth (ADR-0094 Alternative A, ADR-0007), a
 rasterised water mesh. Risks: rest exactly for rule 1, wet/dry slivers at the shore. **Pick
-up:** with ADR-0094's plan, after M10.
+up:** with ADR-0094's plan, after M10. **Owner, 2026-12-02 (the review's question 1, (a)):
+stays here; its ADR is drafted alongside ADR-0094's plan after M10.** The silhouette before any
+simulation (question 2, (a)): only if Plan 0034's Phase 9 window shows flat horizons, then a
+Rich followup of ADR-0029 Alternative A's slab intersection over the Gerstner sum; nothing is
+planned for it before that window.
 
 ## Performance and the frame
 
@@ -1099,7 +1103,9 @@ render distance a tester sets should read as a distance. Plan 0033's menu entry 
 far the view reaches. **What it takes:** the far-field row's words carry the far limit, e.g.
 `far field < 3 levels, 1024 m >` (Portable 512 m, Floor 1024 m, Rich 2048 m), and the residency
 row its full-detail radius in metres; apps only. **Pick up:** with Plan 0073's rows or Plan
-0033's brief 4b, whichever lands second.
+0033's brief 4b, whichever lands second. **Owner, 2026-12-02: yes.** Taken into Plan 0073's
+Phase 3 by its "Amended 2026-12-02 (owner, Far Lands review)" section (the residency rows in
+metres now; the far field's row when Plan 0033 makes it a field, else on 0033's own row).
 
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
@@ -1635,8 +1641,9 @@ five costliest GPU passes ranked (the set changes with the scene), and each fixe
 of capacity with a percent (`bricks 1504197 / 5960000 (27 %)`, `light RAM 0.08 GB / 2.00 GB`).
 Ours shows every pass in a fixed order and pools in raw bytes. **What it takes:** a sort and a
 cut to five of the GPU scopes on the `perf` page; the mirror, store and queue rows as used / cap
-(%) on the `memory` page; apps only. **Pick up:** recommended as an architect amendment to Plan
-0118 Phase 4 at its start (owner's go); otherwise a chore after 0118 closes.
+(%) on the `memory` page; apps only. **Owner, 2026-12-02 (a): taken** into Plan 0118 Phase 4
+by its "Amended 2026-12-02 (owner, Far Lands review)" section; the entry leaves when that
+phase lands.
 
 ### A typed command line in the window, on the inspector's words (2026-12-02)
 
@@ -1646,7 +1653,9 @@ history of answers, and unknown commands in red. Our palette finds and flips an 
 no argument. **What it takes:** the palette accepts a typed line in Plan 0118's protocol words
 (`set time 21:00`, `flip lamp`), completion from the key table, the answer as the notice row;
 one grammar for the owner, the agents and the inspector; apps only. Needs text events ("Mouse
-pointing and text events", above). **Pick up:** after Plan 0118 closes.
+pointing and text events", above). **Pick up:** after Plan 0118 closes. **Owner-decided
+2026-12-02 (a):** after Plan 0118, the palette accepts typed protocol lines with completion from
+the key table; not dropped in favour of the inspector alone.
 
 ## Close-review leftovers, by plan
 
@@ -2158,6 +2167,9 @@ which live only in the inspector; shrinking the menu means a superseding ADR for
 a proportional font, framed boxes and a pointer over the live scene
 ([`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md), menus 1 and 2); that review
 recommends the look go to the inspector and the editor app, and the overlay stay a grid.
+**Owner, 2026-12-02 (a):** the in-window menu stays ADR-0009's grid; the polished look (a
+proportional font, framed panels, a pointer) goes into the inspector (eframe) and the later
+editor app; no second overlay font and no UI library in the window.
 
 ### Designer authoring: level and logic text, a separate compiler, an editor over the text
 

@@ -321,3 +321,11 @@ distance shown in metres".
 - **Render distance:** nothing new to decide. The frames support the course set: Plan 0033's
   brief 0, then the fitted fog at 5a-w. The one question is whether the far-field row shows
   metres (recommended: yes, `far field < 3 levels, 1024 m >`, when Plan 0073's rows land).
+
+**Answered 2026-12-02 (owner): all recommended.** The overlay's look (a): the in-window menu
+stays a grid, the polished look goes into the inspector and the later editor app ("The
+in-window menu's future beside the inspector"). The ranked passes and pools (a): Plan 0118's
+"Amended 2026-12-02 (owner, Far Lands review)", in Phase 4. The console (a): after Plan 0118,
+typed protocol lines with completion from the key table ("A typed command line in the window,
+on the inspector's words"). Metres on the far-field row: yes, Plan 0073's "Amended 2026-12-02
+(owner, Far Lands review)", in Phase 3 ("The view distance shown in metres").

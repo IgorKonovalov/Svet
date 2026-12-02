@@ -316,3 +316,10 @@ would:
      than 90 days old, and YouTube asked for a sign-in. Add the motion, foam and splash
      frames as an addendum here. Nothing above waits on it.
    - (b) Leave the review at four stills.
+
+**Answered 2026-12-02 (owner): all recommended.** 1 (a): the skin stays in the backlog ("Moving
+water drawn through a cosmetic GPU height field over the liquid voxels"), its ADR drafted
+alongside ADR-0094's plan after M10. 2 (a): a silhouette only if Plan 0034's Phase 9 window
+shows flat horizons, then a Rich followup of ADR-0029 Alternative A (recorded in the same
+entry). 3 (a): the frames pass is owed as an addendum here when the download works; the
+orchestrator runs it.
