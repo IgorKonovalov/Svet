@@ -1077,6 +1077,16 @@ at five levels (far limit 4,096 m). The architect recommends a plan of its own, 
 0033's brief 0 verdict and landing after 0033 closes; Plan 0123's "Amended 2026-12-02 (owner)"
 lists what it needs and projects its VRAM.
 
+### The view distance shown in metres (2026-12-02)
+
+From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (what is not shown): the
+render distance a tester sets should read as a distance. Plan 0033's menu entry cycles `on`,
+`levels`, `off`, and Plan 0073 draws each field as a value row; neither says the row shows how
+far the view reaches. **What it takes:** the far-field row's words carry the far limit, e.g.
+`far field < 3 levels, 1024 m >` (Portable 512 m, Floor 1024 m, Rich 2048 m), and the residency
+row its full-detail radius in metres; apps only. **Pick up:** with Plan 0073's rows or Plan
+0033's brief 4b, whichever lands second.
+
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
 Parked 2026-11-03 and 2026-11-04. The owner wants Noita or Teardown style dynamics (sand, flowing
@@ -1562,7 +1572,9 @@ text events, so the menu is keys, wheel and clicks, and its palette types from `
 letters on a non-QWERTY layout). **What it takes:** `Input::cursor` from `CursorMoved`, the cursor
 unlocked and shown while the menu is open (the Wayland grab quirks), a hit test per row,
 `KeyEvent::text` as bytes for the filter. **Pick up** with "The in-window menu's future beside the
-inspector" (Later apps), or when a non-QWERTY layout types wrong.
+inspector" (Later apps), or when a non-QWERTY layout types wrong. A reference for the pointer-driven
+form: The Far Lands' inventory panel (click into a slot, drag onto a slot, a search box;
+[`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md), menus 1 and 2).
 
 ### A documentation site
 
@@ -1600,6 +1612,27 @@ colour), drawn by one pass after the composite and depth-tested against the hit 
 `svet-render` owns the pass, the app owns the list. Size M. M7's debug views (material ids, coarse
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
 debug view, after Plan 0118.
+
+### The perf and memory pages as ranked top passes and pools used of capacity (2026-12-02)
+
+From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (menu 3): The Far Lands'
+debug panel answers "what costs most now" and "how full is each pool" in thirteen rows: the
+five costliest GPU passes ranked (the set changes with the scene), and each fixed pool as used
+of capacity with a percent (`bricks 1504197 / 5960000 (27 %)`, `light RAM 0.08 GB / 2.00 GB`).
+Ours shows every pass in a fixed order and pools in raw bytes. **What it takes:** a sort and a
+cut to five of the GPU scopes on the `perf` page; the mirror, store and queue rows as used / cap
+(%) on the `memory` page; apps only. **Pick up:** recommended as an architect amendment to Plan
+0118 Phase 4 at its start (owner's go); otherwise a chore after 0118 closes.
+
+### A typed command line in the window, on the inspector's words (2026-12-02)
+
+From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (menu 4): a slash-command console
+with a completion list of commands and their arguments (`/time set <sunrise|day|noon|...>`), a
+history of answers, and unknown commands in red. Our palette finds and flips an entry but takes
+no argument. **What it takes:** the palette accepts a typed line in Plan 0118's protocol words
+(`set time 21:00`, `flip lamp`), completion from the key table, the answer as the notice row;
+one grammar for the owner, the agents and the inspector; apps only. Needs text events ("Mouse
+pointing and text events", above). **Pick up:** after Plan 0118 closes.
 
 ## Close-review leftovers, by plan
 
@@ -2107,7 +2140,10 @@ to do with it as well - if we add a separate app on top of engine - menu should 
 0118 keeps ADR-0061's in-window menu whole and adds the inspector as a second front end. **What it
 takes:** after 0118's window (Phase 6), a plan decides which pages stay in the game window and
 which live only in the inspector; shrinking the menu means a superseding ADR for part of ADR-0061.
-**Pick up:** after Plan 0118 closes.
+**Pick up:** after Plan 0118 closes. A reference for the look (2026-12-02): The Far Lands' panels,
+a proportional font, framed boxes and a pointer over the live scene
+([`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md), menus 1 and 2); that review
+recommends the look go to the inspector and the editor app, and the overlay stay a grid.
 
 ### Designer authoring: level and logic text, a separate compiler, an editor over the text
 
