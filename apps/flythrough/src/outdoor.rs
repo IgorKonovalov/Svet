@@ -517,6 +517,19 @@ impl WorldSource for OutdoorSource {
         }
     }
 
+    /// Direct: the column's surface height read once, then each voxel as
+    /// [`OutdoorSource::material_at`] gives it, so every voxel is the chunk's.
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        let h = self.height(xy[0], xy[1]);
+        for (o, zz) in out.iter_mut().zip(z) {
+            *o = self.material_at([xy[0], xy[1], zz], h);
+        }
+    }
+
+    fn direct_column(&self) -> bool {
+        true
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let base = coord.min_voxel().0;
         let edge = CHUNK_EDGE as usize;

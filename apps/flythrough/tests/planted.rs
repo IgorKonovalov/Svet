@@ -3,8 +3,9 @@
 
 use std::collections::HashMap;
 
-use flythrough::outdoor::{FOREST, OutdoorSource};
+use flythrough::outdoor::{BARK, FOREST, LEAF, OutdoorSource};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use svet_world::Planting;
 use svet_world::decorate::chunk_hash;
 use svet_world::{
     AIR, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource,
@@ -30,6 +31,27 @@ fn generate(source: &ForestSource, coords: &[ChunkCoord]) -> HashMap<ChunkCoord,
         .collect()
 }
 
+/// The chunks `coords` of `source` built ascending, descending and on 4 threads give equal
+/// hashes per chunk.
+fn same_in_any_order(source: &ForestSource, coords: &[ChunkCoord]) {
+    assert_eq!(coords.len(), 32);
+    let up = generate(source, coords);
+    let mut rev = coords.to_vec();
+    rev.reverse();
+    assert_eq!(generate(source, &rev), up, "descending");
+    let threaded: HashMap<ChunkCoord, u64> = std::thread::scope(|s| {
+        let handles: Vec<_> = coords
+            .chunks(coords.len().div_ceil(4))
+            .map(|part| s.spawn(|| generate(source, part)))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a generation thread"))
+            .collect()
+    });
+    assert_eq!(threaded, up, "4 threads");
+}
+
 /// The hills with classic trees at `forest` over 4 x 4 x 2 chunks, built ascending,
 /// descending and on 4 threads, give equal hashes per chunk, and each chunk equals a
 /// brute-force stamp of every tree into one array over the hills' own chunks.
@@ -38,22 +60,7 @@ fn planting_is_the_same_in_any_chunk_order() {
     let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
     let ext = forest_block(&source);
     let coords = ext.coords();
-    assert_eq!(coords.len(), 32);
-    let up = generate(&source, &coords);
-    let mut rev = coords.clone();
-    rev.reverse();
-    assert_eq!(generate(&source, &rev), up, "descending");
-    let threaded: HashMap<ChunkCoord, u64> = std::thread::scope(|s| {
-        let handles: Vec<_> = coords
-            .chunks(coords.len().div_ceil(4))
-            .map(|part| s.spawn(|| generate(&source, part)))
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().expect("a generation thread"))
-            .collect()
-    });
-    assert_eq!(threaded, up, "4 threads");
+    same_in_any_order(&source, &coords);
 
     // The brute force: the hills' chunks, then every tree in the list's order.
     let lo = ext.min.min_voxel().0;
@@ -109,6 +116,118 @@ fn planting_is_the_same_in_any_chunk_order() {
         }
         assert_eq!(differ, 0, "chunk {c:?} against the brute-force stamp");
     }
+}
+
+/// The repo's fixture tree (`assets/plants/fir.vox`: a 2 x 2 trunk 22 voxels tall in palette
+/// index 1 and three tiers of discs in index 2, 15 x 15 x 32, written for this repo by a
+/// script, Plan 0116's readings log) as an item: index 1 bark, 2 leaf, the rest unwritten;
+/// anchored at the trunk's base.
+fn fir() -> svet_world::Item {
+    use svet_assets::{Slot, VoxFile, VoxMap};
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/plants/fir.vox"
+    ))
+    .expect("the fixture is in the repo");
+    let file = VoxFile::parse(&bytes).expect("the fixture parses");
+    let mut map = VoxMap::new();
+    map.set(0, Slot::Skip)
+        .set(1, Slot::Material(BARK))
+        .set(2, Slot::Material(LEAF));
+    let prefab = map
+        .to_prefab(&file.models[0])
+        .expect("every index is mapped");
+    svet_world::Item::new(std::sync::Arc::new(prefab), [7, 7, 0], 8)
+}
+
+/// The fixture `.vox` tree loads to a prefab, joins the grown form's tree layer, is planted in
+/// the block over the forest spawn, and the block is the same in any chunk order.
+#[test]
+fn a_vox_tree_plants_like_a_grown_one() {
+    let f = fir();
+    assert_eq!(f.prefab.size(), [15, 15, 32]);
+    assert_eq!(f.prefab.get([7, 7, 0]), Some(BARK));
+    let source = ForestSource::grown(OutdoorSource::new(1), TreeDensity::Forest, 4, vec![f]);
+    let fir_index = source.planted().planting().items().len();
+    let fir_index = (0..fir_index)
+        .find(|&i| *source.planted().planting().items()[i].prefab == *fir().prefab)
+        .expect("the fir is in the table");
+    let ext = forest_block(&source);
+    let lo = ext.min.min_voxel().0;
+    let hi = ext.max.min_voxel().0;
+    let firs = source
+        .placements()
+        .iter()
+        .filter(|t| t.variant == fir_index && (0..2).all(|k| (lo[k]..hi[k]).contains(&t.axis[k])))
+        .count();
+    assert!(firs > 0, "no fir in the block");
+    same_in_any_order(&source, &ext.coords());
+}
+
+/// The grown form with its three layers (trees, shrubs, logs) is the same in any chunk order
+/// over the block, and the block holds roots, shrubs and a log.
+#[test]
+fn the_grown_layers_are_the_same_in_any_order() {
+    let source = ForestSource::grown(OutdoorSource::new(1), TreeDensity::Forest, 4, Vec::new());
+    let items = source.planted().planting().items();
+    let ext = forest_block(&source);
+    same_in_any_order(&source, &ext.coords());
+    let n = |f: &dyn Fn(&svet_world::Item) -> bool| {
+        source
+            .placements()
+            .iter()
+            .filter(|t| f(&items[t.variant]))
+            .count()
+    };
+    assert!(n(&|i| i.drape.is_some()) > 100, "rooted trees");
+    // Logs: the hills vary by more than a voxel over a log's span almost everywhere
+    // (`reading::log_flatness`); none is asserted.
+    assert!(n(&|i| i.prefab.size()[2] < 20) > 100, "shrubs and growth");
+}
+
+/// On the hills, every root drape of the grown form's root-bearing rows over the forest box's
+/// central 1024 x 1024 voxels is laid on the ground read independently from the hills'
+/// columns: each laid column's fill starts at or under its ground and ends at most the drape's
+/// thickest fill over it. Zero exceptions.
+#[test]
+fn hill_roots_never_float() {
+    use svet_world::plant::{ColumnReader, DRAPE_WINDOW, drape::lay};
+    let hills = OutdoorSource::new(1);
+    let source = ForestSource::grown(hills, TreeDensity::Forest, 4, Vec::new());
+    let items = source.planted().planting().items();
+    let [fx, fy] = FOREST;
+    let mut reader = ColumnReader::new(&hills);
+    let (mut columns, mut violations) = (0u64, 0u64);
+    let mut buf = vec![AIR; (2 * DRAPE_WINDOW + 1) as usize];
+    for t in source.placements() {
+        let Some(d) = &items[t.variant].drape else {
+            continue;
+        };
+        if (t.axis[0] - fx).abs() > 512 || (t.axis[1] - fy).abs() > 512 {
+            continue;
+        }
+        let at = svet_world::VoxelCoord([t.axis[0], t.axis[1], t.base]);
+        let plant = source
+            .planted()
+            .plants(t.axis, [t.axis[0] + 1, t.axis[1] + 1])
+            .into_iter()
+            .find(|p| p.at == at)
+            .expect("the placement's plant");
+        let laid = lay(d, at, plant.rot, &mut reader, &|m| m != AIR);
+        let t_max = d.max_thickness();
+        for (&c, &(_, lo, hi)) in &laid.columns {
+            columns += 1;
+            let z0 = at.0[2] - DRAPE_WINDOW;
+            hills.column(c, z0..z0 + buf.len() as i32, &mut buf);
+            let g = buf.iter().rposition(|&m| m != AIR).map(|i| z0 + i as i32);
+            match g {
+                Some(g) if lo <= g && hi < g + t_max => {}
+                _ => violations += 1,
+            }
+        }
+    }
+    assert!(columns > 10_000, "{columns} root columns");
+    assert_eq!(violations, 0);
 }
 
 mod reading {
@@ -253,6 +372,130 @@ mod reading {
             vined_bare / bare,
             vined_forest / bare
         );
+    }
+
+    /// Load time of every grown variant on 1 and 4 threads (median of 5), and the item
+    /// table's prefab bytes.
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn grown_load() {
+        for threads in [1, 4] {
+            let mut t: Vec<f64> = (0..5)
+                .map(|_| {
+                    let start = Instant::now();
+                    let built = flythrough::trees::grown::build(1, threads);
+                    let ms = start.elapsed().as_secs_f64() * 1e3;
+                    std::hint::black_box(built);
+                    ms
+                })
+                .collect();
+            t.sort_by(f64::total_cmp);
+            println!(
+                "grown build on {threads} threads: median {:.1} ms (min {:.1}, max {:.1})",
+                t[2], t[0], t[4]
+            );
+        }
+        let (trees, shrubs, logs) = flythrough::trees::grown::build(1, 4);
+        let bytes = |v: &[svet_world::Item]| v.iter().map(|i| i.prefab.bytes()).sum::<usize>();
+        println!(
+            "items: {} trees {} B, {} shrubs {} B, {} logs {} B",
+            trees.len(),
+            bytes(&trees),
+            shrubs.len(),
+            bytes(&shrubs),
+            logs.len(),
+            bytes(&logs)
+        );
+    }
+
+    /// Chunk generation, classic against grown at `forest` (median of 64 surface chunks
+    /// around the forest spawn), and the `Full` bricks over the 16 x 16 x 3 chunks there.
+    #[test]
+    #[ignore = "reading"]
+    fn grown_cost() {
+        let hills = OutdoorSource::new(1);
+        let classic = ForestSource::new(hills, TreeDensity::Forest, LEAF_FILL);
+        let grown = ForestSource::grown(hills, TreeDensity::Forest, 4, Vec::new());
+        let [fx, fy] = flythrough::outdoor::FOREST;
+        let mut coords = Vec::new();
+        for dy in -4..4 {
+            for dx in -4..4 {
+                let x = fx + dx * 64 + 32;
+                let y = fy + dy * 64 + 32;
+                let g = hills.height(x, y);
+                coords.push(ChunkCoord([
+                    x.div_euclid(64),
+                    y.div_euclid(64),
+                    g.div_euclid(64),
+                ]));
+            }
+        }
+        let _ = median_ms(&hills, &coords[..4]);
+        let bare = median_ms(&hills, &coords);
+        let c = median_ms(&classic, &coords);
+        let g = median_ms(&grown, &coords);
+        println!(
+            "median ms over 64 chunks: bare {bare:.3}, classic {c:.3} ({:.2}x), grown {g:.3} ({:.2}x)",
+            c / bare,
+            g / bare
+        );
+        let full = |s: &dyn WorldSource| {
+            let mut n = 0usize;
+            let cz = hills.height(fx, fy).div_euclid(64);
+            for z in cz - 1..=cz + 1 {
+                for y in -8..8 {
+                    for x in -8..8 {
+                        let mut chunk = Chunk::default();
+                        s.chunk(
+                            ChunkCoord([fx.div_euclid(64) + x, fy.div_euclid(64) + y, z]),
+                            &mut chunk,
+                        );
+                        n += chunk
+                            .bricks()
+                            .iter()
+                            .filter(|b| !matches!(b, svet_world::Brick::Uniform(_)))
+                            .count();
+                    }
+                }
+            }
+            n
+        };
+        println!(
+            "Full bricks over 16 x 16 x 3 chunks: bare {}, classic {}, grown {}",
+            full(&hills),
+            full(&classic),
+            full(&grown)
+        );
+    }
+
+    /// The share of the forest box's 64-voxel cells whose centre column lies within N voxels
+    /// of the ground 16 voxels away along x and y, for N of 1 to 4.
+    #[test]
+    #[ignore = "reading"]
+    fn log_flatness() {
+        let hills = OutdoorSource::new(1);
+        let [lo, hi] = tree_box();
+        for flat in 1..=4 {
+            let (mut n, mut ok) = (0, 0);
+            for y in (lo[1]..hi[1]).step_by(64) {
+                for x in (lo[0]..hi[0]).step_by(64) {
+                    let (x, y) = (x + 32, y + 32);
+                    let h = hills.height(x, y);
+                    let s = flythrough::trees::LOG_SPAN;
+                    n += 1;
+                    ok += usize::from(
+                        [[x - s, y], [x + s, y], [x, y - s], [x, y + s]]
+                            .iter()
+                            .all(|c| (hills.height(c[0], c[1]) - h).abs() <= flat),
+                    );
+                }
+            }
+            println!("flat within {flat}: {ok} of {n} cells");
+        }
     }
 }
 

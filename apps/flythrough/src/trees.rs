@@ -42,6 +42,8 @@ use svet_world::{
 
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
 
+pub mod grown;
+
 /// The scatter cell's edge in voxels, `2^TREE_CELL_LOG2`.
 pub const TREE_CELL_LOG2: u8 = 5;
 pub const TREE_CELL: i32 = 1 << TREE_CELL_LOG2;
@@ -103,6 +105,25 @@ impl TreeDensity {
         }
     }
 
+    /// [`TreeDensity::source_words`] under `form`: the grown form names itself in place of
+    /// `trees` (`outdoor, grown forest`), so the banner's row keeps its width.
+    pub fn source_words_in(self, form: TreeForm) -> &'static str {
+        match (form, self) {
+            (TreeForm::Grown, Self::Sparse) => "outdoor, grown sparse",
+            (TreeForm::Grown, Self::Forest) => "outdoor, grown forest",
+            _ => self.source_words(),
+        }
+    }
+
+    /// The grown form's densities (of 65535) of its three layers: trees, shrubs, logs.
+    pub fn grown_densities(self) -> [u16; 3] {
+        match self {
+            Self::None => [0; 3],
+            Self::Sparse => [SPARSE_DENSITY, 8192, 2048],
+            Self::Forest => [u16::MAX, 32768, 8192],
+        }
+    }
+
     /// The scatter's density (of 65535) inside [`tree_box`].
     pub fn density(self) -> u16 {
         match self {
@@ -116,6 +137,28 @@ impl TreeDensity {
     pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|&d| d == self).unwrap_or(0);
         Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
+/// `--tree-form`: the trees' prefabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TreeForm {
+    /// A trunk and a hashed sphere of leaves per variant ([`build_tree`]), one layer.
+    #[default]
+    Classic,
+    /// Grown by space colonisation ([`grown`]): broadleaf, conifer and bare trees, shrubs and
+    /// logs in three layers, roots on the broadleaf and bare trees.
+    Grown,
+}
+
+impl TreeForm {
+    pub const ALL: [Self; 2] = [Self::Classic, Self::Grown];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Grown => "grown",
+        }
     }
 }
 
@@ -261,6 +304,9 @@ pub struct Placement {
     pub base: i32,
     /// The variant's leaf row ([`leaf_row`]).
     pub leaf: MaterialId,
+    /// A classic tree: its envelope is [`TreeShape`]'s. A grown plant's `shape` is its box's
+    /// (no trunk, the canopy radius half its width) and its envelope is its prefab.
+    pub classic: bool,
     /// The rotated variant and its inclusive voxel box.
     prefab: Arc<Prefab>,
     lo: [i32; 3],
@@ -283,7 +329,7 @@ impl Placement {
     /// sphere as its leaf row. The trunk and the sphere are round about the axis column, the
     /// box's centre in xy, so the quarter turns leave the envelope as it is.
     fn voxel(&self, l: [i32; 3], envelope: bool) -> Option<MaterialId> {
-        if !envelope {
+        if !envelope || !self.classic {
             self.prefab.get(l)
         } else if self.shape.is_trunk(l) {
             Some(BARK)
@@ -362,23 +408,59 @@ impl FarTrees {
 
 /// The trees' [`PlantSurface`]: the hills' height at the column and the density inside
 /// [`tree_box`], no candidate outside it or where [`axis_excluded`].
+/// Under the grown form, layer 2 (the logs) has density 0 where the ground at the column and
+/// [`LOG_SPAN`] voxels along each axis from it varies by more than one voxel.
 #[derive(Clone, Copy, Debug)]
 pub struct ForestSurface {
     base: OutdoorSource,
-    density: u16,
+    /// Per layer; a layer past the list has none.
+    densities: [u16; 3],
+    /// Layer 2 holds logs.
+    logs: bool,
 }
 
+/// How far along x and y from a log's column the ground must stay within one voxel.
+pub const LOG_SPAN: i32 = 16;
+
 impl ForestSurface {
+    /// One layer of `density`: the classic trees.
     pub fn new(base: OutdoorSource, density: u16) -> Self {
-        Self { base, density }
+        Self {
+            base,
+            densities: [density, 0, 0],
+            logs: false,
+        }
+    }
+
+    /// The grown form's three layers at `densities`.
+    pub fn grown(base: OutdoorSource, densities: [u16; 3]) -> Self {
+        Self {
+            base,
+            densities,
+            logs: true,
+        }
     }
 }
 
 impl PlantSurface for ForestSurface {
-    fn sample(&self, _layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+    fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
         let [lo, hi] = tree_box();
         let inside = (0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k]));
-        (inside && !axis_excluded(xy)).then(|| (self.base.height(xy[0], xy[1]), self.density))
+        if !inside || axis_excluded(xy) {
+            return None;
+        }
+        let h = self.base.height(xy[0], xy[1]);
+        let mut d = self.densities.get(usize::from(layer)).copied().unwrap_or(0);
+        if self.logs && layer == 2 && d > 0 {
+            let [x, y] = xy;
+            let s = LOG_SPAN;
+            let hs = [[x - s, y], [x + s, y], [x, y - s], [x, y + s]]
+                .map(|c| self.base.height(c[0], c[1]));
+            if hs.iter().any(|&g| (g - h).abs() > 1) {
+                d = 0;
+            }
+        }
+        Some((h, d))
     }
 }
 
@@ -420,15 +502,36 @@ impl ForestSource {
             cross: vec![],
             items: classic_items(seed, leaf_fill),
         };
-        let surface = ForestSurface {
-            base,
-            density: density.density(),
-        };
+        let surface = ForestSurface::new(base, density.density());
         let scattered =
             Scattered::new(seed, vec![layer], surface).expect("one layer with no cross radius");
-        let planted = PlantedSource::new(base, scattered);
+        Self::from_planted(base, PlantedSource::new(base, scattered), true)
+    }
+
+    /// `base`'s hills with the grown form's three layers at `density`, the variants built on
+    /// up to `threads` threads ([`grown::build`]; the result does not depend on the count),
+    /// `extra` joining the tree layer (a consumer's own trees, `.vox` or built).
+    pub fn grown(
+        base: OutdoorSource,
+        density: TreeDensity,
+        threads: usize,
+        extra: Vec<Item>,
+    ) -> Self {
+        let seed = base.seed;
+        let (mut trees, shrubs, logs) = grown::build(seed, threads);
+        trees.extend(extra);
+        let layers = grown::layers(trees, shrubs, logs, grown::growth_items(seed));
+        let surface = ForestSurface::grown(base, density.grown_densities());
+        let scattered =
+            Scattered::new(seed, layers, surface).expect("cross radii to earlier layers");
+        Self::from_planted(base, PlantedSource::new(base, scattered), false)
+    }
+
+    /// The source over `planted`, its plants over [`tree_box`] listed as placements.
+    fn from_planted(base: OutdoorSource, planted: Planted, classic: bool) -> Self {
+        let seed = base.seed;
         let [lo, hi] = tree_box();
-        let r = MAX_CANOPY + 1;
+        let r = 64;
         let placements: Vec<Placement> = planted
             .plants([lo[0] - r, lo[1] - r], [hi[0] + r, hi[1] + r])
             .into_iter()
@@ -436,12 +539,23 @@ impl ForestSource {
                 let variant = plant.item as usize;
                 let (prefab, lo, hi) = planted.placed(&plant);
                 let a = plant.at.0;
+                let s = prefab.size().map(|v| v as i32);
+                let shape = if classic {
+                    variant_shape(seed, variant)
+                } else {
+                    TreeShape {
+                        trunk_r: 0,
+                        height: s[2],
+                        canopy_r: s[0].max(s[1]) / 2,
+                    }
+                };
                 Placement {
                     variant,
-                    shape: variant_shape(seed, variant),
+                    shape,
                     axis: [a[0], a[1]],
                     base: a[2],
                     leaf: leaf_row(seed, variant),
+                    classic,
                     prefab,
                     lo,
                     hi,
@@ -495,6 +609,11 @@ impl ForestSource {
 
     pub fn base(&self) -> &OutdoorSource {
         &self.base
+    }
+
+    /// Whether the trees are the classic form's.
+    pub fn is_classic(&self) -> bool {
+        self.placements.first().is_none_or(|p| p.classic)
     }
 
     /// The planted source [`WorldSource::chunk`] delegates to.
@@ -739,6 +858,31 @@ impl WorldSource for ForestSource {
 mod tests {
     use super::*;
     use svet_world::plant::z_turn;
+
+    /// `--tree-form grown` parses, and the banner's source names the form in place of `trees`;
+    /// an unknown form is refused.
+    #[test]
+    fn the_tree_form_parses_and_shows() {
+        use crate::cli::parse_args_from;
+        use crate::test_support::argv;
+        let a = [
+            "--source",
+            "outdoor",
+            "--trees",
+            "forest",
+            "--tree-form",
+            "grown",
+        ];
+        let g = parse_args_from(argv(&a)).expect("parses");
+        assert_eq!(g.outdoor.tree_form(), TreeForm::Grown);
+        let row = g.start_modes(0.0).banner(0.0).expect("at the start");
+        assert!(
+            row.replace('\n', ", ")
+                .contains("source outdoor, grown forest,"),
+            "{row}"
+        );
+        assert!(parse_args_from(argv(&["--tree-form", "palm"])).is_err());
+    }
 
     /// The density cycles none, sparse, forest and back.
     #[test]
