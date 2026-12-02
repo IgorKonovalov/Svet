@@ -545,3 +545,26 @@ The guesses in the Status block that these settle are no longer guesses.
    the plant's hash, so two plants of one variant can wear different palettes; (b) per
    variant only. **Recommended: (a).** It multiplies the look's variety at no memory cost, and
    it gives Archreon's "three shades per crown" a second axis.
+
+### Amended 2026-12-02 (owner: "check what Minecraft uses and let's do the same"): regions at Minecraft's size
+
+Minecraft publishes no exact biome size. Since 1.18, Mojang says it "doubled the size of most
+biomes on average" (snapshot 21w40a). Players put a default biome at about 16 to 24 chunks
+across, which is 256 to 384 blocks; a block is 1 m, so that is 256 to 384 m. Sizes are uneven by
+kind. That is a community estimate, not a figure from Mojang. This plan takes the middle of that
+range, in metres, since the eye judges a region by how far it walks.
+
+- **The lattice is 3072 voxels (307.2 m)**, up from 2048 (204.8 m). The warp is 384 voxels
+  (38.4 m), up from 256, and the dithered border is 288 voxels (28.8 m), up from 192. All three
+  scale together by 1.5.
+- **Every done-when that names 2048, 256 or 192** reads 3072, 384 or 288. Phase 5's dev
+  recomputes the derived figures with the same arithmetic: the nearest-site bound, the
+  core-versus-band shares and the region count over the hills. The readings log shows the
+  figures.
+- **The extent:** at 307 m a region is as wide as Plan 0116's whole forest box. Phase 5's
+  `--woods biomes` must therefore cover a stretch of the hills that holds at least 3 x 3
+  regions, about 0.9 km square, and the PNG of the region map covers that stretch. If the
+  outdoor source's streamed extent or the generation time can't afford that, the lane stops
+  with the reading and options. It does not shrink the regions back.
+- **Unevenly sized regions** (Minecraft's snow biomes run larger than its deserts) are not in
+  this plan. A size weight per region kind goes to the backlog's "Biomes beyond the planting".
