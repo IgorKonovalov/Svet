@@ -17,10 +17,15 @@
 
 use std::sync::Arc;
 
+pub mod drape;
+
+pub use drape::{ColumnReader, DRAPE_WINDOW, Drape, Laid};
+
 use crate::chunk::Chunk;
 use crate::clip::{ClipCoord, ClipFill};
 use crate::coords::{CHUNK_EDGE, ChunkCoord, VoxelCoord};
 use crate::decorate::Halo;
+use crate::material::{AIR, MaterialId};
 use crate::mips::MipRule;
 use crate::prefab::{Prefab, Rot};
 use crate::scatter::{Candidate, PlantSurface, Scatter, ScatterError, ScatterLayer, ScatterMemo};
@@ -52,6 +57,11 @@ pub struct Item {
     pub anchor: [i32; 3],
     /// A scatter picks an item of its layer with probability `weight / sum of weights`.
     pub weight: u16,
+    /// Laid on the ground per plant ([`drape`]): roots.
+    pub drape: Option<Drape>,
+    /// The item rests on the ground: each of its columns is filled from the ground up to
+    /// under it ([`drape::rest`]), so nothing of it hangs over air (a log).
+    pub rest: bool,
     /// The prefab and the anchor under each of the four z turns.
     turned: [(Arc<Prefab>, [i32; 3]); 4],
 }
@@ -72,8 +82,22 @@ impl Item {
             prefab,
             anchor,
             weight,
+            drape: None,
+            rest: false,
             turned,
         }
+    }
+
+    /// This item with `drape` laid per plant.
+    pub fn with_drape(mut self, drape: Drape) -> Self {
+        self.drape = Some(drape);
+        self
+    }
+
+    /// This item resting on the ground.
+    pub fn resting(mut self) -> Self {
+        self.rest = true;
+        self
     }
 
     /// The prefab and its anchor under `rot`: one of the four z turns as built, any other
@@ -88,12 +112,13 @@ impl Item {
         }
     }
 
-    /// The largest xy distance (per axis) from the anchor to the prefab's box under any z
-    /// turn: a plant's footprint lies within this of its column.
+    /// The largest xy distance (per axis) from the anchor to the prefab's box or a drape
+    /// node's column under any z turn: a plant's footprint lies within this of its column.
     pub fn reach(&self) -> i32 {
         let s = self.prefab.size().map(|v| v as i32);
         let a = self.anchor;
-        [a[0], s[0] - 1 - a[0], a[1], s[1] - 1 - a[1]]
+        let drape = self.drape.as_ref().map_or(0, Drape::reach);
+        [a[0], s[0] - 1 - a[0], a[1], s[1] - 1 - a[1], drape]
             .into_iter()
             .max()
             .unwrap_or(0)
@@ -123,10 +148,16 @@ pub trait Planting: Sync {
     /// The item table [`Plant::item`] indexes.
     fn items(&self) -> &[Item];
 
-    /// Appends to `out` every plant whose prefab's xy box (under its rotation) meets the
-    /// column box `xy_min..xy_max` (half-open). May list a plant whose box misses it; must
-    /// never leave one out. Pure in the box: a plant is listed alike whatever box meets it.
+    /// Appends to `out` every plant whose footprint (its prefab's xy box under its rotation,
+    /// and its drape's columns) meets the column box `xy_min..xy_max` (half-open). May list a
+    /// plant whose footprint misses it; must never leave one out. Pure in the box: a plant is
+    /// listed alike whatever box meets it.
     fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>);
+
+    /// Whether a drape or a resting item may rest on `m` (default: anything but air).
+    fn is_ground(&self, m: MaterialId) -> bool {
+        m != AIR
+    }
 }
 
 /// A scatter layer with its item table.
@@ -203,18 +234,30 @@ impl<P: PlantSurface> Scattered<P> {
     }
 }
 
-/// The xy box (inclusive) of `plant`'s prefab under its rotation.
+/// The xy box (inclusive) of `plant`'s footprint: its prefab under its rotation, grown to
+/// its drape's reach about the anchor.
 fn xy_box(items: &[Item], plant: &Plant) -> [[i32; 2]; 2] {
     let item = &items[plant.item as usize];
     let (p, a) = item.turned(plant.rot);
     let s = p.size().map(|v| v as i32);
-    let lo = [0, 1].map(|k| plant.at.0[k] - a[k]);
-    [lo, [0, 1].map(|k| lo[k] + s[k] - 1)]
+    let at = plant.at.0;
+    let mut lo = [0, 1].map(|k| at[k] - a[k]);
+    let mut hi = [0, 1].map(|k| lo[k] + s[k] - 1);
+    if let Some(d) = &item.drape {
+        let r = d.reach();
+        lo = [0, 1].map(|k| lo[k].min(at[k] - r));
+        hi = [0, 1].map(|k| hi[k].max(at[k] + r));
+    }
+    [lo, hi]
 }
 
 impl<P: PlantSurface> Planting for Scattered<P> {
     fn items(&self) -> &[Item] {
         &self.items
+    }
+
+    fn is_ground(&self, m: MaterialId) -> bool {
+        self.scatter.surface().is_ground(m)
     }
 
     fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>) {
@@ -286,16 +329,132 @@ impl<S, P: Planting> PlantedSource<S, P> {
         (p, lo, hi)
     }
 
-    /// Writes the plants whose box meets chunk `coord` over `out`.
-    pub fn plant_chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        let base = coord.min_voxel().0;
-        let plants = self.plants(
-            [base[0], base[1]],
-            [base[0] + CHUNK_EDGE, base[1] + CHUNK_EDGE],
+    /// Writes every plant whose footprint meets the sink's box into it, in the plants'
+    /// order: per plant its drape, then its prefab, then the fill under it when it rests.
+    fn plant_into<K: Sink>(&self, sink: &mut K, reader: &mut ColumnReader<'_, S>)
+    where
+        S: WorldSource,
+    {
+        let [lo, hi] = sink.bounds();
+        let items = self.planting.items();
+        let is_ground = |m| self.planting.is_ground(m);
+        let mut writes = Vec::new();
+        for plant in self.plants([lo[0], lo[1]], [hi[0] + 1, hi[1] + 1]) {
+            let item = &items[plant.item as usize];
+            let (p, plo, phi) = self.placed(&plant);
+            if let Some(d) = &item.drape {
+                writes.clear();
+                drape::lay(d, plant.at, plant.rot, reader, &is_ground)
+                    .voxels(d.material, &mut writes);
+                sink.put(&mut writes);
+            }
+            sink.blit(&p, plo, phi);
+            if item.rest {
+                writes.clear();
+                drape::rest(&p, plo, reader, &is_ground, &mut writes);
+                sink.put(&mut writes);
+            }
+        }
+    }
+
+    /// Writes the plants whose footprint meets chunk `coord` over `out`, their drapes and
+    /// fills read from the inner source.
+    pub fn plant_chunk(&self, coord: ChunkCoord, out: &mut Chunk)
+    where
+        S: WorldSource,
+    {
+        let mut reader = ColumnReader::new(&self.inner);
+        self.plant_into(&mut ChunkSink { coord, chunk: out }, &mut reader);
+    }
+}
+
+/// Where [`PlantedSource`] writes: a chunk or a halo.
+trait Sink {
+    /// The inclusive voxel box written.
+    fn bounds(&self) -> [[i32; 3]; 2];
+    /// Writes each `(voxel, material)` inside the box, in order (a later one wins); drains
+    /// `writes`.
+    fn put(&mut self, writes: &mut Vec<([i32; 3], MaterialId)>);
+    /// Writes `prefab`'s masked voxels, its box `lo..=hi`, inside the sink's box.
+    fn blit(&mut self, prefab: &Prefab, lo: [i32; 3], hi: [i32; 3]);
+}
+
+struct ChunkSink<'a> {
+    coord: ChunkCoord,
+    chunk: &'a mut Chunk,
+}
+
+impl Sink for ChunkSink<'_> {
+    fn bounds(&self) -> [[i32; 3]; 2] {
+        let lo = self.coord.min_voxel().0;
+        [lo, lo.map(|v| v + CHUNK_EDGE - 1)]
+    }
+
+    /// Grouped by brick, each brick decoded and encoded once; a stable sort keeps a later
+    /// write to a voxel after an earlier one.
+    fn put(&mut self, writes: &mut Vec<([i32; 3], MaterialId)>) {
+        let [lo, hi] = self.bounds();
+        writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
+        let key = |v: [i32; 3]| VoxelCoord(v).brick_slot();
+        writes.sort_by_key(|(v, _)| key(*v));
+        let mut i = 0;
+        while i < writes.len() {
+            let slot = key(writes[i].0);
+            let j = writes[i..]
+                .iter()
+                .position(|(v, _)| key(*v) != slot)
+                .map_or(writes.len(), |n| i + n);
+            let mut brick = self.chunk.brick(slot).clone();
+            brick.modify(|b| {
+                for (v, m) in &writes[i..j] {
+                    b[VoxelCoord(*v).index_in_brick()] = *m;
+                }
+            });
+            self.chunk.set_brick(slot, brick);
+            i = j;
+        }
+        writes.clear();
+    }
+
+    fn blit(&mut self, prefab: &Prefab, lo: [i32; 3], hi: [i32; 3]) {
+        blit_into(
+            self.chunk,
+            self.coord,
+            prefab,
+            lo.map(i64::from),
+            hi.map(i64::from),
         );
-        for plant in &plants {
-            let (p, lo, hi) = self.placed(plant);
-            blit_into(out, coord, &p, lo.map(i64::from), hi.map(i64::from));
+    }
+}
+
+impl Sink for Halo {
+    fn bounds(&self) -> [[i32; 3]; 2] {
+        let lo = self.min().0;
+        let s = self.size();
+        [lo, [0, 1, 2].map(|k| lo[k] + s[k] - 1)]
+    }
+
+    fn put(&mut self, writes: &mut Vec<([i32; 3], MaterialId)>) {
+        let [lo, hi] = self.bounds();
+        for (v, m) in writes.drain(..) {
+            if (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])) {
+                self.set(VoxelCoord(v), m);
+            }
+        }
+    }
+
+    fn blit(&mut self, prefab: &Prefab, plo: [i32; 3], phi: [i32; 3]) {
+        let [lo, hi] = self.bounds();
+        let a = [0, 1, 2].map(|k| plo[k].max(lo[k]));
+        let b = [0, 1, 2].map(|k| phi[k].min(hi[k]));
+        for z in a[2]..=b[2] {
+            for y in a[1]..=b[1] {
+                for x in a[0]..=b[0] {
+                    if let Some(m) = prefab.get([x - plo[0], y - plo[1], z - plo[2]]) {
+                        self.set(VoxelCoord([x, y, z]), m);
+                    }
+                }
+            }
         }
     }
 }
@@ -310,27 +469,12 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
         self.inner.coarse_chunk(at, rule, out)
     }
 
-    /// Direct: the inner source's halo, then every plant whose box meets the box written over
-    /// it in the chunks' order, so every voxel is the chunk's.
+    /// Direct: the inner source's halo, then every plant whose footprint meets the box
+    /// written over it as the chunks write them, so every voxel is the chunk's.
     fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
         self.inner.halo(coord, margin, out);
-        let lo = out.min().0;
-        let size = out.size();
-        let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
-        for plant in self.plants([lo[0], lo[1]], [hi[0] + 1, hi[1] + 1]) {
-            let (p, plo, phi) = self.placed(&plant);
-            let a = [0, 1, 2].map(|k| plo[k].max(lo[k]));
-            let b = [0, 1, 2].map(|k| phi[k].min(hi[k]));
-            for z in a[2]..=b[2] {
-                for y in a[1]..=b[1] {
-                    for x in a[0]..=b[0] {
-                        if let Some(m) = p.get([x - plo[0], y - plo[1], z - plo[2]]) {
-                            out.set(VoxelCoord([x, y, z]), m);
-                        }
-                    }
-                }
-            }
-        }
+        let mut reader = ColumnReader::new(&self.inner);
+        self.plant_into(out, &mut reader);
     }
 
     fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {

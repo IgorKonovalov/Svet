@@ -152,3 +152,166 @@ fn at(chunk: &Chunk, v: [i32; 3]) -> MaterialId {
     let v = VoxelCoord(v);
     chunk.brick(v.brick_slot()).get(v.index_in_brick())
 }
+
+/// A source answering its chunks only: [`WorldSource::column`] is the default, through chunks.
+struct Chunked<S>(S);
+
+impl<S: WorldSource> WorldSource for Chunked<S> {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.0.chunk(coord, out);
+    }
+}
+
+/// The sapling with a root drape grown in a disc of radius 12.
+fn rooted(seed: u64) -> Item {
+    use crate::fixed::{FIXED_HALF, FIXED_ONE};
+    use crate::grow::{Disc, GrowParams, Pipe, colonise};
+    let disc = Disc {
+        centre: [0, 0, 0],
+        radius: 12,
+        thickness: 1,
+    };
+    let p = GrowParams {
+        root: [0, 0, 0],
+        points: 60,
+        influence: 6,
+        kill: 2,
+        step: 2 * FIXED_ONE,
+        rounds: 60,
+    };
+    let mut s = colonise(seed, &disc, p);
+    s.radii(Pipe { tip: FIXED_HALF });
+    sapling().with_drape(Drape {
+        skeleton: s,
+        material: 9,
+        sink: 2,
+    })
+}
+
+fn rooted_layer() -> Vec<Layer> {
+    vec![Layer {
+        cell_log2: 4,
+        radius: 14,
+        cross: vec![],
+        items: vec![rooted(1), rooted(2)],
+    }]
+}
+
+/// With drapes, the chunks are equal ascending, descending, and over a source whose columns
+/// are read through its chunks (the default `column`) rather than directly; the halo is the
+/// chunks'.
+#[test]
+fn planting_is_the_same_with_drapes() {
+    let surface = |_l: u8, xy: [i32; 2]| Some((ground(xy[0], xy[1]), u16::MAX));
+    let direct = PlantedSource::new(
+        hills(),
+        Scattered::new(5, rooted_layer(), surface).expect("layers"),
+    );
+    let chunked = PlantedSource::new(
+        Chunked(hills()),
+        Scattered::new(5, rooted_layer(), surface).expect("layers"),
+    );
+    let coords = ChunkExtent::new([-1, -1, 0], [1, 1, 1]).coords();
+    let build = |s: &dyn WorldSource, cs: &[ChunkCoord]| -> Vec<(ChunkCoord, Chunk)> {
+        let mut v: Vec<_> = cs
+            .iter()
+            .map(|&c| {
+                let mut chunk = Chunk::default();
+                s.chunk(c, &mut chunk);
+                (c, chunk)
+            })
+            .collect();
+        v.sort_by_key(|(c, _)| *c);
+        v
+    };
+    let up = build(&direct, &coords);
+    let mut rev = coords.clone();
+    rev.reverse();
+    assert!(build(&direct, &rev) == up, "descending");
+    assert!(build(&chunked, &coords) == up, "through the chunks");
+    let roots: usize = up
+        .iter()
+        .map(|(c, chunk)| {
+            let b = c.min_voxel().0;
+            (0..64 * 64 * 64)
+                .filter(|i| at(chunk, [b[0] + i % 64, b[1] + i / 64 % 64, b[2] + i / 4096]) == 9)
+                .count()
+        })
+        .sum();
+    assert!(roots > 500, "{roots} root voxels");
+    let coord = ChunkCoord([0, 0, 0]);
+    let mut halo = Halo::around(coord, 4);
+    direct.halo(coord, 4, &mut halo);
+    let mut by_chunks = Halo::around(coord, 4);
+    for c in ChunkExtent::new([-1, -1, -1], [2, 2, 2]).coords() {
+        let mut chunk = Chunk::default();
+        direct.chunk(c, &mut chunk);
+        by_chunks.copy_chunk(c, &chunk);
+    }
+    assert!(halo == by_chunks, "the halo with drapes");
+}
+
+mod reading {
+    //! Run by hand under the perf lock: `cargo nextest run -p svet-world --run-ignored only
+    //! -E 'test(=plant::tests::reading::drape_cost)' --no-capture`.
+
+    use super::*;
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    /// The median, in milliseconds with three decimals (integer arithmetic: no float in this
+    /// crate).
+    fn median_ms(s: &dyn WorldSource, coords: &[ChunkCoord]) -> String {
+        let mut t: Vec<u128> = coords
+            .iter()
+            .map(|&c| {
+                let mut chunk = Chunk::default();
+                let start = std::time::Instant::now();
+                s.chunk(c, &mut chunk);
+                start.elapsed().as_nanos()
+            })
+            .collect();
+        t.sort_unstable();
+        let m = t[t.len() / 2] / 1000;
+        format!("{}.{:03}", m / 1000, m % 1000)
+    }
+
+    /// Chunk generation (median of 64 ground chunks) with and without drapes, on a source
+    /// answering `column` directly and on one answering it through its chunks.
+    #[test]
+    #[ignore = "reading"]
+    fn drape_cost() {
+        let surface = |_l: u8, xy: [i32; 2]| Some((ground(xy[0], xy[1]), u16::MAX));
+        let bare = |items: Vec<Item>| {
+            vec![Layer {
+                cell_log2: 4,
+                radius: 14,
+                cross: vec![],
+                items,
+            }]
+        };
+        let coords: Vec<ChunkCoord> = (0..64).map(|i| ChunkCoord([i % 8, i / 8, 0])).collect();
+        let plain = PlantedSource::new(
+            hills(),
+            Scattered::new(5, bare(vec![sapling()]), surface).expect("layers"),
+        );
+        let direct = PlantedSource::new(
+            hills(),
+            Scattered::new(5, rooted_layer(), surface).expect("layers"),
+        );
+        let chunked = PlantedSource::new(
+            Chunked(hills()),
+            Scattered::new(5, rooted_layer(), surface).expect("layers"),
+        );
+        let _ = median_ms(&plain, &coords[..4]);
+        println!(
+            "median ms over 64 chunks: inner {}, plants without drapes {}, with drapes (direct column) {}, with drapes (column through chunks) {}",
+            median_ms(&hills(), &coords),
+            median_ms(&plain, &coords),
+            median_ms(&direct, &coords),
+            median_ms(&chunked, &coords)
+        );
+    }
+}

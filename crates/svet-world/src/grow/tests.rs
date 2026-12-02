@@ -327,10 +327,15 @@ mod reading {
         clippy::disallowed_methods,
         reason = "a timing reading run by hand under the perf lock"
     )]
-    fn timed<T>(f: impl FnOnce() -> T) -> (T, f64) {
+    fn timed<T>(f: impl FnOnce() -> T) -> (T, u128) {
         let t = std::time::Instant::now();
         let v = f();
-        (v, t.elapsed().as_secs_f64() * 1e3)
+        (v, t.elapsed().as_micros())
+    }
+
+    /// Microseconds as milliseconds with two decimals, in integers (no float in this crate).
+    fn ms(us: u128) -> String {
+        format!("{}.{:02}", us / 1000, us % 1000 / 10)
     }
 
     /// Build time per variant (colonise, radii, rasterise; median of 16 seeds, one thread) and
@@ -379,21 +384,26 @@ mod reading {
             ),
         ];
         for (name, env, p, tips) in rows {
-            let mut ms = Vec::new();
+            let mut us = Vec::new();
             let mut bytes = Vec::new();
             let mut nodes = Vec::new();
             for seed in 0..16 {
                 let ((s, g), t) = timed(|| grown(seed, env, p, tips));
-                ms.push(t);
+                us.push(t);
                 bytes.push(g.prefab.bytes());
                 nodes.push(s.nodes.len());
             }
-            ms.sort_by(f64::total_cmp);
+            us.sort_unstable();
             bytes.sort_unstable();
             nodes.sort_unstable();
             println!(
-                "{name}: median {:.2} ms (min {:.2}, max {:.2}), nodes median {}, bytes median {} (max {})",
-                ms[8], ms[0], ms[15], nodes[8], bytes[8], bytes[15]
+                "{name}: median {} ms (min {}, max {}), nodes median {}, bytes median {} (max {})",
+                ms(us[8]),
+                ms(us[0]),
+                ms(us[15]),
+                nodes[8],
+                bytes[8],
+                bytes[15]
             );
         }
     }

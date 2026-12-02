@@ -2,6 +2,7 @@
 //! that writes prefabs over another source's chunks.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::brick::Brick;
@@ -31,6 +32,37 @@ pub trait WorldSource {
     /// `out` arrives as all air with every slot dirty.
     fn coarse_chunk(&self, _at: ClipCoord, _rule: MipRule, _out: &mut Chunk) -> ClipFill {
         ClipFill::Unsupported
+    }
+
+    /// The materials of column `xy` over `z` (lowest first) written into `out`, which is
+    /// `z.len()` long. Pure, and every voxel equals what [`WorldSource::chunk`] gives for the
+    /// chunk holding it.
+    ///
+    /// The default generates every chunk the column crosses and reads the column out of
+    /// them: correct for any source, and a chunk generation or two per call. A source that
+    /// can answer a voxel directly should override it and [`WorldSource::direct_column`]
+    /// ([`FnSource`] and [`UniformSource`] do); a caller reading many columns of a source
+    /// without it generates each chunk once and reads the columns from that instead
+    /// (`plant::ColumnReader`).
+    fn column(&self, xy: [i32; 2], z: Range<i32>, out: &mut [MaterialId]) {
+        let mut have: Option<(ChunkCoord, Chunk)> = None;
+        for (i, zz) in z.enumerate() {
+            let v = VoxelCoord([xy[0], xy[1], zz]);
+            let c = v.chunk();
+            if have.as_ref().is_none_or(|(h, _)| *h != c) {
+                let mut chunk = Chunk::default();
+                self.chunk(c, &mut chunk);
+                have = Some((c, chunk));
+            }
+            let (_, chunk) = have.as_ref().expect("generated above");
+            out[i] = chunk.brick(v.brick_slot()).get(v.index_in_brick());
+        }
+    }
+
+    /// Whether [`WorldSource::column`] answers without generating chunks. The default is
+    /// `false`.
+    fn direct_column(&self) -> bool {
+        false
     }
 
     /// The voxels of chunk `coord` grown by `margin` voxels on every side, written into
@@ -119,6 +151,14 @@ impl WorldSource for UniformSource {
         ClipFill::Uniform(self.0)
     }
 
+    fn column(&self, _xy: [i32; 2], _z: Range<i32>, out: &mut [MaterialId]) {
+        out.fill(self.0);
+    }
+
+    fn direct_column(&self) -> bool {
+        true
+    }
+
     fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
         out.fill(self.0);
     }
@@ -158,6 +198,17 @@ impl<F: Fn([i32; 3]) -> MaterialId> WorldSource for FnSource<F> {
     /// The function at every voxel of the box: no chunk is generated.
     fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
         out.fill_with(&self.0);
+    }
+
+    /// The function at every voxel of the column: no chunk is generated.
+    fn column(&self, xy: [i32; 2], z: Range<i32>, out: &mut [MaterialId]) {
+        for (o, zz) in out.iter_mut().zip(z) {
+            *o = (self.0)([xy[0], xy[1], zz]);
+        }
+    }
+
+    fn direct_column(&self) -> bool {
+        true
     }
 
     /// Centre-sampled: each cell is the function at its centre voxel, `cell * 2^level +
