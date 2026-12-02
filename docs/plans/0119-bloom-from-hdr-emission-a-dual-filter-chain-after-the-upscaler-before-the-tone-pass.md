@@ -364,8 +364,8 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 | 2: the fly-through: mode row, menu, stills | dev | done (exploration) | b3ac4cba |
 | 3: the cost per profile and the stillness readings | dev | done (exploration; readings loaded) | 05981466 |
 | 4: the owner's window | human | done 2026-12-02 (`live/session1.log`; picks in the plan's Answered block) | |
-| 4b: the exposure at a blooming ore, the showcase's ore | dev | done (the meter's options await an amendment) | committed with this row |
-| 5: the picks, the goldens, the cost table | dev | not started | |
+| 4b: the exposure at a blooming ore, the showcase's ore | dev | done (the meter's options await an amendment) | 00387c79 |
+| 5: the picks, the goldens, the cost table | dev | in progress: the hall goldens, the cost table and the backlog done; the vein golden and the glow test wait for the meter's amendment | committed with this row |
 
 ### Notes
 
@@ -395,6 +395,8 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 - Phase 4: the owner's typed notes differ from the picks as relayed: run 1 "too faint, can be a bit more", run 2 (strength 0.08) "better", runs 6 and 7 the sun's halo "too big" (verbatim in the readings log).
 - Phase 4b: the approach reading ran on a scratch per-frame print (`live/p4b/scratch-print.patch`), not committed; the path is the dig pose's eye turned toward the vein, not the pose's own heading.
 - Phase 4b: the showcase's ore row is x3 (4.8, 2.7, 1.05) in `materials.txt` and `AMBER_EMISSION`; the 0.2 % bar already held at x1 (0.461 %).
+- Phase 5: `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter` are not written: the meter's amendment moves the vein pose's exposure.
+- Phase 5: files outside the list: `tests/support/showcase.rs` (`showcase_hall_with`); `settings.rs` and `docs/flythrough.md` unchanged (the picks were the defaults).
 
 ### Close triggers
 

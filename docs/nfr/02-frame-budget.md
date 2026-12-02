@@ -1321,6 +1321,19 @@ at 1920 x 1080 and 12 276 160 B at 1280 x 720 (`Frame::frame_bytes`, made for 5 
 count), against section 3's 1.5 GB "everything else". The frame's p50 and p99 per arm and the
 stillness readings are in [the plan's readings log](../plans/logs/0119.md), Phase 3.
 
+**The cost per profile (Plan 0119 Phase 5; the owner's picks at the Phase 4 window, 2026-12-02:
+the drafted defaults, threshold 1, knee 0.5, strength 0.04).** The form is the profile row's
+`bloom_levels` (`RenderSettings::profile`); the figures are the Phase 3 readings above, loaded
+(indicative):
+
+| profile | form | RTX 3080 Laptop, 1920 x 1080 | RADV RENOIR, 1280 x 720 |
+|---|---|---|---|
+| Floor | the floor form, 3 levels | 0.653 to 0.976 ms; FSR 2 and the bloom 1.956 to 2.696 ms against the 3.0 ms line | not read at Floor |
+| Performance | the floor form, 3 levels | not read; the same passes as Floor at the same output | not read |
+| High | the floor form, 3 levels | not read; the same passes as Floor at the same output | not read |
+| Rich | the rich form, 5 levels | 0.641 to 1.075 ms, inside the Rich table's 6.0 ms "Rich forms" line | not read |
+| Portable | off, 0 levels | 0 | 0; the chain read 1.385 to 1.559 ms at 3 levels, over the plan's 1.0 ms bar |
+
 ## The frame profiler's overhead (Plan 0091)
 
 **Plan 0091 Phase 13, 2026-12-01, ea5b2fb8 (the overhead binaries; the dump runs' binary is

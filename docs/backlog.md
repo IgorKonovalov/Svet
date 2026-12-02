@@ -1650,7 +1650,10 @@ Size M. **Pick up with** Plan 0118's inspector or the editor entry (Later apps).
 
 ### Bloom from HDR emission
 
-**Taken 2026-12-01 by [Plan 0119](plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) (draft)** with ADR-0096; the body stays until its go.
+**Done 2026-12-02 by [Plan 0119](plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)**
+with ADR-0096: the `bloom_levels` render setting, 3 levels at Floor, Performance and High, 5 at
+Rich, off at Portable, threshold 1, knee 0.5, strength 0.04 (the owner's picks at the plan's
+window); its cost per profile is in `docs/nfr/02-frame-budget.md`, "The bloom per profile".
 
 Emission above 1.0 gathered into a luminance target and blurred through a three-level downsample
 and upsample chain. We have no bloom. **What it takes:** a pass in `svet-render` after the
