@@ -37,6 +37,15 @@ commit), the tester's scenes and `docs/images/shots.json` (entries that want the
 pass `--lamp on`; read each), and the live runners (`--lamp on` named where a run judges the
 lamp). Until it lands, window runs pass `--lamp off` unless the run is about the lamp.
 
+**And a warmer lamp (owner, same day):** "color of light of lamp should be more yellowish, like
+an old vacuum lightbulb". `LightParams` (`crates/svet-render/src/light.rs`) carries an
+intensity and no colour today, so the headlamp is white. The chore adds a colour to
+`LightParams` (linear RGB, unit luminance so `intensity` keeps its meaning and exposure does
+not move), defaults the headlamp to a vacuum tungsten bulb of about 2400 K (a guess to judge:
+linear roughly `1.0, 0.62, 0.30` before the luminance normalisation), threads it to the slot-0
+light and the probes' lamp channel, and shows it in the mode text. The owner picks the
+temperature in a short window among about 2000, 2400 and 2700 K, lamp on in the cave.
+
 ### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
 
 A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
