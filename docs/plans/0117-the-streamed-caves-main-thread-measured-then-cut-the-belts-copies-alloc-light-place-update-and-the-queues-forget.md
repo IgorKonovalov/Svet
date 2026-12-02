@@ -2,6 +2,9 @@
 
 > **Status:** in-progress (approved 2026-12-01; the owner: "approve plan"; Phase 7 mandatory, measured first)
 > **Created:** 2026-12-01
+> **Amended:** 2026-12-02 (architect; the owner reviews in the morning), from Phases 1 to 3's
+> readings: the section "Amendment from Phases 1 to 3's readings" at the end overrides the
+> phases and common rules above where they differ.
 > **Milestone:** cross-cutting: the Floor frame line and the streaming lines of `docs/nfr.md`
 > section 2 (M10's streamed scenes are where they are missed); the instrument is M7's profiler
 > (Plan 0091)
@@ -582,3 +585,272 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 - `poll`'s 1.3 ms p50 on the cave, read in Phase 1.
 - The landing fade as a shader fade (the backlog's entry), the bake thread's largest steady
   producer.
+- **Added by the 2026-12-02 amendment** (backlog entries owed on main, since this lane's commit
+  stages the plan only): the stream refocus applied on the workers (Phase 5's mechanism as
+  first written; a threading change in `svet-world`, an ADR and a plan of its own); Phase
+  2(a)'s run groups as a throughput item (the source kept under the lane's
+  `live/p2-reverted/`; about 0.4 ms a frame inside the budget, frame-neutral by the loaded
+  pair); the light buffer's churn mechanism if Phase 4a attributes it and this plan does not
+  take it.
+
+## Amendment from Phases 1 to 3's readings
+
+**Amended 2026-12-02 (architect; the owner reviews in the morning).** A code reading of the
+mirror's sync, the pool allocator, the light placement, the streamer's refocus and the queue
+step's setup, against `docs/plans/logs/0117.md`'s Phase 1 to 4 sections. It decides only what
+the readings decide; the product calls are the owner questions at its end. **Related ADR
+added:** [ADR-0089](../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
+(the sync's 6 ms time budget), which this plan did not name and which explains Phases 2 and 3.
+
+### What the readings decide: the sync's time budget pins the stages before it
+
+The fly-through's streamed mirror syncs under `--sync-ms 6` (ADR-0089; `cli/parse.rs`'s
+`SYNC_MS`, restored after the pre-roll by `restore_sync_budget`). `GpuWorld::sync_into` runs
+`select chunks`, then `allocate slots` (the upload loop), and reads the budget there only
+(`window.rs`, `time_spent` after each chunk sized and each chunk written); `place lights` and
+the final `belt copies` (the bins' last runs, the records, the table, the column tiles) run
+after it, unbudgeted. While chunks are pending, which a glide keeps true, `select chunks` plus
+`allocate slots` spend the budget and stop. Phase 1's figures say so: per frame, 1.17 + 4.93 =
+6.10 ms (cave-1), 1.43 + 4.93 = 6.36 (cave-2), 1.14 + 5.13 = 6.27 (cave-3), at one sync a frame
+(239 syncs in 240 frames): the 6 ms budget plus the chunk that crosses it.
+
+So a cut inside those two scopes buys **more chunks a sync, not a lower `sync` p50 or frame
+mean**, and that is what Phases 2 and 3 read:
+- **Phase 2 (a):** the belt's self fell 1.18 to 0.28 ms a frame, but the part of it inside the
+  budget (the bricks' runs, 0.55 ms a frame under `stage slot` in cave-1) went to more chunks,
+  and the group drain at the sync's end, after the budget, added 0.65 ms (`mirror sync: belt
+  copies` 0.90 / 0.92 to 1.58 / 1.55), while `place lights`' own writes, also after the budget,
+  fell by 0.3 to 0.6 (3.49 to 3.17, 3.58 to 2.95). Net: the sync about flat, as read.
+- **Phase 3:** `note columns` fell 1.61 to 0.25 ms a frame, `allocate slots` total 5.11 to
+  4.26, `write bricks` self rose 1.20 to 1.36 (more bricks written), the sync p50 flat.
+
+This is an attribution from scopes and code, read loaded. **It is confirmed by a count before
+any keep-or-revert reads on it** (Phase 3's first step below): if the quiet cave's
+`time_deferred_chunks` p50 is 0 and its `pending_chunks` p50 is 0 (the budget does not bind),
+this section's reading is void, the lane stops and the architect is told.
+
+**The consequences.** A phase that cuts inside `select chunks` or `allocate slots` is read by
+**the in-budget cost a chunk** (those two scopes' totals a frame over the chunks written a
+frame) and the chunks a sync, never by the `sync` p50, which it cannot move while chunks are
+pending. A phase that cuts after the budget (`place lights`, the final `belt copies`, the queue
+step, `update`, `poll`) is read by the sync p50 and the frame mean as written. The frame's
+lever over the in-budget cost is the budget itself, an ADR-0089 setting: owner question 1.
+
+### The common rules, amended: keep-or-revert reads quiet runs only, three pairs
+
+- **Quiet** means: the 1-minute load under 2.0 at each run's start and end (16 logical CPUs;
+  Phase 1's runs read 21 to 31, Phase 2's 6 to 10, Phase 3's 13 to 17), no other lane's cargo,
+  test or GPU process alive, the exclusive perf lock held, the load printed in the log.
+- **Three pairs, alternated** (base, fix, base, fix, base, fix), the same two binaries, the
+  command of Phase 1 (`--source cave --glide 300 --bake-thread on --frames 600`, the default
+  `--sync-ms`). A bar is met when it holds in at least 2 of the 3 pairs **and** on the median of
+  the three per-pair differences. Why three: the loaded base arms of one A/B differ by 118 us of
+  `sync` p50 (Phase 2, 9 558 and 9 676) and the fix arms by 260 us (9 963 and 9 703); two pairs
+  cannot tell a 0.3 ms change from that spread, and three give a median.
+- **Loaded readings attribute, never decide.** They stay in the log as which scope moved. A
+  phase whose code is ready while the machine is loaded commits as `wip` with its loaded pair
+  and waits for a quiet window; it is not reverted on a loaded reading. Phase 2 (a) was reverted
+  on loaded pairs; it is not reopened (below), because the budget reading explains its flat sync
+  without the noise.
+- The "two runs alternated" of every phase above reads "three quiet pairs" under this rule.
+
+### Phase 2, amended: it closes at its reading; (b) is not built
+
+**(b) declined, by arithmetic.** The pool allocator already gives a chunk's bricks long runs:
+`drop_record` pushes a freed chunk's slots highest first so the chunk reusing them pops them
+ascending (`mod.rs`), a fresh page's slots are handed out from a cursor (`alloc.rs`,
+`take_page`), and `stage` extends a bin's run while units are consecutive (`stage.rs`). Phase
+1's cave-1: 7 237 `stage slot` calls a frame over about 550 brick runs (0.55 ms of belt writes
+under `stage slot` at Phase 1's 1.0 us a write, 1.18 ms over 1 169) is about 13 slots a run;
+about 110 chunks a frame (`note columns`' calls) is about 5 runs a chunk across 13 bins, so a
+chunk's runs are already about one per bin it uses. What (b) could still remove is the join
+between chunks, at most those 0.55 ms, all inside the budget: at most 0.55 / 6.1 = 9 % more
+chunks a sync, and 0 ms of the frame mean. Against that it changes `PoolAlloc`'s placement,
+the `Fit` replay `gpu_mirror_alloc` pins, and the pool's high-water mark (a per-sync cursor
+ahead of the free list takes pages while free slots wait). Not built.
+
+**(a) stays reverted.** Net of the drain, it moved about 0.4 ms a frame inside the budget
+(about 7 % more chunks a sync) and was frame-neutral by the loaded pair; it is a throughput
+item for a later plan (Followups), not this plan's frame.
+
+- **Done when:** the Implementation log's Phase 2 row reads "stopped at the reading; (b)
+  declined by the 2026-12-02 amendment"; no code. `belt_copies` stays.
+
+### Phase 3, amended: the count first, then the in-budget bar, read quiet
+
+- **First, the count (no behaviour change):** `SYNC_FIELDS` (`apps/flythrough/src/report.rs`)
+  gains `chunks` (`SyncStats::chunks`, records written a sync) and `time_deferred_chunks`, so
+  the per-second `sync:` line and `run.json` carry them; `SYNC_N` follows. A CPU test in the
+  report's tests: a series of syncs with `chunks` 3, 5, 7 reads p50 5. This count decides
+  whether the section above stands.
+- **Then the gpu binaries owed** by the resume notes (`gpu_mirror_image`, `_alloc`,
+  `_schedule`, `_budget`, `_tiers`, the debug build asserting the image's sheet against the
+  inline one), under the lock when it is free.
+- **The bars, quiet, three pairs, `live/bin/flythrough-p1` against the cut:** (1) the in-budget
+  cost a chunk lower by at least 15 %. Arithmetic: cave-1's 6.10 ms over about 110 chunks is
+  55 us a chunk; the loaded cut of 1.36 ms is 12.4 us a chunk, 22 %; less `write bricks`' rise
+  (0.16 ms, 1.5 us a chunk), 20 %; the bar leaves 5 points for the quiet read. (2) `note
+  columns` under 0.5 ms a frame (1.54 at Phase 1). (3) Chunks a sync p50 not lower than base
+  (expected higher, about 1 / 0.8 - 1 = 25 %, while the budget binds: a reading, not a bar).
+  (4) `full residency after` not later than base by more than 10 %. (5) The `sync` p50 and the
+  main-thread frame mean not higher than base by more than 0.3 ms.
+- **Withdrawn:** `alloc` self p50 at most half of Phase 1's (Phase 1's sub-scopes left
+  `allocate slots`' self at 0.19 to 0.23 ms a frame, not the 3.3 the bar was written against);
+  `alloc` p99 under 3.0 ms (while chunks are pending `allocate slots` fills the budget less
+  `select chunks`, about 4.9 ms a frame; Phase 8 reads the line, below); `sync` p50 lower by
+  1.0 ms (in-budget, above).
+- **Stop rule:** (1) misses: revert the cut, keep the count, record the reading.
+
+### Phase 4, amended: the stop rule fired; a measuring step on the churn, no fix
+
+The rule fired: `wanted lights` is 34 to 36 % of `place lights`' self, under 50 %. The ordered
+wanted set is not built. The lane's counters (per sync, p50: 309 chunks written, 309 evicted,
+471 refused, 1 370 to 1 580 free ranges after) make churn a candidate, and the code gives it a
+possible cycle: `Ranges::place` evicts the farthest placed chunk beyond the writer's `d2` until a
+first fit holds, the evicted chunk joins `wait` and is wanted again at the next walk, and after
+a refusal `write_walk` still places farther chunks that fit a free range or the headroom, which
+a nearer chunk may evict at the next sync. **No reading attributes it yet**: the counters do not
+say whether a written chunk is a re-placement after an eviction, a dirty rewrite or a first
+placement, nor whether a refusal is fragmentation (free samples enough, no run long enough) or
+capacity (no free samples). `write lights` is after the budget, so a cut there is frame time.
+
+**Phase 4a (dev): counts and sub-scopes, no behaviour change.**
+- `SyncStats` gains, in `SYNC_FIELDS`: `light_replaced` (chunks written this sync that were
+  evicted in the last `CHURN_SYNCS` = 8 syncs), `light_rewritten` (written chunks that held a
+  range and were dirty), `light_first` (the other written chunks), the three summing to
+  `light_chunks_written`; `light_free_samples` (free samples below the high-water mark) and
+  `light_longest_free` (the longest free run) at the sync's end; `light_refused_free`
+  (refusals while `light_free_samples` was at least the refused chunk's thinned count). The
+  bookkeeping is device-less (in `Ranges` or beside it under `gpu_world/lights/`), fed by
+  `write_chunk_lights`; its map of eviction syncs keeps only the last 8 syncs (about 309 x 8 =
+  2 500 entries at the cave's p50).
+- Sub-scopes under `mirror sync: write lights`, each with a row in `profiler/names.rs`:
+  `release light range` (the release and the zeroing), `place light range` (the first fit, the
+  victims, their ranges zeroed), `gather lights` (the samples collected, the power, the thinning).
+- **Files touched:** `crates/svet-render/src/gpu_world/lights.rs` (at 917 of 1200 lines; the
+  bookkeeping may go to `lights/churn.rs`), `gpu_world/lights/tests.rs`, `gpu_world/mod.rs`
+  (the stats; at 1170 of 1200 lines, so the fields' docs stay one line each or the struct's
+  growth goes to a sibling), `apps/flythrough/src/report.rs`, `apps/flythrough/src/profiler/names.rs`,
+  `docs/flythrough.md`, `docs/plans/logs/0117.md`.
+- **Done when:** a CPU test drives the bookkeeping device-lessly: a buffer of 100 samples;
+  chunk A (60 samples, `d2` 9) placed at sync 1; chunk B (60, `d2` 4) placed at sync 2 evicts A;
+  B released at sync 3 and A written at sync 3 counts `light_replaced` 1 with `CHURN_SYNCS` 8,
+  and 0 when A is written at sync 11 instead; and over a seeded sequence of 2 000 sync inputs
+  (arrivals, dirty marks, releases, 20 focus moves) at every sync first + rewritten + replaced
+  equals the chunks written and `light_free_samples` equals the sum of `free_ranges()`'
+  lengths (the oracle); under 1 s, in the gate. Then three quiet cave runs (a reading, no A/B):
+  the split of the chunks written, the evicted, the refused and `light_refused_free`, the free
+  samples against the longest run, and the three sub-scopes' self p50 and p99 against `write
+  lights`' self, in the log.
+- **What the reading then decides (set now, so the next amendment is not a renegotiation):**
+  **churn** is the lever when `light_replaced` p50 is at least half of `light_chunks_written`
+  p50 and `write lights` self is at least 1.0 ms a frame; **fragmentation** when
+  `light_refused_free` is at least half of the refusals; **capacity** when most refusals find
+  fewer free samples than they need. Churn or fragmentation: the architect amends Phase 4 with
+  a mechanism and its bar (the candidates, none chosen: an eviction hysteresis that spares a
+  chunk placed in the last N syncs; no placement after the walk's first refusal of a chunk the
+  next walk would evict; a compaction of the free ranges). Capacity: owner question 4. None:
+  Phase 4 ends at the reading, and the backlog's "Plan 0096's leftovers" item 1 gains it.
+
+### Phase 5, amended: attribution only, from counts; the worker-side shift is a followup
+
+- **The mechanism as written is a design change, not this plan's.** `shift_jobs` writes
+  `ResidencyPlan`'s `in_flight` and `wanted_since` (`stream/residency.rs`), and `poll` writes
+  both on every arrival and requeue (`stream/mod.rs`). Applying the shift on a worker shares
+  that state across threads: either a lock that `poll` takes every frame (the contention moves,
+  it does not leave) or the plan's state split between the render thread and the workers. That
+  is `svet-world`'s threading model, with rejected alternatives to record: an ADR and a plan of
+  its own, after a reading names the cost. It goes to the Followups and a backlog entry.
+- **Can a profiling scope go into `svet-world`?** By the determinism rule, yes: an optional
+  `profiling` dependency behind a non-default feature (the `edit-stages` precedent), turned on
+  only by the fly-through's `profiler` feature, records time and never feeds a result back;
+  `cargo tree -e normal -p svet-world` stays empty with it off. But ADR-0077's Decision puts
+  the scopes "nowhere in `svet-world`, whose work the callers scope from outside", and it would
+  be the crate's first dependency. Taking it reverses an accepted ADR, which takes a superseding
+  ADR, not this amendment: owner question 2. This plan reads `update` without it.
+- **Phase 5 (dev), counts only, no clock in `svet-world`:** `Streamer` keeps an `UpdateCounts`
+  of its last `update` (the refocus kind: same, step or jump; the jobs drained; the chunks
+  evaluated, `shift_jobs`' `eval` set; the jobs after; the clip jobs queued by its refocus),
+  read through an accessor. The fly-through prints it beside `update`'s wall time on the `slow
+  frame:` line and, for every frame whose `stream: request chunks` is over 2 ms, in a per-run
+  table in the log. **Files touched:** `crates/svet-world/src/stream/mod.rs`,
+  `stream/residency.rs`, `stream/clip.rs`, their tests, `apps/flythrough/src/run/slow_frames.rs`,
+  `docs/plans/logs/0117.md`.
+- **Done when:** a CPU test: a one-step move of a seeded plan reads `eval` equal to the jobs
+  drained plus the three shells' lengths that `shell()` returns in the test (the union, where
+  they overlap), and a jump reads kind jump with `eval` 0; `scripts/check-determinism.mjs`
+  passes; the `stream-oracle` sweep test and `svet-dst`'s streamed spill scenario pass
+  unchanged, each under 2 s, in the gate. Three quiet cave runs: the table of `update`'s spikes
+  against the counts.
+- **What the reading then decides:** spikes that track `eval` with the clip's jobs flat name the
+  shift; spikes that track the clip's jobs name the refocus of the far field; neither, and the
+  next step is a caller-supplied lap record or owner question 2's scopes. A render-thread cut
+  inside the named one is an architect amendment after the reading. The `update` bars (p99
+  under 2.0, max under 5.0) are not claimed by this plan unless that amendment comes.
+
+### Phase 6, amended: the render half and the bake half start with sub-scopes
+
+- **The bind group half is done:** `queue_world_bind` (`frame/baked.rs`) already makes the bind
+  group again only when one of its eleven buffers changes. Its cache test and its bar leave the
+  phase.
+- **Phase 6a (dev), the render half's sub-scopes:** inside `light queue: setup` (1.24 / 1.23 /
+  1.57 ms a frame at Phase 1): `hold lights` (the window's reach and `hold_lights`), `bake
+  params`, `world bind` (the cache's key), `light notes` (`take_changes`, `take_light_changes`
+  and `bake::notes`: the backlog's "The mirror's notes for the bake's shadow"), `frame message`
+  (the sky, the key, the inbox's arrivals, the lists' report). Then, if no named child of the
+  step's self (1.62 to 2.39 ms a frame) is over half of it, the same for `thread_frame`'s parts
+  (`frame/bake_thread.rs`: the outbox taken, the lists applied, the submits, the message sent).
+  A row each in `profiler/names.rs`. Three quiet cave runs, the table in the log.
+- **Phase 6b (dev), one cut, only where 6a names it:** the largest child, if it is at least 40 %
+  of `setup`'s p50 (about 0.5 ms of 1.24) and a cut exists that changes nothing the bake reads;
+  for `light notes` that cut is the notes built from the mirror's change lists instead of a
+  whole read. Its CPU test states an exact claim (for the notes: over a seeded sequence of
+  mirror changes, the incremental notes equal `bake::notes`' full build at every frame, the
+  oracle kept, under 1 s, in the gate); `gpu_queue`'s gate tests unchanged. Bars, quiet, three
+  pairs: `light queue: setup` p50 lower by at least half the named child's p50, and the `light
+  queue: step` total p50 lower by at least as much, nothing else higher by more than 0.3 ms.
+  No child over 40 %: stop at 6a's reading.
+- **Withdrawn:** `setup` under 0.3 ms and the step's total p50 under 1.5 ms. Arithmetic: the
+  step's self alone is 1.62 to 2.39 ms a frame, so `setup` at 0 leaves the step over 1.5.
+- **The bake half, from Phase 1's readings:** the render thread never waited on the bake thread
+  (`wait 0.000/0.000/0.000` in every run), so the bake spikes cost the thread's throughput, not
+  the frame, and its bars are the thread's (`forget unheld` max under 10 ms, `census` max under
+  5 ms, the in-view settle within 10 %). Loaded: `census` max 23.0 / 22.8 / 29.6 ms in the
+  600-frame runs, `forget unheld` max 1.9 to 2.8 there and 29.8 in the 3000-frame run's last
+  240. Neither scope is split, so sub-scopes come first: under `light queue: census` (`cand_of`
+  over the pool, `view_census`, `refresh_waiting`, `view_reach_census`) and under `light queue:
+  forget unheld` (`relist_zeroed`, `Sealed::prune`, the queue's `retain`). The prune is sliced
+  (the sliced-prune test as written) only if the quiet stutter run reads `forget unheld` over
+  10 ms with `Sealed::prune` its largest child; the census is capped or strided only on the
+  child its sub-scopes name.
+
+### Phase 8, amended: the frame arithmetic under the budget
+
+- **Withdrawn:** "the sum of the kept phases' cuts is at least 4.0 ms of the cave's frame
+  mean". In-budget cuts (Phases 2 and 3) give 0 ms of the frame mean while chunks are pending;
+  they are read as the in-budget cost a chunk, the chunks a sync and `full residency after`
+  against Phase 1. The frame mean moves by the stages after the budget: at Phase 1's cave-1
+  (loaded), `place lights` 3.59, `light queue: step` 2.91, `poll` 1.42, the final `belt
+  copies` 0.94, `frame submit` 0.74, `update` 0.56 ms a frame. Cave-1's frame mean was 17.57
+  (loaded), so the 16.6 line wants about 1.0 ms from those, or from the budget (owner question
+  1). The 16.6 and 33.3 done-whens stay, with their disclosure clause.
+- **`alloc` p99 against 3.0 ms:** read beside the chunks a sync and the budget's state. Whether
+  the 3.0 line (Plan 0111) means anything while ADR-0089's 6 ms budget binds is the close
+  review's question, not a bar here.
+
+### Owner questions (for the morning)
+
+1. **The sync budget as the frame's lever.** ADR-0089 set `--sync-ms 6` at about 65 us a chunk.
+   If Phase 3's cut keeps quiet, the same chunks a sync fit in about 6.10 - 1.36 = 4.7 ms (cave-1,
+   loaded figures; a guess until quiet), so a 5 ms default would give the frame about 1 ms back
+   at the same residency. That is ADR-0089's trade (residency against the frame) and yours.
+   Should Phase 8 read `--sync-ms 5` against 6 (a reading only, no default changed), or leave
+   the budget alone? The architect leans to the reading.
+2. **Profiler scopes in `svet-world`** (an optional `profiling` dependency off by default,
+   reversing ADR-0077's "nowhere in `svet-world`"). The architect leans to no for now: Phase 5's
+   counts may be enough.
+3. **Quiet windows.** Every keep-or-revert above needs three quiet pairs (six runs of 600
+   frames plus builds) with the other lanes paused. One quiet session that reads every waiting
+   phase in turn (3, 4a, 5, 6a), or a pause per phase? The architect leans to one session.
+4. **Only if Phase 4a reads capacity:** the light buffer's size (`light_samples`) or the light
+   radius is a setting and a VRAM figure, not a mechanism.
