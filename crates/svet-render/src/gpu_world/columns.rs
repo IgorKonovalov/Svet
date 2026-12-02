@@ -26,11 +26,11 @@ pub const COLUMN_CELLS: i32 = 64 / COLUMN_CELL;
 /// A map texel of a column that holds no opaque voxel among the resident chunks.
 pub const COLUMN_NONE: i32 = i32::MIN;
 
-const SHEET_CELLS: usize = (COLUMN_CELLS * COLUMN_CELLS) as usize;
+pub(super) const SHEET_CELLS: usize = (COLUMN_CELLS * COLUMN_CELLS) as usize;
 const SHEET_NONE: u8 = 0xFF;
 
 /// A chunk's sheet: per cell, x fastest, the highest opaque voxel's local `z`.
-type Sheet = Box<[u8; SHEET_CELLS]>;
+pub(super) type Sheet = Box<[u8; SHEET_CELLS]>;
 
 pub(super) struct ColumnMap {
     texture: wgpu::Texture,
@@ -112,6 +112,12 @@ impl ColumnMap {
         } else {
             sheet_of(8, 1, bricks, layers)
         };
+        self.put_sheet(coord, sheet);
+    }
+
+    /// Sets `coord`'s sheet to `sheet`, made off the mirror ([`full_sheet`]); `None` for a
+    /// chunk with no opaque voxel.
+    pub(super) fn put_sheet(&mut self, coord: ChunkCoord, sheet: Option<Sheet>) {
         let old = match sheet {
             Some(s) => self.sheets.insert(coord, s),
             None => self.sheets.remove(&coord),
@@ -242,12 +248,25 @@ pub(super) fn tile_top(texels: &[i32; SHEET_CELLS]) -> i32 {
 impl super::GpuWorld {
     /// Sets `coord`'s column sheet from what its upload wrote: `chunk`'s bricks for a full
     /// chunk, else the level-1 mips of `src`.
+    /// `sheet`, when given, is the full chunk's sheet made with its slot image
+    /// ([`full_sheet`]), taken in place of reading `chunk`'s bricks.
     pub(super) fn note_columns(
         &mut self,
         coord: ChunkCoord,
         src: &super::window::Src,
         chunk: Option<&svet_world::Chunk>,
+        sheet: Option<Option<Sheet>>,
     ) {
+        if let (Some(sheet), Some(_ch)) = (sheet, chunk) {
+            #[cfg(debug_assertions)]
+            assert_eq!(
+                sheet,
+                full_sheet(_ch.bricks(), &self.mats),
+                "{coord:?}: the image's column sheet"
+            );
+            self.columns.put_sheet(coord, sheet);
+            return;
+        }
         let mats = &self.mats;
         let layers = |b: &Brick| opaque_layers(b, &mats.opaque, |p| mats.glass_of(p));
         match (src, chunk) {
@@ -350,6 +369,17 @@ pub(crate) fn column_unfinal_at(
 /// A chunk's sheet from `e`^3 bricks of `cell`-voxel cells (`e` 8 and `cell` 1 for a full
 /// chunk, 4 and 2 for level 1's mips), each brick's opaque layers from `layers`; `None` when
 /// no voxel is opaque. A cell of `cell` voxels counts as solid up to its top voxel.
+/// A full chunk's sheet from its 512 bricks under the opaque and translucent flags, as
+/// [`ColumnMap::set_sheet`] makes it at the upload; `None` when no voxel is opaque.
+pub(super) fn full_sheet(bricks: &[Brick], flags: &super::slot::MaterialFlags) -> Option<Sheet> {
+    sheet_of(
+        8,
+        1,
+        |i| &bricks[i],
+        |b| opaque_layers(b, &flags.opaque, |p| flags.glass_of(p)),
+    )
+}
+
 fn sheet_of<'a>(
     e: usize,
     cell: i32,

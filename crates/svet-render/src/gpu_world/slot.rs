@@ -517,7 +517,8 @@ impl GpuWorld {
     }
 
     /// The tail of a record's write: its bits, its change note and mirrored entry, its
-    /// entries staged, and its table entry when it is new or changed.
+    /// entries staged, and its table entry for a record allocated here or one whose entry
+    /// differs.
     #[allow(
         clippy::too_many_arguments,
         reason = "the record's place and what its upload found"

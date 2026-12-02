@@ -679,6 +679,8 @@ impl GpuWorld {
                 }
                 (Src::Full(_), None) => unreachable!("a full chunk is locked above"),
             };
+            // A written image's column sheet stands for the chunk's bricks in the column map.
+            let sheet = image.as_mut().map(|h| h.image.sheet.take());
             {
                 // The image's words and the chunk's write lock are let go here, not at the
                 // loop's end, so that their cost is named.
@@ -690,7 +692,7 @@ impl GpuWorld {
             }
             {
                 profiling::scope!("mirror sync: note columns");
-                self.note_columns(coord, &src, guard.as_deref());
+                self.note_columns(coord, &src, guard.as_deref(), sheet);
             }
             // The time budget is read after each chunk written: the chunk that crosses it is
             // whole, and the rest stay pending, nearest first, with their kept sizes, for the

@@ -334,3 +334,78 @@ fn the_chunk_work_packs_on_the_workers_by_default_and_its_hook_is_the_one_switch
     );
     assert_eq!(work.images().stats().made, 1);
 }
+
+/// The highest opaque voxel's local `z` in each 2 x 2 column of `chunk`, voxel by voxel: the
+/// oracle of an image's column sheet.
+fn sheet_by_voxels(chunk: &Chunk, opaque: impl Fn(MaterialId) -> bool) -> Option<Vec<u8>> {
+    let mut sheet = vec![0xFFu8; super::super::columns::SHEET_CELLS];
+    let mut any = false;
+    for x in 0..64 {
+        for y in 0..64 {
+            for z in 0..64 {
+                let b = (x / 8) + 8 * ((y / 8) + 8 * (z / 8));
+                let l = [x % 8, y % 8, z % 8].map(|v| v as i32);
+                let m = chunk.brick(b).get(svet_world::index_in_brick(l));
+                if opaque(m) {
+                    any = true;
+                    let k = x / 2 + 32 * (y / 2);
+                    if sheet[k] == 0xFF || sheet[k] < z as u8 {
+                        sheet[k] = z as u8;
+                    }
+                }
+            }
+        }
+    }
+    any.then_some(sheet)
+}
+
+/// An image carries its chunk's column sheet, the one the upload would read from the bricks:
+/// a floor of opaque material 2 below local `z` 3 with a pillar of it at voxel (5, 7) up to
+/// `z` 20 and a translucent (material 3) slab at `z` 30 over the rest reads 2 in every cell
+/// but cell (2, 3) (index 98), which reads 20; an all-air chunk has none; and 16 seeded
+/// chunks of [`brick`] read the voxel-by-voxel oracle's sheet.
+#[test]
+fn an_image_carries_the_column_sheet_of_its_bricks() {
+    let table = table();
+    let mut flags = MaterialFlags::new();
+    flags.read(&table);
+    let mut chunk = Chunk::uniform(AIR);
+    for i in 0..CHUNK_BRICKS {
+        let b = brick_of_slot(i);
+        chunk.set_brick(
+            i,
+            Brick::from_fn(|l| {
+                let v = [0, 1, 2].map(|a| b[a] * 8 + l[a]);
+                if v[2] < 3 || (v[0] == 5 && v[1] == 7 && v[2] <= 20) {
+                    2
+                } else if v[2] == 30 {
+                    3
+                } else {
+                    AIR
+                }
+            }),
+        );
+    }
+    let image = SlotImage::of(ChunkCoord([0, 0, 0]), &chunk, &flags);
+    let sheet = image.sheet.as_ref().expect("a floor is opaque");
+    for (k, &t) in sheet.iter().enumerate() {
+        assert_eq!(t, if k == 98 { 20 } else { 2 }, "cell {k}");
+    }
+    let air = SlotImage::of(ChunkCoord([0, 0, 0]), &Chunk::uniform(AIR), &flags);
+    assert_eq!(air.sheet, None);
+
+    let mut z = 0x0117_0003_u64;
+    let mut next = |n: u64| {
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        svet_world::hash::mix64(z) % n
+    };
+    for c in 0..16 {
+        let mut chunk = Chunk::uniform(AIR);
+        for i in 0..CHUNK_BRICKS {
+            chunk.set_brick(i, brick(&mut next));
+        }
+        let image = SlotImage::of(ChunkCoord([c, 0, 0]), &chunk, &flags);
+        let want = sheet_by_voxels(&chunk, |m| m != AIR && !table.is_translucent(m));
+        assert_eq!(image.sheet.map(|s| s.to_vec()), want, "chunk {c}");
+    }
+}
