@@ -791,6 +791,16 @@ chip cool (Tctl 44 to 55 C). CPU-bound readings run about 1.39x slower than befo
 firmware limit rather than a setting. Not changed by an agent (system config is the owner's);
 the readings taken since the morning reboot carry the factor until it is lifted.
 
+**A race in the start (Plan 0122's close fix pass, 2026-12-02, `docs/plans/logs/0122.md` on
+`plan-0122`, "Close review fix pass"):** the switched outdoor pre-roll has a fast and a slow
+mode, on main too. The fast one lights the camera's chunk in its first steps; the slow one misses
+that window, then every step syncs and re-scores the streamer's flood (17 077 chunks against about
+1 000) with no time budget: `write bricks` 7.2 s, `pack slot` 2.6 s at 4 849 calls a frame, the
+light queue's `open jobs` 5.5 s, and the camera's chunk lit at 51 s of steps. Read in the
+`profiler` build, which loses the race more often (a guess: its counting slows the main thread's
+first steps), so profiler dumps of the loading phase are not fair start-up evidence. Plan 0124
+(the reach streamed first) should read this race before it pins its order.
+
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
 Plan 0091 Phase 13's sampled Tracy capture (the level, 60 frames, `--profiler-tracy-sampling`)
