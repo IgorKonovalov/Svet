@@ -1,7 +1,10 @@
 # 0071: The consumer's path: a render example as the contract, a renderer tested without the testbed, one name per thing, every error an `Error`
 
 > **Status:** approved (owner, 2026-11-12: "all draft plans can be approved"; review question 3
-> as recommended: after Plans 0045 and 0069, renames with deprecated re-exports for one minor)
+> as recommended: after Plans 0045 and 0069, renames with deprecated re-exports for one minor).
+> **Amended 2026-12-02** (owner, from `docs/reviews/2026-12-02-codebase-health.md`): re-baselined
+> counts, a ratchet Phase 0, a light handle in Phase 3, a new Phase 4 for the `internals` the
+> testbed uses; the whole plan runs alone after the open lanes merge. See "Amendment 2026-12-02".
 > **Created:** 2026-11-12 (the overnight architecture review, `docs/reviews/2026-11-12-architecture-review.md`)
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped", every P0 row). No budget figure moves.
@@ -12,7 +15,56 @@
 > **Starts after:** Plans 0045 (the curated re-exports) and 0069 (`RenderSettings`) have merged,
 > since both change the surface this plan documents; Plan 0044's Phase 8 (the `test-support`
 > device helper) too, which Phase 2 here builds on. Before M10's plans, each of which adds
-> settings a consumer must find.
+> settings a consumer must find. **2026-12-02:** all three are closed. The plan now runs
+> **alone, end to end, once no lane is open** (owner, 2026-12-02; today `plan-0116`, `plan-0121`,
+> `plan-0122` and `chore-lamp`), like Plan 0087, because Phase 5 renames across every crate.
+
+## Amendment 2026-12-02
+
+The owner's four picks after the codebase review of 2026-12-02. The plan waited three weeks,
+and in that time the surface it was meant to cut doubled. The body below has been rewritten to
+match. Counts are at `745df928`, made by `awk` over the `impl` blocks; Phase 0 re-reads them
+before it pins anything.
+
+- **The counts.**
+  - `Frame` has 186 pub fns, against 98 at the draft:
+    - `frame/mod.rs` 83, `baked.rs` 37, `bake_thread.rs` 22, `probe_channel.rs` 9,
+      `bloom.rs` 8, and the remaining files 4 to 6 each.
+    - By kind: 48 are `set_*`, and the 7 core calls (`new`, `encode`, `advance` and so on)
+      sit next to 131 getters, readings and bake calls. Most of the `set_*` duplicate a
+      `RenderSettings` field that `apply_settings` (Plan 0069) already takes.
+  - `GpuWorld` has 81, against 62: `mod.rs` 62, `lights.rs` 16.
+  - 7 `Frame` methods and 1 `GpuWorld` method have no caller anywhere:
+    - `digs_pending`, `pending_digs`, `probe_emission_scale`, `emission_scales`,
+      `material_colours`, `material_styles`, `build_settings`;
+    - `column_tiles_written`.
+  - `svet_render::internals` (`#[doc(hidden)]`, about 100 names) is used by the fly-through
+    for things any consumer needs:
+    - `scene.rs:132-195` sizes the mirror from `BIN_COUNT`, `BINS`, `PAGE_UNITS`, `budget_for`,
+      `slots_per_page` and `band_slot_units`.
+    - `run/queue.rs:363` builds `QueueView` from `view_half_angle`.
+    - `UNIT_BYTES` is read in `run/hud_lines.rs:60` and `run/mod.rs:365`.
+    - `entities/pool.rs` implements a trait over `VolumePool`.
+- **Pick 1: a ratchet first.** The new Phase 0 pins today's counts in a test, so the surface
+  can't grow while the plan waits. A new pub fn on `Frame` or `GpuWorld` then needs a
+  deliberate bump to the pinned number, named in its commit.
+- **Pick 2: a light handle, plus `debug`.** Phase 3 moves the bake and light-store methods
+  (`frame/baked.rs`, `frame/bake_thread.rs`, about 59) behind `Frame::light()` and
+  `Frame::light_mut()`, borrowed handles with their own count.
+  - ADR-0057's three top-level objects stand: the handle is reached through `Frame`, never
+    built alone. So no new ADR is needed. The close accepts ADR-0057 with an `## Outcome`
+    that names the handle.
+  - The `set_*` that duplicate a `RenderSettings` field go `pub(crate)` behind
+    `apply_settings`. Readbacks go to `debug`, and dead methods are deleted.
+- **Pick 3: `internals` the app uses become API (new Phase 4).** Moving engine policy out of
+  the testbed into the engine is a separate plan with its own ADR, recorded in the backlog
+  under "An engine runtime layer". That covers `streaming.rs`, `run/queue.rs`,
+  `run/loading.rs` and `entities/pool.rs`, about 3k lines. 0071 only gives the app a public
+  path to the numbers it already computes.
+- **Pick 4: alone, after the lanes.** The whole plan runs alone. It is not split into an early
+  lane and a later rename pass.
+- **Old Phases 4, 5 and 6 are now 5, 6 and 7.** Their content is unchanged, except that
+  Phase 5's rename list re-greps at its start.
 
 ## TL;DR
 
@@ -103,6 +155,25 @@ Every phase gates on `node scripts/test-changed.mjs --profile quick`, plus `--pr
 gate`. No phase changes a mechanism, a default, a layout or a golden; every golden is
 byte-identical at every phase (a rename is a rename).
 
+### Phase 0: the surface ratchet (amendment 2026-12-02)
+- **Owner skill:** dev
+- **What:** add `crates/svet-render/tests/surface.rs`, a CPU test that runs with no device.
+  - It reads `src/frame/*.rs` and `src/gpu_world/*.rs` as text. It counts `pub fn` inside the
+    `impl Frame` blocks, the `impl GpuWorld` blocks and the `pub use` names of `src/lib.rs`'s
+    root. It asserts each count is **at most** a pinned constant: today's reading, which is
+    `Frame` 186, `GpuWorld` 81 and the root's re-exports as read at the start.
+  - Each constant carries a one-line comment: "lower it when you cut; raise it only with a
+    reason in the commit".
+  - A missing `impl` block (a file moved) fails the test with the file it expected. This stops
+    the count reading 0 by accident.
+  - Phase 3 lowers the constants and adds a count for the light handle.
+- **Files touched:** `crates/svet-render/tests/surface.rs` (new).
+- **Done when:**
+  - The test passes at the start commit with the pinned numbers. It takes under 1 s on CPU
+    and is in the gate.
+  - Adding one dummy `pub fn` to `impl Frame` makes it fail with the file and the count. The
+    lane does this by hand and records it in the readings log; the dummy is not committed.
+
 ### Phase 1: `one_frame`, the contract (walking skeleton)
 - **Owner skill:** dev
 - **What:** `crates/svet-render/examples/one_frame.rs`: a 4 x 4 x 4 chunk world from a closure
@@ -151,27 +222,97 @@ byte-identical at every phase (a rename is a rename).
 
 ### Phase 3: `Frame` is what the example, the tests and the testbed call
 - **Owner skill:** dev
-- **What:** every `Frame` and `GpuWorld` pub fn with no caller in `crates/`, `apps/` or the
-  example at this plan's start commit is deleted (the review's list of 10 and 8 is the draft;
-  Phase 3 re-greps). Methods only the fly-through calls stay public and gain a doc line that
-  names them a tool ("A reading for the testbed and tests; not needed to render a frame").
-  Raw-texture getters, timers, store readbacks and `CrackShares` move behind `pub mod debug`,
-  re-exported at their old paths with `#[deprecated(since = "0.X", note = "use svet_render::debug::...")]`
-  for one minor. `Params`'s fields and `View::_pad*` go `pub(crate)` or `#[doc(hidden)]`.
-  `Upscaler` is re-exported where `UpscalerKind` is (or leaves with the `own` removal plan,
-  whichever lands first).
-- **Files touched:** `crates/svet-render/src/{marcher.rs or frame/*,gpu_world.rs or gpu_world/*,lib.rs,camera.rs}`,
-  `CHANGELOG.md`.
+- **What** (rewritten 2026-12-02). Four cuts, in this order. Each is its own commit, and
+  Phase 0's constants drop after each one.
+  1. **Delete the dead.** Remove every `Frame` and `GpuWorld` pub fn with no caller in
+     `crates/`, `apps/`, the examples or the tests at the phase's start commit. The 7 + 1 named
+     in the amendment are the draft list; the phase re-greps for the final one.
+  2. **Add the light handle.** The bake and light-store methods move off `Frame` onto
+     `LightStore<'_>` and `LightStoreMut<'_>`, reached by `Frame::light()` and
+     `Frame::light_mut()`. That covers today's `frame/baked.rs` and `frame/bake_thread.rs`
+     (37 + 22) and the `probe_channel.rs` calls that drive the store.
+     - The handles borrow `Frame`. They hold no state of their own and add no allocation per
+       call.
+     - The old paths stay for one minor as `#[deprecated]` forwarding methods. Phase 0 does not
+       count deprecated forwarders, so the test counts the live surface.
+  3. **Settings through `apply_settings` only.** Each `set_*` whose value is a `RenderSettings`
+     field (Plan 0069) goes `pub(crate)`, along with its paired getter. `settings()` and
+     `apply_settings()` are the public path. A `set_*` with no `RenderSettings` field stays
+     public: per-frame inputs like `set_dt`, `set_entities` and `set_material_colours`.
+  4. **`debug` takes the readings.**
+     - Raw-texture getters (`hit_positions`, `layers`, `irradiance`, `direct`, `accumulated`,
+       `filtered`, `moments` and their kin), timers, store readbacks and `CrackShares` move
+       behind `pub mod debug` as free functions over `&Frame`. Each is re-exported at its old
+       path as `#[deprecated]` for one minor.
+     - `Params`'s fields and `View::_pad*` go `pub(crate)` or `#[doc(hidden)]`.
+     - `Upscaler` is re-exported where `UpscalerKind` is.
+     - The same treatment applies to `GpuWorld`: its `lights.rs` readings (`emitter_lists`,
+       `light_walks`, `force_light_walks`, `lights_ready_near_uncached`) and the
+       `#[doc(hidden)]` hooks at `settings.rs:434`, `settings.rs:828`,
+       `bake/queue/shadow.rs:412` and `gpu_world/image.rs:616` move to `debug` or behind the
+       `test-support` feature.
+- **Files touched:** `crates/svet-render/src/{frame/*,gpu_world/*,lib.rs,camera.rs,settings.rs}`,
+  `crates/svet-render/src/frame/light_store.rs` (new),
+  `crates/svet-render/tests/surface.rs`, `apps/flythrough/src/**` and `apps/tester/src/**`
+  (call sites), `CHANGELOG.md`.
 - **Done when:**
-  - A CPU test (`svet-render/tests/surface.rs`, under 1 s) parses `src/lib.rs`'s re-export list
-    and asserts the count of `pub fn` on `Frame` is at most 60 and on `GpuWorld` at most 45
-    (proposals from today's 98 and 62 less the dead and the debug moves; Phase 3 states the
-    reached numbers in the log and the test pins them).
+  - Phase 0's test pins the reached counts, and they are at most these ceilings:
+    - `Frame` 60;
+    - the two light handles together 45;
+    - `GpuWorld` 55.
+  - Arithmetic behind those ceilings, all proposals:
+    - `Frame`: 186 − 7 dead − 59 to the handle − about 30 `set_*`/getter pairs behind
+      `apply_settings` − about 15 readings to `debug` ≈ 75. The last 15 come from the
+      `probe_channel.rs`, `bloom.rs` and `exposure_*` getters the phase moves to the handle or
+      to `debug`.
+    - `GpuWorld`: 81 − 1 dead − about 16 light readings − the hidden hooks ≈ 60. The ceiling
+      of 55 asks for 5 more from `mod.rs`'s readings.
+  - A ceiling the phase can't reach is a disclosed deviation in the log, with the remaining
+    methods listed and why each is public. It is not a silent re-pin.
   - Every golden byte-identical; the fly-through and the tester build with no change but
     `use` paths.
   - The CHANGELOG lists every removed and every moved item.
 
-### Phase 4: one name per thing
+### Phase 4: the `internals` a consumer needs become API (amendment 2026-12-02)
+- **Owner skill:** dev
+- **What:** for each `svet_render::internals` item that `apps/` uses, the library gets a public
+  call that answers the consumer's question. Then the item leaves `internals` or goes
+  `pub(crate)`. At the amendment there are four groups:
+  - **The mirror's budget.** `apps/flythrough/src/scene.rs:132-195` (`level_mirror_budget`,
+    `level_pool_units`) sizes the mirror from the bin and page layout constants.
+    - The replacement is `GpuWorld::budget_for(world: &World, field: bool) -> MirrorBudget`,
+      or `GpuWorldConfig::for_world` (Phase 5's name; this phase uses today's name). It
+      returns the pool units and bytes the app computes today.
+    - The app's functions shrink to a call.
+  - **The bake queue's view.** `run/queue.rs:363` builds `QueueView` from
+    `internals::view_half_angle`. The replacement is
+    `QueueView::from_camera(&Camera, aspect)`.
+  - **Byte sizes.** `UNIT_BYTES`, read at `run/hud_lines.rs:60` and `run/mod.rs:365`, becomes
+    a `bytes()` or `pool_bytes()` accessor on the type that owns the units.
+  - **The entity pool.** `apps/flythrough/src/entities/pool.rs` implements a trait over
+    `internals::VolumePool`. The replacement is whatever public view of the pool's used, total
+    and largest-free bytes the app reads: `EntityMirror::pool_*`, which exists but is unused
+    (`entities/mod.rs:254,259`). The app's trait goes.
+  - `BRICK_CELL`, `RAYS_PER_PROBE` and the other constants the app's tests or HUD read stay in
+    `internals` if only tests read them. A HUD read moves to a `debug` accessor.
+  - Moving the testbed's streaming, loading and queue-step policy into the engine is **not**
+    this phase. That is the runtime-layer backlog entry.
+- **Files touched:** `crates/svet-render/src/{lib.rs,gpu_world/*,bake/queue/*,entities/mod.rs}`,
+  `apps/flythrough/src/{scene.rs,run/queue.rs,run/hud_lines.rs,run/mod.rs,entities/pool.rs}`,
+  `crates/svet-render/tests/surface.rs`, `CHANGELOG.md`.
+- **Done when:**
+  - `git grep 'internals::' apps/*/src` finds no line outside `#[cfg(test)]` code. A CPU test in
+    `surface.rs` greps the app's `src/` and asserts this; it is under 1 s.
+  - `budget_matches_the_apps_arithmetic` (`svet-render/tests/surface.rs` or a unit test, CPU,
+    under 1 s): for the cave, castle and showcase worlds' chunk counts as used in
+    `apps/flythrough/tests/`, the new call returns the units the old `level_pool_units` gave at
+    the start commit. The values are pinned from a run of the old code, written down in the
+    readings log.
+  - `the_queue_view_from_a_camera_is_the_apps` (CPU): `QueueView::from_camera` equals the
+    app's old construction for three poses.
+  - Every golden byte-identical.
+
+### Phase 5: one name per thing
 - **Owner skill:** dev
 - **What:** a rename table, each with a `#[deprecated]` re-export or type alias for one minor:
   - the mirror: `GpuWorld` stays (it is the world's GPU copy); `MirrorConfig` becomes
@@ -206,7 +347,7 @@ byte-identical at every phase (a rename is a rename).
     equal bytes.
   - Every pinned hash and golden is unchanged.
 
-### Phase 5: errors, docs, the scale
+### Phase 6: errors, docs, the scale
 - **Owner skill:** dev
 - **What:** `SpillError` and `StreamError` implement `Display` and `std::error::Error`;
   `AudioError::{Format, Stream}` and `ShellError::Setup` keep their `String` (they wrap `cpal`
@@ -231,7 +372,7 @@ byte-identical at every phase (a rename is a rename).
     `Params`).
   - Every golden byte-identical at the default scale.
 
-### Phase 6: the consumer guide, and the first consumer compiles
+### Phase 7: the consumer guide, and the first consumer compiles
 - **Owner skill:** dev
 - **What:** `docs/consumer-guide.md`: one page per crate pair a game composes (world + edits,
   render, sim, audio, net + logic), each quoting that crate's example, plus the one-line answers
@@ -275,9 +416,17 @@ CI run step is bounded at 30 s each.
   re-exports make the break a warning for one minor. The owner may prefer no aliases (review
   question 3).
 - **Plan 0069's shape.** If `RenderSettings` absorbs `Lighting`, `LookParams` and `LodParams`,
-  Phase 4's `*Settings` row shrinks to the crates outside `svet-render`; re-read at the start.
+  Phase 5's `*Settings` row shrinks to the crates outside `svet-render`; re-read at the start.
 - **Plan 0045's cut.** Phase 3's counts depend on what 0045's curated list left; the test pins
   the numbers Phase 3 reaches, not the review's guesses.
+- **The light handle's borrow (2026-12-02).** The handle borrows `Frame`, so a caller can't hold
+  `frame.light_mut()` and call `frame.encode()` at the same time. The fly-through's frame loop
+  calls bake steps and encodes in sequence today, which fits that. If a call site needs both at
+  once, the phase adds a method on `Frame` that takes the handle's arguments, and does not use
+  interior mutability.
+- **Plans landing before this one keep adding to `Frame` (2026-12-02).** Phase 0's ratchet makes
+  each addition a visible bump, and Phase 3 re-reads the counts at its start. The ceilings are
+  proposals; a lane that lands 10 methods first moves the arithmetic, not the goal.
 - **The scale.** Reading `voxel_size` from the world in `svet-audio` changes the `Mixer::new`
   signature the consumer sees; the deprecated argument form stays one minor. No determinism
   risk: the scale never enters an edit or a hash (edits are in voxel units; the test asserts
@@ -305,12 +454,14 @@ CI run step is bounded at 30 s each.
 
 | phase | owner | state | commit |
 |---|---|---|---|
+| 0: the surface ratchet | dev | not started | |
 | 1: `one_frame`, the contract | dev | not started | |
 | 2: a renderer tested with a world, not a cave | dev | not started | |
 | 3: `Frame` is what the example, the tests and the testbed call | dev | not started | |
-| 4: one name per thing | dev | not started | |
-| 5: errors, docs, the scale | dev | not started | |
-| 6: the consumer guide, and the first consumer compiles | dev | not started | |
+| 4: the `internals` a consumer needs become API | dev | not started | |
+| 5: one name per thing | dev | not started | |
+| 6: errors, docs, the scale | dev | not started | |
+| 7: the consumer guide, and the first consumer compiles | dev | not started | |
 
 ### Notes
 
