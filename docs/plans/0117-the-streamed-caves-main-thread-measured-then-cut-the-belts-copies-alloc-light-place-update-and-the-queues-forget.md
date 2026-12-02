@@ -546,8 +546,8 @@ Readings: [`logs/0117.md`](logs/0117.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the measuring spike | dev | done; readings loaded (load 21 to 31), the quiet table owed; the stutter not identified under load; scopes added beyond the plan's list (see log) | committed with this row |
-| 2: the belt's copies coalesced | dev | not started | |
+| 1: the measuring spike | dev | done; readings loaded (load 21 to 31), the quiet table owed; the stutter not identified under load; scopes added beyond the plan's list (see log) | 4c0b2875 |
+| 2: the belt's copies coalesced | dev | stopped at the reading: (a) built, `sync` p50 not lower in either A/B run (bar 1.0 ms), reverted; the count stays; (b) is an architect amendment | committed with this row |
 | 3: `alloc` attributed, its largest child halved | dev | not started | |
 | 4: `light_place`'s wanted set in order | dev | not started | |
 | 5: `update`'s spikes off the render thread | dev | not started | |
@@ -562,6 +562,7 @@ Readings: [`logs/0117.md`](logs/0117.md).
 - Phase 1: scopes beyond the plan's list (`take image`, `fit chunk`, `drop image`, `note columns`, `upload set`, `write bricks`, `record entries`), added after the first reading left 67 % of `allocate slots`' total unnamed.
 - Phase 1: there is no writer trait over the belt; the `belt_copies` test is a lavapipe test in `gpu_mirror_alloc` against `writes`, counted at the call sites.
 - Phase 1: every run was taken at a 1-minute load of 21 to 31 (three lanes building); the plan's quiet table is owed.
+- Phase 2: (a) missed `sync` p50 lower by 1.0 ms in both loaded A/B runs and was reverted; the commit carries the reading only.
 
 ### Close triggers
 
