@@ -562,7 +562,7 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | 5b: the shift's evaluation made cheaper | dev | kept by three quiet pairs: the slope of `update` over `eval` 0.43 to 0.57 to about 0 us a chunk, `stream: request chunks` max 6.1 to 7.4 to 2.3 to 2.4 ms, -0.23 ms a frame (median) | 9d4e8e43 (code); committed with this row |
 | 6c: `view census` made cheaper, same counts | dev | kept by three quiet pairs: `view census` max 0.94 to 1.02 to 0.23 to 0.35 ms (-67 % median), counters equal by the oracle, `wait` 0; this boot's census never spikes, so the stutter runs (loaded) read 0.73 / 0.15 ms and (c) stands on the earlier 21.25 ms | 16dfcfd4 (code); committed with this row |
 | 7a: `books` cut where the reading put it | dev | kept by three quiet outdoor pairs: `books` p50 a call 1.34 to 1.40 to 0.48 to 0.49 ms, the bake step -0.83 to -1.18 ms a frame, the landing within 1.4 %; `gpu_queue` 15 passed quiet | ed3097f6 (code); committed with this row |
-| 8: the readings against the lines | dev | readings taken in this boot's regime (log): the cave's 16.6 line met in 8a's triple, missed in 8b's, held by `mirror sync`; the 33.3 max missed; the outdoor's +0.3 missed by this boot (Phase 1's binary reads the same); 5 ms against 6 unreadable here (owner question); residency not a regression; nfr rows proposed in the log; the tip's gate follows | committed with this row |
+| 8: the readings against the lines | dev | readings taken in this boot's regime (log); rule 7b voids 5b pair 1, 6c pair 2 and 8a pair 2 (the hot CPU), the calls stand on the rest; the cave's 16.6 and 33.3 lines owed: a thermal-gated rerun of 8b (orchestrator); the outdoor's rise is Phase 1's binary's too; 5 ms against 6 unreadable here (owner question); nfr rows proposed in the log; the tip's gate follows | fd90d03d, committed with this row |
 
 ### Notes
 
@@ -591,6 +591,7 @@ Readings: [`logs/0117.md`](logs/0117.md).
 - Phase 6c: the stutter runs were taken loaded after the batch (load 5 to 66); the in-view settle is not printed by these runs and was not read.
 - Phase 7a: `books` runs once a frame in this boot (0.76 to 0.78 in Phase 7's runs).
 - Phase 8: `docs/nfr.md` and `docs/nfr/02-frame-budget.md` are not edited; their rows are proposed in the log for the close review (the orchestrator's brief), since this boot's readings are a second regime. "Plan 0111's leftovers" 6g was not taken by this plan and stays open; the backlog gains the image cap's cliff. The outdoor split's two runs were taken loaded (load 38 to 66).
+- Phase 8: the frame means of the batch's runs are bimodal with the CPU's temperature (Tctl 94 C under load; the orchestrator's finding); per lane rule 7b the calls are judged on each phase's own scopes, and 8b's rerun is the orchestrator's, gated by `quiet-gate.sh`.
 
 ### Close triggers
 
