@@ -587,3 +587,19 @@ after 50000 steps"), and without the settled start the still depends on the mach
   the level's vein already shows) and dropping the vein golden (the plan's one image bar on a
   real emitter).
 - Then Phase 5's row, the close block, and the hand-back for the close review.
+
+### Amended 2026-12-02 (owner's standing rule: the recommended option): the vein golden with the lamp off
+
+The in-process vein at `VEIN_POSE` with the lamp on misses done-when 2: the lamp-lit wall clips
+(230 to 255 luma) and blooms everywhere, so the 4..12 ring moves +0.77/255 against the 4/255
+bar while the ore (mean 136.6) sits under the knee. With the lamp off the same rig meets both
+claims: +5.41/255 in the 4..12 ring and 0.000 in the 40..44 ring (log, "Phase 5, the amendment
+of 2026-12-02 (9c5ab702)").
+
+- **Both tests render with the lamp off** at `VEIN_POSE`, keeping the cave's exposure (ceiling
+  4.0, K 1.5). The golden is renamed `bloom_vein_golden` (the scene has no lamp); its claim and
+  the glow test's claims stand as written.
+- Both are born soak-marked: one still takes 9.8 to 9.9 s on lavapipe, so the golden reads
+  about 10 to 15 s and the glow test about 20 to 28 s.
+- Rejected: a new lamp-on pose away from the wall (a new reading for a scene the lamp-off
+  vein already defends) and a mixed pair (two scenes for one claim).
