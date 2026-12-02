@@ -12,16 +12,15 @@
 //! tree stays as it was. The prefab's frame puts the axis column at `(rc, rc)` and the base at
 //! z = [`TRUNK_SINK`], so a quarter turn about z keeps the axis where it was.
 //!
-//! **The scatter** ([`ForestSource`]): the xy plane of [`tree_box`] is cut into cells of
-//! [`TREE_CELL`] voxels. Per cell a hash of the seed and the cell says whether a tree stands
-//! (`hash & 255 < keep`, [`TreeDensity::keep`]), which variant it is, which of four z
-//! rotations, and its axis's offset in the cell (`8 + bits mod 32` on each axis). No axis lies
-//! within [`MOUTH_CLEAR`] voxels of [`MOUTH`], within [`PATH_CLEAR`] of the xy segment from the
-//! `outside` spawn's column to the mouth, or within [`FOREST_CLEAR`] of [`FOREST`]. A tree's
-//! base is the surface height of its axis column. A chunk takes every placement whose box
-//! meets it, in cell order, a later placement winning where two overlap, as
-//! `svet_world::StampedSource` writes its placements; unlike it the placements share the
-//! rotated variants (64 prefabs, not one copy a placement).
+//! **The placement** ([`ForestSource`]): one layer of `svet_world`'s scatter (ADR-0091) over
+//! cells of [`TREE_CELL`] voxels, spaced [`TREE_RADIUS`] voxels apart, its density
+//! [`TreeDensity::density`] inside [`tree_box`] and none outside. No axis lies within
+//! [`MOUTH_CLEAR`] voxels of [`MOUTH`], within [`PATH_CLEAR`] of the xy segment from the
+//! `outside` spawn's column to the mouth, or within [`FOREST_CLEAR`] of [`FOREST`]. A survivor
+//! plants one of the variants by weight (all equal), in one of four z turns, its base the
+//! surface height of its axis column. A chunk is the hills' with every tree whose box meets it
+//! written over them by `svet_world::PlantedSource`, in its order (a later tree winning where
+//! two overlap); the list here ([`ForestSource::placements`]) is that order over the box.
 //!
 //! **The far field** (ADR-0028): under the canopy's envelope ([`FarCanopy::Envelope`], the
 //! default) every cell that meets a tree's box takes the envelope's material at its test
@@ -34,18 +33,24 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use svet_world::hash::hash3;
+use svet_world::plant::Layer;
 use svet_world::{
     BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkMips, ClipCoord, ClipFill,
-    Halo, MaterialId, MipRule, Prefab, Rot, VoxelCoord, WorldSource, brick_of_slot, brick_slot,
-    index_in_brick,
+    Halo, Item, MaterialId, MipRule, PlantSurface, PlantedSource, Prefab, Scattered, WorldSource,
+    brick_of_slot, brick_slot, index_in_brick,
 };
 
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
 
-/// The scatter cell's edge in voxels.
-pub const TREE_CELL: i32 = 48;
+/// The scatter cell's edge in voxels, `2^TREE_CELL_LOG2`.
+pub const TREE_CELL_LOG2: u8 = 5;
+pub const TREE_CELL: i32 = 1 << TREE_CELL_LOG2;
+/// No two trees' axes closer than this, in voxels.
+pub const TREE_RADIUS: u16 = 30;
 /// The trees built per seed.
 pub const TREE_VARIANTS: usize = 16;
+/// [`TreeDensity::Sparse`]'s density.
+pub const SPARSE_DENSITY: u16 = 2816;
 /// `--leaf-fill` by default: a canopy voxel is kept when its hash's low byte is under this.
 pub const LEAF_FILL: u32 = 64;
 /// The trunk reaches this many voxels under the base, so no tree floats on a slope.
@@ -63,19 +68,18 @@ pub const FOREST_CLEAR: i64 = 10;
 /// The largest canopy radius a [`TreeShape`] draws.
 pub const MAX_CANOPY: i32 = 29;
 
-const CELL_SALT: u64 = 0x7EE5_0000_0000_0001;
 const VARIANT_SALT: u64 = 0x7EE5_0000_0000_0002;
 const LEAF_SALT: u64 = 0x7EE5_0000_0000_0003;
 
-/// `--trees`: how many scatter cells hold a tree.
+/// `--trees`: the scatter's density.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TreeDensity {
     /// Bare hills.
     None,
-    /// About 9 % of the cells; the outdoor source's default.
+    /// About a tenth of the forest's trees; the outdoor source's default.
     #[default]
     Sparse,
-    /// About 94 % of the cells.
+    /// About one tree per 48 x 48 voxels.
     Forest,
 }
 
@@ -99,12 +103,12 @@ impl TreeDensity {
         }
     }
 
-    /// A cell holds a tree when its hash's low byte is under this.
-    pub fn keep(self) -> u64 {
+    /// The scatter's density (of 65535) inside [`tree_box`].
+    pub fn density(self) -> u16 {
         match self {
             Self::None => 0,
-            Self::Sparse => 24,
-            Self::Forest => 240,
+            Self::Sparse => SPARSE_DENSITY,
+            Self::Forest => u16::MAX,
         }
     }
 
@@ -220,11 +224,6 @@ pub fn tree_box() -> [[i32; 2]; 2] {
     [[c[0] - h, c[1] - h], [c[0] + h, c[1] + h]]
 }
 
-/// A quarter turn about z, `k` times.
-fn z_turn(k: u64) -> Rot {
-    (0..k).fold(Rot::IDENTITY, |r, _| r.then(Rot::Z90))
-}
-
 /// Whether a tree's axis at column `a` is kept out: near [`MOUTH`], the path from the
 /// `outside` spawn to it, or [`FOREST`].
 pub fn axis_excluded(a: [i32; 2]) -> bool {
@@ -272,6 +271,11 @@ impl Placement {
     /// The tree's inclusive voxel box: its minimum and maximum corners.
     pub fn bounds(&self) -> [[i32; 3]; 2] {
         [self.lo, self.hi]
+    }
+
+    /// The turned prefab's voxel at `l` in the box's frame, `None` where it writes nothing.
+    pub fn local(&self, l: [i32; 3]) -> Option<MaterialId> {
+        self.prefab.get(l)
     }
 
     /// The tree's voxel at `l` in its box's frame, `None` where it writes nothing: the
@@ -356,10 +360,48 @@ impl FarTrees {
     }
 }
 
+/// The trees' [`PlantSurface`]: the hills' height at the column and the density inside
+/// [`tree_box`], no candidate outside it or where [`axis_excluded`].
+#[derive(Clone, Copy, Debug)]
+pub struct ForestSurface {
+    base: OutdoorSource,
+    density: u16,
+}
+
+impl ForestSurface {
+    pub fn new(base: OutdoorSource, density: u16) -> Self {
+        Self { base, density }
+    }
+}
+
+impl PlantSurface for ForestSurface {
+    fn sample(&self, _layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+        let [lo, hi] = tree_box();
+        let inside = (0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k]));
+        (inside && !axis_excluded(xy)).then(|| (self.base.height(xy[0], xy[1]), self.density))
+    }
+}
+
+/// The classic variants as items: each anchored at its axis column's base voxel.
+fn classic_items(seed: u64, leaf_fill: u32) -> Vec<Item> {
+    (0..TREE_VARIANTS)
+        .map(|v| {
+            let shape = variant_shape(seed, v);
+            let p = build_tree(shape, seed ^ v as u64, leaf_fill, leaf_row(seed, v));
+            let [ax, ay] = shape.axis();
+            Item::new(Arc::new(p), [ax, ay, TRUNK_SINK], 1)
+        })
+        .collect()
+}
+
+/// The forest's planted source: the hills with one scatter layer of the classic variants.
+pub type Planted = PlantedSource<OutdoorSource, Scattered<ForestSurface>>;
+
 /// [`OutdoorSource`] with the trees of a density stood on it.
 #[derive(Clone, Debug)]
 pub struct ForestSource {
     base: OutdoorSource,
+    planted: Planted,
     placements: Vec<Placement>,
     /// Per chunk a placement's box meets, the indices of every such placement, ascending.
     by_chunk: HashMap<ChunkCoord, Vec<u32>>,
@@ -372,52 +414,40 @@ impl ForestSource {
     /// scatter drawn from `base`'s seed.
     pub fn new(base: OutdoorSource, density: TreeDensity, leaf_fill: u32) -> Self {
         let seed = base.seed;
-        let turned: Vec<[Arc<Prefab>; 4]> = (0..TREE_VARIANTS)
-            .map(|v| {
-                let p = build_tree(
-                    variant_shape(seed, v),
-                    seed ^ v as u64,
-                    leaf_fill,
-                    leaf_row(seed, v),
-                );
-                [0, 1, 2, 3].map(|k| Arc::new(p.rotated(z_turn(k))))
-            })
-            .collect();
+        let layer = Layer {
+            cell_log2: TREE_CELL_LOG2,
+            radius: TREE_RADIUS,
+            cross: vec![],
+            items: classic_items(seed, leaf_fill),
+        };
+        let surface = ForestSurface {
+            base,
+            density: density.density(),
+        };
+        let scattered =
+            Scattered::new(seed, vec![layer], surface).expect("one layer with no cross radius");
+        let planted = PlantedSource::new(base, scattered);
         let [lo, hi] = tree_box();
-        let mut placements = Vec::new();
-        for cy in (lo[1]..hi[1]).step_by(TREE_CELL as usize) {
-            for cx in (lo[0]..hi[0]).step_by(TREE_CELL as usize) {
-                let h = hash3(seed ^ CELL_SALT, [cx, cy, 0]);
-                if h & 255 >= density.keep() {
-                    continue;
-                }
-                let variant = ((h >> 8) % TREE_VARIANTS as u64) as usize;
-                let axis = [
-                    cx + 8 + ((h >> 14) & 31) as i32,
-                    cy + 8 + ((h >> 19) & 31) as i32,
-                ];
-                if axis_excluded(axis) {
-                    continue;
-                }
-                let shape = variant_shape(seed, variant);
-                let prefab = Arc::clone(&turned[variant][((h >> 12) & 3) as usize]);
-                let ground = base.height(axis[0], axis[1]);
-                let r = shape.canopy_r;
-                let lo = [axis[0] - r, axis[1] - r, ground - TRUNK_SINK];
-                let s = prefab.size();
-                let hi = [0, 1, 2].map(|k| lo[k] + s[k] as i32 - 1);
-                placements.push(Placement {
+        let r = MAX_CANOPY + 1;
+        let placements: Vec<Placement> = planted
+            .plants([lo[0] - r, lo[1] - r], [hi[0] + r, hi[1] + r])
+            .into_iter()
+            .map(|plant| {
+                let variant = plant.item as usize;
+                let (prefab, lo, hi) = planted.placed(&plant);
+                let a = plant.at.0;
+                Placement {
                     variant,
-                    shape,
-                    axis,
-                    base: ground,
+                    shape: variant_shape(seed, variant),
+                    axis: [a[0], a[1]],
+                    base: a[2],
                     leaf: leaf_row(seed, variant),
                     prefab,
                     lo,
                     hi,
-                });
-            }
-        }
+                }
+            })
+            .collect();
         let mut by_chunk: HashMap<ChunkCoord, Vec<u32>> = HashMap::new();
         for (i, p) in placements.iter().enumerate() {
             let [c0, c1] = [p.lo, p.hi].map(|v| v.map(|c| c.div_euclid(CHUNK_EDGE)));
@@ -434,6 +464,7 @@ impl ForestSource {
         }
         Self {
             base,
+            planted,
             placements,
             by_chunk,
             far_canopy: FarCanopy::default(),
@@ -466,7 +497,12 @@ impl ForestSource {
         &self.base
     }
 
-    /// The trees, in cell order.
+    /// The planted source [`WorldSource::chunk`] delegates to.
+    pub fn planted(&self) -> &Planted {
+        &self.planted
+    }
+
+    /// The trees, in the order a chunk writes them.
     pub fn placements(&self) -> &[Placement] {
         &self.placements
     }
@@ -678,46 +714,14 @@ impl ForestSource {
 
 impl WorldSource for ForestSource {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        self.base.chunk(coord, out);
-        self.stamp(coord, out, false);
+        self.planted.chunk(coord, out);
     }
 
-    /// Direct: the hills' own halo, then every tree whose box meets the box written over it
-    /// in placement order, as [`WorldSource::chunk`] stamps them, so every voxel is the
-    /// chunk's. `coarse_halo` stays the default: a tree's coarse cells come from its full
-    /// chunks' mips ([`ForestSource`]'s `coarse_chunk`), which no column read gives.
+    /// Direct: the planted source's halo (the hills' own, then every tree whose box meets
+    /// it). `coarse_halo` stays the default: a tree's coarse cells come from its full chunks'
+    /// mips ([`ForestSource`]'s `coarse_chunk`), which no column read gives.
     fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
-        self.base.halo(coord, margin, out);
-        let lo = out.min().0;
-        let size = out.size();
-        let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
-        let span = (i32::from(margin) + CHUNK_EDGE - 1) / CHUNK_EDGE;
-        let mut idx: Vec<u32> = Vec::new();
-        for dz in -span..=span {
-            for dy in -span..=span {
-                for dx in -span..=span {
-                    let c = ChunkCoord([0, 1, 2].map(|k| coord.0[k] + [dx, dy, dz][k]));
-                    idx.extend(self.by_chunk.get(&c).into_iter().flatten());
-                }
-            }
-        }
-        idx.sort_unstable();
-        idx.dedup();
-        for i in idx {
-            let t = &self.placements[i as usize];
-            let a = [0, 1, 2].map(|k| t.lo[k].max(lo[k]));
-            let b = [0, 1, 2].map(|k| t.hi[k].min(hi[k]));
-            for z in a[2]..=b[2] {
-                for y in a[1]..=b[1] {
-                    for x in a[0]..=b[0] {
-                        let l = [x - t.lo[0], y - t.lo[1], z - t.lo[2]];
-                        if let Some(m) = t.voxel(l, false) {
-                            out.set(VoxelCoord([x, y, z]), m);
-                        }
-                    }
-                }
-            }
-        }
+        self.planted.halo(coord, margin, out);
     }
 
     /// The hills' coarse path, then over every full chunk a tree's box meets: that chunk
@@ -734,9 +738,9 @@ impl WorldSource for ForestSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use svet_world::plant::z_turn;
 
-    /// The density cycles none, sparse, forest and back; a cell holds a tree under 24 or
-    /// 240 of 256.
+    /// The density cycles none, sparse, forest and back.
     #[test]
     fn the_density_cycles_and_keeps() {
         let mut d = TreeDensity::None;
@@ -746,7 +750,10 @@ mod tests {
             seen.push(d.name());
         }
         assert_eq!(seen, ["sparse", "forest", "none"]);
-        assert_eq!(TreeDensity::ALL.map(TreeDensity::keep), [0, 24, 240]);
+        assert_eq!(
+            TreeDensity::ALL.map(TreeDensity::density),
+            [0, SPARSE_DENSITY, 65535]
+        );
     }
 
     /// Seed 1's variants take every leaf row, and a variant's tree is leaved in its own row

@@ -763,7 +763,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         persist: PersistConfig::default(),
     };
     println!(
-        "streaming the outdoor hills, seed {}, trees {} (leaf fill {}): spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
+        "streaming the outdoor hills, seed {}, trees {} by scatter (leaf fill {}): spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
         args.seed,
         trees.name(),
         args.outdoor.leaf_fill(),

@@ -1,0 +1,342 @@
+//! Planted content (ADR-0091): items (any prefab with an anchor), plantings that put them
+//! down, and [`PlantedSource`], the source wrapper that writes them into each chunk.
+//!
+//! **An item** is an `Arc<Prefab>`, the local voxel its **anchor** names (the point that
+//! stands on the planting's position: a trunk's base on the ground), and a weight for a
+//! scatter's pick. Its four turns about z are built once, at [`Item::new`].
+//!
+//! **A planting** ([`Planting`]) lists the plants whose footprint meets a column box: the
+//! item, the anchor's world voxel and a rotation. A [`Scatter`] with an item table per layer
+//! is one ([`Scattered`]); a consumer's own list is another.
+//!
+//! **[`PlantedSource`]** generates the inner source's chunk, then writes every plant whose box
+//! meets it through the stamp's masked write, in a fixed order: by the anchor's `(y, x, z)`,
+//! then the item and the rotation's index, so where two plants overlap the later in that
+//! order wins in every chunk alike. A plant's voxels are a function of the plant alone, so the
+//! chunks come out the same in any order and on any thread, whatever box asked for them.
+
+use std::sync::Arc;
+
+use crate::chunk::Chunk;
+use crate::clip::{ClipCoord, ClipFill};
+use crate::coords::{CHUNK_EDGE, ChunkCoord, VoxelCoord};
+use crate::decorate::Halo;
+use crate::mips::MipRule;
+use crate::prefab::{Prefab, Rot};
+use crate::scatter::{Candidate, PlantSurface, Scatter, ScatterError, ScatterLayer, ScatterMemo};
+use crate::source::WorldSource;
+use crate::stamp::blit_into;
+
+/// `k` quarter turns about z.
+pub fn z_turn(k: u8) -> Rot {
+    (0..k % 4).fold(Rot::IDENTITY, |r, _| r.then(Rot::Z90))
+}
+
+/// The local voxel `a` of a prefab of `size` after `rot`, in the rotated prefab's frame
+/// ([`Prefab::rotated`]'s: turned, then moved back to a minimum corner of zero).
+pub fn rotate_local(rot: Rot, size: [u32; 3], a: [i32; 3]) -> [i32; 3] {
+    let mut d = [0i32; 3];
+    for (k, out) in d.iter_mut().enumerate() {
+        let (axis, neg) = rot.row(k);
+        let s = usize::from(axis);
+        *out = if neg { size[s] as i32 - 1 - a[s] } else { a[s] };
+    }
+    d
+}
+
+/// A prefab a planting may put down.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub prefab: Arc<Prefab>,
+    /// The local voxel stood on the plant's position.
+    pub anchor: [i32; 3],
+    /// A scatter picks an item of its layer with probability `weight / sum of weights`.
+    pub weight: u16,
+    /// The prefab and the anchor under each of the four z turns.
+    turned: [(Arc<Prefab>, [i32; 3]); 4],
+}
+
+impl Item {
+    pub fn new(prefab: Arc<Prefab>, anchor: [i32; 3], weight: u16) -> Self {
+        let size = prefab.size();
+        let turned = [0u8, 1, 2, 3].map(|k| {
+            let r = z_turn(k);
+            let p = if k == 0 {
+                Arc::clone(&prefab)
+            } else {
+                Arc::new(prefab.rotated(r))
+            };
+            (p, rotate_local(r, size, anchor))
+        });
+        Self {
+            prefab,
+            anchor,
+            weight,
+            turned,
+        }
+    }
+
+    /// The prefab and its anchor under `rot`: one of the four z turns as built, any other
+    /// rotation turned now (a consumer planting's; correct, and a prefab copy each call).
+    pub fn turned(&self, rot: Rot) -> (Arc<Prefab>, [i32; 3]) {
+        match (0..4u8).find(|&k| z_turn(k) == rot) {
+            Some(k) => self.turned[usize::from(k)].clone(),
+            None => (
+                Arc::new(self.prefab.rotated(rot)),
+                rotate_local(rot, self.prefab.size(), self.anchor),
+            ),
+        }
+    }
+
+    /// The largest xy distance (per axis) from the anchor to the prefab's box under any z
+    /// turn: a plant's footprint lies within this of its column.
+    pub fn reach(&self) -> i32 {
+        let s = self.prefab.size().map(|v| v as i32);
+        let a = self.anchor;
+        [a[0], s[0] - 1 - a[0], a[1], s[1] - 1 - a[1]]
+            .into_iter()
+            .max()
+            .unwrap_or(0)
+            .max(0)
+    }
+}
+
+/// One plant: an item of the planting's table, the anchor's world voxel, and a rotation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Plant {
+    pub item: u32,
+    pub at: VoxelCoord,
+    pub rot: Rot,
+}
+
+impl Plant {
+    /// The order [`PlantedSource`] writes plants in: the anchor's `(y, x, z)`, then the item and
+    /// the rotation's index.
+    pub fn order_key(&self) -> (i32, i32, i32, u32, u8) {
+        let a = self.at.0;
+        (a[1], a[0], a[2], self.item, self.rot.index())
+    }
+}
+
+/// Lists plants: a scatter's survivors with their items ([`Scattered`]), or a consumer's own.
+pub trait Planting: Sync {
+    /// The item table [`Plant::item`] indexes.
+    fn items(&self) -> &[Item];
+
+    /// Appends to `out` every plant whose prefab's xy box (under its rotation) meets the
+    /// column box `xy_min..xy_max` (half-open). May list a plant whose box misses it; must
+    /// never leave one out. Pure in the box: a plant is listed alike whatever box meets it.
+    fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>);
+}
+
+/// A scatter layer with its item table.
+#[derive(Clone, Debug)]
+pub struct Layer {
+    pub cell_log2: u8,
+    pub radius: u16,
+    pub cross: Vec<(u8, u16)>,
+    /// A survivor plants one of these, picked by weight; an empty table plants nothing (the
+    /// layer still keeps later layers away through their cross radii).
+    pub items: Vec<Item>,
+}
+
+/// A [`Scatter`] with an item table per layer: the engine's [`Planting`]. A survivor of
+/// layer `L` plants the item its pick hash's low 32 bits choose by weight, turned
+/// `(pick >> 32) & 3` quarter turns about z, its anchor on `(xy, z)` of the survivor.
+#[derive(Clone, Debug)]
+pub struct Scattered<P> {
+    scatter: Scatter<P>,
+    items: Vec<Item>,
+    /// Per layer: the first item's index in `items`, the count, the weights' sum, the reach.
+    tables: Vec<(u32, u32, u64, i32)>,
+}
+
+impl<P: PlantSurface> Scattered<P> {
+    pub fn new(seed: u64, layers: Vec<Layer>, surface: P) -> Result<Self, ScatterError> {
+        let mut items = Vec::new();
+        let mut tables = Vec::new();
+        let mut geometry = Vec::new();
+        for l in layers {
+            let first = items.len() as u32;
+            let sum = l.items.iter().map(|i| u64::from(i.weight)).sum();
+            let reach = l.items.iter().map(Item::reach).max().unwrap_or(0);
+            tables.push((first, l.items.len() as u32, sum, reach));
+            items.extend(l.items);
+            geometry.push(ScatterLayer {
+                cell_log2: l.cell_log2,
+                radius: l.radius,
+                cross: l.cross,
+            });
+        }
+        Ok(Self {
+            scatter: Scatter::new(seed, geometry, surface)?,
+            items,
+            tables,
+        })
+    }
+
+    pub fn scatter(&self) -> &Scatter<P> {
+        &self.scatter
+    }
+
+    /// The plant survivor `c` puts down, or `None` when its layer's weights sum to zero.
+    pub fn plant_of(&self, c: &Candidate) -> Option<Plant> {
+        let (first, n, sum, _) = self.tables[usize::from(c.layer)];
+        if sum == 0 {
+            return None;
+        }
+        let mut t = (c.pick & 0xFFFF_FFFF) % sum;
+        let mut pick = 0;
+        for i in 0..n {
+            let w = u64::from(self.items[(first + i) as usize].weight);
+            if t < w {
+                pick = i;
+                break;
+            }
+            t -= w;
+        }
+        Some(Plant {
+            item: first + pick,
+            at: VoxelCoord([c.xy[0], c.xy[1], c.z]),
+            rot: z_turn(((c.pick >> 32) & 3) as u8),
+        })
+    }
+}
+
+/// The xy box (inclusive) of `plant`'s prefab under its rotation.
+fn xy_box(items: &[Item], plant: &Plant) -> [[i32; 2]; 2] {
+    let item = &items[plant.item as usize];
+    let (p, a) = item.turned(plant.rot);
+    let s = p.size().map(|v| v as i32);
+    let lo = [0, 1].map(|k| plant.at.0[k] - a[k]);
+    [lo, [0, 1].map(|k| lo[k] + s[k] - 1)]
+}
+
+impl<P: PlantSurface> Planting for Scattered<P> {
+    fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>) {
+        let mut memo = ScatterMemo::default();
+        let mut found = Vec::new();
+        for (layer, &(_, _, sum, reach)) in self.tables.iter().enumerate() {
+            if sum == 0 {
+                continue;
+            }
+            found.clear();
+            let lo = xy_min.map(|v| v.saturating_sub(reach));
+            let hi = xy_max.map(|v| v.saturating_add(reach));
+            self.scatter
+                .survivors(layer as u8, lo, hi, &mut memo, &mut found);
+            for c in &found {
+                let Some(p) = self.plant_of(c) else { continue };
+                let [blo, bhi] = xy_box(&self.items, &p);
+                if (0..2).all(|k| blo[k] < xy_max[k] && bhi[k] >= xy_min[k]) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+}
+
+/// A source whose chunks are `inner`'s with a planting's plants written over them
+/// (ADR-0091). The far field's coarse path is the inner source's: plants are absent from the
+/// clip levels.
+#[derive(Clone, Debug)]
+pub struct PlantedSource<S, P> {
+    inner: S,
+    planting: P,
+}
+
+impl<S, P: Planting> PlantedSource<S, P> {
+    pub fn new(inner: S, planting: P) -> Self {
+        Self { inner, planting }
+    }
+
+    pub fn inner(&self) -> &S {
+        &self.inner
+    }
+
+    pub fn planting(&self) -> &P {
+        &self.planting
+    }
+
+    /// The plants whose box meets the column box `xy_min..xy_max` (half-open), in the order a
+    /// chunk writes them ([`Plant::order_key`]), duplicates dropped.
+    pub fn plants(&self, xy_min: [i32; 2], xy_max: [i32; 2]) -> Vec<Plant> {
+        let mut out = Vec::new();
+        self.planting.plants_near(xy_min, xy_max, &mut out);
+        let items = self.planting.items();
+        out.retain(|p| {
+            let [lo, hi] = xy_box(items, p);
+            (0..2).all(|k| lo[k] < xy_max[k] && hi[k] >= xy_min[k])
+        });
+        out.sort_unstable_by_key(Plant::order_key);
+        out.dedup();
+        out
+    }
+
+    /// `plant`'s turned prefab and its inclusive voxel box, minimum corner first.
+    pub fn placed(&self, plant: &Plant) -> (Arc<Prefab>, [i32; 3], [i32; 3]) {
+        let (p, a) = self.planting.items()[plant.item as usize].turned(plant.rot);
+        let s = p.size().map(|v| v as i32);
+        let lo = [0, 1, 2].map(|k| plant.at.0[k] - a[k]);
+        let hi = [0, 1, 2].map(|k| lo[k] + s[k] - 1);
+        (p, lo, hi)
+    }
+
+    /// Writes the plants whose box meets chunk `coord` over `out`.
+    pub fn plant_chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        let base = coord.min_voxel().0;
+        let plants = self.plants(
+            [base[0], base[1]],
+            [base[0] + CHUNK_EDGE, base[1] + CHUNK_EDGE],
+        );
+        for plant in &plants {
+            let (p, lo, hi) = self.placed(plant);
+            blit_into(out, coord, &p, lo.map(i64::from), hi.map(i64::from));
+        }
+    }
+}
+
+impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.inner.chunk(coord, out);
+        self.plant_chunk(coord, out);
+    }
+
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        self.inner.coarse_chunk(at, rule, out)
+    }
+
+    /// Direct: the inner source's halo, then every plant whose box meets the box written over
+    /// it in the chunks' order, so every voxel is the chunk's.
+    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
+        self.inner.halo(coord, margin, out);
+        let lo = out.min().0;
+        let size = out.size();
+        let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
+        for plant in self.plants([lo[0], lo[1]], [hi[0] + 1, hi[1] + 1]) {
+            let (p, plo, phi) = self.placed(&plant);
+            let a = [0, 1, 2].map(|k| plo[k].max(lo[k]));
+            let b = [0, 1, 2].map(|k| phi[k].min(hi[k]));
+            for z in a[2]..=b[2] {
+                for y in a[1]..=b[1] {
+                    for x in a[0]..=b[0] {
+                        if let Some(m) = p.get([x - plo[0], y - plo[1], z - plo[2]]) {
+                            out.set(VoxelCoord([x, y, z]), m);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.inner.coarse_halo(at, margin, rule, out)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -367,7 +367,7 @@ fn forest_vector() {
     });
 }
 
-const FOREST_HASH: u64 = 0x33fe_6694_e783_3288;
+const FOREST_HASH: u64 = 0x271c_9b4b_e416_49df;
 const OUTDOOR_HASH: u64 = 0x24a2_3dc3_775c_b04d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
 const CASTLE_VOX_HASH: u64 = 0x35a8_89ee_81c4_17e9;

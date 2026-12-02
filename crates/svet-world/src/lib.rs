@@ -46,9 +46,11 @@ mod mips;
 #[doc(hidden)]
 pub mod packed;
 mod persist;
+pub mod plant;
 pub mod prefab;
 mod query;
 mod raycast;
+pub mod scatter;
 mod shape;
 mod source;
 mod stamp;
@@ -96,9 +98,11 @@ pub use persist::{
     PersistConfig, SPILL_VERSION, SpillError, SpillIo, StdIo, decode_spill, encode_spill, tmp_path,
     write_durable,
 };
+pub use plant::{Item, Plant, PlantedSource, Planting, Scattered};
 pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
+pub use scatter::{PlantSurface, Scatter, ScatterError, ScatterLayer};
 pub use shape::Shape;
 pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
 pub use store::{ChunkStore, StoreWriteGuard, World, WorldStats};

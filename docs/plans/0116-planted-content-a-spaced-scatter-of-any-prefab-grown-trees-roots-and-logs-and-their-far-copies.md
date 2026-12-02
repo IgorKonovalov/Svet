@@ -1,6 +1,6 @@
 # 0116: Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, and their far copies
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
+> **Status:** in-progress (approved 2026-12-01, the owner, after the Fable second pass)
 > **Drafted on Opus 2026-11-28; the Fable second pass of 2026-12-01 rewrote it in place** (the
 > owner's roots, review notes and impostor question honoured; the ground read, the far rule
 > for the classic trees and the dependencies changed; the arithmetic redone).
@@ -413,11 +413,11 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0116.md`.
+> attempts and resume notes go to [`docs/plans/logs/0116.md`](logs/0116.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the scatter and `PlantedSource` | dev | not started | |
+| 1: the scatter and `PlantedSource` | dev | done; deviations: `Planting` gains `items()`; forest cell 32 and radius 30 (count 3831 against 3775); the banner keeps `trees sparse` (the placement word wraps it to 10 rows of 9), stdout names `by scatter`; the outdoor path's 41.4 s key moves to clear a re-placed tree | committed with this row |
 | 2: the grower | dev | not started | |
 | 3: the drape laid on the ground | dev | not started | |
 | 4: the forms on the hills, consumer trees | dev | not started | |
