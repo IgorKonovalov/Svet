@@ -254,6 +254,25 @@ flowchart LR
      64 chunks) for classic and grown, mixed bricks and mirror bytes at the default residency,
      all on the RTX host.
 
+### Amended 2026-12-02 (orchestrator, from Phase 1 and 4's readings; the owner reviews at Phase 7): the banner, and the logs' ground rule
+
+- **The banner (Phase 1 done-when 6): accepted as built.** Under the classic form the banner
+  keeps `trees NAME`, and stdout says `by scatter`. The grown form shows `grown NAME`. Adding
+  `scatter` to the banner would wrap the outdoor banner past its 9-row cap, and the placement
+  is not a toggle under test.
+- **The logs' ground rule changes.** "Density 0 where the ground under the footprint varies by
+  more than one voxel" leaves 3 of 2304 64-voxel cells on the hills, and no log at seed 1, so
+  the window would have nothing to judge.
+  - Logs now test flatness **along the log's own axis**: the ground under the log's axis line
+    varies by at most 2 voxels.
+  - The column fill under the log (Phase 3, `logs_never_float`) closes the gap across the axis.
+  - Phase 5's agent sets this rule and reads the logs per forest box at seed 1. The count goes
+    in the readings log. It is a reading, not a bar.
+  - At Phase 7 the owner judges how dense the logs are, and whether they sit on slopes.
+  - `logs_never_float` holds unchanged.
+- **The decoration cost reading** goes to Plan 0121, untuned in this plan: vines over bare hills
+  read 41x bare (162 ms against 3.9 ms, median of 64 surface chunks, loaded).
+
 ### Phase 5: Far copies
 - **Owner skill:** dev
 - **What:** far prefabs per item (built under the residency's `MipRule` at registration, or
