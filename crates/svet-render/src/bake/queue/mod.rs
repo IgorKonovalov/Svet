@@ -1015,16 +1015,16 @@ impl BakeQueue {
     }
 
     /// The samples `c` still needs (class 1 with a block, `coarse` a coarse one): its brick
-    /// directions ([`ChunkMasks::dirs_bound`] from its prepared masks, else six a brick) at its
+    /// directions (its prepared masks' [`PreparedMasks::dirs`], else six a brick) at its
     /// band's count ([`BakeQueue::want`]), and at the coarse count too where its first pass is
     /// still to come and is the coarse one.
     pub(super) fn need_samples(&self, c: [i32; 3], class: u8, eye: [i32; 3]) -> u64 {
         let dirs = self
             .prepared
             .get(&c)
-            .map_or(CHUNK_BRICKS as u64 * 6, |m| m.masks.dirs_bound());
+            .map_or(CHUNK_BRICKS as u64 * 6, |m| m.dirs);
         let want = self.want(c);
-        let first = self.count_for(c, class, eye).0;
+        let first = self.count_at(c, class, eye, want).0;
         let per = u64::from(want) + if first < want { u64::from(first) } else { 0 };
         dirs * per
     }
@@ -1066,6 +1066,8 @@ impl BakeQueue {
 
 #[cfg(test)]
 mod blocked_tests;
+#[cfg(test)]
+mod census_tests;
 #[cfg(test)]
 mod split_tests;
 #[cfg(test)]

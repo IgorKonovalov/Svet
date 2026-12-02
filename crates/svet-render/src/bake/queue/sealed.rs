@@ -244,6 +244,7 @@ mod tests {
         }
         let m = PreparedMasks {
             classes: Default::default(),
+            dirs: rock_masks().dirs_bound(),
             masks: rock_masks(),
             ns: 0,
             seal_ns: 0,

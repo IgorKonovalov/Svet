@@ -92,9 +92,11 @@ fn masks_of(q: &mut BakeQueue, world: &World, c: [i32; 3]) -> svet_world::Prepar
     let classes = q.classes(world.materials());
     let chunk = world.store().get(ChunkCoord(c)).expect("resident");
     let chunk = chunk.read().expect("unpoisoned");
+    let masks = ChunkMasks::of(&chunk, &classes);
     let m = PreparedMasks {
         classes: classes.clone(),
-        masks: ChunkMasks::of(&chunk, &classes),
+        dirs: masks.dirs_bound(),
+        masks,
         ns: 0,
         seal_ns: 0,
         verdicts: Vec::new(),

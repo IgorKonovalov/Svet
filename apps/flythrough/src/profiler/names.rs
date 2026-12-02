@@ -448,6 +448,31 @@ pub const NAMES: &[Name] = &[
         "the view's waiting chunks counted over the candidates and jobs",
     ),
     scope(
+        "light queue: view classify",
+        LightQueue,
+        "the census's candidates classed by the view, counted and their entries noted",
+    ),
+    scope(
+        "light queue: reach bound",
+        LightQueue,
+        "the in-view candidates whose light reach crosses the full radius counted",
+    ),
+    scope(
+        "light queue: need samples",
+        LightQueue,
+        "the samples each waiting candidate and job still needs",
+    ),
+    scope(
+        "light queue: in view count",
+        LightQueue,
+        "the waiting chunks in view counted by band and class",
+    ),
+    scope(
+        "light queue: view medians",
+        LightQueue,
+        "the in-view candidates' median distances",
+    ),
+    scope(
         "light queue: refresh waiting",
         LightQueue,
         "the drain's set read again over the pool",

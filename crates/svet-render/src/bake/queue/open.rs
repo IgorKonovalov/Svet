@@ -527,7 +527,11 @@ impl BakeQueue {
     /// The view's counters over the candidates of an opening ([`QueueStats::view_waiting`] and
     /// the rest), and the chunks entering the view cone or the near shell with no full block.
     /// `jobs` (each chunk, its class and whether its block is coarse) join the in-view count
-    /// ([`QueueStats::in_view`]) only: a chunk in a job still waits for its light.
+    /// ([`QueueStats::in_view`]) only: a chunk in a job still waits for its light. In passes, a
+    /// profiler scope each: the candidates classified, the waiting chunks' samples
+    /// ([`BakeQueue::need_samples`]), the in-view candidates' reach test ([`is_reach_bound`]),
+    /// the in-view count and the medians; every counter is a sum or a median, so the passes'
+    /// order is the one loop's answer.
     pub(in crate::bake) fn view_census(
         &mut self,
         eye: [i32; 3],
@@ -537,73 +541,86 @@ impl BakeQueue {
         lr: i32,
     ) {
         let mut waiting = [[0u64; 2]; 3];
-        let mut reach_bound = [0u64; 2];
         let mut census = [[[0u32; 4]; 4]; 2];
         let mut cone_only = 0u64;
-        let mut waiting_all: Vec<([i32; 3], u8, bool, u64)> = Vec::new();
+        let mut waiting_all: Vec<([i32; 3], u8, bool)> = Vec::new();
+        let mut in_view: Vec<([i32; 3], [i32; 3])> = Vec::new();
         let mut lens: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
-        let (offsets, extent): (Vec<[i32; 3]>, f64) = if view.full_radius.is_some() {
-            (reach_offsets(lr).collect(), reach_extent(lr))
-        } else {
-            (Vec::new(), 0.0)
-        };
-        for &Cand {
-            d2,
-            c,
-            a,
-            class: has,
-            coarse,
-            ..
-        } in cands
         {
-            if has == 1 && !coarse {
-                // A full block re-baking whole (ring 3): not waiting for its light.
-                continue;
+            profiling::scope!("light queue: view classify");
+            for &Cand {
+                d2,
+                c,
+                a,
+                class: has,
+                coarse,
+                ..
+            } in cands
+            {
+                if has == 1 && !coarse {
+                    // A full block re-baking whole (ring 3): not waiting for its light.
+                    continue;
+                }
+                let o = [0, 1, 2].map(|k| c[k] - eye[k]);
+                let class = if in_near_shell(o, self.near) {
+                    VIEW_SHELL
+                } else if a <= 0.0 {
+                    VIEW_IN
+                } else {
+                    VIEW_OUT
+                };
+                let len = (d2 as f32).sqrt();
+                waiting[class][usize::from(coarse)] += 1;
+                census[usize::from(coarse)][distance_band(len)][angle_band(a)] += 1;
+                if class != VIEW_OUT {
+                    waiting_all.push((c, has, coarse));
+                }
+                if class == VIEW_IN {
+                    in_view.push((c, o));
+                    lens[usize::from(coarse)].push(len);
+                    if view
+                        .frustum
+                        .is_some_and(|f| !in_widened_frustum(o, view.forward, f))
+                    {
+                        cone_only += 1;
+                    }
+                }
+                if class != VIEW_OUT && !self.entered.contains_key(&c) {
+                    self.entered.insert(c, (self.steps, coarse));
+                    if coarse {
+                        self.ages_first.push(0);
+                    }
+                }
             }
-            let o = [0, 1, 2].map(|k| c[k] - eye[k]);
-            let class = if in_near_shell(o, self.near) {
-                VIEW_SHELL
-            } else if a <= 0.0 {
-                VIEW_IN
-            } else {
-                VIEW_OUT
-            };
-            let len = (d2 as f32).sqrt();
-            waiting[class][usize::from(coarse)] += 1;
-            census[usize::from(coarse)][distance_band(len)][angle_band(a)] += 1;
-            if class != VIEW_OUT {
-                waiting_all.push((c, has, coarse, self.need_samples(c, has, eye)));
-            }
-            if class == VIEW_IN {
-                if view
-                    .full_radius
-                    .is_some_and(|r| is_reach_bound(o, &offsets, extent, r))
-                {
+        }
+        let mut reach_bound = [0u64; 2];
+        if let Some(r) = view.full_radius {
+            profiling::scope!("light queue: reach bound");
+            let offsets: Vec<[i32; 3]> = reach_offsets(lr).collect();
+            let test = ReachTest::new(&offsets, reach_extent(lr));
+            for &(c, o) in &in_view {
+                if test.bound(o, r) {
                     reach_bound[usize::from(self.band_of(c) != Band::Near)] += 1;
-                }
-                lens[usize::from(coarse)].push(len);
-                if view
-                    .frustum
-                    .is_some_and(|f| !in_widened_frustum(o, view.forward, f))
-                {
-                    cone_only += 1;
-                }
-            }
-            if class != VIEW_OUT && !self.entered.contains_key(&c) {
-                self.entered.insert(c, (self.steps, coarse));
-                if coarse {
-                    self.ages_first.push(0);
                 }
             }
         }
         self.stats.view_waiting = waiting;
         self.stats.reach_bound = reach_bound;
         self.stats.weight_census = census;
-        for &(c, has, coarse) in jobs {
-            waiting_all.push((c, has, coarse, self.need_samples(c, has, eye)));
-        }
         self.stats.cone_only = cone_only;
-        self.stats.in_view = in_view_census(view, self.near, self.far_normal, waiting_all);
+        let waiting_all: Vec<([i32; 3], u8, bool, u64)> = {
+            profiling::scope!("light queue: need samples");
+            waiting_all
+                .iter()
+                .chain(jobs)
+                .map(|&(c, has, coarse)| (c, has, coarse, self.need_samples(c, has, eye)))
+                .collect()
+        };
+        {
+            profiling::scope!("light queue: in view count");
+            self.stats.in_view = in_view_census(view, self.near, self.far_normal, waiting_all);
+        }
+        profiling::scope!("light queue: view medians");
         self.stats.view_median = lens.map(|mut l| {
             l.sort_unstable_by(f32::total_cmp);
             l.get(l.len() / 2).copied().unwrap_or(0.0)
@@ -737,6 +754,8 @@ impl BakeQueue {
 /// reach (`offsets`, [`reach_offsets`] at the light radius) lies past the full radius `r_full`
 /// (the streamer's `d2 > r^2`), the test [`reach_crosses`] makes; a chunk whose distance plus
 /// the reach's extent (`extent`, [`reach_extent`]) stays within the radius reads no offset.
+/// The census answers it through [`ReachTest`]; this walk is the tests' reference.
+#[cfg(test)]
 pub(in crate::bake) fn is_reach_bound(
     o: [i32; 3],
     offsets: &[[i32; 3]],
@@ -751,6 +770,60 @@ pub(in crate::bake) fn is_reach_bound(
     offsets
         .iter()
         .any(|n| (0..3).map(|k| i64::from(o[k] + n[k]).pow(2)).sum::<i64>() > r2)
+}
+
+/// [`is_reach_bound`]'s answer from fewer reads, the same answer. The reach's offsets are
+/// symmetric in each axis's sign (`in_reach` reads `|d|`), so the farthest chunk of a reach
+/// from the eye lies at an offset whose signs follow the chunk's own, and `|o + n|^2` is then
+/// `sum (|o_k| + |n_k|)^2`, which grows with each `|n_k|`: only the offsets of the non-negative
+/// octant no other one exceeds on every axis (`front`) can be the farthest. A chunk whose
+/// distance less the reach's extent is past the radius has every offset past it.
+pub(in crate::bake) struct ReachTest {
+    front: Vec<[i32; 3]>,
+    extent: f64,
+    any: bool,
+}
+
+impl ReachTest {
+    /// The test over `offsets` ([`reach_offsets`]), the longest of them `extent` long
+    /// ([`reach_extent`]).
+    pub(in crate::bake) fn new(offsets: &[[i32; 3]], extent: f64) -> Self {
+        let octant: Vec<[i32; 3]> = offsets
+            .iter()
+            .filter(|n| n.iter().all(|&v| v >= 0))
+            .copied()
+            .collect();
+        let front = octant
+            .iter()
+            .filter(|n| {
+                !octant
+                    .iter()
+                    .any(|m| m != *n && (0..3).all(|k| m[k] >= n[k]))
+            })
+            .copied()
+            .collect();
+        Self {
+            front,
+            extent,
+            any: !offsets.is_empty(),
+        }
+    }
+
+    /// [`is_reach_bound`] of offset `o` against the full radius `r_full`.
+    pub(in crate::bake) fn bound(&self, o: [i32; 3], r_full: i32) -> bool {
+        let len = o.iter().map(|&d| f64::from(d).powi(2)).sum::<f64>().sqrt();
+        if len + self.extent <= f64::from(r_full) {
+            return false;
+        }
+        if self.any && len - self.extent > f64::from(r_full) {
+            return true;
+        }
+        let r2 = i64::from(r_full).pow(2);
+        let a = o.map(|v| i64::from(v).abs());
+        self.front
+            .iter()
+            .any(|n| (0..3).map(|k| (a[k] + i64::from(n[k])).pow(2)).sum::<i64>() > r2)
+    }
 }
 
 /// The chunks of `chunks` in view (the near shell of `near` chunks about the camera's chunk, or
