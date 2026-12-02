@@ -258,6 +258,15 @@ pub struct SyncStats {
     pub light_victim_steps: u64,
     /// Free ranges of the light-sample buffer below its high-water mark after the sync.
     pub light_free_ranges: u64,
+    /// Of `light_chunks_written`: chunks evicted in the last 8 syncs, dirty placed chunks, the rest.
+    pub light_replaced: u64,
+    pub light_rewritten: u64,
+    pub light_first: u64,
+    /// Free samples below the high-water mark after the sync, and the longest free range.
+    pub light_free_samples: u64,
+    pub light_longest_free: u64,
+    /// Refusals while the free samples below the high-water mark held the refused count.
+    pub light_refused_free: u64,
     /// Bytes copied into the mirror's buffers.
     pub bytes: u64,
     /// `Full` bricks written.
@@ -1164,6 +1173,8 @@ impl GpuWorld {
         st.column_tiles = self.columns.flush(queue, self.window.min, self.window.size) as u64;
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;
+        let l = &mut self.lights;
+        l.churn.end_sync(l.syncs, &l.ranges, &mut st);
         self.up.bytes_written += st.bytes;
         result.map(|()| st)
     }

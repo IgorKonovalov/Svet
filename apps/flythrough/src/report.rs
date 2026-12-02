@@ -148,7 +148,9 @@ pub struct RunReport {
 /// `light_*` counts: bricks scanned, those decoded, fresh emitting records, chunks and samples
 /// written, evictions, refusals, the placement's search steps and the free ranges after), and
 /// the staging belt's slices allocated, the chunks written, those the time budget deferred and
-/// those still pending after the sync.
+/// those still pending after the sync, and the light placement's churn counts (the chunks
+/// written by what they were, the free samples and longest free range, the refusals with the
+/// samples free).
 pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "sync_us",
     "select_us",
@@ -177,10 +179,16 @@ pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "chunks",
     "time_deferred_chunks",
     "pending_chunks",
+    "light_replaced",
+    "light_rewritten",
+    "light_first",
+    "light_free_samples",
+    "light_longest_free",
+    "light_refused_free",
 ];
 
 /// Entries of [`SYNC_FIELDS`].
-pub const SYNC_N: usize = 27;
+pub const SYNC_N: usize = 33;
 
 /// The first of [`SYNC_FIELDS`]' light counters, and their short names on the `sync:` line.
 const LIGHT_FIELDS: usize = 13;
@@ -240,6 +248,12 @@ pub fn sync_values(s: &SyncStats) -> [f64; SYNC_N] {
         s.chunks,
         s.time_deferred_chunks,
         s.pending_chunks,
+        s.light_replaced,
+        s.light_rewritten,
+        s.light_first,
+        s.light_free_samples,
+        s.light_longest_free,
+        s.light_refused_free,
     ];
     for (k, x) in tail.into_iter().enumerate() {
         v[LIGHT_FIELDS + LIGHT_NAMES.len() + k] = x as f64;
@@ -268,11 +282,21 @@ impl SyncPercentiles {
 /// per-second `sync:` line's, the `frames:` exit line's, the autopilot's and `run.json`'s.
 /// Beside them, the values of the slowest sync pushed since the last clear (by `sync_us`, the
 /// first pushed on a tie), kept past the ring.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct SyncSeries {
     series: [Series; SYNC_N],
     frames: u32,
     slowest: Option<[f64; SYNC_N]>,
+}
+
+impl Default for SyncSeries {
+    fn default() -> Self {
+        Self {
+            series: std::array::from_fn(|_| Series::default()),
+            frames: 0,
+            slowest: None,
+        }
+    }
 }
 
 impl SyncSeries {
@@ -325,7 +349,7 @@ impl SyncSeries {
     /// `sync p50/p99 A/B us: select A/B, size A/B, ...; light place A/B, note A/B; packed
     /// bricks A/B; lock wait A/B; rescan inserts A/B; clock reads A/B; light counters p50/p99:
     /// bricks A/B, ...; belt copies A/B, chunks A/B, time deferred chunks A/B, pending chunks
-    /// A/B; slowest W us: select S, ...; light place P, note N; packed bricks B;
+    /// A/B, light replaced A/B, ...; slowest W us: select S, ...; light place P, note N; packed bricks B;
     /// lock wait L; rescan inserts R; light bricks C, ...` over the syncs held, `None` before
     /// the first. The slowest sync's part names one sync: its wall, its stages and its light
     /// counters.

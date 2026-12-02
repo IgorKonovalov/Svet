@@ -207,6 +207,21 @@ pub const NAMES: &[Name] = &[
         "the wanted chunks' samples written into ranges, nearest first, to the sync's budget",
     ),
     scope(
+        "mirror sync: release light range",
+        WorldSync,
+        "a written chunk's old range of the light buffer freed and zeroed",
+    ),
+    scope(
+        "mirror sync: place light range",
+        WorldSync,
+        "a written chunk's first fit in the light buffer, the farther ranges it evicts zeroed",
+    ),
+    scope(
+        "mirror sync: gather lights",
+        WorldSync,
+        "a placed chunk's samples collected, their power summed, thinned and staged",
+    ),
+    scope(
         "mirror sync: wait for chunk lock",
         WorldSync,
         "the sync waiting to take a chunk's lock that a worker or the bake may hold",

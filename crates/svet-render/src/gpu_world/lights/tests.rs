@@ -140,6 +140,9 @@ struct Mock {
     evictions: u64,
     refused_this_walk: bool,
     rewrites_after_refusal: u64,
+    /// The churn counts' bookkeeping, fed as `write_chunk_lights` feeds it, and the syncs.
+    churn: Churn,
+    sync: u64,
 }
 
 fn tag(c: ChunkCoord) -> u32 {
@@ -166,6 +169,8 @@ impl Mock {
             evictions: 0,
             refused_this_walk: false,
             rewrites_after_refusal: 0,
+            churn: Churn::default(),
+            sync: 0,
         }
     }
 
@@ -180,6 +185,7 @@ impl Mock {
     /// One sync's walks, as `place_lights` runs them: ranges beyond `radius + 1` released,
     /// then the write walk over the chunks within `radius` that hold no range or are dirty.
     fn sync(&mut self, radius: i64, budget: u64) {
+        self.sync += 1;
         let f = self.focus;
         let mut far: Vec<ChunkCoord> = self
             .r
@@ -207,6 +213,7 @@ impl Mock {
         wanted.sort_unstable_by_key(|w| (w.d2, w.coord.0));
         self.refused_this_walk = false;
         write_walk(&wanted, budget, self);
+        self.churn.end_sync(self.sync, &self.r, &mut self.st);
     }
 
     /// The placed ranges, free ranges, high-water mark, waiting and dirty chunks, the
@@ -253,14 +260,17 @@ impl WriteWalk for Mock {
             self.words[s as usize..(s + len) as usize].fill(0);
             self.wait.insert(v);
             self.evictions += 1;
+            self.churn.evicted(v, self.sync);
         }
         let Some(s) = at else {
             self.refused += 1;
             self.refused_this_walk = true;
+            self.churn.refused(n, &self.r, &mut self.st);
             return None;
         };
         self.words[s as usize..(s + n) as usize].fill(tag(coord));
         self.placed += 1;
+        self.churn.written(coord, self.sync, rewrite, &mut self.st);
         Some(u64::from(n))
     }
 
@@ -268,9 +278,10 @@ impl WriteWalk for Mock {
         self.full || self.r.fits(n)
     }
 
-    fn refuse(&mut self, _: ChunkCoord) {
+    fn refuse(&mut self, _: ChunkCoord, n: u32) {
         self.refused += 1;
         self.skipped += 1;
+        self.churn.refused(n, &self.r, &mut self.st);
     }
 
     fn wait(&mut self, coord: ChunkCoord) {
@@ -443,4 +454,121 @@ fn a_refused_walk_ends_at_the_first_refusal_it_cannot_undo() {
     assert_eq!((places, refused, skipped), (4 + 1 + 1 + 1, 10 - 4 - 1, 4));
     assert_eq!(all, 11);
     assert_eq!(state, all_state);
+}
+
+/// `light_replaced` on a buffer of 100 samples: chunk A (60 samples, `d2` 9) placed at sync 1,
+/// chunk B (60, `d2` 4) placed at sync 2 evicts it, B released at sync 3; A written again at
+/// sync `again`. The written A's counts (replaced, rewritten, first).
+fn written_again_at(again: u64) -> (u64, u64, u64) {
+    let mut r = Ranges::new(100);
+    let mut churn = Churn::default();
+    let mut st = SyncStats::default();
+    let focus = ChunkCoord([0; 3]);
+    let (a, b) = (ChunkCoord([3, 0, 0]), ChunkCoord([2, 0, 0]));
+    let mut evicted = Vec::new();
+    assert_eq!(r.place(a, 60, 9, focus, &mut evicted, &mut st), Some(0));
+    churn.written(a, 1, false, &mut st);
+    churn.end_sync(1, &r, &mut st);
+    assert_eq!(r.place(b, 60, 4, focus, &mut evicted, &mut st), Some(0));
+    assert_eq!(evicted, [(a, (0, 60))]);
+    churn.evicted(a, 2);
+    churn.written(b, 2, false, &mut st);
+    churn.end_sync(2, &r, &mut st);
+    assert_eq!(r.release(b), Some((0, 60)));
+    for sync in 3..again {
+        churn.end_sync(sync, &r, &mut st);
+    }
+    let mut st = SyncStats::default();
+    assert!(r.place(a, 60, 9, focus, &mut evicted, &mut st).is_some());
+    churn.written(a, again, false, &mut st);
+    (st.light_replaced, st.light_rewritten, st.light_first)
+}
+
+/// Plan 0117 Phase 4a: a chunk written within `CHURN_SYNCS` (8) of its eviction counts
+/// replaced, one written after the window counts first, and the window forgets the eviction.
+#[test]
+fn a_chunk_written_soon_after_its_eviction_counts_replaced() {
+    assert_eq!(churn::CHURN_SYNCS, 8);
+    assert_eq!(written_again_at(3), (1, 0, 0));
+    assert_eq!(written_again_at(11), (0, 0, 1));
+    let mut c = Churn::default();
+    c.evicted(ChunkCoord([1, 0, 0]), 2);
+    c.end_sync(9, &Ranges::new(10), &mut SyncStats::default());
+    assert_eq!(c.len(), 1, "7 syncs after its eviction");
+    c.end_sync(10, &Ranges::new(10), &mut SyncStats::default());
+    assert_eq!(c.len(), 0, "8 syncs after");
+}
+
+/// Plan 0117 Phase 4a: over 2 000 seeded syncs (a chunk arriving and one marked dirty each
+/// sync, one released every 5 syncs, the focus moving a chunk every 100 syncs: 20 moves) on a
+/// buffer under pressure, every sync's first + rewritten + replaced equals the chunks it wrote,
+/// and the free samples equal the sum of the free ranges' lengths.
+#[test]
+fn the_churn_counts_split_every_written_chunk() {
+    let mut m = Mock::new(REFUSING_SAMPLES, false, false);
+    let mut seed = 0x5851_F42D_4C95_7F2Du64;
+    let mut rand = move |k: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % k
+    };
+    let near = |f: ChunkCoord, rand: &mut dyn FnMut(u64) -> u64| {
+        ChunkCoord([
+            f.0[0] + rand(9) as i32 - 4,
+            rand(3) as i32 - 1,
+            rand(9) as i32 - 4,
+        ])
+    };
+    let (mut moves, mut total) = (0, [0u64; 4]);
+    for step in 0..2_000u64 {
+        let focus = ChunkCoord([(step / 100) as i32 + 1, 0, 0]);
+        moves += u64::from(focus != m.focus);
+        m.focus = focus;
+        let c = near(focus, &mut rand);
+        m.lists.insert(c, 1 + rand(300) as u32);
+        let held: Vec<ChunkCoord> = {
+            let mut h: Vec<_> = m.r.placed().map(|(c, _)| c).collect();
+            h.sort_unstable_by_key(|c| c.0);
+            h
+        };
+        if !held.is_empty() {
+            let c = held[rand(held.len() as u64) as usize];
+            m.lists.insert(c, 1 + rand(300) as u32);
+            m.dirty.insert(c);
+            if step % 5 == 0 {
+                let c = held[rand(held.len() as u64) as usize];
+                m.lists.remove(&c);
+                m.dirty.remove(&c);
+                m.release(c);
+            }
+        }
+        m.st = SyncStats::default();
+        let placed = m.placed;
+        m.sync(4, 2_000);
+        let st = &m.st;
+        let written = st.light_first + st.light_rewritten + st.light_replaced;
+        assert_eq!(written, m.placed - placed, "sync {step}");
+        let free: u64 = m.r.free_ranges().iter().map(|&(_, l)| u64::from(l)).sum();
+        assert_eq!(
+            (st.light_free_samples, m.r.free_samples()),
+            (free, free),
+            "sync {step}"
+        );
+        let longest = m.r.free_ranges().iter().map(|&(_, l)| l).max().unwrap_or(0);
+        assert_eq!(st.light_longest_free, u64::from(longest), "sync {step}");
+        for (t, x) in total.iter_mut().zip([
+            st.light_first,
+            st.light_rewritten,
+            st.light_replaced,
+            st.light_refused_free,
+        ]) {
+            *t += x;
+        }
+    }
+    assert_eq!(moves, 20, "the first sync moves the focus off the origin");
+    assert!(
+        total.iter().all(|&t| t > 0),
+        "every count is reached: {total:?}"
+    );
 }
