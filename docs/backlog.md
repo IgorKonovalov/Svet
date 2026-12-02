@@ -209,7 +209,9 @@ grass is "too uniform"; `[2,8]` with clumps and patches "flickers a bit".
 **What it takes:** a design for tall grass (short blades on Floor with tall on Rich, a march over
 the whole frame, or tall growth as voxels, which iolite's "in action" video shows as thick blades
 of real voxels never cut at an edge: read it first); a wind field with direction and noise;
-variety (colour, density, bare patches, a mix of kinds); a cure for the far wobble.
+variety (colour, density, bare patches, a mix of kinds); a cure for the far wobble. A second
+witness for growth as voxels: the micro voxel landscapes video's blades are one-voxel columns in
+two or three hues a patch, never cut ([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md), trait 7).
 
 **Also owed to this plan (owner, 2026-12-01):** Plan 0115's Phase 6, the rich forms `Leaf` and
 `Hang`: two element kinds in the detail layer's style table, a style row each for the foliage and
@@ -520,7 +522,10 @@ is wanted as a default or by a consumer (the ruins world has trees), with Phase 
 Noted 2026-11-20 by the owner inside the castle's keep ("it would be nice in the future rays of
 light inside such structures"). A low-resolution in-scattering march along the view ray that
 samples the key light's shadow, temporally stable (no grain while it converges). Belongs with
-Plan 0035's volumetrics (ADR-0030's cloud shell; the plan names light shafts through cloud gaps).
+Plan 0035's volumetrics (ADR-0030's cloud shell), though that plan lists light shafts through
+cloud gaps as out of scope, so no plan carries them. **Outdoors too (2026-12-02):** the micro
+voxel landscapes video shows faint sun shafts through haze between forest trunks and over a
+river ([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md), trait 4); same march, the haze as its medium.
 Cost unmeasured; the slow adapter against `docs/nfr.md` section 2's headroom. **Pick up:** as an
 arm of Plan 0035's cloud phases, or with the castle plan.
 
@@ -561,6 +566,46 @@ shadow edges smeared over 8 voxels, light bleeding round thin walls.
 Parked 2026-11-10. Plan 0033 gives a far-field hit no store value, so distant emitters do not
 light far terrain. A coarse store block per clip brick is ADR-0028's Alternative F; only if a
 reading or the owner's flight asks.
+
+### The view's end: a haze fitted to the far limit and the absent clip chunks (2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 1): its author's "adaptive fog hides far-chunk
+transitions". Plan 0033 ends the primary ray at the far limit and makes an absent coarsest clip
+chunk air (sky) to it, with no fade at the limit, so a ridge cut at 1 km or a chunk not yet
+generated shows an edge or a hole unless the haze is thick there; clear-air aerial perspective
+at 1 km is thin (inferred). **What it takes:** a distance term in Plan 0035's composite `media`
+section that reaches full sky colour at the far limit (per profile: 512 m Portable, 1 km Floor)
+and over an absent coarsest chunk; stateless; a render setting. **Pick up:** after Plan 0035's
+brief 5a and Plan 0033's render half, at the 5a-w window or Plan 0033's flight.
+
+### Rounded leaf clumps: a smooth shading normal on foliage rows (2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 8): a crown's clumps shade like balls (lit top, dark rim),
+the steps visible only on the outline; inferred a smoothed normal. Ours is the face normal,
+blended to the 27-count gradient only where a voxel is small on screen (ADR-0042; the whole frame
+read about +1.5 ms on the RTX and looked plastic up close). **What it takes:** the gradient (or a
+wider kernel) as the shading normal on rows a per-material style word marks (ADR-0063, render
+side), not on rock; cost a share of that 1.5 ms (a guess). **Pick up:** a window trial on Plan
+0122's trees after its Phase 7.
+
+### Clouds among the peaks and fog banks in valleys (2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 3): a cloud deck below the peaks, cloud wrapping a mountain's
+upper half, mist pooled on valley floors. Plan 0035's shell sits 1.5 to 4.0 km above the ground
+altitude and its out-of-scope list names "clouds below the camera's ground (fog banks in
+valleys)"; its Rich height-fog term covers thin mist only. **What it takes:** a shell base the
+consumer sets below tall terrain, checked against the hit-buffer clip, or a low cloud layer of
+its own; an ADR-0030 amendment. **Pick up:** after Plan 0035's window, and only with terrain
+tall enough to need it (the "horizon past 2 km" entry, World).
+
+### Plan 0034's reflected sun: a reflection miss adds the body's disc (2026-12-02)
+
+Plan 0034's Decision item 4 has a reflection that misses read `sky_radiance(r)`; the sun's and
+moon's discs are not in that function (the composite's miss adds `body_disc(d)` separately,
+`composite.wgsl`; `sky.wgsl`), so as written water would show no sun glints, which the micro
+voxel landscapes video's water rests on ([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md), trait 5). **What it
+takes:** the liquid pass's miss adds `body_disc(r)`, with a bar for a glint. **Pick up:** Plan
+0034's phase that writes `liquid.wgsl`; this entry leaves then.
 
 ## Performance and the frame
 
@@ -886,6 +931,17 @@ level, would change the vined residency time far more than any per-chunk cut. It
 a far chunk shows, so it is a design call and maybe an ADR. Readings are in
 `docs/plans/logs/0121.md` on `plan-0121`. **Pick up:** at Plan 0121's close, or with Plan
 0033's render half, by the owner's word.
+
+### A horizon past 2 km: clip levels beyond the fourth, for mountain-scale relief (2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 2): 3 km mountains seen whole, at 3 GB of VRAM and 5 to 6
+GB of RAM on an M1 Pro (stated). Plan 0033 draws three levels to about 1 km at Floor, a fourth
+to about 2 km as a Rich candidate, and lists "more than three levels, or a horizon beyond
+1024 m" out of scope (deeper levels need deeper mips); ADR-0028 rejected a heightfield and a
+rendered horizon. **What it takes:** a fifth level (1.6 m cells, about 4 km), deeper mips, the
+VRAM per level against `docs/nfr.md` section 3, and a source with that relief (our hills are
+about +-20 m; the "Terrain noise gaps" and "Biomes" entries). **Pick up:** after Plan 0033's
+Phase 8 reading of the fourth level, and only when a scene has the relief.
 
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
