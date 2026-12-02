@@ -1120,3 +1120,15 @@ step's block changes. Not a full incremental `Books`.
   regression is disclosed at the close with the phases' binaries that bracket it; no fix in
   this plan.
 - Both readings join Phase 8's quiet session (owner answer 3), after the phases' pairs.
+
+### Amended 2026-12-02 (owner): the 5 ms budget, and the boot's regime
+
+- **The 5 ms sync budget:** (b), 6 ms stays the default (owner's standing rule: the recommended
+  option). Phase 8a's reading is unreadable in this boot (3 chunks a sync at either budget), so
+  the question returns only if a boot with the earlier pre-roll (about 12 s) reads 8a again.
+- **The regime:** the boot before 2026-12-02 07:31 ran `nvidia-powerd` (Dynamic Boost; started
+  by hand 2026-11-30, the unit is disabled), this boot does not. Every batch run since the reboot
+  reads the long pre-roll and the main-thread packing, Phase 1's own binary included. The
+  orchestrator's thermal-gated rerun of 8b (p1c against the tip) is taken in the same regime as
+  the earlier readings when the owner restarts the service, else in this one with the regime
+  named. The close review reads the calls against that rerun.
