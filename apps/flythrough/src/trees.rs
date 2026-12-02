@@ -33,7 +33,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use svet_world::hash::hash3;
-use svet_world::plant::Layer;
+use svet_world::plant::{Layer, z_turn};
 use svet_world::{
     BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkMips, ClipCoord, ClipFill,
     Halo, Item, MaterialId, MipRule, PlantSurface, PlantedSource, Prefab, Scattered, WorldSource,
@@ -408,8 +408,12 @@ impl FarTrees {
 
 /// The trees' [`PlantSurface`]: the hills' height at the column and the density inside
 /// [`tree_box`], no candidate outside it or where [`axis_excluded`].
-/// Under the grown form, layer 2 (the logs) has density 0 where the ground at the column and
-/// [`LOG_SPAN`] voxels along each axis from it varies by more than one voxel.
+/// Under the grown form, layer 2 holds the logs, and a log lies only where the ground under its
+/// axis is flat: the hills' height at the anchor's column and the [`grown::LOG_LENGTH`] columns
+/// along the log's way (one of the four z turns, `+x` turned) vary by at most [`LOG_FLAT`]
+/// voxels. The log layer's density is 0 where no turn is flat, and [`PlantSurface::turn`] lays
+/// a survivor along the first flat turn from the picked one. The fill under a resting item
+/// closes the gap across the axis.
 #[derive(Clone, Copy, Debug)]
 pub struct ForestSurface {
     base: OutdoorSource,
@@ -419,8 +423,11 @@ pub struct ForestSurface {
     logs: bool,
 }
 
-/// How far along x and y from a log's column the ground must stay within one voxel.
-pub const LOG_SPAN: i32 = 16;
+/// How far the ground under a log's axis may vary, in voxels.
+pub const LOG_FLAT: i32 = 2;
+
+/// The log layer.
+const LOG_LAYER: u8 = 2;
 
 impl ForestSurface {
     /// One layer of `density`: the classic trees.
@@ -440,6 +447,19 @@ impl ForestSurface {
             logs: true,
         }
     }
+
+    /// Whether the ground under a log anchored on column `xy` and turned `k` quarter turns
+    /// about z stays within [`LOG_FLAT`] voxels along its axis.
+    pub fn log_lies_flat(&self, xy: [i32; 2], k: u8) -> bool {
+        let d = z_turn(k).apply([1, 0, 0]);
+        let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+        for t in 0..=grown::LOG_LENGTH {
+            let h = self.base.height(xy[0] + t * d[0], xy[1] + t * d[1]);
+            lo = lo.min(h);
+            hi = hi.max(h);
+        }
+        hi - lo <= LOG_FLAT
+    }
 }
 
 impl PlantSurface for ForestSurface {
@@ -451,16 +471,19 @@ impl PlantSurface for ForestSurface {
         }
         let h = self.base.height(xy[0], xy[1]);
         let mut d = self.densities.get(usize::from(layer)).copied().unwrap_or(0);
-        if self.logs && layer == 2 && d > 0 {
-            let [x, y] = xy;
-            let s = LOG_SPAN;
-            let hs = [[x - s, y], [x + s, y], [x, y - s], [x, y + s]]
-                .map(|c| self.base.height(c[0], c[1]));
-            if hs.iter().any(|&g| (g - h).abs() > 1) {
-                d = 0;
-            }
+        if self.logs && layer == LOG_LAYER && d > 0 && !(0..4).any(|k| self.log_lies_flat(xy, k)) {
+            d = 0;
         }
         Some((h, d))
+    }
+
+    fn turn(&self, layer: u8, at: [i32; 3], picked: u8) -> Option<u8> {
+        if !(self.logs && layer == LOG_LAYER) {
+            return Some(picked);
+        }
+        (0..4)
+            .map(|i| (picked + i) % 4)
+            .find(|&k| self.log_lies_flat([at[0], at[1]], k))
     }
 }
 
@@ -857,7 +880,6 @@ impl WorldSource for ForestSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use svet_world::plant::z_turn;
 
     /// `--tree-form grown` parses, and the banner's source names the form in place of `trees`;
     /// an unknown form is refused.

@@ -7,6 +7,7 @@ use flythrough::outdoor::{BARK, FOREST, LEAF, OutdoorSource};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
 use svet_world::Planting;
 use svet_world::decorate::chunk_hash;
+use svet_world::plant::z_turn;
 use svet_world::{
     AIR, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource,
 };
@@ -180,9 +181,17 @@ fn the_grown_layers_are_the_same_in_any_order() {
             .count()
     };
     assert!(n(&|i| i.drape.is_some()) > 100, "rooted trees");
-    // Logs: the hills vary by more than a voxel over a log's span almost everywhere
-    // (`reading::log_flatness`); none is asserted.
     assert!(n(&|i| i.prefab.size()[2] < 20) > 100, "shrubs and growth");
+    // Every log lies along a way whose ground varies by at most `LOG_FLAT` voxels (how many
+    // logs the hills hold is `reading::logs_per_box`, not asserted).
+    let surface = source.planted().planting().scatter().surface();
+    let [lo, hi] = flythrough::trees::tree_box();
+    for p in source.planted().plants(lo, hi) {
+        if items[p.item as usize].rest {
+            let k = (0..4).find(|&k| z_turn(k) == p.rot).expect("a z turn");
+            assert!(surface.log_lies_flat([p.at.0[0], p.at.0[1]], k), "{p:?}");
+        }
+    }
 }
 
 /// On the hills, every root drape of the grown form's root-bearing rows over the forest box's
@@ -472,30 +481,37 @@ mod reading {
         );
     }
 
-    /// The share of the forest box's 64-voxel cells whose centre column lies within N voxels
-    /// of the ground 16 voxels away along x and y, for N of 1 to 4.
+    /// The logs the grown form plants over the forest box at seed 1, per density, by turn,
+    /// and the share of the box's 64-voxel cells whose centre column has a flat way.
     #[test]
     #[ignore = "reading"]
-    fn log_flatness() {
+    fn logs_per_box() {
+        use flythrough::trees::LOG_FLAT;
         let hills = OutdoorSource::new(1);
         let [lo, hi] = tree_box();
-        for flat in 1..=4 {
-            let (mut n, mut ok) = (0, 0);
-            for y in (lo[1]..hi[1]).step_by(64) {
-                for x in (lo[0]..hi[0]).step_by(64) {
-                    let (x, y) = (x + 32, y + 32);
-                    let h = hills.height(x, y);
-                    let s = flythrough::trees::LOG_SPAN;
-                    n += 1;
-                    ok += usize::from(
-                        [[x - s, y], [x + s, y], [x, y - s], [x, y + s]]
-                            .iter()
-                            .all(|c| (hills.height(c[0], c[1]) - h).abs() <= flat),
-                    );
+        for density in [TreeDensity::Sparse, TreeDensity::Forest] {
+            let source = ForestSource::grown(hills, density, 4, Vec::new());
+            let items = svet_world::Planting::items(source.planted().planting());
+            let mut turns = [0usize; 4];
+            for p in source.planted().plants(lo, hi) {
+                let inside = (0..2).all(|k| (lo[k]..hi[k]).contains(&p.at.0[k]));
+                if inside && items[p.item as usize].rest {
+                    let k = (0..4).find(|&k| svet_world::plant::z_turn(k) == p.rot);
+                    turns[usize::from(k.expect("a z turn"))] += 1;
                 }
             }
-            println!("flat within {flat}: {ok} of {n} cells");
+            let n: usize = turns.iter().sum();
+            println!("{density:?}: {n} logs over the box (by z turn {turns:?})");
         }
+        let surface = ForestSurface::grown(hills, [0, 0, 1]);
+        let (mut n, mut ok) = (0, 0);
+        for y in (lo[1]..hi[1]).step_by(64) {
+            for x in (lo[0]..hi[0]).step_by(64) {
+                n += 1;
+                ok += usize::from((0..4).any(|k| surface.log_lies_flat([x + 32, y + 32], k)));
+            }
+        }
+        println!("cells with a way flat within {LOG_FLAT}: {ok} of {n}");
     }
 }
 

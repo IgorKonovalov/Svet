@@ -173,7 +173,8 @@ pub struct Layer {
 
 /// A [`Scatter`] with an item table per layer: the engine's [`Planting`]. A survivor of
 /// layer `L` plants the item its pick hash's low 32 bits choose by weight, turned
-/// `(pick >> 32) & 3` quarter turns about z, its anchor on `(xy, z)` of the survivor.
+/// `(pick >> 32) & 3` quarter turns about z (or as the surface's [`PlantSurface::turn`]
+/// says), its anchor on `(xy, z)` of the survivor.
 #[derive(Clone, Debug)]
 pub struct Scattered<P> {
     scatter: Scatter<P>,
@@ -210,7 +211,8 @@ impl<P: PlantSurface> Scattered<P> {
         &self.scatter
     }
 
-    /// The plant survivor `c` puts down, or `None` when its layer's weights sum to zero.
+    /// The plant survivor `c` puts down, or `None` when its layer's weights sum to zero or the
+    /// surface's [`PlantSurface::turn`] refuses it.
     pub fn plant_of(&self, c: &Candidate) -> Option<Plant> {
         let (first, n, sum, _) = self.tables[usize::from(c.layer)];
         if sum == 0 {
@@ -226,10 +228,15 @@ impl<P: PlantSurface> Scattered<P> {
             }
             t -= w;
         }
+        let at = [c.xy[0], c.xy[1], c.z];
+        let k = self
+            .scatter
+            .surface()
+            .turn(c.layer, at, ((c.pick >> 32) & 3) as u8)?;
         Some(Plant {
             item: first + pick,
-            at: VoxelCoord([c.xy[0], c.xy[1], c.z]),
-            rot: z_turn(((c.pick >> 32) & 3) as u8),
+            at: VoxelCoord(at),
+            rot: z_turn(k),
         })
     }
 }

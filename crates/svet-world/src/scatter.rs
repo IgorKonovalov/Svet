@@ -36,6 +36,16 @@ pub trait PlantSurface: Sync {
     fn is_ground(&self, m: MaterialId) -> bool {
         m != AIR
     }
+
+    /// The quarter turns about z (`0..=3`) a survivor of `layer` with its anchor at `at` is
+    /// planted with, given the turn its pick hash chose, or `None`: it plants nothing (and
+    /// still keeps its neighbours away, as any survivor does). Default: the picked turn. Must
+    /// be a pure function of its arguments, as [`Self::sample`] is: a log laid along the
+    /// flattest way of its ground is the consumer's call.
+    fn turn(&self, layer: u8, at: [i32; 3], picked: u8) -> Option<u8> {
+        let _ = (layer, at);
+        Some(picked)
+    }
 }
 
 /// A closure of `(layer, xy)` is a surface whose ground is anything but air.

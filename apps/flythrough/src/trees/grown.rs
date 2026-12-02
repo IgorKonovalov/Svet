@@ -120,8 +120,11 @@ pub const SHRUB: Species = Species {
     weight: 2,
 };
 
-/// Log variants per seed: grown in a capsule 32 voxels along x of radius 2.
+/// Log variants per seed: grown in a capsule [`LOG_LENGTH`] voxels along x of radius 2.
 pub const LOG_VARIANTS: usize = 4;
+
+/// A log's length along its axis (local `+x` from its root), in voxels.
+pub const LOG_LENGTH: i32 = 32;
 
 const SPECIES_SALT: u64 = 0x6705_0000_0000_0001;
 const ROOT_SALT: u64 = 0x6705_0000_0000_0002;
@@ -195,7 +198,7 @@ pub fn grow_log(seed: u64, v: usize) -> Item {
     let s = mix64(seed ^ LOG_SALT ^ v as u64);
     let env = Capsule {
         a: [0, 0, 0],
-        b: [32, 0, 0],
+        b: [LOG_LENGTH, 0, 0],
         radius: 2,
     };
     let params = GrowParams {

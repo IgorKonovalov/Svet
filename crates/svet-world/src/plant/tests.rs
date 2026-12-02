@@ -81,6 +81,60 @@ fn density_zero_is_the_inner_source() {
     assert!(source.plants([-64, -64], [64, 64]).is_empty());
 }
 
+/// A surface's `turn` sets each survivor's turn or drops it: with turns forced to 1 every
+/// plant is turned once and the survivors stand where the picked turns put them; refusing
+/// the columns with odd x drops exactly those plants.
+#[test]
+fn the_surface_turns_or_refuses_a_plant() {
+    struct Turned(i32);
+    impl PlantSurface for Turned {
+        fn sample(&self, _l: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+            Some((ground(xy[0], xy[1]), u16::MAX))
+        }
+        fn turn(&self, _l: u8, at: [i32; 3], _picked: u8) -> Option<u8> {
+            match self.0 {
+                0 => Some(1),
+                _ => (at[0].rem_euclid(2) == 0).then_some(1),
+            }
+        }
+    }
+    let layer = || Layer {
+        cell_log2: 3,
+        radius: 6,
+        cross: vec![],
+        items: vec![sapling()],
+    };
+    let picked = planted(u16::MAX).plants([-64, -64], [64, 64]);
+    let all = PlantedSource::new(
+        hills(),
+        Scattered::new(5, vec![layer()], Turned(0)).expect("layers"),
+    )
+    .plants([-64, -64], [64, 64]);
+    let even = PlantedSource::new(
+        hills(),
+        Scattered::new(5, vec![layer()], Turned(1)).expect("layers"),
+    )
+    .plants([-64, -64], [64, 64]);
+    assert!(all.len() > 20, "{} plants", all.len());
+    assert!(all.iter().all(|p| p.rot == z_turn(1)));
+    let at = |v: &[Plant]| v.iter().map(|p| p.at).collect::<Vec<_>>();
+    // The footprint box may differ under the turn at the query's edge; compare inside it.
+    let inner = |v: &[Plant]| {
+        v.iter()
+            .filter(|p| (0..2).all(|k| (-40..40).contains(&p.at.0[k])))
+            .map(|p| p.at)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(inner(&all), inner(&picked));
+    assert!(at(&even).iter().all(|a| a.0[0].rem_euclid(2) == 0));
+    let kept: Vec<_> = at(&all)
+        .into_iter()
+        .filter(|a| a.0[0].rem_euclid(2) == 0)
+        .collect();
+    assert_eq!(at(&even), kept);
+    assert!(kept.len() < all.len(), "some refused");
+}
+
 /// Every chunk equals a brute-force stamp of every plant into one array, whatever chunk asked
 /// for the plants, and a plant's anchor stands on its ground with its trunk's wood there.
 #[test]
