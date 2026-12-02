@@ -1,7 +1,8 @@
 //! The bloom chain (ADR-0096, `shaders/bloom.wgsl`): the part of each pixel's exposed
 //! luminance above a soft knee, downsampled by a 13-tap filter through `levels` halvings and
 //! upsampled back by a tent, each level's sum added on the way, then added to the tone pass's
-//! input times `strength / levels`. It runs under FSR 2 alone (bypassed or not), after the
+//! input times `strength / levels`. A pixel whose hit record holds no surface (the sky, the
+//! sun's disc) passes nothing into the chain, though a surface's halo still spreads over it. It runs under FSR 2 alone (bypassed or not), after the
 //! accumulate pass and before RCAS or the tone pass, which read the bloomed image in place of
 //! the input; FSR 2's history is not touched. Stateless: no frame reads another's levels.
 
@@ -20,7 +21,7 @@ pub const DEFAULT_BLOOM_THRESHOLD: f32 = 1.0;
 pub const DEFAULT_BLOOM_KNEE: f32 = 0.5;
 
 /// The halo's share of the thresholded energy ([`crate::RenderSettings::bloom_strength`]).
-pub const DEFAULT_BLOOM_STRENGTH: f32 = 0.04;
+pub const DEFAULT_BLOOM_STRENGTH: f32 = 0.08;
 
 /// The bloom's frame passes, each its own slot of [`crate::FRAME_PASSES`] between FSR 2's
 /// accumulate and RCAS: the threshold (the knee and the first downsample), the further
@@ -126,6 +127,7 @@ impl Bloom {
                 Io::Float,
                 Io::Store(wgpu::TextureFormat::Rgba16Float),
                 Io::Uniform,
+                Io::Uint,
             ],
         );
         let pipes = ENTRIES.map(|entry| {
@@ -197,13 +199,14 @@ impl Bloom {
     }
 
     /// The bind groups of one frame of `knobs.levels` levels over `input`, its uniform
-    /// written.
+    /// written; `hits` is the frame's hit records, which keep the sky out of the threshold.
     fn prepare(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         binds: &BindCache,
         input: &wgpu::Texture,
+        hits: &wgpu::Texture,
         knobs: &BloomKnobs,
     ) -> BloomBinds {
         let levels = knobs.levels.clamp(1, MAX_BLOOM_LEVELS) as usize;
@@ -226,6 +229,7 @@ impl Bloom {
                     Res::Tex(low),
                     Res::Tex(dst),
                     Res::Buf(&self.uniform),
+                    Res::Tex(hits),
                 ],
             );
             (
@@ -371,7 +375,14 @@ impl Frame {
             bloom.record(&[]);
             return None;
         };
-        Some(bloom.prepare(device, queue, &self.binds, fsr.tone_input(self.cur), knobs))
+        Some(bloom.prepare(
+            device,
+            queue,
+            &self.binds,
+            fsr.tone_input(self.cur),
+            &self.targets.hit_info[self.cur],
+            knobs,
+        ))
     }
 
     /// Copies [`Frame::set_tone_input`]'s texture over the tone input, when one is set and

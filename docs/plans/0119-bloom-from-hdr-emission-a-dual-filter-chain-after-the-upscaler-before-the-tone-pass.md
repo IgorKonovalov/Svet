@@ -397,6 +397,8 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 - Phase 4b: the showcase's ore row is x3 (4.8, 2.7, 1.05) in `materials.txt` and `AMBER_EMISSION`; the 0.2 % bar already held at x1 (0.461 %).
 - Phase 5: `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter` are not written: the meter's amendment moves the vein pose's exposure.
 - Phase 5: files outside the list: `tests/support/showcase.rs` (`showcase_hall_with`); `settings.rs` and `docs/flythrough.md` unchanged (the picks were the defaults).
+- Amendments 2026-12-02: strength 0.08 in `frame/bloom.rs` (`DEFAULT_BLOOM_STRENGTH`), not `settings.rs`; the sky mask binds the hit records in `frame/bloom.rs` and `bloom.wgsl`; `gpu_bloom`'s world became a rock wall and gained `the_sky_passes_nothing`.
+- Amendments 2026-12-02: four goldens beyond the two hall goldens re-blessed at 0.08 (`colour_floor_hall`, `colour_rich_hall`, `profile_high_hall`, `profile_performance_hall`).
 
 ### Close triggers
 

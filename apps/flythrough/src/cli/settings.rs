@@ -156,7 +156,7 @@ fn sections() -> Vec<Section<Parsing>> {
             Flag::value(
                 &["--bloom-strength"],
                 "S",
-                "the share of the thresholded energy the bloom's halo adds back, 0 to 1 [0.04]",
+                "the share of the thresholded energy the bloom's halo adds back, 0 to 1 [0.08]",
                 |p: &mut Parsing, v| {
                     p.args.look.bloom.strength =
                         v.parse_if(|s: &f32| (0.0..=1.0).contains(s), "0 to 1")?;
@@ -216,7 +216,7 @@ impl BloomArgs {
 
     /// Appends the mode row's words: `bloom: off`, `bloom: 3`, and after the count each of
     /// the threshold, knee and strength that differs from the library's default
-    /// (`bloom: 5, threshold 1.5, strength 0.08`). Written in place: the HUD allocates
+    /// (`bloom: 5, threshold 1.5, strength 0.12`). Written in place: the HUD allocates
     /// nothing after its first frame.
     pub fn write_words(self, out: &mut String) {
         use std::fmt::Write;
@@ -614,13 +614,13 @@ mod tests {
         };
         assert!(e.contains("1 to 5"), "{e}");
         let a =
-            parse_args_from(argv(&["--bloom", "4", "--bloom-strength", "0.08"])).expect("parses");
+            parse_args_from(argv(&["--bloom", "4", "--bloom-strength", "0.12"])).expect("parses");
         let s = a.render_settings();
-        assert_eq!((s.bloom_levels, s.bloom_strength), (4, 0.08));
+        assert_eq!((s.bloom_levels, s.bloom_strength), (4, 0.12));
         assert!(
             a.start_modes(0.0)
                 .row(HudRow::Look)
-                .contains(", bloom: 4, strength 0.08")
+                .contains(", bloom: 4, strength 0.12")
         );
         let rich = parse_args_from(argv(&["--profile", "rich"])).expect("parses");
         assert_eq!(rich.look.bloom.levels, 5);

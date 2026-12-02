@@ -61,7 +61,7 @@ fn the_bloom_fields_are_settings() {
         let s = RenderSettings::profile(p);
         assert_eq!(
             (s.bloom_threshold, s.bloom_knee, s.bloom_strength),
-            (1.0, 0.5, 0.04),
+            (1.0, 0.5, 0.08),
             "{p:?}"
         );
     }

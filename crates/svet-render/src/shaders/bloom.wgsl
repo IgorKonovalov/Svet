@@ -2,7 +2,8 @@
 // composite's colour with the upscaler bypassed), linear radiance pre-exposed by the frame's
 // exposure, at the output size. Four entry points, one source, no prelude:
 //   bloom_threshold  the input through the soft knee, 13-tap downsampled to level 1 (half size),
-//                    each tap's texels weighted by 1 / (1 + luma) when `karis` is set
+//                    each tap's texels weighted by 1 / (1 + luma) when `karis` is set; a texel
+//                    whose hit record holds no surface (sky, the sun's disc) passes nothing
 //   bloom_down       level i - 1 to level i (half its size) by the same 13-tap filter, plain
 //   bloom_up         level i's sum: level i plus the 3 x 3 tent upsample of level i + 1's sum
 //   bloom_add        the input plus `scale` times the tent upsample of level 1's sum, into the
@@ -16,6 +17,8 @@
 //   1  texture_2d<f32>   bloom_low   the lower level's sum the up and add passes upsample
 //   2  storage texture   bloom_dst   rgba16float, write: the level, the sum or the bloomed image
 //   3  uniform           bloom       BloomUniform (frame/bloom.rs)
+//   4  texture_2d<u32>   bloom_hit   this frame's hit records at the internal size (flags in w);
+//                                    the threshold pass alone reads it
 
 struct BloomUniform {
     // Exposed luminance where the knee is centred.
@@ -33,6 +36,11 @@ struct BloomUniform {
 @group(0) @binding(1) var bloom_low: texture_2d<f32>;
 @group(0) @binding(2) var bloom_dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> bloom: BloomUniform;
+@group(0) @binding(4) var bloom_hit: texture_2d<u32>;
+
+// The hit record's flags: a surface hit, or a translucent layer in front of whatever lies
+// behind it (hitrec.wgsl's HIT_FOUND and HIT_TRANSLUCENT; this source has no prelude).
+const BLOOM_HIT_SURFACE: u32 = 5u;
 
 // The largest value a level holds: rgba16float's finite range, so an inf input cannot poison it.
 const BLOOM_MAX: f32 = 60000.0;
@@ -53,11 +61,25 @@ fn bloom_knee(c: vec3<f32>) -> vec3<f32> {
     return c * (w / y);
 }
 
-// Texel `p` of the source, clamped to its edge; through the knee in the threshold pass.
+// True when the hit record under source texel `q` holds a surface: the record at the internal
+// size, the texel scaled down to it by integer division (the identity when FSR 2 is bypassed at
+// equal sizes). A miss is sky or the sun's disc, which do not bloom.
+fn bloom_surface(q: vec2<i32>, size: vec2<i32>) -> bool {
+    let hit_size = vec2<i32>(textureDimensions(bloom_hit));
+    let r = clamp((q * hit_size) / size, vec2<i32>(0), hit_size - 1);
+    return (textureLoad(bloom_hit, r, 0).w & BLOOM_HIT_SURFACE) != 0u;
+}
+
+// Texel `p` of the source, clamped to its edge; through the knee and the surface test in the
+// threshold pass.
 fn bloom_texel(p: vec2<i32>, knee: bool) -> vec3<f32> {
     let size = vec2<i32>(textureDimensions(bloom_src));
-    let c = clamp(textureLoad(bloom_src, clamp(p, vec2<i32>(0), size - 1), 0).xyz, vec3<f32>(0.0), vec3<f32>(BLOOM_MAX));
+    let q = clamp(p, vec2<i32>(0), size - 1);
+    let c = clamp(textureLoad(bloom_src, q, 0).xyz, vec3<f32>(0.0), vec3<f32>(BLOOM_MAX));
     if (knee) {
+        if (!bloom_surface(q, size)) {
+            return vec3<f32>(0.0);
+        }
         return bloom_knee(c);
     }
     return c;

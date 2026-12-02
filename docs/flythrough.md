@@ -663,7 +663,7 @@ stage's step time).
 | `--bloom off\|3\|5\|N` | The bloom's level count (ADR-0096): the part of each pixel's exposed luminance above a soft knee, blurred over `N` halvings (a 13-tap downsample, a tent upsample) and added before the tone map; it runs under FSR 2 alone, in the shaded view; 3 is the floor form, 5 the rich one, `N` 1 to 5; the look row reads `bloom: 3`, and the menu's `bloom` entry steps off, 3, 5 [the profile's: 3, 0 at portable, 5 at rich] |
 | `--bloom-threshold Y` | The exposed luminance the bloom's knee is centred on, 0.1 to 16; named on the look row when not 1 [1] |
 | `--bloom-knee K` | The knee's half width, 0 to 4: nothing below `Y - K`, all above `Y + K`, a quadratic between; named on the look row when not 0.5 [0.5] |
-| `--bloom-strength S` | The share of the thresholded energy the halo adds back, 0 to 1; named on the look row when not 0.04 [0.04] |
+| `--bloom-strength S` | The share of the thresholded energy the halo adds back, 0 to 1; named on the look row when not 0.08 [0.08] |
 | `--light-samples N` | The mirror's light-sample buffer in samples, 1024 to 1048576 (a reading lever: a smaller buffer fills and evicts) [1048576] |
 
 `F4` (or the menu's `profile` entry, on the upscaler page) cycles the profiles in the window:

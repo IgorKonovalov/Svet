@@ -16,12 +16,24 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
 }
 
-/// A mirror of one all-air chunk at the origin.
-fn empty(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
+/// A mirror of one chunk at the origin, air but for a rock wall at `y < 4` that fills the
+/// camera's view: the threshold pass passes only pixels whose hit record holds a surface, so
+/// every pixel of the synthetic input sits on the wall.
+fn wall(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
+    mirror(device, queue, |v| if v[1] < 4 { 1 } else { AIR })
+}
+
+/// A mirror of one chunk at the origin whose voxels are `voxel`'s, material 1 rock.
+fn mirror(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    voxel: fn([i32; 3]) -> MaterialId,
+) -> GpuWorld {
+    let table: MaterialTable = [Material::named("rock")].into_iter().collect();
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
-        &FnSource(|_: [i32; 3]| AIR),
-        &MaterialTable::new(),
+        &FnSource(voxel),
+        &table,
     );
     let mut gpu = GpuWorld::new(device, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -32,7 +44,7 @@ fn empty(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
 
 fn camera() -> Camera {
     Camera {
-        position: Vec3::new(32.0, 32.0, 10.0),
+        position: Vec3::new(32.0, 32.0, 32.0),
         yaw: -FRAC_PI_2,
         pitch: 0.0,
         vfov: 60f32.to_radians(),
@@ -160,7 +172,7 @@ fn the_knee_is_soft_and_exact() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let gpu = empty(&device, &queue);
+    let gpu = wall(&device, &queue);
     let mut frame = bloom_frame(&device, SMALL, 3, true);
     let centre = (SMALL[1] / 2 * SMALL[0] + SMALL[0] / 2) as usize;
     let below = term(
@@ -204,7 +216,7 @@ fn the_knee_is_soft_and_exact() {
 /// the patch's centre row.
 fn reach(levels: u32) -> Option<(i32, f32, f32)> {
     let (device, queue) = device()?;
-    let gpu = empty(&device, &queue);
+    let gpu = wall(&device, &queue);
     let mut frame = bloom_frame(&device, LARGE, levels, false);
     let (px, b) = patch(LARGE, 100.0);
     let t = term(&device, &queue, &gpu, &mut frame, LARGE, &px);
@@ -266,7 +278,7 @@ fn the_chain_keeps_the_energy() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let gpu = empty(&device, &queue);
+    let gpu = wall(&device, &queue);
     let (px, _) = patch(LARGE, 100.0);
     let want = 256.0 * 99.0;
     for levels in [3, 5] {
@@ -288,7 +300,7 @@ fn a_lone_pixel_cannot_flash() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let gpu = empty(&device, &queue);
+    let gpu = wall(&device, &queue);
     let mut px = uniform(SMALL, 0.0);
     px[(SMALL[1] / 2 * SMALL[0] + SMALL[0] / 2) as usize] = [10_000.0, 10_000.0, 10_000.0, 1.0];
     let peak = |karis: bool| {
@@ -302,6 +314,27 @@ fn a_lone_pixel_cannot_flash() {
     assert!(on < 0.01 * off, "{on} against {off}");
 }
 
+/// The sky passes nothing: over an all-air chunk every pixel's hit record is a miss, so a
+/// uniform input at exposed luminance 2.0, which gives a term of 1.0 on the wall, gives a term
+/// of exactly 0 everywhere.
+#[test]
+fn the_sky_passes_nothing() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = mirror(&device, &queue, |_| AIR);
+    let mut frame = bloom_frame(&device, SMALL, 3, true);
+    let t = term(
+        &device,
+        &queue,
+        &gpu,
+        &mut frame,
+        SMALL,
+        &uniform(SMALL, 2.0),
+    );
+    assert!(t.iter().all(|&t| t == 0.0), "a term over the sky");
+}
+
 /// Done-when 5: with the level count 0 no bloom pass is dispatched and the frame's bytes are
 /// those of a frame that never made the chain; a frame that ran the chain and was set back to
 /// 0 draws them again, byte for byte, and its tone pass alone of FSR 2's runs.
@@ -310,7 +343,7 @@ fn off_is_byte_for_byte_off() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let gpu = empty(&device, &queue);
+    let gpu = wall(&device, &queue);
     let (px, _) = patch(SMALL, 100.0);
     let draw = |frame: &mut Frame| {
         frame.set_tone_input(Some(input_texture(&device, &queue, SMALL, &px)));
