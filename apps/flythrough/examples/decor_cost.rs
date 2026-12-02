@@ -3,7 +3,8 @@
 //! its stamp, on the hills with vines and on the ruins' canyon with its overgrowth.
 //!
 //! ```text
-//! cargo run -p flythrough --example decor_cost -- time [--runs N]
+//! cargo run -p flythrough --example decor_cost -- time [--runs N] [--scene mouth|surface|canyon]
+//! cargo run -p flythrough --example decor_cost -- orders
 //! cargo run -p flythrough --example decor_cost -- counts [--threads N]
 //! cargo run -p flythrough --example decor_cost -- bricks
 //! cargo run -p flythrough --example decor_cost -- split
@@ -22,6 +23,8 @@
 //! the same passes without the prefab table; `anchored` the same with the table (the rules,
 //! the anchor search and the stamp); `whole` the decorated chunk. It prints the mean and the
 //! median over the chunks per arm, each as a ratio to `plain`, then the engine's counts.
+//!
+//! `orders` (no clock) runs `order_check` on 4 threads over the canyon's 64 chunks.
 //!
 //! `counts` (no clock) sums the engine's counts per pass ([`svet_world::PassCounts`]) and
 //! reads the presence pre-test's projected reach: per pass, of the tiles the pass decides (or
@@ -75,7 +78,23 @@ fn main() {
             .map(|v| v.parse::<usize>().expect("a number"))
     };
     match args.first().map(String::as_str) {
-        Some("time") => time(flag("--runs").unwrap_or(1)),
+        Some("time") => {
+            let scene = args
+                .iter()
+                .position(|a| a == "--scene")
+                .and_then(|i| args.get(i + 1))
+                .map(String::as_str);
+            time(flag("--runs").unwrap_or(1), scene)
+        }
+        Some("orders") => {
+            let canyon = overgrown(RuinsSource::standalone(SEED));
+            let extent = svet_world::ChunkExtent::new([43, 19, 3], [47, 23, 7]);
+            let r = svet_world::decorate::order_check(extent, &canyon, 4);
+            println!(
+                "canyon order_check over {} chunks: {r:?}",
+                extent.coords().len()
+            );
+        }
         Some("counts") => counts(flag("--threads").unwrap_or(4)),
         Some("bricks") => bricks(),
         Some("split") => split(),
@@ -83,7 +102,7 @@ fn main() {
         Some("cache") => cache(&args[1]),
         _ => {
             eprintln!(
-                "usage: decor_cost time [--runs N] | counts [--threads N] | bricks | order FILE [--workers N] | cache FILE"
+                "usage: decor_cost time [--runs N] [--scene S] | orders | counts [--threads N] | bricks | order FILE [--workers N] | cache FILE"
             );
             std::process::exit(2);
         }
@@ -147,8 +166,26 @@ fn halo_of<S: WorldSource, R: Decoration, R2: Decoration>(
 ) -> Halo {
     let (min, size) = pass.inner_box(c);
     let mut h = Halo::with_box(min, size);
-    pass.inner().halo(c, pass.halo_margin(), &mut h);
+    pass.inner().halo(&mut h);
     h
+}
+
+/// The tile `[a, b)` grown by the read box of `R`: every voxel its voxels read.
+fn grown<R: Decoration>(a: [i32; 3], b: [i32; 3]) -> ([i32; 3], [i32; 3]) {
+    let r = R::READS;
+    (
+        [0, 1, 2].map(|k| a[k] + i32::from(r.lo[k])),
+        [0, 1, 2].map(|k| b[k] + i32::from(r.hi[k])),
+    )
+}
+
+/// The anchor region of chunk `c` for per-axis extents `e`: `[c - (e - 1), c + 64)`.
+fn anchor_region(c: ChunkCoord, e: [u8; 3]) -> ([i32; 3], [i32; 3]) {
+    let cmin = c.min_voxel().0;
+    (
+        [0, 1, 2].map(|k| cmin[k] + 1 - i32::from(e[k].max(1))),
+        cmin.map(|v| v + 64),
+    )
 }
 
 fn add(a: &mut PassCounts, b: &PassCounts) {
@@ -225,7 +262,7 @@ fn time_scene<S: WorldSource, R: Decoration, R2: Decoration>(
             let (min, size) = full.inner_box(c);
             let mut h = Halo::with_box(min, size);
             let t = now();
-            full.inner().halo(c, full.halo_margin(), &mut h);
+            full.inner().halo(&mut h);
             per[i][1][rep] = ms(t);
             let mut out = Chunk::default();
             let t = now();
@@ -251,7 +288,7 @@ fn time_scene<S: WorldSource, R: Decoration, R2: Decoration>(
     };
     let plain = arm(0);
     println!(
-        "{name}: {} chunks, inner box {:?} ({:.3}x the chunk), margin {}",
+        "{name}: {} chunks, inner box {:?} ({:.3}x the chunk), pass 2 input {:?}",
         coords.len(),
         full.inner_box(coords[0]).1,
         full.inner_box(coords[0])
@@ -259,7 +296,7 @@ fn time_scene<S: WorldSource, R: Decoration, R2: Decoration>(
             .iter()
             .map(|&s| s as f64 / 64.0)
             .product::<f64>(),
-        full.halo_margin()
+        full.second_input_box(coords[0]).map(|b| b.1)
     );
     for (a, label) in ARMS.iter().enumerate() {
         let (mean, med) = arm(a);
@@ -279,7 +316,7 @@ fn time_scene<S: WorldSource, R: Decoration, R2: Decoration>(
     print_counts(name, coords.len(), &counts);
 }
 
-fn time(runs: usize) {
+fn time(runs: usize, scene: Option<&str>) {
     let hills = OutdoorSource::new(SEED);
     let vined = vined(hills, SEED);
     let vrules = vines_rules(hills);
@@ -293,9 +330,16 @@ fn time(runs: usize) {
     }
     for run in 1..=runs {
         println!("run {run}");
-        time_scene("mouth", vined.pass(), &vrules, &mouth);
-        time_scene("surface", vined.pass(), &vrules, &surface);
-        time_scene("canyon", &canyon, &crules, &cchunks);
+        let on = |name: &str| scene.is_none_or(|s| s == name);
+        if on("mouth") {
+            time_scene("mouth", vined.pass(), &vrules, &mouth);
+        }
+        if on("surface") {
+            time_scene("surface", vined.pass(), &vrules, &surface);
+        }
+        if on("canyon") {
+            time_scene("canyon", &canyon, &crules, &cchunks);
+        }
     }
 }
 
@@ -418,10 +462,9 @@ fn decide_reach<R: Decoration>(
     trigger: &dyn Fn(u64) -> bool,
     mut out: Option<&mut Halo>,
 ) -> Reach {
-    let r = i32::from(R::REACH);
     let mut reach = Reach::default();
     for (a, b) in tiles(lo, hi) {
-        let (ga, gb) = (a.map(|c| c - r), b.map(|c| c + r));
+        let (ga, gb) = grown::<R>(a, b);
         let uniform = masks.uniform(ga, gb);
         let skippable = !uniform && !trigger(masks.present(ga, gb));
         let mut acted = false;
@@ -433,7 +476,7 @@ fn decide_reach<R: Decoration>(
                     let m = if uniform || (!skippable && out.is_none()) {
                         own
                     } else {
-                        rule.decide(&Neighbourhood::new(masks.halo, R::REACH, seed, v), v)
+                        rule.decide(&Neighbourhood::reading(masks.halo, R::READS, seed, v), v)
                     };
                     acted |= m != own;
                     if let Some(o) = out.as_deref_mut() {
@@ -453,19 +496,18 @@ fn decide_reach<R: Decoration>(
     reach
 }
 
-/// `rule`'s anchor tiles for chunk `c` with anchor extent `e`, reading `masks`' halo.
+/// `rule`'s anchor tiles for chunk `c` with anchor extents `e`, reading `masks`' halo.
 fn anchor_reach<R: Decoration>(
     masks: &Masks<'_>,
     rule: &R,
     seed: u64,
-    (c, e): (ChunkCoord, i32),
+    (c, e): (ChunkCoord, [u8; 3]),
     trigger: &dyn Fn(u64) -> bool,
 ) -> Reach {
-    let r = i32::from(R::REACH);
-    let cmin = c.min_voxel().0;
     let mut reach = Reach::default();
-    for (a, b) in tiles(cmin.map(|v| v - e + 1), cmin.map(|v| v + 64)) {
-        let (ga, gb) = (a.map(|v| v - r), b.map(|v| v + r));
+    let (lo, hi) = anchor_region(c, e);
+    for (a, b) in tiles(lo, hi) {
+        let (ga, gb) = grown::<R>(a, b);
         if masks.uniform(ga, gb) {
             continue;
         }
@@ -479,7 +521,7 @@ fn anchor_reach<R: Decoration>(
             for y in a[1]..b[1] {
                 for x in a[0]..b[0] {
                     let v = VoxelCoord([x, y, z]);
-                    let n = Neighbourhood::new(masks.halo, R::REACH, seed, v);
+                    let n = Neighbourhood::reading(masks.halo, R::READS, seed, v);
                     if rule.anchors(&n, v).is_some() {
                         acted = true;
                         break 'tile;
@@ -552,7 +594,7 @@ fn counts(threads: usize) {
     let hills = OutdoorSource::new(SEED);
     let v = vined(hills, SEED);
     let pass = v.pass();
-    let e = i32::from(pass.anchor_extent());
+    let e = pass.anchor_extents()[0];
     // Vines: a tile without air, or without grass or soil, hangs nothing.
     let vine_trigger = |m: u64| m & bit(AIR) != 0 && m & (bit(GRASS) | bit(SOIL)) != 0;
     for (name, coords) in [
@@ -586,8 +628,7 @@ fn counts(threads: usize) {
 
     let canyon = overgrown(RuinsSource::standalone(SEED));
     let rows = canyon.inner().rows;
-    let e = i32::from(canyon.anchor_extent());
-    let r2 = i32::from(Stain::REACH);
+    let [e, e2] = canyon.anchor_extents();
     // Moss: a tile without air, or without stone or sand, grows nothing; stain needs air,
     // stone and moss together.
     let moss_trigger =
@@ -604,10 +645,10 @@ fn counts(threads: usize) {
             let counts = canyon.chunk_from_halo(c, &h, &mut out);
             let masks = Masks::new(&h);
             let cmin = c.min_voxel().0;
-            // Pass 1 over pass 2's input box, as the engine evaluates it today.
-            let g = r2 + e;
-            let mid_box = (cmin.map(|v| v - g), cmin.map(|v| v + 64 + g));
-            let mut mid = Halo::with_box(VoxelCoord(mid_box.0), [64 + 2 * g; 3]);
+            // Pass 1 over pass 2's input box, as the engine evaluates it.
+            let (mid_min, mid_size) = canyon.second_input_box(c).expect("two passes");
+            let mid_box = (mid_min.0, [0, 1, 2].map(|k| mid_min.0[k] + mid_size[k]));
+            let mut mid = Halo::with_box(mid_min, mid_size);
             let d1 = decide_reach(
                 &masks,
                 canyon.rule(),
@@ -628,7 +669,11 @@ fn counts(threads: usize) {
                 &stain_trigger,
                 None,
             );
-            let a2 = anchor_reach(&mid_masks, canyon.second(), seed2, (c, e), &stain_trigger);
+            let a2 = if e2 == [0; 3] {
+                Reach::default()
+            } else {
+                anchor_reach(&mid_masks, canyon.second(), seed2, (c, e2), &stain_trigger)
+            };
             SceneCounts {
                 counts,
                 reach: [d1, a1, d2, a2],
@@ -659,7 +704,7 @@ fn bricks() {
             let (min, size) = pass.inner_box(c);
             let mut h = Halo::with_box(min, size);
             let t = now();
-            hills.halo(c, pass.halo_margin(), &mut h);
+            hills.halo(&mut h);
             whole_ms += ms(t);
             let t = now();
             let mut sink = 0i64;
@@ -687,7 +732,7 @@ fn bricks() {
                         std::hint::black_box(sink);
                         let mut one = Halo::with_box(VoxelCoord(lo), [BRICK_EDGE; 3]);
                         let t = now();
-                        hills.halo(c, 0, &mut one);
+                        hills.halo(&mut one);
                         let tb = (now() - t).as_secs_f64() * 1e9;
                         let past = (tb - th).max(0.0);
                         heights_ns += th;
@@ -752,16 +797,16 @@ impl WorldSource for Logged {
         self.log.lock().expect("the log").push((coord.0, bytes));
     }
 
-    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
-        self.hills.halo(coord, margin, out);
+    fn halo(&self, out: &mut Halo) {
+        self.hills.halo(out);
     }
 
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
         self.hills.coarse_chunk(at, rule, out)
     }
 
-    fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.hills.coarse_halo(at, margin, rule, out)
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.hills.coarse_halo(at, rule, out)
     }
 }
 
@@ -906,17 +951,17 @@ fn med3(mut f: impl FnMut()) -> f64 {
     median(&mut t)
 }
 
-/// The tiles over `[lo, hi)` whose box grown by `r` is mixed and whose cells hold no trigger.
-fn no_trigger_tiles(
+/// The tiles over `[lo, hi)` whose box grown by `R`'s read box is mixed and whose cells hold
+/// no trigger.
+fn no_trigger_tiles<R: Decoration>(
     masks: &Masks<'_>,
-    r: i32,
     (lo, hi): ([i32; 3], [i32; 3]),
     trigger: &dyn Fn(u64) -> bool,
 ) -> Vec<([i32; 3], [i32; 3])> {
     tiles(lo, hi)
         .into_iter()
         .filter(|&(a, b)| {
-            let (ga, gb) = (a.map(|c| c - r), b.map(|c| c + r));
+            let (ga, gb) = grown::<R>(a, b);
             !masks.uniform(ga, gb) && !trigger(masks.present(ga, gb))
         })
         .collect()
@@ -937,7 +982,7 @@ fn time_calls<R: Decoration>(
                 for y in a[1]..b[1] {
                     for x in a[0]..b[0] {
                         let v = VoxelCoord([x, y, z]);
-                        let n = Neighbourhood::new(halo, R::REACH, seed, v);
+                        let n = Neighbourhood::reading(halo, R::READS, seed, v);
                         sink += if anchors {
                             u64::from(rule.anchors(&n, v).is_some())
                         } else {
@@ -968,7 +1013,7 @@ fn split() {
     let v = vined(hills, SEED);
     let full = v.pass();
     let rules = vines_rules(hills);
-    let e = i32::from(full.anchor_extent());
+    let e = full.anchor_extents()[0];
     let vine_trigger = |m: u64| m & bit(AIR) != 0 && m & (bit(GRASS) | bit(SOIL)) != 0;
     for (name, coords) in [
         ("mouth", mouth_chunks()),
@@ -987,11 +1032,10 @@ fn split() {
             });
             add(&mut k[1], &full.chunk_from_halo(c, &h, &mut out));
             let masks = Masks::new(&h);
-            let r = i32::from(Vines::REACH);
             let cmin = c.min_voxel().0;
-            let dt = no_trigger_tiles(&masks, r, (cmin, cmin.map(|x| x + 64)), &vine_trigger);
-            let region = (cmin.map(|x| x - e + 1), cmin.map(|x| x + 64));
-            let at = no_trigger_tiles(&masks, r, region, &vine_trigger);
+            let chunk_box = (cmin, cmin.map(|x| x + 64));
+            let dt = no_trigger_tiles::<Vines>(&masks, chunk_box, &vine_trigger);
+            let at = no_trigger_tiles::<Vines>(&masks, anchor_region(c, e), &vine_trigger);
             t[2] += time_calls(&h, full.rule(), SEED, &dt, false);
             t[3] += time_calls(&h, full.rule(), SEED, &at, true);
         }
@@ -1011,7 +1055,7 @@ fn split() {
     let full = overgrown(src);
     let rules = canyon_rules(src);
     let moss = DecoratedSource::new(src, Moss::new(SEED, rows), SEED);
-    let e = i32::from(full.anchor_extent());
+    let e2 = full.anchor_extents()[1];
     let stain_trigger =
         move |m: u64| m & bit(AIR) != 0 && m & bit(rows.stone) != 0 && m & bit(rows.moss) != 0;
     let coords = canyon_chunks();
@@ -1033,9 +1077,9 @@ fn split() {
         add(&mut k[2], &full.chunk_from_halo(c, &h, &mut out));
         // Pass 2's input, as the engine builds it with the table.
         let cmin = c.min_voxel().0;
-        let g = i32::from(Stain::REACH) + e;
-        let mid_box = (cmin.map(|x| x - g), cmin.map(|x| x + 64 + g));
-        let mut mid = Halo::with_box(VoxelCoord(mid_box.0), [64 + 2 * g; 3]);
+        let (mid_min, mid_size) = full.second_input_box(c).expect("two passes");
+        let mid_box = (mid_min.0, [0, 1, 2].map(|k| mid_min.0[k] + mid_size[k]));
+        let mut mid = Halo::with_box(mid_min, mid_size);
         let masks = Masks::new(&h);
         decide_reach(
             &masks,
@@ -1046,10 +1090,13 @@ fn split() {
             Some(&mut mid),
         );
         let mid_masks = Masks::new(&mid);
-        let r = i32::from(Stain::REACH);
-        let dt = no_trigger_tiles(&mid_masks, r, (cmin, cmin.map(|x| x + 64)), &stain_trigger);
-        let region = (cmin.map(|x| x - e + 1), cmin.map(|x| x + 64));
-        let at = no_trigger_tiles(&mid_masks, r, region, &stain_trigger);
+        let chunk_box = (cmin, cmin.map(|x| x + 64));
+        let dt = no_trigger_tiles::<Stain>(&mid_masks, chunk_box, &stain_trigger);
+        let at = if e2 == [0; 3] {
+            Vec::new()
+        } else {
+            no_trigger_tiles::<Stain>(&mid_masks, anchor_region(c, e2), &stain_trigger)
+        };
         t[3] += time_calls(&mid, full.second(), mix64(SEED), &dt, false);
         t[4] += time_calls(&mid, full.second(), mix64(SEED), &at, true);
     }

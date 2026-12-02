@@ -469,7 +469,7 @@ impl WorldSource for OutdoorSource {
     /// Direct: the surface heights of the box's columns read once, then each brick of the
     /// world's 8³ lattice that meets the box built as [`WorldSource::chunk`] builds it, so
     /// every voxel is the chunk's.
-    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+    fn halo(&self, out: &mut Halo) {
         let (lo, size) = brick_cover(out);
         let w = size[0] as usize;
         let mut cols = vec![0i32; w * size[1] as usize];
@@ -494,7 +494,7 @@ impl WorldSource for OutdoorSource {
     /// the cell lattice that meets the box built as [`OutdoorSource::coarse_scan`] builds it
     /// ([`OutdoorSource::coarse_brick`]), so every cell is [`WorldSource::coarse_chunk`]'s.
     /// `Uniform` when every such brick is one material, the same one.
-    fn coarse_halo(&self, at: ClipCoord, _margin: u8, _rule: MipRule, out: &mut Halo) -> ClipFill {
+    fn coarse_halo(&self, at: ClipCoord, _rule: MipRule, out: &mut Halo) -> ClipFill {
         let e = i64::from(at.cell_edge());
         let (lo, size) = brick_cover(out);
         let w = size[0] as usize;

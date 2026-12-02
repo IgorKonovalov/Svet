@@ -1,7 +1,7 @@
 # 0121: The decoration pass's own cost: a halo shaped by what the rules read, and a presence pre-test
 
-> **Status:** in-progress: Phase 1 done 2026-12-02, stopped for the architect amendment that
-> sets the bars (approved 2026-12-02, owner: "approve plans that are draft"). The bars stay
+> **Status:** in-progress: Phases 1 and 2 done 2026-12-02 (the amendment set the bars,
+> approved 2026-12-02, owner: "approve plans that are draft"). The bars stay
 > guesses until Phase 1's spike, which projects them; an architect amendment sets them from
 > that reading (0116's lane read vines over bare hills at 41x bare under load, against the
 > 10.7 to 11.2x here, so Phase 1 re-reads both on the merged tree).
@@ -400,8 +400,8 @@ No frame, GPU or VRAM figure moves; there is no GPU test in this plan.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the split | dev | done; projections miss both chunk bars marginally, stopped for the amendment ([log](logs/0121.md#phase-1-the-split)). Deviations: the test is in `tests/decorate_vectors.rs` (the vectors' source lives there); the rig adds the `surface` set, a `split` mode and the pre-test's timed calls | committed with this row |
-| 2: the halo shaped by what the rules read | dev | not started | |
+| 1: the split | dev | done; projections miss both chunk bars marginally, stopped for the amendment ([log](logs/0121.md#phase-1-the-split)). Deviations: the test is in `tests/decorate_vectors.rs` (the vectors' source lives there); the rig adds the `surface` set, a `split` mode and the pre-test's timed calls | 47d474fa |
+| 2: the halo shaped by what the rules read | dev | done; halo readings loaded, quiet owed ([log](logs/0121.md#phase-2-the-halo-shaped-by-what-the-rules-read)). Deviations: the vines read `..[10, 10, 16]` (strands are 11 wide), so their box is 85 x 85 x 96; `decorate.rs` split into `decorate/`; existing tests' margin figures re-derived; `cli/mod.rs` split first (c6cd7da6) | committed with this row |
 | 3: the presence pre-test | dev | not started | |
 | 4: the re-reads Plans 0115 and 0114 owe | dev | not started | |
 

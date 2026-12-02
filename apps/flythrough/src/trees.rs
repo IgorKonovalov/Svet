@@ -686,17 +686,20 @@ impl WorldSource for ForestSource {
     /// in placement order, as [`WorldSource::chunk`] stamps them, so every voxel is the
     /// chunk's. `coarse_halo` stays the default: a tree's coarse cells come from its full
     /// chunks' mips ([`ForestSource`]'s `coarse_chunk`), which no column read gives.
-    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
-        self.base.halo(coord, margin, out);
+    fn halo(&self, out: &mut Halo) {
+        self.base.halo(out);
         let lo = out.min().0;
         let size = out.size();
         let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
-        let span = (i32::from(margin) + CHUNK_EDGE - 1) / CHUNK_EDGE;
+        let (clo, chi) = (
+            lo.map(|c| c.div_euclid(CHUNK_EDGE)),
+            hi.map(|c| c.div_euclid(CHUNK_EDGE)),
+        );
         let mut idx: Vec<u32> = Vec::new();
-        for dz in -span..=span {
-            for dy in -span..=span {
-                for dx in -span..=span {
-                    let c = ChunkCoord([0, 1, 2].map(|k| coord.0[k] + [dx, dy, dz][k]));
+        for cz in clo[2]..=chi[2] {
+            for cy in clo[1]..=chi[1] {
+                for cx in clo[0]..=chi[0] {
+                    let c = ChunkCoord([cx, cy, cz]);
                     idx.extend(self.by_chunk.get(&c).into_iter().flatten());
                 }
             }

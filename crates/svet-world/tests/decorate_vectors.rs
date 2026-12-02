@@ -199,9 +199,12 @@ fn chunk_from_halo_is_chunk() {
     for (c, _) in CHUNKS {
         let coord = ChunkCoord(c);
         let (min, size) = source.inner_box(coord);
-        assert_eq!(size, [64 + 2 * 11; 3], "the margin is 3 + 4 + 4");
+        // Pass 2's anchor region (extent 4, back 3) grown by its reach 4, then pass 1's 3:
+        // 10 voxels on the minus side, 4 + 3 on the plus side.
+        assert_eq!(min.0, coord.min_voxel().0.map(|c| c - 10), "chunk {c:?}");
+        assert_eq!(size, [64 + 10 + 7; 3], "chunk {c:?}");
         let mut halo = Halo::with_box(min, size);
-        source.inner().halo(coord, source.halo_margin(), &mut halo);
+        source.inner().halo(&mut halo);
         let mut from_halo = Chunk::default();
         let counts = source.chunk_from_halo(coord, &halo, &mut from_halo);
         let mut whole = Chunk::default();
@@ -217,8 +220,15 @@ fn chunk_from_halo_is_chunk() {
             })
             .sum();
         assert_eq!(counts.changed, differ, "chunk {c:?}");
+        // Pass 2 decides whole bricks of the chunk; pass 1 the tiles of pass 2's input, whose
+        // edge tiles the box clips.
+        let [p1, p2] = counts.passes;
+        assert_eq!(p2.decides, p2.tiles_decided * BRICK_VOXELS as u64, "pass 2");
+        assert!(
+            p1.decides <= p1.tiles_decided * BRICK_VOXELS as u64,
+            "pass 1"
+        );
         for (k, p) in counts.passes.iter().enumerate() {
-            assert_eq!(p.decides, p.tiles_decided * BRICK_VOXELS as u64, "pass {k}");
             decided[k] += p.decides;
         }
     }

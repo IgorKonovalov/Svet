@@ -652,7 +652,8 @@ fn the_vines_are_the_same_in_any_chunk_order() {
 fn every_vine_hangs_from_a_lip() {
     let (hills, source, extent) = vines_around_the_mouth();
     let pass = source.pass();
-    let margin = i32::from(pass.halo_margin());
+    // The oracle's own box: every anchor's reach of 16 around the extent and its anchors.
+    let margin = i32::from(Vines::REACH) + VINE_MAX as i32;
     let lo = extent.min.min_voxel().0;
     let hi = extent.max.min_voxel().0;
     let size = [0, 1, 2].map(|k| hi[k] - lo[k]);
@@ -660,7 +661,7 @@ fn every_vine_hangs_from_a_lip() {
         VoxelCoord(lo.map(|c| c - margin)),
         size.map(|s| s + 2 * margin),
     );
-    hills.halo(extent.min, pass.halo_margin(), &mut inner);
+    hills.halo(&mut inner);
     let reach = Vines::REACH;
     // Every anchor whose prefab could meet the extent: anchors in the extent grown by the
     // largest extent less one toward minus, each read within the reach.

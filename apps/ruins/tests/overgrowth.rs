@@ -101,7 +101,16 @@ fn tally(
 fn the_overgrowth_is_the_same_in_any_order() {
     let source = RuinsSource::standalone(1);
     let deco = overgrown(source);
-    assert_eq!(deco.halo_margin(), 6 + 10 + 7);
+    // Moss reads 1 down and 6 up and across, the tufts reach back 6 x 6 x 3, stain reads its
+    // sides and 10 up and anchors nothing (ADR-0100's worked boxes).
+    assert_eq!(
+        deco.inner_box(ChunkCoord([0, 0, 0])),
+        (VoxelCoord([-7, -7, -4]), [78, 78, 84])
+    );
+    assert_eq!(
+        deco.second_input_box(ChunkCoord([0, 0, 0])),
+        Some((VoxelCoord([-1, -1, 0]), [66, 66, 74]))
+    );
     assert_eq!(order_check(extent(), &deco, 4), Ok(()));
     // Every rule wrote in the extent, so the check judged each of them.
     let coords = extent().coords();
@@ -215,7 +224,7 @@ impl<S: WorldSource> WorldSource for Default27<'_, S> {
 #[test]
 fn the_direct_halo_is_the_default() {
     let source = RuinsSource::standalone(1);
-    let margin = overgrown(source).halo_margin();
+    let deco = overgrown(source);
     // A ruin block's lower storeys, a cliff, a chunk on a region's edge and one at a corner
     // of four regions (`canyon::REGION` is 40 chunks).
     let at = [
@@ -227,10 +236,11 @@ fn the_direct_halo_is_the_default() {
     ];
     let differ = par_map(&at, |&c| {
         let coord = ChunkCoord(c);
-        [1, margin].map(|m| {
-            let (mut direct, mut slow) = (Halo::around(coord, m), Halo::around(coord, m));
-            source.halo(coord, m, &mut direct);
-            Default27(&source).halo(coord, m, &mut slow);
+        let (min, size) = deco.inner_box(coord);
+        [Halo::around(coord, 1), Halo::with_box(min, size)].map(|mut direct| {
+            let mut slow = direct.clone();
+            source.halo(&mut direct);
+            Default27(&source).halo(&mut slow);
             // Whether the box holds more than one material, so the comparison judges a surface.
             let (lo, size) = (direct.min().0, direct.size());
             let first = direct.get(direct.min());
@@ -244,9 +254,9 @@ fn the_direct_halo_is_the_default() {
         })
     });
     for (c, d) in at.iter().zip(&differ) {
-        for (m, (differs, mixed)) in [1, margin].iter().zip(d) {
-            assert!(!differs, "chunk {c:?}, margin {m}: the direct halo differs");
-            assert!(mixed, "chunk {c:?}, margin {m}: the box is one material");
+        for (b, (differs, mixed)) in ["margin 1", "the inner box"].iter().zip(d) {
+            assert!(!differs, "chunk {c:?}, {b}: the direct halo differs");
+            assert!(mixed, "chunk {c:?}, {b}: the box is one material");
         }
     }
 }

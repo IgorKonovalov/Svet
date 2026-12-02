@@ -440,8 +440,8 @@ fn the_coarse_halo_is_the_coarse_path() {
     let results = par_map(&ats, |&at| {
         let mut direct = Halo::around(at.chunk, 2);
         let mut default = Halo::around(at.chunk, 2);
-        let a = source.coarse_halo(at, 2, MipRule::Half, &mut direct);
-        let b = Default27(&source).coarse_halo(at, 2, MipRule::Half, &mut default);
+        let a = source.coarse_halo(at, MipRule::Half, &mut direct);
+        let b = Default27(&source).coarse_halo(at, MipRule::Half, &mut default);
         (a, b, direct == default, direct)
     });
     let mut uniform = 0;

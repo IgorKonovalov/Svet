@@ -349,7 +349,7 @@ impl WorldSource for RuinsSource {
     /// Direct: the box's cell columns read once ([`RuinsSource::far_columns`]), then every
     /// cell [`RuinsSource::far_cell`], so each is [`WorldSource::coarse_chunk`]'s. `Uniform`
     /// when every cell of the box is one material.
-    fn coarse_halo(&self, at: ClipCoord, _margin: u8, _rule: MipRule, out: &mut Halo) -> ClipFill {
+    fn coarse_halo(&self, at: ClipCoord, _rule: MipRule, out: &mut Halo) -> ClipFill {
         let e = at.cell_edge();
         let min = out.min().0;
         let size = out.size();
@@ -375,7 +375,7 @@ impl WorldSource for RuinsSource {
     /// structure whose flattened rectangle covers it, if any; the sites of the regions the box
     /// meets built once), then every voxel the column's material or the structure's stone, as
     /// [`WorldSource::chunk`] gives it.
-    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+    fn halo(&self, out: &mut Halo) {
         let min = out.min().0;
         let size = out.size();
         if size.contains(&0) {

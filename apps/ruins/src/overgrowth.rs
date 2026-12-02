@@ -24,8 +24,8 @@ use std::sync::Arc;
 
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{
-    AIR, DecoratedSource, Decoration, MaterialId, Neighbourhood, Prefab, PrefabRegistry, Rot,
-    VoxelCoord,
+    AIR, DecoratedSource, Decoration, MaterialId, Neighbourhood, Prefab, PrefabRegistry, Reads,
+    Rot, Turns, VoxelCoord,
 };
 
 use crate::{Rows, RuinsSource};
@@ -179,6 +179,10 @@ fn voxel_at(n: &Neighbourhood<'_>, d: [i32; 3]) -> [i32; 3] {
 
 impl Decoration for Moss {
     const REACH: u8 = MOSS_REACH;
+    /// One voxel under a top and beside a spill; up, a lip's sky over its spill; across, a
+    /// tuft's footprint (`2 * 3 + 1` wide from its corner).
+    const READS: Reads = Reads::new([-1, -1, -1], [6, 6, MOSS_REACH as i8]);
+    const TURNS: Turns = Turns::None;
 
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
@@ -240,6 +244,9 @@ impl Stain {
 
 impl Decoration for Stain {
     const REACH: u8 = STAIN[1];
+    /// The four sides, and the column up to the deepest stain.
+    const READS: Reads = Reads::new([-1, -1, 0], [1, 1, STAIN[1] as i8]);
+    const ANCHORS: bool = false;
 
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();

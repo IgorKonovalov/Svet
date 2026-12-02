@@ -26,7 +26,7 @@ use svet_world::hash::{hash3, mix64};
 use svet_world::prefab::build::{blob, sprinkle, strand};
 use svet_world::{
     AIR, Chunk, ChunkCoord, ClipCoord, ClipFill, DecoratedSource, Decoration, Halo, MaterialId,
-    MipRule, Neighbourhood, Prefab, PrefabRegistry, Rot, VoxelCoord, WorldSource,
+    MipRule, Neighbourhood, Prefab, PrefabRegistry, Reads, Rot, Turns, VoxelCoord, WorldSource,
 };
 
 use super::{GRASS, LEAF, LEAF_2, LEAF_3, SOIL};
@@ -82,8 +82,8 @@ impl<S: WorldSource> WorldSource for Vined<S> {
         self.0.chunk(coord, out);
     }
 
-    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
-        self.0.halo(coord, margin, out);
+    fn halo(&self, out: &mut Halo) {
+        self.0.halo(out);
     }
 
     /// The inner source's: the vines decide no cell and anchor nothing on the coarse grid.
@@ -92,8 +92,8 @@ impl<S: WorldSource> WorldSource for Vined<S> {
     }
 
     /// The inner source's, as [`Vined`]'s `coarse_chunk`.
-    fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.0.inner().coarse_halo(at, margin, rule, out)
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.0.inner().coarse_halo(at, rule, out)
     }
 }
 
@@ -190,6 +190,11 @@ impl Vines {
 
 impl Decoration for Vines {
     const REACH: u8 = VINE_REACH;
+    /// One voxel under a strand's bottom and beside its top; across, the strand's box
+    /// (`2m + 1 <= 11` wide, its cells read to see they are air); up, the top (`h - 1`) and
+    /// the voxel over it.
+    const READS: Reads = Reads::new([-1, -1, -1], [10, 10, VINE_REACH as i8]);
+    const TURNS: Turns = Turns::None;
 
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
