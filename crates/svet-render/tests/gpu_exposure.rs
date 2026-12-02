@@ -217,7 +217,17 @@ fn the_tile_weights_are_the_documented_ones() {
 /// The central square's wall ([`the_tile_weights_are_the_documented_ones`]: `2^-3` on 14.1 %
 /// of the view in a field of `2^-9`) when `square`, else a uniform wall of `2^-3`, mirrored.
 fn highlight_wall(device: &wgpu::Device, queue: &wgpu::Queue, square: bool) -> GpuWorld {
-    let table = two_emitters(2f32.powi(-3), 2f32.powi(-9));
+    highlight_wall_at(device, queue, square, -3)
+}
+
+/// [`highlight_wall`] with the square (or the uniform wall) at `2^bright`.
+fn highlight_wall_at(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    square: bool,
+    bright: i32,
+) -> GpuWorld {
+    let table = two_emitters(2f32.powi(bright), 2f32.powi(-9));
     let world = walled(
         |v| {
             let inside = (-5..5).contains(&v[0]) && (27..37).contains(&v[2]);
@@ -238,12 +248,25 @@ fn highlighted(
     gpu: &GpuWorld,
     p: f32,
 ) -> (ExposureState, svet_render::ExposureHighlight) {
+    highlighted_pull(device, queue, frame, gpu, p, None)
+}
+
+/// [`highlighted`] with highlight protection's pull bounded at `pull` EV.
+fn highlighted_pull(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    p: f32,
+    pull: Option<f32>,
+) -> (ExposureState, svet_render::ExposureHighlight) {
     frame.set_lighting(Lighting {
         lamp: false,
         candidates: 0,
         exposure: Exposure::Auto(AutoExposure {
             max: 2f32.powi(8),
             highlight_percentile: p,
+            highlight_max_pull_ev: pull,
             ..AutoExposure::eye()
         }),
         ..Lighting::default()
@@ -326,6 +349,46 @@ fn the_highlight_caps_the_eye_at_the_bright_tail() {
     assert_eq!(
         wall_on.current, wall_off.current,
         "the cap is idle on the wall"
+    );
+}
+
+/// The bound on highlight protection's pull (`AutoExposure::highlight_max_pull_ev`) on the
+/// central square at `2^0` (the cap at about +1.5 EV, several EV under the eye's own exposure
+/// `e = key / 2^adapted`): with `K` = 1 the eye is `min(e, ceiling) / 2` within 0.02 EV, the
+/// unbounded cap more than 1 EV under that; with `None` the eye is the unbounded cap, bit for
+/// bit, and the tail's level is the same in both arms.
+#[test]
+fn the_pull_bound_holds_the_eye_within_k_of_its_own() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let p = svet_render::DEFAULT_EXPOSURE_HIGHLIGHT;
+    let mut frame = Frame::new(&device, SIZE[0], SIZE[1]);
+    frame.set_resolution(&device, LightingResolution::Full);
+    let square = highlight_wall_at(&device, &queue, true, 0);
+    let (free, free_hi) = highlighted_pull(&device, &queue, &mut frame, &square, p, None);
+    let (bound, bound_hi) = highlighted_pull(&device, &queue, &mut frame, &square, p, Some(1.0));
+    let own = |s: &ExposureState| {
+        (f64::from(AutoExposure::eye().key).log2() - f64::from(s.adapted_log2))
+            .min(f64::from(s.ceiling).log2())
+    };
+    let cap = f64::from(free_hi.cap).log2();
+    println!(
+        "square at 2^0: own {:+.3} EV, cap {:+.3} EV, eye unbounded {:+.3} EV, eye at K 1 {:+.3} EV (own {:+.3})",
+        own(&free),
+        cap,
+        ev(&free),
+        ev(&bound),
+        own(&bound)
+    );
+    assert!(own(&free) - cap > 1.0, "own {} cap {cap}", own(&free));
+    assert_eq!(free.current, free_hi.cap, "None is the cap alone");
+    assert_eq!(free_hi.now_log2, bound_hi.now_log2);
+    assert!(
+        (ev(&bound) - (own(&bound) - 1.0)).abs() <= 0.02,
+        "eye {} against own {} - 1",
+        ev(&bound),
+        own(&bound)
     );
 }
 

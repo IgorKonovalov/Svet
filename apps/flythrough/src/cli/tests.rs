@@ -192,12 +192,13 @@ fn logic_selects_native_or_the_component() {
 }
 
 /// `--exposure` takes `auto` (the default) or a positive number; `--adaptation` a preset
-/// (eye by default); `--adapt` four numbers replacing the preset's constants and floor;
-/// `--metering` centre (the default) or average. Each refuses anything else: `--adapt`
-/// with three numbers, a negative constant or a negative floor.
+/// (eye by default; read in the level, where no source sets a ceiling); `--adapt` four
+/// numbers replacing the preset's constants and floor; `--metering` centre (the default) or
+/// average. Each refuses anything else: `--adapt` with three numbers, a negative constant or a
+/// negative floor.
 #[test]
 fn exposure_flags_parse_and_refuse_bad_values() {
-    let d = parse_args_from(argv(&[])).unwrap();
+    let d = parse_args_from(argv(&["--level"])).unwrap();
     assert_eq!(
         d.start_lighting().exposure,
         Exposure::Auto(AutoExposure::eye())
@@ -222,9 +223,9 @@ fn exposure_flags_parse_and_refuse_bad_values() {
     );
     assert_eq!(auto.metering, svet_render::Metering::Average);
     assert_eq!(auto.key, 0.18);
-    let i = parse_args_from(argv(&["--exposure", "auto", "--adaptation", "instant"])).unwrap();
+    let i = parse_args_from(argv(&["--level", "--adaptation", "instant"]));
     assert_eq!(
-        i.start_lighting().exposure,
+        i.unwrap().start_lighting().exposure,
         Exposure::Auto(AutoExposure::instant())
     );
     for (args, err) in [
@@ -601,7 +602,10 @@ fn the_outdoor_source_and_its_flags_parse() {
         start(&["--source", "outdoor", "--adaptation", "eye"]),
         Exposure::Auto(svet_render::AutoExposure::eye())
     );
-    assert_eq!(start(&[]), Exposure::Auto(svet_render::AutoExposure::eye()));
+    assert_eq!(
+        start(&["--level"]),
+        Exposure::Auto(svet_render::AutoExposure::eye())
+    );
     for extra in [
         &["--castle"][..],
         &["--vault"],

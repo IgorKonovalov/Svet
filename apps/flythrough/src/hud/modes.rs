@@ -583,6 +583,7 @@ impl Modes {
             sky_around_tau: self.auto.1.sky_around_tau,
             sky_anchor_lift: self.auto.1.sky_anchor_lift,
             highlight_percentile: self.auto.1.highlight_percentile,
+            highlight_max_pull_ev: self.auto.1.highlight_max_pull_ev,
             rate_ev_s: self.auto.1.rate_ev_s,
             ..Adaptation::Symmetric.preset()
         }

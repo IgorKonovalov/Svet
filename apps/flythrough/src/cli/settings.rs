@@ -351,6 +351,8 @@ impl Args {
         // The bake thread's mode unset is the session's (a window's or a headless run's), not
         // an edit.
         base.headless = self.headless;
+        // The source's start exposure (the cave's ceiling and bound) is not an edit.
+        base.mode = self.mode;
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
         base.render_settings().changed_fields(now)
@@ -480,9 +482,14 @@ mod tests {
     /// The fly-through's own values over a profile's: the records sized to the residency,
     /// the key light's penumbra ([`crate::DEFAULT_PENUMBRA`]), the bake thread on (a window's
     /// default; every profile's is off), the streamed mirror's sync at 6 ms a frame (ADR-0089;
-    /// every profile's is none), and no output hint without `--profile`.
+    /// every profile's is none), the cave's start exposure (its ceiling and highlight
+    /// protection's bound) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
+        if let svet_render::Exposure::Auto(a) = &mut s.lighting.exposure {
+            a.max = crate::cli::outdoor::CAVE_EXPOSURE_MAX_EV.exp2();
+            a.highlight_max_pull_ev = Some(crate::cli::outdoor::CAVE_HIGHLIGHT_PULL_EV);
+        }
         s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
         s.bake_thread = true;
         s.build.sync_budget_time = Some(std::time::Duration::from_millis(6));

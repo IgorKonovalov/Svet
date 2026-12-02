@@ -204,7 +204,7 @@ fn exposure_mirror(name: &str) -> Mirror {
             hi_tail,
             hi_white,
             lift,
-            _pad1
+            hi_pull
         }),
     }
 }
