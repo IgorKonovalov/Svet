@@ -1065,6 +1065,41 @@ mod reading {
             );
         }
     }
+
+    /// The giants under `--woods sizes` nearest the forest spawn: anchor, height and the
+    /// distance, for the stills' and the window's poses (no timing).
+    #[test]
+    #[ignore = "reading"]
+    fn giant_poses() {
+        use flythrough::trees::Woods;
+        use svet_world::Planting;
+        let source = ForestSource::woods(
+            OutdoorSource::new(1),
+            TreeDensity::Forest,
+            Woods::Sizes,
+            4,
+            Vec::new(),
+        );
+        let items = source.planted().planting().items();
+        let [fx, fy] = flythrough::outdoor::FOREST;
+        let mut giants: Vec<_> = source
+            .placements()
+            .iter()
+            .filter(|p| items[p.variant].prefab.size()[2] > 300)
+            .map(|p| {
+                let d2 = i64::from(p.axis[0] - fx).pow(2) + i64::from(p.axis[1] - fy).pow(2);
+                (d2, p.axis, p.base, items[p.variant].prefab.size())
+            })
+            .collect();
+        giants.sort_unstable();
+        println!("{} giants in the forest box", giants.len());
+        for (d2, axis, base, size) in giants.iter().take(6) {
+            println!(
+                "giant at {axis:?} base {base} box {size:?}, {} voxels from the forest spawn",
+                (*d2 as f64).sqrt() as i64
+            );
+        }
+    }
 }
 
 /// The material of world voxel `v` in `chunk` (which holds it).

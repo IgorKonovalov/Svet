@@ -20,6 +20,7 @@ fn params() -> GrowParams {
         kill: 4,
         step: 2 * FIXED_ONE,
         rounds: 200,
+        tropism: [0, 0, 0],
     }
 }
 
@@ -254,6 +255,52 @@ fn growth_is_pure() {
             0xb5c3_0598_df79_9c7e
         )
     );
+    // Plan 0122's shapes: a revolved tier profile, a union of two lobes, a shell, an upward
+    // tropism and a scaffold with crown tips.
+    let revolved = Revolved {
+        base: [0, 0, 14],
+        height: 50,
+        radii: vec![16, 6, 13, 4, 9, 0],
+    };
+    let union = Union(vec![
+        Box::new(Ellipsoid {
+            centre: [-8, 0, 44],
+            radii: [14, 12, 12],
+        }),
+        Box::new(Ellipsoid {
+            centre: [9, 3, 48],
+            radii: [12, 12, 10],
+        }),
+    ]);
+    let shell = Shell {
+        outer: crown(),
+        core: 160,
+    };
+    let up = GrowParams {
+        tropism: [0, 0, FIXED_ONE / 2],
+        ..params()
+    };
+    let (_, scaffold) = crowned(5);
+    let new = [
+        grown(5, &revolved, params(), Some(TIPS)).1.prefab.id(),
+        grown(5, &union, params(), Some(TIPS)).1.prefab.id(),
+        grown(5, &shell, params(), Some(TIPS)).1.prefab.id(),
+        grown(5, &crown(), up, Some(TIPS)).1.prefab.id(),
+        {
+            let (tips, s) = crowned(5);
+            rasterise_tips(&s, WOOD, &tips).prefab.id() ^ scaffold.hash()
+        },
+    ];
+    assert_eq!(
+        new,
+        [
+            0xae2b_cf34_d760_1efe,
+            0x24a8_e1fc_a0b7_0c8b,
+            0xb2b4_22e5_8163_7281,
+            0xafdb_2760_86c7_52ef,
+            0x7935_414c_1082_1006,
+        ]
+    );
 }
 
 /// Growth ends: at the round cap, reported; with points beyond every node's reach and the
@@ -406,6 +453,236 @@ fn tiled_levels_are_the_cube_ones() {
     }
 }
 
+/// Over every voxel centre of its box, a [`Revolved`] contains a point exactly when a brute
+/// force over its radius table agrees: the radius at the centre's height interpolated between
+/// the two entries about it, compared squared in integers.
+#[test]
+fn a_revolved_envelope_is_its_profile() {
+    let r = Revolved {
+        base: [3, -2, 5],
+        height: 37,
+        radii: vec![4, 11, 2, 9, 0, 6],
+    };
+    let (lo, hi) = r.bounds();
+    let mut inside = 0;
+    for z in lo[2] - 1..=hi[2] + 1 {
+        for y in lo[1] - 1..=hi[1] + 1 {
+            for x in lo[0] - 1..=hi[0] + 1 {
+                let p = centre_of([x, y, z]);
+                // Brute force in voxel units times 2 (centres sit on half voxels): height
+                // dz = z - base, the table read at dz * 5 / 37.
+                let dz = i128::from(z - r.base[2]);
+                let dx = i128::from(x - r.base[0]);
+                let dy = i128::from(y - r.base[1]);
+                let want = if !(0..=37).contains(&dz) {
+                    false
+                } else {
+                    let n = dz * 5;
+                    let seg = (n / 37).min(4);
+                    let rem = n - seg * 37;
+                    let r0 = i128::from(r.radii[seg as usize]);
+                    let r1 = i128::from(r.radii[seg as usize + 1]);
+                    let rad = r0 * (37 - rem) + r1 * rem; // radius times 37
+                    (dx * dx + dy * dy) * 37 * 37 <= rad * rad
+                };
+                assert_eq!(r.contains(p), want, "{x} {y} {z}");
+                inside += usize::from(want);
+            }
+        }
+    }
+    assert!(inside > 1000, "{inside}");
+}
+
+fn centre_of(v: [i32; 3]) -> Fixed3 {
+    Fixed3(v.map(|c| i64::from(c) * FIXED_ONE + FIXED_HALF))
+}
+
+/// A [`Union`] holds a voxel centre exactly when one of its parts does, and its bounds are
+/// the parts' together.
+#[test]
+fn a_union_is_any_of_its_parts() {
+    let a = Ellipsoid {
+        centre: [0, 0, 20],
+        radii: [10, 6, 8],
+    };
+    let b = Ellipsoid {
+        centre: [9, 4, 26],
+        radii: [7, 7, 5],
+    };
+    let u = Union(vec![Box::new(a), Box::new(b)]);
+    assert_eq!(u.bounds(), ([-10, -6, 12], [16, 11, 31]));
+    let (lo, hi) = u.bounds();
+    for z in lo[2]..=hi[2] {
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                let p = centre_of([x, y, z]);
+                assert_eq!(u.contains(p), a.contains(p) || b.contains(p));
+            }
+        }
+    }
+}
+
+/// A [`Shell`] of an ellipsoid with core 128 holds a voxel centre exactly when the ellipsoid
+/// does and the ellipsoid of half its radii about the same centre does not.
+#[test]
+fn a_shell_is_the_envelope_less_its_core() {
+    let outer = Ellipsoid {
+        centre: [2, -3, 40],
+        radii: [32, 24, 20],
+    };
+    let core = Ellipsoid {
+        centre: outer.centre,
+        radii: [16, 12, 10],
+    };
+    let s = Shell { outer, core: 128 };
+    let (lo, hi) = s.bounds();
+    let mut n = [0usize; 2];
+    for z in lo[2]..=hi[2] {
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                let p = centre_of([x, y, z]);
+                let want = outer.contains(p) && !core.contains(p);
+                assert_eq!(s.contains(p), want, "{x} {y} {z}");
+                n[usize::from(want)] += 1;
+            }
+        }
+    }
+    assert!(n[1] > 10_000, "{n:?}");
+    assert!(Shell { outer, core: 0 }.contains(centre_of(outer.centre)));
+}
+
+/// The mean vertical component of a skeleton's step directions, in 1/256, over 16 seeds.
+fn mean_step_z(tropism: [i64; 3]) -> i64 {
+    let mut sum = 0i64;
+    let mut n = 0i64;
+    for seed in 0..16u64 {
+        let s = colonise(
+            seed,
+            &crown(),
+            GrowParams {
+                tropism,
+                ..params()
+            },
+        );
+        for node in &s.nodes {
+            let Some(p) = node.parent else { continue };
+            let d = [0, 1, 2].map(|k| node.pos.0[k] - s.nodes[p as usize].pos.0[k]);
+            let l = isqrt(d.iter().map(|v| i128::from(*v).pow(2)).sum::<i128>() as u128) as i64;
+            if l > 0 {
+                sum += d[2] * FIXED_ONE / l;
+                n += 1;
+            }
+        }
+    }
+    sum / n
+}
+
+/// A downward tropism lowers the steps' mean vertical direction and an upward one raises it.
+#[test]
+fn tropism_bends_growth() {
+    let t = FIXED_ONE / 2;
+    let down = mean_step_z([0, 0, -t]);
+    let none = mean_step_z([0, 0, 0]);
+    let up = mean_step_z([0, 0, t]);
+    assert!(down < none && none < up, "{down} {none} {up}");
+}
+
+/// After `cap_root(r)` the root's radius is `r`, and every node's is its pipe radius times
+/// `r / root`, floored, at least one voxel.
+#[test]
+fn capped_radii_keep_their_ratios() {
+    let mut s = colonise(3, &crown(), params());
+    s.radii(PIPE);
+    let before: Vec<i64> = s.nodes.iter().map(|n| n.radius).collect();
+    let root = before[0];
+    let r = root / 3;
+    assert!(r > FIXED_ONE, "{root}");
+    s.cap_root(r);
+    assert_eq!(s.nodes[0].radius, r);
+    for (n, b) in s.nodes.iter().zip(&before) {
+        let want = (i128::from(*b) * i128::from(r) / i128::from(root)) as i64;
+        assert_eq!(n.radius, want.max(FIXED_ONE));
+    }
+    // A cap over the root's radius leaves the skeleton as it was.
+    let mut t = colonise(3, &crown(), params());
+    t.radii(PIPE);
+    let same = t.clone();
+    t.cap_root(root * 2);
+    assert_eq!(t, same);
+}
+
+/// Crowns of two cluster variants on a scaffold: every cluster's root voxel is a scaffold
+/// tip's voxel, every tip's radius is its cluster's root radius, and the prefab is one piece.
+#[test]
+fn crowns_sit_on_their_tips() {
+    for seed in [1u64, 2] {
+        let (tips, scaffold) = crowned(seed);
+        let Tips::Crowns(c) = &tips else {
+            unreachable!()
+        };
+        let kids = scaffold.children();
+        let stamps = c.stamps(&scaffold);
+        assert!(stamps.len() > 10, "{}", stamps.len());
+        for st in &stamps {
+            let (_, root) = c.turned(st.variant, st.turn);
+            let tip = voxel_of(scaffold.nodes[st.node as usize].pos);
+            assert_eq!([0, 1, 2].map(|k| st.at[k] + root[k]), tip);
+            assert_eq!(kids[st.node as usize], 0);
+            assert_eq!(scaffold.nodes[st.node as usize].radius, c.radius(st.node));
+        }
+        let g = rasterise_tips(&scaffold, WOOD, &tips);
+        assert!(one_piece(&g.prefab).0, "seed {seed}");
+    }
+}
+
+/// Two cluster variants (shrub-sized crowns) and a scaffold of step 6 whose tips take their
+/// clusters' radii before the pipe model.
+fn crowned(seed: u64) -> (Tips, Skeleton) {
+    let clusters = (0..2u64)
+        .map(|v| {
+            let env = Ellipsoid {
+                centre: [0, 0, 6],
+                radii: [7, 7, 5],
+            };
+            let p = GrowParams {
+                points: 150,
+                influence: 6,
+                kill: 2,
+                step: 3 * FIXED_HALF,
+                ..params()
+            };
+            let mut s = colonise(seed ^ (v << 8), &env, p);
+            s.radii(PIPE);
+            let radius = s.nodes[0].radius;
+            let tips = TipBlobs {
+                seed: seed ^ v,
+                radii: [3, 3, 2],
+                roughness: 48,
+                material: LEAF,
+            };
+            Cluster {
+                grown: rasterise(&s, WOOD, Some(tips)),
+                radius,
+            }
+        })
+        .collect();
+    let tips = Tips::Crowns(Crowns::new(seed, clusters));
+    let env = Ellipsoid {
+        centre: [0, 0, 90],
+        radii: [50, 50, 36],
+    };
+    let p = GrowParams {
+        points: 400,
+        influence: 30,
+        kill: 10,
+        step: 6 * FIXED_ONE,
+        ..params()
+    };
+    let mut s = colonise(seed, &env, p);
+    s.radii_by(|i| tips.tip_radius(i, FIXED_HALF));
+    (tips, s)
+}
+
 mod reading {
     //! Run by hand under the perf lock: `cargo nextest run -p svet-world --run-ignored only
     //! -E 'test(=grow::tests::reading::build_time)' --no-capture`.
@@ -493,6 +770,126 @@ mod reading {
                 nodes[8],
                 bytes[8],
                 bytes[15]
+            );
+        }
+    }
+
+    /// Plan 0122 Phase 2: build time (median of 4 seeds, one thread) and prefab bytes per
+    /// envelope and mode, and a giant-sized scaffold (an ellipsoid crown (132, 132, 96) at z
+    /// 336, 1500 points, step 6) carrying crowns of 4 shrub-sized cluster variants, its root
+    /// capped at 25 voxels.
+    #[test]
+    #[ignore = "reading"]
+    fn shapes_build_time() {
+        let revolved = Revolved {
+            base: [0, 0, 14],
+            height: 50,
+            radii: vec![16, 6, 13, 4, 9, 0],
+        };
+        let union = Union(vec![
+            Box::new(Ellipsoid {
+                centre: [-8, 0, 44],
+                radii: [14, 12, 12],
+            }),
+            Box::new(Ellipsoid {
+                centre: [9, 3, 48],
+                radii: [12, 12, 10],
+            }),
+        ]);
+        let shell = Shell {
+            outer: crown(),
+            core: 160,
+        };
+        let up = GrowParams {
+            tropism: [0, 0, FIXED_ONE / 2],
+            ..params()
+        };
+        let rows: [(&str, &dyn Envelope, GrowParams); 5] = [
+            ("ellipsoid", &crown(), params()),
+            ("revolved", &revolved, params()),
+            ("union", &union, params()),
+            ("shell", &shell, params()),
+            ("ellipsoid, tropism up 0.5", &crown(), up),
+        ];
+        for (name, env, p) in rows {
+            let mut us = Vec::new();
+            let mut bytes = Vec::new();
+            for seed in 0..4 {
+                let ((_, g), t) = timed(|| grown(seed, env, p, Some(TIPS)));
+                us.push(t);
+                bytes.push(g.prefab.bytes());
+            }
+            us.sort_unstable();
+            bytes.sort_unstable();
+            println!(
+                "{name}: median {} ms (min {}, max {}), bytes median {}",
+                ms((us[1] + us[2]) / 2),
+                ms(us[0]),
+                ms(us[3]),
+                (bytes[1] + bytes[2]) / 2
+            );
+        }
+        let mut rows = Vec::new();
+        for seed in 0..4u64 {
+            let ((g, nodes, clusters, size), t) = timed(|| {
+                let clusters: Vec<Cluster> = (0..4u64)
+                    .map(|v| {
+                        let env = Ellipsoid {
+                            centre: [0, 0, 7],
+                            radii: [8, 8, 6],
+                        };
+                        let p = GrowParams {
+                            points: 150,
+                            influence: 6,
+                            kill: 2,
+                            step: 3 * FIXED_HALF,
+                            ..params()
+                        };
+                        let mut s = colonise(seed ^ (v << 8), &env, p);
+                        s.radii(PIPE);
+                        let radius = s.nodes[0].radius;
+                        let tips = TipBlobs {
+                            seed: seed ^ v,
+                            radii: [3, 3, 2],
+                            roughness: 48,
+                            material: LEAF,
+                        };
+                        Cluster {
+                            grown: rasterise(&s, WOOD, Some(tips)),
+                            radius,
+                        }
+                    })
+                    .collect();
+                let tips = Tips::Crowns(Crowns::new(seed, clusters));
+                let env = Ellipsoid {
+                    centre: [0, 0, 336],
+                    radii: [132, 132, 96],
+                };
+                let p = GrowParams {
+                    points: 1500,
+                    influence: 36,
+                    kill: 12,
+                    step: 6 * FIXED_ONE,
+                    ..params()
+                };
+                let mut s = colonise(seed, &env, p);
+                s.radii_by(|i| tips.tip_radius(i, FIXED_HALF));
+                s.cap_root(25 * FIXED_ONE);
+                let Tips::Crowns(c) = &tips else {
+                    unreachable!()
+                };
+                let n = c.stamps(&s).len();
+                let g = rasterise_tips(&s, WOOD, &tips);
+                let size = g.prefab.size();
+                (g, s.nodes.len(), n, size)
+            });
+            rows.push((t, g.prefab.bytes(), nodes, clusters, size));
+        }
+        rows.sort_unstable_by_key(|r| r.0);
+        for (t, bytes, nodes, clusters, size) in &rows {
+            println!(
+                "giant scaffold with crowns: {} ms, {bytes} B, {nodes} nodes, {clusters} clusters, box {size:?}",
+                ms(*t)
             );
         }
     }

@@ -232,6 +232,7 @@ fn rooted(seed: u64) -> Item {
         kill: 2,
         step: 2 * FIXED_ONE,
         rounds: 60,
+        tropism: [0, 0, 0],
     };
     let mut s = colonise(seed, &disc, p);
     s.radii(Pipe { tip: FIXED_HALF });

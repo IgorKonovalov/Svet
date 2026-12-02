@@ -61,6 +61,7 @@ pub(crate) fn roots(seed: u64) -> Drape {
         kill: 3,
         step: 2 * FIXED_ONE,
         rounds: 100,
+        tropism: [0, 0, 0],
     };
     let mut s = colonise(seed, &disc, p);
     s.radii(Pipe { tip: FIXED_HALF });

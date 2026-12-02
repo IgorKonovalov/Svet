@@ -210,6 +210,7 @@ fn roots(seed: u64, radius: u32, scale: i64) -> Drape {
         kill: 3,
         step: 2 * FIXED_ONE,
         rounds: 60,
+        tropism: [0, 0, 0],
     }
     .scaled(scale);
     let mut s = colonise(seed, &disc, p);
@@ -250,6 +251,7 @@ pub fn species_skeleton(
         kill: sp.kill,
         step: sp.step,
         rounds: 200,
+        tropism: [0, 0, 0],
     }
     .scaled(sp.scale);
     let mut skel = colonise(s, env.as_ref(), params);
@@ -307,6 +309,7 @@ pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
         kill: 2,
         step: 2 * FIXED_ONE,
         rounds: 100,
+        tropism: [0, 0, 0],
     };
     let mut skel = colonise(s, &env, params);
     skel.radii(Pipe { tip: FIXED_ONE });

@@ -498,8 +498,8 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: a tall tree and a giant, bounded build memory | dev | done; deviation: the far levels reduce one tiled pass each (logs/0122.md); readings queued under the lock | committed with this row |
-| 2: the grower's new shapes | dev | not started | |
+| 1: a tall tree and a giant, bounded build memory | dev | done; deviation: the far levels reduce one tiled pass each (logs/0122.md); readings queued under the lock | 29feee82 |
+| 2: the grower's new shapes | dev | done; Phase 1's readings and headless run in its log section | committed with this row |
 | 3: giants in the world | dev | not started | |
 | 4: the species and their variety | dev | not started | |
 | 5: regions and the mix | dev | not started | |
