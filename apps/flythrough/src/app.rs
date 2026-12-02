@@ -23,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 use svet_app::{App, Flow, Gpu, Input, ShellTimes};
 use svet_net::Logic;
-use svet_render::{Camera, LightParams, LoadingScreen, LoadingView, wgpu};
+use svet_render::{Camera, LoadingScreen, LoadingView, wgpu};
 use svet_world::World;
 
 #[allow(
@@ -151,7 +151,7 @@ impl Flythrough {
             spawn: voxel_of(self.camera.position),
             args: self.args.clone(),
             fly: Fly::new(self.camera),
-            light: LightParams::headlamp(),
+            light: self.args.headlamp(),
             modes: self
                 .args
                 .start_modes(0.0)

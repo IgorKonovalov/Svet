@@ -14,8 +14,8 @@ use crate::run::queue::QueueRun;
 use crate::{ScrollSteps, cave_materials};
 use std::sync::Arc;
 use svet_net::Event;
+use svet_render::Camera;
 use svet_render::glam::Vec3;
-use svet_render::{Camera, LightParams};
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, OpResult, World};
 
 /// Bytes allocated on each thread, counted for the HUD's no-allocation test.
@@ -106,6 +106,7 @@ pub(crate) fn bare_run(world: World) -> Run {
     let net = native_net(&world);
     let args = parse_args_from(argv(&["--level"])).expect("--level parses");
     let mut modes = args.start_modes(0.0);
+    let light = args.headlamp();
     modes.upscaler = hud::UpscalerBanner::new(hud::UpscalerMode::Off, "1");
     let camera = Camera {
         position: Vec3::splat(0.5),
@@ -121,7 +122,7 @@ pub(crate) fn bare_run(world: World) -> Run {
         spawn: voxel_of(camera.position),
         args,
         fly: Fly::new(camera),
-        light: LightParams::headlamp(),
+        light,
         modes,
         upscaler_changed: false,
         sharpen_changed: false,

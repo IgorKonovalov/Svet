@@ -27,7 +27,7 @@
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
 //! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--lamp on|off] [--lamp-toggle N]
-//! [--fade-reading]
+//! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
 //! [--history edits|gradient] [--lighting full|half]
 //! [--lamp-bounce on|off] [--probe-spacing N] [--probe-rays N] [--probe-slices N]
@@ -300,6 +300,7 @@ use svet_world::Residency;
 
 mod colour;
 pub mod flags;
+mod light;
 mod loading;
 mod model;
 mod outdoor;
@@ -312,6 +313,7 @@ pub mod table;
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
+pub use light::{DEFAULT_LAMP_KELVIN, LampColour};
 pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
@@ -465,71 +467,8 @@ pub struct LightingArgs {
     pub(crate) metering: svet_render::Metering,
     /// `--exposure-comp EV`: the auto exposure's compensation, or `None` for 0.
     pub(crate) exposure_comp: Option<f32>,
-}
-
-impl LightingArgs {
-    /// The flags' defaults over `base`'s switches and walks: the fly-through's start from its
-    /// own defaults, an example's from the `Lighting` it starts with.
-    pub fn from_lighting(base: &Lighting, probe_spacing: u32) -> Self {
-        LightingArgs {
-            lamp: None,
-            lamp_bounce: base.lamp_bounce,
-            shadow_walk: base.shadow_walk,
-            store_read: base.store_read,
-            light_weights: base.light_weights,
-            young_filter: base.young_filter,
-            entity_light: base.entity_light,
-            filter: base.filter,
-            atrous_iterations: base.atrous_iterations,
-            light_floor: base.light_floor,
-            radius: None,
-            history: base.history,
-            resolution: LightingResolution::default(),
-            probe_spacing,
-            probe_rays: base.probe_rays,
-            probe_slices: base.probe_slices,
-            emissive_ore: true,
-            lamp_toggle: None,
-            lights: 0,
-            lights_bounce: false,
-            fade_reading: false,
-            exposure: None,
-            adaptation: hud::Adaptation::Eye,
-            adapt: None,
-            metering: svet_render::Metering::default(),
-            exposure_comp: None,
-        }
-    }
-
-    /// The lamp: `--lamp`, else off.
-    pub fn lamp(&self) -> bool {
-        self.lamp.unwrap_or(false)
-    }
-
-    /// The light radius: `--light-radius`, else `svet_render::DEFAULT_LIGHT_RADIUS`.
-    pub fn radius(&self) -> i32 {
-        self.radius.unwrap_or(svet_render::DEFAULT_LIGHT_RADIUS)
-    }
-
-    /// `base` with the shared rows' switches, walks and probe counts applied.
-    pub fn apply(&self, base: Lighting) -> Lighting {
-        Lighting {
-            lamp: self.lamp(),
-            shadow_walk: self.shadow_walk,
-            store_read: self.store_read,
-            light_weights: self.light_weights,
-            young_filter: self.young_filter,
-            entity_light: self.entity_light,
-            filter: self.filter,
-            atrous_iterations: self.atrous_iterations,
-            light_floor: self.light_floor,
-            history: self.history,
-            lamp_bounce: self.lamp_bounce,
-            probe_rays: self.probe_rays,
-            probe_slices: self.probe_slices,
-            ..base
-        }
-    }
+    /// `--lamp-kelvin K|white`: the headlamp's colour ([`LampColour`]).
+    pub(crate) lamp_colour: LampColour,
 }
 
 /// The look's and the upscaler's flags.
@@ -1046,6 +985,7 @@ impl Args {
                 self.mode.source_name()
             })
             .with_probe_spacing(self.light.probe_spacing);
+        m.lamp_colour = self.light.lamp_colour;
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;

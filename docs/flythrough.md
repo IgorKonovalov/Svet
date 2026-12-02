@@ -470,6 +470,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | Flag | Does |
 |------|------|
 | `--lamp on\|off` | The headlamp [off] |
+| `--lamp-kelvin K\|white` | The headlamp's colour: a black body's at `K` kelvin, 1700 to 12000, at unit luminance so the lamp's brightness and the exposure stay (`svet_render::LightParams::kelvin_colour`), or `white`; the mode line names it after `lamp on` (`lamp on 2400 K`) [2400, a vacuum tungsten bulb] |
 | `--lamp-bounce on\|off` (alias `--indirect`) | The lamp's bounce from the probe volume, ADR-0043 [on] |
 | `--shadow-walk full\|coarse` | The walk shadow rays take [coarse] |
 | `--store-read face\|normal` | How a cube face reads the store, ADR-0049 [normal] |

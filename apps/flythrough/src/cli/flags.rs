@@ -897,6 +897,7 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             },
         ),
     ]);
+    rows.extend(super::light::lamp_flags());
     rows
 }
 
