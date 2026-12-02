@@ -382,7 +382,9 @@ impl Run {
         if gfx.frame.bake_queue().is_none() || self.modes.diag.queue_frozen {
             return enc;
         }
-        gpu.queue.submit([enc.finish()]);
+        crate::profiler::scoped!("light queue: frame so far", {
+            gpu.queue.submit([enc.finish()])
+        });
         self.drain_begin();
         let Some(gfx) = self.gfx.as_mut() else {
             return gpu

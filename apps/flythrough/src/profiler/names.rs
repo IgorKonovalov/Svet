@@ -298,6 +298,51 @@ pub const NAMES: &[Name] = &[
         "the frame's message, landed blocks and light notes taken in",
     ),
     scope(
+        "light queue: hold lights",
+        LightQueue,
+        "the light buffer's held radius set from the window's reach",
+    ),
+    scope(
+        "light queue: bake params",
+        LightQueue,
+        "the bake's parameters built for the frame",
+    ),
+    scope(
+        "light queue: world bind",
+        LightQueue,
+        "the bake's world bind group, made again only when a buffer changed",
+    ),
+    scope(
+        "light queue: light notes",
+        LightQueue,
+        "the mirror's chunk and light changes read into the bake's notes",
+    ),
+    scope(
+        "light queue: frame message",
+        LightQueue,
+        "the sky, key, settings, arrivals and landed lists put in the frame's message",
+    ),
+    scope(
+        "light queue: take steps",
+        LightQueue,
+        "the bake thread's finished steps taken (and an edit's wait for its step)",
+    ),
+    scope(
+        "light queue: issue steps",
+        LightQueue,
+        "the taken steps' lists kept and their GPU calls replayed up to a submit",
+    ),
+    scope(
+        "light queue: send message",
+        LightQueue,
+        "the read-backs mapped and the frame's message sent to the bake thread",
+    ),
+    scope(
+        "light queue: frame so far",
+        LightQueue,
+        "the frame's commands so far finished and submitted ahead of the step",
+    ),
+    scope(
         "light queue: follow window",
         LightQueue,
         "the store's window moved with the eye and its tiers set",
