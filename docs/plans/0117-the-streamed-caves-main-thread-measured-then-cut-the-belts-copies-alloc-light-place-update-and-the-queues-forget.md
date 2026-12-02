@@ -554,8 +554,8 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | 3: `alloc` attributed, its largest child halved | dev | done; `note columns` cut (the slot image's column sheet, code in 49b65dca), kept by three quiet pairs against the amended bars; the count `chunks`, `time_deferred_chunks` and `pending_chunks` added; Phase 1's quiet table in the log | a094dfa2 |
 | 4: `light_place`'s wanted set in order | dev | 4a done: counts and sub-scopes, three quiet cave runs read churn and fragmentation both; the mechanism waits for the architect's amendment | 6e24eb8e |
 | 5: `update`'s spikes off the render thread | dev | counts only: `Streamer::last_update`, the spike lines; three quiet cave runs read every spike a step whose time tracks the chunks evaluated (r 0.984), the clip's jobs 0 | b8dbad3c |
-| 6: the queue step's render share, the forget and census | dev | 6a render half done (145e771f): the step fully named (`light notes` all of `setup`, the frame's early submit 1.5 ms of the step's self); 6b kept by three quiet pairs: the notes' column reads answered from the flushed tiles (`setup` p50 1.09 to 0.39 ms); the bake half's sub-scopes not started | committed with this row |
-| 7: `books` incremental (measured first) | dev | not started | |
+| 6: the queue step's render share, the forget and census | dev | 6a render half done (145e771f): the step fully named (`light notes` all of `setup`, the frame's early submit 1.5 ms of the step's self); 6b kept by three quiet pairs (e0a514ac): the notes' column reads answered from the flushed tiles (`setup` p50 1.09 to 0.39 ms); the bake half: sub-scopes (175e9cee), the prune sliced and kept (its largest walk 6.99 ms against 78.7), the census stopped at its reading (`view census` max 14.6 ms; owner question) | committed with this row |
+| 7: `books` incremental (measured first) | dev | stopped at the reading: `books` p50 about 1.4 ms, its fix due; the step-mean bar (1.5 ms) is over `books`' whole 1.1 ms a frame (owner question) | 175e9cee (scopes) |
 | 8: the readings against the lines | dev | not started | |
 
 ### Notes
@@ -572,6 +572,9 @@ Readings: [`logs/0117.md`](logs/0117.md).
 - Phase 6a: scopes in `bake/link.rs` and `run/queue.rs`, outside the phase's list; `residency` and `listing census` read 0.00 and removed; `gpu_queue`'s two slowest tests read 10.8 and 11.0 s against the 10 s Phase 6 names for its gate tests.
 - Phase 6b: the amendment's named cut (the notes from the change lists) was already the code; the cut taken is the notes' column reads from the flushed tiles, in `gpu_world/columns.rs` (outside the phase's list; Plan 0033's file), with `ColumnMap`'s CPU state split to `ColumnSheets`; `profiler/names.rs` gains the rows of 6a's bake half and Phase 7's reading scopes in the same commit.
 - Phase 6b: `gpu_queue`'s `a_dig_is_never_withdrawn` read 10.9 s, a third test over the 10 s line.
+- Phase 6a bake half: `bake/seal.rs` and `bake/seal/tests.rs` (outside the phase's list) gain `Shells::keys` and `Shells::remove` and lose `Shells::prune`; `PRUNE_PER_STEP` is the plan's guess, 4 096 (Phase 1 read no verdict count); the walk's times come from a live-only build, not the dump (no walk fell in the dump's frames).
+- Phase 6a bake half: the census bar (`census` max under 5 ms) is not met; no cut made (owner question).
+- Phase 7: no cut made; the bake step's 1.5 ms bar is over `books`' whole cost quiet.
 - Phase 1: the quiet table is taken (Phase 3's base arms plus `live/p1q/`); the frame stutter did not reproduce quiet (no main-thread frame over 60 ms; the bake thread's `forget unheld` reached 51.5 ms with the render thread never waiting).
 
 ### Close triggers

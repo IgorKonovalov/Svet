@@ -20,7 +20,13 @@ pub(crate) struct Sealed {
     pending: Vec<[[i32; 3]; 2]>,
     /// Verdicts held that read sealed.
     count: u64,
+    /// The chunks a prune still walks, the verdicts' and the shells' as the prune began, at
+    /// most [`PRUNE_PER_STEP`] a step: no step pays the whole map.
+    prune_walk: Vec<[i32; 3]>,
 }
+
+/// The chunks [`Sealed::prune`] walks a step.
+pub(crate) const PRUNE_PER_STEP: usize = 4096;
 
 /// Applies `verdicts` to `held` (each chunk's verdict and its point of the order): a verdict
 /// later than the one held replaces it. The chunks whose sealing changed, and the change to
@@ -96,6 +102,7 @@ impl Sealed {
                 // A new hook's order starts again: what the old one sealed does not hold.
                 changed.extend(self.verdicts.drain().filter(|e| e.1.0).map(|e| e.0));
                 self.count = 0;
+                self.prune_walk.clear();
             }
             self.shells = Some(m.shells.clone());
             for [min, max] in std::mem::take(&mut self.pending) {
@@ -130,16 +137,37 @@ impl Sealed {
     }
 
     /// When the verdicts outnumber twice the mirror's chunks (and a floor), keeps only those of
-    /// chunks `keep` holds, in the queue and in the workers' shells.
-    pub(crate) fn prune(&mut self, mirrored: usize, keep: impl Fn([i32; 3]) -> bool) {
-        if self.verdicts.len() <= 2 * mirrored + 8192 || !self.pending.is_empty() {
-            return;
+    /// chunks `keep` holds, in the queue and in the workers' shells: the chunks held as the
+    /// prune begins are walked [`PRUNE_PER_STEP`] a call, so the walk spans calls. The chunks
+    /// walked this call.
+    pub(crate) fn prune(&mut self, mirrored: usize, keep: impl Fn([i32; 3]) -> bool) -> usize {
+        if !self.pending.is_empty() {
+            return 0;
         }
-        self.verdicts.retain(|c, _| keep(*c));
-        self.count = self.verdicts.values().filter(|v| v.0).count() as u64;
-        if let Some(s) = &self.shells {
-            seal::lock(s).prune(&keep);
+        if self.prune_walk.is_empty() {
+            if self.verdicts.len() <= 2 * mirrored + 8192 {
+                return 0;
+            }
+            self.prune_walk.extend(self.verdicts.keys().copied());
+            if let Some(s) = &self.shells {
+                self.prune_walk.extend(seal::lock(s).keys());
+            }
         }
+        let n = self.prune_walk.len().min(PRUNE_PER_STEP);
+        let walk = self.prune_walk.split_off(self.prune_walk.len() - n);
+        let mut shells = self.shells.as_ref().map(seal::lock);
+        for c in walk {
+            if keep(c) {
+                continue;
+            }
+            if self.verdicts.remove(&c).is_some_and(|v| v.0) {
+                self.count -= 1;
+            }
+            if let Some(s) = shells.as_mut() {
+                s.remove(c);
+            }
+        }
+        n
     }
 
     /// Shells held by the workers' map and their bytes (0, 0 with no handle yet).
@@ -157,6 +185,32 @@ mod tests {
 
     fn v(c: [i32; 3], sealed: bool, seq: u64) -> Verdict {
         Verdict { c, sealed, seq }
+    }
+
+    /// A prune over 20 000 verdicts with 5 000 kept walks at most [`PRUNE_PER_STEP`] chunks a
+    /// call and, after `ceil(20 000 / PRUNE_PER_STEP)` calls, holds the map and the sealed count
+    /// the one-shot retain gives.
+    #[test]
+    fn a_sliced_prune_ends_as_the_one_shot_prune() {
+        let mut s = Sealed::default();
+        let vs: Vec<Verdict> = (0..20_000)
+            .map(|i| v([i % 40, (i / 40) % 50, i / 2_000], i % 3 == 0, 1 + i as u64))
+            .collect();
+        apply(&mut s.verdicts, &vs);
+        s.count = s.verdicts.values().filter(|v| v.0).count() as u64;
+        let keep = |c: [i32; 3]| c[0] < 10;
+        let mut oracle = s.verdicts.clone();
+        oracle.retain(|c, _| keep(*c));
+        let steps = 20_000usize.div_ceil(PRUNE_PER_STEP);
+        for step in 0..steps {
+            let walked = s.prune(5_000, keep);
+            assert!(walked <= PRUNE_PER_STEP, "step {step} walked {walked}");
+            assert!(walked > 0, "step {step}");
+        }
+        assert_eq!(s.verdicts, oracle);
+        assert_eq!(s.verdicts.len(), 5_000);
+        assert_eq!(s.count, oracle.values().filter(|v| v.0).count() as u64);
+        assert_eq!(s.prune(5_000, keep), 0, "under the threshold, no walk");
     }
 
     /// The later verdict on a chunk holds whatever the order the results arrive in; an earlier
