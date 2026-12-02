@@ -1025,11 +1025,10 @@ fn help_lists_every_flag_the_parser_accepts() {
     assert!(parse_args_from(argv(&["-h"])).unwrap().help);
 }
 
-/// Without flags the fly-through starts in `crate::default_lighting()`, the base the examples
-/// that render its image share: every field but the exposure (auto, the eye's), the lamp
-/// (off), the lamp's bounce (on) and the key light's penumbra (`crate::DEFAULT_PENUMBRA`, the library's disc,
-/// ADR-0082) is that base's, so the store
-/// is read by the shading normal and the filters weigh the face normal.
+/// Without flags the fly-through starts in `crate::default_lighting()`, the base its rendering
+/// examples share: every field but the exposure (auto, the eye's), the lamp (off), its bounce
+/// (on) and the key light's penumbra (`crate::DEFAULT_PENUMBRA`, the library's disc, ADR-0082)
+/// is that base's, so the store reads the shading normal and the filters weigh the face normal.
 #[test]
 fn the_start_lighting_is_the_shared_default_lighting() {
     let d = parse_args_from(argv(&[])).unwrap();
