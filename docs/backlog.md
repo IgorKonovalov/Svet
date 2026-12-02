@@ -1979,6 +1979,20 @@ video rests visibly on bloom around the sun, lit windows and lanterns, and **the
 take it (2026-11-29)**. **Pick up:** a small plan after Plan 0112, paired with the castle's
 self-lit stained glass; Plan 0090's counter holds it to rule 1.
 
+### Showcase videos like the ones that inspired us (owner, 2026-12-02)
+
+The owner, after the three MishMash videos (`docs/reviews/2026-12-02-micro-voxel-*-look.md`): "after
+that we can start create videos like the ones we get an inspiration from". **When:** after the
+vegetation forms (Plan 0115), the grown trees and their models (Plans 0116, 0122), bloom (Plan
+0119) and the README's re-shoot land, so the videos show the look the hero will. **What it
+takes:** a fly-through camera path per shot (the `--path` files, ADR-0054's reports), headless
+renders at a fixed frame step encoded by `scripts/record-clip.sh` (repeatable, the same seed and
+path give the same video) for the flights, and `scripts/record-screen.sh` only for shots that need
+a hand on the controls (a dig, a walk); captions and cuts in an editor of the owner's choice. A
+short devlog form (2 to 4 minutes, one subject each: the world from the air, digging, light,
+creatures) like the references. With "Depth of field and motion blur, as a photo and trailer
+mode" below for the trailer's polish, not as a prerequisite.
+
 ### Depth of field and motion blur, as a photo and trailer mode (owner, 2026-11-29)
 
 From iolite's video. ADR-0076 and "stable image first" rule out blur in normal play, so these are
