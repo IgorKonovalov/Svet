@@ -752,7 +752,7 @@ struct Placement<'a> {
     stats: &'a mut QueueStats,
     job_coarse: &'a mut std::collections::HashMap<[i32; 3], bool>,
     job_count: &'a mut std::collections::HashMap<[i32; 3], u32>,
-    block_count: &'a mut std::collections::HashMap<[i32; 3], u32>,
+    block_count: &'a mut super::books::BlockCounts,
     job_eye: &'a mut std::collections::HashMap<[i32; 3], u64>,
     dig_open: &'a mut std::collections::HashMap<[i32; 3], DigChunk>,
     keys_open: &'a mut std::collections::HashSet<[i32; 3]>,

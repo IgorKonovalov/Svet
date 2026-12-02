@@ -337,7 +337,7 @@ pub(crate) fn bake_step(
     profiling::scope!("bake thread: books");
     let at = stopwatch();
     side.queue.answer_rule_hashes(&side.store);
-    let books = Arc::new(Books::of(&side.queue, &side.store, frame, eye));
+    let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame, eye));
     let end = stopwatch();
     vec![Made::Books(Snapshot {
         books,
@@ -423,10 +423,11 @@ impl ThreadLink {
     ) -> std::io::Result<Self> {
         let timer = side.queue.settings.timer.take();
         let settings = side.queue.settings.clone();
+        let frame = side.queue.frame;
         let books = Arc::new(Books::of(
-            &side.queue,
-            &side.store,
-            side.queue.frame,
+            &mut side.queue,
+            &mut side.store,
+            frame,
             [f32::NAN; 3],
         ));
         let last = side.queue.stats;

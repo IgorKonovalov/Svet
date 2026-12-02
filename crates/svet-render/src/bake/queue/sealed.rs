@@ -79,9 +79,9 @@ impl Sealed {
         self.verdicts.get(&c).is_some_and(|v| v.0)
     }
 
-    /// The chunks the workers sealed, in no order.
-    pub(crate) fn held(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
-        self.verdicts.iter().filter(|(_, v)| v.0).map(|(c, _)| *c)
+    /// Every verdict, sealed (`.0`) or not, and its point of the order.
+    pub(crate) fn verdicts(&self) -> &HashMap<[i32; 3], (bool, u64)> {
+        &self.verdicts
     }
 
     /// Chunks held sealed.

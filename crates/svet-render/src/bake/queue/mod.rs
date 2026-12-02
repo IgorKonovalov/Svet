@@ -499,8 +499,10 @@ pub struct BakeQueue {
     /// [`BakeSettings::brick_samples`].
     pub tiers: [u32; 3],
     /// Each block's samples a brick direction ([`BakeQueue::tiers`]), and each job's.
-    pub(super) block_count: std::collections::HashMap<[i32; 3], u32>,
+    pub(super) block_count: books::BlockCounts,
     pub(super) job_count: std::collections::HashMap<[i32; 3], u32>,
+    /// The books' `lesser` set kept across snapshots ([`books::BooksKeep`]).
+    pub(super) books_keep: books::BooksKeep,
     /// The bands the last step read ([`tiers`]), `None` without a focal length, and the centre
     /// of the camera's chunk in voxels they are read from.
     pub(super) bands: Option<Bands>,
@@ -743,6 +745,7 @@ impl BakeQueue {
             ruled: Vec::new(),
             tiers: DEFAULT_TIERS,
             block_count: Default::default(),
+            books_keep: Default::default(),
             job_count: Default::default(),
             bands: None,
             eye_c: [32.0; 3],

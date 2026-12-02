@@ -560,7 +560,8 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | 7: `books` incremental (measured first) | dev | stopped at the reading: `books` p50 about 1.4 ms, its fix due; the step-mean bar (1.5 ms) is over `books`' whole 1.1 ms a frame (owner question) | 175e9cee (scopes) |
 | 4b: the victim that makes the fit | dev | wip: the fit scan and `light_demand` built and tested; quiet pairs owed (`live/quiet-batch.sh`) | 43e0c34f |
 | 5b: the shift's evaluation made cheaper | dev | wip: the `stream_shift` bench's split first (sort 24 %, loaded), then the re-key in place; quiet pairs owed | 9d4e8e43 |
-| 6c: `view census` made cheaper, same counts | dev | wip: sub-scopes (a loaded run names `need samples`), the reach test over the reach's front, the band read once, the masks' directions kept; the oracle test; quiet pairs and stutter runs owed | committed with this row |
+| 6c: `view census` made cheaper, same counts | dev | wip: sub-scopes (a loaded run names `need samples`), the reach test over the reach's front, the band read once, the masks' directions kept; the oracle test; quiet pairs and stutter runs owed | 16dfcfd4 |
+| 7a: `books` cut where the reading put it | dev | wip: the sets copied as tables, `lesser` kept across snapshots by the store's and the counts' change lists; quiet outdoor pairs owed | committed with this row |
 | 8: the readings against the lines | dev | not started | |
 
 ### Notes
@@ -580,6 +581,10 @@ Readings: [`logs/0117.md`](logs/0117.md).
 - Phase 6a bake half: `bake/seal.rs` and `bake/seal/tests.rs` (outside the phase's list) gain `Shells::keys` and `Shells::remove` and lose `Shells::prune`; `PRUNE_PER_STEP` is the plan's guess, 4 096 (Phase 1 read no verdict count); the walk's times come from a live-only build, not the dump (no walk fell in the dump's frames).
 - Phase 6a bake half: the census bar (`census` max under 5 ms) is not met; no cut made (owner question).
 - Phase 7: no cut made; the bake step's 1.5 ms bar is over `books`' whole cost quiet.
+- Phase 4b: `light_demand` counts the walk's wanted chunks left unplaced at its end (a written chunk is in the live samples already).
+- Phases 4b to 7a: built and tested on a loaded machine (three lanes); every keep-or-revert waits for `live/quiet-batch.sh`; the gpu binaries ran from `cargo nextest archive` files, loaded.
+- Phase 6c: `bake/faces.rs` (`PreparedMasks::dirs`), `queue/tiers.rs` (`count_at`) and three test constructors, outside the phase's list; the cut named by a loaded attribution run (`need samples` 88 % of `view census`).
+- Phase 7a: `bake/store.rs`, `queue/mod.rs`, `queue/step.rs`, `queue/sealed.rs`, `queue/reach.rs` and `split_tests/start.rs`, outside the phase's list; `Books::bytes` counts every sealed verdict, not only the sealed ones.
 - Phase 1: the quiet table is taken (Phase 3's base arms plus `live/p1q/`); the frame stutter did not reproduce quiet (no main-thread frame over 60 ms; the bake thread's `forget unheld` reached 51.5 ms with the render thread never waiting).
 
 ### Close triggers

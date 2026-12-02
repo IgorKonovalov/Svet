@@ -118,6 +118,9 @@ pub struct Store {
     /// Chunks whose block or coarse mark changed since the live queue last took them
     /// ([`Store::take_touched`]); `None` once more than [`CHANGES_MAX`] went untaken.
     pub(super) touched: Option<Vec<[i32; 3]>>,
+    /// The same changes for the books' snapshot ([`Store::take_books_touched`]), and the
+    /// chunks a window move dropped; `None` likewise.
+    pub(super) books_touched: Option<Vec<[i32; 3]>>,
     /// The blocks' summaries as shown and the parent levels over them (ADR-0053).
     pub(super) light: LightSummaries,
     /// The parent table's shape over the window.
@@ -301,13 +304,14 @@ impl Store {
 
     /// Notes that `c`'s block or its coarse mark changed.
     pub(super) fn touch(&mut self, c: [i32; 3]) {
-        if let Some(t) = self.touched.as_mut() {
-            if t.len() >= CHANGES_MAX {
-                self.touched = None;
-            } else {
-                t.push(c);
-            }
-        }
+        note_change(&mut self.touched, c);
+        note_change(&mut self.books_touched, c);
+    }
+
+    /// The chunks whose block or coarse mark changed since the last call, for the books'
+    /// snapshot; `None` when too many went untaken to keep.
+    pub(crate) fn take_books_touched(&mut self) -> Option<Vec<[i32; 3]>> {
+        self.books_touched.replace(Vec::new())
     }
 
     /// The chunks whose block or coarse mark changed since the last call, possibly repeated;
@@ -331,6 +335,7 @@ impl Store {
             free: Vec::new(),
             coarse: Default::default(),
             touched: Some(Vec::new()),
+            books_touched: Some(Vec::new()),
             light: LightSummaries::default(),
             parents: None,
             missing: MissingLight::default(),
@@ -455,6 +460,7 @@ impl Store {
         self.held_whole.clear();
         // Every chunk may have changed: the queue reads them all again.
         self.touched = None;
+        self.books_touched = None;
     }
 
     /// Empties the store for `window` for the live queue: blocks with brick records of cells of
@@ -491,6 +497,7 @@ impl Store {
         for c in &dropped {
             if let Some((first, words)) = self.blocks.remove(c) {
                 self.free_place(first, words);
+                note_change(&mut self.books_touched, *c);
             }
             self.words.remove(c);
             self.coarse.remove(c);
@@ -662,6 +669,17 @@ impl Store {
         let first = *end;
         *end += words;
         Ok(first)
+    }
+}
+
+/// Pushes `c` to a change list, which becomes `None` past [`CHANGES_MAX`] untaken changes.
+pub(crate) fn note_change(list: &mut Option<Vec<[i32; 3]>>, c: [i32; 3]) {
+    if let Some(t) = list.as_mut() {
+        if t.len() >= CHANGES_MAX {
+            *list = None;
+        } else {
+            t.push(c);
+        }
     }
 }
 
