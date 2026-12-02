@@ -130,6 +130,10 @@ pub use frame::{
     shadow_absorb,
 };
 pub use frame::{
+    BLOOM_PASSES, BLOOM_WGSL, Bloom, DEFAULT_BLOOM_KNEE, DEFAULT_BLOOM_STRENGTH,
+    DEFAULT_BLOOM_THRESHOLD, MAX_BLOOM_LEVELS,
+};
+pub use frame::{
     CrackShares, DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM,
     HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights, Lighting,
     LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,

@@ -46,7 +46,7 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 | Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file) |
 | Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |
 | The live bake's slice: 1.0 once nothing in view waits, the profile's drain value while it does (Floor 1.5, Portable 6.0) | 1.0 | met p50 0.76-0.80 ms, p99 1.2-1.3 while in view waits (cde2e966) | met p50 0.30-0.32, p99 0.53-0.59 (cde2e966) |
-| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded) | missed 9.4-9.5 ms (9390b033, loaded) |
+| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded); with the bloom's floor form (3 levels) 1.96-2.70 ms, one hills run at 5 levels 3.06 (b3ac4cba, loaded) | missed 9.4-9.5 ms (9390b033, loaded) |
 | Headroom (entities, volumetrics, game work) | 2.6 | drawn on: 16 walkers with eye lights +1.8-2.2 ms GPU (c872cb1); 64 spiders +3.07 ms frame CPU (e1894054, loaded; the guess was +1.5) | 16 walkers +15-23 ms (c872cb1) |
 | **The frame, wall p50, while in view waits** | 16.6 / 33.3 | met 8.3 ms forest, 9.9 hills (cde2e966) | met at Portable 24.0 forest, 28.4 hills (cde2e966); at Floor 19.8-34.8 ms, no gate (9390b033) |
 | In view landed after the first world frame: RTX at most 10 s, RENOIR 30 s | | forest missed 17.9-19.0 s, hills met 6.5 s (cde2e966) | met 12.7 s forest, 11.5 hills (cde2e966) |
@@ -92,7 +92,7 @@ per profile".
 | Rich line | ms | RTX 3080 Laptop |
 |---|---|---|
 | The Floor profile's work, as read on this card | 8.0 | missed on the hills and in the forest (Floor `march GPU` p50 10.0-12.4 ms), met at the castle (4.6-6.6) (d6307cf0, loaded) |
-| Rich forms | 6.0 | the voxels' colour's AO ramp +0.24-0.39 ms of `composite` (d16f4dc1, loaded); no other rich form yet |
+| Rich forms | 6.0 | the voxels' colour's AO ramp +0.24-0.39 ms of `composite` (d16f4dc1, loaded); the bloom's rich form (5 levels) 0.64-1.08 ms (b3ac4cba, loaded) |
 | Headroom (entities, game work) | 2.6 | not read |
 | **The Rich frame, GPU** | 16.6 | met 4.8-10.4 ms on the hills and in the showcase hall (d16f4dc1, loaded) |
 

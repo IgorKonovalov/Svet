@@ -5,7 +5,8 @@ use super::Args;
 use super::flags::Parsing;
 use super::table::{Flag, Section};
 use svet_render::{
-    BakeKnobs, BuildSettings, Profile, RenderSettings, UpscalerChoice, UpscalerKind,
+    BakeKnobs, BuildSettings, MAX_BLOOM_LEVELS, Profile, RenderSettings, UpscalerChoice,
+    UpscalerKind,
 };
 
 /// The sections `--help` lists after the audio's: the loading screen's, then the settings'.
@@ -114,8 +115,141 @@ fn sections() -> Vec<Section<Parsing>> {
                     Ok(())
                 },
             ),
+            Flag::value(
+                &["--bloom"],
+                "off|3|5|N",
+                "the bloom's level count (ADR-0096): the glow above the knee blurred over N \
+                 halvings and added before the tone map, under FSR 2 alone; 3 the floor form, 5 \
+                 the rich one, N 1 to 5; the menu's bloom entry cycles off, 3, 5 [the \
+                 profile's: 3, 0 at portable, 5 at rich]",
+                |p: &mut Parsing, v| {
+                    p.args.look.bloom.levels = match v.text {
+                        "off" => 0,
+                        _ => {
+                            v.parse_if(|n: &u32| (1..=MAX_BLOOM_LEVELS).contains(n), BLOOM_TAKES)?
+                        }
+                    };
+                    Ok(())
+                },
+            ),
+            Flag::value(
+                &["--bloom-threshold"],
+                "Y",
+                "the exposed luminance the bloom's soft knee is centred on, 0.1 to 16 [1]",
+                |p: &mut Parsing, v| {
+                    p.args.look.bloom.threshold =
+                        v.parse_if(|y: &f32| (0.1..=16.0).contains(y), "0.1 to 16")?;
+                    Ok(())
+                },
+            ),
+            Flag::value(
+                &["--bloom-knee"],
+                "K",
+                "the bloom knee's half width in exposed luminance, 0 to 4: nothing below \
+                 threshold - K, all above threshold + K, a quadratic between [0.5]",
+                |p: &mut Parsing, v| {
+                    p.args.look.bloom.knee =
+                        v.parse_if(|k: &f32| (0.0..=4.0).contains(k), "0 to 4")?;
+                    Ok(())
+                },
+            ),
+            Flag::value(
+                &["--bloom-strength"],
+                "S",
+                "the share of the thresholded energy the bloom's halo adds back, 0 to 1 [0.08]",
+                |p: &mut Parsing, v| {
+                    p.args.look.bloom.strength =
+                        v.parse_if(|s: &f32| (0.0..=1.0).contains(s), "0 to 1")?;
+                    Ok(())
+                },
+            ),
         ],
     }]
+}
+
+/// What `--bloom` takes, with the range in it.
+const BLOOM_TAKES: &str = "off or a level count 1 to 5 (3 the floor form, 5 the rich)";
+
+/// The bloom's four render settings as the flags and the menu hold them (ADR-0096):
+/// `--bloom`, `--bloom-threshold`, `--bloom-knee` and `--bloom-strength`, the profile's by
+/// default; the menu's `bloom` entry cycles the level count ([`BloomArgs::next_levels`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BloomArgs {
+    /// `RenderSettings::bloom_levels`: 0 off, 1 to 5 the chain's depth.
+    pub levels: u32,
+    /// `RenderSettings::bloom_threshold`.
+    pub threshold: f32,
+    /// `RenderSettings::bloom_knee`.
+    pub knee: f32,
+    /// `RenderSettings::bloom_strength`.
+    pub strength: f32,
+}
+
+impl BloomArgs {
+    /// The four fields of `s`.
+    pub fn of(s: &RenderSettings) -> Self {
+        Self {
+            levels: s.bloom_levels,
+            threshold: s.bloom_threshold,
+            knee: s.bloom_knee,
+            strength: s.bloom_strength,
+        }
+    }
+
+    /// Writes the four fields into `s`.
+    pub fn write_into(self, s: &mut RenderSettings) {
+        s.bloom_levels = self.levels;
+        s.bloom_threshold = self.threshold;
+        s.bloom_knee = self.knee;
+        s.bloom_strength = self.strength;
+    }
+
+    /// The menu entry's next level count: off, 3, 5, off; a count between steps to the next
+    /// form above it.
+    pub fn next_levels(levels: u32) -> u32 {
+        match levels {
+            0..=2 => 3,
+            3 | 4 => 5,
+            _ => 0,
+        }
+    }
+
+    /// Appends the mode row's words: `bloom: off`, `bloom: 3`, and after the count each of
+    /// the threshold, knee and strength that differs from the library's default
+    /// (`bloom: 5, threshold 1.5, strength 0.12`). Written in place: the HUD allocates
+    /// nothing after its first frame.
+    pub fn write_words(self, out: &mut String) {
+        use std::fmt::Write;
+        if self.levels == 0 {
+            out.push_str("bloom: off");
+        } else {
+            let _ = write!(out, "bloom: {}", self.levels);
+        }
+        for (name, v, d) in [
+            (
+                "threshold",
+                self.threshold,
+                svet_render::DEFAULT_BLOOM_THRESHOLD,
+            ),
+            ("knee", self.knee, svet_render::DEFAULT_BLOOM_KNEE),
+            (
+                "strength",
+                self.strength,
+                svet_render::DEFAULT_BLOOM_STRENGTH,
+            ),
+        ] {
+            if v != d {
+                let _ = write!(out, ", {name} {v}");
+            }
+        }
+    }
+
+    /// The mode row's words as a string ([`BloomArgs::write_words`]).
+    pub fn words(self) -> String {
+        let mut out = String::new();
+        self.write_words(&mut out);
+        out
+    }
 }
 
 /// The window's first size, and a headless target's, with no `--render` and no profile hint.
@@ -163,6 +297,7 @@ impl Args {
         self.bake.drain = s.bake.drain;
         self.light_cap = s.light_cap;
         self.set_colour_layers(s.colour);
+        self.look.bloom = BloomArgs::of(&s);
         self.output_hint = s.output_hint;
     }
 
@@ -216,6 +351,8 @@ impl Args {
         // The bake thread's mode unset is the session's (a window's or a headless run's), not
         // an edit.
         base.headless = self.headless;
+        // The source's start exposure (the cave's ceiling and bound) is not an edit.
+        base.mode = self.mode;
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
         base.render_settings().changed_fields(now)
@@ -298,6 +435,10 @@ impl Args {
             },
             output_hint: self.render_fixed().or(self.output_hint),
             mark_colours: svet_render::MARK_COLOURS,
+            bloom_levels: self.look.bloom.levels,
+            bloom_threshold: self.look.bloom.threshold,
+            bloom_knee: self.look.bloom.knee,
+            bloom_strength: self.look.bloom.strength,
         }
     }
 }
@@ -341,9 +482,14 @@ mod tests {
     /// The fly-through's own values over a profile's: the records sized to the residency,
     /// the key light's penumbra ([`crate::DEFAULT_PENUMBRA`]), the bake thread on (a window's
     /// default; every profile's is off), the streamed mirror's sync at 6 ms a frame (ADR-0089;
-    /// every profile's is none), and no output hint without `--profile`.
+    /// every profile's is none), the cave's start exposure (its ceiling and highlight
+    /// protection's bound) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
+        if let svet_render::Exposure::Auto(a) = &mut s.lighting.exposure {
+            a.max = crate::cli::outdoor::CAVE_EXPOSURE_MAX_EV.exp2();
+            a.highlight_max_pull_ev = Some(crate::cli::outdoor::CAVE_HIGHLIGHT_PULL_EV);
+        }
         s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
         s.bake_thread = true;
         s.build.sync_budget_time = Some(std::time::Duration::from_millis(6));
@@ -441,6 +587,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The look row reads `bloom: 3` by default (the floor's form); the menu's `bloom` entry
+    /// cycles off, 3, 5, so from `--bloom off` two flips read `bloom: 5`; `--bloom 7` is
+    /// refused with the range in the message; a knob off its default is named after the count.
+    #[test]
+    fn the_bloom_row_follows_the_flag_and_the_menu() {
+        use crate::hud::HudRow;
+        let look = |a: &[&str]| {
+            let a = parse_args_from(argv(a)).expect("parses");
+            a.start_modes(0.0)
+        };
+        let row = look(&[]).row(HudRow::Look);
+        assert!(row.contains(", bloom: 3"), "{row}");
+        let mut m = look(&["--bloom", "off"]);
+        assert!(m.row(HudRow::Look).contains(", bloom: off"));
+        let entry = crate::toggles::TOGGLES
+            .iter()
+            .find(|t| t.name == "bloom")
+            .expect("the bloom entry");
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            (entry.flip)(&mut m, 0.0);
+            seen.push(m.row(HudRow::Look));
+        }
+        assert!(seen[0].contains(", bloom: 3"), "{}", seen[0]);
+        assert!(seen[1].contains(", bloom: 5"), "{}", seen[1]);
+        assert!(seen[2].contains(", bloom: off"), "{}", seen[2]);
+        assert_eq!((entry.get)(&m), "bloom: off");
+        let Err(e) = parse_args_from(argv(&["--bloom", "7"])) else {
+            panic!("--bloom 7 parsed");
+        };
+        assert!(e.contains("1 to 5"), "{e}");
+        let a =
+            parse_args_from(argv(&["--bloom", "4", "--bloom-strength", "0.12"])).expect("parses");
+        let s = a.render_settings();
+        assert_eq!((s.bloom_levels, s.bloom_strength), (4, 0.12));
+        assert!(
+            a.start_modes(0.0)
+                .row(HudRow::Look)
+                .contains(", bloom: 4, strength 0.12")
+        );
+        let rich = parse_args_from(argv(&["--profile", "rich"])).expect("parses");
+        assert_eq!(rich.look.bloom.levels, 5);
     }
 
     /// In a window the portable profile renders at its hint, 1280 x 720, and the window

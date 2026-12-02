@@ -1298,6 +1298,42 @@ The GPU frames swing with the load by more than these deltas. Plan 0112's earlie
 readings (Phases 2 to 4, both adapters, loaded) and the rows are in
 [the plan's readings log](../plans/logs/0112.md), Phase 6.
 
+## The bloom per profile (Plan 0119)
+
+**The bloom chain's passes (Plan 0119 Phase 3, ADR-0096; 2026-12-02, release `flythrough` of
+the Phase 2 tree b3ac4cba, `--headless --hud --frames 600 --profile P --bloom off|3|5`, the
+defaults' threshold 1, knee 0.5, strength 0.04; hills `--source outdoor --time 12:00`, cave
+`--source cave`, castle `--castle --castle-shot gate --seed 1`; three rounds; one exclusive
+perf lock per run, AC power on all 81; the 1-minute load at the lock 3.80 to 42.81, so every
+figure is loaded (indicative)).** `bloom threshold + bloom down + bloom up`, median of the last
+30 timed frames, in ms, the range over three scenes and three rounds:
+
+| profile, adapter, output | 3 levels | 5 levels | FSR 2 and the bloom's passes, off / 3 / 5 |
+|---|---|---|---|
+| Floor, RTX 3080 Laptop, 1920 x 1080 | 0.653 to 0.976 | 0.640 to 1.096 | 1.273 to 1.724 / 1.956 to 2.696 / 1.979 to 3.059 |
+| Rich, RTX 3080 Laptop, 1920 x 1080 | 0.627 to 0.797 | 0.641 to 1.075 | |
+| Portable, RADV RENOIR, 1280 x 720 | 1.385 to 1.559 | 1.409 to 1.534 | |
+
+Against the Floor's "upscale, tone map, post" 3.0 ms line, FSR 2 and the bloom read 1.956 to
+3.059 ms on the RTX (one hills run at 5 levels over it). The RENOIR reads the chain over the
+plan's 1.0 ms bar for Portable, whose row stays 0 levels. The chain's textures are 27 622 080 B
+at 1920 x 1080 and 12 276 160 B at 1280 x 720 (`Frame::frame_bytes`, made for 5 levels at any
+count), against section 3's 1.5 GB "everything else". The frame's p50 and p99 per arm and the
+stillness readings are in [the plan's readings log](../plans/logs/0119.md), Phase 3.
+
+**The cost per profile (Plan 0119 Phase 5; the owner's picks at the Phase 4 window, 2026-12-02:
+the drafted defaults, threshold 1, knee 0.5, strength 0.04).** The form is the profile row's
+`bloom_levels` (`RenderSettings::profile`); the figures are the Phase 3 readings above, loaded
+(indicative):
+
+| profile | form | RTX 3080 Laptop, 1920 x 1080 | RADV RENOIR, 1280 x 720 |
+|---|---|---|---|
+| Floor | the floor form, 3 levels | 0.653 to 0.976 ms; FSR 2 and the bloom 1.956 to 2.696 ms against the 3.0 ms line | not read at Floor |
+| Performance | the floor form, 3 levels | not read; the same passes as Floor at the same output | not read |
+| High | the floor form, 3 levels | not read; the same passes as Floor at the same output | not read |
+| Rich | the rich form, 5 levels | 0.641 to 1.075 ms, inside the Rich table's 6.0 ms "Rich forms" line | not read |
+| Portable | off, 0 levels | 0 | 0; the chain read 1.385 to 1.559 ms at 3 levels, over the plan's 1.0 ms bar |
+
 ## The frame profiler's overhead (Plan 0091)
 
 **Plan 0091 Phase 13, 2026-12-01, ea5b2fb8 (the overhead binaries; the dump runs' binary is

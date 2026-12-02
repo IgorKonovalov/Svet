@@ -126,6 +126,8 @@ pub struct Modes {
     /// The drift's brightness amount on every one of [`Modes::colour_rows`], the hue's turn
     /// scaled with it (`--colour-drift-amount`; the menu's `drift amount` row).
     pub drift_amount: f32,
+    /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
+    pub bloom: crate::cli::settings::BloomArgs,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     pub(crate) banner_at: f64,
@@ -345,6 +347,7 @@ impl Modes {
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
             colour: svet_render::ColourLayers::default(),
+            bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             colour_rows: Vec::new(),
             speckle: None,
             drift_amount: crate::PRESET_DRIFT_AMOUNT,
@@ -458,7 +461,8 @@ impl Modes {
                 } else {
                     out.push_str("off");
                 }
-                let _ = write!(out, ", view {}", self.look.view.name());
+                let _ = write!(out, ", view {}, ", self.look.view.name());
+                self.bloom.write_words(out);
                 // The colour layers while one is on (`colour_words`); none at the default.
                 if self.colour.any() {
                     out.push_str(", ");
@@ -579,6 +583,7 @@ impl Modes {
             sky_around_tau: self.auto.1.sky_around_tau,
             sky_anchor_lift: self.auto.1.sky_anchor_lift,
             highlight_percentile: self.auto.1.highlight_percentile,
+            highlight_max_pull_ev: self.auto.1.highlight_max_pull_ev,
             rate_ev_s: self.auto.1.rate_ev_s,
             ..Adaptation::Symmetric.preset()
         }

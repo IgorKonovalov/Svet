@@ -1109,3 +1109,24 @@ fn the_light_row_names_the_queues_own_tiers() {
     let at = row.find("bricks ").unwrap() + "bricks ".len();
     assert_eq!(row[at..].split(", ").next().unwrap(), words(to), "{row}");
 }
+
+/// The Look page's `bloom` entry, activated as a player does: the run's live settings
+/// (`Run::live_settings`, what the frame applies through `set_bloom_levels` each frame) step
+/// from the floor's 3 levels to 5, the flags follow, and the notice names the new value.
+#[test]
+fn the_menu_entry_sets_the_field() {
+    let mut run = bare_run(carved_rock());
+    assert_eq!(run.live_settings().bloom_levels, 3);
+    let e = crate::hud::menu::entries()
+        .into_iter()
+        .find(|e| e.label == "bloom")
+        .expect("the bloom entry");
+    select(&mut run, &e);
+    run.notice = None;
+    frame_keys(&mut run, &pressed(KeyCode::Enter));
+    assert_eq!(run.live_settings().bloom_levels, 5);
+    assert_eq!(run.args.look.bloom.levels, 5);
+    let notice = run.notice.as_ref().map(|(l, _)| l.as_str());
+    assert_eq!(notice, Some("render settings: bloom: 5"));
+    assert!(run.modes.row(HudRow::Look).contains(", bloom: 5"));
+}

@@ -186,6 +186,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
         k.preset.normal_mode = svet_render::NormalMode::Contour;
     }
     a.set_colour_layers(s.colour);
+    a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.budget = s.bake.budget;

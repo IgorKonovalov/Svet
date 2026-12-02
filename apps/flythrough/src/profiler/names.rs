@@ -625,6 +625,13 @@ pub const NAMES: &[Name] = &[
         Gpu,
         "FSR 2: the upscaled frame accumulated",
     ),
+    scope(
+        "gpu:bloom threshold",
+        Gpu,
+        "bloom: the knee and the first halving",
+    ),
+    scope("gpu:bloom down", Gpu, "bloom: the further halvings"),
+    scope("gpu:bloom up", Gpu, "bloom: the levels summed and added"),
     scope("gpu:fsr2 rcas", Gpu, "FSR 2: the sharpening"),
     scope("gpu:fsr2 tone", Gpu, "FSR 2: the output's tone"),
     scope("gpu:exposure", Gpu, "the exposure metered from the frame"),

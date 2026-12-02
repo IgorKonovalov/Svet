@@ -21,6 +21,7 @@ use svet_world::ChunkCoord;
 mod apply;
 mod bake_thread;
 mod baked;
+mod bloom;
 mod compose;
 mod dispatch;
 mod encode;
@@ -38,6 +39,7 @@ mod timer;
 mod upscale;
 
 use self::baked::*;
+pub use self::bloom::*;
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;
@@ -812,8 +814,8 @@ impl Frame {
         self.entities.entities_moved()
     }
 
-    /// Bytes the frame's targets, its probe volume (once built), FSR 2's resources, the store's
-    /// pool (once allocated) and the entity mirror ([`crate::EntityMirror::bytes`]) occupy.
+    /// Bytes the frame's targets, its probe volume (once built), FSR 2's resources, the bloom's
+    /// chain (once made), the store's pool (once allocated) and the entity mirror ([`crate::EntityMirror::bytes`]) occupy.
     pub fn frame_bytes(&self) -> u64 {
         self.targets.bytes()
             + self.entities.bytes()
@@ -822,6 +824,7 @@ impl Frame {
             + self.exposure.bytes()
             + self.sky.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
+            + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {
                 self.baked.store.capacity()
             } else {
@@ -847,6 +850,7 @@ impl Frame {
         if let Some(f) = self.up.fsr.as_mut() {
             f.resize(device, internal, output);
         }
+        self.sync_bloom(device);
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

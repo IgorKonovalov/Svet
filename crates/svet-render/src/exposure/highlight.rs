@@ -11,6 +11,12 @@
 //! `white / 2^L` besides the ceiling: `white` the exposed value the tone curve maps to
 //! [`HIGHLIGHT_WHITE`] ([`white_exposed`]). A view with no bright tail gives a cap over the
 //! ceiling, and the cap does nothing.
+//!
+//! [`super::AutoExposure::highlight_max_pull_ev`] `K` bounds the pull: with `e = key / 2^a`
+//! the clamp is `min(ceiling, max(cap, min(e, ceiling) 2^-K))`, so the eye sits at most `K` EV
+//! under where it would with the protection off, however much of the view the tail holds (a
+//! tile is binned at its whole pixel count, so a view near a lit wall can read a tail of a
+//! fifth of the view). `None` is the cap alone, bit for bit.
 
 use crate::ToneMap;
 
@@ -45,7 +51,9 @@ pub struct ExposureHighlight {
     pub now_log2: f32,
     /// The tail level smoothed by the eye's step, log2.
     pub log2: f32,
-    /// The cap the last pass clamped the exposure under, `white / 2^log2`; 0 with the cap off.
+    /// The tail's cap of the last pass, `white / 2^log2` (the exposure is clamped under it, or
+    /// under the bound of `AutoExposure::highlight_max_pull_ev` where that is higher); 0 with
+    /// the cap off.
     pub cap: f32,
     /// 1 once a metered frame set `log2`; 0 with the cap off or before.
     pub seen: u32,
@@ -65,16 +73,21 @@ impl ExposureHighlight {
 
 impl super::ExposureUniform {
     /// The highlight fields of `auto` under the tone curve `tone`: the tail's share `1 - P /
-    /// 100` and the exposed white, both 0 with [`super::AutoExposure::highlight_percentile`]
-    /// 0 (off).
+    /// 100`, the exposed white and the bound `2^-K`, all 0 with
+    /// [`super::AutoExposure::highlight_percentile`] 0 (off); the bound is 0 without
+    /// [`super::AutoExposure::highlight_max_pull_ev`].
     pub(crate) fn set_highlight(&mut self, auto: &super::AutoExposure, tone: ToneMap) {
         let p = auto.highlight_percentile;
         if p > 0.0 && p <= 100.0 {
             self.hi_tail = 1.0 - p / 100.0;
             self.hi_white = white_exposed(tone);
+            self.hi_pull = auto
+                .highlight_max_pull_ev
+                .map_or(0.0, |k| (-k.max(0.0)).exp2());
         } else {
             self.hi_tail = 0.0;
             self.hi_white = 0.0;
+            self.hi_pull = 0.0;
         }
     }
 }
@@ -101,6 +114,15 @@ mod tests {
         u.set_highlight(&on, ToneMap::Aces);
         assert!((u.hi_tail - 0.02).abs() < 1e-6);
         assert_eq!(u.hi_white, x);
+        assert_eq!(u.hi_pull, 0.0);
+        u.set_highlight(
+            &AutoExposure {
+                highlight_max_pull_ev: Some(1.5),
+                ..on
+            },
+            ToneMap::Aces,
+        );
+        assert_eq!(u.hi_pull, (-1.5f32).exp2());
         u.set_highlight(
             &AutoExposure {
                 highlight_percentile: 0.0,
@@ -108,7 +130,7 @@ mod tests {
             },
             ToneMap::Aces,
         );
-        assert_eq!((u.hi_tail, u.hi_white), (0.0, 0.0));
+        assert_eq!((u.hi_tail, u.hi_white, u.hi_pull), (0.0, 0.0, 0.0));
         let h = ExposureHighlight {
             cap: 2.0,
             ..Default::default()
