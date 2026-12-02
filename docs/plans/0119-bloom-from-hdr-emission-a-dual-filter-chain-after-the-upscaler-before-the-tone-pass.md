@@ -328,8 +328,8 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the chain on a synthetic image | dev | done (the wip at 5aca5564; done-when 2 under the 2026-12-02 amendment) | 23be10aa |
-| 2: the fly-through: mode row, menu, stills | dev | done (exploration) | committed with this row |
-| 3: the cost per profile and the stillness readings | dev | not started | |
+| 2: the fly-through: mode row, menu, stills | dev | done (exploration) | b3ac4cba |
+| 3: the cost per profile and the stillness readings | dev | done (exploration; readings loaded) | committed with this row |
 | 4: the owner's window | human | not started | |
 | 5: the picks, the goldens, the cost table | dev | not started | |
 
@@ -352,6 +352,12 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 - Phase 2: the three knob flags are in `--help`'s Render settings section, not the Look section (`cli/flags.rs` is at 1193 of 1200 lines).
 - Phase 2: `the_menu_entry_sets_the_field` reads `Run::live_settings` and the args (a bare run has no frame); the frame takes the four fields each frame in `run/frame.rs`.
 - Phase 2: the hall still is `--shot hall` with no lamp flag; the hills still's pose is `--eye 0,640,579,270,35`, the plan names none.
+- Phase 2: `tests/golden/hud.png` re-blessed on lavapipe for the look row's `bloom: 3` (e5c6d672; the gate tier read 6 pixels in that row's band).
+- Phase 3: `the_vein_wall_holds_still_with_bloom` runs FSR 2 made at the output size and bypassed, so the chain reads the composite the lamp-off arm reads; with FSR 2 live the same window reads 0.28 to 0.35/255 at bloom off, 3 and 5 alike (FSR 2's jitter), over the 0.06 bar.
+- Phase 3: `tests/support/stillness.rs` (outside the list) gains `run_with`, a frame set-up hook.
+- Phase 3: every cost figure is loaded (1-minute load 3.80 to 42.81), not quiet; the per-pass ms are the closing line's median of 30 frames, the frame's p50 and p99 over 600.
+- Phase 3: the RTX bloom passes read 0.627 to 1.096 ms at 1080p against the plan's 0.2 to 0.4 guess; the RENOIR 1.385 to 1.559 ms at 720p, so Portable's row stays 0.
+- Phase 3: the chain's VRAM reads 27.6 MB at 1080p and 12.3 MB at 720p (the amendment's guess: about 27 MB).
 
 ### Close triggers
 

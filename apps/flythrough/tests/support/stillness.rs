@@ -298,7 +298,18 @@ fn stats(tiles: &[Tiles], full: &[Vec<bool>], images: Option<&[Vec<u8>]>) -> Sta
 /// One run at `pose` with `lighting` (indirect light on and the pose's manual exposure
 /// imposed), `size` internal pixels, the lamp switched off after `LAMP_ON` frames.
 pub fn run(level: &mut VeinLevel, pose: &Pose, lighting: Lighting, size: [u32; 2]) -> Reading {
-    run_inner(level, pose, lighting, size, None, None)
+    run_inner(level, pose, lighting, size, None, None, &|_, _| {})
+}
+
+/// `run` with `setup` applied to the frame once it is made (an upscaler, a post pass).
+pub fn run_with(
+    level: &mut VeinLevel,
+    pose: &Pose,
+    lighting: Lighting,
+    size: [u32; 2],
+    setup: &dyn Fn(&wgpu::Device, &mut Frame),
+) -> Reading {
+    run_inner(level, pose, lighting, size, None, None, setup)
 }
 
 /// `run` under `sky` with the lamp off from the first frame.
@@ -313,7 +324,7 @@ pub fn run_under_sky(
         lamp: false,
         ..lighting
     };
-    run_inner(level, pose, dark, size, None, Some(sky))
+    run_inner(level, pose, dark, size, None, Some(sky), &|_, _| {})
 }
 
 /// `run` that halves every emissive material's emission just before off frame `off`.
@@ -324,7 +335,7 @@ pub fn run_halved_at(
     size: [u32; 2],
     off: usize,
 ) -> Reading {
-    run_inner(level, pose, lighting, size, Some(off), None)
+    run_inner(level, pose, lighting, size, Some(off), None, &|_, _| {})
 }
 
 fn run_inner(
@@ -334,6 +345,7 @@ fn run_inner(
     size: [u32; 2],
     halve_at: Option<usize>,
     sky: Option<svet_render::sky::Sky>,
+    setup: &dyn Fn(&wgpu::Device, &mut Frame),
 ) -> Reading {
     let (device, queue) = (&level.device, &level.queue);
     let lit = Lighting {
@@ -342,6 +354,7 @@ fn run_inner(
         ..lighting
     };
     let mut frame = Frame::new(device, size[0], size[1]);
+    setup(device, &mut frame);
     frame.set_lighting(lit);
     frame.set_sky(sky);
     frame.set_dt(1.0 / 60.0);

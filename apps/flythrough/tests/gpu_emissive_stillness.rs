@@ -95,6 +95,40 @@ fn the_vein_wall_holds_still_with_the_lamp_off() {
     }
 }
 
+/// The bloom (ADR-0096) holds the vein wall still: with FSR 2 made at the output size and
+/// bypassed (the chain runs only under FSR 2, and bypassed it reads the composite's colour, the
+/// image `the_vein_wall_holds_still_with_the_lamp_off` reads) and the bloom at 3 and at 5 levels
+/// at the default threshold, knee and strength, the display luma flicker over the same window
+/// is at most 0.06/255 at both poses. The chain is a positive low-pass of a still input; the
+/// test reads the picture, not a comparison of arms.
+#[test]
+#[ignore = "soak"]
+fn the_vein_wall_holds_still_with_bloom() {
+    let Some(mut level) = vein_level() else {
+        return;
+    };
+    for levels in [3, 5] {
+        let setup = |device: &svet_render::wgpu::Device, frame: &mut svet_render::Frame| {
+            frame.set_upscaler_kind(
+                device,
+                svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+            );
+            frame.fsr2_mut().expect("FSR 2 runs").set_bypass(true);
+            frame.set_bloom_levels(device, levels);
+        };
+        for pose in [PATCH_POSE, VEIN_POSE] {
+            let r = run_with(&mut level, &pose, Lighting::default(), SIZE, &setup);
+            let name = format!("{} bloom {levels}", pose.name);
+            r.print(&name);
+            let l = r
+                .composite
+                .luma_flicker
+                .expect("the composite reads its luma");
+            assert!(l <= 0.06, "{name}: luma flicker {l:.3} over 0.06");
+        }
+    }
+}
+
 /// One variant of the sweep: a `;`-separated list in `STILL_SWEEP`, each a `,`-separated list
 /// of `key=value`: `pose` (patch, vein or both; default both), `cand` (candidates), `read`
 /// (the table's read, on or off), `kill` (edits or gradient), `size` (`WxH`), `probe_rays` and `probe_slices` (the probe
