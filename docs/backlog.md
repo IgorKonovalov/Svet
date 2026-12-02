@@ -709,6 +709,20 @@ kilometres of river. **Pick up:** after Plan 0034's window. **Owner, 2026-12-02:
 plan after Plan 0034's Phase 9 window** (named in that plan's Followups by its 2026-12-02
 section); the river's generation stays the consumer's ("Rivers and lakes by drainage", World).
 
+### Moving water drawn through a cosmetic GPU height field over the liquid voxels (2026-12-02)
+
+From [the GPU water review](reviews/2026-12-02-gpu-water-look.md) (Sam Berk's video, inferred:
+a compute-shader height field drawn as a mesh). Under ADR-0094 a breaking dam is a 10 cm
+staircase moving one voxel a tick, and Plan 0034 cannot raise a swell (ADR-0029, Negative).
+**What it takes:** an ADR beside ADR-0029 and ADR-0094. A render-side skin: a world-aligned
+height field (virtual-pipe shallow water) in a window around the camera, stepped by the game's
+ticks as ADR-0031's weather is, relaxing toward the mirror's liquid voxels and clamped within one
+voxel of them. It drives the normal, ADR-0029 Alternative A's slab silhouette (Rich), foam, and
+the flow vector of "Flowing water on screen". It never writes a voxel and no deterministic
+reader sees it. Rejected: the GPU simulation as the truth (ADR-0094 Alternative A, ADR-0007), a
+rasterised water mesh. Risks: rest exactly for rule 1, wet/dry slivers at the shore. **Pick
+up:** with ADR-0094's plan, after M10.
+
 ## Performance and the frame
 
 ### A long pre-roll fills the workers' image cap and the sync packs on the main thread (2026-12-02)
