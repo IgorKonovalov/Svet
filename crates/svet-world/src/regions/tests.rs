@@ -98,11 +98,14 @@ fn the_band_dithers_and_the_core_does_not() {
             }
         }
     }
-    let share = second as f64 / near as f64;
-    println!("{second} of {near} border columns take the second site ({share:.3}); {core} core");
+    // The share in thousandths, compared in integers: 0.40 to 0.52.
+    let share = second * 1000 / near.max(1);
+    println!(
+        "{second} of {near} border columns take the second site ({share} per mille); {core} core"
+    );
     assert!(near > 1000 && core > 1000, "{near} border, {core} core");
     assert!(
-        (0.40..=0.52).contains(&share),
-        "{second} of {near}: {share:.3}"
+        100 * second >= 40 * near && 100 * second <= 52 * near,
+        "{second} of {near}: {share} per mille"
     );
 }

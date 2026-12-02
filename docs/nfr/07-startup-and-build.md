@@ -500,3 +500,13 @@ last: the date, main's commit, tests run, passed and failed (by name), nextest's
 The whole log is `live/soak/<date>-<commit>.log` in the main checkout (untracked).
 
 No run yet.
+
+## The grown items' build at load (Plan 0122)
+
+Every grown variant of `--woods sizes` (shrubs to giants) builds in **3 382.6 ms on 4 threads**
+and 12 811.2 ms on one (Plan 0122 Phase 4, 73677f10, Ryzen 9 5900HS, loaded); the whole
+`--woods biomes` source with its two spawn searches in 4 549.4 to 4 626.0 ms on 4 threads
+(Phase 8, loaded). That is over §7's 3 s first-frame line on its own, before any chunk: **a
+loaded miss** under `sizes` and `biomes`; `--woods first`, the default, builds Plan 0116's set
+in 72 ms on 4 threads. The plan's levers (fewer giant variants, a consumer cache of grown
+items) are not taken. Every figure: [Plan 0122's readings log](../plans/logs/0122.md).

@@ -109,3 +109,17 @@
   fly-through's default residency on 4 workers: 85.5 s undecorated, 2240.4 s decorated. A
   source with a direct `halo` and `coarse_halo` avoids the 27 generations; the hills have
   neither. Every figure: [Plan 0113's readings log](../plans/logs/0113.md), Phase 5.
+
+## Planted content and the region kinds (Plan 0122)
+
+- **Chunk generation under `--woods biomes` (Plan 0122 Phase 8, 2026-12-02, the planted test
+  binary at Phase 8's tree, dev profile at opt-level 2, Ryzen 9 5900HS, one thread, exclusive
+  perf lock, start load 11.8: loaded, indicative):** `ForestSource` seed 1 at forest density,
+  the region looked up once per 8 x 8 column block in a region's core. Median of 64 surface
+  chunks, bare hills against biomes: grove core 5.336 against 7.670 ms (1.44x), conifer
+  stand core 5.613 against 6.629 (1.18x), glade core 4.067 against 4.601 (1.13x), a
+  grove-glade border 3.815 against 6.991 (1.83x); the plan's guess was at most 2x. With the
+  lookup per column (the same run, before the cut): 1.81x, 1.51x, 1.68x and 1.89x. Per clip
+  chunk at level 1 the grove reads 27.34 ms against 2.41 bare (the level-1 drapes), the glade
+  2.62 against 1.95. Every figure: [Plan 0122's readings log](../plans/logs/0122.md), Phase 8;
+  the `sizes` and `first` arms in its Phases 3 and 4.

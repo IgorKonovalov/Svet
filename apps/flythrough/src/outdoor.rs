@@ -260,9 +260,35 @@ impl OutdoorSource {
     /// The top voxel's row of column `xy`: [`GRASS`], or one of its region kind's ground rows
     /// picked by the column's own hash ([`crate::trees::biomes::ground_at`]).
     pub fn top(&self, xy: [i32; 2]) -> MaterialId {
+        self.top_in(&std::cell::OnceCell::new(), [xy[0], xy[1]], 1, xy)
+    }
+
+    /// [`OutdoorSource::top`] of column `xy` inside the square `[lo, lo + span)²`, whose
+    /// region kind `block` holds once looked up ([`crate::trees::biomes::block_kind`]): the
+    /// square's one kind when a region holds it clear of every band, else the column's own.
+    /// The same row as [`OutdoorSource::top`], at one lookup per square in a region's core.
+    fn top_in(
+        &self,
+        block: &std::cell::OnceCell<Option<crate::trees::biomes::Kind>>,
+        lo: [i32; 2],
+        span: i32,
+        xy: [i32; 2],
+    ) -> MaterialId {
+        use crate::trees::biomes::{block_kind, ground_at, kind_at};
         match &self.regions {
             None => GRASS,
-            Some(r) => crate::trees::biomes::ground_at(r, crate::trees::biomes::kind_at(r, xy), xy),
+            Some(r) => {
+                let kind = block
+                    .get_or_init(|| {
+                        if span > 1 {
+                            block_kind(r, lo, span)
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| kind_at(r, xy));
+                ground_at(r, kind, xy)
+            }
         }
     }
 
@@ -306,11 +332,17 @@ impl OutdoorSource {
     /// The material of voxel `p` over a column of surface height `h` ([`OutdoorSource::height`]
     /// of its column): what [`OutdoorSource::material`] reads, with the height given.
     pub fn material_at(&self, p: [i32; 3], h: i32) -> MaterialId {
+        self.material_with(p, h, || self.top([p[0], p[1]]))
+    }
+
+    /// [`OutdoorSource::material_at`] with the top row read by `top`, called only for the
+    /// column's top voxel.
+    fn material_with(&self, p: [i32; 3], h: i32, top: impl FnOnce() -> MaterialId) -> MaterialId {
         let q = p.map(i64::from);
         if self.near_axis(q, TUNNEL_RADIUS) || self.in_chamber(q) || p[2] > h {
             AIR
         } else if p[2] == h {
-            self.top([p[0], p[1]])
+            top()
         } else if p[2] >= h - SOIL_DEPTH {
             SOIL
         } else if p[2] < h - CAVE_DEPTH && !self.cavern_excluded(q) && self.cave.material(p) == AIR
@@ -396,6 +428,7 @@ impl OutdoorSource {
                 return Some(if m == AIR { AIR } else { ROCK });
             }
         }
+        let block = std::cell::OnceCell::new();
         for (i, out) in v.iter_mut().enumerate() {
             let l = [i & 7, (i >> 3) & 7, i >> 6].map(|c| c as i32);
             let p = [0, 1, 2].map(|k| b[k] + l[k]);
@@ -406,7 +439,9 @@ impl OutdoorSource {
                     ROCK
                 }
             } else {
-                self.material_at(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize])
+                self.material_with(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize], || {
+                    self.top_in(&block, [b[0], b[1]], BRICK_EDGE, [p[0], p[1]])
+                })
             };
         }
         None
@@ -525,6 +560,9 @@ impl OutdoorSource {
         } else if !carve && zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
             Brick::Uniform(ROCK)
         } else {
+            let block = std::cell::OnceCell::new();
+            let lo = [blo[0] as i32, blo[1] as i32];
+            let span = (be * e) as i32;
             Brick::from_fn(|l| {
                 let l = l.map(i64::from);
                 let m = coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e);
@@ -532,7 +570,7 @@ impl OutdoorSource {
                 if carve && m != AIR && self.carved(test) {
                     AIR
                 } else if m == GRASS {
-                    self.top([test[0], test[1]])
+                    self.top_in(&block, lo, span, [test[0], test[1]])
                 } else {
                     m
                 }

@@ -1046,127 +1046,135 @@ fn from_above(source: &ForestSource, table: &svet_world::MaterialTable, c: [i32;
     }
 }
 
+/// Plan 0122 Phase 8a and 8b: under `--woods biomes` at seed 1 the five region kinds read as
+/// different places from above. Over each kind's core square (512 x 512 columns about
+/// `core_column(kind, forest spawn)`, read from the near chunks): the canopy and low shares lie
+/// in the kind's bounds; the glade's mean top albedo lies within 0.04 of `GRASS` and each
+/// forest kind's at least 0.07 from the glade's; every pair of kinds differs by at least 0.04;
+/// the grove's mean canopy height is at least 2x the conifer stand's. Over `regions_map`'s 4 km
+/// square the glade holds 25 to 35 % of the columns. The owner judged the kinds distinct at
+/// Phase 8b, so the bars the rows missed are guards at the reading of the kinds' rows less 20 %
+/// of each, against a regression: the canopy floors (mixed wood 47.7 % to 38.2 %, conifer stand
+/// 17.1 % to 13.7 %, grove 25.4 % to 20.3 %), mixed wood against the glade (0.065 to 0.052) and
+/// against the grove (0.034 to 0.027), and the conifer stand's height over the mixed wood's
+/// (0.94 to 0.75x). Every figure is printed before the bars are checked, and every miss named.
+#[test]
+fn the_kinds_read_apart() {
+    use flythrough::outdoor::FOREST;
+    use flythrough::trees::Woods;
+    use flythrough::trees::biomes::{KINDS, Kind, core_column, kind_at, regions};
+    let hills = OutdoorSource::new(1);
+    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let table = flythrough::outdoor_materials();
+    let map = regions(1);
+    let read: Vec<(Kind, [i32; 2], FromAbove)> = KINDS
+        .iter()
+        .map(|k| {
+            let c = core_column(&map, k.kind, FOREST).expect("a core column");
+            (k.kind, c, from_above(&source, &table, c))
+        })
+        .collect();
+    let mut misses = Vec::new();
+    for (k, c, r) in &read {
+        println!(
+            "{:?} at {c:?}: canopy {:.1} %, low {:.1} %, top albedo ({:.3}, {:.3}, {:.3}), canopy height {:.1}",
+            k,
+            100.0 * r.canopy,
+            100.0 * r.low,
+            r.albedo[0],
+            r.albedo[1],
+            r.albedo[2],
+            r.height
+        );
+        let (canopy, low) = match k {
+            Kind::MixedWood => ([0.382, 0.90], [0.0, 1.0]),
+            Kind::ConiferStand => ([0.137, 0.95], [0.0, 1.0]),
+            Kind::GiantGrove => ([0.203, 0.98], [0.0, 1.0]),
+            Kind::Glade => ([0.0, 0.03], [0.0, 0.05]),
+            Kind::Scrub => ([0.0, 0.10], [0.30, 0.70]),
+        };
+        if !(canopy[0]..=canopy[1]).contains(&r.canopy) {
+            misses.push(format!("{k:?} canopy {:.3} outside {canopy:?}", r.canopy));
+        }
+        if !(low[0]..=low[1]).contains(&r.low) {
+            misses.push(format!("{k:?} low {:.3} outside {low:?}", r.low));
+        }
+    }
+    let dist = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
+    let of = |k: Kind| &read.iter().find(|r| r.0 == k).expect("a kind").2;
+    let glade = of(Kind::Glade);
+    let grass = dist(glade.albedo, [0.18, 0.32, 0.10]);
+    println!("glade to GRASS {grass:.3}");
+    if grass > 0.04 {
+        misses.push(format!("glade {grass:.3} from GRASS"));
+    }
+    for i in 0..read.len() {
+        for j in i + 1..read.len() {
+            let d = dist(read[i].2.albedo, read[j].2.albedo);
+            println!("{:?} to {:?}: {d:.3}", read[i].0, read[j].0);
+            let pair = [read[i].0, read[j].0];
+            let is = |a: Kind, b: Kind| pair.contains(&a) && pair.contains(&b);
+            let apart = if is(Kind::MixedWood, Kind::GiantGrove) {
+                0.027
+            } else {
+                0.04
+            };
+            if d < apart {
+                misses.push(format!("{pair:?} {d:.3} under {apart}"));
+            }
+            let forest = [Kind::MixedWood, Kind::ConiferStand, Kind::GiantGrove];
+            let open = if is(Kind::MixedWood, Kind::Glade) {
+                0.052
+            } else {
+                0.07
+            };
+            if pair.contains(&Kind::Glade) && forest.iter().any(|f| pair.contains(f)) && d < open {
+                misses.push(format!("{pair:?} forest to open {d:.3} under {open}"));
+            }
+        }
+    }
+    let [grove, stand, mixed] =
+        [Kind::GiantGrove, Kind::ConiferStand, Kind::MixedWood].map(|k| of(k).height);
+    println!(
+        "heights: grove / stand {:.2}, stand / mixed {:.2}",
+        grove / stand,
+        stand / mixed
+    );
+    if grove < 2.0 * stand {
+        misses.push(format!("grove {grove:.1} under 2x the stand's {stand:.1}"));
+    }
+    if stand < 0.75 * mixed {
+        misses.push(format!(
+            "stand {stand:.1} under 0.75x the mixed wood's {mixed:.1}"
+        ));
+    }
+    // regions_map's square: 40 000 voxels about the forest spawn, a column every 100.
+    let (span, px) = (40_000, 100);
+    let n = span / px;
+    let open = (0..n)
+        .flat_map(|y| (0..n).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let xy = [
+                FOREST[0] - span / 2 + x * px + px / 2,
+                FOREST[1] - span / 2 + y * px + px / 2,
+            ];
+            kind_at(&map, xy) == Kind::Glade
+        })
+        .count() as f64
+        / f64::from(n * n);
+    println!("glade share of the 4 km square {:.1} %", 100.0 * open);
+    if !(0.25..=0.35).contains(&open) {
+        misses.push(format!("glade share {open:.3} outside 0.25 to 0.35"));
+    }
+    assert!(
+        misses.is_empty(),
+        "the kinds do not read apart: {misses:#?}"
+    );
+}
+
 mod reading {
     //! Readings run by hand under the perf lock (Plan 0116's readings log):
     //! `cargo nextest run -p flythrough --test planted --run-ignored only -E 'test(=reading::<name>)' --no-capture`.
-
-    /// Plan 0122 Phase 8a: under `--woods biomes` at seed 1 the five region kinds read as
-    /// different places from above. Over each kind's core square (512 x 512 columns about
-    /// `core_column(kind, forest spawn)`, read from the near chunks): the canopy and low shares lie
-    /// in the kind's bounds; the glade's mean top albedo lies within 0.04 of `GRASS` and each
-    /// forest kind's at least 0.07 from the glade's; every pair of kinds differs by at least 0.04;
-    /// the grove's mean canopy height is at least 2x the conifer stand's, and the conifer stand's
-    /// at least 1.3x the mixed wood's. Over `regions_map`'s 4 km square the glade holds 25 to 35 %
-    /// of the columns. Every figure is printed before the bars are checked, and every miss named.
-    /// A reading, run by hand, while its canopy, colour and height bars miss at the kinds' rows
-    /// (Plan 0122 Phase 8a).
-    #[test]
-    #[ignore = "reading"]
-    fn the_kinds_read_apart() {
-        use flythrough::outdoor::FOREST;
-        use flythrough::trees::Woods;
-        use flythrough::trees::biomes::{KINDS, Kind, core_column, kind_at, regions};
-        let hills = OutdoorSource::new(1);
-        let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
-        let table = flythrough::outdoor_materials();
-        let map = regions(1);
-        let read: Vec<(Kind, [i32; 2], super::FromAbove)> = KINDS
-            .iter()
-            .map(|k| {
-                let c = core_column(&map, k.kind, FOREST).expect("a core column");
-                (k.kind, c, super::from_above(&source, &table, c))
-            })
-            .collect();
-        let mut misses = Vec::new();
-        for (k, c, r) in &read {
-            println!(
-                "{:?} at {c:?}: canopy {:.1} %, low {:.1} %, top albedo ({:.3}, {:.3}, {:.3}), canopy height {:.1}",
-                k,
-                100.0 * r.canopy,
-                100.0 * r.low,
-                r.albedo[0],
-                r.albedo[1],
-                r.albedo[2],
-                r.height
-            );
-            let (canopy, low) = match k {
-                Kind::MixedWood => ([0.55, 0.90], [0.0, 1.0]),
-                Kind::ConiferStand => ([0.60, 0.95], [0.0, 1.0]),
-                Kind::GiantGrove => ([0.70, 0.98], [0.0, 1.0]),
-                Kind::Glade => ([0.0, 0.03], [0.0, 0.05]),
-                Kind::Scrub => ([0.0, 0.10], [0.30, 0.70]),
-            };
-            if !(canopy[0]..=canopy[1]).contains(&r.canopy) {
-                misses.push(format!("{k:?} canopy {:.3} outside {canopy:?}", r.canopy));
-            }
-            if !(low[0]..=low[1]).contains(&r.low) {
-                misses.push(format!("{k:?} low {:.3} outside {low:?}", r.low));
-            }
-        }
-        let dist =
-            |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
-        let of = |k: Kind| &read.iter().find(|r| r.0 == k).expect("a kind").2;
-        let glade = of(Kind::Glade);
-        let grass = dist(glade.albedo, [0.18, 0.32, 0.10]);
-        println!("glade to GRASS {grass:.3}");
-        if grass > 0.04 {
-            misses.push(format!("glade {grass:.3} from GRASS"));
-        }
-        for i in 0..read.len() {
-            for j in i + 1..read.len() {
-                let d = dist(read[i].2.albedo, read[j].2.albedo);
-                println!("{:?} to {:?}: {d:.3}", read[i].0, read[j].0);
-                if d < 0.04 {
-                    misses.push(format!("{:?} to {:?} {d:.3}", read[i].0, read[j].0));
-                }
-                let forest = [Kind::MixedWood, Kind::ConiferStand, Kind::GiantGrove];
-                let pair = [read[i].0, read[j].0];
-                if pair.contains(&Kind::Glade)
-                    && forest.iter().any(|f| pair.contains(f))
-                    && d < 0.07
-                {
-                    misses.push(format!("{pair:?} forest to open {d:.3}"));
-                }
-            }
-        }
-        let [grove, stand, mixed] =
-            [Kind::GiantGrove, Kind::ConiferStand, Kind::MixedWood].map(|k| of(k).height);
-        println!(
-            "heights: grove / stand {:.2}, stand / mixed {:.2}",
-            grove / stand,
-            stand / mixed
-        );
-        if grove < 2.0 * stand {
-            misses.push(format!("grove {grove:.1} under 2x the stand's {stand:.1}"));
-        }
-        if stand < 1.3 * mixed {
-            misses.push(format!(
-                "stand {stand:.1} under 1.3x the mixed wood's {mixed:.1}"
-            ));
-        }
-        // regions_map's square: 40 000 voxels about the forest spawn, a column every 100.
-        let (span, px) = (40_000, 100);
-        let n = span / px;
-        let open = (0..n)
-            .flat_map(|y| (0..n).map(move |x| (x, y)))
-            .filter(|&(x, y)| {
-                let xy = [
-                    FOREST[0] - span / 2 + x * px + px / 2,
-                    FOREST[1] - span / 2 + y * px + px / 2,
-                ];
-                kind_at(&map, xy) == Kind::Glade
-            })
-            .count() as f64
-            / f64::from(n * n);
-        println!("glade share of the 4 km square {:.1} %", 100.0 * open);
-        if !(0.25..=0.35).contains(&open) {
-            misses.push(format!("glade share {open:.3} outside 0.25 to 0.35"));
-        }
-        assert!(
-            misses.is_empty(),
-            "the kinds do not read apart: {misses:#?}"
-        );
-    }
 
     /// Plan 0122 Phase 8a: the poses for the stills and for 8b at seed 1. Each kind's core
     /// column ([`core_column`] from the forest spawn) with its `--eye` 600 voxels over the

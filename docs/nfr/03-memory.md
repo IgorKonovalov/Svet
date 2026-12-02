@@ -472,3 +472,15 @@ voxels of sky becomes a new material, reach 8). `Full` bricks of full chunks 770
 slots by bin, records, the `W^3` table, material rows) 304 608 556 and 345 676 716 B (290.5
 and 329.7 MiB, +13.5 %): full 143 755 008 and 165 774 016 B, LOD 160 322 176 and
 179 371 328 B. Rig and raw lines: [Plan 0113's readings log](../plans/logs/0113.md), Phase 5.
+
+## Planted content: the grown item tables (Plan 0122)
+
+**The tables of grown items (Plan 0122 Phase 4, 2026-12-02, 73677f10, Ryzen 9 5900HS, loaded).**
+Each item stores one prefab and its far copies; the z turns are views of it. `--woods first`
+(Plan 0116's rows): 26 items, 3 110 444 B. `--woods sizes` and `biomes` (the shrubs to the
+giants): 52 items, 41 137 840 B of prefabs and 12 753 032 B of far copies, **53 890 872 B**,
+under the plan's 192 MB cap (its projection about 125 MB). A giant broadleaf variant stores
+4 684 632 / 1 485 916 B (base / far) and its build peaks at +5 740 KiB of RSS over the start
+on the brick-sparse builder. Not read: the near census and the far mirror under `biomes`
+(`world_budget` has no `--woods` arm). Every figure: [Plan 0122's readings log](../plans/logs/0122.md),
+Phases 1, 3 and 4.

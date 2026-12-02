@@ -505,9 +505,9 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 | 5: regions and the mix | dev | done; `Regions::cell` in voxels, the edge spawn's search widened, headless runs in Phase 6 (logs/0122.md) | 895b7b22 |
 | 6: readings for the window | dev | done, partly: far memory, census, pan and RADV not taken (logs/0122.md); two tests soak-marked | 7f6319be |
 | 7: the owner's window | human | done 2026-12-02: the kinds not distinct; notes verbatim in logs/0122.md | |
-| 8a: regions that read as different places | dev | stopped: the cover and height bars miss at every density, `the_kinds_read_apart` landed as a reading (logs/0122.md) | committed with this row |
-| 8b: the owner's re-look at the kinds | human | not started; runs and binary in logs/0122.md | |
-| 8: the picks as defaults and tests | dev | not started | |
+| 8a: regions that read as different places | dev | stopped: the cover and height bars miss at every density, `the_kinds_read_apart` landed as a reading (logs/0122.md) | f4f8fd94 |
+| 8b: the owner's re-look at the kinds | human | done 2026-12-02: distinct (d73b7cbe) | |
+| 8: the picks as defaults and tests | dev | done in two commits around the merge of main; deviations: `biomes_vector` in `apps/flythrough/tests/determinism.rs`, `--woods first` stays the default, the golden blessed after the merge (logs/0122.md) | committed with this row |
 
 ### Notes
 

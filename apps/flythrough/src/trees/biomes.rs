@@ -157,6 +157,78 @@ pub fn kind_in(map: &Regions, s: &RegionSample, xy: [i32; 2]) -> Kind {
     kind_of_hash(s.blend(BAND, h).hash)
 }
 
+/// The kind every column of the square `[lo, lo + span)²` takes under `map` ([`kind_at`]),
+/// when one site's region holds the whole square at least [`BAND`] from every border: the
+/// square is then looked up once, not per column. `None` when the square may meet a band.
+///
+/// **Exact, not a guess.** Let `c` be the square's centre and `q(p)` a column's warped point
+/// ([`Regions::warped`]). Every column `p` of the square lies within `s / 2` of `c` per axis,
+/// and each warp field is bilinear over lattice values in `[-32768, 32767]` on cells of
+/// `2^log2`, so it moves by at most `65535 / 2^log2` per voxel per axis, scaled by `amp /
+/// 32768`, plus 1 for each of its two truncations: `|q(p) - q(c)|` is at most `r` below. A
+/// point's signed distance to the bisector of two sites moves by at most the point's move, so
+/// when every bisector between `q(c)`'s nearest site `S` and another site lies at least
+/// `BAND + r` from `q(c)`, every `q(p)` has `S` strictly nearest and lies at least `BAND` from
+/// the bisector with its second-nearest: its sample's `edge` (the bisector's distance
+/// [`svet_world::regions::bisector`] rounds down with a floored `|s2 - s1|`, never under the
+/// true distance's floor) is at least `BAND`, so [`RegionSample::blend`] keeps `S`. The
+/// bisectors are bounded from below here with `|s2 - s1|` rounded up. Sites outside the 5 x 5
+/// cells about `q(c)`'s cell lie at least 2 cells from it while `S` lies within `sqrt(2)`
+/// cells (the module docs of [`svet_world::regions`]), so their bisectors are at least
+/// `(2 - sqrt(2)) / 2` cells (900 voxels at [`CELL`]) away. A square whose `BAND + r` reaches
+/// 0.29 cells is `None`, looked up per column.
+pub fn block_kind(map: &Regions, lo: [i32; 2], span: i32) -> Option<Kind> {
+    let half = i64::from(span / 2);
+    let c = lo.map(|v| v + span / 2);
+    let reach = match map.warp {
+        None => half,
+        Some((log2, amp)) => {
+            // Per field: the slope bound over `|dx| + |dy| <= span`, then both truncations.
+            let cell = 1i64 << log2;
+            let field =
+                (65535 * i64::from(span) * i64::from(amp) + 32768 * cell - 1) / (32768 * cell) + 2;
+            half + field
+        }
+    };
+    // |q(p) - q(c)| <= sqrt(2) * reach, rounded up.
+    let r =
+        i64::try_from(svet_world::grow::isqrt((2 * reach * reach) as u128)).unwrap_or(i64::MAX) + 1;
+    let need = i64::from(BAND) + r;
+    if need >= i64::from(map.cell) * 29 / 100 {
+        // Too wide for the 5 x 5 cells' bound: looked up per column.
+        return None;
+    }
+    let q = map.warped(c);
+    let cell = map.cell_of(q);
+    let d2 = |s: [i32; 2]| -> i64 {
+        (0..2)
+            .map(|k| (i64::from(q[k]) - i64::from(s[k])).pow(2))
+            .sum()
+    };
+    let mut sites = Vec::with_capacity(25);
+    for dy in -2..=2 {
+        for dx in -2..=2 {
+            let s = map.site([cell[0] + dx, cell[1] + dy]);
+            sites.push((d2(s.at), s));
+        }
+    }
+    let &(d1, near) = sites.iter().min_by_key(|(d, _)| *d)?;
+    for &(dj, s) in &sites {
+        if s.cell == near.cell {
+            continue;
+        }
+        let gap2 = (0..2)
+            .map(|k| (i64::from(s.at[k]) - i64::from(near.at[k])).pow(2))
+            .sum::<i64>();
+        // |s - S| rounded up, so the quotient is under the true distance.
+        let gap = i64::try_from(svet_world::grow::isqrt(gap2 as u128)).unwrap_or(i64::MAX) + 1;
+        if (dj - d1) < 2 * gap * need {
+            return None;
+        }
+    }
+    Some(kind_of_hash(near.hash))
+}
+
 /// Column `xy`'s top row in a region of `kind` under `map`: one of the kind's ground rows,
 /// picked by a hash of the column under its own salt. It reads nothing but the kind and the
 /// column, so a lookup of the kind per block of columns gives the same row.
@@ -295,6 +367,39 @@ mod tests {
         assert_eq!(m[1][0].len(), 18);
         assert_eq!(m[2][0].len(), 16);
         assert_eq!(m[0].len(), KINDS.len());
+    }
+
+    /// The block lookup is exact: at the near square (8) and the coarse ones (16, 32, 64), every
+    /// square [`block_kind`] answers holds that kind at every column ([`kind_at`]); over squares
+    /// hashed across 12 km at seed 1 it answers for most squares and declines near the borders.
+    #[test]
+    fn the_block_lookup_is_the_column_one() {
+        let map = regions(1);
+        for (span, n) in [(8, 1500u32), (16, 400), (32, 120), (64, 40)] {
+            let (mut answered, mut declined) = (0, 0);
+            for i in 0..n {
+                let h = hash3(7, [i as i32, span, 0]);
+                let lo = [h & 0xFFFF, (h >> 16) & 0xFFFF]
+                    .map(|v| (v as i32 % 12_288 - 6_144).div_euclid(span) * span);
+                match block_kind(&map, lo, span) {
+                    None => declined += 1,
+                    Some(k) => {
+                        answered += 1;
+                        for y in 0..span {
+                            for x in 0..span {
+                                let xy = [lo[0] + x, lo[1] + y];
+                                assert_eq!(kind_at(&map, xy), k, "span {span} at {xy:?}");
+                            }
+                        }
+                    }
+                }
+            }
+            println!("span {span}: {answered} answered, {declined} declined");
+            assert!(
+                answered * 2 > n && declined > 0,
+                "span {span}: {answered} of {n}"
+            );
+        }
     }
 
     /// The grove spawn's column is a giant grove's core, and the edge spawn's lies within 24
