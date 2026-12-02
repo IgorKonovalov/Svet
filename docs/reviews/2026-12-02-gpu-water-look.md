@@ -323,3 +323,115 @@ alongside ADR-0094's plan after M10. 2 (a): a silhouette only if Plan 0034's Pha
 shows flat horizons, then a Rich followup of ADR-0029 Alternative A (recorded in the same
 entry). 3 (a): the frames pass is owed as an addendum here when the download works; the
 orchestrator runs it.
+
+## Addendum 2026-12-02: the frames pass
+
+> **What was read.** The whole video (360 s, 1280 x 720, 30 fps, video only) fetched with a
+> current `yt-dlp`, its description, its English automatic captions (the narration), the overlay
+> text on screen, and the description of the earlier video it links (`trmHRxfAt9Y`, "Exploring an
+> Infinite Micro Voxel Paradise", 2026-10-31). Two contact sheets at 6 s, about 20 single frames,
+> and seven short sequences at 0.2 to 1 s steps were looked at. The frames are copyrighted and are
+> not in the tree; each is described. Timestamps are seconds into the video. No repository exists
+> yet: the author says he will open-source both engines later.
+
+### Stated, by the author
+
+- **The description:** he moved from path tracing a micro voxel world ("Lithium", the earlier
+  video: Rust, ray marching, chunked terrain with LOD, water, clouds) to "greedy meshing and
+  rasterization", which "lets me use my GPU to simulate massive amounts of water".
+- **The narration:**
+  - Doing all rendering in compute left no compute for simulation. The world is now
+    "traditional rasterized, basically greedy meshing", meshed "multi-threaded on the CPU", one
+    mesh a chunk, "chunks still have LOD". Lighting is "just basic baked ambient occlusion"; no
+    sway, no lighting, no sound in this build. An NVIDIA 4070 at about 165 fps (the monitor's
+    cap), about 150 while editing.
+  - The water: "a LOD version of columns, each which map the flow, volume, and a couple other
+    things", computed "all the way out to as far as you can see by using the magic of level of
+    detail". "The hard part is I have to interpolate between all of them and also how it deals
+    with changing level of detail in the chunks under it."
+  - "It only checks down", so falling water does not accelerate and "is falling far faster than
+    it should". Meshing pops in after an edit ("meshing does take a second"), and "as I fly back
+    and forth, there's a little bit of pop in and you can actually see where the approximation
+    gets worse". At 05:08: "a very funny bug. I've had it in both versions of water."
+- **The overlay** (readable from 10 s on): right click places "a mound of GPU water that flows
+  out"; `T` pours "a stream of water (0.1 m³/s) from 1.5 m above where you look"; `G` drains "the
+  water column where you look (1 m³/s)"; brush radius 0.125 to 8 m; **"Water reflections: off, 8
+  or 12 screen-space steps"**; a "water lab" of stations, each reset "(terrain and water, in
+  place)" and running a script. The stat rows read, on the RTX 4070 (Vulkan): 165 fps, 6.07 ms a
+  frame, CPU 2.25 ms, GPU frame 1.48 ms at 165 s; 89 fps, 14.54 ms a frame, GPU frame 1.18 ms in
+  the heavy flood view at 195 s (inferred: the GPU row times a part of the frame, not all of it).
+
+### The frames
+
+| t (s) | what is on screen, and what the motion shows |
+|---|---|
+| 10 | A cliff of banded strata, honest cubes, the overlay's key list (the stated rows above). |
+| 66, 114, 120 | Terrain only: cubes with baked AO, grass as voxel sticks, floating islands, haze. No water. |
+| 126 to 129 | A calm lake, grazing view. **Crisp concentric ripple rings** spread from three points and cross each other. The far cliff and haze reflect at the grazing angle. |
+| 135 to 141 | A tap (`T`) into the lake: **a thin, short vertical jet** one cell wide stands where the stream lands, and rings run out from it. The first pass's "columns" are partly this. |
+| 147, 153 | A river between strata walls: a smooth sheet, a pale milky band along each shore, a soft white fringe at the waterline. |
+| 155.5 to 158 (0.5 s steps) | **A carve at the shore.** Removal spheres bite into the bank; water runs into the bowl as a smooth tongue, white foam where it falls over the lip, and fills it in about a second. The lake's surface is pulled toward the hole. Then large flat grey triangles stand up out of the bank. |
+| 159 | A placed mound: a white, soft spray cloud where the water spills, a smooth sheet flowing out. |
+| 165 | **The shore artifact at full size.** Along the bank, translucent grey-blue triangles and slabs, metres tall, lean out of the water up the voxel wall; a picket of thin slivers runs along the waterline. |
+| 171, 177 | Wide: a sea out to the haze, flat and calm at distance, islands standing in it. |
+| 185 to 188 (0.6 s) | Underwater: the carved bowls' voxel terraces seen through a blue-green tint, no caustics, no bend. |
+| 189 | **A wave hitting a wall:** a smooth rolling swell several voxels high, a white spray cloud at the impact, small sun glints, and beside it grey triangles stretched from the water up the bank. |
+| 195 | Low over a channel: the strata wall and its overhang arches **reflect in the water**, wobbling with the surface. Terrain reflects, so it is not sky only. |
+| 201 to 207 | A waterfall over a strata cliff: a pale, streaked sheet down the wall, foam at its foot. |
+| 222 to 227 (1 s) | The mushroom meadow, dry. Two tall, thin, pale columns stand still for seconds before the flood arrives; then **a glossy translucent sheet** slides over the meadow as one smooth front, with no step in it. |
+| 228 to 270 | **The flood:** the meadow under a wavy sheet several voxels deep. Swells, troughs, white skirts of falling water around each submerged mushroom cap. Caps under the water read through a pale tint (inferred: transparency with no visible refraction). Large grey-white mottled patches cover much of the surface. |
+| 279 | A drain (`G`): a round hole with near-vertical walls punched into the moving water. |
+| 303 to 312 (1.5 s) | Flood over the autumn trees: grey patches, the far shore a fringe of grey slivers. |
+| 315 to 316 (0.2 s) | **The spikes in motion.** A tall dark spike stands in the water at 315.0 and is gone at 315.2; others rise elsewhere 0.6 s later. The grey patches change shape between 0.2 s frames. |
+| 340 to 345 (1 s) | Flying over the flood's edge: grey slabs and spikes along every shore, the surface's detail changing as the camera moves (the stated LOD pop). |
+| 357 | Top down from high: a small lake in a meadow, the shoreline clean at that distance. |
+
+### The first pass's inferences, against the frames
+
+| first-pass inference | verdict | what the frames and narration say |
+|---|---|---|
+| A 2D height field, not particles or a 3D grid | **Confirmed, refined** | Stated: "columns" carrying "flow, volume" and more. Every frame shows one sheet with no overhang and no droplet; spray is a soft white cloud, not particles. **New:** the columns have **LOD** and run to the horizon, and the LOD seams are his stated hard part. |
+| Simulated, likely the virtual-pipe model | **Simulated: confirmed. Pipes: still inferred** | The carve fill, the flood front and the drain hole are bulk flow. Per-column flow is the pipe model's state, but the scheme is not named. "Only checks down" says vertical transfer is a plain move, not shallow-water acceleration. |
+| Drawn as a displaced mesh | **Confirmed (inferred, strongly)** | The stretched triangles and slabs at 158, 165, 189 and 340 are mesh faces whose vertices took heights from columns on both sides of a wet/dry or LOD edge. The water's meshing is not described. |
+| Sky-only reflection | **Refuted** | Stated on the overlay: 8 or 12 screen-space steps. Terrain reflects at grazing angles (126, 195). The mottled grey-white patches seen looking down are inferred to be screen-space misses falling back to a sky lookup with clouds that the visible sky does not draw (the clouds are stated as not yet ported). They change shape frame to frame. The first pass's "cloud mirror" in the cover is most likely these patches. |
+| Shore slivers are wet/dry artifacts | **Confirmed, and larger than the stills showed** | Metres-tall translucent triangles at the banks in most water shots, and a picket of slivers along far shores. Always present where water meets a wall. |
+| Tall one-cell columns from a fed cell or an instability | **Refined: three things** | (1) Short tap jets, intended (135 to 141). (2) Tall still columns in a dry meadow (224 to 226), cause not shown. (3) **Transient spikes** in the flood that live for about 0.2 s (315), an instability or LOD-seam artifact (inferred), likely the "funny bug" of both versions. |
+| Foam (first pass: "foam, or snow mirrored") | **Foam, confirmed** | White spray at impacts (159, 189), skirts around submerged caps, a fringe along shores. It follows the flow, so it is likely driven by the simulation (inferred). |
+| Which case the video is: (a) cosmetic or (b) the truth | **(b), confirmed** | The water exists only as "GPU water": mounds, taps and drains act on the columns, and nothing voxel-based is shown holding it. |
+
+### What "Meshing" means
+
+**He meshes the voxels, not only the water.** Stated: the terrain is greedy-meshed on the CPU per
+chunk with LOD and rasterised, replacing the earlier ray-marched renderer, so that compute is free
+for the water. The water is also drawn as a mesh (inferred from its stretched faces), but the
+title's "Meshing Micro Voxels" is the world. For us that is no lever: ADR-0001 marches, and his
+own reason for leaving the march (compute too busy to simulate) is a cost claim we would read,
+not take.
+
+### What changes for us
+
+- **The look the owner liked is the flow, not the stills.** The carve that pulls the lake into a
+  hole within a second (155.5 to 158), the flood front as one smooth sheet (227), rings from a tap
+  (129): these are exactly the skin's "what the owner gets" list, and they read well on screen.
+- **His failures are all at edges, and they move.** Wet/dry triangles at every bank, LOD seams
+  with pop-in, 0.2 s spikes, screen-space reflection patches that reshape each frame. On a still
+  frame some look like spray; in motion all four flicker, the kind of instability the owner
+  refuses (stable image first, 2026-11-03). Our sketch's clamp (within one voxel of the truth)
+  removes the spikes and the tall columns by construction, and its wet/dry rule removes the
+  slabs; neither has a counterpart in his water.
+- **LOD to the horizon is his choice, and his hard part.** Our sketch steps a window round the
+  camera and leaves water outside it at rest at the voxels' truth. That trades his far motion for
+  no LOD seam; a seam at the window's edge is then a rule-3 fade, not a pop.
+- **Reflections:** his screen-space arm is the unstable one. Plan 0034's `Trace` and `Sky` arms
+  do not have its miss patches. Nothing to change.
+- **Cost, a data point and not a reading of ours:** a whole rasterised frame with water to the
+  horizon on an RTX 4070 reads 6 to 15 ms, with a GPU row of 1.2 to 1.5 ms. That does not bound
+  the skin's step, but it agrees with the sketch's guess that a windowed field is a small part of
+  a frame.
+- **A lever, for the skin's plan:** his "water lab" of stations, each reset in place and run by a
+  script. Our equivalent is a set of fixed testbed scenes with the fly-through's camera paths for the
+  skin's readings: a carve at a shore, a dam release, a tap into a still lake, a drain, a flood
+  over uneven ground. Each is a still-world (rule 1) and fade (rule 3) reading, and the shore
+  scene is where the wet/dry rule is judged. Added to the backlog entry.
+
+The owner's answers above stand: the skin stays in the backlog until ADR-0094's plan.

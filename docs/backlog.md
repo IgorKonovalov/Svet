@@ -725,7 +725,15 @@ up:** with ADR-0094's plan, after M10. **Owner, 2026-12-02 (the review's questio
 stays here; its ADR is drafted alongside ADR-0094's plan after M10.** The silhouette before any
 simulation (question 2, (a)): only if Plan 0034's Phase 9 window shows flat horizons, then a
 Rich followup of ADR-0029 Alternative A's slab intersection over the Gerstner sum; nothing is
-planned for it before that window.
+planned for it before that window. **Frames pass, 2026-12-02** (the review's addendum): the author
+states LOD columns of flow and volume to the horizon, screen-space reflections, a greedy-meshed
+rasterised world; the GPU water is his truth. In motion his failures are all edges and all
+flicker: metres-tall wet/dry triangles at every bank, LOD-seam pop, 0.2 s spikes, reflection miss
+patches. The clamp and the wet/dry rule above stay the must-haves; the window (no LOD, water at
+rest at the truth outside it) stays, its edge a rule-3 fade. The cost guess stands (his whole
+GPU row, RTX 4070, reads 1.2 to 1.5 ms; not ours). **Added lever:** the skin's readings run on
+fixed testbed scenes with the fly-through's camera paths: a carve at a shore, a dam release, a tap into a
+still lake, a drain, a flood over uneven ground.
 
 ## Performance and the frame
 
