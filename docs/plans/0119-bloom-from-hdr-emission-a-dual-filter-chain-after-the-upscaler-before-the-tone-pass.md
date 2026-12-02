@@ -230,6 +230,39 @@ arm the window can ask for, not a fix.
 - **Done when:** the picks (levels per profile, threshold, knee, strength, or "drop it") are
   in the readings log with the scene each came from.
 
+### Answered 2026-12-02 (owner, the Phase 4 window): the picks, and two findings before Phase 5
+
+The owner watched all seven runs (`live/session1.log`) and said "bloom is good". The picks are
+the drafted defaults: levels 3 at Floor, Performance and High, 5 at Rich, 0 at Portable;
+threshold 1.0, knee 0.5, strength 0.04. The narrower tent is not asked for. Phase 3's
+stillness arm stays over a bypassed FSR 2 (the lane's option (a)). Two findings come first, as
+Phase 4b:
+
+### Phase 4b: the exposure jump at a blooming ore, and the showcase's ore (added 2026-12-02)
+- **Owner skill:** dev
+- **What:**
+  1. **A reading first, no fix.** The owner says the exposure moves "way too high" when he
+     comes close to the blooming ore. In run 1's log the eye's exposure climbs from +0.2 to the
+     +2.00 EV ceiling while the scene term falls from -2.7 to -5.2 EV. A headless path from the
+     README `dig` pose to about 1 m from the vein, at bloom off, 3 and 5, records per frame
+     every term of `exposure auto` (eye, scene, settles, ceiling, anchor, lift, sky, floor and
+     hi). The meter's code reading says which pixels drive the climb: the ore's own radiance,
+     the dark rock around it, or the bloom's term, if the meter reads after the chain. The
+     readings log holds the table and the attribution. The lane then stops with options and a
+     recommendation, for an amendment. It does not tune the meter in this phase.
+  2. **The showcase's ore glows enough to bloom.** The hall reads too dark, and the owner saw
+     no bloom there at its manual +0.58 EV. Raise the showcase's emissive ore radiance (its
+     material rows in `apps/flythrough`, not the engine) until the hall's ores pass the
+     threshold.
+- **Done when:**
+  1. The readings log holds the approach table at levels 0, 3 and 5 and the attribution, plus
+     the lane's options for the meter.
+  2. At `--source showcase --shot hall --profile floor`, the bloom changes by more than 2/255
+     at least 0.2 % of the pixels: that is the vein's figure at the cave pose, and the reading
+     goes in the log. The hall's mean luminance rises, also in the log. The stills of the hall
+     at off, 3 and 5 sit beside it. The showcase goldens that move are re-blessed and named in
+     the log. The owner judges the result at the next window or at the close.
+
 ### Phase 5: The picks as defaults, the goldens, the cost per profile
 - **Owner skill:** dev
 - **What:** the picks as the fields' defaults and the profile rows; goldens
