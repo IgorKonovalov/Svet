@@ -318,6 +318,26 @@ pub const NAMES: &[Name] = &[
         "the mirror's chunk and light changes read into the bake's notes",
     ),
     scope(
+        "light queue: light part",
+        LightQueue,
+        "the light change list's chunks read into the notes, or every chunk with lights",
+    ),
+    scope(
+        "light queue: whole notes",
+        LightQueue,
+        "every mirrored or pending chunk and every window column read, the list untracked",
+    ),
+    scope(
+        "light queue: chunk notes",
+        LightQueue,
+        "the change list's chunks read once each, with the window columns they touch",
+    ),
+    scope(
+        "light queue: column notes",
+        LightQueue,
+        "the lowest top read over each touched column's footprint",
+    ),
+    scope(
         "light queue: frame message",
         LightQueue,
         "the sky, key, settings, arrivals and landed lists put in the frame's message",
@@ -356,6 +376,21 @@ pub const NAMES: &[Name] = &[
         "light queue: forget unheld",
         LightQueue,
         "the light of chunks the mirror no longer holds forgotten",
+    ),
+    scope(
+        "light queue: relist zeroed",
+        LightQueue,
+        "the blocks of chunks whose lights went to zero listed again",
+    ),
+    scope(
+        "light queue: prune sealed",
+        LightQueue,
+        "the sealed verdicts of chunks no longer mirrored pruned, past the map's threshold",
+    ),
+    scope(
+        "light queue: forget sets",
+        LightQueue,
+        "the queue's sets kept to the held chunks, by key or by entry",
     ),
     scope(
         "light queue: drop reach",
@@ -401,6 +436,26 @@ pub const NAMES: &[Name] = &[
         "light queue: census",
         LightQueue,
         "the candidates counted by view and reach, when due",
+    ),
+    scope(
+        "light queue: census pool",
+        LightQueue,
+        "the entered set kept to held chunks and each pool candidate scored",
+    ),
+    scope(
+        "light queue: view census",
+        LightQueue,
+        "the view's waiting chunks counted over the candidates and jobs",
+    ),
+    scope(
+        "light queue: refresh waiting",
+        LightQueue,
+        "the drain's set read again over the pool",
+    ),
+    scope(
+        "light queue: view reach census",
+        LightQueue,
+        "a sample of the view's candidates beyond the shell checked for reach",
     ),
     scope(
         "light queue: sort candidates",
@@ -457,6 +512,31 @@ pub const NAMES: &[Name] = &[
         "bake thread: books",
         Bake,
         "the queue's books snapshotted for the main thread's views",
+    ),
+    scope(
+        "bake thread: books busy",
+        Bake,
+        "the chunks in a job, dig, reach or due, and those only catching up, gathered",
+    ),
+    scope(
+        "bake thread: books lesser",
+        Bake,
+        "the blocks below their tier's count found",
+    ),
+    scope(
+        "bake thread: books blocks",
+        Bake,
+        "the store's blocks map copied whole",
+    ),
+    scope(
+        "bake thread: books sets",
+        Bake,
+        "the faceless, sealed and blocked chunks copied",
+    ),
+    scope(
+        "bake thread: books around",
+        Bake,
+        "the words of the blocks under the step's eye copied",
     ),
     scope(
         "bake: GPU submit",
