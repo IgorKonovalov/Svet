@@ -113,6 +113,7 @@ fn far_drapes_never_float() {
                 item: 0,
                 at: VoxelCoord([xy[0], xy[1], g(xy[0], xy[1])]),
                 rot: z_turn((h >> 16) as u8),
+                remap: 0,
             };
             let item = rooted(seed);
             let t_max = level_one_drape(item.drape.as_ref().expect("roots")).max_thickness();
@@ -176,6 +177,7 @@ fn a_supplied_far_copy_is_written_as_given() {
             item: 0,
             at: VoxelCoord([37, -21, 10]),
             rot: z_turn(k),
+            remap: 0,
         };
         let source = PlantedSource::new(inner, Listed(vec![item.clone()], vec![plant]));
         let turned = supplied.turned(2, plant.rot);

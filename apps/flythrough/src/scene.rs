@@ -327,8 +327,40 @@ pub fn outdoor_materials() -> MaterialTable {
         t.push(row("leaf 3", [0.09, 0.22, 0.11])),
         crate::outdoor::LEAF_3
     );
+    for (i, (name, albedo)) in SPECIES_ROWS.iter().enumerate() {
+        assert_eq!(
+            usize::from(t.push(row(name, *albedo))),
+            usize::from(crate::outdoor::LEAF_3) + 1 + i
+        );
+    }
     t
 }
+
+/// The species' rows appended after `leaf 3` ([`outdoor_materials`]): five palettes of three
+/// leaf rows (at `outdoor::TALL_BROAD_LEAVES` on, in `outdoor::SPECIES_LEAVES`' order), then
+/// four barks (`outdoor::BARK_DARK`, `BARK_PALE`, `BARK_GREY`, `BARK_RED`). First guesses for
+/// the owner's window.
+pub const SPECIES_ROWS: [(&str, [f32; 3]); 19] = [
+    ("tall broadleaf leaf 1", [0.10, 0.24, 0.07]),
+    ("tall broadleaf leaf 2", [0.14, 0.28, 0.08]),
+    ("tall broadleaf leaf 3", [0.08, 0.20, 0.06]),
+    ("tall conifer leaf 1", [0.06, 0.16, 0.09]),
+    ("tall conifer leaf 2", [0.07, 0.19, 0.11]),
+    ("tall conifer leaf 3", [0.05, 0.14, 0.08]),
+    ("columnar leaf 1", [0.20, 0.32, 0.08]),
+    ("columnar leaf 2", [0.24, 0.34, 0.09]),
+    ("columnar leaf 3", [0.17, 0.29, 0.07]),
+    ("giant broadleaf leaf 1", [0.11, 0.25, 0.10]),
+    ("giant broadleaf leaf 2", [0.13, 0.22, 0.06]),
+    ("giant broadleaf leaf 3", [0.16, 0.27, 0.12]),
+    ("giant conifer leaf 1", [0.07, 0.17, 0.07]),
+    ("giant conifer leaf 2", [0.09, 0.20, 0.08]),
+    ("giant conifer leaf 3", [0.06, 0.15, 0.06]),
+    ("bark dark", [0.18, 0.14, 0.11]),
+    ("bark pale", [0.62, 0.60, 0.55]),
+    ("bark grey", [0.30, 0.27, 0.22]),
+    ("bark red", [0.38, 0.18, 0.10]),
+];
 
 /// How the outdoor testbed's `leaf` shadows (`--leaf-shadow`): a light's shadow ray stops at a
 /// brick holding leaves (the renderer's `SHADOW_AS_BRICK` style), or at a leaf voxel, or the
@@ -372,7 +404,7 @@ impl LeafShadow {
 }
 
 /// The renderer's style words for [`outdoor_materials`] (`Frame::set_material_styles`):
-/// `SHADOW_AS_BRICK` on every row of `outdoor::LEAF_ROWS` under [`LeafShadow::Brick`],
+/// `SHADOW_AS_BRICK` on every row of `outdoor::ALL_LEAF_ROWS` under [`LeafShadow::Brick`],
 /// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], none under [`LeafShadow::Voxel`].
 pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
     let word = match leaf {
@@ -380,7 +412,7 @@ pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
         LeafShadow::Absorb => svet_render::shadow_absorb(LEAF_SIGMA),
         LeafShadow::Voxel => return Vec::new(),
     };
-    let rows = crate::outdoor::LEAF_ROWS;
+    let rows = crate::outdoor::ALL_LEAF_ROWS;
     let mut v = vec![0; rows.iter().map(|&m| usize::from(m)).max().unwrap_or(0) + 1];
     for m in rows {
         v[usize::from(m)] = word;
@@ -446,9 +478,11 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 /// The colour rows the fly-through sets while a colour layer is on (`--colour-speckle`,
 /// `--colour-drift`, `--colour-ramp`, `--colour-grain`, the menu's `voxel colour` row), at the
 /// owner's picks: on the showcase every row of [`showcase_materials`] after air, on the
-/// outdoor hills `outdoor::GRASS`, `outdoor::SOIL` and `cave::ROCK`, in the cave `cave::ROCK`,
+/// outdoor hills `outdoor::GRASS`, `outdoor::SOIL`, `cave::ROCK` and the species' rows
+/// ([`SPECIES_ROWS`]; their leaves fine, their barks stone), in the cave `cave::ROCK`,
 /// `cave::ORE` and `cave::SHELL`; none on another source. Each row has a seed of its own, the
-/// speckle at [`SPECKLE_FINE`] on the grass and the soil and [`SPECKLE_STONE`] on the rest,
+/// speckle at [`SPECKLE_FINE`] on the grass, the soil and the leaves and [`SPECKLE_STONE`] on
+/// the rest,
 /// the drift at [`PRESET_DRIFT_AMOUNT`] with the hue turn of [`drift_hue_turn`], an AO ramp
 /// from `table`'s albedo (bright the albedo, mid 0.7 of it, dark 0.35 of it toward a damp
 /// green) at [`PRESET_RAMP_T`], and the grain at [`PRESET_GRAIN`]; a row `table` lacks reads
@@ -460,12 +494,21 @@ pub fn colour_preset(
     use crate::cli::RunMode;
     let ids: Vec<MaterialId> = match mode {
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
-        RunMode::Outdoor => vec![crate::outdoor::GRASS, crate::outdoor::SOIL, cave::ROCK],
+        RunMode::Outdoor => {
+            let first = usize::from(crate::outdoor::LEAF_3) + 1;
+            let species = (first..first + SPECIES_ROWS.len()).map(|m| m as MaterialId);
+            [crate::outdoor::GRASS, crate::outdoor::SOIL, cave::ROCK]
+                .into_iter()
+                .chain(species)
+                .collect()
+        }
         RunMode::Cave => vec![cave::ROCK, cave::ORE, cave::SHELL],
         _ => Vec::new(),
     };
     let fine = |m: MaterialId| {
-        mode == RunMode::Outdoor && [crate::outdoor::GRASS, crate::outdoor::SOIL].contains(&m)
+        mode == RunMode::Outdoor
+            && ([crate::outdoor::GRASS, crate::outdoor::SOIL].contains(&m)
+                || crate::outdoor::is_leaf(m))
     };
     ids.into_iter()
         .map(|m| {

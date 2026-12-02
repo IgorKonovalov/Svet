@@ -469,44 +469,46 @@ fn top_over_anchor(item: &svet_world::Item) -> i32 {
     top - item.anchor[2]
 }
 
-/// A class's variants at `seeds` are each one 6-connected piece, wood at the anchor, the top
-/// within `heights` of it.
+/// Row `index`'s first variant at `seeds` is each one 6-connected piece, the row's bark at
+/// the anchor, the top within `heights` of it.
 fn class_is_one_piece(
-    sp: &flythrough::trees::grown::Species,
     index: usize,
     seeds: std::ops::Range<u64>,
     heights: std::ops::RangeInclusive<i32>,
 ) {
+    let row = &flythrough::trees::species::ROWS[index];
     for seed in seeds {
-        let item = flythrough::trees::grown::grow_species(seed, sp, index, 0);
+        let item = flythrough::trees::species::grow_row(seed, index, 0);
+        let name = row.name;
         assert_eq!(
             item.prefab.get(item.anchor),
-            Some(BARK),
-            "seed {seed}: wood at the base"
+            Some(row.bark),
+            "{name} seed {seed}: wood at the base"
         );
         let top = top_over_anchor(&item);
         assert!(
             heights.contains(&top),
-            "seed {seed}: top {top} over the anchor"
+            "{name} seed {seed}: top {top} over the anchor"
         );
-        assert!(one_piece(&item.prefab), "seed {seed}: one piece");
+        assert!(one_piece(&item.prefab), "{name} seed {seed}: one piece");
     }
 }
 
-/// The giant row's prefab, for 2 seeds, is one piece of wood at its base, 350 to 550 voxels
-/// tall over its anchor.
+/// Each giant row's prefab, for 2 seeds, is one piece of wood at its base, 350 to 550 voxels
+/// tall over its anchor for the broadleaf and 350 to 600 for the conifer.
 #[test]
 fn a_giant_is_one_piece() {
-    use flythrough::trees::grown::{GIANT, GIANT_INDEX};
-    class_is_one_piece(&GIANT, GIANT_INDEX, 1..3, 350..=550);
+    class_is_one_piece(3, 1..3, 350..=550);
+    class_is_one_piece(4, 1..3, 350..=600);
 }
 
-/// The tall row's prefab, for 4 seeds, is one piece of wood at its base, 120 to 250 voxels
+/// Each tall row's prefab, for 4 seeds, is one piece of wood at its base, 120 to 250 voxels
 /// tall over its anchor.
 #[test]
 fn a_tall_tree_is_one_piece() {
-    use flythrough::trees::grown::{TALL, TALL_INDEX};
-    class_is_one_piece(&TALL, TALL_INDEX, 1..5, 120..=250);
+    for index in 0..3 {
+        class_is_one_piece(index, 1..5, 120..=250);
+    }
 }
 
 /// Over a 4096-voxel square of flat ground at full density, no two survivors of one layer of
@@ -672,7 +674,12 @@ fn a_turn_is_a_view_of_its_prefab() {
                 hills,
                 Listed(
                     vec![item.clone()],
-                    vec![svet_world::Plant { item: 0, at, rot }],
+                    vec![svet_world::Plant {
+                        item: 0,
+                        at,
+                        rot,
+                        remap: 0,
+                    }],
                 ),
             );
             let copy = PlantedSource::new(
@@ -683,10 +690,16 @@ fn a_turn_is_a_view_of_its_prefab() {
                         item: 0,
                         at,
                         rot: Rot::IDENTITY,
+                        remap: 0,
                     }],
                 ),
             );
-            let (_, lo, hi) = view.placed(&svet_world::Plant { item: 0, at, rot });
+            let (_, lo, hi) = view.placed(&svet_world::Plant {
+                item: 0,
+                at,
+                rot,
+                remap: 0,
+            });
             let low = [lo[0], lo[1], lo[2] - svet_world::plant::drape::REST_DEPTH];
             for c in ChunkExtent::new(
                 svet_world::VoxelCoord(low).chunk(),
@@ -801,15 +814,16 @@ fn giants_never_float_on_the_hills() {
     assert_eq!(violations, 0);
 }
 
-/// Each giant variant's far copy at levels 1 to 3: its top cell within one cell of the
+/// Each giant row's first variant's far copy at levels 1 to 3: its top cell within one cell of the
 /// prefab's top voxel's cell, and its trunk continuous: the cells 6-connected to the anchor's
 /// base cell, under the copy's lowest leaf cell, reach every layer from the base up to it.
 #[test]
 fn a_giant_survives_the_far_levels() {
-    use flythrough::trees::grown::{GIANT, GIANT_INDEX, grow_species};
+    use flythrough::trees::species::{ROWS, grow_row};
     use svet_world::Rot;
-    for v in 0..2 {
-        let item = grow_species(1, &GIANT, GIANT_INDEX, v);
+    for v in [3, 4] {
+        let item = grow_row(1, v, 0);
+        let bark = ROWS[v].bark;
         let s = item.prefab.size().map(|x| x as i32);
         let top = (0..s[2])
             .rev()
@@ -835,7 +849,7 @@ fn a_giant_survives_the_far_levels() {
             let leaf_low = (0..cs[2])
                 .find(|&z| {
                     (0..cs[1]).any(|y| {
-                        (0..cs[0]).any(|x| c.cells.get([x, y, z]).is_some_and(|m| m != BARK))
+                        (0..cs[0]).any(|x| c.cells.get([x, y, z]).is_some_and(|m| m != bark))
                     })
                 })
                 .expect("a leaf cell");
@@ -1053,6 +1067,33 @@ mod reading {
         );
     }
 
+    /// Plan 0122 Phase 4: the build of every variant under `--woods sizes` (every species with
+    /// its clusters, Plan 0116's rows) on 1 and 4 threads (median of 3).
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn sizes_load() {
+        for threads in [4, 1] {
+            let mut t: Vec<f64> = (0..3)
+                .map(|_| {
+                    let start = Instant::now();
+                    let built = flythrough::trees::grown::build_classes(1, threads, true);
+                    let ms = start.elapsed().as_secs_f64() * 1e3;
+                    std::hint::black_box(built);
+                    ms
+                })
+                .collect();
+            t.sort_by(f64::total_cmp);
+            println!(
+                "sizes build on {threads} threads: median {:.1} ms (min {:.1}, max {:.1})",
+                t[1], t[0], t[2]
+            );
+        }
+    }
+
     /// Chunk generation, classic against grown at `forest` (median of 64 surface chunks
     /// around the forest spawn), and the `Full` bricks over the 16 x 16 x 3 chunks there.
     #[test]
@@ -1253,9 +1294,10 @@ mod reading {
         out
     }
 
-    /// Plan 0122 Phase 1: per size class, the build time of one variant (median of 4 seeds,
-    /// one thread) and the build's peak resident set over the start; the giant's dense
-    /// reference build beside it; and the stored bytes of the `first` and `sizes` tables.
+    /// Plan 0122 Phases 1 and 4: per row (the shrub, the small broadleaf and every species),
+    /// the build time of one variant with its clusters (median of 4 seeds, one thread), the
+    /// build's peak resident set over the start and its stored bytes; and the stored bytes of
+    /// the `first` and `sizes` tables.
     #[test]
     #[ignore = "reading"]
     #[allow(
@@ -1263,25 +1305,30 @@ mod reading {
         reason = "a timing reading run by hand under the perf lock"
     )]
     fn class_builds() {
-        use flythrough::trees::FAR_RULE;
-        use flythrough::trees::grown::{
-            GIANT, GIANT_INDEX, SHRUB, Species, TALL, TALL_INDEX, TREES, grow_species,
-            species_skeleton,
-        };
-        let classes: [(&str, &Species, usize); 4] = [
-            ("shrub", &SHRUB, 3),
-            ("small (broadleaf)", &TREES[0], 0),
-            ("tall", &TALL, TALL_INDEX),
-            ("giant", &GIANT, GIANT_INDEX),
+        use flythrough::trees::grown::{SHRUB, TREES, grow_species};
+        use flythrough::trees::species::{ROWS, clusters, grow};
+        type Build = Box<dyn Fn(u64) -> svet_world::Item>;
+        let mut classes: Vec<(String, Build)> = vec![
+            ("shrub".into(), Box::new(|s| grow_species(s, &SHRUB, 3, 0))),
+            (
+                "small (broadleaf)".into(),
+                Box::new(|s| grow_species(s, &TREES[0], 0, 0)),
+            ),
         ];
-        for (name, sp, index) in classes {
+        for (i, row) in ROWS.iter().enumerate() {
+            classes.push((
+                row.name.into(),
+                Box::new(move |s| grow(s, i, 0, &clusters(s, i))),
+            ));
+        }
+        for (name, build) in classes {
             let mut ms = Vec::new();
             let mut peak = Vec::new();
             let mut bytes = Vec::new();
             for seed in 1..5u64 {
                 let base = peak_kib(true);
                 let start = Instant::now();
-                let item = grow_species(seed, sp, index, 0);
+                let item = build(seed);
                 ms.push(start.elapsed().as_secs_f64() * 1e3);
                 peak.push(peak_kib(false).saturating_sub(base));
                 bytes.push(stored(std::slice::from_ref(&item)));
@@ -1289,39 +1336,17 @@ mod reading {
             }
             ms.sort_by(f64::total_cmp);
             peak.sort_unstable();
+            bytes.sort_unstable();
             println!(
-                "{name}: build median {:.1} ms (min {:.1}, max {:.1}); peak RSS over the start median {} KiB (max {}); stored per variant (base, turns, far) {:?}",
+                "{name}: build median {:.1} ms (min {:.1}, max {:.1}); peak RSS over the start median {} KiB (max {}); stored per variant (base, turns, far) median {:?}",
                 (ms[1] + ms[2]) / 2.0,
                 ms[0],
                 ms[3],
                 (peak[1] + peak[2]) / 2,
                 peak[3],
-                bytes[0],
+                bytes[1],
             );
         }
-        // The giant on the dense paths: the box-sized raster and the per-level cube.
-        let (skel, tips) = species_skeleton(1, &GIANT, GIANT_INDEX, 0);
-        let base = peak_kib(true);
-        let start = Instant::now();
-        let g = svet_world::grow::rasterise_dense(&skel, flythrough::outdoor::BARK, tips);
-        let raster = start.elapsed().as_secs_f64() * 1e3;
-        let raster_peak = peak_kib(false).saturating_sub(base);
-        let base = peak_kib(true);
-        let start = Instant::now();
-        let cube = g.prefab.levels_cube(g.root, FAR_RULE);
-        let far = start.elapsed().as_secs_f64() * 1e3;
-        let far_peak = peak_kib(false).saturating_sub(base);
-        std::hint::black_box(cube);
-        let base = peak_kib(true);
-        let start = Instant::now();
-        let tiled = g.prefab.levels(g.root, FAR_RULE);
-        let tiled_ms = start.elapsed().as_secs_f64() * 1e3;
-        let tiled_peak = peak_kib(false).saturating_sub(base);
-        std::hint::black_box(tiled);
-        println!(
-            "giant seed 1 box {:?}: dense raster {raster:.1} ms, peak +{raster_peak} KiB; cube far {far:.1} ms, peak +{far_peak} KiB; tiled far {tiled_ms:.1} ms, peak +{tiled_peak} KiB",
-            g.prefab.size()
-        );
         for (name, classes) in [("first", false), ("sizes", true)] {
             let b = flythrough::trees::grown::build_classes(1, 4, classes);
             let all: Vec<svet_world::Item> = [b.trees, b.shrubs, b.logs, b.tall, b.giants]

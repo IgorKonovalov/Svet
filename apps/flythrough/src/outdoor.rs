@@ -40,9 +40,35 @@ pub const LEAF_3: MaterialId = 10;
 /// The leaf rows a tree variant picks from ([`crate::trees::leaf_row`]).
 pub const LEAF_ROWS: [MaterialId; 3] = [LEAF, LEAF_2, LEAF_3];
 
-/// Whether `m` is one of [`LEAF_ROWS`].
+/// The tall and giant species' palettes ([`crate::trees::species`]): three leaf rows each,
+/// appended after [`LEAF_3`] in this order, then their bark rows.
+pub const TALL_BROAD_LEAVES: [MaterialId; 3] = [11, 12, 13];
+pub const TALL_CONIFER_LEAVES: [MaterialId; 3] = [14, 15, 16];
+pub const COLUMNAR_LEAVES: [MaterialId; 3] = [17, 18, 19];
+pub const GIANT_BROAD_LEAVES: [MaterialId; 3] = [20, 21, 22];
+pub const GIANT_CONIFER_LEAVES: [MaterialId; 3] = [23, 24, 25];
+/// A dark bark (the tall conifer), a pale one (the columnar tree), a grey one (the giant
+/// broadleaf) and a red-brown one (the giant conifer).
+pub const BARK_DARK: MaterialId = 26;
+pub const BARK_PALE: MaterialId = 27;
+pub const BARK_GREY: MaterialId = 28;
+pub const BARK_RED: MaterialId = 29;
+/// The species' palettes in [`crate::trees::species::ROWS`]'s order.
+pub const SPECIES_LEAVES: [[MaterialId; 3]; 5] = [
+    TALL_BROAD_LEAVES,
+    TALL_CONIFER_LEAVES,
+    COLUMNAR_LEAVES,
+    GIANT_BROAD_LEAVES,
+    GIANT_CONIFER_LEAVES,
+];
+/// Every leaf row: [`LEAF_ROWS`], then the species' palettes.
+pub const ALL_LEAF_ROWS: [MaterialId; 18] = [
+    LEAF, LEAF_2, LEAF_3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+];
+
+/// Whether `m` is one of [`ALL_LEAF_ROWS`].
 pub fn is_leaf(m: MaterialId) -> bool {
-    LEAF_ROWS.contains(&m)
+    ALL_LEAF_ROWS.contains(&m)
 }
 /// Soil voxels under the grass.
 pub const SOIL_DEPTH: i32 = 8;

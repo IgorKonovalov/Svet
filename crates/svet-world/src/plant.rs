@@ -34,7 +34,7 @@ use crate::mips::MipRule;
 use crate::prefab::{Prefab, Rot, Turned};
 use crate::scatter::{Candidate, PlantSurface, Scatter, ScatterError, ScatterLayer, ScatterMemo};
 use crate::source::WorldSource;
-use crate::stamp::blit_turned_into;
+use crate::stamp::{Voxels, blit_turned_into, blit_voxels_into};
 
 /// `k` quarter turns about z.
 pub fn z_turn(k: u8) -> Rot {
@@ -75,6 +75,10 @@ pub struct Item {
     /// filled from the ground up to under it ([`drape::fill`]), so no trunk's foot hangs over
     /// a slope; the branches over it are left alone.
     pub footing: Option<u8>,
+    /// Row remaps a plant may wear: remap `k` (1 to the count) replaces each pair's first
+    /// material with its second wherever the plant writes it, near and far; remap 0 is the
+    /// item as built. A [`Scattered`] plant's pick hash chooses one ([`Plant::remap`]).
+    pub remaps: Vec<Arc<[(MaterialId, MaterialId)]>>,
     /// Per clip level 1 to 3, the far copy as built ([`far`]); none until [`Item::with_far`]
     /// or [`Item::with_far_copies`].
     far: [Option<FarCopy>; 3],
@@ -93,6 +97,7 @@ impl Item {
             drape: None,
             rest: false,
             footing: None,
+            remaps: Vec::new(),
             far: Default::default(),
             fill: OnceLock::new(),
             fill_far: OnceLock::new(),
@@ -141,6 +146,20 @@ impl Item {
         self.fill = OnceLock::new();
         self.fill_far = OnceLock::new();
         self
+    }
+
+    /// This item with `remaps` its plants may wear ([`Item::remaps`]).
+    pub fn with_remaps(mut self, remaps: Vec<Vec<(MaterialId, MaterialId)>>) -> Self {
+        self.remaps = remaps.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Remap `k`'s pairs: none for 0 or past the list.
+    pub fn remap(&self, k: u8) -> &[(MaterialId, MaterialId)] {
+        usize::from(k)
+            .checked_sub(1)
+            .and_then(|i| self.remaps.get(i))
+            .map_or(&[], |r| r.as_ref())
     }
 
     /// The prefab and its anchor under `rot`: a view of the one stored prefab.
@@ -196,12 +215,58 @@ impl Item {
     }
 }
 
-/// One plant: an item of the planting's table, the anchor's world voxel, and a rotation.
+/// One plant: an item of the planting's table, the anchor's world voxel, a rotation, and the
+/// item's row remap it wears ([`Item::remaps`]; 0 is none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Plant {
     pub item: u32,
     pub at: VoxelCoord,
     pub rot: Rot,
+    pub remap: u8,
+}
+
+/// `m` through `pairs`: the second of the first pair whose first is `m`, else `m`.
+pub fn remapped(pairs: &[(MaterialId, MaterialId)], m: MaterialId) -> MaterialId {
+    pairs.iter().find(|p| p.0 == m).map_or(m, |p| p.1)
+}
+
+/// A plant's voxels read through its remap.
+struct Remapped<'a, V> {
+    voxels: &'a V,
+    pairs: &'a [(MaterialId, MaterialId)],
+}
+
+impl<V: Voxels> Voxels for Remapped<'_, V> {
+    fn uniform_over(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+    ) -> Option<(MaterialId, bool)> {
+        self.voxels
+            .uniform_over(origin, lo, hi)
+            .map(|(m, w)| (remapped(self.pairs, m), w))
+    }
+
+    fn each_written(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+        mut f: impl FnMut([i64; 3], MaterialId) -> bool,
+    ) -> bool {
+        self.voxels
+            .each_written(origin, lo, hi, |v, m| f(v, remapped(self.pairs, m)))
+    }
+}
+
+/// Every write of `writes` through `pairs`.
+fn remap_writes(pairs: &[(MaterialId, MaterialId)], writes: &mut [([i32; 3], MaterialId)]) {
+    if !pairs.is_empty() {
+        for w in writes {
+            w.1 = remapped(pairs, w.1);
+        }
+    }
 }
 
 impl Plant {
@@ -244,7 +309,8 @@ pub struct Layer {
 /// A [`Scatter`] with an item table per layer: the engine's [`Planting`]. A survivor of
 /// layer `L` plants the item its pick hash's low 32 bits choose by weight, turned
 /// `(pick >> 32) & 3` quarter turns about z (or as the surface's [`PlantSurface::turn`]
-/// says), its anchor on `(xy, z)` of the survivor.
+/// says), its anchor on `(xy, z)` of the survivor, wearing remap `(pick >> 40) % (n + 1)` of
+/// the item's `n` remaps (0, none, for an item with none).
 #[derive(Clone, Debug)]
 pub struct Scattered<P> {
     scatter: Scatter<P>,
@@ -303,10 +369,17 @@ impl<P: PlantSurface> Scattered<P> {
             .scatter
             .surface()
             .turn(c.layer, at, ((c.pick >> 32) & 3) as u8)?;
+        let n = self.items[(first + pick) as usize].remaps.len() as u64;
+        let remap = if n == 0 {
+            0
+        } else {
+            ((c.pick >> 40) % (n + 1)) as u8
+        };
         Some(Plant {
             item: first + pick,
             at: VoxelCoord(at),
             rot: z_turn(k),
+            remap,
         })
     }
 }
@@ -419,14 +492,16 @@ impl<S, P: Planting> PlantedSource<S, P> {
         let mut writes = Vec::new();
         for plant in self.plants([lo[0], lo[1]], [hi[0] + 1, hi[1] + 1]) {
             let item = &items[plant.item as usize];
+            let pairs = item.remap(plant.remap);
             let (p, plo, phi) = self.placed(&plant);
             if let Some(d) = &item.drape {
                 writes.clear();
                 drape::lay(d, plant.at, plant.rot, reader, &is_ground)
                     .voxels(d.material, &mut writes);
+                remap_writes(pairs, &mut writes);
                 sink.put(&mut writes);
             }
-            sink.blit(&p, plo, phi);
+            sink.blit(&p, pairs, plo, phi);
             if let Some(cols) = item.fill_columns() {
                 writes.clear();
                 if is_z_turn(plant.rot) {
@@ -441,6 +516,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
                     let view = Turned::new(Arc::new(turned), Rot::IDENTITY);
                     drape::fill(&own, &view, plo, [lo, hi], reader, &is_ground, &mut writes);
                 }
+                remap_writes(pairs, &mut writes);
                 sink.put(&mut writes);
             }
         }
@@ -470,6 +546,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
         let mut wrote = false;
         for plant in self.plants(vlo, vhi) {
             let item = &items[plant.item as usize];
+            let pairs = item.remap(plant.remap);
             let at = plant.at.0;
             if level == 1
                 && let Some(d) = &item.drape
@@ -483,6 +560,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
                     drape::lay(&half, cell, plant.rot, &mut reader, &is_ground)
                         .voxels(half.material, &mut writes);
                     writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
+                    remap_writes(pairs, &mut writes);
                     wrote |= !writes.is_empty();
                     sink.put(&mut writes);
                 }
@@ -491,7 +569,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
                 let [clo, chi] = c.cell_box(level, at);
                 if (0..3).all(|k| clo[k] <= hi[k] && chi[k] >= lo[k]) {
                     let view = c.view();
-                    sink.blit(&view, clo, chi);
+                    sink.blit(&view, pairs, clo, chi);
                     wrote = true;
                     if level == 1
                         && let Some(cols) = item.far_fill_columns()
@@ -506,6 +584,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
                             &is_ground,
                             &mut writes,
                         );
+                        remap_writes(pairs, &mut writes);
                         wrote |= !writes.is_empty();
                         sink.put(&mut writes);
                     }
@@ -533,9 +612,15 @@ trait Sink {
     /// Writes each `(voxel, material)` inside the box, in order (a later one wins); drains
     /// `writes`.
     fn put(&mut self, writes: &mut Vec<([i32; 3], MaterialId)>);
-    /// Writes `prefab`'s masked voxels (through its turn), its box `lo..=hi`, inside the
-    /// sink's box.
-    fn blit(&mut self, prefab: &Turned, lo: [i32; 3], hi: [i32; 3]);
+    /// Writes `prefab`'s masked voxels (through its turn and the remap `pairs`), its box
+    /// `lo..=hi`, inside the sink's box.
+    fn blit(
+        &mut self,
+        prefab: &Turned,
+        pairs: &[(MaterialId, MaterialId)],
+        lo: [i32; 3],
+        hi: [i32; 3],
+    );
 }
 
 struct ChunkSink<'a> {
@@ -575,14 +660,23 @@ impl Sink for ChunkSink<'_> {
         writes.clear();
     }
 
-    fn blit(&mut self, prefab: &Turned, lo: [i32; 3], hi: [i32; 3]) {
-        blit_turned_into(
-            self.chunk,
-            self.coord,
-            prefab,
-            lo.map(i64::from),
-            hi.map(i64::from),
-        );
+    fn blit(
+        &mut self,
+        prefab: &Turned,
+        pairs: &[(MaterialId, MaterialId)],
+        lo: [i32; 3],
+        hi: [i32; 3],
+    ) {
+        let (lo, hi) = (lo.map(i64::from), hi.map(i64::from));
+        if pairs.is_empty() {
+            blit_turned_into(self.chunk, self.coord, prefab, lo, hi);
+        } else {
+            let voxels = Remapped {
+                voxels: prefab,
+                pairs,
+            };
+            blit_voxels_into(self.chunk, self.coord, &voxels, lo, hi);
+        }
     }
 }
 
@@ -602,7 +696,13 @@ impl Sink for Halo {
         }
     }
 
-    fn blit(&mut self, prefab: &Turned, plo: [i32; 3], phi: [i32; 3]) {
+    fn blit(
+        &mut self,
+        prefab: &Turned,
+        pairs: &[(MaterialId, MaterialId)],
+        plo: [i32; 3],
+        phi: [i32; 3],
+    ) {
         let [lo, hi] = self.bounds();
         let a = [0, 1, 2].map(|k| plo[k].max(lo[k]));
         let b = [0, 1, 2].map(|k| phi[k].min(hi[k]));
@@ -610,7 +710,7 @@ impl Sink for Halo {
             for y in a[1]..=b[1] {
                 for x in a[0]..=b[0] {
                     if let Some(m) = prefab.get([x - plo[0], y - plo[1], z - plo[2]]) {
-                        self.set(VoxelCoord([x, y, z]), m);
+                        self.set(VoxelCoord([x, y, z]), remapped(pairs, m));
                     }
                 }
             }

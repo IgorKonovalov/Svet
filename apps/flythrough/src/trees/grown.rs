@@ -12,17 +12,18 @@
 //! cross radius, 2 the logs kept off both. A variant `v` of a species is grown from
 //! `mix64(seed ^ salt ^ v)`, its tips in [`leaf_row`] of `v` and the row's index.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use svet_world::grow::{
-    Capsule, Cone, Disc, Ellipsoid, Envelope, GrowParams, Pipe, Skeleton, TipBlobs, colonise,
-    rasterise,
+    Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowParams, Pipe, Skeleton, TipBlobs,
+    colonise, rasterise,
 };
 use svet_world::hash::mix64;
 use svet_world::plant::{Drape, Layer};
-use svet_world::{FIXED_HALF, FIXED_ONE, Item, Prefab};
+use svet_world::{FIXED_HALF, FIXED_ONE, Item, MaterialId, Prefab};
 
+use super::species::{self, Class};
 use super::{FAR_RULE, leaf_row};
 use crate::outdoor::BARK;
 
@@ -141,53 +142,6 @@ pub const SHRUB: Species = Species {
     footing: None,
 };
 
-/// The tall class (`--woods sizes`): the broadleaf row at 2.5 times its size, a crown top
-/// about 190 voxels over the root. A first cut on the existing grower.
-pub const TALL: Species = Species {
-    name: "tall broadleaf",
-    crown: Crown::Ellipsoid {
-        z: 140,
-        radii: [55, 55, 40],
-    },
-    points: 600,
-    influence: 14,
-    kill: 4,
-    step: 2 * FIXED_ONE,
-    tips: Some(([4, 4, 3], 48)),
-    roots: Some(50),
-    variants: 6,
-    weight: 1,
-    scale: 5 * FIXED_HALF,
-    pipe: 3 * FIXED_ONE / 4,
-    footing: Some(12),
-};
-
-/// The giant class (`--woods sizes`): the broadleaf row at 6 times its size, a crown top
-/// about 450 voxels over the root. A first cut on the existing grower.
-pub const GIANT: Species = Species {
-    name: "giant broadleaf",
-    crown: Crown::Ellipsoid {
-        z: 336,
-        radii: [132, 132, 96],
-    },
-    points: 600,
-    influence: 14,
-    kill: 4,
-    step: 2 * FIXED_ONE,
-    tips: Some(([4, 4, 3], 48)),
-    roots: Some(120),
-    variants: 4,
-    weight: 1,
-    scale: 6 * FIXED_ONE,
-    pipe: 3 * FIXED_HALF,
-    footing: Some(24),
-};
-
-/// The row index [`grow_species`] takes for [`TALL`] and [`GIANT`] (after the trees' 0 to 2 and
-/// the shrub's 3).
-pub const TALL_INDEX: usize = 4;
-pub const GIANT_INDEX: usize = 5;
-
 /// Log variants per seed: grown in a capsule [`LOG_LENGTH`] voxels along x of radius 2.
 pub const LOG_VARIANTS: usize = 4;
 
@@ -203,9 +157,9 @@ fn times(v: i64, scale: i64) -> i64 {
     (v * scale + FIXED_HALF).div_euclid(FIXED_ONE)
 }
 
-/// The roots of a tree: a disc of `radius` grown from the root node, in [`BARK`], the
+/// The roots of a tree: a disc of `radius` grown from the root node, in `material`, the
 /// colonisation's lengths and the pipe's tip `scale` times Plan 0116's.
-fn roots(seed: u64, radius: u32, scale: i64) -> Drape {
+pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape {
     let disc = Disc {
         centre: [0, 0, 0],
         radius,
@@ -227,13 +181,13 @@ fn roots(seed: u64, radius: u32, scale: i64) -> Drape {
     });
     Drape {
         skeleton: s,
-        material: BARK,
+        material,
         sink: 2,
     }
 }
 
 /// The skeleton (radii set) and the tip blobs of variant `v` of species row `index` (its place
-/// in [`TREES`], 3 for [`SHRUB`], or [`TALL_INDEX`], [`GIANT_INDEX`]) for `seed`.
+/// in [`TREES`], or 3 for [`SHRUB`]) for `seed`.
 pub fn species_skeleton(
     seed: u64,
     sp: &Species,
@@ -289,7 +243,12 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
         item = item.with_footing(d);
     }
     match sp.roots {
-        Some(r) => item.with_drape(roots(variant_seed(seed, index, v) ^ ROOT_SALT, r, sp.scale)),
+        Some(r) => item.with_drape(roots(
+            variant_seed(seed, index, v) ^ ROOT_SALT,
+            r,
+            sp.scale,
+            BARK,
+        )),
         None => item,
     }
 }
@@ -335,15 +294,15 @@ fn lowest_z(p: &Prefab) -> i32 {
         .unwrap_or(0)
 }
 
-/// One build job: a tree row's variant, a shrub variant, a log variant, or a variant of the
-/// tall or giant class, its far copies built with it.
+/// One build job: a tree row's variant, a shrub variant, a log variant, or a variant of a
+/// tall or giant row of [`species::ROWS`] (its index, the variant), its far copies built
+/// with it.
 #[derive(Clone, Copy)]
 enum Job {
     Tree(usize, usize),
     Shrub(usize),
     Log(usize),
-    Tall(usize),
-    Giant(usize),
+    Class(usize, usize),
 }
 
 /// The grown items of a build, by class.
@@ -353,7 +312,8 @@ pub struct Built {
     pub trees: Vec<Item>,
     pub shrubs: Vec<Item>,
     pub logs: Vec<Item>,
-    /// The tall and giant classes' variants; empty unless asked for.
+    /// The tall and giant classes' variants, by row of [`species::ROWS`] then variant; empty
+    /// unless asked for.
     pub tall: Vec<Item>,
     pub giants: Vec<Item>,
 }
@@ -365,14 +325,19 @@ pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
     (b.trees, b.shrubs, b.logs)
 }
 
-/// [`build`], and with `classes` the [`TALL`] and [`GIANT`] variants too. The giants are
-/// queued first, so the longest jobs start first.
+/// [`build`], and with `classes` the tall and giant rows' variants ([`species`]) too. The
+/// giants are queued first, so the longest jobs start first; each row's clusters are grown
+/// once, by the first job that needs them.
 pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     let mut jobs = Vec::new();
     if classes {
-        jobs.extend((0..GIANT.variants).map(Job::Giant));
-        jobs.extend((0..TALL.variants).map(Job::Tall));
+        for class in [Class::Giant, Class::Tall] {
+            for (i, row) in species::rows_of(class) {
+                jobs.extend((0..row.variants).map(|v| Job::Class(i, v)));
+            }
+        }
     }
+    let crowns: [OnceLock<Crowns>; species::ROWS.len()] = Default::default();
     for (i, sp) in TREES.iter().enumerate() {
         jobs.extend((0..sp.variants).map(|v| Job::Tree(i, v)));
     }
@@ -383,13 +348,13 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads.clamp(1, jobs.len()))
             .map(|k| {
-                let (jobs, next) = (&jobs, &next);
+                let (jobs, next, crowns) = (&jobs, &next, &crowns);
                 svet_render::spawn_scoped_named(s, format!("grow {k}"), move || {
                     let mut out = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(&job) = jobs.get(i) else { break };
-                        out.push((i, grow_job(seed, job)));
+                        out.push((i, grow_job(seed, job, crowns)));
                     }
                     out
                 })
@@ -408,21 +373,52 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
             Job::Tree(..) => out.trees.push(item),
             Job::Shrub(_) => out.shrubs.push(item),
             Job::Log(_) => out.logs.push(item),
-            Job::Tall(_) => out.tall.push(item),
-            Job::Giant(_) => out.giants.push(item),
+            Job::Class(r, _) => match species::ROWS[*r].class {
+                Class::Tall => out.tall.push(item),
+                Class::Giant => out.giants.push(item),
+            },
         }
     }
     out
 }
 
-fn grow_job(seed: u64, job: Job) -> Item {
+fn grow_job(seed: u64, job: Job, crowns: &[OnceLock<Crowns>]) -> Item {
     match job {
         Job::Tree(r, v) => grow_species(seed, &TREES[r], r, v),
         Job::Shrub(v) => grow_species(seed, &SHRUB, 3, v),
         Job::Log(v) => grow_log(seed, v),
-        Job::Tall(v) => grow_species(seed, &TALL, TALL_INDEX, v),
-        Job::Giant(v) => grow_species(seed, &GIANT, GIANT_INDEX, v),
+        Job::Class(r, v) => {
+            let c = crowns[r].get_or_init(|| species::clusters(seed, r));
+            species::grow(seed, r, v, c)
+        }
     }
+}
+
+/// Plan 0116's tree items (`trees`, by row of [`TREES`] then variant, as [`build`] gives
+/// them) with remaps to the tall species' palettes: a leaved variant `v` may wear, in place
+/// of its own leaf row, row `v % 3` of each tall row's palette ([`species::rows_of`]), so a
+/// small tree wears another species' colour; a bare row has no leaves to remap.
+pub fn remap_small(seed: u64, trees: Vec<Item>) -> Vec<Item> {
+    let mut rows = TREES
+        .iter()
+        .enumerate()
+        .flat_map(|(r, sp)| (0..sp.variants).map(move |v| (r, v)));
+    trees
+        .into_iter()
+        .map(|item| {
+            let Some((r, v)) = rows.next() else {
+                return item;
+            };
+            if TREES[r].tips.is_none() {
+                return item;
+            }
+            let own = leaf_row(seed, v + 16 * r);
+            let remaps = species::rows_of(Class::Tall)
+                .map(|(_, row)| vec![(own, row.leaves[v % 3])])
+                .collect();
+            item.with_remaps(remaps)
+        })
+        .collect()
 }
 
 /// The hills' three layers over the built items, `extra` joining the shrub layer (the clump

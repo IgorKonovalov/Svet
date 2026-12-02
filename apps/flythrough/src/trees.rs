@@ -42,6 +42,7 @@ use svet_world::{
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
 
 pub mod grown;
+pub mod species;
 pub mod woods;
 
 pub use woods::Woods;
@@ -562,6 +563,9 @@ impl ForestSource {
     ) -> Self {
         let seed = base.seed;
         let mut built = grown::build_classes(seed, threads, woods.has_classes());
+        if woods.has_classes() {
+            built.trees = grown::remap_small(seed, built.trees);
+        }
         built
             .trees
             .extend(extra.into_iter().map(|i| i.with_far(FAR_RULE)));

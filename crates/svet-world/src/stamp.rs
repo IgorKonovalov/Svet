@@ -367,6 +367,23 @@ pub(crate) fn blit_turned_into(
     blit(chunk, coord, turned, lo, clo, chi, None)
 }
 
+/// [`blit_into`] of any [`Voxels`] covering the voxel box `lo..=hi` with its minimum corner at
+/// `lo`: a turned prefab read through a material remap, say.
+pub(crate) fn blit_voxels_into<V: Voxels>(
+    chunk: &mut Chunk,
+    coord: ChunkCoord,
+    voxels: &V,
+    lo: [i64; 3],
+    hi: [i64; 3],
+) -> bool {
+    let c = coord.0.map(i64::from);
+    let (clo, chi) = clip_box(c, i64::from(CHUNK_EDGE), lo, hi);
+    if (0..3).any(|k| clo[k] > chi[k]) {
+        return false;
+    }
+    blit(chunk, coord, voxels, lo, clo, chi, None)
+}
+
 /// A stamp's part the world has not written: the rotated prefab, its inclusive voxel box
 /// (minimum corner first), and the chunks it still has to write.
 #[derive(Debug)]

@@ -315,6 +315,128 @@ fn planting_is_the_same_with_drapes() {
     assert!(halo == by_chunks, "the halo with drapes");
 }
 
+/// A consumer's own planting: these plants of these items, listed for every box.
+struct Listed(Vec<Item>, Vec<Plant>);
+
+impl Planting for Listed {
+    fn items(&self) -> &[Item] {
+        &self.0
+    }
+
+    fn plants_near(&self, _lo: [i32; 2], _hi: [i32; 2], out: &mut Vec<Plant>) {
+        out.extend_from_slice(&self.1);
+    }
+}
+
+/// Every voxel of `b` is `a`'s through `expect`; the count of `a`'s non-air voxels.
+fn remapped_of(a: &Chunk, b: &Chunk, expect: impl Fn(MaterialId) -> MaterialId) -> u64 {
+    let mut n = 0;
+    for slot in 0..crate::coords::CHUNK_BRICKS {
+        for i in 0..crate::coords::BRICK_VOXELS {
+            let (m, w) = (a.brick(slot).get(i), b.brick(slot).get(i));
+            assert_eq!(w, expect(m), "slot {slot}, voxel {i}");
+            n += u64::from(m != AIR);
+        }
+    }
+    n
+}
+
+/// A plant stamped with remap `k` equals the unremapped stamp at every voxel, except the
+/// voxels of a remap's `from` row, which hold its `to` row; under each of the four z turns, in
+/// the chunks of its box and in its far copies' clip chunks at levels 1 to 3. A remap past
+/// the list is none, and a scatter's plants wear every remap their item has, and only those.
+#[test]
+fn a_remap_changes_only_its_rows() {
+    use crate::clip::{ClipCoord, ClipFill};
+    use crate::mips::MipRule;
+    use crate::source::UniformSource;
+    const RED: MaterialId = 7;
+    const BROWN: MaterialId = 8;
+    let remaps = vec![vec![(LEAF, RED)], vec![(LEAF, BROWN), (WOOD, RED)]];
+    // A tree large enough that its far copies keep cells at level 3.
+    let p = Prefab::from_fn([24, 10, 20], |l| {
+        let [x, y, z] = l.map(|v| v as i32);
+        if (3..6).contains(&x) && (3..6).contains(&y) {
+            Some(WOOD)
+        } else if z >= 8 && (2..23).contains(&x) && y >= 1 {
+            Some(LEAF)
+        } else {
+            None
+        }
+    });
+    let item = Item::new(Arc::new(p), [4, 4, 0], 1)
+        .with_far(MipRule::Half)
+        .with_remaps(remaps.clone());
+    assert_eq!(item.remap(0), &[]);
+    assert_eq!(item.remap(3), &[]);
+    let inner = UniformSource(AIR);
+    let (mut near, mut far) = (0u64, 0u64);
+    for k in 0..4u8 {
+        let source = |remap: u8| {
+            let plant = Plant {
+                item: 0,
+                at: VoxelCoord([37, -21, 60]),
+                rot: z_turn(k),
+                remap,
+            };
+            PlantedSource::new(inner, Listed(vec![item.clone()], vec![plant]))
+        };
+        let base = source(0);
+        let (_, lo, hi) = base.placed(&base.planting().1[0]);
+        for r in 1..=remaps.len() as u8 {
+            let pairs = &remaps[usize::from(r) - 1];
+            let worn = source(r);
+            let top = VoxelCoord(hi).chunk().0.map(|v| v + 1);
+            for c in ChunkExtent::new(VoxelCoord(lo).chunk(), top).coords() {
+                let (mut a, mut b) = (Chunk::default(), Chunk::default());
+                base.chunk(c, &mut a);
+                worn.chunk(c, &mut b);
+                near += remapped_of(&a, &b, |m| remapped(pairs, m));
+            }
+            for level in 1..=3u8 {
+                let e = 64 << level;
+                let cl = [0, 1, 2].map(|k| lo[k].div_euclid(e) - 1);
+                let ch = [0, 1, 2].map(|k| hi[k].div_euclid(e) + 1);
+                for z in cl[2]..=ch[2] {
+                    for y in cl[1]..=ch[1] {
+                        for x in cl[0]..=ch[0] {
+                            let at = ClipCoord::new(level, [x, y, z]);
+                            let (mut a, mut b) = (Chunk::default(), Chunk::default());
+                            let fa = base.coarse_chunk(at, MipRule::Half, &mut a);
+                            let fb = worn.coarse_chunk(at, MipRule::Half, &mut b);
+                            assert_eq!(fa, fb, "level {level}, turn {k}, remap {r}");
+                            if fa == ClipFill::Cells {
+                                far += remapped_of(&a, &b, |m| remapped(pairs, m));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(near > 0 && far > 0, "near {near}, far {far}");
+    let surface = |_l: u8, xy: [i32; 2]| Some((ground(xy[0], xy[1]), u16::MAX));
+    let layer = |items| Layer {
+        cell_log2: 3,
+        radius: 6,
+        cross: vec![],
+        items,
+    };
+    let worn = Scattered::new(5, vec![layer(vec![sapling().with_remaps(remaps)])], surface)
+        .expect("layers");
+    let bare = Scattered::new(5, vec![layer(vec![sapling()])], surface).expect("layers");
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    worn.plants_near([-200, -200], [200, 200], &mut a);
+    bare.plants_near([-200, -200], [200, 200], &mut b);
+    assert_eq!(a.len(), b.len());
+    let mut seen = [0u32; 3];
+    for (p, q) in a.iter().zip(&b) {
+        assert_eq!((p.item, p.at, p.rot, q.remap), (q.item, q.at, q.rot, 0));
+        seen[usize::from(p.remap)] += 1;
+    }
+    assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
+}
+
 mod reading {
     //! Run by hand under the perf lock: `cargo nextest run -p svet-world --run-ignored only
     //! -E 'test(=plant::tests::reading::drape_cost)' --no-capture`.

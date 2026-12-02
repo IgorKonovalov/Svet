@@ -301,6 +301,7 @@ fn logs_never_float() {
                 item: 0,
                 at: VoxelCoord([xy[0], xy[1], base]),
                 rot: crate::plant::z_turn(i as u8),
+                remap: 0,
             };
             let source = PlantedSource::new(
                 src,
@@ -379,7 +380,12 @@ fn trunks_never_float() {
             let xy = [(h % 31) as i32 - 15, ((h >> 8) % 31) as i32 - 15];
             let at = VoxelCoord([xy[0], xy[1], g(xy[0], xy[1])]);
             let rot = crate::plant::z_turn((h >> 16) as u8);
-            let plant = Plant { item: 0, at, rot };
+            let plant = Plant {
+                item: 0,
+                at,
+                rot,
+                remap: 0,
+            };
             let source = PlantedSource::new(
                 solid(g.as_ref()),
                 Fixed {

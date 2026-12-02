@@ -500,8 +500,8 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 |---|---|---|---|
 | 1: a tall tree and a giant, bounded build memory | dev | done; deviation: the far levels reduce one tiled pass each (logs/0122.md); readings queued under the lock | 29feee82 |
 | 2: the grower's new shapes | dev | done; Phase 1's readings and headless run in its log section | e64d86b2 |
-| 3: giants in the world | dev | done; bar 4's trunk read as connected cells (logs/0122.md); resume notes in the log | committed with this row |
-| 4: the species and their variety | dev | not started | |
+| 3: giants in the world | dev | done; bar 4's trunk read as connected cells (logs/0122.md) | 837212d8 |
+| 4: the species and their variety | dev | done; remap blit in `stamp.rs`, species stills moved to Phase 6 (logs/0122.md); readings queued | committed with this row |
 | 5: regions and the mix | dev | not started | |
 | 6: readings for the window | dev | not started | |
 | 7: the owner's window | human | not started | |
