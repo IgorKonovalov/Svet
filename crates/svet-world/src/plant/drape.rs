@@ -273,4 +273,4 @@ pub fn rest<S: WorldSource>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

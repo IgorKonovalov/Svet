@@ -440,7 +440,7 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 | 2: the grower | dev | done; deviations: `rasterise` returns `Grown { prefab, root }`; a step within half a step of a grown node is dropped and `GrowEnd::Stalled` ends such a run | 87bb562f |
 | 3: the drape laid on the ground | dev | done; deviations: `WorldSource::direct_column` beside `column`, the memo in `plant::ColumnReader`; the fill under a resting item searches 64 voxels under it, not the drape's window | 42f20d8e |
 | 4: the forms on the hills, consumer trees | dev | done (exploration); deviations: species in `trees/grown.rs`; the banner names the form as `grown NAME`; the logs' 1-voxel flatness rule plants almost no log on the hills (owner question); mirror bytes not read | committed with this row |
-| 5: far copies | dev | not started | |
+| 5: far copies | dev | in progress: built, bars 2 to 4 read; bar 1 open for the grown form (owner question) | wip |
 | 6: stillness and cost | dev | not started | |
 | 7: the owner's window | human | not started | |
 | 8: the picks as defaults and tests | dev | not started | |

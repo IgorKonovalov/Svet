@@ -12,10 +12,10 @@ const WATER: MaterialId = 3;
 const WOOD: MaterialId = 4;
 
 /// A test ground: the ground z of column `(x, y)`.
-type Ground = Box<dyn Fn(i32, i32) -> i32 + Sync>;
+pub(crate) type Ground = Box<dyn Fn(i32, i32) -> i32 + Sync>;
 
 /// The six test grounds.
-fn grounds() -> Vec<(&'static str, Ground)> {
+pub(crate) fn grounds() -> Vec<(&'static str, Ground)> {
     let noise = ValueNoise::new(0x116, 4);
     vec![
         ("flat", Box::new(|_, _| 20)),
@@ -48,7 +48,7 @@ fn solid<'a>(
 }
 
 /// A root drape grown in a flat disc of radius 24 from the anchor, for `seed`.
-fn roots(seed: u64) -> Drape {
+pub(crate) fn roots(seed: u64) -> Drape {
     let disc = Disc {
         centre: [0, 0, 0],
         radius: 24,

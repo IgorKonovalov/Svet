@@ -93,13 +93,13 @@ pub use log::{
     OpResult,
 };
 pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};
-pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, majority};
+pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, cube_levels, majority};
 pub use packed::PackedStats;
 pub use persist::{
     PersistConfig, SPILL_VERSION, SpillError, SpillIo, StdIo, decode_spill, encode_spill, tmp_path,
     write_durable,
 };
-pub use plant::{Item, Plant, PlantedSource, Planting, Scattered};
+pub use plant::{FarCopy, Item, Plant, PlantedSource, Planting, Scattered};
 pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};

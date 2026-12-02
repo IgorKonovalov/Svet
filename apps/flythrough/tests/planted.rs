@@ -165,6 +165,82 @@ fn a_vox_tree_plants_like_a_grown_one() {
     same_in_any_order(&source, &ext.coords());
 }
 
+/// Plan 0116 Phase 5 bar 2: the fixture `.vox` tree's far copies are built from its prefab
+/// under the far rule, and a planted fir's level-2 copy appears in its clip chunk at the
+/// snapped cells: every cell of it no other plant's copy reaches holds the copy's material.
+#[test]
+fn a_consumer_prefab_has_far_copies() {
+    use flythrough::trees::FAR_RULE;
+    use svet_world::{ClipCoord, ClipFill, FarCopy, Rot};
+    let source = ForestSource::grown(OutdoorSource::new(1), TreeDensity::Forest, 4, vec![fir()]);
+    let items = source.planted().planting().items();
+    let fi = (0..items.len())
+        .find(|&i| *items[i].prefab == *fir().prefab)
+        .expect("the fir is in the table");
+    let f = &items[fi];
+    let built = FarCopy::build(&f.prefab, f.anchor, FAR_RULE);
+    for level in 1..=3u8 {
+        assert_eq!(
+            f.far_copy(level, Rot::IDENTITY),
+            built[usize::from(level - 1)]
+        );
+    }
+    let [lo, hi] = flythrough::trees::tree_box();
+    let plants = source.planted().plants(lo, hi);
+    let plant = plants
+        .iter()
+        .find(|p| p.item as usize == fi)
+        .expect("a fir is planted");
+    let copy = f.far_copy(2, plant.rot).expect("a level-2 copy");
+    let [clo, chi] = copy.cell_box(2, plant.at.0);
+    let at = ClipCoord::of_chunk(2, plant.at.chunk());
+    let mut out = Chunk::default();
+    assert_eq!(
+        source.coarse_chunk(at, svet_world::MipRule::Half, &mut out),
+        ClipFill::Cells
+    );
+    let others: Vec<[[i32; 3]; 2]> = plants
+        .iter()
+        .filter(|p| *p != plant)
+        .filter_map(|p| {
+            Some(
+                items[p.item as usize]
+                    .far_copy(2, p.rot)?
+                    .cell_box(2, p.at.0),
+            )
+        })
+        .collect();
+    let base = at.chunk.0.map(|v| v * 64);
+    let mut checked = 0;
+    for z in clo[2]..=chi[2] {
+        for y in clo[1]..=chi[1] {
+            for x in clo[0]..=chi[0] {
+                let c = [x, y, z];
+                let Some(m) = copy.cells.get([0, 1, 2].map(|k| c[k] - clo[k])) else {
+                    continue;
+                };
+                let l = [0, 1, 2].map(|k| c[k] - base[k]);
+                let shared = others
+                    .iter()
+                    .any(|[a, b]| (0..3).all(|k| a[k] <= c[k] && c[k] <= b[k]));
+                if shared || l.iter().any(|v| !(0..64).contains(v)) {
+                    continue;
+                }
+                checked += 1;
+                assert_eq!(at_cell(&out, l), m, "cell {c:?}");
+            }
+        }
+    }
+    assert!(checked > 10, "{checked} cells of the fir's copy checked");
+}
+
+/// The cell `l` (local to its clip chunk) of `chunk`.
+fn at_cell(chunk: &Chunk, l: [i32; 3]) -> MaterialId {
+    chunk
+        .brick(svet_world::brick_slot(l.map(|v| v / 8)))
+        .get(svet_world::index_in_brick(l.map(|v| v % 8)))
+}
+
 /// The grown form with its three layers (trees, shrubs, logs) is the same in any chunk order
 /// over the block, and the block holds roots, shrubs and a log.
 #[test]
@@ -479,6 +555,69 @@ mod reading {
             full(&classic),
             full(&grown)
         );
+    }
+
+    /// Phase 5's reading: coarse generation per clip chunk at levels 1 to 3 (median over the
+    /// surface clip chunks of a square around a forested column, one thread) for the bare
+    /// hills, the classic forest and the grown forest, and their `Full` bricks per surface clip
+    /// chunk (mean).
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn far_cost() {
+        use svet_world::{ClipCoord, MipRule};
+        let hills = OutdoorSource::new(1);
+        let classic = ForestSource::new(hills, TreeDensity::Forest, LEAF_FILL);
+        let grown = ForestSource::grown(hills, TreeDensity::Forest, 4, Vec::new());
+        let [cx, cy] = [768, -768];
+        for level in 1..=3u8 {
+            let span = 64 << level;
+            let n: i32 = [4, 2, 1][usize::from(level - 1)];
+            let mut ats = Vec::new();
+            for j in 0..n {
+                for i in 0..n {
+                    let x = cx + (i - n / 2) * span;
+                    let y = cy + (j - n / 2) * span;
+                    let z = hills.height(x, y).div_euclid(span);
+                    ats.push(ClipCoord::new(
+                        level,
+                        [x.div_euclid(span), y.div_euclid(span), z],
+                    ));
+                }
+            }
+            let read = |s: &dyn WorldSource| {
+                let mut ms = Vec::new();
+                let mut full = 0usize;
+                for _ in 0..3 {
+                    for &at in &ats {
+                        let mut out = Chunk::default();
+                        let t = Instant::now();
+                        let fill = s.coarse_chunk(at, MipRule::Half, &mut out);
+                        ms.push(t.elapsed().as_secs_f64() * 1e3);
+                        if fill == svet_world::ClipFill::Cells {
+                            full += out
+                                .bricks()
+                                .iter()
+                                .filter(|b| !matches!(b, svet_world::Brick::Uniform(_)))
+                                .count();
+                        }
+                    }
+                }
+                ms.sort_by(f64::total_cmp);
+                (ms[ms.len() / 2], full as f64 / (3 * ats.len()) as f64)
+            };
+            let (b, bf) = read(&hills);
+            let (c, cf) = read(&classic);
+            let (g, gf) = read(&grown);
+            println!(
+                "level {level}, {} clip chunks: median ms bare {b:.2}, classic {c:.2}, grown \
+                 {g:.2}; Full bricks per clip chunk bare {bf:.0}, classic {cf:.0}, grown {gf:.0}",
+                ats.len()
+            );
+        }
     }
 
     /// The logs the grown form plants over the forest box at seed 1, per density, by turn,

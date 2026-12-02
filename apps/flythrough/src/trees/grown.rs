@@ -22,7 +22,7 @@ use svet_world::hash::mix64;
 use svet_world::plant::{Drape, Layer};
 use svet_world::{FIXED_HALF, FIXED_ONE, Item, Prefab};
 
-use super::leaf_row;
+use super::{FAR_RULE, leaf_row};
 use crate::outdoor::BARK;
 
 /// A species' crown.
@@ -185,7 +185,7 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
         material: leaf_row(seed, v + 16 * index),
     });
     let g = rasterise(&skel, BARK, tips);
-    let item = Item::new(Arc::new(g.prefab), g.root, sp.weight);
+    let item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(FAR_RULE);
     match sp.roots {
         Some(r) => item.with_drape(roots(s ^ ROOT_SALT, r)),
         None => item,
@@ -213,7 +213,9 @@ pub fn grow_log(seed: u64, v: usize) -> Item {
     skel.radii(Pipe { tip: FIXED_ONE });
     let g = rasterise(&skel, BARK, None);
     let lowest = lowest_z(&g.prefab);
-    Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1).resting()
+    Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1)
+        .resting()
+        .with_far(FAR_RULE)
 }
 
 /// The lowest written z of `p`.
@@ -224,7 +226,8 @@ fn lowest_z(p: &Prefab) -> i32 {
         .unwrap_or(0)
 }
 
-/// One build job: a tree row's variant, a shrub variant, or a log variant.
+/// One build job: a tree row's variant, a shrub variant, or a log variant, its far copies
+/// built with it.
 #[derive(Clone, Copy)]
 enum Job {
     Tree(usize, usize),
@@ -315,7 +318,7 @@ pub fn growth_items(seed: u64) -> Vec<Item> {
     let c = clump.size().map(|v| v as i32);
     let p = patch.size().map(|v| v as i32);
     vec![
-        Item::new(clump, [c[0] / 2, c[1] / 2, 1], 2),
-        Item::new(patch, [p[0] / 2, p[1] / 2, -1], 2),
+        Item::new(clump, [c[0] / 2, c[1] / 2, 1], 2).with_far(FAR_RULE),
+        Item::new(patch, [p[0] / 2, p[1] / 2, -1], 2).with_far(FAR_RULE),
     ]
 }

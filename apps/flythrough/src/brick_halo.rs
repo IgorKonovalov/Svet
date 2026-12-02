@@ -215,6 +215,15 @@ mod tests {
         // The chunk past the tree's +x face, when the box ends within the margin of it.
         let past = VoxelCoord([hi[0] + 5, lo[1], lo[2]]).chunk().0;
         same_halo(&forest, past, 8);
+        // The far copies (and at level 1 the grown form's roots): the direct coarse halo is the
+        // 27 clip chunks' over a tree.
+        let grown = ForestSource::grown(OutdoorSource::new(1), TreeDensity::Forest, 4, Vec::new());
+        for f in [&forest, &grown] {
+            let full = VoxelCoord(f.placements()[0].bounds()[0]).chunk();
+            for level in [1, 3] {
+                same_coarse(f, level, ClipCoord::of_chunk(level, full).chunk.0, 8);
+            }
+        }
         let size = h.size();
         let tree = (0..size[2]).any(|z| {
             (0..size[1]).any(|y| {

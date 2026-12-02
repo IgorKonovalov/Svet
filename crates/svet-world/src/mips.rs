@@ -92,21 +92,8 @@ impl ChunkMips {
         }
         match rule {
             MipRule::AnySolid => Self::build(chunk),
-            MipRule::Half => {
-                let l0 = dense(chunk);
-                let l1 = half_down(&l0, 64);
-                let l2 = half_down(&l1, 32);
-                let l3 = half_down(&l2, 16);
-                Self {
-                    levels: [pack(&l1, 32), pack(&l2, 16), pack(&l3, 8)],
-                }
-            }
-            MipRule::HalfVolume => {
-                let l0 = dense(chunk);
-                let exposed = exposed(&l0, 64);
-                let mut buf = Vec::new();
-                let mut level = |n: u32| volume_down(&l0, &exposed, n, &mut buf);
-                let (l1, l2, l3) = (level(1), level(2), level(3));
+            MipRule::Half | MipRule::HalfVolume => {
+                let [l1, l2, l3] = cube_levels(&dense(chunk), 64, rule);
                 Self {
                     levels: [pack(&l1, 32), pack(&l2, 16), pack(&l3, 8)],
                 }
@@ -173,6 +160,35 @@ impl ChunkMips {
     /// `Full` mip-bricks over all levels.
     pub fn full_bricks(&self) -> usize {
         self.levels.iter().flatten().filter(|b| b.is_full()).count()
+    }
+}
+
+/// Levels 1 to 3 of a cube of `edge`³ voxels (x-fastest, `edge` a multiple of 8) under
+/// `rule`: cubes of `edge / 2`, `edge / 4` and `edge / 8` cells, x-fastest, reduced as a
+/// chunk's mips are (exposure read inside the cube only). A chunk's mips are this over its
+/// 64³ voxels; a prefab's far copies (ADR-0091) are this over its box.
+pub fn cube_levels(l0: &[MaterialId], edge: i32, rule: MipRule) -> [Vec<MaterialId>; 3] {
+    assert!(edge > 0 && edge % 8 == 0, "a cube edge of {edge}");
+    assert_eq!(l0.len(), (edge * edge * edge) as usize);
+    match rule {
+        MipRule::AnySolid => {
+            let l1 = downsample(l0, edge);
+            let l2 = downsample(&l1, edge / 2);
+            let l3 = downsample(&l2, edge / 4);
+            [l1, l2, l3]
+        }
+        MipRule::Half => {
+            let l1 = half_down(l0, edge);
+            let l2 = half_down(&l1, edge / 2);
+            let l3 = half_down(&l2, edge / 4);
+            [l1, l2, l3]
+        }
+        MipRule::HalfVolume => {
+            let exposed = exposed(l0, edge);
+            let mut buf = Vec::new();
+            let mut level = |n: u32| volume_down(l0, &exposed, edge, n, &mut buf);
+            [level(1), level(2), level(3)]
+        }
     }
 }
 
@@ -270,15 +286,16 @@ fn half_down(src: &[MaterialId], edge: i32) -> Vec<MaterialId> {
     out
 }
 
-/// Level `n` of the 64³ voxels `l0` under [`MipRule::HalfVolume`]; `buf` is scratch.
+/// Level `n` of the `edge`³ voxels `l0` under [`MipRule::HalfVolume`]; `buf` is scratch.
 fn volume_down(
     l0: &[MaterialId],
     exposed: &[bool],
+    edge: i32,
     n: u32,
     buf: &mut Vec<MaterialId>,
 ) -> Vec<MaterialId> {
     let w = 1i32 << n;
-    let e = 64 >> n;
+    let e = edge >> n;
     let mut out = vec![AIR; (e * e * e) as usize];
     let mut hidden = Vec::new();
     for cz in 0..e {
@@ -289,7 +306,7 @@ fn volume_down(
                 for z in cz * w..(cz + 1) * w {
                     for y in cy * w..(cy + 1) * w {
                         for x in cx * w..(cx + 1) * w {
-                            let i = cell_index(64, [x, y, z]);
+                            let i = cell_index(edge, [x, y, z]);
                             if l0[i] == AIR {
                             } else if exposed[i] {
                                 buf.push(l0[i]);

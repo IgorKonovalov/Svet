@@ -18,9 +18,12 @@
 use std::sync::Arc;
 
 pub mod drape;
+pub mod far;
 
 pub use drape::{ColumnReader, DRAPE_WINDOW, Drape, Laid};
+pub use far::FarCopy;
 
+use crate::brick::Brick;
 use crate::chunk::Chunk;
 use crate::clip::{ClipCoord, ClipFill};
 use crate::coords::{CHUNK_EDGE, ChunkCoord, VoxelCoord};
@@ -64,6 +67,9 @@ pub struct Item {
     pub rest: bool,
     /// The prefab and the anchor under each of the four z turns.
     turned: [(Arc<Prefab>, [i32; 3]); 4],
+    /// Per clip level 1 to 3, the far copy under each of the four z turns ([`far`]); none
+    /// until [`Item::with_far`] or [`Item::with_far_copies`].
+    far: [[Option<FarCopy>; 4]; 3],
 }
 
 impl Item {
@@ -85,6 +91,38 @@ impl Item {
             drape: None,
             rest: false,
             turned,
+            far: Default::default(),
+        }
+    }
+
+    /// This item with its far copies built from its prefab under `rule` (the far field's
+    /// residency's): [`FarCopy::build`]. A cost at registration, on the caller's thread.
+    pub fn with_far(self, rule: MipRule) -> Self {
+        let copies = FarCopy::build(&self.prefab, self.anchor, rule);
+        self.with_far_copies(copies)
+    }
+
+    /// This item with the far copies `copies` at levels 1 to 3, supplied as given (a level of
+    /// `None` writes nothing there); their quarter turns built now.
+    pub fn with_far_copies(mut self, copies: [Option<FarCopy>; 3]) -> Self {
+        let mut level = 0u8;
+        self.far = copies.map(|c| {
+            level += 1;
+            [0u8, 1, 2, 3].map(|k| match k {
+                0 => c.clone(),
+                _ => c.as_ref().map(|c| c.turned(level, z_turn(k))),
+            })
+        });
+        self
+    }
+
+    /// The far copy at clip level `level` (1 to 3) under `rot`, or `None`: none supplied or
+    /// built, or a level the rule left empty.
+    pub fn far_copy(&self, level: u8, rot: Rot) -> Option<FarCopy> {
+        let copies = self.far.get(usize::from(level).checked_sub(1)?)?;
+        match (0..4u8).find(|&k| z_turn(k) == rot) {
+            Some(k) => copies[usize::from(k)].clone(),
+            None => copies[0].as_ref().map(|c| c.turned(level, rot)),
         }
     }
 
@@ -291,8 +329,8 @@ impl<P: PlantSurface> Planting for Scattered<P> {
 }
 
 /// A source whose chunks are `inner`'s with a planting's plants written over them
-/// (ADR-0091). The far field's coarse path is the inner source's: plants are absent from the
-/// clip levels.
+/// (ADR-0091). Its coarse path is the inner source's with each plant's far copy written over
+/// it ([`far`]), and at level 1 its drape laid on the inner source's cells.
 #[derive(Clone, Debug)]
 pub struct PlantedSource<S, P> {
     inner: S,
@@ -362,6 +400,58 @@ impl<S, P: Planting> PlantedSource<S, P> {
                 sink.put(&mut writes);
             }
         }
+    }
+
+    /// Writes the far copies of the plants near the sink's cell box (level `level`) into it,
+    /// in the plants' order: per plant at level 1 its drape laid on the inner source's
+    /// level-1 cells ([`far::level_one_drape`]), then its far copy. Whether any plant wrote
+    /// into the sink's box.
+    fn plant_far_into<K: Sink>(&self, sink: &mut K, level: u8, rule: MipRule) -> bool
+    where
+        S: WorldSource,
+    {
+        let [lo, hi] = sink.bounds();
+        let e = 1i32 << level;
+        // The voxel box of the cells, grown by a cell: a copy sits within a cell of its plant.
+        let vlo = [lo[0], lo[1]].map(|v| (v - 1).saturating_mul(e));
+        let vhi = [hi[0], hi[1]].map(|v| (v + 2).saturating_mul(e));
+        let items = self.planting.items();
+        let is_ground = |m| self.planting.is_ground(m);
+        let cells = far::LevelOne {
+            inner: &self.inner,
+            rule,
+        };
+        let mut reader = ColumnReader::new(&cells);
+        let mut writes = Vec::new();
+        let mut wrote = false;
+        for plant in self.plants(vlo, vhi) {
+            let item = &items[plant.item as usize];
+            let at = plant.at.0;
+            if level == 1
+                && let Some(d) = &item.drape
+            {
+                let cz = at[2].div_euclid(2);
+                let reach = DRAPE_WINDOW + d.max_thickness();
+                if cz + reach >= lo[2] && cz - reach <= hi[2] {
+                    let half = far::level_one_drape(d);
+                    let cell = VoxelCoord(at.map(|v| v.div_euclid(2)));
+                    writes.clear();
+                    drape::lay(&half, cell, plant.rot, &mut reader, &is_ground)
+                        .voxels(half.material, &mut writes);
+                    writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
+                    wrote |= !writes.is_empty();
+                    sink.put(&mut writes);
+                }
+            }
+            if let Some(c) = item.far_copy(level, plant.rot) {
+                let [clo, chi] = c.cell_box(level, at);
+                if (0..3).all(|k| clo[k] <= hi[k] && chi[k] >= lo[k]) {
+                    sink.blit(&c.cells, clo, chi);
+                    wrote = true;
+                }
+            }
+        }
+        wrote
     }
 
     /// Writes the plants whose footprint meets chunk `coord` over `out`, their drapes and
@@ -472,8 +562,31 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
         self.plant_chunk(coord, out);
     }
 
+    /// The inner source's cells, then every plant's far copy near the clip chunk written over
+    /// them ([`far`]; at level 1 its drape first). The copies are the ones the items were
+    /// given, built under the rule of their registration: `rule` reaches the inner source and
+    /// the level-1 ground of the drapes only.
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
-        self.inner.coarse_chunk(at, rule, out)
+        let fill = self.inner.coarse_chunk(at, rule, out);
+        if fill == ClipFill::Unsupported {
+            return fill;
+        }
+        if let ClipFill::Uniform(m) = fill {
+            *out = Chunk::uniform(m);
+        }
+        let mut sink = ChunkSink {
+            coord: at.chunk,
+            chunk: out,
+        };
+        if !self.plant_far_into(&mut sink, at.level, rule) {
+            return fill;
+        }
+        if let ClipFill::Uniform(m) = fill
+            && out.bricks().iter().all(|b| *b == Brick::Uniform(m))
+        {
+            return fill;
+        }
+        ClipFill::Cells
     }
 
     /// Direct: the inner source's halo, then every plant whose footprint meets the box
@@ -484,8 +597,21 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
         self.plant_into(out, &mut reader);
     }
 
+    /// Direct: the inner source's coarse halo, then the far copies written over it as
+    /// [`PlantedSource`]'s `coarse_chunk` writes them, so every cell is the clip chunk's.
     fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.inner.coarse_halo(at, margin, rule, out)
+        let fill = self.inner.coarse_halo(at, margin, rule, out);
+        if fill == ClipFill::Unsupported {
+            return fill;
+        }
+        if let ClipFill::Uniform(m) = fill {
+            out.fill(m);
+        }
+        if self.plant_far_into(out, at.level, rule) {
+            ClipFill::Cells
+        } else {
+            fill
+        }
     }
 }
 

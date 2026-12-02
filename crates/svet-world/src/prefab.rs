@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::hash::Fnv1a;
 use crate::material::{AIR, MaterialId};
+use crate::mips::MipRule;
 use crate::wire::{Reader, WireError};
 
 /// One of the 24 rotations of the cube: a signed permutation matrix with determinant +1.
@@ -311,6 +312,79 @@ impl Prefab {
     /// A prefab of `size` whose voxel at local `l` is `cell(l)`, `None` leaving it unwritten.
     pub fn from_fn(size: [u32; 3], cell: impl FnMut([u32; 3]) -> Option<MaterialId>) -> Self {
         Self::build(size, |_, _, _| None, cell)
+    }
+
+    /// The prefab's levels 1 to 3 under `rule` (ADR-0091's far copies): per level the cells as
+    /// a prefab (unwritten where the rule leaves air) trimmed to its written cells, and
+    /// `anchor`'s voxel in that prefab's voxel frame (cell `c` covers voxels `c * 2^level` on),
+    /// or `None` where the rule leaves the level empty.
+    ///
+    /// Each level is reduced on its own lattice, which puts local voxel `anchor` at the middle
+    /// of a cell in x and y (voxel `2^(level - 1)` of it) and on a cell's floor in z: a trunk
+    /// about the anchor's column falls in one column of cells rather than split over four.
+    ///
+    /// The prefab is reduced standing on ground, as the world's downsample reduces it: every
+    /// voxel it leaves unwritten at or under the anchor's z is a stand-in ground, every other one
+    /// air, and a cell the stand-in wins is left unwritten (the world's own ground shows there).
+    /// So a trunk's foot keeps its cells where the ground beside it makes them solid. The cells
+    /// are [`crate::cube_levels`]'s over the box, so exposure is read inside it only.
+    pub fn levels(&self, anchor: [i32; 3], rule: MipRule) -> [Option<(Prefab, [i32; 3])>; 3] {
+        [1u8, 2, 3].map(|n| self.level(anchor, rule, n))
+    }
+
+    /// Level `n` of [`Prefab::levels`].
+    fn level(&self, anchor: [i32; 3], rule: MipRule, n: u8) -> Option<(Prefab, [i32; 3])> {
+        let e = 1i32 << n;
+        let o = [
+            (e / 2 - anchor[0]).rem_euclid(8),
+            (e / 2 - anchor[1]).rem_euclid(8),
+            (-anchor[2]).rem_euclid(8),
+        ];
+        let s = self.size.map(|v| v as i32);
+        let edge = (0..3).map(|k| s[k] + o[k]).max().unwrap_or(0).max(1);
+        let edge = (edge + 7) / 8 * 8;
+        let idx = |c: [i32; 3], e: i32| (c[0] + e * (c[1] + e * c[2])) as usize;
+        // The stand-in ground: the highest id, so a tie goes to the prefab's material.
+        const GROUND: MaterialId = MaterialId::MAX;
+        let mut l0 = vec![AIR; (edge * edge * edge) as usize];
+        for z in 0..edge {
+            for y in 0..edge {
+                for x in 0..edge {
+                    let l = [x - o[0], y - o[1], z - o[2]];
+                    let m = match self.get(l) {
+                        Some(m) => m,
+                        None if l[2] <= anchor[2] => GROUND,
+                        None => AIR,
+                    };
+                    l0[idx([x, y, z], edge)] = m;
+                }
+            }
+        }
+        let [l1, l2, l3] = crate::mips::cube_levels(&l0, edge, rule);
+        let cells = [l1, l2, l3].into_iter().nth(usize::from(n - 1))?;
+        let c_edge = edge >> n;
+        let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+        for z in 0..c_edge {
+            for y in 0..c_edge {
+                for x in 0..c_edge {
+                    if !matches!(cells[idx([x, y, z], c_edge)], AIR | GROUND) {
+                        let c = [x, y, z];
+                        lo = [0, 1, 2].map(|k| lo[k].min(c[k]));
+                        hi = [0, 1, 2].map(|k| hi[k].max(c[k]));
+                    }
+                }
+            }
+        }
+        if lo[0] > hi[0] {
+            return None;
+        }
+        let size = [0, 1, 2].map(|k| (hi[k] - lo[k] + 1) as u32);
+        let p = Prefab::from_fn(size, |l| {
+            let c = [0, 1, 2].map(|k| l[k] as i32 + lo[k]);
+            Some(cells[idx(c, c_edge)]).filter(|&m| m != AIR && m != GROUND)
+        });
+        let origin = [0, 1, 2].map(|k| anchor[k] + o[k] - (lo[k] << n));
+        Some((p, origin))
     }
 
     /// A prefab of `size` whose every voxel is `material`, written: one word a brick, no voxel
