@@ -1389,7 +1389,8 @@ the authoring loop (ADR-0072), or sooner if writing logic gets slow.
 ### An engine runtime layer out of the testbed (2026-12-02 review)
 
 `docs/reviews/2026-12-02-codebase-health.md` section 2; owner, 2026-12-02: a plan of its own,
-not in Plan 0071. About 3k lines of engine policy live in `apps/flythrough`: the streaming
+not in Plan 0071. **Placed (owner, 2026-12-02):** drafted while Plan 0071 runs; it runs after Plan 0124
+and before Plan 0033's render half, so the outdoor plans land in the engine layer. About 3k lines of engine policy live in `apps/flythrough`: the streaming
 radius from mirror pressure (`streaming.rs`), the bake queue's per-frame step and drain rules
 (`run/queue.rs`), start-up staging (`run/loading.rs`, `loading/pre_roll.rs`, ADR-0059) and the
 entity pool's recovery (`entities/pool.rs`). A second consumer rewrites all of it. **What it

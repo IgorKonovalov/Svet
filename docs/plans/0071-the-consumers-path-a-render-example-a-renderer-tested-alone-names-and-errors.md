@@ -5,6 +5,9 @@
 > **Amended 2026-12-02** (owner, from `docs/reviews/2026-12-02-codebase-health.md`): re-baselined
 > counts, a ratchet Phase 0, a light handle in Phase 3, a new Phase 4 for the `internals` the
 > testbed uses; the whole plan runs alone after the open lanes merge. See "Amendment 2026-12-02".
+> **Phase 0 runs ahead (owner, 2026-12-02, later the same day):** the ratchet lands on main
+> now, from its own small lane; Phases 1 to 7 still run alone after the open lanes merge. A lane
+> that merges after it holds the pinned counts or raises one with a reason in its commit.
 > **Created:** 2026-11-12 (the overnight architecture review, `docs/reviews/2026-11-12-architecture-review.md`)
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped", every P0 row). No budget figure moves.
