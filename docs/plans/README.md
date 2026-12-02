@@ -52,7 +52,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | M6, ADR-0068, ADR-0069 (proposed). Approved 2026-11-16. After 0063, the chore, 0078 and 0082. |
 | [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | Cross-cutting, ADR-0076 (proposed). After 0092; does not hold 0081. |
 | [0092](0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md) | WGSL hot reload in the fly-through: an mtime poll, pipelines rebuilt from disk, the old kept on an error | approved | M7, no ADR. After 0091 in its lane, before 0090 (owner). |
-| [0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) | A pipeline cache for the renderer: the driver's cache through wgpu in an engine envelope, bytes the consumer keeps | approved 12-02 | ADR-0087 (proposed). The driver's cache already warms a second start (logs/0103.md). |
+| [0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) | A pipeline cache for the renderer: the driver's cache through wgpu in an engine envelope, bytes the consumer keeps | draft, parked 12-02 | ADR-0087 (proposed). Parked: the driver's cache already warms a second start (logs/0103.md). |
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. After M10 (0033-0037) and 0091 (owner). P2 the owner's clock sweep; keep at >= 5 % on RENOIR. |
 | [0113](0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) | Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies | approved 12-01 | M10, `svet-world`. Fable pass 12-01; ADR owed at go. After 0114 P1-2. |
 | [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | approved 12-01 | M10, `apps/ruins`. Fable pass 12-01. World lane first. |
@@ -141,7 +141,7 @@ replaces.
    runs when no other lane is open: in the gap after M10's last plan (0036) closes, before Plan
    0110. Plan 0073 (the settings menu and file) follows it, beside Plan 0110.
 
-Plan 0103 (pipeline cache) approved 2026-12-02, after the running lanes. Small chores (the cave's window `--pre-roll` back to `full`,
+Parked: Plan 0103 (pipeline cache; re-parked 2026-12-02, no gain worth its complexity). Small chores (the cave's window `--pre-roll` back to `full`,
 owner 2026-11-27) go between phases on whichever lane is idle.
 
 ### From 2026-11-10
