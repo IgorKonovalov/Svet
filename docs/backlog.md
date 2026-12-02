@@ -145,24 +145,25 @@ longer show the stair rules matter; `gpu_exposure`'s vein pose meters -11.07 EV 
 with `highlight_percentile: 0`). The three castle profile goldens were re-blessed for the
 history-off grain (pairs in `docs/references/local/soak-2026-11-30/`, local only).
 
-### Two process-spawning GPU tests skip silently without lavapipe
+### GPU tests skip as passes outside CI (2026-12-02 review)
 
-Found 2026-11-17 at Plan 0088's close. `apps/flythrough/tests/gpu_path.rs`
-(`a_path_run_writes_its_report`, soak) and `gpu_frame_waits.rs` print "skipped: no adapter" and
-pass when the fly-through finds no adapter, without the `SVET_REQUIRE_SOFTWARE_ADAPTER=1` panic
-`gpu_loading.rs`'s helper has; `soak.yml` and `ci.yml`'s Linux arm set the variable, so a runner
-without lavapipe passes them green. **What it takes:** the same check in both, or one helper in
-`tests/support/` they call. A dev chore of minutes.
+`docs/reviews/2026-12-02-codebase-health.md` section 4. `test_support::missing()`
+(`crates/svet-render/src/test_support.rs:39`) prints "skipped" and the test returns green unless
+`SVET_REQUIRE_SOFTWARE_ADAPTER=1`. CI sets it; `scripts/test-changed.mjs` and the local gate
+command do not, so a run with lavapipe hidden is a green gpu tier that tested nothing (about 625
+sites). Folds in the 2026-11-17 entry on `gpu_path.rs` and `gpu_frame_waits.rs`, which spawn
+the fly-through and lack the check. **What it takes:** set the variable in `test-changed.mjs
+--profile gpu` and the gate's documented command, one helper for the spawning tests. A dev chore.
 
 ### Comment, manifest and index drift found by the 2026-11-12 review
 
-Parked 2026-11-12; still there 2026-12-01. `apps/flythrough/examples/world_budget.rs` describes
-ADR-0011's attribute pages and planes ("contour" lines), removed in Plan 0054; `gpu_lights.rs`,
-`gpu_upscale.rs`, `gpu_look_field.rs`, `exposure.rs`, `frame/compose.rs` and `emissive.wgsl`
-still say "reservoir" (Plan 0057's); `crates/svet-world/Cargo.toml` and
+Parked 2026-11-12; still there 2026-12-02. `apps/flythrough/examples/world_budget.rs` describes
+ADR-0011's attribute pages and planes (25 "contour" lines; line 428 prints a `contour` argument
+that is `field: bool` at `scene.rs:194`); `crates/svet-world/Cargo.toml` and
 `crates/svet-render/Cargo.toml` carry `description = "placeholder; see docs/roadmap.md"` and no
 crate sets `publish = false`; `svet-render/tests/gpu_frame.rs` calls `lamp_bounce` off "the
-default", which is the library's and not the fly-through's. A dev chore of one commit.
+default", which is the library's and not the fly-through's. ("Reservoir" left this entry
+2026-12-02: `emissive.wgsl:120-157` is a live mechanism.) A dev chore of one commit.
 
 ### The private-intra-doc-link warnings in `cargo doc -p svet-render`
 
@@ -1385,6 +1386,17 @@ mtime watcher should serve every reloadable file: the WGSL, this component, the 
 a re-instance in `svet-script-wasm`, driven through `svet-net`'s log. Size S to M. **Pick up with**
 the authoring loop (ADR-0072), or sooner if writing logic gets slow.
 
+### An engine runtime layer out of the testbed (2026-12-02 review)
+
+`docs/reviews/2026-12-02-codebase-health.md` section 2; owner, 2026-12-02: a plan of its own,
+not in Plan 0071. **Placed (owner, 2026-12-02):** drafted while Plan 0071 runs; it runs after Plan 0124
+and before Plan 0033's render half, so the outdoor plans land in the engine layer. About 3k lines of engine policy live in `apps/flythrough`: the streaming
+radius from mirror pressure (`streaming.rs`), the bake queue's per-frame step and drain rules
+(`run/queue.rs`), start-up staging (`run/loading.rs`, `loading/pre_roll.rs`, ADR-0059) and the
+entity pool's recovery (`entities/pool.rs`). A second consumer rewrites all of it. **What it
+takes:** an ADR (a new `svet-runtime` crate or modules in `svet-render`; the rejected one named)
+and a plan that moves them with the testbed as the first caller. **Pick up:** after Plan 0071.
+
 ## Entities
 
 ### The spider's mover tick costs twice the guess
@@ -1488,6 +1500,18 @@ Each lane caps itself (4 jobs, 6 GiB); nothing caps the sum (about 20 rustc and 
 cap and one IOWeight. Gains one knob and no cross-lane OOM; costs lanes slowing each other, a
 shared OOM when the slice hits its cap, and noisier timing readings. Needs the io delegation from
 the bfq fix. Pick up only if the lag returns with bfq + IOWeight=10 in place.
+
+### Codebase review 2026-12-02: small fixes
+
+`docs/reviews/2026-12-02-codebase-health.md` sections 2 to 5, the minor and nit rows no plan
+owns. Per-frame: the entity library's deep clone (`entities/placed.rs:315`), `split_frames`'
+unbounded growth (`run/queue.rs:165`), style tables rebuilt to compare (`run/frame.rs:1110`).
+World maps on `RandomState` SipHash (`store.rs:47`) to the bake queue's `ChunkHasher`, which
+also closes the determinism gate's hash-chain gap; svet-net into `FLOAT_CRATES`. A const
+assert tying `entity.wgsl`'s stack of 8 to `MAX_ENTITIES`. Tests: `gpu_look.rs:288` to
+`mod reading`; readings named as bars renamed; `dig_depth.rs:1163,1176` never run. Docs: stale
+ADR citations (0092, 0040, 0036), 5 flags missing from `docs/flythrough.md`, `run/mod.rs`'s
+`//! TODO`, `frame/settings.rs` to `params.rs`, CLI flags split by topic. Dev chores; batch two.
 
 ### The gate tier's tests over the 10 s line, and its wall time
 
