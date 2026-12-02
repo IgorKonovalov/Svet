@@ -516,6 +516,14 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 
 ## Owner questions (2026-12-02, drafted without the interview)
 
+**Answered 2026-12-02 (owner): every recommendation.**
+1. Giants are 35 to 55 m (conifers up to 60 m), in groves only.
+2. The region map has distinct regions with a dithered border (ADR-0101).
+3. The ground changes per region in this plan.
+4. Under `biomes` trees grow over the whole hills, and each plant gets its own colour swap.
+
+The guesses in the Status block that these settle are no longer guesses.
+
 1. **How big, and how rare, are the giants?** (a) 35 to 55 m broadleaf and up to 60 m conifer,
    only in giant groves, about one per 45 m inside a grove; (b) 25 to 35 m, a few in every
    wood; (c) up to 80 m, landmark trees seen from a kilometre. **Recommended: (a).** It is the
