@@ -82,6 +82,14 @@ it on his word ("use what we have as images, merge and push") without his second
   chore once 0122 merges: re-shoot every entry in `docs/images/shots.json` with the stepped
   pre-roll above, add the Tracy still (a `manual` entry in `scripts/shoot-images.mjs`, owed
   since 2026-12-01) and the `hud` still, then the owner looks at the page on GitHub.
+  **The owner's notes on the page (2026-12-02):** every still re-shot with bloom (Plan 0119);
+  the hero (`banner`) shows the old grass and no colour change between voxels, so it is re-shot
+  on the current defaults (Plan 0112's per-voxel colour layers, Plan 0115's grass, the grown
+  trees), its pose and flags chosen again from candidates (`--candidates`), not only
+  re-rendered; and the `walkers` loop is replaced: the spider climbing a crystal reads as
+  erratic ("too erratic as it climbs on crystal"). Its replacement shows a calm walk on open
+  ground or a wall, picked from candidates by the owner (with "A wandering spider turns on the
+  spot", Next up, if the wander is the cause).
 
 ### Plan 0090 owes a stamp scene (a freshly placed castle under the sky) and a reading of the key mean's fade-in against `F`
 
