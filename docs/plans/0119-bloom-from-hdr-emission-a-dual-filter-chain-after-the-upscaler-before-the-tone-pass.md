@@ -241,7 +241,7 @@ Phase 4b:
 ### Phase 4b: the exposure jump at a blooming ore, and the showcase's ore (added 2026-12-02)
 - **Owner skill:** dev
 - **What:**
-  1. **A reading first, no fix.** The owner says the exposure moves "way too high" when he
+  1. **A reading first, no fix.** The owner says the exposure moves "way too high" when they
      comes close to the blooming ore. In run 1's log the eye's exposure climbs from +0.2 to the
      +2.00 EV ceiling while the scene term falls from -2.7 to -5.2 EV. A headless path from the
      README `dig` pose to about 1 m from the vein, at bloom off, 3 and 5, records per frame
