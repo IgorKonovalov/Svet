@@ -1,7 +1,8 @@
 # 0118: The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row
 
 > **Status:** approved 2026-12-01 (the owner: "approve 118"; drafted 2026-12-01; the owner's picks of 2026-12-01 on the HUD reading, the
-> rest on its recommendations; the four owner questions answered 2026-12-01)
+> rest on its recommendations; the four owner questions answered 2026-12-01; amended 2026-12-02,
+> the ranked `perf` and capacity `memory` pages, below)
 > **Created:** 2026-12-01
 > **Milestone:** M7 in `docs/roadmap.md` (tooling: the testbed's readout and its debug views).
 > Apps only: `apps/flythrough` and a new `apps/inspector`; nothing under `crates/`.
@@ -632,6 +633,60 @@ new ADR if Tracy's build or pin binds (ADR-0099 Alternative B)".
 **Answered 2026-12-01 (owner):** 5 (a) ADR-0099's four, `frame  main  bake  gpu`, one writer;
 6 (a) the sparkline dropped; 7 (a) the pass timer on every frame the glance row shows, with
 the one-in-four fallback over 0.05 ms.
+
+### Amended 2026-12-02 (owner, Far Lands review)
+
+The owner, 2026-12-02, on [the Far Lands review](../reviews/2026-12-02-far-lands-render-distance-and-menus-look.md)
+(menu 3; its owner question "the ranked top passes and pools used of capacity", answer (a)):
+the `perf` and `memory` pages take the shape of that game's debug panel, which answers "what
+costs most now" and "how full is each pool" in a few rows. The backlog's "The perf and memory
+pages as ranked top passes and pools used of capacity" is taken here. The approval stands; no
+phase's owner or order changes, and the phases above are left as written: where they and this
+section differ on the two pages' rows, this section holds. It lands in **Phase 4**, which
+defines the pages; Phase 3's `rows` answers whatever the page writers give the overlay, so its
+`rows_of_a_page_equal_the_overlays` holds the new rows by construction (its `3072 MB` example
+stays a capacity figure), and the Data shapes' `rows	memory` line reads as below.
+
+**The `perf` page: the five costliest GPU passes, ranked.**
+- The frame's GPU passes, from the same figures the glance row's `gpu` reads (the pass timer in
+  a build without the feature; the collector's means under `profiler` while the profiler page
+  shows), are sorted by time, costliest first, and cut to five rows, `1  light  1.85 ms` ...;
+  one row after them sums the rest, `+N others  0.41 ms`, so the five and that row add to the
+  `gpu` figure. FSR 2's passes count as one `fsr2`, as the upscale row already sums them.
+- The order is a reading of a window, not of one frame: the rank uses each pass's mean over the
+  last 0.5 s and is re-taken twice a second, so rows do not swap every frame (stable image
+  first); the times on the rows refresh as the page's other rows do.
+- A frame with five passes or fewer shows them all and no `others` row.
+- `--mode-text`, `--keys`, stdout and `run.json` keep every pass in its fixed order (Phase 4's
+  rule that the dumps do not change holds); only the window's page and `rows	perf` rank.
+
+**The `memory` page: each pool with a capacity as used / capacity (%).**
+- A pool whose capacity the HUD knows reads `used / capacity UNIT (P %)`, bytes in MB: the
+  mirror `mirror 480 / 3072 MB (16 %)`; the GPU pool `gpu pool 1504197 / 5960000 slots
+  (25 %)` (live of live plus free); the light store where it reports a capacity. The
+  pressure row reads `mirror pressure 92 % of 3072 MB, r_full 15 of 16`, yellow past
+  `PRESSURE_HIGH` as today; any pool row turns yellow past the same 90 %.
+- A figure with no fixed capacity (RSS, the world's CPU estimate, the upload) stays a plain
+  figure in MB; no row invents a denominator.
+
+**Done when (added to Phase 4's):**
+- `the_perf_page_ranks_the_five_costliest_passes` (CPU): a `HudStats` fed eight passes with
+  fixed times gives the `perf` page five pass rows in falling time order, then `+3 others`
+  with the three smallest summed, and the six rows' times add to the `gpu` figure within
+  0.01 ms; fed four passes it gives four rows in falling order and no `others` row; two FSR 2
+  passes rank as one `fsr2` row with their sum.
+- `the_rank_holds_for_half_a_second` (CPU, fed frames, no clock): two passes whose times cross
+  every frame keep their order between two re-ranks 0.5 s of fed frame time apart, and take the
+  order of their means at the re-rank.
+- `the_memory_page_shows_pools_used_of_capacity` (CPU): a `HudStats` fed a mirror of
+  503316480 B live in a 3221225472 B reservation and a pool of 1000 live, 3000 free slots gives
+  the rows `mirror 480 / 3072 MB (16 %)` and `gpu pool 1000 / 4000 slots (25 %)`; a pressure
+  of 0.922 gives `mirror pressure 92 % of 3072 MB` in yellow; the RSS row holds no `/` and no
+  `%`.
+- `mode_text_keeps_the_full_dump` (above) still finds every pass, in its fixed order, in the
+  `--mode-text` file.
+- Phase 6's window judges the two pages on the cave and the level: the owner reads the costliest
+  pass and the fullest pool at a glance, and the ranked rows do not jump.
 
 ## Implementation log
 
