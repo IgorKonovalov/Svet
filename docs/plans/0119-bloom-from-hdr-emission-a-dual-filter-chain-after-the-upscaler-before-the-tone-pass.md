@@ -365,7 +365,7 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 | 3: the cost per profile and the stillness readings | dev | done (exploration; readings loaded) | 05981466 |
 | 4: the owner's window | human | done 2026-12-02 (`live/session1.log`; picks in the plan's Answered block) | |
 | 4b: the exposure at a blooming ore, the showcase's ore | dev | done (the meter's options await an amendment) | 00387c79 |
-| 5: the picks, the goldens, the cost table | dev | in progress: the hall goldens, the cost table and the backlog done; the vein golden and the glow test wait for the meter's amendment | committed with this row |
+| 5: the picks, the goldens, the cost table | dev | in progress: the hall goldens, the cost table, the backlog and the pull bound (e76a5416) done; the vein golden and the glow test not written (lavapipe cannot settle the cave) | committed with this row |
 
 ### Notes
 
@@ -398,6 +398,11 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 - Phase 5: `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter` are not written: the meter's amendment moves the vein pose's exposure.
 - Phase 5: files outside the list: `tests/support/showcase.rs` (`showcase_hall_with`); `settings.rs` and `docs/flythrough.md` unchanged (the picks were the defaults).
 - Amendments 2026-12-02: strength 0.08 in `frame/bloom.rs` (`DEFAULT_BLOOM_STRENGTH`), not `settings.rs`; the sky mask binds the hit records in `frame/bloom.rs` and `bloom.wgsl`; `gpu_bloom`'s world became a rock wall and gained `the_sky_passes_nothing`.
+- Amendment (architect) 2026-12-02: the uniform holds `2^-K` (0 for `None`) in the old `_pad1`, renamed `hi_pull`, not `K` (e76a5416).
+- Amendment (architect) 2026-12-02: the cave's start is set in `OutdoorArgs::set_ceiling_and_pull` (`cli/outdoor.rs`), as `cli/mod.rs` is at its 1200-line cap; `profile_edits` takes the run's source, so the cave's start counts as no edit (e76a5416).
+- Amendment (architect) 2026-12-02: files outside the list: `cli/settings.rs`, `cli/tests.rs`, `hud/modes.rs`, `layout_tests.rs` (e76a5416).
+- Amendment (architect) 2026-12-02: four `gpu_bloom` tests soak-marked (23 to 24 s loaded).
+- Amendment (architect) 2026-12-02: `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter` not written: the cave at the README `dig` pose does not settle on lavapipe (readings log).
 - Amendments 2026-12-02: four goldens beyond the two hall goldens re-blessed at 0.08 (`colour_floor_hall`, `colour_rich_hall`, `profile_high_hall`, `profile_performance_hall`).
 
 ### Close triggers

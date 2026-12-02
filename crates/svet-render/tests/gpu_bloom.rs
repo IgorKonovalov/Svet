@@ -258,6 +258,7 @@ fn reach(levels: u32) -> Option<(i32, f32, f32)> {
 /// 248 - 211 = 300 - 263 = 37 and 248 - 67 = 444 - 263 = 181. The 5-level tail may read nearer
 /// (binary16 underflows there); the bar is that nothing reads past the footprint.
 #[test]
+#[ignore = "soak"]
 fn the_halo_reach_is_bounded_by_the_chains_footprint() {
     let Some((far3, at8, _)) = reach(3) else {
         return;
@@ -274,6 +275,7 @@ fn the_halo_reach_is_bounded_by_the_chains_footprint() {
 /// image equals the thresholded input's (256 pixels of 100 - 1) within 2 %, at 3 and at 5
 /// levels; the patch sits more than 128 + 64 pixels from every edge, so no tap is clamped.
 #[test]
+#[ignore = "soak"]
 fn the_chain_keeps_the_energy() {
     let Some((device, queue)) = device() else {
         return;
@@ -296,6 +298,7 @@ fn the_chain_keeps_the_energy() {
 /// Done-when 4: one pixel at exposed luminance 10 000 on black: with the Karis average on, the
 /// term's peak is under 1 % of its peak with the average off.
 #[test]
+#[ignore = "soak"]
 fn a_lone_pixel_cannot_flash() {
     let Some((device, queue)) = device() else {
         return;
@@ -339,6 +342,7 @@ fn the_sky_passes_nothing() {
 /// those of a frame that never made the chain; a frame that ran the chain and was set back to
 /// 0 draws them again, byte for byte, and its tone pass alone of FSR 2's runs.
 #[test]
+#[ignore = "soak"]
 fn off_is_byte_for_byte_off() {
     let Some((device, queue)) = device() else {
         return;
