@@ -164,10 +164,7 @@ fn a_supplied_far_copy_is_written_as_given() {
     let g = |_x: i32, _y: i32| 9;
     let inner = Sampled(&g);
     let cells = Prefab::from_fn([2, 3, 4], |l| Some(if l[2] == 0 { WOOD } else { LEAF }));
-    let supplied = FarCopy {
-        cells: Arc::new(cells.clone()),
-        origin: [1, 2, 0],
-    };
+    let supplied = FarCopy::new(Arc::new(cells.clone()), [1, 2, 0]);
     let trunk = Prefab::from_fn([4, 4, 16], |_| Some(WOOD));
     let item = Item::new(Arc::new(trunk), [0, 0, 0], 1).with_far_copies([
         None,
@@ -192,7 +189,7 @@ fn a_supplied_far_copy_is_written_as_given() {
                 for x in clo[0] - 1..=chi[0] + 1 {
                     let c = [x, y, z];
                     let want = turned
-                        .cells
+                        .view()
                         .get([0, 1, 2].map(|i| c[i] - clo[i]))
                         .unwrap_or_else(|| cell(&bare, at, c));
                     assert_eq!(cell(&out, at, c), want, "turn {k} cell {c:?}");

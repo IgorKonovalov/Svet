@@ -36,7 +36,7 @@ use svet_world::hash::hash3;
 use svet_world::plant::{Layer, z_turn};
 use svet_world::{
     CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, FarCopy, Halo, Item, MaterialId, MipRule,
-    PlantSurface, PlantedSource, Prefab, Scattered, WorldSource,
+    PlantSurface, PlantedSource, Prefab, Scattered, Turned, WorldSource,
 };
 
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
@@ -276,8 +276,16 @@ pub fn tree_box() -> [[i32; 2]; 2] {
 /// Whether a tree's axis at column `a` is kept out: near [`MOUTH`], the path from the
 /// `outside` spawn to it, or [`FOREST`].
 pub fn axis_excluded(a: [i32; 2]) -> bool {
+    axis_excluded_by(a, 0)
+}
+
+/// [`axis_excluded`] with every clearance widened by `extra` voxels: a trunk `extra` voxels in
+/// radius keeps its whole foot out.
+pub fn axis_excluded_by(a: [i32; 2], extra: i64) -> bool {
     let d2 = |p: [i32; 2]| -> i64 { (0..2).map(|k| i64::from(a[k] - p[k]).pow(2)).sum() };
-    if d2(MOUTH) <= MOUTH_CLEAR * MOUTH_CLEAR || d2(FOREST) <= FOREST_CLEAR * FOREST_CLEAR {
+    let mouth = MOUTH_CLEAR + extra;
+    let forest = FOREST_CLEAR + extra;
+    if d2(MOUTH) <= mouth * mouth || d2(FOREST) <= forest * forest {
         return true;
     }
     // The segment from the outside spawn's column to the mouth, compared exactly.
@@ -289,7 +297,8 @@ pub fn axis_excluded(a: [i32; 2]) -> bool {
     let dd = d[0] * d[0] + d[1] * d[1];
     let wd = w[0] * d[0] + w[1] * d[1];
     let ww = w[0] * w[0] + w[1] * w[1];
-    let r2 = PATH_CLEAR * PATH_CLEAR;
+    let path = PATH_CLEAR + extra;
+    let r2 = path * path;
     if wd <= 0 {
         ww <= r2
     } else if wd >= dd {
@@ -313,8 +322,8 @@ pub struct Placement {
     /// A classic tree: its envelope is [`TreeShape`]'s. A grown plant's `shape` is its box's
     /// (no trunk, the canopy radius half its width) and its envelope is its prefab.
     pub classic: bool,
-    /// The rotated variant and its inclusive voxel box.
-    prefab: Arc<Prefab>,
+    /// The rotated variant (a view of the stored prefab) and its inclusive voxel box.
+    prefab: Turned,
     lo: [i32; 3],
     hi: [i32; 3],
 }
@@ -373,6 +382,8 @@ pub struct ForestSurface {
     densities: [u16; 5],
     /// The layer holding logs, if any.
     logs: Option<u8>,
+    /// Per layer, voxels the exclusions widen by (a big trunk's radius).
+    clear: [i64; 5],
 }
 
 /// How far the ground under a log's axis may vary, in voxels.
@@ -385,6 +396,7 @@ impl ForestSurface {
             base,
             densities: [density, 0, 0, 0, 0],
             logs: None,
+            clear: [0; 5],
         }
     }
 
@@ -400,6 +412,7 @@ impl ForestSurface {
             base,
             densities,
             logs: Some(woods.log_layer()),
+            clear: woods.clearances(),
         }
     }
 
@@ -421,7 +434,8 @@ impl PlantSurface for ForestSurface {
     fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
         let [lo, hi] = tree_box();
         let inside = (0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k]));
-        if !inside || axis_excluded(xy) {
+        let extra = self.clear.get(usize::from(layer)).copied().unwrap_or(0);
+        if !inside || axis_excluded_by(xy, extra) {
             return None;
         }
         let h = self.base.height(xy[0], xy[1]);

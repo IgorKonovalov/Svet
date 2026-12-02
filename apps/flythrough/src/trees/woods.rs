@@ -57,6 +57,15 @@ impl Woods {
         }
     }
 
+    /// Per layer, the voxels the mouth's, the path's and the spawn's clearances widen by: a
+    /// giant's and a tall tree's trunk radius and a margin, so no foot stands on them.
+    pub fn clearances(self) -> [i64; 5] {
+        match self {
+            Self::First => [0; 5],
+            Self::Sizes => [GIANT_CLEAR, TALL_CLEAR, 0, 0, 0],
+        }
+    }
+
     /// The layers' cells, radii and cross radii, by layer.
     pub fn geometry(self) -> Vec<ScatterLayer> {
         let l = |cell_log2: u8, radius: u16, cross: Vec<(u8, u16)>| ScatterLayer {
@@ -127,6 +136,11 @@ pub const GIANT_CELL_LOG2: u8 = 8;
 
 /// No two giants stand closer than this, in voxels.
 pub const GIANT_RADIUS: u16 = 450;
+
+/// How far a giant's and a tall tree's axes keep further from the mouth, the path and the
+/// forest spawn than a small tree's: the trunk's radius and a margin, in voxels.
+pub const GIANT_CLEAR: i64 = 40;
+pub const TALL_CLEAR: i64 = 12;
 
 #[cfg(test)]
 mod tests {

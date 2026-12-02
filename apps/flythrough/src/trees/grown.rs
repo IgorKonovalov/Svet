@@ -58,6 +58,8 @@ pub struct Species {
     pub scale: i64,
     /// The pipe model's tip radius (fixed point).
     pub pipe: i64,
+    /// The footing's depth ([`svet_world::Item::with_footing`]), or none.
+    pub footing: Option<u8>,
 }
 
 /// The tree layer's species.
@@ -78,6 +80,7 @@ pub const TREES: [Species; 3] = [
         weight: 3,
         scale: FIXED_ONE,
         pipe: FIXED_HALF,
+        footing: None,
     },
     Species {
         name: "conifer",
@@ -96,6 +99,7 @@ pub const TREES: [Species; 3] = [
         weight: 2,
         scale: FIXED_ONE,
         pipe: FIXED_HALF,
+        footing: None,
     },
     Species {
         name: "bare",
@@ -113,6 +117,7 @@ pub const TREES: [Species; 3] = [
         weight: 1,
         scale: FIXED_ONE,
         pipe: FIXED_HALF,
+        footing: None,
     },
 ];
 
@@ -133,6 +138,7 @@ pub const SHRUB: Species = Species {
     weight: 2,
     scale: FIXED_ONE,
     pipe: FIXED_HALF,
+    footing: None,
 };
 
 /// The tall class (`--woods sizes`): the broadleaf row at 2.5 times its size, a crown top
@@ -153,6 +159,7 @@ pub const TALL: Species = Species {
     weight: 1,
     scale: 5 * FIXED_HALF,
     pipe: 3 * FIXED_ONE / 4,
+    footing: Some(12),
 };
 
 /// The giant class (`--woods sizes`): the broadleaf row at 6 times its size, a crown top
@@ -173,6 +180,7 @@ pub const GIANT: Species = Species {
     weight: 1,
     scale: 6 * FIXED_ONE,
     pipe: 3 * FIXED_HALF,
+    footing: Some(24),
 };
 
 /// The row index [`grow_species`] takes for [`TALL`] and [`GIANT`] (after the trees' 0 to 2 and
@@ -276,7 +284,10 @@ fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
 pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
     let (skel, tips) = species_skeleton(seed, sp, index, v);
     let g = rasterise(&skel, BARK, tips);
-    let item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(FAR_RULE);
+    let mut item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(FAR_RULE);
+    if let Some(d) = sp.footing {
+        item = item.with_footing(d);
+    }
     match sp.roots {
         Some(r) => item.with_drape(roots(variant_seed(seed, index, v) ^ ROOT_SALT, r, sp.scale)),
         None => item,

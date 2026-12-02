@@ -63,7 +63,16 @@ fn a_turned_anchor_follows_its_voxel() {
             assert_eq!(r.get(d), item.prefab.get(l), "{rot:?} {l:?}");
         }
         let (p, a) = item.turned(rot);
-        assert_eq!(*p, r);
+        assert_eq!(p.materialise(), r);
+        assert_eq!(p.size(), r.size());
+        let s = r.size().map(|v| v as i32);
+        for z in -1..=s[2] {
+            for y in -1..=s[1] {
+                for x in -1..=s[0] {
+                    assert_eq!(p.get([x, y, z]), r.get([x, y, z]), "{rot:?}");
+                }
+            }
+        }
         assert_eq!(a, rotate_local(rot, size, item.anchor));
     }
 }

@@ -18,10 +18,11 @@
 //! columns of a walk have different ground, the higher is also filled down to the lower one's
 //! ground, so the drape hugs a step's face.
 //!
-//! **Resting.** A resting item's columns (those its turned prefab writes) are each filled from
-//! the ground (the top non-air voxel within [`REST_DEPTH`] under the item's lowest voxel there,
-//! when accepted) up to under that voxel, in its material, so nothing of it hangs over air; a
-//! column with no ground is left as it is.
+//! **Resting and footing.** A resting item's columns (those its turned prefab writes), or a
+//! footing item's columns whose lowest voxel lies within its footing's depth over the anchor,
+//! are each filled from the ground (the top non-air voxel within [`REST_DEPTH`] under the
+//! item's lowest voxel there, when accepted) up to under that voxel, in its material, so
+//! nothing of it hangs over air; a column with no ground is left as it is.
 //!
 //! Every value is a function of the plant, the item and the inner source's voxels, so a
 //! drape or a fill is the same whichever chunk lays it.
@@ -34,7 +35,7 @@ use crate::coords::{ChunkCoord, VoxelCoord};
 use crate::fixed::FIXED_ONE;
 use crate::grow::Skeleton;
 use crate::material::{AIR, MaterialId};
-use crate::prefab::{Prefab, Rot};
+use crate::prefab::{Prefab, Rot, Turned};
 use crate::source::WorldSource;
 
 /// Voxels above and below a plant's base a drape's ground is searched in.
@@ -239,36 +240,71 @@ pub fn lay<S: WorldSource>(
 /// How far under a resting item's lowest voxel in a column its ground is searched.
 pub const REST_DEPTH: i32 = 64;
 
-/// The fill under a resting prefab whose minimum corner is `lo` (module docs), appended to
-/// `out`: per column it writes, the top non-air voxel within [`REST_DEPTH`] under its lowest
-/// voxel is the ground, when `is_ground` accepts it, and the voxels over it up to under the
-/// lowest one take that voxel's material.
-pub fn rest<S: WorldSource>(
-    prefab: &Prefab,
+/// A column a fill writes under, in a prefab's frame: its xy, its lowest written voxel's z
+/// and that voxel's material.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FillColumn {
+    pub xy: [u32; 2],
+    pub z: u32,
+    pub material: MaterialId,
+}
+
+/// The columns of `prefab` whose lowest written voxel lies under local z `limit`, y then x
+/// ascending: every column for a resting item, the foot's for a footing.
+pub fn fill_columns(prefab: &Prefab, limit: i32) -> Vec<FillColumn> {
+    let s = prefab.size().map(|v| v as i32);
+    let top = s[2].min(limit.max(0));
+    let mut out = Vec::new();
+    for y in 0..s[1] {
+        for x in 0..s[0] {
+            if let Some((z, m)) = (0..top).find_map(|z| prefab.get([x, y, z]).map(|m| (z, m))) {
+                out.push(FillColumn {
+                    xy: [x as u32, y as u32],
+                    z: z as u32,
+                    material: m,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The fill under the columns `cols` (in `view`'s stored frame, a turn about z) of a prefab
+/// placed through `view` with its minimum corner at `lo` (module docs), appended to `out`:
+/// per column, the top non-air voxel within [`REST_DEPTH`] under its lowest voxel is the
+/// ground, when `is_ground` accepts it, and the voxels over it up to under the lowest one take
+/// that voxel's material. A column whose fill cannot meet `bounds` (an inclusive voxel box) is
+/// passed over without a read.
+pub fn fill<S: WorldSource>(
+    cols: &[FillColumn],
+    view: &Turned,
     lo: [i32; 3],
+    bounds: [[i32; 3]; 2],
     reader: &mut ColumnReader<'_, S>,
     is_ground: &dyn Fn(MaterialId) -> bool,
     out: &mut Vec<([i32; 3], MaterialId)>,
 ) {
-    let s = prefab.size().map(|v| v as i32);
+    let [blo, bhi] = bounds;
     let mut buf = [AIR; REST_DEPTH as usize];
-    for y in 0..s[1] {
-        for x in 0..s[0] {
-            let Some((z, m)) = (0..s[2]).find_map(|z| prefab.get([x, y, z]).map(|m| (z, m))) else {
-                continue;
-            };
-            let c = [lo[0] + x, lo[1] + y];
-            let bottom = lo[2] + z;
-            reader.read(c, bottom - REST_DEPTH..bottom, &mut buf);
-            let Some(top) = buf.iter().rposition(|&v| v != AIR) else {
-                continue;
-            };
-            if !is_ground(buf[top]) {
-                continue;
-            }
-            let g = bottom - REST_DEPTH + top as i32;
-            out.extend((g + 1..bottom).map(|zz| ([c[0], c[1], zz], m)));
+    for col in cols {
+        let d = view.dest([col.xy[0], col.xy[1], col.z]).map(|v| v as i32);
+        let c = [lo[0] + d[0], lo[1] + d[1]];
+        let bottom = lo[2] + d[2];
+        if (0..2).any(|k| c[k] < blo[k] || c[k] > bhi[k])
+            || bottom - REST_DEPTH > bhi[2]
+            || bottom <= blo[2]
+        {
+            continue;
         }
+        reader.read(c, bottom - REST_DEPTH..bottom, &mut buf);
+        let Some(top) = buf.iter().rposition(|&v| v != AIR) else {
+            continue;
+        };
+        if !is_ground(buf[top]) {
+            continue;
+        }
+        let g = bottom - REST_DEPTH + top as i32;
+        out.extend((g + 1..bottom).map(|zz| ([c[0], c[1], zz], col.material)));
     }
 }
 

@@ -3,7 +3,8 @@
 //!
 //! **An item** is an `Arc<Prefab>`, the local voxel its **anchor** names (the point that
 //! stands on the planting's position: a trunk's base on the ground), and a weight for a
-//! scatter's pick. Its four turns about z are built once, at [`Item::new`].
+//! scatter's pick. It stores one prefab and one far copy per level: a plant's turn is a view
+//! ([`Turned`]) read through the rotation, never a stored copy.
 //!
 //! **A planting** ([`Planting`]) lists the plants whose footprint meets a column box: the
 //! item, the anchor's world voxel and a rotation. A [`Scatter`] with an item table per layer
@@ -15,12 +16,12 @@
 //! order wins in every chunk alike. A plant's voxels are a function of the plant alone, so the
 //! chunks come out the same in any order and on any thread, whatever box asked for them.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub mod drape;
 pub mod far;
 
-pub use drape::{ColumnReader, DRAPE_WINDOW, Drape, Laid};
+pub use drape::{ColumnReader, DRAPE_WINDOW, Drape, FillColumn, Laid};
 pub use far::FarCopy;
 
 use crate::brick::Brick;
@@ -30,14 +31,19 @@ use crate::coords::{CHUNK_EDGE, ChunkCoord, VoxelCoord};
 use crate::decorate::Halo;
 use crate::material::{AIR, MaterialId};
 use crate::mips::MipRule;
-use crate::prefab::{Prefab, Rot};
+use crate::prefab::{Prefab, Rot, Turned};
 use crate::scatter::{Candidate, PlantSurface, Scatter, ScatterError, ScatterLayer, ScatterMemo};
 use crate::source::WorldSource;
-use crate::stamp::blit_into;
+use crate::stamp::blit_turned_into;
 
 /// `k` quarter turns about z.
 pub fn z_turn(k: u8) -> Rot {
     (0..k % 4).fold(Rot::IDENTITY, |r, _| r.then(Rot::Z90))
+}
+
+/// Whether `rot` keeps the vertical: one of the four turns about z.
+pub fn is_z_turn(rot: Rot) -> bool {
+    rot.row(2) == (2, false)
 }
 
 /// The local voxel `a` of a prefab of `size` after `rot`, in the rotated prefab's frame
@@ -63,35 +69,33 @@ pub struct Item {
     /// Laid on the ground per plant ([`drape`]): roots.
     pub drape: Option<Drape>,
     /// The item rests on the ground: each of its columns is filled from the ground up to
-    /// under it ([`drape::rest`]), so nothing of it hangs over air (a log).
+    /// under it ([`drape::fill`]), so nothing of it hangs over air (a log).
     pub rest: bool,
-    /// The prefab and the anchor under each of the four z turns.
-    turned: [(Arc<Prefab>, [i32; 3]); 4],
-    /// Per clip level 1 to 3, the far copy under each of the four z turns ([`far`]); none
-    /// until [`Item::with_far`] or [`Item::with_far_copies`].
-    far: [[Option<FarCopy>; 4]; 3],
+    /// The item's footing: the columns whose lowest voxel lies under `anchor[2] + depth` are
+    /// filled from the ground up to under it ([`drape::fill`]), so no trunk's foot hangs over
+    /// a slope; the branches over it are left alone.
+    pub footing: Option<u8>,
+    /// Per clip level 1 to 3, the far copy as built ([`far`]); none until [`Item::with_far`]
+    /// or [`Item::with_far_copies`].
+    far: [Option<FarCopy>; 3],
+    /// The columns the fill writes under, in the prefab's frame, built on first use.
+    fill: OnceLock<Arc<[FillColumn]>>,
+    /// The same for the level-1 far copy's cells.
+    fill_far: OnceLock<Arc<[FillColumn]>>,
 }
 
 impl Item {
     pub fn new(prefab: Arc<Prefab>, anchor: [i32; 3], weight: u16) -> Self {
-        let size = prefab.size();
-        let turned = [0u8, 1, 2, 3].map(|k| {
-            let r = z_turn(k);
-            let p = if k == 0 {
-                Arc::clone(&prefab)
-            } else {
-                Arc::new(prefab.rotated(r))
-            };
-            (p, rotate_local(r, size, anchor))
-        });
         Self {
             prefab,
             anchor,
             weight,
             drape: None,
             rest: false,
-            turned,
+            footing: None,
             far: Default::default(),
+            fill: OnceLock::new(),
+            fill_far: OnceLock::new(),
         }
     }
 
@@ -103,27 +107,19 @@ impl Item {
     }
 
     /// This item with the far copies `copies` at levels 1 to 3, supplied as given (a level of
-    /// `None` writes nothing there); their quarter turns built now.
+    /// `None` writes nothing there).
     pub fn with_far_copies(mut self, copies: [Option<FarCopy>; 3]) -> Self {
-        let mut level = 0u8;
-        self.far = copies.map(|c| {
-            level += 1;
-            [0u8, 1, 2, 3].map(|k| match k {
-                0 => c.clone(),
-                _ => c.as_ref().map(|c| c.turned(level, z_turn(k))),
-            })
-        });
+        self.far = copies;
+        self.fill_far = OnceLock::new();
         self
     }
 
-    /// The far copy at clip level `level` (1 to 3) under `rot`, or `None`: none supplied or
-    /// built, or a level the rule left empty.
+    /// The far copy at clip level `level` (1 to 3) under `rot`, a view of the copy as built
+    /// ([`FarCopy::turned`]), or `None`: none supplied or built, or a level the rule left
+    /// empty.
     pub fn far_copy(&self, level: u8, rot: Rot) -> Option<FarCopy> {
-        let copies = self.far.get(usize::from(level).checked_sub(1)?)?;
-        match (0..4u8).find(|&k| z_turn(k) == rot) {
-            Some(k) => copies[usize::from(k)].clone(),
-            None => copies[0].as_ref().map(|c| c.turned(level, rot)),
-        }
+        let c = self.far.get(usize::from(level).checked_sub(1)?)?.as_ref()?;
+        Some(c.turned(level, rot))
     }
 
     /// This item with `drape` laid per plant.
@@ -135,19 +131,55 @@ impl Item {
     /// This item resting on the ground.
     pub fn resting(mut self) -> Self {
         self.rest = true;
+        self.fill = OnceLock::new();
         self
     }
 
-    /// The prefab and its anchor under `rot`: one of the four z turns as built, any other
-    /// rotation turned now (a consumer planting's; correct, and a prefab copy each call).
-    pub fn turned(&self, rot: Rot) -> (Arc<Prefab>, [i32; 3]) {
-        match (0..4u8).find(|&k| z_turn(k) == rot) {
-            Some(k) => self.turned[usize::from(k)].clone(),
-            None => (
-                Arc::new(self.prefab.rotated(rot)),
-                rotate_local(rot, self.prefab.size(), self.anchor),
-            ),
+    /// This item with a footing `depth` voxels deep ([`Item::footing`]).
+    pub fn with_footing(mut self, depth: u8) -> Self {
+        self.footing = Some(depth);
+        self.fill = OnceLock::new();
+        self.fill_far = OnceLock::new();
+        self
+    }
+
+    /// The prefab and its anchor under `rot`: a view of the one stored prefab.
+    pub fn turned(&self, rot: Rot) -> (Turned, [i32; 3]) {
+        (
+            Turned::new(Arc::clone(&self.prefab), rot),
+            rotate_local(rot, self.prefab.size(), self.anchor),
+        )
+    }
+
+    /// The columns filled under the item in its prefab's frame: every column under a resting
+    /// item, the footing's under an item with one, none otherwise.
+    pub fn fill_columns(&self) -> Option<&[FillColumn]> {
+        let limit = self.fill_limit(self.anchor[2])?;
+        Some(
+            self.fill
+                .get_or_init(|| drape::fill_columns(&self.prefab, limit).into()),
+        )
+    }
+
+    /// The local z a filled column's lowest voxel lies under, for an anchor at local z `a`:
+    /// none without a rest or a footing.
+    fn fill_limit(&self, a: i32) -> Option<i32> {
+        match (self.rest, self.footing) {
+            (true, _) => Some(i32::MAX),
+            (false, Some(d)) => Some(a + i32::from(d)),
+            (false, None) => None,
         }
+    }
+
+    /// The footing's columns of the level-1 far copy, in its cells' frame (the depth halved,
+    /// rounded up), or `None` without a footing or a level-1 copy.
+    pub fn far_fill_columns(&self) -> Option<&[FillColumn]> {
+        let d = self.footing?;
+        let c = self.far[0].as_ref()?;
+        Some(self.fill_far.get_or_init(|| {
+            let limit = c.origin[2].div_euclid(2) + (i32::from(d) + 1) / 2;
+            drape::fill_columns(&c.cells, limit).into()
+        }))
     }
 
     /// The largest xy distance (per axis) from the anchor to the prefab's box or a drape
@@ -365,8 +397,8 @@ impl<S, P: Planting> PlantedSource<S, P> {
         out
     }
 
-    /// `plant`'s turned prefab and its inclusive voxel box, minimum corner first.
-    pub fn placed(&self, plant: &Plant) -> (Arc<Prefab>, [i32; 3], [i32; 3]) {
+    /// `plant`'s turned prefab (a view) and its inclusive voxel box, minimum corner first.
+    pub fn placed(&self, plant: &Plant) -> (Turned, [i32; 3], [i32; 3]) {
         let (p, a) = self.planting.items()[plant.item as usize].turned(plant.rot);
         let s = p.size().map(|v| v as i32);
         let lo = [0, 1, 2].map(|k| plant.at.0[k] - a[k]);
@@ -375,7 +407,8 @@ impl<S, P: Planting> PlantedSource<S, P> {
     }
 
     /// Writes every plant whose footprint meets the sink's box into it, in the plants'
-    /// order: per plant its drape, then its prefab, then the fill under it when it rests.
+    /// order: per plant its drape, then its prefab, then the fill under it when it rests or
+    /// has a footing.
     fn plant_into<K: Sink>(&self, sink: &mut K, reader: &mut ColumnReader<'_, S>)
     where
         S: WorldSource,
@@ -394,9 +427,20 @@ impl<S, P: Planting> PlantedSource<S, P> {
                 sink.put(&mut writes);
             }
             sink.blit(&p, plo, phi);
-            if item.rest {
+            if let Some(cols) = item.fill_columns() {
                 writes.clear();
-                drape::rest(&p, plo, reader, &is_ground, &mut writes);
+                if is_z_turn(plant.rot) {
+                    drape::fill(cols, &p, plo, [lo, hi], reader, &is_ground, &mut writes);
+                } else {
+                    // A turn off the vertical moves the lowest voxel of a column: the columns
+                    // are read from the turned prefab itself.
+                    let a = rotate_local(plant.rot, item.prefab.size(), item.anchor);
+                    let turned = p.materialise();
+                    let limit = item.fill_limit(a[2]).unwrap_or(i32::MAX);
+                    let own = drape::fill_columns(&turned, limit);
+                    let view = Turned::new(Arc::new(turned), Rot::IDENTITY);
+                    drape::fill(&own, &view, plo, [lo, hi], reader, &is_ground, &mut writes);
+                }
                 sink.put(&mut writes);
             }
         }
@@ -404,8 +448,8 @@ impl<S, P: Planting> PlantedSource<S, P> {
 
     /// Writes the far copies of the plants near the sink's cell box (level `level`) into it,
     /// in the plants' order: per plant at level 1 its drape laid on the inner source's
-    /// level-1 cells ([`far::level_one_drape`]), then its far copy. Whether any plant wrote
-    /// into the sink's box.
+    /// level-1 cells ([`far::level_one_drape`]), then its far copy, then at level 1 its
+    /// footing's fill on those cells. Whether any plant wrote into the sink's box.
     fn plant_far_into<K: Sink>(&self, sink: &mut K, level: u8, rule: MipRule) -> bool
     where
         S: WorldSource,
@@ -446,8 +490,25 @@ impl<S, P: Planting> PlantedSource<S, P> {
             if let Some(c) = item.far_copy(level, plant.rot) {
                 let [clo, chi] = c.cell_box(level, at);
                 if (0..3).all(|k| clo[k] <= hi[k] && chi[k] >= lo[k]) {
-                    sink.blit(&c.cells, clo, chi);
+                    let view = c.view();
+                    sink.blit(&view, clo, chi);
                     wrote = true;
+                    if level == 1
+                        && let Some(cols) = item.far_fill_columns()
+                    {
+                        writes.clear();
+                        drape::fill(
+                            cols,
+                            &view,
+                            clo,
+                            [lo, hi],
+                            &mut reader,
+                            &is_ground,
+                            &mut writes,
+                        );
+                        wrote |= !writes.is_empty();
+                        sink.put(&mut writes);
+                    }
                 }
             }
         }
@@ -472,8 +533,9 @@ trait Sink {
     /// Writes each `(voxel, material)` inside the box, in order (a later one wins); drains
     /// `writes`.
     fn put(&mut self, writes: &mut Vec<([i32; 3], MaterialId)>);
-    /// Writes `prefab`'s masked voxels, its box `lo..=hi`, inside the sink's box.
-    fn blit(&mut self, prefab: &Prefab, lo: [i32; 3], hi: [i32; 3]);
+    /// Writes `prefab`'s masked voxels (through its turn), its box `lo..=hi`, inside the
+    /// sink's box.
+    fn blit(&mut self, prefab: &Turned, lo: [i32; 3], hi: [i32; 3]);
 }
 
 struct ChunkSink<'a> {
@@ -513,8 +575,8 @@ impl Sink for ChunkSink<'_> {
         writes.clear();
     }
 
-    fn blit(&mut self, prefab: &Prefab, lo: [i32; 3], hi: [i32; 3]) {
-        blit_into(
+    fn blit(&mut self, prefab: &Turned, lo: [i32; 3], hi: [i32; 3]) {
+        blit_turned_into(
             self.chunk,
             self.coord,
             prefab,
@@ -540,7 +602,7 @@ impl Sink for Halo {
         }
     }
 
-    fn blit(&mut self, prefab: &Prefab, plo: [i32; 3], phi: [i32; 3]) {
+    fn blit(&mut self, prefab: &Turned, plo: [i32; 3], phi: [i32; 3]) {
         let [lo, hi] = self.bounds();
         let a = [0, 1, 2].map(|k| plo[k].max(lo[k]));
         let b = [0, 1, 2].map(|k| phi[k].min(hi[k]));

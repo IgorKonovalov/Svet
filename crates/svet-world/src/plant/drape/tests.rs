@@ -349,3 +349,92 @@ fn logs_never_float() {
     assert!(columns > 1000, "{columns} log columns");
     assert_eq!(gaps, 0);
 }
+
+/// A footing item: a trunk of radius 25 and 60 tall about the anchor's column, and a limb
+/// slab at z 30 to 33 reaching 45 voxels along +x (over the footing's depth, so never filled
+/// under), of wood; footing 16.
+fn trunk() -> Item {
+    let p = Prefab::from_fn([96, 51, 60], |l| {
+        let d = [l[0] as i32 - 25, l[1] as i32 - 25];
+        let trunk = d[0] * d[0] + d[1] * d[1] <= 25 * 25;
+        let limb = (30..34).contains(&l[2]) && d[0] > 0 && d[1].abs() <= 3;
+        (trunk || limb).then_some(WOOD)
+    });
+    Item::new(std::sync::Arc::new(p), [25, 25, 0], 1).with_footing(16)
+}
+
+/// On the six grounds, under 16 seeds of a footing item with a trunk of radius 25 anchored on
+/// its column's ground, every column of the footing (its lowest voxel within 16 over the
+/// anchor), turned with the plant, holds item or inner solid from the column's ground up to
+/// the item's lowest voxel there. Zero exceptions; the limb's columns past the trunk are left
+/// as the ground was.
+#[test]
+fn trunks_never_float() {
+    let item = trunk();
+    let cols = item.fill_columns().expect("a footing").to_vec();
+    let (mut violations, mut columns, mut filled) = (0u64, 0u64, 0u64);
+    for (name, g) in grounds() {
+        for seed in 0..16u64 {
+            let h = hash3(seed, [3, 1, 4]);
+            let xy = [(h % 31) as i32 - 15, ((h >> 8) % 31) as i32 - 15];
+            let at = VoxelCoord([xy[0], xy[1], g(xy[0], xy[1])]);
+            let rot = crate::plant::z_turn((h >> 16) as u8);
+            let plant = Plant { item: 0, at, rot };
+            let source = PlantedSource::new(
+                solid(g.as_ref()),
+                Fixed {
+                    items: vec![item.clone()],
+                    plants: vec![plant],
+                    ok: |m| m != AIR,
+                },
+            );
+            let (view, lo, _) = source.placed(&plant);
+            let world: Vec<([i32; 2], i32)> = cols
+                .iter()
+                .map(|c| {
+                    let d = view.dest([c.xy[0], c.xy[1], c.z]).map(|v| v as i32);
+                    ([lo[0] + d[0], lo[1] + d[1]], lo[2] + d[2])
+                })
+                .collect();
+            let zmin = world.iter().map(|w| w.1).min().unwrap_or(0) - REST_DEPTH;
+            let zmax = world.iter().map(|w| w.1).max().unwrap_or(0);
+            let (cxy0, cxy1) = (
+                [0, 1].map(|k| world.iter().map(|w| w.0[k]).min().unwrap_or(0)),
+                [0, 1].map(|k| world.iter().map(|w| w.0[k]).max().unwrap_or(0)),
+            );
+            let chunks = ChunkExtent::new(
+                VoxelCoord([cxy0[0], cxy0[1], zmin]).chunk(),
+                VoxelCoord([cxy1[0], cxy1[1], zmax])
+                    .chunk()
+                    .0
+                    .map(|c| c + 1),
+            );
+            let mut got: HashMap<ChunkCoord, Chunk> = HashMap::new();
+            for c in chunks.coords() {
+                let mut chunk = Chunk::default();
+                source.chunk(c, &mut chunk);
+                got.insert(c, chunk);
+            }
+            let at_v = |v: [i32; 3]| {
+                let v = VoxelCoord(v);
+                got[&v.chunk()]
+                    .brick(v.brick_slot())
+                    .get(v.index_in_brick())
+            };
+            for (c, bottom) in &world {
+                columns += 1;
+                let gz = g(c[0], c[1]);
+                filled += (bottom - gz - 1).max(0) as u64;
+                for z in gz + 1..*bottom {
+                    if at_v([c[0], c[1], z]) == AIR {
+                        violations += 1;
+                        eprintln!("{name} seed {seed}: air at {:?}", [c[0], c[1], z]);
+                    }
+                }
+            }
+        }
+    }
+    assert!(columns > 10_000, "{columns} footing columns");
+    assert!(filled > 1_000, "{filled} voxels under the footing");
+    assert_eq!(violations, 0);
+}

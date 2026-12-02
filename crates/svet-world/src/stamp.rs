@@ -24,7 +24,7 @@ use crate::edit::{EditError, EditResult};
 use crate::fixed::{FIXED_ONE, Fixed3};
 use crate::limits::Field;
 use crate::material::MaterialId;
-use crate::prefab::{BrickRef, PREFAB_BRICK_EDGE, Prefab, Rot};
+use crate::prefab::{BrickRef, PREFAB_BRICK_EDGE, Prefab, Rot, Turned};
 use crate::store::{World, read, write};
 use crate::tally::Tally;
 
@@ -158,6 +158,89 @@ fn writes_any(prefab: &Prefab, origin: [i64; 3], lo: [i64; 3], hi: [i64; 3]) -> 
     each_written(prefab, origin, lo, hi, |_, _| true)
 }
 
+/// What [`blit`] reads: a prefab's voxels with its minimum corner at a world origin, stored
+/// or through a turn.
+pub(crate) trait Voxels {
+    /// [`uniform_over`] of the voxel box `lo..=hi`.
+    fn uniform_over(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+    ) -> Option<(MaterialId, bool)>;
+    /// [`each_written`] of the voxel box `lo..=hi`.
+    fn each_written(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+        f: impl FnMut([i64; 3], MaterialId) -> bool,
+    ) -> bool;
+}
+
+impl Voxels for Prefab {
+    fn uniform_over(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+    ) -> Option<(MaterialId, bool)> {
+        uniform_over(self, origin, lo, hi)
+    }
+
+    fn each_written(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+        f: impl FnMut([i64; 3], MaterialId) -> bool,
+    ) -> bool {
+        each_written(self, origin, lo, hi, f)
+    }
+}
+
+impl Turned {
+    /// The stored prefab's local box the turned local box `lo..=hi` reads.
+    fn source_box(&self, lo: [u32; 3], hi: [u32; 3]) -> ([i64; 3], [i64; 3]) {
+        let (a, b) = (self.source(lo), self.source(hi));
+        (
+            [0, 1, 2].map(|k| i64::from(a[k].min(b[k]))),
+            [0, 1, 2].map(|k| i64::from(a[k].max(b[k]))),
+        )
+    }
+}
+
+/// A turn is read in the stored prefab's frame: the turned box maps to one box of it (a
+/// rotation maps boxes to boxes), its bricks are read as stored, and each written voxel is
+/// moved to its turned place.
+impl Voxels for Turned {
+    fn uniform_over(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+    ) -> Option<(MaterialId, bool)> {
+        let local = |v: [i64; 3]| [0, 1, 2].map(|k| (v[k] - origin[k]) as u32);
+        let (slo, shi) = self.source_box(local(lo), local(hi));
+        uniform_over(&self.prefab, [0; 3], slo, shi)
+    }
+
+    fn each_written(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+        mut f: impl FnMut([i64; 3], MaterialId) -> bool,
+    ) -> bool {
+        let local = |v: [i64; 3]| [0, 1, 2].map(|k| (v[k] - origin[k]) as u32);
+        let (slo, shi) = self.source_box(local(lo), local(hi));
+        each_written(&self.prefab, [0; 3], slo, shi, |s, m| {
+            let d = self.dest(s.map(|v| v as u32));
+            f([0, 1, 2].map(|k| origin[k] + i64::from(d[k])), m)
+        })
+    }
+}
+
 /// Writes the masked voxels of `prefab` (already rotated, minimum corner at `origin`) that
 /// fall inside `lo..=hi`, a box within chunk `coord` and within the prefab's box. Marks
 /// changed slots dirty; a brick is written through `Brick::modify`, so one that became
@@ -165,10 +248,10 @@ fn writes_any(prefab: &Prefab, origin: [i64; 3], lo: [i64; 3], hi: [i64; 3]) -> 
 /// all writing nothing, the brick is passed over; all writing one material, a uniform world
 /// brick of it is passed over and a whole world brick is replaced by one word; otherwise each
 /// voxel is read. Returns whether any voxel changed.
-fn blit(
+fn blit<V: Voxels>(
     chunk: &mut Chunk,
     coord: ChunkCoord,
-    prefab: &Prefab,
+    prefab: &V,
     origin: [i64; 3],
     lo: [i64; 3],
     hi: [i64; 3],
@@ -186,7 +269,7 @@ fn blit(
                 let bmin = [0, 1, 2].map(|k| base[k] + b[k] * be);
                 let (elo, ehi) = clip_at(bmin, be, lo, hi);
                 let slot = brick_slot(b.map(|v| v as i32));
-                let one = uniform_over(prefab, origin, elo, ehi);
+                let one = prefab.uniform_over(origin, elo, ehi);
                 if matches!(one, Some((_, false))) {
                     continue;
                 }
@@ -211,14 +294,14 @@ fn blit(
                 }
                 // A uniform brick expands only when a written voxel differs from it.
                 if let (None, Some(m)) = (one, uniform) {
-                    let differs = each_written(prefab, origin, elo, ehi, |_, p| p != m);
+                    let differs = prefab.each_written(origin, elo, ehi, |_, p| p != m);
                     if !differs {
                         continue;
                     }
                 }
                 let changed = chunk.brick_mut(slot).modify(|voxels| {
                     let mut changed = false;
-                    each_written(prefab, origin, elo, ehi, |v, new| {
+                    prefab.each_written(origin, elo, ehi, |v, new| {
                         let local = [0, 1, 2].map(|k| (v[k] - bmin[k]) as i32);
                         let cell = &mut voxels[index_in_brick(local)];
                         let old = *cell;
@@ -262,6 +345,26 @@ pub(crate) fn blit_into(
         return false;
     }
     blit(chunk, coord, prefab, lo, clo, chi, None)
+}
+
+/// [`blit_into`] of `turned` read through its turn: the same voxels as its materialised copy
+/// ([`Turned::materialise`]) written by [`blit_into`], with no copy made.
+pub(crate) fn blit_turned_into(
+    chunk: &mut Chunk,
+    coord: ChunkCoord,
+    turned: &Turned,
+    lo: [i64; 3],
+    hi: [i64; 3],
+) -> bool {
+    if turned.rot == Rot::IDENTITY {
+        return blit_into(chunk, coord, &turned.prefab, lo, hi);
+    }
+    let c = coord.0.map(i64::from);
+    let (clo, chi) = clip_box(c, i64::from(CHUNK_EDGE), lo, hi);
+    if (0..3).any(|k| clo[k] > chi[k]) {
+        return false;
+    }
+    blit(chunk, coord, turned, lo, clo, chi, None)
 }
 
 /// A stamp's part the world has not written: the rotated prefab, its inclusive voxel box

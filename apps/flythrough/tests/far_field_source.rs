@@ -974,6 +974,54 @@ fn far_copies_match_the_downsample() {
     }
 }
 
+/// The same bar under `--woods sizes` over a block holding the giant nearest the forest spawn
+/// (anchored at `[-5, 1059]`, its base at 562): the 2 x 2 level-1 clip chunks about its trunk
+/// at the base's z and the one over it, and the level-3 clip chunk holding its base.
+#[test]
+fn giant_far_copies_match_the_downsample() {
+    use flythrough::trees::Woods;
+    let hills = OutdoorSource::new(1);
+    let sizes = ForestSource::woods(
+        hills,
+        TreeDensity::Forest,
+        Woods::Sizes,
+        threads(),
+        Vec::new(),
+    );
+    let g: [i32; 3] = [-5, 1059, 562];
+    let c1 = g.map(|v| v.div_euclid(128));
+    let mut ats = Vec::new();
+    for z in [c1[2], c1[2] + 1] {
+        for y in [c1[1] - 1, c1[1]] {
+            for x in [c1[0] - 1, c1[0]] {
+                ats.push(ClipCoord::new(1, [x, y, z]));
+            }
+        }
+    }
+    ats.push(ClipCoord::new(3, g.map(|v| v.div_euclid(512))));
+    let mut per_level = [(0usize, 0usize); 4];
+    for at in ats {
+        let (checked, far) = far_copies_hold(&sizes, at);
+        let l = &mut per_level[at.level as usize];
+        l.0 += checked;
+        l.1 += far;
+    }
+    for level in [1, 3] {
+        let (checked, far) = per_level[level];
+        println!(
+            "level {level}: {far} of {checked} plant cells of the downsample farther than a cell"
+        );
+        assert!(
+            checked > 500,
+            "level {level}: {checked} plant cells checked"
+        );
+        assert!(
+            far * 100 <= checked,
+            "level {level}: {far} of {checked} plant cells farther than a cell, over 1 %"
+        );
+    }
+}
+
 /// The same bar over the classic trees' supplied envelope copies (fill 64 near, solid far).
 #[test]
 fn classic_far_copies_match_the_downsample() {

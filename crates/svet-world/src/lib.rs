@@ -100,7 +100,7 @@ pub use persist::{
     write_durable,
 };
 pub use plant::{FarCopy, Item, Plant, PlantedSource, Planting, Scattered};
-pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot};
+pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot, Turned};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
 pub use scatter::{PlantSurface, Scatter, ScatterError, ScatterLayer};

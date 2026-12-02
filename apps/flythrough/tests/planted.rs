@@ -216,7 +216,7 @@ fn a_consumer_prefab_has_far_copies() {
         for y in clo[1]..=chi[1] {
             for x in clo[0]..=chi[0] {
                 let c = [x, y, z];
-                let Some(m) = copy.cells.get([0, 1, 2].map(|k| c[k] - clo[k])) else {
+                let Some(m) = copy.view().get([0, 1, 2].map(|k| c[k] - clo[k])) else {
                     continue;
                 };
                 let l = [0, 1, 2].map(|k| c[k] - base[k]);
@@ -609,6 +609,268 @@ fn the_sizes_are_the_same_in_any_order() {
     same_in_any_order(&source, &ext.coords());
 }
 
+/// A planting of the given plants of the given items, listed whatever box asks.
+struct Listed(Vec<svet_world::Item>, Vec<svet_world::Plant>);
+
+impl Planting for Listed {
+    fn items(&self) -> &[svet_world::Item] {
+        &self.0
+    }
+
+    fn plants_near(&self, _: [i32; 2], _: [i32; 2], out: &mut Vec<svet_world::Plant>) {
+        out.extend_from_slice(&self.1);
+    }
+}
+
+/// `item` turned by `rot` as a stored copy: the prefab materialised, the anchor turned, the far
+/// copies materialised ([`svet_world::FarCopy::turned_copy`]), the rest and the footing kept;
+/// no drape.
+fn turned_copy(item: &svet_world::Item, rot: svet_world::Rot) -> svet_world::Item {
+    use svet_world::Rot;
+    let (view, anchor) = item.turned(rot);
+    let mut copy = svet_world::Item::new(std::sync::Arc::new(view.materialise()), anchor, 1)
+        .with_far_copies([1u8, 2, 3].map(|l| {
+            item.far_copy(l, Rot::IDENTITY)
+                .map(|c| c.turned_copy(l, rot))
+        }));
+    if item.rest {
+        copy = copy.resting();
+    }
+    if let Some(d) = item.footing {
+        copy = copy.with_footing(d);
+    }
+    copy
+}
+
+/// Every item under `--woods sizes` (the giants' first two variants), each z turn, planted on
+/// the hills: the chunks the plant meets, written over air with the fill read from the hills,
+/// and the clip chunks its far copies meet at levels 1 to 3 over the hills' cells, are equal
+/// through the view of the one stored prefab and through a stored turned copy.
+#[test]
+fn a_turn_is_a_view_of_its_prefab() {
+    use flythrough::trees::FAR_RULE;
+    use svet_world::plant::z_turn;
+    use svet_world::{ClipCoord, PlantedSource, Rot};
+    let hills = OutdoorSource::new(1);
+    let b = flythrough::trees::grown::build_classes(1, 4, true);
+    let items: Vec<svet_world::Item> = [b.trees, b.shrubs, b.logs, b.tall]
+        .into_iter()
+        .flatten()
+        .chain(b.giants.into_iter().take(2))
+        .map(|mut i| {
+            i.drape = None;
+            i
+        })
+        .collect();
+    let (mut chunks, mut clips) = (0usize, 0usize);
+    for (n, item) in items.iter().enumerate() {
+        let xy = [300 + 7 * n as i32, -200 + 13 * n as i32];
+        let at = svet_world::VoxelCoord([xy[0], xy[1], hills.height(xy[0], xy[1])]);
+        for k in 0..4u8 {
+            let rot = z_turn(k);
+            let view = PlantedSource::new(
+                hills,
+                Listed(
+                    vec![item.clone()],
+                    vec![svet_world::Plant { item: 0, at, rot }],
+                ),
+            );
+            let copy = PlantedSource::new(
+                hills,
+                Listed(
+                    vec![turned_copy(item, rot)],
+                    vec![svet_world::Plant {
+                        item: 0,
+                        at,
+                        rot: Rot::IDENTITY,
+                    }],
+                ),
+            );
+            let (_, lo, hi) = view.placed(&svet_world::Plant { item: 0, at, rot });
+            let low = [lo[0], lo[1], lo[2] - svet_world::plant::drape::REST_DEPTH];
+            for c in ChunkExtent::new(
+                svet_world::VoxelCoord(low).chunk(),
+                svet_world::VoxelCoord(hi).chunk().0.map(|v| v + 1),
+            )
+            .coords()
+            {
+                let (mut a, mut b) = (Chunk::default(), Chunk::default());
+                view.plant_chunk(c, &mut a);
+                copy.plant_chunk(c, &mut b);
+                assert_eq!(
+                    chunk_hash(&a),
+                    chunk_hash(&b),
+                    "item {n} turn {k} chunk {c:?}"
+                );
+                chunks += 1;
+            }
+            for level in 1..=3u8 {
+                let Some(fc) = item.far_copy(level, rot) else {
+                    continue;
+                };
+                let [clo, chi] = fc.cell_box(level, at.0);
+                let c0 = clo.map(|v| v.div_euclid(CHUNK_EDGE));
+                let c1 = chi.map(|v| v.div_euclid(CHUNK_EDGE));
+                for z in c0[2]..=c1[2] {
+                    for y in c0[1]..=c1[1] {
+                        for x in c0[0]..=c1[0] {
+                            let cc = ClipCoord::new(level, [x, y, z]);
+                            let (mut a, mut b) = (Chunk::default(), Chunk::default());
+                            let fa = view.coarse_chunk(cc, FAR_RULE, &mut a);
+                            let fb = copy.coarse_chunk(cc, FAR_RULE, &mut b);
+                            assert_eq!(fa, fb, "item {n} turn {k} {cc:?}");
+                            assert_eq!(chunk_hash(&a), chunk_hash(&b), "item {n} turn {k} {cc:?}");
+                            clips += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        chunks > 1000 && clips > 100,
+        "{chunks} chunks, {clips} clip chunks"
+    );
+}
+
+/// The plants of `source` whose items carry a footing, inside the 4096-voxel square about the
+/// forest spawn.
+fn footed_plants(source: &ForestSource) -> Vec<svet_world::Plant> {
+    let items = source.planted().planting().items();
+    let [fx, fy] = FOREST;
+    source
+        .planted()
+        .plants([fx - 2048, fy - 2048], [fx + 2048, fy + 2048])
+        .into_iter()
+        .filter(|p| {
+            items[p.item as usize].footing.is_some() && {
+                let a = p.at.0;
+                (fx - 2048..fx + 2048).contains(&a[0]) && (fy - 2048..fy + 2048).contains(&a[1])
+            }
+        })
+        .collect()
+}
+
+/// Over the hills under `--woods sizes`, for every giant of the 4096-voxel square about the
+/// forest spawn, every column of its footing holds no air from the hills' ground up to the
+/// giant's lowest voxel there. Zero exceptions.
+#[test]
+fn giants_never_float_on_the_hills() {
+    let hills = OutdoorSource::new(1);
+    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Sizes, 4, Vec::new());
+    let items = source.planted().planting().items();
+    let plants: Vec<_> = footed_plants(&source)
+        .into_iter()
+        .filter(|p| items[p.item as usize].prefab.size()[2] > 300)
+        .collect();
+    assert!(plants.len() >= 10, "{} giants", plants.len());
+    let mut cache: HashMap<ChunkCoord, Chunk> = HashMap::new();
+    let (mut columns, mut violations, mut filled) = (0u64, 0u64, 0u64);
+    for p in &plants {
+        let item = &items[p.item as usize];
+        let (view, lo, _) = source.planted().placed(p);
+        for col in item.fill_columns().expect("a footing") {
+            let d = view.dest([col.xy[0], col.xy[1], col.z]).map(|v| v as i32);
+            let c = [lo[0] + d[0], lo[1] + d[1]];
+            let bottom = lo[2] + d[2];
+            let g = hills.height(c[0], c[1]);
+            columns += 1;
+            filled += (bottom - g - 1).max(0) as u64;
+            for z in g + 1..bottom {
+                let v = svet_world::VoxelCoord([c[0], c[1], z]);
+                let chunk = cache.entry(v.chunk()).or_insert_with(|| {
+                    let mut ch = Chunk::default();
+                    source.chunk(v.chunk(), &mut ch);
+                    ch
+                });
+                if chunk.brick(v.brick_slot()).get(v.index_in_brick()) == AIR {
+                    violations += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "{} giants, {columns} footing columns, {filled} voxels under them, {} chunks",
+        plants.len(),
+        cache.len()
+    );
+    assert!(
+        filled > 500,
+        "{filled} voxels under the footings: the slopes under the giants"
+    );
+    assert_eq!(violations, 0);
+}
+
+/// Each giant variant's far copy at levels 1 to 3: its top cell within one cell of the
+/// prefab's top voxel's cell, and its trunk continuous: the cells 6-connected to the anchor's
+/// base cell, under the copy's lowest leaf cell, reach every layer from the base up to it.
+#[test]
+fn a_giant_survives_the_far_levels() {
+    use flythrough::trees::grown::{GIANT, GIANT_INDEX, grow_species};
+    use svet_world::Rot;
+    for v in 0..2 {
+        let item = grow_species(1, &GIANT, GIANT_INDEX, v);
+        let s = item.prefab.size().map(|x| x as i32);
+        let top = (0..s[2])
+            .rev()
+            .find(|&z| (0..s[1]).any(|y| (0..s[0]).any(|x| item.prefab.get([x, y, z]).is_some())))
+            .expect("a voxel");
+        // Planted at world voxel (0, 0, 0): the prefab's top voxel is at `top - anchor z`.
+        let ptop = top - item.anchor[2];
+        for level in 1..=3u8 {
+            let c = item.far_copy(level, Rot::IDENTITY).expect("a copy");
+            let base = c.base_cell(level, [0, 0, 0]);
+            let cs = c.cells.size().map(|x| x as i32);
+            let ctop = (0..cs[2])
+                .rev()
+                .find(|&z| (0..cs[1]).any(|y| (0..cs[0]).any(|x| c.cells.get([x, y, z]).is_some())))
+                .expect("a cell")
+                + base[2];
+            let want = ptop.div_euclid(1 << level);
+            assert!(
+                (ctop - want).abs() <= 1,
+                "variant {v} level {level}: top {ctop}, prefab's {want}"
+            );
+            let col = [-base[0], -base[1]];
+            let leaf_low = (0..cs[2])
+                .find(|&z| {
+                    (0..cs[1]).any(|y| {
+                        (0..cs[0]).any(|x| c.cells.get([x, y, z]).is_some_and(|m| m != BARK))
+                    })
+                })
+                .expect("a leaf cell");
+            // The trunk: the cells 6-connected to the anchor's base cell under the lowest leaf
+            // cell reach every layer from the base up to under it.
+            let start = [col[0], col[1], -base[2]];
+            assert!(
+                c.cells.get(start).is_some(),
+                "variant {v} level {level}: the base cell"
+            );
+            let mut seen = std::collections::HashSet::from([start]);
+            let mut stack = vec![start];
+            let mut layers = std::collections::HashSet::new();
+            while let Some(p) = stack.pop() {
+                layers.insert(p[2]);
+                for k in 0..3 {
+                    for d in [-1, 1] {
+                        let mut q = p;
+                        q[k] += d;
+                        if q[2] < leaf_low && c.cells.get(q).is_some() && seen.insert(q) {
+                            stack.push(q);
+                        }
+                    }
+                }
+            }
+            for z in -base[2]..leaf_low {
+                assert!(
+                    layers.contains(&z),
+                    "variant {v} level {level}: the trunk misses layer {z} of {leaf_low}"
+                );
+            }
+        }
+    }
+}
+
 mod reading {
     //! Readings run by hand under the perf lock (Plan 0116's readings log):
     //! `cargo nextest run -p flythrough --test planted --run-ignored only -E 'test(=reading::<name>)' --no-capture`.
@@ -961,19 +1223,28 @@ mod reading {
             .expect("VmHWM")
     }
 
-    /// The stored bytes of `items`: the base prefabs, the three other z turns' copies and the
-    /// far copies (every level and turn), each counted once.
+    /// The stored bytes of `items`: the base prefabs, the other z turns' prefabs and the far
+    /// copies (every level and turn), each stored prefab counted once (a turn read as a view
+    /// of its base stores nothing).
     fn stored(items: &[svet_world::Item]) -> [usize; 3] {
+        use std::collections::HashSet;
         use svet_world::plant::z_turn;
         let mut out = [0usize; 3];
+        let mut seen: HashSet<*const svet_world::Prefab> = HashSet::new();
         for item in items {
+            seen.insert(std::sync::Arc::as_ptr(&item.prefab));
             out[0] += item.prefab.bytes();
             for k in 1..4u8 {
-                out[1] += item.turned(z_turn(k)).0.bytes();
+                let p = item.turned(z_turn(k)).0.prefab;
+                if seen.insert(std::sync::Arc::as_ptr(&p)) {
+                    out[1] += p.bytes();
+                }
             }
             for level in 1..=3u8 {
                 for k in 0..4u8 {
-                    if let Some(c) = item.far_copy(level, z_turn(k)) {
+                    if let Some(c) = item.far_copy(level, z_turn(k))
+                        && seen.insert(std::sync::Arc::as_ptr(&c.cells))
+                    {
                         out[2] += c.cells.bytes();
                     }
                 }
@@ -1098,6 +1369,65 @@ mod reading {
                 "giant at {axis:?} base {base} box {size:?}, {} voxels from the forest spawn",
                 (*d2 as f64).sqrt() as i64
             );
+        }
+    }
+
+    /// Plan 0122 Phase 3: chunk generation over the 8 x 8 surface chunks about the giant
+    /// nearest the forest spawn (median of 64, one thread), `sizes` against the bare hills and
+    /// `first`; and coarse generation per clip chunk about it at levels 1 to 3 (16, 4 and 1
+    /// clip chunks, median of 3 passes), the same three.
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn giant_costs() {
+        use flythrough::trees::{FAR_RULE, Woods};
+        use svet_world::ClipCoord;
+        let hills = OutdoorSource::new(1);
+        let first = ForestSource::woods(hills, TreeDensity::Forest, Woods::First, 4, Vec::new());
+        let sizes = ForestSource::woods(hills, TreeDensity::Forest, Woods::Sizes, 4, Vec::new());
+        let g = [-5i32, 1059, 562];
+        let cz = (hills.height(g[0], g[1]) - 16).div_euclid(64);
+        let near: Vec<ChunkCoord> = (-4..4)
+            .flat_map(|y| (-4..4).map(move |x| (x, y)))
+            .map(|(x, y)| ChunkCoord([g[0].div_euclid(64) + x, g[1].div_euclid(64) + y, cz]))
+            .collect();
+        let sources: [(&str, &dyn WorldSource); 3] =
+            [("bare", &hills), ("first", &first), ("sizes", &sizes)];
+        for (name, s) in sources {
+            println!("near {name}: median {:.3} ms a chunk", median_ms(s, &near));
+        }
+        for (level, n) in [(1u8, 4i32), (2, 2), (3, 1)] {
+            let span = 64 << level;
+            let c = [
+                g[0].div_euclid(span),
+                g[1].div_euclid(span),
+                hills.height(g[0], g[1]).div_euclid(span),
+            ];
+            let ats: Vec<ClipCoord> = (0..n)
+                .flat_map(|y| (0..n).map(move |x| (x, y)))
+                .map(|(x, y)| ClipCoord::new(level, [c[0] - n / 2 + x, c[1] - n / 2 + y, c[2]]))
+                .collect();
+            for (name, s) in sources {
+                let mut t: Vec<f64> = (0..3)
+                    .map(|_| {
+                        let start = Instant::now();
+                        for at in &ats {
+                            let mut out = Chunk::default();
+                            std::hint::black_box(s.coarse_chunk(*at, FAR_RULE, &mut out));
+                        }
+                        start.elapsed().as_secs_f64() * 1e3 / ats.len() as f64
+                    })
+                    .collect();
+                t.sort_by(f64::total_cmp);
+                println!(
+                    "level {level} {name}: median {:.2} ms a clip chunk over {}",
+                    t[1],
+                    ats.len()
+                );
+            }
         }
     }
 }

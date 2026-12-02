@@ -827,6 +827,72 @@ impl Prefab {
     }
 }
 
+/// A prefab read through one of the 24 rotations without a copy: its voxels are
+/// [`Prefab::rotated`]'s, voxel for voxel, read from the one stored prefab.
+#[derive(Clone, Debug)]
+pub struct Turned {
+    pub prefab: Arc<Prefab>,
+    pub rot: Rot,
+}
+
+impl Turned {
+    pub fn new(prefab: Arc<Prefab>, rot: Rot) -> Self {
+        Self { prefab, rot }
+    }
+
+    /// The turned box's extent.
+    pub fn size(&self) -> [u32; 3] {
+        self.rot.apply_size(self.prefab.size)
+    }
+
+    /// The stored prefab's voxel that turned voxel `d` (inside the turned box) reads.
+    #[inline]
+    pub fn source(&self, d: [u32; 3]) -> [u32; 3] {
+        let mut s = [0u32; 3];
+        for (k, &dk) in d.iter().enumerate() {
+            let (a, neg) = self.rot.row(k);
+            let a = usize::from(a);
+            s[a] = if neg {
+                self.prefab.size[a] - 1 - dk
+            } else {
+                dk
+            };
+        }
+        s
+    }
+
+    /// The turned voxel stored voxel `s` lands on.
+    #[inline]
+    pub fn dest(&self, s: [u32; 3]) -> [u32; 3] {
+        [0, 1, 2].map(|k| {
+            let (a, neg) = self.rot.row(k);
+            let a = usize::from(a);
+            if neg {
+                self.prefab.size[a] - 1 - s[a]
+            } else {
+                s[a]
+            }
+        })
+    }
+
+    /// The material a stamp writes at turned voxel `l`: `None` outside the box and where the
+    /// mask is clear.
+    pub fn get(&self, l: [i32; 3]) -> Option<MaterialId> {
+        let size = self.size();
+        let mut d = [0u32; 3];
+        for k in 0..3 {
+            d[k] = u32::try_from(l[k]).ok().filter(|&c| c < size[k])?;
+        }
+        let (m, w) = self.prefab.cell(self.source(d));
+        w.then_some(m)
+    }
+
+    /// The turned prefab as its own copy ([`Prefab::rotated`]).
+    pub fn materialise(&self) -> Prefab {
+        self.prefab.rotated(self.rot)
+    }
+}
+
 /// One step of [`Prefab::rows`]: a whole line of one material and write bit and its length,
 /// or up to eight voxels of a brick row and their write bits.
 enum Line<'a> {
