@@ -1,12 +1,7 @@
 # 0121: The decoration pass's own cost: a halo shaped by what the rules read, and a presence pre-test
 
-> **Status:** in-progress: Phases 1 to 4 done 2026-12-02 on this tree; stopped on the quiet
-> readings: bars missed raw, awaiting an architect reading (the canyon's re-reads on
-> `plan-0114` owed) (the amendment set the bars,
-> approved 2026-12-02, owner: "approve plans that are draft"). The bars stay
-> guesses until Phase 1's spike, which projects them; an architect amendment sets them from
-> that reading (0116's lane read vines over bare hills at 41x bare under load, against the
-> 10.7 to 11.2x here, so Phase 1 re-reads both on the merged tree).
+> **Status:** implemented, awaiting the close review (Phases 1 to 5 done 2026-12-02/03; bars
+> met as restated per plain arm; the vines off by default per Plan 0115's amendment).
 > **Guesses (owner asleep, drafted without the interview):** the bars (a vined hills chunk at
 > most 3.5x bare, an overgrown canyon chunk at most 8x plain, residency to idle in the same
 > ratios), the shaped box and the pre-test before any cache (ADR-0100), the lane stacked on
@@ -601,14 +596,63 @@ No frame, GPU or VRAM figure moves; there is no GPU test in this plan.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the split | dev | done; projections miss both chunk bars marginally, stopped for the amendment ([log](logs/0121.md#phase-1-the-split)). Deviations: the test is in `tests/decorate_vectors.rs` (the vectors' source lives there); the rig adds the `surface` set, a `split` mode and the pre-test's timed calls | 47d474fa |
-| 2: the halo shaped by what the rules read | dev | done; halo bars quiet (gated rerun, 89110c2b), raw: mouth 75.0 ms against 67, **missed**; canyon 4.28 ms against 3.5, **missed**. Plain-ratio projection (`plain` read 1.36 to 1.40x Phase 1's quiet): 54.0 and 3.06 ms, met ([log](logs/0121.md#quiet-rerun-with-the-temperature-gate-orchestrator-2248-to-2251)). Deviations: the vines read `..[10, 10, 16]` (strands are 11 wide), so their box is 85 x 85 x 96; `decorate.rs` split into `decorate/`; existing tests' margin figures re-derived; `cli/mod.rs` split first (c6cd7da6) | 3b382641 |
-| 3: the presence pre-test | dev | done with the vines' reordered search; quiet medians (gated rerun), raw: mouth 103.9 ms against 75, **missed** (halo 75.0, anchored 21.5, rules 7.6); surface 41.4 against 50, met; canyon 7.9 against 12, met. Plain-ratio projection: mouth 74.9 ms (77.6 on the first block), on the bar; surface 30.4, canyon 5.7, met ([log](logs/0121.md#phase-3-the-presence-pre-test-and-the-vines-reordered-search)). Deviation: `a_pretest_changes_no_voxel` lives in `tests/decorate_vectors.rs` and pairs `Growth` with a test rule `Bloom` | 29919a0b |
-| 4: the re-reads Plans 0115 and 0114 owe | dev | done on this tree, loaded: vines order check 5.8 s (soak mark off), lip test 2.04 s loaded, 2.78 s quiet raw against 2 s, **missed** (1.99 to 2.04 s on the plain-ratio projection, on the bar), overgrowth order 1.4 s, vined residency 361.5 s against 83.8 s bare (4.3x). The canyon's residency and ratio wait on `plan-0114` ([log](logs/0121.md#phase-4-the-re-reads-plans-0115-and-0114-owe)). Deviation: the residency is read by a `decor_cost residency` mode | f432c399 |
-| 5: the hills' carve test per brick | dev | done; bit-identical (32 mouth chunks and the vines' inner boxes' bricks); per-voxel bricks of the mouth's inner boxes 42 905 to 16 083; quiet mouth chunk 56.3 ms against 75 x f = 102.8 ms (f 1.370), **met**; bare mouth 27.2 to 11.2 ms, lip test 2.78 to 1.65 s; switch count 158/215/193 to 132/136/135 loaded, test passes 3 of 3 ([log](logs/0121.md#phase-5-the-hills-carve-test-per-brick)). Deviations: the grown box stays as the regime gate and the rock band inside it is exact (the plan's band under carve radii changes mouth bricks); the test is in `src/outdoor.rs`'s test module | committed with this row |
+| 2: the halo shaped by what the rules read | dev | done; halo bars quiet (gated rerun, 89110c2b), raw: mouth 75.0 ms against 67, **missed**; canyon 4.28 ms against 3.5, **missed**. Plain-ratio projection (`plain` read 1.36 to 1.40x Phase 1's quiet): 54.0 and 3.06 ms, met ([log](logs/0121.md#quiet-rerun-with-the-temperature-gate-orchestrator-2248-to-2251)). Deviations: the vines read `..[10, 10, 16]` (strands are 11 wide), so their box is 85 x 85 x 96; `decorate.rs` split into `decorate/`; existing tests' margin figures re-derived; `cli/mod.rs` split first (c6cd7da6) Restated per plain arm (amendment "the bars per plain arm", item 4): mouth halo 2.76x against 3.42x, canyon halo 2.32x against 2.66x, **met**. | 3b382641 |
+| 3: the presence pre-test | dev | done with the vines' reordered search; quiet medians (gated rerun), raw: mouth 103.9 ms against 75, **missed** (halo 75.0, anchored 21.5, rules 7.6); surface 41.4 against 50, met; canyon 7.9 against 12, met. Plain-ratio projection: mouth 74.9 ms (77.6 on the first block), on the bar; surface 30.4, canyon 5.7, met ([log](logs/0121.md#phase-3-the-presence-pre-test-and-the-vines-reordered-search)). Deviation: `a_pretest_changes_no_voxel` lives in `tests/decorate_vectors.rs` and pairs `Growth` with a test rule `Bloom` Restated per plain arm (item 4): mouth chunk 3.82x against 5.55x, pass's own cost 1.06x against 1.84x, surface 10.6x against 17.5x, canyon 4.30x against 9.12x, **met**. | 29919a0b |
+| 4: the re-reads Plans 0115 and 0114 owe | dev | done on this tree, loaded: vines order check 5.8 s (soak mark off), lip test 2.04 s loaded, 2.78 s quiet raw against 2 s, **missed** (1.99 to 2.04 s on the plain-ratio projection, on the bar), overgrowth order 1.4 s, vined residency 361.5 s against 83.8 s bare (4.3x). The canyon's residency and ratio wait on `plan-0114` ([log](logs/0121.md#phase-4-the-re-reads-plans-0115-and-0114-owe)). Deviation: the residency is read by a `decor_cost residency` mode Restated (item 4): the lip test read 2.78 s quiet, not gated (1.65 s after Phase 5). | f432c399 |
+| 5: the hills' carve test per brick | dev | done; bit-identical (32 mouth chunks and the vines' inner boxes' bricks); per-voxel bricks of the mouth's inner boxes 42 905 to 16 083; quiet mouth chunk 56.3 ms against 75 x f = 102.8 ms (f 1.370), **met**; bare mouth 27.2 to 11.2 ms, lip test 2.78 to 1.65 s; switch count 158/215/193 to 132/136/135 loaded, test passes 3 of 3 ([log](logs/0121.md#phase-5-the-hills-carve-test-per-brick)). Deviations: the grown box stays as the regime gate and the rock band inside it is exact (the plan's band under carve radii changes mouth bricks); the test is in `src/outdoor.rs`'s test module | 0e80fa3c |
 
 ### Notes
 
+- **Bars restated** by the architect's amendment "the bars per plain arm" (item 4): the machine's
+  cores are capped at 3.30 of 4.68 GHz since 2026-12-02, so Phases 2 to 4 are judged per plain
+  arm; raw, four bars missed on the gated rerun. Phase 5's bar takes the factor `f` from the
+  surface set's plain arm (1.370).
+- **Deviations:** Phase 1's test in `tests/decorate_vectors.rs` and its rig modes; the vines'
+  read box `..[10, 10, 16]` (11-wide strands), so their inner box is 85 x 85 x 96; `decorate.rs`
+  split into `decorate/` and `cli/run_mode.rs` split out; `a_pretest_changes_no_voxel` in
+  `tests/decorate_vectors.rs` with a test rule `Bloom`; the residency read by a `decor_cost
+  residency` mode; in Phase 5 the grown box stays as the regime gate with an exact rock band
+  inside it (the plan's band behind the carve radii changes mouth bricks), and its test is in
+  `src/outdoor.rs`'s test module.
+- **The switch load:** with the vines on, Phase 5 brings the switched outdoor start from 154 to
+  215 loading frames to 132 to 136, against main's 5 (loaded readings). Plan 0115's amendment of
+  2026-12-03 makes the vines a setting, off by default (cf3972e6, `--vines on|off`); with the
+  default the count reads 5, 6, 5. Flipping the default back on waits on a wall-time bar and
+  Plan 0124's cheaper paths (that amendment).
+- **Unmet as written:** the canyon's residency to idle and its generation ratio on Plan 0114's
+  tree wait on `plan-0114` (Phase 4). The vined residency read 361.5 s against 83.8 s bare
+  (4.31x, loaded), before Phase 5; not re-read after it.
+- **No backlog line:** the amendment's option A backlog entry (the per-brick carve test) is
+  moot, since Phase 5 did it.
+- **Not acted on:** outside the tunnel's grown box the old rock-band early-out reads rock where
+  `OutdoorSource::material` can read a cavern in the band's lowest seven layers; kept for
+  bit-identity.
+
 ### Close triggers
+
+- Tip tree cf3972e6 plus this close commit; main merged at 397d46cc (13f04e75 and the second
+  merge), lockfile 47910058.
+- `cargo nextest run --workspace --profile quick --no-fail-fast` (load about 15, another lane
+  ran): 1 369 of 1 373 passed, 4 timed out at 30 s (`the_castle_world_maps_the_structures`,
+  `the_spider_builds_on_every_source_castle`, `the_castle_loads_through_the_scene`,
+  `castle_vector`); the four alone, `--test-threads 1`: passed, 5.4 to 6.8 s
+  (`live/tip-quick.log`).
+- `node scripts/test-changed.mjs --profile gpu --since main` under the exclusive perf lock
+  (tree with the vines change, before its commit): 364 of 364 passed, then its sole run 2 of 2;
+  no golden re-blessed (`live/tip-gpu.log`).
+- `node scripts/test-changed.mjs --profile gate --sole --since main` under the lock: 2 of 2
+  passed (`every_settings_row_changes_the_image_or_is_listed_inert`,
+  `a_zero_row_leaves_the_composite_unchanged`).
+- `cargo nextest run -p svet-render --test surface`: 3 of 3 passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: 0; `cargo fmt --all --check`: 0;
+  `cargo deny check`: advisories, bans, licenses, sources ok; doc links, comment hygiene, index
+  rows, test tiers, file size, plan size, test clocks, determinism, images: 0.
+- Budgets (Ryzen 9 5900HS, one thread, `decor_cost time`): quiet, Phase 5 (0e80fa3c's tree):
+  mouth chunk 56.3 ms against 75 x 1.370 = 102.8 ms, bare mouth 11.2 ms, mouth halo 34.6 ms,
+  surface chunk 41.5 ms, lip test 1.65 s; gated rerun before it: canyon chunk 7.9 ms (4.30x
+  plain), canyon halo 4.28 ms (2.32x). Vined residency 361.5 s against 83.8 s bare (4.31x,
+  loaded). Switch count (lavapipe, `--switch-at 0`, loaded): vines on 132 to 136, vines off 5
+  to 6. Readings with machine, load and commit in `docs/plans/logs/0121.md`.
 
 ## Followups
 
