@@ -1,7 +1,8 @@
 # 0073: A settings menu and a settings file for the fly-through and the tester
 
 > **Status:** approved (owner, 2026-11-12: the design questions and every open question below
-> took its recommendation, so this plan starts after Plans 0069 and 0071 have merged)
+> took its recommendation, so this plan starts after Plans 0069 and 0071 have merged; amended
+> 2026-12-02, the distance rows in metres, below)
 > **Created:** 2026-11-12
 > **Milestone:** none of its own. The testbed and the tester build (M7, Plan 0068) on Plan
 > 0069's settings surface; M10's plans add rows to it.
@@ -346,6 +347,34 @@ All answered by the owner on 2026-11-12, each with its recommendation (first opt
 - Add mouse pointing (the cursor's position over a row): `svet-app` reports clicks and the wheel,
   not the cursor's position, and the menu needs no more.
 - Add a game's options screen; a game draws its own.
+
+### Amended 2026-12-02 (owner, Far Lands review)
+
+The owner, 2026-12-02, on [the Far Lands review](../reviews/2026-12-02-far-lands-render-distance-and-menus-look.md)
+("What is not shown"; its question "whether the far-field row shows metres": yes): a distance a
+tester sets reads as a distance. The backlog's "The view distance shown in metres" is taken
+here for the rows this plan draws. The approval stands; no phase's owner or order changes, and
+the phases above are left as written; this adds to **Phase 3**'s rows.
+
+- The `build.residency` row keeps its value in chunks and adds the radii in metres, computed
+  from the world's chunk size and the voxel size, never a literal: at Floor
+  `residency < 16, 24, 1 >  102 m full, 154 m lod`, at Portable `77 m full, 115 m lod`, whole
+  metres. The `lod.r_full` row adds its metres the same way.
+- The far field's row, once Plan 0033's render half makes it a `RenderSettings` field (the
+  backlog's pick-up: whichever of this plan's rows and Plan 0033's brief 4b lands second), carries
+  its far limit: `far field < 3 levels, 1024 m >` at Floor, `512 m` at Portable, `2048 m` where a
+  fourth level is on. If 0033's field lands after this plan closes, the metres ride 0033's own
+  row, and this section is its reference.
+- `--settings` prints the same metres beside the chunk counts, so the file's dump and the menu
+  agree.
+
+**Done when (added to Phase 3's):**
+- `the_distance_rows_read_in_metres` (CPU): for Floor the residency row's words hold `102 m
+  full, 154 m lod`, for Portable `77 m full, 115 m lod`; stepping the full radius once from
+  Floor's 16 changes the words to `109 m full` (17 chunks at 6.4 m), so the metres follow the
+  value, not the profile.
+  If the far field is a field when this phase runs, the same test reads `1024 m` on its row at
+  Floor and `512 m` at Portable.
 
 ## Implementation log
 
