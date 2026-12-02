@@ -1069,19 +1069,13 @@ to about 2 km as a Rich candidate, and lists "more than three levels, or a horiz
 1024 m" out of scope (deeper levels need deeper mips); ADR-0028 rejected a heightfield and a
 rendered horizon. **What it takes:** a fifth level (3.2 m cells, about 4.5 km; level `k` has `2^k`-voxel cells, so 1.6 m is the fourth), deeper mips, the
 VRAM per level against `docs/nfr.md` section 3, and a source with that relief (our hills are
-about +-20 m; the "Terrain noise gaps" and "Biomes" entries). **Pick up:** after Plan 0033's
-Phase 8 reading of the fourth level, and only when a scene has the relief.
-
-### A mountain source in the testbed (owner, 2026-12-02)
-
-From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md)
-(content lever 1): hundreds of metres of relief, cliffs and a snowline, without which the
-far-limit fog, the horizon past 2 km and low cloud among peaks cannot be judged; the testbed's
-hills are about +-20 m. **Owner, 2026-12-02: after Plan 0033's render half and Plan 0035's brief
-5a, as a short apps trial**, through the terrain entries ("Terrain noise gaps", "A two-stage
-world source", "Biomes beyond the planting"). Content in `apps/`, no engine change. **Pick up:**
-when both of those have landed. **Drafted 2026-12-02 as [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) Part B (draft)**; the entry
-leaves at its approval.
+about +-20 m; Plan 0123 and the "Biomes" entry). **Pick up:** after Plan 0033's
+Phase 8 reading of the fourth level, and only when a scene has the relief. **Now wanted by
+[Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+Part B (owner, 2026-12-02: 1.5 km of relief or more)**: its Phase 8b judges the mountains whole
+at five levels (far limit 4,096 m). The architect recommends a plan of its own, drafted at Plan
+0033's brief 0 verdict and landing after 0033 closes; Plan 0123's "Amended 2026-12-02 (owner)"
+lists what it needs and projects its VRAM.
 
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
@@ -1188,14 +1182,6 @@ the engine stays rule-free. The coarse volume preview (a source's density as a v
 with it; Plan 0114 Phase 1 ships the slice previews. **Pick up:** after the demo (Plan 0114) needs
 more than one biome.
 
-### Terrain noise gaps: gradient noise with derivatives, an erosion filter (2026-11-28)
-
-From the reading that became Plan 0116 (its gaps 2 and 3): smooth integer gradient noise with
-derivatives, and an erosion filter (a clean reimplementation from runevision's description or
-skipped; no MPL port), for a terrain plan for Plan 0114's canyon. Pick up if Plan 0114's canyon
-wants erosion. **Drafted 2026-12-02 as [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) Part A (draft, ADR-0102 proposed)**; the entry
-leaves at its approval.
-
 ### A two-stage world source: shape, then decorate by slope
 
 From another voxel engine (2026-11-19): shape (solid or air, with colour), take the gradient,
@@ -1205,7 +1191,7 @@ the CPU, and a reloadable parameters file in the fly-through. The part to copy f
 noise-to-value remap through a polyline (a table of `(in, out)` points, integer-friendly) and a
 small visualizer that draws the curve while it is edited; terrace, plateau and cliff come from
 that one remap. **Pick up:** with Plan 0114's canyon or Plan 0113's rules by shape, which are the
-same idea. **Partly drafted 2026-12-02 into [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (draft): the remap as `svet_world::Curve`,
+same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
 its plot in the relief example, and decoration by slope in the mountain source. Left here: the
 `WorldSource` helper and the hot-reloaded parameters file.
 
