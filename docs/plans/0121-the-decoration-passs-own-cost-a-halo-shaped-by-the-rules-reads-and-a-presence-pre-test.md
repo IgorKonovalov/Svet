@@ -327,6 +327,97 @@ they were measured.
      machine, load and commit; the readings log holds the line Plan 0115 Phase 3 cites
      ("Phase 2's bars re-read on 0121").
 
+### Amended 2026-12-02 (architect): the vines' true read box
+
+The dev lane found that the vines read past the box this plan worked for them (readings log,
+Phase 2, first deviation). The code confirms it. This section supersedes the vines' lines in
+"The boxes, worked", the vines' box in Phase 2's **What**, and Phase 2's item 6 halo bar. The
+canyon's boxes do not change.
+
+**1. The box, from the code.** A strand of length `h` is `2m + 1` voxels across,
+`m = (h - 1) / drift` (`crates/svet-world/src/prefab/build.rs:109-110`). At `VINE_MAX` 16 and
+`VINE_DRIFT` 3, `m = 5`, so a strand is 11 x 11 x 16. `Vines::hang` reads every cell of the
+strand to see it is air (`apps/flythrough/src/outdoor/vines.rs:191`), which is up to offset 10
+on x and y. The lip test reads `t - side` and the voxel over the top, at most `m + 1 = 6` across
+and `h = 16` up (`vines.rs:180-183`). The declared box is `Reads::new([-1, -1, -1], [10, 10,
+16])` with `TURNS` none (`vines.rs:200-201`), and the anchor extents are `[11, 11, 16]`. The
+plan's `..[6, 6, 16]` came from a 6-wide strand. As declared, it panicked `outdoor_vector` at
+offset `[5, 7, 2]`. The true box gives bit-identical output: every Phase 2 item 4 vector and
+tally holds. Phase 2's item 1 test (`a_rule_reads_only_its_declared_box`) is unaffected. It
+checks a synthetic rule with a 6 x 6 x 16 prefab, and its `[76, 76, 96]` is right for that rule.
+
+Worked the same way as the canyon:
+
+- decide over the chunk: x and y `[c - 1, c + 73]`, z `[c - 1, c + 79]`;
+- anchor region: x and y `[c - 10, c + 63]`, z `[c - 15, c + 63]`; grown by `READS`: x and y
+  `[c - 11, c + 73]`, z `[c - 16, c + 79]`;
+- inner box (the union): **85 x 85 x 96 = 693 600 voxels, 2.646x the chunk**, 0.3307 of
+  128³ (2 097 152). The plan worked 76 x 76 x 96 (554 496, 2.115x, 0.264).
+
+**2. The Phase 2 halo bar, re-derived.** The hills' halo is not built voxel by voxel. It is
+built from the whole bricks that cover the box: `OutdoorSource::halo` fills `brick_cover(out)`
+(`apps/flythrough/src/outdoor.rs:472-490`, `apps/flythrough/src/brick_halo.rs:9-15`). Phase 1's
+brick split puts the mouth's halo in per-brick work: 0.24 + 109.21 + 34.01 = 143.5 ms timed
+brick by brick over 4 096 bricks, against 142.35 ms for the whole halo, of which the columns are
+2.33 ms. Brick count is the honest scale, not voxels:
+
+- true box, brick cover: x, y and z `[c - 16, c + 79]`, 96³ = 12³ = **1 728 bricks**,
+  against 4 096 for today's 128³: factor **0.4219** (the voxel factor is 0.3307);
+- the plan's 76-wide box covered x and y `[c - 8, c + 71]`: 10 x 10 x 12 = 1 200 bricks,
+  0.293. So the original 38.5 to 39.4 ms projection was low even on its own box;
+- projection, Phase 1's quiet median (the amendment's bars are medians): 138.33 x 0.4219 =
+  **58.4 ms**. On the mean: 145.42 x 0.4219 = 61.4 ms. Scaling by voxels gives 138.33 x
+  0.3307 = 45.7 ms, which is below the loaded readings by more than the load explains. The
+  plain arm read 21.6 ms loaded against 19.6 quiet (+10 %), and 45.7 x 1.10 = 50.3, against
+  55.7 to 57.7 read;
+- **bar: the hills halo alone (mouth), median over the set, quiet, at most 67 ms** (58.4 x 1.15
+  = 67.1, the same 15 % margin as the withdrawn 45 ms). The canyon halo bar (3.5 ms) stands: its
+  box did not move.
+
+The verdict is **judged quiet**. The loaded medians (55.7 to 57.2 ms in Phase 2, 56.6 to 57.7 in
+Phase 3) are under 67 but are indicative only. The lane owes `live/quiet-0121.sh`.
+
+**3. The other bars on the true box.**
+
+- **Mouth chunk, 75 ms: stands, and is at risk.** It was set on the projection 74.6 ms, which
+  carried a 38.5 ms halo. On the true box the halo is about 20 ms more (58.4 against 38.5). The
+  search reorder took back about 10 ms of it: anchored at 16.4 to 17.2 ms read, against 27.7
+  projected. The loaded whole reads 78.7 to 79.8 ms median, with the plain arm at 20.35 to
+  21.53 against 19.60 quiet (a load factor of 0.91 to 0.96). That projects **71.6 to 76.6 ms
+  quiet, straddling the bar**. The bar does not move: the amendment made the bars what a chunk
+  costs, not a projection to track.
+- **Surface chunk, 50 ms: stands.** Halo 17.38 x 0.4219 = 7.3 ms quiet (7.9 to 8.8 loaded); the
+  whole is 30.8 to 31.1 ms loaded.
+- **Canyon chunk, 12 ms: stands.** The box is unchanged; 5.92 to 5.95 ms loaded.
+- **`every_vine_hangs_from_a_lip`, 2 s: stands.** Its oracle keeps its own box (margin 32). The
+  true box reaches it only through the decorated chunk's cost: 3.2 s x 3.9 (the mouth's loaded
+  ratio) / 10.9 = 1.1 s projected, and 2.04 s read loaded (1-minute load 13 to 19). It is
+  judged quiet.
+- Phase 3 item 2 (`the_pretest_changes_no_vine` under 4 s, 2.25 s read) and Phase 4 item 1's
+  order check (under 10 s, 5.82 s read) stand. They hold loaded already.
+
+**4. The dev steps left, in order.**
+
+1. Run `bash live/quiet-0121.sh` (three alternated `decor_cost time --scene` runs per set, each
+   at a 1-minute load under 2.0, under the perf lock) for the mouth, surface and canyon sets,
+   and read `every_vine_hangs_from_a_lip` quiet (one thread, same conditions). Write the table
+   to the readings log: per set, the halo and whole medians of each run, and the load at each
+   run's start.
+2. Give the verdicts against this section's bars: halo mouth 67 ms, halo canyon 3.5 ms, chunk
+   mouth 75, surface 50, canyon 12 ms, lip test 2 s. Record them in the Phase 2 to 4 rows of the
+   Implementation log.
+3. **Stop rule:** if any bar misses quiet, the lane stops there and hands back to the
+   orchestrator with the table (all three runs, every arm, the loads). It does not run the tip
+   gate, tune a rule or re-derive a bar on its own.
+4. The tip gate, when every bar passes: build with `cargo nextest list --workspace --profile
+   gate` outside the lock, then `cargo nextest run --workspace --profile gate` under the perf
+   lock; `cargo clippy --workspace --all-targets -- -D warnings`;
+   `node scripts/test-changed.mjs --profile gate --sole --since main`. Read the counts and wall
+   times into the log, and delete the resume notes.
+5. The close block: `### Notes` (the deviations, this box among them; the canyon's residency
+   and ratio still owed on `plan-0114`), `### Close triggers`, the `Status:` line, then hand
+   back for the fresh-session close review.
+
 ## Data shapes
 
 ```rust
