@@ -489,8 +489,8 @@ fn outdoor_forest_afternoon_golden() {
 /// (the grown trees at forest density, the region kinds' rows at seed 1: a giant grove's core,
 /// its moss ground and open understory) over the chunks within 2 of the spawn's (1 down, 3 up
 /// for the giants' trunks and lower crowns) at 15:00, under the defaults as
-/// `outdoor_forest_afternoon.png` takes them, 64 frames, matches the bless with an SSIM of at
-/// least 0.98. Over the 10 s soak line on lavapipe (14.4 s), so a soak test.
+/// `outdoor_forest_afternoon.png` takes them but with the headlamp off (the fly-through's
+/// default on every source), 64 frames, matches the bless with an SSIM of at least 0.98. Over the 10 s soak line on lavapipe (14.4 s), so a soak test.
 #[test]
 #[ignore = "soak"]
 fn planted_biomes_golden() {
@@ -508,6 +508,7 @@ fn planted_biomes_golden() {
     let camera = grove.camera();
     let mut frame = grove.frame(at([15, 0]), |l| Lighting {
         penumbra: flythrough::DEFAULT_PENUMBRA,
+        lamp: false,
         ..l
     });
     for _ in 0..64 {
