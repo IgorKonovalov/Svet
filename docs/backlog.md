@@ -776,9 +776,8 @@ From [the loading review](reviews/2026-12-02-loading-and-black-trunks.md), Findi
 of Plan 0122's window (loaded), flying over giants, the queue baked 19 to 39 chunks a second at
 21.7 to 56.2 ms a second of bake, against a 1.5 ms slice a frame at about 66 fps. 350 to 492
 chunks in view were waiting, and 1968 of 3323 steps sent nothing. **What it takes:** the same
-flight read again once a face with no record shows a stable answer (the review's new plan),
-then a slice or order change only if the eye still finds the drain slow. **Pick up** at that
-plan's close.
+flight read again once a face with no record shows a stable answer (Plan 0124, whose Phase 5 reads it first),
+then a slice or order change only if the eye still finds the drain slow. **Pick up** at Plan 0124's close.
 
 ### A long pre-roll fills the workers' image cap and the sync packs on the main thread (2026-12-02)
 
@@ -949,17 +948,6 @@ and could order the mirror's uploads the same way. Not its eviction (pop-in on a
 mirror's distance window, ADR-0013, stays). Cost guess: one atomic-free store per hit into a
 bitset of the window's chunks, one small readback. **Pick up** with the feed's follow-on if the
 in-view drain still misses its line (it does: 17.9 to 19.0 s against 10 on the RTX forest).
-
-### The near shell's cost in a flight, and the streaming edge
-
-Parked 2026-11-10 (Plan 0060 Phase 1): in the streamed cave at `--glide 300` the near shell
-(Chebyshev 2, full count) took 98 to 99 % of the slice, and about 0.70 of the in-view chunks
-waiting had their reach not ready (the mirror's edge). Plan 0096's sample tier by size on screen
-(ADR-0080) changed what the shell bakes at, so the flight is read again on today's tree first
-(`docs/plans/logs/0060.md`, Phase 1, holds the old reading). **What it would take:** a streamer
-that loads the light radius ahead of the view. **Pick up** with the next plan that reads a
-flight's light. (2026-12-02: [the loading review](reviews/2026-12-02-loading-and-black-trunks.md)
-routes this to its new light plan, which will take this entry when drafted.)
 
 ### Small residencies: a headless run at `--residency 3,4` hangs, and the pre-roll never settles at `2,3` or `4,6`
 
