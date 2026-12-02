@@ -24,6 +24,19 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
+### The headlamp off by default (owner, 2026-12-02)
+
+The owner, after Plan 0119's vein golden (the lamp-lit wall clipped and bloomed over the ore's
+glow): "lamp should be off by default from now on". Today `apps/flythrough/src/cli/parse.rs:241`
+sets it on unless the source is the showcase or a `--path` benchmark (`cli/mod.rs:504` "else
+on"). **What it takes, a chore lane after Plan 0119 merges** (both touch `cli/`): the default
+becomes off on every source; `docs/flythrough.md`'s `--lamp` row, the CLI test that pins the
+default ("the lamp's bounce is on by default", `cli/tests.rs:678`, reads whether it still
+holds), every golden and vector that rendered on the implicit lamp (re-blessed, named in the
+commit), the tester's scenes and `docs/images/shots.json` (entries that want the lamp already
+pass `--lamp on`; read each), and the live runners (`--lamp on` named where a run judges the
+lamp). Until it lands, window runs pass `--lamp off` unless the run is about the lamp.
+
 ### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
 
 A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
