@@ -473,3 +473,93 @@ item 3 of the amendment above. There is no window for the meter.
   tail as a mean in `exposure.wgsl`) goes to an amendment.
 - `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter` are written at the kept
   setting. The owner sees the result at the close or in a later window.
+
+### Amended 2026-12-02 (architect): the exposure swing near the ore
+
+Amended 2026-12-02 (architect, owner intent "lower the swing"). This replaces the two bars and
+the stop rule of "Amended 2026-12-02 (owner): lower the swing, no window". The lane's table is
+in the readings log, "Phase 5, the amendments of 2026-12-02". No window.
+
+**The mechanism of the low end (a code reading of 95b1b60d).**
+- The composite writes, per 8 x 8 meter tile, the largest brightest-channel log2 of its hit
+  pixels (`composite.wgsl:228-230`, `meter_of` at `composite.wgsl:241-248`).
+- The exposure pass bins each tile's maximum at the tile's whole pixel count (`exposure.wgsl:267-269`):
+  one ore or lamp-lit texel counts as 64 bright pixels.
+- `tail_level` (`exposure.wgsl:135-147`) reads the edge of the top `1 - P/100` of that histogram
+  (P 99, `DEFAULT_EXPOSURE_HIGHLIGHT`, `exposure.rs:208`).
+- The cap is `hi_white / 2^L` (`exposure.wgsl:322-323`, `hi_white` 2.863, +1.52 EV), and the eye
+  is clamped under it (`exposure.wgsl:329`). **Nothing bounds how far under the meter's own
+  exposure the cap may pull.**
+- At 1.7 m with the lamp on, the bright tiles are 21 % of the view (Phase 4b's table). The tail
+  reads +3.10 log2, so the cap is +1.52 - 3.10 = -1.58 EV. The meter alone settles at +2.06 EV.
+  Highlight protection pulls 3.6 EV under the meter, and that is the low end of every arm.
+  Neither the ceiling (a) nor the percentile (b) touches that pull.
+
+**The pick: bound highlight protection's pull, beside arm (a).**
+- A new `AutoExposure` field, `highlight_max_pull_ev: Option<f32>`, sets how many EV the cap
+  may pull the eye under its own exposure. `None` is today's behaviour, bit for bit, and it
+  stays the engine's default, so no other scene or golden moves.
+- In the pass, with `e = key / 2^adapted`:
+  `upper = min(ceiling, max(h.cap, min(e, ceiling) * 2^-K))`. The uniform takes `K` in
+  `_pad1` (`exposure.wgsl:96`), so the uniform's size is unchanged.
+- The eye is then never more than `K` EV under what it would be with highlight protection off.
+- The fly-through gets a flag, `--exposure-highlight-pull EV|off`, in `cli/outdoor.rs` beside
+  `--exposure-highlight`. Its row goes in `docs/flythrough.md`.
+- The cave source's start (`Args::start_auto`, `apps/flythrough/src/cli/mod.rs`) sets
+  **ceiling +2 EV and K = 1.5 EV** when neither flag is given. That is the cave's setting, in
+  apps. ADR-0081 names highlight protection. If the close wants the bound in the engine's
+  default, that is an ADR-0081 amendment, not this plan's.
+
+**Rejected, one line each:**
+- (a) alone: 3.52 EV, and the low end stays at -1.52.
+- (b) P 99.8: 2.70 EV, and the path's start falls to +0.73. Any 0.2 % of bright pixels then
+  darkens the whole view.
+- (c) the tail as a mean: Phase 4b projects -2.26 EV at 1.7 m with the lamp on. That is the
+  same depth spread over 8 m, not a smaller swing.
+- (d) a slower cap rate: the same swing, only slower.
+- Highlight protection off in the cave: the lamp-lit wall at 0.5 m clips with no bound at all.
+  This is K = infinity's opposite, and K = 1.5 keeps part of the protection.
+- Counting a tile at its bright pixels instead of 64: the composite would need a per-pixel
+  histogram. The tile dumps cannot project it offline, and the lamp-lit ledge is genuinely
+  bright, so the result is unknown.
+
+**The arithmetic against the lane's table** (lamp on, arm (a)'s ceiling of +2, K 1.5; `e` taken
+as the "settles" column, which the eye tracks on this path since the meter darkens at about 0.02
+EV per frame, under the rate cap's 0.0625):
+
+| frame | settles `e` | cap (hi) | `min(e, 2) - 1.5` | eye under the pick |
+|---|---|---|---|---|
+| 40 to 440 | +3.40 to +4.00 | +2.42 to +3.68 | +0.50 | +2.00 (the ceiling) |
+| 480 | +2.60 | +1.84 | +0.50 | +1.84 ((a)'s row reads +1.87) |
+| 520 | +1.85 | +0.50 | +0.35 | +0.50 |
+| 560 | +2.06 | -1.58 | +0.50 | +0.50 |
+
+- Lamp on: +2.00 down to about +0.35 to +0.50, a swing of about 1.5 to 1.65 EV.
+- Lamp off: the cap stays over +2 up to frame 560 ((a)'s row), so the swing is 0.
+- The frames between the table's rows are not in it. The bar below leaves 0.35 to 0.5 EV for a
+  `settles` dip under +1.85 between rows.
+
+**The bars**, read by `live/p5/swing.sh` and `swing.py` with one more arm, `pick` = `--exposure-max
+2 --exposure-highlight-pull 1.5` (also run with no flag, to show that the cave's default equals
+the arm):
+1. **Swing:** at most 2.0 EV between the highest and lowest eye exposure over frames 0 to 560 of
+   the approach, with the lamp on and with it off.
+2. **The path's start** (the approach rig's `--eye 32,32,32,211.4,9.6`, frames 0 to 40; this is
+   the pose the old bar's +3.6 EV came from): at least +1.6 EV. +2.00 is expected.
+3. **The README `dig` pose** (`--eye 32,32,32,180,-10 --lamp on`, frame 239, the rig's `dig`
+   kind): at least +0.64 EV, today's +0.69 minus 0.05. The bound can only raise it.
+- The table row goes in the readings log, in the lane's table's form.
+
+**Dev steps left:**
+1. The engine change: the field, the uniform word, the pass's line and `highlight.rs`'s doc.
+   A test in `crates/svet-render/tests/gpu_exposure.rs` beside
+   `the_highlight_caps_the_eye_at_the_bright_tail`, on its `highlight_wall` scene: with K = 1,
+   the eye reads `min(e, ceiling) / 2` within 0.02 EV where the unbounded cap sits more than 1 EV
+   under it, and with `None` it equals today's cap. Then the flag and the cave default in apps,
+   with a CLI test beside `the_exposure_highlight_reaches_the_run`.
+2. The swing reading: the bars above, `pick` and the default.
+3. The old step 4: `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter`, at the cave's
+   new default.
+4. The old step 5: the tip gate.
+- **Stop rule:** if bar 1, 2 or 3 is missed, the lane stops and goes back to the orchestrator
+  with the table. It tries no K, ceiling or percentile variants.
