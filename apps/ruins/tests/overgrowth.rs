@@ -261,6 +261,25 @@ fn the_direct_halo_is_the_default() {
     }
 }
 
+/// The overgrowth's presence pre-test (the moss's and the stain's `skips`) changes no voxel:
+/// over the bars' extent, every chunk hashes the same with it and without it.
+#[test]
+fn the_pretest_changes_no_moss() {
+    let source = RuinsSource::standalone(1);
+    let coords = extent().coords();
+    let hash = |s: &ruins::Overgrown| {
+        par_map(&coords, |&c| {
+            let mut chunk = Chunk::default();
+            s.chunk(c, &mut chunk);
+            svet_world::decorate::chunk_hash(&chunk)
+        })
+    };
+    let with = hash(&overgrown(source));
+    let without = hash(&overgrown(source).without_pretest());
+    assert_eq!(with.len(), 32);
+    assert_eq!(with, without);
+}
+
 /// Readings run by hand: `--run-ignored only -E 'test(=reading::<name>)'`.
 mod reading {
     use super::*;

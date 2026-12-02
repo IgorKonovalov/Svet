@@ -781,3 +781,38 @@ fn every_vine_hangs_from_a_lip() {
     );
     assert_eq!(written, expected);
 }
+
+/// The vines' presence pre-test ([`Vines`]' `skips`) changes no voxel: over the 4 x 4 x 2
+/// chunks around the mouth, every chunk hashes the same with it and without it.
+#[test]
+fn the_pretest_changes_no_vine() {
+    let (_, source, extent) = vines_around_the_mouth();
+    let without = source.clone().without_pretest();
+    let coords = extent.coords();
+    let hashes = |s: &Vined<OutdoorSource>| {
+        let mut all = BTreeMap::new();
+        std::thread::scope(|sc| {
+            let workers: Vec<_> = coords
+                .chunks(coords.len().div_ceil(8))
+                .map(|run| {
+                    sc.spawn(move || {
+                        run.iter()
+                            .map(|&c| {
+                                let mut chunk = Chunk::default();
+                                s.chunk(c, &mut chunk);
+                                (c.0, svet_world::decorate::chunk_hash(&chunk))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            for w in workers {
+                all.extend(w.join().expect("a generating thread panicked"));
+            }
+        });
+        all
+    };
+    let (a, b) = (hashes(&source), hashes(&without));
+    assert_eq!(a.len(), 32);
+    assert_eq!(a, b);
+}

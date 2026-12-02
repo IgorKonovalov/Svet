@@ -191,10 +191,12 @@ fn anchor_region(c: ChunkCoord, e: [u8; 3]) -> ([i32; 3], [i32; 3]) {
 fn add(a: &mut PassCounts, b: &PassCounts) {
     for (x, y) in a.passes.iter_mut().zip(&b.passes) {
         x.tiles_uniform += y.tiles_uniform;
+        x.tiles_skipped += y.tiles_skipped;
         x.tiles_decided += y.tiles_decided;
         x.decides += y.decides;
         x.changed += y.changed;
         x.anchor_tiles_uniform += y.anchor_tiles_uniform;
+        x.anchor_tiles_skipped += y.anchor_tiles_skipped;
         x.anchor_tiles_searched += y.anchor_tiles_searched;
         x.anchor_calls += y.anchor_calls;
         x.anchors += y.anchors;
@@ -208,14 +210,17 @@ fn print_counts(name: &str, n: usize, c: &PassCounts) {
             continue;
         }
         println!(
-            "  {name} pass {}: tiles uniform {} decided {} ({:.1} %), decides {}, changed {}; anchor tiles uniform {} searched {}, anchor calls {}, anchors {}",
+            "  {name} pass {}: tiles uniform {} skipped {} decided {} ({:.1} %), decides {}, changed {}; anchor tiles uniform {} skipped {} searched {}, anchor calls {}, anchors {}",
             i + 1,
             p.tiles_uniform,
+            p.tiles_skipped,
             p.tiles_decided,
-            100.0 * p.tiles_decided as f64 / (p.tiles_uniform + p.tiles_decided).max(1) as f64,
+            100.0 * p.tiles_decided as f64
+                / (p.tiles_uniform + p.tiles_skipped + p.tiles_decided).max(1) as f64,
             p.decides,
             p.changed,
             p.anchor_tiles_uniform,
+            p.anchor_tiles_skipped,
             p.anchor_tiles_searched,
             p.anchor_calls,
             p.anchors

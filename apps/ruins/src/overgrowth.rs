@@ -24,8 +24,8 @@ use std::sync::Arc;
 
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{
-    AIR, DecoratedSource, Decoration, MaterialId, Neighbourhood, Prefab, PrefabRegistry, Reads,
-    Rot, Turns, VoxelCoord,
+    AIR, DecoratedSource, Decoration, MaterialId, Neighbourhood, Prefab, PrefabRegistry, Present,
+    Reads, Rot, Turns, VoxelCoord,
 };
 
 use crate::{Rows, RuinsSource};
@@ -184,6 +184,11 @@ impl Decoration for Moss {
     const READS: Reads = Reads::new([-1, -1, -1], [6, 6, MOSS_REACH as i8]);
     const TURNS: Turns = Turns::None;
 
+    /// No moss, spill or tuft without air over ground, and stone or sand for the ground.
+    fn skips(&self, present: Present) -> bool {
+        !present.has(AIR) || !(present.has(self.rows.stone) || present.has(self.rows.sand))
+    }
+
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if ground(&self.rows, m) {
@@ -247,6 +252,11 @@ impl Decoration for Stain {
     /// The four sides, and the column up to the deepest stain.
     const READS: Reads = Reads::new([-1, -1, 0], [1, 1, STAIN[1] as i8]);
     const ANCHORS: bool = false;
+
+    /// No stain without stone, the air across its face and the moss above it together.
+    fn skips(&self, present: Present) -> bool {
+        !(present.has(AIR) && present.has(self.rows.stone) && present.has(self.rows.moss))
+    }
 
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();

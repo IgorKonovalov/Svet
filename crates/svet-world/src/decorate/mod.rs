@@ -83,6 +83,9 @@ pub struct PassCount {
     /// Tiles of the brick lattice the pass filled with one material without a call to
     /// [`Decoration::decide`] (the tile grown by the reach is that material).
     pub tiles_uniform: u64,
+    /// Tiles copied through without a call to [`Decoration::decide`] because
+    /// [`Decoration::skips`] said so.
+    pub tiles_skipped: u64,
     /// Tiles whose every voxel called [`Decoration::decide`].
     pub tiles_decided: u64,
     /// Calls to [`Decoration::decide`].
@@ -91,6 +94,8 @@ pub struct PassCount {
     pub changed: u64,
     /// Tiles of the anchor region skipped as one material.
     pub anchor_tiles_uniform: u64,
+    /// Tiles of the anchor region that [`Decoration::skips`] said anchor nothing.
+    pub anchor_tiles_skipped: u64,
     /// Tiles of the anchor region whose every voxel called [`Decoration::anchors`].
     pub anchor_tiles_searched: u64,
     /// Calls to [`Decoration::anchors`].
@@ -178,6 +183,30 @@ impl Turns {
             }
             Turns::None => size,
         }
+    }
+}
+
+/// The materials in a box, one bit per material id modulo 64 (bit `id & 63`), as the presence
+/// pre-test sees them ([`Decoration::skips`]). A set bit may stand for any id of its class and
+/// for a voxel just outside the box, so a mask holds every material of the box and maybe more:
+/// a rule that skips only on an absent bit can be stopped by an extra one, never misled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Present(pub u64);
+
+impl Present {
+    /// The bit of material `m`.
+    pub const fn bit(m: MaterialId) -> u64 {
+        1 << (m & 63)
+    }
+
+    /// The mask of `materials`.
+    pub fn of(materials: &[MaterialId]) -> Self {
+        Self(materials.iter().fold(0, |a, &m| a | Self::bit(m)))
+    }
+
+    /// Whether `m` may be in the box: its bit is set.
+    pub fn has(self, m: MaterialId) -> bool {
+        self.0 & Self::bit(m) != 0
     }
 }
 
@@ -381,6 +410,19 @@ pub trait Decoration: Sync {
     /// each axis, the table's largest prefab extent under these turns.
     const TURNS: Turns = Turns::Any;
 
+    /// The presence pre-test: whether a tile whose read boxes hold at most the materials of
+    /// `present` is left as it is. The pass then copies the tile through without calling
+    /// [`Decoration::decide`] or [`Decoration::anchors`] there.
+    ///
+    /// **The contract**, beside the uniform one: `true` only when, for every voxel of every
+    /// tile whose read boxes' materials are among `present`, `decide` returns the voxel's own
+    /// material and `anchors` returns `None`. A rule says so from what it acts on: "no air, no
+    /// change". [`Present`]'s extra bits can only stop a skip. `false` by default; a source
+    /// built with [`DecoratedSource::without_pretest`] never asks.
+    fn skips(&self, _present: Present) -> bool {
+        false
+    }
+
     /// Set only by [`NoPass`]: the pass is skipped.
     #[doc(hidden)]
     const PASS_THROUGH: bool = false;
@@ -475,23 +517,36 @@ impl Span {
     }
 }
 
-/// A pass's read box on its grid, its seed and the grid's level.
+/// A pass's read box on its grid, its seed, the grid's level and whether it asks the rule's
+/// pre-test.
 struct Pass {
     lo: [i32; 3],
     hi: [i32; 3],
     seed: u64,
     level: u8,
+    pretest: bool,
 }
 
 impl Pass {
-    fn of<R: Decoration>(seed: u64, level: u8) -> Self {
+    fn of<R: Decoration>(seed: u64, level: u8, pretest: bool) -> Self {
         let (lo, hi) = R::READS.at_level(level);
         Self {
             lo,
             hi,
             seed,
             level,
+            pretest,
         }
+    }
+
+    /// Whether `rule` skips the tile `[a, b)` (not one material) by what its read boxes hold.
+    fn skips<R: Decoration>(&self, rule: &R, cells: &Cells<'_>, a: [i32; 3], b: [i32; 3]) -> bool {
+        if !self.pretest {
+            return false;
+        }
+        let lo = [0, 1, 2].map(|k| a[k] + self.lo[k]);
+        let hi = [0, 1, 2].map(|k| b[k] + self.hi[k]);
+        rule.skips(cells.present(lo, hi))
     }
 
     /// The neighbourhood of `v`, whose read box the caller has placed inside `read`.
@@ -543,6 +598,8 @@ pub struct DecoratedSource<S, R, R2 = NoPass> {
     /// Per pass, the anchor extent along each axis: the table's largest prefab extent under
     /// the rule's turns; zero for a pass that does not anchor, and without a table.
     extents: [[u8; 3]; 2],
+    /// Whether the passes ask [`Decoration::skips`].
+    pretest: bool,
 }
 
 impl<S, R: Decoration> DecoratedSource<S, R> {
@@ -566,6 +623,7 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
             seed,
             prefabs: PrefabRegistry::new(),
             extents: [[0; 3]; 2],
+            pretest: true,
         }
     }
 
@@ -596,6 +654,7 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
             seed: self.seed,
             prefabs: self.prefabs,
             extents: [[0; 3]; 2],
+            pretest: self.pretest,
         }
     }
 }
@@ -615,6 +674,14 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
 
     pub fn seed(&self) -> u64 {
         self.seed
+    }
+
+    /// This source with the presence pre-test off: every tile that is not one material is
+    /// decided and searched, whatever [`Decoration::skips`] says. The chunks are the same; the
+    /// equality tests of a rule's `skips` compare the two.
+    pub fn without_pretest(mut self) -> Self {
+        self.pretest = false;
+        self
     }
 
     /// The prefab table the rules' anchors name.
@@ -730,14 +797,14 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
         let inner_cells = Cells::new(inner);
         let mut found = Vec::new();
         let [n1, n2] = n;
-        let pass1 = Pass::of::<R>(self.seed, 0);
+        let pass1 = Pass::of::<R>(self.seed, 0, self.pretest);
         if R2::PASS_THROUGH {
             write_chunk(&inner_cells, &self.first, &pass1, coord, out, n1);
         } else {
             let mut mid = self.spans(0).0.halo(coord.min_voxel().0);
             decide_into(&inner_cells, &self.first, &pass1, &mut mid, n1);
             let mid_cells = Cells::new(&mid);
-            let pass2 = Pass::of::<R2>(mix64(self.seed), 0);
+            let pass2 = Pass::of::<R2>(mix64(self.seed), 0, self.pretest);
             write_chunk(&mid_cells, &self.second, &pass2, coord, out, n2);
             if e2 != [0; 3] {
                 let at = (coord, e2);
@@ -817,7 +884,7 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
         }
         let inner_cells = Cells::new(&inner);
         let mut unused = PassCount::default();
-        let pass1 = Pass::of::<R>(self.seed, level);
+        let pass1 = Pass::of::<R>(self.seed, level, self.pretest);
         if R2::PASS_THROUGH {
             write_chunk(
                 &inner_cells,
@@ -831,7 +898,7 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
             let mut mid = mid_span.halo(origin);
             decide_into(&inner_cells, &self.first, &pass1, &mut mid, &mut unused);
             let mid_cells = Cells::new(&mid);
-            let pass2 = Pass::of::<R2>(mix64(self.seed), level);
+            let pass2 = Pass::of::<R2>(mix64(self.seed), level, self.pretest);
             write_chunk(&mid_cells, &self.second, &pass2, at.chunk, out, &mut unused);
         }
         match out.brick(0) {
@@ -862,8 +929,11 @@ fn decide_into<R: Decoration>(
                 let a = [0, 1, 2].map(|k| tile[k].max(out.min[k]));
                 let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(out.min[k] + out.size[k]));
                 let uniform = pass.uniform(cells, a, b);
+                let skipped = uniform.is_none() && pass.skips(rule, cells, a, b);
                 if uniform.is_some() {
                     count.tiles_uniform += 1;
+                } else if skipped {
+                    count.tiles_skipped += 1;
                 } else {
                     count.tiles_decided += 1;
                 }
@@ -873,6 +943,7 @@ fn decide_into<R: Decoration>(
                             let v = [x, y, z];
                             let m = match uniform {
                                 Some(m) => m,
+                                None if skipped => read.voxels[read.index(v)],
                                 None => {
                                     let n = pass.at(read, v);
                                     let m = rule.decide(&n, n.at());
@@ -906,10 +977,15 @@ fn write_chunk<R: Decoration>(
     for slot in 0..CHUNK_BRICKS {
         let b = brick_of_slot(slot);
         let lo = [0, 1, 2].map(|k| base[k] + b[k] * BRICK_EDGE);
-        let brick = match pass.uniform(cells, lo, lo.map(|c| c + BRICK_EDGE)) {
+        let hi = lo.map(|c| c + BRICK_EDGE);
+        let brick = match pass.uniform(cells, lo, hi) {
             Some(m) => {
                 count.tiles_uniform += 1;
                 Brick::Uniform(m)
+            }
+            None if pass.skips(rule, cells, lo, hi) => {
+                count.tiles_skipped += 1;
+                Brick::from_fn(|l| read.voxels[read.index([0, 1, 2].map(|k| lo[k] + l[k]))])
             }
             None => {
                 count.tiles_decided += 1;
@@ -956,6 +1032,10 @@ fn find_anchors<R: Decoration>(
                 let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(aend[k]));
                 if pass.uniform(cells, a, b).is_some() {
                     count.anchor_tiles_uniform += 1;
+                    continue;
+                }
+                if pass.skips(rule, cells, a, b) {
+                    count.anchor_tiles_skipped += 1;
                     continue;
                 }
                 count.anchor_tiles_searched += 1;

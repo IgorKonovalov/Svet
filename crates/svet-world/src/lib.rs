@@ -77,7 +77,7 @@ pub use coords::{
 };
 pub use decorate::{
     DecorateError, DecoratedSource, Decoration, Halo, Neighbourhood, NoPass, PassCount, PassCounts,
-    Reads, Turns,
+    Present, Reads, Turns,
 };
 #[cfg(feature = "edit-stages")]
 #[doc(hidden)]
