@@ -568,3 +568,22 @@ the arm):
 4. The old step 5: the tip gate.
 - **Stop rule:** if bar 1, 2 or 3 is missed, the lane stops and goes back to the orchestrator
   with the table. It tries no K, ceiling or percentile variants.
+
+### Amended 2026-12-02 (owner's standing rule: the recommended option): the vein golden in process
+
+The pull bound met all three bars (swing 1.72 EV lamp on, 0.00 off; path start +2.00; README
+`dig` pose +0.69; `live/p5/swing-table-pull.md`). Step 3 stopped: the cave at the README `dig`
+pose does not settle on lavapipe (`--settled-start` exits after 443 s at 320x180, "not settled
+after 50000 steps"), and without the settled start the still depends on the machine's speed.
+
+- **The golden and the glow test render in process from the level's ore vein** (the
+  `vein_level` helper `gpu_emissive_stillness` uses), lamp on, Floor, with the cave's exposure
+  applied by hand: ceiling 4.0 (+2 EV) and `highlight_max_pull_ev` 1.5. `bloom_vein_lamp_golden`
+  and `the_glow_is_outside_the_emitter` keep their names and their claims (the bloom's term is
+  zero inside the emitter's own pixels to within the golden's floor, and non-zero in a ring
+  around it); the scene is the level's vein, not the streamed cave's. Expected wall on lavapipe:
+  a few seconds each (state the reading; over 10 s is soak).
+- Rejected: an in-process streamed-cave rig (unknown cost on lavapipe, likely soak, for a scene
+  the level's vein already shows) and dropping the vein golden (the plan's one image bar on a
+  real emitter).
+- Then Phase 5's row, the close block, and the hand-back for the close review.
