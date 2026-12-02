@@ -550,8 +550,8 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the measuring spike | dev | done; readings loaded (load 21 to 31), the quiet table owed; the stutter not identified under load; scopes added beyond the plan's list (see log) | 4c0b2875 |
-| 2: the belt's copies coalesced | dev | stopped at the reading: (a) built, `sync` p50 not lower in either A/B run (bar 1.0 ms), reverted; the count stays; (b) is an architect amendment | committed with this row |
-| 3: `alloc` attributed, its largest child halved | dev | not started | |
+| 2: the belt's copies coalesced | dev | stopped at the reading; (b) declined by the 2026-12-02 amendment; (a) built, reverted on loaded pairs; the count stays | 35cd6002 |
+| 3: `alloc` attributed, its largest child halved | dev | done; `note columns` cut (the slot image's column sheet, code in 49b65dca), kept by three quiet pairs against the amended bars; the count `chunks`, `time_deferred_chunks` and `pending_chunks` added; Phase 1's quiet table in the log | committed with this row |
 | 4: `light_place`'s wanted set in order | dev | not started | |
 | 5: `update`'s spikes off the render thread | dev | not started | |
 | 6: the queue step's render share, the forget and census | dev | not started | |
@@ -566,6 +566,8 @@ Readings: [`logs/0117.md`](logs/0117.md).
 - Phase 1: there is no writer trait over the belt; the `belt_copies` test is a lavapipe test in `gpu_mirror_alloc` against `writes`, counted at the call sites.
 - Phase 1: every run was taken at a 1-minute load of 21 to 31 (three lanes building); the plan's quiet table is owed.
 - Phase 2: (a) missed `sync` p50 lower by 1.0 ms in both loaded A/B runs and was reverted; the commit carries the reading only.
+- Phase 3: `SYNC_FIELDS` also gains `pending_chunks`, beyond the amendment's two; the quiet A/B's base is `live/bin/flythrough-p1c` (Phase 1's tip plus the count), not `flythrough-p1`; the cut's code is in `columns.rs`, `image.rs` and `image/tests.rs`, outside the phase's list; `report.rs`' tests moved to `report/tests.rs` (the file was at its cap); `tests/path.rs`' pinned sync line gained the count's part.
+- Phase 1: the quiet table is taken (Phase 3's base arms plus `live/p1q/`); the frame stutter did not reproduce quiet (no main-thread frame over 60 ms; the bake thread's `forget unheld` reached 51.5 ms with the render thread never waiting).
 
 ### Close triggers
 

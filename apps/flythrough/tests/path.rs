@@ -565,7 +565,8 @@ fn the_sync_line_names_its_slowest_sync() {
     let line = series.line().expect("a line after 60 syncs");
     let counters = "; light counters p50/p99: bricks 58/900, emitter bricks 29/640, fresh records \
                     0/12, chunks written 1/9, samples 2900/16384, evicted 0/120, refused 0/3, \
-                    fit steps 87/61000, victim steps 29/400, free ranges 5/88";
+                    fit steps 87/61000, victim steps 29/400, free ranges 5/88; belt copies 0/0, \
+                    chunks 0/0, time deferred chunks 0/0, pending chunks 0/0";
     let slowest = "; slowest 40000 us: select 5000, size 8000, pack 0, light 20000, copy 1000, \
                    alloc 6000; light place 12000, note 8000; packed bricks 4; lock wait 6; \
                    rescan inserts 3000; light bricks 900, emitter bricks 640, fresh records 12, \
