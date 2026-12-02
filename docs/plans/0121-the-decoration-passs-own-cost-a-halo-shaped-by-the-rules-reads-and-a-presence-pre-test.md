@@ -1,6 +1,9 @@
 # 0121: The decoration pass's own cost: a halo shaped by what the rules read, and a presence pre-test
 
-> **Status:** draft
+> **Status:** approved 2026-12-02 (owner: "approve plans that are draft"). The bars stay
+> guesses until Phase 1's spike, which projects them; an architect amendment sets them from
+> that reading (0116's lane read vines over bare hills at 41x bare under load, against the
+> 10.7 to 11.2x here, so Phase 1 re-reads both on the merged tree).
 > **Guesses (owner asleep, drafted without the interview):** the bars (a vined hills chunk at
 > most 3.5x bare, an overgrown canyon chunk at most 8x plain, residency to idle in the same
 > ratios), the shaped box and the pre-test before any cache (ADR-0100), the lane stacked on

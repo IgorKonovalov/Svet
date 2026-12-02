@@ -62,7 +62,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0118](0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md) | The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row | approved 12-01 | M7, ADR-0093. Refreshed after 0091; owner Qs 5-7 answered 12-01. |
 | [0119](0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) | Bloom from HDR emission: a soft knee and a dual-filter chain after FSR 2, before the tone pass; 3 levels at Floor, 5 at Rich | approved 12-01 | M10, ADR-0096 (proposed). Look track, right after 0112. |
 | [0120](0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) | The castle rebuilt under the sun: a Gothic church lit through self-lit glass in a crusader fortress, on the hills | approved 12-01 | M7, no ADR. `apps/castle`. World lane after 0114 P1-2. |
-| [0121](0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md) | The decoration pass's own cost: a halo shaped by what the rules read, and a presence pre-test | draft 12-01 | M10, ADR-0100 (proposed). On `plan-0115`; 0115 P3 waits. |
+| [0121](0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md) | The decoration pass's own cost: a halo shaped by what the rules read, and a presence pre-test | approved 12-02 | M10, ADR-0100 (proposed). On `plan-0115`; 0115 P3 waits; bars set after P1. |
 <!-- roster:end -->
 
 ## Sequence
