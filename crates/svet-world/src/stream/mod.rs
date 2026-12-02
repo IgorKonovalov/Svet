@@ -49,6 +49,9 @@ mod clip;
 mod residency;
 mod workers;
 
+#[cfg(feature = "bench-internals")]
+pub use residency::{ShiftBench, ShiftRun};
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};

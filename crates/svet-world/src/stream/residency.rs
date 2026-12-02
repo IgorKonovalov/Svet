@@ -209,55 +209,13 @@ impl ResidencyPlan {
     /// the queued jobs (re-keyed or dropped), the chunks entering the LOD ball, and those
     /// entering or leaving the full ball; every other wanted chunk keeps its tier and has a
     /// job, or needs none. The jobs drained and the chunks evaluated (the union of the drained
-    /// jobs' chunks and the three shells').
+    /// jobs' chunks and the three shells'). Runs [`Shift`]'s stages in order.
     pub(super) fn shift_jobs(&mut self, jobs: &mut Vec<Job>, d: [i32; 3]) -> (u64, u64) {
-        let f = self.focus[0];
-        let (full2, lod2) = (self.residency.full2(), self.residency.lod2());
-        let at = |o: &[i32; 3]| ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k]));
-        let mut eval: HashSet<ChunkCoord> = HashSet::new();
-        let drained = jobs.len() as u64;
-        for job in jobs.drain(..) {
-            self.in_flight.remove(&job.key.coord);
-            eval.insert(job.key.coord);
+        let mut s = Shift::new(std::mem::take(jobs), d);
+        for k in 0..Shift::STAGES.len() {
+            s.stage(self, k);
         }
-        let leaving_full = self.shell(full2, d, false);
-        for o in leaving_full.iter() {
-            self.wanted_since.remove(&at(o));
-            eval.insert(at(o));
-        }
-        for o in self.shell(lod2, d, true).iter() {
-            eval.insert(at(o));
-        }
-        for o in self.shell(full2, d, true).iter() {
-            eval.insert(at(o));
-        }
-        let evaluated = eval.len() as u64;
-        let mut shifted = Vec::new();
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "per-coord updates are independent; the jobs are sorted on their unique key below"
-        )]
-        for c in eval {
-            let Some(tier) = self.wanted_tier(c) else {
-                continue;
-            };
-            let key = Key {
-                tier,
-                d2: self.d2(c),
-                coord: c,
-            };
-            if !self.needs_job(&key) {
-                continue;
-            }
-            if tier == Tier::Full {
-                self.wanted_since.entry(c).or_insert(self.tick);
-            }
-            self.in_flight.insert(c, tier);
-            shifted.push(Job { key });
-        }
-        shifted.sort_unstable_by_key(|j| std::cmp::Reverse(j.key));
-        *jobs = shifted;
-        (drained, evaluated)
+        s.finish(jobs)
     }
 
     /// Smallest squared chunk distance from `c` to a focus chunk; `i64::MAX` with no focus.
@@ -271,7 +229,11 @@ impl ResidencyPlan {
 
     /// The tier `c` is wanted in at the current focus, if any.
     pub(super) fn wanted_tier(&self, c: ChunkCoord) -> Option<Tier> {
-        let d = self.d2(c);
+        self.tier_at(self.d2(c))
+    }
+
+    /// The tier a chunk at squared chunk distance `d` from the focus is wanted in, if any.
+    fn tier_at(&self, d: i64) -> Option<Tier> {
         if d <= self.residency.full2() {
             Some(Tier::Full)
         } else if d <= self.residency.lod2() {
@@ -516,6 +478,198 @@ impl ResidencyPlan {
         if old == Some(Tier::Full) {
             Arc::make_mut(&mut self.full).remove(&coord);
         }
+    }
+}
+
+/// A one-step shift's work, in the stages [`ResidencyPlan::shift_jobs`] runs in order, apart so
+/// a bench can time each (`bench-internals`):
+/// - `drain`: each queued job whose tier holds at the new focus is re-keyed in place (its new
+///   `d2`): it is still not resident at its tier, still in flight and not failed, so a rebuild
+///   would queue it again with that key. A job whose tier changed or left is dropped from the
+///   in-flight set and evaluated as a rebuild would ([`ResidencyPlan::requeue_key`]).
+/// - `shells`: the chunks entering the LOD ball and entering or leaving the full ball, each
+///   evaluated unless it is in flight (a queued job, already taken by `drain`, or a running
+///   one, which needs no job); a chunk leaving the full ball also leaves `wanted_since`.
+/// - `sort`: the new queue, descending by key.
+///
+/// The chunks evaluated keep their count, the union of the drained jobs' chunks and the
+/// shells', found without a set: a job's chunk lies in a shell by its old `d2` (its key, at
+/// the old focus) and its new one, and the shells overlap only where a chunk enters both balls.
+pub(super) struct Shift {
+    d: [i32; 3],
+    drained: Vec<Job>,
+    shifted: Vec<Job>,
+    /// The drained jobs whose chunk lies in a shell.
+    in_shells: u64,
+    counts: (u64, u64),
+}
+
+impl Shift {
+    /// The stages' names, in order.
+    pub(super) const STAGES: [&'static str; 3] = ["drain", "shells", "sort"];
+
+    fn new(drained: Vec<Job>, d: [i32; 3]) -> Self {
+        Self {
+            d,
+            counts: (drained.len() as u64, 0),
+            shifted: Vec::with_capacity(drained.len()),
+            drained,
+            in_shells: 0,
+        }
+    }
+
+    /// Runs stage `k` of [`Shift::STAGES`] on `p`.
+    fn stage(&mut self, p: &mut ResidencyPlan, k: usize) {
+        let f = p.focus[0];
+        let at = |o: &[i32; 3]| ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k]));
+        let (full2, lod2) = (p.residency.full2(), p.residency.lod2());
+        // Whether a chunk at squared distance `was` from the old focus and `now` from the new
+        // one leaves the full ball, enters the LOD ball or enters the full ball.
+        let leaves_full = |was: i64, now: i64| was <= full2 && now > full2;
+        let enters = |r2: i64, was: i64, now: i64| now <= r2 && was > r2;
+        match k {
+            0 => {
+                for job in self.drained.drain(..) {
+                    let c = job.key.coord;
+                    let (was, now) = (job.key.d2, p.d2(c));
+                    self.in_shells += u64::from(
+                        leaves_full(was, now) || enters(lod2, was, now) || enters(full2, was, now),
+                    );
+                    if p.tier_at(now) == Some(job.key.tier) {
+                        self.shifted.push(Job {
+                            key: Key { d2: now, ..job.key },
+                        });
+                        continue;
+                    }
+                    p.in_flight.remove(&c);
+                    if let Some(key) = p.requeue_key(c) {
+                        self.shifted.push(Job { key });
+                    }
+                }
+            }
+            1 => {
+                let len2 = |o: &[i32; 3]| o.iter().map(|&v| i64::from(v).pow(2)).sum::<i64>();
+                let was = |o: &[i32; 3]| len2(&[0, 1, 2].map(|k| o[k] + self.d[k]));
+                let (leaving_full, entering_lod, entering_full) = (
+                    p.shell(full2, self.d, false),
+                    p.shell(lod2, self.d, true),
+                    p.shell(full2, self.d, true),
+                );
+                for o in leaving_full.iter() {
+                    p.wanted_since.remove(&at(o));
+                }
+                let both = entering_lod
+                    .iter()
+                    .filter(|o| enters(full2, was(o), len2(o)))
+                    .count();
+                for o in leaving_full
+                    .iter()
+                    .chain(entering_lod.iter())
+                    .chain(entering_full.iter())
+                {
+                    let c = at(o);
+                    if p.in_flight.contains_key(&c) {
+                        continue;
+                    }
+                    if let Some(key) = p.requeue_key(c) {
+                        self.shifted.push(Job { key });
+                    }
+                }
+                let shells = leaving_full.len() + entering_lod.len() + entering_full.len() - both;
+                self.counts.1 = self.counts.0 + shells as u64 - self.in_shells;
+            }
+            _ => self
+                .shifted
+                .sort_unstable_by_key(|j| std::cmp::Reverse(j.key)),
+        }
+    }
+
+    /// The new queue into `jobs`; the jobs drained and the chunks evaluated.
+    fn finish(self, jobs: &mut Vec<Job>) -> (u64, u64) {
+        *jobs = self.shifted;
+        self.counts
+    }
+}
+
+/// A seeded plan with a long queue and a one-chunk focus step, for timing [`Shift`]'s stages
+/// apart (the `stream_shift` bench). The plan reads no clock; the bench times each stage call.
+#[cfg(feature = "bench-internals")]
+#[doc(hidden)]
+pub struct ShiftBench {
+    plan: ResidencyPlan,
+    jobs: Vec<Job>,
+    d: [i32; 3],
+}
+
+#[cfg(feature = "bench-internals")]
+impl ShiftBench {
+    /// Radii `r_full` and `r_lod` at the origin's chunk, the queue rebuilt and its nearest
+    /// jobs loaded until `queued` are left, then the focus stepped one chunk along +x.
+    pub fn new(r_full: i32, r_lod: i32, queued: usize) -> Self {
+        let mut plan = ResidencyPlan::new(Residency {
+            r_full,
+            r_lod,
+            hysteresis: 1,
+            clip: None,
+        });
+        plan.refocus(&[VoxelCoord([0, 0, 0])]);
+        let mut jobs = Vec::new();
+        plan.rebuild_jobs(&mut jobs);
+        while jobs.len() > queued {
+            let key = jobs.pop().expect("a queued job").key;
+            plan.in_flight.remove(&key.coord);
+            plan.wanted_since.remove(&key.coord);
+            plan.set_resident(key.coord, key.tier);
+        }
+        let d = [1, 0, 0];
+        let edge = crate::coords::CHUNK_EDGE;
+        assert_eq!(plan.refocus(&[VoxelCoord([edge, 0, 0])]), Refocus::Step(d));
+        let (full2, lod2) = (plan.residency.full2(), plan.residency.lod2());
+        for (r2, entering) in [(full2, false), (lod2, true), (full2, true)] {
+            plan.shell(r2, d, entering);
+        }
+        Self { plan, jobs, d }
+    }
+
+    /// The jobs queued before the step.
+    pub fn queued(&self) -> usize {
+        self.jobs.len()
+    }
+
+    /// The stages' names, in the order [`ShiftRun::stage`] takes them.
+    pub fn stages() -> &'static [&'static str] {
+        &Shift::STAGES
+    }
+
+    /// A fresh copy of the plan and the queue, the step not yet applied.
+    pub fn start(&self) -> ShiftRun {
+        ShiftRun {
+            plan: self.plan.clone(),
+            shift: Shift::new(self.jobs.clone(), self.d),
+        }
+    }
+}
+
+/// One shift of a [`ShiftBench`], run a stage at a time.
+#[cfg(feature = "bench-internals")]
+#[doc(hidden)]
+pub struct ShiftRun {
+    plan: ResidencyPlan,
+    shift: Shift,
+}
+
+#[cfg(feature = "bench-internals")]
+impl ShiftRun {
+    /// Runs stage `k` of [`ShiftBench::stages`].
+    pub fn stage(&mut self, k: usize) {
+        self.shift.stage(&mut self.plan, k);
+    }
+
+    /// The jobs drained, the chunks evaluated and the jobs queued after the step.
+    pub fn finish(self) -> (u64, u64, usize) {
+        let mut jobs = Vec::new();
+        let (drained, eval) = self.shift.finish(&mut jobs);
+        (drained, eval, jobs.len())
     }
 }
 

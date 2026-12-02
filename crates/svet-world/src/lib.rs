@@ -104,6 +104,9 @@ pub use stream::{
     ChunkPrep, EVICT_PER_POLL, Prepared, Residency, StreamConfig, StreamError, StreamEvents,
     StreamStats, Streamer, Tier, UpdateCounts, UpdateKind, chunks_entering, chunks_in_ball,
 };
+#[cfg(feature = "bench-internals")]
+#[doc(hidden)]
+pub use stream::{ShiftBench, ShiftRun};
 pub use support::{Anchors, Region, SupportParams, find_unsupported, find_unsupported_with_stats};
 pub use walkable::{WalkableMap, WalkableParams, WalkableStats};
 pub use wire::WireError;

@@ -558,7 +558,8 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | 5: `update`'s spikes off the render thread | dev | counts only: `Streamer::last_update`, the spike lines; three quiet cave runs read every spike a step whose time tracks the chunks evaluated (r 0.984), the clip's jobs 0 | b8dbad3c |
 | 6: the queue step's render share, the forget and census | dev | 6a render half done (145e771f): the step fully named (`light notes` all of `setup`, the frame's early submit 1.5 ms of the step's self); 6b kept by three quiet pairs (e0a514ac): the notes' column reads answered from the flushed tiles (`setup` p50 1.09 to 0.39 ms); the bake half: sub-scopes (175e9cee), the prune sliced and kept (its largest walk 6.99 ms against 78.7), the census stopped at its reading (`view census` max 14.6 ms; owner question) | committed with this row |
 | 7: `books` incremental (measured first) | dev | stopped at the reading: `books` p50 about 1.4 ms, its fix due; the step-mean bar (1.5 ms) is over `books`' whole 1.1 ms a frame (owner question) | 175e9cee (scopes) |
-| 4b: the victim that makes the fit | dev | wip: the fit scan and `light_demand` built and tested; quiet pairs owed (`live/quiet-batch.sh`) | committed with this row |
+| 4b: the victim that makes the fit | dev | wip: the fit scan and `light_demand` built and tested; quiet pairs owed (`live/quiet-batch.sh`) | 43e0c34f |
+| 5b: the shift's evaluation made cheaper | dev | wip: the `stream_shift` bench's split first (sort 24 %, loaded), then the re-key in place; quiet pairs owed | committed with this row |
 | 8: the readings against the lines | dev | not started | |
 
 ### Notes
