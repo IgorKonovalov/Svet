@@ -1,6 +1,6 @@
 # 0122: Tree models with real variety: size classes from shrub to giant, species with seeded ranges and their own colours, and a first region map
 
-> **Status:** approved 2026-12-02 (owner: "go 0122"; the owner questions answered the same day)
+> **Status:** in-progress (approved 2026-12-02, owner: "go 0122"; the owner questions answered the same day)
 > **Guesses (each one the owner can overturn at the go):**
 > - **Size classes:** shrub 1 to 2 m, small 5 to 9 m (Plan 0116's rows as built), tall 12 to
 >   25 m, giant 35 to 55 m broadleaf and up to 60 m conifer. Giants grow only in giant groves.
@@ -494,12 +494,11 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0122.md`, which this section links once it
-> exists.
+> attempts and resume notes go to [`docs/plans/logs/0122.md`](logs/0122.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: a tall tree and a giant, bounded build memory | dev | not started | |
+| 1: a tall tree and a giant, bounded build memory | dev | done; deviation: the far levels reduce one tiled pass each (logs/0122.md); readings queued under the lock | committed with this row |
 | 2: the grower's new shapes | dev | not started | |
 | 3: giants in the world | dev | not started | |
 | 4: the species and their variety | dev | not started | |

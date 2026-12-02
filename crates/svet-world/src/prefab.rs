@@ -11,6 +11,10 @@
 //! by that id, and the server, the clients and a save's header resolve it there (ADR-0014).
 
 pub mod build;
+mod levels;
+
+use levels::{GROUND, level_cube, levels_tiled};
+pub use levels::{LEVEL_APRON, LEVEL_TILE};
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -244,7 +248,7 @@ impl Prefab {
     /// coordinate and the inclusive local voxel box inside the prefab it covers) may answer
     /// for every cell at once with `(material, written)`; otherwise `cell` is asked per voxel
     /// inside the box (`None` leaves the voxel unwritten).
-    fn build(
+    pub(crate) fn build(
         size: [u32; 3],
         mut hint: impl FnMut([u32; 3], [u32; 3], [u32; 3]) -> Option<(MaterialId, bool)>,
         mut cell: impl FnMut([u32; 3]) -> Option<MaterialId>,
@@ -327,25 +331,31 @@ impl Prefab {
     /// voxel it leaves unwritten at or under the anchor's z is a stand-in ground, every other one
     /// air, and a cell the stand-in wins is left unwritten (the world's own ground shows there).
     /// So a trunk's foot keeps its cells where the ground beside it makes them solid. The cells
-    /// are [`crate::cube_levels`]'s over the box, so exposure is read inside it only.
+    /// are [`crate::cube_levels`]'s over a cube holding the box (the largest of its edges plus
+    /// the lattice's offset, rounded up to 8), so exposure is read inside that cube only.
+    ///
+    /// **Tile by tile.** The cube is reduced in tiles of [`LEVEL_TILE`] voxels, each read with
+    /// an apron of [`LEVEL_APRON`] voxels (what the half rule's exposure reads through three
+    /// levels), all three levels from one pass. A voxel of the apron outside the cube is a
+    /// sentinel solid: it never joins a cell inside the cube (the tiles and the cube are
+    /// aligned to 8) and hides its neighbour's face, as the cube's own boundary does. A tile
+    /// whose region holds no written brick of the prefab is skipped, and the cells kept go to
+    /// a [`crate::grow::SparseBricks`]. So the build holds one tile and the cells kept, not the
+    /// cube, and the copies equal [`Prefab::levels_cube`]'s byte for byte.
     pub fn levels(&self, anchor: [i32; 3], rule: MipRule) -> [Option<(Prefab, [i32; 3])>; 3] {
+        levels_tiled(self, anchor, rule)
+    }
+
+    /// [`Prefab::levels`] through one dense cube per level (2 bytes a voxel of the cube): the
+    /// reference the tiled build equals.
+    pub fn levels_cube(&self, anchor: [i32; 3], rule: MipRule) -> [Option<(Prefab, [i32; 3])>; 3] {
         [1u8, 2, 3].map(|n| self.level(anchor, rule, n))
     }
 
-    /// Level `n` of [`Prefab::levels`].
+    /// Level `n` of [`Prefab::levels_cube`].
     fn level(&self, anchor: [i32; 3], rule: MipRule, n: u8) -> Option<(Prefab, [i32; 3])> {
-        let e = 1i32 << n;
-        let o = [
-            (e / 2 - anchor[0]).rem_euclid(8),
-            (e / 2 - anchor[1]).rem_euclid(8),
-            (-anchor[2]).rem_euclid(8),
-        ];
-        let s = self.size.map(|v| v as i32);
-        let edge = (0..3).map(|k| s[k] + o[k]).max().unwrap_or(0).max(1);
-        let edge = (edge + 7) / 8 * 8;
+        let (o, edge) = level_cube(self.size, anchor, n);
         let idx = |c: [i32; 3], e: i32| (c[0] + e * (c[1] + e * c[2])) as usize;
-        // The stand-in ground: the highest id, so a tie goes to the prefab's material.
-        const GROUND: MaterialId = MaterialId::MAX;
         let mut l0 = vec![AIR; (edge * edge * edge) as usize];
         for z in 0..edge {
             for y in 0..edge {

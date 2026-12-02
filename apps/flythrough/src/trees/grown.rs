@@ -16,7 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use svet_world::grow::{
-    Capsule, Cone, Disc, Ellipsoid, Envelope, GrowParams, Pipe, TipBlobs, colonise, rasterise,
+    Capsule, Cone, Disc, Ellipsoid, Envelope, GrowParams, Pipe, Skeleton, TipBlobs, colonise,
+    rasterise,
 };
 use svet_world::hash::mix64;
 use svet_world::plant::{Drape, Layer};
@@ -51,6 +52,12 @@ pub struct Species {
     /// Variants built per seed, and each one's weight in its layer.
     pub variants: usize,
     pub weight: u16,
+    /// The size against Plan 0116's rows in fixed point ([`FIXED_ONE`] is one): the
+    /// colonisation's lengths, the tip blobs and the roots' parameters scale by it
+    /// ([`GrowParams::scaled`]); the crown above is given at its size.
+    pub scale: i64,
+    /// The pipe model's tip radius (fixed point).
+    pub pipe: i64,
 }
 
 /// The tree layer's species.
@@ -69,6 +76,8 @@ pub const TREES: [Species; 3] = [
         roots: Some(20),
         variants: 8,
         weight: 3,
+        scale: FIXED_ONE,
+        pipe: FIXED_HALF,
     },
     Species {
         name: "conifer",
@@ -85,6 +94,8 @@ pub const TREES: [Species; 3] = [
         roots: None,
         variants: 4,
         weight: 2,
+        scale: FIXED_ONE,
+        pipe: FIXED_HALF,
     },
     Species {
         name: "bare",
@@ -100,6 +111,8 @@ pub const TREES: [Species; 3] = [
         roots: Some(18),
         variants: 4,
         weight: 1,
+        scale: FIXED_ONE,
+        pipe: FIXED_HALF,
     },
 ];
 
@@ -118,7 +131,54 @@ pub const SHRUB: Species = Species {
     roots: None,
     variants: 6,
     weight: 2,
+    scale: FIXED_ONE,
+    pipe: FIXED_HALF,
 };
+
+/// The tall class (`--woods sizes`): the broadleaf row at 2.5 times its size, a crown top
+/// about 190 voxels over the root. A first cut on the existing grower.
+pub const TALL: Species = Species {
+    name: "tall broadleaf",
+    crown: Crown::Ellipsoid {
+        z: 140,
+        radii: [55, 55, 40],
+    },
+    points: 600,
+    influence: 14,
+    kill: 4,
+    step: 2 * FIXED_ONE,
+    tips: Some(([4, 4, 3], 48)),
+    roots: Some(50),
+    variants: 6,
+    weight: 1,
+    scale: 5 * FIXED_HALF,
+    pipe: 3 * FIXED_ONE / 4,
+};
+
+/// The giant class (`--woods sizes`): the broadleaf row at 6 times its size, a crown top
+/// about 450 voxels over the root. A first cut on the existing grower.
+pub const GIANT: Species = Species {
+    name: "giant broadleaf",
+    crown: Crown::Ellipsoid {
+        z: 336,
+        radii: [132, 132, 96],
+    },
+    points: 600,
+    influence: 14,
+    kill: 4,
+    step: 2 * FIXED_ONE,
+    tips: Some(([4, 4, 3], 48)),
+    roots: Some(120),
+    variants: 4,
+    weight: 1,
+    scale: 6 * FIXED_ONE,
+    pipe: 3 * FIXED_HALF,
+};
+
+/// The row index [`grow_species`] takes for [`TALL`] and [`GIANT`] (after the trees' 0 to 2 and
+/// the shrub's 3).
+pub const TALL_INDEX: usize = 4;
+pub const GIANT_INDEX: usize = 5;
 
 /// Log variants per seed: grown in a capsule [`LOG_LENGTH`] voxels along x of radius 2.
 pub const LOG_VARIANTS: usize = 4;
@@ -130,8 +190,14 @@ const SPECIES_SALT: u64 = 0x6705_0000_0000_0001;
 const ROOT_SALT: u64 = 0x6705_0000_0000_0002;
 const LOG_SALT: u64 = 0x6705_0000_0000_0003;
 
-/// The roots of a tree: a disc of `radius` grown from the root node, in [`BARK`].
-fn roots(seed: u64, radius: u32) -> Drape {
+/// `v` times the fixed-point `scale`, rounded to the nearest.
+fn times(v: i64, scale: i64) -> i64 {
+    (v * scale + FIXED_HALF).div_euclid(FIXED_ONE)
+}
+
+/// The roots of a tree: a disc of `radius` grown from the root node, in [`BARK`], the
+/// colonisation's lengths and the pipe's tip `scale` times Plan 0116's.
+fn roots(seed: u64, radius: u32, scale: i64) -> Drape {
     let disc = Disc {
         centre: [0, 0, 0],
         radius,
@@ -144,9 +210,12 @@ fn roots(seed: u64, radius: u32) -> Drape {
         kill: 3,
         step: 2 * FIXED_ONE,
         rounds: 60,
-    };
+    }
+    .scaled(scale);
     let mut s = colonise(seed, &disc, p);
-    s.radii(Pipe { tip: FIXED_HALF });
+    s.radii(Pipe {
+        tip: times(FIXED_HALF, scale),
+    });
     Drape {
         skeleton: s,
         material: BARK,
@@ -154,9 +223,15 @@ fn roots(seed: u64, radius: u32) -> Drape {
     }
 }
 
-/// Variant `v` of species row `index` (its place in [`TREES`], or 3 for [`SHRUB`]) for `seed`.
-pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
-    let s = mix64(seed ^ SPECIES_SALT ^ ((index as u64) << 32) ^ v as u64);
+/// The skeleton (radii set) and the tip blobs of variant `v` of species row `index` (its place
+/// in [`TREES`], 3 for [`SHRUB`], or [`TALL_INDEX`], [`GIANT_INDEX`]) for `seed`.
+pub fn species_skeleton(
+    seed: u64,
+    sp: &Species,
+    index: usize,
+    v: usize,
+) -> (Skeleton, Option<TipBlobs>) {
+    let s = variant_seed(seed, index, v);
     let env: Box<dyn Envelope> = match sp.crown {
         Crown::Ellipsoid { z, radii } => Box::new(Ellipsoid {
             centre: [0, 0, z],
@@ -175,19 +250,33 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
         kill: sp.kill,
         step: sp.step,
         rounds: 200,
-    };
+    }
+    .scaled(sp.scale);
     let mut skel = colonise(s, env.as_ref(), params);
-    skel.radii(Pipe { tip: FIXED_HALF });
-    let tips = sp.tips.map(|(radii, roughness)| TipBlobs {
-        seed: s,
-        radii,
-        roughness,
-        material: leaf_row(seed, v + 16 * index),
+    skel.radii(Pipe { tip: sp.pipe });
+    let tips = sp.tips.map(|(radii, roughness)| {
+        TipBlobs {
+            seed: s,
+            radii,
+            roughness,
+            material: leaf_row(seed, v + 16 * index),
+        }
+        .scaled(sp.scale)
     });
+    (skel, tips)
+}
+
+fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
+    mix64(seed ^ SPECIES_SALT ^ ((index as u64) << 32) ^ v as u64)
+}
+
+/// Variant `v` of species row `index` ([`species_skeleton`]) for `seed`, as an item.
+pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
+    let (skel, tips) = species_skeleton(seed, sp, index, v);
     let g = rasterise(&skel, BARK, tips);
     let item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(FAR_RULE);
     match sp.roots {
-        Some(r) => item.with_drape(roots(s ^ ROOT_SALT, r)),
+        Some(r) => item.with_drape(roots(variant_seed(seed, index, v) ^ ROOT_SALT, r, sp.scale)),
         None => item,
     }
 }
@@ -195,6 +284,16 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
 /// Log variant `v` for `seed`: anchored one voxel under its lowest voxel over the root's
 /// column, so it lies on the ground there; it rests.
 pub fn grow_log(seed: u64, v: usize) -> Item {
+    let skel = log_skeleton(seed, v);
+    let g = rasterise(&skel, BARK, None);
+    let lowest = lowest_z(&g.prefab);
+    Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1)
+        .resting()
+        .with_far(FAR_RULE)
+}
+
+/// Log variant `v`'s skeleton (radii set) for `seed`.
+pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
     let s = mix64(seed ^ LOG_SALT ^ v as u64);
     let env = Capsule {
         a: [0, 0, 0],
@@ -211,11 +310,7 @@ pub fn grow_log(seed: u64, v: usize) -> Item {
     };
     let mut skel = colonise(s, &env, params);
     skel.radii(Pipe { tip: FIXED_ONE });
-    let g = rasterise(&skel, BARK, None);
-    let lowest = lowest_z(&g.prefab);
-    Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1)
-        .resting()
-        .with_far(FAR_RULE)
+    skel
 }
 
 /// The lowest written z of `p`.
@@ -226,19 +321,44 @@ fn lowest_z(p: &Prefab) -> i32 {
         .unwrap_or(0)
 }
 
-/// One build job: a tree row's variant, a shrub variant, or a log variant, its far copies
-/// built with it.
+/// One build job: a tree row's variant, a shrub variant, a log variant, or a variant of the
+/// tall or giant class, its far copies built with it.
 #[derive(Clone, Copy)]
 enum Job {
     Tree(usize, usize),
     Shrub(usize),
     Log(usize),
+    Tall(usize),
+    Giant(usize),
+}
+
+/// The grown items of a build, by class.
+#[derive(Clone, Debug, Default)]
+pub struct Built {
+    /// Plan 0116's tree rows, by row then variant.
+    pub trees: Vec<Item>,
+    pub shrubs: Vec<Item>,
+    pub logs: Vec<Item>,
+    /// The tall and giant classes' variants; empty unless asked for.
+    pub tall: Vec<Item>,
+    pub giants: Vec<Item>,
 }
 
 /// The grown items of every row for `seed`, built on up to `threads` threads (the result does
 /// not depend on the count): the trees by row then variant, the shrubs, the logs.
 pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
+    let b = build_classes(seed, threads, false);
+    (b.trees, b.shrubs, b.logs)
+}
+
+/// [`build`], and with `classes` the [`TALL`] and [`GIANT`] variants too. The giants are
+/// queued first, so the longest jobs start first.
+pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     let mut jobs = Vec::new();
+    if classes {
+        jobs.extend((0..GIANT.variants).map(Job::Giant));
+        jobs.extend((0..TALL.variants).map(Job::Tall));
+    }
     for (i, sp) in TREES.iter().enumerate() {
         jobs.extend((0..sp.variants).map(|v| Job::Tree(i, v)));
     }
@@ -255,12 +375,7 @@ pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(&job) = jobs.get(i) else { break };
-                        let item = match job {
-                            Job::Tree(r, v) => grow_species(seed, &TREES[r], r, v),
-                            Job::Shrub(v) => grow_species(seed, &SHRUB, 3, v),
-                            Job::Log(v) => grow_log(seed, v),
-                        };
-                        out.push((i, item));
+                        out.push((i, grow_job(seed, job)));
                     }
                     out
                 })
@@ -272,12 +387,28 @@ pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
             }
         }
     });
-    let mut items = built.into_iter().map(|i| i.expect("every job built"));
-    let n_trees: usize = TREES.iter().map(|s| s.variants).sum();
-    let trees = items.by_ref().take(n_trees).collect();
-    let shrubs = items.by_ref().take(SHRUB.variants).collect();
-    let logs = items.collect();
-    (trees, shrubs, logs)
+    let mut out = Built::default();
+    for (job, item) in jobs.iter().zip(built) {
+        let item = item.expect("every job built");
+        match job {
+            Job::Tree(..) => out.trees.push(item),
+            Job::Shrub(_) => out.shrubs.push(item),
+            Job::Log(_) => out.logs.push(item),
+            Job::Tall(_) => out.tall.push(item),
+            Job::Giant(_) => out.giants.push(item),
+        }
+    }
+    out
+}
+
+fn grow_job(seed: u64, job: Job) -> Item {
+    match job {
+        Job::Tree(r, v) => grow_species(seed, &TREES[r], r, v),
+        Job::Shrub(v) => grow_species(seed, &SHRUB, 3, v),
+        Job::Log(v) => grow_log(seed, v),
+        Job::Tall(v) => grow_species(seed, &TALL, TALL_INDEX, v),
+        Job::Giant(v) => grow_species(seed, &GIANT, GIANT_INDEX, v),
+    }
 }
 
 /// The hills' three layers over the built items, `extra` joining the shrub layer (the clump

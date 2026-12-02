@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use crate::daylight::{Clock, parse_sun, parse_time};
 use crate::outdoor::Spawn;
-use crate::trees::{LEAF_FILL, TreeDensity, TreeForm};
+use crate::trees::{LEAF_FILL, TreeDensity, TreeForm, Woods};
 
 /// The outdoor testbed's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -32,6 +32,8 @@ pub struct OutdoorArgs {
     pub(crate) leaf_fill: Option<u32>,
     /// `--tree-form classic|grown`: the trees' prefabs.
     pub(crate) tree_form: TreeForm,
+    /// `--woods first|sizes`: the grown form's layers.
+    pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
@@ -118,10 +120,14 @@ impl OutdoorArgs {
         self.tree_form
     }
 
+    pub fn woods(&self) -> Woods {
+        self.woods
+    }
+
     /// The banner's source text: the trees' density under their form
     /// ([`TreeDensity::source_words_in`]).
     pub fn source_words(&self) -> &'static str {
-        self.trees.source_words_in(self.tree_form)
+        self.trees.source_words_in(self.tree_form, self.woods)
     }
 
     pub fn spawn(&self) -> Spawn {
@@ -330,7 +336,7 @@ pub(super) fn with_drain_flags(mut flags: Vec<Flag<Parsing>>) -> Vec<Flag<Parsin
 }
 
 /// `--dig-hold`: what a dig shows until its re-bake lands (`Lighting::dig_hold`).
-/// `--trees`, `--tree-form` and `--leaf-fill`: the trees on the outdoor hills.
+/// `--trees`, `--tree-form`, `--woods` and `--leaf-fill`: the trees on the outdoor hills.
 fn tree_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
@@ -354,6 +360,19 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 let names = TreeForm::ALL.map(|f| (f.name(), f));
                 p.args.outdoor.tree_form = v.word(&names, "classic or grown")?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--woods"],
+            "first|sizes",
+            "the grown form's layers: first, its trees, shrubs and logs; sizes, one layer per \
+                 size class (giants of about 45 m, tall trees of about 19 m, the grown trees, \
+                 shrubs, logs), each kept off the larger ones; the banner's source reads \
+                 `sizes NAME` under sizes [first]",
+            |p: &mut Parsing, v| {
+                let names = Woods::ALL.map(|w| (w.name(), w));
+                p.args.outdoor.woods = v.word(&names, "first or sizes")?;
                 Ok(())
             },
         ),

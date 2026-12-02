@@ -763,10 +763,11 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         persist: PersistConfig::default(),
     };
     println!(
-        "streaming the outdoor hills, seed {}, trees {} {} by scatter (leaf fill {}): spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
+        "streaming the outdoor hills, seed {}, trees {} {} by scatter (woods {}, leaf fill {}): spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
         args.seed,
         trees.name(),
         args.outdoor.tree_form().name(),
+        args.outdoor.woods().name(),
         args.outdoor.leaf_fill(),
         args.outdoor.spawn.name(),
         spawn.0,
@@ -781,9 +782,13 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
             crate::trees::TreeForm::Classic => {
                 crate::trees::ForestSource::new(hills, trees, args.outdoor.leaf_fill())
             }
-            crate::trees::TreeForm::Grown => {
-                crate::trees::ForestSource::grown(hills, trees, workers, Vec::new())
-            }
+            crate::trees::TreeForm::Grown => crate::trees::ForestSource::woods(
+                hills,
+                trees,
+                args.outdoor.woods(),
+                workers,
+                Vec::new(),
+            ),
         };
         Streamer::new(Arc::new(vined(forest, args.seed)), cfg)
     };

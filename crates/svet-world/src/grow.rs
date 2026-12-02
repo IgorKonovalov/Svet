@@ -29,7 +29,9 @@
 //! child's, at least [`FIXED_ONE`] (one voxel) wide; a voxel is wood when its centre lies
 //! within the radius interpolated at its nearest point of the edge. A tip blob
 //! ([`crate::prefab::build::blob`]) is centred on every node with no child, then the wood is
-//! written over it.
+//! written over it. The writes land in a [`SparseBricks`], so a build holds the bricks it
+//! wrote rather than its box ([`rasterise_dense`] is the dense reference, equal byte for
+//! byte).
 
 use std::collections::HashMap;
 
@@ -38,6 +40,10 @@ use crate::hash::{Fnv1a, hash3, mix64};
 use crate::material::MaterialId;
 use crate::prefab::Prefab;
 use crate::prefab::build::blob;
+
+pub mod sparse;
+
+pub use sparse::SparseBricks;
 
 /// The integer square root: the largest `r` with `r * r <= v`.
 pub fn isqrt(v: u128) -> u128 {
@@ -231,6 +237,29 @@ pub struct GrowParams {
     pub step: i64,
     /// Growth ends after this many rounds.
     pub rounds: u32,
+}
+
+/// `v` times the fixed-point scale `s` ([`FIXED_ONE`] is one), rounded to the nearest.
+fn scale_by(v: i64, s: i64) -> i64 {
+    (i128::from(v) * i128::from(s) + i128::from(FIXED_HALF)).div_euclid(i128::from(FIXED_ONE))
+        as i64
+}
+
+impl GrowParams {
+    /// These parameters for a plant `s` times the size (`s` in fixed point, [`FIXED_ONE`] is
+    /// one): the step, the influence and the kill radii scaled and rounded to the nearest
+    /// (radii at least one voxel). The points, the rounds and the root stay: the envelope is
+    /// the caller's to scale, and the same point count in a scaled envelope grows the same
+    /// number of nodes.
+    pub fn scaled(self, s: i64) -> Self {
+        let r = |v: u32| scale_by(i64::from(v), s).clamp(1, i64::from(u32::MAX)) as u32;
+        Self {
+            influence: r(self.influence),
+            kill: r(self.kill),
+            step: scale_by(self.step, s).max(1),
+            ..self
+        }
+    }
 }
 
 /// Why [`colonise`] stopped.
@@ -511,6 +540,19 @@ pub struct TipBlobs {
     pub material: MaterialId,
 }
 
+impl TipBlobs {
+    /// These blobs for a plant `s` times the size ([`GrowParams::scaled`]): the radii scaled
+    /// and rounded to the nearest, at least one voxel.
+    pub fn scaled(self, s: i64) -> Self {
+        Self {
+            radii: self
+                .radii
+                .map(|v| scale_by(i64::from(v), s).clamp(1, i64::from(u32::MAX)) as u32),
+            ..self
+        }
+    }
+}
+
 /// A skeleton rasterised: the prefab, and the local voxel holding the root node's centre.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grown {
@@ -518,23 +560,9 @@ pub struct Grown {
     pub root: [i32; 3],
 }
 
-/// Rasterises `skel` (radii set) to a prefab of `wood`, with `tips` centred on every node
-/// with no child (module docs). Voxels neither covers are left unwritten.
-pub fn rasterise(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
-    let kids = skel.children();
-    let blobs: Vec<(usize, Prefab)> = match tips {
-        Some(t) => (0..skel.nodes.len())
-            .filter(|&i| kids[i] == 0 && skel.nodes[i].parent.is_some())
-            .map(|i| {
-                (
-                    i,
-                    blob(mix64(t.seed ^ i as u64), t.radii, t.roughness, t.material),
-                )
-            })
-            .collect(),
-        None => Vec::new(),
-    };
-    let voxel = |p: Fixed3| p.0.map(|c| c.div_euclid(FIXED_ONE) as i32);
+/// The box [`rasterise`] covers, minimum corner and size: the nodes' box grown by the widest
+/// radius and two voxels, and every tip blob's box.
+fn raster_box(skel: &Skeleton, blobs: &[(usize, Prefab)]) -> ([i32; 3], [u32; 3]) {
     let rmax = skel
         .nodes
         .iter()
@@ -545,30 +573,55 @@ pub fn rasterise(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> G
     let (mut lo, mut hi) = skel.node_bounds();
     lo = lo.map(|v| v - pad);
     hi = hi.map(|v| v + pad);
-    for (i, b) in &blobs {
-        let c = voxel(skel.nodes[*i].pos);
+    for (i, b) in blobs {
+        let c = voxel_of(skel.nodes[*i].pos);
         let s = b.size().map(|v| v as i32);
         for k in 0..3 {
             lo[k] = lo[k].min(c[k] - s[k] / 2);
             hi[k] = hi[k].max(c[k] - s[k] / 2 + s[k] - 1);
         }
     }
-    let size = [0, 1, 2].map(|k| (hi[k] - lo[k] + 1) as u32);
-    let n = size.iter().map(|&s| s as usize).product::<usize>();
-    let mut cells: Vec<Option<MaterialId>> = vec![None; n];
-    let idx = |v: [i32; 3]| -> usize {
-        let l = [0, 1, 2].map(|k| (v[k] - lo[k]) as usize);
-        l[0] + size[0] as usize * (l[1] + size[1] as usize * l[2])
-    };
-    for (i, b) in &blobs {
-        let c = voxel(skel.nodes[*i].pos);
+    (lo, [0, 1, 2].map(|k| (hi[k] - lo[k] + 1) as u32))
+}
+
+fn voxel_of(p: Fixed3) -> [i32; 3] {
+    p.0.map(|c| c.div_euclid(FIXED_ONE) as i32)
+}
+
+/// The tip blobs of `skel` under `tips`, by node index.
+fn tip_blobs(skel: &Skeleton, tips: Option<TipBlobs>) -> Vec<(usize, Prefab)> {
+    let kids = skel.children();
+    match tips {
+        Some(t) => (0..skel.nodes.len())
+            .filter(|&i| kids[i] == 0 && skel.nodes[i].parent.is_some())
+            .map(|i| {
+                (
+                    i,
+                    blob(mix64(t.seed ^ i as u64), t.radii, t.roughness, t.material),
+                )
+            })
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Every write of [`rasterise`] in its order (the blobs, then the wood edge by edge, a later
+/// write winning): `put(voxel, material)` in world voxels.
+fn raster_writes(
+    skel: &Skeleton,
+    wood: MaterialId,
+    blobs: &[(usize, Prefab)],
+    mut put: impl FnMut([i32; 3], MaterialId),
+) {
+    for (i, b) in blobs {
+        let c = voxel_of(skel.nodes[*i].pos);
         let s = b.size().map(|v| v as i32);
         let o = [0, 1, 2].map(|k| c[k] - s[k] / 2);
         for z in 0..s[2] {
             for y in 0..s[1] {
                 for x in 0..s[0] {
                     if let Some(m) = b.get([x, y, z]) {
-                        cells[idx([o[0] + x, o[1] + y, o[2] + z])] = Some(m);
+                        put([o[0] + x, o[1] + y, o[2] + z], m);
                     }
                 }
             }
@@ -600,7 +653,7 @@ pub fn rasterise(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> G
                     let rad = i128::from(ra) * den + i128::from(rb - ra) * num; // r(t) * den
                     let d2: i128 = near.iter().map(|v| v * v).sum();
                     if d2 <= rad * rad {
-                        cells[idx([x, y, z])] = Some(wood);
+                        put([x, y, z], wood);
                     }
                 }
             }
@@ -608,12 +661,39 @@ pub fn rasterise(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> G
     }
     // The root alone (a skeleton of one node) is one wood voxel.
     if skel.nodes.len() == 1 {
-        cells[idx(voxel(skel.nodes[0].pos))] = Some(wood);
+        put(voxel_of(skel.nodes[0].pos), wood);
     }
+}
+
+/// Rasterises `skel` (radii set) to a prefab of `wood`, with `tips` centred on every node
+/// with no child (module docs). Voxels neither covers are left unwritten. The writes go to a
+/// [`SparseBricks`] over the box, so the build holds the bricks written, not the box.
+pub fn rasterise(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
+    let blobs = tip_blobs(skel, tips);
+    let (lo, size) = raster_box(skel, &blobs);
+    let mut cells = SparseBricks::new(lo, size);
+    raster_writes(skel, wood, &blobs, |v, m| cells.set(v, m));
+    let prefab = cells.prefab(lo, size);
+    let root = [0, 1, 2].map(|k| voxel_of(skel.nodes[0].pos)[k] - lo[k]);
+    Grown { prefab, root }
+}
+
+/// [`rasterise`] through one dense array over the box (4 bytes a voxel): the reference the
+/// sparse build equals, byte for byte.
+pub fn rasterise_dense(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
+    let blobs = tip_blobs(skel, tips);
+    let (lo, size) = raster_box(skel, &blobs);
+    let n = size.iter().map(|&s| s as usize).product::<usize>();
+    let mut cells: Vec<Option<MaterialId>> = vec![None; n];
+    let idx = |v: [i32; 3]| -> usize {
+        let l = [0, 1, 2].map(|k| (v[k] - lo[k]) as usize);
+        l[0] + size[0] as usize * (l[1] + size[1] as usize * l[2])
+    };
+    raster_writes(skel, wood, &blobs, |v, m| cells[idx(v)] = Some(m));
     let prefab = Prefab::from_fn(size, |l| {
         cells[l[0] as usize + size[0] as usize * (l[1] as usize + size[1] as usize * l[2] as usize)]
     });
-    let root = [0, 1, 2].map(|k| voxel(skel.nodes[0].pos)[k] - lo[k]);
+    let root = [0, 1, 2].map(|k| voxel_of(skel.nodes[0].pos)[k] - lo[k]);
     Grown { prefab, root }
 }
 

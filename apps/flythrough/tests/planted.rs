@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use flythrough::outdoor::{BARK, FOREST, LEAF, OutdoorSource};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity, Woods};
 use svet_world::Planting;
 use svet_world::decorate::chunk_hash;
 use svet_world::plant::z_turn;
@@ -313,6 +313,300 @@ fn hill_roots_never_float() {
     }
     assert!(columns > 10_000, "{columns} root columns");
     assert_eq!(violations, 0);
+}
+
+/// The chunk hashes of the 4 x 4 x 2 block over the forest spawn under the grown form's
+/// first woods, pinned at the stack base (07ef8cba): Plan 0116's grown planting.
+const FIRST_WOODS: [([i32; 3], u64); 32] = [
+    ([-2, 8, 8], 0x9cba_6de1_cd06_0bed),
+    ([-2, 8, 9], 0xf5a3_cd42_8266_2a3d),
+    ([-2, 9, 8], 0x9b7c_be97_dd04_0ab3),
+    ([-2, 9, 9], 0x654b_e13f_5297_7ee7),
+    ([-2, 10, 8], 0xb4b7_6c21_29ee_0e4b),
+    ([-2, 10, 9], 0xe1d7_c02a_d45d_fbad),
+    ([-2, 11, 8], 0x1e12_6ecf_6286_e05f),
+    ([-2, 11, 9], 0x62a4_2687_1646_80c8),
+    ([-1, 8, 8], 0xca79_ea2e_aa94_67fc),
+    ([-1, 8, 9], 0x04ae_e790_f3a6_586b),
+    ([-1, 9, 8], 0x2c07_c579_a079_bdd6),
+    ([-1, 9, 9], 0xef39_6f0a_0a48_5fd5),
+    ([-1, 10, 8], 0x2a9d_5d2e_a5b4_483f),
+    ([-1, 10, 9], 0xe091_d7f7_2d2c_5360),
+    ([-1, 11, 8], 0xa08e_5dfd_4852_f86f),
+    ([-1, 11, 9], 0x4cf3_3b48_24e7_6a08),
+    ([0, 8, 8], 0x7365_a441_4ff0_585d),
+    ([0, 8, 9], 0x9490_37d2_b53c_d5ea),
+    ([0, 9, 8], 0x8d95_8e9c_2f93_fe22),
+    ([0, 9, 9], 0x2567_e766_9afb_bbc1),
+    ([0, 10, 8], 0xe9cf_1b96_dd49_da63),
+    ([0, 10, 9], 0x1a6b_f56f_627d_8f7a),
+    ([0, 11, 8], 0x06ae_ec1e_5c14_6fa4),
+    ([0, 11, 9], 0xc155_3266_80cc_1585),
+    ([1, 8, 8], 0xf1ba_171d_79fd_5b8d),
+    ([1, 8, 9], 0xe6ff_3bbf_0992_510f),
+    ([1, 9, 8], 0x68d9_4ff9_5a51_621b),
+    ([1, 9, 9], 0x5b6d_f1cf_9ac6_9a7c),
+    ([1, 10, 8], 0xfb6b_7360_1cc7_30ba),
+    ([1, 10, 9], 0xb53d_3f06_f657_ec46),
+    ([1, 11, 8], 0x1df2_f672_fefd_f29c),
+    ([1, 11, 9], 0x5ceb_f542_edb0_8b40),
+];
+
+/// `--woods first` is Plan 0116's grown planting byte for byte: every chunk of the block
+/// over the forest spawn hashes to its value at the stack base.
+#[test]
+fn the_first_woods_are_plan_0116s() {
+    let source = ForestSource::woods(
+        OutdoorSource::new(1),
+        TreeDensity::Forest,
+        Woods::First,
+        4,
+        Vec::new(),
+    );
+    let ext = forest_block(&source);
+    let got = generate(&source, &ext.coords());
+    assert_eq!(got.len(), FIRST_WOODS.len());
+    for (c, h) in FIRST_WOODS {
+        assert_eq!(got[&ChunkCoord(c)], h, "chunk {c:?}");
+    }
+}
+
+/// The grown items' skeletons, rasterised sparse and dense, give equal prefabs: Plan 0116's
+/// 26 items at seed 1 (16 trees, 6 shrubs, 4 logs).
+#[test]
+fn sparse_rasterise_is_the_dense_one() {
+    use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
+    use svet_world::grow::{rasterise, rasterise_dense};
+    let mut n = 0;
+    let mut check = |skel: &svet_world::grow::Skeleton, tips| {
+        let sparse = rasterise(skel, BARK, tips);
+        let dense = rasterise_dense(skel, BARK, tips);
+        assert_eq!(sparse.prefab.id(), dense.prefab.id());
+        assert_eq!(sparse.root, dense.root);
+        n += 1;
+    };
+    for (i, sp) in TREES.iter().enumerate() {
+        for v in 0..sp.variants {
+            let (s, t) = species_skeleton(1, sp, i, v);
+            check(&s, t);
+        }
+    }
+    for v in 0..SHRUB.variants {
+        let (s, t) = species_skeleton(1, &SHRUB, 3, v);
+        check(&s, t);
+    }
+    for v in 0..LOG_VARIANTS {
+        check(&log_skeleton(1, v), None);
+    }
+    assert_eq!(n, 26);
+}
+
+/// The far copies of Plan 0116's 26 grown items at seed 1, tile by tile, equal the cube
+/// build's at levels 1 to 3.
+#[test]
+fn tiled_far_copies_are_the_cube_ones() {
+    use flythrough::trees::FAR_RULE;
+    let (trees, shrubs, logs) = flythrough::trees::grown::build(1, 4);
+    let items: Vec<_> = trees.iter().chain(&shrubs).chain(&logs).collect();
+    assert_eq!(items.len(), 26);
+    for item in items {
+        let tiled = item.prefab.levels(item.anchor, FAR_RULE);
+        assert_eq!(tiled, item.prefab.levels_cube(item.anchor, FAR_RULE));
+        assert!(tiled[0].is_some(), "level 1 holds the item");
+    }
+}
+
+/// Whether the written voxels of `p` form one 6-connected piece: a flood over a bitmap of
+/// the box from the first written voxel.
+fn one_piece(p: &svet_world::Prefab) -> bool {
+    let s = p.size().map(|v| v as usize);
+    let idx = |v: [usize; 3]| v[0] + s[0] * (v[1] + s[1] * v[2]);
+    let mut solid = vec![false; s[0] * s[1] * s[2]];
+    let mut count = 0usize;
+    let mut first = None;
+    for z in 0..s[2] {
+        for y in 0..s[1] {
+            for x in 0..s[0] {
+                if p.get([x, y, z].map(|v| v as i32)).is_some() {
+                    solid[idx([x, y, z])] = true;
+                    count += 1;
+                    first.get_or_insert([x, y, z]);
+                }
+            }
+        }
+    }
+    let Some(f) = first else { return false };
+    let mut stack = vec![f];
+    solid[idx(f)] = false;
+    let mut seen = 1usize;
+    while let Some(v) = stack.pop() {
+        for k in 0..3 {
+            for d in [-1i64, 1] {
+                let w = v[k] as i64 + d;
+                if w < 0 || w >= s[k] as i64 {
+                    continue;
+                }
+                let mut n = v;
+                n[k] = w as usize;
+                if solid[idx(n)] {
+                    solid[idx(n)] = false;
+                    seen += 1;
+                    stack.push(n);
+                }
+            }
+        }
+    }
+    seen == count
+}
+
+/// The top written voxel's height over the anchor.
+fn top_over_anchor(item: &svet_world::Item) -> i32 {
+    let s = item.prefab.size().map(|v| v as i32);
+    let top = (0..s[2])
+        .rev()
+        .find(|&z| (0..s[1]).any(|y| (0..s[0]).any(|x| item.prefab.get([x, y, z]).is_some())))
+        .expect("a written voxel");
+    top - item.anchor[2]
+}
+
+/// A class's variants at `seeds` are each one 6-connected piece, wood at the anchor, the top
+/// within `heights` of it.
+fn class_is_one_piece(
+    sp: &flythrough::trees::grown::Species,
+    index: usize,
+    seeds: std::ops::Range<u64>,
+    heights: std::ops::RangeInclusive<i32>,
+) {
+    for seed in seeds {
+        let item = flythrough::trees::grown::grow_species(seed, sp, index, 0);
+        assert_eq!(
+            item.prefab.get(item.anchor),
+            Some(BARK),
+            "seed {seed}: wood at the base"
+        );
+        let top = top_over_anchor(&item);
+        assert!(
+            heights.contains(&top),
+            "seed {seed}: top {top} over the anchor"
+        );
+        assert!(one_piece(&item.prefab), "seed {seed}: one piece");
+    }
+}
+
+/// The giant row's prefab, for 2 seeds, is one piece of wood at its base, 350 to 550 voxels
+/// tall over its anchor.
+#[test]
+fn a_giant_is_one_piece() {
+    use flythrough::trees::grown::{GIANT, GIANT_INDEX};
+    class_is_one_piece(&GIANT, GIANT_INDEX, 1..3, 350..=550);
+}
+
+/// The tall row's prefab, for 4 seeds, is one piece of wood at its base, 120 to 250 voxels
+/// tall over its anchor.
+#[test]
+fn a_tall_tree_is_one_piece() {
+    use flythrough::trees::grown::{TALL, TALL_INDEX};
+    class_is_one_piece(&TALL, TALL_INDEX, 1..5, 120..=250);
+}
+
+/// Over a 4096-voxel square of flat ground at full density, no two survivors of one layer of
+/// `--woods sizes` lie closer than its radius, and no tall, small or shrub survivor lies
+/// within its cross radius of a giant.
+#[test]
+fn the_classes_keep_their_spacing() {
+    use svet_world::scatter::ScatterMemo;
+    use svet_world::{Scatter, scatter::Candidate};
+    let geometry = Woods::Sizes.geometry();
+    let surface = |_: u8, _: [i32; 2]| Some((0, u16::MAX));
+    let scatter = Scatter::new(1, geometry.clone(), surface).expect("the sizes' layers");
+    let mut memo = ScatterMemo::default();
+    let by_layer: Vec<Vec<Candidate>> = (0..geometry.len() as u8)
+        .map(|l| {
+            let mut out = Vec::new();
+            scatter.survivors(l, [0, 0], [4096, 4096], &mut memo, &mut out);
+            out
+        })
+        .collect();
+    let near = |a: &[Candidate], b: &[Candidate], r: u16| -> usize {
+        let r2 = i64::from(r).pow(2);
+        let cell = i32::from(r).max(1);
+        let mut grid: HashMap<[i32; 2], Vec<usize>> = HashMap::new();
+        for (i, c) in b.iter().enumerate() {
+            grid.entry(c.xy.map(|v| v.div_euclid(cell)))
+                .or_default()
+                .push(i);
+        }
+        let mut n = 0;
+        for c in a {
+            let k = c.xy.map(|v| v.div_euclid(cell));
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    for &j in grid.get(&[k[0] + dx, k[1] + dy]).into_iter().flatten() {
+                        let o = &b[j];
+                        if !std::ptr::eq(o, c) && o.dist2(c) < r2 {
+                            n += 1;
+                        }
+                    }
+                }
+            }
+        }
+        n
+    };
+    for (l, g) in geometry.iter().enumerate() {
+        assert!(
+            by_layer[l].len() > 10,
+            "layer {l}: {} survivors",
+            by_layer[l].len()
+        );
+        assert_eq!(near(&by_layer[l], &by_layer[l], g.radius), 0, "layer {l}");
+    }
+    for l in 1..=3usize {
+        let &(j, r) = geometry[l]
+            .cross
+            .iter()
+            .find(|(j, _)| *j == 0)
+            .expect("a cross to giants");
+        assert_eq!(
+            near(&by_layer[l], &by_layer[usize::from(j)], r),
+            0,
+            "layer {l}"
+        );
+    }
+}
+
+/// The block about a giant's trunk nearest the forest spawn under `--woods sizes`: 4 x 4 x 2
+/// chunks over its anchor's ground.
+fn giant_block(source: &ForestSource) -> ChunkExtent {
+    let items = source.planted().planting().items();
+    let [fx, fy] = FOREST;
+    let giant = source
+        .placements()
+        .iter()
+        .filter(|p| items[p.variant].prefab.size()[2] > 300)
+        .min_by_key(|p| {
+            (
+                i64::from(p.axis[0] - fx).pow(2) + i64::from(p.axis[1] - fy).pow(2),
+                p.axis,
+            )
+        })
+        .expect("a giant in the forest box");
+    let c = [giant.axis[0], giant.axis[1], giant.base - 16].map(|v| v.div_euclid(CHUNK_EDGE));
+    ChunkExtent::new([c[0] - 2, c[1] - 2, c[2]], [c[0] + 2, c[1] + 2, c[2] + 2])
+}
+
+/// Under `--woods sizes` the five layers come out the same in any chunk order over a 4 x 4 x 2
+/// block holding a giant's trunk.
+#[test]
+fn the_sizes_are_the_same_in_any_order() {
+    let source = ForestSource::woods(
+        OutdoorSource::new(1),
+        TreeDensity::Forest,
+        Woods::Sizes,
+        4,
+        Vec::new(),
+    );
+    let ext = giant_block(&source);
+    same_in_any_order(&source, &ext.coords());
 }
 
 mod reading {
@@ -651,6 +945,125 @@ mod reading {
             }
         }
         println!("cells with a way flat within {LOG_FLAT}: {ok} of {n}");
+    }
+
+    /// The process's peak resident set in KiB (`VmHWM`), reset to the current resident set
+    /// first when `reset` (`/proc/self/clear_refs`, Linux).
+    fn peak_kib(reset: bool) -> u64 {
+        if reset {
+            std::fs::write("/proc/self/clear_refs", "5").expect("reset the peak");
+        }
+        let status = std::fs::read_to_string("/proc/self/status").expect("proc status");
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix("VmHWM:"))
+            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+            .expect("VmHWM")
+    }
+
+    /// The stored bytes of `items`: the base prefabs, the three other z turns' copies and the
+    /// far copies (every level and turn), each counted once.
+    fn stored(items: &[svet_world::Item]) -> [usize; 3] {
+        use svet_world::plant::z_turn;
+        let mut out = [0usize; 3];
+        for item in items {
+            out[0] += item.prefab.bytes();
+            for k in 1..4u8 {
+                out[1] += item.turned(z_turn(k)).0.bytes();
+            }
+            for level in 1..=3u8 {
+                for k in 0..4u8 {
+                    if let Some(c) = item.far_copy(level, z_turn(k)) {
+                        out[2] += c.cells.bytes();
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Plan 0122 Phase 1: per size class, the build time of one variant (median of 4 seeds,
+    /// one thread) and the build's peak resident set over the start; the giant's dense
+    /// reference build beside it; and the stored bytes of the `first` and `sizes` tables.
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn class_builds() {
+        use flythrough::trees::FAR_RULE;
+        use flythrough::trees::grown::{
+            GIANT, GIANT_INDEX, SHRUB, Species, TALL, TALL_INDEX, TREES, grow_species,
+            species_skeleton,
+        };
+        let classes: [(&str, &Species, usize); 4] = [
+            ("shrub", &SHRUB, 3),
+            ("small (broadleaf)", &TREES[0], 0),
+            ("tall", &TALL, TALL_INDEX),
+            ("giant", &GIANT, GIANT_INDEX),
+        ];
+        for (name, sp, index) in classes {
+            let mut ms = Vec::new();
+            let mut peak = Vec::new();
+            let mut bytes = Vec::new();
+            for seed in 1..5u64 {
+                let base = peak_kib(true);
+                let start = Instant::now();
+                let item = grow_species(seed, sp, index, 0);
+                ms.push(start.elapsed().as_secs_f64() * 1e3);
+                peak.push(peak_kib(false).saturating_sub(base));
+                bytes.push(stored(std::slice::from_ref(&item)));
+                std::hint::black_box(item);
+            }
+            ms.sort_by(f64::total_cmp);
+            peak.sort_unstable();
+            println!(
+                "{name}: build median {:.1} ms (min {:.1}, max {:.1}); peak RSS over the start median {} KiB (max {}); stored per variant (base, turns, far) {:?}",
+                (ms[1] + ms[2]) / 2.0,
+                ms[0],
+                ms[3],
+                (peak[1] + peak[2]) / 2,
+                peak[3],
+                bytes[0],
+            );
+        }
+        // The giant on the dense paths: the box-sized raster and the per-level cube.
+        let (skel, tips) = species_skeleton(1, &GIANT, GIANT_INDEX, 0);
+        let base = peak_kib(true);
+        let start = Instant::now();
+        let g = svet_world::grow::rasterise_dense(&skel, flythrough::outdoor::BARK, tips);
+        let raster = start.elapsed().as_secs_f64() * 1e3;
+        let raster_peak = peak_kib(false).saturating_sub(base);
+        let base = peak_kib(true);
+        let start = Instant::now();
+        let cube = g.prefab.levels_cube(g.root, FAR_RULE);
+        let far = start.elapsed().as_secs_f64() * 1e3;
+        let far_peak = peak_kib(false).saturating_sub(base);
+        std::hint::black_box(cube);
+        let base = peak_kib(true);
+        let start = Instant::now();
+        let tiled = g.prefab.levels(g.root, FAR_RULE);
+        let tiled_ms = start.elapsed().as_secs_f64() * 1e3;
+        let tiled_peak = peak_kib(false).saturating_sub(base);
+        std::hint::black_box(tiled);
+        println!(
+            "giant seed 1 box {:?}: dense raster {raster:.1} ms, peak +{raster_peak} KiB; cube far {far:.1} ms, peak +{far_peak} KiB; tiled far {tiled_ms:.1} ms, peak +{tiled_peak} KiB",
+            g.prefab.size()
+        );
+        for (name, classes) in [("first", false), ("sizes", true)] {
+            let b = flythrough::trees::grown::build_classes(1, 4, classes);
+            let all: Vec<svet_world::Item> = [b.trees, b.shrubs, b.logs, b.tall, b.giants]
+                .into_iter()
+                .flatten()
+                .collect();
+            let [base, turns, far] = stored(&all);
+            println!(
+                "{name}: {} items, stored base {base} B, turns {turns} B, far {far} B, total {} B",
+                all.len(),
+                base + turns + far
+            );
+        }
     }
 }
 

@@ -42,6 +42,9 @@ use svet_world::{
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
 
 pub mod grown;
+pub mod woods;
+
+pub use woods::Woods;
 
 /// The scatter cell's edge in voxels, `2^TREE_CELL_LOG2`.
 pub const TREE_CELL_LOG2: u8 = 5;
@@ -104,12 +107,16 @@ impl TreeDensity {
         }
     }
 
-    /// [`TreeDensity::source_words`] under `form`: the grown form names itself in place of
-    /// `trees` (`outdoor, grown forest`), so the banner's row keeps its width.
-    pub fn source_words_in(self, form: TreeForm) -> &'static str {
-        match (form, self) {
-            (TreeForm::Grown, Self::Sparse) => "outdoor, grown sparse",
-            (TreeForm::Grown, Self::Forest) => "outdoor, grown forest",
+    /// [`TreeDensity::source_words`] under `form` and `woods`: the grown form names itself in
+    /// place of `trees` (`outdoor, grown forest`), and a `--woods` other than `first` names
+    /// itself in place of `grown` (`outdoor, sizes forest`), so the banner's row keeps its
+    /// width.
+    pub fn source_words_in(self, form: TreeForm, woods: Woods) -> &'static str {
+        match (form, woods, self) {
+            (TreeForm::Grown, Woods::First, Self::Sparse) => "outdoor, grown sparse",
+            (TreeForm::Grown, Woods::First, Self::Forest) => "outdoor, grown forest",
+            (TreeForm::Grown, Woods::Sizes, Self::Sparse) => "outdoor, sizes sparse",
+            (TreeForm::Grown, Woods::Sizes, Self::Forest) => "outdoor, sizes forest",
             _ => self.source_words(),
         }
     }
@@ -363,33 +370,36 @@ impl FarCanopy {
 pub struct ForestSurface {
     base: OutdoorSource,
     /// Per layer; a layer past the list has none.
-    densities: [u16; 3],
-    /// Layer 2 holds logs.
-    logs: bool,
+    densities: [u16; 5],
+    /// The layer holding logs, if any.
+    logs: Option<u8>,
 }
 
 /// How far the ground under a log's axis may vary, in voxels.
 pub const LOG_FLAT: i32 = 2;
-
-/// The log layer.
-const LOG_LAYER: u8 = 2;
 
 impl ForestSurface {
     /// One layer of `density`: the classic trees.
     pub fn new(base: OutdoorSource, density: u16) -> Self {
         Self {
             base,
-            densities: [density, 0, 0],
-            logs: false,
+            densities: [density, 0, 0, 0, 0],
+            logs: None,
         }
     }
 
-    /// The grown form's three layers at `densities`.
+    /// The grown form's three layers at `densities` (`--woods first`).
     pub fn grown(base: OutdoorSource, densities: [u16; 3]) -> Self {
+        let [t, s, l] = densities;
+        Self::woods(base, [t, s, l, 0, 0], Woods::First)
+    }
+
+    /// The grown form's layers under `woods` at `densities`.
+    pub fn woods(base: OutdoorSource, densities: [u16; 5], woods: Woods) -> Self {
         Self {
             base,
             densities,
-            logs: true,
+            logs: Some(woods.log_layer()),
         }
     }
 
@@ -416,14 +426,14 @@ impl PlantSurface for ForestSurface {
         }
         let h = self.base.height(xy[0], xy[1]);
         let mut d = self.densities.get(usize::from(layer)).copied().unwrap_or(0);
-        if self.logs && layer == LOG_LAYER && d > 0 && !(0..4).any(|k| self.log_lies_flat(xy, k)) {
+        if self.logs == Some(layer) && d > 0 && !(0..4).any(|k| self.log_lies_flat(xy, k)) {
             d = 0;
         }
         Some((h, d))
     }
 
     fn turn(&self, layer: u8, at: [i32; 3], picked: u8) -> Option<u8> {
-        if !(self.logs && layer == LOG_LAYER) {
+        if self.logs != Some(layer) {
             return Some(picked);
         }
         (0..4)
@@ -524,11 +534,25 @@ impl ForestSource {
         threads: usize,
         extra: Vec<Item>,
     ) -> Self {
+        Self::woods(base, density, Woods::First, threads, extra)
+    }
+
+    /// [`ForestSource::grown`] with the layers of `woods` ([`woods`]); `extra` joins Plan
+    /// 0116's tree layer.
+    pub fn woods(
+        base: OutdoorSource,
+        density: TreeDensity,
+        woods: Woods,
+        threads: usize,
+        extra: Vec<Item>,
+    ) -> Self {
         let seed = base.seed;
-        let (mut trees, shrubs, logs) = grown::build(seed, threads);
-        trees.extend(extra.into_iter().map(|i| i.with_far(FAR_RULE)));
-        let layers = grown::layers(trees, shrubs, logs, grown::growth_items(seed));
-        let surface = ForestSurface::grown(base, density.grown_densities());
+        let mut built = grown::build_classes(seed, threads, woods.has_classes());
+        built
+            .trees
+            .extend(extra.into_iter().map(|i| i.with_far(FAR_RULE)));
+        let layers = woods.layers(built, grown::growth_items(seed));
+        let surface = ForestSurface::woods(base, woods.densities(density), woods);
         let scattered =
             Scattered::new(seed, layers, surface).expect("cross radii to earlier layers");
         Self::from_planted(base, PlantedSource::new(base, scattered), false)

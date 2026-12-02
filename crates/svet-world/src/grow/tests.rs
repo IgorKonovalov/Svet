@@ -317,6 +317,95 @@ fn isqrt_is_the_floor_root() {
     }
 }
 
+/// The sparse build equals the dense one for grown skeletons of every envelope, with and
+/// without tips, and scaled up threefold (a box of about 8 M voxels).
+#[test]
+fn sparse_rasterise_equals_the_dense_one() {
+    let cone = Cone {
+        base: [0, 0, 16],
+        radius: 14,
+        height: 50,
+    };
+    for seed in 0..4u64 {
+        for (env, tips) in [
+            (&crown() as &dyn Envelope, Some(TIPS)),
+            (&cone, Some(TIPS)),
+            (&crown(), None),
+        ] {
+            let mut s = colonise(seed, env, params());
+            s.radii(PIPE);
+            let t = tips.map(|t| TipBlobs { seed, ..t });
+            let sparse = rasterise(&s, WOOD, t);
+            let dense = rasterise_dense(&s, WOOD, t);
+            assert_eq!(sparse, dense, "seed {seed}");
+            assert_eq!(sparse.prefab.id(), dense.prefab.id());
+        }
+    }
+    let big = Ellipsoid {
+        centre: [0, 0, 132],
+        radii: [60, 60, 48],
+    };
+    let three = 3 * FIXED_ONE;
+    let mut s = colonise(1, &big, params().scaled(three));
+    s.radii(Pipe {
+        tip: 3 * FIXED_HALF,
+    });
+    let t = Some(TIPS.scaled(three));
+    let sparse = rasterise(&s, WOOD, t);
+    assert_eq!(sparse, rasterise_dense(&s, WOOD, t));
+    assert!(sparse.prefab.size()[2] > 150, "{:?}", sparse.prefab.size());
+}
+
+/// `scaled` multiplies the step, the influence, the kill radius and the tip radii, rounded to
+/// the nearest, and keeps the rest.
+#[test]
+fn scaled_parameters_round_to_the_nearest() {
+    let p = params().scaled(FIXED_ONE * 5 / 2);
+    assert_eq!((p.influence, p.kill, p.step), (35, 10, 5 * FIXED_ONE));
+    assert_eq!((p.points, p.rounds, p.root), (600, 200, [0, 0, 0]));
+    let q = params().scaled(FIXED_ONE / 10);
+    assert_eq!((q.influence, q.kill), (1, 1));
+    assert_eq!(TIPS.scaled(FIXED_ONE * 3 / 2).radii, [6, 6, 5]);
+    assert_eq!(params().scaled(FIXED_ONE), params());
+}
+
+/// The tiled far build equals the cube build for grown trees under every rule, at anchors on
+/// and off the lattice, and for a prefab wider than two tiles.
+#[test]
+fn tiled_levels_are_the_cube_ones() {
+    use crate::mips::MipRule;
+    let mut prefabs = Vec::new();
+    for seed in 0..3u64 {
+        let (_, g) = grown(seed, &crown(), params(), Some(TIPS));
+        prefabs.push((g.prefab, g.root));
+    }
+    let big = Ellipsoid {
+        centre: [0, 0, 100],
+        radii: [70, 50, 40],
+    };
+    let mut s = colonise(7, &big, params().scaled(5 * FIXED_HALF));
+    s.radii(Pipe { tip: FIXED_ONE });
+    let g = rasterise(&s, WOOD, Some(TIPS.scaled(2 * FIXED_ONE)));
+    assert!(g.prefab.size()[0] > 128, "{:?}", g.prefab.size());
+    prefabs.push((g.prefab, g.root));
+    for (i, (p, root)) in prefabs.iter().enumerate() {
+        // The wide prefab under the far field's rule alone: its cube build is the slow side.
+        let rules: &[MipRule] = if i == 3 {
+            &[MipRule::Half]
+        } else {
+            &[MipRule::AnySolid, MipRule::Half, MipRule::HalfVolume]
+        };
+        for &rule in rules {
+            for shift in [[0, 0, 0], [3, -5, 1]] {
+                let a = [0, 1, 2].map(|k| root[k] + shift[k]);
+                let tiled = p.levels(a, rule);
+                let cube = p.levels_cube(a, rule);
+                assert_eq!(tiled, cube, "{rule:?} anchor {a:?}");
+            }
+        }
+    }
+}
+
 mod reading {
     //! Run by hand under the perf lock: `cargo nextest run -p svet-world --run-ignored only
     //! -E 'test(=grow::tests::reading::build_time)' --no-capture`.
