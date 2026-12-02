@@ -366,7 +366,7 @@ fn a_menu_only_entry_has_no_key() {
 fn a_shortcut_still_acts_and_shows() {
     let mut run = bare_run(carved_rock());
     for (k, row, closed_word) in [
-        (KeyCode::F7, HudRow::Lighting, "lamp off"),
+        (KeyCode::F7, HudRow::Lighting, "lamp on"),
         (KeyCode::F9, HudRow::Look, "view"),
         (KeyCode::F10, HudRow::Upscaler, "upscaler fsr2"),
         (KeyCode::KeyX, HudRow::Controls, "cutaway on"),
@@ -410,7 +410,10 @@ fn a_shortcut_still_acts_and_shows() {
 
     frame_keys(&mut run, &pressed(KeyCode::Tab));
     frame_keys(&mut run, &pressed(KeyCode::F7));
-    assert!(run.modes.lighting.lamp, "F7 flips the lamp back while open");
+    assert!(
+        !run.modes.lighting.lamp,
+        "F7 flips the lamp back while open"
+    );
     // keys:typed-begin
     for k in [KeyCode::KeyL, KeyCode::KeyA] {
         frame_keys(&mut run, &pressed(k));
@@ -423,7 +426,7 @@ fn a_shortcut_still_acts_and_shows() {
             .lines()
             .nth(1)
             .unwrap()
-            .starts_with("> lighting  lamp on"),
+            .starts_with("> lighting  lamp off"),
         "{}",
         run.hud.text
     );
@@ -435,7 +438,7 @@ fn a_shortcut_still_acts_and_shows() {
             .lines()
             .nth(1)
             .unwrap()
-            .starts_with("> lighting  lamp off"),
+            .starts_with("> lighting  lamp on"),
         "the row follows F7 while open: {}",
         run.hud.text
     );

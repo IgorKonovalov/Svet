@@ -5,7 +5,7 @@
 //! within `r_full` chunks, mips out to `r_lod`. `--level` generates the bounded level instead.
 //! `--source cave|level|showcase` picks the world: the streamed cave (the default), the level
 //! (as `--level`), or the showcase cavern (`flythrough::showcase`), a bounded hall lit by four
-//! emissive ores, started at its `hall` shot with the lamp off (`--lamp on` or `F7` turns it on)
+//! emissive ores, started at its `hall` shot with the lamp off as every source (`--lamp on` or `F7` turns it on)
 //! and a light radius of 19 chunks unless `--light-radius` is given; it walks, digs and
 //! collapses as the level does, and does not take `--save`, `--replay`, `--vault`,
 //! `--autopilot`, `--room` or `--castle`. `--source outdoor` streams the outdoor hills
@@ -118,7 +118,7 @@
 //! hit (default 4, 0 ignores them). `--emissive-ore off` keeps the ore dark (by default it
 //! glows, `flythrough::ORE_EMISSION`, and lights the cave through the light pass's emissive
 //! samples); the menu's `ore pulse` pulses its emission scale (the probe volume sees the ore at the pulse's
-//! average); `--lamp off` turns the headlamp off; `--fade-reading` (headless) digs five times
+//! average); `--lamp on` turns the headlamp on (off by default); `--fade-reading` (headless) digs five times
 //! along the camera ray, lets the light settle with the lamp off and then on, switches it off
 //! and prints how the screen centre's light fades, by source (see [`FadeSample`]);
 //! `--shadow-walk coarse` sends every shadow ray through the coarse walk (2^3 blocks of the
@@ -406,7 +406,7 @@ pub struct AudioArgs {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightingArgs {
     /// `--lamp on|off`: the headlamp lights the frame; unset, the program's default (the
-    /// fly-through's: off on the showcase and in a `--path` benchmark, else on).
+    /// fly-through's: off).
     pub lamp: Option<bool>,
     /// `--lamp-bounce on|off` (alias `--indirect`): the lamp's bounce from the probe volume.
     pub lamp_bounce: bool,
@@ -501,9 +501,9 @@ impl LightingArgs {
         }
     }
 
-    /// The lamp: `--lamp`, else on.
+    /// The lamp: `--lamp`, else off.
     pub fn lamp(&self) -> bool {
-        self.lamp.unwrap_or(true)
+        self.lamp.unwrap_or(false)
     }
 
     /// The light radius: `--light-radius`, else `svet_render::DEFAULT_LIGHT_RADIUS`.
