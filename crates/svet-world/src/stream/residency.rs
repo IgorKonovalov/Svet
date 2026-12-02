@@ -592,7 +592,7 @@ impl Shift {
 }
 
 /// A seeded plan with a long queue and a one-chunk focus step, for timing [`Shift`]'s stages
-/// apart (the `stream_shift` bench). The plan reads no clock; the bench times each stage call.
+/// apart (the `stream_shift` bench). `ResidencyPlan` reads no clock; the bench times each stage call.
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub struct ShiftBench {
@@ -641,7 +641,7 @@ impl ShiftBench {
         &Shift::STAGES
     }
 
-    /// A fresh copy of the plan and the queue, the step not yet applied.
+    /// A fresh copy of the `ResidencyPlan` and the queue, the step not yet applied.
     pub fn start(&self) -> ShiftRun {
         ShiftRun {
             plan: self.plan.clone(),
