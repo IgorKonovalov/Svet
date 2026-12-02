@@ -298,6 +298,16 @@ flowchart LR
      the forest's `Full` bricks per surface clip chunk at each level against the arithmetic in
      Budgets.
 
+### Answered 2026-12-02 (owner, "the recommended option"): Phase 5 done-when 1's second clause is a share
+
+Done-when 1's second clause now reads: at each level, at most 1 % of the downsample's wood
+or leaf cells may lack a wood or leaf cell of `coarse_chunk` within one cell. The test prints
+the count per level. The lane's reading is 8 of 41 012 at level 1 (0.02 %) and 5 of 751 at
+level 3 (0.7 %). The misses are thin branches and tip blobs, which the half rule keeps or
+drops depending on where the grid cuts them. The first clause holds unchanged. Per-alignment
+copies and a conservative copy are not taken; the owner can ask for them at Phase 7 if the far
+trees read thin.
+
 ### Phase 6: Stillness and cost against the classic trees (exploration)
 - **Owner skill:** dev
 - **What:** readings only: pixels changing per frame on a slow pan over the hills' forest,
