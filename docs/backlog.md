@@ -524,6 +524,35 @@ Plan 0035's volumetrics (ADR-0030's cloud shell; the plan names light shafts thr
 Cost unmeasured; the slow adapter against `docs/nfr.md` section 2's headroom. **Pick up:** as an
 arm of Plan 0035's cloud phases, or with the castle plan.
 
+### Weather thickens the haze: snow and storm pull the horizon in (2026-12-02)
+
+From the MishMash clouds-and-weather review
+([`docs/reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md`](reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md),
+trait W1): its snow and storm read as weather mostly because the haze closes to 30 to 150 m with
+them. Plan 0036's `WeatherState` drives the clouds and nothing in Plan 0035's aerial volume.
+**What it takes:** a haze target in `WeatherState`, stepped by the same ticks, scaling the
+aerial volume's Mie and height-fog density (0035's 2026-11-28 Rich term, then needed on every
+profile in a weather-only form). Small. **Pick up:** as an amendment at Plan 0036's re-read,
+after 0035 brief 5a has shown the volume (the review's owner question 1).
+
+### Snow and wetness per place: melt around heat, a cover map (2026-12-02)
+
+Same review, trait W3: snow lies everywhere but a soft-edged patch around torches. Plan 0036's
+snow cover and wetness are one level for the view; its Followups name only a per-place rain
+rate. **What it takes:** a per-place multiplier on cover and wetness, from a 2D map the game
+supplies around the camera or from ADR-0044's list lights flagged as heat. Cosmetic, client-only
+(ADR-0031). Also seen: whole plants white on every side (a palette swap there; 0036's gradient
+leaves blade sides green). **Pick up:** after Plan 0036's window, when a surface consumer asks.
+
+### Cloud density from a coarse world grid (2026-12-02)
+
+Same review, trait C4: MishMash stores cloud density in a coarse voxel grid its weather
+simulation fills; ADR-0030 shapes seeded noise by a 2D weather map, and does not list a stored
+grid among its alternatives. A grid pays only when something must write cloud (advected
+humidity, a placed storm cell, smoke that becomes cloud). **Pick up:** only if a consumer or a
+simulation needs to write clouds; then an ADR beside ADR-0030 (the review's owner question 3
+recommends not now).
+
 ### Per-source indirect light
 
 Parked 2026-10-22, reaffirmed 2026-11-04. The owner wants bounce light only from some sources
