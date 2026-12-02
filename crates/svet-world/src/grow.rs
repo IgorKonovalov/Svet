@@ -1,0 +1,621 @@
+//! A seeded grower (ADR-0091): space colonisation (Runions, Lane and Prusinkiewicz 2007) inside
+//! an envelope, branch radii by the pipe model, and a rasteriser to a prefab with blobs at the
+//! tips. It names no plant: a consumer picks an envelope and the parameters.
+//!
+//! **Fixed point.** Every position is in 1/256 voxel ([`FIXED_ONE`]), every length an `i64`
+//! of those units, every comparison of distances squared in integers, and every
+//! normalisation an integer root ([`isqrt`]). The same seed and parameters give the same
+//! skeleton, and the same [`Prefab::id`], on every platform.
+//!
+//! **Colonisation** ([`colonise`]). [`GrowParams::points`] attraction points are hashed inside
+//! the envelope's bounds and kept where [`Envelope::contains`] holds. The skeleton starts as
+//! one node at the root. Each round, every point pulls its nearest node within the influence
+//! radius (found through a uniform grid of the influence radius's cells, ties to the lower
+//! node index); every pulled node grows one child one step along the normalised sum of its
+//! pulls' unit vectors, nodes in index order. A round in which no point pulls a node grows the
+//! newest node one step toward the envelope's bounds' centre while that node lies outside the
+//! bounds (the trunk), and otherwise ends the growth ([`GrowEnd::NoPointInReach`]). A step
+//! that lands within half a step of a node already grown is dropped, and a round that grows
+//! nothing ends the growth ([`GrowEnd::Stalled`]). Points within the kill radius of a node are
+//! removed after each round's growth. Growth ends too when every point is gone
+//! ([`GrowEnd::Exhausted`]) or at the round cap ([`GrowEnd::Capped`]), which the skeleton
+//! reports.
+//!
+//! **Radii** ([`Skeleton::radii`]): a node with no child takes the tip radius; a node's
+//! squared radius is the sum of its children's (the pipe model, a parent's area the sum of
+//! its children's), its radius the integer root, floor of the sum's root.
+//!
+//! **Rasterising** ([`rasterise`]): each edge is a round cone from the parent's radius to the
+//! child's, at least [`FIXED_ONE`] (one voxel) wide; a voxel is wood when its centre lies
+//! within the radius interpolated at its nearest point of the edge. A tip blob
+//! ([`crate::prefab::build::blob`]) is centred on every node with no child, then the wood is
+//! written over it.
+
+use std::collections::HashMap;
+
+use crate::fixed::{FIXED_HALF, FIXED_ONE, Fixed3};
+use crate::hash::{Fnv1a, hash3, mix64};
+use crate::material::MaterialId;
+use crate::prefab::Prefab;
+use crate::prefab::build::blob;
+
+/// The integer square root: the largest `r` with `r * r <= v`.
+pub fn isqrt(v: u128) -> u128 {
+    if v < 2 {
+        return v;
+    }
+    // Newton's iteration from an upper bound, decreasing to the floor of the root.
+    let mut x = 1u128 << (128 - v.leading_zeros()).div_ceil(2);
+    loop {
+        let y = (x + v / x) / 2;
+        if y >= x {
+            return x;
+        }
+        x = y;
+    }
+}
+
+fn dot(a: [i64; 3], b: [i64; 3]) -> i128 {
+    (0..3).map(|k| i128::from(a[k]) * i128::from(b[k])).sum()
+}
+
+fn len(v: [i64; 3]) -> i64 {
+    isqrt(dot(v, v) as u128) as i64
+}
+
+/// A region a skeleton grows inside.
+pub trait Envelope: Sync {
+    /// The inclusive voxel box holding every point the envelope contains.
+    fn bounds(&self) -> ([i32; 3], [i32; 3]);
+    /// Whether fixed-point position `p` lies inside.
+    fn contains(&self, p: Fixed3) -> bool;
+}
+
+/// `p` relative to voxel `c`'s centre, in fixed point.
+fn rel(p: Fixed3, c: [i32; 3]) -> [i64; 3] {
+    [0, 1, 2].map(|k| p.0[k] - (i64::from(c[k]) * FIXED_ONE + FIXED_HALF))
+}
+
+/// An ellipsoid about voxel `centre`'s centre with `radii` in voxels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ellipsoid {
+    pub centre: [i32; 3],
+    pub radii: [u32; 3],
+}
+
+impl Envelope for Ellipsoid {
+    fn bounds(&self) -> ([i32; 3], [i32; 3]) {
+        let r = self.radii.map(|v| v as i32);
+        (
+            [0, 1, 2].map(|k| self.centre[k] - r[k]),
+            [0, 1, 2].map(|k| self.centre[k] + r[k]),
+        )
+    }
+
+    /// `sum_k d_k^2 / r_k^2 <= 1`, exact in `i128` with the denominators multiplied out.
+    fn contains(&self, p: Fixed3) -> bool {
+        let d = rel(p, self.centre).map(i128::from);
+        let r = self.radii.map(|v| i128::from(v) * i128::from(FIXED_ONE));
+        let r2 = r.map(|v| v * v);
+        if r2.contains(&0) {
+            return false;
+        }
+        // Scaled by r2[0] r2[1] r2[2], which reaches 2^93 at a radius of 4096 voxels.
+        let lhs =
+            d[0] * d[0] * r2[1] * r2[2] + d[1] * d[1] * r2[0] * r2[2] + d[2] * d[2] * r2[0] * r2[1];
+        lhs <= r2[0] * r2[1] * r2[2]
+    }
+}
+
+/// An upright cone: its base a disc of `radius` voxels about voxel `base`'s centre, its apex
+/// `height` voxels over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cone {
+    pub base: [i32; 3],
+    pub radius: u32,
+    pub height: u32,
+}
+
+impl Envelope for Cone {
+    fn bounds(&self) -> ([i32; 3], [i32; 3]) {
+        let r = self.radius as i32;
+        (
+            [self.base[0] - r, self.base[1] - r, self.base[2]],
+            [
+                self.base[0] + r,
+                self.base[1] + r,
+                self.base[2] + self.height as i32,
+            ],
+        )
+    }
+
+    /// Over the base, under the apex, and within `radius * (height - z) / height` of the axis.
+    fn contains(&self, p: Fixed3) -> bool {
+        let d = rel(p, self.base);
+        let h = i64::from(self.height) * FIXED_ONE;
+        if d[2] < 0 || d[2] > h || h == 0 {
+            return false;
+        }
+        // |xy| <= r (h - z) / h, squared and multiplied by h^2.
+        let r = i128::from(self.radius) * i128::from(FIXED_ONE);
+        let xy = i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2);
+        xy * i128::from(h).pow(2) <= (r * i128::from(h - d[2])).pow(2)
+    }
+}
+
+/// A flat disc: `radius` voxels about voxel `centre`'s centre, `thickness` voxels tall from
+/// that centre up (a drape's region, grown from its centre).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Disc {
+    pub centre: [i32; 3],
+    pub radius: u32,
+    pub thickness: u32,
+}
+
+impl Envelope for Disc {
+    fn bounds(&self) -> ([i32; 3], [i32; 3]) {
+        let r = self.radius as i32;
+        (
+            [self.centre[0] - r, self.centre[1] - r, self.centre[2]],
+            [
+                self.centre[0] + r,
+                self.centre[1] + r,
+                self.centre[2] + self.thickness.saturating_sub(1) as i32,
+            ],
+        )
+    }
+
+    fn contains(&self, p: Fixed3) -> bool {
+        let d = rel(p, self.centre);
+        let r = i64::from(self.radius) * FIXED_ONE;
+        let t = i64::from(self.thickness.max(1)) * FIXED_ONE;
+        (-FIXED_HALF..t - FIXED_HALF).contains(&d[2])
+            && i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2) <= i128::from(r).pow(2)
+    }
+}
+
+/// A capsule: the points within `radius` voxels of the segment between voxels `a` and `b`'s
+/// centres.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capsule {
+    pub a: [i32; 3],
+    pub b: [i32; 3],
+    pub radius: u32,
+}
+
+impl Envelope for Capsule {
+    fn bounds(&self) -> ([i32; 3], [i32; 3]) {
+        let r = self.radius as i32;
+        (
+            [0, 1, 2].map(|k| self.a[k].min(self.b[k]) - r),
+            [0, 1, 2].map(|k| self.a[k].max(self.b[k]) + r),
+        )
+    }
+
+    fn contains(&self, p: Fixed3) -> bool {
+        let a = rel(p, self.a);
+        let d = [0, 1, 2].map(|k| i64::from(self.b[k] - self.a[k]) * FIXED_ONE);
+        let r = i128::from(i64::from(self.radius) * FIXED_ONE);
+        seg_dist2_within(a, d, r * r)
+    }
+}
+
+/// Whether the point at `w` from a segment's start lies within squared distance `r2` of the
+/// segment along `d`, exact in `i128`.
+fn seg_dist2_within(w: [i64; 3], d: [i64; 3], r2: i128) -> bool {
+    let dd = dot(d, d);
+    let wd = dot(w, d);
+    let ww = dot(w, w);
+    if wd <= 0 || dd == 0 {
+        ww <= r2
+    } else if wd >= dd {
+        let e = [0, 1, 2].map(|k| w[k] - d[k]);
+        dot(e, e) <= r2
+    } else {
+        ww * dd - wd * wd <= r2 * dd
+    }
+}
+
+/// Space colonisation's parameters, lengths in voxels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GrowParams {
+    /// The root node: the voxel whose centre the skeleton starts from.
+    pub root: [i32; 3],
+    /// Attraction points tried (hashed in the envelope's bounds, kept inside it).
+    pub points: u32,
+    /// A point pulls the nearest node within this.
+    pub influence: u32,
+    /// A point within this of a node is removed.
+    pub kill: u32,
+    /// A child lies this far from its parent, in fixed point.
+    pub step: i64,
+    /// Growth ends after this many rounds.
+    pub rounds: u32,
+}
+
+/// Why [`colonise`] stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GrowEnd {
+    /// Every attraction point was removed.
+    Exhausted,
+    /// Points remain, and none lies within the influence radius of any node, the trunk inside
+    /// the envelope's bounds.
+    NoPointInReach,
+    /// Points still pull, and every step they ask for lands within half a step of a node
+    /// already grown (pulls that cancel, or a point no step can reach).
+    Stalled,
+    /// The round cap was reached with points still pulling.
+    Capped,
+}
+
+/// One node of a skeleton.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Node {
+    pub pos: Fixed3,
+    /// The parent's index, `None` for the root; a parent's index is always lower.
+    pub parent: Option<u32>,
+    /// The radius in fixed point ([`Skeleton::radii`]), 0 until set.
+    pub radius: i64,
+}
+
+/// A tree of nodes from a root, grown or built by hand.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Skeleton {
+    pub nodes: Vec<Node>,
+    /// How growth ended.
+    pub end: GrowEnd,
+    /// The rounds run.
+    pub rounds: u32,
+}
+
+/// The pipe model's tip radius, in fixed point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pipe {
+    pub tip: i64,
+}
+
+impl Skeleton {
+    /// Each node's child count.
+    pub fn children(&self) -> Vec<u32> {
+        let mut n = vec![0u32; self.nodes.len()];
+        for node in &self.nodes {
+            if let Some(p) = node.parent {
+                n[p as usize] += 1;
+            }
+        }
+        n
+    }
+
+    /// Sets every node's radius by the pipe model: a node with no child takes `pipe.tip`, any
+    /// other the integer root of the sum of its children's squared radii.
+    pub fn radii(&mut self, pipe: Pipe) {
+        let kids = self.children();
+        let mut sum = vec![0i128; self.nodes.len()];
+        for i in (0..self.nodes.len()).rev() {
+            let r = if kids[i] == 0 {
+                pipe.tip
+            } else {
+                isqrt(sum[i] as u128) as i64
+            };
+            self.nodes[i].radius = r;
+            if let Some(p) = self.nodes[i].parent {
+                sum[p as usize] += i128::from(r) * i128::from(r);
+            }
+        }
+    }
+
+    /// A hash of the nodes' positions, parents and radii and the end.
+    pub fn hash(&self) -> u64 {
+        let mut h = Fnv1a::default();
+        for n in &self.nodes {
+            for v in n.pos.0 {
+                h.write(&v.to_le_bytes());
+            }
+            h.write(&n.parent.map_or(u32::MAX, |p| p).to_le_bytes());
+            h.write(&n.radius.to_le_bytes());
+        }
+        h.write(&[self.end as u8]);
+        h.finish()
+    }
+
+    /// The inclusive voxel box of every node's centre.
+    pub fn node_bounds(&self) -> ([i32; 3], [i32; 3]) {
+        let mut lo = [i32::MAX; 3];
+        let mut hi = [i32::MIN; 3];
+        for n in &self.nodes {
+            let v = n.pos.0.map(|c| c.div_euclid(FIXED_ONE) as i32);
+            for k in 0..3 {
+                lo[k] = lo[k].min(v[k]);
+                hi[k] = hi[k].max(v[k]);
+            }
+        }
+        (lo, hi)
+    }
+}
+
+const GROW_SALT: u64 = 0x6E0F_0000_0000_0001;
+
+/// The attraction points: `params.points` tries hashed over the envelope's bounds in fixed
+/// point, kept where the envelope contains them, in try order.
+fn attraction_points(seed: u64, env: &dyn Envelope, params: &GrowParams) -> Vec<[i64; 3]> {
+    let (lo, hi) = env.bounds();
+    let s = mix64(seed ^ GROW_SALT);
+    let span = [0, 1, 2].map(|k| (i64::from(hi[k]) - i64::from(lo[k]) + 1) * FIXED_ONE);
+    let mut out = Vec::new();
+    for i in 0..params.points {
+        let h = [0, 1, 2].map(|k| hash3(s, [i as i32, k, 0]));
+        let p = [0, 1, 2].map(|k| i64::from(lo[k]) * FIXED_ONE + (h[k] % span[k] as u64) as i64);
+        if env.contains(Fixed3(p)) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// A uniform grid over node positions, cells of `cell` fixed units.
+struct Grid {
+    cell: i64,
+    cells: HashMap<[i64; 3], Vec<u32>>,
+}
+
+impl Grid {
+    fn key(&self, p: [i64; 3]) -> [i64; 3] {
+        p.map(|v| v.div_euclid(self.cell))
+    }
+
+    fn insert(&mut self, p: [i64; 3], i: u32) {
+        let k = self.key(p);
+        self.cells.entry(k).or_default().push(i);
+    }
+
+    /// The nearest node to `p` within squared distance `r2` (`r2 <= cell^2`), ties to the
+    /// lower index.
+    fn nearest(&self, p: [i64; 3], r2: i128, nodes: &[Node]) -> Option<u32> {
+        let c = self.key(p);
+        let mut best: Option<(i128, u32)> = None;
+        for dz in -1..=1 {
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let k = [c[0] + dx, c[1] + dy, c[2] + dz];
+                    for &i in self.cells.get(&k).into_iter().flatten() {
+                        let d = [0, 1, 2].map(|j| p[j] - nodes[i as usize].pos.0[j]);
+                        let d2 = dot(d, d);
+                        if d2 <= r2 && best.is_none_or(|b| (d2, i) < b) {
+                            best = Some((d2, i));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, i)| i)
+    }
+}
+
+/// Grows a skeleton inside `env` from `params.root` (module docs).
+pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowParams) -> Skeleton {
+    let mut points = attraction_points(seed, env, &params);
+    let root = params.root.map(|v| i64::from(v) * FIXED_ONE + FIXED_HALF);
+    let mut nodes = vec![Node {
+        pos: Fixed3(root),
+        parent: None,
+        radius: 0,
+    }];
+    let influence = i64::from(params.influence.max(1)) * FIXED_ONE;
+    let r2 = i128::from(influence).pow(2);
+    let k2 = i128::from(i64::from(params.kill) * FIXED_ONE).pow(2);
+    let mut grid = Grid {
+        cell: influence,
+        cells: HashMap::new(),
+    };
+    grid.insert(root, 0);
+    let (blo, bhi) = env.bounds();
+    let centre =
+        [0, 1, 2].map(|k| (i64::from(blo[k]) + i64::from(bhi[k])) * FIXED_ONE / 2 + FIXED_HALF);
+    let inside_bounds = |p: [i64; 3]| {
+        (0..3).all(|k| {
+            (i64::from(blo[k]) * FIXED_ONE..(i64::from(bhi[k]) + 1) * FIXED_ONE).contains(&p[k])
+        })
+    };
+    let step = params.step.max(1);
+    let near2 = i128::from(step / 2).pow(2).min(r2);
+    let mut rounds = 0;
+    let end = loop {
+        if points.is_empty() {
+            break GrowEnd::Exhausted;
+        }
+        if rounds >= params.rounds {
+            break GrowEnd::Capped;
+        }
+        rounds += 1;
+        // Each node's summed unit pulls, by node index.
+        let mut pull: Vec<Option<[i64; 3]>> = vec![None; nodes.len()];
+        for p in &points {
+            if let Some(i) = grid.nearest(*p, r2, &nodes) {
+                let d = [0, 1, 2].map(|k| p[k] - nodes[i as usize].pos.0[k]);
+                let l = len(d);
+                if l == 0 {
+                    continue;
+                }
+                let u = d.map(|v| v * FIXED_ONE / l);
+                let s = pull[i as usize].get_or_insert([0; 3]);
+                for k in 0..3 {
+                    s[k] += u[k];
+                }
+            }
+        }
+        let mut grew = Vec::new();
+        for (i, s) in pull.iter().enumerate() {
+            let Some(s) = s else { continue };
+            let l = len(*s);
+            if l == 0 {
+                continue;
+            }
+            let from = nodes[i].pos.0;
+            grew.push((i as u32, [0, 1, 2].map(|k| from[k] + s[k] * step / l)));
+        }
+        let pulled = !grew.is_empty();
+        if !pulled {
+            let last = nodes.len() - 1;
+            let from = nodes[last].pos.0;
+            if inside_bounds(from) {
+                break GrowEnd::NoPointInReach;
+            }
+            let d = [0, 1, 2].map(|k| centre[k] - from[k]);
+            let l = len(d);
+            if l == 0 {
+                break GrowEnd::NoPointInReach;
+            }
+            grew.push((
+                last as u32,
+                [0, 1, 2].map(|k| from[k] + d[k] * step.min(l) / l),
+            ));
+        }
+        let mut added = 0;
+        for (parent, pos) in grew {
+            // A step landing within half a step of a node already grown adds nothing: pulls
+            // that cancel would otherwise grow the same child every round.
+            if grid.nearest(pos, near2, &nodes).is_some() {
+                continue;
+            }
+            let i = nodes.len() as u32;
+            nodes.push(Node {
+                pos: Fixed3(pos),
+                parent: Some(parent),
+                radius: 0,
+            });
+            grid.insert(pos, i);
+            added += 1;
+            points.retain(|p| {
+                let d = [0, 1, 2].map(|k| p[k] - pos[k]);
+                dot(d, d) > k2
+            });
+        }
+        if added == 0 {
+            break if pulled {
+                GrowEnd::Stalled
+            } else {
+                GrowEnd::NoPointInReach
+            };
+        }
+    };
+    Skeleton { nodes, end, rounds }
+}
+
+/// The blobs [`rasterise`] centres on a skeleton's tips: [`blob`] of `radii`, `roughness` and
+/// `material`, its seed `seed` mixed with the tip's node index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TipBlobs {
+    pub seed: u64,
+    pub radii: [u32; 3],
+    pub roughness: u8,
+    pub material: MaterialId,
+}
+
+/// A skeleton rasterised: the prefab, and the local voxel holding the root node's centre.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grown {
+    pub prefab: Prefab,
+    pub root: [i32; 3],
+}
+
+/// Rasterises `skel` (radii set) to a prefab of `wood`, with `tips` centred on every node
+/// with no child (module docs). Voxels neither covers are left unwritten.
+pub fn rasterise(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
+    let kids = skel.children();
+    let blobs: Vec<(usize, Prefab)> = match tips {
+        Some(t) => (0..skel.nodes.len())
+            .filter(|&i| kids[i] == 0 && skel.nodes[i].parent.is_some())
+            .map(|i| {
+                (
+                    i,
+                    blob(mix64(t.seed ^ i as u64), t.radii, t.roughness, t.material),
+                )
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let voxel = |p: Fixed3| p.0.map(|c| c.div_euclid(FIXED_ONE) as i32);
+    let rmax = skel
+        .nodes
+        .iter()
+        .map(|n| n.radius.max(FIXED_ONE))
+        .max()
+        .unwrap_or(FIXED_ONE);
+    let pad = (rmax / FIXED_ONE + 2) as i32;
+    let (mut lo, mut hi) = skel.node_bounds();
+    lo = lo.map(|v| v - pad);
+    hi = hi.map(|v| v + pad);
+    for (i, b) in &blobs {
+        let c = voxel(skel.nodes[*i].pos);
+        let s = b.size().map(|v| v as i32);
+        for k in 0..3 {
+            lo[k] = lo[k].min(c[k] - s[k] / 2);
+            hi[k] = hi[k].max(c[k] - s[k] / 2 + s[k] - 1);
+        }
+    }
+    let size = [0, 1, 2].map(|k| (hi[k] - lo[k] + 1) as u32);
+    let n = size.iter().map(|&s| s as usize).product::<usize>();
+    let mut cells: Vec<Option<MaterialId>> = vec![None; n];
+    let idx = |v: [i32; 3]| -> usize {
+        let l = [0, 1, 2].map(|k| (v[k] - lo[k]) as usize);
+        l[0] + size[0] as usize * (l[1] + size[1] as usize * l[2])
+    };
+    for (i, b) in &blobs {
+        let c = voxel(skel.nodes[*i].pos);
+        let s = b.size().map(|v| v as i32);
+        let o = [0, 1, 2].map(|k| c[k] - s[k] / 2);
+        for z in 0..s[2] {
+            for y in 0..s[1] {
+                for x in 0..s[0] {
+                    if let Some(m) = b.get([x, y, z]) {
+                        cells[idx([o[0] + x, o[1] + y, o[2] + z])] = Some(m);
+                    }
+                }
+            }
+        }
+    }
+    for node in &skel.nodes {
+        let Some(p) = node.parent else {
+            continue;
+        };
+        let parent = &skel.nodes[p as usize];
+        let (a, b) = (parent.pos.0, node.pos.0);
+        let (ra, rb) = (parent.radius.max(FIXED_ONE), node.radius.max(FIXED_ONE));
+        let r = ra.max(rb);
+        let vlo = [0, 1, 2].map(|k| ((a[k].min(b[k]) - r).div_euclid(FIXED_ONE)) as i32);
+        let vhi = [0, 1, 2].map(|k| ((a[k].max(b[k]) + r).div_euclid(FIXED_ONE)) as i32);
+        let d = [0, 1, 2].map(|k| b[k] - a[k]);
+        let dd = dot(d, d);
+        for z in vlo[2]..=vhi[2] {
+            for y in vlo[1]..=vhi[1] {
+                for x in vlo[0]..=vhi[0] {
+                    let c = [x, y, z].map(|v| i64::from(v) * FIXED_ONE + FIXED_HALF);
+                    let w = [0, 1, 2].map(|k| c[k] - a[k]);
+                    // The nearest point's parameter t = wd / dd in [0, 1], the radius there
+                    // ra + (rb - ra) t, compared squared with dd^2 multiplied through.
+                    let wd = dot(w, d).clamp(0, dd.max(1));
+                    let (num, den) = if dd == 0 { (0, 1) } else { (wd, dd) };
+                    // (w - d t) * den.
+                    let near = [0, 1, 2].map(|k| i128::from(w[k]) * den - i128::from(d[k]) * num);
+                    let rad = i128::from(ra) * den + i128::from(rb - ra) * num; // r(t) * den
+                    let d2: i128 = near.iter().map(|v| v * v).sum();
+                    if d2 <= rad * rad {
+                        cells[idx([x, y, z])] = Some(wood);
+                    }
+                }
+            }
+        }
+    }
+    // The root alone (a skeleton of one node) is one wood voxel.
+    if skel.nodes.len() == 1 {
+        cells[idx(voxel(skel.nodes[0].pos))] = Some(wood);
+    }
+    let prefab = Prefab::from_fn(size, |l| {
+        cells[l[0] as usize + size[0] as usize * (l[1] as usize + size[1] as usize * l[2] as usize)]
+    });
+    let root = [0, 1, 2].map(|k| voxel(skel.nodes[0].pos)[k] - lo[k]);
+    Grown { prefab, root }
+}
+
+#[cfg(test)]
+mod tests;

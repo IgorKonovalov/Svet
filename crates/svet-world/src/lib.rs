@@ -38,6 +38,7 @@ mod coords;
 pub mod decorate;
 mod edit;
 mod fixed;
+pub mod grow;
 pub mod hash;
 mod limits;
 mod log;

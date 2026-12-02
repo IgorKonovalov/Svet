@@ -417,8 +417,8 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the scatter and `PlantedSource` | dev | done; deviations: `Planting` gains `items()`; forest cell 32 and radius 30 (count 3831 against 3775); the banner keeps `trees sparse` (the placement word wraps it to 10 rows of 9), stdout names `by scatter`; the outdoor path's 41.4 s key moves to clear a re-placed tree | committed with this row |
-| 2: the grower | dev | not started | |
+| 1: the scatter and `PlantedSource` | dev | done; deviations: `Planting` gains `items()`; forest cell 32 and radius 30 (count 3831 against 3775); the banner keeps `trees sparse` (the placement word wraps it to 10 rows of 9), stdout names `by scatter`; the outdoor path's 41.4 s key moves to clear a re-placed tree | 6e4cfba7 |
+| 2: the grower | dev | done; deviations: `rasterise` returns `Grown { prefab, root }`; a step within half a step of a grown node is dropped and `GrowEnd::Stalled` ends such a run | committed with this row |
 | 3: the drape laid on the ground | dev | not started | |
 | 4: the forms on the hills, consumer trees | dev | not started | |
 | 5: far copies | dev | not started | |
