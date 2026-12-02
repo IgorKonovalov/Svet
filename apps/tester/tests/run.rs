@@ -26,7 +26,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn each_choice_gives_its_exact_flag_list() {
     let r = Path::new("R");
-    let table: [(RunSpec, &str); 6] = [
+    let table: [(RunSpec, &str); 7] = [
         (
             RunSpec {
                 scene: Scene::Cave,
@@ -62,6 +62,15 @@ fn each_choice_gives_its_exact_flag_list() {
                 profile: Profile::High,
             },
             "--castle --lamp off --tester --path castle --path-mode bench --render 1920x1080 --profile high --report R",
+        ),
+        (
+            RunSpec {
+                scene: Scene::Castle,
+                mode: PathMode::Bench,
+                output: Output::Hd1080,
+                profile: Profile::Rich,
+            },
+            "--castle --lamp off --tester --path castle --path-mode bench --render 1920x1080 --profile rich --report R",
         ),
         (
             RunSpec {

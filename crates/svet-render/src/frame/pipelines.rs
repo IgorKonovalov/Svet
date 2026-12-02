@@ -214,9 +214,12 @@ pub(crate) const PASSES: [PassSpec; 15] = [
         label: "downsample",
         modules: &[
             COMMON_WGSL,
+            MIRROR_WGSL,
+            WALK_WGSL,
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
+            crate::colour::COLOUR_WGSL,
             COMPOSITE_WGSL,
         ],
         entry: "downsample",
@@ -296,9 +299,12 @@ pub(crate) const PASSES: [PassSpec; 15] = [
         label: "composite",
         modules: &[
             COMMON_WGSL,
+            MIRROR_WGSL,
+            WALK_WGSL,
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
+            crate::colour::COLOUR_WGSL,
             COMPOSITE_WGSL,
         ],
         entry: "composite",
@@ -651,18 +657,15 @@ fn run_jobs(threads: usize, count: usize, job: impl Fn(usize) + Sync) -> Vec<f64
         let next = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|s| {
             for w in 0..threads.min(count) {
-                std::thread::Builder::new()
-                    .name(format!("pipelines {w}"))
-                    .spawn_scoped(s, || {
-                        loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            if i >= count {
-                                break;
-                            }
-                            timed(i);
+                crate::spawn_scoped_named(s, format!("pipelines {w}"), || {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if i >= count {
+                            break;
                         }
-                    })
-                    .expect("a pipeline build thread starts");
+                        timed(i);
+                    }
+                });
             }
         });
     }

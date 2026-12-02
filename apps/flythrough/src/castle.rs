@@ -794,8 +794,8 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
     let mut built: Vec<Option<VoxModel>> = vec![None; tiles.len()];
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads.clamp(1, tiles.len().max(1)))
-            .map(|_| {
-                s.spawn(|| {
+            .map(|k| {
+                svet_render::spawn_scoped_named(s, format!("castle build {k}"), || {
                     let mut out = Vec::new();
                     loop {
                         let k = next.fetch_add(1, Ordering::Relaxed);

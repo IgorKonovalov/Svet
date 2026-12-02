@@ -1,9 +1,9 @@
 # ADR-0090: Every look feature has a floor form and a rich form, and a rich profile holds its own frame budget on a named card
 
-> **Status:** proposed (the owner answered its eight questions on 2026-11-28, below; accepted at
-> Plan 0112's close)
+> **Status:** accepted (2026-12-01, at Plan 0112's close; see Outcome). Was: proposed (the owner
+> answered its eight questions on 2026-11-28, below; accepted at Plan 0112's close)
 > **Date:** 2026-11-28
-> **Related plan(s):** [Plan 0112](../plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
+> **Related plan(s):** [Plan 0112](../plans/done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
 > (builds the profile and its budget lines); the amendments of 2026-11-28 to Plans
 > [0033](../plans/0033-far-field-clipmap-to-a-kilometre.md),
 > [0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md),
@@ -129,6 +129,23 @@ world lives in `apps/ruins`; Plan 0035's haze brief runs before Plan 0033's rend
 and is accepted at that plan's close. Plan 0081's parking (owner, 2026-11-29) changes none of
 the answers: Plan 0112 is the first plan on the look track and starts on main.
 
-## Outcome
+## Outcome (2026-12-01, Plan 0112's close)
 
-_(Added only at acceptance if implementation falsified something above.)_
+The decision stands; the first look plan built it and changed which layer is the rich form.
+
+- **`Profile::Rich` exists** (`--profile rich`, the fifth profile, a column of
+  `PROFILE_PICKS`); its 16.6 ms is split in `docs/nfr.md` section 2's Rich table, and the
+  readings are in `docs/nfr/02-frame-budget.md`, "The Rich profile and the voxels' colour per
+  profile". Every reading of Plan 0112 was taken loaded (indicative); the quiet re-reads are the
+  backlog's "Plan 0112's leftovers".
+- **The grain is dropped as a rich form.** Plan 0112 planned layer 3 (a sub-voxel grain) as
+  Rich's colour form; at the owner's look (Plan 0112 Phase 6 Step 1b) the Floor colour was
+  enough ("we don't really need grain"). The grain stays a `RenderSettings` field, off in every
+  profile, with its flags and menu row (cheap modes stay settings).
+- **The AO ramp is Rich's colour form.** Layer 2's arm, the corner-AO `light`/`mid`/`dark`
+  ramp per material, is on at Rich and off at Floor and Portable, so Rich differs from Floor by
+  the ramp alone; it reads +0.24 to +0.39 ms of `composite` on the RTX 3080 Laptop (loaded)
+  against the 6.0 ms Rich forms line.
+- **Portable draws the floor form** (speckle and drift) at +0.075 to +0.195 ms of `composite`
+  on the RADV RENOIR, over the plan's guess of under 0.05 ms for the speckle alone; accepted as
+  a reading at the close.

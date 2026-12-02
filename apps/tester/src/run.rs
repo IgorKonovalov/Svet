@@ -61,10 +61,17 @@ pub enum Profile {
     Portable,
     Performance,
     High,
+    Rich,
 }
 
 impl Profile {
-    pub const ALL: [Self; 4] = [Self::Floor, Self::Portable, Self::Performance, Self::High];
+    pub const ALL: [Self; 5] = [
+        Self::Floor,
+        Self::Portable,
+        Self::Performance,
+        Self::High,
+        Self::Rich,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -72,6 +79,7 @@ impl Profile {
             Self::Portable => "portable",
             Self::Performance => "performance",
             Self::High => "high",
+            Self::Rich => "rich",
         }
     }
 }

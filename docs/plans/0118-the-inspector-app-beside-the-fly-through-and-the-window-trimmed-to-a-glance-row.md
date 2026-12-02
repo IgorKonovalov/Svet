@@ -16,11 +16,14 @@
 > glance row and a one-row notice; the banner names only what changed, with a `N off profile`
 > badge. The reading's questions 3, 5 and 7 take their recommendations (the badge is enough,
 > `F2` cycles fixed pages, testers see one row).
-> **Starts after:** [Plan 0091](0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
+> **Starts after:** [Plan 0091](done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
 > has merged (its Phases 10 and 13 rewrite `hud/stats` and the banner this plan trims, and its
 > `perf` page is this plan's `F2` perf page). Beside the look track, as its own lane. Its
 > relation to [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
 > is owner question 1.
+> **Amended 2026-12-01 (architect, refresh after Plan 0091):** drafted before Plan 0091 closed;
+> its section of that name, after "What this plan does NOT do", re-maps the phases to ADR-0099
+> and wins over the body where they differ. Three new owner questions are listed there.
 
 ## TL;DR
 
@@ -497,6 +500,138 @@ backlog's "The in-window menu's future beside the inspector". The questions as a
 - **No UI goldens for the inspector**: its drawing is egui's; the tested part is the mapping
   from `tree` and `rows` to panels, and the owner's window judges the rest.
 - **No pick-your-rows page** (the reading's question 5): `F2` cycles fixed pages.
+
+### Amended 2026-12-01 (architect, refresh after Plan 0091)
+
+This plan was drafted while Plan 0091 was in progress and named its views as ADR-0092 drew
+them. Plan 0091 closed on 2026-12-01 (v0.86.0, main `b29b17af`) with
+[ADR-0099](../adrs/0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md)
+accepted in place of ADR-0092, and ADR-0093 is refreshed to match. Where this section and the
+body above differ, this section holds. The approval stands; nothing here changes a phase's
+owner or the order.
+
+**What Plan 0091 left in the tree** (read at `64b5a18a`):
+- **Tracy is the person's deep view** behind `profiler-tracy` (`profiler/tracy.rs`, Tracy's
+  port 8086, `scripts/install-tracy.sh`, `docs/profiling.md`). Every `Run::say` line goes to
+  its timeline (`run/keys.rs`, `note`). `puffin_viewer`, `puffin_http`, `--profiler-serve`,
+  `--profiler-viewer` and their install script are gone; `profiler` (puffin) stays for the
+  dump and `scopes_top`.
+- **The stat row is a page, not the default.** `hud/stats/profiler_page.rs` (compiled in every
+  build, as is `profiler/budget.rs`) writes `frame  main  bake  gpu` in ms, the row coloured by
+  its worst figure through `glance_colour` (the overlay colours whole rows), from the
+  collector's `FrameRecord`s, so only under `profiler`. It shows when the readings page's
+  `profiler page` entry is on or `F3` has armed or frozen it, over a 2 s strip. `F3` is
+  `profiler freeze`; `profiler dump` has no key; without the feature all three are grey.
+  Golden: `gpu_hud_golden::the_profiler_page_frozen_on_a_spike` (`tests/golden/profiler_page.png`).
+- **The default window is unchanged by 0091:** the mode banner, the first frame's `light:`
+  banner, and `F2` toggling the full stats overlay (`hud/menu/mod.rs`; `--hud` starts it).
+  So this plan's window trim (Phase 4) is **not** done; it builds on 0091's row instead of
+  writing its own.
+- **The pass timer runs only on some frames** (`run/frame.rs`: the HUD shown, the autopilot,
+  `--report`, a lamp or fade reading, a `--frames` run's last 30). A `gpu` figure in an
+  always-on row needs it on every frame.
+- **Files grew:** `run/frame.rs` 1158, `cli/flags.rs` 1190, `cli/tests.rs` 1192,
+  `toggles.rs` 1194, `hud/modes.rs` 1095, `hud/stats.rs` 1060 (cap 1200). The rule of "Risks:
+  File caps" holds with these figures: one call per capped file, the code in new files.
+
+**The phases, re-mapped:**
+
+- **Phase 1 (kept, two changes).** (i) The `glance` line carries ADR-0099's figures:
+  `glance	FRAME	MAIN	BAKE	GPU	FPS`, `-` for a figure absent this frame (no bake thread, the
+  pass timer off), subject to owner question 5. The source in every build is the HUD's own
+  clocks (the wall frame, `HudStats::cpu_ms`, the bake thread's step time the queue row
+  reads, the pass total), not the collector, so the line is the same with and without a
+  feature; `a_scripted_client_over_tcp` feeds `(16.8, 9.1, 4.0, 7.2)` and reads
+  `glance	16.8	9.1	4.0	7.2	59.5`, and a frame fed with no bake and no pass set reads
+  `glance	16.8	9.1	-	-	59.5`. (ii) The frame loop's drain carries a scope,
+  `inspector serve`, with its row in `profiler/names.rs` (its source scan,
+  `every_scope_budget_scope_and_counter_the_source_declares_has_a_row`, fails without one).
+  `HudStats::cpu_ms` is the render thread's CPU from the frame's start to its submit; the row
+  calls it `main`. Unchanged: the port 8586 (puffin's 8585 is gone, Tracy's is 8086), the
+  verbs, the inspector's skeleton. Per phase, clippy runs with no feature, with
+  `profiler`, and on the dev box with `profiler-tracy` (CI builds no Tracy, ADR-0099). The
+  Context bullet "`--profiler-serve` is the precedent" is void: the precedent for a loopback
+  opt-in is now Tracy's client, which is not ours; the server is new code either way.
+- **Phase 2 (kept).** The tree carries `profiler page`, `profiler freeze` and `profiler dump`
+  as it carries any entry, with `needs` and the not-built reason in a build without the
+  feature (`the_tree_lists_every_entry_once` holds it by construction). One done-when added:
+  `act_takes_a_dump_under_the_feature` (CPU, `required-features = ["profiler"]`, under 2 s):
+  `act	profiler dump` over a session fed 10 frames answers `ok	profiler dump` and the notice
+  that names the dump's directory, which then holds `tree.txt`. That is the agent's way to
+  take a dump mid-run without a restart; nothing else is built for it.
+- **Phase 3 (rescoped).** The `perf` page is no longer "Plan 0091's `stats: profiler` page"
+  (that page, with its 240-frame graph, timers table and counters, did not survive 0091's
+  Phase 13). It is: the stats overlay's frame and GPU-pass rows; under `profiler`, while the
+  `profiler page` entry is on or `F3` has armed or frozen it, 0091's two rows in their place,
+  as today. `rows	perf` answers the text rows only; the strip is tiles and is not sent. The
+  inspector's `readings` tab draws the pages as text. **Dropped:** the 240-frame sparkline
+  (`ui/glance.rs` and `the_sparkline_holds_240_frames`), on owner question 6's
+  recommendation: the inspector's header shows the `glance` numbers and nothing more, because
+  a frame graph is the window's strip and Tracy's (ADR-0093 part 7). The allocation done-when
+  names its test: `tests/profiler.rs`'s `the_hud_refresh_allocates_nothing_over_240_frames`
+  (`profiler` feature) passes with a `rows	perf` answered between two refreshes, the profiler
+  page shown. `the_pages_hold_every_stats_row_once` adds: the profiler page's two rows are in
+  `perf` and no other page.
+- **Phase 4 (kept, built on 0091's row).** The glance row is ADR-0099's row (owner question 5
+  decides `bake`), written by one function shared with the profiler page: `glance_colour`,
+  `frame_line_ms` and the `gpu march` line from `profiler_page.rs`, the row coloured by its
+  worst figure, not per number. Its figures are Phase 1's HUD clocks in a build without the
+  feature; under `profiler` while the profiler page shows, the page's collector means as
+  today. The pass timer runs on every frame the glance row shows, on owner question 7's
+  recommendation; Phase 1 reads its cost (below). `F2` cycles `off, place, perf, light,
+  memory`; `F3` arming or freezing moves the cycle to `perf`, and `F3`, `Left`/`Right` and the
+  strip keep ADR-0099's behaviour. The `profiler page` entry stays as it is (no key). Done-when
+  changes: `the_default_overlay_is_one_row` matches `frame N.N  main N.N  bake N.N  gpu N.N ms`
+  (or the three-figure form if question 5 goes that way), its colour the worst figure's;
+  `f2_cycles_the_pages` adds that `F3` from `off` arms and shows `perf`; `hud_live_tests.rs`'s
+  `F3` arming test still passes over the cycle. Files touched add `hud/stats/profiler_page.rs`
+  (the shared writer), `profiler/freeze.rs` (the cycle on arm) and `docs/profiling.md` ("The
+  overlay in the window").
+- **Phase 5 (kept).** Nothing of 0091's changes it; Tracy ships in no archive either.
+- **Phase 6 (kept, one item added).** (f) Under `--features profiler`, `F3` with the cycle: an
+  armed freeze over the `perf` page, the pick, and back to the glance row. The owner answers
+  questions 5 to 7 here if not before.
+- **Phase 7 (kept, two changes).** `tests/golden/profiler_page.png` is re-blessed only if the
+  shared writer changes its pixels, and the phase says which; `hud.png` is re-blessed as
+  written. The readings add the pass timer's cost on every frame (frame CPU p50 and p99 with
+  the glance row and without, the level and the `--glide 300` cave, as the plan's other
+  readings), and `docs/profiling.md`'s overlay section is rewritten with the
+  cycle. Under `profiler`, the `inspector serve` scope's self time in `tree.txt` is the
+  server's cost as the profiler sees it.
+
+**Lines of the body this replaces:** the header's "ADR-0092 (branch `plan-0091`)" reads
+ADR-0099; Context's Plan 0091 bullet reads as above; the Decision's "Plan 0091's `stats:
+profiler` page becomes the `perf` page ..., unchanged inside" reads as Phase 3 here; the
+Decision's rejection of `puffin_egui` (Alternative C) reads as ADR-0093's refreshed
+Alternative C; owner question 3 is moot (`puffin_viewer` is gone; the inspector draws no
+profiler view, ADR-0093 part 7); "What this plan does NOT do"'s "No `puffin_egui`" reads "no
+profiler view in the inspector: no timeline, frame graph, scope tree, counters or freeze
+(ADR-0099)"; the Followups' flame tab reads "a profiler tab in the inspector, only through a
+new ADR if Tracy's build or pin binds (ADR-0099 Alternative B)".
+
+**Owner questions** (numbered after the four answered above):
+
+5. **The glance row's figures, now that ADR-0099 shows four.** Question 4 was answered (a)
+   `frame  main  gpu` before the owner saw ADR-0099's row at Plan 0091's Phase 12b window.
+   (a) **ADR-0099's four, `frame  main  bake  gpu`** (recommended): one row shape and one
+   writer for the default row and the profiler page, `bake -` while the bake thread is off;
+   it is the row the owner kept at that window. (b) Three in the
+   default row, as answered, and four on the profiler page: two writers, two shapes of the
+   same row.
+6. **The inspector's 240-frame sparkline.** (a) **Dropped** (recommended): the window's 2 s
+   strip and Tracy's frame graph already draw the frames; the inspector shows the `glance`
+   numbers only, and owns the settings, not the profile. (b) Kept as drafted: a third frame
+   graph, cheap to draw, the only one in a build with no profiler feature.
+7. **The pass timer on every frame.** Plan 0091's Phase 12 asked whether the GPU should be
+   timed every frame and the question was not answered. (a) **On every frame the glance row
+   shows** (recommended): the row's `gpu` is the figure the owner asked for, and Phase 1 reads
+   the cost; if the frame CPU p50 rises over 0.05 ms (a guess of the line, not a reading), the
+   timer runs one frame in four and the row holds the last read. (b) The timer only while a
+   page, the menu or a reading asks, as today; the default row reads `gpu -` otherwise.
+
+**Answered 2026-12-01 (owner):** 5 (a) ADR-0099's four, `frame  main  bake  gpu`, one writer;
+6 (a) the sparkline dropped; 7 (a) the pass timer on every frame the glance row shows, with
+the one-in-four fallback over 0.05 ms.
 
 ## Implementation log
 

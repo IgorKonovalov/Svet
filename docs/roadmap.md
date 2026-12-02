@@ -678,18 +678,22 @@ a cheap query.
   Per-entity voxel damage stays out (`docs/backlog.md`).
 - **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
 
-### M7: Tooling (Plan 0008 closed prefab stamping (runtime and generation time); Plan 0010 closed the stats HUD, v0.9.0, and Plan 0016 its allocation-free refresh, v0.13.0; Plan 0025 closed the cutaway view, v0.20.0; the other debug views and the profiler across passes remain, and Plan 0068 closed the benchmark lane's first form, the tester build (camera paths, run reports, Linux and Windows archives; shipped in v0.54.0, the first release, 2026-11-15); Plan 0088 added its fourth scene, the outdoor hills, trees and tunnel on a computed path, v0.63.0, 2026-11-17; Plan 0026 closed gamepad flight, v0.21.0; Plan 0043 closed the test tiers, v0.29.1; Plan 0042 closed the generated castle, v0.30.0; Plan 0066 closed the 10 s soak line, 2026-11-11; Plan 0075 closed the loading screen, v0.58.0: start-up stepped on the app's frame loop behind an engine loading frame, 2026-11-16; Plan 0083 closed structures from any `.vox`, v0.66.0, 2026-11-19: every palette entry a material row and the table a text file reloaded live (ADR-0065), prefabs as bricks and a stamp that outlives residency as a placement (ADR-0066), a structure as a belt item placed under a coarse ghost of itself (ADR-0078); Plan 0093 closed the README rewrite, v0.79.1, 2026-11-27: every README image a row of `docs/images/shots.json` shot by one script, an image gate in CI, the README's two code examples checked by tests; Plan 0089 closed deterministic simulation testing, v0.85.0, 2026-11-30: seeded scenarios over the world, the server and the walker with invariants after every step and a shrinker to a scenario file, `SimNet` and the owned client's `Lost` rule, a mirror oracle, a simulated disk under the spill, and the determinism gates (ADR-0073))
+### M7: Tooling (Plan 0008 closed prefab stamping (runtime and generation time); Plan 0010 closed the stats HUD, v0.9.0, and Plan 0016 its allocation-free refresh, v0.13.0; Plan 0025 closed the cutaway view, v0.20.0; the other debug views remain, and Plan 0068 closed the benchmark lane's first form, the tester build (camera paths, run reports, Linux and Windows archives; shipped in v0.54.0, the first release, 2026-11-15); Plan 0088 added its fourth scene, the outdoor hills, trees and tunnel on a computed path, v0.63.0, 2026-11-17; Plan 0026 closed gamepad flight, v0.21.0; Plan 0043 closed the test tiers, v0.29.1; Plan 0042 closed the generated castle, v0.30.0; Plan 0066 closed the 10 s soak line, 2026-11-11; Plan 0075 closed the loading screen, v0.58.0: start-up stepped on the app's frame loop behind an engine loading frame, 2026-11-16; Plan 0083 closed structures from any `.vox`, v0.66.0, 2026-11-19: every palette entry a material row and the table a text file reloaded live (ADR-0065), prefabs as bricks and a stamp that outlives residency as a placement (ADR-0066), a structure as a belt item placed under a coarse ghost of itself (ADR-0078); Plan 0093 closed the README rewrite, v0.79.1, 2026-11-27: every README image a row of `docs/images/shots.json` shot by one script, an image gate in CI, the README's two code examples checked by tests; Plan 0089 closed deterministic simulation testing, v0.85.0, 2026-11-30: seeded scenarios over the world, the server and the walker with invariants after every step and a shrinker to a scenario file, `SimNet` and the owned client's `Lost` rule, a mirror oracle, a simulated disk under the spill, and the determinism gates (ADR-0073); Plan 0091 closed the frame profiler, v0.86.0, 2026-12-01: scopes across the threads, a GPU lane, the puffin dump agents rank, budget scopes, allocation counts, Tracy as the deep view behind `profiler-tracy` and a one-row overlay with an `F3` freeze (ADR-0077, ADR-0099))
 
 - Prefab stamping with rotation and masks; debug views (material ids, acoustic properties,
   coarse grids, flags); an in-app profiler overlay with GPU timestamps; a benchmark lane
   (`criterion` for CPU, timestamp queries for GPU) with readings committed per named machine.
-- The profiler across passes and threads: Plan 0091 (approved 2026-11-19, ADR-0077 accepted):
+- The profiler across passes and threads: Plan 0091 (**closed 2026-12-01, v0.86.0**; ADR-0077 accepted, ADR-0099 accepted):
   `profiling` facade scopes in `svet-render` and the apps, none in `svet-world`,
   collected by puffin only under the fly-through's `profiler` feature; a dump as a Chrome trace,
   a text tree and `run.json`'s `scopes_top` with a ranking script for agents; the GPU passes as
   a lane; budget scopes that count overruns against `docs/nfr.md`'s lines; allocation counting;
   the HUD's frame ticker with a frozen frame. **Order (owner, 2026-11-19): after Plans 0087 and
-  0089 (both closed), before Plan 0090**; `docs/plans/README.md` carries the sequence.
+  0089 (both closed), before Plan 0090**; `docs/plans/README.md` carries the sequence. As
+  built (2026-12-01, the owner's windows): Tracy is the deep view behind `profiler-tracy`
+  (ADR-0099, superseding ADR-0092), the overlay is one row over a 2 s strip with `F3` freezing on the next slow
+  frame, and the puffin dump stays for agents; the guide is `docs/profiling.md`, the
+  overhead readings are in `docs/nfr/02-frame-budget.md` ("The frame profiler's overhead").
 - WGSL hot reload in the fly-through: Plan 0092 (approved 2026-11-19, no ADR): an
   mtime poll, the frame's pipelines rebuilt from disk inside an error scope, the old ones kept
   and the error shown on the window on a compile failure. The owner placed it right
@@ -764,7 +768,7 @@ a cheap query.
   positional voice as an audio source through M4's occlusion.
 - **ADRs expected:** transport; voice codec.
 
-### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0; Plan 0113 closed 2026-12-01, v0.86.0)
+### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0; Plan 0113 closed 2026-12-01, v0.86.0 on its lane; Plan 0112 closed 2026-12-01, v0.87.0)
 
 The open-sky half of the "Floor, profiles and scene scale" decision, as general engine
 mechanisms: the first consumer is underground, so nothing here is on its P0 list, and terrain
@@ -970,13 +974,14 @@ against the baked store: no probe or store term takes sun or sky light.
   albedo by the voxel's size on screen, swayed by a wind the game sets; a render-side table
   per material id, cosmetic and client-only, nothing in the world, the op log, the queries or
   the bake. After Plan 0032, before Plan 0033; it takes Plan 0036's wind when that lands.
-- **The target look** (drafted 2026-11-28 on Opus, a Fable second pass owed, then the owner's
-  go; [ADR-0090](adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
-  proposed): the owner's reference is overgrown voxel ruins in canyons
+- **The target look** (drafted 2026-11-28 on Opus, the Fable second pass and the owner's
+  go 2026-12-01; [ADR-0090](adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+  accepted 2026-12-01): the owner's reference is overgrown voxel ruins in canyons
   (`docs/references/local/wbk-voxel-2026/`). The floor's budget stays; each look feature gets a
   floor form and a rich form, and a fifth profile, Rich, has its own 16.6 ms on the RTX 3080
-  Laptop. Cheap features first: [Plan 0112](plans/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
-  (the Rich profile, the voxels' colour in layers), Plan 0035's aerial perspective moved ahead
+  Laptop. Cheap features first: [Plan 0112](plans/done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
+  (the Rich profile, the voxels' colour in layers; **closed 2026-12-01, v0.87.0**, ADR-0090
+  accepted: speckle and drift at every profile, the AO ramp at Rich, the grain an off setting), Plan 0035's aerial perspective moved ahead
   of its clouds, [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) (closed 2026-12-01, v0.86.0)
   (overgrowth by shape, a generation pass whose rules the consumer supplies) and
   [Plan 0114](plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)

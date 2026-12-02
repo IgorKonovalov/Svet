@@ -1,7 +1,8 @@
 // The composite pass: turns the hit buffer, the translucent layers and the irradiance into
-// the `rgba8unorm` target the presenter draws. Compiled after common.wgsl, hitrec.wgsl,
-// sky_atmosphere.wgsl and sky.wgsl, whose bindings (group 0: the material rows, the sky),
-// hit-record helpers and sky lookups it uses.
+// the `rgba8unorm` target the presenter draws. Compiled after common.wgsl, mirror.wgsl,
+// walk.wgsl, hitrec.wgsl, sky_atmosphere.wgsl, sky.wgsl and colour.wgsl, whose bindings
+// (group 0: the material rows, the mirror, the sky), hit-record helpers, sky lookups and colour
+// layers it uses (the walk only for the colour ramp's `solid_at`).
 //
 // Bindings, group 2:
 //   0  texture_2d<f32>   hit_pos_in      the hit pass's rgba32float position + t
@@ -53,7 +54,8 @@
 // display-encoded by `pow(c, 1 / 2.2)`; `normals` writes a hit's shading normal as
 // `n * 0.5 + 0.5`, linear, and a miss as `shaded` does; `hitmask` white on a hit;
 // `steps` the counters over 255; `albedo` the hit's albedo through the solid's `T`, its
-// reflected share at unit light added;
+// reflected share at unit light added; in the shaded and albedo views a world hit's albedo
+// takes the colour layers (`hit_albedo`);
 // `cracks` the field walk's leaks over the shaded image without its layers (`crack_colour`).
 // In the shaded and albedo views a marked entity's pixels mix toward its mark's colour by
 // its tint, and its outline replaces a pixel with the colour (`mark_at`).
@@ -298,6 +300,34 @@ fn undisplay(d: vec3<f32>) -> vec3<f32> {
     return (-b + sqrt(b * b + 4.0 * a * 0.14 * m)) / (2.0 * a);
 }
 
+// The albedo of hit `rec` at pixel `px`: its material row's, times the colour layers
+// (colour.wgsl) at the voxel behind the hit's entry face where `colour_on` finds one, the grain
+// faded by the voxel's size on screen in output pixels. An entity hit keeps its row's albedo.
+fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
+    let base = materials[rec.material * 4u].xyz;
+    if (rec.entity || !colour_on(rec.material)) {
+        return base;
+    }
+    let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
+    return coloured_albedo(
+        base,
+        rec.material,
+        store_voxel(rec.p, nf),
+        rec.p,
+        nf,
+        voxel_output_px(vec2<u32>(px), rec.t),
+    );
+}
+
+// The output pixels a voxel at distance `t` voxels spans across view `px`'s width: the
+// internal pixels (walk.wgsl's `far_normal_weight`, the same arithmetic) times the upscaler's
+// output over internal width.
+fn voxel_output_px(px: vec2<u32>, t: f32) -> f32 {
+    let v = params.views[view_of(px)];
+    let internal = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(t, 1e-3));
+    return internal * f32(params.output_size.x) / f32(params.size.x);
+}
+
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
@@ -314,7 +344,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     if (view == VIEW_ALBEDO) {
         var a = vec3<f32>(0.0);
         if (rec.found) {
-            a = materials[rec.material * 4u].xyz;
+            a = hit_albedo(rec, px);
         }
         if (rec.translucent) {
             a = layer.xyz + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * a;
@@ -336,7 +366,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             textureStore(target_tex, px, vec4<f32>(rec.n * 0.5 + 0.5, 1.0));
             return vec4<f32>(0.0);
         }
-        let albedo = materials[rec.material * 4u].xyz;
+        let albedo = hit_albedo(rec, px);
         c = albedo * lit_at(px, rec) * (1.0 / PI);
         if ((params.flags & FLAG_CUTAWAY) == 0u) {
             let e = emission_of(rec.material);

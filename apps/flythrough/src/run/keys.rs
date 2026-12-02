@@ -14,10 +14,11 @@ use crate::lights;
 use crate::logic::DigInput;
 use crate::logic::REACH;
 use crate::path::Drive;
+use crate::profiler::freeze;
 use crate::run::Run;
 use crate::run::hud_feed::Samples;
 use crate::setup::{castle_banner, castle_camera};
-use crate::toggles::{ACTIONS, Act, BELT_KEYS, TOGGLES, press};
+use crate::toggles::{ACTIONS, Act, BELT_KEYS, KEY_CLIP_BACK, KEY_CLIP_ON, TOGGLES, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::{Command, PlayParams};
 use svet_render::Camera;
@@ -52,6 +53,13 @@ pub(crate) const AIM_RANGE: f32 = 500.0;
 
 /// The ore pulse's time average, the scale the probe rays see the ore at, pulsing or not.
 pub(crate) const ORE_PULSE_MEAN: f32 = 1.0;
+
+/// Prints a key's or the menu's answer, and puts it on the profiler's timeline as a message
+/// under `profiler-tracy` (`crate::profiler::tracy`), so a change shows beside the frames.
+fn note(line: &str) {
+    println!("{line}");
+    crate::profiler::tracy::message(line);
+}
 
 impl Run {
     /// `G`: walk mode with the body under the camera, or back to flight.
@@ -139,7 +147,7 @@ impl Run {
             } else if let Some(why) = self.inert_now(t.name) {
                 self.say(crate::inert::marked(&line, Some(why)));
             } else {
-                println!("{line}");
+                note(&line);
             }
         }
         if let Some(before) = before {
@@ -160,7 +168,7 @@ impl Run {
                 } else if (t.get)(&self.modes) == (t.get)(&before) {
                     self.say(line);
                 } else {
-                    println!("{line}");
+                    note(&line);
                 }
                 self.apply_modes(&before);
             }
@@ -172,7 +180,7 @@ impl Run {
                 let line = self.modes.row(t.row);
                 match self.inert_now(t.name) {
                     Some(why) => self.say(crate::inert::marked(&line, Some(why))),
-                    None => println!("{line}"),
+                    None => note(&line),
                 }
                 self.apply_modes(&before);
             }
@@ -211,7 +219,7 @@ impl Run {
     /// in the window.
     pub(crate) fn say(&mut self, line: impl Into<String>) {
         let line = line.into();
-        println!("{line}");
+        note(&line);
         self.notice = Some((line, ms_since(self.start)));
     }
 
@@ -291,9 +299,16 @@ impl Run {
                 self.fill();
             }
         }
+        // While the profiler is frozen, `Left` and `Right` move the ticker's pick, not the
+        // clips.
+        let frozen = self.hud.frozen.is_some();
+        if let Some(f) = self.hud.frozen.as_mut() {
+            f.step(i32::from(input.pressed(KEY_CLIP_ON)) - i32::from(input.pressed(KEY_CLIP_BACK)));
+        }
         for a in ACTIONS.iter().filter(|a| a.pressed(input)) {
             let act = match a.act {
                 Act::DropLight | Act::Remove | Act::FireLight | Act::Knock if placing => continue,
+                Act::ClipBack | Act::ClipOn if frozen => continue,
                 act => act,
             };
             self.act(act);
@@ -408,6 +423,36 @@ impl Run {
                 self.switch = true;
                 self.say("switch: the next source, after this frame");
             }
+            Act::ProfilerFreeze => {
+                if self.hud.frozen.is_some() {
+                    self.freeze_with(None);
+                } else if self.hud.armed || !crate::profiler::BUILT {
+                    self.freeze_with(freeze::freeze());
+                } else {
+                    self.arm_freeze(true);
+                    self.say(format!(
+                        "profiler: armed, freezes on the next frame over {:.1} ms",
+                        crate::hud::profiler_page::frame_line_ms()
+                    ));
+                }
+            }
+            Act::ProfilerPage => {
+                let on = !self.modes.diag.profiler_page;
+                self.modes.diag.profiler_page = on;
+                self.hud.profiler_page = on;
+                if on {
+                    self.hud.visible = true;
+                }
+                self.say(if on {
+                    "profiler: page shown"
+                } else {
+                    "profiler: the stats rows again"
+                });
+            }
+            Act::ProfilerDump => match freeze::dump_now(freeze::epoch_secs()) {
+                Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
+                Err(why) => self.say(why),
+            },
             Act::Trees => {
                 if self.args.mode.is_outdoor() {
                     self.retree = true;
@@ -415,6 +460,60 @@ impl Run {
                 } else {
                     self.say("trees: needs --source outdoor");
                 }
+            }
+        }
+    }
+
+    /// The profiler armed to freeze on the next frame over the frame's line, or disarmed.
+    /// Arming shows the overlay and the profiler page, whose state row says so.
+    pub(crate) fn arm_freeze(&mut self, on: bool) {
+        self.hud.armed = on;
+        self.modes.diag.profiler_armed = on;
+        if on {
+            self.hud.visible = true;
+            self.hud.profiler_page = true;
+            self.modes.diag.profiler_page = true;
+            self.hud.page_age = super::hud_feed::PAGE_EVERY;
+        }
+    }
+
+    /// While armed, a frame of `ms` (the frame just closed) over the frame's line freezes the
+    /// profiler with the pick on the newest frame over the line.
+    pub(crate) fn freeze_if_over(&mut self, ms: f32) {
+        let line = crate::hud::profiler_page::frame_line_ms() as f32;
+        if !self.hud.armed || ms <= line {
+            return;
+        }
+        self.freeze_with(freeze::freeze());
+        if let Some(f) = self.hud.frozen.as_mut() {
+            f.pick_newest_over(line);
+        }
+    }
+
+    /// The profiler frozen on `frames` (the collector's ring, paused) with the pick on the
+    /// newest frame, named in the banner; with `None`, or a ring without a frame, running
+    /// again.
+    pub(crate) fn freeze_with(&mut self, frames: Option<crate::profiler::Dump>) {
+        self.arm_freeze(false);
+        match frames.as_ref().and_then(freeze::Frozen::of) {
+            Some(f) => {
+                let at = f.at();
+                self.hud.frozen = Some(f);
+                self.hud.visible = true;
+                self.modes.diag.profiler_frozen = Some(at);
+                let mut words = String::new();
+                freeze::write_banner(&mut words, at);
+                self.say(words);
+            }
+            None => {
+                freeze::resume();
+                let was = self.hud.frozen.take().is_some();
+                self.modes.diag.profiler_frozen = None;
+                self.say(match (crate::profiler::BUILT, was) {
+                    (false, _) => crate::profiler::NOT_BUILT,
+                    (true, true) => "profiler: running",
+                    (true, false) => "profiler: no frames to freeze",
+                });
             }
         }
     }

@@ -2,8 +2,15 @@
 
 use std::fmt::{self, Write as _};
 
+use crate::profiler::alloc::Allocs;
+use crate::profiler::budget::{Budget, OverRow};
 use svet_render::HudColour;
 use svet_world::{BRICK_VOXELS, Chunk, MaterialId, WorldStats};
+
+pub mod profiler_page;
+mod ticker;
+
+pub use ticker::*;
 
 /// Frame durations the window holds: 240 frames, 4 s at 60 fps.
 pub const RING: usize = 240;
@@ -11,15 +18,16 @@ pub const RING: usize = 240;
 /// The strip's ceiling: two 60 Hz frames.
 pub const CEILING_MS: f32 = 33.3;
 
-/// `nfr.md` §2 lines the rows are coloured against, in milliseconds.
-const FRAME_LINE_MS: f32 = 1000.0 / 60.0;
-const MARCH_LINE_MS: f32 = 3.0;
-const UPLOAD_LINE_MS: f32 = 1.0;
-/// `nfr.md` §2's lighting and denoise lines.
-const LIGHTING_LINE_MS: f32 = 6.0;
-const DENOISE_LINE_MS: f32 = 3.0;
-/// `nfr.md` §2's upscale, tone map and post line: the composite and FSR 2's passes.
-const UPSCALE_LINE_MS: f32 = 1.5;
+/// The lines the rows are coloured against, in milliseconds: the budget scopes' table
+/// (`profiler::budget::LINES`), so a row and its budget scope read one line. The upload row
+/// reads the sync's, `nfr.md` section 2's streaming line.
+const FRAME_LINE_MS: f32 = Budget::Frame.line_ms() as f32;
+const MARCH_LINE_MS: f32 = Budget::March.line_ms() as f32;
+const UPLOAD_LINE_MS: f32 = Budget::Sync.line_ms() as f32;
+const LIGHTING_LINE_MS: f32 = Budget::Lighting.line_ms() as f32;
+const DENOISE_LINE_MS: f32 = Budget::Denoise.line_ms() as f32;
+/// The composite and FSR 2's passes.
+const UPSCALE_LINE_MS: f32 = Budget::Upscale.line_ms() as f32;
 /// Mirror pressure above which the fly-through lowers its full radius (ADR-0013); the
 /// pressure row turns yellow past it.
 pub const PRESSURE_HIGH: f32 = 0.9;
@@ -349,6 +357,11 @@ pub struct HudStats {
     pub frame_ms: FrameMs,
     /// Render-thread CPU of this frame, from its start to its submit.
     pub cpu_ms: f32,
+    /// The budget scopes' overruns over the last frames ([`OverRow`]); `None` hides the row.
+    pub over: Option<OverRow>,
+    /// The last frame's allocations (`profiler::alloc`, feature `profiler`); `None` hides the
+    /// row.
+    pub allocs: Option<Allocs>,
     /// The window's pacing word (`svet_app::Pacing::word`); `None` hides the `pace` row.
     pub pace: Option<&'static str>,
     /// GPU time of the march and the HUD pass; `None` without `TIMESTAMP_QUERY`.
@@ -624,6 +637,8 @@ impl HudStats {
                 max: 31.5,
             },
             cpu_ms: 4.125,
+            over: None,
+            allocs: None,
             pace: None,
             march_ms: Some(1.75),
             hud_ms: Some(0.0375),
@@ -702,6 +717,17 @@ impl HudStats {
             over(self.cpu_ms, FRAME_LINE_MS),
             format_args!("cpu {:.3} ms", self.cpu_ms),
         )?;
+        if let Some(o) = self.over {
+            let colour = if o.0.iter().any(|c| c.over > 0) {
+                HudColour::Yellow
+            } else {
+                HudColour::White
+            };
+            row(out, colour, format_args!("{o}"))?;
+        }
+        if let Some(a) = self.allocs {
+            row(out, HudColour::White, format_args!("{a}"))?;
+        }
         if let Some(pace) = self.pace {
             // The frame window's median wall time beside this frame's CPU and GPU: with the
             // compositor pacing, wall near their sum; free, near the larger of the two.
@@ -903,15 +929,12 @@ fn lighting_rows(
 ) -> fmt::Result {
     // Yellow when the lighting passes (light, temporal and the probe update and gather)
     // exceed the lighting line or the filter the denoise line.
-    let ms = |name: &str| {
-        l.passes
-            .iter()
-            .filter(|(n, _)| *n == name)
-            .map(|&(_, v)| v)
-            .sum::<f32>()
+    // The budget scopes' groups (`Budget::group_ms`), so a row and its budget sum one set.
+    let ms = |b: Budget| {
+        b.group_ms(l.passes.iter().map(|&(n, v)| (n, f64::from(v))))
+            .unwrap_or(0.0) as f32
     };
-    let colour = if ms("light") + ms("temporal") + ms("probes") + ms("gather") > LIGHTING_LINE_MS
-        || ms("atrous") > DENOISE_LINE_MS
+    let colour = if ms(Budget::Lighting) > LIGHTING_LINE_MS || ms(Budget::Denoise) > DENOISE_LINE_MS
     {
         HudColour::Yellow
     } else {
@@ -962,7 +985,7 @@ fn lighting_rows(
                 .map(|&(_, v)| v)
                 .sum();
             write!(out, "fsr2 {fsr:.2} ms, {iw}x{ih} to {ow}x{oh}")?;
-            over(ms("composite") + fsr, UPSCALE_LINE_MS)
+            over(ms(Budget::Upscale), UPSCALE_LINE_MS)
         } else {
             write!(out, "frame {ow}x{oh}")?;
             HudColour::White

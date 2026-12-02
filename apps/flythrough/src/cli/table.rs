@@ -11,12 +11,17 @@ use std::str::FromStr;
 /// A row's reader of its value.
 type ValueAct<T> = Box<dyn Fn(&mut T, &Val<'_>) -> Result<(), String>>;
 
+/// A row's reader of a value it may go without.
+type OptionalAct<T> = Box<dyn Fn(&mut T, Option<&Val<'_>>) -> Result<(), String>>;
+
 /// What a row does when its flag is read.
 enum Act<T> {
     /// A flag without a value.
     Switch(Box<dyn Fn(&mut T)>),
     /// A flag that takes the next argument.
     Value(ValueAct<T>),
+    /// A flag that takes the next argument unless that is a flag (`--...`) or there is none.
+    Optional(OptionalAct<T>),
     /// A removed flag: the message the parser fails with, given the flag as written.
     Refused(fn(&str) -> String),
 }
@@ -56,6 +61,22 @@ impl<T> Flag<T> {
             value,
             help,
             act: Act::Value(Box::new(act)),
+        }
+    }
+
+    /// A flag whose value may be left out, written `[value]` in `--help`: it takes the next
+    /// argument unless that starts with `--` or there is none, and `act` gets `None` then.
+    pub fn optional(
+        names: &'static [&'static str],
+        value: &'static str,
+        help: &'static str,
+        act: impl Fn(&mut T, Option<&Val<'_>>) -> Result<(), String> + 'static,
+    ) -> Self {
+        Flag {
+            names,
+            value,
+            help,
+            act: Act::Optional(Box::new(act)),
         }
     }
 
@@ -171,7 +192,7 @@ impl<T> Table<T> {
         argv: impl IntoIterator<Item = String>,
         target: &mut T,
     ) -> Result<(), String> {
-        let mut it = argv.into_iter();
+        let mut it = argv.into_iter().peekable();
         while let Some(flag) = it.next() {
             let row = self
                 .row(&flag)
@@ -187,6 +208,11 @@ impl<T> Table<T> {
                             text: &text,
                         },
                     )?;
+                }
+                Act::Optional(f) => {
+                    let text = it.next_if(|a| !a.starts_with("--"));
+                    let val = text.as_deref().map(|text| Val { flag: &flag, text });
+                    f(target, val.as_ref())?;
                 }
                 Act::Refused(why) => return Err(why(&flag)),
             }

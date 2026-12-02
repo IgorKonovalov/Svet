@@ -85,9 +85,52 @@ pub fn logical_cpus() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
 
+/// Spawns a thread named `name` that registers the name with the frame profiler's collector
+/// before it runs `f`: the OS's name (what a debugger, `top` and Tracy's fallback read; Linux
+/// keeps its first 15 bytes) and, under the fly-through's `profiler-tracy` build, Tracy's own
+/// list through `profiling::register_thread!`, so a thread that has ended still reads by its
+/// name. An unnamed thread would show the name of the thread that spawned it (Linux copies it),
+/// which is how a capture came to list eight threads named `main`. Under `profiler-tracy` the
+/// client must be running before the first call (the fly-through starts it first).
+pub fn spawn_named<F, T>(
+    name: impl Into<String>,
+    f: F,
+) -> std::io::Result<std::thread::JoinHandle<T>>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            profiling::register_thread!();
+            f()
+        })
+}
+
+/// [`spawn_named`] inside `scope`; panics where [`std::thread::Scope::spawn`] would, when the
+/// OS refuses a thread.
+pub fn spawn_scoped_named<'scope, 'env, F, T>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    name: impl Into<String>,
+    f: F,
+) -> std::thread::ScopedJoinHandle<'scope, T>
+where
+    F: FnOnce() -> T + Send + 'scope,
+    T: Send + 'scope,
+{
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn_scoped(scope, move || {
+            profiling::register_thread!();
+            f()
+        })
+        .expect("the OS starts a thread")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ThreadPlan;
+    use super::{ThreadPlan, spawn_named, spawn_scoped_named};
 
     /// The defaults fill the logical CPUs exactly where the floors allow, a chosen count runs
     /// over by what it takes past them, and the defaults are the two formulas the fly-through
@@ -125,5 +168,25 @@ mod tests {
                 assert_eq!(p.total(), p.workers + p.listers + 2);
             }
         }
+    }
+
+    /// A named thread, scoped or not, runs under its name.
+    #[test]
+    fn a_named_thread_reads_its_name() {
+        let h = spawn_named("svet test", || {
+            std::thread::current().name().map(str::to_owned)
+        });
+        assert_eq!(
+            h.expect("spawns").join().unwrap().as_deref(),
+            Some("svet test")
+        );
+        let got = std::thread::scope(|s| {
+            spawn_scoped_named(s, "svet scoped", || {
+                std::thread::current().name().map(str::to_owned)
+            })
+            .join()
+            .unwrap()
+        });
+        assert_eq!(got.as_deref(), Some("svet scoped"));
     }
 }

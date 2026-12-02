@@ -144,11 +144,15 @@ jobs:
       - run: cargo nextest run -p flythrough --features wasm --profile ci -E 'binary(component)'
         env:
           SVET_REQUIRE_SOFTWARE_ADAPTER: ${{ runner.os == 'Linux' && '1' || '' }}
+      # The fly-through's `profiler` feature (ADR-0077) turns the `profiling` scopes into puffin
+      # calls; its exporter's test (`tests/profiler.rs`, CPU only) needs the feature.
+      - run: cargo nextest run -p flythrough --features profiler --profile ci -E 'binary(profiler)'
       - run: cargo test --workspace --doc
-      # One clippy pass over every target: the fly-through's `wasm` feature on is the superset
-      # of its default set (it adds the component host and its test), so a single check build
-      # covers both; the default set is still compiled by the gate step.
-      - run: cargo clippy --workspace --all-targets --features flythrough/wasm -- -D warnings
+      # One clippy pass over every target: the fly-through's `wasm` and `profiler` features on
+      # are the superset of its default set (the component host and its test, the collector and
+      # its test), so a single check build covers both; the default set is still compiled by the
+      # gate step.
+      - run: cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler -- -D warnings
       # The logic components build for wasm32-wasip2 only, which the workspace clippy does
       # not check: every guest crate under crates/svet-script-wasm/guests/, and the
       # fly-through's logic as a component.

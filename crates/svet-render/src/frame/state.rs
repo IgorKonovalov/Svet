@@ -215,6 +215,12 @@ pub(super) struct FrameState {
     pub(super) emission_cpu: Vec<f32>,
     /// The style words as last set, trailing zeros dropped.
     pub(super) styles: Vec<u32>,
+    /// The colour rows as last set ([`Frame::set_material_colours`]) and the rows the
+    /// emission-scale buffer holds past its three blocks (at least the table's length).
+    pub(super) colours: crate::colour::ColourTable,
+    pub(super) colour_capacity: usize,
+    /// The colour layers drawn ([`Frame::set_colour`]).
+    pub(super) colour: crate::colour::ColourLayers,
     /// The blue-noise texture, uploaded by the first `encode`.
     pub(super) blue_noise: wgpu::Texture,
     pub(super) blue_noise_written: std::sync::atomic::AtomicBool,
@@ -291,6 +297,9 @@ impl FrameState {
             ),
             emission_cpu: vec![1.0; 2 * EMISSION_ROWS],
             styles: Vec::new(),
+            colours: crate::colour::ColourTable::default(),
+            colour_capacity: 0,
+            colour: crate::colour::ColourLayers::default(),
             blue_noise: device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("blue noise"),
                 size: wgpu::Extent3d {

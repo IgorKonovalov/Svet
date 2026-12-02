@@ -1,0 +1,142 @@
+# Profiling the fly-through
+
+How to find out why a frame was slow. The decisions behind it are ADR-0077 (the `profiling`
+facade, a collector only behind a feature) and ADR-0099 (the views: Tracy is the deep view, by
+the owner's pick of 2026-12-01). Without a profiler feature the engine's scopes compile to
+nothing.
+
+| Build | For | What you get |
+|---|---|---|
+| `--features profiler-tracy` | a person | [Tracy](https://github.com/wolfpld/tracy): the timeline of every thread, the GPU lanes, a frame graph, statistics, a live view while you play |
+| `--features profiler` | an agent, and the overlay | `--profiler-dump DIR`: a Chrome trace and a text tree of the last 240 frames, ranked by `scripts/profile-top.mjs`; `run.json`'s `scopes_top`; the menu's `profiler page` |
+
+The two features exclude each other.
+
+## Setup
+
+`scripts/setup-dev.sh` installs Tracy with the other developer tools (`--dry-run` prints every
+pin, `--no-tracy` skips it). Tracy alone is `scripts/install-tracy.sh`: on Linux it builds
+Tracy v0.14.0 from its tagged source; on Windows it unpacks Tracy's official v0.14.0 release
+archive. Either checks every download against its sha256 and installs into
+`~/.local/opt/tracy-0.14.0/bin`: `tracy-profiler` (the viewer), `tracy-capture` and
+`tracy-csvexport` (headless). The viewer must be v0.14.0: the client the fly-through links
+speaks that version's protocol, and a viewer of another version refuses the connection.
+
+## Tracy: a session
+
+```sh
+~/.local/opt/tracy-0.14.0/bin/tracy-profiler -a 127.0.0.1 &
+cargo run --release -p flythrough --features profiler-tracy -- --source cave --glide 300 --hud
+```
+
+Start the viewer first and press **Connect** (or start the fly-through first: its client keeps
+the run's events until a viewer connects, on `127.0.0.1` port 8086). The capture is the
+viewer's: it stays open after the fly-through exits, and **Save** in the viewer's top bar keeps
+it as a `.tracy` file.
+
+### What the window shows
+
+- **The frame graph** (the top strip): one bar a frame, its height the frame's time. A tall
+  bar is the frame to look at. The frame boundary is the fly-through's frame loop
+  (`profiling::finish_frame!`).
+- **The timeline**, one track a thread, each zone a scope the code names
+  (`apps/flythrough/src/profiler/names.rs` says what each one does):
+  - `Main thread`: the frame loop: `frame`, under it the world's sync (`mirror sync`, the slot
+    stages), the light queue, the encode and the submit.
+  - `svet bake`: the light bake's thread (`bake thread: step`, `light queue: ...`).
+  - `svet-bake-list-<n>`, `bake list <n>`, `bake open <n>`, `bake digs <n>`: the bake's listing
+    pool and its short-lived helpers.
+  - `stream <n>`: the world's stream workers (no zones of their own: the world crate is not
+    instrumented; with sampling on, their samples show).
+  - `gen <n>`, `world gen <n>`, `clip gen <n>`, `start-up build`, `pipelines <n>`,
+    `entity icons`, `castle structure`, `structure ghost`, `castle build <n>`: loading-time
+    threads.
+  - Tracy's own threads (`Tracy Profiler`, `Tracy Symbol Worker`, ...) appear only with
+    sampling on.
+- **The GPU tracks**, `gpu` (the frame's 22 passes, each `gpu:<pass>`) and `gpu bake` (one
+  `gpu:bake` span per bake step that read its timer). They are the frame timer's readings
+  placed end to end from the moment the fly-through hands them over, on the CPU's clock: one
+  to three frames after the frame that drew them, so read their lengths, not their alignment
+  with the CPU zones. They fill only on frames the timer runs (the HUD shown, the autopilot,
+  `--report`, a `--frames` run's last 30). Tracy draws GPU zones in its own dark red; red is
+  not an error.
+- **Plots**: `frame ms`, each frame's wall time.
+- **Messages** (the timeline's small triangles, and the Messages window): every setting
+  change, `setting: <field> = <value>` (a key, the menu or a flag at start, the last marked
+  `(at start)`), every line a key or the menu prints, and every budget overrun, `over: <scope>
+  <ms> ms (line <ms> ms)`.
+
+**What to ignore:** `[unknown]` ghost zones and `_RNv...` names come from call-stack sampling,
+which is off unless `--profiler-tracy-sampling` turns it on (with it, sampled Rust symbols read
+demangled). The driver's threads (`[vkps]`, `[vkcf]`, `flythro:disk$0`) and `gilrs` show only
+with that flag too, through system tracing. wgpu's own zones sit under the engine's; they are
+wgpu's validation and command recording.
+
+### Finding why a frame was slow
+
+1. **Pause** the live view (the viewer's pause button, or Space over the timeline) once the
+   stutter has happened. The capture keeps running behind.
+2. **Find the tallest frame** in the frame graph and click it: the timeline jumps to it.
+3. **Zoom and pan**: mouse wheel zooms around the pointer, right-drag pans, a left-drag over
+   the frame graph selects a range. Open the frame's longest zone on the `Main thread` track;
+   a click opens the zone's window (its time, self time, children).
+4. **Statistics** (the top bar): every zone's count, total, mean and self time over the
+   capture or the selected range. Sort by total or by self to see what costs the most overall.
+5. **Find zone**: pick a zone by name to see the histogram of its times and jump to its slowest
+   calls. This is how a once-every-20-seconds spike is told apart from a steady cost.
+6. **A setting change and the step after it**: change a setting in the running fly-through
+   (the menu, or `F4` for the render profile). Its `setting: ...` message marks the moment on
+   the timeline; the frame graph and `frame ms` before and after it show the change, with no
+   reload.
+7. **Compare** two captures (a base and a fix): save each, open one, then the viewer's
+   **Compare** loads the other and draws each zone's time distribution from both.
+
+Headless, a capture is taken without the viewer:
+
+```sh
+~/.local/opt/tracy-0.14.0/bin/tracy-capture -o run.tracy -a 127.0.0.1 -f &
+target/release/flythrough --headless --level --frames 600
+~/.local/opt/tracy-0.14.0/bin/tracy-csvexport run.tracy        # each zone: count, total, mean, ...
+~/.local/opt/tracy-0.14.0/bin/tracy-csvexport -g run.tracy     # each GPU span
+~/.local/opt/tracy-0.14.0/bin/tracy-csvexport -m run.tracy     # the messages
+```
+
+## The puffin dump, for agents
+
+```sh
+cargo run --release -p flythrough --features profiler -- --headless --level --frames 600 --profiler-dump live/dump
+node scripts/profile-top.mjs live/dump                      # the hot list: scopes by self time
+node scripts/profile-top.mjs live/dump --against live/dump2 # the per-scope change of a fix
+```
+
+`DIR/tree.txt` is the scope tree of the last 240 frames (calls, total, self, max, self p50 and
+p99 per scope), `DIR/trace.json` a Chrome trace (Perfetto opens it), and a run with `--report`
+writes `scopes_top` into `run.json`. The flags (`--profiler-dump-wgpu`, `--profiler-dump-all`,
+`--profiler-freeze-at`) are in [the fly-through's guide](flythrough.md).
+
+## The overlay in the window
+
+The stat overlay answers "is this frame over"; the timeline is Tracy's. Under `--features
+profiler` the menu's `profiler page` (Readings) shows two rows over a frame-time strip of the
+last 2 s:
+
+```
+frame 19.20  main 18.70  bake 4.00  gpu 9.10 ms
+profiler: live, mean of the last 60 frames, F3 freezes
+```
+
+- **The row:** the frame, the main thread's and the bake thread's outermost scopes, and the
+  GPU's pass total, in ms (the mean of the last 60 frames), white under the budget line,
+  yellow up to 1.5 times it, red above (`frame`, `main` and `bake` against the frame's
+  16.67 ms, `gpu` against `gpu march`'s 3 ms).
+- **The strip:** one bar a frame, the newest at the right; the lower red line is the frame's
+  budget (16.7 ms), the upper one two frames (33.3 ms).
+- **`F3` freezes on the next slow frame.** The first press arms it (the page shows, the state
+  row reads `armed`); the next frame over 16.7 ms pauses the collector and holds the last 2 s,
+  the pick on that frame and the row on its figures. `Left` and `Right` move the pick. A
+  second `F3` while armed freezes at once; one while frozen runs again. The same entry is
+  the Debug page's `profiler freeze`.
+
+The page tells which part of the frame is over; why is Tracy's. The two features exclude each
+other (the `profiling` facade takes one collector), so the next step is the `profiler-tracy`
+build on the same scene and Tracy's frame graph, as above.

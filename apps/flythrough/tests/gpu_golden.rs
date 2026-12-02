@@ -4,6 +4,7 @@ mod support;
 
 use flythrough::cave::ROCK;
 use flythrough::cave_materials;
+use support::showcase::*;
 use support::*;
 use svet_render::{
     Camera, Frame, GpuWorld, LightParams, LodParams, MirrorConfig, ShadowWalk, Window, wgpu,
@@ -1248,125 +1249,6 @@ type History16 = Vec<[f32; 4]>;
 const UPSCALED_INTERNAL: [u32; 2] = [256, 144];
 const UPSCALED_OUTPUT: [u32; 2] = [384, 216];
 
-/// The showcase's `hall` shot at the golden's size after `frames` frames at the
-/// fly-through's defaults (indirect light on at the default probe spacing, FSR 2 at its default
-/// scale 1.5 with sharpening 0.5, the lighting at its default resolution,
-/// `LookPreset::DEFAULT` with its store read and filter weights), the lamp off, the shot's exposure and the showcase's light radius,
-/// the light store baked over [`SHOWCASE_BAKE`], under `table`. With `profile`, the frame
-/// renders at its internal scale and then applies its `Live` and `Settle` fields, its lamp
-/// included, with the shot's exposure; its `Rebuild` fields do not reach the hall's fixed
-/// mirror.
-fn showcase_hall(
-    table: &MaterialTable,
-    frames: u32,
-    profile: Option<svet_render::Profile>,
-) -> Option<(Vec<u8>, u64)> {
-    use flythrough::showcase::{SHOTS, ShowcaseSource};
-    let source = ShowcaseSource::new(1);
-    let world = World::generate(source.extent(), &source, table);
-    let look = flythrough::LookPreset::DEFAULT;
-    // The default look's mirror: band slots only under the field look.
-    let field = look.normal_mode == svet_render::NormalMode::Contour;
-    let pool = flythrough::level_pool_units(&world, field) * UNIT_BYTES;
-    let (device, queue) = software_device(pool)?;
-    let chunks = world.extent().len() as u64;
-    let cfg = MirrorConfig {
-        budget_bytes: flythrough::level_mirror_budget(&world, chunks, field),
-        light_radius: 19,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
-    };
-    let mut gpu = if field {
-        GpuWorld::with_field_surface(&device, cfg)
-    } else {
-        GpuWorld::with_config(&device, cfg)
-    };
-    let shot = SHOTS[0];
-    gpu.set_focus(shot.eye);
-    let mut last = None;
-    for _ in 0..256 {
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
-        gpu.update_field(&mut enc);
-        queue.submit([enc.finish()]);
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("device poll after a sync");
-        if last == Some(gpu.light_samples()) {
-            break;
-        }
-        last = Some(gpu.light_samples());
-    }
-    // The fly-through's default upscaler: FSR 2 at internal scale 1.5 with sharpening 0.5.
-    let output = [WIDTH, HEIGHT];
-    let settings = profile.map(svet_render::RenderSettings::profile);
-    let scale = settings
-        .as_ref()
-        .map_or(svet_render::RenderScale::OneHalf, |s| s.scale);
-    let mut frame = Frame::with_sizes(&device, scale.internal(output), output);
-    frame.set_upscaler_kind(
-        &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
-            sharpness: 0.5,
-            ..svet_render::Fsr2Settings::default()
-        }),
-    );
-    frame.set_lighting(svet_render::Lighting {
-        lamp: false,
-        lamp_bounce: true,
-        exposure: svet_render::Exposure::Manual(shot.exposure_milli as f32 / 1000.0),
-        store_read: flythrough::DEFAULT_STORE_READ,
-        light_weights: flythrough::DEFAULT_LIGHT_WEIGHTS,
-        ..svet_render::Lighting::default()
-    });
-    frame.set_look(svet_render::LookParams {
-        normal_mode: look.normal_mode,
-        tuning: look.tuning,
-        far_normal: look.far_normal,
-        ..svet_render::LookParams::default()
-    });
-    if let Some(mut s) = settings {
-        s.lighting.exposure = svet_render::Exposure::Manual(shot.exposure_milli as f32 / 1000.0);
-        frame.apply_settings(&device, &queue, &s);
-    }
-    let camera = Camera {
-        position: shot.eye.0.map(|v| v as f32 + 0.5).into(),
-        yaw: (shot.yaw_deg as f32).to_radians(),
-        pitch: (shot.pitch_deg as f32).to_radians(),
-        vfov: 70f32.to_radians(),
-    };
-    // The store the cube faces read: every chunk of the hall, as the fly-through's pre-roll
-    // and coarse pass leave it before its first frame. Unbaked faces read no light at all, so
-    // only the ores' own emission would show.
-    bake_around(
-        &device,
-        &queue,
-        &mut gpu,
-        &mut frame,
-        &world,
-        shot.eye.0,
-        SHOWCASE_BAKE.0,
-        SHOWCASE_BAKE.1,
-    );
-    for _ in 0..frames {
-        frame.step(&device, &queue, &gpu, &camera, &LightParams::headlamp());
-    }
-    Some((
-        svet_render::debug::read_rgba8(&device, &queue, frame.target()),
-        gpu.light_samples(),
-    ))
-}
-
-/// The showcase's bake: a radius in chunks around the eye's that covers the whole
-/// 14 x 12 x 7-chunk world, and samples a brick direction.
-const SHOWCASE_BAKE: (i32, u32) = (14, 64);
-
-/// Frames the showcase golden settles over.
-const SHOWCASE_FRAMES: u32 = 64;
-
-/// Frames the showcase's dark pass renders: with every emission and the lamp off there is no
-/// light to settle, so the first frames are as black as the 64th.
-const SHOWCASE_DARK_FRAMES: u32 = 8;
-
 /// The hue class of a pixel brighter than 24/255: amber, ember, cyan or violet.
 fn hue_class(p: &[u8]) -> Option<usize> {
     let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
@@ -1395,7 +1277,7 @@ fn hue_class(p: &[u8]) -> Option<usize> {
 #[ignore = "soak"]
 fn showcase_hall_golden_is_lit_by_its_four_ores() {
     let table = flythrough::showcase_materials();
-    let Some((lit, samples)) = showcase_hall(&table, SHOWCASE_FRAMES, None) else {
+    let Some((lit, samples)) = showcase_hall(&table, SHOWCASE_FRAMES, None, &[]) else {
         return;
     };
     assert_golden("showcase_hall.png", &lit);
@@ -1407,7 +1289,7 @@ fn showcase_hall_golden_is_lit_by_its_four_ores() {
         });
     }
     let (off, off_samples) =
-        showcase_hall(&dark, SHOWCASE_DARK_FRAMES, None).expect("the adapter rendered once");
+        showcase_hall(&dark, SHOWCASE_DARK_FRAMES, None, &[]).expect("the adapter rendered once");
     let lit_off = off
         .chunks(4)
         .filter(|p| p[..3].iter().any(|&c| c > 2))
@@ -1444,11 +1326,11 @@ fn showcase_hall_golden_is_lit_by_its_four_ores() {
 fn profile_hall_golden(p: svet_render::Profile) {
     use svet_render::Profile;
     let table = flythrough::showcase_materials();
-    let Some((img, _)) = showcase_hall(&table, SHOWCASE_FRAMES, Some(p)) else {
+    let Some((img, _)) = showcase_hall(&table, SHOWCASE_FRAMES, Some(p), &[]) else {
         return;
     };
     assert_golden(&format!("profile_{}_hall.png", p.name()), &img);
-    let (floor, _) = showcase_hall(&table, SHOWCASE_FRAMES, Some(Profile::Floor))
+    let (floor, _) = showcase_hall(&table, SHOWCASE_FRAMES, Some(Profile::Floor), &[])
         .expect("the adapter rendered once");
     let f = fraction_differing(&img, &floor, 2);
     println!(
