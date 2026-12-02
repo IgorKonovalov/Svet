@@ -31,7 +31,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 (no ADR; the owner kept today's start; what it left is the backlog's "Plan 0109's leftovers" and the three entries beside it). Plan 0108, the start-up readings, closed 2026-11-27, v0.82.0
 (no ADR; `--pre-roll near` by default in a window over a streamed source, the owner's pick; the start-up pipelines on 2 or 4 threads; what it left is the backlog's "Plan 0108's leftovers"). Plan 0107, the mirror's slot image packed on the stream workers, closed 2026-11-27, v0.83.0
 (ADR-0056's Outcome added to: built, byte-identical by test, a setting that stays off, `--mirror-pack workers`, since it cut the sync's p99 by 10 to 15 % against a 20 % bar; `ThreadPlan` hands out the thread counts; what it left is the backlog's "Plan 0107's leftovers", and `alloc` and `light place` are Plan 0111's). Plan 0111, the stagger in flight on streamed scenes, closed 2026-11-28, v0.84.0
-(ADR-0089 accepted: `--sync-ms 6` and `--mirror-pack workers` the defaults; the owner at his window "gone mostly"; what it left, its Phase 6g and 6h's cut half among it, is the backlog's "Plan 0111's leftovers"). Plan 0091, the frame profiler, closed 2026-12-01, v0.86.0 (ADR-0077 Outcome added, ADR-0099 accepted and superseding ADR-0092: Tracy is the deep view behind `profiler-tracy`; what it left is the backlog's "Plan 0091's leftovers"). Plan 0112, the Rich profile and the voxels' colour in layers, closed 2026-12-01, v0.87.0 (ADR-0090 accepted with an Outcome: the grain dropped, an off setting in every profile; the AO ramp is Rich's colour form; what it left is the backlog's "Plan 0112's leftovers").
+(ADR-0089 accepted: `--sync-ms 6` and `--mirror-pack workers` the defaults; the owner at his window "gone mostly"; what it left, its Phase 6g and 6h's cut half among it, is the backlog's "Plan 0111's leftovers"). Plan 0091, the frame profiler, closed 2026-12-01, v0.86.0 (ADR-0077 Outcome added, ADR-0099 accepted and superseding ADR-0092: Tracy is the deep view behind `profiler-tracy`; what it left is the backlog's "Plan 0091's leftovers"). Plan 0112, the Rich profile and the voxels' colour in layers, closed 2026-12-01, v0.87.0 (ADR-0090 accepted with an Outcome: the grain dropped, an off setting in every profile; the AO ramp is Rich's colour form; what it left is the backlog's "Plan 0112's leftovers"). Plan 0117, the streamed cave's main thread measured then cut, closed 2026-12-02, v0.88.0 (no ADR; ADR-0022's Outcome added to; the cave's 16.6 ms line missed and disclosed, held by ADR-0089's sync budget and, since a reboot, the GPU; what it left is the backlog's "Plan 0117's leftovers").
 
 ## Active roster
 
@@ -58,7 +58,6 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | approved 12-01 | M10, `apps/ruins`. Fable pass 12-01. World lane first. |
 | [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | approved 12-01 | M10, ADR-0090. Fable pass done 12-01; P6 to 0081's successor. P1-2 after 0113. |
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. Fable pass 12-01; cards a trial (6b). |
-| [0117](0117-the-streamed-caves-main-thread-measured-then-cut-the-belts-copies-alloc-light-place-update-and-the-queues-forget.md) | The streamed cave's main thread, measured then cut: the belt's copies, `alloc`, `light_place`, the queue | approved 12-01 | Cross-cutting, no ADR yet. After 0091 merges; beside 0110. |
 | [0118](0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md) | The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row | approved 12-01 | M7, ADR-0093. Refreshed after 0091; owner Qs 5-7 answered 12-01. |
 | [0119](0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) | Bloom from HDR emission: a soft knee and a dual-filter chain after FSR 2, before the tone pass; 3 levels at Floor, 5 at Rich | approved 12-01 | M10, ADR-0096 (proposed). Look track, right after 0112. |
 | [0120](0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) | The castle rebuilt under the sun: a Gothic church lit through self-lit glass in a crusader fortress, on the hills | approved 12-01 | M7, no ADR. `apps/castle`. World lane after 0114 P1-2. |
@@ -91,9 +90,8 @@ lane (its Phase 8 window, then Phase 9) runs ahead of both tracks.
    (the inspector app and the window's glance row; approved 2026-12-01; it shares `hud/stats` and
    the banner with 0091, so it never starts before that merge). Plan 0073's place beside it
    is 0118's owner question 1.
-4. **Performance, beside the look track:** **Plan 0117** (approved 2026-12-01) opens when Plan
-   0091 merges, since every bar is read with the profiler; its quiet readings take the GPU lock
-   with nothing else building. Plan 0110 stays after M10.
+4. **Performance, beside the look track:** Plan 0117 (closed 2026-12-02, v0.88.0). Plan 0110
+   stays after M10.
 
 ### From 2026-11-28 (the target look)
 
@@ -431,6 +429,7 @@ their figures for wall time and frame cost are estimates until a phase measures 
 <!-- roster:begin cap=320 -->
 | Plan | Title | Closed |
 |------|-------|--------|
+| [0117](done/0117-the-streamed-caves-main-thread-measured-then-cut-the-belts-copies-alloc-light-place-update-and-the-queues-forget.md) | The streamed cave's main thread, measured then cut: the sync's budget named, the queue step, `update`, the prune, `books` | 2026-12-02, v0.88.0 |
 | [0112](done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md) | The Rich profile and the voxels' colour in layers: speckle and drift at every profile, the AO ramp at Rich, the grain an off setting (ADR-0090) | 2026-12-01, v0.87.0 |
 | [0091](done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md) | The frame profiler: scopes across threads, a GPU lane, a dump agents rank, Tracy as the deep view, a one-row overlay (ADR-0099) | 2026-12-01, v0.86.0 |
 | [0089](done/0089-deterministic-simulation-testing-seeded-scenarios-a-simulated-channel-a-mirror-oracle-and-gates.md) | Deterministic simulation testing: seeded scenarios and a shrinker, `SimNet` and the `Lost` rule, a mirror oracle, a simulated disk, determinism gates (ADR-0073) | 2026-11-30, v0.85.0 |

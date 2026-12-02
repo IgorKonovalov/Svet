@@ -1,6 +1,9 @@
 # 0117: The streamed cave's main thread, measured then cut: the belt's copies coalesced, `alloc`, `light_place`, `update`'s spikes, and the queue's forget and census
 
-> **Status:** in-progress (approved 2026-12-01; the owner: "approve plan"; Phase 7 mandatory, measured first)
+> **Status:** done (closed 2026-12-02, v0.88.0; approved 2026-12-01). Verdict: every phase is done
+> or stopped at its reading as the amendments allow; 3, 5b, 6b, 6a's prune, 6c and 7a kept by
+> quiet pairs, Phase 2 reverted, 4b ships unread (its oracle test bounds it by the farthest-first
+> loop; the pairs are the backlog's), the cave's 16.6 and 33.3 lines missed and disclosed.
 > **Created:** 2026-12-01
 > **Amended:** 2026-12-02 (architect; the owner reviews in the morning), from Phases 1 to 3's
 > readings: the section "Amendment from Phases 1 to 3's readings" at the end overrides the
@@ -10,11 +13,11 @@
 > **Milestone:** cross-cutting: the Floor frame line and the streaming lines of `docs/nfr.md`
 > section 2 (M10's streamed scenes are where they are missed); the instrument is M7's profiler
 > (Plan 0091)
-> **Related ADRs:** [ADR-0022](../adrs/0022-mirror-uploads-through-a-staging-belt-and-copy-commands.md)
+> **Related ADRs:** [ADR-0022](../../adrs/0022-mirror-uploads-through-a-staging-belt-and-copy-commands.md)
 > (the staging belt, whose copies Phase 2 coalesces; its Outcome gains a dated entry at the
-> close), [ADR-0083](../adrs/0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md)
+> close), [ADR-0083](../../adrs/0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md)
 > (the bake thread, whose render-side share Phase 6 cuts),
-> [ADR-0077](../adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md)
+> [ADR-0077](../../adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md)
 > (the profiler this plan reads through). **One ADR is owed, not written:** if Phase 2 picks a
 > persistent mapped ring of our own over `wgpu`'s `StagingBelt`, that reverses ADR-0022's
 > Alternative C and takes a new ADR (its number from `docs/adrs/README.md` at that phase's
@@ -544,10 +547,10 @@ soak line (10 s on lavapipe) bounds every test named; none is born soak.
 > above are the contract. This section records what happened.** Observations, never conclusions:
 > no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
 > Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
-> resume notes go to the plan's readings log, [`logs/0117.md`](logs/0117.md) (started from
+> resume notes go to the plan's readings log, [`logs/0117.md`](../logs/0117.md) (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings: [`logs/0117.md`](logs/0117.md).
+Readings: [`logs/0117.md`](../logs/0117.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -625,7 +628,7 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 mirror's sync, the pool allocator, the light placement, the streamer's refocus and the queue
 step's setup, against `docs/plans/logs/0117.md`'s Phase 1 to 4 sections. It decides only what
 the readings decide; the product calls are the owner questions at its end. **Related ADR
-added:** [ADR-0089](../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
+added:** [ADR-0089](../../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
 (the sync's 6 ms time budget), which this plan did not name and which explains Phases 2 and 3.
 
 ### What the readings decide: the sync's time budget pins the stages before it

@@ -871,8 +871,25 @@ does not take:
   `poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since` on every arrival, so sharing
   them is a threading change in `svet-world`. That needs an ADR and a plan of its own.
   Profiler scopes inside `svet-world` would reverse ADR-0077 and are an owner question.
-- **The light buffer's churn mechanism**, if Phase 4a's counts attribute `write lights` to
-  re-placement after eviction or to fragmentation, and Plan 0117 does not take it.
+- **The light buffer's churn:** Phase 4b took it (the victim whose release makes the fit); its
+  reading is owed, under "Plan 0096's leftovers".
+
+### Plan 0117's leftovers (close review, 2026-12-02)
+
+From [Plan 0117](plans/done/0117-the-streamed-caves-main-thread-measured-then-cut-the-belts-copies-alloc-light-place-update-and-the-queues-forget.md)
+(readings in `docs/plans/logs/0117.md`; figures in `docs/nfr/02-frame-budget.md`).
+
+- **Readings left in the regime before the 2026-12-02 reboot.** Every run since reads a 50 s
+  pre-roll and 3 chunks a sync (the entry "A long pre-roll fills the workers' image cap"), so
+  these wait for a boot or a fix that brings the 12 s pre-roll back: Phase 4b's pairs (under
+  "Plan 0096's leftovers"); Phase 8a's `--sync-ms 5` against 6, which decides the owner's
+  budget question (5 ms the default, 6 kept, or 5 at Floor only); the cave's frame against 16.6
+  and 33.3 at the tip; the census spike (21.25 ms against the 5 ms bar, accepted while the
+  render thread's `wait` reads 0; a `wait` over 0 reopens it).
+- **The outdoor's main-thread frame mean, one boot:** Phase 1's binary against the tip, quiet,
+  to pin the 2.2 to 5.6 ms jump to the boot (both binaries read it, loaded) within 0.3 ms.
+- **In view landed, the forest:** not read by Plan 0117 (Plan 0099's protocol); Phase 7a's
+  bake step cut (0.83 to 1.18 ms a frame) should show there.
 
 ## World, streaming and structures
 
@@ -1395,7 +1412,8 @@ build on the level and the `--glide 300` cave (the cave's 4522 scopes a frame ar
 the line's premise); the `profiler` and `profiler-tracy` builds' added compile time; and the cave
 dump's write time (7.5 s for 240 frames against 7.5 ms on the level: profile `Dump::write`'s
 fold, engine view and aggregate before an agent or the window's `profiler dump` entry leans on
-it). The queue step's 1.0 ms line stays provisional until Plan 0117 has cut the step.
+it). Plan 0117 cut the queue step to 0.76 to 1.01 ms a frame in the cave glide; the 1.0 ms line
+stands (`docs/nfr.md` section 2).
 
 ### Plan 0111's leftovers (close review, 2026-11-28)
 
@@ -1413,8 +1431,10 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
   (`docs/nfr.md` section 2). Plan 0117 Phase 3 read why: `allocate slots` is the stage that
   spends ADR-0089's 6 ms sync budget while chunks are pending, so its p99 reads the budget, not a
   chunk's cost; its cut (`note columns` 1.55 to 0.32 ms a frame) bought 24.5 % less in-budget
-  cost a chunk and 45 more chunks a sync. Whether the 3.0 line means anything under the budget
-  is Plan 0117's close review's question.
+  cost a chunk and 45 more chunks a sync. Plan 0117's close (2026-12-02) ruled the line reads a
+  chunk's cost only where the budget does not bind (`time deferred chunks` p50 0); while it binds,
+  the in-budget cost a chunk is the figure (`docs/nfr.md` section 2). Open: a reading where the
+  budget does not bind.
 - **The hitch line is read at 720p only** (Phase 7); the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame:** a line naming the
   peak's frame and the frames it took to drain. With the landing fade's rewrite (Performance).
@@ -1577,8 +1597,11 @@ From the close's reading of `bake/thread.rs` and `bake/link.rs`.
   to 36 % of `place lights`' self (the ordered set was not built), and 64 to 68 % of the chunks
   written are re-placements of far chunks evicted for a fit they did not make (fragmentation:
   about 8 000 free samples in about 1 000 holes). Phase 4b's victim-by-the-run-it-frees
-  (`43e0c34f`) is built and tested; its quiet pairs (2026-12-02) evicted nothing on either arm,
-  so it is unread. Open until a run that evicts reads it.
+  (`43e0c34f`) is built and tested and ships (Plan 0117's close: no worse than the farthest-first
+  loop by its oracle test); its quiet pairs (2026-12-02) evicted nothing on either arm, so it is
+  unread. **Pick up:** three pairs (`pre4b` against the tip) in a run that evicts, against Phase
+  4b's bars in Plan 0117; if bar (2) (`write lights` at least 0.5 ms a frame lower) misses,
+  revert the scan and keep `light_demand`.
 - **The listing census reads no bands** (`--queue-census` counts every surface chunk as near): give
   the census the view's `Bands`, with a CPU test.
 - **Faceless chunks at the residency's edge reach the listing** (one listing each, no job); as is
