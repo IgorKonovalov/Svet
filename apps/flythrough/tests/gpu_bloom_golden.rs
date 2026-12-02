@@ -58,3 +58,168 @@ fn bloom_rich_hall_golden() {
     );
     assert!(f > 0.001, "{:.4} % differ from the floor", f * 100.0);
 }
+
+/// The level's ore vein at `VEIN_POSE`, the lamp on or off (`lamp`), at the floor profile with the cave's start
+/// exposure set by hand (ceiling +2 EV, highlight protection's pull at most 1.5 EV; the
+/// fly-through's `OutdoorArgs::set_ceiling_and_pull`), the bloom at the profile's levels or
+/// off: the 320 x 180 still after [`VEIN_FRAMES`] frames, and the ore's own pixels (the output
+/// pixels whose internal hit record is a hit on the ore's material).
+fn vein_still(
+    level: &mut support::stillness::VeinLevel,
+    bloom: bool,
+    lamp: bool,
+) -> (Vec<u8>, Vec<bool>) {
+    use svet_render::{Exposure, Frame, LightParams};
+    let (device, queue) = (&level.device, &level.queue);
+    let mut s = RenderSettings::profile(Profile::Floor);
+    if !bloom {
+        s.bloom_levels = 0;
+    }
+    match &mut s.lighting.exposure {
+        Exposure::Auto(a) => {
+            a.max = 4.0;
+            a.highlight_max_pull_ev = Some(1.5);
+        }
+        Exposure::Manual(_) => panic!("the floor profile meters"),
+    }
+    let output = [WIDTH, HEIGHT];
+    let internal = s.scale.internal(output);
+    let mut frame = Frame::with_sizes(device, internal, output);
+    frame.set_upscaler_kind(
+        device,
+        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            sharpness: 0.5,
+            ..svet_render::Fsr2Settings::default()
+        }),
+    );
+    s.lighting.lamp = lamp;
+    frame.apply_settings(device, queue, &s);
+    frame.set_dt(1.0 / 60.0);
+    frame.reset_exposure();
+    let pose = support::stillness::VEIN_POSE;
+    let camera = pose.camera();
+    bake_around(
+        device,
+        queue,
+        &mut level.gpu,
+        &mut frame,
+        &level.world,
+        pose.position.map(|c| c.floor() as i32),
+        support::stillness::STILL_BAKE.0,
+        support::stillness::STILL_BAKE.1,
+    );
+    for _ in 0..VEIN_FRAMES {
+        frame.step(device, queue, &level.gpu, &camera, &LightParams::headlamp());
+    }
+    let e = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
+        device,
+        queue,
+        frame.exposure_state(),
+        0,
+        32,
+    ));
+    println!(
+        "vein, lamp {lamp}, bloom {}: eye {:+.3} EV",
+        if bloom { s.bloom_levels } else { 0 },
+        f64::from(e.current).log2()
+    );
+    let rec = svet_render::debug::read_rgba16u(device, queue, frame.hit_records());
+    let ore = (0..output[0] * output[1])
+        .map(|i| {
+            let (x, y) = (i % output[0], i / output[0]);
+            let (u, v) = (x * internal[0] / output[0], y * internal[1] / output[1]);
+            let r = rec[(v * internal[0] + u) as usize];
+            r[3] & 1 != 0 && r[2] == flythrough::cave::ORE
+        })
+        .collect();
+    (
+        svet_render::debug::read_rgba8(device, queue, frame.target()),
+        ore,
+    )
+}
+
+/// The vein still's frames: the exposure settles from its reset and FSR 2's history fills.
+const VEIN_FRAMES: u32 = 64;
+
+/// The Rec. 709 luma of an rgba8 pixel, in /255.
+fn luma(p: &[u8]) -> f64 {
+    0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])
+}
+
+/// Each output pixel's Euclidean distance in pixels to the nearest pixel of `mask`.
+fn distance_to(mask: &[bool]) -> Vec<f64> {
+    let w = WIDTH as i64;
+    let inside: Vec<(i64, i64)> = (0..mask.len() as i64)
+        .filter(|&i| mask[i as usize])
+        .map(|i| (i % w, i / w))
+        .collect();
+    (0..mask.len() as i64)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            inside
+                .iter()
+                .map(|&(a, b)| (((x - a).pow(2) + (y - b).pow(2)) as f64).sqrt())
+                .fold(f64::INFINITY, f64::min)
+        })
+        .collect()
+}
+
+/// The mean luma in /255 of `img` over the pixels whose distance lies in `[lo, hi]`, and their
+/// count.
+fn ring_mean(img: &[u8], d: &[f64], lo: f64, hi: f64) -> (f64, usize) {
+    let px: Vec<f64> = img
+        .chunks(4)
+        .zip(d)
+        .filter(|(_, d)| (lo..=hi).contains(*d))
+        .map(|(p, _)| luma(p))
+        .collect();
+    (px.iter().sum::<f64>() / px.len().max(1) as f64, px.len())
+}
+
+mod reading {
+    use super::*;
+
+    /// The vein still's rings around the ore's own pixels, the bloom off and at the floor's
+    /// levels, the lamp on and off; the stills and the mask under `live/p5/vein-golden/`.
+    #[test]
+    #[ignore = "reading: the vein still's rings, by hand"]
+    fn vein_rings() {
+        let Some(mut level) = support::stillness::vein_level() else {
+            return;
+        };
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../live/p5/vein-golden");
+        std::fs::create_dir_all(&dir).unwrap();
+        for lamp in [true, false] {
+            let (off, ore) = vein_still(&mut level, false, lamp);
+            let (on, _) = vein_still(&mut level, true, lamp);
+            write_png(
+                &dir.join(format!("off-lamp-{lamp}.png")),
+                &off,
+                WIDTH,
+                HEIGHT,
+            );
+            write_png(&dir.join(format!("on-lamp-{lamp}.png")), &on, WIDTH, HEIGHT);
+            println!(
+                "lamp {lamp}: ore pixels {}",
+                ore.iter().filter(|&&o| o).count()
+            );
+            let d = distance_to(&ore);
+            for (lo, hi) in [
+                (0.0, 0.0),
+                (1.0, 3.0),
+                (4.0, 12.0),
+                (13.0, 24.0),
+                (25.0, 39.0),
+                (40.0, 44.0),
+            ] {
+                let (a, n) = ring_mean(&off, &d, lo, hi);
+                let (b, _) = ring_mean(&on, &d, lo, hi);
+                println!(
+                    "lamp {lamp}, ring {lo}..{hi}: {n} px, off {a:.3} on {b:.3} diff {:.3}",
+                    b - a
+                );
+            }
+        }
+    }
+}
