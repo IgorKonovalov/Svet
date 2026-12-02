@@ -4,7 +4,9 @@
 > **Created:** 2026-12-01
 > **Amended:** 2026-12-02 (architect; the owner reviews in the morning), from Phases 1 to 3's
 > readings: the section "Amendment from Phases 1 to 3's readings" at the end overrides the
-> phases and common rules above where they differ.
+> phases and common rules above where they differ. Amended again 2026-12-02 (owner + architect),
+> from Phases 3 to 7's quiet readings: the sections "Answered 2026-12-02 (owner)" and "Amendment
+> from the quiet readings" at the end override everything above them where they differ.
 > **Milestone:** cross-cutting: the Floor frame line and the streaming lines of `docs/nfr.md`
 > section 2 (M10's streamed scenes are where they are missed); the instrument is M7's profiler
 > (Plan 0091)
@@ -864,3 +866,243 @@ capacity (no free samples). `write lights` is after the budget, so a cut there i
    phase in turn (3, 4a, 5, 6a), or a pause per phase? The architect leans to one session.
 4. **Only if Phase 4a reads capacity:** the light buffer's size (`light_samples`) or the light
    radius is a setting and a VRAM figure, not a mechanism.
+
+## Answered 2026-12-02 (owner)
+
+The owner's answers to the questions above and to the two the readings log raised (Phase 6a's
+census, Phase 7's bar), 2026-12-02: "go recommended".
+
+1. **The sync budget:** Phase 8 reads `--sync-ms 5` against 6, as a reading only; no default
+   changes in this plan.
+2. **Profiler scopes in `svet-world`:** no. ADR-0077 stands; `svet-world` is read through its
+   counts and, where a split is needed, a bench.
+3. **Quiet windows:** one quiet session per batch of readings: the phases whose code is ready
+   wait and read their pairs in turn in one session, not a pause per phase.
+4. **The census bar** (`census` max 21.1 ms against 5 ms; `view census` 14.75 ms): (a) make
+   `view census` cheaper without changing what it counts: first a finer attribution, then exact
+   speedups (the reach-bound test, the per-candidate sample count). If (a) cannot reach 5 ms,
+   fall back to (c): accept the spike, since the render thread never waits on the bake thread,
+   and record it as a reading.
+5. **Phase 7's bar:** (a) re-derived from the quiet reading: `books` p50 under 1.0 ms a call,
+   and the bake step's mean lower by at least the measured `books` cut less the noise. The
+   first try copies the sets and blocks cheaply and keeps `lesser` incrementally; not a full
+   incremental `Books`.
+
+Owner question 4 of the first amendment (capacity) is moot: Phase 4a read no capacity case.
+
+## Amendment from the quiet readings
+
+**Amended 2026-12-02 (architect).** From `docs/plans/logs/0117.md`'s quiet sections (Phases 3,
+4a, 5, 6a, 6b, 6a's bake half and 7) and a code reading of `gpu_world/lights.rs`,
+`gpu_world/fit.rs`, `gpu_world/lights/churn.rs`, `stream/residency.rs`, `stream/mod.rs` and
+`bake/queue/open.rs`. It decides Phase 4's mechanism, takes a render-thread cut for Phase 5,
+writes the census and Phase 7 bars the owner set, and adds two readings to Phase 8. **Drift:**
+the readings log has no resume notes section; the next agent starts from the Implementation
+log's rows and this section.
+
+**The batch.** Phases 4b, 5b, 6c and 7a are written, tested and committed (`wip` where a quiet
+pair is owed) while the machine is loaded; then one quiet session (owner answer 3) reads, in
+turn, 4b's pairs, 5b's, 6c's, 7a's, then Phase 8's runs. Each phase's base arm is the binary of
+the tip just before it, built once; the three-pair rule of the first amendment holds (a bar
+holds in at least 2 of 3 pairs and on the median of the three per-pair differences). The
+session is projected before it starts: about 9 minutes of wall a 600-frame pair (Phase 3's
+batch), so 4 phases of 3 pairs is about 1 h 50 min plus Phase 8's runs. That is over the
+20-minute hold (owner, 2026-11-25) for one hold, so each phase's three pairs are one hold of
+about 27 minutes, the lock released between phases; a phase projected past 30 minutes stops
+and the architect is told.
+
+### Phase 4b: the victim that makes the fit (dev)
+
+**What 4a read.** Both classes fired: re-placed chunks are 64 / 68 / 67 % of those written
+(p50), and every refusal had about 8 000 free samples in about 1 000 ranges, the longest 26 to
+28. **The code says why both fire at once.** `Ranges::place` (`gpu_world/lights.rs`) evicts
+by distance only: while no free run holds `n`, it releases the farthest placed chunk beyond the
+writer's `d2`, and a released range helps only if, merged with the free ranges beside it
+(`free_range`), it reaches `n`. In a buffer whose holes average about 8 samples, most victims
+are not beside a hole long enough, so one placement releases several far chunks; the ones that
+did not make the fit leave their ranges free, are wanted again at the next sync (inside the held
+radius, not dirty, `wait`) and fit back into their own old ranges without an eviction. That is
+the churn: `light_replaced` is the far chunks evicted for nothing and rewritten. Fragmentation
+is its cause, churn its cost. The capacity left in the holes is small: about 8 000 of the
+1 048 576 samples (`DEFAULT_LIGHT_SAMPLES`), 0.8 %.
+
+**The mechanism: choose the victim by the run it frees.** When no free run and no headroom
+holds `n`, `place` first scans the placed chunks from the farthest (`by_distance`'s back) while
+their `d2` exceeds the writer's, at most `FIT_SCAN` = 64 of them (a constant; the guess is the
+dev's to read), and takes **the first whose release frees a run of at least `n`**: its own
+length, plus the free range ending at its start (`FreeRanges::before`), plus the free range
+starting at its end (`FreeRanges::get`), plus the headroom `samples - high` when the merged run
+reaches `high`. It releases that one chunk, and the first fit then lands in the freed run (it is
+the only run that changed). With no such chunk in the scan, `place` falls back to today's loop.
+The nearest-first rule holds: every victim lies strictly farther than the writer. On the same
+buffer state, a placement succeeds exactly when today's would (evicting every farther chunk is
+the final state of both), and releases one victim where today's releases one or more.
+
+**Rejected.** **Compaction:** a moved chunk is a gather and a belt write from its CPU lists
+(WebGPU forbids a copy within one buffer, so no GPU slide), which is the cost per chunk the
+churn already pays, and it recovers 0.8 % of the buffer; it also moves ranges the bake reads
+each sync. **A size-class allocator:** the buffer holds chunks of about 50 samples (1 048 576
+over the about 20 800 placed chunks that `light_victim_steps`' p99 implies when the index is
+rebuilt; an estimate), and rounding to classes wastes a quarter of a class on average, a
+capacity loss many times the 0.8 % in holes. **An eviction hysteresis** (sparing a chunk placed
+in the last N syncs): it would refuse a nearer chunk to keep a farther one, inverting the
+nearest-first rule the frame's and the bake's lights depend on, and leaves the cause in place.
+**A delayed release** (holding an evicted chunk's range for a sync): the range is free because
+the writer needed space; holding it only delays the same re-placement.
+
+**The count.** `SyncStats` gains `light_demand` (the live samples plus the thinned counts of the
+walk's wanted chunks, at the walk's end; one field, its doc one line: `gpu_world/mod.rs` is at
+1181 of 1200 lines), in `SYNC_FIELDS`. A reading for the close: whether the refusals left are
+capacity once the churn is gone. No bar reads it.
+
+- **Files touched:** `crates/svet-render/src/gpu_world/lights.rs` (`Ranges::place` and the
+  scan; at 965 of 1200 lines), `gpu_world/lights/tests.rs`, `gpu_world/mod.rs` (the field),
+  `apps/flythrough/src/report.rs`, `docs/flythrough.md`, `docs/plans/logs/0117.md`.
+- **Done when:** CPU tests, each under 1 s, in the gate. (1) By hand: a buffer whose farthest
+  placed chunk holds 10 samples between two placed ranges, and whose second farthest holds 40
+  samples beside a free run of 30; a writer of 60 nearer than both: today's loop releases both
+  (the 10 frees no run of 60; the 40 merged with the 30 frees 70), the new `place` releases only
+  the 40 and the 10 stays placed, the writer at the freed run's start. (2) Seeded: 2 000
+  placements and releases on a 4 096-sample `Ranges`, lengths 1 to 64, random `d2`; before each
+  placement a clone runs today's loop (kept in the test as the oracle): the same success, at
+  most as many victims as the oracle's, every victim's `d2` above the writer's; after each step
+  no two placed ranges overlap and the free samples plus the live samples plus the headroom
+  equal 4 096. `gpu_lights`' tests that pin an eviction's victim are updated only where (1)'s
+  rule changes it, each named in the log; the rest pass unchanged.
+- **Bars, three quiet pairs** (base: the tip before 4b; `--source cave --glide 300 --bake-thread
+  on --frames 600`): (1) `light_replaced` p50 at most half the base's (124 to 138 at 4a). (2)
+  `mirror sync: write lights` total a frame lower by at least 0.5 ms. Arithmetic: at 4a it was
+  2.25 / 2.14 / 1.88 ms over 364 / 346 / 316 `place light range` calls a frame, 6.2 / 6.2 /
+  6.0 us a write; halving the replaced writes (64 to 68 % of those written) removes 32 to 34 %
+  of the writes, 0.64 to 0.72 ms a frame, and the bar leaves the rest for the scan and the
+  noise. (3) `mirror sync: place lights` total a frame lower by at least 0.5 ms. (4)
+  `light_refused` p50 not higher than the base's by more than 10 %; `full residency after`
+  within 10 %; the main-thread frame mean not higher than the base's by more than 0.3 ms.
+- **Stop rule:** (2) misses: revert the mechanism, keep `light_demand`, record the reading; the
+  backlog's "Plan 0096's leftovers" item 1 gains it.
+
+### Phase 5b: the shift's per-chunk evaluation made cheaper, same queue (dev)
+
+**Taken, inside `svet-world`, on the render thread.** The reading: `update`'s spikes are the
+shift's own work, 0.97 ms plus 0.303 us an evaluated chunk (r 0.984), up to 26 524 chunks and
+9.06 ms; most of `eval` is the drained queue (up to 23 137 jobs), every one re-evaluated through
+a union `HashSet`, an `in_flight` remove and re-insert, `wanted_tier`, `needs_job`'s three
+lookups, then a sort (`shift_jobs`, `stream/residency.rs`). A queued job's need cannot change on
+a step except through its tier (it is still not resident at its tier, still in flight, still
+not failed), so most of that work recomputes what it already knows. The cut: a drained job
+whose tier holds is re-keyed in place (its new `d2`; no `in_flight` traffic, no set insert); a
+job whose tier changes or leaves is evaluated as today; the shells' chunks are deduplicated
+against the queue by `in_flight` (a queued chunk is in it) instead of a union set; the sort
+stays unless the bench below names it. **The queue after each step is the rebuild's**, which the
+`stream-oracle` sweep test asserts at every update; `eval` keeps its definition (the union's
+size), so its test is unchanged. No thread, no clock, integer keys; `check-determinism.mjs`.
+
+**Rejected: spreading the shift over frames with a cursor.** The queue between the step and the
+cursor's end would differ from the rebuild, so the oracle's per-update equality becomes an
+eventual one, and a second step during a spread needs a merge rule: that is the queue's design,
+which belongs with the worker-side refocus (Followups). The per-chunk cut keeps every update's
+queue exact.
+
+- **Attribution first, without a clock in `svet-world`:** a bench `crates/svet-world/benches/
+  stream_shift.rs` (benches may read the clock; the `edits` bench's precedent) over a seeded
+  plan with a queue of 23 000 jobs and a unit step, timing the drain, the shells, the
+  evaluation and the sort apart through `bench-internals`; its split goes in the log before the
+  cut.
+- **Files touched:** `crates/svet-world/src/stream/residency.rs`, its tests,
+  `crates/svet-world/benches/stream_shift.rs`, `crates/svet-world/Cargo.toml` (the bench entry),
+  `docs/plans/logs/0117.md`.
+- **Done when:** `the_incremental_queue_and_sweep_equal_the_full_rebuild_over_a_walk` and
+  `a_step_counts_the_chunks_it_evaluates` pass unchanged (under 2 s each, in the gate);
+  `svet-dst`'s streamed scenarios pass; `check-determinism.mjs` exits 0. **Bars, three quiet
+  pairs:** (1) the least-squares slope of `update` ms over `eval`, fitted over each fix run's
+  `update spike:` lines, at most 0.15 us a chunk (0.303 at Phase 5). (2) `stream: request
+  chunks` max under 5.5 ms in each fix run. Arithmetic: 0.97 + 0.15 x 26 524 / 1 000 = 4.95 ms
+  at the largest `eval` read; the bar leaves 0.55 for the intercept's noise. (3) Its total a
+  frame lower by at least 0.2 ms. Arithmetic: 0.63 to 0.68 ms a frame at the base, about 85 %
+  of a spike in the slope term at the spikes' typical `eval` (0.303 x 20 000 = 6.06 of 7.03
+  ms), so halving the slope cuts about 0.27 ms. (4) `full residency after` within 10 %; the
+  frame mean not higher by more than 0.3 ms.
+- **Stop rule:** the bench names the sort as over half the step's time, or (1) reads above 0.2
+  us: revert, keep the bench and the reading; the `update` bars stay unclaimed.
+
+### Phase 6c: the census's `view census` made cheaper, same counts (dev)
+
+**The owner's (a), with its fallback.** **First, the attribution:** sub-scopes inside
+`view_census` (`bake/queue/open.rs`), a row each in `profiler/names.rs`: the classification loop,
+`need_samples` (the per-candidate sample count), `is_reach_bound` (the reach-bound test over
+`reach_offsets`), and the medians (the `lens` sort and the `entered` ages). **Then the exact
+speedups** on the children they name, the two the owner listed first: the reach-bound test
+(`is_reach_bound` has an inner bound that answers false without the walk; an outer one,
+`|o| - extent > r_full` with the offsets non-empty, answers true without it, the walk kept for
+the band between), and the per-candidate sample count (`need_samples` in `bake/queue/mod.rs`:
+a `prepared` lookup, `want` and `count_for` per waiting candidate) made cheaper on the part the
+attribution names. Nothing that `view_census` writes may change.
+
+**The arithmetic the fallback rests on.** The stutter run read `census` max 21.25 ms with
+`view census` 14.75, `view reach census` 3.21, `census pool` 2.75 and `refresh waiting` 0.84
+(maxes; they need not fall in one call). The three other children's maxes sum to 6.80 ms, over
+5 ms on their own, so no cut of `view census` alone brings `census` under 5 ms. **The bar (a)
+is read on is `view census` max under 5 ms**; the `census` total is then (c): accepted and
+recorded, since the render thread's `wait` read 0.000 in every quiet run.
+
+- **Files touched:** `crates/svet-render/src/bake/queue/open.rs`, `bake/queue/mod.rs`, their tests,
+  `apps/flythrough/src/profiler/names.rs`, `docs/plans/logs/0117.md`.
+- **Done when:** a CPU test over a seeded queue of 5 000 candidates and 40 eye moves: every
+  counter `view_census` writes (`view_waiting`, `in_view`, `weight_census`, the medians, the
+  `entered` ages, `reach_bound`, `cone_only`) equals the old function's, kept in the test as the
+  oracle, at every move; under 1 s, in the gate. `gpu_queue`'s gate tests pass unchanged.
+  **Readings, three quiet pairs plus one stutter run (`--frames 3000`) per arm:** (a) holds if
+  `view census` max is under 5 ms in every fix run and the stutter run; else the speedups are
+  kept only if `view census` max falls by at least 20 % on the median with the counters
+  identical, and reverted otherwise. Either way the log records `census` max against its 5 ms
+  line as fallback (c), with the render thread's `wait` in the same runs; a `wait` over 0 in any
+  run voids (c) and the architect is told. Nothing else on the bake step higher by more than
+  0.3 ms a frame; the in-view settle within 10 %.
+
+### Phase 7a: `books` cut where the quiet reading put it (dev)
+
+**The reading** (three quiet outdoor runs): `books` p50 about 1.38 to 1.41 ms a call, 0.76 to
+0.78 calls a frame, 1.07 to 1.10 ms a frame; of it the sets (faceless, sealed, blocked) 0.48 to
+0.49 a frame (p50 0.62 a call), `lesser` 0.37 to 0.38 (0.46), the blocks' clone 0.15 (0.17 to
+0.18), the rest under 0.07. **The first try (owner answer 5):** the sets and the blocks shared
+by a cheap copy (an `Arc` swapped when the source changed, or a copy of only what changed since
+the last `Books`) instead of a whole clone a step, and `lesser` kept incrementally from the
+step's block changes. Not a full incremental `Books`.
+
+- **Files touched:** `crates/svet-render/src/bake/queue/books.rs`, `bake/link.rs`, their tests,
+  `docs/plans/logs/0117.md`.
+- **Done when:** the CPU test as Phase 7 wrote it (1 000 seeded steps of block inserts, removes
+  and class changes, the books equal `Books::of`'s full build after every step, the oracle kept,
+  under 2 s, in the gate). **Bars, three quiet outdoor pairs** (`--source outdoor --bake-thread
+  on --frames 600`): (1) `books` p50 a call under 1.0 ms (the children's p50s summed, as the
+  log reads it). Arithmetic: from 1.38 to 1.41, a cut of at least 0.38 to 0.41 ms a call; an
+  incremental `lesser` alone (0.46) is about that, so the sets' copy must give part of it. (2)
+  The bake step's mean a frame lower by at least the pair's measured `books` cut a frame less
+  0.15 ms. The noise: the quiet outdoor step totals read 9.20 / 9.35 / 9.35 (Phase 1) and 9.30 /
+  9.44 / 9.31 (Phase 7), spreads of 0.15 and 0.14 ms. At the bar's edge: 0.38 x 0.76 = 0.29 ms
+  a frame of `books` cut, so the step at least 0.14 ms lower. (3) In view landed (the outdoor's
+  `in view landed`) not later than the base's by more than 5 % on the median; a fall goes to
+  `docs/nfr/02-frame-budget.md`'s settle table.
+- **Withdrawn:** "the bake step mean lower by at least 1.5 ms" (over `books`' whole cost).
+- **Stop rule:** (1) misses: revert, record; the full incremental `Books` is a followup, not
+  this plan.
+
+### Phase 8, amended again: two readings added
+
+- **`--sync-ms 5` against 6** (owner answer 1), a reading only: on the tip binary, three quiet
+  cave runs at each, alternated; the frame mean (tree), frame CPU p50 and p99, `sync` p50,
+  `chunks` p50, `time_deferred_chunks` p50, `pending_chunks` p50 and `full residency after`, in
+  one table. The arithmetic to read it against: Phase 3's cut wrote 140.1 to 141.9 chunks a
+  frame at 6 ms (41.7 to 42.7 us a chunk in budget), so 5 ms projects about 5 / 6 of that,
+  116.8 to 118.3, still above Phase 1's 107.2 to 109.0 at 6 ms; the frame should gain about 1
+  ms. ADR-0089's default is not changed; the close review carries the reading to the owner.
+- **Residency, noise or regression:** three quiet cave runs of the tip binary and three of
+  Phase 1's base (`live/bin/flythrough-p1c`), alternated, `full residency after` each. The
+  readings so far: Phase 1's base 47.3 to 48.3 s (Phase 3's base arms), the stutter runs 47.5
+  and 47.7, Phase 6b's fix 46.4 to 47.7, and Phase 6b's base (`flythrough-p6c`) 38.5 to 38.8
+  in its pairs but 46.8 in Phase 6a's run. **A regression** is the tip's median later than the
+  base's by more than 10 % (Phase 3's bar) with every tip run later than every base run; else
+  it is recorded as noise, with the 38.5 to 38.8 s triple named as the outlier to explain. A
+  regression is disclosed at the close with the phases' binaries that bracket it; no fix in
+  this plan.
+- Both readings join Phase 8's quiet session (owner answer 3), after the phases' pairs.
