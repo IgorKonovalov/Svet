@@ -166,8 +166,10 @@ fn a_neighbours_arrival_seals_or_opens_a_chunk_in_order() {
         "a forgotten shell has no verdict"
     );
     assert!(v.iter().all(|x| x.seq > at));
-    s.prune(|k| k != beside(c, 1));
+    let bytes = s.bytes();
+    s.remove(beside(c, 1));
     assert_eq!(s.len(), 5);
+    assert!(s.bytes() < bytes, "a removed shell's bytes go");
 }
 
 /// The shells of a uniform chunk hold no layer bits; a mixed border layer holds its 1 KB.

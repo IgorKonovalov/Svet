@@ -255,9 +255,9 @@ pub struct ShaderSource {
 
 /// Every compute source the renderer compiles: the hit pass's two entry points, each of
 /// [`PASSES`], the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
-/// variants), the bake, the field pass and the exposure pass, each composed as its pipeline
-/// composes it. The HUD's and the present pass's render sources join no module and are not
-/// listed.
+/// variants), the bloom's four entry points, the bake, the field pass and the exposure pass,
+/// each composed as its pipeline composes it. The HUD's and the present pass's render sources
+/// join no module and are not listed.
 pub fn shader_sources() -> Vec<ShaderSource> {
     let s = |label, source, entry| ShaderSource {
         label,
@@ -285,6 +285,9 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         crate::fsr2::fsr2_source(crate::fsr2::FSR2_ACCUMULATE_WGSL, false),
         "accumulate",
     ));
+    for entry in ["bloom_threshold", "bloom_down", "bloom_up", "bloom_add"] {
+        out.push(s(entry, BLOOM_WGSL.to_string(), entry));
+    }
     out.push(s("bake", crate::bake::bake_source(), "bake_round"));
     out.push(s("field", crate::field::field_source(), "field_main"));
     out.push(s(

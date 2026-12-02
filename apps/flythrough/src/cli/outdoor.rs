@@ -92,7 +92,8 @@ pub struct OutdoorArgs {
     /// preset's (`svet_render::DEFAULT_SKY_ANCHOR_LIFT`).
     pub(crate) sky_anchor_lift: Option<Option<f32>>,
     /// `--exposure-max EV`: the auto exposure's constant ceiling in EV; unset, the start's
-    /// ([`OUTDOOR_MAX`] outdoors, the preset's elsewhere).
+    /// ([`OUTDOOR_MAX`] outdoors, [`CAVE_EXPOSURE_MAX_EV`] in the cave, the preset's
+    /// elsewhere).
     pub(crate) exposure_max_ev: Option<f32>,
     /// `--exposure-rate EV/s`: the auto exposure's rate cap (`AutoExposure::rate_ev_s`, 0 for
     /// none); unset, the preset's (`svet_render::DEFAULT_EXPOSURE_RATE_EV_S` for the eye).
@@ -101,6 +102,10 @@ pub struct OutdoorArgs {
     /// (`AutoExposure::highlight_percentile`, 0 for off); unset, the preset's
     /// (`svet_render::DEFAULT_EXPOSURE_HIGHLIGHT`).
     pub(crate) exposure_highlight: Option<f32>,
+    /// `--exposure-highlight-pull EV|off`: the most highlight protection pulls the eye under
+    /// its own exposure (`AutoExposure::highlight_max_pull_ev`), `None` for off; unset,
+    /// [`CAVE_HIGHLIGHT_PULL_EV`] for the cave, else the preset's (no bound).
+    pub(crate) exposure_highlight_pull: Option<Option<f32>>,
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
     pub(crate) key_cover: svet_render::KeyCover,
@@ -137,7 +142,27 @@ impl OutdoorArgs {
     pub fn leaf_shadow(&self) -> crate::LeafShadow {
         self.leaf_shadow
     }
+
+    /// `--exposure-max`'s ceiling and `--exposure-highlight-pull`'s bound on `a`; unset in a
+    /// run of the cave (`cave`), [`CAVE_EXPOSURE_MAX_EV`] and [`CAVE_HIGHLIGHT_PULL_EV`].
+    pub(crate) fn set_ceiling_and_pull(&self, a: &mut svet_render::AutoExposure, cave: bool) {
+        let cave_max = cave.then_some(CAVE_EXPOSURE_MAX_EV);
+        if let Some(ev) = self.exposure_max_ev.or(cave_max) {
+            a.max = ev.exp2();
+        }
+        if let Some(k) = self.exposure_highlight_pull {
+            a.highlight_max_pull_ev = k;
+        } else if cave {
+            a.highlight_max_pull_ev = Some(CAVE_HIGHLIGHT_PULL_EV);
+        }
+    }
 }
+
+/// The cave's start ceiling in EV: with [`CAVE_HIGHLIGHT_PULL_EV`], the eye's swing on the walk
+/// up to a lamp-lit ore vein stays under 2 EV (Plan 0119's amendment of 2026-12-02).
+pub const CAVE_EXPOSURE_MAX_EV: f32 = 2.0;
+/// The cave's start bound on highlight protection's pull, in EV.
+pub const CAVE_HIGHLIGHT_PULL_EV: f32 = 1.5;
 
 /// The outdoor start exposure's floor: a sunlit ground reads about 200 to 300 frame radiance
 /// units and needs about 6e-4 to 9e-4, far under `AutoExposure::eye()`'s floor of 2^-6.
@@ -703,8 +728,8 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--exposure-max"],
             "EV",
-            "the auto exposure's constant ceiling in EV, -16 to 8 [+2 for --source outdoor, \
-                 else +4]",
+            "the auto exposure's constant ceiling in EV, -16 to 8 [+2 for --source outdoor \
+                 and the cave, else +4]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.exposure_max_ev =
                     Some(v.parse_if(|n: &f32| (-16.0..=8.0).contains(n), "-16 to 8")?);
@@ -733,6 +758,20 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
                 p.args.outdoor.exposure_highlight = Some(match v.text {
                     "off" => 0.0,
                     _ => v.parse_if(|n: &f32| (50.0..=100.0).contains(n), "50 to 100, or off")?,
+                });
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--exposure-highlight-pull"],
+            "EV|off",
+            "the most highlight protection pulls the auto exposure under the one it holds with \
+                 the protection off, 0 to 16 EV, so a view full of bright tiles darkens by at \
+                 most that; off bounds nothing [1.5 for the cave, else off]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.exposure_highlight_pull = Some(match v.text {
+                    "off" => None,
+                    _ => Some(v.parse_if(|n: &f32| (0.0..=16.0).contains(n), "0 to 16, or off")?),
                 });
                 Ok(())
             },

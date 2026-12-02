@@ -167,6 +167,12 @@ pub struct AutoExposure {
     /// channel, per meter tile) maps at or under [`HIGHLIGHT_WHITE`] after the tone curve
     /// (`highlight.rs`); 0 is off. The default is [`DEFAULT_EXPOSURE_HIGHLIGHT`].
     pub highlight_percentile: f32,
+    /// The most highlight protection may pull the exposure under the one it would hold with
+    /// the protection off, `K` in EV: the clamp is `max(cap, min(e, ceiling) 2^-K)` with `e`
+    /// the adapted exposure, so the eye never sits more than `K` EV under it (`highlight.rs`).
+    /// `None` bounds nothing (the tail's cap alone, the default); `Some(0.0)` leaves the
+    /// protection no pull at all.
+    pub highlight_max_pull_ev: Option<f32>,
     /// The most the adapted level, and under the sky anchor the ceiling in force, move toward
     /// their targets per second, in EV (ADR-0076 rule 5): a frame's step is clamped to
     /// `rate_ev_s * min(dt, MAX_RATE_DT)`, so a hitch does not step further than a 15 fps
@@ -233,6 +239,7 @@ impl AutoExposure {
             sky_around_tau: DEFAULT_SKY_AROUND_TAU,
             sky_anchor_lift: Some(DEFAULT_SKY_ANCHOR_LIFT),
             highlight_percentile: DEFAULT_EXPOSURE_HIGHLIGHT,
+            highlight_max_pull_ev: None,
             rate_ev_s: DEFAULT_EXPOSURE_RATE_EV_S,
         }
     }
@@ -547,7 +554,9 @@ pub(crate) struct ExposureUniform {
     /// `2^L` under the anchor with [`AutoExposure::sky_anchor_lift`] `L`, 0 without it (the
     /// release's top is `max`).
     pub lift: f32,
-    pub _pad1: f32,
+    /// `2^-K` with [`AutoExposure::highlight_max_pull_ev`] `K` under highlight protection, 0
+    /// without the bound (`highlight.rs`).
+    pub hi_pull: f32,
 }
 
 /// `ExUniform::mode` bit: the exposure is automatic.

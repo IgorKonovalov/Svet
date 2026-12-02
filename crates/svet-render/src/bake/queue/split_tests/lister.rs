@@ -101,9 +101,11 @@ fn sliced_rig(n: i32, k: usize, count: u32, slice_ms: f64, masks: bool) -> Rig {
         for c in rig.world.store().coords() {
             let chunk = rig.world.store().get(c).expect("resident");
             let chunk = chunk.read().expect("unpoisoned");
+            let masks = ChunkMasks::of(&chunk, &classes);
             let m = PreparedMasks {
                 classes: classes.clone(),
-                masks: ChunkMasks::of(&chunk, &classes),
+                dirs: masks.dirs_bound(),
+                masks,
                 ns: 0,
                 seal_ns: 0,
                 verdicts: Vec::new(),

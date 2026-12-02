@@ -310,7 +310,7 @@ mod outdoor;
 mod parse;
 mod queue_flags;
 mod run_mode;
-mod settings;
+pub(crate) mod settings;
 mod still;
 pub mod table;
 
@@ -504,6 +504,8 @@ pub struct LookArgs {
     pub(crate) upscaler: Option<hud::UpscalerMode>,
     /// The voxels' colour flags (`colour::ColourArgs`).
     pub(crate) colour: colour::ColourArgs,
+    /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
+    pub(crate) bloom: settings::BloomArgs,
 }
 
 /// The light store's and the live queue's flags.
@@ -895,9 +897,9 @@ impl Args {
 
     /// The auto exposure of `--adaptation`, `--adapt` and `--metering`, with the outdoor
     /// source's floor and ceiling unless `--exposure` or `--adaptation` is given, then
-    /// `--exposure-max`'s ceiling, `--sky-anchor`'s, `--sky-anchor-share`'s and
-    /// `--sky-anchor-floor`'s, `--sky-anchor-lift`'s, `--exposure-rate`'s and
-    /// `--exposure-highlight`'s.
+    /// `--exposure-max`'s ceiling and `--exposure-highlight-pull`'s bound (the cave's unset),
+    /// `--sky-anchor`'s, `--sky-anchor-share`'s and `--sky-anchor-floor`'s,
+    /// `--sky-anchor-lift`'s, `--exposure-rate`'s and `--exposure-highlight`'s.
     pub(crate) fn start_auto(&self) -> AutoExposure {
         let mut a = self.light.adaptation.preset();
         if let Some([light, cone, rod, floor]) = self.light.adapt {
@@ -911,9 +913,8 @@ impl Args {
         if self.outdoor.auto {
             (a.min, a.max) = (outdoor::OUTDOOR_MIN, outdoor::OUTDOOR_MAX);
         }
-        if let Some(ev) = self.outdoor.exposure_max_ev {
-            a.max = ev.exp2();
-        }
+        self.outdoor
+            .set_ceiling_and_pull(&mut a, self.mode == RunMode::Cave);
         if let Some(n) = self.outdoor.sky_anchor {
             a.sky_anchor_ev = n;
         }

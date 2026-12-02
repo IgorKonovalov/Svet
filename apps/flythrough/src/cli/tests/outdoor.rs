@@ -535,6 +535,54 @@ fn the_exposure_highlight_reaches_the_run() {
     assert!(parse_args_from(argv(&["--check-args", "--exposure-highlight", "off"])).is_ok());
 }
 
+/// `--exposure-highlight-pull` reaches the auto exposure: unset, the cave (the default source)
+/// starts at the ceiling +2 EV and the bound 1.5 EV, the level, the showcase and the outdoor
+/// hills with no bound and their own ceilings; a value replaces the cave's bound and `off` drops it, and
+/// `--exposure-max` still sets the cave's ceiling; out of [0, 16] it is refused.
+#[test]
+fn the_exposure_highlight_pull_reaches_the_run() {
+    let cave = parse_args_from(argv(&[])).unwrap().start_auto();
+    assert_eq!((cave.max, cave.highlight_max_pull_ev), (4.0, Some(1.5)));
+    let named = parse_args_from(argv(&["--source", "cave"]))
+        .unwrap()
+        .start_auto();
+    assert_eq!(named, cave);
+    for source in ["level", "showcase", "outdoor"] {
+        let a = parse_args_from(argv(&["--source", source]))
+            .unwrap()
+            .start_auto();
+        assert_eq!(a.highlight_max_pull_ev, None, "{source}");
+    }
+    let level = parse_args_from(argv(&["--level"])).unwrap().start_auto();
+    assert_eq!(level.max, svet_render::AutoExposure::eye().max);
+    for (v, k) in [("0.75", Some(0.75f32)), ("0", Some(0.0)), ("off", None)] {
+        let a = parse_args_from(argv(&["--exposure-highlight-pull", v]))
+            .unwrap()
+            .start_auto();
+        assert_eq!((a.max, a.highlight_max_pull_ev), (4.0, k), "{v}");
+    }
+    let a = parse_args_from(argv(&["--exposure-max", "3"]))
+        .unwrap()
+        .start_auto();
+    assert_eq!((a.max, a.highlight_max_pull_ev), (8.0, Some(1.5)));
+    let a = parse_args_from(argv(&[
+        "--source",
+        "outdoor",
+        "--exposure-highlight-pull",
+        "2",
+    ]))
+    .unwrap()
+    .start_auto();
+    assert_eq!(a.highlight_max_pull_ev, Some(2.0));
+    for bad in ["-1", "16.5", "most"] {
+        assert!(
+            parse_args_from(argv(&["--exposure-highlight-pull", bad])).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(parse_args_from(argv(&["--check-args", "--exposure-highlight-pull", "off"])).is_ok());
+}
+
 /// `--sky-anchor-share` reaches the auto exposure, 1/256 by default and unnamed; another value is
 /// named `sky anchor share X` and `off` (0) `sky anchor share off` with a sky set; out of (0, 1]
 /// it is refused.

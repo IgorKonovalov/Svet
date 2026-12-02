@@ -46,18 +46,19 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 | Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file) |
 | Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |
 | The live bake's slice: 1.0 once nothing in view waits, the profile's drain value while it does (Floor 1.5, Portable 6.0) | 1.0 | met p50 0.76-0.80 ms, p99 1.2-1.3 while in view waits (cde2e966) | met p50 0.30-0.32, p99 0.53-0.59 (cde2e966) |
-| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded) | missed 9.4-9.5 ms (9390b033, loaded) |
+| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded); with the bloom's floor form (3 levels) 1.96-2.70 ms, one hills run at 5 levels 3.06 (b3ac4cba, loaded) | missed 9.4-9.5 ms (9390b033, loaded) |
 | Headroom (entities, volumetrics, game work) | 2.6 | drawn on: 16 walkers with eye lights +1.8-2.2 ms GPU (c872cb1); 64 spiders +3.07 ms frame CPU (e1894054, loaded; the guess was +1.5) | 16 walkers +15-23 ms (c872cb1) |
 | **The frame, wall p50, while in view waits** | 16.6 / 33.3 | met 8.3 ms forest, 9.9 hills (cde2e966) | met at Portable 24.0 forest, 28.4 hills (cde2e966); at Floor 19.8-34.8 ms, no gate (9390b033) |
 | In view landed after the first world frame: RTX at most 10 s, RENOIR 30 s | | forest missed 17.9-19.0 s, hills met 6.5 s (cde2e966) | met 12.7 s forest, 11.5 hills (cde2e966) |
 | The residency empty after the first world frame: RTX at most 60 s, RENOIR 180 s | | met 23-29 s (cde2e966) | met 125 s forest, 93 hills (cde2e966) |
 | The submits fed at least 0.85 of the drain slice while in view waits | | missed 0.58-0.61 (cde2e966) | met 1.00 (cde2e966) |
 | Frames over 33.3 ms a minute on the tester's paths in a quiet window: at most 5, none over 100 ms outside a focus jump | | met at 720p: cave 0, castle 3.8, outdoor 0 (1829ac16); not read at 1440p | not read |
-| `alloc` p99 at most 3.0 ms (the tester's cave bench) | | missed 4.88 ms (fa3fe4a8) | not read |
-| `light place` p99 under 2 ms in a glide that evicts | | missed 6.2 ms in the window's evicting glide (1844a99b, loaded); 1.03 ms where nothing evicts (91003891) | not read |
+| `alloc` p99 at most 3.0 ms (the tester's cave bench), read where ADR-0089's sync budget does not bind (`time deferred chunks` p50 0); while it binds, the in-budget cost a chunk is the figure | | missed 4.88 ms (fa3fe4a8); the cave glide 5.37 ms with the budget binding, in-budget cost a chunk 55-56 us, 41.7-42.7 after Plan 0117's cut (a094dfa2, quiet) | not read |
+| `light place` p99 under 2 ms in a glide that evicts | | missed 6.2 ms in the window's evicting glide (1844a99b, loaded); 6.34 ms in the quiet evicting cave glide (Plan 0117 Phase 1); 3.56-4.35 ms where nothing evicts (ed3097f6, load under 2, the CPU not temperature-gated); Plan 0117's victim rule unread in a run that evicts | not read |
 | The bake thread's outbox (at most 8 MiB) and its books' shadow (a guess, 0.5 MB) | | not read: nothing prints either (cde2e966) | not read |
 | The frame profiler's overhead: the fly-through without a profiler feature within the base's run-to-run spread; with `profiler` (puffin collecting every frame) under 0.2 ms of frame CPU p50 at about 300 scopes a frame (a guess until read) | 0.2 | off met: level p50 0.51-0.71 ms against the base's 0.67-6.05, cave 15.5-16.8 against 15.3-19.5; on: level +0.09 ms, cave +0.52 against off (medians of three; the cave's scopes 4522 a frame, inside off's 1.3 ms spread), loaded, indicative (ea5b2fb8). Close ruling: met at the level's 227 scopes; the cave's 4522 lie outside the line's premise, so the line holds per about 300 scopes and the cave's cost is a figure; a quiet re-read is owed (`docs/backlog.md`) | not read |
-| The live queue's step (`light queue: step`, the budget scope's line) | 1.0 | provisional: inclusive p50 0.117 ms on the level, 4.837 ms in the headless cave glide, where the queue steps lockstep on the main thread (ea5b2fb8, loaded); Plan 0117 owns the step | not read |
+| The live queue's step (`light queue: step`, the budget scope's line) | 1.0 | the cave glide with the bake thread on, a frame: 2.84-2.90 ms (Plan 0117 Phase 1, quiet), 0.76-1.01 at its close, met in 4 of 6 runs (ed3097f6, load under 2, the CPU not temperature-gated); the level 0.117 ms inclusive p50 (ea5b2fb8, loaded) | not read |
+| The streamed cave's main-thread frame mean, `--source cave --glide 300`, the bake thread on (read against 16.6 / 33.3) | 16.6 | missed 17.42-17.68 ms (Plan 0117 Phase 1, quiet), 16.14-16.67 after its Phase 3 (a094dfa2, quiet); held by `mirror sync`'s 6 ms budget. After 2026-12-02's reboot the glide reads 24.3-26.7 ms for Phase 1's binary and the tip alike, set by the GPU (ed3097f6, thermal-gated) | not read |
 
 Open misses:
 
@@ -71,8 +72,11 @@ Open misses:
 - Upscale (RENOIR): FSR 2's cost at 1080p output; Portable is its profile.
 - In view landed (RTX forest) and the submits fed: the tiered order (ADR-0048, kept by Plan 0099's
   ruling) and a bake step longer than a frame; the backlog's "The bake thread's feed on the RTX".
-- `light place` in an evicting glide: the wanted set's collection and sort; the backlog's "Plan
-  0096's leftovers" and "The light placement's eviction scan in a windowed glide".
+- `light place` in an evicting glide: Plan 0117 attributed it to fragmentation's churn (64 to 68 %
+  of the chunks written were re-placements) and shipped a victim rule no run has read yet; the
+  backlog's "Plan 0096's leftovers".
+- The streamed cave's main-thread frame (RTX): the sync's 6 ms budget (ADR-0089) and, since the
+  2026-12-02 reboot, the GPU; the backlog's "A long pre-roll fills the workers' image cap".
 
 The Floor profile's bake budget is `frame:1.5` while the line is 1.0 ms; the owner took both as
 proposed (Plan 0069's close) and they differ until a plan moves one. Every reading, the drain
@@ -88,7 +92,7 @@ per profile".
 | Rich line | ms | RTX 3080 Laptop |
 |---|---|---|
 | The Floor profile's work, as read on this card | 8.0 | missed on the hills and in the forest (Floor `march GPU` p50 10.0-12.4 ms), met at the castle (4.6-6.6) (d6307cf0, loaded) |
-| Rich forms | 6.0 | the voxels' colour's AO ramp +0.24-0.39 ms of `composite` (d16f4dc1, loaded); no other rich form yet |
+| Rich forms | 6.0 | the voxels' colour's AO ramp +0.24-0.39 ms of `composite` (d16f4dc1, loaded); the bloom's rich form (5 levels) 0.64-1.08 ms (b3ac4cba, loaded) |
 | Headroom (entities, game work) | 2.6 | not read |
 | **The Rich frame, GPU** | 16.6 | met 4.8-10.4 ms on the hills and in the showcase hall (d16f4dc1, loaded) |
 

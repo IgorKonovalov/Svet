@@ -351,8 +351,9 @@ impl BlockedMarks {
         self.marks.contains_key(c)
     }
 
-    pub(super) fn keys(&self) -> impl Iterator<Item = &[i32; 3]> + '_ {
-        self.marks.keys()
+    /// The marks by chunk.
+    pub(super) fn marks(&self) -> &ChunkMap<Blocked> {
+        &self.marks
     }
 
     pub(super) fn len(&self) -> usize {

@@ -16,6 +16,7 @@ use crate::run::Run;
 use std::time::Instant;
 use svet_app::{Gpu, ShellTimes};
 use svet_render::{SyncStats, wgpu};
+use svet_world::{UpdateCounts, UpdateKind};
 
 /// A frame is slow when its wall time is over this, in ms: two frames at 60 Hz.
 pub(crate) const SLOW_MS: f64 = 33.3;
@@ -24,6 +25,10 @@ pub(crate) const VERY_SLOW_MS: f64 = 100.0;
 /// The slow frames whose lines are kept and printed, the slowest first in, printed in frame
 /// order.
 pub(crate) const KEPT: usize = 64;
+/// A frame whose streamer `update` is over this, in ms, gets an `update spike:` line.
+pub(crate) const UPDATE_SPIKE_MS: f64 = 2.0;
+/// The `update spike:` lines kept, the first ones in.
+pub(crate) const SPIKES_KEPT: usize = 256;
 
 /// The mirror sync's stage names in [`FrameStages::sync_parts`]' order (`SyncStats`' `_us`
 /// fields): `place` and `note` are `light place` and `light note`.
@@ -44,6 +49,8 @@ pub(crate) struct FrameStages {
     /// The shell's acquire of the next frame's surface texture, inside this frame's wall.
     pub(crate) acquire: f64,
     pub(crate) update: f64,
+    /// What the frame's `update` did (`Streamer::last_update`).
+    pub(crate) update_counts: UpdateCounts,
     pub(crate) poll: f64,
     /// Chunks the poll inserted.
     pub(crate) chunks: u32,
@@ -60,6 +67,8 @@ pub(crate) struct FrameStages {
     /// tiles it wrote (`SyncStats::column_tiles`).
     pub(crate) writes: u64,
     pub(crate) tiles: u64,
+    /// The staging belt's slices the sync allocated (`SyncStats::belt_copies`).
+    pub(crate) belt_copies: u64,
     /// The live queue's whole step on the render thread (`Run::step_bake_queue`).
     pub(crate) queue: f64,
     /// The bake thread's render laps in the frame, when it ran one.
@@ -185,12 +194,13 @@ impl FrameStages {
             |[s, minor, major]| format!("switches {s}, faults {minor} minor {major} major"),
         );
         format!(
-            "slow frame: {} at {:.1} s, wall {:.3} ms: acquire {:.3}, update {:.3}, poll {:.3} ({} chunks, {} evicted, {} demoted), events {:.3}, sync {:.3} ({}, other {:.3}; {} bricks, {} writes, {} tiles), queue {:.3} ({laps}), prepare {:.3}, encode {:.3}, submit {:.3}, after {:.3}, present {:.3}, rest {:.3}; {counters}",
+            "slow frame: {} at {:.1} s, wall {:.3} ms: acquire {:.3}, update {:.3} ({}), poll {:.3} ({} chunks, {} evicted, {} demoted), events {:.3}, sync {:.3} ({}, other {:.3}; {} bricks, {} writes, {} tiles, {} belt copies), queue {:.3} ({laps}), prepare {:.3}, encode {:.3}, submit {:.3}, after {:.3}, present {:.3}, rest {:.3}; {counters}",
             self.frame,
             self.at_s,
             self.wall,
             self.acquire,
             self.update,
+            update_counts(&self.update_counts),
             self.poll,
             self.chunks,
             self.evicted,
@@ -202,6 +212,7 @@ impl FrameStages {
             self.bricks,
             self.writes,
             self.tiles,
+            self.belt_copies,
             self.queue,
             self.prepare,
             self.encode,
@@ -211,6 +222,19 @@ impl FrameStages {
             self.rest(),
         )
     }
+}
+
+/// An update's counts as the lines print them: `step, 12 drained, 340 eval, 25 jobs, 3 clip`.
+fn update_counts(u: &UpdateCounts) -> String {
+    let kind = match u.kind {
+        UpdateKind::Same => "same",
+        UpdateKind::Step => "step",
+        UpdateKind::Jump => "jump",
+    };
+    format!(
+        "{kind}, {} drained, {} eval, {} jobs, {} clip",
+        u.drained, u.eval, u.jobs_after, u.clip_queued
+    )
 }
 
 /// The leaf stages the summary compares, in the line's order.
@@ -253,6 +277,10 @@ pub(crate) struct SlowFrames {
     /// The shell's spans handed before the frame in progress.
     pub(crate) shell: ShellTimes,
     kept: Vec<FrameStages>,
+    /// The first [`SPIKES_KEPT`] frames whose `update` is over [`UPDATE_SPIKE_MS`]: frame,
+    /// clock, `update` in ms and its counts; and how many there were.
+    spikes: Vec<(u32, f64, f64, UpdateCounts)>,
+    spike_count: u64,
     slow: u64,
     very_slow: u64,
     /// Slow frames whose `rest` is over a fifth of their wall.
@@ -275,6 +303,8 @@ impl Default for SlowFrames {
             pending: None,
             shell: ShellTimes::default(),
             kept: Vec::with_capacity(KEPT),
+            spikes: Vec::with_capacity(SPIKES_KEPT),
+            spike_count: 0,
             slow: 0,
             very_slow: 0,
             rest_over_fifth: 0,
@@ -347,6 +377,13 @@ impl SlowFrames {
         if let Some(c) = f.counters {
             add(&mut self.all_counters, c);
         }
+        if f.update > UPDATE_SPIKE_MS {
+            self.spike_count += 1;
+            if self.spikes.len() < SPIKES_KEPT {
+                self.spikes
+                    .push((f.frame, f.at_s, f.update, f.update_counts));
+            }
+        }
         if f.wall <= SLOW_MS {
             return;
         }
@@ -372,12 +409,25 @@ impl SlowFrames {
         }
     }
 
-    /// The block: the kept frames' lines in frame order, then the `slow frames:` summary;
-    /// empty with no frame closed.
+    /// The block: the kept frames' lines in frame order, the `update spike:` lines and their
+    /// count, then the `slow frames:` summary; empty with no frame closed.
     pub(crate) fn lines(&self) -> Vec<String> {
         let mut kept = self.kept.clone();
         kept.sort_by_key(|f| f.frame);
         let mut out: Vec<String> = kept.iter().map(FrameStages::line).collect();
+        for (frame, at_s, ms, u) in &self.spikes {
+            out.push(format!(
+                "update spike: {frame} at {at_s:.1} s, update {ms:.3} ms ({})",
+                update_counts(u)
+            ));
+        }
+        if self.spike_count > 0 {
+            out.push(format!(
+                "update spikes: {} over {UPDATE_SPIKE_MS} ms, {} printed",
+                self.spike_count,
+                self.spikes.len()
+            ));
+        }
         if self.all_counters.1 > 0 || self.slow > 0 {
             out.push(self.summary());
         }
@@ -449,6 +499,7 @@ impl FrameStages {
             self.bricks = s.packed_bricks;
             self.writes = s.writes;
             self.tiles = s.column_tiles;
+            self.belt_copies = s.belt_copies;
         }
     }
 }
@@ -573,6 +624,13 @@ mod tests {
             wall,
             acquire: 0.5,
             update: 0.25,
+            update_counts: UpdateCounts {
+                kind: UpdateKind::Step,
+                drained: 12,
+                eval: 340,
+                jobs_after: 25,
+                clip_queued: 3,
+            },
             poll: 1.0,
             chunks: 7,
             evicted: 5,
@@ -583,6 +641,7 @@ mod tests {
             bricks: 900,
             writes: 41,
             tiles: 17,
+            belt_copies: 39,
             queue: 6.0,
             laps: Some([4.0, 0.5, 0.5, 0.25, 0.25, 0.0, 0.0]),
             applied: [300, 2, 98_304, 3, 1],
@@ -602,7 +661,7 @@ mod tests {
         assert_eq!(f.named(), 31.5);
         assert_eq!(
             f.line(),
-            "slow frame: 9 at 2.5 s, wall 40.000 ms: acquire 0.500, update 0.250, poll 1.000 (7 chunks, 5 evicted, 3 demoted), events 0.250, sync 16.000 (select 0.000, size 0.000, pack 0.000, place 0.000, note 0.000, copy 3.000, alloc 12.000, lock 0.000, other 1.000; 900 bricks, 41 writes, 17 tiles), queue 6.000 (build 4.000, take 0.500, issue 0.500, apply 0.250 (300 writes, 2 calls, 98304 bytes; 3 lists, 1 whole; waiting 4 lists, 5000 bytes), collect 0.250, send 0.000, wait 0.000, other 0.500), prepare 2.000, encode 3.000, submit 0.500, after 1.000, present 1.000, rest 8.500; switches 2, faults 300 minor 0 major"
+            "slow frame: 9 at 2.5 s, wall 40.000 ms: acquire 0.500, update 0.250 (step, 12 drained, 340 eval, 25 jobs, 3 clip), poll 1.000 (7 chunks, 5 evicted, 3 demoted), events 0.250, sync 16.000 (select 0.000, size 0.000, pack 0.000, place 0.000, note 0.000, copy 3.000, alloc 12.000, lock 0.000, other 1.000; 900 bricks, 41 writes, 17 tiles, 39 belt copies), queue 6.000 (build 4.000, take 0.500, issue 0.500, apply 0.250 (300 writes, 2 calls, 98304 bytes; 3 lists, 1 whole; waiting 4 lists, 5000 bytes), collect 0.250, send 0.000, wait 0.000, other 0.500), prepare 2.000, encode 3.000, submit 0.500, after 1.000, present 1.000, rest 8.500; switches 2, faults 300 minor 0 major"
         );
 
         // A frame of exactly 33.3 ms is not slow: no line, and only every frame's counters.
@@ -657,14 +716,15 @@ mod tests {
             packed_bricks: 0,
             writes: 23,
             column_tiles: 9,
+            belt_copies: 21,
             copy_us: 4_500,
             ..SyncStats::default()
         };
         f.sync_from(16.0, Some(&s));
-        assert_eq!((f.bricks, f.writes, f.tiles), (0, 23, 9));
+        assert_eq!((f.bricks, f.writes, f.tiles, f.belt_copies), (0, 23, 9, 21));
         assert!(
             f.line()
-                .contains(", copy 4.500, alloc 0.000, lock 0.000, other 11.500; 0 bricks, 23 writes, 9 tiles), queue "),
+                .contains(", copy 4.500, alloc 0.000, lock 0.000, other 11.500; 0 bricks, 23 writes, 9 tiles, 21 belt copies), queue "),
             "{}",
             f.line()
         );
@@ -703,5 +763,25 @@ mod tests {
             lines[0]
         );
         assert_eq!(s.pending.map(|p| p.frame), Some(1));
+    }
+
+    /// A frame whose `update` is over 2 ms gets an `update spike:` line with its counts, and
+    /// one at 2 ms does not.
+    #[test]
+    fn an_update_over_two_ms_gets_a_spike_line() {
+        let mut s = SlowFrames::default();
+        let mut f = frame(3, 10.0);
+        f.update = 2.0;
+        s.file(f);
+        assert!(s.lines().iter().all(|l| !l.starts_with("update spike")));
+        f.frame = 4;
+        f.update = 7.5;
+        s.file(f);
+        let lines = s.lines();
+        assert_eq!(
+            lines[0],
+            "update spike: 4 at 2.5 s, update 7.500 ms (step, 12 drained, 340 eval, 25 jobs, 3 clip)"
+        );
+        assert_eq!(lines[1], "update spikes: 1 over 2 ms, 1 printed");
     }
 }

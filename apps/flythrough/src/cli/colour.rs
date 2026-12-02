@@ -23,8 +23,10 @@ pub(crate) struct ColourArgs {
 }
 
 impl Args {
-    /// The HUD's colour modes at the start: the layers, the scene's rows and the amounts.
+    /// The HUD's colour modes at the start: the layers, the scene's rows and the amounts; and
+    /// the bloom's, the look row's other render settings.
     pub(crate) fn colour_modes(&self, m: &mut crate::hud::Modes) {
+        m.bloom = self.look.bloom;
         m.colour = self.colour_layers();
         m.colour_rows = self.colour_rows();
         m.speckle = self.look.colour.speckle_amount;

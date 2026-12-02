@@ -1,8 +1,8 @@
 # ADR-0096: Bloom is a dual-filter chain over the upscaled image, placed after FSR 2 and before the tone arithmetic
 
-> **Status:** proposed (draft; accepted at Plan 0119's close)
+> **Status:** accepted (Plan 0119's close, 2026-12-02)
 > **Date:** 2026-12-01
-> **Related plan(s):** [Plan 0119](../plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
+> **Related plan(s):** [Plan 0119](../plans/done/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
 
 ## Context
 
@@ -96,4 +96,18 @@ halo; and the tone pass is shared with RCAS's variant, so every reach change wou
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above.)_
+Plan 0119's close, 2026-12-02 (readings in `docs/plans/logs/0119.md`). The placement, the
+chain's shape and the level count as the form hold. Three details moved:
+
+- **Not in place.** The last upsample writes a separate `rgba16float` bloomed image at the
+  output size, and RCAS or the tone pass binds it in place of FSR 2's output. An in-place
+  `read_write` add would feed FSR 2's history, and `read_write` on that format is not core
+  WebGPU. With it and the up chain's own textures, the chain reads 27.6 MB of VRAM at 1080p
+  (Plan 0119 guessed 5.5 MB).
+- **The sky does not bloom** (owner, the Phase 4 window: "in reality sun doesn't glow at all").
+  The threshold pass binds the frame's hit records, and a texel whose record holds no surface
+  passes nothing. A surface's halo still spreads over the sky. The sun's halo this ADR's
+  Context names is therefore not drawn.
+- **Strength 0.08**, not Plan 0119's drafted 0.04 (the owner's window). The chain's cost read 0.63 to 1.10 ms on
+  the RTX 3080 Laptop at 1080p (loaded), over the 0.2 to 0.4 ms guess, and 1.39 to 1.56 ms on
+  the RENOIR at 720p, so Portable stays at 0 levels.

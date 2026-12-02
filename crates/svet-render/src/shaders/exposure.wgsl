@@ -93,7 +93,9 @@ struct ExUniform {
     hi_white: f32,
     // `2^L`, the release's top over `c_a` (ADR-0081's lift); 0: the top is `max_e`.
     lift: f32,
-    _pad1: f32,
+    // `2^-K`: the cap pulls the eye at most `K` EV under `min(e, ceiling)`, `e` the adapted
+    // exposure; 0 bounds nothing.
+    hi_pull: f32,
 };
 
 struct ExState {
@@ -320,7 +322,10 @@ fn exposure(@builtin(local_invocation_index) lane: u32) {
             }
             if (h.seen != 0u) {
                 h.cap = ex.hi_white / exp2(h.log2);
-                upper = min(upper, h.cap);
+                // The bound: at most `K` EV under the exposure the eye holds with the cap
+                // off; `hi_pull` 0 leaves `max(cap, 0)`, the cap itself.
+                let unbounded = min(ex.key / exp2(s.adapted_log2), upper);
+                upper = min(upper, max(h.cap, unbounded * ex.hi_pull));
             }
         } else {
             h = ExHighlight(0.0, 0.0, 0.0, 0u);

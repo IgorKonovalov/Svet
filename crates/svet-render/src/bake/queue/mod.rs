@@ -499,8 +499,10 @@ pub struct BakeQueue {
     /// [`BakeSettings::brick_samples`].
     pub tiers: [u32; 3],
     /// Each block's samples a brick direction ([`BakeQueue::tiers`]), and each job's.
-    pub(super) block_count: std::collections::HashMap<[i32; 3], u32>,
+    pub(super) block_count: books::BlockCounts,
     pub(super) job_count: std::collections::HashMap<[i32; 3], u32>,
+    /// The books' `lesser` set kept across snapshots ([`books::BooksKeep`]).
+    pub(super) books_keep: books::BooksKeep,
     /// The bands the last step read ([`tiers`]), `None` without a focal length, and the centre
     /// of the camera's chunk in voxels they are read from.
     pub(super) bands: Option<Bands>,
@@ -743,6 +745,7 @@ impl BakeQueue {
             ruled: Vec::new(),
             tiers: DEFAULT_TIERS,
             block_count: Default::default(),
+            books_keep: Default::default(),
             job_count: Default::default(),
             bands: None,
             eye_c: [32.0; 3],
@@ -1015,16 +1018,16 @@ impl BakeQueue {
     }
 
     /// The samples `c` still needs (class 1 with a block, `coarse` a coarse one): its brick
-    /// directions ([`ChunkMasks::dirs_bound`] from its prepared masks, else six a brick) at its
+    /// directions (its prepared masks' [`PreparedMasks::dirs`], else six a brick) at its
     /// band's count ([`BakeQueue::want`]), and at the coarse count too where its first pass is
     /// still to come and is the coarse one.
     pub(super) fn need_samples(&self, c: [i32; 3], class: u8, eye: [i32; 3]) -> u64 {
         let dirs = self
             .prepared
             .get(&c)
-            .map_or(CHUNK_BRICKS as u64 * 6, |m| m.masks.dirs_bound());
+            .map_or(CHUNK_BRICKS as u64 * 6, |m| m.dirs);
         let want = self.want(c);
-        let first = self.count_for(c, class, eye).0;
+        let first = self.count_at(c, class, eye, want).0;
         let per = u64::from(want) + if first < want { u64::from(first) } else { 0 };
         dirs * per
     }
@@ -1066,6 +1069,8 @@ impl BakeQueue {
 
 #[cfg(test)]
 mod blocked_tests;
+#[cfg(test)]
+mod census_tests;
 #[cfg(test)]
 mod split_tests;
 #[cfg(test)]

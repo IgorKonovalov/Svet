@@ -363,6 +363,33 @@ fn fill_voxel(world: &World, v: [i32; 3], m: MaterialId) {
     assert_eq!(r.changed_from, [(0, 1)], "fill at {v:?}");
 }
 
+/// `belt_copies` counts the staging belt's `allocate` calls of one sync, which today are one
+/// per staged run (`writes`, counted at each write's call site). A 3-chunk floor of one
+/// material: its 192 bricks take consecutive 2-unit slots of one page (one pool run), its
+/// three records are consecutive (one run), its three table entries are within `TABLE_GAP`
+/// (one run), and the material rows are one: 4. An edit of one voxel then writes its brick's
+/// slot and its record: 2.
+#[test]
+fn belt_copies_count_the_belts_allocations_of_a_sync() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut t = MaterialTable::new();
+    t.push(Material::named("floor"));
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [3, 1, 1]), &Floor, &t);
+    let mut gpu = GpuWorld::with_config(&device, small(Window::Fixed(world.extent())));
+    let first = gpu.sync_now(&world, &device, &queue).unwrap();
+    assert_eq!((first.chunks, first.bricks), (3, 192));
+    assert_eq!(first.belt_copies, first.writes);
+    assert_eq!(first.belt_copies, 4);
+    fill_voxel(&world, [3, 1, 3], 1);
+    let edit = gpu.sync_now(&world, &device, &queue).unwrap();
+    assert_eq!(edit.bricks, 1);
+    assert_eq!((edit.belt_copies, edit.writes), (2, 2));
+    let idle = gpu.sync_now(&world, &device, &queue).unwrap();
+    assert_eq!(idle.belt_copies, 0);
+}
+
 /// Syncs whose encoders are submitted and waited for reuse one belt chunk; syncs recorded
 /// before any of them is submitted each take a chunk of their own.
 #[test]

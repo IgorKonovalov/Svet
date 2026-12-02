@@ -24,6 +24,39 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
+### The headlamp off by default (owner, 2026-12-02)
+
+The owner, after Plan 0119's vein golden (the lamp-lit wall clipped and bloomed over the ore's
+glow): "lamp should be off by default from now on". Today `apps/flythrough/src/cli/parse.rs:241`
+sets it on unless the source is the showcase or a `--path` benchmark (`cli/mod.rs:504` "else
+on"). **What it takes, a chore lane after Plan 0119 merges** (both touch `cli/`): the default
+becomes off on every source; `docs/flythrough.md`'s `--lamp` row, the CLI test that pins the
+default ("the lamp's bounce is on by default", `cli/tests.rs:678`, reads whether it still
+holds), every golden and vector that rendered on the implicit lamp (re-blessed, named in the
+commit), the tester's scenes and `docs/images/shots.json` (entries that want the lamp already
+pass `--lamp on`; read each), and the live runners (`--lamp on` named where a run judges the
+lamp). Until it lands, window runs pass `--lamp off` unless the run is about the lamp.
+
+**And a warmer lamp (owner, same day):** "color of light of lamp should be more yellowish, like
+an old vacuum lightbulb". `LightParams` (`crates/svet-render/src/light.rs`) carries an
+intensity and no colour today, so the headlamp is white. The chore adds a colour to
+`LightParams` (linear RGB, unit luminance so `intensity` keeps its meaning and exposure does
+not move), defaults the headlamp to a vacuum tungsten bulb of about 2400 K (a guess to judge:
+linear roughly `1.0, 0.62, 0.30` before the luminance normalisation), threads it to the slot-0
+light and the probes' lamp channel, and shows it in the mode text. The owner picks the
+temperature in a short window among about 2000, 2400 and 2700 K, lamp on in the cave.
+
+### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
+
+A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
+`node scripts/test-times.mjs` on plan-0117's tip gate log: 1681 tests, 48.7 min serial, 98 over
+10 s holding 23.9 min of it (top: `gpu_sun` `an_absent_chunk_is_sky_to_the_sun` 48.1 s,
+`gpu_walk` 38.6 s, `gpu_settings_rows` 31.6 s). A chore lane after the current lanes: read the
+top 25 quiet (the soak line is judged at load under 2, not under lanes' builds), cut each one
+whose cost is its scene's size (a smaller world, fewer frames, a shared fixture), soak-mark the
+rest over the line. The same day the lanes' tip gate became the tip check and the gate tier runs
+once per plan, in the close review.
+
 ### `replay::a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries` times out under load (2026-12-01)
 
 It runs the dig session before cutting the save: 5 to 12 s alone, 33 to 42 s (the quick tier's
@@ -65,6 +98,27 @@ it on his word ("use what we have as images, merge and push") without his second
   castle: a Gothic church lit from above" (Look and light).
 - The two README bullets that said more than the code: done 2026-12-01 by chore-backlog-1201
   (fb380894).
+- **A full re-shoot after the look plans land** (owner, 2026-12-02: "at some point we will have
+  to update readme pictures"). Bloom (Plan 0119), the grown trees (Plan 0116) and the tree models
+  and regions (Plan 0122) change what the hero, `skylight` and the outdoor entries show. One
+  chore once 0122 merges: re-shoot every entry in `docs/images/shots.json` with the stepped
+  pre-roll above, add the Tracy still (a `manual` entry in `scripts/shoot-images.mjs`, owed
+  since 2026-12-01) and the `hud` still, then the owner looks at the page on GitHub.
+  **The owner's notes on the page (2026-12-02):** every still re-shot with bloom (Plan 0119);
+  the hero (`banner`) keeps its composition (owner: "hero image by itself is fine"), but it
+  shows the old grass and no colour change between voxels, which the engine no longer draws,
+  so it is re-rendered at the same pose on the current defaults (Plan 0112's per-voxel colour
+  layers, Plan 0115's grass, the grown trees); and the `walkers` loop is replaced: the spider climbing a crystal reads as
+  erratic ("too erratic as it climbs on crystal"). Its replacement shows a calm walk on open
+  ground or a wall, picked from candidates by the owner (with "A wandering spider turns on the
+  spot", Next up, if the wander is the cause).
+- **Stale after Plan 0119 (bloom, its close 2026-12-02):** `node scripts/shoot-images.mjs
+  --check` on the close's tree (v0.89.0, RTX, one lock hold of 572 s) read 0 of 9 judged entries
+  within tolerance: `hall` 0.496 (0.003), `lamp-cave` 0.702 (0.005), `canopy` 0.083 (0.006),
+  `skylight` 0.177 (0.006), `spider-walk` 0.999 (0.01), `walker-walk` 0.999 (0.003), `chapel`
+  0.888 (0), `castle` 0.701 (0.003), `hud` 0.635 (0.03); `dig` and `walkers` unjudged. The check
+  does not split the bloom's share from what Plans 0112, 0115 and 0117 changed before it; the
+  walks' near-total shares are more than a glow. All of them go in the re-shoot above.
 
 ### Plan 0090 owes a stamp scene (a freshly placed castle under the sky) and a reading of the key mean's fade-in against `F`
 
@@ -91,24 +145,25 @@ longer show the stair rules matter; `gpu_exposure`'s vein pose meters -11.07 EV 
 with `highlight_percentile: 0`). The three castle profile goldens were re-blessed for the
 history-off grain (pairs in `docs/references/local/soak-2026-11-30/`, local only).
 
-### Two process-spawning GPU tests skip silently without lavapipe
+### GPU tests skip as passes outside CI (2026-12-02 review)
 
-Found 2026-11-17 at Plan 0088's close. `apps/flythrough/tests/gpu_path.rs`
-(`a_path_run_writes_its_report`, soak) and `gpu_frame_waits.rs` print "skipped: no adapter" and
-pass when the fly-through finds no adapter, without the `SVET_REQUIRE_SOFTWARE_ADAPTER=1` panic
-`gpu_loading.rs`'s helper has; `soak.yml` and `ci.yml`'s Linux arm set the variable, so a runner
-without lavapipe passes them green. **What it takes:** the same check in both, or one helper in
-`tests/support/` they call. A dev chore of minutes.
+`docs/reviews/2026-12-02-codebase-health.md` section 4. `test_support::missing()`
+(`crates/svet-render/src/test_support.rs:39`) prints "skipped" and the test returns green unless
+`SVET_REQUIRE_SOFTWARE_ADAPTER=1`. CI sets it; `scripts/test-changed.mjs` and the local gate
+command do not, so a run with lavapipe hidden is a green gpu tier that tested nothing (about 625
+sites). Folds in the 2026-11-17 entry on `gpu_path.rs` and `gpu_frame_waits.rs`, which spawn
+the fly-through and lack the check. **What it takes:** set the variable in `test-changed.mjs
+--profile gpu` and the gate's documented command, one helper for the spawning tests. A dev chore.
 
 ### Comment, manifest and index drift found by the 2026-11-12 review
 
-Parked 2026-11-12; still there 2026-12-01. `apps/flythrough/examples/world_budget.rs` describes
-ADR-0011's attribute pages and planes ("contour" lines), removed in Plan 0054; `gpu_lights.rs`,
-`gpu_upscale.rs`, `gpu_look_field.rs`, `exposure.rs`, `frame/compose.rs` and `emissive.wgsl`
-still say "reservoir" (Plan 0057's); `crates/svet-world/Cargo.toml` and
+Parked 2026-11-12; still there 2026-12-02. `apps/flythrough/examples/world_budget.rs` describes
+ADR-0011's attribute pages and planes (25 "contour" lines; line 428 prints a `contour` argument
+that is `field: bool` at `scene.rs:194`); `crates/svet-world/Cargo.toml` and
 `crates/svet-render/Cargo.toml` carry `description = "placeholder; see docs/roadmap.md"` and no
 crate sets `publish = false`; `svet-render/tests/gpu_frame.rs` calls `lamp_bounce` off "the
-default", which is the library's and not the fly-through's. A dev chore of one commit.
+default", which is the library's and not the fly-through's. ("Reservoir" left this entry
+2026-12-02: `emissive.wgsl:120-157` is a live mechanism.) A dev chore of one commit.
 
 ### The private-intra-doc-link warnings in `cargo doc -p svet-render`
 
@@ -192,7 +247,9 @@ grass is "too uniform"; `[2,8]` with clumps and patches "flickers a bit".
 **What it takes:** a design for tall grass (short blades on Floor with tall on Rich, a march over
 the whole frame, or tall growth as voxels, which iolite's "in action" video shows as thick blades
 of real voxels never cut at an edge: read it first); a wind field with direction and noise;
-variety (colour, density, bare patches, a mix of kinds); a cure for the far wobble.
+variety (colour, density, bare patches, a mix of kinds); a cure for the far wobble. A second
+witness for growth as voxels: the micro voxel landscapes video's blades are one-voxel columns in
+two or three hues a patch, never cut ([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md), trait 7).
 
 **Also owed to this plan (owner, 2026-12-01):** Plan 0115's Phase 6, the rich forms `Leaf` and
 `Hang`: two element kinds in the detail layer's style table, a style row each for the foliage and
@@ -513,9 +570,82 @@ is wanted as a default or by a consumer (the ruins world has trees), with Phase 
 Noted 2026-11-20 by the owner inside the castle's keep ("it would be nice in the future rays of
 light inside such structures"). A low-resolution in-scattering march along the view ray that
 samples the key light's shadow, temporally stable (no grain while it converges). Belongs with
-Plan 0035's volumetrics (ADR-0030's cloud shell; the plan names light shafts through cloud gaps).
+Plan 0035's volumetrics (ADR-0030's cloud shell), though that plan lists light shafts through
+cloud gaps as out of scope, so no plan carries them. **Outdoors too (2026-12-02):** the micro
+voxel landscapes video shows faint sun shafts through haze between forest trunks and over a
+river ([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md), trait 4); same march, the haze as its medium.
 Cost unmeasured; the slow adapter against `docs/nfr.md` section 2's headroom. **Pick up:** as an
 arm of Plan 0035's cloud phases, or with the castle plan.
+
+### Weather thickens the haze: snow and storm pull the horizon in (2026-12-02)
+
+From the MishMash clouds-and-weather review
+([`docs/reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md`](reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md),
+trait W1): its snow and storm read as weather mostly because the haze closes to 30 to 150 m with
+them. Plan 0036's `WeatherState` drives the clouds and nothing in Plan 0035's aerial volume.
+**What it takes:** a haze target in `WeatherState`, stepped by the same ticks, scaling the
+aerial volume's Mie and height-fog density (0035's 2026-11-28 Rich term, then needed on every
+profile in a weather-only form). Small. **Pick up:** as an amendment at Plan 0036's re-read,
+after 0035 brief 5a has shown the volume (the review's owner question 1). **Owner,
+2026-12-02: taken.** Plan 0036's section "Amended 2026-12-02 (owner, video reviews)" holds the
+field, the visibility floor and the bars (and finds the 32-slice volume too coarse for a 150 m
+haze, so an analytic per-pixel term is recommended); its re-read after brief 5a writes them into
+the phases, and this entry leaves then.
+
+### Snow and wetness per place: melt around heat, a cover map (2026-12-02)
+
+Same review, trait W3: snow lies everywhere but a soft-edged patch around torches. Plan 0036's
+snow cover and wetness are one level for the view; its Followups name only a per-place rain
+rate. **What it takes:** a per-place multiplier on cover and wetness, from a 2D map the game
+supplies around the camera or from ADR-0044's list lights flagged as heat. Cosmetic, client-only
+(ADR-0031). Also seen: whole plants white on every side (a palette swap there; 0036's gradient
+leaves blade sides green). **Pick up:** after Plan 0036's window, when a surface consumer asks.
+
+### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
+
+**Wanted (owner, 2026-12-02): "we will definitely need smoke and valley fog."** Not parked: an
+engine mechanism to design. This entry folds three that came before it: the clouds review's
+"cloud density from a coarse world grid" (trait C4 of
+[`reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md`](reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md)),
+the landscapes review's "clouds among the peaks and fog banks in valleys" (trait 3 of
+[`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md)),
+and the roadmap's M8 note (dust, fog, mist and smoke as a separate coarse volume, a froxel or a
+per-brick density grid marched at half resolution and composited over the opaque hit; owner,
+2026-10-17). **The sky stays ADR-0030's** (owner, 2026-12-02, the clouds review's question 3):
+the shell's seeded noise and 2D weather map, no stored grid for clouds.
+
+**The shape asked for:** a coarse density grid near the camera (and/or per region) that a
+consumer writes (smoke from fires, steam, a fog bank), plus a valley-fog source (density by
+height above the ground and by terrain hollows; the closing Plan 0036's fall map runs for puddle
+basins finds hollows the same way), sampled at the M8 slot of Plan 0035's `media` section and by
+its shadow and sky reductions (the cloud shadow map, `cloud_sky`), its density added to the
+shell's where they overlap, so a deck among peaks and the mist under it are one medium. What
+sits near it: Plan 0035's Rich height-fog term (2026-11-28), Plan 0036's weather haze (its
+2026-12-02 section: the homogeneous case, one source of this volume if this lands first), Plan
+0035's far-limit fog (2026-12-02), and "Light shafts inside structures" above (the same march,
+lit through the key light's shadow).
+
+**What it takes:** an ADR beside ADR-0030 that settles
+- a local volume against the shell: which media go where, and how they add;
+- its storage: camera froxels, a world-space brick density grid, or a clipmap of both;
+- who writes it: a consumer API (density and colour boxes, emitters with lifetimes) and the
+  engine's valley source;
+- determinism: if gameplay must replay it (smoke that blocks sight), a consumer-written grid
+  stepped on the world tick in integer math beside ADR-0094; else render-side only, cosmetic
+  as ADR-0031 makes the weather;
+- light: the key light's shadow through it, the list lights, a fire's glow in its own smoke;
+  nothing enters the bake (ADR-0046).
+
+**Order:** after Plan 0035's media composite lands (brief 5a, then 5b's cloud slot) and after
+Plan 0036's re-read picks the haze term's form. **Risks:** stable image first: a puff that
+appears, a dig that vents, a bank that moves all change density under a half-resolution march
+with history, so every change needs a fade per transition (ADR-0076) and FSR 2's reactive and
+change masks; cost against `docs/nfr.md` section 2's headroom, which Plan 0035's 2026-11-17
+question 2 already found over by construction on the Floor with entities and weather.
+**Owner questions for the ADR:** cosmetic only, or seen by gameplay and replayed; a
+world-space grid or camera froxels; the valley fog from an engine rule over the terrain or a
+consumer's source; Portable's form (off, or a coarser grid); whether low cloud among peaks is
+this volume or a lowered shell base (Plan 0035's low-deck preset reads the latter first).
 
 ### Per-source indirect light
 
@@ -555,7 +685,129 @@ Parked 2026-11-10. Plan 0033 gives a far-field hit no store value, so distant em
 light far terrain. A coarse store block per clip brick is ADR-0028's Alternative F; only if a
 reading or the owner's flight asks.
 
+### The view's end: a haze fitted to the far limit and the absent clip chunks (2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 1): its author's "adaptive fog hides far-chunk
+transitions". Plan 0033 ends the primary ray at the far limit and makes an absent coarsest clip
+chunk air (sky) to it, with no fade at the limit, so a ridge cut at 1 km or a chunk not yet
+generated shows an edge or a hole unless the haze is thick there; clear-air aerial perspective
+at 1 km is thin (inferred). **What it takes:** a distance term in Plan 0035's composite `media`
+section that reaches full sky colour at the far limit (per profile: 512 m Portable, 1 km Floor)
+and over an absent coarsest chunk; stateless; a render setting. **Pick up:** after Plan 0035's
+brief 5a and Plan 0033's render half, at the 5a-w window or Plan 0033's flight. **Owner,
+2026-12-02: the fitted fog as a render setting, on in Portable and Floor, judged at 5a-w.**
+Plan 0035's section "Amended 2026-12-02 (owner, video reviews)" builds it in brief 5a; this
+entry leaves when that brief lands.
+
+### Rounded leaf clumps: a smooth shading normal on foliage rows (2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 8): a crown's clumps shade like balls (lit top, dark rim),
+the steps visible only on the outline; inferred a smoothed normal. Ours is the face normal,
+blended to the 27-count gradient only where a voxel is small on screen (ADR-0042; the whole frame
+read about +1.5 ms on the RTX and looked plastic up close). **What it takes:** the gradient (or a
+wider kernel) as the shading normal on rows a per-material style word marks (ADR-0063, render
+side), not on rock; cost a share of that 1.5 ms (a guess). **Pick up:** a window trial on Plan
+0122's trees after its Phase 7.
+
+### Plan 0034's reflected sun: a reflection miss adds the body's disc (2026-12-02)
+
+Plan 0034's Decision item 4 has a reflection that misses read `sky_radiance(r)`; the sun's and
+moon's discs are not in that function (the composite's miss adds `body_disc(d)` separately,
+`composite.wgsl`; `sky.wgsl`), so as written water would show no sun glints, which the micro
+voxel landscapes video's water rests on ([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md), trait 5). **What it
+takes:** the liquid pass's miss adds `body_disc(r)`, with a bar for a glint. **Pick up:** Plan
+0034's phase that writes `liquid.wgsl`; this entry leaves then. **Owner, 2026-12-02: taken.**
+Plan 0034's section "Amended 2026-12-02 (owner, video reviews)" adds a glint setting (`Off`,
+`Disc`, `Spread`) to every reflected miss; its sparkle under FSR 2 (the rivers review's caution)
+is read in Phase 7 and the arm picked at Phase 9's window.
+
+### Ripple rings and wakes on liquid surfaces (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (water 4):
+crisp rings around a bobber or a splash, and wakes behind boats. Plan 0034's waves are a global
+Gerstner sum. **What it takes:** a short list of ring sources in `LiquidParams` (where, when,
+how strong), supplied by the game each frame and summed into the analytic normal. It is
+stateless and deterministic in time, so it fits ADR-0029 and ADR-0076. Small. **Pick up:** as
+an amendment to Plan 0034 Phase 3 before its go, or as its followup, whichever the owner picks.
+**Owner, 2026-12-02: the amendment now.** Plan 0034's section "Amended 2026-12-02 (owner, video
+reviews)" puts 32 rings in `LiquidParams` in Phase 3 (a wake is a ring train the game emits);
+this entry leaves when that phase lands.
+
+### Flowing water on screen: a flow field, flow-aligned waves, a river's slope (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (water 2
+and 3): a river's ripples stretch along its flow, the surface tilts downhill, and boats drift
+with the current. Under Plan 0034 a river is 10 cm flat terraces with risers and global waves.
+**What it takes:**
+- a flow vector per liquid surface column, supplied by the source and carried by the mirror;
+- the wave normal stretched along it and tilted by the river's gradient;
+- liquid risers shaded as surface, keeping the owner's flat faces (2026-11-03);
+- the same vector read by floating bodies.
+
+A river is static voxels plus this field. ADR-0094's one-voxel-a-tick step cannot run
+kilometres of river. **Pick up:** after Plan 0034's window. **Owner, 2026-12-02: a followup
+plan after Plan 0034's Phase 9 window** (named in that plan's Followups by its 2026-12-02
+section); the river's generation stays the consumer's ("Rivers and lakes by drainage", World).
+
+### Moving water drawn through a cosmetic GPU height field over the liquid voxels (2026-12-02)
+
+From [the GPU water review](reviews/2026-12-02-gpu-water-look.md) (Sam Berk's video, inferred:
+a compute-shader height field drawn as a mesh). Under ADR-0094 a breaking dam is a 10 cm
+staircase moving one voxel a tick, and Plan 0034 cannot raise a swell (ADR-0029, Negative).
+**What it takes:** an ADR beside ADR-0029 and ADR-0094. A render-side skin: a world-aligned
+height field (virtual-pipe shallow water) in a window around the camera, stepped by the game's
+ticks as ADR-0031's weather is, relaxing toward the mirror's liquid voxels and clamped within one
+voxel of them. It drives the normal, ADR-0029 Alternative A's slab silhouette (Rich), foam, and
+the flow vector of "Flowing water on screen". It never writes a voxel and no deterministic
+reader sees it. Rejected: the GPU simulation as the truth (ADR-0094 Alternative A, ADR-0007), a
+rasterised water mesh. Risks: rest exactly for rule 1, wet/dry slivers at the shore. **Pick
+up:** with ADR-0094's plan, after M10. **Owner, 2026-12-02 (the review's question 1, (a)):
+stays here; its ADR is drafted alongside ADR-0094's plan after M10.** The silhouette before any
+simulation (question 2, (a)): only if Plan 0034's Phase 9 window shows flat horizons, then a
+Rich followup of ADR-0029 Alternative A's slab intersection over the Gerstner sum; nothing is
+planned for it before that window. **Frames pass, 2026-12-02** (the review's addendum): the author
+states LOD columns of flow and volume to the horizon, screen-space reflections, a greedy-meshed
+rasterised world; the GPU water is his truth. In motion his failures are all edges and all
+flicker: metres-tall wet/dry triangles at every bank, LOD-seam pop, 0.2 s spikes, reflection miss
+patches. The clamp and the wet/dry rule above stay the must-haves; the window (no LOD, water at
+rest at the truth outside it) stays, its edge a rule-3 fade. The cost guess stands (his whole
+GPU row, RTX 4070, reads 1.2 to 1.5 ms; not ours). **Added lever:** the skin's readings run on
+fixed testbed scenes with the fly-through's camera paths: a carve at a shore, a dam release, a tap into a
+still lake, a drain, a flood over uneven ground.
+
 ## Performance and the frame
+
+### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
+
+From [the loading review](reviews/2026-12-02-loading-and-black-trunks.md), Finding 3. Each LOD
+chunk, in the ball from 16 to 24 chunks (about 40 750 of them against 17 157 full), is generated
+at full detail and then mipped (`svet-world` `stream/workers.rs` `load_lod`). Under `biomes`, a
+level-1 coarse chunk read 9 to 31 ms (Plan 0122's log, Phase 6) for 8 full chunks' volume,
+against 5.2 to 6.3 ms a full chunk. That is a guessed 1.6x to 5x on the shell's generation.
+**What it takes:** `load_lod` reads the source's `coarse_chunk` at level 1 where the source
+supports it, and a test that the mips equal or bound the full chunk's within the far copies'
+rule. **Pick up** with Plan 0033's render half, which owns the clip stream and the shell's future.
+
+### The live queue's slice in a flight, read again on the stable no-record image (2026-12-02)
+
+From [the loading review](reviews/2026-12-02-loading-and-black-trunks.md), Finding 1. In run 2
+of Plan 0122's window (loaded), flying over giants, the queue baked 19 to 39 chunks a second at
+21.7 to 56.2 ms a second of bake, against a 1.5 ms slice a frame at about 66 fps. 350 to 492
+chunks in view were waiting, and 1968 of 3323 steps sent nothing. **What it takes:** the same
+flight read again once a face with no record shows a stable answer (Plan 0124, whose Phase 5 reads it first),
+then a slice or order change only if the eye still finds the drain slow. **Pick up** at Plan 0124's close.
+
+### A long pre-roll fills the workers' image cap and the sync packs on the main thread (2026-12-02)
+
+Plan 0117's quiet batch (`docs/plans/logs/0117.md`, "The quiet batch, read"): after a reboot the
+same binary's cave pre-roll took about 50 s of steps instead of 12 (march GPU p50 6.1 to 6.4 ms
+against 4.6; the GPU's Dynamic Boost daemon not running is a candidate), the workers' mirror
+images (64 MiB cap) filled with chunks the sync did not take, 44 000 later images were refused,
+and the sync packed its chunks on the main thread at about 2 ms each: 3 chunks a sync against 93,
+`full residency after` 87 to 110 s against 48. A slower adapter or CPU would meet the same cliff.
+**What it takes:** a reading of which chunks hold the cap at the pre-roll's end, then an
+eviction rule for held images (the farthest, or those the sync's order will not reach), with a
+test that a capped pool still feeds the nearest chunks. With the next streaming plan.
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
@@ -652,12 +904,9 @@ Phase 2e, a setting whose other arm opens a due catch-up near the camera among t
 
 ### The mirror's notes for the bake's shadow: a whole read on the render thread (2026-11-27)
 
-From Plan 0109's Phases 3a and 3b and Plan 0111's 6a (`1795738b`: the notes by change list
-across a window move; quiet `build` p99 10.8 / 13.8 to 4.8 ms). **Parked:** a `slot_lowest` kept
-beside `slot_tops` at `ColumnMap::flush` would make `column_lowest` O(1) for a flushed column
-(about 1 ms over 400 to 610 columns on a move), and `light_notes` is read whole in 8 % of frames.
-Drafted only if a reading after Plan 0111's 6a' and 6a'' still names the columns; Plan 0117's
-tables are that reading.
+**Done** by Plan 0117 Phase 6b (`e0a514ac`): the column map keeps each tile slot's lowest top at
+its flush and answers a clean flushed column from it; three quiet cave pairs read `light queue:
+setup` p50 1.09 to 0.39 ms and `light notes` 1.17 to 0.41 ms a frame (`docs/plans/logs/0117.md`).
 
 ### The mirror pressure's record term misleads: the radius rule on lavapipe, the HUD on a bounded level
 
@@ -717,16 +966,6 @@ and could order the mirror's uploads the same way. Not its eviction (pop-in on a
 mirror's distance window, ADR-0013, stays). Cost guess: one atomic-free store per hit into a
 bitset of the window's chunks, one small readback. **Pick up** with the feed's follow-on if the
 in-view drain still misses its line (it does: 17.9 to 19.0 s against 10 on the RTX forest).
-
-### The near shell's cost in a flight, and the streaming edge
-
-Parked 2026-11-10 (Plan 0060 Phase 1): in the streamed cave at `--glide 300` the near shell
-(Chebyshev 2, full count) took 98 to 99 % of the slice, and about 0.70 of the in-view chunks
-waiting had their reach not ready (the mirror's edge). Plan 0096's sample tier by size on screen
-(ADR-0080) changed what the shell bakes at, so the flight is read again on today's tree first
-(`docs/plans/logs/0060.md`, Phase 1, holds the old reading). **What it would take:** a streamer
-that loads the light radius ahead of the view. **Pick up** with the next plan that reads a
-flight's light.
 
 ### Small residencies: a headless run at `--residency 3,4` hangs, and the pre-roll never settles at `2,3` or `4,6`
 
@@ -848,7 +1087,8 @@ a counter.
 Done as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)
 (`--mirror-pack workers`, the default since Plan 0111, ADR-0089); it cut the sync's p99 by 10 to
 15 % and left `alloc` where it was (p99 4.88 ms against 3.0 on the quiet cave: "Plan 0111's
-leftovers"). Plan 0117 reads `alloc` next.
+leftovers"). Plan 0117 Phase 3 read it: `alloc` is the budget's in-budget stage (the entry
+there).
 
 ### Plan 0117's followups: the sync's throughput items and the refocus on the workers (2026-12-02)
 
@@ -865,8 +1105,25 @@ does not take:
   `poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since` on every arrival, so sharing
   them is a threading change in `svet-world`. That needs an ADR and a plan of its own.
   Profiler scopes inside `svet-world` would reverse ADR-0077 and are an owner question.
-- **The light buffer's churn mechanism**, if Phase 4a's counts attribute `write lights` to
-  re-placement after eviction or to fragmentation, and Plan 0117 does not take it.
+- **The light buffer's churn:** Phase 4b took it (the victim whose release makes the fit); its
+  reading is owed, under "Plan 0096's leftovers".
+
+### Plan 0117's leftovers (close review, 2026-12-02)
+
+From [Plan 0117](plans/done/0117-the-streamed-caves-main-thread-measured-then-cut-the-belts-copies-alloc-light-place-update-and-the-queues-forget.md)
+(readings in `docs/plans/logs/0117.md`; figures in `docs/nfr/02-frame-budget.md`).
+
+- **Readings left in the regime before the 2026-12-02 reboot.** Every run since reads a 50 s
+  pre-roll and 3 chunks a sync (the entry "A long pre-roll fills the workers' image cap"), so
+  these wait for a boot or a fix that brings the 12 s pre-roll back: Phase 4b's pairs (under
+  "Plan 0096's leftovers"); Phase 8a's `--sync-ms 5` against 6, which decides the owner's
+  budget question (5 ms the default, 6 kept, or 5 at Floor only); the cave's frame against 16.6
+  and 33.3 at the tip; the census spike (21.25 ms against the 5 ms bar, accepted while the
+  render thread's `wait` reads 0; a `wait` over 0 reopens it).
+- **The outdoor's main-thread frame mean, one boot:** Phase 1's binary against the tip, quiet,
+  to pin the 2.2 to 5.6 ms jump to the boot (both binaries read it, loaded) within 0.3 ms.
+- **In view landed, the forest:** not read by Plan 0117 (Plan 0099's protocol); Phase 7a's
+  bake step cut (0.83 to 1.18 ms a frame) should show there.
 
 ## World, streaming and structures
 
@@ -879,6 +1136,34 @@ level, would change the vined residency time far more than any per-chunk cut. It
 a far chunk shows, so it is a design call and maybe an ADR. Readings are in
 `docs/plans/logs/0121.md` on `plan-0121`. **Pick up:** at Plan 0121's close, or with Plan
 0033's render half, by the owner's word.
+
+### A horizon past 2 km: clip levels beyond the fourth, for mountain-scale relief (2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 2): 3 km mountains seen whole, at 3 GB of VRAM and 5 to 6
+GB of RAM on an M1 Pro (stated). Plan 0033 draws three levels to about 1 km at Floor, a fourth
+to about 2 km as a Rich candidate, and lists "more than three levels, or a horizon beyond
+1024 m" out of scope (deeper levels need deeper mips); ADR-0028 rejected a heightfield and a
+rendered horizon. **What it takes:** a fifth level (3.2 m cells, about 4.5 km; level `k` has `2^k`-voxel cells, so 1.6 m is the fourth), deeper mips, the
+VRAM per level against `docs/nfr.md` section 3, and a source with that relief (our hills are
+about +-20 m; Plan 0123 and the "Biomes" entry). **Pick up:** after Plan 0033's
+Phase 8 reading of the fourth level, and only when a scene has the relief. **Now wanted by
+[Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+Part B (owner, 2026-12-02: 1.5 km of relief or more)**: its Phase 8b judges the mountains whole
+at five levels (far limit 4,096 m). The architect recommends a plan of its own, drafted at Plan
+0033's brief 0 verdict and landing after 0033 closes; Plan 0123's "Amended 2026-12-02 (owner)"
+lists what it needs and projects its VRAM.
+
+### The view distance shown in metres (2026-12-02)
+
+From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (what is not shown): the
+render distance a tester sets should read as a distance. Plan 0033's menu entry cycles `on`,
+`levels`, `off`, and Plan 0073 draws each field as a value row; neither says the row shows how
+far the view reaches. **What it takes:** the far-field row's words carry the far limit, e.g.
+`far field < 3 levels, 1024 m >` (Portable 512 m, Floor 1024 m, Rich 2048 m), and the residency
+row its full-detail radius in metres; apps only. **Pick up:** with Plan 0073's rows or Plan
+0033's brief 4b, whichever lands second. **Owner, 2026-12-02: yes.** Taken into Plan 0073's
+Phase 3 by its "Amended 2026-12-02 (owner, Far Lands review)" section (the residency rows in
+metres now; the far field's row when Plan 0033 makes it a field, else on 0033's own row).
 
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
@@ -909,7 +1194,46 @@ debris). [ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-b
 through the log, a fixed-point integrator, seeded fracture over strength rows, fragments to
 `Powder`, voxels again at rest, chips and dust on the client; seven owner questions in the ADR.
 **What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at
-the powder spill). **Pick up:** the owner's go on the ADR; M10 closed.
+the powder spill). **Pick up:** the owner's go on the ADR; M10 closed. The plan also takes
+the owner's 2026-12-02 answers in "Felling and loose pieces" below (a note in ADR-0098).
+
+### Felling and loose pieces: what ADR-0098's plan should weigh (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md)
+(destruction): an axe cuts a giant trunk into pieces that lie tilted on their own grid, stay
+editable while tilted, and are picked up whole. Three points meet ADR-0098:
+- **A fine cut.** A notch empties no 0.8 m brick layer of a thick trunk, and `Detach` lifts
+  whole bricks. The fix is a `Detach` from a seed voxel, flooding voxels in a capped box.
+- **Resting rotated.** Resting bodies kept as entities up to a cap, the oldest settling.
+- **Edits to a resting body.**
+
+Taking a body as an item is a consumer op whose result is its census. **Pick up:** with
+ADR-0098's plan; the owner's answers are in the review. **Owner-decided, 2026-12-02 (all
+recommended):**
+- **Felling:** ADR-0098's plan takes the fine cut: a `Detach` form from a seed voxel that floods
+  voxels inside a capped box, so the part above a notch is exactly one body.
+- **Resting pieces:** ADR-0098's settle onto the grid stays, with its snap to the nearest of the
+  24 axis turns (within about 10 degrees) kept open for the plan's window; resting bodies are
+  not kept as rotated entities.
+- **Edits to a resting body:** after the settle only, as ADR-0098 says.
+
+ADR-0098 (proposed) carries a dated note; no plan for it exists yet, so its plan picks these up
+when it is drafted after M10.
+
+### Giant mushrooms: a fungal region kind (owner, 2026-12-02)
+
+The owner after Plan 0122's window: "it would be nice to see giant mushrooms", pointing at the
+fungal-forest regions of older open-world RPGs as the mood (tall stalks, broad caps, an alien
+landmark at a distance), not at any one game's models. **What it takes:** content over Plan
+0122's grower, no new mechanism: a stalk and a cap are a `Revolved` envelope (Plan 0122 Phase 2)
+with a thin column profile and a wide, low dome (or shelf brackets on the stalk), a soft
+gill-coloured underside row, optional emissive spots under the cap (the material table's
+emissive rows, Plan 0119's bloom picks them up at night), and sizes from shrub-height clusters
+to giants of 20 to 40 m. Placed as a sixth region kind through `PlantSurface::mix` (ADR-0101),
+on its own ground row (a spore-dusted soil), rare enough to be a find. **When:** after Plan
+0122's Phase 8b re-look settles the five kinds, as a short content plan or an amendment; the
+far copies and the bake cost per part follow the loading reading of 2026-12-02 (giants' small
+parts dropped from the coarse copies).
 
 ### Biomes beyond the planting (owner, 2026-12-02)
 
@@ -929,6 +1253,28 @@ kinds deciding the trees' densities, species mix and the ground's top row. **Lef
 
 **Pick up:** after Plan 0122's window, by the owner's word.
 
+### Rivers and lakes by drainage at generation (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (water 1).
+MishMash's description: rivers, lakes and waterfalls come from "a terrain physics simulation",
+so rivers always flow downhill and erode a bed. A river is global, while our chunks generate
+alone and in any order. **What it takes:** a coarse drainage map built in integers over a
+coarse height grid, once per world or per large tile with fixed borders, read by chunks as they
+read noise. It lives in the consumer's source ("terrain stays the game's source"), with at most
+a `svet-world` helper. It feeds the flow field (Look and light). **Pick up:** with the terrain
+noise entries or Plan 0114's lake. **Owner-decided, 2026-12-02:** generation lives in the
+consumer's source; the engine adds only the flow field on liquids and perhaps a coarse drainage
+helper in `svet-world`. No engine hydrology module.
+
+### Giants clad in ivy, hollow logs under them (2026-12-02)
+
+From [the micro voxel rivers review](reviews/2026-12-02-micro-voxel-rivers-look.md) (trees):
+redwood-like giants almost wholly under a two-green ivy, buttress roots and stumps at their
+feet, and hollow fallen logs among them. This is content over Plan 0122's giants: Plan 0115's
+vines at a high coverage on a giant's bark row, and a hollow log row in Plan 0116's log layer.
+Logs lying at any angle are the engine question in "Felling and loose pieces". **Pick up:** at
+Plan 0122's Phase 7 window.
+
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
 Terrain rules authored as nodes (noise, shaping, splines, biome fields) and evaluated in code: gap
@@ -939,13 +1285,6 @@ the engine stays rule-free. The coarse volume preview (a source's density as a v
 with it; Plan 0114 Phase 1 ships the slice previews. **Pick up:** after the demo (Plan 0114) needs
 more than one biome.
 
-### Terrain noise gaps: gradient noise with derivatives, an erosion filter (2026-11-28)
-
-From the reading that became Plan 0116 (its gaps 2 and 3): smooth integer gradient noise with
-derivatives, and an erosion filter (a clean reimplementation from runevision's description or
-skipped; no MPL port), for a terrain plan for Plan 0114's canyon. Pick up if Plan 0114's canyon
-wants erosion.
-
 ### A two-stage world source: shape, then decorate by slope
 
 From another voxel engine (2026-11-19): shape (solid or air, with colour), take the gradient,
@@ -955,7 +1294,9 @@ the CPU, and a reloadable parameters file in the fly-through. The part to copy f
 noise-to-value remap through a polyline (a table of `(in, out)` points, integer-friendly) and a
 small visualizer that draws the curve while it is edited; terrace, plateau and cliff come from
 that one remap. **Pick up:** with Plan 0114's canyon or Plan 0113's rules by shape, which are the
-same idea.
+same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
+its plot in the relief example, and decoration by slope in the mountain source. Left here: the
+`WorldSource` helper and the hot-reloaded parameters file.
 
 ### Prefabs shared across placements, not copied
 
@@ -1054,6 +1395,17 @@ current tick, so state stays exact. **What it takes:** a watcher in the fly-thro
 mtime watcher should serve every reloadable file: the WGSL, this component, the settings file) and
 a re-instance in `svet-script-wasm`, driven through `svet-net`'s log. Size S to M. **Pick up with**
 the authoring loop (ADR-0072), or sooner if writing logic gets slow.
+
+### An engine runtime layer out of the testbed (2026-12-02 review)
+
+`docs/reviews/2026-12-02-codebase-health.md` section 2; owner, 2026-12-02: a plan of its own,
+not in Plan 0071. **Placed (owner, 2026-12-02):** drafted while Plan 0071 runs; it runs after Plan 0124
+and before Plan 0033's render half, so the outdoor plans land in the engine layer. About 3k lines of engine policy live in `apps/flythrough`: the streaming
+radius from mirror pressure (`streaming.rs`), the bake queue's per-frame step and drain rules
+(`run/queue.rs`), start-up staging (`run/loading.rs`, `loading/pre_roll.rs`, ADR-0059) and the
+entity pool's recovery (`entities/pool.rs`). A second consumer rewrites all of it. **What it
+takes:** an ADR (a new `svet-runtime` crate or modules in `svet-render`; the rejected one named)
+and a plan that moves them with the testbed as the first caller. **Pick up:** after Plan 0071.
 
 ## Entities
 
@@ -1158,6 +1510,18 @@ Each lane caps itself (4 jobs, 6 GiB); nothing caps the sum (about 20 rustc and 
 cap and one IOWeight. Gains one knob and no cross-lane OOM; costs lanes slowing each other, a
 shared OOM when the slice hits its cap, and noisier timing readings. Needs the io delegation from
 the bfq fix. Pick up only if the lag returns with bfq + IOWeight=10 in place.
+
+### Codebase review 2026-12-02: small fixes
+
+`docs/reviews/2026-12-02-codebase-health.md` sections 2 to 5, the minor and nit rows no plan
+owns. Per-frame: the entity library's deep clone (`entities/placed.rs:315`), `split_frames`'
+unbounded growth (`run/queue.rs:165`), style tables rebuilt to compare (`run/frame.rs:1110`).
+World maps on `RandomState` SipHash (`store.rs:47`) to the bake queue's `ChunkHasher`, which
+also closes the determinism gate's hash-chain gap; svet-net into `FLOAT_CRATES`. A const
+assert tying `entity.wgsl`'s stack of 8 to `MAX_ENTITIES`. Tests: `gpu_look.rs:288` to
+`mod reading`; readings named as bars renamed; `dig_depth.rs:1163,1176` never run. Docs: stale
+ADR citations (0092, 0040, 0036), 5 flags missing from `docs/flythrough.md`, `run/mod.rs`'s
+`//! TODO`, `frame/settings.rs` to `params.rs`, CLI flags split by topic. Dev chores; batch two.
 
 ### The gate tier's tests over the 10 s line, and its wall time
 
@@ -1324,7 +1688,9 @@ text events, so the menu is keys, wheel and clicks, and its palette types from `
 letters on a non-QWERTY layout). **What it takes:** `Input::cursor` from `CursorMoved`, the cursor
 unlocked and shown while the menu is open (the Wayland grab quirks), a hit test per row,
 `KeyEvent::text` as bytes for the filter. **Pick up** with "The in-window menu's future beside the
-inspector" (Later apps), or when a non-QWERTY layout types wrong.
+inspector" (Later apps), or when a non-QWERTY layout types wrong. A reference for the pointer-driven
+form: The Far Lands' inventory panel (click into a slot, drag onto a slot, a search box;
+[`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md), menus 1 and 2).
 
 ### A documentation site
 
@@ -1363,10 +1729,60 @@ colour), drawn by one pass after the composite and depth-tested against the hit 
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
 debug view, after Plan 0118.
 
+### The perf and memory pages as ranked top passes and pools used of capacity (2026-12-02)
+
+From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (menu 3): The Far Lands'
+debug panel answers "what costs most now" and "how full is each pool" in thirteen rows: the
+five costliest GPU passes ranked (the set changes with the scene), and each fixed pool as used
+of capacity with a percent (`bricks 1504197 / 5960000 (27 %)`, `light RAM 0.08 GB / 2.00 GB`).
+Ours shows every pass in a fixed order and pools in raw bytes. **What it takes:** a sort and a
+cut to five of the GPU scopes on the `perf` page; the mirror, store and queue rows as used / cap
+(%) on the `memory` page; apps only. **Owner, 2026-12-02 (a): taken** into Plan 0118 Phase 4
+by its "Amended 2026-12-02 (owner, Far Lands review)" section; the entry leaves when that
+phase lands.
+
+### A typed command line in the window, on the inspector's words (2026-12-02)
+
+From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (menu 4): a slash-command console
+with a completion list of commands and their arguments (`/time set <sunrise|day|noon|...>`), a
+history of answers, and unknown commands in red. Our palette finds and flips an entry but takes
+no argument. **What it takes:** the palette accepts a typed line in Plan 0118's protocol words
+(`set time 21:00`, `flip lamp`), completion from the key table, the answer as the notice row;
+one grammar for the owner, the agents and the inspector; apps only. Needs text events ("Mouse
+pointing and text events", above). **Pick up:** after Plan 0118 closes. **Owner-decided
+2026-12-02 (a):** after Plan 0118, the palette accepts typed protocol lines with completion from
+the key table; not dropped in favour of the inspector alone.
+
 ## Close-review leftovers, by plan
 
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
+
+### Plan 0119's leftovers (close review, 2026-12-02)
+
+From [Plan 0119](plans/done/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
+(readings in `docs/plans/logs/0119.md`).
+
+- **The cost readings were all loaded** (1-minute load 3.8 to 42.8; `docs/nfr/02-frame-budget.md`,
+  "The bloom per profile"). Owed in a quiet slot, release, headless, three rounds: the chain at
+  3 and 5 levels on the RTX 3080 Laptop at 1080p (FSR 2 and the floor form read 1.96 to 2.70 ms
+  against the Floor's 3.0 ms line; one hills run at 5 levels read 3.06), and on the RENOIR at
+  720p, where 1.39 to 1.56 ms keeps Portable at 0 levels against the plan's 1.0 ms bar.
+- **The sky's done-when was read on the RTX only** (the hills at noon, no sky pixel moved). On
+  lavapipe `--settled-start` on the outdoor source never settles, so no committed test holds it
+  on a real sky; `the_sky_passes_nothing` holds it on an all-air chunk.
+- **The cave at the README `dig` pose does not settle on lavapipe** (`--settled-start` exits
+  "not settled after 50000 steps" after 443 s at 320 x 180). The vein golden renders the level's
+  vein in process for that reason. Read why before a streamed-cave golden is asked for.
+- **`gpu_bloom_golden` sets the cave's exposure by hand** (ceiling 4.0, pull 1.5), not from the
+  fly-through's `CAVE_EXPOSURE_MAX_EV` and `CAVE_HIGHLIGHT_PULL_EV`; a change to either leaves
+  the golden on the old pair. Read the constants (or `set_ceiling_and_pull`) in the test.
+- **The chain's textures stay allocated** (27.6 MB at 1080p) after the level count goes to 0 or
+  FSR 2 is turned off; `Bloom` is made once and never dropped. `BloomBinds::passes` also builds a
+  `Vec` of names every frame. Both are small; take them with the next edit of `frame/bloom.rs`.
+- **The pull bound lives in the apps** (the cave's start, `OutdoorArgs::set_ceiling_and_pull`);
+  the engine's default stays `None`. Moving it into `AutoExposure::eye()` is an ADR-0081
+  amendment, not a chore.
 
 ### Plan 0112's leftovers (close review, 2026-12-01)
 
@@ -1389,7 +1805,8 @@ build on the level and the `--glide 300` cave (the cave's 4522 scopes a frame ar
 the line's premise); the `profiler` and `profiler-tracy` builds' added compile time; and the cave
 dump's write time (7.5 s for 240 frames against 7.5 ms on the level: profile `Dump::write`'s
 fold, engine view and aggregate before an agent or the window's `profiler dump` entry leans on
-it). The queue step's 1.0 ms line stays provisional until Plan 0117 has cut the step.
+it). Plan 0117 cut the queue step to 0.76 to 1.01 ms a frame in the cave glide; the 1.0 ms line
+stands (`docs/nfr.md` section 2).
 
 ### Plan 0111's leftovers (close review, 2026-11-28)
 
@@ -1404,8 +1821,13 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
   lines carry 20 or more writes and tiles together; `gpu_world/columns.rs` is Plan 0033's
   level-tiles brief's.
 - **`alloc` p99 is still over its 3.0 ms line:** 4.88 / 4.90 ms on the quiet cave at 2560 x 1440
-  (`docs/nfr.md` section 2); the budget spreads the slab, the per-brick cost is unchanged. Plan
-  0117's.
+  (`docs/nfr.md` section 2). Plan 0117 Phase 3 read why: `allocate slots` is the stage that
+  spends ADR-0089's 6 ms sync budget while chunks are pending, so its p99 reads the budget, not a
+  chunk's cost; its cut (`note columns` 1.55 to 0.32 ms a frame) bought 24.5 % less in-budget
+  cost a chunk and 45 more chunks a sync. Plan 0117's close (2026-12-02) ruled the line reads a
+  chunk's cost only where the budget does not bind (`time deferred chunks` p50 0); while it binds,
+  the in-budget cost a chunk is the figure (`docs/nfr.md` section 2). Open: a reading where the
+  budget does not bind.
 - **The hitch line is read at 720p only** (Phase 7); the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame:** a line naming the
   peak's frame and the frames it took to drain. With the landing fade's rewrite (Performance).
@@ -1564,10 +1986,15 @@ From the close's reading of `bake/thread.rs` and `bake/link.rs`.
 ### Plan 0096's leftovers (close review, 2026-11-23)
 
 - **The glide's `light place` where a default buffer evicts:** 2.16 / 6.19 ms p50 / p99 in the
-  owner's cave glide against "under 2 ms", the wanted set's collection (58 %) and sort (40 %) at
-  every sync (`gpu_world/lights.rs`, `place_lights`). The lever: keep the wanted set ordered across
-  syncs and re-sort on a focus move only (Plan 0107's unrun Phase 6; Plan 0111's slow frames were
-  not `light place`-led). Open until a run names it.
+  owner's cave glide against "under 2 ms". Plan 0117 Phase 4a read it quiet: the wanted set is 34
+  to 36 % of `place lights`' self (the ordered set was not built), and 64 to 68 % of the chunks
+  written are re-placements of far chunks evicted for a fit they did not make (fragmentation:
+  about 8 000 free samples in about 1 000 holes). Phase 4b's victim-by-the-run-it-frees
+  (`43e0c34f`) is built and tested and ships (Plan 0117's close: no worse than the farthest-first
+  loop by its oracle test); its quiet pairs (2026-12-02) evicted nothing on either arm, so it is
+  unread. **Pick up:** three pairs (`pre4b` against the tip) in a run that evicts, against Phase
+  4b's bars in Plan 0117; if bar (2) (`write lights` at least 0.5 ms a frame lower) misses,
+  revert the scan and keep `light_demand`.
 - **The listing census reads no bands** (`--queue-census` counts every surface chunk as near): give
   the census the view's `Bands`, with a CPU test.
 - **Faceless chunks at the residency's edge reach the listing** (one listing each, no job); as is
@@ -1732,7 +2159,10 @@ Size M. **Pick up with** Plan 0118's inspector or the editor entry (Later apps).
 
 ### Bloom from HDR emission
 
-**Taken 2026-12-01 by [Plan 0119](plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) (draft)** with ADR-0096; the body stays until its go.
+**Done 2026-12-02 by [Plan 0119](plans/done/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)**
+with ADR-0096: the `bloom_levels` render setting, 3 levels at Floor, Performance and High, 5 at
+Rich, off at Portable, threshold 1, knee 0.5, strength 0.04 (the owner's picks at the plan's
+window); its cost per profile is in `docs/nfr/02-frame-budget.md`, "The bloom per profile".
 
 Emission above 1.0 gathered into a luminance target and blurred through a three-level downsample
 and upsample chain. We have no bloom. **What it takes:** a pass in `svet-render` after the
@@ -1741,6 +2171,20 @@ The Crystal Islands frames show faint bloom at most (that review's trait 10); io
 video rests visibly on bloom around the sun, lit windows and lanterns, and **the owner asked to
 take it (2026-11-29)**. **Pick up:** a small plan after Plan 0112, paired with the castle's
 self-lit stained glass; Plan 0090's counter holds it to rule 1.
+
+### Showcase videos like the ones that inspired us (owner, 2026-12-02)
+
+The owner, after the three MishMash videos (`docs/reviews/2026-12-02-micro-voxel-*-look.md`): "after
+that we can start create videos like the ones we get an inspiration from". **When:** after the
+vegetation forms (Plan 0115), the grown trees and their models (Plans 0116, 0122), bloom (Plan
+0119) and the README's re-shoot land, so the videos show the look the hero will. **What it
+takes:** a fly-through camera path per shot (the `--path` files, ADR-0054's reports), headless
+renders at a fixed frame step encoded by `scripts/record-clip.sh` (repeatable, the same seed and
+path give the same video) for the flights, and `scripts/record-screen.sh` only for shots that need
+a hand on the controls (a dig, a walk); captions and cuts in an editor of the owner's choice. A
+short devlog form (2 to 4 minutes, one subject each: the world from the air, digging, light,
+creatures) like the references. With "Depth of field and motion blur, as a photo and trailer
+mode" below for the trailer's polish, not as a prerequisite.
 
 ### Depth of field and motion blur, as a photo and trailer mode (owner, 2026-11-29)
 
@@ -1870,7 +2314,13 @@ to do with it as well - if we add a separate app on top of engine - menu should 
 0118 keeps ADR-0061's in-window menu whole and adds the inspector as a second front end. **What it
 takes:** after 0118's window (Phase 6), a plan decides which pages stay in the game window and
 which live only in the inspector; shrinking the menu means a superseding ADR for part of ADR-0061.
-**Pick up:** after Plan 0118 closes.
+**Pick up:** after Plan 0118 closes. A reference for the look (2026-12-02): The Far Lands' panels,
+a proportional font, framed boxes and a pointer over the live scene
+([`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md), menus 1 and 2); that review
+recommends the look go to the inspector and the editor app, and the overlay stay a grid.
+**Owner, 2026-12-02 (a):** the in-window menu stays ADR-0009's grid; the polished look (a
+proportional font, framed panels, a pointer) goes into the inspector (eframe) and the later
+editor app; no second overlay font and no UI library in the window.
 
 ### Designer authoring: level and logic text, a separate compiler, an editor over the text
 
