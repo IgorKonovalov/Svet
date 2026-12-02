@@ -142,6 +142,33 @@ Phase 5 writes the goldens against the picks.
      fields carry the `Live` class, and `the_profiles_hold_the_owners_picks` holds with the
      rows of the Data shapes table.
 
+### Amended 2026-12-02 (orchestrator, an arithmetic fix; the owner reviews it at Phase 4): done-when 2's outer radii come from the chain's footprint
+
+The plan's sum left out the bilinear footprints, which grow by a texel of each level. The
+chain's exact CPU footprint is 37 px at `L = 3` and 181 px at `L = 5`, and the lane read 37 and
+171 on lavapipe (the 5-level tail underflows in binary16). The filters stay as drafted (the
+13-tap down, the tent at plus or minus 1 lower texel). How far the glow reaches is a look, and
+the owner judges it in the window (Phase 4). Narrowing the tent (37 to 30 px at 3 levels) is an
+arm the window can ask for, not a fix.
+
+- **Done-when 2 now reads:** the test is renamed `the_halo_reach_is_bounded_by_the_chains_footprint`
+  and runs on a 512 x 512 frame. It takes the same patch with Karis off. At `L = 3` the pixel 8
+  from the patch's edge reads above 0, and every pixel farther than 37 reads exactly 0. At
+  `L = 5` the pixel 32 out reads above 0, and every pixel farther than 181 reads exactly 0. The
+  test's doc comment shows how the footprint is computed, per level.
+- **The TL;DR's "exactly zero past 32"** reads as 37 under this amendment.
+- **The lane's other Phase 1 deviations are accepted as drafted** (the readings log, resume
+  notes of 2026-12-02):
+  - the separate bloomed image bound in place of FSR's output, since in-place `read_write`
+    would feed FSR's history and is not core WebGPU;
+  - the up chain's own textures;
+  - the Karis weights on each tap's 2 x 2 texels;
+  - done-when 6 in `tests/settings.rs`;
+  - done-when 5 against a frame that never made the chain.
+- **The VRAM projection becomes about 27 MB at 1080p, a guess from texture sizes.** The extra
+  is mostly the 16.6 MB bloomed image. Phase 3 reads it from `Frame::frame_bytes` against
+  section 3's 1.5 GB "everything else".
+
 ### Phase 2: The fly-through: the mode row, the menu, the first stills (exploration)
 - **Owner skill:** dev
 - **What:** `--bloom off|3|5|N` and the Look page's entry (ADR-0061; `bloom: off | 3 | 5`
