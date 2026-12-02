@@ -1067,7 +1067,7 @@ From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-mi
 GB of RAM on an M1 Pro (stated). Plan 0033 draws three levels to about 1 km at Floor, a fourth
 to about 2 km as a Rich candidate, and lists "more than three levels, or a horizon beyond
 1024 m" out of scope (deeper levels need deeper mips); ADR-0028 rejected a heightfield and a
-rendered horizon. **What it takes:** a fifth level (1.6 m cells, about 4 km), deeper mips, the
+rendered horizon. **What it takes:** a fifth level (3.2 m cells, about 4.5 km; level `k` has `2^k`-voxel cells, so 1.6 m is the fourth), deeper mips, the
 VRAM per level against `docs/nfr.md` section 3, and a source with that relief (our hills are
 about +-20 m; the "Terrain noise gaps" and "Biomes" entries). **Pick up:** after Plan 0033's
 Phase 8 reading of the fourth level, and only when a scene has the relief.
@@ -1080,7 +1080,8 @@ far-limit fog, the horizon past 2 km and low cloud among peaks cannot be judged;
 hills are about +-20 m. **Owner, 2026-12-02: after Plan 0033's render half and Plan 0035's brief
 5a, as a short apps trial**, through the terrain entries ("Terrain noise gaps", "A two-stage
 world source", "Biomes beyond the planting"). Content in `apps/`, no engine change. **Pick up:**
-when both of those have landed.
+when both of those have landed. **Drafted 2026-12-02 as [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) Part B (draft)**; the entry
+leaves at its approval.
 
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
@@ -1192,7 +1193,8 @@ more than one biome.
 From the reading that became Plan 0116 (its gaps 2 and 3): smooth integer gradient noise with
 derivatives, and an erosion filter (a clean reimplementation from runevision's description or
 skipped; no MPL port), for a terrain plan for Plan 0114's canyon. Pick up if Plan 0114's canyon
-wants erosion.
+wants erosion. **Drafted 2026-12-02 as [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) Part A (draft, ADR-0102 proposed)**; the entry
+leaves at its approval.
 
 ### A two-stage world source: shape, then decorate by slope
 
@@ -1203,7 +1205,9 @@ the CPU, and a reloadable parameters file in the fly-through. The part to copy f
 noise-to-value remap through a polyline (a table of `(in, out)` points, integer-friendly) and a
 small visualizer that draws the curve while it is edited; terrace, plateau and cliff come from
 that one remap. **Pick up:** with Plan 0114's canyon or Plan 0113's rules by shape, which are the
-same idea.
+same idea. **Partly drafted 2026-12-02 into [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (draft): the remap as `svet_world::Curve`,
+its plot in the relief example, and decoration by slope in the mountain source. Left here: the
+`WorldSource` helper and the hot-reloaded parameters file.
 
 ### Prefabs shared across placements, not copied
 
