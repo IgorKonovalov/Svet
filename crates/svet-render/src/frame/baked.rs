@@ -548,34 +548,50 @@ impl Frame {
                 (None, Some(link)) => link.settings.clone(),
                 (None, None) => return None,
             };
-            let w = gpu.window();
-            let f = gpu.focus().0;
-            let size = w.size();
-            let far: i64 = (0..3)
-                .map(|k| {
-                    let lo = i64::from(w.min.0[k] - f[k]).abs();
-                    let hi = i64::from(w.min.0[k] + size[k] - 1 - f[k]).abs();
-                    lo.max(hi).pow(2)
-                })
-                .sum();
-            gpu.hold_lights(
-                view.hold
-                    .unwrap_or((far as f64).sqrt().ceil() as i32 + gpu.light_radius() + 1),
-            );
-            let params = self.bake_params(gpu, &settings);
-            // The bind group is a `wgpu` call: the render thread's share of the step's setup.
-            let world_bind = crate::bake::wgpu_call(|| self.queue_world_bind(device, gpu));
-            if self.baked.pipeline.is_none() {
-                self.baked.pipeline = Some(crate::bake::BakePipeline::new(
-                    device,
-                    &self.pipes.world_layout,
-                ));
+            {
+                profiling::scope!("light queue: hold lights");
+                let w = gpu.window();
+                let f = gpu.focus().0;
+                let size = w.size();
+                let far: i64 = (0..3)
+                    .map(|k| {
+                        let lo = i64::from(w.min.0[k] - f[k]).abs();
+                        let hi = i64::from(w.min.0[k] + size[k] - 1 - f[k]).abs();
+                        lo.max(hi).pow(2)
+                    })
+                    .sum();
+                gpu.hold_lights(
+                    view.hold
+                        .unwrap_or((far as f64).sqrt().ceil() as i32 + gpu.light_radius() + 1),
+                );
             }
+            let params = {
+                profiling::scope!("light queue: bake params");
+                self.bake_params(gpu, &settings)
+            };
+            let world_bind = {
+                profiling::scope!("light queue: world bind");
+                // The bind group is a `wgpu` call: the render thread's share of the step's setup.
+                let world_bind = crate::bake::wgpu_call(|| self.queue_world_bind(device, gpu));
+                if self.baked.pipeline.is_none() {
+                    self.baked.pipeline = Some(crate::bake::BakePipeline::new(
+                        device,
+                        &self.pipes.world_layout,
+                    ));
+                }
+                world_bind
+            };
             // The frame's message to the bake half, one owned value: the view, the mirror's changes
             // and its state for them, the sky and key, the settings, and the mailbox's arrivals.
-            let (changed, light_changed) = (gpu.take_changes(), gpu.take_light_changes());
-            let notes = crate::bake::notes(&*gpu, changed, light_changed, self.baked.shadow_seen);
-            self.baked.shadow_seen = notes.window;
+            let notes = {
+                profiling::scope!("light queue: light notes");
+                let (changed, light_changed) = (gpu.take_changes(), gpu.take_light_changes());
+                let notes =
+                    crate::bake::notes(&*gpu, changed, light_changed, self.baked.shadow_seen);
+                self.baked.shadow_seen = notes.window;
+                notes
+            };
+            profiling::scope!("light queue: frame message");
             let lighting = &self.state.lighting;
             let settings = crate::bake::StepSettings {
                 column_wait: lighting.column_wait,

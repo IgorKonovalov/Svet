@@ -1331,6 +1331,55 @@ line:
   identical; neither the off nor the `profiler` tree holds `puffin_http`.
 - Rows in `docs/plans/logs/0091.md`, Phase 13.
 
+## The streamed cave's main thread (Plan 0117)
+
+**Plan 0117, 2026-12-01 to 2026-12-02, release `flythrough --features profiler`, headless,
+`--adapter RTX --render 1920x1080 --profiler-dump`, RTX 3080 Laptop host (Ryzen 9 5900HS),
+exclusive perf lock; the cave is `--source cave --glide 300 --bake-thread on --frames 600`, the
+outdoor `--source outdoor --bake-thread on --frames 600`. Every keep-or-revert read three
+alternated pairs at a 1-minute load under 2.0; the rows, the binaries and their commits are in
+[the plan's readings log](../plans/logs/0117.md).** The readings fall in two regimes. The boot
+before 2026-12-02 07:31 (Phases 1 to 7): a pre-roll of about 12 s of steps, about 93 chunks a
+sync. Every run after that reboot, the same binaries included: a pre-roll of about 50 s, the
+workers' image cap full, about 3 chunks a sync packed on the main thread, `march GPU` p50 30 to
+40 % higher (the backlog's "A long pre-roll fills the workers' image cap"; not the GPU's Dynamic
+Boost daemon, which the thermal-gated re-read had on).
+
+- **The frame line, the boot before:** the cave's main-thread frame mean 17.42 to 17.68 ms at
+  Phase 1 (quiet), 16.14 to 16.67 after Phase 3 (a094dfa2): a miss against 16.6, held by
+  `mirror sync` (8.68 to 8.86 ms p50: ADR-0089's 6 ms budget, which binds while chunks are
+  pending, plus the stages after it). Cuts inside the budget buy chunks a sync, not frame time.
+- **The frame line, after the reboot (the thermal-gated re-read of Phase 8b, every run started at
+  load under 2 and Tctl under 70 C):** Phase 1's binary 24.67 / 25.06 / 25.03 ms, the tip
+  (ed3097f6) 24.67 / 24.28 / 26.70; `full residency after` 79.0 to 79.9 s for both. The main
+  thread's `frame` self p50 1.73 against 1.76 ms: the frame is set by the GPU in this regime.
+  No regression.
+- **`alloc` p99 against 3.0:** 5.37 ms (Phase 1, quiet) with the budget binding; the in-budget
+  cost a chunk 55 to 56 us at Phase 1, 41.7 to 42.7 after Phase 3's `note columns` cut (the
+  column sheet from the slot image, 1.61 to 0.25 ms a frame). After the reboot 7.21 to 7.58 ms,
+  2 032 to 2 083 us a chunk (the main-thread packing). The line reads a chunk's cost only where
+  the budget does not bind (`docs/nfr.md` section 2's row, the close's ruling).
+- **`light place`:** p50 / p99 2.79 / 6.34 ms at Phase 1 (quiet, evicting: 309 chunks written a
+  sync, 64 to 68 % of them re-placements, every refusal with about 8 000 free samples in about
+  1 000 holes); 0.54 to 0.92 / 3.56 to 4.35 at the tip after the reboot, where nothing evicts.
+  Phase 4b's victim rule (43e0c34f) is unread.
+- **`update` (`stream: request chunks`):** max 9.48 to 10.20 ms at Phase 1 (quiet); Phase 5b's
+  pairs (one boot) 6.06 to 7.42 to 2.34 to 2.42 ms, its slope over the chunks evaluated 0.43 to
+  0.57 to about 0 us a chunk; 2.00 to 3.39 at the tip.
+- **The render thread's `light queue: step`:** 2.84 to 2.90 ms a frame at Phase 1, 2.03 to 2.13
+  after Phase 6b (e0a514ac; `setup` p50 1.09 to 0.39 ms), 0.76 to 1.01 at the tip after the reboot.
+- **The bake thread:** `forget unheld` max 51.5 ms in Phase 1's quiet stutter run (the render
+  thread never waited); the sliced prune's largest walk 6.99 ms against 78.7 (0fb3c5b8). `census`
+  max 21.19 and 21.25 ms in the quiet stutter runs against Plan 0117's 5 ms bar, accepted as the
+  owner's fallback since the render thread's `wait` read 0 in every run; Phase 6c (16dfcfd4) cut
+  `view census` max by 63 to 77 % with the same counts. After the reboot the census never spikes.
+- **The outdoor's `books`:** 1.34 to 1.40 ms a call to 0.48 to 0.49 (Phase 7a, ed3097f6; three
+  pairs in one boot), the bake step 0.83 to 1.18 ms a frame lower, the in-view landing within
+  1.4 %. The outdoor's main-thread frame read 2.16 to 2.30 ms before the reboot and 5.52 to 5.70
+  after it, Phase 1's binary alike.
+- **`--sync-ms 5` against 6** (a reading only, after the reboot): `sync` p50 0.42 to 0.90 ms lower,
+  3 chunks a sync at either; unreadable for the residency trade, so 6 ms stays (the owner).
+
 ## The close summaries that stood in `nfr.md` section 2 until 2026-12-01
 
 Section 2 held, under its table, one paragraph or table per close from Plan 0069's to Plan

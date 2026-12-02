@@ -64,6 +64,7 @@ impl Run {
         stream.stages_ms = [update_ms, poll_ms, apply_ms, sync_ms];
         if let Some(p) = self.hud.run.slow.pending.as_mut() {
             [p.update, p.poll, p.events] = [update_ms, poll_ms, apply_ms];
+            p.update_counts = stream.streamer.last_update();
             p.chunks = ev.loaded.len() as u32;
             p.evicted = ev.evicted.len() as u32;
             p.demoted = ev.demoted.len() as u32;

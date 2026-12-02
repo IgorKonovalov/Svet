@@ -220,6 +220,7 @@ impl FacePrep {
         let verdicts = seal::lock(&self.shells).admit(coord.0, shell);
         PreparedMasks {
             classes: self.classes.clone(),
+            dirs: masks.dirs_bound(),
             masks,
             ns,
             seal_ns: (seconds_since(t) * 1e9) as u64,
@@ -309,6 +310,8 @@ impl ChunkPrepared {
 pub(crate) struct PreparedMasks {
     pub classes: Arc<Vec<u8>>,
     pub masks: ChunkMasks,
+    /// The masks' brick directions bound ([`ChunkMasks::dirs_bound`]), read once.
+    pub dirs: u64,
     pub ns: u64,
     pub seal_ns: u64,
     pub verdicts: Vec<Verdict>,

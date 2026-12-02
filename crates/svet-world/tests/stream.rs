@@ -831,3 +831,21 @@ fn a_focus_jump_evicts_at_most_the_cap_a_poll_in_the_sweeps_order() {
     assert!(ev.evicted.is_empty(), "{:?}", ev.evicted);
     assert_eq!(s.deferred_removals(), 0);
 }
+
+/// `Streamer::last_update` names what the last update did: the first is a jump that evaluates
+/// no shell, a one-chunk move a step that evaluates some, an unchanged focus nothing.
+#[test]
+fn the_last_update_counts_its_refocus() {
+    let (world, mut s) = solid3_streamer(1);
+    assert_eq!(s.last_update(), UpdateCounts::default());
+    s.update(&world, &[at_chunk([0, 0, 0])]);
+    let first = s.last_update();
+    assert_eq!(first.kind, UpdateKind::Jump);
+    assert_eq!((first.drained, first.eval, first.clip_queued), (0, 0, 0));
+    s.update(&world, &[at_chunk([1, 0, 0])]);
+    let step = s.last_update();
+    assert_eq!(step.kind, UpdateKind::Step);
+    assert!(step.eval > 0, "{step:?}");
+    s.update(&world, &[at_chunk([1, 0, 0])]);
+    assert_eq!(s.last_update(), UpdateCounts::default());
+}
