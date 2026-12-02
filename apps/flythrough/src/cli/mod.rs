@@ -934,6 +934,7 @@ impl Args {
         m.leaf_shadow = self.outdoor.leaf_shadow;
         self.colour_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
+        m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.light_cap = self.light_cap;
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());

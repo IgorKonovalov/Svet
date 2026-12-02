@@ -763,21 +763,31 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         persist: PersistConfig::default(),
     };
     println!(
-        "streaming the outdoor hills, seed {}, trees {} (leaf fill {}): spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
+        "streaming the outdoor hills, seed {}, trees {} (leaf fill {}), vines {}: spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
         args.seed,
         trees.name(),
         args.outdoor.leaf_fill(),
+        if args.outdoor.vines() { "on" } else { "off" },
         args.outdoor.spawn.name(),
         spawn.0,
         args.residency.r_full,
         args.residency.r_lod,
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
+    let vines = args.outdoor.vines();
     let streamer = if trees == crate::trees::TreeDensity::None {
-        Streamer::new(Arc::new(vined(hills, args.seed)), cfg)
+        if vines {
+            Streamer::new(Arc::new(vined(hills, args.seed)), cfg)
+        } else {
+            Streamer::new(Arc::new(hills), cfg)
+        }
     } else {
         let forest = crate::trees::ForestSource::new(hills, trees, args.outdoor.leaf_fill());
-        Streamer::new(Arc::new(vined(forest, args.seed)), cfg)
+        if vines {
+            Streamer::new(Arc::new(vined(forest, args.seed)), cfg)
+        } else {
+            Streamer::new(Arc::new(forest), cfg)
+        }
     };
     (
         spawn,

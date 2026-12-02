@@ -125,6 +125,27 @@ fn the_sky_term_flags_reach_the_lighting() {
     }
 }
 
+/// `--vines` is off by default and unnamed on the banner; `on` streams the hills through the
+/// vines' pass and is named `vines on` on the outdoor hills, nowhere else; `off` is the default;
+/// another word is refused.
+#[test]
+fn the_vines_are_a_setting_off_by_default() {
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    assert!(!r.outdoor.vines());
+    let line = r.start_modes(0.0).line();
+    assert!(!line.contains("vines"), "{line}");
+    let r = parse_args_from(argv(&["--source", "outdoor", "--vines", "on"])).unwrap();
+    assert!(r.outdoor.vines());
+    let line = r.start_modes(0.0).line();
+    assert!(line.contains("vines on, "), "{line}");
+    let r = parse_args_from(argv(&["--source", "outdoor", "--vines", "off"])).unwrap();
+    assert!(!r.outdoor.vines());
+    let r = parse_args_from(argv(&["--source", "ruins", "--vines", "on"])).unwrap();
+    let line = r.start_modes(0.0).line();
+    assert!(!line.contains("vines"), "{line}");
+    assert!(parse_args_from(argv(&["--vines", "maybe"])).is_err());
+}
+
 /// `--column-wait` reaches the lighting, off by default and unnamed; on is named. `--dump-black`
 /// is off by default, named when on, and turns the store's counters on.
 #[test]
