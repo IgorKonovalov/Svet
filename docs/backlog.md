@@ -860,6 +860,16 @@ does not take:
 
 ## World, streaming and structures
 
+### LOD-only chunks pay the whole decoration pass (Plan 0121 Phase 1, 2026-12-02)
+
+During a vined residency the streamer requested 57 777 chunks through `chunk()`. Only 17 077
+of them were full-detail; the rest, about 70 %, were LOD-only, and each paid the whole
+decoration pass. Skipping the decoration for those chunks, or decorating them at the coarse
+level, would change the vined residency time far more than any per-chunk cut. It changes what
+a far chunk shows, so it is a design call and maybe an ADR. Readings are in
+`docs/plans/logs/0121.md` on `plan-0121`. **Pick up:** at Plan 0121's close, or with Plan
+0033's render half, by the owner's word.
+
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
 Parked 2026-11-03 and 2026-11-04. The owner wants Noita or Teardown style dynamics (sand, flowing
