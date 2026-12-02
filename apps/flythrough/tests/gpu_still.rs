@@ -4,7 +4,8 @@
 
 use std::process::Command;
 
-/// The closed 12 m room at 64 x 36 on lavapipe for 3 frames under `--look trilinear8`: the still is a
+/// The closed 12 m room, lit by the headlamp (`--lamp on`; a closed room is dark without it),
+/// at 64 x 36 on lavapipe for 3 frames under `--look trilinear8`: the still is a
 /// `P6` of 64 x 36 pixels with more than one colour in it, and the mode text holds the first
 /// frame's banner and the mode rows, which name the look.
 #[test]
@@ -19,6 +20,8 @@ fn a_headless_run_writes_a_still_and_a_mode_text_naming_its_flags() {
             "llvmpipe",
             "--room",
             "12",
+            "--lamp",
+            "on",
             "--render",
             "64x36",
             "--look",
@@ -60,7 +63,7 @@ fn a_headless_run_writes_a_still_and_a_mode_text_naming_its_flags() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `--still-at 1 --still-dir DIR` on the closed 4 m room at 320 x 180 on lavapipe for 2
+/// `--still-at 1 --still-dir DIR` on the closed 4 m room, the headlamp on, at 320 x 180 on lavapipe for 2
 /// frames: the run prints `still: DIR/room-40-00001.png 320x180 frame 1`, and the file is a PNG
 /// of 320 x 180 whose pixels are not all one colour.
 #[test]
@@ -75,6 +78,8 @@ fn still_at_writes_a_png_of_the_listed_frame() {
             "llvmpipe",
             "--room",
             "4",
+            "--lamp",
+            "on",
             "--render",
             "320x180",
             "--frames",

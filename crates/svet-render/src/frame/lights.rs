@@ -71,7 +71,7 @@ impl Light {
             intensity: light.intensity,
             dir: (fwd * light.turn.cos() + right * light.turn.sin()).to_array(),
             cos_inner: light.inner.cos(),
-            colour: [1.0; 3],
+            colour: light.colour,
             cos_outer: light.outer.cos(),
             flags: Self::ON | if light.shadows { Self::SHADOWS } else { 0 },
             _pad: [0; 3],

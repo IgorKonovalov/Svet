@@ -384,7 +384,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--source cave\|level\|showcase\|outdoor` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; the lamp off, light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), or the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`). The banner's line starts `source NAME` |
+| `--source cave\|level\|showcase\|outdoor` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), or the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`). The banner's line starts `source NAME` |
 | `--spawn outside\|inside\|forest` | Where `--source outdoor` starts: 30 m before the cave mouth facing it, 2 m up [default], 3 m inside the tunnel facing out, or 64 m north of the mouth facing north, 2 m up, 10 degrees down |
 | `--trees none\|sparse\|forest` | Trees on the outdoor hills: about 9 % or 94 % of the 48-voxel cells of a 3072-voxel box between the mouth and the forest spawn; the banner's source reads `outdoor, trees NAME` [sparse] |
 | `--leaf-fill N` | The canopy voxels kept, of 256, 1 to 256 [64] |
@@ -469,7 +469,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--lamp on\|off` | The headlamp [on; off on the showcase and a `--path` benchmark] |
+| `--lamp on\|off` | The headlamp [off] |
+| `--lamp-kelvin K\|white` | The headlamp's colour: a black body's at `K` kelvin, 1700 to 12000, at unit luminance so the lamp's brightness and the exposure stay (`svet_render::LightParams::kelvin_colour`), or `white`; the mode line names it after `lamp on` (`lamp on 2400 K`) [2400, a vacuum tungsten bulb] |
 | `--lamp-bounce on\|off` (alias `--indirect`) | The lamp's bounce from the probe volume, ADR-0043 [on] |
 | `--shadow-walk full\|coarse` | The walk shadow rays take [coarse] |
 | `--store-read face\|normal` | How a cube face reads the store, ADR-0049 [normal] |
