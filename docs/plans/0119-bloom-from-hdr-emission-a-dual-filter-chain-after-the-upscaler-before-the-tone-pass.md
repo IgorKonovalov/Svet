@@ -365,7 +365,7 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 | 3: the cost per profile and the stillness readings | dev | done (exploration; readings loaded) | 05981466 |
 | 4: the owner's window | human | done 2026-12-02 (`live/session1.log`; picks in the plan's Answered block) | |
 | 4b: the exposure at a blooming ore, the showcase's ore | dev | done (the meter's options await an amendment) | 00387c79 |
-| 5: the picks, the goldens, the cost table | dev | in progress: the hall goldens, the cost table, the backlog and the pull bound (e76a5416) done; the vein golden and the glow test not written (lavapipe cannot settle the cave) | committed with this row |
+| 5: the picks, the goldens, the cost table | dev | done (the pull bound e76a5416; the vein golden and the glow test on the level's vein, lamp off, under c788fb22) | committed with this row |
 
 ### Notes
 
@@ -402,18 +402,19 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 - Amendment (architect) 2026-12-02: the cave's start is set in `OutdoorArgs::set_ceiling_and_pull` (`cli/outdoor.rs`), as `cli/mod.rs` is at its 1200-line cap; `profile_edits` takes the run's source, so the cave's start counts as no edit (e76a5416).
 - Amendment (architect) 2026-12-02: files outside the list: `cli/settings.rs`, `cli/tests.rs`, `hud/modes.rs`, `layout_tests.rs` (e76a5416).
 - Amendment (architect) 2026-12-02: four `gpu_bloom` tests soak-marked (23 to 24 s loaded).
-- Amendment (architect) 2026-12-02: `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter` not written: the cave at the README `dig` pose does not settle on lavapipe (readings log).
+- Amendment (architect) 2026-12-02: the cave at the README `dig` pose does not settle on lavapipe (readings log); the vein golden and the glow test render the level's vein at `VEIN_POSE` in process (9c5ab702), lamp off (c788fb22): lamp on, the near ring read +0.77/255 against the 4/255 bar.
+- Amendment c788fb22: the golden is `bloom_vein_golden` (`bloom_vein.png`); both tests born `#[ignore = "soak"]` (9.7 and 18.8 s); "unchanged" at the 40..44 ring is asserted as under 0.5/255 (read 0.000).
 - Amendments 2026-12-02: four goldens beyond the two hall goldens re-blessed at 0.08 (`colour_floor_hall`, `colour_rich_hall`, `profile_high_hall`, `profile_performance_hall`).
 
 ### Close triggers
 
 _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
-- **What shipped:** feature / fix-only / docs-chore-only
-- **Public API changed:** types, traits, functions, shader interfaces, config (list them, or none)
-- **Budget readings:** each `nfr.md` figure touched, with its measured value, machine and commit
-- **Gate at the tip:** the commands run (build, nextest, doctests, clippy, fmt, deny), exit codes, test counts
-- **Outstanding `human` phases:** which, or none
+- **What shipped:** feature
+- **Public API changed:** svet-render: the bloom chain and its settings fields (`RenderSettings::bloom_levels`, `bloom_threshold`, `bloom_knee`, `bloom_strength`, the profile rows, `Frame::set_bloom_levels`), `bloom.wgsl` binding the hit records; `AutoExposure::highlight_max_pull_ev` and `ExposureUniform::hi_pull` (was `_pad1`). flythrough: `--bloom`, `--bloom-threshold`, `--bloom-knee`, `--bloom-strength`, `--exposure-highlight-pull`; the cave's start exposure (ceiling +2 EV, K 1.5); the showcase's amber ore x3.
+- **Budget readings:** the chain on the RTX 3080 Laptop at 1080p 0.627 to 1.096 ms, on the RENOIR iGPU at 720p 1.385 to 1.559 ms, VRAM 27.6 MB at 1080p and 12.3 MB at 720p (05981466; loaded, 1-minute load 3.80 to 42.81). The swing at the cave's start: 1.72 EV lamp on, 0.00 lamp off (RTX, e76a5416, loaded).
+- **Gate at the tip:** the tip check at 20fde593 (lane rule 4 of 2026-12-02, no gate tier): build 0, workspace clippy 0, fmt 0, quick 1322 of 1322 (31 skipped), doctests ok, deny ok, `test-changed --profile gpu --since main` 364 of 364 then 2 of 2, `--sole --since main` 2 of 2, nine doc and tier scripts 0. After it: `gpu_bloom_golden --run-ignored all` on lavapipe 4 of 4 (99.5 s), `cargo clippy -p flythrough --all-targets -D warnings` 0, `check-test-tiers` 0.
+- **Outstanding `human` phases:** none
 
 ## Followups
 
