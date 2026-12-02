@@ -782,6 +782,15 @@ and the sync packed its chunks on the main thread at about 2 ms each: 3 chunks a
 eviction rule for held images (the farthest, or those the sync's order will not reach), with a
 test that a capped pool still feeds the nearest chunks. With the next streaming plan.
 
+**The slow regime's CPU half, found 2026-12-02 (Plan 0121's quiet rerun):** every core's
+`scaling_max_freq` reads 3.30 GHz against `cpuinfo_max_freq` 4.68 GHz, with boost on,
+`amd-pstate-epp` at `performance`, the platform profile and `asusctl` at Performance, on AC, the
+chip cool (Tctl 44 to 55 C). CPU-bound readings run about 1.39x slower than before the reboot
+(Plan 0121's untouched `plain` arm: 1.364x to 1.399x). `nvidia-powerd` logs at boot "Client
+(presumably SBIOS) has requested to disable Dynamic Boost DC controller", which points at a
+firmware limit rather than a setting. Not changed by an agent (system config is the owner's);
+the readings taken since the morning reboot carry the factor until it is lifted.
+
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
 Plan 0091 Phase 13's sampled Tracy capture (the level, 60 frames, `--profiler-tracy-sampling`)
