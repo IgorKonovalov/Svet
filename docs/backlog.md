@@ -1214,6 +1214,21 @@ recommended):**
 ADR-0098 (proposed) carries a dated note; no plan for it exists yet, so its plan picks these up
 when it is drafted after M10.
 
+### Giant mushrooms: a fungal region kind (owner, 2026-12-02)
+
+The owner after Plan 0122's window: "it would be nice to see giant mushrooms", pointing at the
+fungal-forest regions of older open-world RPGs as the mood (tall stalks, broad caps, an alien
+landmark at a distance), not at any one game's models. **What it takes:** content over Plan
+0122's grower, no new mechanism: a stalk and a cap are a `Revolved` envelope (Plan 0122 Phase 2)
+with a thin column profile and a wide, low dome (or shelf brackets on the stalk), a soft
+gill-coloured underside row, optional emissive spots under the cap (the material table's
+emissive rows, Plan 0119's bloom picks them up at night), and sizes from shrub-height clusters
+to giants of 20 to 40 m. Placed as a sixth region kind through `PlantSurface::mix` (ADR-0101),
+on its own ground row (a spore-dusted soil), rare enough to be a find. **When:** after Plan
+0122's Phase 8b re-look settles the five kinds, as a short content plan or an amendment; the
+far copies and the bake cost per part follow the loading reading of 2026-12-02 (giants' small
+parts dropped from the coarse copies).
+
 ### Biomes beyond the planting (owner, 2026-12-02)
 
 At Plan 0116's near window the owner called the grown trees "a good start for biomes".
