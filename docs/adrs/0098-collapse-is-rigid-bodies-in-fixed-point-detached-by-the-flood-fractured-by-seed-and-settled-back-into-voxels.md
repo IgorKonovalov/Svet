@@ -403,6 +403,17 @@ bodies only; joints (hinges, ropes, ragdolls, bodies the character pushes and ca
 later plan into the same crate. The material rows stay in `svet-world`'s table; cellular
 dynamics stay in `svet-world` (ADR-0094) and the character controller in `svet-sim`.
 
+### Note (owner, 2026-12-02, the micro voxel rivers review)
+
+From [`reviews/2026-12-02-micro-voxel-rivers-look.md`](../reviews/2026-12-02-micro-voxel-rivers-look.md),
+answered "all recommended": the plan takes **a fine cut**, a `Detach` form from a seed voxel
+that floods voxels inside a capped box, so the part above a felling notch is exactly one body
+(whole-brick `Detach` lifts ground and roots with a thick trunk, and a notch empties no 0.8 m
+brick layer). **Resting pieces still settle onto the grid**; question 3's snap to the nearest of
+the 24 axis turns within about 10 degrees stays open for the plan's window, and Alternative D
+(rotated at rest) stays rejected. A body is still not editable before it settles. The
+Decision above is not rewritten; the plan states the seed form's cap and bars.
+
 ## Outcome
 
 _(Added at acceptance if the plan falsifies something above.)_

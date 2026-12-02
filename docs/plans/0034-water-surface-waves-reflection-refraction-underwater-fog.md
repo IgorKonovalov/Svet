@@ -932,3 +932,99 @@ look feature, a rich profile with its own budget on the RTX 3080 Laptop) change 
   "Rich forms" line (6.0 ms, a proposal).
 
 The plan's place in the sequence is unchanged: after Plan 0033's render half.
+
+### Amended 2026-12-02 (owner, video reviews)
+
+The owner's answer of 2026-12-02 to the micro voxel rivers review
+([`reviews/2026-12-02-micro-voxel-rivers-look.md`](../reviews/2026-12-02-micro-voxel-rivers-look.md),
+question 4: "all recommended") puts **ripple rings** into Phase 3 now and leaves the flow field
+(flow-aligned waves, a river's slope, drift) to a followup plan after Phase 9's window. The
+landscapes review
+([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](../reviews/2026-12-02-micro-voxel-landscapes-look.md),
+trait 5) found that **a reflection that misses shows no sun**: Decision item 4 reads
+`sky_radiance(r)`, which holds no disc (`sky.wgsl`: "the bodies' discs not included"); the
+composite's miss adds `body_disc(d)` beside it (`composite.wgsl`). The rivers review's caution
+stands over both: a glint one pixel wide that changes every frame is what FSR 2 shows as
+sparkle, so the glint's form is measured in Phase 7 and picked at the Phase 9 window. The plan
+is approved and not started; no lane holds it. Earlier phases stand; this section adds to them.
+
+**Ripple rings (Phase 3, added).** `LiquidParams` gains `rings: [Ring; 32]` and `ring_count`;
+the game fills them each frame (a splash, a bobber, a paddle stroke) and drops the old ones.
+A wake is a train of rings the game emits along a path; the engine has no wake of its own.
+`Ring { centre: [f32; 2], z: f32, t0_s: f32, amplitude: f32, wavelength: f32, speed: f32,
+decay: f32 }`, voxels and the game's seconds: 32 bytes, 1 KB for 32, in the liquid uniform. At
+a +z liquid face point `p` with `|p.z - z| < 1` voxel, `rho = |p.xy - centre|`, `tau = time_s -
+t0_s`, `x = rho - speed * tau`, `k = 2 PI / wavelength`: for `tau >= 0`, `h = amplitude *
+exp(-decay * tau) * g(x) * sin(k x)` with the envelope `g(x) = exp(-(x / wavelength)^2)`, and
+the normal before normalising loses `dh/drho * (p.xy - centre) / rho` in xy (nothing where
+`rho < 1e-3`), summed after the eight Gerstner waves. Each ring takes the same footprint fade
+`smoothstep(2f, 4f, wavelength)` and the row's `wave_amplitude` scale. A ring is a function of
+`time_s` and its own fields: no state, no history, replayed exactly by the same inputs (ADR-0029,
+ADR-0076). The fly-through's menu gains a `Press::Menu` action that drops one ring where the
+crosshair's ray meets a liquid face (wavelength 4, amplitude 0.3, speed 5, decay 0.7: 0.4 m
+rings at 0.5 m/s, starting values the window reads).
+
+Done when (added to Phase 3):
+- `gpu_liquid.rs`, `a_ring_tilts_the_normal_at_its_front` (about 4 s): every Gerstner amplitude
+  0, one ring at the origin's column on the pond's surface height, amplitude 0.5, wavelength 8
+  (`k` = 0.785398), speed 10, decay 0, `t0_s` 0, read at `time_s` 1 along +x: at `rho` 10 (the
+  front, `x` 0, `g` 1, `g'` 0) `dh/drho = 0.5 k = 0.392699` and the recorded normal reads
+  `(-0.36553, 0, 0.93080)` within 1e-3; at `rho` 6 (`x` -4, `g = e^-0.25 = 0.77880`, `sin(k x)`
+  0, `cos(k x)` -1) `dh/drho = -0.5 * 0.77880 * 0.785398 = -0.30583` and it reads
+  `(0.29246, 0, 0.95628)`; at `rho` 34 (`x` 24, `g = e^-9`) it reads `(0, 0, 1)` within 1e-4;
+  at `time_s` -0.1 (before the ring) `(0, 0, 1)` exactly. With decay 0.5 the front reads
+  `(-0.23170, 0, 0.97279)` (`0.392699 * e^-0.5 = 0.238184`). The same ring with `z` one voxel
+  above the pond's surface leaves every normal at `(0, 0, 1)`.
+- The same test: two frames at the same `time_s` and ring list read the same normals bit for
+  bit, and a ring at wavelength 8 on a pixel whose footprint is 4 voxels or more reads
+  `(0, 0, 1)` within 1e-4.
+- `still_waves_change_no_pixel` holds with `ring_count` 0.
+- Phase 8 adds the ring action's activation to `the_liquid_banner_names_its_modes`' drive (the
+  banner reads `ripple` for 3 s); Phase 8's readings add the liquid pass at `ring_count` 32
+  against 0 on both adapters (a guess: under 0.1 ms on the RTX for the half-screen lake).
+- Phase 9's verdict adds: the rings' look and their stillness under FSR 2 (smear, shimmer),
+  and the action's starting values kept or changed.
+
+**The sun on the water (Phase 4 and on, added).** Every reflected miss, the `Sky` arm and a
+`Trace` ray that misses, reads `sky_radiance(r) + glint(r)`; the reflection's `Off` reads neither. `glint` is a
+render setting `liquid.glint: GlintMode` (`Live`, a `FIELDS` row with a `with_test_value` arm,
+a `PROFILE_PICKS` row: `Spread` in every profile until Phase 9 picks) with three arms:
+- `Off`: no disc, the plan as first written.
+- `Disc`: `body_disc(r)`, the composite's own disc, its edge one camera pixel wide.
+- `Spread`: each body's disc with its radius widened to `r' = sqrt(r^2 + sigma^2)`, `sigma =
+  2 f * sum(k_i^2 a_i)` over the eight waves and the rings at their faded amplitudes `a_i`, `f`
+  the pixel's footprint: the reflected direction turns twice as fast as the normal, and
+  `k^2 a` bounds the normal's turn per voxel. `disc_of` divides a body's illuminance by its
+  disc's own solid angle, so the widened disc carries the same energy at a lower peak.
+The refracted miss (Phase 2) and the view from under water (Phase 5) keep `sky_radiance` alone;
+the window says if the sun through Snell's window is missed.
+
+Done when (added):
+- Phase 4, `gpu_liquid.rs`, `a_reflected_miss_carries_the_sun` (about 4 s): Plan 0032's sky
+  (not `Sky::uniform`, whose disc is 0) with the sun 45 degrees up, a flat pond, `Sky` arm, a
+  camera whose centre pixel reflects to the sun's centre (incidence 45 degrees, `F` 0.02752 as
+  Phase 1 worked): `liquid_add` at glint `Disc` minus `liquid_add` at glint `Off` equals 0.02752 times
+  `body_disc(r)` times the exposure within 2 %, the disc read back from a camera looking along
+  `r` (its composite's miss minus the sky with the discs off). On the flat pond (`sigma` 0)
+  `Spread` reads the same as `Disc` within 1e-3. Phase 1's and Phase 4's bars under
+  `Sky::uniform` are unchanged (`body_disc` returns 0 there).
+- Phase 4, the same test with Phase 3's one wave (wavelength 32, amplitude 1, `k` 0.19635, `k^2 a`
+  0.038553) at a footprint of 0.5 voxel: `sigma` 0.038553, and the sun's radius 0.0046513 rad
+  (0.2665 degrees, `sky.rs`) widens to `r'` 0.038833, so the glint's peak reads
+  `(r / r')^2 = 0.01435` of `Disc`'s within 1 % (`sin^2(r/2) / sin^2(r'/2)` = 0.014346).
+- Phase 7, `reading::liquid_glint_sparkle` (in `mod reading`, run by hand): the sun 20 degrees
+  up behind the pond, still camera, waves moving at steepness 0.3, 32 frames under FSR 2 at
+  1.5: the lake's mean absolute frame-to-frame change and its brightest 0.1 % of pixels' share
+  of that change, for `Off`, `Disc` and `Spread`, beside the dry shore's. And
+  `a_frozen_lake_holds_as_still_as_its_shore` is read with the sun in the reflection at `Disc`
+  and at `Spread`; an arm over its bound is named in the log.
+- Phase 8: the glint is a `Press::Menu` cycle in the `Look` group; the banner reads `glint off`,
+  `glint disc` and `glint spread` in turn, added to `the_liquid_banner_names_its_modes`.
+- Phase 9's verdict adds the glint arm per profile, judged with the sun on moving water and a
+  slow pan: an arm that sparkles is not picked (stable image first, owner 2026-11-03).
+- Phase 10 writes the picked arm's bars; Decision item 4 reads "a miss reads `sky_radiance(r)`
+  plus the picked glint".
+
+**What moves to Followups.** "A flow field on liquid surfaces: flow-aligned waves, a river's
+slope, risers shaded as surface, the vector read by floating bodies; a plan after Phase 9's
+window" (the backlog's "Flowing water on screen" entry carries it). Caustics stay a followup.

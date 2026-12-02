@@ -896,3 +896,52 @@ Under [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-for
 each profile applies (Portable, Floor and the new Rich of Plan 0112) and its reading on that
 profile's card. This plan's re-read before its go adds that table to its Budgets section and
 names which of its switches are the rich form; until then its forms are its Floor values.
+
+### Amended 2026-12-02 (owner, video reviews)
+
+The owner's answer of 2026-12-02 to the clouds and weather review
+([`reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md`](../reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md),
+question 1, "all recommended"): **the weather thickens the haze, in every profile.** The
+review's frames read as weather mostly because the view closes to 30 to 150 m in snow and storm;
+this plan's `WeatherState` drives the clouds and nothing in Plan 0035's media. The plan is
+approved and not started; no lane holds it. **This section is taken at the plan's re-read
+after Plan 0035's brief 5a has shown the aerial volume**, and that re-read writes it into the
+phases; until then it states the target and the bars. Earlier phases stand.
+
+**The field.** `WeatherState` gains `haze: f32`, 0 to 1, stepped toward its target by the same
+linear rule as the rain rate (Phase 1). It is cosmetic client state like the rest (ADR-0031).
+The weather uniform carries it, and Plan 0035's `media` section applies it at the near slot
+(after the clouds, where the Decision of Plan 0035 puts M8's term), on every profile. Its
+visibility floor is a render setting `weather.haze_visibility_m` (`Live`, 150 m to start): at
+`haze` 1 the extinction is `beta = 3.912 / 150 = 0.02608` per metre, so transmittance falls to
+2 % at 150 m (Koschmieder's contrast threshold); `haze` scales `beta` linearly, so 0.5 is a
+300 m view.
+
+**The form is the re-read's to fix, with one finding.** The review proposed scaling the aerial
+volume's Mie and height-fog density. The arithmetic says the 32-slice volume cannot carry a
+dense haze near the camera: its quadratic slices end at 31.25, 125, 281 and 500 m, and at
+`beta` 0.02608 the transmittance is 0.443 at 31.25 m and 0.038 at 125 m, so a linear read
+between them at 78 m gives 0.240 where the true value is 0.130. The recommended form is an
+analytic homogeneous term per pixel, exact at any distance: `T_w = exp(-beta t)`, `c = c T_w +
+A (1 - T_w) ex`, with `A` the in-scattered colour (the sky's ambient over the upper hemisphere,
+Plan 0035's `cloud_ambient` reduction, times an albedo near 1; grey under overcast, as the
+frames show), and a height falloff kept for the re-read to weigh beside Plan 0035's Rich
+height-fog term. The re-read names the pick in this section; scaling the volume stays the
+alternative.
+
+Done when (to be written into the phases at the re-read):
+- Phase 1, `haze_steps_with_the_weather`, a unit test in `weather.rs` (under 1 s): `haze` 0
+  given `set_target(haze 1.0, 600)` reads 0.5 after `step(300)` and 1.0 after 300 more.
+- Phase 1, `default_weather_changes_no_pixel` holds with `haze` 0 (byte for byte).
+- The phase that applies it, `the_weather_haze_meets_its_visibility` (`gpu_weather.rs`, about
+  2 s), a probe of the media function at `haze` 1, visibility 150 m, input radiance 1, `A` 0:
+  `T_w` reads 0.14142 at 75 m and 0.02000 at 150 m within 1e-3 (`exp(-1.956)`, `exp(-3.912)`);
+  at `haze` 0.5, 0.14142 at 150 m.
+- Phase 6's readings add the haze term's cost on both adapters, at its profile (a guess: one
+  `exp` per pixel, under 0.05 ms on the RTX).
+- Phase 7's window judges snow and storm with the haze and without it, and the visibility floor.
+
+**Interaction.** The haze is the weather's homogeneous case of the local media the owner also
+wants (smoke and valley fog, 2026-12-02; the backlog's "Smoke and valley fog" entry, an ADR
+owed). If that ADR lands first, this term is one source of its volume, not a second mechanism;
+the re-read checks which.
