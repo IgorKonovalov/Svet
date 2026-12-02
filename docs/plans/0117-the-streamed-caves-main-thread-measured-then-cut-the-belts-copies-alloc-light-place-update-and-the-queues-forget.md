@@ -561,7 +561,7 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | 4b: the victim that makes the fit | dev | wip: the fit scan and `light_demand` built and tested; quiet pairs owed (`live/quiet-batch.sh`) | 43e0c34f |
 | 5b: the shift's evaluation made cheaper | dev | kept by three quiet pairs: the slope of `update` over `eval` 0.43 to 0.57 to about 0 us a chunk, `stream: request chunks` max 6.1 to 7.4 to 2.3 to 2.4 ms, -0.23 ms a frame (median) | 9d4e8e43 (code); committed with this row |
 | 6c: `view census` made cheaper, same counts | dev | wip: sub-scopes (a loaded run names `need samples`), the reach test over the reach's front, the band read once, the masks' directions kept; the oracle test; quiet pairs and stutter runs owed | 16dfcfd4 |
-| 7a: `books` cut where the reading put it | dev | wip: the sets copied as tables, `lesser` kept across snapshots by the store's and the counts' change lists; quiet outdoor pairs owed; `gpu_queue` owed (the batch's `gate`) | ed3097f6 |
+| 7a: `books` cut where the reading put it | dev | kept by three quiet outdoor pairs: `books` p50 a call 1.34 to 1.40 to 0.48 to 0.49 ms, the bake step -0.83 to -1.18 ms a frame, the landing within 1.4 %; `gpu_queue` 15 passed quiet | ed3097f6 (code); committed with this row |
 | 8: the readings against the lines | dev | not started | |
 
 ### Notes
