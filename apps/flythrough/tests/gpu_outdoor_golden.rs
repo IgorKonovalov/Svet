@@ -200,13 +200,18 @@ impl Hills {
     /// The chunks from `lo` to `hi` (inclusive, chunk offsets from the spawn's chunk).
     fn spanning(spawn: Spawn, trees: TreeDensity, lo: [i32; 3], hi: [i32; 3]) -> Option<Self> {
         let source = ForestSource::new(OutdoorSource::new(1), trees, LEAF_FILL);
+        Self::of(&source, spawn, lo, hi)
+    }
+
+    /// [`Hills::spanning`] over `source`.
+    fn of(source: &ForestSource, spawn: Spawn, lo: [i32; 3], hi: [i32; 3]) -> Option<Self> {
         let (eye, facing) = source.base().spawn(spawn);
         let c = eye.chunk().0;
         let extent = ChunkExtent::new(
             [0, 1, 2].map(|k| c[k] + lo[k]),
             [0, 1, 2].map(|k| c[k] + hi[k] + 1),
         );
-        let world = World::generate(extent, &source, &flythrough::outdoor_materials());
+        let world = World::generate(extent, source, &flythrough::outdoor_materials());
         let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = software_device(pool)?;
         let cfg = MirrorConfig {
@@ -478,6 +483,44 @@ fn outdoor_forest_afternoon_golden() {
     }
     let img = svet_render::debug::read_rgba8(&forest.device, &forest.queue, frame.target());
     support::assert_golden_ssim("outdoor_forest_afternoon.png", &img, 0.98);
+}
+
+/// Plan 0122 Phase 8 bar 2: `planted_biomes.png`, the `grove` spawn under `--woods biomes`
+/// (the grown trees at forest density, the region kinds' rows at seed 1: a giant grove's core,
+/// its moss ground and open understory) over the chunks within 2 of the spawn's (1 down, 3 up
+/// for the giants' trunks and lower crowns) at 15:00, under the defaults as
+/// `outdoor_forest_afternoon.png` takes them, 64 frames, matches the bless with an SSIM of at
+/// least 0.98. Over the 10 s soak line on lavapipe (14.4 s), so a soak test.
+#[test]
+#[ignore = "soak"]
+fn planted_biomes_golden() {
+    use flythrough::trees::Woods;
+    let source = ForestSource::woods(
+        OutdoorSource::new(1),
+        TreeDensity::Forest,
+        Woods::Biomes,
+        4,
+        Vec::new(),
+    );
+    let Some(mut grove) = Hills::of(&source, Spawn::Grove, [-2, -2, -1], [2, 2, 3]) else {
+        return;
+    };
+    let camera = grove.camera();
+    let mut frame = grove.frame(at([15, 0]), |l| Lighting {
+        penumbra: flythrough::DEFAULT_PENUMBRA,
+        ..l
+    });
+    for _ in 0..64 {
+        frame.step(
+            &grove.device,
+            &grove.queue,
+            &grove.gpu,
+            &camera,
+            &LightParams::headlamp(),
+        );
+    }
+    let img = svet_render::debug::read_rgba8(&grove.device, &grove.queue, frame.target());
+    support::assert_golden_ssim("planted_biomes.png", &img, 0.98);
 }
 
 mod reading {
