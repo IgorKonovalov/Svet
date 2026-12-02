@@ -850,7 +850,35 @@ Done as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-
 15 % and left `alloc` where it was (p99 4.88 ms against 3.0 on the quiet cave: "Plan 0111's
 leftovers"). Plan 0117 reads `alloc` next.
 
+### Plan 0117's followups: the sync's throughput items and the refocus on the workers (2026-12-02)
+
+Plan 0117's 2026-12-02 amendment found that the streamed mirror's 6 ms sync budget (ADR-0089)
+pins the stages before it. A cut inside the budget therefore uploads more chunks per sync, and
+the frame does not get faster. Its readings are in `docs/plans/logs/0117.md`. Three items it
+does not take:
+
+- **Phase 2 (a)'s run groups, as a throughput item.** These are the belt copies grouped by
+  run. They take about 0.4 ms a frame inside the budget, and a loaded pair read them as having
+  no effect on the frame. The source is kept under the lane's `live/p2-reverted/` until the
+  lane is removed.
+- **The stream refocus applied on the workers** (Phase 5's mechanism as first drafted).
+  `poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since` on every arrival, so sharing
+  them is a threading change in `svet-world`. That needs an ADR and a plan of its own.
+  Profiler scopes inside `svet-world` would reverse ADR-0077 and are an owner question.
+- **The light buffer's churn mechanism**, if Phase 4a's counts attribute `write lights` to
+  re-placement after eviction or to fragmentation, and Plan 0117 does not take it.
+
 ## World, streaming and structures
+
+### LOD-only chunks pay the whole decoration pass (Plan 0121 Phase 1, 2026-12-02)
+
+During a vined residency the streamer requested 57 777 chunks through `chunk()`. Only 17 077
+of them were full-detail; the rest, about 70 %, were LOD-only, and each paid the whole
+decoration pass. Skipping the decoration for those chunks, or decorating them at the coarse
+level, would change the vined residency time far more than any per-chunk cut. It changes what
+a far chunk shows, so it is a design call and maybe an ADR. Readings are in
+`docs/plans/logs/0121.md` on `plan-0121`. **Pick up:** at Plan 0121's close, or with Plan
+0033's render half, by the owner's word.
 
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
@@ -882,6 +910,24 @@ through the log, a fixed-point integrator, seeded fracture over strength rows, f
 `Powder`, voxels again at rest, chips and dust on the client; seven owner questions in the ADR.
 **What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at
 the powder spill). **Pick up:** the owner's go on the ADR; M10 closed.
+
+### Biomes beyond the planting (owner, 2026-12-02)
+
+At Plan 0116's near window the owner called the grown trees "a good start for biomes".
+[Plan 0122](plans/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
+takes the start: `svet_world::regions` (ADR-0101, proposed), and the fly-through's region
+kinds deciding the trees' densities, species mix and the ground's top row. **Left here:**
+- terrain shape per region (heights, cliffs, erosion; with the node-graph and noise entries
+  below);
+- climate fields read at a site's centre to bias its kind, so neighbours follow a climate;
+- grass, tall grass and flowers per region (Plan 0081's successor and Plan 0115's layers);
+- Plan 0114's ruin sites on `Regions`;
+- a consumer-side cache of grown items keyed by the rows' hash, if giants push the first frame
+  past 3 s.
+- a size weight per region kind, so some kinds run larger than others, as Minecraft's snow biomes
+  run larger than its deserts (Plan 0122 takes one region size, 307 m, owner 2026-12-02).
+
+**Pick up:** after Plan 0122's window, by the owner's word.
 
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
