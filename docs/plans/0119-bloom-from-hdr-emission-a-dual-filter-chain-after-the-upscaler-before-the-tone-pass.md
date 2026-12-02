@@ -518,7 +518,7 @@ in the readings log, "Phase 5, the amendments of 2026-12-02". No window.
   same depth spread over 8 m, not a smaller swing.
 - (d) a slower cap rate: the same swing, only slower.
 - Highlight protection off in the cave: the lamp-lit wall at 0.5 m clips with no bound at all.
-  This is K = infinity's opposite, and K = 1.5 keeps part of the protection.
+  That is K = 0 (today is K = infinity); K = 1.5 keeps part of the protection.
 - Counting a tile at its bright pixels instead of 64: the composite would need a per-pixel
   histogram. The tile dumps cannot project it offline, and the lamp-lit ledge is genuinely
   bright, so the result is unknown.
