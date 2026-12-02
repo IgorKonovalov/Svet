@@ -614,3 +614,14 @@ No frame, GPU or VRAM figure moves; there is no GPU test in this plan.
 **Answered 2026-12-02 (orchestrator, under the owner's standing rule to take the recommended
 option while away): A.** The lane closes on the plain-ratio bars; the per-brick carve test goes
 to `docs/backlog.md` at the close as a testbed chore after Plan 0071. The owner can reopen it.
+
+**Answer changed 2026-12-02, later (orchestrator, on new evidence; the owner can reopen): B.**
+Plan 0122's close review found the default outdoor load after a source switch at about 940
+loading frames against main's 5 (`gpu_loading::a_source_switch_shows_the_loading_frames_before_the_new_world`),
+bisected to 09f63bf1 (the hills streamed through `vined(...)`), with the spawn by the tunnel
+where `OutdoorSource::brick_voxels` builds every brick voxel by voxel (`docs/plans/logs/0122.md`,
+"Close review fix pass"). This plan's tip reads 154 and 160 there. Phase 5 is the fix at the
+source, so it runs before this close. **Added to Phase 5's done-when:** 3. the switch count on
+this branch (the test's own command under the perf lock, the count of `lighting the near
+chunks` loading frames after `switch splash drawn`) is read before and after, three runs each,
+and logged; the test itself passes alone three runs in a row.
