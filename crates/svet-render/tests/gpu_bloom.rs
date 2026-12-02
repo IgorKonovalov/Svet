@@ -221,20 +221,41 @@ fn reach(levels: u32) -> Option<(i32, f32, f32)> {
     Some((far, at(8), at(32)))
 }
 
-/// Done-when 2: a 16 x 16 patch of radiance 100 on black, Karis off. With 3 levels the pixel
-/// 8 out reads above 0 and every pixel farther than 32 reads exactly 0; with 5 levels the
-/// pixel 32 out reads above 0 and every pixel farther than 128 reads exactly 0.
+/// Done-when 2: a 16 x 16 patch of radiance 100 on black, Karis off, on the 512 x 512 frame.
+/// With 3 levels the pixel 8 out reads above 0 and every pixel farther than 37 reads exactly 0;
+/// with 5 levels the pixel 32 out reads above 0 and every pixel farther than 181 reads exactly 0.
+///
+/// The radii are the chain's footprint, one axis at a time (the support is a box, so the
+/// Chebyshev reach is the larger side's). The 13-tap downsample makes level texel `o` from the
+/// level above's texels `2o - 2 ..= 2o + 3`, so a support `[a, b]` becomes
+/// `[ceil((a - 3) / 2), floor((b + 2) / 2)]`. The tent makes texel `p` of the level above from
+/// the lower level's texels `p / 2 - 2 ..= p / 2 + 1` for an even `p` and `p / 2 - 1 ..= p / 2 + 2`
+/// for an odd one (three bilinear samples one lower texel apart, each over 2 texels at weights
+/// 1/4 and 3/4, never 0). Each level's sum is its own support joined with the tent of the sum
+/// below. The patch spans `[248, 263]`:
+///
+/// | level | downsampled  | sum, 3 levels | sum, 5 levels |
+/// |-------|--------------|---------------|---------------|
+/// | 5     | `[5, 10]`    |               | `[5, 10]`     |
+/// | 4     | `[13, 18]`   |               | `[7, 24]`     |
+/// | 3     | `[29, 34]`   | `[29, 34]`    | `[11, 52]`    |
+/// | 2     | `[60, 67]`   | `[55, 72]`    | `[19, 108]`   |
+/// | 1     | `[123, 132]` | `[107, 148]`  | `[35, 220]`   |
+/// | 0     | the patch    | `[211, 300]`  | `[67, 444]`   |
+///
+/// 248 - 211 = 300 - 263 = 37 and 248 - 67 = 444 - 263 = 181. The 5-level tail may read nearer
+/// (binary16 underflows there); the bar is that nothing reads past the footprint.
 #[test]
-fn the_halo_reaches_two_to_the_l_and_stops_at_two_to_the_l_plus_two() {
+fn the_halo_reach_is_bounded_by_the_chains_footprint() {
     let Some((far3, at8, _)) = reach(3) else {
         return;
     };
     let (far5, _, at32) = reach(5).expect("the adapter rendered once");
     println!("reading: the farthest term above 0: {far3} px at 3 levels, {far5} px at 5");
     assert!(at8 > 0.0, "8 out at 3 levels: {at8}");
-    assert!(far3 <= 32, "a term {far3} px out at 3 levels");
+    assert!(far3 <= 37, "a term {far3} px out at 3 levels");
     assert!(at32 > 0.0, "32 out at 5 levels: {at32}");
-    assert!(far5 <= 128, "a term {far5} px out at 5 levels");
+    assert!(far5 <= 181, "a term {far5} px out at 5 levels");
 }
 
 /// Done-when 3: the same patch, Karis off, strength 1: the term's luminance summed over the

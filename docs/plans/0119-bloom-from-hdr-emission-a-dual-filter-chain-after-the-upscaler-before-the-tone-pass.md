@@ -327,7 +327,7 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the chain on a synthetic image | dev | wip: done-when 2 not met (reach 37 / 171 px against 32 / 128); stopped for the architect | committed with this row |
+| 1: the chain on a synthetic image | dev | done (the wip at 5aca5564; done-when 2 under the 2026-12-02 amendment) | committed with this row |
 | 2: the fly-through: mode row, menu, stills | dev | not started | |
 | 3: the cost per profile and the stillness readings | dev | not started | |
 | 4: the owner's window | human | not started | |
@@ -335,9 +335,16 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 
 ### Notes
 
-_(Deviations from the plan, with the commit, stated without justification. Done-whens not
-satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
-each. Empty is fine.)_
+- Phase 1: the chain writes a separate rgba16float bloomed image the tone pass binds in place of FSR's output, not an in-place `read_write` add (5aca5564).
+- Phase 1: the up chain keeps its own textures for levels 1 to 4 (5aca5564).
+- Phase 1: the Karis average weights each tap's 2 x 2 texels, not the 13-tap's five groups (5aca5564).
+- Phase 1: `targets.rs` unchanged; `Frame::frame_bytes` adds `Bloom::bytes` (5aca5564).
+- Phase 1: files outside the list: `fsr2/{mod,prepare}.rs`, `frame/{compose,upscale,apply}.rs`, `lib.rs`, `layout_tests.rs`, flythrough `cli/settings.rs`, `run/hud_live_tests.rs`, `profiler/{names,budget}.rs` (5aca5564).
+- Phase 1: `the_bloom_fields_are_settings` is in `tests/settings.rs` (CPU), not `gpu_settings.rs` (5aca5564).
+- Phase 1: done-whens 2 and 3 run on a 512 x 512 frame; done-when 5 compares against a frame that never made the chain, not the commit before (5aca5564).
+- Phase 1: done-when 2 renamed `the_halo_reach_is_bounded_by_the_chains_footprint`, radii 37 and 181 (the 2026-12-02 amendment).
+- Phase 1: `gpu_bloom`'s tests read 8 to 16 s each on loaded lavapipe against the plan's 2 to 3 s; none is soak-marked.
+- Phase 1: Floor, Performance and High bloom at 3 levels from 5aca5564; the soak-marked goldens (`colour_*_hall`, `profile_hall_golden` and others) were not run and may move.
 
 ### Close triggers
 
