@@ -891,6 +891,22 @@ through the log, a fixed-point integrator, seeded fracture over strength rows, f
 **What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at
 the powder spill). **Pick up:** the owner's go on the ADR; M10 closed.
 
+### Biomes beyond the planting (owner, 2026-12-02)
+
+At Plan 0116's near window the owner called the grown trees "a good start for biomes".
+[Plan 0122](plans/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
+takes the start: `svet_world::regions` (ADR-0101, proposed), and the fly-through's region
+kinds deciding the trees' densities, species mix and the ground's top row. **Left here:**
+- terrain shape per region (heights, cliffs, erosion; with the node-graph and noise entries
+  below);
+- climate fields read at a site's centre to bias its kind, so neighbours follow a climate;
+- grass, tall grass and flowers per region (Plan 0081's successor and Plan 0115's layers);
+- Plan 0114's ruin sites on `Regions`;
+- a consumer-side cache of grown items keyed by the rows' hash, if giants push the first frame
+  past 3 s.
+
+**Pick up:** after Plan 0122's window, by the owner's word.
+
 ### A node graph for terrain rules, consumer side (owner, 2026-11-29)
 
 Terrain rules authored as nodes (noise, shaping, splines, biome fields) and evaluated in code: gap
