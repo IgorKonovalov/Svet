@@ -419,6 +419,113 @@ Phase 3) are under 67 but are indicative only. The lane owes `live/quiet-0121.sh
    and ratio still owed on `plan-0114`), `### Close triggers`, the `Status:` line, then hand
    back for the fresh-session close review.
 
+### Amended 2026-12-02 (architect): the bars per plain arm, and what the mouth's bars measure
+
+This section answers the gated quiet rerun (readings log, "Quiet rerun with the temperature
+gate"). The code meets its intent. The machine moved, and two bars were set on figures the code
+does not own. It supersedes the time bars of Phases 2 to 4 and of the two amendments above. The
+vectors, tallies, order checks and the CPU tests' functional assertions stand.
+
+**1. The machine, not the code.** Every arm moved by one factor. The untouched `plain` arm reads
+1.388 (mouth), 1.364 (surface) and 1.399x (canyon) Phase 1's quiet plain. The engine's counts
+equal Phase 3's to the unit, so the work is the same. The cpufreq limit since the morning's
+reboot is 3.30 of 4.68 GHz (backlog, "The slow regime's CPU half"), so a fully clock-bound loop
+reads at most 1.42x. No `--profiler-dump` exists for `decor_cost`. The plain arm, read in the
+same hold over three code paths, is the one-scope-or-all test the profiler diff would give.
+
+**2. What the mouth's halo waits on.** It waits on the testbed source's generation of the halo's
+brick cover, 12³ = 1 728 bricks. Neither allocation nor the pass's reads explain it: the halo
+is one buffer, the columns are read once, and the rules arm reads 7.6 ms.
+`OutdoorSource::brick_voxels` (`apps/flythrough/src/outdoor.rs`) tests `near_carve`, the
+tunnel's axis-aligned box grown by 101 voxels. The tunnel runs along +x at y = 0, so every
+brick of the mouth set with |y| <= 101 is "near", and a near brick loses every early-out,
+including the one for air above the surface. Each voxel then runs `material_at`: two `i128`
+axis tests and the chamber test, and below `CAVE_DEPTH` outside the 60-voxel clear zone the
+cave's per-voxel 3D noise, in place of `CaveSource::brick`'s corner test. Phase 1's brick split
+puts 76 % of the mouth halo's time in near bricks built voxel by voxel that end uniform. The
+plain mouth chunk is 6.6x the surface's (19.60 against 2.86 ms) for the same reason. The halo
+reads 2.76 to 2.85x its own plain, under the 2.98x its brick cover projects (138.33 x 0.4219 /
+19.60). So it costs what its bricks cost, and the bricks are the source's.
+
+**3. What the other two missed bars measure.**
+
+- **The mouth chunk (75 ms)** is 72 % halo. The bar is Phase 1's projection, 74.6 ms, which
+  carried a 38.5 ms halo from the 76-wide box. The amendment above re-derived the halo bar on
+  the true box but kept the chunk bar. The same arithmetic on the true box gives 58.4 + 36.1
+  (the projection's non-halo part, 74.6 - 38.5) = 94.5 ms. The reading beats that by about
+  20 %, because the search reorder took more than projected. The pass's own part (whole less
+  halo) reads 28.9 ms raw, 20.8 ms at Phase 1's clock, against 76.2 ms in Phase 1.
+- **`every_vine_hangs_from_a_lip` (2 s)** was projected as 3.2 s x 3.5 / 10.9, which scales
+  the whole test by the decorated chunk's ratio. The test's largest part is its own oracle: a
+  margin-32 halo over the extent, 320 x 320 x 192 = 19 660 800 voxels = 75.0 chunk volumes of
+  the mouth's source, on one thread. The plan leaves that oracle unchanged by design.
+  Estimate, not a reading: 75.0 x 27.2 ms (the mouth plain, this clock) = 2.0 s. Add the 32
+  decorated chunks on 8 threads, 4 x 103.9 ms = 0.42 s, plus the oracle's search, against
+  2.78 s read. The bar was unsound when it was set.
+
+**4. The bars, restated per plain arm** (each arm over the same set's `plain` median in the same
+hold; the old absolute bar over Phase 1's quiet plain: mouth 19.60, surface 2.86, canyon
+1.316 ms). Readings are the gated rerun's, with the first quiet block's in brackets:
+
+| bar | ratio bar, arithmetic | reading | verdict |
+|---|---|---|---|
+| mouth halo | 67 / 19.60 = **3.42x** | 75.018 / 27.214 = 2.76x (2.85x) | met |
+| canyon halo | 3.5 / 1.316 = **2.66x** | 4.276 / 1.841 = 2.32x (2.34x) | met |
+| mouth pass's own cost (whole less halo), new | 36.1 / 19.60 = **1.84x** | 28.916 / 27.214 = 1.06x (1.10x) | met |
+| mouth chunk, on the true box | (58.4 + 36.1) x 1.15 / 19.60 = **5.55x** (108.7 ms; the halo bar's 15 % margin) | 103.934 / 27.214 = 3.82x (3.96x) | met |
+| surface chunk | 50 / 2.86 = **17.5x** | 41.435 / 3.901 = 10.6x (10.7x) | met |
+| canyon chunk | 12 / 1.316 = **9.12x** | 7.925 / 1.841 = 4.30x (4.32x) | met |
+| `every_vine_hangs_from_a_lip` | withdrawn as a time bar: a CPU test, it stays in the gate under the soak line (`docs/nfr.md` section 7) | 2.78 s | read, not gated |
+
+These ratios cancel a clock that scales every arm. They do not cancel a source change, which
+moves the plain arm too: a later cut in `OutdoorSource` is judged on absolute time with a
+factor from an arm it cannot move (Phase 5 below).
+
+**5. Owner question (one; recommended first).** The mouth's remaining cost belongs to the
+testbed source, and this plan put a source-side cut out of scope ("What this plan does NOT
+do"). Take it now, or after Plan 0071?
+
+- **A (recommended): close on the restated bars.** The cut goes to `docs/backlog.md` at the
+  close as "The hills' carve test: a per-brick capsule test in place of the tunnel's grown
+  box", citing this section. It is a testbed chore that any lane can take after Plan 0071.
+  It's the shortest sound path: the engine's mechanism is measured to its intent, and Plan
+  0071 waits on this merge.
+- B: add Phase 5 below before the close. It costs one dev phase and a quiet hold, and speeds
+  the bare mouth, the vined residency and the lip test's oracle together.
+
+**6. The dev steps left (option A).** The dev runs no new readings: the gated rerun is the
+verdict.
+
+1. In the Implementation log rows of Phases 2 to 4, record the verdicts from item 4's table,
+   citing this section. Phase 4's lip-test verdict becomes "read 2.78 s quiet, not gated".
+2. Merge main if the lane is behind, then run the tip gate as step 4 of the amendment above.
+3. Write the close block. `### Notes` names this section's restatement and the source cut owed
+   to the backlog. Then hand back for the fresh-session close review.
+
+### Phase 5 (only on the owner's option B): the hills' carve test per brick
+- **Owner skill:** dev
+- **What:** in `OutdoorSource::brick_voxels`, replace the axis-aligned `near_carve` box with a
+  conservative per-brick test. Use the brick's centre `b + 4` against the tunnel's capsule
+  (`near_axis`) and the chamber's sphere, each grown by the brick's half diagonal (7 voxels
+  covers 4 x sqrt(3) = 6.93), at the clear radii for the cavern exclusion and at the carve
+  radii for the rock band. Keep the chamber column's exact xy test. The above-surface `AIR`
+  early-out needs no carve test: carved and above-surface voxels are both air. Output is
+  bit-identical. Before any timing, count the near bricks of the mouth's inner box with the
+  old test and the new one. This is deterministic, needs no clock, and goes in the log.
+  Projection (a guess until that count): a third to a half off the mouth halo.
+- **Files touched:** `apps/flythrough/src/outdoor.rs`, `apps/flythrough/tests/outdoor.rs`,
+  `docs/plans/logs/0121.md`.
+- **Done when:**
+  1. `the_carve_test_changes_no_chunk` (CPU, under 2 s): the 32 mouth chunks hash the same
+     with the old grown-box test (kept as a test-only path) and the new one.
+     `outdoor_vector` (`0x24a2_3dc3_775c_b04d`) and every vector and tally of Phase 2's item 4
+     hold.
+  2. **Bar:** the mouth chunk's median, quiet under `quiet-gate.sh`, is at most 75 ms x `f`,
+     where `f` = the surface set's `plain` median in the same hold / 2.86. The surface set,
+     around `FOREST` at y = 640, is outside the tunnel's grown box (y within 101 of 0) and the
+     chamber column's, so the cut cannot move `f`. Today 103.9 / 1.364 = 76.2 ms. The lip
+     test's wall time and the bare mouth `plain` go in the log beside it.
+
 ## Data shapes
 
 ```rust
