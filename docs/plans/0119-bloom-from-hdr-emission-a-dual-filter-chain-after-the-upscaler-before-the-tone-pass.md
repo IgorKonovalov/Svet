@@ -453,3 +453,21 @@ The owner's answers:
      to a follow-up.
 4. **Four `gpu_bloom` tests read 11.2 to 12.3 s, over the 10 s line.** They are loaded readings.
    The close review decides soak marks from its own gate.
+
+### Amended 2026-12-02 (owner): lower the swing, no window
+
+The owner: "we can just lower amount of swing for exposure and will be good". This replaces
+item 3 of the amendment above. There is no window for the meter.
+
+- The lane re-reads Phase 4b's approach (the lamp on and off, at bloom 3) under arm (a)
+  `--exposure-max 2`, arm (b) `--exposure-highlight 99.8`, and both together.
+- It keeps the setting, or the pair, with the smallest swing that also meets both bars below.
+  That pick becomes the cave's default, set in the cave's settings in apps, not in the engine.
+  - **Swing:** at most 2.0 EV between the approach's highest and lowest eye exposure, with the
+    lamp on and with it off. Today the lamp-on swing is 5.2 EV.
+  - **Exposure at the dig pose:** no more than 2.0 EV below today's +3.6 EV, so the cave does
+    not turn black.
+- If no setting meets both bars, the lane stops with the table, and option (c) (reading the
+  tail as a mean in `exposure.wgsl`) goes to an amendment.
+- `bloom_vein_lamp_golden` and `the_glow_is_outside_the_emitter` are written at the kept
+  setting. The owner sees the result at the close or in a later window.
