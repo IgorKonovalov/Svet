@@ -941,18 +941,37 @@ fn far_bar_clips(hills: &OutdoorSource) -> Vec<ClipCoord> {
 }
 
 /// Plan 0116 Phase 5 bar 1: the hills with grown trees, over [`far_bar_clips`]: every cell
-/// outside the plants' boxes grown by a cell is the downsample's, and every plant cell of the
-/// downsample has one of the coarse path within a cell (the snap) ([`far_copies_hold`]).
+/// outside the plants' boxes grown by a cell is the downsample's ([`far_copies_hold`] asserts
+/// it), and at each level at most 1 % of the downsample's plant cells lack a plant cell of the
+/// coarse path within a cell (the snap; the owner's share of 2026-12-02). A branch or tip blob
+/// thinner than a cell keeps a cell under the half rule or loses it depending on where the
+/// lattice cuts it, and the copy is reduced on its own lattice, not the world's, so a few
+/// such cells differ. The count per level is printed.
 #[test]
 fn far_copies_match_the_downsample() {
     let hills = OutdoorSource::new(1);
     let grown = ForestSource::grown(hills, TreeDensity::Forest, threads(), Vec::new());
-    let (checked, far) = far_bar_clips(&hills)
-        .into_iter()
-        .map(|at| far_copies_hold(&grown, at))
-        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-    assert!(checked > 1000, "{checked} plant cells checked");
-    assert_eq!(far, 0, "plant cells of the downsample farther than a cell");
+    let mut per_level = [(0usize, 0usize); 4];
+    for at in far_bar_clips(&hills) {
+        let (checked, far) = far_copies_hold(&grown, at);
+        let l = &mut per_level[at.level as usize];
+        l.0 += checked;
+        l.1 += far;
+    }
+    for level in [1, 3] {
+        let (checked, far) = per_level[level];
+        println!(
+            "level {level}: {far} of {checked} plant cells of the downsample farther than a cell"
+        );
+        assert!(
+            checked > 500,
+            "level {level}: {checked} plant cells checked"
+        );
+        assert!(
+            far * 100 <= checked,
+            "level {level}: {far} of {checked} plant cells farther than a cell, over 1 %"
+        );
+    }
 }
 
 /// The same bar over the classic trees' supplied envelope copies (fill 64 near, solid far).
