@@ -165,7 +165,10 @@ pub(crate) fn notes(
     // and queues, so the change list names what the move touched. Only an untracked list (the
     // first frame, an overflow) or no notes sent yet reads the whole mirror.
     let whole = changed.is_none() || last_window.is_none();
-    let (lights, lights_whole) = light_part(m, whole, light_changed);
+    let (lights, lights_whole) = {
+        profiling::scope!("light queue: light part");
+        light_part(m, whole, light_changed)
+    };
     let all_columns = || {
         let size = window.size();
         let mut cols = Vec::new();
@@ -177,6 +180,7 @@ pub(crate) fn notes(
         cols
     };
     let (chunks, columns) = if whole {
+        profiling::scope!("light queue: whole notes");
         let chunks: Vec<_> = m
             .chunks()
             .into_iter()
@@ -186,21 +190,28 @@ pub(crate) fn notes(
     } else {
         let ch = changed.as_deref().unwrap_or_default();
         let mut seen = ChunkSet::default();
-        let mut cols = std::collections::BTreeMap::new();
+        let mut cols = std::collections::BTreeSet::new();
         let mut chunks = Vec::with_capacity(ch.len());
-        for c in ch {
-            if seen.insert(c.0) {
-                chunks.push((c.0, m.chunk_note(*c)));
-                // A column outside the window holds no sheet, and the shadow answers it
-                // `COLUMN_NONE` as the mirror does once `take` has pruned it.
-                let col = [c.0[0], c.0[1]];
-                if (0..2).all(|a| col[a] >= window.min.0[a] && col[a] < window.max.0[a]) {
-                    cols.entry(col)
-                        .or_insert_with(|| m.column_lowest(col[0], col[1]));
+        {
+            profiling::scope!("light queue: chunk notes");
+            for c in ch {
+                if seen.insert(c.0) {
+                    chunks.push((c.0, m.chunk_note(*c)));
+                    // A column outside the window holds no sheet, and the shadow answers it
+                    // `COLUMN_NONE` as the mirror does once `take` has pruned it.
+                    let col = [c.0[0], c.0[1]];
+                    if (0..2).all(|a| col[a] >= window.min.0[a] && col[a] < window.max.0[a]) {
+                        cols.insert(col);
+                    }
                 }
             }
         }
-        (chunks, cols.into_iter().collect())
+        profiling::scope!("light queue: column notes");
+        let columns = cols
+            .into_iter()
+            .map(|col| (col, m.column_lowest(col[0], col[1])))
+            .collect();
+        (chunks, columns)
     };
     ShadowNotes {
         window: Some(window),

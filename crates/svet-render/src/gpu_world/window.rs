@@ -135,6 +135,7 @@ impl StageClock {
     /// Takes a chunk lock with `take`, timing the wait into [`SyncStats::lock_us`]; a
     /// poisoned lock is taken as it is, as everywhere in the mirror.
     pub(super) fn locked<G>(&mut self, take: impl FnOnce() -> std::sync::LockResult<G>) -> G {
+        profiling::scope!("mirror sync: wait for chunk lock");
         let t = stopwatch();
         let g = take().unwrap_or_else(PoisonError::into_inner);
         self.lock_ns += stopwatch().duration_since(t).as_nanos() as u64;
@@ -605,7 +606,10 @@ impl GpuWorld {
             // A new full record may be written from the chunk's slot image (ADR-0056): then
             // its counts are the backstop's need, exact since they count the slots it writes.
             let image = match guard.as_deref() {
-                Some(ch) if rec.is_none() => self.usable_image(coord, ch, st),
+                Some(ch) if rec.is_none() => {
+                    profiling::scope!("mirror sync: take image");
+                    self.usable_image(coord, ch, st)
+                }
                 _ => false,
             };
             let mut bands = std::mem::take(&mut self.field.bands);
@@ -641,19 +645,27 @@ impl GpuWorld {
             // exact for every need it admits, so that no admitted chunk fails part-way: the
             // state is exact since a chunk's own tier-change frees precede its allocations,
             // and a moved brick's free, which follows its allocation, is never credited.
-            if let Err(e) = Fit::new(self).place(self, frees, need, new_record) {
+            let fit = {
+                profiling::scope!("mirror sync: fit chunk");
+                Fit::new(self).place(self, frees, need, new_record)
+            };
+            if let Err(e) = fit {
                 short.get_or_insert(e);
                 st.deferred_chunks += 1;
                 defer_rest = true;
                 continue;
             }
             // Taken out of the held images only now the chunk fits: a deferred chunk keeps it.
-            let mut image = image.then(|| self.take_image(coord, st)).flatten();
+            let mut image = {
+                profiling::scope!("mirror sync: take image");
+                image.then(|| self.take_image(coord, st)).flatten()
+            };
             if self.recs.mirrored.get(&coord).is_some_and(|m| m.lod != lod) {
                 self.drop_record(coord);
             }
             result = match (&src, guard.as_mut()) {
                 (_, Some(ch)) => {
+                    profiling::scope!("mirror sync: write record");
                     let image = image.as_mut().map(|h| &mut h.image);
                     let r = self.upload_record(coord, Bricks::Chunk(ch), image, enc, st);
                     if r.is_ok() {
@@ -662,14 +674,26 @@ impl GpuWorld {
                     r
                 }
                 (Src::Lod(mips), None) => {
+                    profiling::scope!("mirror sync: write record");
                     self.upload_record(coord, Bricks::Mips(mips), None, enc, st)
                 }
                 (Src::Full(_), None) => unreachable!("a full chunk is locked above"),
             };
+            // A written image's column sheet stands for the chunk's bricks in the column map.
+            let sheet = image.as_mut().map(|h| h.image.sheet.take());
+            {
+                // The image's words and the chunk's write lock are let go here, not at the
+                // loop's end, so that their cost is named.
+                profiling::scope!("mirror sync: drop image");
+                drop(image);
+            }
             if result.is_err() {
                 break;
             }
-            self.note_columns(coord, &src, guard.as_deref());
+            {
+                profiling::scope!("mirror sync: note columns");
+                self.note_columns(coord, &src, guard.as_deref(), sheet);
+            }
             // The time budget is read after each chunk written: the chunk that crosses it is
             // whole, and the rest stay pending, nearest first, with their kept sizes, for the
             // next sync. A sync whose selection spent the budget still writes its first chunk.

@@ -1062,3 +1062,77 @@ only; the window of Phase 8 picks): a height-fog density term in the same volume
 falloff, in-scattered by the sun, the canyon's mist) and 64 depth slices instead of 32. The
 clouds keep the 2026-11-17 defaults (Floor `OneInFour`); a faster update mode is the Rich
 candidate, read on the RTX in Phase 7. Phase 9 writes the cost per profile table.
+
+### Amended 2026-12-02 (owner, video reviews)
+
+The owner's answers of 2026-12-02 to the micro voxel landscapes review
+([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](../reviews/2026-12-02-micro-voxel-landscapes-look.md),
+"the view's end") and the clouds and weather review
+([`reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md`](../reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md),
+question 2), both "all recommended", add two things. The plan is approved and not started; no
+lane holds it. Earlier phases stand; this section adds to them.
+
+**A fog fitted to the far limit (brief 5a, added; judged at 5a-w).** Plan 0033 ends the primary
+ray at its far limit and makes an absent coarsest clip chunk air, so a ridge cut there or a
+chunk not yet generated meets the sky with an edge unless the haze is thick; clear-air aerial
+perspective at 1 km leaves about 98 % (bar 1's 0.9784). The `media` section gains, after the
+aerial term and before the cloud slot, `c = mix(c, sky_radiance(d) * ex, w)` with `w =
+smoothstep(s * t_far, t_far, t)`: `t_far` the frame's primary far limit (at 5a's base the near
+walk's reach as the tree has it; after Plan 0033's render half its `far_limit`), `s` the start
+fraction. At `t >= t_far` a hit reads exactly what a miss in that direction reads (the discs
+aside), so the limit leaves no edge. It is stateless: a function of `t` and `t_far`, nothing
+held between frames (ADR-0076). Two render settings, `aerial.far_fit` (bool, `Live`) and
+`aerial.far_fit_start` (`s`, `Live`, 0.5), each a `FIELDS` row with its `with_test_value` arm;
+`PROFILE_PICKS`: on in Portable, Floor, Performance and High, off in Rich (a `RICH_FIELDS` row;
+Rich's horizon may reach Plan 0033's fourth level and the window decides). The start of 0.5 is
+where the coarsest clip level begins, because each level doubles: Floor's third from 486 to
+512 m of 1024, Portable's second from 243 to 256 m of 512. So a missing coarsest chunk sits
+inside the fade, though thinly near its inner edge (a hole at 600 m of Floor's 1024 m takes
+`w = smoothstep(0.172)` = 0.078); holes nearer in stay Plan 0033's residency rules' to prevent.
+`--far-fit on|off` and a `Press::Menu` entry in the `Look` group, banner `far fit on|off`.
+
+Done when (added to brief 5a):
+- `the_far_fit_meets_the_sky_at_the_limit` (`svet-render`'s `gpu_aerial.rs`, about 2 s), a
+  probe of the media function with aerial off, far fit on, `s` 0.5, `t_far` 1000 m by a test
+  hook in `NOT_SETTINGS`, input radiance 0 and the sky radiance `S` along the probe's `d`: at
+  `t` 400 and 500 m it returns 0 exactly; at 625 m `0.15625 S ex` (`3 x 0.25^2 - 2 x
+  0.25^3`) and at 750 m `0.5 S ex`, each within 1e-3 relative; at 1000 m and 1200 m
+  `S ex` within 1e-4 relative; with far fit off every distance returns its input byte for byte.
+- `the_far_limit_leaves_no_edge` (the fly-through's `gpu_aerial.rs`, about 6 s; a reading under
+  the 2026-11-10 exploration rule until Phase 9): the outdoor source at noon, a pose whose
+  centre row crosses the far limit over ground: each hit pixel with `t` within 1 % of `t_far`
+  differs from its nearest miss pixel on the row by at most 2/255 with far fit on; with it off
+  the largest such difference is printed beside it.
+- With far fit and aerial both off the frame is byte for byte the base commit's (bar 6 holds).
+- Brief 5a-w's verdict adds: far fit kept on in Portable and Floor or not, and `s` kept or
+  moved, recorded with the owner's words. When Plan 0033's render half lands, its flight re-reads
+  the same verdict at its far limit (Plan 0033 is not amended here).
+- Risk for brief 5b: a hit faded toward the sky still clips the cloud march (ADR-0018), so a
+  cloud behind a faded ridge stops at the ridge while the sky beside it shows the cloud. Brief
+  5b's window judges it; the lever is the clip taking `t` as `t_far` where `w` passes a
+  threshold.
+
+**A low cloud deck preset (Phase 7, added).** The clouds review's frames fly from the treetops
+into a deck a few hundred metres up; the default shell stays 1.5 to 4.0 km. Phase 7's
+`--clouds` gains `low`: base 0.3 km, top 1.0 km, coverage 0.6, type 0.5 (stratocumulus), the
+other `CloudParams` as `scattered`. It is a testbed preset, not a new default; Phase 4's rule
+for a camera inside the shell (every pixel updates) is the cost it exercises.
+
+Done when (added):
+- Phase 1's `cloud_segment_matches_the_sphere_table` gains a low shell of 0.3 and 1.0 km:
+  ground up `[300, 1000]` m, 0.5 km up (inside, looking up) `[0, 500]` m, 2 km up looking down
+  `[1000, 1700]` m, each within 1 m.
+- Phase 7: `a_low_deck_hides_the_sky_at_its_base` (`gpu_clouds.rs`, about 3 s; a reading under
+  the exploration rule until Phase 9): the flat layer with the low preset's base and top at
+  coverage 1, extinction 0.05 per metre, from the ground looking up: front depth 300 m within one
+  step (700 m / 64 = 10.9 m), transmittance 0 (optical depth 35).
+- Phase 7's mode-line test names `clouds low`; its readings add the low preset with the camera
+  below, inside and above the deck on both adapters (the inside pose is the every-pixel cost).
+- Phase 8's flight adds a climb from the ground through the low deck and out above it; the
+  verdict says whether the inside view is smooth and whether the preset stays.
+
+**Not in this plan, and where it went.** The owner wants smoke and valley fog (2026-12-02): a
+game-writable local media volume and a valley-fog source, sampled in this plan's `media`
+section at the M8 slot. That is the backlog's "Smoke and valley fog" entry, with an ADR owed
+beside ADR-0030; the shell stays the sky's, its noise and 2D weather map unchanged (the clouds
+review's question 3, answered "no grid for the sky"). "What this plan does NOT do" stands.

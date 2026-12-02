@@ -54,7 +54,7 @@ fn provisional_c() -> Rig {
 /// the bake thread's snapshot of them.
 fn reads(rig: &Rig) -> (bool, bool, bool) {
     let c = ChunkCoord(C);
-    let books = Books::of(&rig.queue, &rig.store, 0, rig.view.eye);
+    let books = Books::full(&rig.queue, &rig.store, 0, rig.view.eye);
     let snapshot = QueueRead {
         src: ReadSource::Books(&books),
         inbox: &rig.inbox,

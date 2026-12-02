@@ -52,7 +52,11 @@ impl BakeQueue {
     /// shell where it is below the band's count, else the band's count; and the record's tier
     /// bits ([`crate::bake::record::TIER_SHIFT`]).
     pub(super) fn count_for(&self, c: [i32; 3], class: u8, eye: [i32; 3]) -> (u32, u8) {
-        let want = self.want(c);
+        self.count_at(c, class, eye, self.want(c))
+    }
+
+    /// [`BakeQueue::count_for`] with `c`'s band count `want` ([`BakeQueue::want`]) read already.
+    pub(super) fn count_at(&self, c: [i32; 3], class: u8, eye: [i32; 3], want: u32) -> (u32, u8) {
         let count = if class == 0
             && self.coarse_samples > 0
             && self.coarse_samples < want

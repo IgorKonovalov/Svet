@@ -53,6 +53,10 @@ name = "replay"
 harness = false
 
 [[bench]]
+name = "stream_shift"
+harness = false
+
+[[bench]]
 name = "brick_kernel"
 harness = false
 

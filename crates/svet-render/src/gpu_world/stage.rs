@@ -111,6 +111,9 @@ pub(super) struct Belt {
     pub(super) chunks: Vec<wgpu::Buffer>,
     /// Times the belt was replaced for holding more than [`BELT_KEEP_CHUNKS`].
     pub(super) trims: u64,
+    /// Slices the belt has allocated over the mirror's life, one per `allocate` call
+    /// ([`SyncStats::belt_copies`] is a sync's share).
+    pub(super) allocs: u64,
 }
 
 impl Belt {
@@ -120,6 +123,7 @@ impl Belt {
             belt: wgpu::util::StagingBelt::new(device.clone(), BELT_CHUNK_BYTES),
             chunks: Vec::new(),
             trims: 0,
+            allocs: 0,
         }
     }
 
@@ -139,6 +143,7 @@ impl Belt {
         };
         let align = wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT).expect("non-zero");
         let slice = self.belt.allocate(size, align);
+        self.allocs += 1;
         let chunk = slice.buffer();
         if !self.chunks.contains(chunk) {
             self.chunks.push(chunk.clone());
@@ -241,6 +246,7 @@ impl GpuWorld {
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
     ) {
+        profiling::scope!("mirror sync: stage slot");
         let (start, run) = &self.up.stage[k];
         let len = (run.len() / UNIT_WORDS) as u32;
         let boundary = u.is_multiple_of(self.pool.layout.units_per_shard);
