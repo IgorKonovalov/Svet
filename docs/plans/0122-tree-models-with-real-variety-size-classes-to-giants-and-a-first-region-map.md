@@ -567,3 +567,13 @@ range, in metres, since the eye judges a region by how far it walks.
   with the reading and options. It does not shrink the regions back.
 - **Unevenly sized regions** (Minecraft's snow biomes run larger than its deserts) are not in
   this plan. A size weight per region kind goes to the backlog's "Biomes beyond the planting".
+
+### Amended 2026-12-02 (owner's standing rule: the recommended option): the region looked up per block
+
+The Phase 6 readings found the per-column region lookup for every column's top voxel the main
+generation cost under `--woods biomes` (1.1 to 1.5 ms a chunk; it about doubles every coarse
+level; most of the glade's excess). Phase 8 takes the cut: the region is looked up once per
+8 x 8 column block when the block lies wholly inside one region by a margin of the warp's and
+band's reach, and per column only in blocks near a border. Done when: `regions_vector` and the
+decorated hashes are unchanged (the cut is exact), and the grove's and glade's near ratios read
+again against bare (target under 2x, the plan's guess; a miss is disclosed, not a stop).
