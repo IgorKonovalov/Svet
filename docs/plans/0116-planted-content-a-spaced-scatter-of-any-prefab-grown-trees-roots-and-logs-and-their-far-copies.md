@@ -351,6 +351,21 @@ trees read thin.
   and picks mips or cards (Phase 6b).
 - **Done when:** the picks are in the readings log.
 
+### Answered 2026-12-02 (owner, Phase 7's near window)
+
+The owner flew all four runs (`live/session1.log`, binary 36f7c5cd): classic dense, grown
+dense, grown sparse and grown at sunset. Verdict: "this is the right direction. Trees look
+interesting, but we need to work on models: make some of them taller, some really huge, give
+more variety. Maybe this could be a good start for biomes."
+
+- **The default form is `grown`.** Phase 8 sets it once the far half is judged.
+- **The species rows stay as built in this plan.** Taller trees, giant trees and more variety
+  go to a follow-up plan on tree models, which also starts biomes (the backlog's entry of
+  2026-12-02). This plan does not tune its rows toward that.
+- **No objection was raised** to log density, logs on slopes, roots, or shimmer near shrubs.
+  The rules as built stand.
+- **Phase 7's far half** (the far trees, mips or cards) still waits on Plan 0033's render half.
+
 ### Phase 8: The picks as defaults and tests
 - **Owner skill:** dev
 - **What:** the picked rows as defaults; a fixed cross-platform vector (seed, layers, the
