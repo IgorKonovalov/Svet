@@ -610,3 +610,7 @@ No frame, GPU or VRAM figure moves; there is no GPU test in this plan.
 ### Close triggers
 
 ## Followups
+
+**Answered 2026-12-02 (orchestrator, under the owner's standing rule to take the recommended
+option while away): A.** The lane closes on the plain-ratio bars; the per-brick carve test goes
+to `docs/backlog.md` at the close as a testbed chore after Plan 0071. The owner can reopen it.
