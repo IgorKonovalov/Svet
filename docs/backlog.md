@@ -840,6 +840,24 @@ Done as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-
 15 % and left `alloc` where it was (p99 4.88 ms against 3.0 on the quiet cave: "Plan 0111's
 leftovers"). Plan 0117 reads `alloc` next.
 
+### Plan 0117's followups: the sync's throughput items and the refocus on the workers (2026-12-02)
+
+Plan 0117's 2026-12-02 amendment found that the streamed mirror's 6 ms sync budget (ADR-0089)
+pins the stages before it. A cut inside the budget therefore uploads more chunks per sync, and
+the frame does not get faster. Its readings are in `docs/plans/logs/0117.md`. Three items it
+does not take:
+
+- **Phase 2 (a)'s run groups, as a throughput item.** These are the belt copies grouped by
+  run. They take about 0.4 ms a frame inside the budget, and a loaded pair read them as having
+  no effect on the frame. The source is kept under the lane's `live/p2-reverted/` until the
+  lane is removed.
+- **The stream refocus applied on the workers** (Phase 5's mechanism as first drafted).
+  `poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since` on every arrival, so sharing
+  them is a threading change in `svet-world`. That needs an ADR and a plan of its own.
+  Profiler scopes inside `svet-world` would reverse ADR-0077 and are an owner question.
+- **The light buffer's churn mechanism**, if Phase 4a's counts attribute `write lights` to
+  re-placement after eviction or to fragmentation, and Plan 0117 does not take it.
+
 ## World, streaming and structures
 
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
