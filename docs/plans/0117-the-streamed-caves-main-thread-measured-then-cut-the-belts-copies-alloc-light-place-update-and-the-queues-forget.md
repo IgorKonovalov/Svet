@@ -560,7 +560,7 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | 7: `books` incremental (measured first) | dev | stopped at the reading: `books` p50 about 1.4 ms, its fix due; the step-mean bar (1.5 ms) is over `books`' whole 1.1 ms a frame (owner question) | 175e9cee (scopes) |
 | 4b: the victim that makes the fit | dev | wip, no call: the quiet batch's runs (this boot) evict and refuse nothing on either arm, so bars (2) and (3) read a cost that does not occur; `light_demand` added; re-read in a run that evicts (log, "The quiet batch, read") | 43e0c34f |
 | 5b: the shift's evaluation made cheaper | dev | kept by three quiet pairs: the slope of `update` over `eval` 0.43 to 0.57 to about 0 us a chunk, `stream: request chunks` max 6.1 to 7.4 to 2.3 to 2.4 ms, -0.23 ms a frame (median) | 9d4e8e43 (code); committed with this row |
-| 6c: `view census` made cheaper, same counts | dev | wip: sub-scopes (a loaded run names `need samples`), the reach test over the reach's front, the band read once, the masks' directions kept; the oracle test; quiet pairs and stutter runs owed | 16dfcfd4 |
+| 6c: `view census` made cheaper, same counts | dev | kept by three quiet pairs: `view census` max 0.94 to 1.02 to 0.23 to 0.35 ms (-67 % median), counters equal by the oracle, `wait` 0; this boot's census never spikes, so the stutter runs (loaded) read 0.73 / 0.15 ms and (c) stands on the earlier 21.25 ms | 16dfcfd4 (code); committed with this row |
 | 7a: `books` cut where the reading put it | dev | kept by three quiet outdoor pairs: `books` p50 a call 1.34 to 1.40 to 0.48 to 0.49 ms, the bake step -0.83 to -1.18 ms a frame, the landing within 1.4 %; `gpu_queue` 15 passed quiet | ed3097f6 (code); committed with this row |
 | 8: the readings against the lines | dev | not started | |
 
@@ -586,6 +586,10 @@ Readings: [`logs/0117.md`](logs/0117.md).
 - Phase 6c: `bake/faces.rs` (`PreparedMasks::dirs`), `queue/tiers.rs` (`count_at`) and three test constructors, outside the phase's list; the cut named by a loaded attribution run (`need samples` 88 % of `view census`).
 - Phase 7a: `bake/store.rs`, `queue/mod.rs`, `queue/step.rs`, `queue/sealed.rs`, `queue/reach.rs` and `split_tests/start.rs`, outside the phase's list; `Books::bytes` counts every sealed verdict, not only the sealed ones.
 - Phase 1: the quiet table is taken (Phase 3's base arms plus `live/p1q/`); the frame stutter did not reproduce quiet (no main-thread frame over 60 ms; the bake thread's `forget unheld` reached 51.5 ms with the render thread never waiting).
+- Quiet batch (2026-12-02): every run of this boot sits in another regime than the boot before's (a pre-roll about four times longer, the workers' image cap full, 3 chunks a sync packed on the main thread); both arms of every pair are in it (log, "The quiet batch, read").
+- Phase 4b: neither kept nor reverted: no run of either arm evicted or refused, so its bars read a cost that does not occur; the phase stays wip.
+- Phase 6c: the stutter runs were taken loaded after the batch (load 5 to 66); the in-view settle is not printed by these runs and was not read.
+- Phase 7a: `books` runs once a frame in this boot (0.76 to 0.78 in Phase 7's runs).
 
 ### Close triggers
 
