@@ -24,6 +24,17 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
+### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
+
+A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
+`node scripts/test-times.mjs` on plan-0117's tip gate log: 1681 tests, 48.7 min serial, 98 over
+10 s holding 23.9 min of it (top: `gpu_sun` `an_absent_chunk_is_sky_to_the_sun` 48.1 s,
+`gpu_walk` 38.6 s, `gpu_settings_rows` 31.6 s). A chore lane after the current lanes: read the
+top 25 quiet (the soak line is judged at load under 2, not under lanes' builds), cut each one
+whose cost is its scene's size (a smaller world, fewer frames, a shared fixture), soak-mark the
+rest over the line. The same day the lanes' tip gate became the tip check and the gate tier runs
+once per plan, in the close review.
+
 ### `replay::a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries` times out under load (2026-12-01)
 
 It runs the dig session before cutting the save: 5 to 12 s alone, 33 to 42 s (the quick tier's
