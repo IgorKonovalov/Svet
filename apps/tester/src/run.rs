@@ -94,7 +94,7 @@ pub struct RunSpec {
 }
 
 /// The fly-through's arguments for `spec`: the scene's flags, the mode's (`--lamp off` for a
-/// benchmark, none for a tour, which keeps the fly-through's lamp default), `--tester`, its path
+/// benchmark, none for a tour, which keeps the fly-through's lamp default, off), `--tester`, its path
 /// and mode, the resolution, the profile, and `--report run_dir`.
 pub fn fly_args(spec: &RunSpec, display: Option<[u32; 2]>, run_dir: &Path) -> Vec<String> {
     let path = PATHS

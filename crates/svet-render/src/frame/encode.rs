@@ -9,9 +9,10 @@ const DIG_HOLD_FADE: u32 = 17;
 
 /// Passes of a frame in encode order, as [`Frame::encode`] times them: pass `i` writes
 /// timestamps `2 i` and `2 i + 1` of the timer it is given.
-/// The nine before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]), empty without FSR 2.
+/// The twelve before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
+/// ([`BLOOM_PASSES`]) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 22] = [
+pub const FRAME_PASSES: [&str; 25] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -31,6 +32,9 @@ pub const FRAME_PASSES: [&str; 22] = [
     "fsr2 depth clip",
     "fsr2 lock",
     "fsr2 accumulate",
+    "bloom threshold",
+    "bloom down",
+    "bloom up",
     "fsr2 rcas",
     "fsr2 tone",
     "exposure",
@@ -648,7 +652,8 @@ impl Frame {
         let world = &binds.world_bind;
         let full = [t.width.div_ceil(WORKGROUP), t.height.div_ceil(WORKGROUP)];
         let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
-        let fsr_binds = self.fsr_frame(device, queue, encoder, &p);
+        let bloom_binds = self.bloom_frame(device, queue);
+        let fsr_binds = self.fsr_frame(device, queue, encoder, &p, bloom_binds.is_some());
         let counting = self.state.look.view == ViewMode::Steps;
         let hit_pipe = if binds.split {
             p.flags |= FLAG_FIELD_SPLIT;
@@ -731,10 +736,14 @@ impl Frame {
         );
         p.cam_chunk = cam_chunk(&p.views[0]);
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));
-        let fsr_passes = fsr_binds
+        let [fsr_head @ .., rcas, tone] = fsr_binds
             .as_ref()
             .map(|(f, b)| b.passes(f, world))
             .unwrap_or_default();
+        let bloom = match (&bloom_binds, self.bloom()) {
+            (Some(b), Some(chain)) => b.passes(chain),
+            _ => Default::default(),
+        };
         let out = &binds.out;
         let sky_groups = self.sky.prepare(
             device,
@@ -774,7 +783,9 @@ impl Frame {
                     full,
                 )),
             ])
-            .chain(fsr_passes);
+            .chain(fsr_head)
+            .chain(bloom)
+            .chain([rcas, tone]);
         self.record_passes(device, queue, encoder, passes, &p, timer);
     }
 
@@ -786,6 +797,7 @@ impl Frame {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         p: &Params,
+        bloom: bool,
     ) -> Option<(&Fsr2, crate::fsr2::Fsr2Binds)> {
         let t = &self.targets;
         let c = self.cur;
@@ -808,6 +820,7 @@ impl Frame {
                         cur: c,
                         dt: self.dt,
                         binds: &self.binds,
+                        bloomed: self.bloom().filter(|_| bloom).map(Bloom::output),
                     },
                 ),
             )
@@ -891,6 +904,9 @@ impl Frame {
         let t = &self.targets;
         for (i, dispatches) in passes.enumerate() {
             // An empty slot is still recorded under a timer, so every timestamp pair is written.
+            if FRAME_PASSES[i] == BLOOM_PASSES[0] {
+                self.copy_tone_input(encoder);
+            }
             if dispatches.is_empty() && timer.is_none() {
                 continue;
             }

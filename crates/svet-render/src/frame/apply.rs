@@ -38,6 +38,10 @@ impl Frame {
             build: self.build,
             output_hint: self.output_hint,
             mark_colours: self.mark_colours,
+            bloom_levels: self.up.bloom_knobs.levels,
+            bloom_threshold: self.up.bloom_knobs.threshold,
+            bloom_knee: self.up.bloom_knobs.knee,
+            bloom_strength: self.up.bloom_knobs.strength,
         }
     }
 
@@ -123,6 +127,18 @@ impl Frame {
         }
         if any("mark_colours") {
             self.set_mark_colours(s.mark_colours);
+        }
+        if any("bloom_levels") {
+            self.set_bloom_levels(device, s.bloom_levels);
+        }
+        if any("bloom_threshold") {
+            self.set_bloom_threshold(s.bloom_threshold);
+        }
+        if any("bloom_knee") {
+            self.set_bloom_knee(s.bloom_knee);
+        }
+        if any("bloom_strength") {
+            self.set_bloom_strength(s.bloom_strength);
         }
         if any("bake.") {
             let b = s.bake;

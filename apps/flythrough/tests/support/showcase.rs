@@ -21,6 +21,22 @@ pub fn showcase_hall(
     profile: Option<svet_render::Profile>,
     colours: &[(u16, svet_render::MaterialColour)],
 ) -> Option<(Vec<u8>, u64)> {
+    showcase_hall_with(
+        table,
+        frames,
+        profile.map(svet_render::RenderSettings::profile),
+        colours,
+    )
+}
+
+/// [`showcase_hall`] under `settings` in place of a profile's (a profile's row with one field
+/// moved, as the bloom's goldens take it).
+pub fn showcase_hall_with(
+    table: &MaterialTable,
+    frames: u32,
+    settings: Option<svet_render::RenderSettings>,
+    colours: &[(u16, svet_render::MaterialColour)],
+) -> Option<(Vec<u8>, u64)> {
     use flythrough::showcase::{SHOTS, ShowcaseSource};
     let source = ShowcaseSource::new(1);
     let world = World::generate(source.extent(), &source, table);
@@ -58,7 +74,6 @@ pub fn showcase_hall(
     }
     // The fly-through's default upscaler: FSR 2 at internal scale 1.5 with sharpening 0.5.
     let output = [WIDTH, HEIGHT];
-    let settings = profile.map(svet_render::RenderSettings::profile);
     let scale = settings
         .as_ref()
         .map_or(svet_render::RenderScale::OneHalf, |s| s.scale);

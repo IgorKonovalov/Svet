@@ -85,8 +85,8 @@ fn tree_row<'a>(tree: &'a str, group: &str, label: &str) -> &'a str {
     panic!("no {label} under {group}:\n{tree}");
 }
 
-/// `--keys` at the start modes prints `lamp on` under `lighting` with `F7` in its key column;
-/// with `--lamp off` it prints `lamp off`. Every group's header is a line of its own; the
+/// `--keys` at the start modes prints `lamp off` under `lighting` with `F7` in its key column;
+/// with `--lamp on` it prints `lamp on`. Every group's header is a line of its own; the
 /// `structures` group lists `clear box`, `structure scale` and `choose a structure`.
 #[test]
 fn the_tree_prints_live_values() {
@@ -97,7 +97,7 @@ fn the_tree_prints_live_values() {
     let cols: Vec<&str> = row.split("  ").filter(|c| !c.trim().is_empty()).collect();
     assert_eq!(
         cols.iter().map(|c| c.trim()).collect::<Vec<_>>(),
-        ["lamp", "lamp on", "F7"],
+        ["lamp", "lamp off", "F7"],
         "{row}"
     );
     for g in Group::ALL {
@@ -113,9 +113,9 @@ fn the_tree_prints_live_values() {
         assert!(row.contains(&format!(" {value} ")), "{row}");
         assert!(row.trim_end().ends_with(" menu"), "{row}");
     }
-    let off = keys_text(&parse_args_from(argv(&["--keys", "--lamp", "off"])).unwrap());
-    let row = tree_row(&off, "lighting", "lamp");
-    assert!(row.contains(" lamp off "), "{row}");
+    let on = keys_text(&parse_args_from(argv(&["--keys", "--lamp", "on"])).unwrap());
+    let row = tree_row(&on, "lighting", "lamp");
+    assert!(row.contains(" lamp on "), "{row}");
     assert!(row.trim_end().ends_with(" F7"), "{row}");
 }
 

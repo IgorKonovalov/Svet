@@ -292,17 +292,16 @@ impl Shells {
         self.seq
     }
 
-    /// Keeps the shells of the chunks `keep` holds.
-    pub(crate) fn prune(&mut self, keep: impl Fn([i32; 3]) -> bool) {
-        let mut bytes = 0;
-        self.chunks.retain(|c, (s, _)| {
-            let k = keep(*c);
-            if k {
-                bytes += s.bytes();
-            }
-            k
-        });
-        self.bytes = bytes;
+    /// The chunks holding a shell.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.chunks.keys().copied()
+    }
+
+    /// Forgets `c`'s shell.
+    pub(crate) fn remove(&mut self, c: [i32; 3]) {
+        if let Some((s, _)) = self.chunks.remove(&c) {
+            self.bytes -= s.bytes();
+        }
     }
 
     /// Shells held.

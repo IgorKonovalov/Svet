@@ -55,7 +55,8 @@ impl Args {
     pub(super) fn defaults() -> Self {
         let lighting = crate::default_lighting();
         // The colour layers are the floor profile's, as every other setting is.
-        let floor_colour = svet_render::RenderSettings::profile(svet_render::Profile::Floor).colour;
+        let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
+        let floor_colour = floor.colour;
         Args {
             seed: 1,
             render: None,
@@ -150,6 +151,7 @@ impl Args {
                     speckle_amount: None,
                     drift_amount: crate::PRESET_DRIFT_AMOUNT,
                 },
+                bloom: super::settings::BloomArgs::of(&floor),
             },
             bake: BakeArgs {
                 budget: svet_render::Budget::default(),
@@ -269,11 +271,10 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
-    // The showcase is lit by its ores alone, and its light radius keeps every emitter of the
-    // hall in the buffer from any eye. A benchmark path runs with the lamp off too
-    // (`PathMode::flags`), so its frame times read the world's own light.
-    let bench = args.path.is_some() && args.path_mode == PathMode::Bench;
-    args.light.lamp = Some(args.light.lamp.unwrap_or(!mode.is_showcase() && !bench));
+    // The headlamp starts off on every source unless `--lamp on`: the world's own light is
+    // the default view. The showcase's light radius keeps every emitter of the hall in the
+    // buffer from any eye.
+    args.light.lamp = Some(args.light.lamp.unwrap_or(false));
     args.light.radius = Some(args.light.radius.unwrap_or(if mode.is_showcase() {
         SHOWCASE_LIGHT_RADIUS
     } else {

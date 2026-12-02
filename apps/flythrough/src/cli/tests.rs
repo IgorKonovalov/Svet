@@ -192,12 +192,13 @@ fn logic_selects_native_or_the_component() {
 }
 
 /// `--exposure` takes `auto` (the default) or a positive number; `--adaptation` a preset
-/// (eye by default); `--adapt` four numbers replacing the preset's constants and floor;
-/// `--metering` centre (the default) or average. Each refuses anything else: `--adapt`
-/// with three numbers, a negative constant or a negative floor.
+/// (eye by default; read in the level, where no source sets a ceiling); `--adapt` four
+/// numbers replacing the preset's constants and floor; `--metering` centre (the default) or
+/// average. Each refuses anything else: `--adapt` with three numbers, a negative constant or a
+/// negative floor.
 #[test]
 fn exposure_flags_parse_and_refuse_bad_values() {
-    let d = parse_args_from(argv(&[])).unwrap();
+    let d = parse_args_from(argv(&["--level"])).unwrap();
     assert_eq!(
         d.start_lighting().exposure,
         Exposure::Auto(AutoExposure::eye())
@@ -222,9 +223,9 @@ fn exposure_flags_parse_and_refuse_bad_values() {
     );
     assert_eq!(auto.metering, svet_render::Metering::Average);
     assert_eq!(auto.key, 0.18);
-    let i = parse_args_from(argv(&["--exposure", "auto", "--adaptation", "instant"])).unwrap();
+    let i = parse_args_from(argv(&["--level", "--adaptation", "instant"]));
     assert_eq!(
-        i.start_lighting().exposure,
+        i.unwrap().start_lighting().exposure,
         Exposure::Auto(AutoExposure::instant())
     );
     for (args, err) in [
@@ -413,10 +414,10 @@ fn source_showcase_parses_with_the_lamp_off_and_refuses_what_it_cannot_take() {
     );
     assert!(parse_args_from(argv(&["--level", "--shot", "hall"])).is_err());
     let level = parse_args_from(argv(&["--source", "level"])).expect("parses");
-    assert!(level.mode.is_level() && !level.mode.is_showcase() && level.light.lamp());
+    assert!(level.mode.is_level() && !level.mode.is_showcase() && !level.light.lamp());
     assert_eq!(level.light.radius(), svet_render::DEFAULT_LIGHT_RADIUS);
     let cave = parse_args_from(argv(&["--level", "--source", "cave"])).expect("parses");
-    assert!(!cave.mode.is_level() && !cave.mode.is_showcase() && cave.light.lamp());
+    assert!(!cave.mode.is_level() && !cave.mode.is_showcase() && !cave.light.lamp());
     assert_eq!(
         parse_args_from(argv(&["--source", "sky"])).err().as_deref(),
         Some("--source takes cave, level, showcase, outdoor or ruins, not sky")
@@ -601,7 +602,10 @@ fn the_outdoor_source_and_its_flags_parse() {
         start(&["--source", "outdoor", "--adaptation", "eye"]),
         Exposure::Auto(svet_render::AutoExposure::eye())
     );
-    assert_eq!(start(&[]), Exposure::Auto(svet_render::AutoExposure::eye()));
+    assert_eq!(
+        start(&["--level"]),
+        Exposure::Auto(svet_render::AutoExposure::eye())
+    );
     for extra in [
         &["--castle"][..],
         &["--vault"],
@@ -672,7 +676,7 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     assert_eq!(a.light.resolution, LightingResolution::Full);
     assert_eq!(a.light.radius(), 6);
     let d = parse(&[]).unwrap();
-    assert!(d.light.emissive_ore && d.light.lamp() && d.light.filter && d.light.lamp_bounce);
+    assert!(d.light.emissive_ore && !d.light.lamp() && d.light.filter && d.light.lamp_bounce);
     assert!(
         d.start_lighting().lamp_bounce,
         "the lamp's bounce is on by default"
@@ -708,7 +712,7 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     // The line the fly-through prints at the start with no lighting flags, and under the table.
     assert_eq!(
         d.start_modes(0.0).line(),
-        "source cave, lighting half, store read normal, weights face, shadow walk coarse, history edits, lamp on, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
+        "source cave, lighting half, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
     );
     // `--young-filter` reaches the frame's lighting; luma by default.
     assert_eq!(
@@ -1018,8 +1022,8 @@ fn help_lists_every_flag_the_parser_accepts() {
 }
 
 /// Without flags the fly-through starts in `crate::default_lighting()`, the base the examples
-/// that render its image share: every field but the exposure (auto, the eye's), the lamp's
-/// bounce (on) and the key light's penumbra (`crate::DEFAULT_PENUMBRA`, the library's disc,
+/// that render its image share: every field but the exposure (auto, the eye's), the lamp
+/// (off), the lamp's bounce (on) and the key light's penumbra (`crate::DEFAULT_PENUMBRA`, the library's disc,
 /// ADR-0082) is that base's, so the store
 /// is read by the shading normal and the filters weigh the face normal.
 #[test]
@@ -1030,13 +1034,14 @@ fn the_start_lighting_is_the_shared_default_lighting() {
     assert_eq!(
         Lighting {
             exposure: base.exposure,
+            lamp: base.lamp,
             lamp_bounce: base.lamp_bounce,
             penumbra: base.penumbra,
             ..start
         },
         base
     );
-    assert!(start.lamp && start.lamp_bounce);
+    assert!(!start.lamp && start.lamp_bounce);
     assert_eq!(start.penumbra, svet_render::Penumbra::Disc);
     assert_eq!(
         (start.store_read, start.light_weights),

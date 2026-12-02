@@ -84,6 +84,11 @@ impl Run {
     /// order, withdrawal, budget, full-first radius, missing light and reach, kept in `args`
     /// for the frame and the readings.
     pub(crate) fn apply_modes(&mut self, before: &hud::Modes) {
+        // The bloom's settings: the frame takes them each frame; the notice names the change.
+        if self.modes.bloom != before.bloom {
+            self.args.look.bloom = self.modes.bloom;
+            self.say(format!("render settings: {}", self.modes.bloom.words()));
+        }
         let m = &self.modes;
         self.upscaler_changed |= m.upscaler.mode != before.upscaler.mode;
         if m.upscaler.sharpen != before.upscaler.sharpen {

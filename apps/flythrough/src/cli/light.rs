@@ -1,0 +1,184 @@
+//! The lighting rows' defaults and the headlamp's colour: [`LightingArgs`] over a base
+//! `Lighting`, and `--lamp-kelvin`, the colour [`Args::headlamp`] gives the lamp.
+
+use super::flags::Parsing;
+use super::table::Flag;
+use super::{Args, LightingArgs};
+use crate::hud;
+use svet_render::{Lighting, LightingResolution};
+
+/// The headlamp's colour temperature without `--lamp-kelvin`: a vacuum tungsten bulb's, about
+/// 2400 K (the owner's ask of 2026-12-02, a guess to judge in a window among 2000, 2400 and
+/// 2700 K).
+pub const DEFAULT_LAMP_KELVIN: u32 = 2400;
+
+/// The temperatures `--lamp-kelvin` takes, in kelvin (within
+/// `svet_render::LightParams::KELVIN_RANGE`).
+const LAMP_KELVINS: std::ops::RangeInclusive<u32> = 1700..=12000;
+
+/// The headlamp's colour: a black body's at a temperature
+/// (`svet_render::LightParams::kelvin_colour`, unit luminance), or white.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LampColour {
+    Kelvin(u32),
+    White,
+}
+
+impl Default for LampColour {
+    fn default() -> Self {
+        Self::Kelvin(DEFAULT_LAMP_KELVIN)
+    }
+}
+
+impl LampColour {
+    /// Its linear rgb at unit luminance.
+    pub fn rgb(self) -> [f32; 3] {
+        match self {
+            Self::Kelvin(k) => svet_render::LightParams::kelvin_colour(k as f32),
+            Self::White => [1.0; 3],
+        }
+    }
+}
+
+/// Its words in the mode line: `2400 K` or `white`.
+impl std::fmt::Display for LampColour {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Kelvin(k) => write!(f, "{k} K"),
+            Self::White => f.write_str("white"),
+        }
+    }
+}
+
+/// The headlamp's colour row.
+pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
+    vec![Flag::value(
+        &["--lamp-kelvin"],
+        "K|white",
+        "the headlamp's colour temperature, 1700 to 12000 K, or white (2400)",
+        |p: &mut Parsing, v| {
+            p.args.light.lamp_colour = if v.text == "white" {
+                LampColour::White
+            } else {
+                LampColour::Kelvin(
+                    v.parse_if(|k: &u32| LAMP_KELVINS.contains(k), "1700 to 12000 or white")?,
+                )
+            };
+            Ok(())
+        },
+    )]
+}
+
+impl Args {
+    /// The headlamp the run lights with: `svet_render::LightParams::headlamp` in
+    /// `--lamp-kelvin`'s colour.
+    pub(crate) fn headlamp(&self) -> svet_render::LightParams {
+        svet_render::LightParams {
+            colour: self.light.lamp_colour.rgb(),
+            ..svet_render::LightParams::headlamp()
+        }
+    }
+}
+
+impl LightingArgs {
+    /// The flags' defaults over `base`'s switches and walks: the fly-through's start from its
+    /// own defaults, an example's from the `Lighting` it starts with.
+    pub fn from_lighting(base: &Lighting, probe_spacing: u32) -> Self {
+        LightingArgs {
+            lamp: None,
+            lamp_bounce: base.lamp_bounce,
+            shadow_walk: base.shadow_walk,
+            store_read: base.store_read,
+            light_weights: base.light_weights,
+            young_filter: base.young_filter,
+            entity_light: base.entity_light,
+            filter: base.filter,
+            atrous_iterations: base.atrous_iterations,
+            light_floor: base.light_floor,
+            radius: None,
+            history: base.history,
+            resolution: LightingResolution::default(),
+            probe_spacing,
+            probe_rays: base.probe_rays,
+            probe_slices: base.probe_slices,
+            emissive_ore: true,
+            lamp_toggle: None,
+            lights: 0,
+            lights_bounce: false,
+            fade_reading: false,
+            exposure: None,
+            adaptation: hud::Adaptation::Eye,
+            adapt: None,
+            metering: svet_render::Metering::default(),
+            exposure_comp: None,
+            lamp_colour: LampColour::default(),
+        }
+    }
+
+    /// The lamp: `--lamp`, else off.
+    pub fn lamp(&self) -> bool {
+        self.lamp.unwrap_or(false)
+    }
+
+    /// The light radius: `--light-radius`, else `svet_render::DEFAULT_LIGHT_RADIUS`.
+    pub fn radius(&self) -> i32 {
+        self.radius.unwrap_or(svet_render::DEFAULT_LIGHT_RADIUS)
+    }
+
+    /// `base` with the shared rows' switches, walks and probe counts applied.
+    pub fn apply(&self, base: Lighting) -> Lighting {
+        Lighting {
+            lamp: self.lamp(),
+            shadow_walk: self.shadow_walk,
+            store_read: self.store_read,
+            light_weights: self.light_weights,
+            young_filter: self.young_filter,
+            entity_light: self.entity_light,
+            filter: self.filter,
+            atrous_iterations: self.atrous_iterations,
+            light_floor: self.light_floor,
+            history: self.history,
+            lamp_bounce: self.lamp_bounce,
+            probe_rays: self.probe_rays,
+            probe_slices: self.probe_slices,
+            ..base
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::parse_args_from;
+    use crate::test_support::argv;
+
+    /// The lamp is a 2400 K bulb by default, `--lamp-kelvin K` picks another temperature and
+    /// `white` the library's white; the run's headlamp takes the colour, and the mode line
+    /// names it while the lamp is on. Outside 1700 to 12000 the flag is refused.
+    #[test]
+    fn the_lamp_kelvin_flag_colours_the_headlamp() {
+        let d = parse_args_from(argv(&[])).unwrap();
+        assert_eq!(d.light.lamp_colour, LampColour::Kelvin(2400));
+        assert_eq!(
+            d.headlamp().colour,
+            svet_render::LightParams::kelvin_colour(2400.0)
+        );
+        let k = parse_args_from(argv(&["--lamp-kelvin", "2000", "--lamp", "on"])).unwrap();
+        assert_eq!(
+            k.headlamp().colour,
+            svet_render::LightParams::kelvin_colour(2000.0)
+        );
+        let line = k.start_modes(0.0).line();
+        assert!(line.contains("lamp on 2000 K,"), "{line}");
+        let w = parse_args_from(argv(&["--lamp-kelvin", "white"])).unwrap();
+        assert_eq!(w.headlamp(), svet_render::LightParams::headlamp());
+        for bad in ["1000", "13000", "warm"] {
+            assert_eq!(
+                parse_args_from(argv(&["--lamp-kelvin", bad])).err(),
+                Some(format!(
+                    "--lamp-kelvin takes 1700 to 12000 or white, not {bad}"
+                ))
+            );
+        }
+    }
+}

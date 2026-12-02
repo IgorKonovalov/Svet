@@ -1025,8 +1025,8 @@ fn the_far_normal_is_named_in_face_mode_only() {
 /// A benchmark path runs with the headlamp off and its `run.json` says so: the tester's
 /// arguments for each benchmark scene (the scene's flags, the mode's `--lamp off`, `--tester`,
 /// the path) start the lamp off, the help panel's first row and the plain banner name `lamp
-/// off`, and the report written at exit reads `"lamp": "off"`. A tour keeps the lamp on in the
-/// cave and the castle, and `--lamp on` turns it back on for a benchmark.
+/// off`, and the report written at exit reads `"lamp": "off"`. A tour keeps the fly-through's
+/// default, off too, and `--lamp on` turns it back on for a benchmark.
 #[test]
 fn a_benchmark_path_runs_with_the_lamp_off_and_its_report_says_so() {
     use crate::path::{CameraPath, PathMode, Scene};
@@ -1042,12 +1042,7 @@ fn a_benchmark_path_runs_with_the_lamp_off_and_its_report_says_so() {
         let bench = path_args(scene, PathMode::Bench, &["--tester"]);
         assert!(!bench.light.lamp() && !lamp_of(&bench), "{scene:?} bench");
         let tour = path_args(scene, PathMode::Tour, &["--tester"]);
-        assert_eq!(
-            tour.light.lamp(),
-            scene != Scene::Showcase,
-            "{scene:?} tour"
-        );
-        assert_eq!(lamp_of(&tour), scene != Scene::Showcase, "{scene:?} tour");
+        assert!(!tour.light.lamp() && !lamp_of(&tour), "{scene:?} tour");
     }
     // The default holds without the mode's flags too, and `--lamp on` wins over it.
     let bare = parse_args_from(argv(&["--path", "cave"])).expect("parses");

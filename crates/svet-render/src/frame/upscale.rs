@@ -197,6 +197,12 @@ pub(super) struct UpscaleState {
     pub(super) fsr2: crate::Fsr2Settings,
     pub(super) fsr: Option<Fsr2>,
     pub(super) composite_hdr: Option<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
+    /// The bloom's settings, kept while no upscaler runs, and its chain once made
+    /// ([`Frame::set_bloom_levels`]).
+    pub(super) bloom_knobs: BloomKnobs,
+    pub(super) bloom: Option<Bloom>,
+    /// [`Frame::set_tone_input`].
+    pub(super) tone_input: Option<wgpu::Texture>,
 }
 
 impl UpscaleState {
@@ -219,6 +225,9 @@ impl UpscaleState {
             fsr2: crate::Fsr2Settings::default(),
             fsr: None,
             composite_hdr: None,
+            bloom_knobs: BloomKnobs::default(),
+            bloom: None,
+            tone_input: None,
         }
     }
 }

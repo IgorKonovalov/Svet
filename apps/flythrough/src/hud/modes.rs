@@ -126,6 +126,8 @@ pub struct Modes {
     /// The drift's brightness amount on every one of [`Modes::colour_rows`], the hue's turn
     /// scaled with it (`--colour-drift-amount`; the menu's `drift amount` row).
     pub drift_amount: f32,
+    /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
+    pub bloom: crate::cli::settings::BloomArgs,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     pub(crate) banner_at: f64,
@@ -141,6 +143,8 @@ pub struct Modes {
     /// Voxels between the probe volume's probes: the line names it (`probes 16`) while the
     /// lamp's bounce is on.
     probe_spacing: u32,
+    /// The headlamp's colour (`--lamp-kelvin`): the line names it after `lamp on`.
+    pub(crate) lamp_colour: crate::cli::LampColour,
     /// The look the frame takes: `N` steps its preset's normal mode and tuning, `V` its far
     /// normal, `F9` its view.
     pub(crate) look: svet_render::LookParams,
@@ -345,6 +349,7 @@ impl Modes {
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
             colour: svet_render::ColourLayers::default(),
+            bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             colour_rows: Vec::new(),
             speckle: None,
             drift_amount: crate::PRESET_DRIFT_AMOUNT,
@@ -358,6 +363,7 @@ impl Modes {
             look_words: None,
             view: None,
             probe_spacing: svet_render::DEFAULT_PROBE_SPACING,
+            lamp_colour: crate::cli::LampColour::default(),
             look: svet_render::LookParams::default(),
             preset: crate::LookPreset::DEFAULT,
             field_surface: false,
@@ -458,7 +464,8 @@ impl Modes {
                 } else {
                     out.push_str("off");
                 }
-                let _ = write!(out, ", view {}", self.look.view.name());
+                let _ = write!(out, ", view {}, ", self.look.view.name());
+                self.bloom.write_words(out);
                 // The colour layers while one is on (`colour_words`); none at the default.
                 if self.colour.any() {
                     out.push_str(", ");
@@ -579,6 +586,7 @@ impl Modes {
             sky_around_tau: self.auto.1.sky_around_tau,
             sky_anchor_lift: self.auto.1.sky_anchor_lift,
             highlight_percentile: self.auto.1.highlight_percentile,
+            highlight_max_pull_ev: self.auto.1.highlight_max_pull_ev,
             rate_ev_s: self.auto.1.rate_ev_s,
             ..Adaptation::Symmetric.preset()
         }
@@ -892,7 +900,7 @@ impl Modes {
             l.light_weights.name(),
             l.shadow_walk.name(),
             l.history.name(),
-            on(l.lamp),
+            LampWords(l.lamp, self.lamp_colour),
             on(l.lamp_bounce),
             l.rays(),
             l.slices(),
@@ -1108,6 +1116,20 @@ fn wrap_from(out: &mut String, from: usize) {
             search = i + 1;
         } else {
             search = i + 2;
+        }
+    }
+}
+
+/// The lamp's words in the mode line, written without an allocation: `on 2400 K` (its
+/// colour) or `off`.
+struct LampWords(bool, crate::cli::LampColour);
+
+impl std::fmt::Display for LampWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 {
+            write!(f, "on {}", self.1)
+        } else {
+            f.write_str("off")
         }
     }
 }

@@ -26,16 +26,24 @@ pub const COLUMN_CELLS: i32 = 64 / COLUMN_CELL;
 /// A map texel of a column that holds no opaque voxel among the resident chunks.
 pub const COLUMN_NONE: i32 = i32::MIN;
 
-const SHEET_CELLS: usize = (COLUMN_CELLS * COLUMN_CELLS) as usize;
+pub(super) const SHEET_CELLS: usize = (COLUMN_CELLS * COLUMN_CELLS) as usize;
 const SHEET_NONE: u8 = 0xFF;
 
 /// A chunk's sheet: per cell, x fastest, the highest opaque voxel's local `z`.
-type Sheet = Box<[u8; SHEET_CELLS]>;
+pub(super) type Sheet = Box<[u8; SHEET_CELLS]>;
 
 pub(super) struct ColumnMap {
     texture: wgpu::Texture,
+    sheets: ColumnSheets,
+}
+
+/// The column map's CPU state: the sheets, the dirty columns and the tiles as written.
+pub(super) struct ColumnSheets {
     /// Per tile slot, the tile's largest top as written (0 before its first write).
     slot_tops: Vec<i32>,
+    /// Per tile slot, the tile's lowest top as written: [`ColumnSheets::lowest_top`]'s answer
+    /// for the column the slot holds while it is not dirty.
+    slot_lows: Vec<i32>,
     /// The window's size in chunks along x and y: the tiles per axis.
     tiles: [i32; 2],
     /// The sheets of the mirrored chunks that hold an opaque voxel.
@@ -69,17 +77,57 @@ impl ColumnMap {
         });
         Self {
             texture,
-            slot_tops: vec![0; (tiles[0] * tiles[1]) as usize],
-            tiles,
-            sheets: HashMap::new(),
-            dirty: HashSet::new(),
-            held: vec![None; (tiles[0] * tiles[1]) as usize],
-            tiles_written: 0,
+            sheets: ColumnSheets::new(tiles),
         }
     }
 
     pub(super) fn texture(&self) -> &wgpu::Texture {
         &self.texture
+    }
+
+    /// The texture's bytes.
+    pub(super) fn bytes(&self) -> u64 {
+        u64::from(self.texture.width()) * u64::from(self.texture.height()) * 4
+    }
+
+    /// Writes the tiles of the dirty columns inside the window, and of every tile slot that
+    /// now names another column. Returns the tiles written.
+    pub(super) fn flush(&mut self, queue: &wgpu::Queue, min: [i32; 3], size: [i32; 3]) -> usize {
+        let texture = &self.texture;
+        self.sheets.flush_with(min, size, |tile, texels| {
+            let per = COLUMN_CELLS as u32;
+            write_texels(queue, texture, tile, [per, per], texels);
+        })
+    }
+}
+
+impl std::ops::Deref for ColumnMap {
+    type Target = ColumnSheets;
+
+    fn deref(&self) -> &ColumnSheets {
+        &self.sheets
+    }
+}
+
+impl std::ops::DerefMut for ColumnMap {
+    fn deref_mut(&mut self) -> &mut ColumnSheets {
+        &mut self.sheets
+    }
+}
+
+impl ColumnSheets {
+    /// No sheet, over a window of `tiles` chunks along x and y.
+    pub(super) fn new(tiles: [i32; 2]) -> Self {
+        let n = (tiles[0] * tiles[1]) as usize;
+        Self {
+            slot_tops: vec![0; n],
+            slot_lows: vec![COLUMN_NONE; n],
+            tiles,
+            sheets: HashMap::new(),
+            dirty: HashSet::new(),
+            held: vec![None; n],
+            tiles_written: 0,
+        }
     }
 
     /// The window's size in chunks along x and y.
@@ -90,11 +138,6 @@ impl ColumnMap {
     /// The window's highest top as the map holds it: the largest tile top.
     pub(super) fn top_max(&self) -> i32 {
         self.slot_tops.iter().copied().max().unwrap_or(COLUMN_NONE)
-    }
-
-    /// The texture's bytes.
-    pub(super) fn bytes(&self) -> u64 {
-        u64::from(self.texture.width()) * u64::from(self.texture.height()) * 4
     }
 
     /// Sets `coord`'s sheet from its bricks: `bricks(i)` is brick `i` (x + 8 y + 64 z) of a
@@ -112,6 +155,12 @@ impl ColumnMap {
         } else {
             sheet_of(8, 1, bricks, layers)
         };
+        self.put_sheet(coord, sheet);
+    }
+
+    /// Sets `coord`'s sheet to `sheet`, made off the mirror ([`full_sheet`]); `None` for a
+    /// chunk with no opaque voxel.
+    pub(super) fn put_sheet(&mut self, coord: ChunkCoord, sheet: Option<Sheet>) {
         let old = match sheet {
             Some(s) => self.sheets.insert(coord, s),
             None => self.sheets.remove(&coord),
@@ -153,15 +202,40 @@ impl ColumnMap {
     /// The lowest top over chunk column `col`'s 64 x 64 footprint as the map holds it once
     /// flushed, over the window's chunks `z_range`: [`COLUMN_NONE`] when a cell of it holds no
     /// opaque voxel.
+    ///
+    /// A column whose tile slot holds it and that is not dirty answers the lowest top its
+    /// flush wrote, which the sheets still give: every sheet change marks its column dirty, and
+    /// a window move drops (and so dirties) each leaving chunk's sheet, so the column's sheets
+    /// lie inside both the flushed and the current `z_range`. Any other column reads its sheets.
     pub(super) fn lowest_top(&self, col: [i32; 2], z_range: std::ops::Range<i32>) -> i32 {
+        let s = self.slot(col);
+        if self.held[s] == Some(col) && !self.dirty.contains(&col) {
+            #[cfg(debug_assertions)]
+            assert_eq!(
+                self.slot_lows[s],
+                self.lowest_of(col, z_range),
+                "column {col:?}: the flushed lowest top"
+            );
+            return self.slot_lows[s];
+        }
+        self.lowest_of(col, z_range)
+    }
+
+    /// The lowest top over chunk column `col`'s footprint, read from the sheets.
+    fn lowest_of(&self, col: [i32; 2], z_range: std::ops::Range<i32>) -> i32 {
         let mut texels = [COLUMN_NONE; SHEET_CELLS];
         tile_of(&self.sheets, col, z_range, &mut texels);
         texels.into_iter().min().unwrap_or(COLUMN_NONE)
     }
 
-    /// Writes the tiles of the dirty columns inside the window, and of every tile slot that
-    /// now names another column. Returns the tiles written.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue, min: [i32; 3], size: [i32; 3]) -> usize {
+    /// The tiles of the dirty columns inside the window, and of every tile slot that now names
+    /// another column, each handed to `write` with its texel origin. Returns the tiles written.
+    fn flush_with(
+        &mut self,
+        min: [i32; 3],
+        size: [i32; 3],
+        mut write: impl FnMut([u32; 2], &[i32; SHEET_CELLS]),
+    ) -> usize {
         let t = self.tiles;
         for y in min[1]..min[1] + t[1] {
             for x in min[0]..min[0] + t[0] {
@@ -187,8 +261,8 @@ impl ColumnMap {
             self.held[s] = Some(c);
             let tile = [0, 1].map(|k| (c[k].rem_euclid(t[k]) * COLUMN_CELLS) as u32);
             self.slot_tops[s] = tile_top(&texels);
-            let per = COLUMN_CELLS as u32;
-            write_texels(queue, &self.texture, tile, [per, per], &texels);
+            self.slot_lows[s] = texels.iter().copied().min().unwrap_or(COLUMN_NONE);
+            write(tile, &texels);
             n += 1;
         }
         self.tiles_written += n as u64;
@@ -242,12 +316,25 @@ pub(super) fn tile_top(texels: &[i32; SHEET_CELLS]) -> i32 {
 impl super::GpuWorld {
     /// Sets `coord`'s column sheet from what its upload wrote: `chunk`'s bricks for a full
     /// chunk, else the level-1 mips of `src`.
+    /// `sheet`, when given, is the full chunk's sheet made with its slot image
+    /// ([`full_sheet`]), taken in place of reading `chunk`'s bricks.
     pub(super) fn note_columns(
         &mut self,
         coord: ChunkCoord,
         src: &super::window::Src,
         chunk: Option<&svet_world::Chunk>,
+        sheet: Option<Option<Sheet>>,
     ) {
+        if let (Some(sheet), Some(_ch)) = (sheet, chunk) {
+            #[cfg(debug_assertions)]
+            assert_eq!(
+                sheet,
+                full_sheet(_ch.bricks(), &self.mats),
+                "{coord:?}: the image's column sheet"
+            );
+            self.columns.put_sheet(coord, sheet);
+            return;
+        }
         let mats = &self.mats;
         let layers = |b: &Brick| opaque_layers(b, &mats.opaque, |p| mats.glass_of(p));
         match (src, chunk) {
@@ -350,6 +437,17 @@ pub(crate) fn column_unfinal_at(
 /// A chunk's sheet from `e`^3 bricks of `cell`-voxel cells (`e` 8 and `cell` 1 for a full
 /// chunk, 4 and 2 for level 1's mips), each brick's opaque layers from `layers`; `None` when
 /// no voxel is opaque. A cell of `cell` voxels counts as solid up to its top voxel.
+/// A full chunk's sheet from its 512 bricks under the opaque and translucent flags, as
+/// [`ColumnMap::set_sheet`] makes it at the upload; `None` when no voxel is opaque.
+pub(super) fn full_sheet(bricks: &[Brick], flags: &super::slot::MaterialFlags) -> Option<Sheet> {
+    sheet_of(
+        8,
+        1,
+        |i| &bricks[i],
+        |b| opaque_layers(b, &flags.opaque, |p| flags.glass_of(p)),
+    )
+}
+
 fn sheet_of<'a>(
     e: usize,
     cell: i32,
@@ -522,6 +620,83 @@ mod tests {
         );
         tile_of(&sheets, [7, 7], 0..6, &mut texels);
         assert!(texels.iter().all(|&t| t == COLUMN_NONE));
+    }
+
+    /// Over a seeded sequence of sheets set and removed, window moves (each leaving chunk's
+    /// sheet dropped, as the mirror drops it) and flushes, every window column's lowest top
+    /// equals the one read from the sheets at every step, and after each flush every window
+    /// column answers from its flushed tile.
+    #[test]
+    fn the_flushed_lowest_top_is_the_sheets_one() {
+        let (tiles, wz) = ([4, 3], 4);
+        let mut map = ColumnSheets::new(tiles);
+        let mut min = [0, 0, 0];
+        let mut h = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move |n: u64| {
+            h ^= h << 13;
+            h ^= h >> 7;
+            h ^= h << 17;
+            (h % n) as i32
+        };
+        let size = [tiles[0], tiles[1], wz];
+        let (mut flushes, mut cached) = (0, 0);
+        for step in 0..1_000 {
+            let op = next(10);
+            match op {
+                0..=4 => {
+                    let c = ChunkCoord([0, 1, 2].map(|a| min[a] + next(size[a] as u64)));
+                    let sheet = (next(4) != 0).then(|| {
+                        let mut s: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
+                        let fill = next(4);
+                        for t in s.iter_mut() {
+                            if next(4) < fill {
+                                *t = next(64) as u8;
+                            }
+                        }
+                        s
+                    });
+                    map.put_sheet(c, sheet);
+                }
+                5 => {
+                    let c = ChunkCoord([0, 1, 2].map(|a| min[a] + next(size[a] as u64)));
+                    map.remove(c);
+                }
+                6 => {
+                    min[next(3) as usize] += next(3) - 1;
+                    let leaving: Vec<ChunkCoord> = map
+                        .sheets
+                        .keys()
+                        .filter(|c| (0..3).any(|a| c.0[a] < min[a] || c.0[a] >= min[a] + size[a]))
+                        .copied()
+                        .collect();
+                    for c in leaving {
+                        map.remove(c);
+                    }
+                }
+                _ => {
+                    map.flush_with(min, size, |_, _| {});
+                    flushes += 1;
+                }
+            }
+            let z = min[2]..min[2] + wz;
+            for y in min[1]..min[1] + tiles[1] {
+                for x in min[0]..min[0] + tiles[0] {
+                    let col = [x, y];
+                    let held = map.held[map.slot(col)] == Some(col) && !map.dirty.contains(&col);
+                    cached += usize::from(held);
+                    assert_eq!(
+                        map.lowest_top(col, z.clone()),
+                        map.lowest_of(col, z.clone()),
+                        "step {step}: column {col:?}"
+                    );
+                    if op >= 7 {
+                        assert!(held, "step {step}: column {col:?} answers from its tile");
+                    }
+                }
+            }
+        }
+        assert!(flushes > 100, "{flushes} flushes");
+        assert!(cached > 4_000, "{cached} answers from a flushed tile");
     }
 
     /// A tile's top is the largest of its cells, and a tile of none reads none.

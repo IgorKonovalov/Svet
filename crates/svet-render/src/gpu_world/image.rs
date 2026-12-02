@@ -226,6 +226,9 @@ pub(crate) struct SlotImage {
     /// The exposed emitters of each brick that has any, by ascending brick slot; empty when
     /// not `emits`.
     pub(super) lights: Vec<(u16, Vec<LightSample>)>,
+    /// The chunk's column sheet ([`super::columns::full_sheet`]), taken out at the upload in
+    /// place of reading the bricks again; `None` when no voxel is opaque.
+    pub(super) sheet: Option<super::columns::Sheet>,
 }
 
 impl SlotImage {
@@ -269,6 +272,7 @@ impl SlotImage {
             bytes,
             emits,
             lights,
+            sheet: super::columns::full_sheet(bricks, flags),
         }
     }
 
@@ -278,6 +282,10 @@ impl SlotImage {
         std::mem::size_of::<Self>()
             + self.words.capacity() * 4
             + CHUNK_BRICKS * 5
+            + self
+                .sheet
+                .as_ref()
+                .map_or(0, |_| super::columns::SHEET_CELLS)
             + self.lights.capacity() * std::mem::size_of::<(u16, Vec<LightSample>)>()
             + self
                 .lights

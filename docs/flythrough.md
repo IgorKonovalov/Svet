@@ -107,7 +107,8 @@ row showing the new value.
 | debug | `U` | `mirror pack`: workers (the default) or inline (`--mirror-pack`); the mirror uses or drops the images that arrive from the next sync, the workers follow from their next chunk |
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
-look presets and far normal, the `voxel colour` row (the voxels' colour layers on, `colour: off` or the layers joined by
+look presets and far normal, the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
+5, and the notice says `render settings: bloom: 5`), the `voxel colour` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,
 ramp, speckle + drift, all three, keeping the grain and the octave), the `speckle amount` row
 (`speckle 0.05-0.1`, the rows' own picks, or one amplitude; `Enter` steps the picks, 0.05, 0.1,
@@ -383,7 +384,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--source cave\|level\|showcase\|outdoor\|ruins` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; the lamp off, light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`), or the streamed ruins demo world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky, started at its `lake` shot (refuses what the outdoor hills refuse; its rows come from the crate's own material file, which the window does not reload). The banner's line starts `source NAME` |
+| `--source cave\|level\|showcase\|outdoor\|ruins` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`), or the streamed ruins demo world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky, started at its `lake` shot (refuses what the outdoor hills refuse; its rows come from the crate's own material file, which the window does not reload). The banner's line starts `source NAME` |
 | `--spawn outside\|inside\|forest` | Where `--source outdoor` starts: 30 m before the cave mouth facing it, 2 m up [default], 3 m inside the tunnel facing out, or 64 m north of the mouth facing north, 2 m up, 10 degrees down |
 | `--trees none\|sparse\|forest` | Trees on the outdoor hills: about 9 % or 94 % of the 48-voxel cells of a 3072-voxel box between the mouth and the forest spawn; the banner's source reads `outdoor, trees NAME` [sparse] |
 | `--leaf-fill N` | The canopy voxels kept, of 256, 1 to 256 [64] |
@@ -416,9 +417,10 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--sky-anchor-lift L\|off` | By day, where the sky anchor releases (too little sky in view and over the floor), the ceiling's target opens at most `L` EV (0 to 12) over the anchored ceiling instead of up to the constant one: `min(max, c_a 2^L)` is the release's top, the two shares still place the target between it and the anchored ceiling (ADR-0081, amended), so a tunnel or cave stays dark against the daylight it is cut from; `0` holds the anchor everywhere; a dark sky, as at night (the anchored ceiling at the constant one), is untouched. The exposure row reads `lift L` after the anchor (`lift off`), the banner `sky anchor lift L` (`sky anchor lift off`; nothing for the default). `off` releases to the constant ceiling (the before) [4] |
 | `--column-wait on\|off` | `on`: the live queue bakes a chunk once every column over its reach holds all the chunks the streamer will hold (the sky rule's tops are final); `off`: once none of those chunks waits to upload, and a chunk baked under a column not yet final bakes again once when it is (faster first light, a provisional sky meanwhile). The banner names `column wait on` [off] |
 | `--dump-black` | Once a second while the store's black count is over 0, print the lighting pixels with no record value grouped by the chunk they hit: its distance in chunks, whether it holds a block, its queue tracks, the chunks that hold its columns from final and whether its reach crosses the full radius (the queue's own test, as `--reach partial` reads it). Counts the store's reads; the banner names `dump black` [off] |
-| `--exposure-max EV` | The auto exposure's constant ceiling in EV, -16 to 8; the exposure row names it as `ceiling +X EV` [+2 for `--source outdoor`, else +4] |
+| `--exposure-max EV` | The auto exposure's constant ceiling in EV, -16 to 8; the exposure row names it as `ceiling +X EV` [+2 for `--source outdoor` and the cave, else +4] |
 | `--exposure-rate EV/s` | The most the auto exposure moves toward its target a second, 0 to 64, `0` for no cap (ADR-0076 rule 5); a frame steps at most `EV/s` times its own time, and no further than a 15 fps frame's; the banner reads `exposure rate N EV/s` when not the default [3.75: 1/16 EV a frame at 60 Hz] |
 | `--exposure-highlight P\|off` | Highlight protection: the auto exposure is also capped so the level over which the brightest `100 - P` percent of the view lies (each hit pixel's brightest channel, the largest per 8 x 8 meter tile; sky pixels never set it) maps at or under 0.95 after the tone curve, smoothed at the eye's own rate; 50 to 100, `off` lets the bright tail clip. A view with no bright tail leaves the cap over the ceiling. The HUD's exposure row reads the cap as `hi +X EV`; the banner reads `exposure highlight P` or `exposure highlight off` when not the default [99] |
+| `--exposure-highlight-pull EV\|off` | The most highlight protection pulls the auto exposure under the one it holds with the protection off, 0 to 16 EV: the eye is clamped under `max(cap, min(e, ceiling) 2^-K)`, so a view full of bright tiles (a lamp-lit wall, an ore vein close up) darkens it by at most `K` EV; `off` leaves the cap alone. Unset in the cave, `K` is 1.5, and the cave's ceiling is +2 EV unless `--exposure-max` sets it [1.5 for the cave, else off] |
 | `--sky on\|off` | A sky over the world [on for `--source outdoor` and `--source ruins`, else off] |
 | `--switch-at F,..` | Switch the source at these frames, as the menu's `source` entry does, and print the spawn's hash at the end |
 | `--spawn-hash` | Print the voxel hash of the chunks within 2 of the spawn's chunk at the end, after the last frame waits for the stream's chunks in flight to arrive (a `mark:` line names the wait's ms and the chunks); the hash `--switch-at` implies does not wait |
@@ -467,7 +469,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--lamp on\|off` | The headlamp [on; off on the showcase and a `--path` benchmark] |
+| `--lamp on\|off` | The headlamp [off] |
+| `--lamp-kelvin K\|white` | The headlamp's colour: a black body's at `K` kelvin, 1700 to 12000, at unit luminance so the lamp's brightness and the exposure stay (`svet_render::LightParams::kelvin_colour`), or `white`; the mode line names it after `lamp on` (`lamp on 2400 K`) [2400, a vacuum tungsten bulb] |
 | `--lamp-bounce on\|off` (alias `--indirect`) | The lamp's bounce from the probe volume, ADR-0043 [on] |
 | `--shadow-walk full\|coarse` | The walk shadow rays take [coarse] |
 | `--store-read face\|normal` | How a cube face reads the store, ADR-0049 [normal] |
@@ -603,8 +606,8 @@ summary over every such frame. A frame's wall is the span from its start to the 
 stages in ms: `acquire` (the window's surface acquire for the next frame; 0 headless),
 `update`, `poll` with the chunks it inserted and the chunks its events evicted and demoted, `events` (the poll's events applied to the mirror
 and the frame), `sync` with its stages (`select`, `size`, `pack`, `place` and `note` the light's
-two parts, `copy`, `alloc`, `lock`, `other`), the bricks it packed, its `writes` (the staged runs, one belt copy each)
-and the column-map `tiles` it wrote, `queue` (the live queue's
+two parts, `copy`, `alloc`, `lock`, `other`), the bricks it packed, its `writes` (the staged runs, one belt copy each),
+the column-map `tiles` it wrote and its `belt copies` (the staging belt's slices allocated), `queue` (the live queue's
 step on the render thread) with the bake thread's render laps (`build` to `wait`, then `other`;
 `no laps` in lockstep; `apply` carries the store's writes it applied, the `write_buffer` calls
 they took and their bytes), `prepare` (the frame's start to the encode, less the stages above),
@@ -659,6 +662,10 @@ stage's step time).
 | `--settings` | Print every render setting the flags give (`svet_render::RenderSettings`, ADR-0055), one line per field: its name, its apply class (`live`, `settle`, `rebuild`) and its value; then exit |
 | `--profile floor\|portable\|performance\|high\|rich` | The render profile (`svet_render::Profile`) the other flags edit, whatever their order: floor (1080p, FSR 2 at 1.5), portable (720p, FSR 2 at 1.5, fewer layers and lights, no lamp bounce, a smaller residency), performance (the window's size, FSR 2 at 2) high (1080p, FSR 2 at 1; not for the slow adapter) or rich (the floor with the look features' rich forms, ADR-0090, held to its own budget on the RTX 3080 Laptop: the voxels' colour's AO ramp over the floor's speckle and drift); its output hint sizes a headless run with no `--render` and the window it opens; the portable profile's sizes its frame in a window too (`--render`). The HUD's first mode row reads `profile: portable +1` with one field edited [floor] |
 | `--light-cap N` | Slots of the list of lights shaded, the headlamp's included, 1 to 16 [the profile's] |
+| `--bloom off\|3\|5\|N` | The bloom's level count (ADR-0096): the part of each pixel's exposed luminance above a soft knee, blurred over `N` halvings (a 13-tap downsample, a tent upsample) and added before the tone map; it runs under FSR 2 alone, in the shaded view; 3 is the floor form, 5 the rich one, `N` 1 to 5; the look row reads `bloom: 3`, and the menu's `bloom` entry steps off, 3, 5 [the profile's: 3, 0 at portable, 5 at rich] |
+| `--bloom-threshold Y` | The exposed luminance the bloom's knee is centred on, 0.1 to 16; named on the look row when not 1 [1] |
+| `--bloom-knee K` | The knee's half width, 0 to 4: nothing below `Y - K`, all above `Y + K`, a quadratic between; named on the look row when not 0.5 [0.5] |
+| `--bloom-strength S` | The share of the thresholded energy the halo adds back, 0 to 1; named on the look row when not 0.08 [0.08] |
 | `--light-samples N` | The mirror's light-sample buffer in samples, 1024 to 1048576 (a reading lever: a smaller buffer fills and evicts) [1048576] |
 
 `F4` (or the menu's `profile` entry, on the upscaler page) cycles the profiles in the window:

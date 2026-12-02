@@ -4,8 +4,10 @@
 //! render thread when it takes the step's lists, so its answers stand as of the newest list
 //! taken.
 
+use super::reach::Blocked;
 use super::*;
-use std::collections::HashSet;
+use crate::bake::store::note_change;
+use std::collections::{HashMap, HashSet};
 
 /// Voxels from the eye within which a neighbouring column's chunks join the snapshot's words:
 /// the encode's eye may cross into it before the next snapshot.
@@ -32,11 +34,12 @@ pub(crate) struct Books {
     pub(crate) digs_quiet: bool,
     /// The store's blocks: first word and words, by chunk.
     pub(crate) blocks: BTreeMap<[i32; 3], (u64, u64)>,
-    /// Chunks whose block is below its tier's count ([`BakeQueue::lesser`]).
-    pub(crate) lesser: HashSet<[i32; 3]>,
+    /// Chunks whose block is below its tier's count ([`BakeQueue::lesser`]), shared with the
+    /// queue's [`BooksKeep`] while no block changes.
+    pub(crate) lesser: Arc<HashSet<[i32; 3]>>,
     pub(crate) faceless: HashSet<[i32; 3]>,
-    pub(crate) sealed: HashSet<[i32; 3]>,
-    pub(crate) blocked: HashSet<[i32; 3]>,
+    pub(crate) sealed: SealedView,
+    pub(crate) blocked: BlockedView,
     /// Chunks in a job, with dig bricks, in ring 3, or due a refinement or a catch-up.
     pub(crate) busy: HashSet<[i32; 3]>,
     /// Chunks whose only work is their catch-up ([`BakeQueue::only_catching_up`]).
@@ -58,29 +61,69 @@ pub(crate) struct Books {
 
 impl Books {
     /// The snapshot of `q` and `store` after the step that read `frame`, with the words under
-    /// `eye` (voxels).
-    pub(crate) fn of(q: &BakeQueue, store: &Store, frame: u64, eye: [f32; 3]) -> Self {
-        let jobs: HashSet<[i32; 3]> = q.lp.chunks().map(|c| c.0).collect();
-        let catching_up = q
-            .provisional
-            .iter()
-            .copied()
-            .filter(|&c| q.only_catching_up(store, c, jobs.contains(&c)))
-            .collect();
-        let busy = jobs
-            .into_iter()
-            .chain(q.digs.keys().copied())
-            .chain(q.reach.iter().copied())
-            .chain(q.partial_due.iter().copied())
-            .chain(q.provisional_due.iter().copied())
-            .collect();
-        let lesser = store
-            .blocks
-            .keys()
-            .copied()
-            .filter(|&c| q.lesser(store, c))
-            .collect();
-        let (around, around_summary) = around(store, eye);
+    /// `eye` (voxels): `lesser` from the queue's [`BooksKeep`] by the chunks changed since the
+    /// last snapshot, the rest copied whole.
+    pub(crate) fn of(q: &mut BakeQueue, store: &mut Store, frame: u64, eye: [f32; 3]) -> Self {
+        let lesser = {
+            profiling::scope!("bake thread: books lesser");
+            let mut keep = std::mem::take(&mut q.books_keep);
+            keep.update(q, store);
+            let lesser = keep.lesser.clone();
+            q.books_keep = keep;
+            lesser
+        };
+        Self::with(q, store, frame, eye, lesser)
+    }
+
+    /// [`Books::of`] with `lesser` read over every block: the reference the kept one equals.
+    #[cfg(test)]
+    pub(crate) fn full(q: &BakeQueue, store: &Store, frame: u64, eye: [f32; 3]) -> Self {
+        Self::with(q, store, frame, eye, Arc::new(lesser_of(q, store)))
+    }
+
+    /// The snapshot with `lesser` given.
+    fn with(
+        q: &BakeQueue,
+        store: &Store,
+        frame: u64,
+        eye: [f32; 3],
+        lesser: Arc<HashSet<[i32; 3]>>,
+    ) -> Self {
+        let (busy, catching_up) = {
+            profiling::scope!("bake thread: books busy");
+            let jobs: HashSet<[i32; 3]> = q.lp.chunks().map(|c| c.0).collect();
+            let catching_up = q
+                .provisional
+                .iter()
+                .copied()
+                .filter(|&c| q.only_catching_up(store, c, jobs.contains(&c)))
+                .collect();
+            let busy = jobs
+                .into_iter()
+                .chain(q.digs.keys().copied())
+                .chain(q.reach.iter().copied())
+                .chain(q.partial_due.iter().copied())
+                .chain(q.provisional_due.iter().copied())
+                .collect();
+            (busy, catching_up)
+        };
+        let blocks = {
+            profiling::scope!("bake thread: books blocks");
+            store.blocks.clone()
+        };
+        // Copies of the sets' tables, not sets collected again: no key is hashed.
+        let (faceless, sealed, blocked) = {
+            profiling::scope!("bake thread: books sets");
+            (
+                q.faceless.clone(),
+                SealedView(q.sealed.verdicts().clone()),
+                BlockedView(q.blocked.marks().clone()),
+            )
+        };
+        let (around, around_summary) = {
+            profiling::scope!("bake thread: books around");
+            around(store, eye)
+        };
         Self {
             frame,
             eye,
@@ -97,11 +140,11 @@ impl Books {
                 && q.provisional_due.is_empty(),
             boxes: !q.boxes.is_empty(),
             digs_quiet: q.digs.is_empty() && q.dig_open.is_empty() && q.reach.is_empty(),
-            blocks: store.blocks.clone(),
+            blocks,
             lesser,
-            faceless: q.faceless.iter().copied().collect(),
-            sealed: q.sealed.held().collect(),
-            blocked: q.blocked.keys().copied().collect(),
+            faceless,
+            sealed,
+            blocked,
             busy,
             catching_up,
             store_stats: store.stats(0, 0, 0),
@@ -183,6 +226,151 @@ fn around(store: &Store, eye: [f32; 3]) -> (BTreeMap<[i32; 3], Vec<u32>>, Option
     (words, summary)
 }
 
+/// The chunks of `store`'s blocks below their tier's count ([`BakeQueue::lesser`]).
+fn lesser_of(q: &BakeQueue, store: &Store) -> HashSet<[i32; 3]> {
+    store
+        .blocks
+        .keys()
+        .copied()
+        .filter(|&c| q.lesser(store, c))
+        .collect()
+}
+
+/// The sealed verdicts as the step left them: a copy of the queue's verdict table.
+#[derive(Debug, Default)]
+pub(crate) struct SealedView(HashMap<[i32; 3], (bool, u64)>);
+
+impl SealedView {
+    /// Whether `c` is held sealed ([`sealed::Sealed::holds`]).
+    pub(crate) fn contains(&self, c: &[i32; 3]) -> bool {
+        self.0.get(c).is_some_and(|v| v.0)
+    }
+
+    /// Verdicts held, sealed or not.
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+/// The blocked marks as the step left them: a copy of the queue's mark table.
+#[derive(Debug, Default)]
+pub(crate) struct BlockedView(ChunkMap<Blocked>);
+
+impl BlockedView {
+    /// Whether `c` holds a blocked mark.
+    pub(crate) fn contains(&self, c: &[i32; 3]) -> bool {
+        self.0.contains_key(c)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+/// Each block's samples a brick direction ([`BakeQueue::block_count`]), noting every chunk a
+/// change touches for the books' kept `lesser` ([`BooksKeep`]); reads go to the map.
+#[derive(Debug)]
+pub(crate) struct BlockCounts {
+    counts: HashMap<[i32; 3], u32>,
+    touched: Option<Vec<[i32; 3]>>,
+}
+
+impl Default for BlockCounts {
+    fn default() -> Self {
+        Self {
+            counts: HashMap::new(),
+            touched: Some(Vec::new()),
+        }
+    }
+}
+
+impl std::ops::Deref for BlockCounts {
+    type Target = HashMap<[i32; 3], u32>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.counts
+    }
+}
+
+impl BlockCounts {
+    pub(crate) fn insert(&mut self, c: [i32; 3], n: u32) -> Option<u32> {
+        note_change(&mut self.touched, c);
+        self.counts.insert(c, n)
+    }
+
+    pub(crate) fn remove(&mut self, c: &[i32; 3]) -> Option<u32> {
+        let old = self.counts.remove(c);
+        if old.is_some() {
+            note_change(&mut self.touched, *c);
+        }
+        old
+    }
+
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&[i32; 3], &mut u32) -> bool) {
+        let touched = &mut self.touched;
+        self.counts.retain(|c, n| {
+            let kept = keep(c, n);
+            if !kept {
+                note_change(touched, *c);
+            }
+            kept
+        });
+    }
+
+    /// The chunks whose count changed since the last call, possibly repeated; `None` when too
+    /// many went untaken to keep.
+    fn take_touched(&mut self) -> Option<Vec<[i32; 3]>> {
+        self.touched.replace(Vec::new())
+    }
+}
+
+/// What a block's `lesser` reads besides its own count and coarse mark: the bands and the
+/// camera's chunk centre they were read at (bits), the tiers, and the count without a focal
+/// length.
+type LesserKey = (Option<[u32; 3]>, [u32; 3], [u32; 3], u32);
+
+/// The books' `lesser` set kept across snapshots: read again only for the chunks whose block,
+/// coarse mark or count changed since the last snapshot ([`Store::take_books_touched`],
+/// [`BlockCounts`]), and over every block when the key it reads changed or a change list
+/// overflowed. A snapshot shares the set until the next change copies it.
+#[derive(Debug, Default)]
+pub(crate) struct BooksKeep {
+    pub(crate) lesser: Arc<HashSet<[i32; 3]>>,
+    key: Option<LesserKey>,
+}
+
+impl BooksKeep {
+    fn update(&mut self, q: &mut BakeQueue, store: &mut Store) {
+        let key: LesserKey = (
+            q.bands.map(|b| [b.focal_px, b.lo, b.hi].map(f32::to_bits)),
+            q.eye_c.map(f32::to_bits),
+            q.tiers,
+            q.settings.brick_samples,
+        );
+        let stored = store.take_books_touched();
+        let counted = q.block_count.take_touched();
+        match (stored, counted) {
+            (Some(a), Some(b)) if self.key == Some(key) => {
+                if a.is_empty() && b.is_empty() {
+                    return;
+                }
+                let set = Arc::make_mut(&mut self.lesser);
+                for c in a.into_iter().chain(b) {
+                    if store.blocks.contains_key(&c) && q.lesser(store, c) {
+                        set.insert(c);
+                    } else {
+                        set.remove(&c);
+                    }
+                }
+            }
+            _ => {
+                self.lesser = Arc::new(lesser_of(q, store));
+                self.key = Some(key);
+            }
+        }
+    }
+}
+
 impl QueueStats {
     /// `self`, a step's, after `earlier` steps taken in the same frame: the newest state, the
     /// read-back's and the submit's counts of both.
@@ -255,5 +443,86 @@ impl SnapshotReach {
             .each_ref()
             .map(|c| c.load(std::sync::atomic::Ordering::Relaxed));
         [c[0], c[1], c[2], c[3]]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svet_world::ChunkExtent;
+
+    /// Plan 0117 Phase 7a: over 1 000 seeded steps of block inserts and removes, coarse marks
+    /// and counts changed (a block's class), the camera's chunk moved every 50 steps and the
+    /// store's window moved once, the snapshot's kept `lesser` equals the one read over every
+    /// block after every step, and the kept set is read again in full only when its key moved.
+    #[test]
+    fn the_kept_lesser_is_the_full_build_after_every_step() {
+        let window = |x: i32| ChunkExtent::new([x - 6, -6, -6], [x + 6, 6, 6]);
+        let mut store = Store::new(1 << 30);
+        store.start_queue(window(0), crate::bake::BRICK_CELL);
+        store.take_direct();
+        let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
+        q.bands = Some(Bands {
+            focal_px: 1_000.0,
+            lo: q.far_normal[0],
+            hi: q.far_normal[1],
+        });
+        let mut seed = 0x0117_7A00u64;
+        let mut rand = move |m: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % m
+        };
+        let counts = [q.tiers[0], q.tiers[1], q.tiers[2], 7];
+        let (mut x, mut rebuilt, mut kept, mut lesser_seen) = (0, 0u32, 0u32, 0usize);
+        for step in 0..1_000u64 {
+            if step % 50 == 49 {
+                q.eye_c[0] += 64.0;
+            }
+            if step == 500 {
+                x += 3;
+                store.rewindow(window(x));
+                store.take_direct();
+            }
+            for _ in 0..1 + rand(6) {
+                let c = [
+                    x + rand(11) as i32 - 5,
+                    rand(11) as i32 - 5,
+                    rand(11) as i32 - 5,
+                ];
+                match rand(5) {
+                    0 | 1 => {
+                        store.blocks.insert(c, (1_000 * step, 64));
+                        store.touch(c);
+                        if rand(2) == 0 {
+                            q.block_count.insert(c, counts[rand(4) as usize]);
+                        }
+                    }
+                    2 => {
+                        store.remove(ChunkCoord(c));
+                        q.block_count.remove(&c);
+                    }
+                    3 => store.mark_coarse(ChunkCoord(c), rand(2) == 0),
+                    _ => {
+                        q.block_count.insert(c, counts[rand(4) as usize]);
+                    }
+                }
+            }
+            let key = q.books_keep.key;
+            let books = Books::of(&mut q, &mut store, step, [0.0; 3]);
+            let full = lesser_of(&q, &store);
+            assert_eq!(*books.lesser, full, "step {step}");
+            if q.books_keep.key == key {
+                kept += 1;
+            } else {
+                rebuilt += 1;
+            }
+            lesser_seen = lesser_seen.max(full.len());
+        }
+        assert!(
+            kept > 900 && rebuilt >= 20 && lesser_seen > 50,
+            "{kept} kept, {rebuilt} rebuilt, at most {lesser_seen} lesser"
+        );
     }
 }

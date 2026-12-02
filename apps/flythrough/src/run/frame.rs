@@ -64,6 +64,7 @@ impl Run {
         stream.stages_ms = [update_ms, poll_ms, apply_ms, sync_ms];
         if let Some(p) = self.hud.run.slow.pending.as_mut() {
             [p.update, p.poll, p.events] = [update_ms, poll_ms, apply_ms];
+            p.update_counts = stream.streamer.last_update();
             p.chunks = ev.loaded.len() as u32;
             p.evicted = ev.evicted.len() as u32;
             p.demoted = ev.demoted.len() as u32;
@@ -942,6 +943,12 @@ impl Run {
         gfx.frame.set_resolution(&gpu.device, self.modes.resolution);
         gfx.frame.set_look(self.modes.look);
         gfx.frame.set_colour(self.modes.colour);
+        // The bloom's four `Live` fields, the menu's and a profile cycle's.
+        let b = self.modes.bloom;
+        gfx.frame.set_bloom_levels(&gpu.device, b.levels);
+        gfx.frame.set_bloom_threshold(b.threshold);
+        gfx.frame.set_bloom_knee(b.knee);
+        gfx.frame.set_bloom_strength(b.strength);
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.
         gfx.frame.set_count_store(

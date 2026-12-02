@@ -337,7 +337,7 @@ pub(crate) fn bake_step(
     profiling::scope!("bake thread: books");
     let at = stopwatch();
     side.queue.answer_rule_hashes(&side.store);
-    let books = Arc::new(Books::of(&side.queue, &side.store, frame, eye));
+    let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame, eye));
     let end = stopwatch();
     vec![Made::Books(Snapshot {
         books,
@@ -423,10 +423,11 @@ impl ThreadLink {
     ) -> std::io::Result<Self> {
         let timer = side.queue.settings.timer.take();
         let settings = side.queue.settings.clone();
+        let frame = side.queue.frame;
         let books = Arc::new(Books::of(
-            &side.queue,
-            &side.store,
-            side.queue.frame,
+            &mut side.queue,
+            &mut side.store,
+            frame,
             [f32::NAN; 3],
         ));
         let last = side.queue.stats;
@@ -786,18 +787,21 @@ pub(crate) fn render_frame(
             }
         }
     };
-    let taken = if holds_box {
-        let read_backs = mapped(half);
-        issued_at(link, &read_backs);
-        mark(3);
-        let send = stopwatch();
-        link.send(pending.take().expect("the frame's message"), read_backs);
-        mark(4);
-        let taken = link.take_waiting(frame, send);
-        mark(5);
-        taken?
-    } else {
-        link.take()
+    let taken = {
+        profiling::scope!("light queue: take steps");
+        if holds_box {
+            let read_backs = mapped(half);
+            issued_at(link, &read_backs);
+            mark(3);
+            let send = stopwatch();
+            link.send(pending.take().expect("the frame's message"), read_backs);
+            mark(4);
+            let taken = link.take_waiting(frame, send);
+            mark(5);
+            taken?
+        } else {
+            link.take()
+        }
     };
     link.took = taken.steps.len();
     mark(0);
@@ -806,21 +810,27 @@ pub(crate) fn render_frame(
         .then(|| taken.frames.iter().position(|f| *f >= frame))
         .flatten();
     let mut ops = Vec::with_capacity(taken.steps.len());
-    for (step, (step_ops, made)) in taken.steps.into_iter().enumerate() {
-        ops.push(step_ops);
-        if made.is_empty() {
-            all_empty = Some(taken.frames[step]);
+    {
+        profiling::scope!("light queue: issue steps");
+        for (step, (step_ops, made)) in taken.steps.into_iter().enumerate() {
+            ops.push(step_ops);
+            if made.is_empty() {
+                all_empty = Some(taken.frames[step]);
+            }
+            lists.take(made);
         }
-        lists.take(made);
+        link.issued_now = replay_a_frame(&mut link.carried, ops, half, link.timer.as_ref(), dig);
     }
-    link.issued_now = replay_a_frame(&mut link.carried, ops, half, link.timer.as_ref(), dig);
     for _ in 0..link.issued_now {
         link.issued_at.push_back(frame);
         link.round_trip.issued += 1;
     }
     link.round_trip.carried += u64::from(link.carried.iter().any(|o| matches!(o, Op::Issue(_))));
     mark(1);
-    let _ = lists.apply(landed_at, out);
+    {
+        profiling::scope!("light queue: apply lists");
+        let _ = lists.apply(landed_at, out);
+    }
     mark(2);
     // The mailbox answers from the books once the lists made from its messages are applied and
     // the books held were made after them: a read finds a box in the mailbox or in the books,
@@ -834,6 +844,7 @@ pub(crate) fn render_frame(
     link.lists_answered = link.lists_answered.max(answered);
     inbox.answered(link.lists_answered.min(link.books.frame));
     if let Some(mut msg) = pending.take() {
+        profiling::scope!("light queue: send message");
         let read_backs = mapped(half);
         issued_at(link, &read_backs);
         mark(3);

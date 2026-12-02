@@ -111,7 +111,8 @@ impl ClipPlan {
     /// Takes the focus full chunks of an update that changed them, and `jobs` (the clip
     /// queue, sorted descending): each level whose focus chunks changed shifts or rebuilds its
     /// jobs, then every job is keyed again for `focus` and `r_full` and the queue re-sorted.
-    /// With `oracle`, a shift is checked against a rebuild from the same state.
+    /// With `oracle`, a shift is checked against a rebuild from the same state. The jobs the
+    /// levels queued.
     pub(super) fn refocus(
         &mut self,
         focus: &[ChunkCoord],
@@ -119,11 +120,12 @@ impl ClipPlan {
         tick: u64,
         oracle: bool,
         jobs: &mut Vec<ClipKey>,
-    ) {
+    ) -> u64 {
         if self.unsupported {
-            return;
+            return 0;
         }
         let _ = oracle;
+        let mut queued = 0;
         for i in 0..self.levels.len() {
             let level = i as u8 + 1;
             let mut chunks: Vec<ChunkCoord> = focus
@@ -148,7 +150,7 @@ impl ClipPlan {
                     if oracle {
                         let mut fresh = (self.clone(), jobs.clone());
                         fresh.0.rebuild_level(level, tick, &mut fresh.1);
-                        self.shift_level(level, d, tick, jobs);
+                        queued += self.shift_level(level, d, tick, jobs);
                         let sorted = |v: &[ClipKey]| {
                             let mut v: Vec<ClipCoord> = v.iter().map(|k| k.at).collect();
                             v.sort_unstable();
@@ -164,11 +166,11 @@ impl ClipPlan {
                         self.oracle_checks.0 += 1;
                         continue;
                     }
-                    self.shift_level(level, d, tick, jobs);
+                    queued += self.shift_level(level, d, tick, jobs);
                 }
                 None => {
                     self.levels[i].sweep_full = true;
-                    self.rebuild_level(level, tick, jobs);
+                    queued += self.rebuild_level(level, tick, jobs);
                 }
             }
         }
@@ -176,11 +178,13 @@ impl ClipPlan {
             *k = self.key(k.at, focus, r_full);
         }
         jobs.sort_unstable_by(|a, b| b.cmp(a));
+        queued
     }
 
     /// Level `level`'s jobs after its single focus stepped by `d`: the queued jobs whose clip
-    /// chunk left the ball dropped, the entering shell queued where it needs a job.
-    fn shift_level(&mut self, level: u8, d: [i32; 3], tick: u64, jobs: &mut Vec<ClipKey>) {
+    /// chunk left the ball dropped, the entering shell queued where it needs a job. The jobs
+    /// queued.
+    fn shift_level(&mut self, level: u8, d: [i32; 3], tick: u64, jobs: &mut Vec<ClipKey>) -> u64 {
         let want2 = self.want2();
         let entering = self.shell(want2, d, true);
         let leaving = self.shell(want2, d, false);
@@ -197,6 +201,7 @@ impl ClipPlan {
         for o in leaving.iter() {
             l.wanted_since.remove(&at(o));
         }
+        let kept = jobs.len();
         for o in entering.iter() {
             let c = at(o);
             if l.resident.contains(&c) || l.in_flight.contains(&c) {
@@ -210,11 +215,12 @@ impl ClipPlan {
                 at: ClipCoord { level, chunk: c },
             });
         }
+        (jobs.len() - kept) as u64
     }
 
     /// Level `level`'s jobs rebuilt: its queued jobs forgotten, then every clip chunk of its
-    /// ball that is neither resident nor running queued.
-    fn rebuild_level(&mut self, level: u8, tick: u64, jobs: &mut Vec<ClipKey>) {
+    /// ball that is neither resident nor running queued. The jobs queued.
+    fn rebuild_level(&mut self, level: u8, tick: u64, jobs: &mut Vec<ClipKey>) -> u64 {
         let (r, want2) = (self.cfg.r_clip, self.want2());
         let l = &mut self.levels[usize::from(level) - 1];
         jobs.retain(|k| {
@@ -225,6 +231,7 @@ impl ClipPlan {
             false
         });
         let mut wanted = HashSet::new();
+        let kept = jobs.len();
         for f in l.focus.clone() {
             for dx in -r..=r {
                 for dy in -r..=r {
@@ -250,6 +257,7 @@ impl ClipPlan {
             }
         }
         l.wanted_since.retain(|c, _| wanted.contains(c));
+        (jobs.len() - kept) as u64
     }
 
     /// The queue key of `at` for the focus full chunks `focus` and the live `r_full`.

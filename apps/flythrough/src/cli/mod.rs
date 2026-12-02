@@ -5,7 +5,7 @@
 //! within `r_full` chunks, mips out to `r_lod`. `--level` generates the bounded level instead.
 //! `--source cave|level|showcase` picks the world: the streamed cave (the default), the level
 //! (as `--level`), or the showcase cavern (`flythrough::showcase`), a bounded hall lit by four
-//! emissive ores, started at its `hall` shot with the lamp off (`--lamp on` or `F7` turns it on)
+//! emissive ores, started at its `hall` shot with the lamp off as every source (`--lamp on` or `F7` turns it on)
 //! and a light radius of 19 chunks unless `--light-radius` is given; it walks, digs and
 //! collapses as the level does, and does not take `--save`, `--replay`, `--vault`,
 //! `--autopilot`, `--room` or `--castle`. `--source outdoor` streams the outdoor hills
@@ -31,7 +31,7 @@
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
 //! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--lamp on|off] [--lamp-toggle N]
-//! [--fade-reading]
+//! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
 //! [--history edits|gradient] [--lighting full|half]
 //! [--lamp-bounce on|off] [--probe-spacing N] [--probe-rays N] [--probe-slices N]
@@ -122,7 +122,7 @@
 //! hit (default 4, 0 ignores them). `--emissive-ore off` keeps the ore dark (by default it
 //! glows, `flythrough::ORE_EMISSION`, and lights the cave through the light pass's emissive
 //! samples); the menu's `ore pulse` pulses its emission scale (the probe volume sees the ore at the pulse's
-//! average); `--lamp off` turns the headlamp off; `--fade-reading` (headless) digs five times
+//! average); `--lamp on` turns the headlamp on (off by default); `--fade-reading` (headless) digs five times
 //! along the camera ray, lets the light settle with the lamp off and then on, switches it off
 //! and prints how the screen centre's light fades, by source (see [`FadeSample`]);
 //! `--shadow-walk coarse` sends every shadow ray through the coarse walk (2^3 blocks of the
@@ -304,19 +304,21 @@ use svet_world::Residency;
 
 mod colour;
 pub mod flags;
+mod light;
 mod loading;
 mod model;
 mod outdoor;
 mod parse;
 mod queue_flags;
 mod run_mode;
-mod settings;
+pub(crate) mod settings;
 mod still;
 pub mod table;
 
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
+pub use light::{DEFAULT_LAMP_KELVIN, LampColour};
 pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
@@ -346,7 +348,7 @@ pub struct AudioArgs {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightingArgs {
     /// `--lamp on|off`: the headlamp lights the frame; unset, the program's default (the
-    /// fly-through's: off on the showcase and in a `--path` benchmark, else on).
+    /// fly-through's: off).
     pub lamp: Option<bool>,
     /// `--lamp-bounce on|off` (alias `--indirect`): the lamp's bounce from the probe volume.
     pub lamp_bounce: bool,
@@ -405,71 +407,8 @@ pub struct LightingArgs {
     pub(crate) metering: svet_render::Metering,
     /// `--exposure-comp EV`: the auto exposure's compensation, or `None` for 0.
     pub(crate) exposure_comp: Option<f32>,
-}
-
-impl LightingArgs {
-    /// The flags' defaults over `base`'s switches and walks: the fly-through's start from its
-    /// own defaults, an example's from the `Lighting` it starts with.
-    pub fn from_lighting(base: &Lighting, probe_spacing: u32) -> Self {
-        LightingArgs {
-            lamp: None,
-            lamp_bounce: base.lamp_bounce,
-            shadow_walk: base.shadow_walk,
-            store_read: base.store_read,
-            light_weights: base.light_weights,
-            young_filter: base.young_filter,
-            entity_light: base.entity_light,
-            filter: base.filter,
-            atrous_iterations: base.atrous_iterations,
-            light_floor: base.light_floor,
-            radius: None,
-            history: base.history,
-            resolution: LightingResolution::default(),
-            probe_spacing,
-            probe_rays: base.probe_rays,
-            probe_slices: base.probe_slices,
-            emissive_ore: true,
-            lamp_toggle: None,
-            lights: 0,
-            lights_bounce: false,
-            fade_reading: false,
-            exposure: None,
-            adaptation: hud::Adaptation::Eye,
-            adapt: None,
-            metering: svet_render::Metering::default(),
-            exposure_comp: None,
-        }
-    }
-
-    /// The lamp: `--lamp`, else on.
-    pub fn lamp(&self) -> bool {
-        self.lamp.unwrap_or(true)
-    }
-
-    /// The light radius: `--light-radius`, else `svet_render::DEFAULT_LIGHT_RADIUS`.
-    pub fn radius(&self) -> i32 {
-        self.radius.unwrap_or(svet_render::DEFAULT_LIGHT_RADIUS)
-    }
-
-    /// `base` with the shared rows' switches, walks and probe counts applied.
-    pub fn apply(&self, base: Lighting) -> Lighting {
-        Lighting {
-            lamp: self.lamp(),
-            shadow_walk: self.shadow_walk,
-            store_read: self.store_read,
-            light_weights: self.light_weights,
-            young_filter: self.young_filter,
-            entity_light: self.entity_light,
-            filter: self.filter,
-            atrous_iterations: self.atrous_iterations,
-            light_floor: self.light_floor,
-            history: self.history,
-            lamp_bounce: self.lamp_bounce,
-            probe_rays: self.probe_rays,
-            probe_slices: self.probe_slices,
-            ..base
-        }
-    }
+    /// `--lamp-kelvin K|white`: the headlamp's colour ([`LampColour`]).
+    pub(crate) lamp_colour: LampColour,
 }
 
 /// The look's and the upscaler's flags.
@@ -504,6 +443,8 @@ pub struct LookArgs {
     pub(crate) upscaler: Option<hud::UpscalerMode>,
     /// The voxels' colour flags (`colour::ColourArgs`).
     pub(crate) colour: colour::ColourArgs,
+    /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
+    pub(crate) bloom: settings::BloomArgs,
 }
 
 /// The light store's and the live queue's flags.
@@ -895,9 +836,9 @@ impl Args {
 
     /// The auto exposure of `--adaptation`, `--adapt` and `--metering`, with the outdoor
     /// source's floor and ceiling unless `--exposure` or `--adaptation` is given, then
-    /// `--exposure-max`'s ceiling, `--sky-anchor`'s, `--sky-anchor-share`'s and
-    /// `--sky-anchor-floor`'s, `--sky-anchor-lift`'s, `--exposure-rate`'s and
-    /// `--exposure-highlight`'s.
+    /// `--exposure-max`'s ceiling and `--exposure-highlight-pull`'s bound (the cave's unset),
+    /// `--sky-anchor`'s, `--sky-anchor-share`'s and `--sky-anchor-floor`'s,
+    /// `--sky-anchor-lift`'s, `--exposure-rate`'s and `--exposure-highlight`'s.
     pub(crate) fn start_auto(&self) -> AutoExposure {
         let mut a = self.light.adaptation.preset();
         if let Some([light, cone, rod, floor]) = self.light.adapt {
@@ -911,9 +852,8 @@ impl Args {
         if self.outdoor.auto {
             (a.min, a.max) = (outdoor::OUTDOOR_MIN, outdoor::OUTDOOR_MAX);
         }
-        if let Some(ev) = self.outdoor.exposure_max_ev {
-            a.max = ev.exp2();
-        }
+        self.outdoor
+            .set_ceiling_and_pull(&mut a, self.mode == RunMode::Cave);
         if let Some(n) = self.outdoor.sky_anchor {
             a.sky_anchor_ev = n;
         }
@@ -988,6 +928,7 @@ impl Args {
                 self.mode.source_name()
             })
             .with_probe_spacing(self.light.probe_spacing);
+        m.lamp_colour = self.light.lamp_colour;
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
