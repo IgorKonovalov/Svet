@@ -362,8 +362,9 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 |---|---|---|---|
 | 1: the chain on a synthetic image | dev | done (the wip at 5aca5564; done-when 2 under the 2026-12-02 amendment) | 23be10aa |
 | 2: the fly-through: mode row, menu, stills | dev | done (exploration) | b3ac4cba |
-| 3: the cost per profile and the stillness readings | dev | done (exploration; readings loaded) | committed with this row |
-| 4: the owner's window | human | not started | |
+| 3: the cost per profile and the stillness readings | dev | done (exploration; readings loaded) | 05981466 |
+| 4: the owner's window | human | done 2026-12-02 (`live/session1.log`; picks in the plan's Answered block) | |
+| 4b: the exposure at a blooming ore, the showcase's ore | dev | done (the meter's options await an amendment) | committed with this row |
 | 5: the picks, the goldens, the cost table | dev | not started | |
 
 ### Notes
@@ -391,6 +392,9 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 - Phase 3: every cost figure is loaded (1-minute load 3.80 to 42.81), not quiet; the per-pass ms are the closing line's median of 30 frames, the frame's p50 and p99 over 600.
 - Phase 3: the RTX bloom passes read 0.627 to 1.096 ms at 1080p against the plan's 0.2 to 0.4 guess; the RENOIR 1.385 to 1.559 ms at 720p, so Portable's row stays 0.
 - Phase 3: the chain's VRAM reads 27.6 MB at 1080p and 12.3 MB at 720p (the amendment's guess: about 27 MB).
+- Phase 4: the owner's typed notes differ from the picks as relayed: run 1 "too faint, can be a bit more", run 2 (strength 0.08) "better", runs 6 and 7 the sun's halo "too big" (verbatim in the readings log).
+- Phase 4b: the approach reading ran on a scratch per-frame print (`live/p4b/scratch-print.patch`), not committed; the path is the dig pose's eye turned toward the vein, not the pose's own heading.
+- Phase 4b: the showcase's ore row is x3 (4.8, 2.7, 1.05) in `materials.txt` and `AMBER_EMISSION`; the 0.2 % bar already held at x1 (0.461 %).
 
 ### Close triggers
 
