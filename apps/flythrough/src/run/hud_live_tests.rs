@@ -32,10 +32,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("fsr2.reactive_light", "FSR 2's default"),
     ("fsr2.metres_per_voxel", "FSR 2's default"),
     ("field_split", "on in the fly-through"),
-    ("bloom_levels", "the profile's, until the bloom's flags"),
-    ("bloom_threshold", "the profile's, until the bloom's flags"),
-    ("bloom_knee", "the profile's, until the bloom's flags"),
-    ("bloom_strength", "the profile's, until the bloom's flags"),
     (
         "probe_axis",
         "none in the fly-through: the volume follows the lamp's reach",
@@ -190,6 +186,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
         k.preset.normal_mode = svet_render::NormalMode::Contour;
     }
     a.set_colour_layers(s.colour);
+    a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.budget = s.bake.budget;

@@ -55,7 +55,8 @@ impl Args {
     pub(super) fn defaults() -> Self {
         let lighting = crate::default_lighting();
         // The colour layers are the floor profile's, as every other setting is.
-        let floor_colour = svet_render::RenderSettings::profile(svet_render::Profile::Floor).colour;
+        let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
+        let floor_colour = floor.colour;
         Args {
             seed: 1,
             render: None,
@@ -149,6 +150,7 @@ impl Args {
                     speckle_amount: None,
                     drift_amount: crate::PRESET_DRIFT_AMOUNT,
                 },
+                bloom: super::settings::BloomArgs::of(&floor),
             },
             bake: BakeArgs {
                 budget: svet_render::Budget::default(),

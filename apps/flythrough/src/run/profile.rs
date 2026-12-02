@@ -13,6 +13,7 @@ impl Run {
         s.lighting = self.modes.lighting;
         s.look = self.modes.look;
         s.colour = self.modes.colour;
+        self.modes.bloom.write_into(&mut s);
         s.lighting_resolution = self.modes.resolution;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
@@ -48,6 +49,9 @@ impl Run {
         // the rest of the layers the profile's too (the grain off in every profile).
         self.args.set_colour_layers(to.colour);
         self.modes.colour = to.colour;
+        // The bloom's form (ADR-0090): 3 levels, 5 into the rich profile, none at portable.
+        self.args.look.bloom = crate::cli::settings::BloomArgs::of(&to);
+        self.modes.bloom = self.args.look.bloom;
         // The portable profile's output is its hint in a window too: a change resizes the
         // frame with the upscaler's rebuild.
         self.upscaler_changed |= self.args.fixed_output() != fixed;

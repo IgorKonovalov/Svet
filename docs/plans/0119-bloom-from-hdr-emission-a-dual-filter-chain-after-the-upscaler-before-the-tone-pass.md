@@ -327,8 +327,8 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the chain on a synthetic image | dev | done (the wip at 5aca5564; done-when 2 under the 2026-12-02 amendment) | committed with this row |
-| 2: the fly-through: mode row, menu, stills | dev | not started | |
+| 1: the chain on a synthetic image | dev | done (the wip at 5aca5564; done-when 2 under the 2026-12-02 amendment) | 23be10aa |
+| 2: the fly-through: mode row, menu, stills | dev | done (exploration) | committed with this row |
 | 3: the cost per profile and the stillness readings | dev | not started | |
 | 4: the owner's window | human | not started | |
 | 5: the picks, the goldens, the cost table | dev | not started | |
@@ -345,6 +345,13 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 - Phase 1: done-when 2 renamed `the_halo_reach_is_bounded_by_the_chains_footprint`, radii 37 and 181 (the 2026-12-02 amendment).
 - Phase 1: `gpu_bloom`'s tests read 8 to 16 s each on loaded lavapipe against the plan's 2 to 3 s; none is soak-marked.
 - Phase 1: Floor, Performance and High bloom at 3 levels from 5aca5564; the soak-marked goldens (`colour_*_hall`, `profile_hall_golden` and others) were not run and may move.
+- Phase 1: `gpu_bloom.rs`'s comment-hygiene finding ("The plan's frame") fixed in 1111c608.
+- Phase 2: the menu entry lives in `toggles.rs` (the Look group), not `run/menu.rs` (no such file); the row's words in `cli/settings.rs` (`BloomArgs`).
+- Phase 2: files outside the list: `cli/mod.rs` (the `LookArgs` field, `settings` made `pub(crate)`), `cli/colour.rs` (the start modes), `toggles.rs`, `run/{keys,frame,profile}.rs`, `run/hud_live_tests.rs`.
+- Phase 2: the bloom's words sit before the colour's on the look row (`view shaded, bloom: 3, colour: ...`), and a knob off its default is named after the count.
+- Phase 2: the three knob flags are in `--help`'s Render settings section, not the Look section (`cli/flags.rs` is at 1193 of 1200 lines).
+- Phase 2: `the_menu_entry_sets_the_field` reads `Run::live_settings` and the args (a bare run has no frame); the frame takes the four fields each frame in `run/frame.rs`.
+- Phase 2: the hall still is `--shot hall` with no lamp flag; the hills still's pose is `--eye 0,640,579,270,35`, the plan names none.
 
 ### Close triggers
 

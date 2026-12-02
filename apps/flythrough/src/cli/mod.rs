@@ -305,7 +305,7 @@ mod model;
 mod outdoor;
 mod parse;
 mod queue_flags;
-mod settings;
+pub(crate) mod settings;
 mod still;
 pub mod table;
 
@@ -564,6 +564,8 @@ pub struct LookArgs {
     pub(crate) upscaler: Option<hud::UpscalerMode>,
     /// The voxels' colour flags (`colour::ColourArgs`).
     pub(crate) colour: colour::ColourArgs,
+    /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
+    pub(crate) bloom: settings::BloomArgs,
 }
 
 /// The light store's and the live queue's flags.

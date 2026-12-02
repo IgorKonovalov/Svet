@@ -737,6 +737,17 @@ pub static TOGGLES: &[Toggle] = &[
     colour!("voxel grain", |m| hud::grain_words(m.colour), |m| {
         m.colour.grain = !m.colour.grain
     }),
+    // The bloom's level count (ADR-0096): off, 3 (the floor form), 5 (the rich one).
+    Toggle {
+        press: Press::Menu,
+        name: "bloom",
+        group: Group::Look,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| m.bloom.words(),
+        flip: |m, _| m.bloom.levels = crate::cli::settings::BloomArgs::next_levels(m.bloom.levels),
+    },
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",
