@@ -398,7 +398,7 @@ fn the_presets_hold_the_owners_picks() {
     // The species' rows and the ground rows follow (Plan 0122): every leaf and ground fine,
     // every bark stone.
     let species: Vec<u16> = hills[3..].iter().map(|r| r.0).collect();
-    assert_eq!(species, (11..33).collect::<Vec<u16>>());
+    assert_eq!(species, (11..35).collect::<Vec<u16>>());
     for (m, speckle, drift, grain) in &hills[3..] {
         let fine = outdoor::is_leaf(*m) || *m >= outdoor::NEEDLES;
         let want = if fine { 0.05 } else { 0.1 };

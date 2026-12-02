@@ -25,7 +25,9 @@ use svet_world::{FIXED_HALF, FIXED_ONE, Item, MaterialId, Prefab};
 
 use super::species::{self, Class};
 use super::{FAR_RULE, leaf_row};
-use crate::outdoor::BARK;
+use crate::outdoor::{
+    BARK, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
+};
 
 /// A species' crown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -394,10 +396,21 @@ fn grow_job(seed: u64, job: Job, crowns: &[OnceLock<Crowns>]) -> Item {
     }
 }
 
+/// The palettes a small tree of row `r` of [`TREES`] may wear in place of its own: its
+/// family's ([`FAMILY_PALETTES`]).
+pub const FAMILY_PALETTES: [&[[MaterialId; 3]]; 3] = [
+    // The broadleaf: the tall broadleaf's and the columnar tree's.
+    &[TALL_BROAD_LEAVES, COLUMNAR_LEAVES],
+    // The conifer: the tall conifer's and the giant conifer's.
+    &[TALL_CONIFER_LEAVES, GIANT_CONIFER_LEAVES],
+    // The bare tree has no leaves to remap.
+    &[],
+];
+
 /// Plan 0116's tree items (`trees`, by row of [`TREES`] then variant, as [`build`] gives
-/// them) with remaps to the tall species' palettes: a leaved variant `v` may wear, in place
-/// of its own leaf row, row `v % 3` of each tall row's palette ([`species::rows_of`]), so a
-/// small tree wears another species' colour; a bare row has no leaves to remap.
+/// them) with remaps to their family's palettes ([`FAMILY_PALETTES`]): a leaved variant `v`
+/// may wear, in place of its own leaf row, row `v % 3` of each palette of its family, so a
+/// small broadleaf never wears a conifer's colour; a bare row has no leaves to remap.
 pub fn remap_small(seed: u64, trees: Vec<Item>) -> Vec<Item> {
     let mut rows = TREES
         .iter()
@@ -409,12 +422,13 @@ pub fn remap_small(seed: u64, trees: Vec<Item>) -> Vec<Item> {
             let Some((r, v)) = rows.next() else {
                 return item;
             };
-            if TREES[r].tips.is_none() {
+            if TREES[r].tips.is_none() || FAMILY_PALETTES[r].is_empty() {
                 return item;
             }
             let own = leaf_row(seed, v + 16 * r);
-            let remaps = species::rows_of(Class::Tall)
-                .map(|(_, row)| vec![(own, row.leaves[v % 3])])
+            let remaps = FAMILY_PALETTES[r]
+                .iter()
+                .map(|palette| vec![(own, palette[v % 3])])
                 .collect();
             item.with_remaps(remaps)
         })

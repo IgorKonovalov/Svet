@@ -95,6 +95,8 @@ fn a_table_file_round_trips() {
             "needles",
             "moss",
             "dry grass",
+            "flower yellow",
+            "flower violet",
         ]
     );
     let glass = file.row("castle glass").unwrap().1;

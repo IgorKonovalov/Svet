@@ -60,6 +60,9 @@ pub const BARK_RED: MaterialId = 29;
 pub const NEEDLES: MaterialId = 30;
 pub const MOSS: MaterialId = 31;
 pub const DRY_GRASS: MaterialId = 32;
+/// The open ground's flowers, one column in 64 each in a glade ([`crate::trees::biomes`]).
+pub const FLOWER_YELLOW: MaterialId = 33;
+pub const FLOWER_VIOLET: MaterialId = 34;
 /// The species' palettes in [`crate::trees::species::ROWS`]'s order.
 pub const SPECIES_LEAVES: [[MaterialId; 3]; 5] = [
     TALL_BROAD_LEAVES,
@@ -248,17 +251,18 @@ impl OutdoorSource {
     }
 
     /// This source with its top row swapped per region kind of `regions`
-    /// ([`crate::trees::biomes::kind_at`]'s ground row).
+    /// ([`crate::trees::biomes::ground_at`]).
     pub fn with_regions(mut self, regions: Regions) -> Self {
         self.regions = Some(regions);
         self
     }
 
-    /// The top voxel's row of column `xy`: [`GRASS`], or its region kind's ground.
+    /// The top voxel's row of column `xy`: [`GRASS`], or one of its region kind's ground rows
+    /// picked by the column's own hash ([`crate::trees::biomes::ground_at`]).
     pub fn top(&self, xy: [i32; 2]) -> MaterialId {
         match &self.regions {
             None => GRASS,
-            Some(r) => crate::trees::biomes::row(crate::trees::biomes::kind_at(r, xy)).ground,
+            Some(r) => crate::trees::biomes::ground_at(r, crate::trees::biomes::kind_at(r, xy), xy),
         }
     }
 

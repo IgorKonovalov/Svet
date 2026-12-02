@@ -337,11 +337,14 @@ pub fn outdoor_materials() -> MaterialTable {
 }
 
 /// The region kinds' ground rows after the species' (`outdoor::NEEDLES`, `outdoor::MOSS`,
-/// `outdoor::DRY_GRASS`): first guesses for the owner's window.
-pub const GROUND_ROWS: [(&str, [f32; 3]); 3] = [
+/// `outdoor::DRY_GRASS`, `outdoor::FLOWER_YELLOW`, `outdoor::FLOWER_VIOLET`): first guesses
+/// for the owner's window.
+pub const GROUND_ROWS: [(&str, [f32; 3]); 5] = [
     ("needles", [0.27, 0.18, 0.10]),
     ("moss", [0.12, 0.27, 0.08]),
     ("dry grass", [0.36, 0.34, 0.16]),
+    ("flower yellow", [0.80, 0.72, 0.30]),
+    ("flower violet", [0.70, 0.62, 0.78]),
 ];
 
 /// The species' rows appended after `leaf 3` ([`outdoor_materials`]): five palettes of three

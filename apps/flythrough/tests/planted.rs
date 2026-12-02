@@ -907,9 +907,338 @@ fn a_giant_survives_the_far_levels() {
     }
 }
 
+/// What a region kind's core square reads from above ([`the_kinds_read_apart`]): the shares of
+/// canopy and low columns, the mean top albedo and the canopy's mean height over the ground.
+#[derive(Debug)]
+struct FromAbove {
+    canopy: f64,
+    low: f64,
+    albedo: [f64; 3],
+    height: f64,
+}
+
+/// The `512 x 512` columns centred on `c` read from above in `source`'s near chunks: each
+/// column's top solid voxel, found by generating its chunks top down from the highest plant
+/// top that can reach the chunk column. A column is canopy when its top is a plant voxel 30 or
+/// more voxels over the hills' surface, low when it is a plant voxel under that, else ground. A
+/// plant voxel lies over the surface or is not one of the hills' own rows.
+fn from_above(source: &ForestSource, table: &svet_world::MaterialTable, c: [i32; 2]) -> FromAbove {
+    use flythrough::outdoor::{GRASS, NEEDLES, SOIL};
+    use svet_world::Brick;
+    const HALF: i32 = 256;
+    const CANOPY: i32 = 30;
+    let hills = *source.base();
+    let lo = [c[0] - HALF, c[1] - HALF];
+    let hi = [c[0] + HALF, c[1] + HALF];
+    let items = source.planted().planting().items();
+    let plants = source
+        .planted()
+        .plants([lo[0] - 512, lo[1] - 512], [hi[0] + 512, hi[1] + 512]);
+    let cols: Vec<[i32; 2]> = (lo[1].div_euclid(CHUNK_EDGE)..=(hi[1] - 1).div_euclid(CHUNK_EDGE))
+        .flat_map(|y| {
+            (lo[0].div_euclid(CHUNK_EDGE)..=(hi[0] - 1).div_euclid(CHUNK_EDGE)).map(move |x| [x, y])
+        })
+        .collect();
+    // One chunk column: per column of the square inside it, the top solid voxel's z and row.
+    let column = |cc: [i32; 2]| -> Vec<([i32; 2], i32, MaterialId)> {
+        let x0 = cc.map(|v| v * CHUNK_EDGE);
+        let mut g = [i32::MAX, i32::MIN];
+        for y in 0..CHUNK_EDGE {
+            for x in 0..CHUNK_EDGE {
+                let h = hills.height(x0[0] + x, x0[1] + y);
+                g = [g[0].min(h), g[1].max(h)];
+            }
+        }
+        let mut top = g[1];
+        for p in &plants {
+            let s = items[p.item as usize].prefab.size().map(|v| v as i32);
+            let r = s[0].max(s[1]);
+            let near = (0..2).all(|k| p.at.0[k] + r >= x0[k] && p.at.0[k] - r < x0[k] + CHUNK_EDGE);
+            if near {
+                top = top.max(p.at.0[2] + s[2]);
+            }
+        }
+        let mut found: Vec<Option<(i32, MaterialId)>> =
+            vec![None; (CHUNK_EDGE * CHUNK_EDGE) as usize];
+        let mut left = found.len();
+        let mut chunk = Chunk::default();
+        let mut cz = top.div_euclid(CHUNK_EDGE);
+        while left > 0 && cz >= (g[0] - CHUNK_EDGE).div_euclid(CHUNK_EDGE) {
+            source.chunk(ChunkCoord([cc[0], cc[1], cz]), &mut chunk);
+            for ly in 0..CHUNK_EDGE {
+                for lx in 0..CHUNK_EDGE {
+                    let f = &mut found[(lx + CHUNK_EDGE * ly) as usize];
+                    if f.is_some() {
+                        continue;
+                    }
+                    let mut z = CHUNK_EDGE - 1;
+                    while z >= 0 {
+                        let b = chunk.brick(svet_world::brick_slot([lx / 8, ly / 8, z / 8]));
+                        if *b == Brick::Uniform(AIR) {
+                            z -= z % 8 + 1;
+                            continue;
+                        }
+                        let m = b.get(svet_world::index_in_brick([lx % 8, ly % 8, z % 8]));
+                        if m != AIR {
+                            *f = Some((cz * CHUNK_EDGE + z, m));
+                            left -= 1;
+                            break;
+                        }
+                        z -= 1;
+                    }
+                }
+            }
+            cz -= 1;
+        }
+        found
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, f)| {
+                let xy = [x0[0] + i as i32 % CHUNK_EDGE, x0[1] + i as i32 / CHUNK_EDGE];
+                let inside = (0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k]));
+                inside.then(|| {
+                    let (z, m) = f.expect("a solid voxel under every column");
+                    (xy, z, m)
+                })
+            })
+            .collect()
+    };
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+    let tops: Vec<([i32; 2], i32, MaterialId)> = std::thread::scope(|s| {
+        let handles: Vec<_> = cols
+            .chunks(cols.len().div_ceil(threads))
+            .map(|part| s.spawn(|| part.iter().flat_map(|&cc| column(cc)).collect::<Vec<_>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a column thread"))
+            .collect()
+    });
+    assert_eq!(tops.len(), (4 * HALF * HALF) as usize);
+    let terrain =
+        |m: MaterialId| [GRASS, SOIL, flythrough::cave::ROCK].contains(&m) || m >= NEEDLES;
+    let (mut canopy, mut low, mut sum, mut height) = (0u64, 0u64, [0f64; 3], 0i64);
+    for &(xy, z, m) in &tops {
+        let over = z - hills.height(xy[0], xy[1]);
+        if over > 0 || !terrain(m) {
+            if over >= CANOPY {
+                canopy += 1;
+                height += i64::from(over);
+            } else {
+                low += 1;
+            }
+        }
+        let a = table.get(m).expect("a row").albedo;
+        for k in 0..3 {
+            sum[k] += f64::from(a[k]);
+        }
+    }
+    let n = tops.len() as f64;
+    FromAbove {
+        canopy: canopy as f64 / n,
+        low: low as f64 / n,
+        albedo: sum.map(|s| s / n),
+        height: if canopy > 0 {
+            height as f64 / canopy as f64
+        } else {
+            0.0
+        },
+    }
+}
+
 mod reading {
     //! Readings run by hand under the perf lock (Plan 0116's readings log):
     //! `cargo nextest run -p flythrough --test planted --run-ignored only -E 'test(=reading::<name>)' --no-capture`.
+
+    /// Plan 0122 Phase 8a: under `--woods biomes` at seed 1 the five region kinds read as
+    /// different places from above. Over each kind's core square (512 x 512 columns about
+    /// `core_column(kind, forest spawn)`, read from the near chunks): the canopy and low shares lie
+    /// in the kind's bounds; the glade's mean top albedo lies within 0.04 of `GRASS` and each
+    /// forest kind's at least 0.07 from the glade's; every pair of kinds differs by at least 0.04;
+    /// the grove's mean canopy height is at least 2x the conifer stand's, and the conifer stand's
+    /// at least 1.3x the mixed wood's. Over `regions_map`'s 4 km square the glade holds 25 to 35 %
+    /// of the columns. Every figure is printed before the bars are checked, and every miss named.
+    /// A reading, run by hand, while its canopy, colour and height bars miss at the kinds' rows
+    /// (Plan 0122 Phase 8a).
+    #[test]
+    #[ignore = "reading"]
+    fn the_kinds_read_apart() {
+        use flythrough::outdoor::FOREST;
+        use flythrough::trees::Woods;
+        use flythrough::trees::biomes::{KINDS, Kind, core_column, kind_at, regions};
+        let hills = OutdoorSource::new(1);
+        let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+        let table = flythrough::outdoor_materials();
+        let map = regions(1);
+        let read: Vec<(Kind, [i32; 2], super::FromAbove)> = KINDS
+            .iter()
+            .map(|k| {
+                let c = core_column(&map, k.kind, FOREST).expect("a core column");
+                (k.kind, c, super::from_above(&source, &table, c))
+            })
+            .collect();
+        let mut misses = Vec::new();
+        for (k, c, r) in &read {
+            println!(
+                "{:?} at {c:?}: canopy {:.1} %, low {:.1} %, top albedo ({:.3}, {:.3}, {:.3}), canopy height {:.1}",
+                k,
+                100.0 * r.canopy,
+                100.0 * r.low,
+                r.albedo[0],
+                r.albedo[1],
+                r.albedo[2],
+                r.height
+            );
+            let (canopy, low) = match k {
+                Kind::MixedWood => ([0.55, 0.90], [0.0, 1.0]),
+                Kind::ConiferStand => ([0.60, 0.95], [0.0, 1.0]),
+                Kind::GiantGrove => ([0.70, 0.98], [0.0, 1.0]),
+                Kind::Glade => ([0.0, 0.03], [0.0, 0.05]),
+                Kind::Scrub => ([0.0, 0.10], [0.30, 0.70]),
+            };
+            if !(canopy[0]..=canopy[1]).contains(&r.canopy) {
+                misses.push(format!("{k:?} canopy {:.3} outside {canopy:?}", r.canopy));
+            }
+            if !(low[0]..=low[1]).contains(&r.low) {
+                misses.push(format!("{k:?} low {:.3} outside {low:?}", r.low));
+            }
+        }
+        let dist =
+            |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
+        let of = |k: Kind| &read.iter().find(|r| r.0 == k).expect("a kind").2;
+        let glade = of(Kind::Glade);
+        let grass = dist(glade.albedo, [0.18, 0.32, 0.10]);
+        println!("glade to GRASS {grass:.3}");
+        if grass > 0.04 {
+            misses.push(format!("glade {grass:.3} from GRASS"));
+        }
+        for i in 0..read.len() {
+            for j in i + 1..read.len() {
+                let d = dist(read[i].2.albedo, read[j].2.albedo);
+                println!("{:?} to {:?}: {d:.3}", read[i].0, read[j].0);
+                if d < 0.04 {
+                    misses.push(format!("{:?} to {:?} {d:.3}", read[i].0, read[j].0));
+                }
+                let forest = [Kind::MixedWood, Kind::ConiferStand, Kind::GiantGrove];
+                let pair = [read[i].0, read[j].0];
+                if pair.contains(&Kind::Glade)
+                    && forest.iter().any(|f| pair.contains(f))
+                    && d < 0.07
+                {
+                    misses.push(format!("{pair:?} forest to open {d:.3}"));
+                }
+            }
+        }
+        let [grove, stand, mixed] =
+            [Kind::GiantGrove, Kind::ConiferStand, Kind::MixedWood].map(|k| of(k).height);
+        println!(
+            "heights: grove / stand {:.2}, stand / mixed {:.2}",
+            grove / stand,
+            stand / mixed
+        );
+        if grove < 2.0 * stand {
+            misses.push(format!("grove {grove:.1} under 2x the stand's {stand:.1}"));
+        }
+        if stand < 1.3 * mixed {
+            misses.push(format!(
+                "stand {stand:.1} under 1.3x the mixed wood's {mixed:.1}"
+            ));
+        }
+        // regions_map's square: 40 000 voxels about the forest spawn, a column every 100.
+        let (span, px) = (40_000, 100);
+        let n = span / px;
+        let open = (0..n)
+            .flat_map(|y| (0..n).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let xy = [
+                    FOREST[0] - span / 2 + x * px + px / 2,
+                    FOREST[1] - span / 2 + y * px + px / 2,
+                ];
+                kind_at(&map, xy) == Kind::Glade
+            })
+            .count() as f64
+            / f64::from(n * n);
+        println!("glade share of the 4 km square {:.1} %", 100.0 * open);
+        if !(0.25..=0.35).contains(&open) {
+            misses.push(format!("glade share {open:.3} outside 0.25 to 0.35"));
+        }
+        assert!(
+            misses.is_empty(),
+            "the kinds do not read apart: {misses:#?}"
+        );
+    }
+
+    /// Plan 0122 Phase 8a: the poses for the stills and for 8b at seed 1. Each kind's core
+    /// column ([`core_column`] from the forest spawn) with its `--eye` 600 voxels over the
+    /// ground, facing north pitched 45 degrees down; the `grove` and `edge` spawns' columns and
+    /// their distances from the forest spawn; and the high pose: the point on a 256-voxel grid
+    /// within 4 km of the forest spawn with the most kinds whose nearest core lies within 3000
+    /// voxels (300 m), the nearest to the forest spawn on a tie, facing the mean of those cores.
+    #[test]
+    #[ignore = "reading"]
+    fn the_poses() {
+        use flythrough::outdoor::{FOREST, Spawn};
+        use flythrough::trees::biomes::{KINDS, core_column, regions};
+        let hills = OutdoorSource::new(1);
+        let map = regions(1);
+        let dist = |a: [i32; 2], b: [i32; 2]| {
+            ((0..2)
+                .map(|k| (f64::from(a[k]) - f64::from(b[k])).powi(2))
+                .sum::<f64>())
+            .sqrt()
+        };
+        for k in &KINDS {
+            let c = core_column(&map, k.kind, FOREST).expect("a core");
+            let z = hills.height(c[0], c[1]) + 600;
+            println!(
+                "core {}: {c:?}, {:.0} voxels from the forest spawn, --eye {},{},{z},90,-45",
+                k.name,
+                dist(c, FOREST),
+                c[0],
+                c[1]
+            );
+        }
+        for s in [Spawn::Grove, Spawn::Edge] {
+            let c = hills.region_spawn(s).expect("a spawn");
+            println!(
+                "spawn {}: {c:?}, {:.0} voxels from the forest spawn",
+                s.name(),
+                dist(c, FOREST)
+            );
+        }
+        // The best point so far: its kinds in reach, its distance, the point and the cores.
+        type Pose = (usize, f64, [i32; 2], Vec<[i32; 2]>);
+        let mut best: Option<Pose> = None;
+        for gy in -16..=16 {
+            for gx in -16..=16 {
+                let p = [FOREST[0] + 256 * gx, FOREST[1] + 256 * gy];
+                let cores: Vec<[i32; 2]> = KINDS
+                    .iter()
+                    .filter_map(|k| core_column(&map, k.kind, p))
+                    .filter(|&c| dist(c, p) <= 3000.0)
+                    .collect();
+                let d = dist(p, FOREST);
+                let better = best
+                    .as_ref()
+                    .is_none_or(|b| cores.len() > b.0 || (cores.len() == b.0 && d < b.1));
+                if better {
+                    best = Some((cores.len(), d, p, cores));
+                }
+            }
+        }
+        let (n, d, p, cores) = best.expect("a pose");
+        let m =
+            [0, 1].map(|k| cores.iter().map(|c| f64::from(c[k])).sum::<f64>() / cores.len() as f64);
+        let yaw = (m[1] - f64::from(p[1]))
+            .atan2(m[0] - f64::from(p[0]))
+            .to_degrees()
+            .round();
+        let z = hills.height(p[0], p[1]) + 600;
+        println!(
+            "high pose: {p:?}, {d:.0} voxels from the forest spawn, {n} kinds' cores within 3000: {cores:?}; --eye {},{},{z},{yaw},-45",
+            p[0], p[1]
+        );
+    }
 
     use std::time::Instant;
 

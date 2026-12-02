@@ -1,6 +1,6 @@
 //! `--woods biomes`: the region map ([`svet_world::Regions`], ADR-0101) read as five kinds of
 //! place, each with its own densities per layer, its own species mix per layer and its own
-//! ground row.
+//! ground rows.
 //!
 //! **The map** is a 3072-voxel (307.2 m) lattice with full jitter, warped by up to 384 voxels
 //! over a 1024-voxel noise, its borders dithered over [`BAND`] voxels each side (the owner's
@@ -11,14 +11,19 @@
 //! layer weights the layer's species, each weight spread over that species' variants: the
 //! giants (giant broadleaf, giant conifer), the tall trees (tall broadleaf, tall conifer,
 //! columnar), Plan 0116's trees (broadleaf, conifer, bare); the shrubs and the logs keep their
-//! own weights. Every number is a first guess the owner's window picks among.
+//! own weights.
+//!
+//! **The kinds read as different places** (the owner's Phase 7 window, Plan 0122's 8a
+//! amendment): the glade is open ground that reads as the plain hills, grass with a scattered
+//! tree and a flower in 64 columns; each forest kind has its dominant species and ground; the
+//! scrub is shrubs and bare trees over dry grass and soil.
 
 use svet_world::hash::hash3;
 use svet_world::{MaterialId, RegionSample, Regions};
 
 use super::grown::TREES;
 use super::species::{Class, rows_of};
-use crate::outdoor::{DRY_GRASS, GRASS, MOSS, NEEDLES};
+use crate::outdoor::{DRY_GRASS, FLOWER_VIOLET, FLOWER_YELLOW, GRASS, MOSS, NEEDLES, SOIL};
 
 /// A kind of place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,8 +48,9 @@ pub struct KindRow {
     pub giants: [u16; 2],
     pub tall: [u16; 3],
     pub small: [u16; 3],
-    /// The hills' top row.
-    pub ground: MaterialId,
+    /// The hills' top rows and their weights of 64 (summing to 64), one picked per column by
+    /// the column's own hash ([`ground_at`]).
+    pub ground: &'static [(MaterialId, u8)],
 }
 
 /// The kinds, in [`Kind`]'s order: a site's kind and a column's mix index.
@@ -52,52 +58,52 @@ pub const KINDS: [KindRow; 5] = [
     KindRow {
         kind: Kind::MixedWood,
         name: "mixed wood",
-        weight: 5,
+        weight: 4,
         densities: [0, 20000, 65535, 32768, 8192],
         giants: [0, 0],
         tall: [3, 1, 1],
         small: [3, 2, 1],
-        ground: GRASS,
+        ground: &[(GRASS, 64)],
     },
     KindRow {
         kind: Kind::ConiferStand,
         name: "conifer stand",
-        weight: 4,
-        densities: [0, 65535, 30000, 12000, 8192],
+        weight: 3,
+        densities: [0, 65535, 40000, 4096, 8192],
         giants: [0, 0],
-        tall: [0, 4, 1],
-        small: [0, 3, 1],
-        ground: NEEDLES,
+        tall: [0, 1, 0],
+        small: [0, 1, 0],
+        ground: &[(NEEDLES, 64)],
     },
     KindRow {
         kind: Kind::GiantGrove,
         name: "giant grove",
         weight: 2,
-        densities: [65535, 16000, 24000, 32768, 16384],
+        densities: [65535, 4000, 8000, 12000, 16384],
         giants: [1, 1],
         tall: [2, 1, 0],
-        small: [3, 1, 1],
-        ground: MOSS,
+        small: [3, 1, 0],
+        ground: &[(MOSS, 64)],
     },
     KindRow {
         kind: Kind::Glade,
         name: "glade",
-        weight: 3,
-        densities: [0, 1500, 3000, 20000, 1024],
+        weight: 5,
+        densities: [0, 0, 300, 1000, 256],
         giants: [0, 0],
         tall: [1, 0, 2],
         small: [2, 0, 1],
-        ground: GRASS,
+        ground: &[(GRASS, 62), (FLOWER_YELLOW, 1), (FLOWER_VIOLET, 1)],
     },
     KindRow {
         kind: Kind::Scrub,
         name: "scrub",
         weight: 2,
-        densities: [0, 0, 6000, 65535, 2048],
+        densities: [0, 0, 4000, 65535, 2048],
         giants: [0, 0],
         tall: [1, 0, 0],
-        small: [1, 0, 3],
-        ground: DRY_GRASS,
+        small: [0, 0, 1],
+        ground: &[(DRY_GRASS, 48), (SOIL, 16)],
     },
 ];
 
@@ -109,6 +115,7 @@ pub const WARP: i32 = 384;
 pub const BAND: u32 = 288;
 
 const BLEND_SALT: u64 = 0xB10E_0000_0000_0001;
+const GROUND_SALT: u64 = 0x6E0D_0000_0000_0002;
 
 /// The region map of `seed`.
 pub fn regions(seed: u64) -> Regions {
@@ -148,6 +155,21 @@ pub fn kind_at(map: &Regions, xy: [i32; 2]) -> Kind {
 pub fn kind_in(map: &Regions, s: &RegionSample, xy: [i32; 2]) -> Kind {
     let h = hash3(map.seed ^ BLEND_SALT, [xy[0], xy[1], 0]);
     kind_of_hash(s.blend(BAND, h).hash)
+}
+
+/// Column `xy`'s top row in a region of `kind` under `map`: one of the kind's ground rows,
+/// picked by a hash of the column under its own salt. It reads nothing but the kind and the
+/// column, so a lookup of the kind per block of columns gives the same row.
+pub fn ground_at(map: &Regions, kind: Kind, xy: [i32; 2]) -> MaterialId {
+    let rows = row(kind).ground;
+    let mut t = (hash3(map.seed ^ GROUND_SALT, [xy[0], xy[1], 0]) >> 16) % 64;
+    for &(m, w) in rows {
+        if t < u64::from(w) {
+            return m;
+        }
+        t -= u64::from(w);
+    }
+    rows[0].0
 }
 
 /// The mixes of the giant, tall and small layers (one per kind, in [`KINDS`]' order) over the
@@ -198,15 +220,21 @@ pub fn nearest_site(
     best.map(|b| b.1)
 }
 
-/// `--spawn grove`'s column: in the core of the giant grove whose site is nearest `from`. The
-/// site sits in the warped plane, so the first column on rings of 32 voxels about it (out to
-/// 64) whose nearest site is the grove's and which lies at least [`BAND`] from its border.
-pub fn grove_column(map: &Regions, from: [i32; 2]) -> Option<[i32; 2]> {
-    let site = nearest_site(map, Kind::GiantGrove, from)?;
+/// The core column of the site of `kind` nearest `from`: the site sits in the warped plane,
+/// so the first column on rings of 32 voxels about it (out to 64) whose nearest site is that
+/// site and which lies at least [`BAND`] from its border.
+pub fn core_column(map: &Regions, kind: Kind, from: [i32; 2]) -> Option<[i32; 2]> {
+    let site = nearest_site(map, kind, from)?;
     ring_find(site.at, 32, 64, |xy| {
         let s = map.sample(xy);
         s.site.cell == site.cell && s.edge >= BAND as i32
     })
+}
+
+/// `--spawn grove`'s column: the core of the giant grove whose site is nearest `from`
+/// ([`core_column`]).
+pub fn grove_column(map: &Regions, from: [i32; 2]) -> Option<[i32; 2]> {
+    core_column(map, Kind::GiantGrove, from)
 }
 
 /// `--spawn edge`'s column: the first column on square rings of 48 voxels about `from` (out
