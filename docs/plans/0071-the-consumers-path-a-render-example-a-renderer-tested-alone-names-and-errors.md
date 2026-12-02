@@ -457,7 +457,7 @@ CI run step is bounded at 30 s each.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 0: the surface ratchet | dev | done; pinned `Frame` 186, `GpuWorld` 81, root re-exports 237 at `3e81fe47`; bites in [the readings log](logs/0071.md) | (this commit) |
+| 0: the surface ratchet | dev | done; pinned `Frame` 186, `GpuWorld` 81, root re-exports 237 at `3e81fe47`; bites in [the readings log](logs/0071.md) | 45429e7c |
 | 1: `one_frame`, the contract | dev | not started | |
 | 2: a renderer tested with a world, not a cave | dev | not started | |
 | 3: `Frame` is what the example, the tests and the testbed call | dev | not started | |
