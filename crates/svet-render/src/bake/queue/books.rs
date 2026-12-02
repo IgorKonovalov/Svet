@@ -60,27 +60,49 @@ impl Books {
     /// The snapshot of `q` and `store` after the step that read `frame`, with the words under
     /// `eye` (voxels).
     pub(crate) fn of(q: &BakeQueue, store: &Store, frame: u64, eye: [f32; 3]) -> Self {
-        let jobs: HashSet<[i32; 3]> = q.lp.chunks().map(|c| c.0).collect();
-        let catching_up = q
-            .provisional
-            .iter()
-            .copied()
-            .filter(|&c| q.only_catching_up(store, c, jobs.contains(&c)))
-            .collect();
-        let busy = jobs
-            .into_iter()
-            .chain(q.digs.keys().copied())
-            .chain(q.reach.iter().copied())
-            .chain(q.partial_due.iter().copied())
-            .chain(q.provisional_due.iter().copied())
-            .collect();
-        let lesser = store
-            .blocks
-            .keys()
-            .copied()
-            .filter(|&c| q.lesser(store, c))
-            .collect();
-        let (around, around_summary) = around(store, eye);
+        let (busy, catching_up) = {
+            profiling::scope!("bake thread: books busy");
+            let jobs: HashSet<[i32; 3]> = q.lp.chunks().map(|c| c.0).collect();
+            let catching_up = q
+                .provisional
+                .iter()
+                .copied()
+                .filter(|&c| q.only_catching_up(store, c, jobs.contains(&c)))
+                .collect();
+            let busy = jobs
+                .into_iter()
+                .chain(q.digs.keys().copied())
+                .chain(q.reach.iter().copied())
+                .chain(q.partial_due.iter().copied())
+                .chain(q.provisional_due.iter().copied())
+                .collect();
+            (busy, catching_up)
+        };
+        let lesser = {
+            profiling::scope!("bake thread: books lesser");
+            store
+                .blocks
+                .keys()
+                .copied()
+                .filter(|&c| q.lesser(store, c))
+                .collect()
+        };
+        let blocks = {
+            profiling::scope!("bake thread: books blocks");
+            store.blocks.clone()
+        };
+        let (faceless, sealed, blocked) = {
+            profiling::scope!("bake thread: books sets");
+            (
+                q.faceless.iter().copied().collect(),
+                q.sealed.held().collect(),
+                q.blocked.keys().copied().collect(),
+            )
+        };
+        let (around, around_summary) = {
+            profiling::scope!("bake thread: books around");
+            around(store, eye)
+        };
         Self {
             frame,
             eye,
@@ -97,11 +119,11 @@ impl Books {
                 && q.provisional_due.is_empty(),
             boxes: !q.boxes.is_empty(),
             digs_quiet: q.digs.is_empty() && q.dig_open.is_empty() && q.reach.is_empty(),
-            blocks: store.blocks.clone(),
+            blocks,
             lesser,
-            faceless: q.faceless.iter().copied().collect(),
-            sealed: q.sealed.held().collect(),
-            blocked: q.blocked.keys().copied().collect(),
+            faceless,
+            sealed,
+            blocked,
             busy,
             catching_up,
             store_stats: store.stats(0, 0, 0),

@@ -119,7 +119,11 @@ impl BakeQueue {
             // the last step's opening would answer the rule from before an edit (a dig to the
             // sky).
             self.columns_lowest.clear();
-            self.relist_zeroed(run.mirror, store, changes.as_deref());
+            {
+                profiling::scope!("light queue: relist zeroed");
+                self.relist_zeroed(run.mirror, store, changes.as_deref());
+            }
+            profiling::scope!("light queue: prune sealed");
             let world = run.world.store();
             self.sealed.prune(run.mirror.mirrored_chunks(), |c| {
                 world.contains(ChunkCoord(c))
@@ -276,6 +280,7 @@ impl BakeQueue {
             + self.provisional_due.len();
         let by_keys = changes.as_ref().is_some_and(|ch| 4 * ch.len() < entries);
         if !by_keys {
+            profiling::scope!("light queue: forget sets");
             self.fades.retain(|c, _| held(c));
             self.faceless.retain(held);
             self.blocked.retain(held);
@@ -291,6 +296,7 @@ impl BakeQueue {
         match changes {
             Some(ch) => {
                 if by_keys {
+                    profiling::scope!("light queue: forget sets");
                     for &c in unheld {
                         self.fades.remove(&c);
                         self.faceless.remove(&c);

@@ -347,13 +347,15 @@ impl BakeQueue {
         if census {
             profiling::scope!("light queue: census");
             let t = stopwatch();
-            self.entered
-                .retain(|c, _| gpu.is_mirrored(ChunkCoord(*c)) && !gpu.is_lod(ChunkCoord(*c)));
-            let cands: Vec<Cand> = self
-                .pool
-                .iter()
-                .map(|(&c, &(class, coarse))| cand_of(c, class, coarse, eye, view, order, near))
-                .collect();
+            let cands: Vec<Cand> = {
+                profiling::scope!("light queue: census pool");
+                self.entered
+                    .retain(|c, _| gpu.is_mirrored(ChunkCoord(*c)) && !gpu.is_lod(ChunkCoord(*c)));
+                self.pool
+                    .iter()
+                    .map(|(&c, &(class, coarse))| cand_of(c, class, coarse, eye, view, order, near))
+                    .collect()
+            };
             // The chunks in a job still wait for their light: those with no block or a
             // coarse one, not a dig's or a key-only re-bake's.
             let jobs: Vec<([i32; 3], u8, bool)> = self
@@ -367,9 +369,16 @@ impl BakeQueue {
                     (!has || coarse).then_some((c, u8::from(has), coarse))
                 })
                 .collect();
-            self.view_census(eye, view, &cands, &jobs, gpu.light_radius());
-            // The drain's set (ADR-0080 rule 3) read with the census, over the same pool.
-            self.refresh_waiting(store, view, true);
+            {
+                profiling::scope!("light queue: view census");
+                self.view_census(eye, view, &cands, &jobs, gpu.light_radius());
+            }
+            {
+                // The drain's set (ADR-0080 rule 3) read with the census, over the same pool.
+                profiling::scope!("light queue: refresh waiting");
+                self.refresh_waiting(store, view, true);
+            }
+            profiling::scope!("light queue: view reach census");
             self.view_reach_census(run, eye, view, &cands);
             self.stats.unbaked = cands
                 .iter()
