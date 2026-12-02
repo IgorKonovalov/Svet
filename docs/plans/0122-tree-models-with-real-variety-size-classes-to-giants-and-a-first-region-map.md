@@ -503,8 +503,8 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 | 3: giants in the world | dev | done; bar 4's trunk read as connected cells (logs/0122.md) | 837212d8 |
 | 4: the species and their variety | dev | done; remap blit in `stamp.rs`, species stills moved to Phase 6 (logs/0122.md) | 73677f10 |
 | 5: regions and the mix | dev | done; `Regions::cell` in voxels, the edge spawn's search widened, headless runs in Phase 6 (logs/0122.md) | 895b7b22 |
-| 6: readings for the window | dev | done, partly: far memory, census, pan and RADV not taken (logs/0122.md); two tests soak-marked | committed with this row |
-| 7: the owner's window | human | not started | |
+| 6: readings for the window | dev | done, partly: far memory, census, pan and RADV not taken (logs/0122.md); two tests soak-marked | 7f6319be |
+| 7: the owner's window | human | ready: arms and poses in logs/0122.md; tip check in the log | |
 | 8: the picks as defaults and tests | dev | not started | |
 
 ### Notes
