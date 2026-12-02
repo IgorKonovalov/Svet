@@ -177,8 +177,9 @@ impl ResidencyPlan {
 
     /// The queue after a one-step move of the single focus by `d`: [`ResidencyPlan::rebuild_jobs`]'s
     /// result, from the chunks whose want could change. With the oracle on, the rebuild is
-    /// computed from the same state as well and a difference panics.
-    pub(super) fn shift_queue(&mut self, jobs: &mut Vec<Job>, d: [i32; 3]) {
+    /// computed from the same state as well and a difference panics. The shift's counts
+    /// ([`ResidencyPlan::shift_jobs`]).
+    pub(super) fn shift_queue(&mut self, jobs: &mut Vec<Job>, d: [i32; 3]) -> (u64, u64) {
         #[cfg(any(test, feature = "stream-oracle"))]
         if self.oracle {
             let before = (
@@ -186,7 +187,7 @@ impl ResidencyPlan {
                 self.in_flight.clone(),
                 self.wanted_since.clone(),
             );
-            self.shift_jobs(jobs, d);
+            let counts = self.shift_jobs(jobs, d);
             let shifted = (
                 jobs.clone(),
                 self.in_flight.clone(),
@@ -199,20 +200,22 @@ impl ResidencyPlan {
             assert_eq!(shifted.1, self.in_flight, "incremental in-flight set");
             assert_eq!(shifted.2, self.wanted_since, "incremental wanted_since");
             self.oracle_checks.0 += 1;
-            return;
+            return counts;
         }
-        self.shift_jobs(jobs, d);
+        self.shift_jobs(jobs, d)
     }
 
     /// [`ResidencyPlan::shift_queue`]'s update itself. The chunks whose want could change are
     /// the queued jobs (re-keyed or dropped), the chunks entering the LOD ball, and those
     /// entering or leaving the full ball; every other wanted chunk keeps its tier and has a
-    /// job, or needs none.
-    pub(super) fn shift_jobs(&mut self, jobs: &mut Vec<Job>, d: [i32; 3]) {
+    /// job, or needs none. The jobs drained and the chunks evaluated (the union of the drained
+    /// jobs' chunks and the three shells').
+    pub(super) fn shift_jobs(&mut self, jobs: &mut Vec<Job>, d: [i32; 3]) -> (u64, u64) {
         let f = self.focus[0];
         let (full2, lod2) = (self.residency.full2(), self.residency.lod2());
         let at = |o: &[i32; 3]| ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k]));
         let mut eval: HashSet<ChunkCoord> = HashSet::new();
+        let drained = jobs.len() as u64;
         for job in jobs.drain(..) {
             self.in_flight.remove(&job.key.coord);
             eval.insert(job.key.coord);
@@ -228,6 +231,7 @@ impl ResidencyPlan {
         for o in self.shell(full2, d, true).iter() {
             eval.insert(at(o));
         }
+        let evaluated = eval.len() as u64;
         let mut shifted = Vec::new();
         #[expect(
             clippy::iter_over_hash_type,
@@ -253,6 +257,7 @@ impl ResidencyPlan {
         }
         shifted.sort_unstable_by_key(|j| std::cmp::Reverse(j.key));
         *jobs = shifted;
+        (drained, evaluated)
     }
 
     /// Smallest squared chunk distance from `c` to a focus chunk; `i64::MAX` with no focus.
@@ -324,9 +329,10 @@ impl ResidencyPlan {
     }
 
     /// The queue for the current focus, replacing `jobs`: every wanted chunk that needs a job,
-    /// sorted descending by key so a worker's `pop` takes the nearest.
-    pub(super) fn rebuild_jobs(&mut self, jobs: &mut Vec<Job>) {
+    /// sorted descending by key so a worker's `pop` takes the nearest. The jobs drained.
+    pub(super) fn rebuild_jobs(&mut self, jobs: &mut Vec<Job>) -> u64 {
         let wanted = self.wanted();
+        let drained = jobs.len() as u64;
         // Jobs still queued are not running: forget them, then queue what is wanted now.
         for job in jobs.drain(..) {
             self.in_flight.remove(&job.key.coord);
@@ -349,6 +355,7 @@ impl ResidencyPlan {
         self.wanted_since.retain(|c, _| still_wanted.contains(c));
         rebuilt.reverse();
         *jobs = rebuilt;
+        drained
     }
 
     /// The key of a load for `c` if the current focus wants it at a tier it lacks, with the
@@ -631,5 +638,39 @@ mod tests {
             assert_eq!(p.in_flight, fresh.in_flight, "step {d:?}");
             assert_eq!(p.wanted_since, fresh.wanted_since, "step {d:?}");
         }
+    }
+
+    /// A one-step move evaluates the union of the drained jobs' chunks and the three shells
+    /// (the full ball's leaving and entering, the LOD ball's entering), and counts the jobs
+    /// drained; a rebuild counts its drained jobs.
+    #[test]
+    fn a_step_counts_the_chunks_it_evaluates() {
+        let mut p = plan(2, 4);
+        assert_eq!(p.refocus(&[VoxelCoord([0, 0, 0])]), Refocus::Jump);
+        let mut jobs = Vec::new();
+        assert_eq!(p.rebuild_jobs(&mut jobs), 0);
+        // The nearest five taken by workers and loaded.
+        for _ in 0..5 {
+            let key = jobs.pop().expect("a queued job").key;
+            p.in_flight.remove(&key.coord);
+            p.wanted_since.remove(&key.coord);
+            p.set_resident(key.coord, key.tier);
+        }
+        let d = [1, 0, 0];
+        assert_eq!(p.refocus(&[VoxelCoord([64, 0, 0])]), Refocus::Step(d));
+        let f = p.focus[0];
+        let (full2, lod2) = (p.residency.full2(), p.residency.lod2());
+        let mut union: HashSet<ChunkCoord> = jobs.iter().map(|j| j.key.coord).collect();
+        for (r2, entering) in [(full2, false), (lod2, true), (full2, true)] {
+            for o in p.shell(r2, d, entering).iter() {
+                union.insert(ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k])));
+            }
+        }
+        let drained = jobs.len() as u64;
+        assert!(drained > 0 && union.len() as u64 > drained);
+        assert_eq!(p.shift_jobs(&mut jobs, d), (drained, union.len() as u64));
+        let queued = jobs.len() as u64;
+        assert_eq!(p.refocus(&[VoxelCoord([640, 0, 0])]), Refocus::Jump);
+        assert_eq!(p.rebuild_jobs(&mut jobs), queued);
     }
 }

@@ -552,8 +552,8 @@ Readings: [`logs/0117.md`](logs/0117.md).
 | 1: the measuring spike | dev | done; readings loaded (load 21 to 31), the quiet table owed; the stutter not identified under load; scopes added beyond the plan's list (see log) | 4c0b2875 |
 | 2: the belt's copies coalesced | dev | stopped at the reading; (b) declined by the 2026-12-02 amendment; (a) built, reverted on loaded pairs; the count stays | 35cd6002 |
 | 3: `alloc` attributed, its largest child halved | dev | done; `note columns` cut (the slot image's column sheet, code in 49b65dca), kept by three quiet pairs against the amended bars; the count `chunks`, `time_deferred_chunks` and `pending_chunks` added; Phase 1's quiet table in the log | a094dfa2 |
-| 4: `light_place`'s wanted set in order | dev | 4a done: counts and sub-scopes, three quiet cave runs read churn and fragmentation both; the mechanism waits for the architect's amendment | committed with this row |
-| 5: `update`'s spikes off the render thread | dev | not started | |
+| 4: `light_place`'s wanted set in order | dev | 4a done: counts and sub-scopes, three quiet cave runs read churn and fragmentation both; the mechanism waits for the architect's amendment | 6e24eb8e |
+| 5: `update`'s spikes off the render thread | dev | counts only: `Streamer::last_update`, the spike lines; three quiet cave runs read every spike a step whose time tracks the chunks evaluated (r 0.984), the clip's jobs 0 | committed with this row |
 | 6: the queue step's render share, the forget and census | dev | not started | |
 | 7: `books` incremental (measured first) | dev | not started | |
 | 8: the readings against the lines | dev | not started | |
@@ -568,6 +568,7 @@ Readings: [`logs/0117.md`](logs/0117.md).
 - Phase 2: (a) missed `sync` p50 lower by 1.0 ms in both loaded A/B runs and was reverted; the commit carries the reading only.
 - Phase 3: `SYNC_FIELDS` also gains `pending_chunks`, beyond the amendment's two; the quiet A/B's base is `live/bin/flythrough-p1c` (Phase 1's tip plus the count), not `flythrough-p1`; the cut's code is in `columns.rs`, `image.rs` and `image/tests.rs`, outside the phase's list; `report.rs`' tests moved to `report/tests.rs` (the file was at its cap); `tests/path.rs`' pinned sync line gained the count's part.
 - Phase 4a: `WriteWalk::refuse` takes the refused chunk's thinned count; the reading's binary also carries Phases 5 and 6a's counts and scopes (one binary, three runs, for the three readings); `write lights`' 1.0 ms test is read on its cost before the sub-scopes (its self now 0.18 to 0.24).
+- Phase 5: `run/frame.rs` (outside the phase's list) files the counts with the frame; the reading reuses Phase 4a's three runs.
 - Phase 1: the quiet table is taken (Phase 3's base arms plus `live/p1q/`); the frame stutter did not reproduce quiet (no main-thread frame over 60 ms; the bake thread's `forget unheld` reached 51.5 ms with the render thread never waiting).
 
 ### Close triggers

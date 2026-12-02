@@ -248,6 +248,33 @@ pub struct Streamer {
     /// The newest overlay build queued for each chunk whose build has not arrived.
     overlay_wanted: HashMap<ChunkCoord, u64>,
     overlay_seq: u64,
+    /// What the last [`Streamer::update`] did.
+    last_update: UpdateCounts,
+}
+
+/// What one [`Streamer::update`] did, counted: no clock is read. A caller that times the call
+/// reads these beside its time ([`Streamer::last_update`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpdateCounts {
+    pub kind: UpdateKind,
+    /// The queued jobs taken off the queue, to be re-keyed or dropped.
+    pub drained: u64,
+    /// A step's chunks evaluated: the drained jobs' and the full and LOD balls' entering and
+    /// leaving shells', their union; 0 for a jump, which evaluates every wanted chunk.
+    pub eval: u64,
+    /// The jobs queued after the update.
+    pub jobs_after: u64,
+    /// The far field's jobs its clip levels' refocus queued.
+    pub clip_queued: u64,
+}
+
+/// Whether an update kept the focus chunks, stepped the single focus one chunk, or jumped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateKind {
+    #[default]
+    Same,
+    Step,
+    Jump,
 }
 
 /// A chunk and its coordinate, held outside the store: loaded, or leaving it.
@@ -315,6 +342,7 @@ impl Streamer {
             overlay_bytes: 0,
             overlay_wanted: HashMap::new(),
             overlay_seq: 0,
+            last_update: UpdateCounts::default(),
         }
     }
 
@@ -384,23 +412,37 @@ impl Streamer {
         self.clip.as_ref().map_or((0, 0), |c| c.oracle_checks)
     }
 
+    /// What the last [`Streamer::update`] did.
+    pub fn last_update(&self) -> UpdateCounts {
+        self.last_update
+    }
+
     /// Takes this tick's focus points. When the set of focus chunks differs from the last
     /// call's, the queue is rebuilt from the chunks now wanted and not resident at their
     /// tier, and the next `poll` sweeps for demotions and evictions; the clip levels whose
     /// focus chunks changed do the same, under the same lock.
     pub fn update(&mut self, _world: &World, focus: &[VoxelCoord]) {
         let refocus = self.plan.refocus(focus);
+        self.last_update = UpdateCounts::default();
         if refocus == Refocus::Same {
             return;
         }
         let mut q = lock(&self.shared.queue);
+        let u = &mut self.last_update;
         match refocus {
             Refocus::Same => {}
-            Refocus::Step(d) => self.plan.shift_queue(&mut q.jobs, d),
-            Refocus::Jump => self.plan.rebuild_jobs(&mut q.jobs),
+            Refocus::Step(d) => {
+                u.kind = UpdateKind::Step;
+                (u.drained, u.eval) = self.plan.shift_queue(&mut q.jobs, d);
+            }
+            Refocus::Jump => {
+                u.kind = UpdateKind::Jump;
+                u.drained = self.plan.rebuild_jobs(&mut q.jobs);
+            }
         }
+        u.jobs_after = q.jobs.len() as u64;
         if let Some(clip) = &mut self.clip {
-            clip.refocus(
+            u.clip_queued = clip.refocus(
                 &self.plan.focus,
                 self.plan.residency.r_full,
                 self.plan.tick,
