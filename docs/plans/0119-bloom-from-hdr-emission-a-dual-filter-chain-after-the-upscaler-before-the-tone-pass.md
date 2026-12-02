@@ -412,3 +412,44 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
 - Depth of field and motion blur as a photo mode (the backlog, owner 2026-11-29).
 - A per-material bloom weight, if the window asks for a glow a material's radiance does not earn.
+
+### Amended 2026-12-02 (owner): the window's picks corrected, the sun left out, the meter compared in a window
+
+The block "Answered 2026-12-02 (owner, the Phase 4 window)" relayed the drafted defaults as the
+picks. The owner's typed notes in `live/session1.log` say otherwise. That block is wrong where
+it disagrees with this one. The notes, verbatim:
+- Run 1: "too faint, can be a bit more. exposure change is too strong close to the blooming
+  ore".
+- Run 2 (strength 0.08): "better".
+- Run 3: "haven't seen much difference".
+- Run 4: "good".
+- Run 5: "nothing blooms at all".
+- Run 6: "too big".
+- Run 7: "too big as well. in reality sun doesn't glow at all, only sometimes a bit at noon, or
+  in the mist".
+
+The owner's answers:
+1. **Strength 0.08** is the default in every profile that blooms. The two hall goldens are
+   re-blessed at it.
+2. **The sky and the sun's disc are left out of the bloom.** The threshold pass weights a pixel
+   by whether the hit record holds a surface; a miss, meaning sky, contributes nothing. Only
+   surfaces bloom: emitters, torches, lamps, a lit pane. A glow in mist is Plan 0035's aerial
+   perspective, not this plan's.
+   - Done-when: on the hills at noon (run 6's pose), with the bloom off and at 3 levels, the
+     image differs in no sky pixel by more than 1/255, and the cave vein's figure stays above
+     its Phase 4b bar.
+   - This lives in `bloom.wgsl`'s threshold, plus the record binding if it is not bound there
+     already.
+3. **The exposure swing goes to a window with two arms.** Phase 4b's reading found the swing is
+   the meter's highlight cap, not the bloom.
+   - **(a)** `--exposure-max 2`, the cave's ceiling at +2 EV.
+   - **(b)** `--exposure-highlight 99.8`.
+   - The before is today's meter. The lane builds the binary after items 1 and 2, and the
+     orchestrator writes and rehearses the runner. Its runs are the vein approach with the lamp
+     on and with it off, at each arm and the before.
+   - The owner's pick becomes the cave's setting. `bloom_vein_lamp_golden` and
+     `the_glow_is_outside_the_emitter` are written after it.
+   - If neither arm satisfies, option (c), reading the tail as a mean in `exposure.wgsl`, goes
+     to a follow-up.
+4. **Four `gpu_bloom` tests read 11.2 to 12.3 s, over the 10 s line.** They are loaded readings.
+   The close review decides soak marks from its own gate.
