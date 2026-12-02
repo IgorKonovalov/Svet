@@ -112,6 +112,13 @@ it on his word ("use what we have as images, merge and push") without his second
   erratic ("too erratic as it climbs on crystal"). Its replacement shows a calm walk on open
   ground or a wall, picked from candidates by the owner (with "A wandering spider turns on the
   spot", Next up, if the wander is the cause).
+- **Stale after Plan 0119 (bloom, its close 2026-12-02):** `node scripts/shoot-images.mjs
+  --check` on the close's tree (v0.89.0, RTX, one lock hold of 572 s) read 0 of 9 judged entries
+  within tolerance: `hall` 0.496 (0.003), `lamp-cave` 0.702 (0.005), `canopy` 0.083 (0.006),
+  `skylight` 0.177 (0.006), `spider-walk` 0.999 (0.01), `walker-walk` 0.999 (0.003), `chapel`
+  0.888 (0), `castle` 0.701 (0.003), `hud` 0.635 (0.03); `dig` and `walkers` unjudged. The check
+  does not split the bloom's share from what Plans 0112, 0115 and 0117 changed before it; the
+  walks' near-total shares are more than a glow. All of them go in the re-shoot above.
 
 ### Plan 0090 owes a stamp scene (a freshly placed castle under the sky) and a reading of the key mean's fade-in against `F`
 
@@ -1684,6 +1691,32 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
 
+### Plan 0119's leftovers (close review, 2026-12-02)
+
+From [Plan 0119](plans/done/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
+(readings in `docs/plans/logs/0119.md`).
+
+- **The cost readings were all loaded** (1-minute load 3.8 to 42.8; `docs/nfr/02-frame-budget.md`,
+  "The bloom per profile"). Owed in a quiet slot, release, headless, three rounds: the chain at
+  3 and 5 levels on the RTX 3080 Laptop at 1080p (FSR 2 and the floor form read 1.96 to 2.70 ms
+  against the Floor's 3.0 ms line; one hills run at 5 levels read 3.06), and on the RENOIR at
+  720p, where 1.39 to 1.56 ms keeps Portable at 0 levels against the plan's 1.0 ms bar.
+- **The sky's done-when was read on the RTX only** (the hills at noon, no sky pixel moved). On
+  lavapipe `--settled-start` on the outdoor source never settles, so no committed test holds it
+  on a real sky; `the_sky_passes_nothing` holds it on an all-air chunk.
+- **The cave at the README `dig` pose does not settle on lavapipe** (`--settled-start` exits
+  "not settled after 50000 steps" after 443 s at 320 x 180). The vein golden renders the level's
+  vein in process for that reason. Read why before a streamed-cave golden is asked for.
+- **`gpu_bloom_golden` sets the cave's exposure by hand** (ceiling 4.0, pull 1.5), not from the
+  fly-through's `CAVE_EXPOSURE_MAX_EV` and `CAVE_HIGHLIGHT_PULL_EV`; a change to either leaves
+  the golden on the old pair. Read the constants (or `set_ceiling_and_pull`) in the test.
+- **The chain's textures stay allocated** (27.6 MB at 1080p) after the level count goes to 0 or
+  FSR 2 is turned off; `Bloom` is made once and never dropped. `BloomBinds::passes` also builds a
+  `Vec` of names every frame. Both are small; take them with the next edit of `frame/bloom.rs`.
+- **The pull bound lives in the apps** (the cave's start, `OutdoorArgs::set_ceiling_and_pull`);
+  the engine's default stays `None`. Moving it into `AutoExposure::eye()` is an ADR-0081
+  amendment, not a chore.
+
 ### Plan 0112's leftovers (close review, 2026-12-01)
 
 From [Plan 0112](plans/done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md). Every
@@ -2033,7 +2066,7 @@ Size M. **Pick up with** Plan 0118's inspector or the editor entry (Later apps).
 
 ### Bloom from HDR emission
 
-**Done 2026-12-02 by [Plan 0119](plans/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)**
+**Done 2026-12-02 by [Plan 0119](plans/done/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)**
 with ADR-0096: the `bloom_levels` render setting, 3 levels at Floor, Performance and High, 5 at
 Rich, off at Portable, threshold 1, knee 0.5, strength 0.04 (the owner's picks at the plan's
 window); its cost per profile is in `docs/nfr/02-frame-budget.md`, "The bloom per profile".

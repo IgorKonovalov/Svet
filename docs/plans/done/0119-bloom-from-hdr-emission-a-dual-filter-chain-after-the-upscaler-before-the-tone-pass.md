@@ -1,16 +1,18 @@
 # 0119: Bloom from HDR emission: a soft knee and a dual-filter chain after the upscaler, before the tone pass, in a floor and a rich form
 
-> **Status:** in-progress (approved 2026-12-01: the owner, "approve both plans"; asked for it on
-> 2026-11-29 and queued it at the backlog review of 2026-12-01)
+> **Status:** done (closed 2026-12-02, v0.89.0; approved 2026-12-01: the owner, "approve both
+> plans"). Close review: clean; every phase and amendment landed as amended, the gate tier green
+> on the merged tree, the chain's cost readings loaded and the soak-marked claims read at the
+> close; leftovers in the backlog's "Plan 0119's leftovers".
 > **Created:** 2026-12-01
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the look track
-> **Related ADRs:** [ADR-0096](../adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
-> (proposed: the placement after FSR 2 and the chain's shape),
-> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the look track
+> **Related ADRs:** [ADR-0096](../../adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
+> (accepted at the close, with an Outcome: the placement after FSR 2 and the chain's shape),
+> [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (a floor and a rich form, a cost per profile),
-> [ADR-0086](../adrs/0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md)
+> [ADR-0086](../../adrs/0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md)
 > (FSR 2 is the only upscaler),
-> [ADR-0076](../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)
+> [ADR-0076](../../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)
 > (the stillness rules), ADR-0055 (a mechanism lands as render settings with profile rows),
 > ADR-0061 (a menu entry, not a key)
 > **Source:** the backlog's "Bloom from HDR emission" (strengthened 2026-11-29 by iolite's
@@ -356,7 +358,7 @@ No world, streaming or CPU cost: the chain is GPU-only and stateless.
 > above are the contract. This section records what happened.** Observations, never conclusions:
 > no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
 > Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
-> resume notes go to the plan's readings log, [`docs/plans/logs/0119.md`](logs/0119.md).
+> resume notes go to the plan's readings log, [`docs/plans/logs/0119.md`](../logs/0119.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
