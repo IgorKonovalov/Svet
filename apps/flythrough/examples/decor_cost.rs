@@ -5,6 +5,7 @@
 //! ```text
 //! cargo run -p flythrough --example decor_cost -- time [--runs N] [--scene mouth|surface|canyon]
 //! cargo run -p flythrough --example decor_cost -- orders
+//! cargo run -p flythrough --example decor_cost -- residency [--vined] [--workers N]
 //! cargo run -p flythrough --example decor_cost -- counts [--threads N]
 //! cargo run -p flythrough --example decor_cost -- bricks
 //! cargo run -p flythrough --example decor_cost -- split
@@ -23,6 +24,12 @@
 //! the same passes without the prefab table; `anchored` the same with the table (the rules,
 //! the anchor search and the stamp); `whole` the decorated chunk. It prints the mean and the
 //! median over the chunks per arm, each as a ratio to `plain`, then the engine's counts.
+//!
+//! `residency` (under the perf lock) streams the hills' default residency (r_full 16, r_lod 24,
+//! h 1, the `outside` spawn), bare or with `--vined`, on `--workers` (4) workers until idle,
+//! and prints the time, the resident chunks and the bricks' census (`Full` bricks of the full
+//! chunks and of the LOD-only chunks' mips, and their payload bytes). Cap it from outside
+//! (`timeout`).
 //!
 //! `orders` (no clock) runs `order_check` on 4 threads over the canyon's 64 chunks.
 //!
@@ -86,6 +93,10 @@ fn main() {
                 .map(String::as_str);
             time(flag("--runs").unwrap_or(1), scene)
         }
+        Some("residency") => residency(
+            args.iter().any(|a| a == "--vined"),
+            flag("--workers").unwrap_or(4),
+        ),
         Some("orders") => {
             let canyon = overgrown(RuinsSource::standalone(SEED));
             let extent = svet_world::ChunkExtent::new([43, 19, 3], [47, 23, 7]);
@@ -813,6 +824,52 @@ impl WorldSource for Logged {
     fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
         self.hills.coarse_halo(at, rule, out)
     }
+}
+
+fn residency(vined_on: bool, workers: usize) {
+    let hills = OutdoorSource::new(SEED);
+    if vined_on {
+        stream_to_idle(vined(hills, SEED), &hills, workers, "vined");
+    } else {
+        stream_to_idle(hills, &hills, workers, "bare");
+    }
+}
+
+fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
+    source: S,
+    hills: &OutdoorSource,
+    workers: usize,
+    label: &str,
+) {
+    let world = World::new(&outdoor_materials());
+    let mut streamer = Streamer::new(
+        Arc::new(source),
+        StreamConfig {
+            residency: RESIDENCY,
+            workers,
+            persist: PersistConfig::default(),
+        },
+    );
+    let spawn = hills.spawn(Spawn::Outside).0;
+    let t = now();
+    streamer.update(&world, &[spawn]);
+    streamer.wait_idle(&world);
+    let secs = (now() - t).as_secs_f64();
+    let st = streamer.stats();
+    let census = world.brick_census();
+    let full = |b: &svet_world::BrickCensus| b.full_by_materials.iter().sum::<u64>();
+    println!(
+        "{} hills residency, {workers} workers, spawn {:?}: idle in {secs:.1} s, {} full + {} LOD resident, {} generated; Full bricks {} (full chunks) + {} (mips), payload {} + {} B",
+        label,
+        spawn.0,
+        st.resident_full,
+        st.resident_lod,
+        st.generated_chunks,
+        full(&census.bricks),
+        full(&census.mip_bricks),
+        census.bricks.payload_today,
+        census.mip_bricks.payload_today,
+    );
 }
 
 fn order(path: &str, workers: usize) {

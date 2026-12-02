@@ -629,11 +629,9 @@ fn vines_around_the_mouth() -> (OutdoorSource, Vined<OutdoorSource>, ChunkExtent
 }
 
 /// Plan 0115 Phase 2: the vines decorate the same in any chunk order
-/// ([`svet_world::decorate::order_check`] ascending, descending and on 4 threads). Over the
-/// soak line: about 18 to 22 s here, each vined chunk about 0.23 s (the hills' halo at margin
-/// 32 is 7x their chunk).
+/// ([`svet_world::decorate::order_check`] ascending, descending and on 4 threads). About 6 s
+/// here, each vined chunk about 80 ms over the shaped halo (ADR-0100).
 #[test]
-#[ignore = "soak"]
 fn the_vines_are_the_same_in_any_chunk_order() {
     let (_, source, extent) = vines_around_the_mouth();
     if let Err(e) = svet_world::decorate::order_check(extent, &source, 4) {

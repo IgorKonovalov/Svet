@@ -109,3 +109,16 @@
   fly-through's default residency on 4 workers: 85.5 s undecorated, 2240.4 s decorated. A
   source with a direct `halo` and `coarse_halo` avoids the 27 generations; the hills have
   neither. Every figure: [Plan 0113's readings log](../plans/logs/0113.md), Phase 5.
+- **The shaped halo and the presence pre-test (Plan 0121 Phases 2 to 4, 2026-12-02, 29919a0b
+  plus Phase 4's tree, dev profile at opt-level 2, Ryzen 9 5900HS, exclusive perf lock, loaded:
+  1-minute load 5.6 to 24.4, indicative; quiet runs owed):** a decorated chunk, one thread,
+  each chunk's median of three, the median over the set: the vined hills around the tunnel's
+  mouth (32 chunks) 78.7 to 79.8 ms against 20.4 to 21.5 ms bare (3.7x to 3.9x), the vined
+  surface around the forest (64 chunks) 30.8 to 31.1 ms against 2.9 ms bare (10.7x), the
+  overgrown canyon (64 chunks) 5.92 to 5.95 ms against 1.35 ms plain (4.4x). Before the plan
+  (Phase 1, quiet): 214.5, 119.1 and 13.9 ms. Streaming the hills' default residency on 4
+  workers (r_full 16, r_lod 24, h 1, the `outside` spawn): 83.8 s bare, 361.5 s vined (4.3x;
+  over 20 minutes before), 17 077 full and 40 700 LOD-only chunks either way, `Full` bricks
+  770 391 bare and 770 554 vined in the full chunks, 551 378 in the mips. The canyon's
+  residency is owed on `plan-0114`, where its rig lives. Every figure: [Plan 0121's readings
+  log](../plans/logs/0121.md), Phases 2 to 4.
