@@ -111,7 +111,8 @@ fn tuft() -> Prefab {
     })
 }
 
-fn source() -> impl WorldSource {
+fn source()
+-> DecoratedSource<FnSource<impl Fn([i32; 3]) -> MaterialId + Sync + Copy>, Growth, Stain> {
     let margin = 3 + 4 + 4;
     let f = terrain(-64 - margin, 128 + 64 + margin);
     let mut table = PrefabRegistry::new();
@@ -186,4 +187,43 @@ fn the_decorated_hashes_match_the_vector() {
     println!("chunks:\n{}clips:\n{}", show(&got_chunks), show(&got_clips));
     assert_eq!(got_chunks, CHUNKS);
     assert_eq!(got_clips, CLIPS);
+}
+
+/// [`DecoratedSource::chunk_from_halo`] over a halo the inner source built for
+/// [`DecoratedSource::inner_box`] is [`WorldSource::chunk`]'s chunk, and its count of changed
+/// voxels is the voxels whose material differs from the inner source's chunk.
+#[test]
+fn chunk_from_halo_is_chunk() {
+    let source = source();
+    let mut decided = [0u64; 2];
+    for (c, _) in CHUNKS {
+        let coord = ChunkCoord(c);
+        let (min, size) = source.inner_box(coord);
+        assert_eq!(size, [64 + 2 * 11; 3], "the margin is 3 + 4 + 4");
+        let mut halo = Halo::with_box(min, size);
+        source.inner().halo(coord, source.halo_margin(), &mut halo);
+        let mut from_halo = Chunk::default();
+        let counts = source.chunk_from_halo(coord, &halo, &mut from_halo);
+        let mut whole = Chunk::default();
+        source.chunk(coord, &mut whole);
+        assert_eq!(chunk_hash(&from_halo), chunk_hash(&whole), "chunk {c:?}");
+        let mut plain = Chunk::default();
+        source.inner().chunk(coord, &mut plain);
+        let differ: u64 = (0..CHUNK_BRICKS)
+            .map(|s| {
+                (0..BRICK_VOXELS)
+                    .filter(|&i| plain.brick(s).get(i) != whole.brick(s).get(i))
+                    .count() as u64
+            })
+            .sum();
+        assert_eq!(counts.changed, differ, "chunk {c:?}");
+        for (k, p) in counts.passes.iter().enumerate() {
+            assert_eq!(p.decides, p.tiles_decided * BRICK_VOXELS as u64, "pass {k}");
+            decided[k] += p.decides;
+        }
+    }
+    assert!(
+        decided.iter().all(|&d| d > 0),
+        "both passes decide: {decided:?}"
+    );
 }

@@ -66,6 +66,38 @@ impl std::fmt::Display for DecorateError {
 
 impl std::error::Error for DecorateError {}
 
+/// What one pass did over a chunk ([`DecoratedSource::chunk_from_halo`]): integer counts, a
+/// function of the halo, the rules and the seed, like the voxels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PassCount {
+    /// Tiles of the brick lattice the pass filled with one material without a call to
+    /// [`Decoration::decide`] (the tile grown by the reach is that material).
+    pub tiles_uniform: u64,
+    /// Tiles whose every voxel called [`Decoration::decide`].
+    pub tiles_decided: u64,
+    /// Calls to [`Decoration::decide`].
+    pub decides: u64,
+    /// Voxels [`Decoration::decide`] gave a material other than the voxel's own input.
+    pub changed: u64,
+    /// Tiles of the anchor region skipped as one material.
+    pub anchor_tiles_uniform: u64,
+    /// Tiles of the anchor region whose every voxel called [`Decoration::anchors`].
+    pub anchor_tiles_searched: u64,
+    /// Calls to [`Decoration::anchors`].
+    pub anchor_calls: u64,
+    /// Anchors found, whether or not their prefab meets the chunk.
+    pub anchors: u64,
+}
+
+/// What a decorated chunk did, per pass ([`PassCount`]; the second all zero without
+/// [`DecoratedSource::then`]), and the chunk's voxels whose material differs from the inner
+/// source's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PassCounts {
+    pub passes: [PassCount; 2],
+    pub changed: u64,
+}
+
 /// A box of voxels, x-fastest: a chunk grown by a margin on every side
 /// ([`Halo::around`]), or any box a test or a hand-built neighbourhood needs
 /// ([`Halo::with_box`]). A fresh halo is all air.
@@ -506,6 +538,74 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
         R::REACH + R2::REACH + self.extent
     }
 
+    /// The box of inner voxels chunk `coord` reads: its minimum voxel and its size.
+    pub fn inner_box(&self, coord: ChunkCoord) -> (VoxelCoord, [i32; 3]) {
+        let h = Halo::around(coord, self.halo_margin());
+        (h.min(), h.size())
+    }
+
+    /// Chunk `coord` decorated from `inner`, a halo of the inner source's voxels the caller
+    /// built over at least [`DecoratedSource::inner_box`] (as [`WorldSource::chunk`] builds
+    /// it), and what each pass did. Panics when `inner` does not hold that box.
+    pub fn chunk_from_halo(&self, coord: ChunkCoord, inner: &Halo, out: &mut Chunk) -> PassCounts {
+        let (min, size) = self.inner_box(coord);
+        let max = VoxelCoord([0, 1, 2].map(|k| min.0[k] + size[k] - 1));
+        assert!(
+            inner.contains(min) && inner.contains(max),
+            "the halo does not hold chunk {coord:?}'s inner box"
+        );
+        let mut counts = PassCounts::default();
+        self.decorate(coord, inner, out, &mut counts.passes);
+        let cmin = coord.min_voxel().0;
+        let mut decoded = [AIR; BRICK_VOXELS];
+        for slot in 0..CHUNK_BRICKS {
+            let b = brick_of_slot(slot);
+            out.brick(slot).decode(&mut decoded);
+            let bmin = [0, 1, 2].map(|k| cmin[k] + b[k] * BRICK_EDGE);
+            for z in 0..BRICK_EDGE {
+                for y in 0..BRICK_EDGE {
+                    let row = inner.index([bmin[0], bmin[1] + y, bmin[2] + z]);
+                    for x in 0..BRICK_EDGE {
+                        let m = decoded[index_in_brick([x, y, z])];
+                        counts.changed += u64::from(m != inner.voxels[row + x as usize]);
+                    }
+                }
+            }
+        }
+        counts
+    }
+
+    /// The passes over `inner` (a halo holding the inner box) into chunk `coord`.
+    fn decorate(&self, coord: ChunkCoord, inner: &Halo, out: &mut Chunk, n: &mut [PassCount; 2]) {
+        let e = self.extent;
+        let inner_cells = Cells::new(inner);
+        let mut found = Vec::new();
+        let [n1, n2] = n;
+        if R2::PASS_THROUGH {
+            let pass = (R::REACH, self.seed, 0);
+            write_chunk(&inner_cells, &self.first, pass, coord, out, n1);
+            if e > 0 {
+                let at = (coord, e);
+                find_anchors(&inner_cells, &self.first, pass, at, 0, &mut found, n1);
+            }
+        } else {
+            let mut mid = Halo::around(coord, R2::REACH + e);
+            let pass1 = (R::REACH, self.seed, 0);
+            decide_into(&inner_cells, &self.first, pass1, &mut mid, n1);
+            let mid_cells = Cells::new(&mid);
+            let pass2 = (R2::REACH, mix64(self.seed), 0);
+            write_chunk(&mid_cells, &self.second, pass2, coord, out, n2);
+            if e > 0 {
+                let at = (coord, e);
+                find_anchors(&inner_cells, &self.first, pass1, at, 0, &mut found, n1);
+                find_anchors(&mid_cells, &self.second, pass2, at, 1, &mut found, n2);
+            }
+        }
+        if !found.is_empty() {
+            self.place(coord, found, out);
+        }
+    }
+
     /// Writes the anchored prefabs of `found`, sorted, into chunk `coord`.
     fn place(&self, coord: ChunkCoord, mut found: Vec<Anchored>, out: &mut Chunk) {
         found.sort_unstable_by_key(|a| (a.pass, a.at[2], a.at[1], a.at[0]));
@@ -539,66 +639,10 @@ struct Anchored {
 
 impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSource<S, R, R2> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        let margin = self.halo_margin();
-        let e = self.extent;
-        let mut inner = Halo::around(coord, margin);
-        self.inner.halo(coord, margin, &mut inner);
-        let inner_cells = Cells::new(&inner);
-        let mut found = Vec::new();
-        if R2::PASS_THROUGH {
-            write_chunk(
-                &inner_cells,
-                &self.first,
-                (R::REACH, self.seed, 0),
-                coord,
-                out,
-            );
-            if e > 0 {
-                find_anchors(
-                    &inner_cells,
-                    &self.first,
-                    R::REACH,
-                    self.seed,
-                    (coord, e),
-                    0,
-                    &mut found,
-                );
-            }
-        } else {
-            let mut mid = Halo::around(coord, R2::REACH + e);
-            decide_into(
-                &inner_cells,
-                &self.first,
-                (R::REACH, self.seed, 0),
-                &mut mid,
-            );
-            let mid_cells = Cells::new(&mid);
-            let seed2 = mix64(self.seed);
-            write_chunk(&mid_cells, &self.second, (R2::REACH, seed2, 0), coord, out);
-            if e > 0 {
-                find_anchors(
-                    &inner_cells,
-                    &self.first,
-                    R::REACH,
-                    self.seed,
-                    (coord, e),
-                    0,
-                    &mut found,
-                );
-                find_anchors(
-                    &mid_cells,
-                    &self.second,
-                    R2::REACH,
-                    seed2,
-                    (coord, e),
-                    1,
-                    &mut found,
-                );
-            }
-        }
-        if !found.is_empty() {
-            self.place(coord, found, out);
-        }
+        let (min, size) = self.inner_box(coord);
+        let mut inner = Halo::with_box(min, size);
+        self.inner.halo(coord, self.halo_margin(), &mut inner);
+        self.decorate(coord, &inner, out, &mut [PassCount::default(); 2]);
     }
 
     /// The rules over the inner source's coarse cells ([`WorldSource::coarse_halo`]), a cell
@@ -616,20 +660,17 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
             other => return other,
         }
         let inner_cells = Cells::new(&inner);
+        let mut unused = PassCount::default();
         if R2::PASS_THROUGH {
-            write_chunk(
-                &inner_cells,
-                &self.first,
-                (r1, self.seed, level),
-                at.chunk,
-                out,
-            );
+            let pass = (r1, self.seed, level);
+            write_chunk(&inner_cells, &self.first, pass, at.chunk, out, &mut unused);
         } else {
             let mut mid = Halo::around(at.chunk, r2);
-            decide_into(&inner_cells, &self.first, (r1, self.seed, level), &mut mid);
+            let pass1 = (r1, self.seed, level);
+            decide_into(&inner_cells, &self.first, pass1, &mut mid, &mut unused);
             let mid_cells = Cells::new(&mid);
             let pass2 = (r2, mix64(self.seed), level);
-            write_chunk(&mid_cells, &self.second, pass2, at.chunk, out);
+            write_chunk(&mid_cells, &self.second, pass2, at.chunk, out, &mut unused);
         }
         match out.brick(0) {
             &Brick::Uniform(m) if out.bricks().iter().all(|b| *b == Brick::Uniform(m)) => {
@@ -733,6 +774,7 @@ fn decide_into<R: Decoration>(
     rule: &R,
     (reach, seed, level): (u8, u64, u8),
     out: &mut Halo,
+    count: &mut PassCount,
 ) {
     let read = cells.halo;
     let r = i32::from(reach);
@@ -745,16 +787,24 @@ fn decide_into<R: Decoration>(
                 let a = [0, 1, 2].map(|k| tile[k].max(out.min[k]));
                 let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(out.min[k] + out.size[k]));
                 let uniform = cells.uniform(a.map(|c| c - r), b.map(|c| c + r));
+                if uniform.is_some() {
+                    count.tiles_uniform += 1;
+                } else {
+                    count.tiles_decided += 1;
+                }
                 for z in a[2]..b[2] {
                     for y in a[1]..b[1] {
                         for x in a[0]..b[0] {
                             let v = [x, y, z];
                             let m = match uniform {
                                 Some(m) => m,
-                                None => rule.decide(
-                                    &Neighbourhood::within(read, r, seed, v, level),
-                                    VoxelCoord(v.map(|c| c * (1 << level))),
-                                ),
+                                None => {
+                                    let n = Neighbourhood::within(read, r, seed, v, level);
+                                    let m = rule.decide(&n, n.at());
+                                    count.decides += 1;
+                                    count.changed += u64::from(m != n.material());
+                                    m
+                                }
                             };
                             let i = out.index(v);
                             out.voxels[i] = m;
@@ -774,6 +824,7 @@ fn write_chunk<R: Decoration>(
     (reach, seed, level): (u8, u64, u8),
     coord: ChunkCoord,
     out: &mut Chunk,
+    count: &mut PassCount,
 ) {
     let read = cells.halo;
     let r = i32::from(reach);
@@ -782,12 +833,21 @@ fn write_chunk<R: Decoration>(
         let b = brick_of_slot(slot);
         let lo = [0, 1, 2].map(|k| base[k] + b[k] * BRICK_EDGE);
         let brick = match cells.uniform(lo.map(|c| c - r), lo.map(|c| c + BRICK_EDGE + r)) {
-            Some(m) => Brick::Uniform(m),
-            None => Brick::from_fn(|l| {
-                let v = [0, 1, 2].map(|k| lo[k] + l[k]);
-                let n = Neighbourhood::within(read, r, seed, v, level);
-                rule.decide(&n, n.at())
-            }),
+            Some(m) => {
+                count.tiles_uniform += 1;
+                Brick::Uniform(m)
+            }
+            None => {
+                count.tiles_decided += 1;
+                count.decides += BRICK_VOXELS as u64;
+                Brick::from_fn(|l| {
+                    let v = [0, 1, 2].map(|k| lo[k] + l[k]);
+                    let n = Neighbourhood::within(read, r, seed, v, level);
+                    let m = rule.decide(&n, n.at());
+                    count.changed += u64::from(m != n.material());
+                    m
+                })
+            }
         };
         out.set_brick(slot, brick);
     }
@@ -800,11 +860,11 @@ fn write_chunk<R: Decoration>(
 fn find_anchors<R: Decoration>(
     cells: &Cells<'_>,
     rule: &R,
-    reach: u8,
-    seed: u64,
+    (reach, seed, _): (u8, u64, u8),
     (coord, e): (ChunkCoord, u8),
     pass: u8,
     found: &mut Vec<Anchored>,
+    count: &mut PassCount,
 ) {
     let read = cells.halo;
     let r = i32::from(reach);
@@ -820,14 +880,18 @@ fn find_anchors<R: Decoration>(
                 let a = [0, 1, 2].map(|k| tile[k].max(amin[k]));
                 let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(aend[k]));
                 if cells.uniform(a.map(|c| c - r), b.map(|c| c + r)).is_some() {
+                    count.anchor_tiles_uniform += 1;
                     continue;
                 }
+                count.anchor_tiles_searched += 1;
                 for z in a[2]..b[2] {
                     for y in a[1]..b[1] {
                         for x in a[0]..b[0] {
                             let v = [x, y, z];
                             let n = Neighbourhood::within(read, r, seed, v, 0);
+                            count.anchor_calls += 1;
                             if let Some((id, rot)) = rule.anchors(&n, VoxelCoord(v)) {
+                                count.anchors += 1;
                                 found.push(Anchored {
                                     pass,
                                     at: v,
