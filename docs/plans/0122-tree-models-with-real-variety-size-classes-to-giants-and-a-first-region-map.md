@@ -1,6 +1,6 @@
 # 0122: Tree models with real variety: size classes from shrub to giant, species with seeded ranges and their own colours, and a first region map
 
-> **Status:** in-progress (approved 2026-12-02, owner: "go 0122"; the owner questions answered the same day)
+> **Status:** implemented, awaiting the close review (approved 2026-12-02, owner: "go 0122"; the owner questions answered the same day)
 > **Guesses (each one the owner can overturn at the go):**
 > - **Size classes:** shrub 1 to 2 m, small 5 to 9 m (Plan 0116's rows as built), tall 12 to
 >   25 m, giant 35 to 55 m broadleaf and up to 60 m conifer. Giants grow only in giant groves.
@@ -507,11 +507,56 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 | 7: the owner's window | human | done 2026-12-02: the kinds not distinct; notes verbatim in logs/0122.md | |
 | 8a: regions that read as different places | dev | stopped: the cover and height bars miss at every density, `the_kinds_read_apart` landed as a reading (logs/0122.md) | f4f8fd94 |
 | 8b: the owner's re-look at the kinds | human | done 2026-12-02: distinct (d73b7cbe) | |
-| 8: the picks as defaults and tests | dev | done in two commits around the merge of main; deviations: `biomes_vector` in `apps/flythrough/tests/determinism.rs`, `--woods first` stays the default, the golden blessed after the merge (logs/0122.md) | committed with this row |
+| 8: the picks as defaults and tests | dev | done in two commits around the merge of main (7a19ed3c); deviations: `biomes_vector` in `apps/flythrough/tests/determinism.rs`, `--woods first` stays the default, the golden blessed after the merge and soak-marked (logs/0122.md) | de859df8, 68f04e13 |
 
 ### Notes
 
+- `biomes_vector` lives in `apps/flythrough/tests/determinism.rs` beside `forest_vector`, not in
+  `crates/svet-world/tests/plant_vectors.rs`: the kinds' rows are in `apps/`, which `svet-world`
+  cannot reach (de859df8).
+- `--woods biomes` is not the default: neither window picked it, so `first` stays the default and
+  `the_outdoor_path_flies_in_air` needed no clearance lever (de859df8).
+- `the_kinds_read_apart`'s 1.3x stand-over-mixed height bar is replaced by the 0.75x guard, per
+  8b's answer; the test runs in the gate at 6.47 s quiet (de859df8).
+- `planted_biomes.png` reads 14.4 s on lavapipe, so it is born `#[ignore = "soak"]` (68f04e13); it
+  was blessed after the merge of main, so bloom (on by default since Plan 0119) is in it.
+- The scatter's `sample` and `mix` still look the region up per column; only the top row reads it
+  per block (de859df8).
+- Not taken, as Phase 6 left them: the far-field memory and the near census under `biomes`
+  (`world_budget` has no `--woods` arm), the slow pan's hit pass, the RADV iGPU, the far switches
+  with giants (Plan 0033's render half). The grown items' build under `sizes` and `biomes` (3.4 to
+  4.6 s on 4 threads) misses §7's 3 s line on its own, loaded.
+- `gpu_loading::a_source_switch_shows_the_loading_frames_before_the_new_world` fails at the tip
+  near its 1 000-frame backstop (963 to 1 072 alone, loaded), as at Phase 6's tip; not re-read
+  against main.
+- The timing readings of Phase 8 are loaded: the quiet gate timed out at 900 s with other lanes
+  building.
+
 ### Close triggers
+
+- Tip: 68f04e13 (Phase 8 at de859df8, the merge of main 3e81fe47 at 7a19ed3c, the lock at
+  cb37841a, the golden at 68f04e13). Machine: Ryzen 9 5900HS with the RTX 3080 Laptop; GPU tests
+  on lavapipe.
+- `cargo nextest run --workspace --profile quick`: exit 0, 1420 run, 1420 passed, 51 skipped
+  (merged tree, loaded).
+- `node scripts/test-changed.mjs --profile gpu --since main` (exclusive perf lock): exit 100,
+  364 run, 363 passed, 1 failed (`gpu_loading::a_source_switch_shows_the_loading_frames_before_the_new_world`,
+  1 024 frames over 1 000), 243 skipped, 1 206.7 s, loaded. `--profile gate --sole --since main`:
+  exit 0, 2 run, 2 passed.
+- `cargo clippy --workspace --all-targets -- -D warnings` 0; `cargo fmt --all --check` 0;
+  `cargo deny check` 0; `check-doc-links`, `check-comment-hygiene`, `check-index-rows`,
+  `check-test-tiers`, `check-file-size`, `check-test-clocks`, `check-determinism` (0 floats),
+  `check-plan-size` 0.
+- `biomes_vector` pinned before the per-block lookup and unchanged after it; `regions_vector`,
+  `scatter_vector`, `the_first_woods_are_plan_0116s` pass.
+- Near chunk generation, biomes over bare (one thread, exclusive perf lock, loaded 11.8):
+  grove 1.44x, conifer stand 1.18x, glade 1.13x, edge 1.83x (per column before: 1.81x, 1.51x,
+  1.68x, 1.89x); the amendment's target under 2x.
+- `the_kinds_read_apart`: 6.47 s (8 threads, exclusive perf lock, load 1.66, CPU 46 C);
+  its figures equal 8a's.
+- `planted_biomes.png`: 14.4 s on lavapipe (load 4.9), SSIM 1.0000 at the bless; soak.
+- Stored grown tables: 3 110 444 B (`first`), 53 890 872 B (`sizes`, `biomes`) against the
+  192 MB cap (Phase 4, 73677f10, loaded).
 
 ## Followups
 
