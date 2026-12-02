@@ -1,0 +1,191 @@
+//! The surface ratchet (Plan 0071 Phase 0): the public methods of `Frame` and `GpuWorld` and
+//! the crate root's re-exports may shrink but not grow without a deliberate bump here.
+//!
+//! The test reads the sources as text, on the CPU, with no device. It relies on rustfmt's
+//! layout (CI checks it): an inherent block opens on a column-0 `impl Frame {` line and closes
+//! on the first column-0 `}`, and its methods sit four spaces in. It reads `src/frame/` for
+//! `Frame` and `src/gpu_world/` for `GpuWorld`, subdirectories included.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
+/// the commit.
+const FRAME_PUB_FNS: usize = 186;
+/// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
+/// in the commit.
+const GPU_WORLD_PUB_FNS: usize = 81;
+/// Names the root of `src/lib.rs` re-exports with `pub use`. Lower it when you cut; raise it
+/// only with a reason in the commit.
+const ROOT_REEXPORTS: usize = 237;
+
+/// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
+/// merged) fails the test by name, so a count can't read 0 by accident; update the list with
+/// the move.
+const FRAME_FILES: &[&str] = &[
+    "src/frame/apply.rs",
+    "src/frame/bake_thread.rs",
+    "src/frame/baked.rs",
+    "src/frame/bloom.rs",
+    "src/frame/encode.rs",
+    "src/frame/lights.rs",
+    "src/frame/mod.rs",
+    "src/frame/output_binds.rs",
+    "src/frame/pipelines.rs",
+    "src/frame/probe_channel.rs",
+    "src/frame/sky.rs",
+    "src/frame/upscale.rs",
+];
+
+/// The files that hold an `impl GpuWorld` block, checked like [`FRAME_FILES`].
+const GPU_WORLD_FILES: &[&str] = &[
+    "src/gpu_world/columns.rs",
+    "src/gpu_world/image.rs",
+    "src/gpu_world/lights.rs",
+    "src/gpu_world/mod.rs",
+    "src/gpu_world/slot.rs",
+    "src/gpu_world/stage.rs",
+    "src/gpu_world/window.rs",
+];
+
+fn crate_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Every `.rs` file under `dir`, as `(path relative to the crate, text)`, sorted by path.
+fn sources(dir: &Path) -> Vec<(String, String)> {
+    let root = crate_root();
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in fs::read_dir(&d).unwrap_or_else(|e| panic!("read {}: {e}", d.display())) {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                let text = fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+                let rel = path
+                    .strip_prefix(&root)
+                    .expect("under the crate")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push((rel, text));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Whether `line` opens an inherent impl of `ty`: `impl Frame {`, `impl super::Frame {`.
+fn opens_impl(line: &str, ty: &str) -> bool {
+    let Some(rest) = line.strip_prefix("impl ") else {
+        return false;
+    };
+    let Some(path) = rest.strip_suffix(" {") else {
+        return false;
+    };
+    path == ty || path.strip_suffix(ty).is_some_and(|p| p.ends_with("::"))
+}
+
+/// Whether `line` declares a public method four spaces in.
+fn is_pub_fn(line: &str) -> bool {
+    let Some(mut rest) = line.strip_prefix("    pub ") else {
+        return false;
+    };
+    for q in ["const ", "async ", "unsafe "] {
+        rest = rest.strip_prefix(q).unwrap_or(rest);
+    }
+    rest.starts_with("fn ")
+}
+
+/// Per file, the `pub fn` count over the inherent impl blocks of `ty`; a file is listed iff it
+/// holds at least one block.
+fn pub_fns(files: &[(String, String)], ty: &str) -> BTreeMap<String, usize> {
+    let mut per_file = BTreeMap::new();
+    for (path, text) in files {
+        let mut inside = false;
+        for line in text.lines() {
+            if inside {
+                if line == "}" {
+                    inside = false;
+                } else if is_pub_fn(line) {
+                    *per_file.get_mut(path).expect("opened") += 1;
+                }
+            } else if opens_impl(line, ty) {
+                inside = true;
+                per_file.entry(path.clone()).or_insert(0);
+            }
+        }
+        assert!(!inside, "{path}: an `impl {ty}` block never closes");
+    }
+    per_file
+}
+
+/// The names the crate root re-exports: every leaf of every column-0 `pub use`, an `as`
+/// rename counted once.
+fn root_reexports(lib: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut rest = lib;
+    while let Some(at) = rest.find("\npub use ") {
+        let body = &rest[at + "\npub use ".len()..];
+        let end = body.find(';').expect("a `pub use` ends with `;`");
+        for seg in body[..end].split([',', '{', '}']) {
+            let seg = seg.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !seg.is_empty() && !seg.ends_with("::") {
+                names.push(seg);
+            }
+        }
+        rest = &body[end..];
+    }
+    names
+}
+
+fn check_methods(ty: &str, dir: &str, expected: &[&str], pinned: usize) {
+    let files = sources(&crate_root().join(dir));
+    let per_file = pub_fns(&files, ty);
+    for want in expected {
+        assert!(
+            per_file.contains_key(*want),
+            "expected an `impl {ty}` block in {want}, found none; blocks are in {:?}",
+            per_file.keys().collect::<Vec<_>>()
+        );
+    }
+    let total: usize = per_file.values().sum();
+    assert!(
+        total <= pinned,
+        "`{ty}` has {total} pub fns, over the pinned {pinned}: {per_file:?}. Cut one, or raise \
+         the pin with a reason in the commit"
+    );
+}
+
+#[test]
+fn frame_pub_fns_are_pinned() {
+    check_methods("Frame", "src/frame", FRAME_FILES, FRAME_PUB_FNS);
+}
+
+#[test]
+fn gpu_world_pub_fns_are_pinned() {
+    check_methods(
+        "GpuWorld",
+        "src/gpu_world",
+        GPU_WORLD_FILES,
+        GPU_WORLD_PUB_FNS,
+    );
+}
+
+#[test]
+fn root_reexports_are_pinned() {
+    let path = crate_root().join("src/lib.rs");
+    let lib = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let names = root_reexports(&lib);
+    assert!(!names.is_empty(), "src/lib.rs: no column-0 `pub use` found");
+    assert!(
+        names.len() <= ROOT_REEXPORTS,
+        "src/lib.rs re-exports {} names at the root, over the pinned {ROOT_REEXPORTS}. Cut one, \
+         or raise the pin with a reason in the commit",
+        names.len()
+    );
+}

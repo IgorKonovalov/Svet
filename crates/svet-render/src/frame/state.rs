@@ -51,12 +51,13 @@ pub(super) struct LightKey {
 }
 
 /// The lamp's parameters as a frame's [`Params`] carry them: its camera-relative pose
-/// ([`Params::lamp_pose`]), its intensity, its cone's cosines and its shadow switch. `masks`
+/// ([`Params::lamp_pose`]), its intensity, its colour, its cone's cosines and its shadow switch. `masks`
 /// and `skips` leave the walk byte-identical and are not part of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct LampKey {
     pub(super) pose: [f32; 3],
     pub(super) intensity: f32,
+    pub(super) colour: [f32; 3],
     pub(super) cos_inner: f32,
     pub(super) cos_outer: f32,
     pub(super) shadows: bool,
@@ -67,6 +68,7 @@ impl LampKey {
         Self {
             pose: p.lamp_pose,
             intensity: p.lamp.intensity,
+            colour: p.lamp.colour,
             cos_inner: p.lamp.cos_inner,
             cos_outer: p.lamp.cos_outer,
             shadows: p.flags & FLAG_SHADOWS != 0,

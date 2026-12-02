@@ -143,6 +143,8 @@ pub struct Modes {
     /// Voxels between the probe volume's probes: the line names it (`probes 16`) while the
     /// lamp's bounce is on.
     probe_spacing: u32,
+    /// The headlamp's colour (`--lamp-kelvin`): the line names it after `lamp on`.
+    pub(crate) lamp_colour: crate::cli::LampColour,
     /// The look the frame takes: `N` steps its preset's normal mode and tuning, `V` its far
     /// normal, `F9` its view.
     pub(crate) look: svet_render::LookParams,
@@ -361,6 +363,7 @@ impl Modes {
             look_words: None,
             view: None,
             probe_spacing: svet_render::DEFAULT_PROBE_SPACING,
+            lamp_colour: crate::cli::LampColour::default(),
             look: svet_render::LookParams::default(),
             preset: crate::LookPreset::DEFAULT,
             field_surface: false,
@@ -897,7 +900,7 @@ impl Modes {
             l.light_weights.name(),
             l.shadow_walk.name(),
             l.history.name(),
-            on(l.lamp),
+            LampWords(l.lamp, self.lamp_colour),
             on(l.lamp_bounce),
             l.rays(),
             l.slices(),
@@ -1113,6 +1116,20 @@ fn wrap_from(out: &mut String, from: usize) {
             search = i + 1;
         } else {
             search = i + 2;
+        }
+    }
+}
+
+/// The lamp's words in the mode line, written without an allocation: `on 2400 K` (its
+/// colour) or `off`.
+struct LampWords(bool, crate::cli::LampColour);
+
+impl std::fmt::Display for LampWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 {
+            write!(f, "on {}", self.1)
+        } else {
+            f.write_str("off")
         }
     }
 }

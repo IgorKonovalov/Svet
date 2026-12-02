@@ -491,6 +491,7 @@ mod tests {
             a.highlight_max_pull_ev = Some(crate::cli::outdoor::CAVE_HIGHLIGHT_PULL_EV);
         }
         s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
+        s.lighting.lamp = false;
         s.bake_thread = true;
         s.build.sync_budget_time = Some(std::time::Duration::from_millis(6));
         s.build.record_chunks = Some(crate::stream_record_chunks(s.build.residency));
@@ -501,7 +502,7 @@ mod tests {
     }
 
     /// With no flag the fly-through runs the floor (the library's default) but for its own
-    /// records and output hint; `--profile floor` takes the floor's hint too.
+    /// records, output hint and headlamp (off); `--profile floor` takes the floor's hint too.
     #[test]
     fn no_flags_give_the_floor() {
         assert_eq!(

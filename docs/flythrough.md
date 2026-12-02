@@ -384,7 +384,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--source cave\|level\|showcase\|outdoor\|ruins` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; the lamp off, light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`), or the streamed ruins demo world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky, started at its `lake` shot (refuses what the outdoor hills refuse; its rows come from the crate's own material file, which the window does not reload). The banner's line starts `source NAME` |
+| `--source cave\|level\|showcase\|outdoor\|ruins` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`), or the streamed ruins demo world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky, started at its `lake` shot (refuses what the outdoor hills refuse; its rows come from the crate's own material file, which the window does not reload). The banner's line starts `source NAME` |
 | `--spawn outside\|inside\|forest\|grove\|edge` | Where `--source outdoor` starts: 30 m before the cave mouth facing it, 2 m up [default], 3 m inside the tunnel facing out, 64 m north of the mouth facing north, 2 m up, 10 degrees down, the same in the core of the giant grove nearest the forest spawn on the seed's region map (`grove`), or on the border between a grove and a glade nearest it (`edge`) |
 | `--trees none\|sparse\|forest` | Trees on the outdoor hills: a scatter (ADR-0091) of about 360 or 3800 trees at least 30 voxels apart over a 3072-voxel box between the mouth and the forest spawn; the banner's source reads `outdoor, trees NAME` [sparse] |
 | `--tree-form classic\|grown` | The outdoor trees' prefabs: a trunk and a hashed sphere of leaves, or grown by space colonisation at load (broadleaf, conifer and bare trees, the broadleaf and bare with roots laid on the ground, shrubs with the clump and the patch, and logs resting on flat ground, in three layers); the banner's source reads `outdoor, grown NAME` for the grown form [classic] |
@@ -471,7 +471,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--lamp on\|off` | The headlamp [on; off on the showcase and a `--path` benchmark] |
+| `--lamp on\|off` | The headlamp [off] |
+| `--lamp-kelvin K\|white` | The headlamp's colour: a black body's at `K` kelvin, 1700 to 12000, at unit luminance so the lamp's brightness and the exposure stay (`svet_render::LightParams::kelvin_colour`), or `white`; the mode line names it after `lamp on` (`lamp on 2400 K`) [2400, a vacuum tungsten bulb] |
 | `--lamp-bounce on\|off` (alias `--indirect`) | The lamp's bounce from the probe volume, ADR-0043 [on] |
 | `--shadow-walk full\|coarse` | The walk shadow rays take [coarse] |
 | `--store-read face\|normal` | How a cube face reads the store, ADR-0049 [normal] |

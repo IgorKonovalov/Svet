@@ -297,9 +297,10 @@ fn fixture() -> Option<Fixture> {
     })
 }
 
-/// The fly-through's settings for an outdoor run with no other flag.
+/// The fly-through's settings for an outdoor run with the headlamp on (`--lamp on`; the
+/// fixture's sheltered part is the headlamp's) and no other flag.
 fn defaults() -> RenderSettings {
-    let argv = ["--source", "outdoor"].map(String::from);
+    let argv = ["--source", "outdoor", "--lamp", "on"].map(String::from);
     flythrough::cli::parse_args_from(argv)
         .expect("the flags parse")
         .render_settings()
