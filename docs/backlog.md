@@ -904,6 +904,8 @@ kinds deciding the trees' densities, species mix and the ground's top row. **Lef
 - Plan 0114's ruin sites on `Regions`;
 - a consumer-side cache of grown items keyed by the rows' hash, if giants push the first frame
   past 3 s.
+- a size weight per region kind, so some kinds run larger than others, as Minecraft's snow biomes
+  run larger than its deserts (Plan 0122 takes one region size, 307 m, owner 2026-12-02).
 
 **Pick up:** after Plan 0122's window, by the owner's word.
 
