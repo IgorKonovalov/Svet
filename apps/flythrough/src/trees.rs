@@ -36,11 +36,12 @@ use svet_world::hash::hash3;
 use svet_world::plant::{Layer, z_turn};
 use svet_world::{
     CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, FarCopy, Halo, Item, MaterialId, MipRule,
-    PlantSurface, PlantedSource, Prefab, Scattered, Turned, WorldSource,
+    PlantSurface, PlantedSource, Prefab, Regions, Scattered, Turned, WorldSource,
 };
 
-use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
+use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource, Spawn};
 
+pub mod biomes;
 pub mod grown;
 pub mod species;
 pub mod woods;
@@ -118,6 +119,8 @@ impl TreeDensity {
             (TreeForm::Grown, Woods::First, Self::Forest) => "outdoor, grown forest",
             (TreeForm::Grown, Woods::Sizes, Self::Sparse) => "outdoor, sizes sparse",
             (TreeForm::Grown, Woods::Sizes, Self::Forest) => "outdoor, sizes forest",
+            (TreeForm::Grown, Woods::Biomes, Self::Sparse) => "outdoor, biomes sparse",
+            (TreeForm::Grown, Woods::Biomes, Self::Forest) => "outdoor, biomes forest",
             _ => self.source_words(),
         }
     }
@@ -385,6 +388,10 @@ pub struct ForestSurface {
     logs: Option<u8>,
     /// Per layer, voxels the exclusions widen by (a big trunk's radius).
     clear: [i64; 5],
+    /// Under `--woods biomes`: the region map (every column's densities and mix its kind's,
+    /// the forest box no bound) and the grove and edge spawns' columns, kept clear as the
+    /// forest spawn is.
+    biomes: Option<(Regions, [Option<[i32; 2]>; 2])>,
 }
 
 /// How far the ground under a log's axis may vary, in voxels.
@@ -398,6 +405,7 @@ impl ForestSurface {
             densities: [density, 0, 0, 0, 0],
             logs: None,
             clear: [0; 5],
+            biomes: None,
         }
     }
 
@@ -409,11 +417,16 @@ impl ForestSurface {
 
     /// The grown form's layers under `woods` at `densities`.
     pub fn woods(base: OutdoorSource, densities: [u16; 5], woods: Woods) -> Self {
+        let biomes = (woods == Woods::Biomes).then(|| {
+            let spawns = [Spawn::Grove, Spawn::Edge].map(|s| base.region_spawn(s));
+            (biomes::regions(base.seed), spawns)
+        });
         Self {
             base,
             densities,
             logs: Some(woods.log_layer()),
             clear: woods.clearances(),
+            biomes,
         }
     }
 
@@ -433,18 +446,44 @@ impl ForestSurface {
 
 impl PlantSurface for ForestSurface {
     fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
-        let [lo, hi] = tree_box();
-        let inside = (0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k]));
         let extra = self.clear.get(usize::from(layer)).copied().unwrap_or(0);
-        if !inside || axis_excluded_by(xy, extra) {
+        let mut d = self.densities.get(usize::from(layer)).copied().unwrap_or(0);
+        match &self.biomes {
+            None => {
+                let [lo, hi] = tree_box();
+                if !(0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k])) {
+                    return None;
+                }
+            }
+            Some((map, spawns)) => {
+                let r = (FOREST_CLEAR + extra).pow(2);
+                let near = |p: [i32; 2]| -> bool {
+                    (0..2).map(|k| i64::from(xy[k] - p[k]).pow(2)).sum::<i64>() <= r
+                };
+                if spawns.iter().flatten().any(|&p| near(p)) {
+                    return None;
+                }
+                let kind = biomes::row(biomes::kind_at(map, xy));
+                let k = kind.densities.get(usize::from(layer)).copied().unwrap_or(0);
+                d = (u32::from(d) * u32::from(k) / 65535) as u16;
+            }
+        }
+        if axis_excluded_by(xy, extra) {
             return None;
         }
         let h = self.base.height(xy[0], xy[1]);
-        let mut d = self.densities.get(usize::from(layer)).copied().unwrap_or(0);
         if self.logs == Some(layer) && d > 0 && !(0..4).any(|k| self.log_lies_flat(xy, k)) {
             d = 0;
         }
         Some((h, d))
+    }
+
+    /// Under `--woods biomes`, the column's region kind ([`biomes::kind_at`]), in
+    /// [`biomes::KINDS`]' order; else 0.
+    fn mix(&self, _layer: u8, xy: [i32; 2]) -> u8 {
+        self.biomes
+            .as_ref()
+            .map_or(0, |(map, _)| biomes::kind_at(map, xy) as u8)
     }
 
     fn turn(&self, layer: u8, at: [i32; 3], picked: u8) -> Option<u8> {
@@ -529,6 +568,7 @@ impl ForestSource {
             radius: TREE_RADIUS,
             cross: vec![],
             items: classic_items(seed, leaf_fill, canopy),
+            mixes: Vec::new(),
         };
         let surface = ForestSurface::new(base, density.density());
         let scattered =
@@ -562,6 +602,11 @@ impl ForestSource {
         extra: Vec<Item>,
     ) -> Self {
         let seed = base.seed;
+        let base = if woods == Woods::Biomes {
+            base.with_regions(biomes::regions(seed))
+        } else {
+            base
+        };
         let mut built = grown::build_classes(seed, threads, woods.has_classes());
         if woods.has_classes() {
             built.trees = grown::remap_small(seed, built.trees);

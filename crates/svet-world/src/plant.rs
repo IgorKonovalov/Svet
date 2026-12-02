@@ -304,6 +304,11 @@ pub struct Layer {
     /// A survivor plants one of these, picked by weight; an empty table plants nothing (the
     /// layer still keeps later layers away through their cross radii).
     pub items: Vec<Item>,
+    /// Weight vectors over `items` a survivor may pick under instead of the items' own
+    /// weights (ADR-0101): the surface's [`PlantSurface::mix`] `k` names mix `k` (the last
+    /// for any `k` past the list); an entry past a vector's end is that item's own weight.
+    /// Empty: every survivor picks by the items' own weights.
+    pub mixes: Vec<Vec<u16>>,
 }
 
 /// A [`Scatter`] with an item table per layer: the engine's [`Planting`]. A survivor of
@@ -317,18 +322,37 @@ pub struct Scattered<P> {
     items: Vec<Item>,
     /// Per layer: the first item's index in `items`, the count, the weights' sum, the reach.
     tables: Vec<(u32, u32, u64, i32)>,
+    /// Per layer, its mixes ([`Layer::mixes`]), each expanded to one weight per item, with
+    /// its sum.
+    mixes: Vec<Vec<(Vec<u16>, u64)>>,
 }
 
 impl<P: PlantSurface> Scattered<P> {
     pub fn new(seed: u64, layers: Vec<Layer>, surface: P) -> Result<Self, ScatterError> {
         let mut items = Vec::new();
         let mut tables = Vec::new();
+        let mut mixes = Vec::new();
         let mut geometry = Vec::new();
         for l in layers {
             let first = items.len() as u32;
             let sum = l.items.iter().map(|i| u64::from(i.weight)).sum();
             let reach = l.items.iter().map(Item::reach).max().unwrap_or(0);
             tables.push((first, l.items.len() as u32, sum, reach));
+            mixes.push(
+                l.mixes
+                    .iter()
+                    .map(|m| {
+                        let w: Vec<u16> = l
+                            .items
+                            .iter()
+                            .enumerate()
+                            .map(|(i, item)| m.get(i).copied().unwrap_or(item.weight))
+                            .collect();
+                        let sum = w.iter().map(|&v| u64::from(v)).sum();
+                        (w, sum)
+                    })
+                    .collect(),
+            );
             items.extend(l.items);
             geometry.push(ScatterLayer {
                 cell_log2: l.cell_log2,
@@ -340,6 +364,7 @@ impl<P: PlantSurface> Scattered<P> {
             scatter: Scatter::new(seed, geometry, surface)?,
             items,
             tables,
+            mixes,
         })
     }
 
@@ -347,17 +372,36 @@ impl<P: PlantSurface> Scattered<P> {
         &self.scatter
     }
 
-    /// The plant survivor `c` puts down, or `None` when its layer's weights sum to zero or the
-    /// surface's [`PlantSurface::turn`] refuses it.
+    /// Whether layer `l` may plant anything: its items' weights or one of its mixes sum over
+    /// zero.
+    fn plants_any(&self, l: usize) -> bool {
+        self.tables[l].2 > 0 || self.mixes[l].iter().any(|m| m.1 > 0)
+    }
+
+    /// The plant survivor `c` puts down, or `None` when the weights it picks under (its
+    /// layer's items', or the mix [`PlantSurface::mix`] names) sum to zero or the surface's
+    /// [`PlantSurface::turn`] refuses it.
     pub fn plant_of(&self, c: &Candidate) -> Option<Plant> {
-        let (first, n, sum, _) = self.tables[usize::from(c.layer)];
+        let l = usize::from(c.layer);
+        let (first, n, own, _) = self.tables[l];
+        let mixes = &self.mixes[l];
+        let mix = if mixes.is_empty() {
+            None
+        } else {
+            let k = usize::from(self.scatter.surface().mix(c.layer, c.xy));
+            Some(&mixes[k.min(mixes.len() - 1)])
+        };
+        let sum = mix.map_or(own, |m| m.1);
         if sum == 0 {
             return None;
         }
         let mut t = (c.pick & 0xFFFF_FFFF) % sum;
         let mut pick = 0;
         for i in 0..n {
-            let w = u64::from(self.items[(first + i) as usize].weight);
+            let w = match mix {
+                Some(m) => u64::from(m.0[i as usize]),
+                None => u64::from(self.items[(first + i) as usize].weight),
+            };
             if t < w {
                 pick = i;
                 break;
@@ -413,8 +457,8 @@ impl<P: PlantSurface> Planting for Scattered<P> {
     fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>) {
         let mut memo = ScatterMemo::default();
         let mut found = Vec::new();
-        for (layer, &(_, _, sum, reach)) in self.tables.iter().enumerate() {
-            if sum == 0 {
+        for (layer, &(_, _, _, reach)) in self.tables.iter().enumerate() {
+            if !self.plants_any(layer) {
                 continue;
             }
             found.clear();

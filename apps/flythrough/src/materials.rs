@@ -44,7 +44,7 @@ pub const CASTLE_ROWS: [&str; 7] = [
     "castle torch",
 ];
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
-pub const OUTDOOR_ROWS: [&str; 25] = [
+pub const OUTDOOR_ROWS: [&str; 28] = [
     "grass",
     "soil",
     "bark",
@@ -70,6 +70,9 @@ pub const OUTDOOR_ROWS: [&str; 25] = [
     "bark pale",
     "bark grey",
     "bark red",
+    "needles",
+    "moss",
+    "dry grass",
 ];
 /// The thin and seam rigs' row after the cave's.
 pub const RIG_ROWS: [&str; 1] = ["rig wood"];

@@ -135,3 +135,11 @@ material bark grey
   albedo 0.3 0.27 0.22
 material bark red
   albedo 0.38 0.18 0.1
+
+# The region kinds' ground rows (--woods biomes): needle litter, moss, dry grass.
+material needles
+  albedo 0.27 0.18 0.1
+material moss
+  albedo 0.12 0.27 0.08
+material dry grass
+  albedo 0.36 0.34 0.16

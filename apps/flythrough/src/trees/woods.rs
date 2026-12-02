@@ -7,6 +7,8 @@
 //!   radius: 0 the giants, 1 the tall trees, 2 Plan 0116's trees, 3 the shrubs (and the
 //!   growth items), 4 the logs. A giant's layer has its own wide cell, so a small tree's chunk
 //!   pays a small tree's reach, not a giant's.
+//! - **`biomes`**: `sizes`' five layers over the whole hills, each column's densities and
+//!   species mix its region kind's ([`super::biomes`]), and the hills' top row the kind's.
 //!
 //! Every cell, radius and density here is a first guess the owner's window picks among.
 
@@ -24,15 +26,18 @@ pub enum Woods {
     First,
     /// One layer per size class, every class everywhere.
     Sizes,
+    /// `Sizes`' layers by region kind over the whole hills.
+    Biomes,
 }
 
 impl Woods {
-    pub const ALL: [Self; 2] = [Self::First, Self::Sizes];
+    pub const ALL: [Self; 3] = [Self::First, Self::Sizes, Self::Biomes];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::First => "first",
             Self::Sizes => "sizes",
+            Self::Biomes => "biomes",
         }
     }
 
@@ -45,7 +50,7 @@ impl Woods {
     pub fn log_layer(self) -> u8 {
         match self {
             Self::First => 2,
-            Self::Sizes => 4,
+            Self::Sizes | Self::Biomes => 4,
         }
     }
 
@@ -53,7 +58,7 @@ impl Woods {
     pub fn tree_layer(self) -> u8 {
         match self {
             Self::First => 0,
-            Self::Sizes => 2,
+            Self::Sizes | Self::Biomes => 2,
         }
     }
 
@@ -62,7 +67,7 @@ impl Woods {
     pub fn clearances(self) -> [i64; 5] {
         match self {
             Self::First => [0; 5],
-            Self::Sizes => [GIANT_CLEAR, TALL_CLEAR, 0, 0, 0],
+            Self::Sizes | Self::Biomes => [GIANT_CLEAR, TALL_CLEAR, 0, 0, 0],
         }
     }
 
@@ -79,7 +84,7 @@ impl Woods {
                 l(4, 10, vec![(0, 14)]),
                 l(6, 48, vec![(0, 28), (1, 10)]),
             ],
-            Self::Sizes => vec![
+            Self::Sizes | Self::Biomes => vec![
                 l(GIANT_CELL_LOG2, GIANT_RADIUS, vec![]),
                 l(6, 90, vec![(0, 150)]),
                 l(
@@ -102,10 +107,16 @@ impl Woods {
             (Self::Sizes, TreeDensity::None) => [0; 5],
             (Self::Sizes, TreeDensity::Sparse) => [16384, 8192, t, s, l],
             (Self::Sizes, TreeDensity::Forest) => [u16::MAX, u16::MAX, t, s, l],
+            // Under biomes a density scales the kind's own (65535 keeps it).
+            (Self::Biomes, TreeDensity::None) => [0; 5],
+            (Self::Biomes, TreeDensity::Sparse) => [16384; 5],
+            (Self::Biomes, TreeDensity::Forest) => [u16::MAX; 5],
         }
     }
 
-    /// The layers over `built`, `extra` joining the shrubs (the clump and the patch).
+    /// The layers over `built`, `extra` joining the shrubs (the clump and the patch); under
+    /// `biomes` the giant, tall and small layers carry one mix per region kind
+    /// ([`super::biomes::mixes`]).
     pub fn layers(self, built: Built, extra: Vec<Item>) -> Vec<Layer> {
         let Built {
             trees,
@@ -118,14 +129,21 @@ impl Woods {
             return super::grown::layers(trees, shrubs, logs, extra);
         }
         shrubs.extend(extra);
+        let mixes = if self == Self::Biomes {
+            super::biomes::mixes()
+        } else {
+            Default::default()
+        };
         self.geometry()
             .into_iter()
             .zip([giants, tall, trees, shrubs, logs])
-            .map(|(g, items)| Layer {
+            .zip(mixes)
+            .map(|((g, items), mixes)| Layer {
                 cell_log2: g.cell_log2,
                 radius: g.radius,
                 cross: g.cross,
                 items,
+                mixes,
             })
             .collect()
     }
@@ -146,7 +164,8 @@ pub const TALL_CLEAR: i64 = 12;
 mod tests {
     use super::*;
 
-    /// `--woods sizes` parses, and the banner's source names it in place of `grown`; `first`
+    /// `--woods sizes` and `biomes` parse, and the banner's source names them in place of
+    /// `grown`; `first`
     /// keeps Plan 0116's words; an unknown mode is refused.
     #[test]
     fn the_woods_parse_and_show() {
@@ -173,10 +192,18 @@ mod tests {
         let (w, r) = row("sizes");
         assert_eq!(w, Woods::Sizes);
         assert!(r.contains("source outdoor, sizes forest,"), "{r}");
+        let (w, r) = row("biomes");
+        assert_eq!(w, Woods::Biomes);
+        assert!(r.contains("source outdoor, biomes forest,"), "{r}");
         let (w, r) = row("first");
         assert_eq!(w, Woods::First);
         assert!(r.contains("source outdoor, grown forest,"), "{r}");
         assert!(parse_args_from(argv(&["--woods", "jungle"])).is_err());
+        use crate::outdoor::Spawn;
+        for (w, s) in [("grove", Spawn::Grove), ("edge", Spawn::Edge)] {
+            let a = parse_args_from(argv(&["--source", "outdoor", "--spawn", w])).expect(w);
+            assert_eq!(a.outdoor.spawn, s);
+        }
     }
 
     /// `first`'s layers are Plan 0116's three; `sizes` has five, each crossing every larger

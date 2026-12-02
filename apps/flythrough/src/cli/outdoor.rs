@@ -32,7 +32,7 @@ pub struct OutdoorArgs {
     pub(crate) leaf_fill: Option<u32>,
     /// `--tree-form classic|grown`: the trees' prefabs.
     pub(crate) tree_form: TreeForm,
-    /// `--woods first|sizes`: the grown form's layers.
+    /// `--woods first|sizes|biomes`: the grown form's layers.
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
@@ -185,13 +185,15 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     let mut flags = vec![
         Flag::value(
             &["--spawn"],
-            "outside|inside|forest",
+            "outside|inside|forest|grove|edge",
             "where --source outdoor starts: 30 m before the cave mouth facing it, 2 m up, \
-                 3 m inside the tunnel facing out, or 64 m north of the mouth facing north, \
-                 2 m up, 10 degrees down [outside]",
+                 3 m inside the tunnel facing out, 64 m north of the mouth facing north, \
+                 2 m up, 10 degrees down, the same in the core of the giant grove nearest the \
+                 forest spawn on the seed's region map, or on the border between a grove and \
+                 a glade nearest it [outside]",
             |p: &mut Parsing, v| {
                 let names = Spawn::ALL.map(|s| (s.name(), s));
-                p.args.outdoor.spawn = v.word(&names, "outside, inside or forest")?;
+                p.args.outdoor.spawn = v.word(&names, "outside, inside, forest, grove or edge")?;
                 Ok(())
             },
         ),
@@ -365,14 +367,16 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--woods"],
-            "first|sizes",
+            "first|sizes|biomes",
             "the grown form's layers: first, its trees, shrubs and logs; sizes, one layer per \
-                 size class (giants of about 45 m, tall trees of about 19 m, the grown trees, \
-                 shrubs, logs), each kept off the larger ones; the banner's source reads \
-                 `sizes NAME` under sizes [first]",
+                 size class (giants of 38 to 58 m, tall trees of 13 to 24 m, the grown trees, \
+                 shrubs, logs), each kept off the larger ones; biomes, the sizes over the whole \
+                 hills by region (mixed wood, conifer stand, giant grove, glade, scrub; 307 m \
+                 regions), each with its own densities, species and ground; the banner's \
+                 source reads `sizes NAME` or `biomes NAME` [first]",
             |p: &mut Parsing, v| {
                 let names = Woods::ALL.map(|w| (w.name(), w));
-                p.args.outdoor.woods = v.word(&names, "first or sizes")?;
+                p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;
                 Ok(())
             },
         ),

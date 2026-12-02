@@ -1,0 +1,288 @@
+//! `--woods biomes`: the region map ([`svet_world::Regions`], ADR-0101) read as five kinds of
+//! place, each with its own densities per layer, its own species mix per layer and its own
+//! ground row.
+//!
+//! **The map** is a 3072-voxel (307.2 m) lattice with full jitter, warped by up to 384 voxels
+//! over a 1024-voxel noise, its borders dithered over [`BAND`] voxels each side (the owner's
+//! amendment of 2026-12-02: regions at Minecraft's size). **A site's kind** is drawn from its
+//! hash by the kinds' weights. **A column's kind** is its blended site's ([`kind_at`]).
+//!
+//! **The layers** are `--woods sizes`' five ([`super::Woods::geometry`]). A kind's mix of a
+//! layer weights the layer's species, each weight spread over that species' variants: the
+//! giants (giant broadleaf, giant conifer), the tall trees (tall broadleaf, tall conifer,
+//! columnar), Plan 0116's trees (broadleaf, conifer, bare); the shrubs and the logs keep their
+//! own weights. Every number is a first guess the owner's window picks among.
+
+use svet_world::hash::hash3;
+use svet_world::{MaterialId, RegionSample, Regions};
+
+use super::grown::TREES;
+use super::species::{Class, rows_of};
+use crate::outdoor::{DRY_GRASS, GRASS, MOSS, NEEDLES};
+
+/// A kind of place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    MixedWood,
+    ConiferStand,
+    GiantGrove,
+    Glade,
+    Scrub,
+}
+
+/// A kind's row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KindRow {
+    pub kind: Kind,
+    pub name: &'static str,
+    /// The kind's weight in a site's draw.
+    pub weight: u64,
+    /// Per layer (giants, tall, small, shrubs, logs), the density (of 65535).
+    pub densities: [u16; 5],
+    /// The species' weights in the giant, tall and small layers, in their rows' order.
+    pub giants: [u16; 2],
+    pub tall: [u16; 3],
+    pub small: [u16; 3],
+    /// The hills' top row.
+    pub ground: MaterialId,
+}
+
+/// The kinds, in [`Kind`]'s order: a site's kind and a column's mix index.
+pub const KINDS: [KindRow; 5] = [
+    KindRow {
+        kind: Kind::MixedWood,
+        name: "mixed wood",
+        weight: 5,
+        densities: [0, 20000, 65535, 32768, 8192],
+        giants: [0, 0],
+        tall: [3, 1, 1],
+        small: [3, 2, 1],
+        ground: GRASS,
+    },
+    KindRow {
+        kind: Kind::ConiferStand,
+        name: "conifer stand",
+        weight: 4,
+        densities: [0, 65535, 30000, 12000, 8192],
+        giants: [0, 0],
+        tall: [0, 4, 1],
+        small: [0, 3, 1],
+        ground: NEEDLES,
+    },
+    KindRow {
+        kind: Kind::GiantGrove,
+        name: "giant grove",
+        weight: 2,
+        densities: [65535, 16000, 24000, 32768, 16384],
+        giants: [1, 1],
+        tall: [2, 1, 0],
+        small: [3, 1, 1],
+        ground: MOSS,
+    },
+    KindRow {
+        kind: Kind::Glade,
+        name: "glade",
+        weight: 3,
+        densities: [0, 1500, 3000, 20000, 1024],
+        giants: [0, 0],
+        tall: [1, 0, 2],
+        small: [2, 0, 1],
+        ground: GRASS,
+    },
+    KindRow {
+        kind: Kind::Scrub,
+        name: "scrub",
+        weight: 2,
+        densities: [0, 0, 6000, 65535, 2048],
+        giants: [0, 0],
+        tall: [1, 0, 0],
+        small: [1, 0, 3],
+        ground: DRY_GRASS,
+    },
+];
+
+/// The lattice's cell, the warp's noise cell (a power of two) and amplitude, and the border's
+/// half-width, in voxels.
+pub const CELL: u32 = 3072;
+pub const WARP_LOG2: u32 = 10;
+pub const WARP: i32 = 384;
+pub const BAND: u32 = 288;
+
+const BLEND_SALT: u64 = 0xB10E_0000_0000_0001;
+
+/// The region map of `seed`.
+pub fn regions(seed: u64) -> Regions {
+    Regions {
+        seed,
+        cell: CELL,
+        jitter: 256,
+        warp: Some((WARP_LOG2, WARP)),
+    }
+}
+
+/// The kind a site's hash draws.
+pub fn kind_of_hash(h: u64) -> Kind {
+    let sum: u64 = KINDS.iter().map(|k| k.weight).sum();
+    let mut t = (h >> 16) % sum;
+    for k in &KINDS {
+        if t < k.weight {
+            return k.kind;
+        }
+        t -= k.weight;
+    }
+    Kind::MixedWood
+}
+
+/// The row of `kind`.
+pub fn row(kind: Kind) -> &'static KindRow {
+    &KINDS[kind as usize]
+}
+
+/// Column `xy`'s kind under `map`: its blended site's (the border dithered by a hash of the
+/// column).
+pub fn kind_at(map: &Regions, xy: [i32; 2]) -> Kind {
+    kind_in(map, &map.sample(xy), xy)
+}
+
+/// [`kind_at`] from a sample already taken.
+pub fn kind_in(map: &Regions, s: &RegionSample, xy: [i32; 2]) -> Kind {
+    let h = hash3(map.seed ^ BLEND_SALT, [xy[0], xy[1], 0]);
+    kind_of_hash(s.blend(BAND, h).hash)
+}
+
+/// The mixes of the giant, tall and small layers (one per kind, in [`KINDS`]' order) over the
+/// tables `--woods sizes` builds: each species' weight spread over its variants, `extra`
+/// items past Plan 0116's rows keeping their own weights. The shrubs and the logs have none.
+pub fn mixes() -> [Vec<Vec<u16>>; 5] {
+    let spread = |weights: &[u16], counts: &[usize]| -> Vec<u16> {
+        weights
+            .iter()
+            .zip(counts)
+            .flat_map(|(&w, &n)| std::iter::repeat_n(w, n))
+            .collect()
+    };
+    let giants: Vec<usize> = rows_of(Class::Giant).map(|(_, r)| r.variants).collect();
+    let tall: Vec<usize> = rows_of(Class::Tall).map(|(_, r)| r.variants).collect();
+    let small: Vec<usize> = TREES.iter().map(|r| r.variants).collect();
+    [
+        KINDS.iter().map(|k| spread(&k.giants, &giants)).collect(),
+        KINDS.iter().map(|k| spread(&k.tall, &tall)).collect(),
+        KINDS.iter().map(|k| spread(&k.small, &small)).collect(),
+        Vec::new(),
+        Vec::new(),
+    ]
+}
+
+/// The site nearest `from` whose kind is `kind`, over the 9 x 9 cells about `from`'s cell.
+pub fn nearest_site(
+    map: &Regions,
+    kind: Kind,
+    from: [i32; 2],
+) -> Option<svet_world::regions::Site> {
+    let c = map.cell_of(from);
+    let mut best: Option<(i64, svet_world::regions::Site)> = None;
+    for dy in -4..=4 {
+        for dx in -4..=4 {
+            let s = map.site([c[0] + dx, c[1] + dy]);
+            if kind_of_hash(s.hash) != kind {
+                continue;
+            }
+            let d = (0..2)
+                .map(|k| (i64::from(s.at[k]) - i64::from(from[k])).pow(2))
+                .sum::<i64>();
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, s));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// `--spawn grove`'s column: in the core of the giant grove whose site is nearest `from`. The
+/// site sits in the warped plane, so the first column on rings of 32 voxels about it (out to
+/// 64) whose nearest site is the grove's and which lies at least [`BAND`] from its border.
+pub fn grove_column(map: &Regions, from: [i32; 2]) -> Option<[i32; 2]> {
+    let site = nearest_site(map, Kind::GiantGrove, from)?;
+    ring_find(site.at, 32, 64, |xy| {
+        let s = map.sample(xy);
+        s.site.cell == site.cell && s.edge >= BAND as i32
+    })
+}
+
+/// `--spawn edge`'s column: the first column on square rings of 48 voxels about `from` (out
+/// to 300 rings, 1.44 km) whose nearest two sites are a giant grove's and a glade's and which
+/// lies within 24 voxels of their border. Groves and glades are rarer than the other kinds, so
+/// the nearest such border may lie far out (833 m from the forest spawn at seed 1).
+pub fn edge_column(map: &Regions, from: [i32; 2]) -> Option<[i32; 2]> {
+    ring_find(from, 48, 300, |xy| {
+        let s = map.sample(xy);
+        let kinds = [kind_of_hash(s.site.hash), kind_of_hash(s.next.hash)];
+        s.edge < 24 && kinds.contains(&Kind::GiantGrove) && kinds.contains(&Kind::Glade)
+    })
+}
+
+/// The first column `ok` holds on square rings `step` voxels apart about `centre`, out to
+/// `rings`.
+fn ring_find(
+    centre: [i32; 2],
+    step: i32,
+    rings: i32,
+    ok: impl Fn([i32; 2]) -> bool,
+) -> Option<[i32; 2]> {
+    if ok(centre) {
+        return Some(centre);
+    }
+    for r in 1..=rings {
+        let d = r * step;
+        for i in -r..=r {
+            for p in [[i * step, -d], [i * step, d], [-d, i * step], [d, i * step]] {
+                let xy = [centre[0] + p[0], centre[1] + p[1]];
+                if ok(xy) {
+                    return Some(xy);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every kind is drawn by some site near the origin, and a mix has one weight per item of
+    /// its layer's table.
+    #[test]
+    fn the_kinds_and_mixes() {
+        let map = regions(1);
+        let mut seen = [0u32; 5];
+        for y in -8..8 {
+            for x in -8..8 {
+                seen[kind_of_hash(map.site([x, y]).hash) as usize] += 1;
+            }
+        }
+        assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
+        let m = mixes();
+        assert_eq!(m[0][0].len(), 8);
+        assert_eq!(m[1][0].len(), 18);
+        assert_eq!(m[2][0].len(), 16);
+        assert_eq!(m[0].len(), KINDS.len());
+    }
+
+    /// The grove spawn's column is a giant grove's core, and the edge spawn's lies within 24
+    /// voxels of a border between a grove and a glade.
+    #[test]
+    fn the_spawns_are_where_they_say() {
+        let map = regions(1);
+        let from = crate::outdoor::FOREST;
+        let g = grove_column(&map, from).expect("a grove");
+        let s = map.sample(g);
+        assert!(s.edge >= BAND as i32);
+        assert_eq!(kind_of_hash(s.site.hash), Kind::GiantGrove);
+        let e = edge_column(&map, from).expect("an edge");
+        let s = map.sample(e);
+        let kinds = [kind_of_hash(s.site.hash), kind_of_hash(s.next.hash)];
+        assert!(kinds.contains(&Kind::GiantGrove) && kinds.contains(&Kind::Glade));
+        assert!(s.edge < 24);
+    }
+}

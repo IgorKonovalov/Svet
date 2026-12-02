@@ -63,7 +63,7 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
         (&[torch_id][..], &[torch_id][..])
     );
 
-    let added = format!("{text}material moss\n  albedo 0.1 0.5 0.1\n");
+    let added = format!("{text}material lichen\n  albedo 0.1 0.5 0.1\n");
     assert_eq!(reload(&file, &selection, &running, &added), Reload::Restart);
     let clear = edited(&text, "  flags translucent\n", "");
     let r = reload(&file, &selection, &running, &clear);

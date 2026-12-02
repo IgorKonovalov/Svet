@@ -327,7 +327,7 @@ pub fn outdoor_materials() -> MaterialTable {
         t.push(row("leaf 3", [0.09, 0.22, 0.11])),
         crate::outdoor::LEAF_3
     );
-    for (i, (name, albedo)) in SPECIES_ROWS.iter().enumerate() {
+    for (i, (name, albedo)) in SPECIES_ROWS.iter().chain(&GROUND_ROWS).enumerate() {
         assert_eq!(
             usize::from(t.push(row(name, *albedo))),
             usize::from(crate::outdoor::LEAF_3) + 1 + i
@@ -335,6 +335,14 @@ pub fn outdoor_materials() -> MaterialTable {
     }
     t
 }
+
+/// The region kinds' ground rows after the species' (`outdoor::NEEDLES`, `outdoor::MOSS`,
+/// `outdoor::DRY_GRASS`): first guesses for the owner's window.
+pub const GROUND_ROWS: [(&str, [f32; 3]); 3] = [
+    ("needles", [0.27, 0.18, 0.10]),
+    ("moss", [0.12, 0.27, 0.08]),
+    ("dry grass", [0.36, 0.34, 0.16]),
+];
 
 /// The species' rows appended after `leaf 3` ([`outdoor_materials`]): five palettes of three
 /// leaf rows (at `outdoor::TALL_BROAD_LEAVES` on, in `outdoor::SPECIES_LEAVES`' order), then
@@ -478,8 +486,9 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 /// The colour rows the fly-through sets while a colour layer is on (`--colour-speckle`,
 /// `--colour-drift`, `--colour-ramp`, `--colour-grain`, the menu's `voxel colour` row), at the
 /// owner's picks: on the showcase every row of [`showcase_materials`] after air, on the
-/// outdoor hills `outdoor::GRASS`, `outdoor::SOIL`, `cave::ROCK` and the species' rows
-/// ([`SPECIES_ROWS`]; their leaves fine, their barks stone), in the cave `cave::ROCK`,
+/// outdoor hills `outdoor::GRASS`, `outdoor::SOIL`, `cave::ROCK`, the species' rows
+/// ([`SPECIES_ROWS`]; their leaves fine, their barks stone) and the ground rows
+/// ([`GROUND_ROWS`], fine), in the cave `cave::ROCK`,
 /// `cave::ORE` and `cave::SHELL`; none on another source. Each row has a seed of its own, the
 /// speckle at [`SPECKLE_FINE`] on the grass, the soil and the leaves and [`SPECKLE_STONE`] on
 /// the rest,
@@ -496,7 +505,8 @@ pub fn colour_preset(
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
         RunMode::Outdoor => {
             let first = usize::from(crate::outdoor::LEAF_3) + 1;
-            let species = (first..first + SPECIES_ROWS.len()).map(|m| m as MaterialId);
+            let n = SPECIES_ROWS.len() + GROUND_ROWS.len();
+            let species = (first..first + n).map(|m| m as MaterialId);
             [crate::outdoor::GRASS, crate::outdoor::SOIL, cave::ROCK]
                 .into_iter()
                 .chain(species)
@@ -508,7 +518,8 @@ pub fn colour_preset(
     let fine = |m: MaterialId| {
         mode == RunMode::Outdoor
             && ([crate::outdoor::GRASS, crate::outdoor::SOIL].contains(&m)
-                || crate::outdoor::is_leaf(m))
+                || crate::outdoor::is_leaf(m)
+                || m >= crate::outdoor::NEEDLES)
     };
     ids.into_iter()
         .map(|m| {

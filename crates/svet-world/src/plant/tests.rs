@@ -44,6 +44,7 @@ fn planted(density: u16) -> PlantedSource<impl WorldSource + Copy, Scattered<imp
         radius: 6,
         cross: vec![],
         items: vec![sapling()],
+        mixes: Vec::new(),
     };
     PlantedSource::new(
         hills(),
@@ -112,6 +113,7 @@ fn the_surface_turns_or_refuses_a_plant() {
         radius: 6,
         cross: vec![],
         items: vec![sapling()],
+        mixes: Vec::new(),
     };
     let picked = planted(u16::MAX).plants([-64, -64], [64, 64]);
     let all = PlantedSource::new(
@@ -258,6 +260,7 @@ fn rooted_layer() -> Vec<Layer> {
         radius: 14,
         cross: vec![],
         items: vec![rooted(1), rooted(2)],
+        mixes: Vec::new(),
     }]
 }
 
@@ -421,6 +424,7 @@ fn a_remap_changes_only_its_rows() {
         radius: 6,
         cross: vec![],
         items,
+        mixes: Vec::new(),
     };
     let worn = Scattered::new(5, vec![layer(vec![sapling().with_remaps(remaps)])], surface)
         .expect("layers");
@@ -435,6 +439,49 @@ fn a_remap_changes_only_its_rows() {
         seen[usize::from(p.remap)] += 1;
     }
     assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
+}
+
+/// A flat surface at full density whose mix splits the plane at x = 0.
+struct Split;
+
+impl PlantSurface for Split {
+    fn sample(&self, _layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+        Some((ground(xy[0], xy[1]), u16::MAX))
+    }
+
+    fn mix(&self, _layer: u8, xy: [i32; 2]) -> u8 {
+        u8::from(xy[0] >= 0)
+    }
+}
+
+/// A layer of two items with two mixes and a `mix` hook that splits the plane at x = 0 has the
+/// same survivors as the one-mix layer, with the same turns. Its plants at x < 0 come only
+/// from mix 0's non-zero weights (item 0), and at x >= 0 only from mix 1's (item 1); the
+/// one-mix layer plants both on each side.
+#[test]
+fn a_mix_changes_the_pick_not_the_spacing() {
+    let layer = |mixes: Vec<Vec<u16>>| Layer {
+        cell_log2: 3,
+        radius: 6,
+        cross: vec![],
+        items: vec![sapling(), sapling()],
+        mixes,
+    };
+    let two = Scattered::new(5, vec![layer(vec![vec![1, 0], vec![0, 1]])], Split).expect("one");
+    let one = Scattered::new(5, vec![layer(vec![vec![1, 1]])], Split).expect("one");
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    two.plants_near([-256, -256], [256, 256], &mut a);
+    one.plants_near([-256, -256], [256, 256], &mut b);
+    assert_eq!(a.len(), b.len());
+    assert!(a.len() > 500, "{} plants", a.len());
+    let mut sides = [[0u32; 2]; 2];
+    for (p, q) in a.iter().zip(&b) {
+        assert_eq!((p.at, p.rot), (q.at, q.rot));
+        let side = usize::from(p.at.0[0] >= 0);
+        assert_eq!(p.item as usize, side, "{p:?}");
+        sides[side][q.item as usize] += 1;
+    }
+    assert!(sides.iter().flatten().all(|&n| n > 0), "{sides:?}");
 }
 
 mod reading {
@@ -476,6 +523,7 @@ mod reading {
                 radius: 14,
                 cross: vec![],
                 items,
+                mixes: Vec::new(),
             }]
         };
         let coords: Vec<ChunkCoord> = (0..64).map(|i| ChunkCoord([i % 8, i / 8, 0])).collect();

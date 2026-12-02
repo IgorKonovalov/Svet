@@ -17,7 +17,8 @@ pub mod vines;
 use svet_world::hash::ValueNoise;
 use svet_world::{
     AIR, BRICK_EDGE, BRICK_VOXELS, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord,
-    ClipFill, Halo, MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot, index_in_brick,
+    ClipFill, Halo, MaterialId, MipRule, Regions, VoxelCoord, WorldSource, brick_of_slot,
+    index_in_brick,
 };
 
 use crate::brick_halo::{brick_cover, fill_from_bricks, fill_from_voxels};
@@ -53,6 +54,12 @@ pub const BARK_DARK: MaterialId = 26;
 pub const BARK_PALE: MaterialId = 27;
 pub const BARK_GREY: MaterialId = 28;
 pub const BARK_RED: MaterialId = 29;
+/// The region kinds' ground rows (`--woods biomes`, [`crate::trees::biomes`]): needle litter,
+/// moss and dry grass, appended after the barks; a kind's ground takes the hills' top voxel
+/// in place of [`GRASS`].
+pub const NEEDLES: MaterialId = 30;
+pub const MOSS: MaterialId = 31;
+pub const DRY_GRASS: MaterialId = 32;
 /// The species' palettes in [`crate::trees::species::ROWS`]'s order.
 pub const SPECIES_LEAVES: [[MaterialId; 3]; 5] = [
     TALL_BROAD_LEAVES,
@@ -112,16 +119,30 @@ pub enum Spawn {
     Inside,
     /// At [`FOREST`], facing north, pitched 10 degrees down.
     Forest,
+    /// In the core of the giant grove nearest [`FOREST`] on the seed's region map
+    /// ([`crate::trees::biomes::grove_column`]), facing north, pitched 10 degrees down.
+    Grove,
+    /// On the border between a giant grove and a glade nearest [`FOREST`]
+    /// ([`crate::trees::biomes::edge_column`]), facing north, pitched 10 degrees down.
+    Edge,
 }
 
 impl Spawn {
-    pub const ALL: [Self; 3] = [Self::Outside, Self::Inside, Self::Forest];
+    pub const ALL: [Self; 5] = [
+        Self::Outside,
+        Self::Inside,
+        Self::Forest,
+        Self::Grove,
+        Self::Edge,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Outside => "outside",
             Self::Inside => "inside",
             Self::Forest => "forest",
+            Self::Grove => "grove",
+            Self::Edge => "edge",
         }
     }
 }
@@ -134,6 +155,9 @@ pub struct OutdoorSource {
     /// The tunnel's axis, from over the mouth to the chamber's centre.
     mouth: [i64; 3],
     chamber: [i64; 3],
+    /// The region map whose kinds swap the top row ([`OutdoorSource::with_regions`]), or none:
+    /// every top voxel [`GRASS`].
+    regions: Option<Regions>,
 }
 
 impl OutdoorSource {
@@ -143,6 +167,7 @@ impl OutdoorSource {
             cave: CaveSource::unbounded(seed),
             mouth: [0; 3],
             chamber: [0; 3],
+            regions: None,
         };
         let [mx, my] = MOUTH;
         let cx = mx + CHAMBER_RUN;
@@ -202,6 +227,38 @@ impl OutdoorSource {
                 let eye = VoxelCoord([fx, fy, self.height(fx, fy) + FOREST_LIFT]);
                 (eye, [0, 10_000, -1_763])
             }
+            Spawn::Grove | Spawn::Edge => {
+                let [x, y] = self.region_spawn(spawn).unwrap_or(FOREST);
+                let eye = VoxelCoord([x, y, self.height(x, y) + FOREST_LIFT]);
+                (eye, [0, 10_000, -1_763])
+            }
+        }
+    }
+
+    /// The column of [`Spawn::Grove`] or [`Spawn::Edge`] on the seed's region map
+    /// ([`crate::trees::biomes::regions`]), or `None` for another spawn or when no such place
+    /// lies within its search ([`crate::trees::biomes::grove_column`], `edge_column`).
+    pub fn region_spawn(&self, spawn: Spawn) -> Option<[i32; 2]> {
+        let map = crate::trees::biomes::regions(self.seed);
+        match spawn {
+            Spawn::Grove => crate::trees::biomes::grove_column(&map, FOREST),
+            Spawn::Edge => crate::trees::biomes::edge_column(&map, FOREST),
+            _ => None,
+        }
+    }
+
+    /// This source with its top row swapped per region kind of `regions`
+    /// ([`crate::trees::biomes::kind_at`]'s ground row).
+    pub fn with_regions(mut self, regions: Regions) -> Self {
+        self.regions = Some(regions);
+        self
+    }
+
+    /// The top voxel's row of column `xy`: [`GRASS`], or its region kind's ground.
+    pub fn top(&self, xy: [i32; 2]) -> MaterialId {
+        match &self.regions {
+            None => GRASS,
+            Some(r) => crate::trees::biomes::row(crate::trees::biomes::kind_at(r, xy)).ground,
         }
     }
 
@@ -249,7 +306,7 @@ impl OutdoorSource {
         if self.near_axis(q, TUNNEL_RADIUS) || self.in_chamber(q) || p[2] > h {
             AIR
         } else if p[2] == h {
-            GRASS
+            self.top([p[0], p[1]])
         } else if p[2] >= h - SOIL_DEPTH {
             SOIL
         } else if p[2] < h - CAVE_DEPTH && !self.cavern_excluded(q) && self.cave.material(p) == AIR
@@ -470,6 +527,8 @@ impl OutdoorSource {
                 let test = [0, 1, 2].map(|k| (blo[k] + l[k] * e + e / 2 - 1) as i32);
                 if carve && m != AIR && self.carved(test) {
                     AIR
+                } else if m == GRASS {
+                    self.top([test[0], test[1]])
                 } else {
                     m
                 }

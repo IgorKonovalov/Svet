@@ -46,6 +46,14 @@ pub trait PlantSurface: Sync {
         let _ = (layer, at);
         Some(picked)
     }
+
+    /// Which of `layer`'s item mixes (`plant::Layer::mixes`, ADR-0101) a survivor at column
+    /// `xy` picks its item under. Default: 0. Must be a pure function of its arguments, as
+    /// [`Self::sample`] is; it changes the pick, never the spacing.
+    fn mix(&self, layer: u8, xy: [i32; 2]) -> u8 {
+        let _ = (layer, xy);
+        0
+    }
 }
 
 /// A closure of `(layer, xy)` is a surface whose ground is anything but air.

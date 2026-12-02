@@ -436,18 +436,21 @@ pub fn layers(
             radius: super::TREE_RADIUS,
             cross: vec![],
             items: trees,
+            mixes: Vec::new(),
         },
         Layer {
             cell_log2: 4,
             radius: 10,
             cross: vec![(0, 14)],
             items: shrubs,
+            mixes: Vec::new(),
         },
         Layer {
             cell_log2: 6,
             radius: 48,
             cross: vec![(0, 28), (1, 10)],
             items: logs,
+            mixes: Vec::new(),
         },
     ]
 }

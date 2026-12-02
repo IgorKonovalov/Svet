@@ -611,6 +611,27 @@ fn the_sizes_are_the_same_in_any_order() {
     same_in_any_order(&source, &ext.coords());
 }
 
+/// Under `--woods biomes` the five layers come out the same in any chunk order over a 4 x 4 x
+/// 2 block about the `edge` spawn's column: a border between a giant grove and a glade, its
+/// columns dithered between the two kinds' densities and mixes.
+#[test]
+fn the_biomes_are_the_same_in_any_order() {
+    use flythrough::outdoor::Spawn;
+    let hills = OutdoorSource::new(1);
+    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let [x, y] = hills
+        .region_spawn(Spawn::Edge)
+        .expect("an edge near the forest spawn");
+    let c = [x, y, hills.height(x, y) - 16].map(|v| v.div_euclid(CHUNK_EDGE));
+    let ext = ChunkExtent::new([c[0] - 2, c[1] - 2, c[2]], [c[0] + 2, c[1] + 2, c[2] + 2]);
+    let plants = source.planted().plants(
+        [(c[0] - 2) * CHUNK_EDGE, (c[1] - 2) * CHUNK_EDGE],
+        [(c[0] + 2) * CHUNK_EDGE, (c[1] + 2) * CHUNK_EDGE],
+    );
+    assert!(plants.len() > 20, "{} plants about the edge", plants.len());
+    same_in_any_order(&source, &ext.coords());
+}
+
 /// A planting of the given plants of the given items, listed whatever box asks.
 struct Listed(Vec<svet_world::Item>, Vec<svet_world::Plant>);
 
