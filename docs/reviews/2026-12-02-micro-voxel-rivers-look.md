@@ -298,6 +298,8 @@ game layer (fishing, bait, inventory, boats, a cabin) is the consumer's, and not
 
 ## For the owner
 
+Answered 2026-12-02 (owner): all recommended (ADR-0098's note, the backlog's entries, Plan 0034's 2026-12-02 section).
+
 1. **Resting pieces: grid or rotated?**
    - (a) **Recommended.** Keep ADR-0098's settle onto the grid, with the "snap to the nearest
      of the 24 axis turns within about 10 degrees" option kept open for its window. Bounded

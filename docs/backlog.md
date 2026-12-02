@@ -538,7 +538,11 @@ them. Plan 0036's `WeatherState` drives the clouds and nothing in Plan 0035's ae
 **What it takes:** a haze target in `WeatherState`, stepped by the same ticks, scaling the
 aerial volume's Mie and height-fog density (0035's 2026-11-28 Rich term, then needed on every
 profile in a weather-only form). Small. **Pick up:** as an amendment at Plan 0036's re-read,
-after 0035 brief 5a has shown the volume (the review's owner question 1).
+after 0035 brief 5a has shown the volume (the review's owner question 1). **Owner,
+2026-12-02: taken.** Plan 0036's section "Amended 2026-12-02 (owner, video reviews)" holds the
+field, the visibility floor and the bars (and finds the 32-slice volume too coarse for a 150 m
+haze, so an analytic per-pixel term is recommended); its re-read after brief 5a writes them into
+the phases, and this entry leaves then.
 
 ### Snow and wetness per place: melt around heat, a cover map (2026-12-02)
 
@@ -549,14 +553,51 @@ supplies around the camera or from ADR-0044's list lights flagged as heat. Cosme
 (ADR-0031). Also seen: whole plants white on every side (a palette swap there; 0036's gradient
 leaves blade sides green). **Pick up:** after Plan 0036's window, when a surface consumer asks.
 
-### Cloud density from a coarse world grid (2026-12-02)
+### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
-Same review, trait C4: MishMash stores cloud density in a coarse voxel grid its weather
-simulation fills; ADR-0030 shapes seeded noise by a 2D weather map, and does not list a stored
-grid among its alternatives. A grid pays only when something must write cloud (advected
-humidity, a placed storm cell, smoke that becomes cloud). **Pick up:** only if a consumer or a
-simulation needs to write clouds; then an ADR beside ADR-0030 (the review's owner question 3
-recommends not now).
+**Wanted (owner, 2026-12-02): "we will definitely need smoke and valley fog."** Not parked: an
+engine mechanism to design. This entry folds three that came before it: the clouds review's
+"cloud density from a coarse world grid" (trait C4 of
+[`reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md`](reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md)),
+the landscapes review's "clouds among the peaks and fog banks in valleys" (trait 3 of
+[`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md)),
+and the roadmap's M8 note (dust, fog, mist and smoke as a separate coarse volume, a froxel or a
+per-brick density grid marched at half resolution and composited over the opaque hit; owner,
+2026-10-17). **The sky stays ADR-0030's** (owner, 2026-12-02, the clouds review's question 3):
+the shell's seeded noise and 2D weather map, no stored grid for clouds.
+
+**The shape asked for:** a coarse density grid near the camera (and/or per region) that a
+consumer writes (smoke from fires, steam, a fog bank), plus a valley-fog source (density by
+height above the ground and by terrain hollows; the closing Plan 0036's fall map runs for puddle
+basins finds hollows the same way), sampled at the M8 slot of Plan 0035's `media` section and by
+its shadow and sky reductions (the cloud shadow map, `cloud_sky`), its density added to the
+shell's where they overlap, so a deck among peaks and the mist under it are one medium. What
+sits near it: Plan 0035's Rich height-fog term (2026-11-28), Plan 0036's weather haze (its
+2026-12-02 section: the homogeneous case, one source of this volume if this lands first), Plan
+0035's far-limit fog (2026-12-02), and "Light shafts inside structures" above (the same march,
+lit through the key light's shadow).
+
+**What it takes:** an ADR beside ADR-0030 that settles
+- a local volume against the shell: which media go where, and how they add;
+- its storage: camera froxels, a world-space brick density grid, or a clipmap of both;
+- who writes it: a consumer API (density and colour boxes, emitters with lifetimes) and the
+  engine's valley source;
+- determinism: if gameplay must replay it (smoke that blocks sight), a consumer-written grid
+  stepped on the world tick in integer math beside ADR-0094; else render-side only, cosmetic
+  as ADR-0031 makes the weather;
+- light: the key light's shadow through it, the list lights, a fire's glow in its own smoke;
+  nothing enters the bake (ADR-0046).
+
+**Order:** after Plan 0035's media composite lands (brief 5a, then 5b's cloud slot) and after
+Plan 0036's re-read picks the haze term's form. **Risks:** stable image first: a puff that
+appears, a dig that vents, a bank that moves all change density under a half-resolution march
+with history, so every change needs a fade per transition (ADR-0076) and FSR 2's reactive and
+change masks; cost against `docs/nfr.md` section 2's headroom, which Plan 0035's 2026-11-17
+question 2 already found over by construction on the Floor with entities and weather.
+**Owner questions for the ADR:** cosmetic only, or seen by gameplay and replayed; a
+world-space grid or camera froxels; the valley fog from an engine rule over the terrain or a
+consumer's source; Portable's form (off, or a coarser grid); whether low cloud among peaks is
+this volume or a lowered shell base (Plan 0035's low-deck preset reads the latter first).
 
 ### Per-source indirect light
 
@@ -605,7 +646,10 @@ generated shows an edge or a hole unless the haze is thick there; clear-air aeri
 at 1 km is thin (inferred). **What it takes:** a distance term in Plan 0035's composite `media`
 section that reaches full sky colour at the far limit (per profile: 512 m Portable, 1 km Floor)
 and over an absent coarsest chunk; stateless; a render setting. **Pick up:** after Plan 0035's
-brief 5a and Plan 0033's render half, at the 5a-w window or Plan 0033's flight.
+brief 5a and Plan 0033's render half, at the 5a-w window or Plan 0033's flight. **Owner,
+2026-12-02: the fitted fog as a render setting, on in Portable and Floor, judged at 5a-w.**
+Plan 0035's section "Amended 2026-12-02 (owner, video reviews)" builds it in brief 5a; this
+entry leaves when that brief lands.
 
 ### Rounded leaf clumps: a smooth shading normal on foliage rows (2026-12-02)
 
@@ -617,16 +661,6 @@ wider kernel) as the shading normal on rows a per-material style word marks (ADR
 side), not on rock; cost a share of that 1.5 ms (a guess). **Pick up:** a window trial on Plan
 0122's trees after its Phase 7.
 
-### Clouds among the peaks and fog banks in valleys (2026-12-02)
-
-From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md) (trait 3): a cloud deck below the peaks, cloud wrapping a mountain's
-upper half, mist pooled on valley floors. Plan 0035's shell sits 1.5 to 4.0 km above the ground
-altitude and its out-of-scope list names "clouds below the camera's ground (fog banks in
-valleys)"; its Rich height-fog term covers thin mist only. **What it takes:** a shell base the
-consumer sets below tall terrain, checked against the hit-buffer clip, or a low cloud layer of
-its own; an ADR-0030 amendment. **Pick up:** after Plan 0035's window, and only with terrain
-tall enough to need it (the "horizon past 2 km" entry, World).
-
 ### Plan 0034's reflected sun: a reflection miss adds the body's disc (2026-12-02)
 
 Plan 0034's Decision item 4 has a reflection that misses read `sky_radiance(r)`; the sun's and
@@ -634,7 +668,10 @@ moon's discs are not in that function (the composite's miss adds `body_disc(d)` 
 `composite.wgsl`; `sky.wgsl`), so as written water would show no sun glints, which the micro
 voxel landscapes video's water rests on ([`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md), trait 5). **What it
 takes:** the liquid pass's miss adds `body_disc(r)`, with a bar for a glint. **Pick up:** Plan
-0034's phase that writes `liquid.wgsl`; this entry leaves then.
+0034's phase that writes `liquid.wgsl`; this entry leaves then. **Owner, 2026-12-02: taken.**
+Plan 0034's section "Amended 2026-12-02 (owner, video reviews)" adds a glint setting (`Off`,
+`Disc`, `Spread`) to every reflected miss; its sparkle under FSR 2 (the rivers review's caution)
+is read in Phase 7 and the arm picked at Phase 9's window.
 
 ### Ripple rings and wakes on liquid surfaces (2026-12-02)
 
@@ -644,6 +681,9 @@ Gerstner sum. **What it takes:** a short list of ring sources in `LiquidParams` 
 how strong), supplied by the game each frame and summed into the analytic normal. It is
 stateless and deterministic in time, so it fits ADR-0029 and ADR-0076. Small. **Pick up:** as
 an amendment to Plan 0034 Phase 3 before its go, or as its followup, whichever the owner picks.
+**Owner, 2026-12-02: the amendment now.** Plan 0034's section "Amended 2026-12-02 (owner, video
+reviews)" puts 32 rings in `LiquidParams` in Phase 3 (a wake is a ring train the game emits);
+this entry leaves when that phase lands.
 
 ### Flowing water on screen: a flow field, flow-aligned waves, a river's slope (2026-12-02)
 
@@ -657,7 +697,9 @@ with the current. Under Plan 0034 a river is 10 cm flat terraces with risers and
 - the same vector read by floating bodies.
 
 A river is static voxels plus this field. ADR-0094's one-voxel-a-tick step cannot run
-kilometres of river. **Pick up:** after Plan 0034's window.
+kilometres of river. **Pick up:** after Plan 0034's window. **Owner, 2026-12-02: a followup
+plan after Plan 0034's Phase 9 window** (named in that plan's Followups by its 2026-12-02
+section); the river's generation stays the consumer's ("Rivers and lakes by drainage", World).
 
 ## Performance and the frame
 
@@ -995,6 +1037,16 @@ VRAM per level against `docs/nfr.md` section 3, and a source with that relief (o
 about +-20 m; the "Terrain noise gaps" and "Biomes" entries). **Pick up:** after Plan 0033's
 Phase 8 reading of the fourth level, and only when a scene has the relief.
 
+### A mountain source in the testbed (owner, 2026-12-02)
+
+From [`reviews/2026-12-02-micro-voxel-landscapes-look.md`](reviews/2026-12-02-micro-voxel-landscapes-look.md)
+(content lever 1): hundreds of metres of relief, cliffs and a snowline, without which the
+far-limit fog, the horizon past 2 km and low cloud among peaks cannot be judged; the testbed's
+hills are about +-20 m. **Owner, 2026-12-02: after Plan 0033's render half and Plan 0035's brief
+5a, as a short apps trial**, through the terrain entries ("Terrain noise gaps", "A two-stage
+world source", "Biomes beyond the planting"). Content in `apps/`, no engine change. **Pick up:**
+when both of those have landed.
+
 ### Chunk-scale world dynamics: a cellular material step and an event scheduler
 
 Parked 2026-11-03 and 2026-11-04. The owner wants Noita or Teardown style dynamics (sand, flowing
@@ -1024,7 +1076,8 @@ debris). [ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-b
 through the log, a fixed-point integrator, seeded fracture over strength rows, fragments to
 `Powder`, voxels again at rest, chips and dust on the client; seven owner questions in the ADR.
 **What it takes:** its plan, drafted after M10 closes, next to ADR-0094's plan (the two meet at
-the powder spill). **Pick up:** the owner's go on the ADR; M10 closed.
+the powder spill). **Pick up:** the owner's go on the ADR; M10 closed. The plan also takes
+the owner's 2026-12-02 answers in "Felling and loose pieces" below (a note in ADR-0098).
 
 ### Felling and loose pieces: what ADR-0098's plan should weigh (2026-12-02)
 
@@ -1037,7 +1090,17 @@ editable while tilted, and are picked up whole. Three points meet ADR-0098:
 - **Edits to a resting body.**
 
 Taking a body as an item is a consumer op whose result is its census. **Pick up:** with
-ADR-0098's plan; the owner's answers are in the review.
+ADR-0098's plan; the owner's answers are in the review. **Owner-decided, 2026-12-02 (all
+recommended):**
+- **Felling:** ADR-0098's plan takes the fine cut: a `Detach` form from a seed voxel that floods
+  voxels inside a capped box, so the part above a notch is exactly one body.
+- **Resting pieces:** ADR-0098's settle onto the grid stays, with its snap to the nearest of the
+  24 axis turns (within about 10 degrees) kept open for the plan's window; resting bodies are
+  not kept as rotated entities.
+- **Edits to a resting body:** after the settle only, as ADR-0098 says.
+
+ADR-0098 (proposed) carries a dated note; no plan for it exists yet, so its plan picks these up
+when it is drafted after M10.
 
 ### Biomes beyond the planting (owner, 2026-12-02)
 
@@ -1066,7 +1129,9 @@ alone and in any order. **What it takes:** a coarse drainage map built in intege
 coarse height grid, once per world or per large tile with fixed borders, read by chunks as they
 read noise. It lives in the consumer's source ("terrain stays the game's source"), with at most
 a `svet-world` helper. It feeds the flow field (Look and light). **Pick up:** with the terrain
-noise entries or Plan 0114's lake.
+noise entries or Plan 0114's lake. **Owner-decided, 2026-12-02:** generation lives in the
+consumer's source; the engine adds only the flow field on liquids and perhaps a coarse drainage
+helper in `svet-world`. No engine hydrology module.
 
 ### Giants clad in ivy, hollow logs under them (2026-12-02)
 

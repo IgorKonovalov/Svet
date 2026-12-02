@@ -247,6 +247,8 @@ with a ghost outline (content tools, not look). Torches and the campfire are vox
 
 ## For the owner (recommended option first)
 
+Answered 2026-12-02 (owner): all recommended (Plans 0035 and 0036, 2026-12-02 sections). Added the same day: "we will definitely need smoke and valley fog", so the grid of question 3 is wanted as a local media volume, not for the sky (the backlog's "Smoke and valley fog").
+
 1. **Weather-driven haze.** Recommended: **an amendment to Plan 0036 at its re-read** (after
    0035 brief 5a has shown the volume): `WeatherState` gains a haze target that scales the
    aerial volume's Mie and height-fog density, on every profile; the window judges snow and

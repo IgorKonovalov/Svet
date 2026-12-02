@@ -247,6 +247,8 @@ is unknown in metres.
 
 ## For the owner
 
+Answered 2026-12-02 (owner): all recommended (the mountain source and the far-limit fog: the backlog and Plan 0035's 2026-12-02 section).
+
 - **Tall terrain in the testbed:** whether a mountain source (content lever 1) is wanted now.
   Recommended: **not before Plan 0033's render half and Plan 0035's 5a**; then as a short
   apps trial (it is what makes levers 1, 4 and 5 testable), with the terrain entries.
