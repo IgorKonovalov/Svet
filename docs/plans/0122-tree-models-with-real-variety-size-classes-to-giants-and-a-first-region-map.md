@@ -1,6 +1,6 @@
 # 0122: Tree models with real variety: size classes from shrub to giant, species with seeded ranges and their own colours, and a first region map
 
-> **Status:** draft (2026-12-02, drafted without the interview: the owner is reachable but busy)
+> **Status:** approved 2026-12-02 (owner: "go 0122"; the owner questions answered the same day)
 > **Guesses (each one the owner can overturn at the go):**
 > - **Size classes:** shrub 1 to 2 m, small 5 to 9 m (Plan 0116's rows as built), tall 12 to
 >   25 m, giant 35 to 55 m broadleaf and up to 60 m conifer. Giants grow only in giant groves.
