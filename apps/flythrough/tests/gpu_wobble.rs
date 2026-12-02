@@ -23,7 +23,8 @@
 //! - `owner_move::reading::the_owners_move`: `SVET_POSE`, `SVET_MOVE`, `SVET_WOBBLE`;
 //! - `clips::reading::the_owners_move_as_a_clip`: `SVET_CLIP=<subject>:<arm>[:<stem>[:<opts>]]`
 //!   (opts `keys` writes the `.keys` that `measure` scores, `pin<N>` pins the exposure);
-//! - `measure::reading::the_measures` (CPU, no device): `SVET_MEASURE=<clip>,..|control`.
+//! - `measure::reading::the_measures` (CPU, no device): `SVET_MEASURE=<clip>,..|control`;
+//! - `planted::reading::planted_pan`: `SVET_PLANTED=classic,grown`.
 //!
 //! The soak tests `the_defaults_hold_still_at_rest_and_the_far_holds` and
 //! `the_far_moves_no_worse_than_the_before` assert; everything else reads.
@@ -48,6 +49,8 @@ mod keys;
 mod measure;
 #[path = "gpu_wobble/owner_move.rs"]
 mod owner_move;
+#[path = "gpu_wobble/planted.rs"]
+mod planted;
 mod support;
 #[path = "gpu_wobble/terraces.rs"]
 mod terraces;

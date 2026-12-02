@@ -451,7 +451,7 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 | 3: the drape laid on the ground | dev | done; deviations: `WorldSource::direct_column` beside `column`, the memo in `plant::ColumnReader`; the fill under a resting item searches 64 voxels under it, not the drape's window | 42f20d8e |
 | 4: the forms on the hills, consumer trees | dev | done (exploration); deviations: species in `trees/grown.rs`; the banner names the form as `grown NAME`; the logs' 1-voxel flatness rule plants almost no log on the hills (owner question); mirror bytes not read | committed with this row |
 | 5: far copies | dev | done; deviations: bar 1's second clause a 1 % share per level (owner, 2026-12-02; grown 8 of 41 073 at L1, 5 of 751 at L3; classic 0); copies reduced on an anchor-centred lattice per level; 0033's census retaken in its log | committed with this row |
-| 6: stillness and cost | dev | not started | |
+| 6: stillness and cost | dev | near half read on the RTX (loaded; the spawns' views differ, see the log); the RADV half and the far switch wait on Plan 0033's render half | committed with this row |
 | 7: the owner's window | human | not started | |
 | 8: the picks as defaults and tests | dev | not started | |
 
