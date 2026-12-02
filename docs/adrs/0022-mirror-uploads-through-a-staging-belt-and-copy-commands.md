@@ -125,3 +125,16 @@ quiet box, 843c5a3 paired with the pre-plan ae58f0c, three runs each).
   bounded level takes about 56 chunks; the mirror replaces the belt when a sync leaves it
   holding more than three (`BELT_KEEP_CHUNKS`), so the burst's chunks drop once their copies
   complete. In flight the belt holds one or two chunks (4 to 8 MiB).
+
+2026-12-02, from Plan 0117 Phase 2 (RTX 3080 Laptop host, the cave glide; readings in
+`docs/plans/logs/0117.md`, loaded pairs):
+
+- **Coalescing the belt's tiny copies did not move the frame.** One staging allocation a flush
+  group (a kept `Vec<u8>` and one `copy_from_slice` a group, one copy command a run) cut the
+  belt's self time from 1.18 to 0.28 ms a frame, but the part inside the sync's 6 ms time
+  budget (ADR-0089) went to more chunks a sync, and the group drain after the budget added
+  0.65 ms (`belt copies` 0.90 / 0.92 to 1.58 / 1.55): `sync` p50 about flat. Reverted. Joining
+  runs across chunks (one allocation a sync) was declined by arithmetic: the pool already gives
+  a chunk's bricks about one run a bin, so at most 0.55 ms of in-budget writes, 0 ms of the
+  frame mean. The belt stays one allocation a run; `belt_copies` counts them
+  (`gpu_mirror_alloc`).

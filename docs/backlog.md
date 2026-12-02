@@ -547,6 +547,18 @@ reading or the owner's flight asks.
 
 ## Performance and the frame
 
+### A long pre-roll fills the workers' image cap and the sync packs on the main thread (2026-12-02)
+
+Plan 0117's quiet batch (`docs/plans/logs/0117.md`, "The quiet batch, read"): after a reboot the
+same binary's cave pre-roll took about 50 s of steps instead of 12 (march GPU p50 6.1 to 6.4 ms
+against 4.6; the GPU's Dynamic Boost daemon not running is a candidate), the workers' mirror
+images (64 MiB cap) filled with chunks the sync did not take, 44 000 later images were refused,
+and the sync packed its chunks on the main thread at about 2 ms each: 3 chunks a sync against 93,
+`full residency after` 87 to 110 s against 48. A slower adapter or CPU would meet the same cliff.
+**What it takes:** a reading of which chunks hold the cap at the pre-roll's end, then an
+eviction rule for held images (the farthest, or those the sync's order will not reach), with a
+test that a capped pool still feeds the nearest chunks. With the next streaming plan.
+
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
 Plan 0091 Phase 13's sampled Tracy capture (the level, 60 frames, `--profiler-tracy-sampling`)
@@ -642,12 +654,9 @@ Phase 2e, a setting whose other arm opens a due catch-up near the camera among t
 
 ### The mirror's notes for the bake's shadow: a whole read on the render thread (2026-11-27)
 
-From Plan 0109's Phases 3a and 3b and Plan 0111's 6a (`1795738b`: the notes by change list
-across a window move; quiet `build` p99 10.8 / 13.8 to 4.8 ms). **Parked:** a `slot_lowest` kept
-beside `slot_tops` at `ColumnMap::flush` would make `column_lowest` O(1) for a flushed column
-(about 1 ms over 400 to 610 columns on a move), and `light_notes` is read whole in 8 % of frames.
-Drafted only if a reading after Plan 0111's 6a' and 6a'' still names the columns; Plan 0117's
-tables are that reading.
+**Done** by Plan 0117 Phase 6b (`e0a514ac`): the column map keeps each tile slot's lowest top at
+its flush and answers a clean flushed column from it; three quiet cave pairs read `light queue:
+setup` p50 1.09 to 0.39 ms and `light notes` 1.17 to 0.41 ms a frame (`docs/plans/logs/0117.md`).
 
 ### The mirror pressure's record term misleads: the radius rule on lavapipe, the HUD on a bounded level
 
@@ -838,7 +847,8 @@ a counter.
 Done as [Plan 0107](plans/done/0107-the-mirrors-slot-image-packed-on-the-stream-workers.md)
 (`--mirror-pack workers`, the default since Plan 0111, ADR-0089); it cut the sync's p99 by 10 to
 15 % and left `alloc` where it was (p99 4.88 ms against 3.0 on the quiet cave: "Plan 0111's
-leftovers"). Plan 0117 reads `alloc` next.
+leftovers"). Plan 0117 Phase 3 read it: `alloc` is the budget's in-budget stage (the entry
+there).
 
 ## World, streaming and structures
 
@@ -1348,8 +1358,11 @@ From [Plan 0111](plans/done/0111-the-stagger-in-flight-on-streamed-scenes-read-q
   lines carry 20 or more writes and tiles together; `gpu_world/columns.rs` is Plan 0033's
   level-tiles brief's.
 - **`alloc` p99 is still over its 3.0 ms line:** 4.88 / 4.90 ms on the quiet cave at 2560 x 1440
-  (`docs/nfr.md` section 2); the budget spreads the slab, the per-brick cost is unchanged. Plan
-  0117's.
+  (`docs/nfr.md` section 2). Plan 0117 Phase 3 read why: `allocate slots` is the stage that
+  spends ADR-0089's 6 ms sync budget while chunks are pending, so its p99 reads the budget, not a
+  chunk's cost; its cut (`note columns` 1.55 to 0.32 ms a frame) bought 24.5 % less in-budget
+  cost a chunk and 45 more chunks a sync. Whether the 3.0 line means anything under the budget
+  is Plan 0117's close review's question.
 - **The hitch line is read at 720p only** (Phase 7); the RENOIR is not read under the defaults.
 - **The `bake lists:` exit line holds the backlog's peak, not its frame:** a line naming the
   peak's frame and the frames it took to drain. With the landing fade's rewrite (Performance).
@@ -1508,10 +1521,12 @@ From the close's reading of `bake/thread.rs` and `bake/link.rs`.
 ### Plan 0096's leftovers (close review, 2026-11-23)
 
 - **The glide's `light place` where a default buffer evicts:** 2.16 / 6.19 ms p50 / p99 in the
-  owner's cave glide against "under 2 ms", the wanted set's collection (58 %) and sort (40 %) at
-  every sync (`gpu_world/lights.rs`, `place_lights`). The lever: keep the wanted set ordered across
-  syncs and re-sort on a focus move only (Plan 0107's unrun Phase 6; Plan 0111's slow frames were
-  not `light place`-led). Open until a run names it.
+  owner's cave glide against "under 2 ms". Plan 0117 Phase 4a read it quiet: the wanted set is 34
+  to 36 % of `place lights`' self (the ordered set was not built), and 64 to 68 % of the chunks
+  written are re-placements of far chunks evicted for a fit they did not make (fragmentation:
+  about 8 000 free samples in about 1 000 holes). Phase 4b's victim-by-the-run-it-frees
+  (`43e0c34f`) is built and tested; its quiet pairs (2026-12-02) evicted nothing on either arm,
+  so it is unread. Open until a run that evicts reads it.
 - **The listing census reads no bands** (`--queue-census` counts every surface chunk as near): give
   the census the view's `Bands`, with a CPU test.
 - **Faceless chunks at the residency's edge reach the listing** (one listing each, no job); as is
