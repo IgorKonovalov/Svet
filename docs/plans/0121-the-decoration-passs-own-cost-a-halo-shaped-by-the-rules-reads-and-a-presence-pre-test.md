@@ -198,6 +198,35 @@ voxels, which the two halos read: 6.9 to 7.0x at 8x, 5.1 to 5.4x at 5.08x):
      here for an architect amendment**, naming which part is over: the halo (the cache, a
      superseding ADR), the rule run (a rule-side cut) or the anchor search.
 
+### Amended 2026-12-02 (orchestrator, Phase 1's reading; the owner's standing rule "take the recommended option"): the bars in milliseconds, and the vine reorder unconditional
+
+Phase 1 read on quiet runs (`docs/plans/logs/0121.md`). The halo is not what misses: Phase 2
+projects hills 38.5 ms against a 45 ms bar and canyon 2.6 ms against 3.5. What misses is the
+vine rule's anchor search on the hills, and the moss and stain rule run on the canyon. A ratio
+to the bare chunk cannot hold where the bare chunk is cheap: the hills surface reads 3 ms bare,
+and its vine search alone costs about 60 ms on any source. 0116's 41x and this plan's 11x
+differ by chunk set (the tunnel carve's mouth against the open surface) and by load, not by how
+they were measured.
+
+- **The vine rule's search reorder is unconditional in Phase 3.** Phase 1 meets the plan's own
+  condition: the search is 54 % of the mouth chunk after Phase 2.
+- **The bars are absolute times per chunk.** The 3.5x and 8x ratios are withdrawn. Each bar is
+  a median over the Phase 1 sets, quiet:
+  - vined hills mouth chunk at most 75 ms (projected 74.6 before the reorder);
+  - vined hills surface chunk at most 50 ms (projected 74.5 before the reorder; the reorder
+    must take the search under about 35 ms);
+  - canyon chunk at most 12 ms (projected 10.6 to 12.3).
+  The residency bars read as times to idle and do not gate.
+- **If the reorder can't meet the surface bar,** the lane stops with the reading and the vine
+  rule's options. It does not add rule-side phases on its own.
+- **Not in this plan: skipping or coarsening the decoration for LOD-only chunks.** About 70 %
+  of the residency's 57 777 chunk requests are LOD-only. Changing that is a design call and goes
+  to the owner as a question and to the backlog. The cache stays rejected: at 8192 chunks it hits
+  58 %, which still means 11.2 whole chunks per decorated chunk.
+- **Owed at this lane's merge into main:** `apps/flythrough/src/cli/mod.rs` is at 1218 lines
+  against the 1200 cap. The lane's dev agent splits it before the close review, as Plan 0116's
+  lane did with `cli/run_mode.rs`.
+
 ### Phase 2: The halo shaped by what the rules read
 - **Owner skill:** dev
 - **What:** ADR-0100. `Decoration` gains `READS` (default `Reads::cube(REACH)`, asserted
