@@ -103,7 +103,10 @@ runs after it:
 1. The lamp chore (`chore-lamp-readme`: the headlamp at 3500 K by default, the README's images)
    merges into main.
 2. **0125** alone, no other lane editing `crates/` or `apps/`.
-3. The architect's amend pass over the plans 0125's Phase 10 lists (drafted on old names).
+3. The architect's amend pass over the plans 0125's Phase 10 lists (drafted on old names), and over
+   `docs/backlog.md`'s entries that quote old names (owner, 2026-12-03). The next full backlog
+   review comes when Plan 0033's render half lands or about a week on, whichever is first; Next
+   up's candidates are drafted when their slot comes, not ahead of 0033.
 4. The ADR on the world's write capability and change feed (0125 Q6; the backlog's entry), and
    beside it **0126** (the cave's ore at several brightnesses, approved 2026-12-03): `apps/`
    only, drafted on 0125's names, so it needs no amend pass and shares no file with the ADR. Its
