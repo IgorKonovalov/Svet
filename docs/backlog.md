@@ -31,7 +31,7 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ### The world's write capability and change feed (owner, 2026-12-03)
 
-Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is drafted after Plan 0125 merges, before the runtime-layer plan.
+Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is [Plan 0132](plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) (drafted 2026-12-03), before the runtime-layer plan (0129).
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
