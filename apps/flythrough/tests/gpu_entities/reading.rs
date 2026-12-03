@@ -5,13 +5,13 @@
 mod reading {
     use svet_render::test_support::{FrameSetters};
     use super::*;
-    use svet_render::{FRAME_PASSES, GpuWorld, MirrorConfig, PassTimer, Window};
+    use svet_render::{FRAME_PASSES, GpuWorld, GpuWorldConfig, PassTimer, Window};
 
     /// [`rig_on`]'s rig on the reading adapter, and the adapter's name.
     fn reading_rig(world: World) -> Option<(Rig, String)> {
         let (device, queue, name) = support::reading_device(64 << 20)?;
-        let base = MirrorConfig::new(Window::Fixed(world.extent()));
-        let cfg = MirrorConfig {
+        let base = GpuWorldConfig::new(Window::Fixed(world.extent()));
+        let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
             ..base
         };
@@ -120,7 +120,7 @@ mod reading {
                 rig.frame.advance();
                 let params = rig
                     .frame
-                    .params(&rig.gpu, &camera, &svet_render::LightParams::headlamp());
+                    .params(&rig.gpu, &camera, &svet_render::LightSettings::headlamp());
                 let mut enc = rig.device.create_command_encoder(&Default::default());
                 rig.frame.encode(
                     &rig.device,

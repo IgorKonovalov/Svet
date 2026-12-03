@@ -97,7 +97,7 @@ fn render_2k(deg: f32) -> Vec<f32> {
     m.apply(Command::Play(
         VoiceId(1),
         tone(2000.0, 0.5, FRAMES),
-        PlayParams::at(at_azimuth(deg, 2.0)),
+        PlaySettings::at(at_azimuth(deg, 2.0)),
     ));
     let mut out = vec![0.0; 2 * FRAMES];
     m.render(&mut out, FRAMES);
@@ -146,7 +146,7 @@ fn a_moving_source_switches_filters_without_a_click() {
     m.apply(Command::Play(
         VoiceId(1),
         tone(2000.0, 0.5, blocks * BLOCK),
-        PlayParams::at(at_azimuth(-90.0, 2.0)),
+        PlaySettings::at(at_azimuth(-90.0, 2.0)),
     ));
     let mut out = vec![0.0; 2 * blocks * BLOCK];
     for (b, block) in out.chunks_mut(2 * BLOCK).enumerate() {
@@ -210,9 +210,9 @@ fn render_hum(
     m.apply(Command::Play(
         VoiceId(1),
         clean_hum(),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at(source)
+            ..PlaySettings::at(source)
         },
     ));
     let frames = (seconds * RATE as f32) as usize;
@@ -296,9 +296,9 @@ fn probe_updates_add_no_kinks() {
         m.apply(Command::Play(
             VoiceId(1),
             clean_hum(),
-            PlayParams {
+            PlaySettings {
                 looping: true,
-                ..PlayParams::at([20.0, 0.0, 0.0])
+                ..PlaySettings::at([20.0, 0.0, 0.0])
             },
         ));
         let frames = 2 * RATE as usize;

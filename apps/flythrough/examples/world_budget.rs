@@ -479,7 +479,7 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
         },
     );
     let start = now();
-    streamer.update(&world, &[source.spawn()]);
+    streamer.update(&[source.spawn()]);
     streamer.wait_idle(&world);
     let secs = (now() - start).as_secs_f64();
 

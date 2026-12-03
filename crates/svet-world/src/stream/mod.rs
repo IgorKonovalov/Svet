@@ -424,7 +424,7 @@ impl Streamer {
     /// call's, the queue is rebuilt from the chunks now wanted and not resident at their
     /// tier, and the next `poll` sweeps for demotions and evictions; the clip levels whose
     /// focus chunks changed do the same, under the same lock.
-    pub fn update(&mut self, _world: &World, focus: &[VoxelCoord]) {
+    pub fn update(&mut self, focus: &[VoxelCoord]) {
         let refocus = self.plan.refocus(focus);
         self.last_update = UpdateCounts::default();
         if refocus == Refocus::Same {

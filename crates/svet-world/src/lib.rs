@@ -119,6 +119,33 @@ pub use stream::{
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub use stream::{ShiftBench, ShiftRun};
-pub use support::{Anchors, Region, SupportParams, find_unsupported, find_unsupported_with_stats};
-pub use walkable::{WalkableMap, WalkableParams, WalkableStats};
+pub use support::{
+    Anchors, Region, SupportSettings, find_unsupported, find_unsupported_with_stats,
+};
+pub use walkable::{WalkableMap, WalkableSettings, WalkableStats};
+/// Renamed to [`SupportSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `SupportSettings`")]
+pub type SupportParams = SupportSettings;
+/// Renamed to [`WalkableSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `WalkableSettings`")]
+pub type WalkableParams = WalkableSettings;
 pub use wire::WireError;
+
+#[cfg(test)]
+mod old_names {
+    /// Plan 0071 Phase 5's renames: each old name still resolves, for one minor, to the new
+    /// one through a deprecated alias. Each old name is used once here.
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_names_are_the_new_ones() {
+        use std::any::TypeId;
+        assert_eq!(
+            TypeId::of::<super::SupportParams>(),
+            TypeId::of::<super::SupportSettings>()
+        );
+        assert_eq!(
+            TypeId::of::<super::WalkableParams>(),
+            TypeId::of::<super::WalkableSettings>()
+        );
+    }
+}

@@ -94,14 +94,14 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
         }),
     );
     f.light_mut().set_count_store(true);
-    f.set_look(svet_render::LookParams {
+    f.set_look(svet_render::LookSettings {
         far_normal: flythrough::LookPreset::DEFAULT.far_normal,
         view: if arm == Arm::Albedo {
             svet_render::ViewMode::Albedo
         } else {
             svet_render::ViewMode::Shaded
         },
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     f.set_material_styles(
         &rig.queue,
@@ -151,12 +151,12 @@ pub fn step(rig: &mut Rig, f: &mut Frame, cam: &Camera, queue: bool) -> Read {
     if queue {
         queue_step(rig, f, cam);
     }
-    f.step(
+    f.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         cam,
-        &svet_render::LightParams::headlamp(),
+        &svet_render::LightSettings::headlamp(),
     );
     read(rig, f, cam)
 }

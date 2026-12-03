@@ -162,7 +162,7 @@ impl Frame {
 
     /// The uniform block for `camera` over `world`, lit by `light`: one view filling the
     /// target.
-    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightParams) -> Params {
+    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightSettings) -> Params {
         let rect = [0, 0, self.targets.width, self.targets.height];
         self.params_for(world, &[View::of_camera(camera, rect)], camera, light)
     }
@@ -175,7 +175,7 @@ impl Frame {
         world: &GpuWorld,
         views: &[View],
         camera: &Camera,
-        light: &LightParams,
+        light: &LightSettings,
     ) -> Params {
         assert!(
             (1..=MAX_VIEWS).contains(&views.len()),
@@ -1111,7 +1111,7 @@ impl Frame {
         queue: &wgpu::Queue,
         world: &GpuWorld,
         camera: &Camera,
-        light: &LightParams,
+        light: &LightSettings,
     ) {
         let params = self.params(world, camera, light);
         self.submit(device, queue, world, &params);

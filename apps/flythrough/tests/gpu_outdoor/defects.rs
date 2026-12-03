@@ -436,9 +436,9 @@ mod defects {
             };
             f.light_mut().set_count_store(true);
             f.light_mut().set_light_hooks(hooks);
-            f.set_look(svet_render::LookParams {
+            f.set_look(svet_render::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookParams::default()
+                ..svet_render::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,
@@ -725,12 +725,12 @@ mod defects {
                 let mut drained = None;
                 for i in 0..6000 {
                     queue_step(&mut rig, &mut f, &cam);
-                    f.step(
+                    f.render_once(
                         &rig.device,
                         &rig.queue,
                         &rig.gpu,
                         &cam,
-                        &svet_render::LightParams::headlamp(),
+                        &svet_render::LightSettings::headlamp(),
                     );
                     if f.light().bake_queue().is_some_and(|q| q.empty()) {
                         drained = Some(i);

@@ -7,7 +7,7 @@ mod support;
 
 use support::aliasing::{self, Hits, Mask};
 use svet_render::test_support::FrameSetters;
-use svet_render::{Exposure, Frame, GpuWorld, Lighting, MirrorConfig, Window};
+use svet_render::{Exposure, Frame, GpuWorld, GpuWorldConfig, Lighting, Window};
 
 /// 72 frames of 10 000 pixels (100 x 100) at 18 phases.
 const FOLD_SIDE: usize = 100;
@@ -271,9 +271,9 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
     else {
         return;
     };
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         light_radius: 0,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
@@ -287,7 +287,7 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
     let camera = support::cavity_camera();
     let mut frames = Vec::new();
     for _ in 0..=128 {
-        frame.step(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&device, &queue, &gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,
@@ -318,9 +318,9 @@ fn the_pan_moves_the_centre_band_one_pixel() {
     let Some((device, queue)) = support::software_device(64 << 20) else {
         return;
     };
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         light_radius: 0,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
@@ -339,7 +339,7 @@ fn the_pan_moves_the_centre_band_one_pixel() {
     let cols = aliasing::band(w);
     let mut frames = Vec::new();
     for _ in 0..8 {
-        frame.step(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&device, &queue, &gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,

@@ -78,7 +78,7 @@ use crate::room_curve::{ECHO_KNOTS, RoomCurve, curve_of};
 #[cfg(feature = "test-hooks")]
 use crate::voice::Tap;
 use crate::voice::{
-    MAX_DELAY_FRAMES, MAX_TAPS, PlayParams, Source, TapState, Voice, VoiceBuffers, VoiceId,
+    MAX_DELAY_FRAMES, MAX_TAPS, PlaySettings, Source, TapState, Voice, VoiceBuffers, VoiceId,
 };
 use crate::{BLOCK, Listener, RATE, SMOOTHING_SECONDS};
 
@@ -461,7 +461,7 @@ impl Mixer {
         }
     }
 
-    fn start(&mut self, id: VoiceId, source: Source, params: PlayParams) {
+    fn start(&mut self, id: VoiceId, source: Source, params: PlaySettings) {
         let buffers = if self.is_playing(id) {
             None
         } else {

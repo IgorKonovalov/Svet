@@ -6,7 +6,7 @@ mod canopy {
         use svet_render::test_support::{FrameSetters};
         use super::super::support;
         use support::terms::Rig;
-        use svet_render::{Camera, Exposure, Frame, LightHooks, LightParams, Lighting};
+        use svet_render::{Camera, Exposure, Frame, LightHooks, LightSettings, Lighting};
 
         const INTERNAL: [u32; 2] = [320, 180];
         const OUT: [u32; 2] = [480, 270];
@@ -118,8 +118,8 @@ mod canopy {
         }
 
         impl Run {
-            pub(in super::super) fn step(&mut self, rig: &Rig, cam: &Camera, light: &LightParams) {
-                self.f.step(&rig.device, &rig.queue, &rig.gpu, cam, light);
+            pub(in super::super) fn step(&mut self, rig: &Rig, cam: &Camera, light: &LightSettings) {
+                self.f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, light);
                 self.steps += 1;
             }
 
@@ -159,9 +159,9 @@ mod canopy {
                 &rig.device,
                 svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
             );
-            f.set_look(svet_render::LookParams {
+            f.set_look(svet_render::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookParams::default()
+                ..svet_render::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,
@@ -206,7 +206,7 @@ mod canopy {
             });
             let mut r = frame(rig, sky, sky.is_some(), auto);
             for _ in 0..64 {
-                r.step(rig, cam, &LightParams::headlamp());
+                r.step(rig, cam, &LightSettings::headlamp());
             }
             let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 32);
             svet_render::ExposureState::from_bytes(&st).current
@@ -284,7 +284,7 @@ mod canopy {
                     total += 1;
                 }
             }
-            let light = LightParams::headlamp();
+            let light = LightSettings::headlamp();
             for _ in 0..total - POP_PAIRS - 1 {
                 r.step(rig, cam, &light);
             }

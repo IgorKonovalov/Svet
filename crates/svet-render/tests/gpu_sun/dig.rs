@@ -162,7 +162,7 @@ fn dig_run_with(
                 st.digs_whole, st.digs
             );
         }
-        f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
         // The device waited each frame: the next step's read-backs are all in, whatever the
         // adapter's pace, so the queue's bake order is the same on every run.
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
@@ -218,7 +218,7 @@ fn the_direct_part_holds_no_sky_term() {
     let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
     let mut worst = 0.0f32;
     for _ in 0..16 {
-        f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
         let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f))[c];
         worst = worst.max(d[0].max(d[1]).max(d[2]));
     }
@@ -490,7 +490,7 @@ fn a_dig_leaves_no_dots() {
     .expect("the store fits");
     let cam = dig_camera();
     for _ in 0..64 {
-        f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
     }
     let baked = dig_shot(&device, &queue, &f);
     let mean = |l: &[f32]| floor_mean(l, &floor_px);
@@ -678,7 +678,7 @@ fn a_reset_pixel_starts_from_its_record() {
         let mut f = dig_frame(&device);
         let w = DIG_SIZE[0] as usize;
         let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
-        f.step(&device, &queue, &gpu, &camera([96.0, 96.0]), &LightParams::headlamp());
+        f.render_once(&device, &queue, &gpu, &camera([96.0, 96.0]), &LightSettings::headlamp());
         let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f))[c];
         println!("the open floor's first frame, the record withheld: pair {:.4} at age {}", pair[0], pair[3]);
         assert_eq!((pair[0], pair[3]), (1.0, SEED_COLUMN));

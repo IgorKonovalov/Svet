@@ -234,7 +234,7 @@ fn the_sim_and_entity_arcs_agree() {
 #[test]
 fn a_crawler_on_the_staircase_leans_with_it() {
     let world = f6();
-    let params = SurfaceParams {
+    let params = SurfaceSettings {
         radius: 128,
         attach_reach: 512,
         smooth: true,
@@ -253,7 +253,7 @@ fn a_crawler_on_the_staircase_leans_with_it() {
         "{s:?}"
     );
     let mut off = start;
-    SurfaceMover::new(SurfaceParams {
+    SurfaceMover::new(SurfaceSettings {
         smooth: false,
         ..params
     })
@@ -271,7 +271,7 @@ fn a_crawler_on_the_staircase_leans_with_it() {
 #[test]
 fn a_crawler_on_a_stepped_ramp_keeps_moving() {
     let world = world(|[x, y, z]| z < (2 * x + y).div_euclid(5));
-    let params = SurfaceParams {
+    let params = SurfaceSettings {
         radius: 1536,
         attach_reach: 384,
         speed_max: 64,

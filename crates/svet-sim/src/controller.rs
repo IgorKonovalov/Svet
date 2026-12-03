@@ -20,7 +20,7 @@ pub const MAX_CONTACTS: usize = 4;
 
 /// Body size and motion limits, in fixed units (1/256 voxel) and fixed units per tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ControllerParams {
+pub struct ControllerSettings {
     pub radius: i64,
     pub height: i64,
     /// The highest rise a horizontal move climbs without stopping.
@@ -209,11 +209,11 @@ pub(crate) fn depenetration_offsets(up_to: i64, around_to: i64) -> impl Iterator
 /// Moves a body through a world, one tick at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CharacterController {
-    pub params: ControllerParams,
+    pub params: ControllerSettings,
 }
 
 impl CharacterController {
-    pub fn new(params: ControllerParams) -> Self {
+    pub fn new(params: ControllerSettings) -> Self {
         Self { params }
     }
 

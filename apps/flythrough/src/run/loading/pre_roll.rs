@@ -138,9 +138,7 @@ impl Run {
         let frame = &mut gfx.frame;
         let mirror = &mut gfx.mirror;
         if let Some(stream) = self.stream.as_mut() {
-            stream
-                .streamer
-                .update(&self.world, &[voxel_of(camera.position)]);
+            stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
             // tick through it.
             stream.tick_ms.push(ms_since(self.start));

@@ -10,7 +10,7 @@ use super::page::{ITEM_LINES, Menu, PageId, Row};
 use crate::entities::belt::Item;
 use crate::hud::Modes;
 use std::fmt::Write as _;
-use svet_render::{HudBox, HudColour};
+use svet_render::{HudBox, HudColor};
 
 /// The widest row, in cells.
 pub const MENU_COLS: usize = 80;
@@ -69,11 +69,11 @@ impl Panel {
 /// page's last, cut to the window's whole cells.
 pub fn place(
     page: &str,
-    page_colours: &[HudColour],
+    page_colours: &[HudColor],
     panel: Panel,
     readout: &str,
     text: &mut String,
-    colours: &mut Vec<HudColour>,
+    colours: &mut Vec<HudColor>,
 ) -> HudBox {
     text.clear();
     colours.clear();
@@ -84,12 +84,12 @@ pub fn place(
             pad_to(text, 0, readout_at);
             text.push_str(readout);
         }
-        colours.push(HudColour::White);
+        colours.push(HudColor::White);
         n = 1;
     }
     for _ in n..panel.row {
         text.push('\n');
-        colours.push(HudColour::White);
+        colours.push(HudColor::White);
     }
     for (i, line) in page.lines().enumerate() {
         if panel.row + i > 0 {
@@ -149,7 +149,7 @@ impl Menu {
     /// title (`menu`, `menu  >  lighting`, the filter as `search: lam`, the selection as
     /// `n/m` when the rows do not fit), the rows with the selected one yellow, a blank row and
     /// the footer. Writes nothing while closed.
-    pub fn write(&self, m: &Modes, v: &RunView, text: &mut String, colours: &mut Vec<HudColour>) {
+    pub fn write(&self, m: &Modes, v: &RunView, text: &mut String, colours: &mut Vec<HudColor>) {
         self.write_with(m, v, None, text, colours, &mut Default::default());
     }
 
@@ -170,7 +170,7 @@ impl Menu {
         v: &RunView,
         notice: Option<&str>,
         text: &mut String,
-        colours: &mut Vec<HudColour>,
+        colours: &mut Vec<HudColor>,
         paint: &mut crate::entities::belt::Paint,
     ) {
         text.clear();
@@ -221,10 +221,10 @@ impl Menu {
             let _ = write!(text, "  {}/{n}", sel + 1);
         }
         cut_row(text, start);
-        colours.push(HudColour::White);
+        colours.push(HudColor::White);
         if searching && rows.is_empty() {
             text.push_str("\n  no match");
-            colours.push(HudColour::White);
+            colours.push(HudColor::White);
         }
         let mut pick = 0;
         for (i, row) in rows.iter().enumerate() {
@@ -238,11 +238,11 @@ impl Menu {
             }
             let in_error = matches!(row, Row::Item(i) if item_grey(m, *i));
             let colour = if unavailable.is_some() || in_error {
-                HudColour::Grey
+                HudColor::Grey
             } else if selected {
-                HudColour::Yellow
+                HudColor::Yellow
             } else {
-                HudColour::White
+                HudColor::White
             };
             text.push('\n');
             if let Row::Item(i) = row {
@@ -291,7 +291,7 @@ impl Menu {
                         cols: (len - col) as u32,
                         rows: 1,
                     };
-                    paint.spans.push((cell, HudColour::Red));
+                    paint.spans.push((cell, HudColor::Red));
                 }
             }
             if let Row::Item(i) = row {
@@ -303,9 +303,9 @@ impl Menu {
             let start = text.len();
             text.push_str(line);
             cut_row(text, start);
-            colours.push(HudColour::Yellow);
+            colours.push(HudColor::Yellow);
         } else {
-            colours.push(HudColour::White);
+            colours.push(HudColor::White);
         }
         text.push('\n');
         let start = text.len();
@@ -315,7 +315,7 @@ impl Menu {
             text.push_str(footer(page, searching));
         }
         cut_row(text, start);
-        colours.push(HudColour::White);
+        colours.push(HudColor::White);
     }
 }
 
@@ -430,9 +430,9 @@ fn footer(page: PageId, searching: bool) -> &'static str {
 fn write_item_tail(
     m: &Modes,
     item: Item,
-    colour: HudColour,
+    colour: HudColor,
     text: &mut String,
-    colours: &mut Vec<HudColour>,
+    colours: &mut Vec<HudColor>,
 ) {
     text.push('\n');
     let start = text.len();

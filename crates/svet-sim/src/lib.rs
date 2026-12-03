@@ -33,13 +33,38 @@ mod sweep;
 pub use arc::{DIR_ONE, normalise, rotate, shortest_arc};
 pub use body::{Body, Contact, Sphere, isqrt};
 pub use controller::{
-    CharacterController, CharacterState, ControllerParams, MAX_CONTACTS, MoveInput, MoveResult,
+    CharacterController, CharacterState, ControllerSettings, MAX_CONTACTS, MoveInput, MoveResult,
 };
 pub use surface::{
-    Ahead, MAX_MOVE_SWEEPS, SLIDE_LIFT, SurfaceEvent, SurfaceInput, SurfaceMover, SurfaceParams,
-    SurfaceResult, SurfaceState, probe_ahead,
+    Ahead, MAX_MOVE_SWEEPS, SLIDE_LIFT, SurfaceEvent, SurfaceInput, SurfaceMover, SurfaceResult,
+    SurfaceSettings, SurfaceState, probe_ahead,
 };
 pub use sweep::{
     MAX_SWEEP_ITERATIONS, Sweep, distance2, distance2_with_stats, overlaps, sphere_overlaps, sweep,
     sweep_sphere, sweep_with_stats,
 };
+/// Renamed to [`ControllerSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `ControllerSettings`")]
+pub type ControllerParams = ControllerSettings;
+/// Renamed to [`SurfaceSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `SurfaceSettings`")]
+pub type SurfaceParams = SurfaceSettings;
+
+#[cfg(test)]
+mod old_names {
+    /// Plan 0071 Phase 5's renames: each old name still resolves, for one minor, to the new
+    /// one through a deprecated alias. Each old name is used once here.
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_names_are_the_new_ones() {
+        use std::any::TypeId;
+        assert_eq!(
+            TypeId::of::<super::ControllerParams>(),
+            TypeId::of::<super::ControllerSettings>()
+        );
+        assert_eq!(
+            TypeId::of::<super::SurfaceParams>(),
+            TypeId::of::<super::SurfaceSettings>()
+        );
+    }
+}

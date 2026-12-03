@@ -6,7 +6,7 @@
 use super::*;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Frame, GpuWorld, LightParams, MirrorConfig, Presenter, UpscalerKind, Window, wgpu,
+    Frame, GpuWorld, GpuWorldConfig, LightSettings, Presenter, UpscalerKind, Window, wgpu,
 };
 use svet_world::*;
 
@@ -43,9 +43,9 @@ pub fn level_rig(
 ) -> Option<(wgpu::Device, wgpu::Queue, GpuWorld)> {
     let pool = flythrough::level_pool_units(world, true) * svet_render::internals::UNIT_BYTES;
     let (device, queue) = software_device(pool)?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(VoxelCoord(
@@ -283,7 +283,7 @@ pub fn sharpness(img: &[u8], camera: &svet_render::Camera, dist: f32) -> Sharpne
                     k as f32,
                     camera.position.z + z * up_t,
                 );
-                let lamp = LightParams::headlamp();
+                let lamp = LightSettings::headlamp();
                 let (fwd, _, up) = camera.basis();
                 let at = camera.position + right * lamp.offset_right - up * lamp.offset_down;
                 if (p - at).normalize().dot(fwd) < lamp.inner.cos() {
@@ -333,7 +333,8 @@ pub fn stripe_rig() -> Option<StripeRig> {
     let world = stripe_world();
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
-    let mut gpu = GpuWorld::with_config(&device, MirrorConfig::new(Window::Fixed(world.extent())));
+    let mut gpu =
+        GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
     Some(StripeRig { device, queue, gpu })
@@ -404,7 +405,7 @@ pub fn stripe_image_at(
         assert!(shot.kind.is_fsr2(), "U1 and U15 run FSR 2");
         f.set_upscaler_kind(device, shot.kind);
     }
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     let mut camera = stripe_camera(shot.dist, shot.phase);
     let (_, right, _) = camera.basis();
     let step = right * (pan_px / px_per_voxel(shot.dist));
@@ -412,7 +413,7 @@ pub fn stripe_image_at(
         if i >= SETTLE {
             camera.position += step;
         }
-        f.step(device, queue, &rig.gpu, &camera, &light);
+        f.render_once(device, queue, &rig.gpu, &camera, &light);
     }
     let img = svet_render::debug::read_rgba8(device, queue, f.target());
     let images = match image {
@@ -691,11 +692,11 @@ pub fn lamp_reading(
     kind: UpscalerKind,
     full: bool,
 ) -> LampReading {
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     let settled = |lamp: bool, frames: u32| {
         let mut f = pipe.frame(device, kind, lamp);
         for _ in 0..frames {
-            f.step(device, queue, gpu, camera, &light);
+            f.render_once(device, queue, gpu, camera, &light);
         }
         f
     };
@@ -709,7 +710,7 @@ pub fn lamp_reading(
     let mut swept = light;
     for i in 0..32 {
         swept.turn += SWEEP_RATE;
-        f.step(device, queue, gpu, camera, &swept);
+        f.render_once(device, queue, gpu, camera, &swept);
         if i >= 16 {
             let lit = lumas(&svet_render::debug::read_rgba8(device, queue, f.target()));
             let (c, contribution) = lamp_centroid(&lit, &off);
@@ -731,7 +732,7 @@ pub fn lamp_reading(
     });
     let series: Vec<f64> = (0..40)
         .map(|_| {
-            f.step(device, queue, gpu, camera, &light);
+            f.render_once(device, queue, gpu, camera, &light);
             luma_mad(
                 &lumas(&svet_render::debug::read_rgba8(device, queue, f.target())),
                 &off,
@@ -746,14 +747,14 @@ pub fn lamp_reading(
     let mut dim = settled(false, 0);
     dim.set_emission_scale(queue, ore, 0.25);
     for _ in 0..64 {
-        dim.step(device, queue, gpu, camera, &light);
+        dim.render_once(device, queue, gpu, camera, &light);
     }
     let target = lumas(&svet_render::debug::read_rgba8(device, queue, dim.target()));
     let mut f = settled(false, 64);
     f.set_emission_scale(queue, ore, 0.25);
     let series: Vec<f64> = (0..64)
         .map(|_| {
-            f.step(device, queue, gpu, camera, &light);
+            f.render_once(device, queue, gpu, camera, &light);
             luma_mad(
                 &lumas(&svet_render::debug::read_rgba8(device, queue, f.target())),
                 &target,
@@ -766,7 +767,7 @@ pub fn lamp_reading(
     let n = (OUTPUT[0] * OUTPUT[1]) as usize;
     let (mut lo, mut hi) = (vec![f64::MAX; n], vec![f64::MIN; n]);
     for _ in 0..pipe.phases(kind) {
-        f.step(device, queue, gpu, camera, &light);
+        f.render_once(device, queue, gpu, camera, &light);
         for (i, v) in lumas(&svet_render::debug::read_rgba8(device, queue, f.target()))
             .into_iter()
             .enumerate()
@@ -787,7 +788,7 @@ pub fn ideal_centroids(
     gpu: &GpuWorld,
     camera: &svet_render::Camera,
 ) -> Vec<f64> {
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     let off_frame = Pipe::Reference.frame(device, UpscalerKind::Off, false);
     off_frame.render(device, queue, gpu, camera, &light);
     let off = lumas(&svet_render::debug::read_rgba8(
@@ -798,7 +799,7 @@ pub fn ideal_centroids(
     let on = Pipe::Reference.frame(device, UpscalerKind::Off, true);
     (16..32)
         .map(|i| {
-            let swept = LightParams {
+            let swept = LightSettings {
                 turn: SWEEP_RATE * (i + 1) as f32,
                 ..light
             };
@@ -915,7 +916,8 @@ pub fn still_vein_flicker_with(
     assert_eq!(internal, [213, 120]);
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
-    let mut gpu = GpuWorld::with_config(&device, MirrorConfig::new(Window::Fixed(world.extent())));
+    let mut gpu =
+        GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
     gpu.set_focus(VoxelCoord([264, 120, 376]));
     for _ in 0..4 {
         gpu.sync_now(&world, &device, &queue).unwrap();
@@ -933,14 +935,14 @@ pub fn still_vein_flicker_with(
         pitch: 0.0,
         vfov: 70f32.to_radians(),
     };
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     for _ in 0..64 {
-        frame.step(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&device, &queue, &gpu, &camera, &light);
     }
     let mut frames = Vec::new();
     let mut hits = Vec::new();
     for _ in 0..32 {
-        frame.step(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&device, &queue, &gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,
@@ -1127,9 +1129,9 @@ pub fn field_rig_on(
     world: &World,
     size: [u32; 2],
 ) -> LookRig {
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_field_surface(&device, cfg);
     gpu.set_focus(VoxelCoord(CRACK_CENTRE.map(|c| c as i32)));
@@ -1197,9 +1199,9 @@ pub fn pose_rig_with(
     pose: &flythrough::Pose,
     field: bool,
 ) -> LookRig {
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 1 << 30,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = if field {
         GpuWorld::with_field_surface(&device, cfg)

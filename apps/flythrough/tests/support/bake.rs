@@ -7,8 +7,8 @@ use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::{
-    BakeSettings, Camera, Exposure, Frame, GpuWorld, LightParams, Lighting, LightingResolution,
-    MirrorConfig, Window, wgpu,
+    BakeSettings, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
+    LightingResolution, Window, wgpu,
 };
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, UniformSource,
@@ -24,7 +24,7 @@ pub struct Rig {
     pub gpu: GpuWorld,
     pub world: World,
     pub frame: Frame,
-    pub cfg: MirrorConfig,
+    pub cfg: GpuWorldConfig,
 }
 
 pub fn fill(world: &World, min: [i64; 3], max: [i64; 3], m: svet_world::MaterialId) {
@@ -49,8 +49,8 @@ pub fn air_world(size: [i32; 3], table: &MaterialTable) -> World {
 /// probes off, exposure 8).
 pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
     let (device, queue) = super::software_device(64 << 20)?;
-    let base = MirrorConfig::new(Window::Fixed(world.extent()));
-    let cfg = MirrorConfig {
+    let base = GpuWorldConfig::new(Window::Fixed(world.extent()));
+    let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: light_radius.unwrap_or(base.light_radius),
         ..base
@@ -308,12 +308,12 @@ pub fn brick_value(
 
 impl Rig {
     pub fn step(&mut self, camera: &Camera) {
-        self.frame.step(
+        self.frame.render_once(
             &self.device,
             &self.queue,
             &self.gpu,
             camera,
-            &LightParams::default(),
+            &LightSettings::default(),
         );
     }
 
@@ -427,10 +427,10 @@ pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame
         light_weights: arm.weights,
         ..Lighting::default()
     });
-    rig.frame.set_look(svet_render::LookParams {
+    rig.frame.set_look(svet_render::LookSettings {
         normal_mode: arm.mode,
         far_normal: arm.far_normal,
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     // Two frames: the first after a setting change carries no history to differ by.
     rig.step(camera);

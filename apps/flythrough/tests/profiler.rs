@@ -14,7 +14,7 @@ use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord, 
 use flythrough::report::RunReport;
 use flythrough::report::json::{self, Value};
 use std::hint::black_box;
-use svet_render::HudColour;
+use svet_render::HudColor;
 
 /// The fly-through's allocator under the feature: every allocation in this process is counted.
 #[global_allocator]
@@ -698,7 +698,7 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
 /// for the ring as the fly-through's HUD makes it, and the profiler page's model.
 struct OverlayBuffers {
     out: String,
-    colours: Vec<svet_render::HudColour>,
+    colours: Vec<svet_render::HudColor>,
     strip: Vec<f32>,
     model: Page,
 }
@@ -887,12 +887,12 @@ fn the_page_frozen_on_a_spike_reads_its_frame() {
     assert_eq!(rows.len(), 2, "{out}");
     assert_eq!(colours.len(), 2);
     assert_eq!(rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms");
-    assert_eq!(colours[0], HudColour::Red);
+    assert_eq!(colours[0], HudColor::Red);
     assert_eq!(
         rows[1],
         "profiler: frozen on frame 200, bar 85/124, Left/Right pick"
     );
-    assert_eq!(colours[1], HudColour::Yellow);
+    assert_eq!(colours[1], HudColor::Yellow);
     assert_eq!(page.glance_ms(0), Some(30.0));
     let mut armed = frozen.clone();
     armed.step(10);
@@ -932,7 +932,7 @@ fn the_live_page_reads_the_mean_of_the_last_60_frames() {
             ["frame 16.23  main 16.23  bake 3.00  gpu - ms", state],
             "{out}"
         );
-        assert_eq!(colours[0], HudColour::White);
+        assert_eq!(colours[0], HudColor::White);
     }
 }
 

@@ -4,8 +4,8 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    ApplyClass, Camera, Frame, GpuWorld, LightParams, RenderScale, RenderSettings, UpscalerChoice,
-    glam::Vec3, wgpu,
+    ApplyClass, Camera, Frame, GpuWorld, LightSettings, RenderScale, RenderSettings,
+    UpscalerChoice, glam::Vec3, wgpu,
 };
 use svet_world::*;
 
@@ -66,7 +66,7 @@ fn frames(
 ) -> Vec<Vec<u8>> {
     (0..n)
         .map(|_| {
-            frame.step(device, queue, gpu, &camera(), &LightParams::default());
+            frame.render_once(device, queue, gpu, &camera(), &LightSettings::default());
             svet_render::debug::read_rgba8(device, queue, frame.target())
         })
         .collect()

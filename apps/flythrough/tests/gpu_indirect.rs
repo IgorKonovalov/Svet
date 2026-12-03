@@ -6,7 +6,7 @@ mod support;
 use support::*;
 use svet_render::GpuWorld;
 use svet_render::test_support::FrameSetters;
-use svet_render::{LightParams, Lighting, ToneMap};
+use svet_render::{LightSettings, Lighting, ToneMap};
 use svet_render::{internals::TestProbe, internals::WINDOW_FRAMES};
 use svet_world::*;
 
@@ -45,8 +45,8 @@ fn render_preset(
         .write_test_irradiance(&rig.queue, origin, f);
     let rgba = rig.render(
         &camera,
-        &LightParams::headlamp(),
-        svet_render::LookParams::default(),
+        &LightSettings::headlamp(),
+        svet_render::LookSettings::default(),
     );
     let info = svet_render::debug::read_rgba16u(
         &rig.device,
@@ -194,7 +194,7 @@ fn furnace_world() -> (World, MaterialId) {
 struct FloorProbe {
     frame: svet_render::Frame,
     camera: svet_render::Camera,
-    light: LightParams,
+    light: LightSettings,
 }
 
 /// The lamp of [`FloorProbe::wall_lamp`]: at voxel x 30, y 32, z 37 of either box's frame,
@@ -220,7 +220,7 @@ impl FloorProbe {
         Self {
             frame,
             camera,
-            light: LightParams::headlamp(),
+            light: LightSettings::headlamp(),
         }
     }
 
@@ -239,11 +239,11 @@ impl FloorProbe {
         f.camera.pitch = -std::f32::consts::FRAC_PI_2 + 5f32.to_radians();
         let (_, right, up) = f.camera.basis();
         let to = svet_render::glam::Vec3::from(WALL_LAMP) - f.camera.position;
-        f.light = LightParams {
+        f.light = LightSettings {
             offset_right: to.dot(right),
             offset_down: -to.dot(up),
             turn: std::f32::consts::FRAC_PI_2,
-            ..LightParams::headlamp()
+            ..LightSettings::headlamp()
         };
         f
     }
@@ -258,7 +258,7 @@ impl FloorProbe {
     ) {
         for _ in 0..n {
             self.frame
-                .step(device, queue, gpu, &self.camera, &self.light);
+                .render_once(device, queue, gpu, &self.camera, &self.light);
         }
     }
 
@@ -290,10 +290,10 @@ fn lamp_furnace(device: &svet_render::wgpu::Device) -> FloorProbe {
         ..f.frame.lighting()
     });
     f.camera.position = [32.5, 32.5, 32.5].into();
-    f.light = LightParams {
+    f.light = LightSettings {
         inner: 3.0,
         outer: std::f32::consts::PI,
-        ..LightParams::at_eye()
+        ..LightSettings::at_eye()
     };
     f
 }
@@ -660,10 +660,10 @@ fn a_scroll_keeps_the_probes_that_stay_and_enters_new_ones_at_age_zero() {
         lamp_reach: 0.0,
         ..Lighting::default()
     });
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     for _ in 0..16 {
         rig.frame
-            .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+            .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
     }
     let probes = rig.frame.probes();
     let before_origin = probes.origin_for(camera.position.to_array());
@@ -678,7 +678,7 @@ fn a_scroll_keeps_the_probes_that_stay_and_enters_new_ones_at_age_zero() {
     camera.position.x += 20.0 * spacing;
     rig.frame.probes_mut().set_updates(false);
     rig.frame
-        .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+        .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
     let probes = rig.frame.probes();
     let origin = probes.origin_for(camera.position.to_array());
     assert_eq!(

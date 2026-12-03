@@ -107,12 +107,12 @@ pub fn queue_step_at(rig: &mut Rig, f: &mut Frame, cam: &Camera, interval_s: f64
 /// params, as `Stepper::run`), a device wait.
 pub fn frame(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
     let q = queue_step(rig, f, cam);
-    f.step(
+    f.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         cam,
-        &svet_render::LightParams::headlamp(),
+        &svet_render::LightSettings::headlamp(),
     );
     wait(rig);
     q

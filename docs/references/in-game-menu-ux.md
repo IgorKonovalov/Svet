@@ -180,7 +180,7 @@ has no written source behind it, the section says so rather than inventing one.
   this is the owner's complaint in the general form ("does nothing with no indication"); the
   reason is shown while the row is selected and again when `Enter` is pressed on it.
 - **Microsoft, XAG 102 and XAG 103** (above): inactive text keeps 3:1 contrast; greying needs
-  a second cue. What we take: `HudColour::Grey` at 0.6 on the backdrop, and the words.
+  a second cue. What we take: `HudColor::Grey` at 0.6 on the backdrop, and the words.
 - **Microsoft, "UX checklist for desktop applications" (Windows 7-era).**
   <https://learn.microsoft.com/en-au/windows/win32/uxguide/top-violations> "Disabled controls
   can be hard to use because users literally have to deduce why they are disabled." What we

@@ -3,7 +3,7 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::test_support::{WorldRig, octa16_normal, project, read_f32_texels};
-use svet_render::{Camera, LightParams, UpscalerKind};
+use svet_render::{Camera, LightSettings, UpscalerKind};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Material, MaterialTable, Mode, UniformSource, World,
     centre_of_voxel,
@@ -89,11 +89,11 @@ fn a_sideways_step_keeps_fsr2s_history() {
         .fsr2_mut()
         .expect("FSR mode")
         .set_debug(&rig.device, true);
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     let mut camera = cavity_camera();
     for _ in 0..4 {
         rig.frame
-            .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+            .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
     }
     let read_hits = |rig: &LookRig, camera: &svet_render::Camera| {
         (
@@ -114,7 +114,7 @@ fn a_sideways_step_keeps_fsr2s_history() {
     let (_, right, _) = camera.basis();
     camera.position += right;
     rig.frame
-        .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+        .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
     let (pos1, info1, view1) = read_hits(&rig, &camera);
     let weight = read_f32_texels(
         &rig.device,

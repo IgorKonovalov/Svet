@@ -6,8 +6,8 @@ use std::sync::PoisonError;
 
 use svet_world::{
     AIR, BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, CHUNK_EDGE_BRICKS, CellCoord,
-    ChunkCoord, CoarseCell, CoarseGrid, MaterialId, MaterialTable, Mode, SupportParams, VoxelCoord,
-    brick_of_slot,
+    ChunkCoord, CoarseCell, CoarseGrid, MaterialId, MaterialTable, Mode, SupportSettings,
+    VoxelCoord, brick_of_slot,
 };
 
 use crate::report::Invariant;
@@ -338,7 +338,7 @@ pub fn grid_matches(grid: &CoarseGrid, cells: &[CoarseCell]) -> Check {
 pub fn unsupported(
     cells: &[CoarseCell],
     table: &MaterialTable,
-    params: &SupportParams,
+    params: &SupportSettings,
 ) -> Vec<CellCoord> {
     let bearing = |i: usize| cells[i].solid >= params.solid_min;
     let mut reached = vec![false; cells.len()];

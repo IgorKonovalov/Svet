@@ -32,7 +32,7 @@ pub struct VoiceId(pub u32);
 
 /// How a voice starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PlayParams {
+pub struct PlaySettings {
     /// Voxel units.
     pub position: [f32; 3],
     /// Linear gain applied before distance and acoustics.
@@ -43,7 +43,7 @@ pub struct PlayParams {
     pub direct: bool,
 }
 
-impl PlayParams {
+impl PlaySettings {
     /// Gain 1, playing once, at `position`, its direct path on.
     pub fn at(position: [f32; 3]) -> Self {
         Self {
@@ -129,7 +129,7 @@ pub(crate) enum Source {
 pub(crate) struct Voice {
     pub id: VoiceId,
     pub source: Source,
-    pub params: PlayParams,
+    pub params: PlaySettings,
     /// Next sample of `sound` to play.
     pub cursor: usize,
     /// The sound has ended (never set for a looping voice).
@@ -198,7 +198,7 @@ impl VoiceBuffers {
 
 impl Voice {
     /// A voice over `buffers`, which must be cleared ([`VoiceBuffers::clear`]).
-    pub fn new(id: VoiceId, source: Source, params: PlayParams, buffers: VoiceBuffers) -> Self {
+    pub fn new(id: VoiceId, source: Source, params: PlaySettings, buffers: VoiceBuffers) -> Self {
         Self {
             id,
             source,

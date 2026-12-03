@@ -8,7 +8,7 @@ use ruins::{MAX_WADE, RuinsSource, Site, Structure, materials};
 use svet_world::hash::Fnv1a;
 use svet_world::{
     AIR, Anchors, BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, CellChange, CellCoord,
-    ChunkCoord, ChunkExtent, CoarseCell, CoarseGrid, SupportParams, VoxelCoord, World,
+    ChunkCoord, ChunkExtent, CoarseCell, CoarseGrid, SupportSettings, VoxelCoord, World,
     find_unsupported,
 };
 
@@ -105,7 +105,7 @@ fn no_ruin_voxel_floats() {
             }
         }
     }
-    let params = SupportParams {
+    let params = SupportSettings {
         solid_min: 1,
         max_region: u32::MAX,
         boundary_anchors: false,
@@ -115,7 +115,7 @@ fn no_ruin_voxel_floats() {
         &grid,
         &params,
         &Anchors { explicit: &anchors },
-        &changed,
+        &changed.iter().map(|c| c.cell()).collect::<Vec<_>>(),
     );
     let site = source.site(c[0] * CHUNK_EDGE, c[1] * CHUNK_EDGE);
     let mut floating = 0u64;

@@ -642,9 +642,7 @@ impl Logic for DigLogic {
                     dir,
                     radius,
                 }) => {
-                    let t = host
-                        .raycast(origin, Fixed3(dir), REACH)
-                        .map_or(REACH, |h| h.t);
+                    let t = host.raycast(origin, dir, REACH).map_or(REACH, |h| h.t);
                     let end = along(origin, dir, t);
                     let r = host.apply(Op::Edit(EditOp::capsule(origin, end, radius, Mode::Carve)));
                     self.announce(OpVerb::Carved, &mut lines);
@@ -657,7 +655,7 @@ impl Logic for DigLogic {
                     dir,
                     radius,
                     material,
-                }) => match host.raycast(origin, Fixed3(dir), REACH) {
+                }) => match host.raycast(origin, dir, REACH) {
                     Some(hit) => {
                         let at = along(origin, dir, hit.t);
                         let _ =
@@ -676,7 +674,7 @@ impl Logic for DigLogic {
                     origin,
                     dir,
                     prefab,
-                }) => match host.raycast(origin, Fixed3(dir), REACH) {
+                }) => match host.raycast(origin, dir, REACH) {
                     Some(hit) => {
                         let _ = host.apply(Op::Stamp {
                             prefab,
@@ -729,7 +727,7 @@ mod tests {
             None
         }
 
-        fn raycast(&self, _origin: Fixed3, _dir: Fixed3, _max: i64) -> Option<Hit> {
+        fn raycast(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> Option<Hit> {
             None
         }
 

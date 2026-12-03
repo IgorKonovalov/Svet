@@ -60,7 +60,7 @@ fn streamed(samples: Vec<f32>, frames: usize, gap: Option<std::ops::Range<usize>
     mixer.apply(Command::PlayStream(
         VoiceId(1),
         reader,
-        PlayParams::at(POSITION),
+        PlaySettings::at(POSITION),
     ));
     let mut out = vec![0.0; 2 * frames];
     for (b, chunk) in out.chunks_mut(2 * BLOCK).enumerate() {
@@ -88,7 +88,7 @@ fn from_sound(samples: Vec<f32>, frames: usize) -> Vec<f32> {
     mixer.apply(Command::Play(
         VoiceId(1),
         Sound::new(samples),
-        PlayParams::at(POSITION),
+        PlaySettings::at(POSITION),
     ));
     let mut out = vec![0.0; 2 * frames];
     mixer.render(&mut out, frames);
@@ -191,9 +191,9 @@ fn undirected_burst(world: &World) -> (Vec<f32>, usize) {
     mixer.apply(Command::PlayStream(
         VoiceId(2),
         reader,
-        PlayParams {
+        PlaySettings {
             direct: false,
-            ..PlayParams::at(at)
+            ..PlaySettings::at(at)
         },
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
@@ -252,9 +252,9 @@ fn a_stream_renders_without_allocating() {
     mixer.apply(Command::PlayStream(
         VoiceId(3),
         reader,
-        PlayParams {
+        PlaySettings {
             direct: false,
-            ..PlayParams::at([0.0; 3])
+            ..PlaySettings::at([0.0; 3])
         },
     ));
     let mut acoustics = Acoustics::new(mixer.clock());

@@ -614,7 +614,7 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
         rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms",
         "{text}"
     );
-    assert_eq!(run.hud.colours[0], svet_render::HudColour::Red);
+    assert_eq!(run.hud.colours[0], svet_render::HudColor::Red);
     assert_eq!(
         rows[1], "profiler: frozen on frame 200, bar 85/124, Left/Right pick",
         "{text}"

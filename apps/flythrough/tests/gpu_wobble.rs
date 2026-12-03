@@ -361,7 +361,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         _ => f.set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off),
     }
     f.light_mut().set_count_store(true);
-    f.set_look(svet_render::LookParams {
+    f.set_look(svet_render::LookSettings {
         far_normal: arm.far_normal,
         view: if arm.albedo {
             svet_render::ViewMode::Albedo
@@ -370,7 +370,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         } else {
             svet_render::ViewMode::Shaded
         },
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     let leaf = if arm.leaves_brick {
         flythrough::LeafShadow::Brick

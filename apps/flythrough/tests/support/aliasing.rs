@@ -761,12 +761,12 @@ impl Mix {
 /// `E`'s lamp: at the eye, no offset and no shadow ray, its cone opened past the view (the
 /// half-diagonal at 16:9 and 70 degrees is 0.96 rad, so `inner` 1.2 and `outer` 1.5), at
 /// `intensity`.
-pub fn eye_lamp(intensity: f32) -> svet_render::LightParams {
-    svet_render::LightParams {
+pub fn eye_lamp(intensity: f32) -> svet_render::LightSettings {
+    svet_render::LightSettings {
         intensity,
         inner: 1.2,
         outer: 1.5,
-        ..svet_render::LightParams::at_eye()
+        ..svet_render::LightSettings::at_eye()
     }
 }
 

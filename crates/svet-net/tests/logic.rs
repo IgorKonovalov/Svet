@@ -35,7 +35,7 @@ impl Logic for Probe {
         out.push(format!("{:?}", host.material_at(VoxelCoord([999, 0, 0]))));
         out.push(format!(
             "{:?}",
-            host.raycast(centre_of_voxel([0, 0, 0]), Fixed3([256, 0, 0]), 40 * 256)
+            host.raycast(centre_of_voxel([0, 0, 0]), [256, 0, 0], 40 * 256)
         ));
         out.push(format!(
             "{:?}",

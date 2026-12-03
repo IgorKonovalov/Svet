@@ -6,7 +6,7 @@ mod still {
     use super::support;
     use support::terms::Rig;
     use svet_render::{
-        AutoExposure, Camera, Exposure, Frame, LightParams, Lighting, UpscalerKind,
+        AutoExposure, Camera, Exposure, Frame, LightSettings, Lighting, UpscalerKind,
     };
 
     /// The display's per-pixel changes (levels of 255, the largest channel) over `frames`
@@ -53,9 +53,9 @@ mod still {
         } else {
             Frame::new(&rig.device, 320, 180)
         };
-        f.set_look(svet_render::LookParams {
+        f.set_look(svet_render::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-            ..svet_render::LookParams::default()
+            ..svet_render::LookSettings::default()
         });
         let defaults = flythrough::default_lighting();
         let base = Lighting {
@@ -104,9 +104,9 @@ mod still {
             }
         }
         f.set_dt(1.0 / 60.0);
-        let light = LightParams::headlamp();
+        let light = LightSettings::headlamp();
         for _ in 0..64 {
-            f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+            f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         }
         let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
         let e = svet_render::ExposureState::from_bytes(&st).current;
@@ -119,7 +119,7 @@ mod still {
         let mut per_px: Vec<Vec<u8>> = vec![Vec::new(); last.len() / 4];
         let mut rejections = Vec::new();
         for _ in 0..frames {
-            f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+            f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
             rejections.push(f.light().read_history_rejections(&rig.device, &rig.queue));
             let now = read(&f);
             for (i, (a, b)) in now.chunks(4).zip(last.chunks(4)).enumerate() {

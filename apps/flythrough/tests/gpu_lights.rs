@@ -5,7 +5,7 @@ mod support;
 use flythrough::cave_materials;
 use support::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{GpuWorld, MirrorConfig, Window};
+use svet_render::{GpuWorld, GpuWorldConfig, Window};
 use svet_render::{internals::LIGHT_SAMPLE_BYTES, internals::LightSample};
 use svet_world::*;
 
@@ -79,7 +79,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
         .unwrap();
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig::new(Window::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1]))),
+        GpuWorldConfig::new(Window::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1]))),
     );
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
     println!(
@@ -205,9 +205,9 @@ fn a_chunk_over_the_cap_keeps_every_kth_sample() {
     let world = World::generate(extent, &Layers(glow), &table);
     let mut uncapped = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             light_chunk_cap: 1 << 20,
-            ..MirrorConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(Window::Fixed(extent))
         },
     );
     uncapped.sync_now(&world, &device, &queue).unwrap();
@@ -217,9 +217,9 @@ fn a_chunk_over_the_cap_keeps_every_kth_sample() {
     let world = World::generate(extent, &Layers(glow), &table);
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             light_chunk_cap: 8192,
-            ..MirrorConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(Window::Fixed(extent))
         },
     );
     gpu.sync_now(&world, &device, &queue).unwrap();
@@ -271,7 +271,7 @@ fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_centre() {
         ("with the far wall", box_and_far_wall(&table, glow)),
     ] {
         let mut gpu =
-            GpuWorld::with_config(&device, MirrorConfig::new(Window::Fixed(world.extent())));
+            GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
         gpu.set_focus(VoxelCoord([32, 32, 25]));
         gpu.sync_now(&world, &device, &queue).unwrap();
         println!(
@@ -373,10 +373,10 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
     };
     with_light_history(&mut rig);
     let camera = cavity_camera();
-    let light = svet_render::LightParams::headlamp();
+    let light = svet_render::LightSettings::headlamp();
     for _ in 0..16 {
         rig.frame
-            .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+            .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
     }
     let r = world
         .apply(&EditOp::sphere(
@@ -390,7 +390,7 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
     rig.frame.invalidate(aabb.0.0, aabb.1.0);
     for (k, (inside_age, outside_age)) in [(0.0, 16.0), (1.0, 17.0)].into_iter().enumerate() {
         rig.frame
-            .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+            .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
         let f = read_frame(&rig.device, &rig.queue, &rig.frame);
         let (mut inside, mut outside) = (0, 0);
         for i in 0..f.pos.len() {
@@ -544,10 +544,10 @@ fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
         return;
     };
     with_light_history(&mut rig);
-    let light = svet_render::LightParams::headlamp();
+    let light = svet_render::LightSettings::headlamp();
     let mut camera = cavity_camera();
     rig.frame
-        .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+        .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
     // Material 3 becomes 4 in a slab of the wall ahead, left of the axis.
     world
         .apply(&EditOp::box_(
@@ -560,7 +560,7 @@ fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
     let (_, right, _) = camera.basis();
     camera.position += right;
     rig.frame
-        .step(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+        .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
     let f = read_frame(&rig.device, &rig.queue, &rig.frame);
     let (mut same, mut kept, mut changed) = (0, 0, 0);
     for i in 0..f.pos.len() {
@@ -652,11 +652,11 @@ fn light_ranges_follow_the_radius_and_evict_the_farthest() {
     let world = World::generate(extent, &HalfLayers(glow), &table);
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             light_samples: 4096,
             light_radius: 2,
             light_sync_samples: 2048,
-            ..MirrorConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(Window::Fixed(extent))
         },
     );
     let ranged = |gpu: &GpuWorld| {
@@ -730,12 +730,12 @@ fn lamp_cave(history: svet_render::HistoryKill) -> Option<(LookRig, svet_render:
         vfov: 70f32.to_radians(),
     };
     for _ in 0..32 {
-        rig.frame.step(
+        rig.frame.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             &camera,
-            &svet_render::LightParams::headlamp(),
+            &svet_render::LightSettings::headlamp(),
         );
     }
     Some((rig, camera))
@@ -766,9 +766,9 @@ fn accumulated_lum(rig: &LookRig) -> Vec<f64> {
 #[test]
 #[ignore = "soak"]
 fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
-    let turned = svet_render::LightParams {
+    let turned = svet_render::LightSettings {
         turn: 30f32.to_radians(),
-        ..svet_render::LightParams::headlamp()
+        ..svet_render::LightSettings::headlamp()
     };
     // One emissive path since ADR-0043: the name labels the messages.
     {
@@ -796,7 +796,7 @@ fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
             let mut whole = Vec::new();
             for _ in 0..40 {
                 rig.frame
-                    .step(&rig.device, &rig.queue, &rig.gpu, &camera, &turned);
+                    .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &turned);
                 after.push(lamp_part(&rig));
                 whole.push(accumulated_lum(&rig));
             }
@@ -902,9 +902,9 @@ fn the_gradient_keeps_history_where_nothing_changed() {
 #[test]
 #[ignore = "soak"]
 fn a_moving_lamp_leaves_the_static_lights_history_alone() {
-    let turned = svet_render::LightParams {
+    let turned = svet_render::LightSettings {
         turn: 30f32.to_radians(),
-        ..svet_render::LightParams::headlamp()
+        ..svet_render::LightSettings::headlamp()
     };
     // One emissive path since ADR-0043: the name labels the messages.
     {
@@ -931,7 +931,7 @@ fn a_moving_lamp_leaves_the_static_lights_history_alone() {
         let mut worst = (1.0f64, 0usize);
         for k in 1..=40usize {
             rig.frame
-                .step(&rig.device, &rig.queue, &rig.gpu, &camera, &turned);
+                .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &turned);
             let f = read_frame(&rig.device, &rig.queue, &rig.frame);
             let rising = vein
                 .iter()
@@ -982,7 +982,7 @@ fn an_emission_step_settles_within_eleven_frames() {
         filter: false,
         ..svet_render::Lighting::default()
     });
-    let light = svet_render::LightParams::headlamp();
+    let light = svet_render::LightSettings::headlamp();
     let read = |frame: &svet_render::Frame| {
         f64::from(
             svet_render::debug::read_float(&device, &queue, svet_render::debug::accumulated(frame))
@@ -1001,14 +1001,14 @@ fn an_emission_step_settles_within_eleven_frames() {
         1024,
     );
     for _ in 0..96 {
-        frame.step(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&device, &queue, &gpu, &camera, &light);
     }
     let before = read(&frame);
     frame.set_emission_scale(&queue, glow, 0.25);
     let target = 0.25 * before;
     let mut series = Vec::new();
     for _ in 0..11 {
-        frame.step(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&device, &queue, &gpu, &camera, &light);
         series.push(read(&frame));
     }
     println!(

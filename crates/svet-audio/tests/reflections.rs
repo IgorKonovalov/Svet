@@ -51,7 +51,7 @@ fn impulse_response(world: &World) -> (Vec<f32>, AcousticTargets) {
     mixer.apply(Command::Play(
         id,
         Sound::new(impulse),
-        PlayParams::at(centre(SOURCE)),
+        PlaySettings::at(centre(SOURCE)),
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
     let mut targets = None;
@@ -235,7 +235,7 @@ fn occluded_render(world: &World, freq: f32, on: bool) -> f32 {
     mixer.apply(Command::Play(
         id,
         Sound::new(tone),
-        PlayParams::at(centre(OCC_SOURCE)),
+        PlaySettings::at(centre(OCC_SOURCE)),
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
     acoustics.set_reflections(on);
@@ -428,7 +428,11 @@ fn burst_with_wall(solid: impl Fn([i32; 3]) -> bool + Sync) -> (Vec<f32>, usize)
         .map(|n| 0.5 * (std::f32::consts::TAU * 2000.0 * n as f32 / RATE as f32).sin())
         .collect();
     let source = [20.0, 0.0, 0.0];
-    mixer.apply(Command::Play(id, Sound::new(burst), PlayParams::at(source)));
+    mixer.apply(Command::Play(
+        id,
+        Sound::new(burst),
+        PlaySettings::at(source),
+    ));
     let mut acoustics = Acoustics::new(mixer.clock());
     let mut first_echo = usize::MAX;
     acoustics.update(
@@ -625,9 +629,9 @@ fn a_100_m_cube_returns_the_voice_from_its_walls_after_13_994_frames() {
     mixer.apply(Command::Play(
         id,
         Sound::new(vec![1.0]),
-        PlayParams {
+        PlaySettings {
             direct: false,
-            ..PlayParams::at(at)
+            ..PlaySettings::at(at)
         },
     ));
     let mut acoustics = Acoustics::new(mixer.clock());

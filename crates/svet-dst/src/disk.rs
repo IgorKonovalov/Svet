@@ -280,7 +280,7 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
     let mut expected: BTreeMap<ChunkCoord, Vec<u8>> = BTreeMap::new();
     let mut failed: BTreeSet<ChunkCoord> = BTreeSet::new();
     let mut focus = ChunkCoord([0; 3]);
-    streamer.update(&world, &[focus_voxel(focus)]);
+    streamer.update(&[focus_voxel(focus)]);
 
     let check = |expected: &BTreeMap<ChunkCoord, Vec<u8>>,
                  world: &World,
@@ -316,7 +316,7 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
             }
             StreamStep::Focus(d) => {
                 focus = ChunkCoord([0, 1, 2].map(|k| focus.0[k] + d[k]));
-                streamer.update(&world, &[focus_voxel(focus)]);
+                streamer.update(&[focus_voxel(focus)]);
                 continue;
             }
             StreamStep::Sync => continue,
@@ -369,7 +369,7 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
     let after = World::new(&table());
     let mut again = Streamer::new(source, cfg);
     again.set_spill_io(disk.clone());
-    again.update(&after, &[focus_voxel(focus)]);
+    again.update(&[focus_voxel(focus)]);
     again.wait_idle(&after);
     drop(again);
     for (path, bytes) in disk.durable() {

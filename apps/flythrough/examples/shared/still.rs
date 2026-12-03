@@ -10,7 +10,7 @@ use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::showcase::ShowcaseSource;
 use svet_render::sky::Sky;
 use svet_render::{
-    Camera, Frame, GpuWorld, Lighting, LightingResolution, MirrorConfig, RenderScale, wgpu,
+    Camera, Frame, GpuWorld, GpuWorldConfig, Lighting, LightingResolution, RenderScale, wgpu,
 };
 use svet_world::*;
 
@@ -158,10 +158,10 @@ pub fn fill_mirror(
 ) -> Result<GpuWorld, String> {
     // The bounded path's mirror budget, with the field's band slots under the field look.
     let chunks = world.extent().len() as u64;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(world, chunks, field),
         light_radius,
-        ..MirrorConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
     };
     let mut gpu = if field {
         GpuWorld::with_field_surface(device, cfg)
@@ -237,11 +237,11 @@ impl FrameSetup {
             );
         }
         frame.set_lighting(self.lighting);
-        frame.set_look(svet_render::LookParams {
+        frame.set_look(svet_render::LookSettings {
             normal_mode: self.look.normal_mode,
             tuning: self.look.tuning,
             far_normal: self.look.far_normal,
-            ..svet_render::LookParams::default()
+            ..svet_render::LookSettings::default()
         });
         frame.set_resolution(device, self.resolution);
         frame.set_sky(self.sky);

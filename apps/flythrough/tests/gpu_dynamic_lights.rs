@@ -946,7 +946,7 @@ mod reading {
     #[ignore]
     fn reading_the_hall_at_64_against_512_frames() {
         use flythrough::showcase::{SHOTS, ShowcaseSource};
-        use svet_render::{GpuWorld, MirrorConfig, Window};
+        use svet_render::{GpuWorld, GpuWorldConfig, Window};
         let table = flythrough::showcase_materials();
         let source = ShowcaseSource::new(1);
         let world = svet_world::World::generate(source.extent(), &source, &table);
@@ -955,10 +955,10 @@ mod reading {
             return;
         };
         let chunks = world.extent().len() as u64;
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
             light_radius: 19,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         let shot = SHOTS[0];
@@ -1013,12 +1013,12 @@ mod reading {
                 frame.set_lights(lights);
                 let mut at64 = Vec::new();
                 for f in 1..=512 {
-                    frame.step(
+                    frame.render_once(
                         &device,
                         &queue,
                         &gpu,
                         &camera,
-                        &svet_render::LightParams::headlamp(),
+                        &svet_render::LightSettings::headlamp(),
                     );
                     if f == 64 {
                         at64 = debug::read_rgba8(&device, &queue, frame.target());
@@ -1318,12 +1318,12 @@ mod reading {
             let mut frame = make(&mut level);
             frame.set_lights(&[light(bounce)]);
             for _ in 0..240 {
-                frame.step(
+                frame.render_once(
                     &level.device,
                     &level.queue,
                     &level.gpu,
                     &camera,
-                    &svet_render::LightParams::headlamp(),
+                    &svet_render::LightSettings::headlamp(),
                 );
             }
             let ex = VEIN_POSE.exposure;
@@ -1401,12 +1401,12 @@ mod reading {
                 for &m in &ores {
                     frame.set_emission_scale(&level.queue, m, s);
                 }
-                frame.step(
+                frame.render_once(
                     &level.device,
                     &level.queue,
                     &level.gpu,
                     &camera,
-                    &svet_render::LightParams::headlamp(),
+                    &svet_render::LightSettings::headlamp(),
                 );
             }
             stages.push([
@@ -1818,16 +1818,16 @@ mod reading {
     #[test]
     #[ignore]
     fn reading_a_shadow_edge_after_a_disocclusion() {
-        use svet_render::{GpuWorld, MirrorConfig, Window, YoungFilter};
+        use svet_render::{GpuWorld, GpuWorldConfig, Window, YoungFilter};
         let pillar = ([104i64, 26, 2], [108i64, 38, 30]);
         let world = light_box();
         support::bake::fill(&world, [74, 2, 2], [76, 62, 14], ROCK);
         let Some((device, queue, adapter)) = support::reading_device(64 << 20) else {
             return;
         };
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         };
         let gpu = GpuWorld::with_config(&device, cfg);
         let frame = box_frame(&device, [192, 108], [192, 108], None);

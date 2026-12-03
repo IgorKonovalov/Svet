@@ -9,7 +9,7 @@
 // `tests/gpu_minimal_window.rs` includes this file and runs it without a window.
 
 use svet_app::{App, Flow, Gpu, Input, KeyCode, ShellConfig, wgpu};
-use svet_render::{Camera, Frame, GpuWorld, LightParams, Presenter, glam::Vec3};
+use svet_render::{Camera, Frame, GpuWorld, LightSettings, Presenter, glam::Vec3};
 use svet_render::{Profile, RenderSettings, sky::Body, sky::Sky};
 use svet_world::{AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, Mode, World};
 
@@ -66,9 +66,9 @@ impl App for Demo {
     }
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) -> Flow {
         let (mirror, frame, presenter) = self.0.as_mut().expect("init ran");
-        let (lamp, quit) = (LightParams::headlamp(), input.pressed(KeyCode::Escape));
+        let (lamp, quit) = (LightSettings::headlamp(), input.pressed(KeyCode::Escape));
         frame.set_dt(dt);
-        frame.step(&gpu.device, &gpu.queue, mirror, &EYE, &lamp);
+        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, &lamp);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         presenter.encode(&gpu.device, &mut enc, frame.target(), out);
         gpu.queue.submit([enc.finish()]);

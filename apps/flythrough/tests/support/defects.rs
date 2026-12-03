@@ -4,7 +4,7 @@
 //! view's centre, and the live queue stepped on a bounded world.
 
 use super::terms::Rig;
-use svet_render::{Camera, Frame, LightParams, QueueStats, QueueView};
+use svet_render::{Camera, Frame, LightSettings, QueueStats, QueueView};
 
 /// One frame's read-backs ([`Stepper::step`]).
 pub struct Shot {
@@ -57,12 +57,12 @@ impl Stepper {
     /// One frame at `cam`, unread; in the device-wait mode ([`Stepper::wait`]) the device is
     /// waited on after it.
     pub fn run(&mut self, rig: &Rig, cam: &Camera) {
-        self.frame.step(
+        self.frame.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             cam,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
         if self.wait {
             rig.device
@@ -76,7 +76,7 @@ impl Stepper {
     pub fn timed(&mut self, rig: &Rig, cam: &Camera) -> Option<f64> {
         let f = &mut self.frame;
         f.advance();
-        let params = f.params(&rig.gpu, cam, &LightParams::headlamp());
+        let params = f.params(&rig.gpu, cam, &LightSettings::headlamp());
         let mut enc = rig.device.create_command_encoder(&Default::default());
         f.encode(
             &rig.device,
@@ -101,7 +101,7 @@ impl Stepper {
     pub fn step(&mut self, rig: &Rig, cam: &Camera) -> Shot {
         let f = &mut self.frame;
         f.advance();
-        let params = f.params(&rig.gpu, cam, &LightParams::headlamp());
+        let params = f.params(&rig.gpu, cam, &LightSettings::headlamp());
         let mut enc = rig.device.create_command_encoder(&Default::default());
         f.encode(
             &rig.device,

@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_world::{
     BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, LogEntry, MaterialId, Op,
-    OpLog, OpResult, Prefab, PrefabCollision, PrefabRegistry, Region, SupportParams, VoxelCoord,
+    OpLog, OpResult, Prefab, PrefabCollision, PrefabRegistry, Region, SupportSettings, VoxelCoord,
     World,
 };
 
@@ -39,7 +39,7 @@ use crate::world_host::WorldHost;
 /// The support parameters a server starts with: a cell is load-bearing at 64 solid voxels
 /// (an eighth of its brick), a flood gives up past 4 096 cells, and the cells on the world
 /// extent's faces are anchors.
-pub const DEFAULT_SUPPORT: SupportParams = SupportParams {
+pub const DEFAULT_SUPPORT: SupportSettings = SupportSettings {
     solid_min: 64,
     max_region: 4096,
     boundary_anchors: true,
@@ -83,7 +83,7 @@ pub struct Server {
 /// The support query's configuration: its parameters and the explicit anchors, ascending.
 #[derive(Clone, Debug)]
 struct Support {
-    params: SupportParams,
+    params: SupportSettings,
     anchors: Vec<CellCoord>,
 }
 
@@ -169,11 +169,11 @@ impl Host for TickHost<'_> {
         self.view().material_at(v)
     }
 
-    fn raycast(&self, origin: Fixed3, dir: Fixed3, max: i64) -> Option<Hit> {
+    fn raycast(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> Option<Hit> {
         self.view().raycast(origin, dir, max)
     }
 
-    fn raycast_with_steps(&self, origin: Fixed3, dir: Fixed3, max: i64) -> (Option<Hit>, u64) {
+    fn raycast_with_steps(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> (Option<Hit>, u64) {
         self.view().raycast_with_steps(origin, dir, max)
     }
 
@@ -267,7 +267,7 @@ impl Server {
     /// Sets what the support query ([`Host::unsupported`]) holds as anchored: `params`, and
     /// `anchors` on top of the anchors every query knows. Until called, the query runs with
     /// [`DEFAULT_SUPPORT`] and no explicit anchors.
-    pub fn set_support(&mut self, params: SupportParams, anchors: &[CellCoord]) {
+    pub fn set_support(&mut self, params: SupportSettings, anchors: &[CellCoord]) {
         let mut anchors = anchors.to_vec();
         anchors.sort_unstable();
         anchors.dedup();
@@ -585,7 +585,7 @@ mod tests {
         fn init(&mut self, _: &mut dyn Host, _: u64) {}
         fn tick(&mut self, host: &mut dyn Host, _: u64, _: &[ClientInput]) -> TickOutput {
             let o = centre_of_voxel([0, 0, 0]);
-            let ray = host.raycast(o, Fixed3([256, 0, 0]), (1 << 22) + 1);
+            let ray = host.raycast(o, [256, 0, 0], (1 << 22) + 1);
             let count = host.count_in_box(VoxelCoord([0; 3]), VoxelCoord([1024, 0, 0]));
             *self.0.lock().unwrap() = Some((ray, count));
             TickOutput::default()

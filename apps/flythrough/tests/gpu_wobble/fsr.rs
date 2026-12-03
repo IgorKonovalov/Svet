@@ -322,7 +322,7 @@ pub(super) fn fsr_split(rig: &mut Rig, cam0: Camera, arm: &Arm) {
             let mv = read_rg32f(rig, x.motion());
             let jitter = s
                 .frame
-                .params(&rig.gpu, &c, &svet_render::LightParams::headlamp())
+                .params(&rig.gpu, &c, &svet_render::LightSettings::headlamp())
                 .views[0]
                 .jitter;
             let rect = [0, 0, size[0], size[1]];

@@ -28,7 +28,7 @@ fn streamed(foci: &[VoxelCoord]) -> (World, Streamer) {
             persist: PersistConfig::default(),
         },
     );
-    s.update(&world, foci);
+    s.update(foci);
     s.wait_idle(&world);
     (world, s)
 }
@@ -70,7 +70,7 @@ fn a_replayed_placement_is_one_op() {
     assert_eq!(stamps, [2], "one op, kind 2");
     assert_eq!(world.store().pending_placements(), 1);
 
-    s.update(&world, &all);
+    s.update(&all);
     s.wait_idle(&world);
     assert_eq!(world.store().pending_placements(), 0);
 

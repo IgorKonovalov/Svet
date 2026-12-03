@@ -20,7 +20,7 @@ use support::*;
 use std::sync::Arc;
 use std::time::Duration;
 use svet_dst::stream_steps::{NoiseSource, Schedule, StreamStep, focus_voxel, table};
-use svet_render::{COLUMN_CELLS, ChunkWork, GpuWorld, MirrorConfig, SyncPoint, Window, wgpu};
+use svet_render::{COLUMN_CELLS, ChunkWork, GpuWorld, GpuWorldConfig, SyncPoint, Window, wgpu};
 use svet_world::*;
 
 /// The following window's side in chunks.
@@ -88,7 +88,7 @@ fn run(
     streamer.set_prep(Some(Arc::new(ChunkWork::new(&table))));
     let mut gpu = GpuWorld::with_config(
         device,
-        MirrorConfig {
+        GpuWorldConfig {
             sync_budget_bytes: SYNC_BYTES,
             sync_budget_time: Some(SYNC_TIME),
             ..small(Window::Follow { side: SIDE })
@@ -98,7 +98,7 @@ fn run(
 
     let mut r = Reading::default();
     let mut focus = ChunkCoord([0; 3]);
-    streamer.update(&world, &[focus_voxel(focus)]);
+    streamer.update(&[focus_voxel(focus)]);
     gpu.set_focus(focus_voxel(focus));
     let sync = |gpu: &mut GpuWorld, r: &mut Reading, at: &str| {
         let st = gpu
@@ -131,7 +131,7 @@ fn run(
             }
             StreamStep::Focus(d) => {
                 focus = ChunkCoord([0, 1, 2].map(|k| focus.0[k] + d[k]));
-                streamer.update(&world, &[focus_voxel(focus)]);
+                streamer.update(&[focus_voxel(focus)]);
                 gpu.set_focus(focus_voxel(focus));
             }
             StreamStep::Poll => take(&mut gpu, &streamer.poll(&world), &at)?,

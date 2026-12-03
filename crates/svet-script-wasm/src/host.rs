@@ -468,7 +468,7 @@ fn add_raycast(host: &mut HostInstance<'_>, rates: WorkRates) -> wasmtime::Resul
                 Ok(store
                     .data_mut()
                     .host()?
-                    .raycast_with_steps(fixed3(origin), fixed3(dir), max))
+                    .raycast_with_steps(fixed3(origin), fixed3(dir).0, max))
             })?;
             settle(&mut store, bound, rates.steps_cost(steps))?;
             Ok((hit.map(|h| wit::Hit {

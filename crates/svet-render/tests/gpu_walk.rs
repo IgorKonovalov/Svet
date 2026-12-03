@@ -4,7 +4,8 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Frame, GpuWorld, LightParams, Lighting, LookParams, ToneMap, ViewMode, glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, LightSettings, Lighting, LookSettings, ToneMap, ViewMode, glam::Vec3,
+    wgpu,
 };
 use svet_world::*;
 
@@ -32,7 +33,7 @@ struct Cost {
 /// The steps view's pixel for the ray from `origin` along +x, the one pixel of a 1 × 1
 /// target (its centre is the camera's axis), lit by a lamp at the eye.
 fn cost_x(device: &wgpu::Device, queue: &wgpu::Queue, world: &World, origin: [f32; 3]) -> Cost {
-    cost(device, queue, world, origin, LightParams::at_eye())
+    cost(device, queue, world, origin, LightSettings::at_eye())
 }
 
 fn cost(
@@ -40,7 +41,7 @@ fn cost(
     queue: &wgpu::Queue,
     world: &World,
     origin: [f32; 3],
-    light: LightParams,
+    light: LightSettings,
 ) -> Cost {
     let px = pixel(device, queue, world, origin, 0.0, ViewMode::Steps, light);
     Cost {
@@ -60,7 +61,7 @@ fn pixel(
     origin: [f32; 3],
     yaw: f32,
     view: ViewMode,
-    light: LightParams,
+    light: LightSettings,
 ) -> [u8; 4] {
     let mut gpu = GpuWorld::new(device, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -73,9 +74,9 @@ fn pixel(
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
-    frame.set_look(LookParams {
+    frame.set_look(LookSettings {
         view,
-        ..LookParams::default()
+        ..LookSettings::default()
     });
     let camera = Camera {
         position: Vec3::from_array(origin),
@@ -148,9 +149,9 @@ fn without_skips_every_voxel_of_an_air_chunk_is_a_step() {
         return;
     };
     let w = three_air_then_rock();
-    let light = LightParams {
+    let light = LightSettings {
         skips: false,
-        ..LightParams::at_eye()
+        ..LightSettings::at_eye()
     };
     assert_eq!(
         cost(&device, &queue, &w, [0.0, 32.5, 32.5], light),
@@ -200,9 +201,9 @@ fn without_masks_every_voxel_of_a_full_brick_is_read_through_the_pool() {
         return;
     };
     let w = far_corner_voxel();
-    let light = LightParams {
+    let light = LightSettings {
         masks: false,
-        ..LightParams::at_eye()
+        ..LightSettings::at_eye()
     };
     assert_eq!(
         cost(&device, &queue, &w, [0.0, 7.5, 7.5], light),
@@ -292,11 +293,11 @@ fn a_corner_tie_ray_hits_the_same_voxel_through_the_same_face_with_and_without_s
     };
     let origin = [0.5, 0.5, 0.5];
     let yaw = std::f32::consts::FRAC_PI_4;
-    let on = LightParams {
+    let on = LightSettings {
         intensity: 10.0,
-        ..LightParams::at_eye()
+        ..LightSettings::at_eye()
     };
-    let off = LightParams { skips: false, ..on };
+    let off = LightSettings { skips: false, ..on };
     let expected = (0.5f32 * 10.0 * std::f32::consts::FRAC_1_SQRT_2 / 24.5).powf(1.0 / 2.2) * 255.0;
     assert_eq!(expected.round() as u8, 106);
     for (at, hits) in [([4, 3, 0], true), ([3, 4, 0], false)] {
@@ -360,9 +361,9 @@ fn the_mask_path_equals_the_lookup_path() {
     };
     let mut frame = Frame::new(&device, 1, 1);
     frame.set_resolution(&device, svet_render::LightingResolution::Full);
-    frame.set_look(LookParams {
+    frame.set_look(LookSettings {
         normal_mode: svet_render::NormalMode::Gradient27,
-        ..LookParams::default()
+        ..LookSettings::default()
     });
     let sides: [([i32; 3], f32); 4] = [
         ([-1, 0, 0], 0.0),
@@ -406,9 +407,9 @@ fn the_mask_path_equals_the_lookup_path() {
                 vfov: 0.01,
             };
             let records = [true, false].map(|masks| {
-                let light = LightParams {
+                let light = LightSettings {
                     masks,
-                    ..LightParams::at_eye()
+                    ..LightSettings::at_eye()
                 };
                 frame.render(&device, &queue, &gpu, &camera, &light);
                 svet_render::debug::read_rgba16u(

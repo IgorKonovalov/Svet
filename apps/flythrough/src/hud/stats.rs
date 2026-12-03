@@ -4,7 +4,7 @@ use std::fmt::{self, Write as _};
 
 use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
-use svet_render::HudColour;
+use svet_render::HudColor;
 use svet_world::{BRICK_VOXELS, Chunk, MaterialId, WorldStats};
 
 pub mod profiler_page;
@@ -685,22 +685,22 @@ impl HudStats {
     /// Writes the rows into `out`, one per line, and each row's colour into `colours`: yellow
     /// for a time row above its `nfr.md` line, red for a frame over the window longer than two
     /// 60 Hz frames. Both are cleared first.
-    pub fn write_rows(&self, out: &mut String, colours: &mut Vec<HudColour>) {
+    pub fn write_rows(&self, out: &mut String, colours: &mut Vec<HudColor>) {
         out.clear();
         colours.clear();
         // `fmt::Write` for `String` never fails.
         let _ = self.rows(out, colours);
     }
 
-    fn rows(&self, out: &mut String, colours: &mut Vec<HudColour>) -> fmt::Result {
-        let mut row = |out: &mut String, c: HudColour, args: fmt::Arguments<'_>| {
+    fn rows(&self, out: &mut String, colours: &mut Vec<HudColor>) -> fmt::Result {
+        let mut row = |out: &mut String, c: HudColor, args: fmt::Arguments<'_>| {
             colours.push(c);
             out.write_fmt(args)?;
             out.write_char('\n')
         };
         let f = self.frame_ms;
         let frame_colour = if f.max > 2.0 * FRAME_LINE_MS {
-            HudColour::Red
+            HudColor::Red
         } else {
             over(f.p99, FRAME_LINE_MS)
         };
@@ -719,14 +719,14 @@ impl HudStats {
         )?;
         if let Some(o) = self.over {
             let colour = if o.0.iter().any(|c| c.over > 0) {
-                HudColour::Yellow
+                HudColor::Yellow
             } else {
-                HudColour::White
+                HudColor::White
             };
             row(out, colour, format_args!("{o}"))?;
         }
         if let Some(a) = self.allocs {
-            row(out, HudColour::White, format_args!("{a}"))?;
+            row(out, HudColor::White, format_args!("{a}"))?;
         }
         if let Some(pace) = self.pace {
             // The frame window's median wall time beside this frame's CPU and GPU: with the
@@ -745,30 +745,30 @@ impl HudStats {
         row(
             out,
             self.march_ms
-                .map_or(HudColour::White, |v| over(v, MARCH_LINE_MS)),
+                .map_or(HudColor::White, |v| over(v, MARCH_LINE_MS)),
             format_args!("gpu march {}  hud {}", Ms(self.march_ms), Ms(self.hud_ms)),
         )?;
         if let Some(l) = &self.lighting {
             lighting_rows(l, out, &mut row)?;
         }
         if let Some(e) = &self.exposure {
-            row(out, HudColour::White, format_args!("{e}"))?;
+            row(out, HudColor::White, format_args!("{e}"))?;
         }
         if let Some(sky) = &self.sky {
-            row(out, HudColour::White, format_args!("{sky}"))?;
+            row(out, HudColor::White, format_args!("{sky}"))?;
         }
         if let Some(a) = &self.aliasing {
-            row(out, HudColour::White, format_args!("{a}"))?;
+            row(out, HudColor::White, format_args!("{a}"))?;
         }
         if let Some(q) = &self.queue {
-            row(out, HudColour::White, format_args!("{q}"))?;
+            row(out, HudColor::White, format_args!("{q}"))?;
         }
         for m in self.modes.lines() {
             // The model viewer's standing error is the one red mode row.
             let c = if crate::viewer::is_error_row(m) {
-                HudColour::Red
+                HudColor::Red
             } else {
-                HudColour::White
+                HudColor::White
             };
             row(out, c, format_args!("{m}"))?;
         }
@@ -783,16 +783,16 @@ impl HudStats {
         // them whole.
         row(
             out,
-            HudColour::White,
+            HudColor::White,
             format_args!("chunk {cx} {cy} {cz}, {mode} at x {x:.1} y {y:.1} z {z:.1} (voxels)"),
         )?;
         if let Some(c) = self.cutaway {
-            row(out, HudColour::White, format_args!("cutaway ({c})"))?;
+            row(out, HudColor::White, format_args!("cutaway ({c})"))?;
         }
         if let Some(s) = self.steps {
             row(
                 out,
-                HudColour::White,
+                HudColor::White,
                 format_args!(
                     "steps per ray mean {:.2} p99 {} block-max mean {:.2}; loads mean {:.2}, pool {:.2}{}",
                     s.mean_steps,
@@ -805,14 +805,14 @@ impl HudStats {
             )?;
         }
         if let Some(c) = self.cracks {
-            row(out, HudColour::White, format_args!("{}", cracks_row(&c)))?;
+            row(out, HudColor::White, format_args!("{}", cracks_row(&c)))?;
         }
         if let Some(p) = &self.pad {
-            row(out, HudColour::White, format_args!("{p}"))?;
+            row(out, HudColor::White, format_args!("{p}"))?;
         }
         row(
             out,
-            HudColour::White,
+            HudColor::White,
             format_args!("format {} us", self.format_us),
         )
     }
@@ -822,7 +822,7 @@ impl HudStats {
     fn memory_rows(
         &self,
         out: &mut String,
-        row: &mut impl FnMut(&mut String, HudColour, fmt::Arguments<'_>) -> fmt::Result,
+        row: &mut impl FnMut(&mut String, HudColor, fmt::Arguments<'_>) -> fmt::Result,
     ) -> fmt::Result {
         row(
             out,
@@ -834,7 +834,7 @@ impl HudStats {
         )?;
         row(
             out,
-            HudColour::White,
+            HudColor::White,
             format_args!(
                 "mirror {} B live, gpu pool {} live / {} free slots",
                 self.mirror_bytes, self.pool_live, self.pool_free
@@ -862,7 +862,7 @@ impl HudStats {
         match w.lod_chunks {
             Some(lod) => row(
                 out,
-                HudColour::White,
+                HudColor::White,
                 format_args!(
                     "world {} full + {lod} lod chunks, {} full bricks",
                     w.chunks, w.full_bricks
@@ -870,30 +870,30 @@ impl HudStats {
             )?,
             None => row(
                 out,
-                HudColour::White,
+                HudColor::White,
                 format_args!("world {} chunks, {} full bricks", w.chunks, w.full_bricks),
             )?,
         }
         row(
             out,
-            HudColour::White,
+            HudColor::White,
             format_args!("cpu bytes {} (estimate)", w.cpu_bytes),
         )?;
         match self.rss_bytes {
-            Some(b) => row(out, HudColour::White, format_args!("rss {b} B"))?,
-            None => row(out, HudColour::White, format_args!("rss n/a"))?,
+            Some(b) => row(out, HudColor::White, format_args!("rss {b} B"))?,
+            None => row(out, HudColor::White, format_args!("rss n/a"))?,
         }
         row(
             out,
-            HudColour::White,
+            HudColor::White,
             format_args!(
                 "world sample {} frames old, call {:.3} ms",
                 w.age_frames, w.call_ms
             ),
         )?;
         match &self.last_edit {
-            Some(e) => row(out, HudColour::White, format_args!("{e}"))?,
-            None => row(out, HudColour::White, format_args!("no edit yet"))?,
+            Some(e) => row(out, HudColor::White, format_args!("{e}"))?,
+            None => row(out, HudColor::White, format_args!("no edit yet"))?,
         }
         Ok(())
     }
@@ -912,11 +912,11 @@ impl fmt::Display for KeySteps {
 }
 
 /// Yellow when `v` is over `line`, else white.
-fn over(v: f32, line: f32) -> HudColour {
+fn over(v: f32, line: f32) -> HudColor {
     if v > line {
-        HudColour::Yellow
+        HudColor::Yellow
     } else {
-        HudColour::White
+        HudColor::White
     }
 }
 
@@ -925,7 +925,7 @@ fn over(v: f32, line: f32) -> HudColour {
 fn lighting_rows(
     l: &LightingRow,
     out: &mut String,
-    row: &mut impl FnMut(&mut String, HudColour, fmt::Arguments<'_>) -> fmt::Result,
+    row: &mut impl FnMut(&mut String, HudColor, fmt::Arguments<'_>) -> fmt::Result,
 ) -> fmt::Result {
     // Yellow when the lighting passes (light, temporal and the probe update and gather)
     // exceed the lighting line or the filter the denoise line.
@@ -936,9 +936,9 @@ fn lighting_rows(
     };
     let colour = if ms(Budget::Lighting) > LIGHTING_LINE_MS || ms(Budget::Denoise) > DENOISE_LINE_MS
     {
-        HudColour::Yellow
+        HudColor::Yellow
     } else {
-        HudColour::White
+        HudColor::White
     };
     out.write_str("gpu")?;
     // FSR 2's passes are summed on the upscale row instead.
@@ -972,7 +972,7 @@ fn lighting_rows(
         }
         out.write_str(&l.store_note)?;
     }
-    row(out, HudColour::White, format_args!("; {}", l.modes))?;
+    row(out, HudColor::White, format_args!("; {}", l.modes))?;
     if let Some(z) = l.sizes {
         let ([iw, ih], [ow, oh]) = (z.internal, z.output);
         let colour = if z.upscaling {
@@ -988,7 +988,7 @@ fn lighting_rows(
             over(ms(Budget::Upscale), UPSCALE_LINE_MS)
         } else {
             write!(out, "frame {ow}x{oh}")?;
-            HudColour::White
+            HudColor::White
         };
         match z.window {
             Some([ww, wh]) => row(out, colour, format_args!(", window {ww}x{wh}"))?,

@@ -838,7 +838,7 @@ fn start_streaming(
     let images = work.images().clone();
     streamer.set_prep(Some(Arc::new(work)));
     println!("{}", crate::hud::mirror_pack_row(pack));
-    streamer.update(&world, &[spawn]);
+    streamer.update(&[spawn]);
     (world, streamer, workers, images)
 }
 

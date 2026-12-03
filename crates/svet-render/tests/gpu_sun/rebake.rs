@@ -189,7 +189,7 @@ fn a_turn_past_the_step_rebakes_the_key_words_alone() {
 /// west.
 fn small_far_frame(device: &wgpu::Device, el: f32) -> Frame {
     let mut f = frame(device, [64, 64], ShadowWalk::Full);
-    f.set_look(svet_render::LookParams {
+    f.set_look(svet_render::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });

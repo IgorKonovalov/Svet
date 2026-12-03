@@ -13,7 +13,7 @@ use svet_net::{Client, DEFAULT_SUPPORT, Logic, LogicError, MemChannel, Server};
 use svet_render::glam::Vec3;
 use svet_world::{
     CellChange, ChunkCoord, CoarseGrid, EditResult, FIXED_ONE, Fixed3, MaterialId, MaterialTable,
-    VoxelCoord, WalkableMap, WalkableParams, World,
+    VoxelCoord, WalkableMap, WalkableSettings, World,
 };
 
 /// Dig radius at start (0.5 m), its scroll step (0.1 m) and its range.
@@ -28,7 +28,7 @@ pub(crate) const FILL_RADIUS: i64 = 3 * FIXED_ONE;
 
 /// Walkable cells: at most 64 solid voxels, on a floor cell of at least 448, under two open
 /// cells (1.6 m).
-pub(crate) const WALKABLE: WalkableParams = WalkableParams {
+pub(crate) const WALKABLE: WalkableSettings = WalkableSettings {
     max_solid: 64,
     min_floor: 448,
     clearance: 2,
@@ -908,7 +908,7 @@ mod tests {
                 },
             );
             loop {
-                streamer.update(&world, &[spawn]);
+                streamer.update(&[spawn]);
                 let _ = streamer.poll(&world);
                 let st = streamer.stats();
                 if st.ticks > 1 && st.in_flight == 0 && st.queued == 0 {

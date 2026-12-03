@@ -5,7 +5,7 @@
 use svet_render::ExposureState;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    AutoExposure, Camera, Exposure, Frame, GpuWorld, LightParams, Lighting, LightingResolution,
+    AutoExposure, Camera, Exposure, Frame, GpuWorld, LightSettings, Lighting, LightingResolution,
     Metering, glam::Vec3, wgpu,
 };
 use svet_world::*;
@@ -150,7 +150,7 @@ fn a_wall_split_in_half_meters_the_mean_of_its_halves() {
     for metering in [Metering::Average, CENTRE] {
         let mut frame = frame(&device);
         frame.set_metering(metering);
-        frame.render(&device, &queue, &gpu, &camera(), &LightParams::at_eye());
+        frame.render(&device, &queue, &gpu, &camera(), &LightSettings::at_eye());
         let s = state(&device, &queue, &frame);
         let t = tiles(&device, &queue, &frame);
         println!("{metering:?}: metered {} log2", s.metered_log2);
@@ -194,7 +194,7 @@ fn the_tile_weights_are_the_documented_ones() {
     for metering in [Metering::Average, CENTRE] {
         let mut frame = frame(&device);
         frame.set_metering(metering);
-        frame.render(&device, &queue, &gpu, &camera(), &LightParams::at_eye());
+        frame.render(&device, &queue, &gpu, &camera(), &LightSettings::at_eye());
         let s = state(&device, &queue, &frame);
         let cpu = cpu_meter(&tiles(&device, &queue, &frame), metering);
         println!("{metering:?}: gpu {} cpu {cpu}", s.metered_log2);
@@ -275,7 +275,7 @@ fn highlighted_pull(
     frame.set_dt(1.0 / 60.0);
     frame.reset_exposure();
     for _ in 0..4 {
-        frame.step(device, queue, gpu, &camera(), &LightParams::at_eye());
+        frame.render_once(device, queue, gpu, &camera(), &LightSettings::at_eye());
     }
     let hi = svet_render::ExposureHighlight::from_bytes(&svet_render::debug::read_buffer(
         device,
@@ -405,10 +405,10 @@ fn the_readout_arrives_within_four_frames_without_waiting() {
     let world = walled(|v| if v[0] < 0 { 1 } else { 2 }, &table);
     let gpu = mirror(&device, &queue, &world);
     let mut frame = frame(&device);
-    let light = LightParams::at_eye();
+    let light = LightSettings::at_eye();
     let mut got = None;
     for i in 0..4 {
-        frame.step(&device, &queue, &gpu, &camera(), &light);
+        frame.render_once(&device, &queue, &gpu, &camera(), &light);
         let r = frame.exposure_readout(&device);
         println!("frame {i}: {r:?}");
         if i == 0 {
@@ -519,7 +519,7 @@ fn history_survives_an_exposure_step() {
     };
     let world = ceiling_box();
     let gpu = mirror(&device, &queue, &world);
-    let light = LightParams::at_eye();
+    let light = LightSettings::at_eye();
     // The ages are the light history's, on here (off by default, ADR-0082).
     let with_history = |mut f: Frame| {
         f.set_lighting(Lighting {
@@ -537,7 +537,7 @@ fn history_survives_an_exposure_step() {
                 ..stepped.lighting()
             });
         }
-        stepped.step(&device, &queue, &gpu, &floor_camera(), &light);
+        stepped.render_once(&device, &queue, &gpu, &floor_camera(), &light);
         if i >= 63 {
             let a = ages(&device, &queue, &stepped);
             if i >= 64 {
@@ -556,7 +556,7 @@ fn history_survives_an_exposure_step() {
     let got = centre(&device, &queue, &stepped);
     let mut at_four = with_history(ceiling_frame(&device, 4.0));
     for _ in 0..66 {
-        at_four.step(&device, &queue, &gpu, &floor_camera(), &light);
+        at_four.render_once(&device, &queue, &gpu, &floor_camera(), &light);
     }
     let want = centre(&device, &queue, &at_four);
     println!("floor centre at frame 65: stepped {got:?}, at 4.0 throughout {want:?}");
@@ -589,9 +589,9 @@ fn no_target_overflows_at_the_glare() {
         exposure: Exposure::Manual(64.0),
         ..Lighting::default()
     });
-    let light = LightParams::at_eye();
+    let light = LightSettings::at_eye();
     for _ in 0..64 {
-        frame.step(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&device, &queue, &gpu, &camera, &light);
     }
     let mut peak = 0.0f32;
     for (name, tex) in [
@@ -661,12 +661,12 @@ impl BoxRig {
     /// One frame at luminance `l`; the state after its exposure pass.
     fn frame_at(&mut self, l: f32) -> ExposureState {
         self.frame.set_emission_scale(&self.queue, 1, l);
-        self.frame.step(
+        self.frame.render_once(
             &self.device,
             &self.queue,
             &self.gpu,
             &camera(),
-            &LightParams::at_eye(),
+            &LightSettings::at_eye(),
         );
         state(&self.device, &self.queue, &self.frame)
     }
@@ -1014,7 +1014,7 @@ fn auto_exposure_finds_the_key_under_a_uniform_sky() {
     };
     let mut s = state(&device, &queue, &frame);
     for _ in 0..2 {
-        frame.step(&device, &queue, &gpu, &up, &LightParams::at_eye());
+        frame.render_once(&device, &queue, &gpu, &up, &LightSettings::at_eye());
         s = state(&device, &queue, &frame);
     }
     println!("under a uniform sky of 0.5: {s:?}");
@@ -1168,7 +1168,7 @@ fn the_ceiling_moves_at_the_rate() {
         let mut st = Vec::new();
         for &k in &frames {
             let cam = if (8..72).contains(&k) { &down } else { &ahead };
-            frame.step(&device, &queue, &gpu, cam, &LightParams::at_eye());
+            frame.render_once(&device, &queue, &gpu, cam, &LightSettings::at_eye());
             st.push(state(&device, &queue, &frame));
         }
         let e: Vec<f64> = st.iter().map(ev).collect();

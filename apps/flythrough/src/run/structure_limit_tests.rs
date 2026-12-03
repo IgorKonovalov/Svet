@@ -13,12 +13,12 @@ use super::*;
 use crate::entities::belt::{self, BELT_ROWS};
 use crate::structures as st;
 use svet_assets::VoxScene;
-use svet_render::HudColour;
+use svet_render::HudColor;
 use svet_world::WorldLimits;
 
 /// The belt drawn on an 80 x 45 grid at `now_ms`: its name row, the row's colour, and whether
 /// a red span starts at `col` on it.
-fn name_row(run: &Run, now_ms: f64, col: Option<usize>) -> (String, HudColour, bool) {
+fn name_row(run: &Run, now_ms: f64, col: Option<usize>) -> (String, HudColor, bool) {
     let (mut text, mut colours, mut paint) = (String::new(), Vec::new(), belt::Paint::default());
     belt::append_belt(
         &mut text,
@@ -36,7 +36,7 @@ fn name_row(run: &Run, now_ms: f64, col: Option<usize>) -> (String, HudColour, b
         paint
             .spans
             .iter()
-            .any(|(b, k)| *k == HudColour::Red && b.row as usize == row && b.col as usize == at)
+            .any(|(b, k)| *k == HudColor::Red && b.row as usize == row && b.col as usize == at)
     });
     (line.trim().to_owned(), colours[row], red)
 }
@@ -94,7 +94,7 @@ fn a_structure_over_the_edit_limit_is_refused_on_the_hud() {
     let reason = words.find(": ").map(|c| c + 2);
     let (row, colour, red) = name_row(&run, late, reason);
     assert_eq!(row, words);
-    assert_eq!(colour, HudColour::Grey);
+    assert_eq!(colour, HudColor::Grey);
     assert!(red, "the reason in red");
     run.modes.structure_scale = 1;
     assert_eq!(name_row(&run, late, None).0, "");

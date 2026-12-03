@@ -154,9 +154,9 @@ fn walk(world: &World, pace: Pace, delayed: bool) -> Walk {
     mixer.apply(Command::Play(
         id,
         hum(HZ),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at(SOURCE)
+            ..PlaySettings::at(SOURCE)
         },
     ));
     let mut w = Walk {
@@ -447,9 +447,9 @@ fn switching_the_reflections_off_fades_the_echoes_out() {
     mixer.apply(Command::Play(
         id,
         hum(FADE_HZ),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at(source)
+            ..PlaySettings::at(source)
         },
     ));
     let update = |acoustics: &mut Acoustics, mixer: &mut Mixer| {

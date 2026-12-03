@@ -149,7 +149,7 @@ fn the_surface_course_hashes_to_the_pinned_constant() {
         ("F5", f5, [13952, 13952, -1792]),
         ("F6", f6, [12928, 2688, 256]),
     ];
-    let m = SurfaceMover::new(SurfaceParams {
+    let m = SurfaceMover::new(SurfaceSettings {
         smooth: true,
         ..surface_params()
     });

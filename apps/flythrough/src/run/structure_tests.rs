@@ -364,7 +364,7 @@ fn belt_digits(run: &Run) -> (String, bool) {
     let line = text.lines().nth(row).unwrap_or("").to_owned();
     let yellow = line.find("free").is_some_and(|c| {
         paint.spans.iter().any(|(b, col)| {
-            *col == svet_render::HudColour::Yellow && b.row as usize == row && b.col as usize == c
+            *col == svet_render::HudColor::Yellow && b.row as usize == row && b.col as usize == c
         })
     });
     (line, yellow)
@@ -666,7 +666,7 @@ fn the_belt_names_a_structure() {
     frame_keys(&mut run, &pressed(KeyCode::Digit4));
     let (name, _, colours) = draw(&run);
     assert_eq!(name, "castle: building");
-    assert_eq!(colours[45 - BELT_ROWS], svet_render::HudColour::Grey);
+    assert_eq!(colours[45 - BELT_ROWS], svet_render::HudColor::Grey);
 }
 
 /// `Esc` on a structure's slot ends the mode and takes its frame out of the set; the run goes

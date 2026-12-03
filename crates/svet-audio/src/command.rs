@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 
 use crate::mixer::MixSettings;
 use crate::stream::StreamReader;
-use crate::voice::{AcousticTargets, PlayParams, Sound, VoiceId};
+use crate::voice::{AcousticTargets, PlaySettings, Sound, VoiceId};
 use crate::{AudioError, Listener};
 
 /// Slots in the command channel.
@@ -28,9 +28,9 @@ pub struct RoomTargets {
 /// One instruction for the mixer. Not `Clone`: a stream has one reader.
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    Play(VoiceId, Sound, PlayParams),
+    Play(VoiceId, Sound, PlaySettings),
     /// Plays a stream as a voice until stopped; an underrun plays silence.
-    PlayStream(VoiceId, StreamReader, PlayParams),
+    PlayStream(VoiceId, StreamReader, PlaySettings),
     SetPosition(VoiceId, [f32; 3]),
     SetGain(VoiceId, f32),
     Stop(VoiceId),

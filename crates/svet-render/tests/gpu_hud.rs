@@ -2,7 +2,7 @@
 //! a cleared offscreen target.
 
 use svet_render::internals::FONT;
-use svet_render::{HudColour, HudOverlay, wgpu};
+use svet_render::{HudColor, HudOverlay, wgpu};
 
 const CLEAR: [u8; 4] = [10, 20, 30, 255];
 const WHITE: [u8; 3] = [255, 255, 255];
@@ -161,9 +161,9 @@ fn set_lines_draws_what_set_rows_draws() {
     hud.set_rows(
         &queue,
         &[
-            (b"AB".as_slice(), HudColour::Yellow),
-            (b"CD", HudColour::Red),
-            (b"EF", HudColour::White),
+            (b"AB".as_slice(), HudColor::Yellow),
+            (b"CD", HudColor::Red),
+            (b"EF", HudColor::White),
         ],
     );
     let rows = draw(
@@ -172,7 +172,7 @@ fn set_lines_draws_what_set_rows_draws() {
         &hud,
         &cleared_target(&device, &queue, w, h),
     );
-    hud.set_lines(&queue, "AB\nCD\nEF\n", &[HudColour::Yellow, HudColour::Red]);
+    hud.set_lines(&queue, "AB\nCD\nEF\n", &[HudColor::Yellow, HudColor::Red]);
     let lines = draw(
         &device,
         &queue,
@@ -196,7 +196,7 @@ fn the_overlay_allocates_nothing_after_its_first_frame() {
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
     let text = "fps 58.8  frame mean 17.00 ms\n".repeat(12);
-    let colours = [HudColour::White; 12];
+    let colours = [HudColor::White; 12];
     let samples: Vec<f32> = (0..240).map(|i| (i % 40) as f32).collect();
     let mut after = Vec::new();
     for _ in 0..100 {
@@ -313,7 +313,7 @@ fn a_backdrop_cell_dims_and_a_grey_row_reads() {
         cols: 4,
         rows: 2,
     };
-    hud.set_lines_over(&queue, "ab", &[HudColour::Grey], block);
+    hud.set_lines_over(&queue, "ab", &[HudColor::Grey], block);
     let a = FONT[usize::from(b'a' - 32)];
     for scale in [1u32, 3] {
         hud.set_scale(&queue, scale);

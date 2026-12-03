@@ -272,7 +272,7 @@ impl Band {
     }
 }
 
-/// The far-normal band (`[lo, hi]` pixels a voxel, `LookParams::far_normal`) at a view's focal
+/// The far-normal band (`[lo, hi]` pixels a voxel, `LookSettings::far_normal`) at a view's focal
 /// length in pixels (`focal_px`: half the output's height over the tangent of half the
 /// vertical field, which for square pixels equals the width's over the horizontal's, the
 /// shader's `far_normal_weight`).

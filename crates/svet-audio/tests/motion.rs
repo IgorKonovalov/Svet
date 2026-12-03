@@ -58,9 +58,9 @@ fn walk(world: &World, delayed: bool) -> (Vec<f32>, Vec<AcousticTargets>) {
     mixer.apply(Command::Play(
         id,
         hum(),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at(SOURCE)
+            ..PlaySettings::at(SOURCE)
         },
     ));
     let mut out = vec![0.0; 2 * BLOCKS * BLOCK];

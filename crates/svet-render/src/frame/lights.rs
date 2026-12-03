@@ -1,6 +1,6 @@
 //! The frame's list of analytic lights (ADR-0044): point and spot lights the consumer hands
 //! the frame, shaded exactly at every lit pixel within each light's reach with one shadow ray
-//! each. The headlamp ([`LightParams`]) is slot 0 while [`Lighting::lamp`] is on.
+//! each. The headlamp ([`LightSettings`]) is slot 0 while [`Lighting::lamp`] is on.
 //!
 //! Not the emissive light-sample mirror (`gpu_world/lights.rs`, `LightSample`, ADR-0025): a
 //! list light is never an emitter, never reaches the mirror and is never baked.
@@ -22,7 +22,7 @@ pub const MAX_LIGHTS: usize = 16;
 pub struct Light {
     /// Position in voxels.
     pub pos: [f32; 3],
-    /// Radiance on the axis at one voxel of distance, as [`LightParams::intensity`].
+    /// Radiance on the axis at one voxel of distance, as [`LightSettings::intensity`].
     pub intensity: f32,
     /// The cone's axis, unit; ignored for a point light.
     pub dir: [f32; 3],
@@ -64,7 +64,7 @@ impl Light {
     }
 
     /// The headlamp of `light` on `camera`: the slot-0 light while [`Lighting::lamp`] is on.
-    pub fn headlamp(camera: &Camera, light: &LightParams) -> Self {
+    pub fn headlamp(camera: &Camera, light: &LightSettings) -> Self {
         let (fwd, right, up) = camera.basis();
         Self {
             pos: (camera.position + right * light.offset_right - up * light.offset_down).to_array(),

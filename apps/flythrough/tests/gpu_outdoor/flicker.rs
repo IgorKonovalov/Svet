@@ -648,7 +648,7 @@ mod flicker {
         #[ignore = "reading"]
         fn flicker_dig_streamed() {
             use std::cell::RefCell;
-            use svet_render::{GpuWorld, MirrorConfig, QueueView, Window};
+            use svet_render::{GpuWorld, GpuWorldConfig, QueueView, Window};
             use svet_world::{PersistConfig, StreamConfig, Streamer, World};
             let residency = flythrough::RESIDENCY;
             let budget = svet_render::DEFAULT_BUDGET_BYTES;
@@ -669,17 +669,17 @@ mod flicker {
             let side = 2 * (residency.r_lod + residency.hysteresis) + 1;
             let mut gpu = GpuWorld::with_config(
                 &device,
-                MirrorConfig {
+                GpuWorldConfig {
                     budget_bytes: budget,
                     record_chunks: Some(flythrough::stream_record_chunks(residency)),
-                    ..MirrorConfig::new(Window::Follow { side })
+                    ..GpuWorldConfig::new(Window::Follow { side })
                 },
             );
             {
                 use support::SyncNow;
                 let mut st = streamer.borrow_mut();
                 st.set_radii(1, 1);
-                st.update(&world, &[eye]);
+                st.update(&[eye]);
                 gpu.apply_events(&st.wait_idle(&world));
                 gpu.set_focus(eye);
                 gpu.sync_now(&world, &device, &queue).expect("the mirror fits");
@@ -700,7 +700,7 @@ mod flicker {
             let mut s = Stepper::new(&rig, f);
             let mut tick = |rig: &mut Rig, f: &mut svet_render::Frame, cam: &Camera| {
                 let mut st = streamer.borrow_mut();
-                st.update(&rig.world, &[eye]);
+                st.update(&[eye]);
                 rig.gpu.apply_events(&st.poll(&rig.world));
                 rig.gpu.set_focus(eye);
                 let mut enc = rig.device.create_command_encoder(&Default::default());
@@ -1573,11 +1573,11 @@ mod flicker {
             pool: u64,
         ) -> Option<Rig> {
             use support::SyncNow;
-            use svet_render::{GpuWorld, MirrorConfig, Window};
+            use svet_render::{GpuWorld, GpuWorldConfig, Window};
             let (device, queue, adapter) = support::reading_device(pool)?;
-            let cfg = MirrorConfig {
+            let cfg = GpuWorldConfig {
                 budget_bytes: pool.max(512 << 20),
-                ..MirrorConfig::new(Window::Fixed(world.extent()))
+                ..GpuWorldConfig::new(Window::Fixed(world.extent()))
             };
             let mut gpu = GpuWorld::with_config(&device, cfg);
             gpu.set_focus(eye);
@@ -1689,9 +1689,9 @@ mod flicker {
                 svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
             );
             f.light_mut().set_count_store(true);
-            f.set_look(svet_render::LookParams {
+            f.set_look(svet_render::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookParams::default()
+                ..svet_render::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,

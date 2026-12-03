@@ -28,8 +28,8 @@ use support::bake::{
 use support::rigs::tone_bytes;
 use support::{SyncNow, cave_table};
 use svet_render::{
-    BakeSettings, Camera, Exposure, Frame, GpuWorld, LightParams, Lighting, LightingResolution,
-    MirrorConfig, Window, internals::UNIT_BYTES, wgpu,
+    BakeSettings, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
+    LightingResolution, Window, internals::UNIT_BYTES, wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World};
 
@@ -302,10 +302,10 @@ fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
     let world = scene_world(scene);
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: if scene == Scene::Showcase { 19 } else { 4 },
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
@@ -418,10 +418,10 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
     let world = reference_world(view.scene);
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: if view.scene == Scene::Showcase { 19 } else { 4 },
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     let (_, centre_eye, radius) = file_of(view);
@@ -485,7 +485,7 @@ fn view_camera(view: &ReadView) -> Camera {
 /// One timed frame: the passes' milliseconds by name.
 fn timed_step(rig: &mut ReadRig, timer: &svet_render::PassTimer, c: &Camera) -> Vec<f64> {
     rig.frame.advance();
-    let params = rig.frame.params(&rig.gpu, c, &LightParams::default());
+    let params = rig.frame.params(&rig.gpu, c, &LightSettings::default());
     let mut enc = rig
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -694,12 +694,12 @@ fn glass_readings(args: &Args) {
     let placed: u32 = r.changed_from.iter().map(|(_, n)| n).sum();
     let bake_ms = brick_bake(&mut rig, &view);
     for _ in 0..64 {
-        rig.frame.step(
+        rig.frame.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             &camera,
-            &LightParams::default(),
+            &LightSettings::default(),
         );
     }
     let lighting = rig.frame.lighting();
@@ -823,12 +823,12 @@ fn queue_dig_readings(args: &Args) {
 ));
     let before = frame_blocks(&rig.device, &rig.queue, &rig.frame, piece);
     let camera = pose.camera();
-    rig.frame.step(
+    rig.frame.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         &camera,
-        &LightParams::default(),
+        &LightSettings::default(),
     );
     // The hit in the view's central half nearest 30 voxels whose carve (radius 5, plus the
     // ring's voxel) lies inside the piece: the view's centre can hit past the level's edge.
@@ -920,10 +920,10 @@ fn fresh_piece(
     piece: ChunkExtent,
     settings: &BakeSettings,
 ) -> BTreeMap<[i32; 3], Vec<u32>> {
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: 4,
-        ..MirrorConfig::new(Window::Fixed(rig.world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(rig.world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&rig.device, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
@@ -1071,7 +1071,7 @@ fn resolution_readings(args: &Args) {
             yaw: still.yaw + deg.to_radians(),
             ..still
         };
-        let light = LightParams::default();
+        let light = LightSettings::default();
         let fsr = || {
             svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
                 sharpness: 0.5,
@@ -1100,14 +1100,14 @@ fn resolution_readings(args: &Args) {
                     );
                 }
             }
-            rig.frame.set_look(svet_render::LookParams {
+            rig.frame.set_look(svet_render::LookSettings {
                 far_normal: far,
                 ..rig.frame.look()
             });
             rig.frame.reset_history();
             for _ in 0..128 {
                 rig.frame
-                    .step(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
             }
             let img = luma(&svet_render::debug::read_rgba8(
                 &rig.device,
@@ -1154,15 +1154,15 @@ fn resolution_readings(args: &Args) {
             let mut floor = Vec::new();
             for _ in 0..64 {
                 rig.frame
-                    .step(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
                 floor.push(dots(&rig));
             }
             for _ in 0..64 {
                 rig.frame
-                    .step(&rig.device, &rig.queue, &rig.gpu, &yawed(-90.0), &light);
+                    .render_once(&rig.device, &rig.queue, &rig.gpu, &yawed(-90.0), &light);
             }
             for i in 1..=10 {
-                rig.frame.step(
+                rig.frame.render_once(
                     &rig.device,
                     &rig.queue,
                     &rig.gpu,
@@ -1176,7 +1176,7 @@ fn resolution_readings(args: &Args) {
             let mut excess = 0.0;
             for _ in 0..YAW_DOT_FRAMES {
                 rig.frame
-                    .step(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
                 excess += dots(&rig) - mean;
             }
             log.line(&format!(
@@ -1216,7 +1216,7 @@ fn rest_readings(args: &Args) {
         )
         .expect("timestamps on the adapter");
         let still = view_camera(&view);
-        let light = LightParams::default();
+        let light = LightSettings::default();
         let light_name = "baked";
         {
             for fsr in [false, true] {
@@ -1239,7 +1239,7 @@ fn rest_readings(args: &Args) {
                         .set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off);
                     rig.frame.set_sizes(&rig.device, size, size);
                 }
-                rig.frame.set_look(svet_render::LookParams {
+                rig.frame.set_look(svet_render::LookSettings {
                     far_normal: [1.0, 2.0],
                     ..rig.frame.look()
                 });
@@ -1250,14 +1250,14 @@ fn rest_readings(args: &Args) {
                 let mut at512 = Vec::new();
                 for f in 1..=1024 {
                     rig.frame
-                        .step(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                        .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
                     if f == 512 {
                         at512 = read(&rig);
                     }
                 }
                 let at1024 = read(&rig);
                 rig.frame
-                    .step(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
                 let at1025 = read(&rig);
                 let change = |a: &[u8], b: &[u8]| {
                     let mut sum = 0u64;
@@ -1339,7 +1339,7 @@ fn pass_readings(args: &Args) {
             }),
         );
         rig.frame.set_sizes(&rig.device, internal, NATIVE);
-        rig.frame.set_look(svet_render::LookParams {
+        rig.frame.set_look(svet_render::LookSettings {
             far_normal: far,
             ..rig.frame.look()
         });
@@ -1361,7 +1361,7 @@ fn pass_readings(args: &Args) {
                 ..still
             }
         };
-        let light = LightParams::default();
+        let light = LightSettings::default();
         for tier in [LightingResolution::Half, LightingResolution::Full] {
             rig.frame.set_resolution(&rig.device, tier);
             for lamp in [false, true] {
@@ -1370,7 +1370,7 @@ fn pass_readings(args: &Args) {
                     rig.frame.reset_history();
                     for _ in 0..128 {
                         rig.frame
-                            .step(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                            .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
                     }
                     let mut sum = vec![0.0; svet_render::FRAME_PASSES.len()];
                     for f in 0..FRAMES {

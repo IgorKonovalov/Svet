@@ -7,7 +7,7 @@
 mod support;
 
 use flythrough::inert::INERT_WHEN;
-use svet_render::{Camera, Frame, GpuWorld, Light, LightParams, RenderSettings, wgpu};
+use svet_render::{Camera, Frame, GpuWorld, Light, LightSettings, RenderSettings, wgpu};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialFlags, World};
 
 /// The output size: FSR 2 at the defaults' 1.5 renders 128 x 72 into it.
@@ -275,9 +275,9 @@ fn fixture() -> Option<Fixture> {
     });
     let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 1, 1]), &src, &table);
     let (device, queue) = support::software_device(256 << 20)?;
-    let cfg = svet_render::MirrorConfig {
+    let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 128 << 20,
-        ..svet_render::MirrorConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(svet_world::VoxelCoord([10, 32, 14]));
@@ -389,22 +389,22 @@ fn render(fx: &Fixture, f: &mut Frame, s: &RenderSettings) -> Vec<u8> {
     other.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 };
     other.lighting.lamp_bounce = false;
     f.apply_settings(&fx.device, &fx.queue, &other);
-    f.step(
+    f.render_once(
         &fx.device,
         &fx.queue,
         &fx.gpu,
         &fx.camera,
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
     );
     f.apply_settings(&fx.device, &fx.queue, s);
     f.restart_as_new(&fx.queue);
     for _ in 0..FRAMES {
-        f.step(
+        f.render_once(
             &fx.device,
             &fx.queue,
             &fx.gpu,
             &fx.camera,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
     }
     svet_render::debug::read_rgba8(&fx.device, &fx.queue, f.target())

@@ -6,7 +6,7 @@ use crate::cave_materials;
 use crate::now;
 use std::time::Instant;
 use svet_audio::{
-    Acoustics, BlockClock, Command, Hrtf, MixSettings, Mixer, Output, PlayParams, ReverbSettings,
+    Acoustics, BlockClock, Command, Hrtf, MixSettings, Mixer, Output, PlaySettings, ReverbSettings,
     RoomEstimate, RoomTargets, Sound, TailLines, VoiceId,
 };
 use svet_world::MaterialTable;
@@ -384,7 +384,7 @@ pub(crate) fn wav_f32_stereo(samples: &[f32]) -> Vec<u8> {
 impl Audio {
     /// Plays the sound `name` names (`knock`, `hum` or `pulse`) at the dig point with `params`;
     /// gives the line that answers it (the sound and where, or why it did not play).
-    pub(crate) fn play(&mut self, name: &str, params: impl Fn([f32; 3]) -> PlayParams) -> String {
+    pub(crate) fn play(&mut self, name: &str, params: impl Fn([f32; 3]) -> PlaySettings) -> String {
         let Some(p) = self.dig_point else {
             return format!("{name}: no dig point yet; left-click first");
         };
@@ -504,9 +504,9 @@ pub(crate) fn open_mic(output: &Output) -> Option<Mic> {
     match svet_audio::Input::open(writer) {
         Ok(input) => {
             println!("mic: {}", input.device());
-            let params = PlayParams {
+            let params = PlaySettings {
                 direct: false,
-                ..PlayParams::at([0.0; 3])
+                ..PlaySettings::at([0.0; 3])
             };
             if let Err(e) = output.send(Command::PlayStream(MIC_VOICE, reader, params)) {
                 println!("mic: off, {e}");

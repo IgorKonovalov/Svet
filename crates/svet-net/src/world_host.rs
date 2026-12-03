@@ -2,8 +2,8 @@
 //! tick host reads through one; a logic can also be driven by one without a server.
 
 use svet_world::{
-    Anchors, CellChange, CellCoord, CoarseGrid, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
-    PrefabRegistry, Region, SupportParams, VoxelCoord, World, find_unsupported_with_stats,
+    Anchors, CellCoord, CoarseGrid, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
+    PrefabRegistry, Region, SupportSettings, VoxelCoord, World, find_unsupported_with_stats,
 };
 
 use crate::logic::Host;
@@ -14,7 +14,7 @@ use crate::server::max_changed_cells;
 #[derive(Clone, Copy, Debug)]
 struct SupportView<'a> {
     grid: &'a CoarseGrid,
-    params: &'a SupportParams,
+    params: &'a SupportSettings,
     anchors: &'a [CellCoord],
 }
 
@@ -51,7 +51,7 @@ impl<'a> WorldHost<'a> {
     pub fn with_support(
         self,
         grid: &'a CoarseGrid,
-        params: &'a SupportParams,
+        params: &'a SupportSettings,
         anchors: &'a [CellCoord],
     ) -> Self {
         Self {
@@ -83,13 +83,13 @@ impl Host for WorldHost<'_> {
     }
 
     /// A ray the world refuses as out of range reads as no hit.
-    fn raycast(&self, origin: Fixed3, dir: Fixed3, max: i64) -> Option<Hit> {
-        self.world.raycast(origin, dir.0, max).ok().flatten()
+    fn raycast(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> Option<Hit> {
+        self.world.raycast(origin, dir, max).ok().flatten()
     }
 
-    fn raycast_with_steps(&self, origin: Fixed3, dir: Fixed3, max: i64) -> (Option<Hit>, u64) {
+    fn raycast_with_steps(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> (Option<Hit>, u64) {
         self.world
-            .raycast_with_stats(origin, dir.0, max)
+            .raycast_with_stats(origin, dir, max)
             .unwrap_or((None, 0))
     }
 
@@ -112,23 +112,9 @@ impl Host for WorldHost<'_> {
         if changed.len() as u64 > max_changed_cells(self.world) {
             return (Vec::new(), 0);
         }
-        // The query reads only each change's cell; the grid holds the cells' current state.
-        let changes: Vec<CellChange> = changed
-            .iter()
-            .map(|&c| {
-                let (chunk, slot) = c.split();
-                let now = s.grid.cell(chunk, slot).unwrap_or_default();
-                CellChange {
-                    chunk,
-                    slot: slot as u16,
-                    before: now,
-                    after: now,
-                }
-            })
-            .collect();
         let anchors = Anchors {
             explicit: s.anchors,
         };
-        find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, &changes)
+        find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, changed)
     }
 }

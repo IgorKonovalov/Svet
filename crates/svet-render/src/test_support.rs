@@ -288,7 +288,9 @@ pub fn high_performance_device(
 
 // ---- A world on the GPU: the rig a renderer test starts from ----
 
-use crate::{Camera, Frame, GpuWorld, LightParams, MirrorConfig, QueueStats, QueueView, SyncStats};
+use crate::{
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, QueueStats, QueueView, SyncStats,
+};
 use svet_world::{ChunkExtent, FnSource, Material, MaterialTable, VoxelCoord, World};
 
 /// The rows of [`seeded_world`]: stone at 1, a darker stone at 2.
@@ -357,7 +359,7 @@ pub fn sync_now(
     world: &World,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-) -> Result<SyncStats, crate::MirrorError> {
+) -> Result<SyncStats, crate::GpuWorldError> {
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     let r = gpu.sync(world, queue, &mut enc);
     queue.submit([enc.finish()]);
@@ -464,14 +466,14 @@ impl WorldRig {
     /// frame rendering at `internal` for an `output` image ([`Frame::with_sizes`]), and
     /// `camera`; `None` with the skip-or-require rule's answer when there is no adapter.
     pub fn new(world: World, internal: [u32; 2], output: [u32; 2], camera: Camera) -> Option<Self> {
-        let cfg = MirrorConfig::new(crate::Window::Fixed(world.extent()));
+        let cfg = GpuWorldConfig::new(crate::Window::Fixed(world.extent()));
         Self::with_config(world, cfg, internal, output, camera)
     }
 
     /// [`WorldRig::new`] under the mirror config `cfg`.
     pub fn with_config(
         world: World,
-        cfg: MirrorConfig,
+        cfg: GpuWorldConfig,
         internal: [u32; 2],
         output: [u32; 2],
         camera: Camera,
@@ -489,7 +491,7 @@ impl WorldRig {
         device: wgpu::Device,
         queue: wgpu::Queue,
         world: World,
-        cfg: MirrorConfig,
+        cfg: GpuWorldConfig,
         frame: Frame,
         camera: Camera,
     ) -> Self {
@@ -520,10 +522,10 @@ impl WorldRig {
         );
     }
 
-    /// One frame of the rig's camera lit by `light` ([`Frame::step`]).
-    pub fn step(&mut self, light: &LightParams) {
+    /// One frame of the rig's camera lit by `light` ([`Frame::render_once`]).
+    pub fn step(&mut self, light: &LightSettings) {
         self.frame
-            .step(&self.device, &self.queue, &self.gpu, &self.camera, light);
+            .render_once(&self.device, &self.queue, &self.gpu, &self.camera, light);
     }
 
     /// An rgba8 target read back, rows top to bottom.
@@ -600,13 +602,13 @@ pub trait FrameSetters {
     /// [`crate::RenderSettings::lighting`] as the frame holds it.
     fn lighting(&self) -> crate::Lighting;
     /// [`crate::RenderSettings::look`]; a change of view drops the upscaler's history.
-    fn set_look(&mut self, look: crate::LookParams);
+    fn set_look(&mut self, look: crate::LookSettings);
     /// [`crate::RenderSettings::look`] as the frame holds it.
-    fn look(&self) -> crate::LookParams;
+    fn look(&self) -> crate::LookSettings;
     /// [`crate::RenderSettings::colour`].
     fn set_colour(&mut self, layers: crate::ColourLayers);
     /// [`crate::RenderSettings::lod`].
-    fn set_lod(&mut self, lod: crate::LodParams);
+    fn set_lod(&mut self, lod: crate::LodSettings);
     /// [`crate::RenderSettings::lighting_resolution`]; a change replaces the targets.
     fn set_resolution(&mut self, device: &wgpu::Device, resolution: crate::LightingResolution);
     /// [`crate::RenderSettings::upscaler`] and [`crate::RenderSettings::fsr2`] as one kind.
@@ -638,16 +640,16 @@ impl FrameSetters for Frame {
     fn lighting(&self) -> crate::Lighting {
         self.settings().lighting
     }
-    fn set_look(&mut self, look: crate::LookParams) {
+    fn set_look(&mut self, look: crate::LookSettings) {
         Frame::set_look(self, look);
     }
-    fn look(&self) -> crate::LookParams {
+    fn look(&self) -> crate::LookSettings {
         self.settings().look
     }
     fn set_colour(&mut self, layers: crate::ColourLayers) {
         Frame::set_colour(self, layers);
     }
-    fn set_lod(&mut self, lod: crate::LodParams) {
+    fn set_lod(&mut self, lod: crate::LodSettings) {
         Frame::set_lod(self, lod);
     }
     fn set_resolution(&mut self, device: &wgpu::Device, resolution: crate::LightingResolution) {

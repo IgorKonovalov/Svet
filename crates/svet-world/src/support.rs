@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::brick::Brick;
-use crate::coarse::{CellChange, CellCoord, CoarseCell, CoarseGrid};
+use crate::coarse::{CellCoord, CoarseCell, CoarseGrid};
 use crate::coords::{
     BRICK_EDGE, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, ChunkCoord, VoxelCoord, local_of_index,
 };
@@ -27,7 +27,7 @@ use crate::tally::Tally;
 
 /// What holds a cell up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SupportParams {
+pub struct SupportSettings {
     /// The fewest solid voxels a load-bearing cell holds. A cell below it is neither part of a
     /// region nor a path to an anchor.
     pub solid_min: u16,
@@ -180,7 +180,7 @@ struct AnchorRules<'a> {
 }
 
 impl<'a> AnchorRules<'a> {
-    fn new(world: &'a World, params: &SupportParams, anchors: &Anchors<'_>) -> Self {
+    fn new(world: &'a World, params: &SupportSettings, anchors: &Anchors<'_>) -> Self {
         let e = world.extent();
         let faces = (params.boundary_anchors && !e.is_empty()).then(|| {
             (
@@ -207,14 +207,16 @@ impl<'a> AnchorRules<'a> {
     }
 }
 
-/// The unsupported regions after an edit whose grid update reported `changed`. See the module
-/// documentation for the flood; regions come back in the order their first cell was visited.
+/// The unsupported regions after an edit that changed the cells `changed` (a grid update's
+/// [`CellChange::cell`](crate::CellChange::cell)s; only the cells are read, the grid holds
+/// their current state). See the module documentation for the flood; regions come back in the
+/// order their first cell was visited.
 pub fn find_unsupported(
     world: &World,
     grid: &CoarseGrid,
-    params: &SupportParams,
+    params: &SupportSettings,
     anchors: &Anchors<'_>,
-    changed: &[CellChange],
+    changed: &[CellCoord],
 ) -> Vec<Region> {
     find_unsupported_with_stats(world, grid, params, anchors, changed).0
 }
@@ -226,17 +228,16 @@ pub fn find_unsupported(
 pub fn find_unsupported_with_stats(
     world: &World,
     grid: &CoarseGrid,
-    params: &SupportParams,
+    params: &SupportSettings,
     anchors: &Anchors<'_>,
-    changed: &[CellChange],
+    changed: &[CellCoord],
 ) -> (Vec<Region>, u64) {
     let mut cells = Cells::new(world, grid);
     let rules = AnchorRules::new(world, params, anchors);
     let cap = usize::try_from(params.max_region).unwrap_or(usize::MAX);
 
     let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
-    for ch in changed {
-        let c = ch.cell();
+    for &c in changed {
         candidates.push(c);
         candidates.extend(neighbours(c));
     }

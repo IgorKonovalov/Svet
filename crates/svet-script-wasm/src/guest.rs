@@ -66,8 +66,8 @@ impl Host for ImportHost {
         wit::material_at(wit_voxel(v))
     }
 
-    fn raycast(&self, origin: Fixed3, dir: Fixed3, max: i64) -> Option<Hit> {
-        wit::raycast(wit_fixed3(origin), wit_fixed3(dir), max).map(|h| Hit {
+    fn raycast(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> Option<Hit> {
+        wit::raycast(wit_fixed3(origin), wit_fixed3(Fixed3(dir)), max).map(|h| Hit {
             voxel: VoxelCoord([h.voxel.x, h.voxel.y, h.voxel.z]),
             face: h.face.map(face),
             t: h.t,

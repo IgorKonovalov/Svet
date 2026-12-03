@@ -201,7 +201,7 @@ fn settle_and_step<S: WorldSource + Send + Sync + 'static>(
         let mut s = Streamer::new(source.clone(), config(1, Some(clip(3, 6)), 4));
         s.set_incremental_oracle(true);
         let mut at = [64, 32, 32];
-        s.update(&world, &[VoxelCoord(at)]);
+        s.update(&[VoxelCoord(at)]);
         let ev = s.wait_idle(&world);
         let st = s.stats();
         assert_eq!(st.resident_clip, [925; 3], "{name}");
@@ -227,7 +227,7 @@ fn settle_and_step<S: WorldSource + Send + Sync + 'static>(
         {
             let before: Vec<BTreeSet<ChunkCoord>> = (1..=3).map(|l| level_set(&world, l)).collect();
             at[0] += 128;
-            s.update(&world, &[VoxelCoord(at)]);
+            s.update(&[VoxelCoord(at)]);
             let ev = s.wait_idle(&world);
             for level in 1..=3u8 {
                 let i = usize::from(level - 1);
@@ -335,7 +335,7 @@ fn jobs_order_full_then_ring_then_fallback() {
     let (r_full, r_clip) = (5, 5);
     let mut s = Streamer::new(source.clone(), config(r_full, Some(clip(3, r_clip)), 1));
     let at = [32, 32, 32];
-    s.update(&world, &[VoxelCoord(at)]);
+    s.update(&[VoxelCoord(at)]);
     let ev = s.wait_idle(&world);
     assert!(ev.loaded.iter().all(|&(_, t)| t == Tier::Full));
     let calls = source.calls.lock().unwrap().clone();
@@ -389,7 +389,7 @@ fn jobs_order_full_then_ring_then_fallback() {
     assert_eq!(s.stats().resident_clip, resident);
     assert!(source.calls.lock().unwrap().is_empty());
     for x in 1..=4 {
-        s.update(&world, &[VoxelCoord([32 + 64 * x, 32, 32])]);
+        s.update(&[VoxelCoord([32 + 64 * x, 32, 32])]);
         let ev = s.wait_idle(&world);
         assert!(ev.loaded.iter().all(|&(_, t)| t == Tier::Full));
         assert!(ev.demoted.is_empty());
@@ -454,7 +454,7 @@ fn the_hills_clip_hash_is_the_same_at_1_and_7_workers() {
                 Arc::new(Hills { seed: 11 }),
                 config(1, Some(clip(3, 6)), workers),
             );
-            s.update(&world, &[VoxelCoord([-100, 200, 40])]);
+            s.update(&[VoxelCoord([-100, 200, 40])]);
             s.wait_idle(&world);
             assert_eq!(s.stats().resident_clip, [925; 3]);
             clip_hash(&world)
@@ -475,9 +475,9 @@ fn an_unsupported_source_has_no_far_field() {
     let world = World::new(&test_table());
     let source = Arc::new(FnSource(|v: [i32; 3]| if v[2] < 0 { BEDROCK } else { AIR }));
     let mut s = Streamer::new(source, config(1, Some(clip(3, 3)), 2));
-    s.update(&world, &[VoxelCoord([0, 0, 0])]);
+    s.update(&[VoxelCoord([0, 0, 0])]);
     let ev = s.wait_idle(&world);
-    s.update(&world, &[VoxelCoord([64, 0, 0])]);
+    s.update(&[VoxelCoord([64, 0, 0])]);
     let ev2 = s.wait_idle(&world);
     let st = s.stats();
     assert!(st.far_field_unsupported);

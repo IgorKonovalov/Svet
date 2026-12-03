@@ -13,7 +13,7 @@ use crate::setup::GfxSample;
 use crate::{LookPreset, percentile};
 use std::fmt::Write as _;
 use svet_app::{Gpu, Pacing};
-use svet_render::{FRAME_PASSES, HudBox, HudColour, NormalMode, SyncStats};
+use svet_render::{FRAME_PASSES, HudBox, HudColor, NormalMode, SyncStats};
 
 /// Frames the readings (`Enter`) average over.
 pub(crate) const SAMPLES: usize = 30;
@@ -207,13 +207,13 @@ pub(crate) struct Hud {
     /// Reused buffers: the rows' text, their colours, the strip's samples and the banner's
     /// rows.
     pub(crate) text: String,
-    pub(crate) colours: Vec<HudColour>,
+    pub(crate) colours: Vec<HudColor>,
     pub(crate) strip: Vec<f32>,
     pub(crate) banner: String,
     /// Reused buffers: the open menu placed in the window (its rows from `text` and
     /// `colours`, moved to the panel, the readout on the top row) and the readout's words.
     pub(crate) overlay: String,
-    pub(crate) overlay_colours: Vec<HudColour>,
+    pub(crate) overlay_colours: Vec<HudColor>,
     pub(crate) readout: String,
     /// Reused buffers: the spans and the icons' tiles laid over the belt's or the chooser's
     /// rows.

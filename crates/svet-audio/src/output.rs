@@ -20,7 +20,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::command::{CommandSender, channel};
 use crate::mixer::{MAX_VOICES, Mixer, Recycler};
-use crate::voice::{PlayParams, Sound, VoiceId};
+use crate::voice::{PlaySettings, Sound, VoiceId};
 use crate::{AudioError, Command, Listener, RATE};
 
 /// An open output stream playing a [`Mixer`].
@@ -360,7 +360,7 @@ impl Output {
     }
 
     /// Starts `sound` and returns the voice's id.
-    pub fn play(&mut self, sound: &Sound, params: PlayParams) -> Result<VoiceId, AudioError> {
+    pub fn play(&mut self, sound: &Sound, params: PlaySettings) -> Result<VoiceId, AudioError> {
         self.recycle();
         let id = VoiceId(self.next_id);
         self.send(Command::Play(id, sound.clone(), params))?;

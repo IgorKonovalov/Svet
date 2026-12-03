@@ -8,7 +8,7 @@ use support::*;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use svet_render::{GpuWorld, MirrorConfig, ShardLayout, Window, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, ShardLayout, Window, wgpu};
 use svet_render::{
     internals::BIN_COUNT, internals::BINS, internals::BITS_WORDS, internals::CLASS_SHIFT,
     internals::CLASS_UNIFORM, internals::CLASS_WIDE, internals::EMPTY_BIT, internals::ENTRY_WORD,
@@ -543,7 +543,7 @@ fn records_past_the_binding_fail_and_leave_the_mirror_untouched() {
         &queue,
         1985,
         212,
-        svet_render::MirrorError::RecordsTooLarge {
+        svet_render::GpuWorldError::RecordsTooLarge {
             needed: 1986 * RECORD_BYTES,
             limit: 1985 * RECORD_BYTES,
         },
@@ -553,9 +553,9 @@ fn records_past_the_binding_fail_and_leave_the_mirror_untouched() {
     let budget = 1000 * RECORD_BYTES + PLACEHOLDER_BYTES;
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: budget,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     assert_eq!(gpu.reserved_records(), 1000);
@@ -568,7 +568,7 @@ fn records_past_the_binding_fail_and_leave_the_mirror_untouched() {
         &queue,
         1000,
         1197,
-        svet_render::MirrorError::RecordsTooLarge {
+        svet_render::GpuWorldError::RecordsTooLarge {
             needed: 1001 * RECORD_BYTES,
             limit: 1000 * RECORD_BYTES,
         },
@@ -657,9 +657,9 @@ fn a_world_past_four_shards_fails_and_leaves_the_mirror_untouched() {
     assert_eq!(world.stats().full_bricks, 18_432);
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             max_shard_units: Some(PAGE_UNITS),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     assert_eq!(gpu.shard_layout().capacity(), 4 * 4096);
@@ -671,7 +671,7 @@ fn a_world_past_four_shards_fails_and_leaves_the_mirror_untouched() {
         &queue,
         10,
         26,
-        svet_render::MirrorError::PoolTooLarge {
+        svet_render::GpuWorldError::PoolTooLarge {
             needed: 5 * PAGE_BYTES,
             limit: 4 * PAGE_BYTES,
         },

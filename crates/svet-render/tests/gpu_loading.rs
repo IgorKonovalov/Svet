@@ -278,7 +278,7 @@ fn pre_roll_rig(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> (svet_world::World, svet_render::GpuWorld, svet_render::Frame) {
-    use svet_render::{Frame, GpuWorld, MirrorConfig, Window, sky::Sky};
+    use svet_render::{Frame, GpuWorld, GpuWorldConfig, Window, sky::Sky};
     use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
     let table: MaterialTable = [Material::named("rock")].into_iter().collect();
     let extent = ChunkExtent::new([0, 0, 0], [6, 6, 2]);
@@ -289,9 +289,9 @@ fn pre_roll_rig(
     );
     let mut gpu = GpuWorld::with_config(
         device,
-        MirrorConfig {
+        GpuWorldConfig {
             light_radius: 1,
-            ..MirrorConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(Window::Fixed(extent))
         },
     );
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

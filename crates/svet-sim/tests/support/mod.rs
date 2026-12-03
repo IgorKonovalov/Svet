@@ -3,8 +3,8 @@
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
 use svet_sim::{
-    Body, CharacterController, CharacterState, ControllerParams, MoveInput, MoveResult,
-    SurfaceInput, SurfaceMover, SurfaceParams, SurfaceResult, SurfaceState, overlaps,
+    Body, CharacterController, CharacterState, ControllerSettings, MoveInput, MoveResult,
+    SurfaceInput, SurfaceMover, SurfaceResult, SurfaceSettings, SurfaceState, overlaps,
     sphere_overlaps,
 };
 use svet_world::*;
@@ -65,8 +65,8 @@ pub fn f6() -> World {
 pub const F6_START: [i64; 3] = [12928, 2688, 0];
 
 /// The controller parameters every test shares, the figures Plan 0004 names.
-pub fn params() -> ControllerParams {
-    ControllerParams {
+pub fn params() -> ControllerSettings {
+    ControllerSettings {
         radius: RADIUS,
         height: HEIGHT,
         step_height: 1024,
@@ -129,8 +129,8 @@ pub fn cube_over_floor() -> World {
 }
 
 /// The surface mover's parameters the tests share: a one-voxel sphere, 1.5 voxels of reach.
-pub fn surface_params() -> SurfaceParams {
-    SurfaceParams {
+pub fn surface_params() -> SurfaceSettings {
+    SurfaceSettings {
         radius: 256,
         attach_reach: 384,
         speed_max: 1024,

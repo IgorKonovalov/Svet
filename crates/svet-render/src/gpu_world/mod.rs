@@ -48,7 +48,7 @@
 //! sharded over `MAX_SHARDS` storage buffers (ADR-0004): unit `u` lives in shard
 //! `u / units_per_shard`, a multiple of a page, so a slot never straddles two shards.
 //!
-//! The mirror reserves its VRAM once, at creation (ADR-0013): [`MirrorConfig::budget_bytes`]
+//! The mirror reserves its VRAM once, at creation (ADR-0013): [`GpuWorldConfig::budget_bytes`]
 //! is split into records for every chunk the window can hold (at most the binding allows),
 //! then whole pages of units, filling shard 0 to its limit, then shard 1, and so on
 //! ([`ShardLayout::with_budget`]). A shard holding no reserved unit is a one-unit placeholder,
@@ -82,14 +82,14 @@
 //! *exposed* emissive voxels: an opaque voxel of such a material with at least one of its six
 //! neighbours not opaque, read across brick faces inside the chunk; a face on the chunk's face
 //! counts as exposed. Each becomes a [`LightSample`] (its world voxel and the faces it shows) in a
-//! light-sample buffer reserved once at creation ([`MirrorConfig::light_samples`], ADR-0013's
+//! light-sample buffer reserved once at creation ([`GpuWorldConfig::light_samples`], ADR-0013's
 //! rule). The lists stay on the CPU; a chunk's samples are one contiguous range of that buffer
-//! only while it lies within [`MirrorConfig::light_radius`] (squared chunk distance) of the
+//! only while it lies within [`GpuWorldConfig::light_radius`] (squared chunk distance) of the
 //! focus chunk, released beyond the radius plus one (ADR-0025). Ranges are written nearest
-//! first, at most [`MirrorConfig::light_sync_samples`] per sync (the rest wait), each from its
+//! first, at most [`GpuWorldConfig::light_sync_samples`] per sync (the rest wait), each from its
 //! lists after they change; a chunk the buffer cannot fit evicts the farthest range beyond
 //! it, and is refused only when none is farther. A chunk above
-//! [`MirrorConfig::light_chunk_cap`] keeps every `k`-th sample by index, `k` the least that
+//! [`GpuWorldConfig::light_chunk_cap`] keeps every `k`-th sample by index, `k` the least that
 //! fits. Freed ranges are zeroed, so a sample of material 0 is a hole the light pass skips.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -169,7 +169,7 @@ fn stopwatch() -> std::time::Instant {
 
 /// Why a sync could not complete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MirrorError {
+pub enum GpuWorldError {
     /// The pool would need `needed` bytes of slots; the reservation holds `limit`.
     PoolTooLarge { needed: u64, limit: u64 },
     /// The chunk records would need `needed` bytes; the reservation holds `limit`, a whole
@@ -177,7 +177,7 @@ pub enum MirrorError {
     RecordsTooLarge { needed: u64, limit: u64 },
 }
 
-impl std::fmt::Display for MirrorError {
+impl std::fmt::Display for GpuWorldError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::PoolTooLarge { needed, limit } => write!(
@@ -192,7 +192,7 @@ impl std::fmt::Display for MirrorError {
     }
 }
 
-impl std::error::Error for MirrorError {}
+impl std::error::Error for GpuWorldError {}
 
 /// What one `sync` did.
 ///
@@ -290,7 +290,7 @@ pub struct SyncStats {
     /// fit.
     pub deferred_chunks: u64,
     /// Chunks selected this sync but left for the next because the sync's time budget
-    /// ([`MirrorConfig::sync_budget_time`]) was spent; they stay pending, nearest first.
+    /// ([`GpuWorldConfig::sync_budget_time`]) was spent; they stay pending, nearest first.
     /// Pending chunks selection did not reach once the budget was spent are not counted.
     pub time_deferred_chunks: u64,
     /// Pending chunks selection sized this sync, and those it took a kept size for instead:
@@ -319,7 +319,7 @@ pub enum Window {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MirrorConfig {
+pub struct GpuWorldConfig {
     pub window: Window,
     /// Bytes a sync writes before it stops taking chunks; `u64::MAX` for no budget.
     pub sync_budget_bytes: u64,
@@ -349,7 +349,7 @@ pub struct MirrorConfig {
     pub light_sync_samples: u32,
 }
 
-impl MirrorConfig {
+impl GpuWorldConfig {
     /// A window with no sync budget, no shard cap, the default budget,
     /// [`DEFAULT_BUDGET_BYTES`], clamped to what the device can bind. The workers' slot images
     /// are used wherever the stream's [`crate::ChunkWork`] makes them (its hook's
@@ -374,7 +374,7 @@ impl MirrorConfig {
 /// The mirror: a composition of its parts, each owning its own state.
 pub struct GpuWorld {
     device: wgpu::Device,
-    cfg: MirrorConfig,
+    cfg: GpuWorldConfig,
     /// The queue of the last `sync`, which writes the field pass's uniform and work list.
     queue: Option<wgpu::Queue>,
     clock: SyncTimer,
@@ -393,12 +393,12 @@ pub struct GpuWorld {
 impl GpuWorld {
     /// A mirror of a bounded world: the window is `extent`, fixed, with no sync budget.
     pub fn new(device: &wgpu::Device, extent: ChunkExtent) -> Self {
-        Self::with_config(device, MirrorConfig::new(Window::Fixed(extent)))
+        Self::with_config(device, GpuWorldConfig::new(Window::Fixed(extent)))
     }
 
     /// A mirror with an explicit window, sync budget and VRAM budget. Creates every pool and
     /// record buffer at its reserved size; the pool starts empty.
-    pub fn with_config(device: &wgpu::Device, cfg: MirrorConfig) -> Self {
+    pub fn with_config(device: &wgpu::Device, cfg: GpuWorldConfig) -> Self {
         let (window_min, window_size, focus) = match cfg.window {
             Window::Fixed(e) => {
                 let s = e.size();
@@ -546,7 +546,7 @@ impl GpuWorld {
 
     /// A mirror under `cfg` with the field surface's band slots on
     /// ([`GpuWorld::set_field_surface`]).
-    pub fn with_field_surface(device: &wgpu::Device, cfg: MirrorConfig) -> Self {
+    pub fn with_field_surface(device: &wgpu::Device, cfg: GpuWorldConfig) -> Self {
         let mut m = Self::with_config(device, cfg);
         m.set_field_surface(true);
         m
@@ -970,14 +970,14 @@ impl GpuWorld {
         }
     }
 
-    /// Replaces the sync's time budget ([`MirrorConfig::sync_budget_time`]), from the next
+    /// Replaces the sync's time budget ([`GpuWorldConfig::sync_budget_time`]), from the next
     /// sync on; `None` for none. A caller that steps a large first upload over several syncs
     /// sets one, and restores its own after.
     pub fn set_sync_budget_time(&mut self, budget: Option<std::time::Duration>) {
         self.cfg.sync_budget_time = budget;
     }
 
-    /// The sync's time budget ([`MirrorConfig::sync_budget_time`]).
+    /// The sync's time budget ([`GpuWorldConfig::sync_budget_time`]).
     pub fn sync_budget_time(&self) -> Option<std::time::Duration> {
         self.cfg.sync_budget_time
     }
@@ -989,7 +989,7 @@ impl GpuWorld {
     }
 
     /// Uploads what the pending chunks need, nearest the focus first, until the byte budget
-    /// or the time budget ([`MirrorConfig::sync_budget_time`]) is spent, and clears their
+    /// or the time budget ([`GpuWorldConfig::sync_budget_time`]) is spent, and clears their
     /// dirty bits. Takes one chunk lock at a time.
     ///
     /// Writes what fits the reservation, nearest first, and never part of a chunk (ADR-0013):
@@ -1009,7 +1009,7 @@ impl GpuWorld {
         world: &World,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-    ) -> Result<SyncStats, MirrorError> {
+    ) -> Result<SyncStats, GpuWorldError> {
         profiling::scope!("mirror sync");
         self.stages.start();
         self.clock.start = (self.clock.read)(SyncPoint::Start);
@@ -1037,7 +1037,7 @@ impl GpuWorld {
         world: &World,
         queue: &wgpu::Queue,
         enc: &mut wgpu::CommandEncoder,
-    ) -> Result<SyncStats, MirrorError> {
+    ) -> Result<SyncStats, GpuWorldError> {
         // Each stage's code runs inside a profiler scope named for the stage, so a profile's
         // scopes split the sync as the stage clock's laps do; a lap nested in another stage
         // (`size` inside `select`, `copy` and the lights inside `alloc`) is a scope nested in

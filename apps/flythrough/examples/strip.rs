@@ -20,7 +20,7 @@
 //!   at scale 1 with no jitter.
 //! - `--look`: a `LookPreset` name (default: `LookPreset::DEFAULT`, the fly-through's start, far
 //!   normal `[2, 6]`; `face` is the same cubes with the far normal off).
-//! - `--far`: `LO,HI`, `LookParams::far_normal` (default: the preset's).
+//! - `--far`: `LO,HI`, `LookSettings::far_normal` (default: the preset's).
 //! - `--energy`: crops `x,y,w,h` separated by `/`: the last frame's mean horizontal and vertical
 //!   neighbour `|dY|` is printed for each.
 //! - `--lamp`: `on` or `off` at the start (default off on the showcase, on on the level).
@@ -102,9 +102,10 @@ use flythrough::showcase::{SHOTS, ShowcaseSource};
 use support::aliasing::{self, ByClass, Hits, Mask};
 use support::{read_png, write_png};
 use svet_render::{
-    Camera, Exposure, Frame, Fsr2Settings, LightParams, Lighting, LookParams, UpscalerKind, wgpu,
+    Camera, Exposure, Frame, Fsr2Settings, LightSettings, Lighting, LookSettings, UpscalerKind,
+    wgpu,
 };
-use svet_render::{GpuWorld, MirrorConfig, Window, internals::UNIT_BYTES};
+use svet_render::{GpuWorld, GpuWorldConfig, Window, internals::UNIT_BYTES};
 use svet_world::*;
 
 fn main() {
@@ -252,8 +253,8 @@ fn level_scene(args: &Args, base: &MaterialTable) -> Option<Scene> {
     };
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
-    let base_cfg = MirrorConfig::new(Window::Fixed(world.extent()));
-    let cfg = MirrorConfig {
+    let base_cfg = GpuWorldConfig::new(Window::Fixed(world.extent()));
+    let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
         light_radius: light_radius(args, base_cfg.light_radius),
         ..base_cfg
@@ -292,10 +293,10 @@ fn scene(args: &Args) -> Option<Scene> {
         .expect("--shot takes hall, chasm or crystals on the showcase");
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
         light_radius: light_radius(args, 19),
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let radius = cfg.light_radius;
     let mut gpu = GpuWorld::with_config(&device, cfg);
@@ -568,7 +569,13 @@ struct PanRead<'a> {
 }
 
 impl PanRead<'_> {
-    fn run(&self, scene: &mut Scene, frame: &mut Frame, camera: &mut Camera, light: &LightParams) {
+    fn run(
+        &self,
+        scene: &mut Scene,
+        frame: &mut Frame,
+        camera: &mut Camera,
+        light: &LightSettings,
+    ) {
         use std::collections::VecDeque;
         let [w, h] = self.size;
         let internal = frame.internal_size();
@@ -600,7 +607,7 @@ impl PanRead<'_> {
         let mut first_dots = None;
         let mut last = Vec::new();
         for _ in 0..self.frames {
-            frame.step(&scene.device, &scene.queue, &scene.gpu, camera, light);
+            frame.render_once(&scene.device, &scene.queue, &scene.gpu, camera, light);
             let rgba = display(scene, frame, self.shrink);
             let (pos, info) = read_hits(scene, frame);
             let hits = Hits {
@@ -739,7 +746,7 @@ struct Folded {
 }
 
 impl FoldRead<'_> {
-    fn run(&self, scene: &mut Scene, frame: &mut Frame, camera: &Camera, light: &LightParams) {
+    fn run(&self, scene: &mut Scene, frame: &mut Frame, camera: &Camera, light: &LightSettings) {
         let f = self.read(scene, frame, camera, light);
         self.print_fold(&f);
         self.write_maps(&f);
@@ -756,7 +763,7 @@ impl FoldRead<'_> {
         scene: &mut Scene,
         frame: &mut Frame,
         camera: &Camera,
-        light: &LightParams,
+        light: &LightSettings,
     ) -> Folded {
         let [w, h] = self.size;
         let internal = frame.internal_size();
@@ -766,7 +773,7 @@ impl FoldRead<'_> {
         let mut frames = Vec::with_capacity(self.frames as usize);
         let mut mask: Option<Mask> = None;
         for f in 0..self.frames {
-            frame.step(&scene.device, &scene.queue, &scene.gpu, camera, light);
+            frame.render_once(&scene.device, &scene.queue, &scene.gpu, camera, light);
             frames.push(display(scene, frame, self.shrink));
             if f < self.phases.max(1) {
                 let (pos, info) = read_hits(scene, frame);
@@ -1199,7 +1206,7 @@ fn light_frame(
     scene: &Scene,
     frame: &mut Frame,
     preset: &LookPreset,
-) -> (Lighting, LightParams, u32) {
+) -> (Lighting, LightSettings, u32) {
     let (device, queue) = (&scene.device, &scene.queue);
     let mut lighting = Lighting {
         lamp: args.lamp.unwrap_or(scene.lamp),
@@ -1213,7 +1220,7 @@ fn light_frame(
         ..Lighting::default()
     };
     let light = match args.light {
-        None | Some(LightMode::Hero | LightMode::Baked) => LightParams::headlamp(),
+        None | Some(LightMode::Hero | LightMode::Baked) => LightSettings::headlamp(),
         Some(LightMode::Eye | LightMode::Eye0) => {
             lighting = aliasing::eye_lighting(lighting);
             aliasing::eye_lamp(args.lamp_power)
@@ -1237,12 +1244,12 @@ fn light_frame(
         frame.set_resolution(device, r);
     }
     frame.set_lighting(lighting);
-    frame.set_look(LookParams {
+    frame.set_look(LookSettings {
         normal_mode: preset.normal_mode,
         view: args.view,
         tuning: preset.tuning,
         far_normal: preset.far_normal,
-        ..LookParams::default()
+        ..LookSettings::default()
     });
     frame.set_dt(DT);
     (lighting, light, spacing)
@@ -1252,7 +1259,7 @@ fn light_frame(
 struct Run {
     frame: Frame,
     lighting: Lighting,
-    light: LightParams,
+    light: LightSettings,
     camera: Camera,
     phases: u32,
     dir: PathBuf,
@@ -1321,7 +1328,7 @@ fn strip_run(args: &Args) {
     );
     let camera = scene.camera;
     for _ in 0..args.settle {
-        frame.step(&scene.device, &scene.queue, &scene.gpu, &camera, &light);
+        frame.render_once(&scene.device, &scene.queue, &scene.gpu, &camera, &light);
     }
     let mut run = Run {
         frame,
@@ -1371,12 +1378,12 @@ fn drift(args: &Args, scene: &Scene, run: &mut Run) {
     let [w, h] = args.size;
     let (device, queue) = (&scene.device, &scene.queue);
     run.frame
-        .step(device, queue, &scene.gpu, &run.camera, &run.light);
+        .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
     let a = display(scene, &run.frame, args.shrink);
     let to = args.drift_to;
     for _ in args.settle + 1..to {
         run.frame
-            .step(device, queue, &scene.gpu, &run.camera, &run.light);
+            .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
     }
     let b = display(scene, &run.frame, args.shrink);
     let mut hist = aliasing::Hist::default();
@@ -1430,7 +1437,7 @@ fn strip_frames(args: &Args, scene: &mut Scene, run: &mut Run) {
         }
         let (device, queue) = (&scene.device, &scene.queue);
         run.frame
-            .step(device, queue, &scene.gpu, &run.camera, &run.light);
+            .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
         let rgba = svet_render::debug::read_rgba8(device, queue, run.frame.target());
         let y: Vec<f32> = rgba.chunks_exact(4).map(luma).collect();
         let mean = y.iter().sum::<f32>() / n as f32;

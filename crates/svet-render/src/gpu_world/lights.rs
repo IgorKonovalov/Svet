@@ -497,7 +497,7 @@ impl WriteWalk for SyncWalk<'_> {
 /// release alone makes the fit ([`Ranges::place`]).
 pub(super) const FIT_SCAN: usize = 64;
 
-/// Light samples [`MirrorConfig::new`] reserves, and the samples one chunk keeps at most.
+/// Light samples [`GpuWorldConfig::new`] reserves, and the samples one chunk keeps at most.
 pub const DEFAULT_LIGHT_SAMPLES: u32 = 1 << 20;
 pub const DEFAULT_LIGHT_CHUNK_CAP: u32 = 8192;
 /// The light radius in chunks and the light samples one sync writes, by default.
@@ -904,7 +904,7 @@ impl GpuWorld {
         }
     }
 
-    /// The light radius in chunks ([`MirrorConfig::light_radius`]).
+    /// The light radius in chunks ([`GpuWorldConfig::light_radius`]).
     pub fn light_radius(&self) -> i32 {
         self.cfg.light_radius
     }

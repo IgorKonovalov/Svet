@@ -508,7 +508,7 @@ mod tests {
         use crate::run::hud_lines::banner_colours;
         use crate::test_support::bare_run;
         use std::time::{Duration, SystemTime};
-        use svet_render::HudColour;
+        use svet_render::HudColor;
 
         let assets =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/walker");
@@ -560,8 +560,8 @@ mod tests {
         let banner = run.banner().expect("the banner");
         assert_eq!(banner.lines().next(), Some(error_row.as_str()), "{banner}");
         banner_colours(&banner, &mut colours);
-        assert_eq!(colours[0], HudColour::Red);
-        assert!(colours[1..].iter().all(|&c| c == HudColour::Yellow));
+        assert_eq!(colours[0], HudColor::Red);
+        assert!(colours[1..].iter().all(|&c| c == HudColor::Yellow));
         // Long after the banner's time the error row stands, and the transient words are gone.
         run.start = now() - Duration::from_secs(60);
         let banner = run.banner().expect("the banner");
@@ -577,7 +577,7 @@ mod tests {
             .text
             .lines()
             .zip(&run.hud.colours)
-            .filter(|&(_, &c)| c == HudColour::Red)
+            .filter(|&(_, &c)| c == HudColor::Red)
             .map(|(l, _)| l)
             .collect();
         assert_eq!(red, [error_row.as_str()], "{}", run.hud.text);
@@ -600,11 +600,11 @@ mod tests {
             "{}",
             run.hud.text
         );
-        assert!(!run.hud.colours.contains(&HudColour::Red));
+        assert!(!run.hud.colours.contains(&HudColor::Red));
         run.hud.visible = false;
         let banner = run.banner().expect("the banner");
         banner_colours(&banner, &mut colours);
-        assert!(colours.iter().all(|&c| c == HudColour::Yellow), "{banner}");
+        assert!(colours.iter().all(|&c| c == HudColor::Yellow), "{banner}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

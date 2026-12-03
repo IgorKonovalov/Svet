@@ -14,8 +14,8 @@ use support::{HEIGHT, SyncNow, WIDTH, assert_golden, fraction_differing, softwar
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    AutoExposure, Camera, Exposure, Frame, GpuWorld, LightParams, Lighting, LightingResolution,
-    MirrorConfig, Window, glam::Vec3, wgpu,
+    AutoExposure, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
+    LightingResolution, Window, glam::Vec3, wgpu,
 };
 use svet_world::*;
 
@@ -59,7 +59,7 @@ impl Empty {
         );
         let (device, queue) = software_device(64 << 20)?;
         let mut gpu =
-            GpuWorld::with_config(&device, MirrorConfig::new(Window::Fixed(world.extent())));
+            GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
         gpu.sync_now(&world, &device, &queue)
             .expect("the mirror fits");
         let frame = Frame::new(&device, WIDTH, HEIGHT);
@@ -87,12 +87,12 @@ impl Empty {
         self.frame.set_dt(1.0 / 60.0);
         let up = facing([32.0, 32.0, 32.0], 0.0, 89.9);
         for _ in 0..8 {
-            self.frame.step(
+            self.frame.render_once(
                 &self.device,
                 &self.queue,
                 &self.gpu,
                 &up,
-                &LightParams::headlamp(),
+                &LightSettings::headlamp(),
             );
         }
         // The device waited before the read: every slot the frames copied has mapped, so the
@@ -120,7 +120,7 @@ impl Empty {
             &self.queue,
             &self.gpu,
             camera,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }
@@ -215,9 +215,9 @@ impl Hills {
         let world = World::generate(extent, source, &flythrough::outdoor_materials());
         let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = software_device(pool)?;
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         gpu.set_focus(eye);
@@ -276,12 +276,12 @@ impl Hills {
             64,
         );
         for _ in 0..frames {
-            frame.step(
+            frame.render_once(
                 &self.device,
                 &self.queue,
                 &self.gpu,
                 camera,
-                &LightParams::headlamp(),
+                &LightSettings::headlamp(),
             );
         }
     }
@@ -478,12 +478,12 @@ fn outdoor_forest_afternoon_golden() {
         ..l
     });
     for _ in 0..64 {
-        frame.step(
+        frame.render_once(
             &forest.device,
             &forest.queue,
             &forest.gpu,
             &camera,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
     }
     let img = svet_render::debug::read_rgba8(&forest.device, &forest.queue, frame.target());
@@ -517,12 +517,12 @@ fn planted_biomes_golden() {
         ..l
     });
     for _ in 0..64 {
-        frame.step(
+        frame.render_once(
             &grove.device,
             &grove.queue,
             &grove.gpu,
             &camera,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
     }
     let img = svet_render::debug::read_rgba8(&grove.device, &grove.queue, frame.target());

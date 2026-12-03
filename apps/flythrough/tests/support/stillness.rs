@@ -27,7 +27,7 @@
 
 use super::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Exposure, Frame, GpuWorld, LightParams, Lighting, MirrorConfig, Window};
+use svet_render::{Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting, Window};
 
 /// Frames with the lamp on before it switches off.
 pub const LAMP_ON: usize = 120;
@@ -83,9 +83,9 @@ pub fn vein_level_on(
     );
     let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(source.spawn());
@@ -119,9 +119,9 @@ pub fn outdoor_level_on(
     let world = World::generate(extent, &source, &flythrough::outdoor_materials());
     let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(eye);
@@ -371,7 +371,7 @@ fn run_inner(
         STILL_BAKE.0,
         STILL_BAKE.1,
     );
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     let [tw, th] = size.map(|n| n.div_ceil(TILE));
     let tiles_n = (tw * th) as usize;
     let mut composite: Vec<Tiles> = Vec::new();
@@ -389,7 +389,7 @@ fn run_inner(
                 }
             }
         }
-        frame.step(device, queue, &level.gpu, &camera, &light);
+        frame.render_once(device, queue, &level.gpu, &camera, &light);
         if i < LAMP_ON {
             continue;
         }

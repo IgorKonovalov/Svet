@@ -7,7 +7,7 @@ use flythrough::cave::ROCK;
 use flythrough::cave_materials;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Exposure, Frame, LightParams, Lighting, LightingResolution, UpscalerKind, wgpu,
+    Camera, Exposure, Frame, LightSettings, Lighting, LightingResolution, UpscalerKind, wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, World};
 
@@ -96,23 +96,23 @@ pub fn box_long_camera() -> Camera {
 
 /// One frame of `frame` over `rig`'s mirror from `camera`, the headlamp's parameters default.
 pub fn step_frame(rig: &Rig, frame: &mut Frame, camera: &Camera) {
-    frame.step(
+    frame.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         camera,
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
     );
 }
 
 /// One frame of the rig's own frame from `camera`.
 pub fn step(rig: &mut Rig, camera: &Camera) {
-    rig.frame.step(
+    rig.frame.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         camera,
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
     );
 }
 

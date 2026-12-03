@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use svet_render::LightingResolution;
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{BakeSettings, QueueStats};
-use svet_render::{Camera, Exposure, Frame, LightParams, Lighting, QueueView, wgpu};
-use svet_render::{GpuWorld, MirrorConfig, Window};
+use svet_render::{Camera, Exposure, Frame, LightSettings, Lighting, QueueView, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, Window};
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, VoxelCoord, World,
 };
@@ -58,7 +58,7 @@ pub struct Q {
     /// Shared, so a rig can hand it to the bake thread (`svet_render::LightStoreMut::share_bake_world`).
     pub world: std::sync::Arc<World>,
     pub frame: Frame,
-    pub cfg: MirrorConfig,
+    pub cfg: GpuWorldConfig,
     pub camera: Camera,
     pub counts: BakeSettings,
     /// The steps' sample count: `None` is a frame's sliced step, `Some` the pre-roll's.
@@ -143,11 +143,11 @@ pub fn new_frame(device: &wgpu::Device, pool_bytes: u64) -> Frame {
 /// [`counts`] with `setup`'s coarse pass, near ring and slice.
 pub fn rig(world: World, setup: &Setup) -> Option<Q> {
     let (device, queue) = super::software_device(64 << 20)?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: setup.light_radius,
         sync_budget_bytes: setup.sync_budget,
-        ..MirrorConfig::new(setup.window.unwrap_or(Window::Fixed(world.extent())))
+        ..GpuWorldConfig::new(setup.window.unwrap_or(Window::Fixed(world.extent())))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(VoxelCoord(setup.eye.map(|v| v.floor() as i32)));
@@ -292,7 +292,7 @@ impl Q {
     /// A fresh mirror and frame of the world as it is now, its extent baked in one go at the
     /// rig's counts: every block.
     pub fn fresh(&self) -> BTreeMap<[i32; 3], Vec<u32>> {
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             sync_budget_bytes: u64::MAX,
             window: Window::Fixed(self.world.extent()),
             ..self.cfg
@@ -333,12 +333,12 @@ impl Q {
     }
 
     pub fn render(&mut self) -> Vec<u8> {
-        self.frame.step(
+        self.frame.render_once(
             &self.device,
             &self.queue,
             &self.gpu,
             &self.camera,
-            &LightParams::default(),
+            &LightSettings::default(),
         );
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }

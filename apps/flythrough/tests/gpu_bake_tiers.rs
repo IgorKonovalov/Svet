@@ -13,7 +13,7 @@ use support::queue::*;
 use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
-use svet_render::LookParams;
+use svet_render::LookSettings;
 use svet_render::internals::FADE;
 use svet_world::{AIR, ChunkCoord, World};
 
@@ -29,9 +29,9 @@ fn focal_1080() -> f32 {
 fn tiered(world: World, setup: &Setup) -> Option<Q> {
     let mut q = rig(world, setup)?;
     q.focal_px = Some(focal_1080());
-    q.frame.set_look(LookParams {
+    q.frame.set_look(LookSettings {
         far_normal: [2.0, 6.0],
-        ..LookParams::default()
+        ..LookSettings::default()
     });
     q.frame.light_mut().set_bake_tiers(TIERS);
     Some(q)

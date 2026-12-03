@@ -43,7 +43,7 @@ use flythrough::showcase::{SHOTS, Shot};
 use flythrough::viewer::{Viewer, placed};
 use svet_entity::{EntitySet, sample};
 use svet_render::{
-    AutoExposure, Camera, DisplayPose, Exposure, LightParams, Lighting, RenderScale,
+    AutoExposure, Camera, DisplayPose, Exposure, LightSettings, Lighting, RenderScale,
 };
 use svet_world::*;
 
@@ -622,7 +622,7 @@ fn main() -> Result<(), String> {
     };
 
     let start = flythrough::now();
-    let lamp = LightParams::headlamp();
+    let lamp = LightSettings::headlamp();
     for n in 0..frames {
         let (tick, alpha) = tick_of(n, rate, args.fps);
         let display =
@@ -631,7 +631,7 @@ fn main() -> Result<(), String> {
         frame.set_entity_displays(&queue, [(id, handle, &display)]);
         let steps = args.settle.max(1) + if n == 0 { args.warmup } else { 0 };
         for _ in 0..steps {
-            frame.step(&device, &queue, &gpu, &camera, &lamp);
+            frame.render_once(&device, &queue, &gpu, &camera, &lamp);
         }
         let rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
         let path = out_dir.join(format!("frame-{n:05}.png"));

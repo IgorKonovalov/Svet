@@ -4,7 +4,7 @@
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
 use std::sync::Arc;
-use svet_render::{GpuWorld, MirrorConfig, SyncPoint, Window, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, SyncPoint, Window, wgpu};
 use svet_render::{
     internals::ABSENT, internals::BITS_WORDS, internals::CLASS_MASK, internals::CLASS_SHIFT,
     internals::CLASS_UNIFORM, internals::CLASS_WIDE, internals::EMPTY_BIT, internals::ENTRY_WORD,
@@ -28,7 +28,7 @@ pub trait SyncNow {
         world: &World,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-    ) -> Result<svet_render::SyncStats, svet_render::MirrorError>;
+    ) -> Result<svet_render::SyncStats, svet_render::GpuWorldError>;
 }
 
 impl SyncNow for GpuWorld {
@@ -37,7 +37,7 @@ impl SyncNow for GpuWorld {
         world: &World,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-    ) -> Result<svet_render::SyncStats, svet_render::MirrorError> {
+    ) -> Result<svet_render::SyncStats, svet_render::GpuWorldError> {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let r = self.sync(world, queue, &mut enc);
         queue.submit([enc.finish()]);
@@ -52,10 +52,10 @@ impl SyncNow for GpuWorld {
 pub const SMALL_BUDGET: u64 = 64 << 20;
 
 /// `window` with no sync budget and a 64 MiB reservation.
-pub fn small(window: Window) -> MirrorConfig {
-    MirrorConfig {
+pub fn small(window: Window) -> GpuWorldConfig {
+    GpuWorldConfig {
         budget_bytes: SMALL_BUDGET,
-        ..MirrorConfig::new(window)
+        ..GpuWorldConfig::new(window)
     }
 }
 
@@ -461,7 +461,7 @@ pub fn partial_then_empty(
     queue: &wgpu::Queue,
     uploaded: usize,
     deferred: u64,
-    err: svet_render::MirrorError,
+    err: svet_render::GpuWorldError,
 ) {
     let st = gpu.sync_now(world, device, queue).unwrap();
     assert_eq!(gpu.mirrored_chunks(), uploaded);

@@ -43,10 +43,7 @@ impl Run {
         };
         let cam = voxel_of(self.fly.camera.position);
         let t = now();
-        scoped!(
-            "stream: request chunks",
-            stream.streamer.update(&self.world, &[cam])
-        );
+        scoped!("stream: request chunks", stream.streamer.update(&[cam]));
         let update_ms = ms_since(t);
         let tp = now();
         let ev = scoped!("stream: take arrivals", stream.streamer.poll(&self.world));

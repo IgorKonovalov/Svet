@@ -14,7 +14,7 @@ use crate::coords::{CHUNK_BRICKS, CHUNK_EDGE_BRICKS, ChunkCoord, brick_of_slot, 
 
 /// What makes a cell walkable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct WalkableParams {
+pub struct WalkableSettings {
     /// The most solid voxels an open cell holds.
     pub max_solid: u16,
     /// The fewest solid voxels a floor cell holds.
@@ -33,7 +33,7 @@ pub struct WalkableStats {
 /// One bit per coarse cell of the chunks the grid held when built or updated.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WalkableMap {
-    params: WalkableParams,
+    params: WalkableSettings,
     masks: HashMap<ChunkCoord, [u64; CHUNK_BRICKS / 64]>,
 }
 
@@ -57,7 +57,7 @@ fn cell_at(grid: &CoarseGrid, g: [i32; 3]) -> Option<CoarseCell> {
     grid.cell(c, slot)
 }
 
-impl WalkableParams {
+impl WalkableSettings {
     /// Whether global cell `g` of `grid` is walkable.
     fn walkable(&self, grid: &CoarseGrid, g: [i32; 3]) -> bool {
         let at = |dz: i32| cell_at(grid, [g[0], g[1], g[2] + dz]);
@@ -70,7 +70,7 @@ impl WalkableParams {
 
 impl WalkableMap {
     /// The walkable bits of every chunk `grid` holds.
-    pub fn build(grid: &CoarseGrid, params: WalkableParams) -> Self {
+    pub fn build(grid: &CoarseGrid, params: WalkableSettings) -> Self {
         let mut masks = HashMap::new();
         for c in grid.chunks() {
             let mut m = [0u64; CHUNK_BRICKS / 64];
@@ -84,7 +84,7 @@ impl WalkableMap {
         Self { params, masks }
     }
 
-    pub fn params(&self) -> WalkableParams {
+    pub fn params(&self) -> WalkableSettings {
         self.params
     }
 

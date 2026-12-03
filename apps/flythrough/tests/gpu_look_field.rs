@@ -17,7 +17,7 @@ use support::rigs::{
 };
 use svet_render::Exposure;
 use svet_render::debug::CrackShares;
-use svet_render::{LightParams, LookParams, NormalMode, ViewMode};
+use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
 use svet_world::World;
 
 /// Frames a crack reading renders in each view before it reads the last: the lamp's term is
@@ -55,13 +55,13 @@ struct CrackReading {
 fn crack_reading(
     rig: &mut LookRig,
     camera: &svet_render::Camera,
-    light: &LightParams,
-    look: LookParams,
+    light: &LightSettings,
+    look: LookSettings,
     window: Option<[[f32; 3]; 2]>,
 ) -> CrackReading {
     let size = rig.frame.internal_size();
     let mut run = |view: ViewMode| {
-        rig.frame.set_look(LookParams { view, ..look });
+        rig.frame.set_look(LookSettings { view, ..look });
         for _ in 0..CRACK_FRAMES {
             rig.frame
                 .render(&rig.device, &rig.queue, &rig.gpu, camera, light);
@@ -248,12 +248,12 @@ fn box_reading(
     rig: &mut LookRig,
     world: &World,
     camera: &svet_render::Camera,
-    light: &LightParams,
-    look: LookParams,
+    light: &LightSettings,
+    look: LookSettings,
     window: Option<[[f32; 3]; 2]>,
 ) -> BoxReading {
     let crack = crack_reading(rig, camera, light, look, window);
-    rig.frame.set_look(LookParams {
+    rig.frame.set_look(LookSettings {
         view: ViewMode::Normals,
         ..look
     });
@@ -348,7 +348,7 @@ fn pose_box_reading(
     queue: &svet_render::wgpu::Queue,
     level: &World,
     pose: &flythrough::Pose,
-    look: LookParams,
+    look: LookSettings,
     lamp: bool,
 ) -> BoxReading {
     let mut rig = pose_rig_on(device.clone(), queue.clone(), level, pose);
@@ -363,7 +363,7 @@ fn pose_box_reading(
         &mut rig,
         level,
         &pose.camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         look,
         None,
     )
@@ -378,20 +378,20 @@ fn kept_by_window(position: [f32; 4], [lo, hi]: [[f32; 3]; 2]) -> bool {
 }
 
 /// Preset `p`'s look in `view`.
-fn preset_look(p: flythrough::LookPreset, view: ViewMode) -> LookParams {
-    LookParams {
+fn preset_look(p: flythrough::LookPreset, view: ViewMode) -> LookSettings {
+    LookSettings {
         normal_mode: p.normal_mode,
         view,
         tuning: p.tuning,
         far_normal: p.far_normal,
-        ..LookParams::default()
+        ..LookSettings::default()
     }
 }
 
 // ---- The field surface (ADR-0040 Alternative B, Plan 0054's scratch) ----
 
 /// The field look (`LookPreset::FIELD`) in `view`.
-fn field_look(view: ViewMode) -> LookParams {
+fn field_look(view: ViewMode) -> LookSettings {
     preset_look(flythrough::LookPreset::FIELD, view)
 }
 
@@ -403,13 +403,13 @@ fn field_crack_reading(
     queue: &svet_render::wgpu::Queue,
     world: &World,
     camera: &svet_render::Camera,
-    look: LookParams,
+    look: LookSettings,
 ) -> (CrackReading, Vec<[f32; 4]>) {
     let mut rig = field_rig_on(device.clone(), queue.clone(), world, [WIDTH, HEIGHT]);
     let r = crack_reading(
         &mut rig,
         camera,
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         look,
         Some(analytic_window(world)),
     );
@@ -527,7 +527,7 @@ fn a_carve_gives_the_exposed_air_brick_a_band_slot() {
         pitch: -0.2,
         vfov: 70f32.to_radians(),
     };
-    let r = crack_reading(&mut rig, &camera, &LightParams::headlamp(), look, None);
+    let r = crack_reading(&mut rig, &camera, &LightSettings::headlamp(), look, None);
     let [w, h] = r.size;
     println!(
         "carve: {} hits of {} pixels, {} leaks",
@@ -540,7 +540,7 @@ fn a_carve_gives_the_exposed_air_brick_a_band_slot() {
 }
 
 /// The field readings' look: the field, shaded with its gradient (N1).
-fn field_looks() -> [(&'static str, LookParams); 1] {
+fn field_looks() -> [(&'static str, LookSettings); 1] {
     [("field N1", field_look(ViewMode::Shaded))]
 }
 
@@ -579,14 +579,14 @@ fn scene_box_reading(
     queue: &svet_render::wgpu::Queue,
     world: &World,
     camera: &svet_render::Camera,
-    look: LookParams,
+    look: LookSettings,
 ) -> BoxReading {
     let mut rig = field_rig_on(device.clone(), queue.clone(), world, [WIDTH, HEIGHT]);
     box_reading(
         &mut rig,
         world,
         camera,
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         look,
         Some(analytic_window(world)),
     )
@@ -694,13 +694,13 @@ fn thin_reading(
     device: &svet_render::wgpu::Device,
     queue: &svet_render::wgpu::Queue,
     world: &World,
-    look: LookParams,
+    look: LookSettings,
 ) -> ThinReading {
     let mut rig = field_rig_on(device.clone(), queue.clone(), world, THIN_SIZE);
     let crack = crack_reading(
         &mut rig,
         &flythrough::thin_rig_camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         look,
         None,
     );
@@ -893,18 +893,18 @@ fn thin_records(
     device: &svet_render::wgpu::Device,
     queue: &svet_render::wgpu::Queue,
     world: &World,
-    look: LookParams,
+    look: LookSettings,
     split: bool,
 ) -> (Vec<[f32; 4]>, Vec<[u16; 4]>) {
     let mut rig = field_rig_on(device.clone(), queue.clone(), world, THIN_SIZE);
     rig.frame.set_field_split(split);
-    let look = LookParams {
+    let look = LookSettings {
         view: ViewMode::HitMask,
         ..look
     };
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         look,
     );
     (
@@ -1013,7 +1013,7 @@ fn only_a_split_frame_allocates_the_split_list() {
     let wood = thin_rig_world(svet_world::MaterialFlags::CRISP);
     let mut gpu = svet_render::GpuWorld::with_config(
         &device,
-        svet_render::MirrorConfig::new(svet_render::Window::Fixed(wood.extent())),
+        svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(wood.extent())),
     );
     gpu.sync_now(&wood, &device, &queue)
         .expect("mirror fits the adapter");
@@ -1025,7 +1025,7 @@ fn only_a_split_frame_allocates_the_split_list() {
         &queue,
         &gpu,
         &flythrough::thin_rig_camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
     );
     let default = frame.frame_bytes();
     println!(
@@ -1047,13 +1047,13 @@ fn only_a_split_frame_allocates_the_split_list() {
     let unsplit = rig.frame.frame_bytes();
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         field,
     );
     let split = rig.frame.frame_bytes();
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         field,
     );
     let list = 16 + 16 * u64::from(THIN_SIZE[0]) * u64::from(THIN_SIZE[1]);
@@ -1108,7 +1108,7 @@ fn the_default_look_reads_the_same_hit_records_with_and_without_band_slots() {
         pitch_deg: 0.0,
         exposure: 1.0,
     };
-    let records = |field: bool, pose: &flythrough::Pose, look: LookParams| {
+    let records = |field: bool, pose: &flythrough::Pose, look: LookSettings| {
         let mut rig = pose_rig_with(device.clone(), queue.clone(), &level, pose, field);
         assert_eq!(rig.gpu.field_surface(), field);
         let camera = if pose.name == "spawn" {
@@ -1116,11 +1116,11 @@ fn the_default_look_reads_the_same_hit_records_with_and_without_band_slots() {
         } else {
             pose.camera()
         };
-        let look = LookParams {
+        let look = LookSettings {
             view: ViewMode::HitMask,
             ..look
         };
-        let _ = rig.render(&camera, &LightParams::headlamp(), look);
+        let _ = rig.render(&camera, &LightSettings::headlamp(), look);
         (
             svet_render::debug::read_rgba32f(
                 &rig.device,
@@ -1313,7 +1313,7 @@ fn seam_reading(
     let crack = crack_reading(
         &mut rig,
         camera,
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         field_look(ViewMode::Shaded),
         None,
     );

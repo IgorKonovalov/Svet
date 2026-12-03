@@ -91,10 +91,10 @@ fn fly(world: &World, full: bool, mix: MixSettings) -> (Vec<f32>, Vec<(usize, Ro
     mixer.apply(Command::Play(
         id,
         hum(),
-        PlayParams {
+        PlaySettings {
             looping: true,
             direct: full,
-            ..PlayParams::at(SOURCE)
+            ..PlaySettings::at(SOURCE)
         },
     ));
     let blocks = (total_seconds() * FS) as usize / BLOCK;
@@ -244,10 +244,10 @@ fn rock_room_between_chambers(lines: TailLines) -> Vec<f32> {
     m.apply(Command::Play(
         VoiceId(1),
         hum(),
-        PlayParams {
+        PlaySettings {
             looping: true,
             direct: false,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let mut out = Vec::new();

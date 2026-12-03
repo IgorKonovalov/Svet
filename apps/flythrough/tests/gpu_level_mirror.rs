@@ -15,7 +15,7 @@ use svet_render::{
     internals::RECORD_BYTES, internals::RECORD_MASK, internals::RECORD_WORDS,
     internals::UNIT_BYTES, internals::UNIT_MASK, internals::UNIT_WORDS, internals::payload_units,
 };
-use svet_render::{GpuWorld, MirrorConfig, Window, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, Window, wgpu};
 use svet_world::hash::SplitMix64;
 use svet_world::*;
 
@@ -31,10 +31,10 @@ fn level() -> (World, CaveSource) {
 const LEVEL_BUDGET: u64 = 256 << 20;
 
 /// A fixed window over the level's extent reserving [`LEVEL_BUDGET`].
-fn level_config(world: &World) -> MirrorConfig {
-    MirrorConfig {
+fn level_config(world: &World) -> GpuWorldConfig {
+    GpuWorldConfig {
         budget_bytes: LEVEL_BUDGET,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     }
 }
 
@@ -111,13 +111,13 @@ fn every_budgeted_sync_writes_at_most_the_budget_plus_one_chunk() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             window: Window::Fixed(world.extent()),
             sync_budget_bytes: BUDGET,
             max_shard_units: None,
             budget_bytes: LEVEL_BUDGET,
             record_chunks: None,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -188,7 +188,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     let (world, _) = level();
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             sync_budget_bytes: BUDGET,
             ..level_config(&world)
         },
@@ -256,7 +256,7 @@ fn the_level_spreads_over_capped_shards() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             max_shard_units: Some(64 * PAGE_UNITS),
             ..level_config(&world)
         },
@@ -336,9 +336,9 @@ fn the_default_mirror_over_the_level_holds_no_band_slot() {
     let chunks = world.extent().len() as u64;
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -492,9 +492,9 @@ fn band_census() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: 1 << 30,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());

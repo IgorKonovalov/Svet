@@ -96,6 +96,23 @@ SemVer 0.x (any minor may break the API until 1.0).
   call `MirrorBudget::for_world`; `POOL_HEADROOM_BRICKS` is gone (`MirrorBudget::HEADROOM_BRICKS`).
   The `ModelPool` impl over the pool's bookkeeping is test code only. The app's `src/` names no
   `internals::` item outside its tests, which `svet-render`'s `surface` test asserts.
+- **Renamed (Plan 0071 Phase 5): one name per thing.** Each old name stays one minor as a
+  `#[deprecated(since = "0.92.0")]` type alias at the crate root (or, for the method, a
+  forwarder); `*Settings` for a settings block, `*Config` for what is built once.
+  - `svet-render`: `MirrorConfig` -> `GpuWorldConfig`, `MirrorError` -> `GpuWorldError`,
+    `LightParams` -> `LightSettings`, `LookParams` -> `LookSettings`, `LodParams` ->
+    `LodSettings`, `HudColour` -> `HudColor` (as `svet-assets`' `TextColor`),
+    `Frame::step` -> `Frame::render_once` (it submits).
+  - `svet-world`: `SupportParams` -> `SupportSettings`, `WalkableParams` -> `WalkableSettings`.
+  - `svet-sim`: `ControllerParams` -> `ControllerSettings`, `SurfaceParams` -> `SurfaceSettings`.
+  - `svet-audio`: `PlayParams` -> `PlaySettings`.
+- **Changed (Plan 0071 Phase 5, breaking; no alias, the names are unchanged):**
+  - `svet-world`: `Streamer::update(&mut self, focus)` loses its unused `&World` argument.
+  - `svet-world`: `find_unsupported` and `find_unsupported_with_stats` take the changed cells,
+    `&[CellCoord]`, as `Host::unsupported` does; a grid update's changes pass
+    `changes.iter().map(|c| c.cell())`. The query only ever read each change's cell.
+  - `svet-net`: `Host::raycast` and `Host::raycast_with_steps` take `dir: [i64; 3]`, as
+    `World::raycast` does (was `Fixed3`). The logic component's WIT is unchanged.
 
 ## [0.91.0] - 2026-12-03
 

@@ -23,7 +23,7 @@ use support::stillness::{Pose, VEIN_POSE, VeinLevel, vein_level_on};
 use support::{SyncNow, adapter_device, stillness};
 use svet_render::glam::Vec3;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Exposure, Frame, LightParams, Lighting};
+use svet_render::{Camera, Exposure, Frame, LightSettings, Lighting};
 
 /// The flags as read; a list left unset takes each reading's own default.
 struct Args {
@@ -1050,12 +1050,12 @@ fn frozen_share_readings(args: &Args) {
                 .probe_freeze
                 .unwrap_or(svet_render::DEFAULT_PROBE_FREEZE);
             let mut frame = make_frame(&level, &pose, setting);
-            let light = LightParams::headlamp();
+            let light = LightSettings::headlamp();
             let cam = pose.camera();
             let mut curve = Vec::new();
             let mut first = None;
             for f in 1..=1024usize {
-                frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
+                frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
                 if f % 8 == 0 {
                     let c = freeze_census(&level, &frame, &cam, freeze);
                     if first.is_none()
@@ -1135,9 +1135,9 @@ fn lamp_reach_readings(args: &Args) {
     let (box_world, box_camera) = ore_box();
     let mut box_gpu = svet_render::GpuWorld::with_config(
         device,
-        svet_render::MirrorConfig {
+        svet_render::GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..svet_render::MirrorConfig::new(svet_render::Window::Fixed(box_world.extent()))
+            ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(box_world.extent()))
         },
     );
     for _ in 0..2 {
@@ -1158,7 +1158,7 @@ fn lamp_reach_readings(args: &Args) {
 fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, camera: Camera) {
     let adapter = &level.adapter;
     let (device, queue) = (&level.device, &level.queue);
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     let size = [160u32, 90];
     let mut frame = Frame::new(device, size[0], size[1]);
     frame.set_resolution(device, svet_render::LightingResolution::Full);
@@ -1172,7 +1172,7 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
     });
     frame.set_dt(1.0 / 60.0);
     for _ in 0..600 {
-        frame.step(device, queue, gpu, &camera, &light);
+        frame.render_once(device, queue, gpu, &camera, &light);
     }
     let params = frame.params(gpu, &camera, &light);
     let lamp = Vec3::from(params.lamp.pos);
@@ -1286,9 +1286,9 @@ fn lamp_step_at(args: &Args, level: &VeinLevel, pose: &Pose, h: f32) {
         ..frame.lighting()
     });
     let mut cam = pose.camera();
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     for _ in 0..600 {
-        frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
     }
     let before = mean_gather(level, &frame);
     let freeze = frame.lighting().probe_freeze;
@@ -1298,7 +1298,7 @@ fn lamp_step_at(args: &Args, level: &VeinLevel, pose: &Pose, h: f32) {
     cam.position += right * 2.0;
     let mut series = Vec::new();
     for f in 1..=600 {
-        frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
         series.push(mean_gather(level, &frame));
         if [1, 8, 16, 64, 600].contains(&f) {
             census.push((f, frozen(&frame, &cam)));
@@ -1334,12 +1334,12 @@ fn probe_census_readings(args: &Args) {
     let adapter = level.adapter.clone();
     for pose in args.poses() {
         let mut frame = make_frame(&level, &pose, args.default_setting(false));
-        let light = LightParams::headlamp();
+        let light = LightSettings::headlamp();
         let cam = pose.camera();
         let mut done = 0;
         for at in [8usize, 64, 256, 1024] {
             for _ in done..at {
-                frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
+                frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
             }
             done = at;
             let (traced, inside) = probe_census(&level, &frame);
@@ -1387,9 +1387,9 @@ fn still_lamp_at(args: &Args, level: &VeinLevel, pose: &Pose, bounce: bool) {
     };
     let mut frame = make_frame(level, pose, setting);
     let cam = pose.camera();
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     for _ in 0..settle {
-        frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
     }
     let read =
         |frame: &Frame| svet_render::debug::read_rgba8(&level.device, &level.queue, frame.target());
@@ -1403,7 +1403,7 @@ fn still_lamp_at(args: &Args, level: &VeinLevel, pose: &Pose, bounce: bool) {
         "scale 1: a hit pixel is an output pixel"
     );
     for _ in 0..64 {
-        frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
         rays += svet_render::debug::traced_probe_rays(&frame);
         let now = read(&frame);
         let changed: Vec<usize> = now

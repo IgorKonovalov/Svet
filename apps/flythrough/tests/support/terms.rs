@@ -5,7 +5,7 @@
 use super::stillness::change_stats;
 use svet_render::debug;
 use svet_render::test_support::FrameSetters;
-use svet_render::{AutoExposure, Exposure, Frame, LightParams, Lighting};
+use svet_render::{AutoExposure, Exposure, Frame, LightSettings, Lighting};
 
 /// A world mirrored whole for the term matrix: the device, the mirror and the adapter's
 /// name.
@@ -21,12 +21,12 @@ pub struct Rig {
 /// `world` mirrored whole (an absent chunk is sky to a lighting ray) with the focus at `eye`.
 pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option<Rig> {
     use super::SyncNow;
-    use svet_render::{GpuWorld, MirrorConfig, Window};
+    use svet_render::{GpuWorld, GpuWorldConfig, Window};
     let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = super::reading_device(pool)?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(eye);
@@ -144,12 +144,12 @@ pub fn hit_rates(rig: &Rig, cam: &svet_render::Camera) -> (Vec<Option<f64>>, usi
     }));
     let mut sum: Vec<f64> = Vec::new();
     for _ in 0..64 {
-        f.step(
+        f.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             cam,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
         // The sky rays' share that reached the sky (ADR-0070), in r of 255.
         let px = debug::read_rgba8(&rig.device, &rig.queue, debug::visibility_samples(&f));
@@ -266,9 +266,9 @@ pub fn run_cell(
     });
     f.light_mut().set_count_store(true);
     // The fly-through's default look: cubes with the far normal at [2, 6].
-    f.set_look(svet_render::LookParams {
+    f.set_look(svet_render::LookSettings {
         far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(cell.leaf));
     f.set_lighting(Lighting {
@@ -305,9 +305,9 @@ pub fn run_cell(
         );
     }
     f.set_dt(1.0 / 60.0);
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     for _ in 0..64 {
-        f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+        f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
     }
     // The state buffer read back blocking: the exposure the next frame uses (the readout's
     // ring returns an older frame's state).
@@ -324,7 +324,7 @@ pub fn run_cell(
     let mut rejections = Vec::new();
     let mut samples = Vec::new();
     for _ in 0..64 {
-        f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+        f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         let now = read(&f);
         for (i, (a, b)) in now.chunks(4).zip(last.chunks(4)).enumerate() {
             changes[i].push((0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0));
@@ -495,28 +495,28 @@ pub fn key_steps(
     leaf: flythrough::LeafShadow,
     penumbra: svet_render::Penumbra,
 ) -> (f64, f32, f64) {
-    use svet_render::{LookParams, ViewMode};
+    use svet_render::{LookSettings, ViewMode};
     let mut f = Frame::new(&rig.device, 320, 180);
     f.set_lighting(Lighting {
         lamp: false,
         penumbra,
         ..flythrough::default_lighting()
     });
-    f.set_look(LookParams {
+    f.set_look(LookSettings {
         view: ViewMode::Steps,
-        ..LookParams::default()
+        ..LookSettings::default()
     });
     f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(leaf));
     f.set_sky(Some(sky));
     let mut steps: Vec<f32> = Vec::new();
     let mut loads = 0.0f64;
     for _ in 0..4 {
-        f.step(
+        f.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             cam,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
         let d = debug::read_rgba16f(&rig.device, &rig.queue, debug::direct(&f));
         steps.extend(d.iter().filter(|p| p[3] > 0.5).map(|p| p[0]));

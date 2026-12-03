@@ -6,9 +6,11 @@
 
 use crate::bake::{Budget, MissingLight, ReachMode};
 use crate::exposure::Metering;
-use crate::frame::{Lighting, LightingResolution, LodParams, LookParams, MAX_LIGHTS, RenderScale};
+use crate::frame::{
+    Lighting, LightingResolution, LodSettings, LookSettings, MAX_LIGHTS, RenderScale,
+};
 use crate::fsr2::{Fsr2Settings, UpscalerKind};
-use crate::gpu_world::{MirrorConfig, Window};
+use crate::gpu_world::{GpuWorldConfig, Window};
 
 /// When a changed field takes effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -115,21 +117,21 @@ impl Default for BakeKnobs {
 /// ([`crate::Frame::built_with`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuildSettings {
-    /// The mirror's VRAM reservation ([`MirrorConfig::budget_bytes`]).
+    /// The mirror's VRAM reservation ([`GpuWorldConfig::budget_bytes`]).
     pub mirror_budget_bytes: u64,
-    /// Chunk records the mirror reserves ([`MirrorConfig::record_chunks`]).
+    /// Chunk records the mirror reserves ([`GpuWorldConfig::record_chunks`]).
     pub record_chunks: Option<u64>,
-    /// Light samples the mirror's light-sample buffer holds ([`MirrorConfig::light_samples`]).
+    /// Light samples the mirror's light-sample buffer holds ([`GpuWorldConfig::light_samples`]).
     pub light_samples: u32,
-    /// Most light samples one chunk keeps ([`MirrorConfig::light_chunk_cap`]).
+    /// Most light samples one chunk keeps ([`GpuWorldConfig::light_chunk_cap`]).
     pub light_chunk_cap: u32,
-    /// Chunks around the focus whose emitters light the frame ([`MirrorConfig::light_radius`]).
+    /// Chunks around the focus whose emitters light the frame ([`GpuWorldConfig::light_radius`]).
     pub light_radius: i32,
-    /// Light samples one sync writes ([`MirrorConfig::light_sync_samples`]).
+    /// Light samples one sync writes ([`GpuWorldConfig::light_sync_samples`]).
     pub light_sync_samples: u32,
-    /// Bytes a sync writes ([`MirrorConfig::sync_budget_bytes`]).
+    /// Bytes a sync writes ([`GpuWorldConfig::sync_budget_bytes`]).
     pub sync_budget_bytes: u64,
-    /// Time a sync spends ([`MirrorConfig::sync_budget_time`];
+    /// Time a sync spends ([`GpuWorldConfig::sync_budget_time`];
     /// [`crate::GpuWorld::set_sync_budget_time`]).
     pub sync_budget_time: Option<std::time::Duration>,
     /// The mirror holds the field surface's band slots ([`crate::GpuWorld::set_field_surface`]).
@@ -143,10 +145,10 @@ pub struct BuildSettings {
 }
 
 impl Default for BuildSettings {
-    /// A mirror of [`MirrorConfig::new`] with no field slots, the default entity pool, and a
+    /// A mirror of [`GpuWorldConfig::new`] with no field slots, the default entity pool, and a
     /// residency of 16 chunks full, 24 in mips, one of hysteresis.
     fn default() -> Self {
-        let m = MirrorConfig::new(Window::Follow { side: 1 });
+        let m = GpuWorldConfig::new(Window::Follow { side: 1 });
         Self {
             mirror_budget_bytes: m.budget_bytes,
             record_chunks: m.record_chunks,
@@ -171,8 +173,8 @@ impl Default for BuildSettings {
 
 impl BuildSettings {
     /// A mirror configuration of `window` with these values.
-    pub fn mirror_config(&self, window: Window) -> MirrorConfig {
-        MirrorConfig {
+    pub fn mirror_config(&self, window: Window) -> GpuWorldConfig {
+        GpuWorldConfig {
             sync_budget_bytes: self.sync_budget_bytes,
             sync_budget_time: self.sync_budget_time,
             budget_bytes: self.mirror_budget_bytes,
@@ -181,7 +183,7 @@ impl BuildSettings {
             light_chunk_cap: self.light_chunk_cap,
             light_radius: self.light_radius,
             light_sync_samples: self.light_sync_samples,
-            ..MirrorConfig::new(window)
+            ..GpuWorldConfig::new(window)
         }
     }
 }
@@ -195,12 +197,12 @@ pub struct RenderSettings {
     pub lighting: Lighting,
     /// The surface look; `Live`, but for the view, which is
     /// `Settle` (it drops the upscaler's history).
-    pub look: LookParams,
+    pub look: LookSettings,
     /// The colour layers drawn over the materials' albedo (ADR-0090); `Live`. The rows they read are a per-material input
     /// ([`crate::Frame::set_material_colours`]), not a setting.
     pub colour: crate::ColourLayers,
     /// The LOD rule; `Live`.
-    pub lod: LodParams,
+    pub lod: LodSettings,
     /// The lighting passes' resolution; `Settle`.
     pub lighting_resolution: LightingResolution,
     /// The output size over the internal size ([`crate::Frame::set_sizes`]); `Settle`. It
@@ -333,16 +335,16 @@ impl RenderSettings {
                 light_weights: crate::frame::LightWeights::Face,
                 ..Lighting::default()
             },
-            look: LookParams {
+            look: LookSettings {
                 far_normal: DEFAULT_FAR_NORMAL,
-                ..LookParams::default()
+                ..LookSettings::default()
             },
             colour: crate::ColourLayers {
                 speckle: true,
                 drift: true,
                 ..crate::ColourLayers::default()
             },
-            lod: LodParams::default(),
+            lod: LodSettings::default(),
             lighting_resolution: LightingResolution::Half,
             scale: RenderScale::OneHalf,
             upscaler: UpscalerChoice::Fsr2,

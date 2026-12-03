@@ -108,7 +108,7 @@
 //! the starting preset (`flythrough::LookPreset`: `face`, `field`, `trilinear8`, `gradient27`),
 //! a normal mode with its face mix, overridable by `--face-mix`. `--far-normal LO,HI` (`--look face` starts with it off) blends
 //! face mode's shading normal toward the 27-count gradient where a voxel spans fewer than `HI`
-//! pixels, all the way at `LO` (`LookParams::far_normal`); the banner and the look line show it
+//! pixels, all the way at `LO` (`LookSettings::far_normal`); the banner and the look line show it
 //! in face mode, `far normal off` in the others, and the menu's `look` leaves it alone. Only a run started under
 //! `--look field` builds the field's band slots and runs the field pass; any other run's `look` entry
 //! skips the field. With the field's band slots the autopilot's report adds the field pass's
@@ -297,7 +297,7 @@ use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
 use svet_render::UpscalerKind;
 use svet_render::{
-    AutoExposure, Exposure, HistoryKill, Lighting, LightingResolution, LookParams, NormalMode,
+    AutoExposure, Exposure, HistoryKill, Lighting, LightingResolution, LookSettings, NormalMode,
     RenderScale, ShadowWalk, ViewMode,
 };
 use svet_world::Residency;
@@ -736,7 +736,7 @@ pub struct Args {
     /// (`svet_render::Frame::set_light_cap`); the profile's by default.
     pub(crate) light_cap: u32,
     /// `--light-samples N`: the mirror's light-sample buffer in samples
-    /// (`svet_render::MirrorConfig::light_samples`); `svet_render::DEFAULT_LIGHT_SAMPLES` without.
+    /// (`svet_render::GpuWorldConfig::light_samples`); `svet_render::DEFAULT_LIGHT_SAMPLES` without.
     pub(crate) light_samples: Option<u32>,
     /// `--light-hooks`: the light passes' reading hooks (`svet_render::LightHooks`); none
     /// without.
@@ -1067,8 +1067,8 @@ impl Args {
     }
 
     /// The look the fly-through starts in.
-    pub(crate) fn start_look(&self) -> LookParams {
-        LookParams {
+    pub(crate) fn start_look(&self) -> LookSettings {
+        LookSettings {
             normal_mode: self.look.preset.normal_mode,
             view: self.look.view,
             translucent_layers: self.look.translucent_layers,

@@ -10,7 +10,7 @@ use crate::exposure::{
 use crate::fsr2::{Fsr2, UpscalerKind};
 use crate::gpu_util::*;
 use crate::gpu_world::GpuWorld;
-use crate::light::LightParams;
+use crate::light::LightSettings;
 use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};
 use crate::{
     ATROUS_WGSL, COMPOSITE_WGSL, GRADIENT_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL,
@@ -322,15 +322,28 @@ impl Frame {
         h.encoded = false;
     }
 
-    /// Encodes and submits one frame of `camera` over `world` with history, after advancing
-    /// from the frame before: what a frame loop does, for tests and tools.
+    /// Renamed to [`Frame::render_once`] (it submits).
+    #[deprecated(since = "0.92.0", note = "renamed to `Frame::render_once`")]
     pub fn step(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &GpuWorld,
         camera: &Camera,
-        light: &LightParams,
+        light: &LightSettings,
+    ) {
+        self.render_once(device, queue, world, camera, light);
+    }
+
+    /// Encodes and submits one frame of `camera` over `world` with history, after advancing
+    /// from the frame before: what a frame loop does, for tests and tools.
+    pub fn render_once(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &GpuWorld,
+        camera: &Camera,
+        light: &LightSettings,
     ) {
         self.advance();
         let params = self.params(world, camera, light);
@@ -448,13 +461,13 @@ impl Frame {
     }
 
     /// Sets how LOD-only chunks pick their mip level.
-    pub(crate) fn set_lod(&mut self, lod: LodParams) {
+    pub(crate) fn set_lod(&mut self, lod: LodSettings) {
         self.state.lod = lod;
     }
 
     /// Sets the surface look: normal mode and view. A change of view drops the
     /// upscaler's history (not the lighting's).
-    pub(crate) fn set_look(&mut self, look: LookParams) {
+    pub(crate) fn set_look(&mut self, look: LookSettings) {
         if look.view != self.state.look.view {
             self.reset_upscaler_history();
         }

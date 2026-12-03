@@ -83,7 +83,7 @@ pub struct Params {
     /// Bit 0: the previous frame's hit buffer and history are valid (set by
     /// [`Frame::encode`]).
     pub history: u32,
-    /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightParams`]): what
+    /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
     /// [`LIGHTING_LIGHTS_CHANGED`] for the headlamp's slot. The shaders read these words as
     /// padding.
@@ -104,7 +104,7 @@ pub struct Params {
     /// [`Lighting::key_cap`]: the key ray's length in voxels, past which the face counts lit;
     /// 0 for no cap.
     pub key_cap: f32,
-    /// [`LookParams::far_normal`].
+    /// [`LookSettings::far_normal`].
     pub far_normal: [f32; 2],
     /// [`Lighting::sky_bounce`] clamped to 0 ..= 1.
     pub sky_bounce: f32,
@@ -406,11 +406,11 @@ pub(crate) const NORMAL_SHIFT: u32 = 2;
 /// `Params::flags` bits 5..8: the [`ViewMode`].
 pub(crate) const VIEW_SHIFT: u32 = 5;
 
-/// `Params::flags` bit: skip empty cells larger than a voxel (`LightParams::skips`).
+/// `Params::flags` bit: skip empty cells larger than a voxel (`LightSettings::skips`).
 pub(crate) const FLAG_SKIPS: u32 = 1 << 9;
 
 /// `Params::flags` bit: the primary ray passes through solid until it has crossed real air
-/// (`LookParams::cutaway`).
+/// (`LookSettings::cutaway`).
 pub(crate) const FLAG_CUTAWAY: u32 = 1 << 10;
 
 /// `Params::flags` bit: the colour's layer 1, the speckle (`ColourLayers::speckle`,
@@ -602,7 +602,7 @@ pub struct SurfaceTuning {
 /// The default is face normals, shaded, 4 layers, cutaway off, the tuning off, the far normal
 /// off.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LookParams {
+pub struct LookSettings {
     pub normal_mode: NormalMode,
     pub view: ViewMode,
     /// Translucent voxels composited in front of the opaque hit, nearest first; 0 ignores
@@ -625,7 +625,7 @@ pub struct LookParams {
     pub far_normal: [f32; 2],
 }
 
-impl Default for LookParams {
+impl Default for LookSettings {
     fn default() -> Self {
         Self {
             normal_mode: NormalMode::default(),
@@ -638,7 +638,7 @@ impl Default for LookParams {
     }
 }
 
-impl LookParams {
+impl LookSettings {
     /// The look's bits of `Params::flags`.
     pub fn flags(&self) -> u32 {
         (self.normal_mode as u32) << NORMAL_SHIFT
@@ -649,7 +649,7 @@ impl LookParams {
 
 /// How the marcher picks the mip level of a LOD-only chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LodParams {
+pub struct LodSettings {
     /// The streamer's full-detail radius in chunks. A LOD-only chunk within squared chunk
     /// distance `(2 r_full)^2` of the camera chunk is walked at level 1, within
     /// `(4 r_full)^2` at level 2, and farther at level 3.
@@ -658,7 +658,7 @@ pub struct LodParams {
     pub forced_level: Option<u32>,
 }
 
-impl Default for LodParams {
+impl Default for LodSettings {
     fn default() -> Self {
         Self {
             r_full: 16,
@@ -850,7 +850,7 @@ impl RenderScale {
     }
 }
 
-/// The frame's lighting knobs beside the lamp's own ([`LightParams`]).
+/// The frame's lighting knobs beside the lamp's own ([`LightSettings`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lighting {
     /// Radiance is multiplied by the exposure before the tone map (ADR-0033).

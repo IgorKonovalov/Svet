@@ -4,7 +4,7 @@
 use super::*;
 use svet_render::internals::UNIT_BYTES;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Frame, GpuWorld, LightParams, MirrorConfig, Window, wgpu};
+use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, Window, wgpu};
 use svet_world::*;
 
 /// The showcase's `hall` shot at the golden's size after `frames` frames at the
@@ -47,10 +47,10 @@ pub fn showcase_hall_with(
     let pool = flythrough::level_pool_units(&world, field) * UNIT_BYTES;
     let (device, queue) = software_device(pool)?;
     let chunks = world.extent().len() as u64;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, chunks, field),
         light_radius: 19,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = if field {
         GpuWorld::with_field_surface(&device, cfg)
@@ -94,11 +94,11 @@ pub fn showcase_hall_with(
         light_weights: flythrough::DEFAULT_LIGHT_WEIGHTS,
         ..svet_render::Lighting::default()
     });
-    frame.set_look(svet_render::LookParams {
+    frame.set_look(svet_render::LookSettings {
         normal_mode: look.normal_mode,
         tuning: look.tuning,
         far_normal: look.far_normal,
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     if let Some(mut s) = settings {
         s.lighting.exposure = svet_render::Exposure::Manual(shot.exposure_milli as f32 / 1000.0);
@@ -127,7 +127,7 @@ pub fn showcase_hall_with(
         SHOWCASE_BAKE.1,
     );
     for _ in 0..frames {
-        frame.step(&device, &queue, &gpu, &camera, &LightParams::headlamp());
+        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::headlamp());
     }
     Some((
         svet_render::debug::read_rgba8(&device, &queue, frame.target()),

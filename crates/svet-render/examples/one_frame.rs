@@ -9,7 +9,7 @@
 // `tests/one_frame.rs` holds them equal and the consumer code short, and
 // `tests/gpu_one_frame.rs` runs `render` on the software adapter and pins its image.
 
-use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightParams, wgpu};
+use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
 use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
@@ -62,7 +62,7 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
         pitch: -0.45,
         vfov: 1.2,
     };
-    let mut lamp_off = LightParams::at_eye();
+    let mut lamp_off = LightSettings::at_eye();
     lamp_off.intensity = 0.0;
     // Eight frames: the temporal passes and the exposure start from nothing.
     for _ in 0..8 {

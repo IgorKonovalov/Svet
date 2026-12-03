@@ -12,7 +12,7 @@ use super::*;
 use crate::field::{Around, band_count, band_mask, band_slot_units};
 
 /// The pool a bounded world's mirror needs ([`MirrorBudget::for_world`]), and the VRAM budget
-/// that reserves it ([`MirrorBudget::budget_bytes`], for [`MirrorConfig::budget_bytes`]).
+/// that reserves it ([`MirrorBudget::budget_bytes`], for [`GpuWorldConfig::budget_bytes`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MirrorBudget {
     /// Pool units: every bin's slots in whole pages of that bin, plus the dig headroom.
@@ -102,7 +102,7 @@ impl MirrorBudget {
         }
     }
 
-    /// The smallest [`MirrorConfig::budget_bytes`] that reserves this pool (in whole pages) and
+    /// The smallest [`GpuWorldConfig::budget_bytes`] that reserves this pool (in whole pages) and
     /// a record for each of `record_chunks` chunks, when the device can bind them.
     pub fn budget_bytes(&self, record_chunks: u64) -> u64 {
         budget_for(self.pool_units, record_chunks)

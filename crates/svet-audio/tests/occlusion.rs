@@ -74,7 +74,7 @@ fn render(world: &World, freq: f32) -> f32 {
     mixer.apply(Command::Play(
         id,
         tone(freq, 0.5, FRAMES),
-        PlayParams::at(centre(SOURCE)),
+        PlaySettings::at(centre(SOURCE)),
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
     acoustics.set_reflections(false);

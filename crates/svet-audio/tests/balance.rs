@@ -79,9 +79,9 @@ fn impulse(world: &World, edge: i32, mix: MixSettings, parts: Parts, seconds: f6
     mixer.apply(Command::Play(
         id,
         Sound::new(vec![1.0]),
-        PlayParams {
+        PlaySettings {
             direct: parts.direct,
-            ..PlayParams::at(source)
+            ..PlaySettings::at(source)
         },
     ));
     acoustics.update(
@@ -359,10 +359,10 @@ fn hum_echoes(mix: MixSettings, segments: &[(Option<f32>, f64)]) -> Vec<f32> {
     m.apply(Command::Play(
         VoiceId(1),
         Sound::new(hum),
-        PlayParams {
+        PlaySettings {
             looping: true,
             direct: false,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let mut taps = [Tap::default(); MAX_TAPS];
@@ -543,9 +543,9 @@ fn a_changing_balance_renders_without_allocating() {
     m.apply(Command::Play(
         VoiceId(1),
         hum,
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let mut taps = [Tap::default(); MAX_TAPS];

@@ -11,7 +11,7 @@ use flythrough::hud::menu::{
 };
 use flythrough::walker;
 use svet_app::{Input, KeyCode};
-use svet_render::{HudColour, Lighting, LightingResolution};
+use svet_render::{HudColor, Lighting, LightingResolution};
 
 /// A library of `a` (the committed walker), `b` (the walker broken on line 3) and `spider`
 /// (the committed spider) under the target's scratch directory (`picker-rows-<tag>`, one per
@@ -87,8 +87,8 @@ fn the_picker_draws_its_rows() {
     );
     let rows: Vec<&str> = text.lines().collect();
     assert!(rows.len() <= MENU_ROWS && rows.iter().all(|r| r.len() <= MENU_COLS));
-    let want: Vec<(&str, HudColour)> = FIXTURE.to_vec();
-    let have: Vec<(&str, HudColour)> = rows.iter().copied().zip(colours.iter().copied()).collect();
+    let want: Vec<(&str, HudColor)> = FIXTURE.to_vec();
+    let have: Vec<(&str, HudColor)> = rows.iter().copied().zip(colours.iter().copied()).collect();
     assert_eq!(have, want, "{text}");
     let tile = |row, index| svet_render::HudTile { col: 2, row, index };
     assert_eq!(
@@ -106,7 +106,7 @@ fn the_picker_draws_its_rows() {
         rows: 1,
     };
     assert_eq!(&b[19..], "rig line 3: unknown statement `bogus`");
-    assert_eq!(paint.spans, [(reason, HudColour::Red)]);
+    assert_eq!(paint.spans, [(reason, HudColor::Red)]);
     for block in [1, 5, 9] {
         assert!(rows[block].is_empty() && rows[block + 3].is_empty());
         assert!(rows[block + 1].len() > 8 && rows[block + 2].len() > 8);
@@ -118,7 +118,7 @@ fn the_picker_draws_its_rows() {
 /// The colour code of each cell of `text`'s rows (`colours` per row) with `paint` laid over
 /// them, as the overlay writes the cell words; a cell past its row's end reads its row's
 /// colour only when a span reaches it.
-fn cell_colours(text: &str, colours: &[HudColour], paint: &entities::belt::Paint) -> Vec<Vec<u32>> {
+fn cell_colours(text: &str, colours: &[HudColor], paint: &entities::belt::Paint) -> Vec<Vec<u32>> {
     let cols = svet_render::HUD_GRID_COLS as usize;
     let rows = text.split('\n').count();
     let mut cells = vec![0u32; rows.max(45) * cols];
@@ -175,7 +175,7 @@ fn an_entry_in_error_reads_its_reason_red() {
         .expect("the spider's row");
     let at = rows[r].find(&err[..err.len().min(20)]).expect("the reason");
     let cells = cell_colours(&text, &colours, &paint);
-    let (grey, red) = (HudColour::Grey as u32, HudColour::Red as u32);
+    let (grey, red) = (HudColor::Grey as u32, HudColor::Red as u32);
     for (c, ch) in rows[r].char_indices() {
         let want = if c >= at { red } else { grey };
         assert_eq!(cells[r][c], want, "cell {c} {ch:?} of {:?}", rows[r]);
@@ -230,33 +230,33 @@ fn an_entry_in_error_reads_its_reason_red() {
 
 /// The page of `the_picker_draws_its_rows`: the title, the three entries of four rows each
 /// (`spider` selected, `b` grey), a blank notice row and the footer.
-const FIXTURE: [(&str, HudColour); 15] = [
-    ("menu  >  entities", HudColour::White),
-    ("", HudColour::White),
+const FIXTURE: [(&str, HudColor); 15] = [
+    ("menu  >  entities", HudColor::White),
+    ("", HudColor::White),
     (
         "        a           6 parts  0.6 x 0.3 x 1.5 m",
-        HudColour::White,
+        HudColor::White,
     ),
-    ("        clips idle* walk turn   slot 1", HudColour::White),
-    ("", HudColour::White),
-    ("", HudColour::Yellow),
+    ("        clips idle* walk turn   slot 1", HudColor::White),
+    ("", HudColor::White),
+    ("", HudColor::Yellow),
     (
         ">       spider     14 parts  6.9 x 4.0 x 2.3 m",
-        HudColour::Yellow,
+        HudColor::Yellow,
     ),
-    ("        clips walk idle* rear   slot 2", HudColour::Yellow),
-    ("", HudColour::Yellow),
-    ("", HudColour::Grey),
+    ("        clips walk idle* rear   slot 2", HudColor::Yellow),
+    ("", HudColor::Yellow),
+    ("", HudColor::Grey),
     (
         "        b          rig line 3: unknown statement `bogus`",
-        HudColour::Grey,
+        HudColor::Grey,
     ),
-    ("        no clip   slot 3", HudColour::Grey),
-    ("", HudColour::Grey),
-    ("", HudColour::White),
+    ("        no clip   slot 3", HudColor::Grey),
+    ("", HudColor::Grey),
+    ("", HudColor::White),
     (
         "Enter places it  1-9 into a slot  Esc closes  type to search",
-        HudColour::White,
+        HudColor::White,
     ),
 ];
 

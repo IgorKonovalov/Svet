@@ -852,7 +852,7 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     );
     let spawn = hills.spawn(Spawn::Outside).0;
     let t = now();
-    streamer.update(&world, &[spawn]);
+    streamer.update(&[spawn]);
     streamer.wait_idle(&world);
     let secs = (now() - t).as_secs_f64();
     let st = streamer.stats();
@@ -890,7 +890,7 @@ fn order(path: &str, workers: usize) {
     );
     let spawn = hills.spawn(Spawn::Outside).0;
     let t = now();
-    streamer.update(&world, &[spawn]);
+    streamer.update(&[spawn]);
     streamer.wait_idle(&world);
     let secs = (now() - t).as_secs_f64();
     let st = streamer.stats();

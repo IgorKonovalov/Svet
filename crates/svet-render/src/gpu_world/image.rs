@@ -570,7 +570,7 @@ impl GpuWorld {
         brick: &Brick,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         debug_assert_eq!(self.recs.entries[i], 0, "a new record's entry");
         let entry = img.entries[slot];
         let bin = img.bins[slot];

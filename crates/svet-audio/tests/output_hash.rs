@@ -83,9 +83,9 @@ fn render_scene(mut each: impl FnMut(u32, &[f32])) {
     let mut m = Mixer::new(Hrtf::sadie2_d2(), 0.1);
     let mut out = vec![0.0; 2 * BLOCK];
     m.apply(room(0.8, 2.667));
-    let looping = PlayParams {
+    let looping = PlaySettings {
         looping: true,
-        ..PlayParams::at([30.0, 10.0, 0.0])
+        ..PlaySettings::at([30.0, 10.0, 0.0])
     };
     m.apply(Command::Play(VoiceId(1), tone(220.0, 4 * BLOCK), looping));
     m.apply(Command::SetAcoustics(VoiceId(1), targets(0)));
@@ -107,7 +107,7 @@ fn render_scene(mut each: impl FnMut(u32, &[f32])) {
             m.apply(Command::Play(
                 id,
                 burst(b, 6_000),
-                PlayParams::at([-20.0, 5.0, 3.0]),
+                PlaySettings::at([-20.0, 5.0, 3.0]),
             ));
             m.apply(Command::SetAcoustics(id, targets(b)));
         }

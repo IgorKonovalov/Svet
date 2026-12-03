@@ -51,7 +51,8 @@ use flythrough::LookPreset;
 use svet_render::ExposureState;
 use svet_render::glam::Vec3;
 use svet_render::{
-    AutoExposure, Exposure, Frame, Fsr2Settings, LightParams, Lighting, LookParams, UpscalerKind,
+    AutoExposure, Exposure, Frame, Fsr2Settings, LightSettings, Lighting, LookSettings,
+    UpscalerKind,
 };
 
 mod runs;
@@ -170,12 +171,12 @@ impl Setting {
 }
 
 /// `preset`'s look, shaded.
-pub fn look_of(preset: LookPreset) -> LookParams {
-    LookParams {
+pub fn look_of(preset: LookPreset) -> LookSettings {
+    LookSettings {
         normal_mode: preset.normal_mode,
         tuning: preset.tuning,
         far_normal: preset.far_normal,
-        ..LookParams::default()
+        ..LookSettings::default()
     }
 }
 
@@ -940,9 +941,9 @@ fn warp_shares(cur: &Pixels, prev: &Pixels) -> [u64; 4] {
 
 /// Renders `frames` frames of `camera` (the frame index from 0), returning nothing.
 fn render(level: &VeinLevel, frame: &mut Frame, camera: &Camera, frames: usize) {
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     for _ in 0..frames {
-        frame.step(&level.device, &level.queue, &level.gpu, camera, &light);
+        frame.render_once(&level.device, &level.queue, &level.gpu, camera, &light);
     }
 }
 
@@ -957,9 +958,9 @@ pub fn reset_world(level: &mut VeinLevel) {
         &source,
         &flythrough::with_emissive_ore(&flythrough::cave_materials()),
     );
-    let cfg = svet_render::MirrorConfig {
+    let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..svet_render::MirrorConfig::new(svet_render::Window::Fixed(level.world.extent()))
+        ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(level.world.extent()))
     };
     level.gpu = svet_render::GpuWorld::with_config(&level.device, cfg);
     level.gpu.set_focus(source.spawn());

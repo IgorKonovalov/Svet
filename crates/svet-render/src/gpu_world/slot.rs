@@ -367,7 +367,7 @@ impl GpuWorld {
         image: Option<&mut SlotImage>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let lod = bricks.is_lod();
         let (rec, kept_emits, new) = match self.recs.mirrored.remove(&coord) {
             Some(m) => (m.record, m.emits, false),
@@ -570,7 +570,7 @@ impl GpuWorld {
         world: &World,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let Some(band) = &mut self.field.band else {
             return Ok(());
         };
@@ -712,7 +712,7 @@ impl GpuWorld {
         band: Option<Option<[u64; 8]>>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let old = self.recs.entries[i];
         let old_unit = (old & FULL_BIT != 0).then_some(old & UNIT_MASK);
         let mask = band.flatten();
@@ -770,7 +770,7 @@ impl GpuWorld {
         mask: Option<[u64; 8]>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<Option<u32>, MirrorError> {
+    ) -> Result<Option<u32>, GpuWorldError> {
         let had = self
             .field
             .band

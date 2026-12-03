@@ -20,7 +20,7 @@ use crate::run::hud_feed::Samples;
 use crate::setup::{castle_banner, castle_camera};
 use crate::toggles::{ACTIONS, Act, BELT_KEYS, KEY_CLIP_BACK, KEY_CLIP_ON, TOGGLES, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
-use svet_audio::{Command, PlayParams};
+use svet_audio::{Command, PlaySettings};
 use svet_render::Camera;
 use svet_world::{FIXED_ONE, Face, Fixed3};
 
@@ -992,14 +992,14 @@ impl Run {
         let mut mix = audio.mix;
         match act {
             Act::Knock => {
-                let line = audio.play("knock", PlayParams::at);
+                let line = audio.play("knock", PlaySettings::at);
                 return self.say(line);
             }
             Act::Pulse | Act::Hum => {
                 let name = if act == Act::Hum { "hum" } else { "pulse" };
-                let line = audio.play(name, |p| PlayParams {
+                let line = audio.play(name, |p| PlaySettings {
                     looping: true,
-                    ..PlayParams::at(p)
+                    ..PlaySettings::at(p)
                 });
                 return self.say(line);
             }

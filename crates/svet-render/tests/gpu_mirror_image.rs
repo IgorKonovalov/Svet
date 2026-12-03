@@ -9,7 +9,7 @@ use support::*;
 
 use std::sync::Arc;
 use svet_render::{
-    ChunkWork, DEFAULT_IMAGE_CAP_BYTES, GpuWorld, ImageHook, MirrorConfig, Packing, SyncStats,
+    ChunkWork, DEFAULT_IMAGE_CAP_BYTES, GpuWorld, GpuWorldConfig, ImageHook, Packing, SyncStats,
     Window, wgpu,
 };
 use svet_world::*;
@@ -129,7 +129,7 @@ impl Arm {
             },
         );
         streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook.clone()))));
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             budget_bytes: budget,
             ..small(Window::Follow {
                 side: 2 * (r_lod + 1) + 1,
@@ -151,7 +151,7 @@ impl Arm {
 
     /// Streams around `focus` until the workers are idle and hands the events to the mirror.
     fn stream(&mut self, focus: VoxelCoord) {
-        self.streamer.update(&self.world, &[focus]);
+        self.streamer.update(&[focus]);
         let ev = self.streamer.wait_idle(&self.world);
         self.gpu.apply_events(&ev);
         self.gpu.set_focus(focus);

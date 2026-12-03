@@ -28,7 +28,7 @@ const LIGHT_HANDLE_PUB_FNS: usize = 39;
 const GPU_WORLD_PUB_FNS: usize = 55;
 /// Public names at the root of `src/lib.rs`: the `pub use` re-exports and the `pub` items
 /// defined there. Lower it when you cut; raise it only with a reason in the commit.
-const ROOT_NAMES: usize = 263;
+const ROOT_NAMES: usize = 262;
 
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
@@ -190,13 +190,29 @@ fn root_reexports(lib: &str) -> Vec<String> {
 }
 
 /// The names of the `pub` items defined at the crate root: every column-0 `pub` fn, struct,
-/// enum, trait, type, const, static or mod (`pub use` and `pub(crate)` are not these).
+/// enum, trait, type, const, static or mod (`pub use` and `pub(crate)` are not these). An item
+/// whose attribute lines hold `#[deprecated` (an alias kept for one minor from an old name) is
+/// left out, as the methods' count leaves out a deprecated forwarder. A deprecated old name is
+/// a `pub type` alias here, not a `pub use`: rustc ignores `#[deprecated]` on a `use`.
 fn root_items(lib: &str) -> Vec<String> {
     let mut names = Vec::new();
+    // Whether the attribute lines since the last item hold `#[deprecated`.
+    let mut deprecated = false;
     for line in lib.lines() {
+        if line.starts_with("#[deprecated") {
+            deprecated = true;
+            continue;
+        }
+        if line.starts_with("#") || line.starts_with("///") || line.starts_with("    ") {
+            continue;
+        }
+        let skip = std::mem::take(&mut deprecated);
         let Some(mut rest) = line.strip_prefix("pub ") else {
             continue;
         };
+        if skip {
+            continue;
+        }
         for q in ["const ", "async ", "unsafe "] {
             match rest.strip_prefix(q) {
                 Some(r) if r.starts_with("fn ") => rest = r,
@@ -516,4 +532,33 @@ fn the_queue_view_from_a_camera_is_the_apps() {
         };
         assert_eq!(fields(&new), fields(&old), "{size:?}");
     }
+}
+
+/// Plan 0071 Phase 5's renames: each old name still resolves, for one minor, to the new one,
+/// through a deprecated alias or forwarder. Each old name is used once here.
+#[test]
+#[allow(deprecated)]
+fn the_old_names_are_the_new_ones() {
+    use std::any::TypeId;
+    use svet_render::{
+        GpuWorldConfig, GpuWorldError, HudColor, HudColour, LightParams, LightSettings, LodParams,
+        LodSettings, LookParams, LookSettings, MirrorConfig, MirrorError,
+    };
+    assert_eq!(TypeId::of::<MirrorConfig>(), TypeId::of::<GpuWorldConfig>());
+    assert_eq!(TypeId::of::<MirrorError>(), TypeId::of::<GpuWorldError>());
+    assert_eq!(TypeId::of::<LightParams>(), TypeId::of::<LightSettings>());
+    assert_eq!(TypeId::of::<LookParams>(), TypeId::of::<LookSettings>());
+    assert_eq!(TypeId::of::<LodParams>(), TypeId::of::<LodSettings>());
+    assert_eq!(TypeId::of::<HudColour>(), TypeId::of::<HudColor>());
+    // `Frame::step` is `Frame::render_once` under its old name: the same signature.
+    let old: fn(
+        &mut svet_render::Frame,
+        &svet_render::wgpu::Device,
+        &svet_render::wgpu::Queue,
+        &svet_render::GpuWorld,
+        &svet_render::Camera,
+        &LightSettings,
+    ) = svet_render::Frame::step;
+    let _new: fn(_, _, _, _, _, _) = svet_render::Frame::render_once;
+    let _ = old;
 }

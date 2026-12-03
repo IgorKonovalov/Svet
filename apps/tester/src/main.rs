@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use flythrough::path::{PathMode, Scene};
 use flythrough::report::json::{self, Value};
 use svet_app::{App, Flow, Gpu, Input, KeyCode, Pacing, ShellConfig, wgpu};
-use svet_render::{HudColour, HudOverlay};
+use svet_render::{HudColor, HudOverlay};
 use svet_tester::menu::{Command, Menu};
 use svet_tester::run::{
     Outcome, Output, Profile, ReportDir, RunSpec, child_command, fly_args, flythrough_beside,
@@ -278,7 +278,7 @@ struct Launcher {
     /// `--auto`: the jobs it sent; it quits once they are done.
     auto: Option<u32>,
     text: String,
-    colours: Vec<HudColour>,
+    colours: Vec<HudColor>,
 }
 
 const MENU_KEYS: [KeyCode; 16] = [
@@ -338,24 +338,24 @@ impl Launcher {
             "svet-tester {}: arrows and Enter, or a number\n\n",
             env!("CARGO_PKG_VERSION")
         ));
-        self.colours.extend([HudColour::White, HudColour::White]);
+        self.colours.extend([HudColor::White, HudColor::White]);
         self.menu.write(&mut self.text, &mut self.colours);
         let s = lock(&self.status);
         self.text.push('\n');
-        self.colours.push(HudColour::White);
+        self.colours.push(HudColor::White);
         if let Some(b) = &s.busy {
             self.text.push_str(b);
             self.text.push('\n');
-            self.colours.push(HudColour::Yellow);
+            self.colours.push(HudColor::Yellow);
         }
         for l in &s.lines {
             self.text.push_str(l);
             self.text.push('\n');
             self.colours
                 .push(if l.contains("failed") || l.starts_with("  ") {
-                    HudColour::Red
+                    HudColor::Red
                 } else {
-                    HudColour::White
+                    HudColor::White
                 });
         }
     }

@@ -1,4 +1,4 @@
-//! Renderer: uploads the world's bricks to the GPU and ray-marches them in compute shaders
+//! Renderer: syncs a GPU mirror of the world's bricks and ray-marches it in compute shaders
 //! through `wgpu` (ADR-0001). Shaders are WGSL under `src/shaders/`. Nothing here branches
 //! on the graphics backend.
 //!
@@ -147,22 +147,22 @@ pub use frame::{
 pub use frame::{
     DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM, HistoryKill,
     KeyCover, KeyFar, KeyFarMix, LightHooks, LightStore, LightStoreMut, LightWeights, Lighting,
-    LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
+    LightingResolution, LodSettings, LookSettings, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
     NormalMode, PassTimer, Penumbra, RenderScale, ShadowWalk, SkyNormal, StoreRead, SurfaceTuning,
     ToneMap, ViewMode, YoungFilter, jitter_at,
 };
 pub use fsr2::{Fsr2, Fsr2Settings, Fsr2Stage, UpscalerKind};
 pub use gpu_world::{
     BELT_CHUNK_BYTES, BinStats, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, DEFAULT_BUDGET_BYTES,
-    DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_RADIUS, DEFAULT_LIGHT_SAMPLES, GpuWorld, MirrorBudget,
-    MirrorConfig, MirrorError, ShardLayout, SyncClock, SyncPoint, SyncStats, Window,
+    DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_RADIUS, DEFAULT_LIGHT_SAMPLES, GpuWorld, GpuWorldConfig,
+    GpuWorldError, MirrorBudget, ShardLayout, SyncClock, SyncPoint, SyncStats, Window,
 };
 pub use gpu_world::{DEFAULT_IMAGE_CAP_BYTES, ImageHook, ImageHookStats, Packing};
 pub use hud::{
-    BACKDROP_ALPHA, GRID_COLS as HUD_GRID_COLS, HudBox, HudColour, HudOverlay, HudPaint, HudTile,
+    BACKDROP_ALPHA, GRID_COLS as HUD_GRID_COLS, HudBox, HudColor, HudOverlay, HudPaint, HudTile,
     MAX_TILES, TILE_BIT, TILE_CELLS, TILE_PX,
 };
-pub use light::LightParams;
+pub use light::LightSettings;
 pub use loading::{
     BAR_EASE_S, EasedBar, LOADING_WGSL, LoadProgress, LoadStage, LoadingLayout, LoadingScreen,
     LoadingView, loading_bar_inner, loading_bar_rect, loading_layout,
@@ -171,6 +171,24 @@ pub use present::Presenter;
 /// Moved to [`debug::CrackShares`].
 #[deprecated(since = "0.92.0", note = "use `svet_render::debug::CrackShares`")]
 pub type CrackShares = debug::CrackShares;
+/// Renamed to [`GpuWorldConfig`].
+#[deprecated(since = "0.92.0", note = "renamed to `GpuWorldConfig`")]
+pub type MirrorConfig = GpuWorldConfig;
+/// Renamed to [`GpuWorldError`].
+#[deprecated(since = "0.92.0", note = "renamed to `GpuWorldError`")]
+pub type MirrorError = GpuWorldError;
+/// Renamed to [`LightSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `LightSettings`")]
+pub type LightParams = LightSettings;
+/// Renamed to [`LookSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `LookSettings`")]
+pub type LookParams = LookSettings;
+/// Renamed to [`LodSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `LodSettings`")]
+pub type LodParams = LodSettings;
+/// Renamed to [`HudColor`].
+#[deprecated(since = "0.92.0", note = "renamed to `HudColor`")]
+pub type HudColour = HudColor;
 pub use probes::{DEFAULT_H_MOVE, DEFAULT_PROBE_SPACING, ProbeVolume};
 pub use settings::{
     ApplyClass, BakeKnobs, BuildSettings, DEFAULT_FAR_NORMAL, Profile, RenderSettings,

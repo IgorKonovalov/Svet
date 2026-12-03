@@ -7,7 +7,7 @@ use std::mem;
 use svet_world::hash::mix64;
 use svet_world::{
     AIR, Anchors, BRICK_EDGE, CellChange, CellCoord, Chunk, ChunkCoord, CoarseGrid, EditError,
-    InputLog, LogFile, MaterialId, Op, OpLog, OpResult, PrefabRegistry, Region, SupportParams,
+    InputLog, LogFile, MaterialId, Op, OpLog, OpResult, PrefabRegistry, Region, SupportSettings,
     VoxelCoord, World, WorldSource, find_unsupported,
 };
 
@@ -20,7 +20,7 @@ use crate::scenario::{SOURCE_VERSION, Step, VOXEL_HI, VOXEL_LO, WorldSpec};
 
 /// The support query's parameters: the cap is above the world's 4 096 cells, so no flood
 /// gives up.
-pub const PARAMS: SupportParams = SupportParams {
+pub const PARAMS: SupportSettings = SupportSettings {
     solid_min: 64,
     max_region: 8192,
     boundary_anchors: true,
@@ -296,7 +296,7 @@ impl Runner {
                 &self.grid,
                 &PARAMS,
                 &Anchors::default(),
-                &changes,
+                &changes.iter().map(|c| c.cell()).collect::<Vec<_>>(),
             );
             let mut q: Vec<CellCoord> = regions.iter().flat_map(|r| r.cells.clone()).collect();
             q.sort_unstable();

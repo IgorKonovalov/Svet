@@ -19,7 +19,7 @@
 //!
 //! let mut mixer = Mixer::new(Hrtf::sadie2_d2(), 0.1);
 //! let tone: Vec<f32> = (0..4800).map(|n| (n as f32 * 0.1).sin()).collect();
-//! mixer.apply(Command::Play(VoiceId(1), Sound::new(tone), PlayParams::at([10.0, 0.0, 0.0])));
+//! mixer.apply(Command::Play(VoiceId(1), Sound::new(tone), PlaySettings::at([10.0, 0.0, 0.0])));
 //! let mut out = vec![0.0; 2 * BLOCK];
 //! mixer.render(&mut out, BLOCK);
 //! assert!(out.iter().any(|&s| s != 0.0));
@@ -62,8 +62,11 @@ pub use reverb::{ReverbClears, ReverbLine, ReverbNetwork};
 pub use room_curve::{ROOM_CURVE_POINTS, RoomCurve};
 pub use stream::{STREAM_CAPACITY_FRAMES, Stream, StreamMonitor, StreamReader, StreamWriter};
 pub use voice::{
-    AcousticTargets, MAX_DELAY_FRAMES, MAX_TAPS, OPEN_CUTOFF_HZ, PlayParams, Sound, Tap, VoiceId,
+    AcousticTargets, MAX_DELAY_FRAMES, MAX_TAPS, OPEN_CUTOFF_HZ, PlaySettings, Sound, Tap, VoiceId,
 };
+/// Renamed to [`PlaySettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `PlaySettings`")]
+pub type PlayParams = PlaySettings;
 
 /// The mixer's sample rate in frames per second.
 pub const RATE: u32 = 48_000;
@@ -160,5 +163,20 @@ pub(crate) fn normalize_or(a: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
         a.map(|c| c / l)
     } else {
         fallback
+    }
+}
+
+#[cfg(test)]
+mod old_names {
+    /// Plan 0071 Phase 5's renames: each old name still resolves, for one minor, to the new
+    /// one through a deprecated alias. Each old name is used once here.
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_names_are_the_new_ones() {
+        use std::any::TypeId;
+        assert_eq!(
+            TypeId::of::<super::PlayParams>(),
+            TypeId::of::<super::PlaySettings>()
+        );
     }
 }

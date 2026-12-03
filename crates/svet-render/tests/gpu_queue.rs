@@ -5,7 +5,7 @@
 
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::test_support::{WorldRig, camera_looking_x, software_device};
-use svet_render::{BakeSettings, Exposure, Frame, Lighting, LightingResolution, MirrorConfig};
+use svet_render::{BakeSettings, Exposure, Frame, GpuWorldConfig, Lighting, LightingResolution};
 use svet_render::{QueueStats, Window, wgpu};
 use svet_world::{
     AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialFlags, MaterialId,
@@ -126,11 +126,11 @@ impl Q {
 /// ring and slice.
 fn rig(world: World, setup: &Setup) -> Option<Q> {
     let (device, queue) = software_device(64 << 20, wgpu::Features::empty())?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: 2,
         sync_budget_bytes: u64::MAX,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut frame = Frame::new(&device, 32, 18);
     frame.set_resolution(&device, LightingResolution::Full);

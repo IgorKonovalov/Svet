@@ -113,9 +113,9 @@ impl App for Demo {
     }
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) -> Flow {
         let (mirror, frame, presenter) = self.0.as_mut().expect("init ran");
-        let (lamp, quit) = (LightParams::headlamp(), input.pressed(KeyCode::Escape));
+        let (lamp, quit) = (LightSettings::headlamp(), input.pressed(KeyCode::Escape));
         frame.set_dt(dt);
-        frame.step(&gpu.device, &gpu.queue, mirror, &EYE, &lamp);
+        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, &lamp);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         presenter.encode(&gpu.device, &mut enc, frame.target(), out);
         gpu.queue.submit([enc.finish()]);
@@ -139,7 +139,7 @@ encoded and read back.
 
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
-use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightParams, wgpu};
+use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
 use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
@@ -192,7 +192,7 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
         pitch: -0.45,
         vfov: 1.2,
     };
-    let mut lamp_off = LightParams::at_eye();
+    let mut lamp_off = LightSettings::at_eye();
     lamp_off.intensity = 0.0;
     // Eight frames: the temporal passes and the exposure start from nothing.
     for _ in 0..8 {

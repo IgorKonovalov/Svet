@@ -22,8 +22,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 use svet_app::{Flow, Gpu};
 use svet_render::{
-    Camera, FRAME_PASSES, Frame, GpuWorld, HudOverlay, LightParams, Lighting, LightingResolution,
-    LoadingScreen, LodParams, MarchTimer, MirrorConfig, PassTimer, Presenter, RenderScale,
+    Camera, FRAME_PASSES, Frame, GpuWorld, GpuWorldConfig, HudOverlay, LightSettings, Lighting,
+    LightingResolution, LoadingScreen, LodSettings, MarchTimer, PassTimer, Presenter, RenderScale,
     UpscalerKind, Window, wgpu,
 };
 use svet_world::{MaterialTable, VoxelCoord, World};
@@ -58,7 +58,7 @@ pub(crate) struct Run {
     pub(crate) spawn: VoxelCoord,
     pub(crate) args: Args,
     pub(crate) fly: Fly,
-    pub(crate) light: LightParams,
+    pub(crate) light: LightSettings,
     /// Every mode a key toggles (`toggles::TOGGLES`) and the banner naming them; the frame
     /// takes the lighting, the look, the cutaway and the upscaler from them at the start of
     /// each frame (`F6`'s resolution and `F10`'s upscaler need the device).
@@ -166,8 +166,8 @@ pub(crate) struct GfxPlan {
     lighting: Lighting,
     resolution: LightingResolution,
     /// The streamed world's LOD rule; `None` on a level.
-    lod: Option<LodParams>,
-    mirror: MirrorConfig,
+    lod: Option<LodSettings>,
+    mirror: GpuWorldConfig,
     /// The mirror takes the field's band slots.
     field: bool,
     /// The level's mirror focus (the spawn); `None` on the streamed world.
@@ -323,7 +323,7 @@ pub(crate) fn set_upscaler(
 
 /// A mirror under `cfg`, with the field's band slots when `field`. Prints what it reserved
 /// and how long creating its buffers took.
-pub(crate) fn reserve_mirror(device: &wgpu::Device, cfg: MirrorConfig, field: bool) -> GpuWorld {
+pub(crate) fn reserve_mirror(device: &wgpu::Device, cfg: GpuWorldConfig, field: bool) -> GpuWorld {
     let t = now();
     let mirror = if field {
         GpuWorld::with_field_surface(device, cfg)
@@ -424,16 +424,16 @@ impl Run {
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
         let streamed = self.stream.is_some();
         let mirror = if streamed {
-            MirrorConfig {
+            GpuWorldConfig {
                 sync_budget_bytes: self.args.sync_budget,
                 sync_budget_time: self.args.sync_time,
                 record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
-                ..MirrorConfig::new(Window::Follow {
+                ..GpuWorldConfig::new(Window::Follow {
                     side: crate::window_side(self.args.residency),
                 })
             }
         } else {
-            MirrorConfig::new(Window::Fixed(self.world.extent()))
+            GpuWorldConfig::new(Window::Fixed(self.world.extent()))
         };
         GfxPlan {
             format: gpu.surface_format,
@@ -444,7 +444,7 @@ impl Run {
             probe_spacing: self.args.light.probe_spacing,
             lighting: self.modes.lighting,
             resolution: self.modes.resolution,
-            lod: streamed.then_some(LodParams {
+            lod: streamed.then_some(LodSettings {
                 r_full: self.args.residency.r_full,
                 forced_level: None,
             }),
@@ -483,8 +483,8 @@ impl Run {
     }
 
     /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius.
-    pub(crate) fn mirror_config(&self, cfg: MirrorConfig) -> MirrorConfig {
-        MirrorConfig {
+    pub(crate) fn mirror_config(&self, cfg: GpuWorldConfig) -> GpuWorldConfig {
+        GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
             light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),

@@ -535,7 +535,7 @@ pub struct BakeQueue {
     /// The step's lowest column tops by chunk column ([`GpuWorld::column_lowest`]), emptied
     /// each step.
     pub(super) columns_lowest: std::collections::HashMap<[i32; 2], i32>,
-    /// `LookParams::far_normal` (`[lo, hi]` pixels a voxel), set by the frame each step: with
+    /// `LookSettings::far_normal` (`[lo, hi]` pixels a voxel), set by the frame each step: with
     /// [`QueueView::focal_px`] the band a chunk's size on screen puts it in ([`Bands`]).
     pub far_normal: [f32; 2],
     /// Chunks whose block was baked while a column over its reach was not final (the wait

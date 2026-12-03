@@ -96,7 +96,7 @@ fn shaft_step(
     cam: &Camera,
 ) -> svet_render::QueueStats {
     dig_queue_step(device, queue, f, gpu, world, cam);
-    f.step(device, queue, gpu, cam, &LightParams::headlamp());
+    f.render_once(device, queue, gpu, cam, &LightSettings::headlamp());
     // The device waited each frame: the next step's read-backs are all in, whatever the
     // adapter's pace, so the queue's bake order is the same on every run.
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
