@@ -55,10 +55,32 @@ pub const FAR_POSE: Pose = Pose {
     exposure: VEIN_EXPOSURE,
 };
 
+/// Out from the beacon vein nearest the level's spawn (under the default three ore kinds) that
+/// a straight line of air leaves for 30 m: 10 m from the beacon's light (peak `[46, 47, 17]`,
+/// the light just out of the vein's face at 733.5 751.5 272.5), looking back at it turned 10
+/// degrees aside so a dim and an ordinary vein share the view (`examples/ore_kinds.rs
+/// --beacon-pose`).
+pub const BEACON_POSE: Pose = Pose {
+    name: "beacon",
+    position: [749.8, 659.0, 306.7],
+    yaw_deg: 90.0,
+    pitch_deg: -20.0,
+    exposure: VEIN_EXPOSURE,
+};
+
+/// On [`BEACON_POSE`]'s line 30 m from the light, past the baked light's radius (the line's air
+/// ends 2 m farther), facing the light: `--glide 20` flies to `BEACON_POSE`'s point in 10 s.
+pub const BEACON_FAR_POSE: Pose = Pose {
+    name: "beacon-far",
+    position: [781.1, 481.7, 372.2],
+    yaw_deg: 100.0,
+    pitch_deg: -20.0,
+    exposure: VEIN_EXPOSURE,
+};
+
 /// The poses the rigs read, by name.
 pub const POSES: [Pose; 2] = [VEIN_POSE, PATCH_POSE];
 
-/// The poses `--pose` takes: the rigs' and [`FAR_POSE`].
 /// The start of the settle rig's flight to `VEIN_POSE` (`VEIN_FLIGHT` in its support), facing
 /// along it: 180 voxels to the vein pose, which `--glide 30` flies in 360 frames. Not a rig's pose.
 pub const VEIN_FLIGHT_POSE: Pose = Pose {
@@ -69,7 +91,15 @@ pub const VEIN_FLIGHT_POSE: Pose = Pose {
     exposure: VEIN_EXPOSURE,
 };
 
-pub const START_POSES: [Pose; 4] = [VEIN_POSE, PATCH_POSE, FAR_POSE, VEIN_FLIGHT_POSE];
+/// The poses `--pose` takes: the rigs', [`FAR_POSE`], the flight's and the beacon's two.
+pub const START_POSES: [Pose; 6] = [
+    VEIN_POSE,
+    PATCH_POSE,
+    FAR_POSE,
+    VEIN_FLIGHT_POSE,
+    BEACON_POSE,
+    BEACON_FAR_POSE,
+];
 
 impl Pose {
     /// The pose `--pose` names `name`, if any.

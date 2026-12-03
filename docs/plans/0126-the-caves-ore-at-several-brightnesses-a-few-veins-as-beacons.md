@@ -420,8 +420,8 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the kinds in the generator, `three` the cave's default | dev | done under the climb (amended 2026-12-03): mixed-vein ore 8.29 % / 12.87 % against 15 %; deviations in the [readings](logs/0126.md) | wip d26a90af; committed with this row |
-| 2: the beacon through the light, the bloom, the eye and the light list | dev | not started | |
+| 1: the kinds in the generator, `three` the cave's default | dev | done under the climb (amended 2026-12-03): mixed-vein ore 8.29 % / 12.87 % against 15 %; deviations in the [readings](logs/0126.md) | wip d26a90af; d7e77abe |
+| 2: the beacon through the light, the bloom, the eye and the light list | dev | arm and poses done (exploration); readings 1 to 5 and 7 taken loaded on the RTX, reading 6 loaded, its quiet retake owed (the owner's game); far pose at 30 m, not 40; deviations in the [readings](logs/0126.md) | committed with this row |
 | 3: the owner's window | human | not started | |
 | 4: the picks as defaults, their goldens and bars | dev | not started | |
 

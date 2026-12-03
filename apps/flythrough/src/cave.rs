@@ -171,6 +171,16 @@ pub fn climb(noise: &ValueNoise, cell: [i32; 3], corners: &[i64; 8]) -> [i32; 3]
     }
 }
 
+/// Whether lattice point `c` of `noise` is where a climb ends: no one of its 26 neighbours is
+/// above it under [`climb_key`]. Every vein's peak is one, and a peak's own cell climbs to it.
+pub fn is_peak(noise: &ValueNoise, c: [i32; 3]) -> bool {
+    let key = climb_key(c, noise.lattice(c));
+    (0..27).filter(|&d| d != 13).all(|d| {
+        let q = [0, 1, 2].map(|k| c[k].wrapping_add([d % 3, d / 3 % 3, d / 9][k] - 1));
+        climb_key(q, noise.lattice(q)) < key
+    })
+}
+
 /// The lattice point of corner `i` of `cell`.
 fn corner_point(cell: [i32; 3], i: usize) -> [i32; 3] {
     [0, 1, 2].map(|k| cell[k].wrapping_add((i >> k & 1) as i32))
@@ -179,7 +189,7 @@ fn corner_point(cell: [i32; 3], i: usize) -> [i32; 3] {
 /// Density above which a voxel is air.
 const AIR_ABOVE: i64 = 6000;
 /// Ore-noise value above which rock is ore.
-const ORE_ABOVE: i64 = 28000;
+pub const ORE_ABOVE: i64 = 28000;
 /// The fine octave is divided by `1 << FINE_SHIFT` before it is added to the caverns.
 const FINE_SHIFT: u32 = 3;
 /// Rounding slack for the per-brick early-out.

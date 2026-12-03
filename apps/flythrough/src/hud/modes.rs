@@ -115,6 +115,8 @@ pub struct Modes {
     /// The cave's ore kinds (`--ore-kinds`): the line names them after the source
     /// (`ore three`), on the cave and the level.
     pub ore: Option<crate::cave::OreChoice>,
+    /// `--beacon-lights N` on the cave and the level: the line names it after the ore.
+    pub beacon_lights: Option<u8>,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel color` row).
@@ -352,6 +354,7 @@ impl Modes {
             source: None,
             sky: false,
             ore: None,
+            beacon_lights: None,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
             color: svet_render::settings::ColorLayers::default(),
@@ -835,6 +838,9 @@ impl Modes {
         }
         if let Some(o) = self.ore {
             let _ = write!(out, "ore {}, ", o.name());
+        }
+        if let Some(n) = self.beacon_lights {
+            let _ = write!(out, "beacon lights {n}, ");
         }
         if self.sky {
             self.clock.write_words(out);

@@ -581,8 +581,8 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--pose"],
-            "vein|patch",
-            "the settle rig's still camera on the level",
+            "vein|patch|beacon|NAME",
+            "a still camera on the level: the settle rig's, or the beacon vein's (beacon, beacon-far)",
             |p: &mut Parsing, v| {
                 p.args.pose = Some(crate::Pose::named(v.text).ok_or_else(|| {
                     let names: Vec<&str> = crate::START_POSES.iter().map(|p| p.name).collect();

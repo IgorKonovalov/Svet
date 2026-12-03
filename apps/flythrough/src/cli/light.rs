@@ -64,23 +64,39 @@ pub(super) fn ore_kinds_flag() -> Flag<Parsing> {
     )
 }
 
-/// The headlamp's colour row.
-pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::value(
-        &["--lamp-kelvin"],
-        "K|white",
-        "the headlamp's colour temperature, 1700 to 12000 K, or white (3500)",
+/// `--beacon-lights 0|1|2`, the beacon veins lit as list lights (`crate::beacons`).
+fn beacon_lights_flag() -> Flag<Parsing> {
+    Flag::value(
+        &["--beacon-lights"],
+        "0|1|2",
+        "the nearest beacon veins that also light the cave as list lights, after the headlamp's slot (0)",
         |p: &mut Parsing, v| {
-            p.args.light.lamp_color = if v.text == "white" {
-                LampColor::White
-            } else {
-                LampColor::Kelvin(
-                    v.parse_if(|k: &u32| LAMP_KELVINS.contains(k), "1700 to 12000 or white")?,
-                )
-            };
+            p.args.light.beacon_lights = v.parse_if(|n: &u8| *n <= 2, "0, 1 or 2")?;
             Ok(())
         },
-    )]
+    )
+}
+
+/// The headlamp's colour row, and `--beacon-lights`.
+pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
+    vec![
+        beacon_lights_flag(),
+        Flag::value(
+            &["--lamp-kelvin"],
+            "K|white",
+            "the headlamp's colour temperature, 1700 to 12000 K, or white (3500)",
+            |p: &mut Parsing, v| {
+                p.args.light.lamp_color = if v.text == "white" {
+                    LampColor::White
+                } else {
+                    LampColor::Kelvin(
+                        v.parse_if(|k: &u32| LAMP_KELVINS.contains(k), "1700 to 12000 or white")?,
+                    )
+                };
+                Ok(())
+            },
+        ),
+    ]
 }
 
 impl Args {
@@ -117,6 +133,7 @@ impl LightingArgs {
             probe_slices: base.probe_slices,
             emissive_ore: true,
             ore_kinds: crate::cave::OreChoice::default(),
+            beacon_lights: 0,
             lamp_toggle: None,
             lights: 0,
             lights_bounce: false,

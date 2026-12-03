@@ -30,7 +30,7 @@
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
-//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--lamp on|off] [--lamp-toggle N]
+//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--lamp on|off] [--lamp-toggle N]
 //! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
 //! [--history edits|gradient] [--lighting full|half]
@@ -390,6 +390,9 @@ pub struct LightingArgs {
     /// `--ore-kinds one|three`: the cave's and the level's ore as one row or as dim, ore and
     /// beacon veins (`crate::cave::OreKinds`); three by default.
     pub(crate) ore_kinds: crate::cave::OreChoice,
+    /// `--beacon-lights 0|1|2`: the nearest beacon veins that also light as list lights
+    /// (`crate::beacons`); 0 by default.
+    pub(crate) beacon_lights: u8,
     /// `--lamp-toggle N`: switch the lamp every `N` frames, as `F7` does, timing the probe
     /// passes inside and outside the light-change windows the switches open.
     pub(crate) lamp_toggle: Option<u32>,
@@ -937,6 +940,7 @@ impl Args {
             .with_probe_spacing(self.light.probe_spacing);
         m.lamp_color = self.light.lamp_color;
         m.ore = matches!(self.mode, RunMode::Cave | RunMode::Level).then_some(self.light.ore_kinds);
+        m.beacon_lights = m.ore.map(|_| self.light.beacon_lights);
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;

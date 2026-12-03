@@ -432,7 +432,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--seam-rig` | A bounded scene of seams for the field look |
 | `--room METERS` | A closed cube of air of that edge, 1 to 100 m |
 | `--shot NAME` | The shot the camera starts at, on a source that has shots: the showcase's `hall\|chasm\|crystals` [hall], the ruins' `lake\|canyon\|overlook` [lake] (placed by the first lake site from the origin) |
-| `--pose vein\|patch` | With the level: the settle rig's still camera |
+| `--pose vein\|patch\|beacon\|NAME` | With the level: a still camera, the settle rig's (`vein`, `patch`, `far`, `vein-flight`) or the beacon vein's (`beacon`, 10 m out from the beacon nearest the spawn with a dim and an ordinary vein in view; `beacon-far`, 30 m out on the same line facing it, `--glide 20` flies to `beacon` in 10 s) |
 | `--walk` | Start in walk mode (on a bounded world) |
 | `--glide V` | Move along the heading at `V` voxels a second |
 | `--vault` | A 16-voxel room with an indestructible shell 10 m along +x from the spawn |
@@ -489,6 +489,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--probe-slices N` | The probes refreshed a frame, one in N: 8, 16 or 32 [8] |
 | `--emissive-ore on\|off` | The ore glows and lights the cave [on] |
 | `--ore-kinds one\|three` | The cave's ore veins in one brightness, or dim, ore and rare beacons (default three): on the cave and the level, each vein takes one kind, the rows `ore dim` and `ore beacon` of the material file; the banner reads `ore one` or `ore three`, `run.json` records the kinds and their shares, and a `--save` writes cave version 1 or 2, which `--replay` follows [three] |
+| `--beacon-lights 0\|1\|2` | The nearest beacon veins that also light the cave as list lights, after the headlamp's slot: each a point light just out of its vein's face nearest the vein's peak, of intensity 18 (its term at 1 m the vein's baked term at 5 times the ore), rescanned within 64 m when the camera enters another chunk or a listed peak is dug; the banner reads `beacon lights N` on the cave and the level [0] |
 | `--lamp-toggle N` | Switch the lamp every `N` frames |
 | `--entities N` | Start with `N` of the library's selected entry (voxel-model entities) on a 3 m ring around the spawn [0] |
 | `--entities-walk on\|off` | The wander starts, as the menu's `wander` sets it: every placed body wanders, the built-in walkers walk their circle [off] |

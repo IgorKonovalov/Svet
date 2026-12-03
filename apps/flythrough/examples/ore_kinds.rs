@@ -18,6 +18,15 @@
 //! `--cost PASSES` prints only the generation cost instead: the goldens' chunks on one thread
 //! under one kind and under three, the best of `PASSES`, in nanoseconds per brick.
 //!
+//! `--beacon-pose N` prints instead the level's beacon poses (Plan 0126 Phase 2): the level
+//! under three kinds generated whole, its beacon peaks nearest the spawn
+//! (`flythrough::beacons`), and for each with air near it the most level direction out from
+//! the light's air voxel that stays in air for [`CLEAR`] voxels; from 10 m out along it,
+//! looking back, the first hits of a grid of rays over the view by kind. It prints the first
+//! `N` whose view holds a dim, an ordinary and a beacon vein, as `BEACON_POSE` and
+//! `BEACON_FAR_POSE` (10 m out, and 40 m or 2 m short of the line's end when it is shorter,
+//! at least [`CLEAR_MIN`]), and the scan's time from the spawn.
+//!
 //! Prints lines and asserts nothing.
 
 use std::collections::HashMap;
@@ -364,7 +373,182 @@ fn print_brick_cost(name: &str, source: CaveSource, reps: usize) {
     );
 }
 
+/// Voxels of air a beacon pose's line looks for from the light out: the far pose at 400 and 20
+/// more; [`CLEAR_MIN`] at least, the far pose then 20 short of the line's end.
+const CLEAR: f32 = 420.0;
+const CLEAR_MIN: f32 = 300.0;
+
+/// The voxels of air from `from` along unit `d` before the first other voxel, up to `max`, in
+/// half-voxel steps.
+fn clear_run(world: &svet_world::World, from: [f32; 3], d: [f32; 3], max: f32) -> f32 {
+    let mut t = 0.0;
+    while t < max {
+        let p = [0, 1, 2].map(|k| (from[k] + d[k] * t).floor() as i32);
+        if world.material_at(p) != Some(AIR) {
+            return t;
+        }
+        t += 0.5;
+    }
+    max
+}
+
+/// The first hits of a 64 x 36 grid of rays over a 70-degree view from `eye` facing yaw and
+/// pitch (degrees), as counts of dim, ore and beacon (`kinds`' ids) and the rest.
+fn view_kinds(
+    world: &svet_world::World,
+    kinds: &OreKinds,
+    eye: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+) -> [u32; 4] {
+    let (sy, cy) = yaw.to_radians().sin_cos();
+    let (sp, cp) = pitch.to_radians().sin_cos();
+    let f = [cp * cy, cp * sy, sp];
+    let r = {
+        let r = [f[1], -f[0], 0.0];
+        let n = (r[0] * r[0] + r[1] * r[1]).sqrt();
+        [r[0] / n, r[1] / n, 0.0]
+    };
+    let u = [
+        r[1] * f[2] - r[2] * f[1],
+        r[2] * f[0] - r[0] * f[2],
+        r[0] * f[1] - r[1] * f[0],
+    ];
+    let th = 35f32.to_radians().tan();
+    let tw = th * 16.0 / 9.0;
+    let mut out = [0u32; 4];
+    for j in 0..36 {
+        for i in 0..64 {
+            let a = ((i as f32 + 0.5) / 64.0 * 2.0 - 1.0) * tw;
+            let b = (1.0 - (j as f32 + 0.5) / 36.0 * 2.0) * th;
+            let d = [0, 1, 2].map(|k| f[k] + r[k] * a + u[k] * b);
+            let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            let d = d.map(|c| c / n);
+            let t = clear_run(world, eye, d, 600.0);
+            let p = [0, 1, 2].map(|k| (eye[k] + d[k] * t).floor() as i32);
+            let m = world.material_at(p).unwrap_or(AIR);
+            let k = kinds.ids.iter().position(|&id| id == m).unwrap_or(3);
+            out[k] += 1;
+        }
+    }
+    out
+}
+
+/// The `--beacon-pose` reading (see the header).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a reading timing the beacon scan; the scan itself reads no clock"
+)]
+fn print_beacon_poses(n: usize) {
+    use flythrough::beacons::{AIR_SEARCH, Beacons, SCAN_RADIUS, light_near};
+    let table = flythrough::with_emissive_ore(&flythrough::with_ore_kind_rows(
+        &flythrough::cave_materials(),
+    ));
+    let kinds = OreKinds::three(&table).expect("the rows are appended");
+    let source =
+        CaveSource::new(1, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS)).with_ore_kinds(kinds);
+    let world = svet_world::World::generate(source.extent, &source, &table);
+    let spawn = source.spawn().0;
+    let scan = Beacons::new(1, kinds, 2).expect("three kinds");
+    let mut best = f64::INFINITY;
+    let mut listed = Vec::new();
+    for _ in 0..5 {
+        let t = std::time::Instant::now();
+        listed = scan.scan(&world, spawn);
+        best = best.min(t.elapsed().as_secs_f64() * 1e3);
+    }
+    let lattice = scan.peaks_near(spawn, SCAN_RADIUS).len();
+    println!(
+        "level: kinds ids {:?}; the scan from the spawn {spawn:?}: {lattice} beacon peaks within \
+         {SCAN_RADIUS} voxels, kept {:?}, best of 5 {best:.2} ms",
+        kinds.ids,
+        listed.iter().map(|b| (b.peak, b.light)).collect::<Vec<_>>()
+    );
+    let mut found = 0;
+    for q in scan.peaks_near(spawn, 2560) {
+        if found == n {
+            break;
+        }
+        let v = scan.voxel_of(q);
+        if world.material_at(v) != Some(scan.beacon()) {
+            continue;
+        }
+        let Some(l) = light_near(&world, v, scan.beacon(), AIR_SEARCH) else {
+            continue;
+        };
+        // Directions out of the light's voxel, most level first.
+        let mut dirs: Vec<(f32, [f32; 3])> = Vec::new();
+        for yi in 0..72 {
+            for pi in -6..=6 {
+                let (yaw, pitch) = (yi as f32 * 5.0, pi as f32 * 5.0);
+                let (sy, cy) = yaw.to_radians().sin_cos();
+                let (sp, cp) = pitch.to_radians().sin_cos();
+                dirs.push((pitch.abs(), [cp * cy, cp * sy, sp]));
+            }
+        }
+        dirs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, d) in dirs {
+            let run = clear_run(&world, l, d, CLEAR);
+            if run < CLEAR_MIN {
+                continue;
+            }
+            let at = |m: f32| [0, 1, 2].map(|k| l[k] + d[k] * m);
+            let yaw = (-d[1]).atan2(-d[0]).to_degrees().rem_euclid(360.0);
+            let pitch = (-d[2]).asin().to_degrees();
+            let near = at(100.0);
+            // The view back at the light, turned up to 30 degrees aside and 10 up or down
+            // while the beacon stays in it, taking the turn whose rarest kind is seen most.
+            let mut pick: Option<(u32, f32, f32, [u32; 4])> = None;
+            for dy in [0.0f32, -10.0, 10.0, -20.0, 20.0, -30.0, 30.0] {
+                for dp in [0.0f32, -10.0, 10.0] {
+                    let (y, p) = (yaw + dy, pitch + dp);
+                    let seen = view_kinds(&world, &kinds, near, y, p);
+                    if seen[2] == 0 {
+                        if dy == 0.0 && dp == 0.0 {
+                            break;
+                        }
+                        continue;
+                    }
+                    let rare = seen[..3].iter().copied().min().unwrap_or(0);
+                    if pick.is_none_or(|b| rare > b.0) {
+                        pick = Some((rare, y, p, seen));
+                    }
+                }
+            }
+            let Some((rare, yaw, pitch, seen)) = pick else {
+                continue;
+            };
+            if rare == 0 {
+                continue;
+            }
+            let far = at(run - 20.0);
+            let dist: f64 = (0..3)
+                .map(|k| f64::from(v[k] - spawn[k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            println!(
+                "beacon peak {q:?} voxel {v:?} light {l:?} ({dist:.0} voxels from the spawn), \
+                 clear {run:.0}: near [{:.1}, {:.1}, {:.1}] far [{:.1}, {:.1}, {:.1}] yaw {yaw:.1} pitch \
+                 {pitch:.1}; the near view's rays hit dim {} ore {} beacon {} other {}",
+                near[0],
+                near[1],
+                near[2],
+                far[0],
+                far[1],
+                far[2],
+                seen[0],
+                seen[1],
+                seen[2],
+                seen[3]
+            );
+            found += 1;
+            break;
+        }
+    }
+}
+
 fn main() {
+    let mut beacon_pose = 0usize;
     let mut scene = "both".to_owned();
     let mut samples = 20_000usize;
     let mut cost = 0usize;
@@ -374,11 +558,21 @@ fn main() {
             ("--scene", Some(v)) => scene = v,
             ("--samples", Some(v)) => samples = v.parse().expect("--samples takes a count"),
             ("--cost", Some(v)) => cost = v.parse().expect("--cost takes a pass count"),
+            ("--beacon-pose", Some(v)) => {
+                beacon_pose = v.parse().expect("--beacon-pose takes a count");
+            }
             _ => {
-                eprintln!("ore_kinds [--scene goldens|level|both] [--samples N] [--cost PASSES]");
+                eprintln!(
+                    "ore_kinds [--scene goldens|level|both] [--samples N] [--cost PASSES] \
+                     [--beacon-pose N]"
+                );
                 std::process::exit(2);
             }
         }
+    }
+    if beacon_pose > 0 {
+        print_beacon_poses(beacon_pose);
+        return;
     }
     if cost > 0 {
         print_brick_cost(

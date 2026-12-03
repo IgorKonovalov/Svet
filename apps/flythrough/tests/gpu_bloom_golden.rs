@@ -65,7 +65,7 @@ fn bloom_rich_hall_golden() {
 /// exposure set by hand (ceiling +2 EV, highlight protection's pull at most 1.5 EV; the
 /// fly-through's `OutdoorArgs::set_ceiling_and_pull`), the bloom at the profile's levels or
 /// off: the 320 x 180 still after [`VEIN_FRAMES`] frames, and the ore's own pixels (the output
-/// pixels whose internal hit record is a hit on the ore's material).
+/// pixels whose internal hit record is a hit on any of the ore's kinds' rows).
 fn vein_still(
     level: &mut support::stillness::VeinLevel,
     bloom: bool,
@@ -124,12 +124,15 @@ fn vein_still(
     );
     let rec =
         svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(&frame));
+    // Every ore kind the level's table holds (the one row under `OreKinds::ONE`).
+    let ores = flythrough::cave::OreKinds::three(level.world.materials())
+        .map_or(vec![flythrough::cave::ORE], |k| k.ids.to_vec());
     let ore = (0..output[0] * output[1])
         .map(|i| {
             let (x, y) = (i % output[0], i / output[0]);
             let (u, v) = (x * internal[0] / output[0], y * internal[1] / output[1]);
             let r = rec[(v * internal[0] + u) as usize];
-            r[3] & 1 != 0 && r[2] == flythrough::cave::ORE
+            r[3] & 1 != 0 && ores.contains(&r[2])
         })
         .collect();
     (

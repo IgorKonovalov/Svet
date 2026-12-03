@@ -14,21 +14,21 @@ fn ore_kinds_are_three_by_default_and_named_on_the_cave() {
     assert!(
         d.start_modes(0.0)
             .line()
-            .starts_with("source cave, ore three, lighting")
+            .starts_with("source cave, ore three, beacon lights 0, lighting")
     );
     let one = parse(&["--ore-kinds", "one"]).unwrap();
     assert_eq!(one.light.ore_kinds, OreChoice::One);
     assert!(
         one.start_modes(0.0)
             .line()
-            .starts_with("source cave, ore one, lighting")
+            .starts_with("source cave, ore one, beacon lights 0, lighting")
     );
     let level = parse(&["--level", "--ore-kinds", "three"]).unwrap();
     assert!(
         level
             .start_modes(0.0)
             .line()
-            .starts_with("source level, ore three, lighting")
+            .starts_with("source level, ore three, beacon lights 0, lighting")
     );
     assert!(parse(&["--ore-kinds", "two"]).is_err());
     let showcase = parse(&["--source", "showcase"]).unwrap();
@@ -37,4 +37,23 @@ fn ore_kinds_are_three_by_default_and_named_on_the_cave() {
         !line.contains("ore three") && !line.contains("ore one"),
         "{line}"
     );
+}
+
+/// `--beacon-lights` is 0 by default, takes 0 to 2 and refuses 3; the line names it after the
+/// ore on the cave and the level, and not on another source.
+#[test]
+fn beacon_lights_are_zero_by_default_and_named_after_the_ore() {
+    let parse = |a: &[&str]| parse_args_from(argv(a));
+    assert_eq!(parse(&[]).unwrap().light.beacon_lights, 0);
+    let two = parse(&["--level", "--beacon-lights", "2"]).unwrap();
+    assert_eq!(two.light.beacon_lights, 2);
+    assert!(
+        two.start_modes(0.0)
+            .line()
+            .starts_with("source level, ore three, beacon lights 2, lighting")
+    );
+    assert!(parse(&["--beacon-lights", "3"]).is_err());
+    let showcase = parse(&["--source", "showcase", "--beacon-lights", "1"]).unwrap();
+    let line = showcase.start_modes(0.0).line();
+    assert!(!line.contains("beacon lights"), "{line}");
 }
