@@ -138,6 +138,11 @@ jobs:
       - name: Pipeline times on lavapipe
         if: runner.os == 'Linux'
         run: cargo run -p svet-render --release --example pipeline_times
+      # The render API's contract (ADR-0057): the `one_frame` example renders a world headless on
+      # the software adapter and writes `one_frame.png`; the gate step built its debug binary.
+      - name: The one_frame example on lavapipe
+        if: runner.os == 'Linux'
+        run: cargo run -p svet-render --example one_frame
       # The fly-through's `wasm` feature (off in the workspace build) hosts its logic
       # component; its tests (`tests/component.rs`) need the feature and the built component.
       # Every other fly-through test ran in the workspace step, so only that binary runs here.

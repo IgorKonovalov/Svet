@@ -130,6 +130,96 @@ cargo run --release -p svet-app --example minimal_window
 
 A window opens on a stone floor with an arched wall and a crater under a sunlit sky; Escape closes it.
 
+### Render a frame
+
+No window and no GPU needed: the software adapter renders a closed rock room lit by a glowing
+panel in its ceiling and writes it to `one_frame.png`. The path from a `World` to an image: a
+device, the world's GPU mirror, a frame and its settings, the light store's bake, then frames
+encoded and read back.
+
+<!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
+```rust ignore
+use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightParams, wgpu};
+use svet_render::{Profile, RenderSettings, glam::Vec3};
+use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
+
+type Error = Box<dyn std::error::Error>;
+
+/// The image's size in pixels.
+pub const SIZE: [u32; 2] = [320, 180];
+
+/// 4 x 4 x 4 chunks of rock holding a room 64 voxels on a side, its walls speckled with a
+/// darker rock by `seed`, and a glowing panel 32 voxels on a side set into its ceiling.
+pub fn world(seed: u64) -> World {
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let (mut dark, mut glow) = (Material::named("dark rock"), Material::named("glow"));
+    (dark.albedo, glow.emission) = ([0.25; 3], [8.0, 6.0, 4.0]);
+    let (dark, glow) = (table.push(dark), table.push(glow));
+    let room = |c: i32| (96..160).contains(&c);
+    let panel = |c: i32| (112..144).contains(&c);
+    let source = FnSource(move |v: [i32; 3]| match v {
+        [x, y, z] if panel(x) && panel(y) && (156..160).contains(&z) => glow,
+        [x, y, z] if room(x) && room(y) && room(z) => AIR,
+        _ if v.iter().all(|&c| (92..164).contains(&c)) && speckle(seed, v) => dark,
+        _ => rock,
+    });
+    World::generate(ChunkExtent::new([0; 3], [4; 3]), &source, &table)
+}
+
+/// One voxel in four, picked by a hash of `seed` and the voxel.
+fn speckle(seed: u64, [x, y, z]: [i32; 3]) -> bool {
+    let h = seed ^ (x as u64) << 42 ^ (y as u64) << 21 ^ z as u64;
+    h.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 62 == 0
+}
+
+/// The room seen from beside a corner, under its panel, as RGBA8 bytes of [`SIZE`]; `seed`
+/// speckles the walls. `Err` when the mirror or the light store cannot hold the world.
+pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<Vec<u8>, Error> {
+    let world = world(seed);
+    let mut mirror = GpuWorld::new(device, world.extent());
+    let mut enc = device.create_command_encoder(&Default::default());
+    mirror.sync(&world, queue, &mut enc)?;
+    queue.submit([enc.finish()]);
+    let mut frame = Frame::new(device, SIZE[0], SIZE[1]);
+    frame.apply_settings(device, queue, &RenderSettings::profile(Profile::Floor));
+    let (all, bake) = (world.extent(), BakeSettings::default());
+    frame.bake_until(device, queue, &mut mirror, &world, all, &bake, &mut |_| {})?;
+    let eye = Camera {
+        position: Vec3::new(100.0, 100.0, 140.0),
+        yaw: 0.78,
+        pitch: -0.45,
+        vfov: 1.2,
+    };
+    let mut lamp_off = LightParams::at_eye();
+    lamp_off.intensity = 0.0;
+    // Eight frames: the temporal passes and the exposure start from nothing.
+    for _ in 0..8 {
+        let params = frame.params(&mirror, &eye, &lamp_off);
+        let mut enc = device.create_command_encoder(&Default::default());
+        frame.encode(device, queue, &mut enc, &mirror, &params, None);
+        queue.submit([enc.finish()]);
+        frame.advance();
+    }
+    let image = svet_render::debug::read_rgba8(device, queue, frame.target());
+    Ok(image)
+}
+
+fn main() -> Result<(), Error> {
+    let (device, queue) = svet_render::headless_device(DevicePreference::Software)?;
+    let rgba = render(&device, &queue, 7)?;
+    let file = std::io::BufWriter::new(std::fs::File::create("one_frame.png")?);
+    let mut png = png::Encoder::new(file, SIZE[0], SIZE[1]);
+    png.set_color(png::ColorType::Rgba);
+    png.write_header()?.write_image_data(&rgba)?;
+    Ok(())
+}
+```
+
+```sh
+cargo run -p svet-render --example one_frame
+```
+
 For a full loop with streaming, creatures, lights and sound, read [the fly-through](apps/flythrough).
 
 ## Features

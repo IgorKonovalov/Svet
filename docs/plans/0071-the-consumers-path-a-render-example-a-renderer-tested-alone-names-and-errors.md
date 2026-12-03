@@ -1,6 +1,6 @@
 # 0071: The consumer's path: a render example as the contract, a renderer tested without the testbed, one name per thing, every error an `Error`
 
-> **Status:** approved (owner, 2026-11-12: "all draft plans can be approved"; review question 3
+> **Status:** in-progress (approved by the owner, 2026-11-12: "all draft plans can be approved"; review question 3
 > as recommended: after Plans 0045 and 0069, renames with deprecated re-exports for one minor).
 > **Amended 2026-12-02** (owner, from `docs/reviews/2026-12-02-codebase-health.md`): re-baselined
 > counts, a ratchet Phase 0, a light handle in Phase 3, a new Phase 4 for the `internals` the
@@ -458,7 +458,7 @@ CI run step is bounded at 30 s each.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 0: the surface ratchet | dev | done; pinned `Frame` 186, `GpuWorld` 81, root re-exports 237 at `3e81fe47`; bites in [the readings log](logs/0071.md) | 45429e7c |
-| 1: `one_frame`, the contract | dev | not started | |
+| 1: `one_frame`, the contract | dev | done; `headless_device` defined in `lib.rs` (no ratchet move) with a `DevicePreference` and a `DeviceError` (not `LimitsError`); CPU tests in a new `tests/one_frame.rs`; the line bar counts the code after the `use` block; [readings](logs/0071.md) | committed with this row |
 | 2: a renderer tested with a world, not a cave | dev | not started | |
 | 3: `Frame` is what the example, the tests and the testbed call | dev | not started | |
 | 4: the `internals` a consumer needs become API | dev | not started | |
