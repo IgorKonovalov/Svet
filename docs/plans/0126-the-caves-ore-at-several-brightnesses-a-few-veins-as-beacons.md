@@ -447,7 +447,7 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 | 1: the kinds in the generator, `three` the cave's default | dev | done under the climb (amended 2026-12-03): mixed-vein ore 8.29 % / 12.87 % against 15 %; deviations in the [readings](logs/0126.md) | wip d26a90af; d7e77abe |
 | 2: the beacon through the light, the bloom, the eye and the light list | dev | arm and poses done (exploration); readings 1 to 5 and 7 taken loaded on the RTX, reading 6 loaded, retaken quiet after the window at the picks (the readings log); far pose at 30 m, not 40; the amendment's `--beacon-light-intensity` and `--beacon-share` flags added; deviations in the [readings](logs/0126.md) | 8cae3641; f29e5451 |
 | 3: the owner's window | human | done: the window 21:15-21:25 (`live/session-ore.log`, runs 1-13); the picks in the amendment "the window's picks" (beacon lights 0, share 5 %, dim 0.25x, beacon 12x) | f78e2a5e |
-| 4: the picks as defaults, their goldens and bars | dev | not started | |
+| 4: the picks as defaults, their goldens and bars | dev | done: the picks in `materials.txt` and `scene.rs`; reading 3 at 12x 1.50 EV (RTX), the eye test 1.64 EV (lavapipe); `ore_beacon.png` new, `dark_cave`, `dark_cave_half`, `bloom_vein` re-blessed; deviations in the [readings](logs/0126.md) | committed with this row |
 
 ### Notes
 

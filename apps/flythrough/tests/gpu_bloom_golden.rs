@@ -127,7 +127,7 @@ fn vein_still(
     // Every ore kind the level's table holds (the one row under `OreKinds::ONE`).
     let ores = flythrough::cave::OreKinds::three(level.world.materials())
         .map_or(vec![flythrough::cave::ORE], |k| k.ids.to_vec());
-    let ore = (0..output[0] * output[1])
+    let ore: Vec<bool> = (0..output[0] * output[1])
         .map(|i| {
             let (x, y) = (i % output[0], i / output[0]);
             let (u, v) = (x * internal[0] / output[0], y * internal[1] / output[1]);
@@ -135,6 +135,14 @@ fn vein_still(
             r[3] & 1 != 0 && ores.contains(&r[2])
         })
         .collect();
+    let per_row: Vec<(u16, usize)> = ores
+        .iter()
+        .map(|&id| {
+            let n = rec.iter().filter(|r| r[3] & 1 != 0 && r[2] == id).count();
+            (id, n)
+        })
+        .collect();
+    println!("vein, lamp {lamp}: internal hit pixels per ore row (id, count) {per_row:?}");
     (
         svet_render::debug::read_rgba8(device, queue, frame.target()),
         ore,
@@ -179,13 +187,14 @@ fn ring_mean(img: &[u8], d: &[f64], lo: f64, hi: f64) -> (f64, usize) {
     (px.iter().sum::<f64>() / px.len().max(1) as f64, px.len())
 }
 
-/// `bloom_vein_golden.png`: the vein still with the lamp off at the floor profile, its bloom at
-/// 3 levels, held to the goldens' floor (0.1 % of pixels over 2/255). Soak: one still is about
-/// 10 s on lavapipe.
+/// `bloom_vein_golden.png`: the vein still under the fly-through's default ore kinds (dim, ore
+/// and beacon, the material file's emission) with the lamp off at the floor profile, its bloom
+/// at 3 levels, held to the goldens' floor (0.1 % of pixels over 2/255). Soak: one still is
+/// about 10 s on lavapipe.
 #[test]
 #[ignore = "soak"]
 fn bloom_vein_golden() {
-    let Some(mut level) = support::stillness::vein_level() else {
+    let Some(mut level) = support::stillness::vein_level_three() else {
         return;
     };
     let (img, _) = vein_still(&mut level, true, false);

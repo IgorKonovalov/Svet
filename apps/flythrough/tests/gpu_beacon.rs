@@ -502,8 +502,8 @@ mod reading {
     /// Reading 3: the eye's exposure over a flight from `BEACON_FAR_POSE` to `BEACON_POSE`'s
     /// point at 20 voxels a second (600 frames, after 240 still at the start), then a turn of
     /// 180 degrees there over 120 frames and 120 more still; lamp off and on, under one kind and
-    /// with the beacon row at 5 and 8 times: the highest and lowest EV over the flight and the
-    /// turn.
+    /// with the beacon row at 5, 8 and 12 times (12 with the dim row at 0.25): the highest and
+    /// lowest EV over the flight and the turn.
     #[test]
     #[ignore = "reading"]
     fn eye_swing() {
@@ -513,14 +513,17 @@ mod reading {
             };
             println!("adapter {}", l.adapter);
             let mut f = baked_frame(&mut l, &settings(None, false, true), &[LINE_CHUNKS], false);
-            let scales: &[(u32, f32)] = if three {
-                &[(5, 1.0), (8, 1.6)]
+            // (beacon over ore, the beacon row's scale, the dim row's scale): 5, 8 and the
+            // window's pick, 12 times with the dim at 0.25 of the ore.
+            let scales: &[(u32, f32, f32)] = if three {
+                &[(5, 1.0, 1.0), (8, 1.6, 1.0), (12, 2.4, 0.25 / DIM)]
             } else {
-                &[(1, 1.0)]
+                &[(1, 1.0, 1.0)]
             };
-            for &(ratio, scale) in scales {
+            for &(ratio, scale, dim) in scales {
                 if three {
                     f.set_emission_scales(l.kinds.ids[2], scale, scale);
+                    f.set_emission_scales(l.kinds.ids[0], dim, dim);
                 }
                 for lamp in [false, true] {
                     f.apply_settings(&settings(None, lamp, true));

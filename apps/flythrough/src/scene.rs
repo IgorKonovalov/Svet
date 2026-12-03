@@ -577,14 +577,26 @@ pub fn with_ore_kind_rows(table: &MaterialTable) -> MaterialTable {
 /// The ore's emission under `--emissive-ore on`: an orange glow, radiance per channel.
 pub const ORE_EMISSION: [f32; 3] = [1.6, 0.9, 0.35];
 
-/// `table` with the ore row emitting [`ORE_EMISSION`]: the fly-through's table unless
-/// `--emissive-ore off`.
+/// The dim ore's emission (`ore dim`, `--ore-kinds three`): a quarter of [`ORE_EMISSION`].
+pub const ORE_DIM_EMISSION: [f32; 3] = [0.4, 0.225, 0.0875];
+
+/// The beacon ore's emission (`ore beacon`, `--ore-kinds three`): twelve times
+/// [`ORE_EMISSION`].
+pub const ORE_BEACON_EMISSION: [f32; 3] = [19.2, 10.8, 4.2];
+
+/// `table` with the ore row emitting [`ORE_EMISSION`] and, where `table` holds them, the rows
+/// named [`cave::ORE_KIND_ROWS`] emitting [`ORE_DIM_EMISSION`] and [`ORE_BEACON_EMISSION`]:
+/// the fly-through's table unless `--emissive-ore off`.
 pub fn with_emissive_ore(table: &MaterialTable) -> MaterialTable {
     let mut t = MaterialTable::new();
     for (id, row) in table.rows().iter().enumerate().skip(1) {
         let mut m = row.clone();
         if id == usize::from(cave::ORE) {
             m.emission = ORE_EMISSION;
+        } else if m.name == cave::ORE_KIND_ROWS[0] {
+            m.emission = ORE_DIM_EMISSION;
+        } else if m.name == cave::ORE_KIND_ROWS[1] {
+            m.emission = ORE_BEACON_EMISSION;
         }
         assert_eq!(usize::from(t.push(m)), id);
     }
@@ -727,9 +739,13 @@ mod tests {
         let lit = compose(&cave::ORE_KIND_ROWS, &[], true);
         let kinds = cave::OreKinds::three(&lit).expect("the kinds' rows");
         assert_eq!(kinds.ids, [5, cave::ORE, 6]);
-        for id in kinds.ids {
-            assert!(lit.get(id).is_some_and(|m| m.emission != [0.0; 3]), "{id}");
-        }
+        assert_eq!(
+            lit,
+            with_emissive_ore(&with_ore_kind_rows(&cave_materials()))
+        );
+        let emission = |id| lit.get(id).map(|m| m.emission);
+        assert_eq!(emission(kinds.ids[0]), Some(ORE_DIM_EMISSION));
+        assert_eq!(emission(kinds.ids[2]), Some(ORE_BEACON_EMISSION));
         assert_eq!(
             compose(&[], &[], true),
             with_emissive_ore(&cave_materials())

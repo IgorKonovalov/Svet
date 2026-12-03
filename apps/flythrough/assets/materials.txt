@@ -158,7 +158,7 @@ material flower violet
 # `--emissive-ore off` clears all three, the ore pulse scales all three.
 material ore dim
   albedo 0.72 0.45 0.2
-  emission 0.56 0.315 0.1225
+  emission 0.4 0.225 0.0875
 material ore beacon
   albedo 0.72 0.45 0.2
-  emission 8.0 4.5 1.75
+  emission 19.2 10.8 4.2
