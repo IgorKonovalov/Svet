@@ -205,9 +205,9 @@ struct FloorProbe {
 const WALL_LAMP: [f32; 3] = [30.0, 32.0, 37.0];
 
 impl FloorProbe {
-    fn new(device: &svet_render::wgpu::Device, x0: i64) -> Self {
-        let mut frame = svet_render::Frame::new(device, 1, 1);
-        frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
+    fn new(device: &svet_render::wgpu::Device, queue: &svet_render::wgpu::Queue, x0: i64) -> Self {
+        let mut frame = svet_render::Frame::new(device, queue, 1, 1);
+        frame.set_resolution(svet_render::settings::LightingResolution::Full);
         frame.set_lighting(Lighting {
             lamp: false,
             filter: false,
@@ -232,8 +232,12 @@ impl FloorProbe {
     /// 5 degrees off the vertical toward +y (yaw 90 degrees, so the camera's right is +x), the
     /// lamp turned 90 degrees onto +x. The floor centre's upper hemisphere sees the lit wall, so
     /// the channel's one bounce reaches it.
-    fn wall_lamp(device: &svet_render::wgpu::Device, x0: i64) -> Self {
-        let mut f = Self::new(device, x0);
+    fn wall_lamp(
+        device: &svet_render::wgpu::Device,
+        queue: &svet_render::wgpu::Queue,
+        x0: i64,
+    ) -> Self {
+        let mut f = Self::new(device, queue, x0);
         f.frame.set_lighting(Lighting {
             lamp: true,
             ..f.frame.lighting()
@@ -252,16 +256,9 @@ impl FloorProbe {
     }
 
     /// Steps `n` frames.
-    fn run(
-        &mut self,
-        device: &svet_render::wgpu::Device,
-        queue: &svet_render::wgpu::Queue,
-        gpu: &GpuWorld,
-        n: u32,
-    ) {
+    fn run(&mut self, gpu: &GpuWorld, n: u32) {
         for _ in 0..n {
-            self.frame
-                .render_once(device, queue, gpu, &self.camera, &self.light);
+            self.frame.render_once(gpu, &self.camera, &self.light);
         }
     }
 
@@ -284,8 +281,11 @@ impl FloorProbe {
 /// centre of voxel (32, 32, 32), its centre probe `(2, 2, 2)`'s position, with the lamp at the
 /// eye lighting every direction (cone 172 to 180 degrees, no shadow ray: from the eye every
 /// lit point is visible), the channel over the whole volume, its freeze at the cap.
-fn lamp_furnace(device: &svet_render::wgpu::Device) -> FloorProbe {
-    let mut f = FloorProbe::new(device, BOX_MIN[0]);
+fn lamp_furnace(
+    device: &svet_render::wgpu::Device,
+    queue: &svet_render::wgpu::Queue,
+) -> FloorProbe {
+    let mut f = FloorProbe::new(device, queue, BOX_MIN[0]);
     f.frame.set_lighting(Lighting {
         lamp: true,
         lamp_reach: 0.0,
@@ -370,7 +370,7 @@ fn furnace_reading(
     light: &svet_render::Light,
     name: &str,
 ) -> (f64, f64, f64) {
-    f.run(device, queue, gpu, 256);
+    f.run(gpu, 256);
     let slot = f.frame.probes().slot([2, 2, 2]);
     let probe = f.frame.probes().read_probe(device, queue, slot);
     assert!(!probe.inside() && probe.age() >= 30, "age {}", probe.age());
@@ -413,9 +413,9 @@ fn the_lamp_furnace_reads_its_albedo_times_the_direct_mean() {
         return;
     };
     let world = dull_box_world();
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = lamp_furnace(&device);
+    let mut f = lamp_furnace(&device, &queue);
     let lamp = svet_render::Light::headlamp(&f.camera, &f.light);
     let (mm, half_d, worst) = furnace_reading(&device, &queue, &gpu, &mut f, &lamp, "lamp");
     assert!(half_d > 0.0, "{half_d}");
@@ -434,9 +434,9 @@ fn a_flagged_lights_furnace_reads_its_albedo_times_the_analytic_direct_mean() {
         return;
     };
     let world = dull_box_world();
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = lamp_furnace(&device);
+    let mut f = lamp_furnace(&device, &queue);
     f.frame.set_lighting(Lighting {
         lamp: false,
         light_floor: 0.0,
@@ -478,21 +478,21 @@ fn the_channel_holds_the_lamps_bounce_only() {
             .collect()
     };
     let (glow_world, _) = furnace_world();
-    let mut glow = GpuWorld::new(&device, glow_world.extent());
+    let mut glow = GpuWorld::new(&device, &queue, glow_world.extent());
     glow.sync_now(&glow_world, &device, &queue).unwrap();
     let dull_world = dull_box_world();
-    let mut dull = GpuWorld::new(&device, dull_world.extent());
+    let mut dull = GpuWorld::new(&device, &queue, dull_world.extent());
     dull.sync_now(&dull_world, &device, &queue).unwrap();
     // The three runs are independent, each on its own thread (`support::joined`).
     let (lit, dark) = std::thread::scope(|s| {
         let off = s.spawn(|| {
-            let mut off = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
+            let mut off = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
             off.frame.set_lighting(Lighting {
                 lamp: false,
                 ..off.frame.lighting()
             });
             for i in 0..64 {
-                off.run(&device, &queue, &glow, 1);
+                off.run(&glow, 1);
                 if i % 16 == 15 {
                     assert!(
                         words(&off).iter().all(|&w| w == 0.0),
@@ -504,13 +504,13 @@ fn the_channel_holds_the_lamps_bounce_only() {
             }
         });
         let lit = s.spawn(|| {
-            let mut lit = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
-            lit.run(&device, &queue, &glow, 64);
+            let mut lit = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
+            lit.run(&glow, 64);
             lit
         });
         let dark = s.spawn(|| {
-            let mut dark = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
-            dark.run(&device, &queue, &dull, 64);
+            let mut dark = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
+            dark.run(&dull, 64);
             dark
         });
         support::joined(off);
@@ -592,12 +592,12 @@ fn no_light_leaks_through_a_two_voxel_wall() {
     let Some((device, queue)) = software_device(((full + 4096) * 512).max(64 << 20)) else {
         return;
     };
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut lit = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
-    let mut dark = FloorProbe::wall_lamp(&device, DARK_X0);
-    lit.run(&device, &queue, &gpu, 256);
-    dark.run(&device, &queue, &gpu, 256);
+    let mut lit = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
+    let mut dark = FloorProbe::wall_lamp(&device, &queue, DARK_X0);
+    lit.run(&gpu, 256);
+    dark.run(&gpu, 256);
     let l = lit.indirect(&device, &queue)[0];
     let d = dark.indirect(&device, &queue)[0];
     println!(
@@ -618,12 +618,12 @@ fn an_inside_probe_s_texels_are_never_gathered() {
         return;
     };
     let (world, _) = furnace_world();
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
-    f.run(&device, &queue, &gpu, 64);
+    let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
+    f.run(&gpu, 64);
     f.frame.probes_mut().set_updates(false);
-    f.run(&device, &queue, &gpu, 1);
+    f.run(&gpu, 1);
     let before = f.indirect(&device, &queue);
     let states = f.frame.probes().read_states(&device, &queue);
     let poked: Vec<u32> = (0..states.len() as u32)
@@ -632,7 +632,7 @@ fn an_inside_probe_s_texels_are_never_gathered() {
     for &s in &poked {
         f.frame.probes().write_test_tile(&queue, s, [1000.0; 3]);
     }
-    f.run(&device, &queue, &gpu, 1);
+    f.run(&gpu, 1);
     let after = f.indirect(&device, &queue);
     println!(
         "{} inside probes set to 1000: floor centre {before:?} -> {after:?}",
@@ -665,8 +665,7 @@ fn a_scroll_keeps_the_probes_that_stay_and_enters_new_ones_at_age_zero() {
     });
     let light = LightSettings::default();
     for _ in 0..16 {
-        rig.frame
-            .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+        rig.frame.render_once(&rig.gpu, &camera, &light);
     }
     let probes = rig.frame.probes();
     let before_origin = probes.origin_for(camera.position.to_array());
@@ -680,8 +679,7 @@ fn a_scroll_keeps_the_probes_that_stay_and_enters_new_ones_at_age_zero() {
     let spacing = probes.spacing() as f32;
     camera.position.x += 20.0 * spacing;
     rig.frame.probes_mut().set_updates(false);
-    rig.frame
-        .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+    rig.frame.render_once(&rig.gpu, &camera, &light);
     let probes = rig.frame.probes();
     let origin = probes.origin_for(camera.position.to_array());
     assert_eq!(
@@ -759,12 +757,12 @@ fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
     let Some((device, queue)) = software_device(((full + 4096) * 512).max(64 << 20)) else {
         return;
     };
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut lit = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
-    let mut dark = FloorProbe::wall_lamp(&device, DARK_X0);
-    lit.run(&device, &queue, &gpu, 256);
-    dark.run(&device, &queue, &gpu, 256);
+    let mut lit = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
+    let mut dark = FloorProbe::wall_lamp(&device, &queue, DARK_X0);
+    lit.run(&gpu, 256);
+    dark.run(&gpu, 256);
     let d0 = dark.indirect(&device, &queue)[0];
     let edit = |mode: Mode, lit: &mut FloorProbe, dark: &mut FloorProbe, gpu: &mut GpuWorld| {
         let r = world
@@ -784,8 +782,8 @@ fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
     let aabb = edit(Mode::Carve, &mut lit, &mut dark, &mut gpu);
     let mut opened = Vec::new();
     for frame in 1..=HOLE_SETTLED_FRAMES {
-        lit.run(&device, &queue, &gpu, 1);
-        dark.run(&device, &queue, &gpu, 1);
+        lit.run(&gpu, 1);
+        dark.run(&gpu, 1);
         if frame <= 32 || frame % 256 == 0 {
             opened.push((frame, dark.indirect(&device, &queue)[0]));
         }
@@ -805,8 +803,8 @@ fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
     edit(Mode::Fill(dull), &mut lit, &mut dark, &mut gpu);
     let mut closed = Vec::new();
     for _ in 0..64 {
-        lit.run(&device, &queue, &gpu, 1);
-        dark.run(&device, &queue, &gpu, 1);
+        lit.run(&gpu, 1);
+        dark.run(&gpu, 1);
         closed.push(dark.indirect(&device, &queue)[0] / lit.indirect(&device, &queue)[0]);
     }
     println!("filled: dark / lit over 64 frames {closed:?}");
@@ -824,14 +822,14 @@ fn the_probe_settings_scale_the_rays_a_frame_traces() {
         return;
     };
     let (world, _) = furnace_world();
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
+    let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     f.frame.set_lighting(Lighting {
         lamp_reach: 0.0,
         ..f.frame.lighting()
     });
-    f.run(&device, &queue, &gpu, WINDOW_FRAMES);
+    f.run(&gpu, WINDOW_FRAMES);
     let base = f.frame.lighting();
     let mut traced = Vec::new();
     for (rays, slices, want) in [
@@ -845,7 +843,7 @@ fn the_probe_settings_scale_the_rays_a_frame_traces() {
             probe_slices: slices,
             ..base
         });
-        f.run(&device, &queue, &gpu, 1);
+        f.run(&gpu, 1);
         let n = svet_render::debug::traced_probe_rays(&f.frame);
         println!("{rays} rays, one in {slices}: {n} rays a frame");
         assert_eq!(n, want);
@@ -854,7 +852,7 @@ fn the_probe_settings_scale_the_rays_a_frame_traces() {
     assert_eq!(traced[1] * 2, traced[0]);
     assert_eq!(traced[2] * 2, traced[0]);
     assert_eq!(traced[3] * 4, traced[0]);
-    f.run(&device, &queue, &gpu, 16);
+    f.run(&gpu, 16);
     let slot = f.frame.probes().slot([2, 2, 2]);
     let probe = f.frame.probes().read_probe(&device, &queue, slot);
     let hi = probe
@@ -897,17 +895,17 @@ fn dull_box_world() -> World {
 fn lamp_switch_run(frames: u32) -> Option<(f32, [SwitchSeries; 2])> {
     let world = dull_box_world();
     let (device, queue) = software_device(64 << 20)?;
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
+    let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     let on = f.frame.lighting();
-    f.run(&device, &queue, &gpu, 256);
+    f.run(&gpu, 256);
     let f0 = f.indirect(&device, &queue)[0];
     let mut run = |lamp: bool| {
         f.frame.set_lighting(Lighting { lamp, ..on });
         let mut s = SwitchSeries::default();
         for _ in 0..frames {
-            f.run(&device, &queue, &gpu, 1);
+            f.run(&gpu, 1);
             s.indirect.push(f.indirect(&device, &queue)[0]);
             let px = svet_render::debug::read_rgba8(&device, &queue, f.frame.target());
             s.output.push(px[..3].iter().copied().max().unwrap_or(0));
@@ -982,9 +980,9 @@ fn the_lamp_off_encodes_no_probe_pass() {
         return;
     };
     let world = dull_box_world();
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
+    let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     let timer = svet_render::PassTimer::with_passes(&device, &queue, FRAME_PASSES.len() as u32);
     let slot = |name: &str| FRAME_PASSES.iter().position(|&n| n == name).expect(name);
     let (probes, gather) = (slot("probes"), slot("gather"));
@@ -992,8 +990,7 @@ fn the_lamp_off_encodes_no_probe_pass() {
         f.frame.advance();
         let params = f.frame.params(&gpu, &f.camera, &f.light);
         let mut enc = device.create_command_encoder(&Default::default());
-        f.frame
-            .encode(&device, &queue, &mut enc, &gpu, &params, timer.as_ref());
+        f.frame.encode(&mut enc, &gpu, &params, timer.as_ref());
         if let Some(t) = &timer {
             t.resolve(&mut enc);
         }
@@ -1047,16 +1044,16 @@ fn no_light_change_opens_no_window() {
         return;
     };
     let (world, _) = furnace_world();
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = FloorProbe::wall_lamp(&device, BOX_MIN[0]);
+    let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     f.frame.set_lighting(Lighting {
         lamp_reach: 0.0,
         ..f.frame.lighting()
     });
     let count = 32 * 32 * 32u64;
     for i in 0..256 {
-        f.run(&device, &queue, &gpu, 1);
+        f.run(&gpu, 1);
         assert_eq!(
             svet_render::debug::probe_light_window(&f.frame),
             i < WINDOW_FRAMES,
@@ -1067,7 +1064,7 @@ fn no_light_change_opens_no_window() {
     for i in 0..16 {
         f.camera.position.x += 0.37;
         f.camera.yaw += 0.05;
-        f.run(&device, &queue, &gpu, 1);
+        f.run(&gpu, 1);
         assert!(
             !svet_render::debug::probe_light_window(&f.frame),
             "moving, frame {}",
@@ -1076,13 +1073,13 @@ fn no_light_change_opens_no_window() {
     }
     let l = f.frame.lighting();
     f.frame.set_lighting(Lighting { candidates: 4, ..l });
-    f.run(&device, &queue, &gpu, 1);
+    f.run(&gpu, 1);
     assert!(
         !svet_render::debug::probe_light_window(&f.frame),
         "the candidate count"
     );
     f.light.intensity *= 0.5;
-    f.run(&device, &queue, &gpu, 1);
+    f.run(&gpu, 1);
     assert!(
         svet_render::debug::probe_light_window(&f.frame),
         "the lamp's intensity"
@@ -1091,7 +1088,7 @@ fn no_light_change_opens_no_window() {
         svet_render::debug::traced_probe_rays(&f.frame),
         count / 4 * 64
     );
-    f.run(&device, &queue, &gpu, WINDOW_FRAMES);
+    f.run(&gpu, WINDOW_FRAMES);
     assert!(
         !svet_render::debug::probe_light_window(&f.frame),
         "the window closes after its frames"
@@ -1113,9 +1110,9 @@ fn a_lamp_switch_drops_the_lamp_s_direct_history() {
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut f = FloorProbe::new(&device, BOX_MIN[0]);
+    let mut f = FloorProbe::new(&device, &queue, BOX_MIN[0]);
     f.camera.position.z = 32.0;
     let on = Lighting {
         lamp: true,
@@ -1135,16 +1132,16 @@ fn a_lamp_switch_drops_the_lamp_s_direct_history() {
         (acc, raw)
     };
     f.frame.set_lighting(on);
-    f.run(&device, &queue, &gpu, 64);
+    f.run(&gpu, 64);
     let (settled, _) = lamp_part(&f);
     f.frame.set_lighting(Lighting { lamp: false, ..on });
     let mut off = Vec::new();
     for _ in 0..4 {
-        f.run(&device, &queue, &gpu, 1);
+        f.run(&gpu, 1);
         off.push(lamp_part(&f).0);
     }
     f.frame.set_lighting(on);
-    f.run(&device, &queue, &gpu, 1);
+    f.run(&gpu, 1);
     let (back, raw) = lamp_part(&f);
     println!("lamp part settled {settled:.4}; off {off:?}; back on {back:.4} (estimate {raw:.4})");
     assert!(settled > 0.0, "{settled}");
@@ -1163,7 +1160,7 @@ fn bounce_box() -> Option<(
 )> {
     let world = support::lights::light_box();
     let (device, queue) = software_device(128 << 20)?;
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
     Some((device, queue, gpu))
 }
@@ -1173,8 +1170,12 @@ fn bounce_box() -> Option<(
 /// 8-probe volume at the 16-voxel spacing), freezing at `freeze` visits.
 const BOUNCE_EYE: [f32; 3] = [64.0, 32.0, 26.0];
 
-fn bounce_frame(device: &svet_render::wgpu::Device, freeze: u32) -> FloorProbe {
-    let mut f = FloorProbe::new(device, 52);
+fn bounce_frame(
+    device: &svet_render::wgpu::Device,
+    queue: &svet_render::wgpu::Queue,
+    freeze: u32,
+) -> FloorProbe {
+    let mut f = FloorProbe::new(device, queue, 52);
     f.frame.set_lighting(Lighting {
         probe_freeze: freeze,
         ..f.frame.lighting()
@@ -1215,12 +1216,13 @@ fn a_flagged_light_feeds_the_channel_and_an_unflagged_one_does_not() {
     };
     let mut f = bounce_frame(
         &device,
+        &queue,
         svet_render::settings::Lighting::default().probe_freeze,
     );
     let center = [64.0, 32.0, 26.0];
     f.frame.set_lights(&[list_light(center, false)]);
     for i in 0..64 {
-        f.run(&device, &queue, &gpu, 1);
+        f.run(&gpu, 1);
         assert_eq!(
             svet_render::debug::probe_dispatches(&f.frame),
             0,
@@ -1235,7 +1237,7 @@ fn a_flagged_light_feeds_the_channel_and_an_unflagged_one_does_not() {
         "every probe word 0"
     );
     f.frame.set_lights(&[list_light(center, true)]);
-    f.run(&device, &queue, &gpu, 16);
+    f.run(&gpu, 16);
     assert!(svet_render::debug::probe_dispatches(&f.frame) > 0);
     let v = f.frame.probes();
     let w = [4, 2, 2];
@@ -1265,11 +1267,12 @@ fn a_light_beyond_the_bounce_reach_lists_no_probe() {
     };
     let mut f = bounce_frame(
         &device,
+        &queue,
         svet_render::settings::Lighting::default().probe_freeze,
     );
     let at = [40.0, 32.0, 26.0];
     f.frame.set_lights(&[list_light(at, true)]);
-    f.run(&device, &queue, &gpu, 64);
+    f.run(&gpu, 64);
     let v = f.frame.probes();
     let probes = slot_probes(&f);
     let d = |w: [i32; 3]| support::lights::dist(v.probe_position(w), at);
@@ -1301,7 +1304,7 @@ fn a_light_beyond_the_bounce_reach_lists_no_probe() {
     f.frame
         .set_lights(&[list_light([last[0] + 70.0, 32.0, 26.0], true)]);
     for i in 0..4 {
-        f.run(&device, &queue, &gpu, 1);
+        f.run(&gpu, 1);
         assert_eq!(
             svet_render::debug::probe_dispatches(&f.frame),
             0,
@@ -1327,12 +1330,12 @@ fn move_run(
     let freeze = f.frame.lighting().probe_freeze;
     f.frame.set_lights(&[list_light(a, true)]);
     // The window's 16 frames (4 visits), then a visit per `slices` frames to the freeze.
-    f.run(device, queue, gpu, WINDOW_FRAMES + slices * freeze + 1);
+    f.run(gpu, WINDOW_FRAMES + slices * freeze + 1);
     let frozen = support::lights::probe_words(device, queue, &f.frame);
-    f.run(device, queue, gpu, slices);
+    f.run(gpu, slices);
     let still = support::lights::probe_words(device, queue, &f.frame);
     f.frame.set_lights(&[list_light(b, true)]);
-    f.run(device, queue, gpu, slices);
+    f.run(gpu, slices);
     let moved = support::lights::probe_words(device, queue, &f.frame);
     [frozen, still, moved]
 }
@@ -1398,7 +1401,7 @@ fn a_moved_flagged_light_wakes_the_probes_in_reach_only() {
     let Some((device, queue, gpu)) = bounce_box() else {
         return;
     };
-    let mut f = bounce_frame(&device, 4);
+    let mut f = bounce_frame(&device, &queue, 4);
     let (a, b) = ([30.0, 32.0, 26.0], [40.0, 32.0, 26.0]);
     let w = move_run(&device, &queue, &gpu, &mut f, a, b);
     check_move(&f, &w, a, b);
@@ -1413,14 +1416,14 @@ fn the_channel_freezes_when_every_flagged_light_is_still() {
     let Some((device, queue, gpu)) = bounce_box() else {
         return;
     };
-    let mut f = bounce_frame(&device, 8);
+    let mut f = bounce_frame(&device, &queue, 8);
     let (a, b) = ([30.0, 32.0, 26.0], [40.0, 32.0, 26.0]);
     let w = move_run(&device, &queue, &gpu, &mut f, a, b);
     check_move(&f, &w, a, b);
     let slices = f.frame.lighting().slices();
-    f.run(&device, &queue, &gpu, slices * 8 + 1);
+    f.run(&gpu, slices * 8 + 1);
     let refrozen = support::lights::probe_words(&device, &queue, &f.frame);
-    f.run(&device, &queue, &gpu, 64);
+    f.run(&gpu, 64);
     assert!(
         support::lights::probe_words(&device, &queue, &f.frame) == refrozen,
         "refrozen: bit-identical over 64 frames"
@@ -1519,16 +1522,17 @@ mod reading {
         };
         let mut f = bounce_frame(
             &device,
+            &queue,
             svet_render::settings::Lighting::default().probe_freeze,
         );
         let start = [30.0, 32.0, 26.0];
         f.frame.set_lights(&[list_light(start, true)]);
-        f.run(&device, &queue, &gpu, 128);
+        f.run(&gpu, 128);
         let end = [94.0, 32.0, 26.0];
         for i in 1..=16 {
             let x = start[0] + 4.0 * i as f32;
             f.frame.set_lights(&[list_light([x, 32.0, 26.0], true)]);
-            f.run(&device, &queue, &gpu, 1);
+            f.run(&gpu, 1);
         }
         let v = f.frame.probes();
         let probes = slot_probes(&f);
@@ -1551,7 +1555,7 @@ mod reading {
         let mut series = Vec::new();
         for _ in 0..256 {
             series.push(mean(&f, slot));
-            f.run(&device, &queue, &gpu, 1);
+            f.run(&gpu, 1);
         }
         let frozen = mean(&f, slot);
         let lag = series

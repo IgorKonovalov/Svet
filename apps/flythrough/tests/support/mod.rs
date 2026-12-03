@@ -540,12 +540,12 @@ impl LookRig {
         let cfg = cfg.unwrap_or_else(|| {
             GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
         });
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
-        let mut frame = Frame::new(&device, WIDTH, HEIGHT);
+        let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         // The walk and the look at full resolution: lighting at half would blur them.
-        frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
+        frame.set_resolution(svet_render::settings::LightingResolution::Full);
         Self {
             device,
             queue,
@@ -562,8 +562,7 @@ impl LookRig {
         look: LookSettings,
     ) -> Vec<u8> {
         self.frame.set_look(look);
-        self.frame
-            .render(&self.device, &self.queue, &self.gpu, camera, light);
+        self.frame.render(&self.gpu, camera, light);
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }
 }
@@ -574,8 +573,6 @@ impl LookRig {
 /// report.
 #[allow(clippy::too_many_arguments, reason = "the rig's parts, borrowed apart")]
 pub fn bake_around(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
     gpu: &mut GpuWorld,
     frame: &mut Frame,
     world: &World,
@@ -595,15 +592,7 @@ pub fn bake_around(
     };
     frame
         .light_mut()
-        .bake_until(
-            device,
-            queue,
-            gpu,
-            world,
-            ChunkExtent::new(lo, hi),
-            &settings,
-            &mut |_| {},
-        )
+        .bake_until(gpu, world, ChunkExtent::new(lo, hi), &settings, &mut |_| {})
         .expect("the extent fits the pool")
 }
 
@@ -617,8 +606,6 @@ impl LookRig {
         samples: u32,
     ) -> svet_render::bake::BakeReport {
         bake_around(
-            &self.device,
-            &self.queue,
             &mut self.gpu,
             &mut self.frame,
             world,
@@ -668,7 +655,7 @@ pub fn field_mirror_rig_on(
         max_shard_units,
         ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_field_surface(&device, cfg);
+    let mut gpu = GpuWorld::with_field_surface(&device, &queue, cfg);
     gpu.sync_now(world, &device, &queue)
         .expect("mirror fits the adapter");
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -679,9 +666,9 @@ pub fn field_mirror_rig_on(
         gpu.band_bricks(),
         "every band slot is filled"
     );
-    let mut frame = Frame::new(&device, WIDTH, HEIGHT);
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     // The walk and the look at full resolution: lighting at half would blur them.
-    frame.set_resolution(&device, LightingResolution::Full);
+    frame.set_resolution(LightingResolution::Full);
     LookRig {
         device,
         queue,

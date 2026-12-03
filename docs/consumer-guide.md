@@ -170,7 +170,10 @@ dev-dependency.
 The renderer is three objects and a settings struct (ADR-0057): `GpuWorld` is the world's copy
 on the GPU, filled by `sync`; `Frame` renders it, configured by `RenderSettings` through
 `apply_settings`, its baked light reached through `Frame::light_mut()`; `Presenter` copies a
-frame to a window's surface. `headless_device` opens a device without a window.
+frame to a window's surface. `headless_device` opens a device without a window. Each object
+takes the device and queue once, at construction, and keeps them (ADR-0105): no method takes
+either again, and `encode` takes only the caller's `CommandEncoder`, which the caller submits.
+
 
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
@@ -212,15 +215,15 @@ fn speckle(seed: u64, [x, y, z]: [i32; 3]) -> bool {
 /// speckles the walls. `Err` when the mirror or the light store cannot hold the world.
 pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<Vec<u8>, Error> {
     let world = world(seed);
-    let mut mirror = GpuWorld::new(device, world.extent());
+    let mut mirror = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&Default::default());
-    mirror.sync(&world, queue, &mut enc)?;
+    mirror.sync(&world, &mut enc)?;
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, SIZE[0], SIZE[1]);
-    frame.apply_settings(device, queue, &RenderSettings::profile(Profile::Floor));
+    let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
+    frame.apply_settings(&RenderSettings::profile(Profile::Floor));
     let (all, bake) = (world.extent(), BakeSettings::default());
     let mut light = frame.light_mut();
-    light.bake_until(device, queue, &mut mirror, &world, all, &bake, &mut |_| {})?;
+    light.bake_until(&mut mirror, &world, all, &bake, &mut |_| {})?;
     let eye = Camera {
         position: Vec3::new(100.0, 100.0, 140.0),
         yaw: 0.78,
@@ -233,11 +236,11 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
     for _ in 0..8 {
         let params = frame.params(&mirror, &eye, &lamp_off);
         let mut enc = device.create_command_encoder(&Default::default());
-        frame.encode(device, queue, &mut enc, &mirror, &params, None);
+        frame.encode(&mut enc, &mirror, &params, None);
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    Ok(frame.read_rgba8(device, queue))
+    Ok(frame.read_rgba8())
 }
 
 fn main() -> Result<(), Error> {
@@ -257,7 +260,7 @@ What the game asks:
   [window example](../README.md#use-it-as-a-library) (`minimal_window`) is the same path with a
   `Presenter`.
 - **Emission at runtime.** A visual change is a render-side scale,
-  `Frame::set_emission_scale(queue, material, scale)`, which leaves the world untouched; an
+  `Frame::set_emission_scale(material, scale)`, which leaves the world untouched; an
   authoritative change is a `Mode::Replace` op from one material to a brighter one.
 - **After an edit.** `GpuWorld::sync` uploads the chunks the edit dirtied, and
   `Frame::invalidate` with the result's `aabb` drops the frame's history there and hands the

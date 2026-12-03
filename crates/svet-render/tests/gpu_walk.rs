@@ -65,12 +65,12 @@ fn pixel(
     view: ViewMode,
     light: LightSettings,
 ) -> [u8; 4] {
-    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(world, queue, &mut enc).expect("sync");
+    gpu.sync(world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, 1, 1);
-    frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
+    let mut frame = Frame::new(device, queue, 1, 1);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
         tone_map: ToneMap::Identity,
@@ -86,7 +86,7 @@ fn pixel(
         pitch: 0.0,
         vfov: 1.0,
     };
-    frame.render(device, queue, &gpu, &camera, &light);
+    frame.render(&gpu, &camera, &light);
     let px = svet_render::debug::read_rgba8(device, queue, frame.target());
     [px[0], px[1], px[2], px[3]]
 }
@@ -361,8 +361,8 @@ fn the_mask_path_equals_the_lookup_path() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let mut frame = Frame::new(&device, 1, 1);
-    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
+    let mut frame = Frame::new(&device, &queue, 1, 1);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_look(LookSettings {
         normal_mode: svet_render::settings::NormalMode::Gradient27,
         ..LookSettings::default()
@@ -384,9 +384,9 @@ fn the_mask_path_equals_the_lookup_path() {
         }
         let fill = speckled(seed);
         let world = world([1, 1, 1], &fill);
-        let mut gpu = GpuWorld::new(&device, world.extent());
+        let mut gpu = GpuWorld::new(&device, &queue, world.extent());
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(&world, &queue, &mut enc).expect("sync");
+        gpu.sync(&world, &mut enc).expect("sync");
         queue.submit([enc.finish()]);
         left.retain(|&v| {
             if fill(v) == AIR {
@@ -413,7 +413,7 @@ fn the_mask_path_equals_the_lookup_path() {
                     masks,
                     ..LightSettings::at_eye()
                 };
-                frame.render(&device, &queue, &gpu, &camera, &light);
+                frame.render(&gpu, &camera, &light);
                 svet_render::debug::read_rgba16u(
                     &device,
                     &queue,

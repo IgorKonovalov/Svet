@@ -363,8 +363,9 @@ impl Run {
         drawn: Option<LoadingScreen>,
         build: Build,
     ) -> Loading {
-        let screen =
-            drawn.unwrap_or_else(|| LoadingScreen::new(&gpu.device, gpu.surface_format, HUD_SCALE));
+        let screen = drawn.unwrap_or_else(|| {
+            LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE)
+        });
         self.new_loading(Stage::Build(Box::new(build)), Some(screen))
     }
 
@@ -504,9 +505,7 @@ impl Run {
                 // A walker may be placed on any frame, so the entity pipelines are built
                 // before the first world frame, and the frame that draws the first part
                 // builds none.
-                timed_prepare(&gfx.frame, ENTITY_SET, || {
-                    gfx.frame.prepare_entities(&gpu.device)
-                });
+                timed_prepare(&gfx.frame, ENTITY_SET, || gfx.frame.prepare_entities());
                 loading.progress.next();
                 if self.light_arms_at_start() {
                     Stage::Arms(next)
@@ -515,9 +514,7 @@ impl Run {
                 }
             }
             Stage::Arms(next) => {
-                timed_prepare(&gfx.frame, ARMS_SET, || {
-                    gfx.frame.prepare_light_arms(&gpu.device)
-                });
+                timed_prepare(&gfx.frame, ARMS_SET, || gfx.frame.prepare_light_arms());
                 loading.progress.next();
                 *next
             }
@@ -547,7 +544,7 @@ impl Run {
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let synced = gfx.mirror.sync(&self.world, &gpu.queue, &mut enc);
+        let synced = gfx.mirror.sync(&self.world, &mut enc);
         u.ms += ms_since(t);
         gpu.queue.submit([enc.finish()]);
         match synced {
@@ -588,7 +585,7 @@ impl Run {
             s.light_bricks,
             s.light_us as f64 / 1e3
         );
-        self.enter_pre_roll(gpu, gfx, l)
+        self.enter_pre_roll(gfx, l)
     }
 
     /// One tick of the streamed world's near residency: update, poll, apply, sync, track; it
@@ -602,7 +599,7 @@ impl Run {
         l: &mut Loading,
     ) -> Stage {
         let Some(stream) = self.stream.as_mut() else {
-            return self.enter_pre_roll(gpu, gfx, l);
+            return self.enter_pre_roll(gfx, l);
         };
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
@@ -613,7 +610,7 @@ impl Run {
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let synced = mirror.sync(&self.world, &gpu.queue, &mut enc);
+        let synced = mirror.sync(&self.world, &mut enc);
         gpu.queue.submit([enc.finish()]);
         match synced {
             Ok(s) => {
@@ -655,7 +652,7 @@ impl Run {
             r.near.len(),
             ms_since(self.start)
         );
-        self.enter_pre_roll(gpu, gfx, l)
+        self.enter_pre_roll(gfx, l)
     }
 
     /// Loading's end: the band census and the loading lines.
@@ -861,7 +858,7 @@ pub(crate) fn draw_view(
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    screen.encode(&gpu.queue, &mut enc, surface, gpu.size, view);
+    screen.encode(&mut enc, surface, gpu.size, view);
     gpu.queue.submit([enc.finish()]);
 }
 

@@ -41,7 +41,7 @@ impl SyncNow for GpuWorld {
         queue: &wgpu::Queue,
     ) -> Result<svet_render::SyncStats, svet_render::GpuWorldError> {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let r = self.sync(world, queue, &mut enc);
+        let r = self.sync(world, &mut enc);
         queue.submit([enc.finish()]);
         device
             .poll(wgpu::PollType::wait_indefinitely())
@@ -549,9 +549,9 @@ pub fn to_full(world: &World, x: i32, chunks: &[SharedChunk]) {
 pub fn pages_taken(device: &wgpu::Device, queue: &wgpu::Queue, world: &World, field: bool) -> u32 {
     let cfg = small(MirrorWindow::Fixed(world.extent()));
     let mut probe = if field {
-        GpuWorld::with_field_surface(device, cfg)
+        GpuWorld::with_field_surface(device, queue, cfg)
     } else {
-        GpuWorld::with_config(device, cfg)
+        GpuWorld::with_config(device, queue, cfg)
     };
     probe.set_focus(VoxelCoord([1, 1, 1]));
     probe.sync_now(world, device, queue).unwrap();

@@ -109,12 +109,12 @@ mod ceiling {
         a: AutoExposure,
         bake: bool,
     ) -> (Read, Option<(f32, svet_render::bake::AroundSource)>) {
-        let mut f = Frame::new(&rig.device, 160, 90);
+        let mut f = Frame::new(&rig.device, &rig.queue, 160, 90);
         f.set_look(svet_render::settings::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(leaf));
+        f.set_material_styles(&flythrough::outdoor_styles(leaf));
         f.set_lighting(Lighting {
             lamp,
             exposure: Exposure::Auto(a),
@@ -125,14 +125,14 @@ mod ceiling {
         let eye = cam.position.to_array();
         if bake {
             let center = eye.map(|v| v.floor() as i32);
-            support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, center, 1, 256);
+            support::bake_around(&mut rig.gpu, &mut f, &rig.world, center, 1, 256);
         }
         let light = LightSettings::default();
         for k in 0..48 {
             if k == 24 {
                 f.reset_exposure();
             }
-            f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+            f.render_once(&rig.gpu, cam, &light);
         }
         let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
         let s = svet_render::exposure::ExposureState::from_bytes(&st);
@@ -388,12 +388,12 @@ mod ceiling {
             ..spawn
         };
         let a = auto(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE);
-        let mut f = Frame::new(&rig.device, 160, 90);
+        let mut f = Frame::new(&rig.device, &rig.queue, 160, 90);
         f.set_look(svet_render::settings::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(flythrough::LeafShadow::default()));
+        f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::default()));
         f.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Auto(a),
@@ -401,7 +401,7 @@ mod ceiling {
         });
         f.set_sky(Some(clock(720.0, Some([40.0, 200.0]))));
         f.set_dt(1.0 / 60.0);
-        f.light_mut().start_bake_queue(&rig.queue, &rig.gpu, svet_render::bake::queue_settings(), svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS);
+        f.light_mut().start_bake_queue(&rig.gpu, svet_render::bake::queue_settings(), svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS);
         f.light_mut().set_bake_coarse(8, 2);
         let light = LightSettings::default();
         let ahead = {
@@ -426,7 +426,7 @@ mod ceiling {
             // The frame before finished first, so the step reads its read-backs at a count.
             support::baked::wait(&rig);
             support::defects::queue_step(&mut rig, &mut f, &cam);
-            f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
+            f.render_once(&rig.gpu, &cam, &light);
             if k + 2 < 120 + 20 {
                 continue;
             }
@@ -463,12 +463,12 @@ mod ceiling {
     /// (the CPU walk the frame does once a frame).
     pub(super) fn canopy_walk(rig: &mut Rig, size: (u32, u32), step: f32) -> (CanopyTrace, f64, Vec<std::time::Duration>) {
         let a = auto(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE);
-        let mut f = Frame::new(&rig.device, size.0, size.1);
+        let mut f = Frame::new(&rig.device, &rig.queue, size.0, size.1);
         f.set_look(svet_render::settings::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(flythrough::LeafShadow::default()));
+        f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::default()));
         f.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Auto(a),
@@ -477,7 +477,7 @@ mod ceiling {
         f.set_sky(Some(clock(720.0, Some([10.0, 180.0]))));
         f.set_dt(1.0 / 60.0);
         let mid = [0, 1, 2].map(|k| ((W2_SHADE[k] + W2_SKY[k]) / 2.0).floor() as i32);
-        support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, mid, 1, 256);
+        support::bake_around(&mut rig.gpu, &mut f, &rig.world, mid, 1, 256);
         let d = [0, 1, 2].map(|k| W2_SHADE[k] - W2_SKY[k]);
         let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
         let frames = (len / step).ceil() as u32;
@@ -493,7 +493,7 @@ mod ceiling {
         };
         let light = LightSettings::default();
         for _ in 0..120 {
-            f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam(0.0, false), &light);
+            f.render_once(&rig.gpu, &cam(0.0, false), &light);
         }
         let mut trace = CanopyTrace::new();
         let mut walk = Vec::new();
@@ -501,7 +501,7 @@ mod ceiling {
             for k in 1..=frames {
                 let t = (k as f32 * step / len).min(1.0);
                 let c = cam(if back { 1.0 - t } else { t }, back);
-                f.render_once(&rig.device, &rig.queue, &rig.gpu, &c, &light);
+                f.render_once(&rig.gpu, &c, &light);
                 let t0 = std::time::Instant::now();
                 std::hint::black_box(svet_render::bake::sky_over_floor(f.light().store(), c.position.to_array()));
                 walk.push(t0.elapsed());
@@ -573,12 +573,12 @@ mod ceiling {
         let [a, c] = flythrough::outdoor::OutdoorSource::new(1).tunnel();
         let at = |t: f32| [0, 1, 2].map(|k| a[k] as f32 + 0.5 + (c[k] - a[k]) as f32 * t);
         let (deep, out) = (0.5f32, -0.15f32);
-        let mut f = Frame::new(&rig.device, 320, 180);
+        let mut f = Frame::new(&rig.device, &rig.queue, 320, 180);
         f.set_look(svet_render::settings::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(flythrough::LeafShadow::default()));
+        f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::default()));
         f.set_lighting(Lighting {
             exposure: Exposure::Auto(auto(share)),
             ..flythrough::default_lighting()
@@ -595,7 +595,7 @@ mod ceiling {
                 let p = at(t);
                 let ahead = at(t + if to < from { -0.05 } else { 0.05 });
                 let cam = flythrough::camera_looking_at(p, ahead);
-                f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
+                f.render_once(&rig.gpu, &cam, &light);
                 let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
                 let st = svet_render::exposure::ExposureState::from_bytes(&st);
                 trace.push((st.sky, st.metered_log2, f64::from(st.ceiling).log2(), f64::from(st.current).log2()));
@@ -623,7 +623,7 @@ mod ceiling {
             let a = auto(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE);
             let max = a.max.log2();
             let n = a.sky_anchor_ev.expect("the outdoor anchor");
-            let mut f = Frame::new(&rig.device, 16, 9);
+            let mut f = Frame::new(&rig.device, &rig.queue, 16, 9);
             f.set_lighting(Lighting {
                 exposure: Exposure::Auto(a),
                 ..flythrough::default_lighting()
@@ -634,7 +634,7 @@ mod ceiling {
             for q in 0..=96 {
                 let minutes = f64::from(q) * 15.0;
                 f.set_sky(Some(clock(minutes, None)));
-                f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
+                f.render_once(&rig.gpu, &cam, &light);
                 let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::sky_irradiance(&f), 0, 96);
                 let up: Vec<f32> = b[80..96].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
                 let e = svet_render::exposure::ground_irradiance([up[0], up[1], up[2]], up[3]);
@@ -766,10 +766,10 @@ mod ceiling {
                     }
                 }
                 // The walk's cost on the shade's store: 600 eyes on the line between the poses.
-                let mut f = Frame::new(&rig.device, 16, 9);
+                let mut f = Frame::new(&rig.device, &rig.queue, 16, 9);
                 f.set_sky(Some(sun));
                 let center = W2_SHADE.map(|v| v.floor() as i32);
-                support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, center, 1, 256);
+                support::bake_around(&mut rig.gpu, &mut f, &rig.world, center, 1, 256);
                 let (mut total, mut worst, mut answered) = (0.0f64, 0.0f64, 0);
                 for k in 0..600 {
                     let t = k as f32 / 599.0;

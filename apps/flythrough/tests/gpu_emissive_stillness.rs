@@ -109,15 +109,12 @@ fn the_vein_wall_holds_still_with_bloom() {
         return;
     };
     for levels in [3, 5] {
-        let setup = |device: &svet_render::wgpu::Device, frame: &mut svet_render::Frame| {
-            frame.set_upscaler_kind(
-                device,
-                svet_render::settings::UpscalerKind::Fsr2(
-                    svet_render::settings::Fsr2Settings::default(),
-                ),
-            );
+        let setup = |frame: &mut svet_render::Frame| {
+            frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings::default(),
+            ));
             frame.fsr2_mut().expect("FSR 2 runs").set_bypass(true);
-            frame.set_bloom_levels(device, levels);
+            frame.set_bloom_levels(levels);
         };
         for pose in [PATCH_POSE, VEIN_POSE] {
             let r = run_with(&mut level, &pose, Lighting::default(), SIZE, &setup);

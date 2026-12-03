@@ -153,7 +153,7 @@ impl PreRoll {
             label: Some("pre-roll sync"),
         });
         let synced = mirror
-            .sync(world, queue, &mut enc)
+            .sync(world, &mut enc)
             .map_err(|e| PreRollError::Sync(e.to_string()))?;
         self.time_deferred_chunks += synced.time_deferred_chunks;
         queue.submit([enc.finish()]);
@@ -170,10 +170,7 @@ impl PreRoll {
             lod_radius: view.lod_radius,
             focal_px: view.focal_px,
         };
-        if let Some(Err(e)) = frame
-            .light_mut()
-            .bake_queue_step(device, queue, mirror, world, &view)
-        {
+        if let Some(Err(e)) = frame.light_mut().bake_queue_step(mirror, world, &view) {
             return Err(PreRollError::Bake(e));
         }
         let bounded = view.resident.is_none();

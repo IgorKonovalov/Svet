@@ -348,18 +348,17 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     } else {
         arm.out.map(|n| (n as f32 / arm.scale).round() as u32)
     };
-    let mut f = Frame::with_sizes(&rig.device, internal, arm.out);
+    let mut f = Frame::with_sizes(&rig.device, &rig.queue, internal, arm.out);
     match arm.upscaler {
-        "fsr2" => f.set_upscaler_kind(
-            &rig.device,
-            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
+        "fsr2" => f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+            svet_render::settings::Fsr2Settings {
                 sharpness: arm.sharpen,
                 jitter_phases: arm.jitter_phases,
                 dither: arm.dither,
                 ..Default::default()
-            }),
-        ),
-        _ => f.set_upscaler_kind(&rig.device, svet_render::settings::UpscalerKind::Off),
+            },
+        )),
+        _ => f.set_upscaler_kind(svet_render::settings::UpscalerKind::Off),
     }
     f.light_mut().set_count_store(true);
     f.set_look(svet_render::settings::LookSettings {
@@ -380,7 +379,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     } else {
         flythrough::LeafShadow::Voxel
     };
-    f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(leaf));
+    f.set_material_styles(&flythrough::outdoor_styles(leaf));
     f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: arm.filter,
@@ -419,7 +418,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         ..flythrough::default_lighting()
     });
     if arm.lighting_full {
-        f.set_resolution(&rig.device, svet_render::settings::LightingResolution::Full);
+        f.set_resolution(svet_render::settings::LightingResolution::Full);
     }
     f.light_mut()
         .set_light_hooks(svet_render::settings::LightHooks {
@@ -437,7 +436,6 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
     f.light_mut().start_bake_queue(
-        &rig.queue,
         &rig.gpu,
         svet_render::bake::queue_settings(),
         svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
@@ -1542,7 +1540,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                 arm.out[0],
                 arm.out[1],
             );
-            let e = s.frame.exposure_readout(&rig.device).map(|r| r.exposure);
+            let e = s.frame.exposure_readout().map(|r| r.exposure);
             println!(
                 "  exposure at the end {e:?}; store missing {} black {}",
                 shot.missing, shot.black
@@ -1575,7 +1573,7 @@ fn to_the_stop(
     {
         let e = s
             .frame
-            .exposure_readout(&rig.device)
+            .exposure_readout()
             .map(|r| r.exposure)
             .expect("a read-back");
         s.frame.set_lighting(svet_render::settings::Lighting {

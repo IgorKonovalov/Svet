@@ -66,8 +66,7 @@ fn crack_reading(
     let mut run = |view: ViewMode| {
         rig.frame.set_look(LookSettings { view, ..look });
         for _ in 0..CRACK_FRAMES {
-            rig.frame
-                .render(&rig.device, &rig.queue, &rig.gpu, camera, light);
+            rig.frame.render(&rig.gpu, camera, light);
         }
         svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target())
     };
@@ -261,8 +260,7 @@ fn box_reading(
         ..look
     });
     for _ in 0..CRACK_FRAMES {
-        rig.frame
-            .render(&rig.device, &rig.queue, &rig.gpu, camera, light);
+        rig.frame.render(&rig.gpu, camera, light);
     }
     let normals = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
     let positions = svet_render::debug::read_rgba32f(
@@ -1018,16 +1016,15 @@ fn only_a_split_frame_allocates_the_split_list() {
     let wood = thin_rig_world(svet_world::MaterialFlags::CRISP);
     let mut gpu = svet_render::GpuWorld::with_config(
         &device,
+        &queue,
         svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(wood.extent())),
     );
     gpu.sync_now(&wood, &device, &queue)
         .expect("mirror fits the adapter");
     assert!(!gpu.field_surface(), "a mirror without band slots");
-    let frame = svet_render::Frame::new(&device, 1280, 720);
+    let frame = svet_render::Frame::new(&device, &queue, 1280, 720);
     let before = frame.frame_bytes();
     frame.render(
-        &device,
-        &queue,
         &gpu,
         &flythrough::thin_rig_camera(),
         &LightSettings::default(),

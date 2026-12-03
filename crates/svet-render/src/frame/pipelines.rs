@@ -692,7 +692,8 @@ fn ms_since(t: std::time::Instant) -> f64 {
 
 impl Frame {
     /// Group 0 of the frame's shaders over `world`.
-    pub(super) fn world_bind(&self, device: &wgpu::Device, world: &GpuWorld) -> wgpu::BindGroup {
+    pub(super) fn world_bind(&self, world: &GpuWorld) -> wgpu::BindGroup {
+        let device = &self.device;
         self.binds.io_at(
             device,
             &self.pipes.world_layout,

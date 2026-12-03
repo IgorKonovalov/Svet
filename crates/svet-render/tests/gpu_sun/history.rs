@@ -14,9 +14,8 @@ type FarRun = (Vec<[u32; 4]>, Vec<f32>, Vec<[f32; 4]>);
 fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<FarRun> {
     let (device, queue) = device()?;
     let gpu = mirror(&device, &queue, world, None);
-    let mut frame = Frame::with_sizes(&device, [320, 180], [480, 270]);
+    let mut frame = Frame::with_sizes(&device, &queue, [320, 180], [480, 270]);
     frame.set_upscaler_kind(
-        &device,
         svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     );
     frame.set_lighting(Lighting {
@@ -31,7 +30,7 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         ..Default::default()
     });
     frame.light_mut().set_count_store(true);
-    frame.set_resolution(&device, LightingResolution::Full);
+    frame.set_resolution(LightingResolution::Full);
     // The far normal the bar was written at (the fly-through's default before ADR-0082's 4..8).
     frame.set_look(svet_render::settings::LookSettings {
         far_normal: [2.0, 6.0],
@@ -40,12 +39,12 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
     frame.set_sky(Some(sky_));
     let light = LightSettings::default();
     for _ in 0..16 {
-        frame.render_once(&device, &queue, &gpu, cam, &light);
+        frame.render_once(&gpu, cam, &light);
     }
     let mut counts = Vec::new();
     for _ in 0..64 {
-        frame.render_once(&device, &queue, &gpu, cam, &light);
-        counts.push(frame.light().read_history_rejections(&device, &queue));
+        frame.render_once(&gpu, cam, &light);
+        counts.push(frame.light().read_history_rejections());
     }
     let lum = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&frame))
         .iter()
@@ -86,7 +85,7 @@ fn pair_run(
 ) -> Option<Vec<PairFrame>> {
     let (device, queue) = device()?;
     let mut gpu = mirror(&device, &queue, world, None);
-    let mut f = frame(&device, SIZE, ShadowWalk::Coarse);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Coarse);
     f.set_lighting(Lighting {
         sky_rays: 1,
         ..f.lighting()
@@ -101,11 +100,11 @@ fn pair_run(
         if let Some([min, max]) = edit(i, world) {
             let mut enc =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            gpu.sync(world, &queue, &mut enc).expect("the mirror fits");
+            gpu.sync(world, &mut enc).expect("the mirror fits");
             queue.submit([enc.finish()]);
             f.invalidate(min, max);
         }
-        f.render_once(&device, &queue, &gpu, cam, &LightSettings::default());
+        f.render_once(&gpu, cam, &LightSettings::default());
         let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f));
         let vis = svet_render::debug::read_rgba8(&device, &queue, svet_render::debug::visibility_samples(&f));
         let vis = vis.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();

@@ -606,10 +606,10 @@ fn main() -> Result<(), String> {
         sky: None,
     }
     .frame(&device, &queue, &mut gpu, &world)?;
-    frame.prepare_entities(&device);
+    frame.prepare_entities();
     let handle = frame
         .entity_mirror_mut()
-        .upload_model(&queue, &loaded.model, world.materials())
+        .upload_model(&loaded.model, world.materials())
         .map_err(|e| format!("upload: {e}"))?;
     let mut set = EntitySet::new();
     let id = set
@@ -630,10 +630,10 @@ fn main() -> Result<(), String> {
         let display =
             DisplayPose::between(&loaded.model, &pose_at(tick), &pose_at(tick + 1), alpha)
                 .ok_or("the clip's pose does not fit the model")?;
-        frame.set_entity_displays(&queue, [(id, handle, &display)]);
+        frame.set_entity_displays([(id, handle, &display)]);
         let steps = args.settle.max(1) + if n == 0 { args.warmup } else { 0 };
         for _ in 0..steps {
-            frame.render_once(&device, &queue, &gpu, &camera, &lamp);
+            frame.render_once(&gpu, &camera, &lamp);
         }
         let rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
         let path = out_dir.join(format!("frame-{n:05}.png"));

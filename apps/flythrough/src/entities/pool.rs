@@ -63,7 +63,7 @@ impl ModelPool for MirrorPool<'_> {
         model: &Model,
         table: &MaterialTable,
     ) -> Result<ModelHandle, EntityUploadError> {
-        self.mirror.upload_model(self.queue, model, table)
+        self.mirror.upload_model(model, table)
     }
 
     fn free(&mut self, handle: ModelHandle) {
@@ -302,11 +302,8 @@ pub fn feed(
     );
     walkers.ghost_color = Some(frame.settings().mark_colors[0]);
     walkers.refresh_displays();
-    frame.entity_mirror_mut().set_marks(queue, walkers.marks());
-    frame.set_entity_displays(
-        queue,
-        walkers.displays().iter().map(|(id, h, d)| (*id, *h, d)),
-    );
+    frame.entity_mirror_mut().set_marks(walkers.marks());
+    frame.set_entity_displays(walkers.displays().iter().map(|(id, h, d)| (*id, *h, d)));
     let m = frame.entity_mirror();
     (walkers.drawn, walkers.parts, walkers.over) =
         (m.entities_drawn(), m.parts_drawn(), m.entities_over_cap());

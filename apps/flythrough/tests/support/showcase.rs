@@ -53,16 +53,16 @@ pub fn showcase_hall_with(
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = if field {
-        GpuWorld::with_field_surface(&device, cfg)
+        GpuWorld::with_field_surface(&device, &queue, cfg)
     } else {
-        GpuWorld::with_config(&device, cfg)
+        GpuWorld::with_config(&device, &queue, cfg)
     };
     let shot = SHOTS[0];
     gpu.set_focus(shot.eye);
     let mut last = None;
     for _ in 0..256 {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+        gpu.sync(&world, &mut enc).expect("the mirror fits");
         gpu.update_field(&mut enc);
         queue.submit([enc.finish()]);
         device
@@ -78,14 +78,13 @@ pub fn showcase_hall_with(
     let scale = settings
         .as_ref()
         .map_or(svet_render::settings::RenderScale::OneHalf, |s| s.scale);
-    let mut frame = Frame::with_sizes(&device, scale.internal(output), output);
-    frame.set_upscaler_kind(
-        &device,
-        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
+    let mut frame = Frame::with_sizes(&device, &queue, scale.internal(output), output);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings {
             sharpness: 0.5,
             ..svet_render::settings::Fsr2Settings::default()
-        }),
-    );
+        },
+    ));
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         lamp_bounce: true,
@@ -103,10 +102,10 @@ pub fn showcase_hall_with(
     if let Some(mut s) = settings {
         s.lighting.exposure =
             svet_render::exposure::Exposure::Manual(shot.exposure_milli as f32 / 1000.0);
-        frame.apply_settings(&device, &queue, &s);
+        frame.apply_settings(&s);
     }
     if !colors.is_empty() {
-        frame.set_material_colors(&device, &queue, colors);
+        frame.set_material_colors(colors);
     }
     let camera = Camera {
         position: shot.eye.0.map(|v| v as f32 + 0.5).into(),
@@ -118,8 +117,6 @@ pub fn showcase_hall_with(
     // and coarse pass leave it before its first frame. Unbaked faces read no light at all, so
     // only the ores' own emission would show.
     bake_around(
-        &device,
-        &queue,
         &mut gpu,
         &mut frame,
         &world,
@@ -128,7 +125,7 @@ pub fn showcase_hall_with(
         SHOWCASE_BAKE.1,
     );
     for _ in 0..frames {
-        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::default());
+        frame.render_once(&gpu, &camera, &LightSettings::default());
     }
     Some((
         svet_render::debug::read_rgba8(&device, &queue, frame.target()),

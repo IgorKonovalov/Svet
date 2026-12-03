@@ -103,7 +103,7 @@ pub fn queue_step_at(rig: &mut Rig, f: &mut Frame, cam: &Camera, interval_s: f64
     wait(rig);
     let v = view(f, cam, interval_s);
     f.light_mut()
-        .bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &v)
+        .bake_queue_step(&mut rig.gpu, &rig.world, &v)
         .expect("the queue runs")
         .expect("the queue's step")
 }
@@ -112,13 +112,7 @@ pub fn queue_step_at(rig: &mut Rig, f: &mut Frame, cam: &Camera, interval_s: f64
 /// params, as `Stepper::run`), a device wait.
 pub fn frame(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
     let q = queue_step(rig, f, cam);
-    f.render_once(
-        &rig.device,
-        &rig.queue,
-        &rig.gpu,
-        cam,
-        &svet_render::LightSettings::default(),
-    );
+    f.render_once(&rig.gpu, cam, &svet_render::LightSettings::default());
     wait(rig);
     q
 }

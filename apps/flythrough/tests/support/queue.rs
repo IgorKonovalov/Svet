@@ -126,9 +126,9 @@ pub fn camera_at(eye: [f32; 3]) -> Camera {
     }
 }
 
-pub fn new_frame(device: &wgpu::Device, pool_bytes: u64) -> Frame {
-    let mut frame = Frame::new(device, 32, 18);
-    frame.set_resolution(device, LightingResolution::Full);
+pub fn new_frame(device: &wgpu::Device, queue: &wgpu::Queue, pool_bytes: u64) -> Frame {
+    let mut frame = Frame::new(device, queue, 32, 18);
+    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -151,14 +151,14 @@ pub fn rig(world: World, setup: &Setup) -> Option<Q> {
         sync_budget_bytes: setup.sync_budget,
         ..GpuWorldConfig::new(setup.window.unwrap_or(MirrorWindow::Fixed(world.extent())))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(VoxelCoord(setup.eye.map(|v| v.floor() as i32)));
     gpu.sync_now(&world, &device, &queue)
         .expect("the mirror fits");
-    let mut frame = new_frame(&device, setup.pool_bytes);
+    let mut frame = new_frame(&device, &queue, setup.pool_bytes);
     frame
         .light_mut()
-        .start_bake_queue(&queue, &gpu, setup.counts.clone(), setup.slice_ms);
+        .start_bake_queue(&gpu, setup.counts.clone(), setup.slice_ms);
     frame.light_mut().set_bake_coarse(setup.coarse, setup.near);
     if setup.slice_ms < SMALLEST_SLICE_MS {
         // The smallest slice holds jobs in the loop over several steps; the drain value would
@@ -224,7 +224,7 @@ impl Q {
         let st = self
             .frame
             .light_mut()
-            .bake_queue_step(&self.device, &self.queue, &mut self.gpu, &self.world, &view)
+            .bake_queue_step(&mut self.gpu, &self.world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
         #[allow(
@@ -272,9 +272,7 @@ impl Q {
 
     /// The pool's copy of `c`'s block (what the frame reads), if it has one.
     pub fn shown(&self, c: [i32; 3]) -> Option<Vec<u32>> {
-        self.frame
-            .light()
-            .read_store_block(&self.device, &self.queue, ChunkCoord(c))
+        self.frame.light().read_store_block(ChunkCoord(c))
     }
 
     /// The store's own copy of `c`'s block: its target.
@@ -288,7 +286,7 @@ impl Q {
 
     /// Every block of the world's extent, from the pool.
     pub fn blocks(&self) -> BTreeMap<[i32; 3], Vec<u32>> {
-        blocks_of(&self.device, &self.queue, &self.frame, self.world.extent())
+        blocks_of(&self.frame, self.world.extent())
     }
 
     /// A fresh mirror and frame of the world as it is now, its extent baked in one go at the
@@ -299,7 +297,7 @@ impl Q {
             window: MirrorWindow::Fixed(self.world.extent()),
             ..self.cfg
         };
-        let mut gpu = GpuWorld::with_config(&self.device, cfg);
+        let mut gpu = GpuWorld::with_config(&self.device, &self.queue, cfg);
         gpu.set_focus(VoxelCoord(
             self.camera.position.to_array().map(|v| v.floor() as i32),
         ));
@@ -307,21 +305,13 @@ impl Q {
             gpu.sync_now(&self.world, &self.device, &self.queue)
                 .expect("the mirror fits");
         }
-        let mut frame = new_frame(&self.device, 16 << 20);
+        let mut frame = new_frame(&self.device, &self.queue, 16 << 20);
         let extent = self.world.extent();
         frame
             .light_mut()
-            .bake_until(
-                &self.device,
-                &self.queue,
-                &mut gpu,
-                &self.world,
-                extent,
-                &self.counts,
-                &mut |_| {},
-            )
+            .bake_until(&mut gpu, &self.world, extent, &self.counts, &mut |_| {})
             .expect("the world fits the pool");
-        blocks_of(&self.device, &self.queue, &frame, extent)
+        blocks_of(&frame, extent)
     }
 
     /// Applies `op`, mirrors it and tells the queue its box.
@@ -335,13 +325,8 @@ impl Q {
     }
 
     pub fn render(&mut self) -> Vec<u8> {
-        self.frame.render_once(
-            &self.device,
-            &self.queue,
-            &self.gpu,
-            &self.camera,
-            &LightSettings::default(),
-        );
+        self.frame
+            .render_once(&self.gpu, &self.camera, &LightSettings::default());
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }
 
@@ -374,19 +359,14 @@ impl Q {
 }
 
 /// `frame`'s block of every chunk of `e` that has one.
-pub fn blocks_of(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    frame: &Frame,
-    e: ChunkExtent,
-) -> BTreeMap<[i32; 3], Vec<u32>> {
+pub fn blocks_of(frame: &Frame, e: ChunkExtent) -> BTreeMap<[i32; 3], Vec<u32>> {
     let s = e.size();
     let mut out = BTreeMap::new();
     for z in 0..s[2] {
         for y in 0..s[1] {
             for x in 0..s[0] {
                 let c = [e.min.0[0] + x, e.min.0[1] + y, e.min.0[2] + z];
-                if let Some(b) = frame.light().read_store_block(device, queue, ChunkCoord(c)) {
+                if let Some(b) = frame.light().read_store_block(ChunkCoord(c)) {
                     out.insert(c, b);
                 }
             }

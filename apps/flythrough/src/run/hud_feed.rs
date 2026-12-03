@@ -579,7 +579,7 @@ impl Run {
         if let Some((stats, _)) = self
             .gfx
             .as_ref()
-            .and_then(|g| g.frame.light().try_store_stats(&gpu.device))
+            .and_then(|g| g.frame.light().try_store_stats())
         {
             self.hud.store = Some(stats);
         }
@@ -935,13 +935,12 @@ impl Run {
         match belt {
             Some(b) => {
                 let paint = h.paint.with(std::slice::from_ref(&b));
-                gfx.hud
-                    .set_lines_painted(&gpu.queue, &h.text, &h.colors, paint)
+                gfx.hud.set_lines_painted(&h.text, &h.colors, paint)
             }
-            None => gfx.hud.set_lines(&gpu.queue, &h.text, &h.colors),
+            None => gfx.hud.set_lines(&h.text, &h.colors),
         }
-        gfx.hud.set_samples(&gpu.queue, &h.strip, hud::CEILING_MS);
-        gfx.hud.set_pick(&gpu.queue, h.pick);
+        gfx.hud.set_samples(&h.strip, hud::CEILING_MS);
+        gfx.hud.set_pick(h.pick);
     }
 
     /// Prints the frame line over `samples`, under the field look with the smooth share of the

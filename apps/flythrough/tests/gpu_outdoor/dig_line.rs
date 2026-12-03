@@ -165,7 +165,7 @@ mod dig_line {
             }
             if thread {
                 f.light_mut().share_bake_world(rig.world.clone());
-                f.light_mut().set_bake_thread(&rig.queue, true);
+                f.light_mut().set_bake_thread(true);
                 f.light_mut().set_bake_queue(|q| q.trace_digs = true);
             }
             let mut s = Stepper::new(&rig, f);
@@ -225,7 +225,7 @@ mod dig_line {
                 apply.push(s.frame.light().bake_frame_apply());
                 parts.push(s.frame.light().bake_frame_wait_parts());
                 pool.push(ring.map(|ring| {
-                    let cur = pool_ring(&s.frame, rig, ring.lo, ring.hi);
+                    let cur = pool_ring(&s.frame, ring.lo, ring.hi);
                     if ring.held.is_none() && support::queue::dig_held(&ring.pre, &cur) {
                         ring.held = Some(cur.clone());
                     }
@@ -253,7 +253,7 @@ mod dig_line {
                     t(Tap::Edit { dig: d, lo: dug.0, hi: dug.1 }, &mut rig, &mut s);
                 }
                 // The ring as the pool holds it before any step has read the box.
-                let mut ring = Ring { lo: dug.0, hi: dug.1, pre: pool_ring(&s.frame, &rig, dug.0, dug.1), held: None };
+                let mut ring = Ring { lo: dug.0, hi: dug.1, pre: pool_ring(&s.frame, dug.0, dug.1), held: None };
                 let mut tail = None;
                 for k in 0..1200usize {
                     let q = read(&mut rig, &mut s, &mut frames, &mut traces, format!("D{}+{k}", d + 1), Some(&mut ring));
@@ -311,14 +311,14 @@ mod dig_line {
         /// The ring-1 records of the box `lo ..= hi` (every brick within a voxel of it) as the
         /// pool holds them now, by chunk and slot, from the blocks the frame reads
         /// (`svet_render::LightStore::read_store_block`: each at the place the pool's chunk table names, read back).
-        pub(in super::super) fn pool_ring(f: &svet_render::Frame, rig: &Rig, lo: [i64; 3], hi: [i64; 3]) -> RingRecords {
+        pub(in super::super) fn pool_ring(f: &svet_render::Frame, lo: [i64; 3], hi: [i64; 3]) -> RingRecords {
             let mut out = BTreeMap::new();
             let a = lo.map(|v| (v - 1).div_euclid(64) as i32);
             let b = hi.map(|v| (v + 1).div_euclid(64) as i32);
             for z in a[2]..=b[2] {
                 for y in a[1]..=b[1] {
                     for x in a[0]..=b[0] {
-                        let Some(w) = f.light().read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord([x, y, z])) else {
+                        let Some(w) = f.light().read_store_block(svet_world::ChunkCoord([x, y, z])) else {
                             continue;
                         };
                         for (slot, r) in records(&w) {
@@ -1505,7 +1505,7 @@ mod dig_line {
                         for c in d.chunks.clone() {
                             let coord = ChunkCoord(c);
                             d.after.insert(c, store.block_words(coord).map(<[u32]>::to_vec));
-                            d.pool.insert(c, s.frame.light().read_store_block(&rig.device, &rig.queue, coord));
+                            d.pool.insert(c, s.frame.light().read_store_block(coord));
                             let l = list_world_chunk(&rig.world, coord, &classes).unwrap_or_default();
                             let faces = l.bricks.iter().map(|b| b.1.len()).sum();
                             let touched = l.bricks.iter().filter(|b| !b.1.is_empty() && brick_touched(c, usize::from(b.0), d.lo, d.hi)).count();

@@ -205,7 +205,7 @@ fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 
         None
     );
     let mut frame = |marks: &[(svet_entity::EntityId, svet_render::Mark)]| {
-        rig.frame.entity_mirror_mut().set_marks(&rig.queue, marks);
+        rig.frame.entity_mirror_mut().set_marks(marks);
         rig.step(&camera);
         let rec = svet_render::debug::read_rgba16u(
             &rig.device,
@@ -454,12 +454,12 @@ mod reading {
             budget_bytes: 64 << 20,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         for _ in 0..2 {
             support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("fits");
         }
-        let mut frame = svet_render::Frame::with_sizes(&device, [1280, 720], [1920, 1080]);
-        frame.set_upscaler_kind(&device, UpscalerKind::Fsr2(Fsr2Settings::default()));
+        let mut frame = svet_render::Frame::with_sizes(&device, &queue, [1280, 720], [1920, 1080]);
+        frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
         frame.set_lighting(support::lights::box_lighting());
         frame.set_dt(1.0 / 60.0);
         let Some(timer) = PassTimer::with_passes(&device, &queue, FRAME_PASSES.len() as u32) else {
@@ -499,11 +499,11 @@ mod reading {
             let mut ms = Vec::new();
             for k in 0..80 {
                 entities::feed(&mut w, &world, eye, &mut frame, &queue);
-                frame.entity_mirror_mut().set_marks(&queue, &marks);
+                frame.entity_mirror_mut().set_marks(&marks);
                 frame.advance();
                 let params = frame.params(&gpu, &camera, &svet_render::LightSettings::default());
                 let mut enc = device.create_command_encoder(&Default::default());
-                frame.encode(&device, &queue, &mut enc, &gpu, &params, Some(&timer));
+                frame.encode(&mut enc, &gpu, &params, Some(&timer));
                 timer.resolve(&mut enc);
                 queue.submit([enc.finish()]);
                 let t = timer.read_all_ms(&device)[slot];

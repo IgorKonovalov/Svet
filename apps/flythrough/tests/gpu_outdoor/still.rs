@@ -42,14 +42,13 @@ mod still {
     /// [`changes`] under `arm`, the store counted.
     fn changes_with(rig: &mut Rig, cam: &Camera, sky: bool, fsr2: bool, frames: u32, arm: Arm) -> Changes {
         let mut f = if fsr2 {
-            let mut f = Frame::with_sizes(&rig.device, [320, 180], [480, 270]);
+            let mut f = Frame::with_sizes(&rig.device, &rig.queue, [320, 180], [480, 270]);
             f.set_upscaler_kind(
-                &rig.device,
                 UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
             );
             f
         } else {
-            Frame::new(&rig.device, 320, 180)
+            Frame::new(&rig.device, &rig.queue, 320, 180)
         };
         f.set_look(svet_render::settings::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
@@ -81,15 +80,12 @@ mod still {
         });
         if sky {
             f.set_material_styles(
-                &rig.queue,
                 &flythrough::outdoor_styles(flythrough::LeafShadow::default()),
             );
             let noon =
                 flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
             f.set_sky(Some(noon));
             f.light_mut().bake_until(
-                &rig.device,
-                &rig.queue,
                 &mut rig.gpu,
                 &rig.world,
                 rig.world.extent(),
@@ -98,13 +94,13 @@ mod still {
             )
             .expect("the store fits");
             if arm.chain_off {
-                f.light_mut().set_missing_light(&rig.queue, svet_render::settings::MissingLight::Black);
+                f.light_mut().set_missing_light(svet_render::settings::MissingLight::Black);
             }
         }
         f.set_dt(1.0 / 60.0);
         let light = LightSettings::default();
         for _ in 0..64 {
-            f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+            f.render_once(&rig.gpu, cam, &light);
         }
         let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
         let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
@@ -117,8 +113,8 @@ mod still {
         let mut per_px: Vec<Vec<u8>> = vec![Vec::new(); last.len() / 4];
         let mut rejections = Vec::new();
         for _ in 0..frames {
-            f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
-            rejections.push(f.light().read_history_rejections(&rig.device, &rig.queue));
+            f.render_once(&rig.gpu, cam, &light);
+            rejections.push(f.light().read_history_rejections());
             let now = read(&f);
             for (i, (a, b)) in now.chunks(4).zip(last.chunks(4)).enumerate() {
                 per_px[i].push((0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0));

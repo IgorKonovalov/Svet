@@ -129,7 +129,8 @@ impl Frame {
     /// [`Frame::set_sizes`] asked for is kept for FSR 2), and `Fsr2` runs FSR 2 at that
     /// internal size with its own jitter sequence. A change of upscaler replaces the targets
     /// and drops the history; a change of FSR's settings alone keeps them.
-    pub(crate) fn set_upscaler_kind(&mut self, device: &wgpu::Device, kind: UpscalerKind) {
+    pub(crate) fn set_upscaler_kind(&mut self, kind: UpscalerKind) {
+        let device = &self.device.clone();
         let was_fsr = self.up.fsr.is_some();
         match kind {
             UpscalerKind::Off => self.up.fsr = None,
@@ -156,7 +157,7 @@ impl Frame {
             || was_fsr != self.up.fsr.is_some();
         self.up.kind = kind;
         if changed {
-            self.set_sizes(device, self.up.requested, self.output);
+            self.set_sizes(self.up.requested, self.output);
         }
     }
 

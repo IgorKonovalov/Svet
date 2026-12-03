@@ -313,7 +313,7 @@ mod flicker {
             let mut s = strip_frame(&mut rig, sky, &cam);
             settle(&mut rig, &mut s, &cam, 240);
             if pin {
-                let e = s.frame.exposure_readout(&rig.device).map(|r| r.exposure).expect("a read-back");
+                let e = s.frame.exposure_readout().map(|r| r.exposure).expect("a read-back");
                 s.frame.set_lighting(svet_render::settings::Lighting {
                     exposure: svet_render::exposure::Exposure::Manual(e),
                     ..s.frame.lighting()
@@ -668,7 +668,7 @@ mod flicker {
             ));
             let side = 2 * (residency.r_lod + residency.hysteresis) + 1;
             let mut gpu = GpuWorld::with_config(
-                &device,
+                &device, &queue,
                 GpuWorldConfig {
                     budget_bytes: budget,
                     record_chunks: Some(flythrough::stream_record_chunks(residency)),
@@ -705,7 +705,7 @@ mod flicker {
                 rig.gpu.set_focus(eye);
                 let mut enc = rig.device.create_command_encoder(&Default::default());
                 rig.gpu
-                    .sync(&rig.world, &rig.queue, &mut enc)
+                    .sync(&rig.world, &mut enc)
                     .expect("the mirror fits");
                 rig.queue.submit([enc.finish()]);
                 let view = QueueView {
@@ -724,7 +724,7 @@ mod flicker {
                     lod_radius: Some(residency.r_lod.max(residency.r_full)),
                     focal_px: None,
                 };
-                f.light_mut().bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
+                f.light_mut().bake_queue_step(&mut rig.gpu, &rig.world, &view)
                     .expect("the queue runs")
                     .expect("the queue's step")
             };
@@ -1525,7 +1525,7 @@ mod flicker {
             print_light_series(&light);
             settle(&mut rig, &mut s, &cam, 120);
             strip(&mut rig, &mut s, &cam, "castle", &format!("{arm}-settled"));
-            let e = s.frame.exposure_readout(&rig.device).map(|r| r.exposure);
+            let e = s.frame.exposure_readout().map(|r| r.exposure);
             println!("castle arm ({arm}): the exposure after the settled strip {e:?}");
             e
         }
@@ -1579,7 +1579,7 @@ mod flicker {
                 budget_bytes: pool.max(512 << 20),
                 ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
             };
-            let mut gpu = GpuWorld::with_config(&device, cfg);
+            let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
             gpu.set_focus(eye);
             while gpu
                 .sync_now(&world, &device, &queue)
@@ -1683,9 +1683,8 @@ mod flicker {
             leaf: flythrough::LeafShadow,
             sizes: [[u32; 2]; 2],
         ) -> svet_render::Frame {
-            let mut f = svet_render::Frame::with_sizes(&rig.device, sizes[0], sizes[1]);
+            let mut f = svet_render::Frame::with_sizes(&rig.device, &rig.queue, sizes[0], sizes[1]);
             f.set_upscaler_kind(
-                &rig.device,
                 svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
             );
             f.light_mut().set_count_store(true);
@@ -1694,7 +1693,6 @@ mod flicker {
                 ..svet_render::settings::LookSettings::default()
             });
             f.set_material_styles(
-                &rig.queue,
                 &flythrough::outdoor_styles(leaf),
             );
             f.set_lighting(svet_render::settings::Lighting {
@@ -1721,7 +1719,6 @@ mod flicker {
             f.set_sky(Some(sky));
             f.set_dt(1.0 / 60.0);
             f.light_mut().start_bake_queue(
-                &rig.queue,
                 &rig.gpu,
                 svet_render::bake::queue_settings(),
                 svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,

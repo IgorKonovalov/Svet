@@ -33,6 +33,7 @@ fn a_world_past_the_budget_fails_and_leaves_the_mirror_untouched() {
     let budget = pages_budget(4, 36);
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: budget,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
@@ -65,6 +66,7 @@ fn a_world_past_the_budget_fails_and_leaves_the_mirror_untouched() {
     );
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(4, 8),
             ..GpuWorldConfig::new(MirrorWindow::Fixed(fits.extent()))
@@ -91,6 +93,7 @@ fn pressure_follows_the_units_when_they_run_out() {
     );
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(6, 40),
             record_chunks: Some(40),
@@ -127,6 +130,7 @@ fn pressure_follows_the_records_when_they_run_out() {
     let budget = pages_budget(1, 40);
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: budget,
             record_chunks: Some(40),
@@ -161,6 +165,7 @@ fn a_selection_past_the_reservation_net_of_its_frees_still_fails_untouched() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(4, 12),
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
@@ -247,6 +252,7 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
     let mip_pages = pages_taken(&device, &queue, &world, false);
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(u64::from(mip_pages) + 4, 12),
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
@@ -318,6 +324,7 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     let world = World::generate(extent, &FloorAndChecker, &numbered_table(3));
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(2, 3),
             ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
@@ -396,6 +403,7 @@ fn a_page_the_sync_allocated_into_is_not_credited_free() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(2, 12),
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
@@ -472,7 +480,7 @@ fn a_sync_stops_at_its_time_budget() {
     let step = std::time::Duration::from_micros(250);
 
     let whole_world = fresh();
-    let mut whole = GpuWorld::with_config(&device, small(MirrorWindow::Fixed(extent)));
+    let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
     let s = whole.sync_now(&whole_world, &device, &queue).unwrap();
     assert_eq!(s.chunks, 64);
     assert_eq!(s.time_deferred_chunks, 0);
@@ -496,6 +504,7 @@ fn a_sync_stops_at_its_time_budget() {
     let split_world = fresh();
     let mut split = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             sync_budget_time: Some(8 * step),
             ..small(MirrorWindow::Fixed(extent))
@@ -561,7 +570,7 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
     let step = std::time::Duration::from_micros(250);
 
     let whole_world = fresh();
-    let mut whole = GpuWorld::with_config(&device, small(MirrorWindow::Fixed(extent)));
+    let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
     let s = whole.sync_now(&whole_world, &device, &queue).unwrap();
     assert_eq!((s.chunks, s.sized_chunks, s.kept_sizes), (64, 64, 0));
     let coords = whole_world.store().coords();
@@ -575,6 +584,7 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
     let split_world = fresh();
     let mut split = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             sync_budget_time: Some(8 * step),
             ..small(MirrorWindow::Fixed(extent))
@@ -639,7 +649,7 @@ fn the_sync_stages_sum_to_its_wall() {
     assert_eq!(coords.len(), 64);
     let full = full_bricks(&world, &coords);
     assert!(full > 1000, "the world holds {full} Full bricks");
-    let mut gpu = GpuWorld::with_config(&device, small(MirrorWindow::Fixed(extent)));
+    let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     #[allow(
         clippy::disallowed_methods,
@@ -647,7 +657,7 @@ fn the_sync_stages_sum_to_its_wall() {
     )]
     let (s, wall_us) = {
         let t = std::time::Instant::now();
-        let s = gpu.sync(&world, &queue, &mut enc).unwrap();
+        let s = gpu.sync(&world, &mut enc).unwrap();
         (s, t.elapsed().as_micros() as u64)
     };
     queue.submit([enc.finish()]);
@@ -700,9 +710,9 @@ fn the_stage_clock_reads_per_chunk_not_per_brick() {
     ) -> svet_render::SyncStats {
         let extent = ChunkExtent::new([0, 0, 0], [2, 2, 2]);
         let world = World::generate(extent, src, &numbered_table(2));
-        let mut gpu = GpuWorld::with_config(device, small(MirrorWindow::Fixed(extent)));
+        let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(extent)));
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let s = gpu.sync(&world, queue, &mut enc).unwrap();
+        let s = gpu.sync(&world, &mut enc).unwrap();
         queue.submit([enc.finish()]);
         s
     }
@@ -731,9 +741,9 @@ fn first_sync_light_hash(device: &wgpu::Device, queue: &wgpu::Queue) -> (u64, u6
     t.push(lamp);
     let extent = ChunkExtent::new([0, 0, 0], [4, 4, 4]);
     let world = World::generate(extent, &Mixed, &t);
-    let mut gpu = GpuWorld::with_config(device, small(MirrorWindow::Fixed(extent)));
+    let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(extent)));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let s = gpu.sync(&world, queue, &mut enc).unwrap();
+    let s = gpu.sync(&world, &mut enc).unwrap();
     queue.submit([enc.finish()]);
     assert_eq!(s.chunks, 64);
     assert!(s.rescan_inserts > s.bricks, "{} inserts", s.rescan_inserts);
@@ -807,6 +817,7 @@ fn the_light_walks_skip_only_what_did_not_change() {
     let mut mirrors = [false, true].map(|force| {
         let mut g = GpuWorld::with_config(
             &device,
+            &queue,
             GpuWorldConfig {
                 light_radius: 1,
                 light_sync_samples: 6000,
@@ -857,7 +868,7 @@ fn the_light_walks_skip_only_what_did_not_change() {
                 Hold(r) => gpu.hold_lights(r),
             }
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            let s = gpu.sync(world, &queue, &mut enc).unwrap();
+            let s = gpu.sync(world, &mut enc).unwrap();
             queue.submit([enc.finish()]);
             stats.push(s);
         }
@@ -941,6 +952,7 @@ fn the_light_counters_follow_a_full_buffer() {
     let flight = |samples: u32| {
         let mut gpu = GpuWorld::with_config(
             &device,
+            &queue,
             GpuWorldConfig {
                 light_samples: samples,
                 light_chunk_cap: 256,
@@ -953,7 +965,7 @@ fn the_light_counters_follow_a_full_buffer() {
         for c in [[0, 0, 0], [3, 0, 3]] {
             gpu.set_focus(VoxelCoord(c.map(|v| v * 64 + 32)));
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            stats.push(gpu.sync(&world, &queue, &mut enc).unwrap());
+            stats.push(gpu.sync(&world, &mut enc).unwrap());
             queue.submit([enc.finish()]);
         }
         (stats, gpu.light_samples())
@@ -1023,6 +1035,7 @@ fn the_light_notes_delta_reads_as_the_whole() {
     let world = World::generate(ChunkExtent::new([0, 0, 0], [10, 2, 10]), &Mixed, &t);
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             light_radius: 1,
             light_sync_samples: 6000,
@@ -1071,7 +1084,7 @@ fn the_light_notes_delta_reads_as_the_whole() {
             Hold(r) => gpu.hold_lights(r),
         }
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(&world, &queue, &mut enc).unwrap();
+        gpu.sync(&world, &mut enc).unwrap();
         queue.submit([enc.finish()]);
         match probe.take(&mut gpu) {
             None => wholes += 1,

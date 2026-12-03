@@ -133,13 +133,13 @@ impl Frame {
     )]
     pub(super) fn thread_frame(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         gpu: &GpuWorld,
         params: Params,
         world_bind: &wgpu::BindGroup,
         msg: FrameMessage,
     ) -> Result<QueueStats, BakeError> {
+        let device = &self.device.clone();
+        let queue = &self.queue.clone();
         let b = &mut self.baked;
         let link = b.thread.as_mut().expect("the bake thread runs");
         let start = msg.start;
@@ -358,7 +358,8 @@ impl<'a> LightStoreMut<'a> {
     /// in lockstep either way. The thread starts at the next sliced step once the frame holds
     /// the world ([`LightStoreMut::share_bake_world`]); off stops and joins it, its books back here and
     /// its write lists applied.
-    pub(crate) fn set_bake_thread(&mut self, queue: &wgpu::Queue, on: bool) {
+    pub(crate) fn set_bake_thread(&mut self, on: bool) {
+        let queue = &self.frame.queue.clone();
         self.frame.baked.thread_on = on;
         if !on {
             self.frame.join_bake(Some(queue));

@@ -177,9 +177,9 @@ pub fn fill_mirror(
         ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = if field {
-        GpuWorld::with_field_surface(device, cfg)
+        GpuWorld::with_field_surface(device, queue, cfg)
     } else {
-        GpuWorld::with_config(device, cfg)
+        GpuWorld::with_config(device, queue, cfg)
     };
     // The light ranges around the eye take several syncs of the sample budget: sync until the
     // count stops changing.
@@ -189,7 +189,7 @@ pub fn fill_mirror(
     let mut last = None;
     while syncs < 256 {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(world, queue, &mut enc)
+        gpu.sync(world, &mut enc)
             .map_err(|e| format!("mirror: {e:?}"))?;
         gpu.update_field(&mut enc);
         queue.submit([enc.finish()]);
@@ -237,17 +237,20 @@ impl FrameSetup {
         gpu: &mut GpuWorld,
         world: &World,
     ) -> Result<Frame, String> {
-        let mut frame =
-            Frame::with_sizes(device, self.internal_scale.internal(self.size), self.size);
-        frame.set_probe_spacing(device, self.probe_spacing);
+        let mut frame = Frame::with_sizes(
+            device,
+            queue,
+            self.internal_scale.internal(self.size),
+            self.size,
+        );
+        frame.set_probe_spacing(self.probe_spacing);
         if self.fsr2() {
-            frame.set_upscaler_kind(
-                device,
-                svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
+            frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings {
                     sharpness: self.sharpen,
                     ..svet_render::settings::Fsr2Settings::default()
-                }),
-            );
+                },
+            ));
         }
         frame.set_lighting(self.lighting);
         frame.set_look(svet_render::settings::LookSettings {
@@ -256,13 +259,11 @@ impl FrameSetup {
             far_normal: self.look.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        frame.set_resolution(device, self.resolution);
+        frame.set_resolution(self.resolution);
         frame.set_sky(self.sky);
         let r = frame
             .light_mut()
             .bake_until(
-                device,
-                queue,
                 gpu,
                 world,
                 world.extent(),

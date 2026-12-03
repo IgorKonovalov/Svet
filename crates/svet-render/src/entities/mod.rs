@@ -189,13 +189,16 @@ impl std::error::Error for EntityUploadError {}
 pub struct EntityMirror {
     buffer: wgpu::Buffer,
     marks: wgpu::Buffer,
+    /// The queue the mirror was built with (ADR-0105), which every write goes through.
+    queue: wgpu::Queue,
     pool: VolumePool,
     instances: EntityInstances,
 }
 
 impl EntityMirror {
-    /// An empty mirror whose pool holds `pool_bytes` (rounded down to whole words).
-    pub fn new(device: &wgpu::Device, pool_bytes: u64) -> Self {
+    /// An empty mirror whose pool holds `pool_bytes` (rounded down to whole words). It keeps a
+    /// clone of `queue` (ADR-0105).
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, pool_bytes: u64) -> Self {
         let pool_words = (pool_bytes / 4) as usize;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("entities"),
@@ -212,6 +215,7 @@ impl EntityMirror {
         Self {
             buffer,
             marks,
+            queue: queue.clone(),
             pool: VolumePool::new(pool_bytes),
             instances: EntityInstances::new(),
         }
@@ -237,13 +241,13 @@ impl EntityMirror {
     /// rewrites each live slot's mark from this list, so an entity's mark follows its slots
     /// and an entity not listed is drawn unmarked. Written at once from the runs of the last
     /// write, and again by the next.
-    pub fn set_marks(&mut self, queue: &wgpu::Queue, marks: &[(EntityId, Mark)]) {
+    pub fn set_marks(&mut self, marks: &[(EntityId, Mark)]) {
         self.instances.set_marks(marks);
-        self.upload_marks(queue);
+        self.upload_marks();
     }
 
-    fn upload_marks(&self, queue: &wgpu::Queue) {
-        queue.write_buffer(
+    fn upload_marks(&self) {
+        self.queue.write_buffer(
             &self.marks,
             0,
             bytemuck::cast_slice(self.instances.mark_words()),
@@ -289,13 +293,12 @@ impl EntityMirror {
     /// [`EntityMirror::free_model`] once nothing draws it.
     pub fn upload_model(
         &mut self,
-        queue: &wgpu::Queue,
         model: &Model,
         table: &MaterialTable,
     ) -> Result<ModelHandle, EntityUploadError> {
         let up = self.pool.upload(model, table)?;
         for (word, words) in &up.writes {
-            queue.write_buffer(
+            self.queue.write_buffer(
                 &self.buffer,
                 u64::from(*word) * 4,
                 bytemuck::cast_slice(words),
@@ -322,14 +325,9 @@ impl EntityMirror {
     /// generation. An entity left out of `list` leaves a ghost leaf (its last box, marking the
     /// pixels its shadow left fresh) until the next call, so a caller makes one more call
     /// after the list last changed; [`EntityMirror::walks_entities`] is true until then.
-    pub fn set_entities(
-        &mut self,
-        queue: &wgpu::Queue,
-        set: &EntitySet,
-        list: &[(EntityId, ModelHandle)],
-    ) {
+    pub fn set_entities(&mut self, set: &EntitySet, list: &[(EntityId, ModelHandle)]) {
         self.instances.set_entities(&self.pool, set, list);
-        self.upload_instances(queue);
+        self.upload_instances();
     }
 
     /// [`EntityMirror::set_entities`] with each entity's parts placed by a [`DisplayPose`]
@@ -339,26 +337,25 @@ impl EntityMirror {
     /// call rules of [`EntityMirror::set_entities`] hold.
     pub fn set_entity_displays<'a>(
         &mut self,
-        queue: &wgpu::Queue,
         list: impl IntoIterator<Item = (EntityId, ModelHandle, &'a DisplayPose)>,
     ) {
         self.instances.write(
             &self.pool,
             list.into_iter().map(|(id, h, d)| (id, h, Some(d))),
         );
-        self.upload_instances(queue);
+        self.upload_instances();
     }
 
-    fn upload_instances(&self, queue: &wgpu::Queue) {
-        self.upload_marks(queue);
-        queue.write_buffer(
+    fn upload_instances(&self) {
+        self.upload_marks();
+        self.queue.write_buffer(
             &self.buffer,
             0,
             bytemuck::cast_slice(self.instances.tree_words()),
         );
         let inst = self.instances.instance_words();
         if !inst.is_empty() {
-            queue.write_buffer(
+            self.queue.write_buffer(
                 &self.buffer,
                 (INSTANCE_WORD * 4) as u64,
                 bytemuck::cast_slice(inst),

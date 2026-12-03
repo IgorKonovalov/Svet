@@ -806,7 +806,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     let (world, eye) = pillars();
     let mut q = rig(world, &Setup::at(eye)).expect("the device opened once");
     q.frame.light_mut().share_bake_world(q.world.clone());
-    q.frame.light_mut().set_bake_thread(&q.queue, true);
+    q.frame.light_mut().set_bake_thread(true);
     // (12)'s frame half: the thread starts at the first sliced step; a knob set while it runs
     // waits in the message until a step reads it.
     q.step();
@@ -817,7 +817,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     );
     let old = q.frame.settings().bake.edit_ms;
     q.frame.light_mut().set_bake_digs(old + 5.0, true);
-    q.frame.light_mut().set_bake_thread(&q.queue, false);
+    q.frame.light_mut().set_bake_thread(false);
     assert_eq!(
         q.frame
             .light_mut()
@@ -838,7 +838,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
         "the next step reads the knob set"
     );
     q.frame.light_mut().set_bake_digs(old, true);
-    q.frame.light_mut().set_bake_thread(&q.queue, true);
+    q.frame.light_mut().set_bake_thread(true);
     let mut quiet = 0;
     let mut frames = 0;
     for n in 0..THREAD_FRAMES {
@@ -860,7 +860,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     }
     println!("threaded drain: {frames} frames");
     assert!(quiet >= 8, "the threaded queue drains: {:?}", q.q().stats());
-    q.frame.light_mut().set_bake_thread(&q.queue, false);
+    q.frame.light_mut().set_bake_thread(false);
     assert!(!q.frame.light().bake_thread_running(), "off joins");
     assert!(
         q.q().empty(),
@@ -1179,7 +1179,7 @@ fn dig_reads(thread: bool, mut frame: impl FnMut(&mut Q, u32)) -> Option<Vec<Dig
     let zero = ChunkCoord([0, 0, 0]);
     if thread {
         q.frame.light_mut().share_bake_world(q.world.clone());
-        q.frame.light_mut().set_bake_thread(&q.queue, true);
+        q.frame.light_mut().set_bake_thread(true);
     }
     q.samples = Some(1 << 20);
     for n in 0.. {

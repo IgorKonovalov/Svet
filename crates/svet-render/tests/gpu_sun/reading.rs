@@ -17,7 +17,7 @@ mod reading {
         brick: [i32; 3],
     ) -> ([f32; 4], [f32; 4]) {
         let mut gpu = mirror(device, queue, world, None);
-        let mut f = frame(device, SIZE, ShadowWalk::Coarse);
+        let mut f = frame(device, queue, SIZE, ShadowWalk::Coarse);
         f.set_lighting(Lighting {
             sky_rays: 1,
             ..f.lighting()
@@ -39,8 +39,6 @@ mod reading {
         };
         let report = f
             .light_mut().bake_until(
-                device,
-                queue,
                 &mut gpu,
                 world,
                 world.extent(),
@@ -53,7 +51,7 @@ mod reading {
             report.faces, report.sky_rays
         );
         for _ in 0..4 {
-            f.render_once(device, queue, &gpu, cam, &LightSettings::default());
+            f.render_once(&gpu, cam, &LightSettings::default());
         }
         let at = |t: &wgpu::Texture| {
             let d = svet_render::debug::read_rgba16f(device, queue, t);
@@ -156,7 +154,7 @@ mod reading {
                 sky(dir(-30.0, 0.0), dir(90.0, 0.0), [[1.0; 3], [1e-3; 3]]),
             ),
         ] {
-            let mut f = frame(&device, SIZE, ShadowWalk::Coarse);
+            let mut f = frame(&device, &queue, SIZE, ShadowWalk::Coarse);
             f.set_sky(Some(s));
             let got = center_direct(&device, &queue, &mut f, &gpu, &cam, 16);
             println!("coarse, {name}: {got:?}");
@@ -185,7 +183,7 @@ mod reading {
             vfov: 60f32.to_radians(),
         };
         let run = |rays, fsr, exposure| {
-            let mut f = still_frame(&device, fsr);
+            let mut f = still_frame(&device, &queue, fsr);
             still_change(&device, &queue, &gpu, &cam, &mut f, rays, exposure, 64)
         };
         for fsr in [false, true] {
@@ -250,7 +248,7 @@ mod reading {
         };
         let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 2]), &FnSource(f), &table);
         let gpu = mirror(&device, &queue, &world, None);
-        let mut frame = super::frame(&device, [256, 256], ShadowWalk::Coarse);
+        let mut frame = super::frame(&device, &queue, [256, 256], ShadowWalk::Coarse);
         frame.set_sky(Some(sky(
             dir(90.0, 0.0),
             dir(-90.0, 0.0),
@@ -259,7 +257,7 @@ mod reading {
         if style != 0 {
             let mut styles = vec![0; usize::from(LEAF) + 1];
             styles[usize::from(LEAF)] = style;
-            frame.set_material_styles(&queue, &styles);
+            frame.set_material_styles(&styles);
         }
         // tan(hfov / 2) = 32 / 40: 64 voxels across 256 pixels at the floor.
         let cam = Camera {
@@ -270,7 +268,7 @@ mod reading {
         };
         let mut sum: Vec<f64> = Vec::new();
         for _ in 0..16 {
-            frame.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+            frame.render_once(&gpu, &cam, &LightSettings::default());
             let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&frame));
             sum.resize(d.len(), 0.0);
             for (s, p) in sum.iter_mut().zip(&d) {
@@ -596,9 +594,8 @@ mod reading {
             pitch: -FRAC_PI_2 + 1e-4,
             vfov: 2.0 * 2f32.atan(),
         };
-        let mut f = Frame::with_sizes(&device, [128, 128], [192, 192]);
+        let mut f = Frame::with_sizes(&device, &queue, [128, 128], [192, 192]);
         f.set_upscaler_kind(
-            &device,
             svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
         );
         f.set_lighting(Lighting {
@@ -614,7 +611,7 @@ mod reading {
         }));
         let light = LightSettings::default();
         for _ in 0..64 {
-            f.render_once(&device, &queue, &gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
         }
         // The band's display pixels: 6 a voxel about the centre (x 40, y 32).
         let band: Vec<usize> = (0..192usize * 192)
@@ -633,7 +630,7 @@ mod reading {
             / band.len() as f64;
         let mut changes = Vec::new();
         for _ in 0..64 {
-            f.render_once(&device, &queue, &gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
             let now = read(&f);
             for &i in &band {
                 let d = (0..3)
@@ -697,7 +694,7 @@ mod reading {
             pitch: -FRAC_PI_2 + 1e-4,
             vfov: 2.0 * 2f32.atan(),
         };
-        let mut f = frame(&device, [128, 128], ShadowWalk::Coarse);
+        let mut f = frame(&device, &queue, [128, 128], ShadowWalk::Coarse);
         f.set_lighting(Lighting {
             penumbra,
             ..f.lighting()
@@ -714,7 +711,7 @@ mod reading {
         let mut runs = Vec::new();
         let light = LightSettings::default();
         for _ in 0..frames {
-            f.render_once(&device, &queue, &gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
             let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f));
             let h = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&f));
             let (mut sum, mut n) = ([0.0f64; BINS], [0u32; BINS]);
@@ -859,7 +856,7 @@ mod reading {
             (svet_render::settings::SkyNormal::Smoothed, 0.3),
         ] {
             let mut gpu = mirror(&device, &queue, &world, None);
-            let mut f = frame(&device, [320, 180], ShadowWalk::Full);
+            let mut f = frame(&device, &queue, [320, 180], ShadowWalk::Full);
             f.set_lighting(Lighting {
                 sky_rays: 1,
                 sky_normal: normal,
@@ -871,8 +868,6 @@ mod reading {
                 ..Sky::uniform(1.0)
             }));
             f.light_mut().bake_until(
-                &device,
-                &queue,
                 &mut gpu,
                 &world,
                 world.extent(),
@@ -881,7 +876,7 @@ mod reading {
             )
             .expect("the store fits");
             for _ in 0..4 {
-                f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+                f.render_once(&gpu, &cam, &LightSettings::default());
             }
             let acc = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::accumulated(&f));
             let hits = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&f));
@@ -1007,9 +1002,8 @@ mod reading {
         let (device, queue) = device()?;
         let world = floor_world([3, 3, 1], |_| false);
         let mut gpu = mirror(&device, &queue, &world, None);
-        let mut f = dig_frame(&device);
+        let mut f = dig_frame(&device, &queue);
         f.light_mut().start_bake_queue(
-            &queue,
             &gpu,
             svet_render::bake::queue_settings(),
             svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
@@ -1023,13 +1017,13 @@ mod reading {
                 let r = world.apply(op).expect("the dig is resident");
                 let (a, b) = r.aabb.expect("the dig changed voxels");
                 let mut enc = device.create_command_encoder(&Default::default());
-                gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+                gpu.sync(&world, &mut enc).expect("the mirror fits");
                 queue.submit([enc.finish()]);
                 f.invalidate(a.0, b.0);
                 at_dig = f.light().bake_queue().expect("the queue runs").stats().digs_baked;
             }
-            dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
-            f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+            dig_queue_step(&mut f, &mut gpu, &world, &cam);
+            f.render_once(&gpu, &cam, &LightSettings::default());
             if i >= DIG_AT
                 && landed.is_none()
                 && f.light().bake_queue().expect("the queue runs").stats().digs_baked > at_dig

@@ -83,8 +83,8 @@ fn glyph_a_at_scale_2_draws_four_pixels_per_set_bit() {
     };
     let (w, h) = (64, 16);
     let target = cleared_target(&device, &queue, w, h);
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
-    hud.set_text(&queue, &[b"A "]);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
+    hud.set_text(&[b"A "]);
     let img = draw(&device, &queue, &hud, &target);
 
     let bits: u32 = FONT[usize::from(b'A' - 32)]
@@ -132,9 +132,9 @@ fn fewer_rows_clear_the_old_ones() {
         return;
     };
     let (w, h) = (32, 32);
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
-    hud.set_text(&queue, &[b"AB", b"CD", b"EF"]);
-    hud.set_text(&queue, &[b"A"]);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
+    hud.set_text(&[b"AB", b"CD", b"EF"]);
+    hud.set_text(&[b"A"]);
     let img = draw(
         &device,
         &queue,
@@ -157,22 +157,19 @@ fn set_lines_draws_what_set_rows_draws() {
         return;
     };
     let (w, h) = (64, 32);
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
-    hud.set_rows(
-        &queue,
-        &[
-            (b"AB".as_slice(), HudColor::Yellow),
-            (b"CD", HudColor::Red),
-            (b"EF", HudColor::White),
-        ],
-    );
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
+    hud.set_rows(&[
+        (b"AB".as_slice(), HudColor::Yellow),
+        (b"CD", HudColor::Red),
+        (b"EF", HudColor::White),
+    ]);
     let rows = draw(
         &device,
         &queue,
         &hud,
         &cleared_target(&device, &queue, w, h),
     );
-    hud.set_lines(&queue, "AB\nCD\nEF\n", &[HudColor::Yellow, HudColor::Red]);
+    hud.set_lines("AB\nCD\nEF\n", &[HudColor::Yellow, HudColor::Red]);
     let lines = draw(
         &device,
         &queue,
@@ -194,14 +191,14 @@ fn the_overlay_allocates_nothing_after_its_first_frame() {
     let (w, h) = (320, 180);
     let target = cleared_target(&device, &queue, w, h);
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
     let text = "fps 58.8  frame mean 17.00 ms\n".repeat(12);
     let colors = [HudColor::White; 12];
     let samples: Vec<f32> = (0..240).map(|i| (i % 40) as f32).collect();
     let mut after = Vec::new();
     for _ in 0..100 {
-        hud.set_lines(&queue, &text, &colors);
-        hud.set_samples(&queue, &samples, 33.3);
+        hud.set_lines(&text, &colors);
+        hud.set_samples(&samples, 33.3);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         hud.encode(&mut enc, &view, w, h);
         queue.submit([enc.finish()]);
@@ -222,8 +219,8 @@ fn strip_bars_scale_with_the_ceiling_and_clamp() {
     };
     let (w, h) = (16, 80);
     let c = 32.0;
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
-    hud.set_samples(&queue, &[0.0, c / 2.0, c, 2.0 * c], c);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
+    hud.set_samples(&[0.0, c / 2.0, c, 2.0 * c], c);
     let img = draw(
         &device,
         &queue,
@@ -272,8 +269,8 @@ fn no_line_at_a_low_ceiling_and_no_strip_without_samples() {
         return;
     };
     let (w, h) = (8, 80);
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
-    hud.set_samples(&queue, &[8.0], 16.0);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
+    hud.set_samples(&[8.0], 16.0);
     let img = draw(
         &device,
         &queue,
@@ -282,7 +279,7 @@ fn no_line_at_a_low_ceiling_and_no_strip_without_samples() {
     );
     assert_eq!(img.chunks(4).filter(|p| p[..3] == WHITE).count(), 32);
     assert_eq!(img.chunks(4).filter(|p| p[..3] == RED).count(), 0);
-    hud.set_samples(&queue, &[], 16.0);
+    hud.set_samples(&[], 16.0);
     let img = draw(
         &device,
         &queue,
@@ -306,17 +303,17 @@ fn a_backdrop_cell_dims_and_a_gray_row_reads() {
         return;
     };
     let (w, h) = (192, 96);
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
     let block = svet_render::hud::HudBox {
         col: 0,
         row: 0,
         cols: 4,
         rows: 2,
     };
-    hud.set_lines_over(&queue, "ab", &[HudColor::Gray], block);
+    hud.set_lines_over("ab", &[HudColor::Gray], block);
     let a = FONT[usize::from(b'a' - 32)];
     for scale in [1u32, 3] {
-        hud.set_scale(&queue, scale);
+        hud.set_scale(scale);
         assert_eq!(hud.scale(), scale);
         let img = draw(
             &device,
@@ -368,8 +365,8 @@ fn a_tile_draws_in_its_cells() {
     };
     let pattern = |x: u32, y: u32| [(x * 4) as u8, (y * 4) as u8, ((x ^ y) * 4) as u8, 255];
     let rgba: Vec<u8> = (0..64 * 64).flat_map(|i| pattern(i % 64, i / 64)).collect();
-    let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
-    hud.set_tile(&queue, 7, &rgba);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
+    hud.set_tile(7, &rgba);
     let tiles = [svet_render::hud::HudTile {
         col: 2,
         row: 1,
@@ -380,7 +377,7 @@ fn a_tile_draws_in_its_cells() {
         ..Default::default()
     };
     let (w, h) = (192, 128);
-    hud.set_lines_painted(&queue, "", &[], paint);
+    hud.set_lines_painted("", &[], paint);
     let img = draw(
         &device,
         &queue,
@@ -402,7 +399,7 @@ fn a_tile_draws_in_its_cells() {
         }
     }
     // A glyph on the block's top-left cell.
-    hud.set_lines_painted(&queue, "\n  A", &[], paint);
+    hud.set_lines_painted("\n  A", &[], paint);
     let img = draw(
         &device,
         &queue,
@@ -423,8 +420,8 @@ fn a_tile_draws_in_its_cells() {
     assert!(bits > 0);
     assert_eq!(px(&img, 0, 0), CLEAR);
     assert_eq!(px(&img, 95, 79), pattern(63, 63), "the block's far corner");
-    hud.set_scale(&queue, 3);
-    hud.set_lines_painted(&queue, "", &[], paint);
+    hud.set_scale(3);
+    hud.set_lines_painted("", &[], paint);
     let (w3, h3) = (288, 192);
     let img = draw(
         &device,
@@ -475,7 +472,7 @@ mod reading {
         let (w, h) = (1920, 1080);
         let target = cleared_target(&device, &queue, w, h);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+        let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
         let rows: Vec<Vec<u8>> = (0..24)
             .map(|r| {
                 (0..100)
@@ -487,8 +484,8 @@ mod reading {
         let samples: Vec<f32> = (0..240).map(|i| (i % 40) as f32).collect();
         let mut ms = Vec::new();
         for _ in 0..300 {
-            hud.set_text(&queue, &rows);
-            hud.set_samples(&queue, &samples, 33.3);
+            hud.set_text(&rows);
+            hud.set_samples(&samples, 33.3);
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             hud.encode_timed(&mut enc, &view, w, h, Some(timer.render_writes()));
             timer.resolve(&mut enc);

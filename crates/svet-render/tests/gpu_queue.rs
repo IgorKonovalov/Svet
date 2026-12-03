@@ -136,8 +136,8 @@ fn rig(world: World, setup: &Setup) -> Option<Q> {
         sync_budget_bytes: u64::MAX,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut frame = Frame::new(&device, 32, 18);
-    frame.set_resolution(&device, LightingResolution::Full);
+    let mut frame = Frame::new(&device, &queue, 32, 18);
+    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -164,7 +164,7 @@ fn rig(world: World, setup: &Setup) -> Option<Q> {
     };
     rig.frame
         .light_mut()
-        .start_bake_queue(&rig.queue, &rig.gpu, counts, setup.slice_ms);
+        .start_bake_queue(&rig.gpu, counts, setup.slice_ms);
     rig.frame
         .light_mut()
         .set_bake_coarse(setup.coarse, setup.near);

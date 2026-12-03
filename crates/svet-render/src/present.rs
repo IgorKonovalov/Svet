@@ -5,6 +5,8 @@ pub(crate) const PRESENT_WGSL: &str = include_str!("shaders/present.wgsl");
 
 /// Draws the marcher's target onto a surface texture, scaled to fill it.
 pub struct Presenter {
+    /// The device the presenter was built with (ADR-0105), which builds the bind groups.
+    device: wgpu::Device,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -13,7 +15,8 @@ pub struct Presenter {
 }
 
 impl Presenter {
-    /// A blit into surfaces of `format`; an sRGB format gets the decoding entry point.
+    /// A blit into surfaces of `format`; an sRGB format gets the decoding entry point. It
+    /// keeps a clone of `device` (ADR-0105).
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("present.wgsl"),
@@ -77,6 +80,7 @@ impl Presenter {
             ..Default::default()
         });
         Self {
+            device: device.clone(),
             pipeline,
             layout,
             sampler,
@@ -85,7 +89,7 @@ impl Presenter {
     }
 
     /// The bind group of `source`: the last one while `source` is the last source.
-    fn bind_for(&self, device: &wgpu::Device, source: &wgpu::Texture) -> wgpu::BindGroup {
+    fn bind_for(&self, source: &wgpu::Texture) -> wgpu::BindGroup {
         let mut last = self
             .bind
             .lock()
@@ -96,7 +100,7 @@ impl Presenter {
             return b.clone();
         }
         let view = crate::gpu_util::view(source);
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &self.layout,
             entries: &[
@@ -117,12 +121,12 @@ impl Presenter {
     /// Records the blit of `source` onto `target` into `encoder`.
     pub fn encode(
         &self,
-        device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         source: &wgpu::Texture,
         target: &wgpu::TextureView,
     ) {
-        let bind = self.bind_for(device, source);
+        let bind = self.bind_for(source);
+
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("present"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -191,19 +191,19 @@ pub fn start_upscaler() -> UpscalerKind {
 
 /// A frame at `setting` for `pose`, its composite readable ([`Pixels::composite`]).
 pub fn make_frame(level: &VeinLevel, pose: &Pose, setting: Setting) -> Frame {
-    let device = &level.device;
+    let (device, queue) = (&level.device, &level.queue);
     let mut frame = if setting.upscaler {
-        let mut f = Frame::with_sizes(device, SIZE, OUTPUT);
-        f.set_upscaler_kind(device, start_upscaler());
+        let mut f = Frame::with_sizes(device, queue, SIZE, OUTPUT);
+        f.set_upscaler_kind(start_upscaler());
         f.set_look(look_of(LookPreset::DEFAULT));
         f
     } else {
-        let mut f = Frame::new(device, SIZE[0], SIZE[1]);
+        let mut f = Frame::new(device, queue, SIZE[0], SIZE[1]);
         f.set_look(look_of(LookPreset::DEFAULT));
         f
     };
     if frame.fsr2().is_none() {
-        frame.set_composite_capture(device, true);
+        frame.set_composite_capture(true);
     }
     frame.set_lighting(lighting(pose, setting));
     frame.set_dt(1.0 / 60.0);
@@ -946,7 +946,7 @@ fn warp_shares(cur: &Pixels, prev: &Pixels) -> [u64; 4] {
 fn render(level: &VeinLevel, frame: &mut Frame, camera: &Camera, frames: usize) {
     let light = LightSettings::default();
     for _ in 0..frames {
-        frame.render_once(&level.device, &level.queue, &level.gpu, camera, &light);
+        frame.render_once(&level.gpu, camera, &light);
     }
 }
 
@@ -965,7 +965,7 @@ pub fn reset_world(level: &mut VeinLevel) {
         budget_bytes: 256 << 20,
         ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(level.world.extent()))
     };
-    level.gpu = svet_render::GpuWorld::with_config(&level.device, cfg);
+    level.gpu = svet_render::GpuWorld::with_config(&level.device, &level.queue, cfg);
     level.gpu.set_focus(source.spawn());
     for _ in 0..4 {
         level

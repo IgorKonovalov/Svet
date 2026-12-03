@@ -163,6 +163,9 @@ jobs:
       # calls; its exporter's test (`tests/profiler.rs`, CPU only) needs the feature.
       - run: cargo nextest run -p flythrough --features profiler --profile ci -E 'binary(profiler)'
       - run: cargo test --workspace --doc
+      # `svet-world` alone, without the `test-support` that the workspace run unifies on: its
+      # `compile_fail` doctest (a chunk-store insert outside the feature, E0624) holds only so.
+      - run: cargo test --doc -p svet-world
       # One clippy pass over every target: the fly-through's `wasm` and `profiler` features on
       # are the superset of its default set (the component host and its test, the collector and
       # its test), so a single check build covers both; the default set is still compiled by the

@@ -101,15 +101,15 @@ impl App for Demo {
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());
         let lamp = LightSettings::headlamp_for(world);
-        let mut mirror = GpuWorld::with_config(dev, mirror_config());
+        let mut mirror = GpuWorld::with_config(dev, queue, mirror_config());
         let mut enc = dev.create_command_encoder(&Default::default());
-        mirror.sync(world, queue, &mut enc).expect("the world fits");
+        mirror.sync(world, &mut enc).expect("the world fits");
         queue.submit([enc.finish()]);
-        let mut frame = Frame::new(dev, gpu.size[0], gpu.size[1]);
-        frame.apply_settings(dev, queue, &RenderSettings::profile(Profile::Floor));
+        let mut frame = Frame::new(dev, queue, gpu.size[0], gpu.size[1]);
+        frame.apply_settings(&RenderSettings::profile(Profile::Floor));
         frame.set_sky(Some(Sky::new(Body::sun(SUN), Body::moon([0.0, 0.0, -1.0]))));
         let (all, bake, mut light) = (world.extent(), Default::default(), frame.light_mut());
-        let baked = light.bake_until(dev, queue, &mut mirror, world, all, &bake, &mut |_| {});
+        let baked = light.bake_until(&mut mirror, world, all, &bake, &mut |_| {});
         baked.expect("the light store holds the world");
         self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format), lamp));
     }
@@ -117,9 +117,9 @@ impl App for Demo {
         let (mirror, frame, presenter, lamp) = self.0.as_mut().expect("init ran");
         let quit = input.pressed(KeyCode::Escape);
         frame.set_dt(dt);
-        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, lamp);
+        frame.render_once(mirror, &EYE, lamp);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        presenter.encode(&gpu.device, &mut enc, frame.target(), out);
+        presenter.encode(&mut enc, frame.target(), out);
         gpu.queue.submit([enc.finish()]);
         if quit { Flow::Exit } else { Flow::Continue }
     }
@@ -179,15 +179,15 @@ fn speckle(seed: u64, [x, y, z]: [i32; 3]) -> bool {
 /// speckles the walls. `Err` when the mirror or the light store cannot hold the world.
 pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<Vec<u8>, Error> {
     let world = world(seed);
-    let mut mirror = GpuWorld::new(device, world.extent());
+    let mut mirror = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&Default::default());
-    mirror.sync(&world, queue, &mut enc)?;
+    mirror.sync(&world, &mut enc)?;
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, SIZE[0], SIZE[1]);
-    frame.apply_settings(device, queue, &RenderSettings::profile(Profile::Floor));
+    let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
+    frame.apply_settings(&RenderSettings::profile(Profile::Floor));
     let (all, bake) = (world.extent(), BakeSettings::default());
     let mut light = frame.light_mut();
-    light.bake_until(device, queue, &mut mirror, &world, all, &bake, &mut |_| {})?;
+    light.bake_until(&mut mirror, &world, all, &bake, &mut |_| {})?;
     let eye = Camera {
         position: Vec3::new(100.0, 100.0, 140.0),
         yaw: 0.78,
@@ -200,11 +200,11 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
     for _ in 0..8 {
         let params = frame.params(&mirror, &eye, &lamp_off);
         let mut enc = device.create_command_encoder(&Default::default());
-        frame.encode(device, queue, &mut enc, &mirror, &params, None);
+        frame.encode(&mut enc, &mirror, &params, None);
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    Ok(frame.read_rgba8(device, queue))
+    Ok(frame.read_rgba8())
 }
 
 fn main() -> Result<(), Error> {

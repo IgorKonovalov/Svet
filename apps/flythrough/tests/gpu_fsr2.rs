@@ -45,8 +45,8 @@ fn fsr_level_frame() -> Option<(
 )> {
     let (world, camera) = level();
     let (device, queue, gpu) = level_rig(&world, &camera)?;
-    let mut frame = frame_of(&device, INTERNAL, OUTPUT);
-    frame.set_upscaler_kind(&device, fsr2_kind());
+    let mut frame = frame_of(&device, &queue, INTERNAL, OUTPUT);
+    frame.set_upscaler_kind(fsr2_kind());
     Some((device, queue, gpu, frame, camera))
 }
 
@@ -62,7 +62,7 @@ fn motion_vectors_match_the_analytic_reprojection() {
     };
     let light = LightSettings::default();
     for _ in 0..3 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
     }
     let fsr = frame.fsr2().expect("FSR mode");
     let still = read_f32_texels(&device, &queue, fsr.motion());
@@ -77,7 +77,7 @@ fn motion_vectors_match_the_analytic_reprojection() {
     let mut stepped = camera;
     let (_, right, _) = camera.basis();
     stepped.position += right;
-    frame.render_once(&device, &queue, &gpu, &stepped, &light);
+    frame.render_once(&gpu, &stepped, &light);
     let jitter = svet_render::debug::input_views(&frame.params(&gpu, &stepped, &light))[0].jitter;
     let fsr = frame.fsr2().expect("FSR mode");
     let motion = read_f32_texels(&device, &queue, fsr.motion());
@@ -124,30 +124,24 @@ fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
     let Some((device, queue)) = software_device((full + 4096) * 512) else {
         return;
     };
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
-    let mut plain = Frame::new(&device, WIDTH, HEIGHT);
-    plain.set_resolution(&device, svet_render::settings::LightingResolution::Full);
-    let mut frame = Frame::new(&device, WIDTH, HEIGHT);
-    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
-    frame.set_upscaler_kind(&device, fsr2_kind());
+    let mut plain = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    plain.set_resolution(svet_render::settings::LightingResolution::Full);
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
+    frame.set_upscaler_kind(fsr2_kind());
     assert!(frame.fsr2().is_some() && frame.upscaling());
-    frame.render(
-        &device,
-        &queue,
-        &gpu,
-        &scene_camera(),
-        &LightSettings::at_eye(),
-    );
-    frame.set_upscaler_kind(&device, UpscalerKind::Off);
+    frame.render(&gpu, &scene_camera(), &LightSettings::at_eye());
+    frame.set_upscaler_kind(UpscalerKind::Off);
     assert!(frame.fsr2().is_none() && !frame.upscaling());
     for (name, light) in [
         ("primary.png", LightSettings::at_eye()),
         ("headlamp.png", LightSettings::default()),
     ] {
-        frame.render(&device, &queue, &gpu, &scene_camera(), &light);
-        plain.render(&device, &queue, &gpu, &scene_camera(), &light);
+        frame.render(&gpu, &scene_camera(), &light);
+        plain.render(&gpu, &scene_camera(), &light);
         let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
         let want = svet_render::debug::read_rgba8(&device, &queue, plain.target());
         assert!(img == want, "{name} differs after FSR 2 and back");
@@ -166,25 +160,16 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
     let Some((device, queue, gpu)) = mirrored(&world) else {
         return;
     };
-    let mut frame = Frame::new(&device, WIDTH, HEIGHT);
-    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..7].to_vec();
     let mut bytes = Vec::new();
     for (sharpness, last) in [(0.5, "fsr2 rcas"), (0.0, "fsr2 tone")] {
-        frame.set_upscaler_kind(
-            &device,
-            UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
-                sharpness,
-                ..svet_render::settings::Fsr2Settings::default()
-            }),
-        );
-        frame.render(
-            &device,
-            &queue,
-            &gpu,
-            &scene_camera(),
-            &LightSettings::at_eye(),
-        );
+        frame.set_upscaler_kind(UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
+            sharpness,
+            ..svet_render::settings::Fsr2Settings::default()
+        }));
+        frame.render(&gpu, &scene_camera(), &LightSettings::at_eye());
         let fsr = frame.fsr2().expect("FSR 2 is on");
         let mut want = first.clone();
         want.push(last);
@@ -194,13 +179,7 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
     println!("frame_bytes with sharpening on and off: {bytes:?}");
     assert_eq!(bytes[0], bytes[1], "frame_bytes with sharpening on and off");
     frame.fsr2_mut().expect("FSR 2 is on").set_bypass(true);
-    frame.render(
-        &device,
-        &queue,
-        &gpu,
-        &scene_camera(),
-        &LightSettings::at_eye(),
-    );
+    frame.render(&gpu, &scene_camera(), &LightSettings::at_eye());
     assert_eq!(
         frame.fsr2().expect("FSR 2 is on").dispatched(),
         ["fsr2 tone"],
@@ -212,7 +191,7 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
 fn mirrored(world: &svet_world::World) -> Option<(wgpu::Device, wgpu::Queue, GpuWorld)> {
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(world, &device, &queue)
         .expect("mirror fits the adapter");
     Some((device, queue, gpu))
@@ -231,14 +210,14 @@ fn assert_the_tone_pass_is_lossless(
     let Some((device, queue, gpu)) = mirrored(world) else {
         return;
     };
-    let mut plain = Frame::new(&device, WIDTH, HEIGHT);
-    let mut toned = Frame::new(&device, WIDTH, HEIGHT);
-    toned.set_upscaler_kind(&device, fsr2_kind());
+    let mut plain = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    let mut toned = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    toned.set_upscaler_kind(fsr2_kind());
     toned.fsr2_mut().expect("FSR mode").set_bypass(true);
     for f in [&mut plain, &mut toned] {
-        f.set_resolution(&device, svet_render::settings::LightingResolution::Full);
+        f.set_resolution(svet_render::settings::LightingResolution::Full);
         f.set_lod(lod);
-        f.render(&device, &queue, &gpu, camera, light);
+        f.render(&gpu, camera, light);
     }
     let want = svet_render::debug::read_rgba8(&device, &queue, plain.target());
     let got = svet_render::debug::read_rgba8(&device, &queue, toned.target());
@@ -338,8 +317,8 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
     // The lamp: off for the settle, on for one frame; with the probe volume's indirect light
     // on (the fly-through's default) and off. The mask follows the lamp's own term either way.
     let lamp_switched_on = |indirect: bool| -> Frame {
-        let mut frame = frame_of(&device, INTERNAL, OUTPUT);
-        frame.set_upscaler_kind(&device, UpscalerKind::Fsr2(settings));
+        let mut frame = frame_of(&device, &queue, INTERNAL, OUTPUT);
+        frame.set_upscaler_kind(UpscalerKind::Fsr2(settings));
         let lighting = svet_render::settings::Lighting {
             lamp_bounce: indirect,
             ..Default::default()
@@ -349,14 +328,14 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
             ..lighting
         });
         for _ in 0..SETTLE {
-            frame.render_once(&device, &queue, &gpu, &camera, &light);
+            frame.render_once(&gpu, &camera, &light);
         }
         assert!(
             reactive(&frame).iter().all(|&r| r == 0),
             "a settled still frame is not reactive (indirect {indirect})"
         );
         frame.set_lighting(lighting);
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
         // The frame's headlamp and light floor, as `Frame::params` puts them in its input.
         let lamp = svet_render::Light::headlamp(&camera, &light);
         let light_floor = frame.lighting().light_floor;
@@ -397,12 +376,12 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
 
     // The carve, the lamp steady.
     for _ in 0..SETTLE {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
     }
     let (aabb, t) = carve_in_view(&world, &camera);
     gpu.sync_now(&world, &device, &queue).unwrap();
     frame.invalidate(aabb.0.0, aabb.1.0);
-    frame.render_once(&device, &queue, &gpu, &camera, &light);
+    frame.render_once(&gpu, &camera, &light);
     let pos = svet_render::debug::read_rgba32f(
         &device,
         &queue,
@@ -435,9 +414,9 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
     let Some((device, queue, gpu)) = mirrored(&world) else {
         return;
     };
-    let mut frame = frame_of(&device, INTERNAL, OUTPUT);
-    frame.set_upscaler_kind(&device, UpscalerKind::Fsr2(settings));
-    frame.render_once(&device, &queue, &gpu, &translucent_camera(), &light);
+    let mut frame = frame_of(&device, &queue, INTERNAL, OUTPUT);
+    frame.set_upscaler_kind(UpscalerKind::Fsr2(settings));
+    frame.render_once(&gpu, &translucent_camera(), &light);
     let r: Vec<u8> =
         svet_render::debug::read_rgba8(&device, &queue, frame.fsr2().unwrap().reactive())
             .chunks(4)
@@ -485,24 +464,24 @@ fn doubling_the_exposure_reaches_fsr_the_same_frame() {
         exposure: svet_render::exposure::Exposure::Manual(exposure),
         ..svet_render::settings::Lighting::default()
     };
-    let mut fsr = frame_of(device, OUTPUT, OUTPUT);
-    fsr.set_upscaler_kind(device, fsr2_kind());
+    let mut fsr = frame_of(device, queue, OUTPUT, OUTPUT);
+    fsr.set_upscaler_kind(fsr2_kind());
     fsr.set_lighting(lighting(e));
     for _ in 0..SETTLE {
-        fsr.render_once(device, queue, &rig.gpu, &camera, &light);
+        fsr.render_once(&rig.gpu, &camera, &light);
     }
     let texel = |f: &Frame| read_f32_texels(device, queue, f.fsr2().unwrap().exposure())[0];
     assert_eq!(texel(&fsr), e);
     fsr.set_lighting(lighting(2.0 * e));
-    fsr.render_once(device, queue, &rig.gpu, &camera, &light);
+    fsr.render_once(&rig.gpu, &camera, &light);
     assert_eq!(texel(&fsr), 2.0 * e, "the texel follows the same frame");
     for _ in 0..SETTLE {
-        fsr.render_once(device, queue, &rig.gpu, &camera, &light);
+        fsr.render_once(&rig.gpu, &camera, &light);
     }
-    let mut native = frame_of(device, OUTPUT, OUTPUT);
+    let mut native = frame_of(device, queue, OUTPUT, OUTPUT);
     native.set_lighting(lighting(2.0 * e));
     for _ in 0..SETTLE {
-        native.render_once(device, queue, &rig.gpu, &camera, &light);
+        native.render_once(&rig.gpu, &camera, &light);
     }
     let a = svet_render::debug::read_rgba8(device, queue, fsr.target());
     let b = svet_render::debug::read_rgba8(device, queue, native.target());
@@ -528,9 +507,9 @@ fn fsr_follows_the_eyes_moving_exposure() {
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure::eye()),
         ..svet_render::settings::Lighting::default()
     };
-    let mut fsr = frame_of(device, OUTPUT, OUTPUT);
-    fsr.set_upscaler_kind(device, fsr2_kind());
-    let mut native = frame_of(device, OUTPUT, OUTPUT);
+    let mut fsr = frame_of(device, queue, OUTPUT, OUTPUT);
+    fsr.set_upscaler_kind(fsr2_kind());
+    let mut native = frame_of(device, queue, OUTPUT, OUTPUT);
     for f in [&mut fsr, &mut native] {
         f.set_lighting(lighting);
         f.set_dt(1.0 / 60.0);
@@ -550,14 +529,14 @@ fn fsr_follows_the_eyes_moving_exposure() {
         ))
     };
     for _ in 0..SETTLE {
-        fsr.render_once(device, queue, &rig.gpu, &camera, &bright);
-        native.render_once(device, queue, &rig.gpu, &camera, &bright);
+        fsr.render_once(&rig.gpu, &camera, &bright);
+        native.render_once(&rig.gpu, &camera, &bright);
     }
     for k in 1..=60 {
         // The exposure this frame uses: the state before it.
         let used = state(&fsr).current;
-        fsr.render_once(device, queue, &rig.gpu, &camera, &dim);
-        native.render_once(device, queue, &rig.gpu, &camera, &dim);
+        fsr.render_once(&rig.gpu, &camera, &dim);
+        native.render_once(&rig.gpu, &camera, &dim);
         let texel = read_f32_texels(device, queue, fsr.fsr2().unwrap().exposure())[0];
         assert_eq!(texel.to_bits(), used.to_bits(), "frame {k}: {texel} {used}");
         if [5, 15, 30, 60].contains(&k) {
@@ -615,14 +594,14 @@ fn a_carve_leaves_no_ghost_under_fsr2() {
         return;
     };
     let light = LightSettings::default();
-    let mut kept = frame_of(&device, INTERNAL, OUTPUT);
-    let mut reset = frame_of(&device, INTERNAL, OUTPUT);
+    let mut kept = frame_of(&device, &queue, INTERNAL, OUTPUT);
+    let mut reset = frame_of(&device, &queue, INTERNAL, OUTPUT);
     for f in [&mut kept, &mut reset] {
-        f.set_upscaler_kind(&device, fsr2_kind());
+        f.set_upscaler_kind(fsr2_kind());
     }
     for _ in 0..SETTLE {
         for f in [&mut kept, &mut reset] {
-            f.render_once(&device, &queue, &gpu, &camera, &light);
+            f.render_once(&gpu, &camera, &light);
         }
     }
     let (aabb, t) = carve_in_view(&world, &camera);
@@ -633,7 +612,7 @@ fn a_carve_leaves_no_ghost_under_fsr2() {
     for frame in 1..=4 {
         reset.reset_upscaler_history();
         for f in [&mut kept, &mut reset] {
-            f.render_once(&device, &queue, &gpu, &camera, &light);
+            f.render_once(&gpu, &camera, &light);
         }
         let j = svet_render::debug::input_views(&kept.params(&gpu, &camera, &light))[0].jitter;
         let pos = svet_render::debug::read_rgba32f(
@@ -675,7 +654,7 @@ fn a_still_camera_has_no_disocclusion() {
     };
     let light = LightSettings::default();
     for _ in 0..2 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
     }
     let fsr = frame.fsr2().expect("FSR mode");
     let clip = svet_render::debug::read_rgba16f(&device, &queue, fsr.prepared());
@@ -726,15 +705,15 @@ fn locks_form_on_the_stripe_edges() {
     };
     let (device, queue) = (&rig.device, &rig.queue);
     let light = LightSettings::default();
-    let mut f = frame_of(device, INTERNAL, OUTPUT);
-    f.set_upscaler_kind(device, fsr2_kind());
+    let mut f = frame_of(device, queue, INTERNAL, OUTPUT);
+    f.set_upscaler_kind(fsr2_kind());
     f.set_lighting(svet_render::settings::Lighting {
         exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(FAR)),
         ..Default::default()
     });
     let camera = stripe_camera(FAR, 0);
     for _ in 0..SETTLE {
-        f.render_once(device, queue, &rig.gpu, &camera, &light);
+        f.render_once(&rig.gpu, &camera, &light);
     }
     let img = svet_render::debug::read_rgba8(device, queue, f.target());
     let fsr = f.fsr2().expect("FSR mode");
@@ -791,14 +770,14 @@ fn locks_form_on_the_stripe_edges() {
     let Some((device, queue, gpu)) = mirrored(&flat) else {
         return;
     };
-    let mut g = frame_of(&device, INTERNAL, OUTPUT);
-    g.set_upscaler_kind(&device, fsr2_kind());
+    let mut g = frame_of(&device, &queue, INTERNAL, OUTPUT);
+    g.set_upscaler_kind(fsr2_kind());
     g.set_lighting(svet_render::settings::Lighting {
         exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(FAR)),
         ..Default::default()
     });
     for _ in 0..SETTLE {
-        g.render_once(&device, &queue, &gpu, &camera, &light);
+        g.render_once(&gpu, &camera, &light);
     }
     let lock = read_f32_texels(
         &device,
@@ -944,8 +923,8 @@ fn fsr2_pan_ge(rig: &StripeRig, dist: f32, pan_px: f32) -> (f64, f64) {
     let light = LightSettings::default();
     let (mut still, mut last) = (0.0, 0.0);
     for phase in 0..PHASES {
-        let mut f = frame_of(device, INTERNAL, OUTPUT);
-        f.set_upscaler_kind(device, fsr2_sharp(0.0));
+        let mut f = frame_of(device, queue, INTERNAL, OUTPUT);
+        f.set_upscaler_kind(fsr2_sharp(0.0));
         f.set_lighting(svet_render::settings::Lighting {
             exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(dist)),
             ..Default::default()
@@ -957,7 +936,7 @@ fn fsr2_pan_ge(rig: &StripeRig, dist: f32, pan_px: f32) -> (f64, f64) {
             if i >= SETTLE {
                 camera.position += step;
             }
-            f.render_once(device, queue, &rig.gpu, &camera, &light);
+            f.render_once(&rig.gpu, &camera, &light);
             if i + 1 == SETTLE {
                 let img = svet_render::debug::read_rgba8(device, queue, f.target());
                 still += sharpness(&img, &camera, dist).ge / f64::from(PHASES);
@@ -1025,8 +1004,8 @@ fn pan_per_pass_readings(dist: f32, pan_px: f32) -> Vec<String> {
     };
     let (device, queue) = (&rig.device, &rig.queue);
     let light = LightSettings::default();
-    let mut f = frame_of(device, INTERNAL, OUTPUT);
-    f.set_upscaler_kind(device, fsr2_sharp(0.0));
+    let mut f = frame_of(device, queue, INTERNAL, OUTPUT);
+    f.set_upscaler_kind(fsr2_sharp(0.0));
     f.fsr2_mut().expect("FSR mode").set_debug(device, true);
     f.set_lighting(svet_render::settings::Lighting {
         exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(dist)),
@@ -1048,7 +1027,7 @@ fn pan_per_pass_readings(dist: f32, pan_px: f32) -> Vec<String> {
         if i >= SETTLE {
             camera.position += step;
         }
-        f.render_once(device, queue, &rig.gpu, &camera, &light);
+        f.render_once(&rig.gpu, &camera, &light);
         let n = i + 1;
         if !(n == SETTLE || n == SETTLE + 1 || n == SETTLE + 2 || n == SETTLE + 4 || n % 8 == 0) {
             continue;
@@ -1161,9 +1140,9 @@ fn shadow_boundary(
 ) -> Vec<bool> {
     let light = LightSettings::default();
     let settled = |lamp: bool| {
-        let mut f = Pipe::Reference.frame(device, UpscalerKind::Off, lamp);
+        let mut f = Pipe::Reference.frame(device, queue, UpscalerKind::Off, lamp);
         for _ in 0..48 {
-            f.render_once(device, queue, gpu, camera, &light);
+            f.render_once(gpu, camera, &light);
         }
         f
     };
@@ -1237,13 +1216,13 @@ fn wobble(
     boundary: &[bool],
 ) -> (f64, f64, Option<f64>) {
     let light = LightSettings::default();
-    let mut f = pipe.frame(device, kind, true);
+    let mut f = pipe.frame(device, queue, kind, true);
     f.set_look(LookSettings {
         normal_mode: svet_render::settings::NormalMode::Face,
         ..f.look()
     });
     for _ in 0..SETTLE {
-        f.render_once(device, queue, gpu, camera, &light);
+        f.render_once(gpu, camera, &light);
     }
     let n = boundary.len();
     let internal = f.internal_size();
@@ -1252,7 +1231,7 @@ fn wobble(
     let (mut ilo, mut ihi) = (vec![f64::MAX; ni], vec![f64::MIN; ni]);
     let fsr = kind.is_fsr2() && pipe != Pipe::Reference;
     for _ in 0..pipe.phases(kind) {
-        f.render_once(device, queue, gpu, camera, &light);
+        f.render_once(gpu, camera, &light);
         for (i, v) in lumas(&svet_render::debug::read_rgba8(device, queue, f.target()))
             .into_iter()
             .enumerate()
@@ -1393,10 +1372,10 @@ fn fsr2_wobble_per_pass_readings() {
     let light = LightSettings::default();
     for pipe in [Pipe::U1, Pipe::U15] {
         let kind = fsr2_kind();
-        let mut f = pipe.frame(&device, kind, true);
+        let mut f = pipe.frame(&device, &queue, kind, true);
         f.fsr2_mut().expect("FSR mode").set_debug(&device, true);
         for _ in 0..SETTLE {
-            f.render_once(&device, &queue, &gpu, &camera, &light);
+            f.render_once(&gpu, &camera, &light);
         }
         let internal = f.internal_size().map(|n| n as usize);
         let [w, _] = OUTPUT.map(|n| n as usize);
@@ -1413,7 +1392,7 @@ fn fsr2_wobble_per_pass_readings() {
         println!("{pipe:?}, {} boundary pixels:", at.len());
         let n = at.len() as f64;
         for k in 0..pipe.phases(kind) {
-            f.render_once(&device, &queue, &gpu, &camera, &light);
+            f.render_once(&gpu, &camera, &light);
             let fsr = f.fsr2().unwrap();
             let cur = svet_render::debug::current_copy(&f);
             let weight = read_f32_texels(&device, &queue, fsr.history_weight());
@@ -1458,15 +1437,15 @@ fn fsr2_wobble_per_pass_readings() {
 /// auto-exposure texels, the rg32float exposure texel and the 1 x 1 r32float history weight.
 #[test]
 fn frame_bytes_under_fsr2_add_fsr2s_inventory_and_the_output_target() {
-    let Some((device, _queue)) = software_device(64 << 20) else {
+    let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
     let output = [1920u32, 1080];
     let internal = svet_render::settings::RenderScale::OneHalf.internal(output);
     assert_eq!(internal, [1280, 720]);
-    let plain = Frame::new(&device, internal[0], internal[1]).frame_bytes();
-    let mut f = Frame::with_sizes(&device, internal, output);
-    f.set_upscaler_kind(&device, fsr2_kind());
+    let plain = Frame::new(&device, &queue, internal[0], internal[1]).frame_bytes();
+    let mut f = Frame::with_sizes(&device, &queue, internal, output);
+    f.set_upscaler_kind(fsr2_kind());
     let fsr = f.frame_bytes();
     let px = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
     let (r, d) = (px(internal), px(output));
@@ -1579,9 +1558,9 @@ fn output_pixel(rig: &support::bake::Rig, native: &Frame, x: f32, y: f32) -> [us
 /// A frame over the box: FSR 2 at 1.5, or (`native`) Plan 0024's frame at the output size.
 fn light_frame(rig: &support::bake::Rig, native: bool) -> Frame {
     if native {
-        lbox::box_frame(&rig.device, BOX_OUT, BOX_OUT, None)
+        lbox::box_frame(&rig.device, &rig.queue, BOX_OUT, BOX_OUT, None)
     } else {
-        lbox::box_frame(&rig.device, BOX_IN, BOX_OUT, Some(fsr2_kind()))
+        lbox::box_frame(&rig.device, &rig.queue, BOX_IN, BOX_OUT, Some(fsr2_kind()))
     }
 }
 
@@ -1837,13 +1816,13 @@ mod reading {
         };
         let light = LightSettings::default();
         let big = OUTPUT.map(|n| 2 * n);
-        let mut fsr = frame_of(&device, INTERNAL, OUTPUT);
-        fsr.set_upscaler_kind(&device, fsr2_kind());
-        let mut low = frame_of(&device, INTERNAL, INTERNAL);
-        let mut ssaa = frame_of(&device, big, big);
+        let mut fsr = frame_of(&device, &queue, INTERNAL, OUTPUT);
+        fsr.set_upscaler_kind(fsr2_kind());
+        let mut low = frame_of(&device, &queue, INTERNAL, INTERNAL);
+        let mut ssaa = frame_of(&device, &queue, big, big);
         for _ in 0..SETTLE {
             for f in [&mut fsr, &mut low, &mut ssaa] {
-                f.render_once(&device, &queue, &gpu, &camera, &light);
+                f.render_once(&gpu, &camera, &light);
             }
         }
         let big_img = svet_render::debug::read_rgba8(&device, &queue, ssaa.target());
@@ -1930,9 +1909,9 @@ mod reading {
                 grain: !rows.is_empty(),
                 ..Default::default()
             };
-            still_vein_flicker_with(fsr2_kind(), |d, q, f: &mut Frame| {
+            still_vein_flicker_with(fsr2_kind(), |f: &mut Frame| {
                 f.set_color(layers);
-                f.set_material_colors(d, q, &rows);
+                f.set_material_colors(&rows);
             })
             .unwrap()
         };

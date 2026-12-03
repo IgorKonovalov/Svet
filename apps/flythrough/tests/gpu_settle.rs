@@ -24,7 +24,7 @@ use svet_render::{
 const WINDOW_SETTLE: usize = 64;
 
 fn window_frame(level: &stillness::VeinLevel, lamp: bool) -> Frame {
-    let mut frame = Frame::new(&level.device, 64, 36);
+    let mut frame = Frame::new(&level.device, &level.queue, 64, 36);
     frame.set_lighting(Lighting {
         lamp,
         lamp_bounce: true,
@@ -50,7 +50,7 @@ fn the_lamp_toggle_opens_the_light_window() {
     for from in [true, false] {
         let mut frame = window_frame(&level, from);
         for _ in 0..WINDOW_SETTLE {
-            frame.render_once(&level.device, &level.queue, &level.gpu, &camera, &light);
+            frame.render_once(&level.gpu, &camera, &light);
         }
         assert!(
             !svet_render::debug::probe_light_window(&frame),
@@ -62,7 +62,7 @@ fn the_lamp_toggle_opens_the_light_window() {
         });
         let mut open = Vec::new();
         for _ in 0..32 {
-            frame.render_once(&level.device, &level.queue, &level.gpu, &camera, &light);
+            frame.render_once(&level.gpu, &camera, &light);
             assert_eq!(
                 svet_render::debug::traced_probe_rays(&frame) > 0,
                 !from,
@@ -93,12 +93,12 @@ fn a_turn_with_the_lamp_on_opens_no_window() {
         ..VEIN_POSE.camera()
     };
     for _ in 0..WINDOW_SETTLE {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &at(0.0), &light);
+        frame.render_once(&level.gpu, &at(0.0), &light);
     }
     let mut open = Vec::new();
     for i in 1..=30 {
         let deg = 90.0 * (i.min(10) as f32) / 10.0;
-        frame.render_once(&level.device, &level.queue, &level.gpu, &at(deg), &light);
+        frame.render_once(&level.gpu, &at(deg), &light);
         open.push(svet_render::debug::probe_light_window(&frame));
     }
     println!("yaw with the lamp on: window per frame {open:?}");
@@ -222,7 +222,7 @@ fn a_face_key_is_the_voxel_behind_the_hit() {
 
 /// `freeze`'s frame for the lavapipe tests: 64 x 36, the lamp channel on, 8 slices, at the vein.
 fn steady_frame(level: &stillness::VeinLevel, lighting: Lighting) -> Frame {
-    let mut frame = Frame::new(&level.device, 64, 36);
+    let mut frame = Frame::new(&level.device, &level.queue, 64, 36);
     frame.set_lighting(Lighting {
         lamp_bounce: true,
         probe_slices: 8,
@@ -292,7 +292,7 @@ fn a_still_lamp_freezes_the_channel() {
     );
     let step = |frame: &mut Frame, n: usize| {
         for _ in 0..n {
-            frame.render_once(&level.device, &level.queue, &level.gpu, &camera, &light);
+            frame.render_once(&level.gpu, &camera, &light);
         }
     };
     step(&mut frame, 72);
@@ -342,7 +342,7 @@ fn a_lamp_step_moves_the_probes_in_reach_only() {
     frame.probes_mut().set_origin(Some(origin));
     let step = |frame: &mut Frame, cam: &Camera, n: usize| {
         for _ in 0..n {
-            frame.render_once(&level.device, &level.queue, &level.gpu, cam, &light);
+            frame.render_once(&level.gpu, cam, &light);
         }
     };
     step(&mut frame, &camera, 72);
@@ -429,7 +429,7 @@ fn an_inside_probe_is_not_traced() {
     let camera = VEIN_POSE.camera();
     let mut frame = steady_frame(&level, Lighting::default());
     for _ in 0..8 {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &camera, &light);
+        frame.render_once(&level.gpu, &camera, &light);
     }
     let (traced, inside) = probe_census(&level, &frame);
     assert!(
@@ -451,7 +451,7 @@ fn an_inside_probe_is_not_traced() {
         .map(|&s| frame.probes().read_probe(&level.device, &level.queue, s))
         .collect();
     for _ in 0..64 {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &camera, &light);
+        frame.render_once(&level.gpu, &camera, &light);
     }
     for (&s, b) in slots.iter().zip(&before) {
         assert_eq!(

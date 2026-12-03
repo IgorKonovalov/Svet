@@ -194,6 +194,117 @@ fn gpu_world_pub_fns_are_pinned() {
     );
 }
 
+/// The objects that hold the device and queue they were built with (ADR-0105). A method of
+/// theirs (a `pub fn` with a `self` receiver) takes neither; a constructor (no receiver) does.
+const HOLDERS: &[&str] = &[
+    "Frame",
+    "LightStore",
+    "LightStoreMut",
+    "GpuWorld",
+    "Presenter",
+    "HudOverlay",
+    "LoadingScreen",
+    "EntityMirror",
+];
+
+/// Per type of `tys`, the `pub fn`s of its inherent impl blocks in `files` whose parameter list
+/// has a `self` receiver and a `wgpu::Device` or `wgpu::Queue` (any path) among its types, as
+/// `path: Type::name`; and the types with no block at all.
+fn methods_taking_the_pair(files: &[(String, String)], tys: &[&str]) -> (Vec<String>, Vec<String>) {
+    let (mut found, mut blocks) = (Vec::new(), Vec::new());
+    for (path, text) in files {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut inside: Option<&str> = None;
+        for (i, line) in lines.iter().enumerate() {
+            if let Some(ty) = inside {
+                if *line == "}" {
+                    inside = None;
+                } else if is_pub_fn(line) {
+                    let name = line
+                        .split("fn ")
+                        .nth(1)
+                        .and_then(|r| r.split(['(', '<']).next())
+                        .unwrap_or("?");
+                    // The parameter list: from the first `(` to its matching `)`.
+                    let (mut depth, mut params, mut started) = (0i32, String::new(), false);
+                    'sig: for l in &lines[i..] {
+                        for c in l.chars() {
+                            match c {
+                                '(' => {
+                                    depth += 1;
+                                    if !started {
+                                        started = true;
+                                        continue;
+                                    }
+                                }
+                                ')' => {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        break 'sig;
+                                    }
+                                }
+                                _ => {}
+                            }
+                            if started {
+                                params.push(c);
+                            }
+                        }
+                        params.push(' ');
+                    }
+                    let first = params.split(',').next().unwrap_or("").trim();
+                    let receiver = first.ends_with("self") || first.starts_with("self");
+                    let pair = ["Device", "Queue"]
+                        .iter()
+                        .any(|t| params.contains(&format!("wgpu::{t}")));
+                    if receiver && pair {
+                        found.push(format!("{path}: {ty}::{name}"));
+                    }
+                }
+            } else if let Some(ty) = tys.iter().find(|ty| opens_impl(line, ty)) {
+                inside = Some(ty);
+                blocks.push(*ty);
+            }
+        }
+    }
+    let missing = tys
+        .iter()
+        .filter(|ty| !blocks.contains(ty))
+        .map(|ty| (*ty).to_owned())
+        .collect();
+    (found, missing)
+}
+
+/// ADR-0105: no method of the render objects takes a device or a queue; the objects keep the
+/// ones they were built with.
+#[test]
+fn no_method_takes_the_device_or_the_queue() {
+    let files = sources(&crate_root().join("src"));
+    let (found, missing) = methods_taking_the_pair(&files, HOLDERS);
+    assert!(missing.is_empty(), "no `impl` block found for {missing:?}");
+    assert!(
+        found.is_empty(),
+        "these methods take a `wgpu::Device` or `wgpu::Queue`; use the one the object holds \
+         (ADR-0105): {found:#?}"
+    );
+}
+
+/// The scan above finds a seeded method that takes the pair, over several lines, and names
+/// it; it leaves a constructor that takes them alone.
+#[test]
+fn the_pair_scan_names_a_seeded_method() {
+    let seed = "impl Frame {\n    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {\n        todo!()\n    }\n\n    pub fn seeded(\n        &mut self,\n        encoder: &mut wgpu::CommandEncoder,\n        queue: &svet_render::wgpu::Queue,\n    ) {}\n}\n\nimpl<'a> LightStore<'a> {\n    pub fn read(self, device: &wgpu::Device) -> u32 {\n        0\n    }\n}\n";
+    let files = vec![("src/seed.rs".to_owned(), seed.to_owned())];
+    let (found, missing) = methods_taking_the_pair(&files, &["Frame", "LightStore", "Presenter"]);
+    assert_eq!(
+        found,
+        [
+            "src/seed.rs: Frame::seeded",
+            "src/seed.rs: LightStore::read"
+        ]
+    );
+    assert_eq!(missing, ["Presenter"]);
+}
+
 /// From `text` (a Rust source), the lines outside `#[cfg(test)]` items, with the names of the
 /// file modules a `#[cfg(test)] mod name;` declares. An item is skipped from its attribute to
 /// its closing brace (braces in strings, chars and comments not counted) or its `;`.

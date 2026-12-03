@@ -384,7 +384,12 @@ impl App for Launcher {
         );
         println!("svet-tester: window on {adapter}");
         lock(&self.status).window_adapter = Some(adapter);
-        self.hud = Some(HudOverlay::new(&gpu.device, gpu.surface_format, TEXT_SCALE));
+        self.hud = Some(HudOverlay::new(
+            &gpu.device,
+            &gpu.queue,
+            gpu.surface_format,
+            TEXT_SCALE,
+        ));
         if self.auto.is_some() {
             let _ = self.jobs.send(Job::RunAll(Output::Hd720, Profile::Floor));
             let _ = self.jobs.send(Job::Save);
@@ -433,7 +438,7 @@ impl App for Launcher {
             });
         }
         if let Some(hud) = self.hud.as_mut() {
-            hud.set_lines(&gpu.queue, &self.text, &self.colors);
+            hud.set_lines(&self.text, &self.colors);
             hud.encode(&mut enc, surface, gpu.size[0], gpu.size[1]);
         }
         gpu.queue.submit([enc.finish()]);

@@ -34,7 +34,7 @@ pub(super) fn hold_reach(
     let mut refused = 0;
     loop {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let synced = gpu.sync(world, queue, &mut enc);
+        let synced = gpu.sync(world, &mut enc);
         queue.submit([enc.finish()]);
         if let Ok(s) = synced {
             refused += s.light_refused;
@@ -200,11 +200,7 @@ impl Frame {
     /// Group 0 of the frame's shaders over `world`.
     /// [`Frame::world_bind`] for the live queue's step, made again only when one of the buffers
     /// it binds was replaced (a mirror shard or the light-sample buffer grown, say).
-    pub(super) fn queue_world_bind(
-        &mut self,
-        device: &wgpu::Device,
-        world: &GpuWorld,
-    ) -> wgpu::BindGroup {
+    pub(super) fn queue_world_bind(&mut self, world: &GpuWorld) -> wgpu::BindGroup {
         let key = vec![
             self.state.params.clone(),
             world.pool_shard(0).clone(),
@@ -221,7 +217,7 @@ impl Frame {
         match &self.baked.world_bind {
             Some((k, bind)) if *k == key => bind.clone(),
             _ => {
-                let bind = self.world_bind(device, world);
+                let bind = self.world_bind(world);
                 self.baked.world_bind = Some((key, bind.clone()));
                 bind
             }
@@ -231,13 +227,13 @@ impl Frame {
     /// [`LightStoreMut::bake_queue_step`]'s body, after a panic read outside a step.
     fn bake_queue_frame(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         gpu: &mut GpuWorld,
         world: &svet_world::World,
         view: &crate::bake::QueueView,
         t0: crate::bake::StepStart,
     ) -> Option<Result<crate::bake::QueueStats, crate::bake::BakeError>> {
+        let device = &self.device.clone();
+        let queue = &self.queue.clone();
         // The step's setup stage on this thread (the light hold, the parameters, the bind
         // group, the message), in a profiler scope named for its `STEP_STAGES` stage.
         let (params, world_bind, frame, mut msg) = {
@@ -271,7 +267,7 @@ impl Frame {
             let world_bind = {
                 profiling::scope!("light queue: world bind");
                 // The bind group is a `wgpu` call: the render thread's share of the step's setup.
-                let world_bind = crate::bake::wgpu_call(|| self.queue_world_bind(device, gpu));
+                let world_bind = crate::bake::wgpu_call(|| self.queue_world_bind(gpu));
                 if self.baked.pipeline.is_none() {
                     self.baked.pipeline = Some(crate::bake::BakePipeline::new(
                         device,
@@ -332,7 +328,7 @@ impl Frame {
             self.start_bake_thread(world, sliced);
         }
         if self.baked.thread.is_some() {
-            return Some(self.thread_frame(device, queue, &*gpu, params, &world_bind, msg));
+            return Some(self.thread_frame(&*gpu, params, &world_bind, msg));
         }
         if let Some(old) = self.baked.leftover.take() {
             msg = old.coalesce(msg);
@@ -539,7 +535,9 @@ impl<'a> LightStore<'a> {
     /// or the 3 x 3 search), the nearest previous pixel's first failing test in the order
     /// material, normal, position (any other: no hit there, another thing, or a pixel off the
     /// grid).
-    pub fn read_history_rejections(self, device: &wgpu::Device, queue: &wgpu::Queue) -> [u32; 4] {
+    pub fn read_history_rejections(self) -> [u32; 4] {
+        let device = &self.frame.device;
+        let queue = &self.frame.queue;
         let bytes = crate::readback::read_buffer(
             device,
             queue,
@@ -560,11 +558,9 @@ impl<'a> LightStore<'a> {
     /// The store's counters; `missing` is a blocking read of the last submitted encode's
     /// count (0 with [`LightStoreMut::set_count_store`] off), counted in
     /// [`LightStore::store_blocking_reads`].
-    pub fn read_store_stats(
-        self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> crate::bake::StoreStats {
+    pub fn read_store_stats(self) -> crate::bake::StoreStats {
+        let device = &self.frame.device;
+        let queue = &self.frame.queue;
         self.frame
             .baked
             .blocking_reads
@@ -592,7 +588,8 @@ impl<'a> LightStore<'a> {
     /// The store's counters as of the newest [`LightStore::copy_store_stats`] that has finished on
     /// the GPU, without waiting, and how many copies older than the last one recorded it is (1
     /// or 2 with the GPU keeping up and a copy a frame); `None` until the first has finished.
-    pub fn try_store_stats(self, device: &wgpu::Device) -> Option<(crate::bake::StoreStats, u64)> {
+    pub fn try_store_stats(self) -> Option<(crate::bake::StoreStats, u64)> {
+        let device = &self.frame.device;
         self.frame
             .baked
             .ring
@@ -630,12 +627,9 @@ impl<'a> LightStore<'a> {
     /// is the one the pool's own chunk table names (what the frame reads), read back; the words
     /// are the books' where that is the books' place, else the directory's run. `None` where the
     /// table names no block or the books hold none.
-    pub fn read_store_block(
-        self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        coord: ChunkCoord,
-    ) -> Option<Vec<u32>> {
+    pub fn read_store_block(self, coord: ChunkCoord) -> Option<Vec<u32>> {
+        let device = &self.frame.device;
+        let queue = &self.frame.queue;
         let (books_first, books_words) = match &self.frame.baked.thread {
             Some(link) => *link.books.blocks.get(&coord.0)?,
             None => self.frame.baked.store.block(coord)?,
@@ -650,8 +644,7 @@ impl<'a> LightStore<'a> {
             );
             bytemuck::pod_collect_to_vec(&bytes)
         };
-        let first =
-            u64::from(self.read_table_word(device, queue, coord)? & !crate::bake::TABLE_COARSE);
+        let first = u64::from(self.read_table_word(coord)? & !crate::bake::TABLE_COARSE);
         if first == 0 {
             return None;
         }
@@ -670,12 +663,9 @@ impl<'a> LightStore<'a> {
 
     /// `coord`'s word of the pool's chunk table, read back with the window the pool's header
     /// holds (a blocking read). `None` outside that window.
-    pub(crate) fn read_table_word(
-        self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        coord: ChunkCoord,
-    ) -> Option<u32> {
+    pub(crate) fn read_table_word(self, coord: ChunkCoord) -> Option<u32> {
+        let device = &self.frame.device;
+        let queue = &self.frame.queue;
         let head = crate::readback::read_buffer(device, queue, &self.frame.baked.pool, 0, 16 * 4);
         let head: Vec<u32> = bytemuck::pod_collect_to_vec(&head);
         let min = [0, 1, 2].map(|k| head[4 + k] as i32);
@@ -698,26 +688,22 @@ impl<'a> LightStoreMut<'a> {
     /// the bake's reach. `world` is the voxels `gpu` mirrors, which `gpu` must hold already. The
     /// first bake allocates the pool ([`Lighting::bake_pool_bytes`]). `Err` when the pool or the
     /// light samples cannot hold the extent.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the device and queue, the two forms of the world, the extent, the settings and the progress are all independent"
-    )]
     pub fn bake_until(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         gpu: &mut GpuWorld,
         world: &svet_world::World,
         extent: svet_world::ChunkExtent,
         settings: &crate::bake::BakeSettings,
         progress: &mut dyn FnMut(&crate::bake::BakeProgress),
     ) -> Result<crate::bake::BakeReport, crate::bake::BakeError> {
+        let device = &self.frame.device.clone();
+        let queue = &self.frame.queue.clone();
         self.frame.join_bake(Some(queue));
         self.frame.fit_store(true);
         hold_reach(device, queue, gpu, world, extent)?;
         self.frame.baked.dig_boxes.clear();
         let params = self.frame.bake_params(gpu, settings);
-        let world_bind = self.frame.world_bind(device, gpu);
+        let world_bind = self.frame.world_bind(gpu);
         if self.frame.baked.pipeline.is_none() {
             self.frame.baked.pipeline = Some(crate::bake::BakePipeline::new(
                 device,
@@ -760,11 +746,11 @@ impl<'a> LightStoreMut<'a> {
     /// knobs; the first allocates the pool ([`Lighting::bake_pool_bytes`]).
     pub fn start_bake_queue(
         &mut self,
-        queue: &wgpu::Queue,
         gpu: &GpuWorld,
         settings: crate::bake::BakeSettings,
         slice_ms: f64,
     ) {
+        let queue = &self.frame.queue.clone();
         // The old queue's books and what its thread made are dropped with it.
         self.frame.join_bake(None);
         // The reading's sums run over the frame's life, across the queue's starts.
@@ -801,7 +787,8 @@ impl<'a> LightStoreMut<'a> {
     /// Builds the light bake's pipeline unless it is built, so the first bake step (the
     /// pre-roll's, the live queue's or a dig's) builds none: a driver that compiles it takes
     /// hundreds of ms. Call it during start-up; without it the first bake builds it.
-    pub fn prepare_bake(&mut self, device: &wgpu::Device) {
+    pub fn prepare_bake(&mut self) {
+        let device = &self.frame.device.clone();
         if self.frame.baked.pipeline.is_none() {
             self.frame.baked.pipeline = Some(crate::bake::BakePipeline::new(
                 device,
@@ -916,8 +903,6 @@ impl<'a> LightStoreMut<'a> {
     /// the queue.
     pub fn bake_queue_step(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         gpu: &mut GpuWorld,
         world: &svet_world::World,
         view: &crate::bake::QueueView,
@@ -927,9 +912,7 @@ impl<'a> LightStoreMut<'a> {
             return Some(Err(e));
         }
         let issued_before = self.frame.baked.issuer.issued;
-        let out = self
-            .frame
-            .bake_queue_frame(device, queue, gpu, world, view, t0);
+        let out = self.frame.bake_queue_frame(gpu, world, view, t0);
         if out.is_some() {
             let wait = self
                 .frame
@@ -958,13 +941,13 @@ impl<'a> LightStoreMut<'a> {
     /// `gpu` must already mirror the edits. `None` when no box waits or the store holds no piece.
     pub fn rebake_digs(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         gpu: &mut GpuWorld,
         world: &svet_world::World,
         settings: &crate::bake::BakeSettings,
         progress: &mut dyn FnMut(&crate::bake::BakeProgress),
     ) -> Option<Result<crate::bake::DigReport, crate::bake::BakeError>> {
+        let device = &self.frame.device.clone();
+        let queue = &self.frame.queue.clone();
         if self.frame.baked.dig_boxes.is_empty() {
             return None;
         }
@@ -975,7 +958,7 @@ impl<'a> LightStoreMut<'a> {
             return Some(Err(e));
         }
         let params = self.frame.bake_params(gpu, settings);
-        let world_bind = self.frame.world_bind(device, gpu);
+        let world_bind = self.frame.world_bind(gpu);
         if self.frame.baked.pipeline.is_none() {
             self.frame.baked.pipeline = Some(crate::bake::BakePipeline::new(
                 device,
@@ -1027,11 +1010,8 @@ impl<'a> LightStoreMut<'a> {
 
     /// What a cube face with no brick value reads (ADR-0053); [`crate::bake::MissingLight::Chain`]
     /// by default.
-    pub(crate) fn set_missing_light(
-        &mut self,
-        queue: &wgpu::Queue,
-        mode: crate::bake::MissingLight,
-    ) {
+    pub(crate) fn set_missing_light(&mut self, mode: crate::bake::MissingLight) {
+        let queue = &self.frame.queue.clone();
         self.frame.join_bake(Some(queue));
         self.frame.baked.store.set_missing_light(mode);
         self.frame.baked.flush(queue);

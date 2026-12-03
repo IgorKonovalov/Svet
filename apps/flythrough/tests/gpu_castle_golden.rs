@@ -75,15 +75,20 @@ fn gate_image(world: &svet_world::World, profile: Option<svet_render::Profile>) 
         let mut s = svet_render::RenderSettings::profile(p);
         s.lighting.exposure = svet_render::settings::Lighting::default().exposure;
         let output = [WIDTH, HEIGHT];
-        rig.frame = svet_render::Frame::with_sizes(&rig.device, s.scale.internal(output), output);
-        rig.frame.set_upscaler_kind(
+        rig.frame = svet_render::Frame::with_sizes(
             &rig.device,
-            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
-                sharpness: s.fsr2.sharpness,
-                ..svet_render::settings::Fsr2Settings::default()
-            }),
+            &rig.queue,
+            s.scale.internal(output),
+            output,
         );
-        rig.frame.apply_settings(&rig.device, &rig.queue, &s);
+        rig.frame
+            .set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings {
+                    sharpness: s.fsr2.sharpness,
+                    ..svet_render::settings::Fsr2Settings::default()
+                },
+            ));
+        rig.frame.apply_settings(&s);
     }
     let (eye, yaw, pitch) = castle::CastleShot::Gate.pose();
     let camera = svet_render::Camera {
@@ -101,13 +106,8 @@ fn gate_image(world: &svet_world::World, profile: Option<svet_render::Profile>) 
     // The store the cube faces read: the chunks around the eye's.
     rig.bake_around(world, eye, 1, 64);
     for _ in 0..16 {
-        rig.frame.render_once(
-            &rig.device,
-            &rig.queue,
-            &rig.gpu,
-            &camera,
-            &svet_render::LightSettings::default(),
-        );
+        rig.frame
+            .render_once(&rig.gpu, &camera, &svet_render::LightSettings::default());
     }
     let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
     println!(

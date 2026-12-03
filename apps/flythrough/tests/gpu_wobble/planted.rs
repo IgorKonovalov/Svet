@@ -143,7 +143,7 @@ pub(super) mod reading {
             if let svet_render::exposure::Exposure::Auto(_) = s.frame.lighting().exposure {
                 let e = s
                     .frame
-                    .exposure_readout(&rig.device)
+                    .exposure_readout()
                     .map(|r| r.exposure)
                     .expect("a read-back");
                 s.frame.set_lighting(svet_render::settings::Lighting {

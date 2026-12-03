@@ -93,13 +93,13 @@ impl Run {
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         if self.stream.is_some() {
-            if let Err(e) = self.stream_step(gpu, &mut enc) {
+            if let Err(e) = self.stream_step(&mut enc) {
                 self.failure.set(format!("mirror sync failed: {e}"));
                 return self.end_settle();
             }
         } else if let Some(gfx) = self.gfx.as_mut() {
             gfx.mirror.set_focus(voxel_of(self.fly.camera.position));
-            if let Err(e) = gfx.mirror.sync(&self.world, &gpu.queue, &mut enc) {
+            if let Err(e) = gfx.mirror.sync(&self.world, &mut enc) {
                 self.failure.set(format!("mirror sync failed: {e}"));
                 return self.end_settle();
             }

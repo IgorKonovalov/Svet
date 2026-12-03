@@ -576,6 +576,28 @@ table's crate.
 | `flythrough`'s `src/cli/colour.rs`, `src/hud/colour.rs`, `tests/gpu_colour_golden.rs` | `color.rs`, `color.rs`, `gpu_color_golden.rs` |
 | the goldens `colour_floor_hall.png`, `colour_rich_hall.png` | `color_floor_hall.png`, `color_rich_hall.png` (bytes unchanged) |
 
+### The render objects hold their device and queue (ADR-0105)
+
+The constructors take the device and, where the object writes, the queue, and keep clones; no
+method of these types takes either again. `encode` keeps the caller's `CommandEncoder`. The free
+functions (`headless_device`, `debug::read_rgba8`, `limits_for`) are unchanged.
+
+| old | now |
+|---|---|
+| `GpuWorld::new(device, extent)`, `with_config(device, cfg)`, `with_field_surface(device, cfg)` | `(device, queue, ..)` |
+| `GpuWorld::sync(world, queue, encoder)`, `rewrite_materials(table, queue)` | `sync(world, encoder)`, `rewrite_materials(table)` |
+| `Frame::new(device, ..)`, `with_sizes(device, ..)`, `with_threads(device, ..)` | `(device, queue, ..)` |
+| `Frame::encode(&self, device, queue, encoder, ..)` | `Frame::encode(&self, encoder, ..)` |
+| `Frame::{render_once, apply_settings, read_rgba8, exposure_readout, set_emission_scale, set_emission_scales, set_material_styles, set_material_colors, set_composite_capture, prepare_entities, prepare_light_arms, set_entities, set_entity_displays, resize, set_sizes, restart_as_new}(device?, queue?, ..)` | the same without `device` and `queue` |
+| `LightStore::{read_history_rejections, read_store_stats, try_store_stats, read_store_block}(device?, queue?, ..)` | the same without them |
+| `LightStoreMut::{bake_until, start_bake_queue, prepare_bake, bake_queue_step, rebake_digs}(device?, queue?, ..)` | the same without them |
+| `Presenter::encode(device, encoder, source, target)` | `Presenter::encode(encoder, source, target)` |
+| `HudOverlay::new(device, format, scale)` | `HudOverlay::new(device, queue, format, scale)` |
+| `HudOverlay::{set_scale, set_pick, set_text, set_lines, set_lines_over, set_lines_painted, set_tile, set_rows, set_samples}(queue, ..)` | the same without `queue` |
+| `LoadingScreen::new(device, format, scale)`; `encode(queue, ..)`, `encode_timed(queue, ..)` | `new(device, queue, format, scale)`; `encode(..)`, `encode_timed(..)` |
+| `EntityMirror::new(device, pool_bytes)`; `set_marks`, `upload_model`, `set_entities`, `set_entity_displays` `(queue, ..)` | `new(device, queue, pool_bytes)`; the four without `queue` |
+| `test_support::FrameSetters::{set_resolution, set_upscaler_kind, set_probe_spacing, set_bloom_levels}(device, ..)`, `FrameOnce::{render, submit}(device, queue, ..)`, `LightSetters::{set_missing_light, set_bake_thread}(queue, ..)` | the same without them |
+
 ### The fly-through's flags and values
 
 | old | now |

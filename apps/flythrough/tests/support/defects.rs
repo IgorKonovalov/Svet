@@ -60,13 +60,8 @@ impl Stepper {
     /// One frame at `cam`, unread; in the device-wait mode ([`Stepper::wait`]) the device is
     /// waited on after it.
     pub fn run(&mut self, rig: &Rig, cam: &Camera) {
-        self.frame.render_once(
-            &rig.device,
-            &rig.queue,
-            &rig.gpu,
-            cam,
-            &LightSettings::default(),
-        );
+        self.frame
+            .render_once(&rig.gpu, cam, &LightSettings::default());
         if self.wait {
             rig.device
                 .poll(svet_render::wgpu::PollType::wait_indefinitely())
@@ -81,14 +76,7 @@ impl Stepper {
         f.advance();
         let params = f.params(&rig.gpu, cam, &LightSettings::default());
         let mut enc = rig.device.create_command_encoder(&Default::default());
-        f.encode(
-            &rig.device,
-            &rig.queue,
-            &mut enc,
-            &rig.gpu,
-            &params,
-            self.timer.as_ref(),
-        );
+        f.encode(&mut enc, &rig.gpu, &params, self.timer.as_ref());
         if let Some(t) = &self.timer {
             t.resolve(&mut enc);
         }
@@ -106,14 +94,7 @@ impl Stepper {
         f.advance();
         let params = f.params(&rig.gpu, cam, &LightSettings::default());
         let mut enc = rig.device.create_command_encoder(&Default::default());
-        f.encode(
-            &rig.device,
-            &rig.queue,
-            &mut enc,
-            &rig.gpu,
-            &params,
-            self.timer.as_ref(),
-        );
+        f.encode(&mut enc, &rig.gpu, &params, self.timer.as_ref());
         if let Some(t) = &self.timer {
             t.resolve(&mut enc);
         }
@@ -139,7 +120,7 @@ pub fn read(rig: &Rig, f: &Frame, light_ms: Option<f64>) -> Shot {
     use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba32f};
     let (d, q) = (&rig.device, &rig.queue);
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-    let ss = f.light().read_store_stats(d, q);
+    let ss = f.light().read_store_stats();
     let mom = read_rgba16f(d, q, svet_render::debug::moments(f));
     Shot {
         display: read_rgba8(d, q, f.target()),
@@ -289,7 +270,7 @@ pub fn queue_step(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
         focal_px: None,
     };
     f.light_mut()
-        .bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
+        .bake_queue_step(&mut rig.gpu, &rig.world, &view)
         .expect("the queue runs")
         .expect("the queue's step")
 }

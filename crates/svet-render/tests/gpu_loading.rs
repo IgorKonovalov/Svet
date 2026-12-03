@@ -76,7 +76,7 @@ fn draw(
 ) -> Vec<u8> {
     let target = tex.create_view(&wgpu::TextureViewDescriptor::default());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    screen.encode(queue, &mut enc, &target, [tex.width(), tex.height()], v);
+    screen.encode(&mut enc, &target, [tex.width(), tex.height()], v);
     queue.submit([enc.finish()]);
     svet_render::debug::read_rgba8(device, queue, tex)
 }
@@ -91,7 +91,7 @@ fn the_bar_fills_to_its_fraction() {
     };
     let size = [1280, 720];
     let tex = target(&device, size);
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
     let img = draw(&device, &queue, &mut screen, &tex, &view(0.5, "lighting"));
     let inner = loading_bar_inner(size);
     let (outer, _) = loading_bar_rect(size);
@@ -141,7 +141,7 @@ fn the_first_and_a_stage_frame_are_one_centered_picture() {
     let Some((device, queue)) = software_device() else {
         return;
     };
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
     for size in [[640, 360], [1024, 562]] {
         let tex = target(&device, size);
         let frame = |screen: &mut LoadingScreen, stage: &str, detail: &str| {
@@ -206,7 +206,7 @@ fn the_loading_frame_allocates_nothing_after_the_first() {
     };
     let size = [320, 180];
     let tex = target(&device, size);
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
     draw(
         &device,
         &queue,
@@ -235,7 +235,7 @@ fn loading_screen_golden() {
     };
     let size = [1280, 720];
     let tex = target(&device, size);
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
     let img = draw(
         &device,
         &queue,
@@ -290,15 +290,16 @@ fn pre_roll_rig(
     );
     let mut gpu = GpuWorld::with_config(
         device,
+        queue,
         GpuWorldConfig {
             light_radius: 1,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, queue, &mut enc).expect("the mirror fits");
+    gpu.sync(&world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, 64, 36);
+    let mut frame = Frame::new(device, queue, 64, 36);
     frame.set_sky(Some(Sky {
         altitude_zero_z: 16.0,
         ..Sky::uniform(1.0)
@@ -308,9 +309,7 @@ fn pre_roll_rig(
         round: 64,
         ..Default::default()
     };
-    frame
-        .light_mut()
-        .start_bake_queue(queue, &gpu, settings, 1.0e9);
+    frame.light_mut().start_bake_queue(&gpu, settings, 1.0e9);
     frame.light_mut().set_bake_coarse(16, 1);
     (world, gpu, frame)
 }
@@ -452,13 +451,13 @@ mod reading {
         let size = [1920, 1080];
         let tex = target(&device, size);
         let tv = tex.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+        let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
         let mut ms = Vec::new();
         for i in 0..200 {
             let mut v = view(i as f32 / 200.0, "lighting the near chunks");
             v.seconds = i as f32 / 60.0;
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            screen.encode_timed(&queue, &mut enc, &tv, size, &v, Some(timer.render_writes()));
+            screen.encode_timed(&mut enc, &tv, size, &v, Some(timer.render_writes()));
             timer.resolve(&mut enc);
             queue.submit([enc.finish()]);
             let t = timer.read_ms(&device);

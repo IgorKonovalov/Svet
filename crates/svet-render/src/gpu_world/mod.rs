@@ -420,8 +420,9 @@ impl GpuWorldConfig {
 pub struct GpuWorld {
     device: wgpu::Device,
     cfg: GpuWorldConfig,
-    /// The queue of the last `sync`, which writes the field pass's uniform and work list.
-    queue: Option<wgpu::Queue>,
+    /// The queue the mirror was built with (ADR-0105): the field pass's uniform and work
+    /// list, the material rewrite and the column flush write through it.
+    queue: wgpu::Queue,
     /// The voxel edge in metres of the world the last `sync` read ([`GpuWorld::voxel_size`]).
     voxel_size: f32,
     clock: SyncTimer,
@@ -446,14 +447,16 @@ impl Default for GpuWorldConfig {
 }
 
 impl GpuWorld {
-    /// A mirror of a bounded world: the window is `extent`, fixed, with no sync budget.
-    pub fn new(device: &wgpu::Device, extent: ChunkExtent) -> Self {
-        Self::with_config(device, GpuWorldConfig::new(MirrorWindow::Fixed(extent)))
+    /// A mirror of a bounded world: the window is `extent`, fixed, with no sync budget. It
+    /// keeps clones of `device` and `queue`, which every later call uses (ADR-0105).
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, extent: ChunkExtent) -> Self {
+        let cfg = GpuWorldConfig::new(MirrorWindow::Fixed(extent));
+        Self::with_config(device, queue, cfg)
     }
 
     /// A mirror with an explicit window, sync budget and VRAM budget. Creates every pool and
     /// record buffer at its reserved size; the pool starts empty.
-    pub fn with_config(device: &wgpu::Device, cfg: GpuWorldConfig) -> Self {
+    pub fn with_config(device: &wgpu::Device, queue: &wgpu::Queue, cfg: GpuWorldConfig) -> Self {
         let (window_min, window_size, focus) = match cfg.window {
             MirrorWindow::Fixed(e) => {
                 let s = e.size();
@@ -488,7 +491,7 @@ impl GpuWorld {
             device: device.clone(),
             lights: LightMirror::new(device, cfg.light_samples),
             cfg,
-            queue: None,
+            queue: queue.clone(),
             voxel_size: World::DEFAULT_VOXEL_SIZE,
             clock: SyncTimer::new(),
             stages: StageClock::new(),
@@ -596,8 +599,12 @@ impl GpuWorld {
 
     /// A mirror under `cfg` with the field surface's band slots on
     /// ([`GpuWorld::set_field_surface`]).
-    pub fn with_field_surface(device: &wgpu::Device, cfg: GpuWorldConfig) -> Self {
-        let mut m = Self::with_config(device, cfg);
+    pub fn with_field_surface(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cfg: GpuWorldConfig,
+    ) -> Self {
+        let mut m = Self::with_config(device, queue, cfg);
         m.set_field_surface(true);
         m
     }
@@ -610,7 +617,7 @@ impl GpuWorld {
     /// # Panics
     ///
     /// If the rows are written and `table` has a different number of rows.
-    pub fn rewrite_materials(&mut self, table: &MaterialTable, queue: &wgpu::Queue) {
+    pub fn rewrite_materials(&mut self, table: &MaterialTable) {
         if !self.mats.written {
             self.mats.rows_from = Some(table.clone());
             return;
@@ -620,7 +627,7 @@ impl GpuWorld {
             self.mats.rows,
             "a rewrite keeps the table's rows"
         );
-        queue.write_buffer(
+        self.queue.write_buffer(
             &self.up.materials,
             0,
             bytemuck::cast_slice(&material_rows(table)),
@@ -936,7 +943,7 @@ impl GpuWorld {
             window: (e.min.0, e.size()),
             units_per_shard: self.pool.layout.units_per_shard,
         };
-        if let (Some(band), Some(queue)) = (&mut self.field.band, &self.queue) {
+        if let Some(band) = &mut self.field.band {
             let mut items: Vec<crate::field::FieldItem> = band
                 .items
                 .drain()
@@ -944,7 +951,7 @@ impl GpuWorld {
                 .collect();
             items.sort_unstable_by_key(|it| it.unit);
             band.pass
-                .encode(&self.device, queue, encoder, &b, &items, timestamps);
+                .encode(&self.device, &self.queue, encoder, &b, &items, timestamps);
         }
         n
     }
@@ -1064,12 +1071,10 @@ impl GpuWorld {
     /// Every write is a staging-belt copy recorded into `encoder` (ADR-0022), which the
     /// caller submits before anything reads the mirror: the frame's own encoder ahead of the
     /// field pass and the march, or one of its own outside a frame. A sync whose encoder is
-    /// never submitted keeps its belt chunks. `queue` is kept for the field pass's own
-    /// writes.
+    /// never submitted keeps its belt chunks.
     pub fn sync(
         &mut self,
         world: &World,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<SyncStats, GpuWorldError> {
         profiling::scope!("mirror sync");
@@ -1077,7 +1082,7 @@ impl GpuWorld {
         self.clock.start = (self.clock.read)(SyncPoint::Start);
         let allocs = self.up.belt.allocs;
         self.voxel_size = world.voxel_size();
-        let result = self.sync_into(world, queue, encoder);
+        let result = self.sync_into(world, encoder);
         self.lap(Stage::Copy);
         {
             profiling::scope!("mirror sync: belt copies");
@@ -1098,7 +1103,6 @@ impl GpuWorld {
     fn sync_into(
         &mut self,
         world: &World,
-        queue: &wgpu::Queue,
         enc: &mut wgpu::CommandEncoder,
     ) -> Result<SyncStats, GpuWorldError> {
         // Each stage's code runs inside a profiler scope named for the stage, so a profile's
@@ -1108,9 +1112,6 @@ impl GpuWorld {
         let mut st = SyncStats::default();
         {
             profiling::scope!("mirror sync: select chunks");
-            if self.field.band.is_some() && self.queue.is_none() {
-                self.queue = Some(queue.clone());
-            }
             self.reconcile_window(world);
             self.prune_images();
         }
@@ -1183,7 +1184,10 @@ impl GpuWorld {
         }
         self.flush_records(enc, &mut st);
         self.flush_table(enc, &mut st);
-        st.column_tiles = self.columns.flush(queue, self.window.min, self.window.size) as u64;
+        st.column_tiles = self
+            .columns
+            .flush(&self.queue, self.window.min, self.window.size) as u64;
+
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;
         let l = &mut self.lights;

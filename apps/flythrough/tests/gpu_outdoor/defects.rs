@@ -425,14 +425,13 @@ mod defects {
             fsr2: bool,
         ) -> svet_render::Frame {
             let mut f = if fsr2 {
-                let mut f = svet_render::Frame::with_sizes(&rig.device, [320, 180], [480, 270]);
+                let mut f = svet_render::Frame::with_sizes(&rig.device, &rig.queue, [320, 180], [480, 270]);
                 f.set_upscaler_kind(
-                    &rig.device,
                     svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
                 );
                 f
             } else {
-                svet_render::Frame::new(&rig.device, 320, 180)
+                svet_render::Frame::new(&rig.device, &rig.queue, 320, 180)
             };
             f.light_mut().set_count_store(true);
             f.light_mut().set_light_hooks(hooks);
@@ -441,7 +440,6 @@ mod defects {
                 ..svet_render::settings::LookSettings::default()
             });
             f.set_material_styles(
-                &rig.queue,
                 &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
             );
             f.set_lighting(lighting(svet_render::settings::Lighting {
@@ -451,8 +449,6 @@ mod defects {
             f.set_sky(sky);
             if bake {
                 f.light_mut().bake_until(
-                    &rig.device,
-                    &rig.queue,
                     &mut rig.gpu,
                     &rig.world,
                     rig.world.extent(),
@@ -716,7 +712,6 @@ mod defects {
                     false,
                 );
                 f.light_mut().start_bake_queue(
-                    &rig.queue,
                     &rig.gpu,
                     svet_render::bake::queue_settings(),
                     svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
@@ -726,8 +721,6 @@ mod defects {
                 for i in 0..6000 {
                     queue_step(&mut rig, &mut f, &cam);
                     f.render_once(
-                        &rig.device,
-                        &rig.queue,
                         &rig.gpu,
                         &cam,
                         &svet_render::LightSettings::default(),

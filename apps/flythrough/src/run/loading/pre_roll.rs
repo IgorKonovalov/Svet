@@ -17,7 +17,7 @@ pub(crate) fn first_light_line(st: &svet_render::bake::QueueStats, frame: u32) -
 impl Run {
     /// Starts the pre-roll: the live queue started on an empty store with the run's settings,
     /// and the near chunks around the start camera listed.
-    pub(super) fn enter_pre_roll(&mut self, gpu: &Gpu, gfx: &mut Gfx, l: &mut Loading) -> Stage {
+    pub(super) fn enter_pre_roll(&mut self, gfx: &mut Gfx, l: &mut Loading) -> Stage {
         // The pre-roll's syncs take no time budget: the loading screen is not frame-paced, and
         // the near chunks' light waits on the mirror filling around them, which a frame's
         // budget (`--sync-ms`) spreads over hundreds of steps on a CPU-bound adapter. The run's
@@ -28,19 +28,17 @@ impl Run {
         crate::run::frame::set_sky_and_styles(
             &self.modes,
             self.args.mode.is_outdoor(),
-            gpu,
             &mut gfx.frame,
         );
         let frame = &mut gfx.frame;
         let settings = svet_render::bake::queue_settings();
         frame.light_mut().start_bake_queue(
-            &gpu.queue,
             &gfx.mirror,
             settings,
             svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
         );
         let a = &self.args.bake;
-        crate::setup::apply_to(frame, &gpu.device, &gpu.queue, |s| {
+        crate::setup::apply_to(frame, |s| {
             let k = &mut s.bake;
             // The full-first radius follows `--near` until the pre-roll ends.
             (k.budget, k.coarse_samples, k.near, k.full_first) =
@@ -50,7 +48,7 @@ impl Run {
         });
         frame.light_mut().share_bake_world(self.world.clone());
         let thread = self.args.bake_thread();
-        crate::setup::apply_to(frame, &gpu.device, &gpu.queue, |s| s.bake_thread = thread);
+        crate::setup::apply_to(frame, |s| s.bake_thread = thread);
         frame.light_mut().set_bake_depth(self.args.bake.depth);
         frame
             .light_mut()
@@ -207,7 +205,7 @@ impl Run {
             }
             PreRollState::Done(s) => {
                 self.restore_sync_budget(mirror);
-                self.end_pre_roll(gpu, frame, &p, &s);
+                self.end_pre_roll(frame, &p, &s);
                 l.progress.enter(COARSE);
                 l.progress.next();
                 if self.args.still.settled {
@@ -239,7 +237,6 @@ impl Run {
     /// Prints the pre-roll's lines and hands the live queue its full-first radius.
     fn end_pre_roll(
         &mut self,
-        gpu: &Gpu,
         frame: &mut svet_render::Frame,
         p: &PreRollRun,
         s: &svet_render::bake::PreRollSummary,
@@ -299,9 +296,7 @@ impl Run {
         // The pre-roll's near chunks take the full count under `--near`; the live queue's
         // full-first radius starts here.
         let full_first = self.args.full_first();
-        crate::setup::apply_to(frame, &gpu.device, &gpu.queue, |s| {
-            s.bake.full_first = full_first
-        });
+        crate::setup::apply_to(frame, |s| s.bake.full_first = full_first);
         // The `first frame light:` line reads the census of the first opening after the
         // pre-roll, asked for here.
         self.queue.first_light = Some(st.openings);

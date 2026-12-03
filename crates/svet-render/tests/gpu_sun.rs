@@ -51,9 +51,9 @@ fn mirror(
     window: Option<ChunkExtent>,
 ) -> GpuWorld {
     let w = window.unwrap_or(world.extent());
-    let mut gpu = GpuWorld::with_config(device, GpuWorldConfig::new(MirrorWindow::Fixed(w)));
+    let mut gpu = GpuWorld::with_config(device, queue, GpuWorldConfig::new(MirrorWindow::Fixed(w)));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(world, queue, &mut enc).expect("the mirror fits");
+    gpu.sync(world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
     gpu
 }
@@ -77,9 +77,9 @@ fn sky(sun: [f32; 3], moon: [f32; 3], e: [[f32; 3]; 2]) -> Sky {
 /// mechanisms these tests read (the running means, the key ray's penumbra, a record's fade)
 /// ride the light history, which is off by default (ADR-0082). A test
 /// of another configuration sets it over this one.
-fn frame(device: &wgpu::Device, size: [u32; 2], walk: ShadowWalk) -> Frame {
-    let mut frame = Frame::new(device, size[0], size[1]);
-    frame.set_resolution(device, LightingResolution::Full);
+fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: ShadowWalk) -> Frame {
+    let mut frame = Frame::new(device, queue, size[0], size[1]);
+    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
@@ -121,7 +121,7 @@ fn center_direct(
 ) -> [f32; 3] {
     let mut sum = [0.0f64; 3];
     for _ in 0..frames {
-        frame.render_once(device, queue, gpu, camera, &LightSettings::default());
+        frame.render_once(gpu, camera, &LightSettings::default());
         let d = debug::read_rgba16f(device, queue, debug::direct_accumulated(frame));
         let w = debug::direct_accumulated(frame).width() as usize;
         let h = debug::direct_accumulated(frame).height() as usize;
@@ -149,7 +149,7 @@ fn center_lit(
 ) -> [f32; 3] {
     let mut sum = [0.0f64; 3];
     for _ in 0..frames {
-        frame.render_once(device, queue, gpu, camera, &LightSettings::default());
+        frame.render_once(gpu, camera, &LightSettings::default());
         let w = debug::direct_accumulated(frame).width() as usize;
         let h = debug::direct_accumulated(frame).height() as usize;
         let d = debug::read_rgba16f(device, queue, debug::direct_accumulated(frame));
@@ -200,7 +200,7 @@ fn the_noon_sun_reads_the_transmittance() {
     let gpu = mirror(&device, &queue, &world, None);
     let cam = camera([64.0, 40.0]);
     let below = dir(-45.0, 0.0);
-    let mut f = frame(&device, SIZE, ShadowWalk::Full);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
     for (sun, want) in [
         (dir(90.0, 0.0), T_ZENITH),
         (dir(30.0, 90.0), [0.4422, 0.3764, 0.2906]),
@@ -223,7 +223,7 @@ fn the_moon_lights_the_floor_at_night() {
     let world = floor_world([2, 2, 1], |_| false);
     let gpu = mirror(&device, &queue, &world, None);
     let cam = camera([64.0, 40.0]);
-    let mut f = frame(&device, SIZE, ShadowWalk::Full);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
     f.set_sky(Some(sky(
         dir(-30.0, 0.0),
         dir(90.0, 0.0),
@@ -294,7 +294,7 @@ fn upper_chunk_read(
         ..camera([0.0, 0.0])
     };
     let gpu = mirror(device, queue, world, Some(window));
-    let mut f = frame(device, SIZE, ShadowWalk::Full);
+    let mut f = frame(device, queue, SIZE, ShadowWalk::Full);
     f.set_lighting(Lighting {
         sky_rays: rays,
         ..f.lighting()
@@ -359,7 +359,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // Bakes `world` with the centre chunk's voxels that `withheld` names left out, then per
     // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
     // read pixels, the mean light over `pi` and the source words.
-    let mut f = frame(&device, DIG_SIZE, ShadowWalk::Full);
+    let mut f = frame(&device, &queue, DIG_SIZE, ShadowWalk::Full);
     f.set_lighting(Lighting {
         sky_rays: 1,
         ..f.lighting()
@@ -379,15 +379,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             ..Default::default()
         };
         f.light_mut()
-            .bake_until(
-                &device,
-                &queue,
-                &mut gpu,
-                &world,
-                world.extent(),
-                &settings,
-                &mut |_| {},
-            )
+            .bake_until(&mut gpu, &world, world.extent(), &settings, &mut |_| {})
             .expect("the store fits");
         let neighbors: Vec<Option<f32>> = [[0, 1], [2, 1], [1, 0], [1, 2]]
             .iter()
@@ -404,7 +396,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
                 });
             f.reset_history();
             for _ in 0..frames {
-                f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+                f.render_once(&gpu, &cam, &LightSettings::default());
             }
             let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
             let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
@@ -509,7 +501,7 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
     };
     let gpu = mirror(&device, &queue, &world, Some(extent));
     let read = |hooks: svet_render::settings::LightHooks| {
-        let mut fr = frame(&device, SIZE, ShadowWalk::Full);
+        let mut fr = frame(&device, &queue, SIZE, ShadowWalk::Full);
         fr.set_lighting(Lighting {
             sky_rays: 1,
             ..fr.lighting()
@@ -629,7 +621,7 @@ fn the_column_map_is_the_top_of_solid() {
     assert!(checked.iter().all(|&n| n > 0), "{checked:?}");
     let sync = |gpu: &mut GpuWorld| {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+        gpu.sync(&world, &mut enc).expect("the mirror fits");
         queue.submit([enc.finish()]);
     };
     // Cell (50, 50): voxels 100..102 in x and y, all at h(100, 100).
@@ -677,12 +669,13 @@ fn the_column_top_max_is_the_maps_maximum() {
     );
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig::new(MirrorWindow::Follow { side: 3 }),
     );
     gpu.set_focus(VoxelCoord([96, 96, 64]));
     let sync = |gpu: &mut GpuWorld| {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+        gpu.sync(&world, &mut enc).expect("the mirror fits");
         queue.submit([enc.finish()]);
     };
     let check = |gpu: &GpuWorld, when: &str| -> i32 {
@@ -753,13 +746,13 @@ fn a_sun_jump_sets_the_change_bit_once_and_a_drift_never() {
     let world = floor_world([1, 1, 1], |_| false);
     let gpu = mirror(&device, &queue, &world, None);
     let cam = camera([32.0, 8.0]);
-    let mut f = frame(&device, [16, 16], ShadowWalk::Coarse);
+    let mut f = frame(&device, &queue, [16, 16], ShadowWalk::Coarse);
     let light = LightSettings::default();
     let at = |el: f32| sky(dir(el, 180.0), dir(-el, 0.0), [[1.0; 3], [0.0; 3]]);
     let mut raised = Vec::new();
     let mut step = |f: &mut Frame, s: Sky| {
         f.set_sky(Some(s));
-        f.render_once(&device, &queue, &gpu, &cam, &light);
+        f.render_once(&gpu, &cam, &light);
         assert!(!debug::lights_changed(f), "the list never changes");
         raised.push(debug::sky_changed(f));
     };
@@ -789,7 +782,7 @@ fn a_noon_sun_overflows_no_target() {
     let world = floor_world([2, 2, 1], |_| false);
     let gpu = mirror(&device, &queue, &world, None);
     let cam = camera([64.0, 40.0]);
-    let mut f = frame(&device, SIZE, ShadowWalk::Coarse);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Coarse);
     f.set_lighting(Lighting {
         filter: true,
         exposure: Exposure::Auto(svet_render::exposure::AutoExposure::instant()),
@@ -801,7 +794,7 @@ fn a_noon_sun_overflows_no_target() {
         [[3000.0; 3], [0.0; 3]],
     )));
     for _ in 0..64 {
-        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+        f.render_once(&gpu, &cam, &LightSettings::default());
     }
     for (name, t) in [
         ("irradiance", debug::irradiance(&f)),
@@ -838,7 +831,7 @@ fn roof_slab_row(walk: ShadowWalk) -> Option<SlabRow> {
         pitch: -FRAC_PI_2 + 1e-4,
         vfov: 2.0 * 2f32.atan(),
     };
-    let mut f = frame(&device, size, walk);
+    let mut f = frame(&device, &queue, size, walk);
     let mut s = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
     s.sun.angular_radius = 5f32.to_radians();
     f.set_sky(Some(s));
@@ -848,7 +841,7 @@ fn roof_slab_row(walk: ShadowWalk) -> Option<SlabRow> {
     let frames = 64;
     let mut xs = vec![0.0f32; w];
     for _ in 0..frames {
-        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+        f.render_once(&gpu, &cam, &LightSettings::default());
         let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
         let p = debug::read_rgba32f(&device, &queue, debug::hit_positions(&f));
         for x in 0..w {
@@ -933,7 +926,7 @@ fn a_sun_jump_resets_the_direct_part() {
         pitch: -FRAC_PI_2 + 1e-4,
         vfov: 60f32.to_radians(),
     };
-    let mut f = frame(&device, [64, 64], ShadowWalk::Full);
+    let mut f = frame(&device, &queue, [64, 64], ShadowWalk::Full);
     f.set_lighting(Lighting {
         filter: true,
         ..f.lighting()
@@ -942,13 +935,13 @@ fn a_sun_jump_resets_the_direct_part() {
     let light = LightSettings::default();
     f.set_sky(Some(at(50.0)));
     for _ in 0..32 {
-        f.render_once(&device, &queue, &gpu, &cam, &light);
+        f.render_once(&gpu, &cam, &light);
     }
     let before = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
     f.set_sky(Some(at(60.0)));
     let mut reads = Vec::new();
     for _ in 0..11 {
-        f.render_once(&device, &queue, &gpu, &cam, &light);
+        f.render_once(&gpu, &cam, &light);
         reads.push(debug::read_rgba16f(
             &device,
             &queue,
@@ -956,7 +949,7 @@ fn a_sun_jump_resets_the_direct_part() {
         ));
     }
     for _ in 0..32 {
-        f.render_once(&device, &queue, &gpu, &cam, &light);
+        f.render_once(&gpu, &cam, &light);
     }
     let settled = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
     let lit = settled.iter().map(|c| c[0]).fold(0.0f32, f32::max);
@@ -1009,22 +1002,19 @@ fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
             .collect()
     };
     let settled = || {
-        let mut f = frame(&device, [320, 180], ShadowWalk::Coarse);
-        f.set_upscaler_kind(
-            &device,
-            svet_render::settings::UpscalerKind::Fsr2(
-                svet_render::settings::Fsr2Settings::default(),
-            ),
-        );
+        let mut f = frame(&device, &queue, [320, 180], ShadowWalk::Coarse);
+        f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+            svet_render::settings::Fsr2Settings::default(),
+        ));
         f.set_sky(Some(at(50.0)));
         for _ in 0..32 {
-            f.render_once(&device, &queue, &gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
         }
         f
     };
     let mut f = settled();
     f.set_sky(Some(at(60.0)));
-    f.render_once(&device, &queue, &gpu, &cam, &light);
+    f.render_once(&gpu, &cam, &light);
     let jump = mask(&f);
     let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
     let lit: Vec<usize> = (0..d.len()).filter(|&i| d[i][0] > 0.5).collect();
@@ -1040,13 +1030,13 @@ fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
     // The drift from 60 degrees beside the same frames held at 60.
     let mut still = settled();
     still.set_sky(Some(at(60.0)));
-    still.render_once(&device, &queue, &gpu, &cam, &light);
+    still.render_once(&gpu, &cam, &light);
     let r = SUN_ANGULAR_RADIUS.to_degrees();
     let mut differing = 0;
     for i in 1..=64 {
         f.set_sky(Some(at(60.0 + 0.15 * r * i as f32)));
-        f.render_once(&device, &queue, &gpu, &cam, &light);
-        still.render_once(&device, &queue, &gpu, &cam, &light);
+        f.render_once(&gpu, &cam, &light);
+        still.render_once(&gpu, &cam, &light);
         differing += usize::from(mask(&f) != mask(&still));
     }
     println!("drift: {differing} of 64 frames whose mask differs from the still sun's");
@@ -1054,18 +1044,15 @@ fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
 }
 
 /// Step A's frame: native 320 x 180, or (`fsr`) FSR 2 at 1.5 to 480 x 270.
-fn still_frame(device: &wgpu::Device, fsr: bool) -> Frame {
+fn still_frame(device: &wgpu::Device, queue: &wgpu::Queue, fsr: bool) -> Frame {
     if fsr {
-        let mut f = Frame::with_sizes(device, [320, 180], [480, 270]);
-        f.set_upscaler_kind(
-            device,
-            svet_render::settings::UpscalerKind::Fsr2(
-                svet_render::settings::Fsr2Settings::default(),
-            ),
-        );
+        let mut f = Frame::with_sizes(device, queue, [320, 180], [480, 270]);
+        f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+            svet_render::settings::Fsr2Settings::default(),
+        ));
         f
     } else {
-        Frame::new(device, 320, 180)
+        Frame::new(device, queue, 320, 180)
     }
 }
 
@@ -1103,14 +1090,14 @@ fn still_change(
     f.reset_history();
     f.reset_upscaler_history();
     for _ in 0..frames {
-        f.render_once(device, queue, gpu, cam, &light);
+        f.render_once(gpu, cam, &light);
     }
     let read = |f: &Frame| debug::read_rgba8(device, queue, f.target());
     let mut last = read(f);
     let mean_level = last.chunks(4).map(|p| f64::from(p[1])).sum::<f64>() / (last.len() / 4) as f64;
     let mut changes = Vec::new();
     for _ in 0..frames {
-        f.render_once(device, queue, gpu, cam, &light);
+        f.render_once(gpu, cam, &light);
         let now = read(f);
         for (a, b) in now.chunks(4).zip(last.chunks(4)) {
             let d = (0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0);
@@ -1165,7 +1152,7 @@ fn sky_lit_against_lamp_lit(fsr: bool, exposure: [f32; 2], frames: u32) {
     let rays = svet_render::settings::Lighting::DEFAULT_SKY_RAYS;
     // One frame for both arms, the lamp's first: a leftover of the lamp's run in the sky's
     // could only raise the sky's change.
-    let mut f = still_frame(&device, fsr);
+    let mut f = still_frame(&device, &queue, fsr);
     let (lamp_mean, lamp_p99, lamp_level) = still_change(
         &device,
         &queue,
@@ -1201,7 +1188,7 @@ fn under_uniform_sky(
     cam: &Camera,
 ) -> [f32; 3] {
     let gpu = mirror(device, queue, world, None);
-    let mut f = frame(device, SIZE, ShadowWalk::Coarse);
+    let mut f = frame(device, queue, SIZE, ShadowWalk::Coarse);
     f.set_lighting(Lighting {
         sky_rays: 1,
         ..f.lighting()
@@ -1332,12 +1319,13 @@ fn caught_up_queue(
 ) -> (GpuWorld, Frame) {
     let mut gpu = GpuWorld::with_config(
         device,
+        queue,
         GpuWorldConfig {
             light_radius: 1,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
-    let mut f = frame(device, SIZE, ShadowWalk::Full);
+    let mut f = frame(device, queue, SIZE, ShadowWalk::Full);
     f.set_lighting(Lighting {
         column_wait: wait,
         ..f.lighting()
@@ -1351,12 +1339,12 @@ fn caught_up_queue(
         round: 64,
         ..Default::default()
     };
-    f.light_mut().start_bake_queue(queue, &gpu, settings, 1.0e9);
+    f.light_mut().start_bake_queue(&gpu, settings, 1.0e9);
     f.light_mut().set_bake_coarse(0, 0);
     let eye = [96.0, 96.0, 32.0];
     for i in 0..600 {
         let mut enc = device.create_command_encoder(&Default::default());
-        gpu.sync(world, queue, &mut enc).expect("the mirror fits");
+        gpu.sync(world, &mut enc).expect("the mirror fits");
         queue.submit([enc.finish()]);
         // Every chunk the world holds now is resident full, and one outside the extent too (the
         // world's edge: nothing to wait for there): a snapshot taken each step, as a chunk may
@@ -1380,7 +1368,7 @@ fn caught_up_queue(
             focal_px: None,
         };
         f.light_mut()
-            .bake_queue_step(device, queue, &mut gpu, world, &view)
+            .bake_queue_step(&mut gpu, world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
         device
@@ -1533,7 +1521,7 @@ fn a_reset_between_steps_restarts_the_history() {
     let world = floor_world([2, 2, 1], |_| false);
     let gpu = mirror(&device, &queue, &world, None);
     let cam = camera([64.0, 40.0]);
-    let mut f = frame(&device, SIZE, ShadowWalk::Full);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
     f.set_sky(Some(sky(
         dir(90.0, 0.0),
         dir(-45.0, 0.0),
@@ -1547,7 +1535,7 @@ fn a_reset_between_steps_restarts_the_history() {
     };
     let light = LightSettings::default();
     for _ in 0..8 {
-        f.render_once(&device, &queue, &gpu, &cam, &light);
+        f.render_once(&gpu, &cam, &light);
     }
     let before = ages(&f);
     let center = (SIZE[1] as usize / 2) * SIZE[0] as usize + SIZE[0] as usize / 2;
@@ -1555,12 +1543,12 @@ fn a_reset_between_steps_restarts_the_history() {
     assert_eq!(before[center], 7.0, "the history runs before the reset");
     let restarts = debug::history_restarts(&f);
     f.reset_history();
-    f.render_once(&device, &queue, &gpu, &cam, &light);
+    f.render_once(&gpu, &cam, &light);
     let after = ages(&f);
     let max = after.iter().copied().fold(0.0f32, f32::max);
     println!("largest age after the reset: {max}");
     assert!(after.iter().all(|&a| a == 0.0), "largest age {max}");
     assert_eq!(debug::history_restarts(&f), restarts + 1);
-    f.render_once(&device, &queue, &gpu, &cam, &light);
+    f.render_once(&gpu, &cam, &light);
     assert_eq!(ages(&f)[center], 1.0, "the history runs again");
 }

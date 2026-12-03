@@ -100,7 +100,7 @@ impl Frame {
     /// traced, when the spacing changes (its side follows, see [`Frame::probe_axis`]); the old
     /// volume's pinned origin and switches carry over, and it is dropped before the new one is
     /// built. A volume not yet built is built at the new spacing on first use.
-    pub(crate) fn set_probe_spacing(&mut self, _device: &wgpu::Device, spacing: u32) {
+    pub(crate) fn set_probe_spacing(&mut self, spacing: u32) {
         self.probe.spacing = spacing;
         self.rebuild_probes();
     }
@@ -138,13 +138,8 @@ impl Frame {
     /// Writes the probe passes' uniform for the frame `p`: the volume's origin for its first
     /// view's eye, `updates` entries in the update list, the freeze count, the side, the lamp's
     /// reach (0 for a preset volume) and the moving lamp's blend.
-    pub(super) fn write_probe_uniform(
-        &self,
-        queue: &wgpu::Queue,
-        volume: &ProbeVolume,
-        p: &Params,
-        updates: u32,
-    ) {
+    pub(super) fn write_probe_uniform(&self, volume: &ProbeVolume, p: &Params, updates: u32) {
+        let queue = &self.queue;
         let u = ProbeUniform {
             origin: volume.origin_for(p.views[0].origin),
             spacing: volume.spacing(),

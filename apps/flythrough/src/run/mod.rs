@@ -221,11 +221,11 @@ pub(crate) fn build_gfx(
     let timer = PassTimer::with_passes(device, queue, FRAME_PASSES.len() as u32);
     let field_timer = MarchTimer::new(device, queue);
     let t = now();
-    let mut frame = Frame::with_threads(device, plan.internal, plan.output, plan.threads);
+    let mut frame = Frame::with_threads(device, queue, plan.internal, plan.output, plan.threads);
     println!("{}", start_up_line(&frame, FRAME_SET, 0, ms_since(t)));
     built.fetch_add(FRAME_UNITS, Ordering::Relaxed);
-    set_plan(&mut frame, device, queue, &plan);
-    let mut mirror = reserve_mirror(device, plan.mirror, plan.field);
+    set_plan(&mut frame, &plan);
+    let mut mirror = reserve_mirror(device, queue, plan.mirror, plan.field);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
     }
@@ -235,26 +235,20 @@ pub(crate) fn build_gfx(
         presenter: Presenter::new(device, plan.format),
         timer,
         field_timer,
-        hud: HudOverlay::new(device, plan.format, HUD_SCALE),
+        hud: HudOverlay::new(device, queue, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
-        device: device.clone(),
-        queue: queue.clone(),
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
     if entities {
         // A walker may be placed on any frame, so the entity pipelines are built before the
         // first world frame, and the frame that draws the first part builds none.
-        timed_prepare(&gfx.frame, ENTITY_SET, || {
-            gfx.frame.prepare_entities(device)
-        });
-        gfx.frame.light_mut().prepare_bake(device);
+        timed_prepare(&gfx.frame, ENTITY_SET, || gfx.frame.prepare_entities());
+        gfx.frame.light_mut().prepare_bake();
         built.store(BUILD_UNITS, Ordering::Relaxed);
         if plan.arms {
             // The arms picked at start are built here, under the loading stage's bar
             // (`run::loading::ARMS`), not by the first world frame.
-            timed_prepare(&gfx.frame, ARMS_SET, || {
-                gfx.frame.prepare_light_arms(device)
-            });
+            timed_prepare(&gfx.frame, ARMS_SET, || gfx.frame.prepare_light_arms());
             built.store(BUILD_UNITS + ARMS_UNITS, Ordering::Relaxed);
         }
     } else {
@@ -306,8 +300,8 @@ pub(crate) fn timed_prepare(frame: &Frame, what: &str, build: impl FnOnce()) {
 
 /// `plan`'s settings on `frame`: the probe spacing, the upscaler (FSR 2's sharpening in its
 /// settings), the lighting and its resolution, and the LOD rule (the default on a level).
-fn set_plan(frame: &mut Frame, device: &wgpu::Device, queue: &wgpu::Queue, plan: &GfxPlan) {
-    crate::setup::apply_to(frame, device, queue, |s| {
+fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
+    crate::setup::apply_to(frame, |s| {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
@@ -331,12 +325,17 @@ pub(crate) fn set_upscaler(
 
 /// A mirror under `cfg`, with the field's band slots when `field`. Prints what it reserved
 /// and how long creating its buffers took.
-pub(crate) fn reserve_mirror(device: &wgpu::Device, cfg: GpuWorldConfig, field: bool) -> GpuWorld {
+pub(crate) fn reserve_mirror(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cfg: GpuWorldConfig,
+    field: bool,
+) -> GpuWorld {
     let t = now();
     let mirror = if field {
-        GpuWorld::with_field_surface(device, cfg)
+        GpuWorld::with_field_surface(device, queue, cfg)
     } else {
-        GpuWorld::with_config(device, cfg)
+        GpuWorld::with_config(device, queue, cfg)
     };
     let ms = ms_since(t);
     let l = mirror.shard_layout();
@@ -509,8 +508,7 @@ impl Run {
             && gfx.frame.output_size() != output
         {
             let (_, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
-            gfx.frame
-                .set_sizes(&gpu.device, scale.internal(output), output);
+            gfx.frame.set_sizes(scale.internal(output), output);
         }
     }
 

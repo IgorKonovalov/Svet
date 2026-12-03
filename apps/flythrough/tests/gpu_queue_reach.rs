@@ -186,7 +186,7 @@ fn a_first_block_fades_from_its_fallback() {
         ) else {
             return;
         };
-        q.frame.light_mut().set_missing_light(&q.queue, mode);
+        q.frame.light_mut().set_missing_light(mode);
         let mut landed = false;
         for _ in 0..MAX_STEPS {
             let before = q.target([0, 0, 0]);

@@ -18,8 +18,8 @@ fn dig_camera() -> Camera {
 
 /// A frame of the dig rig: [`DIG_SIZE`], lighting at full resolution, the lamp off, the
 /// filter on, one sky ray, the coarse walk, manual exposure 1, `Sky::uniform(1.0)`.
-fn dig_frame(device: &wgpu::Device) -> Frame {
-    let mut f = frame(device, DIG_SIZE, ShadowWalk::Coarse);
+fn dig_frame(device: &wgpu::Device, queue: &wgpu::Queue) -> Frame {
+    let mut f = frame(device, queue, DIG_SIZE, ShadowWalk::Coarse);
     f.set_lighting(Lighting {
         filter: true,
         sky_rays: 1,
@@ -34,14 +34,10 @@ fn dig_frame(device: &wgpu::Device) -> Frame {
 
 /// One step of `f`'s live queue over `world`'s bounded window (no streamer: the reach reads the
 /// mirror alone, so a chunk outside the world is no chunk to wait for), the eye the camera's.
-fn dig_queue_step(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    f: &mut Frame,
+fn dig_queue_step(f: &mut Frame,
     gpu: &mut GpuWorld,
     world: &World,
-    cam: &Camera,
-) {
+    cam: &Camera) {
     let view = svet_render::bake::QueueView {
         eye: cam.position.to_array(),
         forward: cam.basis().0.to_array(),
@@ -55,7 +51,7 @@ fn dig_queue_step(
         lod_radius: Some(8),
         focal_px: None,
     };
-    f.light_mut().bake_queue_step(device, queue, gpu, world, &view)
+    f.light_mut().bake_queue_step(gpu, world, &view)
         .expect("the queue runs")
         .expect("the queue's step");
 }
@@ -125,7 +121,7 @@ fn dig_run_with(
     let (device, queue) = device()?;
     let world = floor_world([3, 3, 1], |_| false);
     let mut gpu = mirror(&device, &queue, &world, None);
-    let mut f = dig_frame(&device);
+    let mut f = dig_frame(&device, &queue);
     if let Some(dig_hold) = hold {
         f.set_lighting(Lighting {
             dig_hold,
@@ -133,7 +129,6 @@ fn dig_run_with(
         });
     }
     f.light_mut().start_bake_queue(
-        &queue,
         &gpu,
         svet_render::bake::queue_settings(),
         svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
@@ -150,11 +145,11 @@ fn dig_run_with(
                 .expect("the dig is resident");
             let (a, b) = r.aabb.expect("the dig changed voxels");
             let mut enc = device.create_command_encoder(&Default::default());
-            gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+            gpu.sync(&world, &mut enc).expect("the mirror fits");
             queue.submit([enc.finish()]);
             f.invalidate(a.0, b.0);
         }
-        dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+        dig_queue_step(&mut f, &mut gpu, &world, &cam);
         if i == DIG_AT {
             let st = f.light().bake_queue().expect("the queue runs").stats();
             println!(
@@ -162,7 +157,7 @@ fn dig_run_with(
                 st.digs_whole, st.digs
             );
         }
-        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+        f.render_once(&gpu, &cam, &LightSettings::default());
         // The device waited each frame: the next step's read-backs are all in, whatever the
         // adapter's pace, so the queue's bake order is the same on every run.
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
@@ -212,13 +207,13 @@ fn the_direct_part_holds_no_sky_term() {
     };
     let world = floor_world([3, 3, 1], |_| false);
     let gpu = mirror(&device, &queue, &world, None);
-    let mut f = dig_frame(&device);
+    let mut f = dig_frame(&device, &queue);
     let cam = camera([96.0, 96.0]);
     let w = DIG_SIZE[0] as usize;
     let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
     let mut worst = 0.0f32;
     for _ in 0..16 {
-        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+        f.render_once(&gpu, &cam, &LightSettings::default());
         let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f))[c];
         worst = worst.max(d[0].max(d[1]).max(d[2]));
     }
@@ -477,10 +472,8 @@ fn a_dig_leaves_no_dots() {
         .collect();
     let (device, queue) = device().expect("the device opened once");
     let mut gpu = mirror(&device, &queue, &world, None);
-    let mut f = dig_frame(&device);
+    let mut f = dig_frame(&device, &queue);
     f.light_mut().bake_until(
-        &device,
-        &queue,
         &mut gpu,
         &world,
         world.extent(),
@@ -490,7 +483,7 @@ fn a_dig_leaves_no_dots() {
     .expect("the store fits");
     let cam = dig_camera();
     for _ in 0..64 {
-        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
+        f.render_once(&gpu, &cam, &LightSettings::default());
     }
     let baked = dig_shot(&device, &queue, &f);
     let mean = |l: &[f32]| floor_mean(l, &floor_px);
@@ -675,10 +668,10 @@ fn a_reset_pixel_starts_from_its_record() {
     {
         let world = floor_world([3, 3, 1], |_| false);
         let gpu = mirror(&device, &queue, &world, None);
-        let mut f = dig_frame(&device);
+        let mut f = dig_frame(&device, &queue);
         let w = DIG_SIZE[0] as usize;
         let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
-        f.render_once(&device, &queue, &gpu, &camera([96.0, 96.0]), &LightSettings::default());
+        f.render_once(&gpu, &camera([96.0, 96.0]), &LightSettings::default());
         let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f))[c];
         println!("the open floor's first frame, the record withheld: pair {:.4} at age {}", pair[0], pair[3]);
         assert_eq!((pair[0], pair[3]), (1.0, SEED_COLUMN));
@@ -784,7 +777,7 @@ fn a_stamp_into_air_is_a_dig() {
     };
     let world = floor_world([2, 1, 2], |_| false);
     let mut gpu = mirror(&device, &queue, &world, None);
-    let mut f = dig_frame(&device);
+    let mut f = dig_frame(&device, &queue);
     let (air, neighbor, empty) = (
         ChunkCoord([0, 0, 1]),
         ChunkCoord([1, 0, 0]),
@@ -792,8 +785,6 @@ fn a_stamp_into_air_is_a_dig() {
     );
     // Only the first column baked: the neighbour holds no block and waits in the pool.
     f.light_mut().bake_until(
-        &device,
-        &queue,
         &mut gpu,
         &world,
         ChunkExtent::new([0, 0, 0], [1, 1, 2]),
@@ -803,7 +794,6 @@ fn a_stamp_into_air_is_a_dig() {
     .expect("the store fits");
     assert!(f.light().store().block_words(neighbor).is_none(), "withheld");
     f.light_mut().start_bake_queue(
-        &queue,
         &gpu,
         svet_render::bake::queue_settings(),
         svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
@@ -821,10 +811,10 @@ fn a_stamp_into_air_is_a_dig() {
     };
     let (a, b) = stamp([20, 20, 80], [30, 30, 90]);
     let mut enc = device.create_command_encoder(&Default::default());
-    gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+    gpu.sync(&world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
     f.invalidate(a.0, b.0);
-    dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+    dig_queue_step(&mut f, &mut gpu, &world, &cam);
     let q = f.light().bake_queue().expect("the queue runs");
     let tracks = q.tracks(air);
     let jobs = q.jobs();
@@ -846,7 +836,7 @@ fn a_stamp_into_air_is_a_dig() {
         && (f.light().store().block_words(air).is_none()
             || !f.light().bake_queue().is_some_and(|q| q.tracks(air).is_empty()))
     {
-        dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+        dig_queue_step(&mut f, &mut gpu, &world, &cam);
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device poll");
@@ -874,7 +864,7 @@ fn a_stamp_into_air_is_a_dig() {
     // An empty prefab's stamp: a box with no voxel changed.
     f.invalidate([70, 10, 70], [75, 15, 75]);
     for _ in 0..60 {
-        dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+        dig_queue_step(&mut f, &mut gpu, &world, &cam);
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device poll");

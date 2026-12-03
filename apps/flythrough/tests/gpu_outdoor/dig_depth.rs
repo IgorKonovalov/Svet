@@ -187,7 +187,7 @@ mod dig_depth {
                 });
                 if thread {
                     f.light_mut().share_bake_world(rig.world.clone());
-                    f.light_mut().set_bake_thread(&rig.queue, true);
+                    f.light_mut().set_bake_thread(true);
                     f.light_mut().set_bake_queue(|q| q.trace_digs = true);
                 } else {
                     f.light_mut().set_bake_queue(|q| q.trace_held = true);
@@ -297,7 +297,7 @@ mod dig_depth {
 
             /// The pool's ring-1 records of the box ([`dl::pool_ring`]).
             fn ring(&self, lo: [i64; 3], hi: [i64; 3]) -> dl::RingRecords {
-                dl::pool_ring(&self.s.frame, &self.rig, lo, hi)
+                dl::pool_ring(&self.s.frame, lo, hi)
             }
 
             /// A read dig along `dig_cam` seen from `cam` ([`DigRead`]), `depth` its floor's

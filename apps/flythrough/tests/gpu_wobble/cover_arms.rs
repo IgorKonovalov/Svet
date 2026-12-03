@@ -214,7 +214,7 @@ mod reading {
         }
         // The faces and the reference.
         let px = pixel_faces(rig, &s.frame, eye, l);
-        let rec = records(rig, &s.frame, &px);
+        let rec = records(&s.frame, &px);
         let ext = rig.world.extent();
         let cols = support::cover::Columns {
             map: svet_render::debug::read_r32i(&rig.device, &rig.queue, rig.gpu.column_map()),

@@ -273,7 +273,7 @@ impl App for Flythrough {
         if !self.args.loading.screen_on(self.args.headless) || self.failure.is_some() {
             return false;
         }
-        let mut screen = LoadingScreen::new(&gpu.device, gpu.surface_format, HUD_SCALE);
+        let mut screen = LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE);
         let title = format!("loading {}", scene_title(&self.args));
         draw_view(
             gpu,

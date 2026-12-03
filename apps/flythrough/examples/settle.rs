@@ -1056,7 +1056,7 @@ fn frozen_share_readings(args: &Args) {
             let mut curve = Vec::new();
             let mut first = None;
             for f in 1..=1024usize {
-                frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
+                frame.render_once(&level.gpu, &cam, &light);
                 if f % 8 == 0 {
                     let c = freeze_census(&level, &frame, &cam, freeze);
                     if first.is_none()
@@ -1136,6 +1136,7 @@ fn lamp_reach_readings(args: &Args) {
     let (box_world, box_camera) = ore_box();
     let mut box_gpu = svet_render::GpuWorld::with_config(
         device,
+        queue,
         svet_render::GpuWorldConfig {
             budget_bytes: 64 << 20,
             ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(box_world.extent()))
@@ -1161,8 +1162,8 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
     let (device, queue) = (&level.device, &level.queue);
     let light = LightSettings::default();
     let size = [160u32, 90];
-    let mut frame = Frame::new(device, size[0], size[1]);
-    frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
+    let mut frame = Frame::new(device, queue, size[0], size[1]);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: true,
         candidates: 0,
@@ -1173,7 +1174,7 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
     });
     frame.set_dt(1.0 / 60.0);
     for _ in 0..600 {
-        frame.render_once(device, queue, gpu, &camera, &light);
+        frame.render_once(gpu, &camera, &light);
     }
     let lamp = Vec3::from(svet_render::Light::headlamp(&camera, &light).pos);
     let irr = svet_render::debug::read_float(device, queue, svet_render::debug::direct(&frame));
@@ -1288,7 +1289,7 @@ fn lamp_step_at(args: &Args, level: &VeinLevel, pose: &Pose, h: f32) {
     let mut cam = pose.camera();
     let light = LightSettings::default();
     for _ in 0..600 {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.gpu, &cam, &light);
     }
     let before = mean_gather(level, &frame);
     let freeze = frame.lighting().probe_freeze;
@@ -1298,7 +1299,7 @@ fn lamp_step_at(args: &Args, level: &VeinLevel, pose: &Pose, h: f32) {
     cam.position += right * 2.0;
     let mut series = Vec::new();
     for f in 1..=600 {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.gpu, &cam, &light);
         series.push(mean_gather(level, &frame));
         if [1, 8, 16, 64, 600].contains(&f) {
             census.push((f, frozen(&frame, &cam)));
@@ -1339,7 +1340,7 @@ fn probe_census_readings(args: &Args) {
         let mut done = 0;
         for at in [8usize, 64, 256, 1024] {
             for _ in done..at {
-                frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
+                frame.render_once(&level.gpu, &cam, &light);
             }
             done = at;
             let (traced, inside) = probe_census(&level, &frame);
@@ -1389,7 +1390,7 @@ fn still_lamp_at(args: &Args, level: &VeinLevel, pose: &Pose, bounce: bool) {
     let cam = pose.camera();
     let light = LightSettings::default();
     for _ in 0..settle {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.gpu, &cam, &light);
     }
     let read =
         |frame: &Frame| svet_render::debug::read_rgba8(&level.device, &level.queue, frame.target());
@@ -1403,7 +1404,7 @@ fn still_lamp_at(args: &Args, level: &VeinLevel, pose: &Pose, bounce: bool) {
         "scale 1: a hit pixel is an output pixel"
     );
     for _ in 0..64 {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.gpu, &cam, &light);
         rays += svet_render::debug::traced_probe_rays(&frame);
         let now = read(&frame);
         let changed: Vec<usize> = now

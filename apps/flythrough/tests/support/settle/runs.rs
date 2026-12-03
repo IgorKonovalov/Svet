@@ -65,7 +65,7 @@ pub fn settle_run(
                     position: start.lerp(to, i as f32 / steps as f32),
                     ..end
                 };
-                frame.render_once(&level.device, &level.queue, &level.gpu, &c, &light);
+                frame.render_once(&level.gpu, &c, &light);
             }
         }
         Event::Toggle | Event::Dig | Event::DigFar => render(level, &mut frame, &end, SETTLE),
@@ -80,7 +80,7 @@ pub fn settle_run(
                     pose.pitch_deg,
                 );
                 let last = i == frames;
-                frame.render_once(&level.device, &level.queue, &level.gpu, &c, &light);
+                frame.render_once(&level.gpu, &c, &light);
                 if last && dots_on {
                     prev = Some(read(level, &frame, c, want_dots));
                 }
@@ -138,7 +138,7 @@ pub fn settle_run(
         strip_dots.push(Vec::new());
     }
     for f in 1..=REF.1 {
-        frame.render_once(&level.device, &level.queue, &level.gpu, &end, &light);
+        frame.render_once(&level.gpu, &end, &light);
         if f <= 64 {
             window.push(svet_render::debug::probe_light_window(&frame));
         }
@@ -952,7 +952,7 @@ pub fn flicker_run(
     let (mut late, mut early) = (KeyFlicker::new(), KeyFlicker::new());
     for f in 1..FLIGHT_FRAMES {
         let cam = run.camera(pose, f);
-        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.gpu, &cam, &light);
         let keys = frame_keys(&read(level, &frame, cam, want));
         early.add(keys.clone(), f < SHIMMER_FROM);
         late.add(keys, f >= SHIMMER_FROM);
@@ -1229,14 +1229,7 @@ pub fn timed_step(
     let mut enc = level
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    frame.encode(
-        &level.device,
-        &level.queue,
-        &mut enc,
-        &level.gpu,
-        &params,
-        Some(timer),
-    );
+    frame.encode(&mut enc, &level.gpu, &params, Some(timer));
     timer.resolve(&mut enc);
     level.queue.submit([enc.finish()]);
     timer.read_all_ms(&level.device)
@@ -1257,10 +1250,11 @@ pub fn flight_cost(
     let output = [1920, 1080];
     let mut frame = Frame::with_sizes(
         device,
+        queue,
         svet_render::settings::RenderScale::OneHalf.internal(output),
         output,
     );
-    frame.set_upscaler_kind(device, start_upscaler());
+    frame.set_upscaler_kind(start_upscaler());
     frame.set_look(look_of(LookPreset::DEFAULT));
     frame.set_lighting(lighting);
     frame.set_dt(1.0 / 60.0);

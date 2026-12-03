@@ -400,7 +400,7 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
         return;
     };
     rig.frame
-        .set_resolution(&rig.device, svet_render::settings::LightingResolution::Half);
+        .set_resolution(svet_render::settings::LightingResolution::Half);
     let camera = box_camera();
     let floor = rig.frame.lighting().light_floor;
     let light = Light::point([64.0, 32.0, 22.0], 1200.0);
@@ -705,10 +705,11 @@ fn ring_rig_frame(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> svet_rend
         settings::{LightingResolution, ToneMap, UpscalerKind},
     };
     let mut f = if native {
-        box_frame(&rig.device, [192, 108], [192, 108], None)
+        box_frame(&rig.device, &rig.queue, [192, 108], [192, 108], None)
     } else {
         box_frame(
             &rig.device,
+            &rig.queue,
             [128, 72],
             [192, 108],
             Some(UpscalerKind::Fsr2(
@@ -716,7 +717,7 @@ fn ring_rig_frame(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> svet_rend
             )),
         )
     };
-    f.set_resolution(&rig.device, LightingResolution::Half);
+    f.set_resolution(LightingResolution::Half);
     f.set_lighting(Lighting {
         tone_map: ToneMap::Identity,
         exposure: Exposure::Manual(16.0),
@@ -862,6 +863,7 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
     let run = |rig: &mut Rig, pulse: bool| {
         rig.frame = box_frame(
             &rig.device,
+            &rig.queue,
             [128, 72],
             [192, 108],
             Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
@@ -875,7 +877,7 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
             } else {
                 1.0
             };
-            rig.frame.set_emission_scale(&rig.queue, ORE, s);
+            rig.frame.set_emission_scale(ORE, s);
             step(rig, &camera);
         }
     };
@@ -965,7 +967,7 @@ mod reading {
             light_radius: 19,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         let shot = SHOTS[0];
         gpu.set_focus(shot.eye);
         for _ in 0..64 {
@@ -994,21 +996,19 @@ mod reading {
                 let mut frame = if fsr {
                     let mut f = svet_render::Frame::with_sizes(
                         &device,
+                        &queue,
                         svet_render::settings::RenderScale::OneHalf.internal(output),
                         output,
                     );
-                    f.set_upscaler_kind(
-                        &device,
-                        svet_render::settings::UpscalerKind::Fsr2(
-                            svet_render::settings::Fsr2Settings {
-                                sharpness: 0.5,
-                                ..svet_render::settings::Fsr2Settings::default()
-                            },
-                        ),
-                    );
+                    f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                        svet_render::settings::Fsr2Settings {
+                            sharpness: 0.5,
+                            ..svet_render::settings::Fsr2Settings::default()
+                        },
+                    ));
                     f
                 } else {
-                    svet_render::Frame::with_sizes(&device, output, output)
+                    svet_render::Frame::with_sizes(&device, &queue, output, output)
                 };
                 frame.set_lighting(Lighting {
                     lamp: false,
@@ -1020,13 +1020,7 @@ mod reading {
                 frame.set_lights(lights);
                 let mut at64 = Vec::new();
                 for f in 1..=512 {
-                    frame.render_once(
-                        &device,
-                        &queue,
-                        &gpu,
-                        &camera,
-                        &svet_render::LightSettings::default(),
-                    );
+                    frame.render_once(&gpu, &camera, &svet_render::LightSettings::default());
                     if f == 64 {
                         at64 = debug::read_rgba8(&device, &queue, frame.target());
                     }
@@ -1225,7 +1219,7 @@ mod reading {
                         .count();
                     let ex = rig
                         .frame
-                        .exposure_readout(&rig.device)
+                        .exposure_readout()
                         .map_or(f32::NAN, |r| r.exposure);
                     let hits = hits_of(&rig, &rig.frame);
                     let (mut near, mut spread_sum, mut spread_max, mut grainy) =
@@ -1293,7 +1287,7 @@ mod reading {
         let at: [f32; 3] = std::array::from_fn(|k| eye[k] + f[k] * (t - 2.0));
         println!("the light at {at:?}, {t:.1} voxels ahead");
         let make = |level: &mut support::stillness::VeinLevel| {
-            let mut frame = Frame::new(&level.device, 192, 108);
+            let mut frame = Frame::new(&level.device, &level.queue, 192, 108);
             frame.set_lighting(Lighting {
                 lamp: false,
                 lamp_bounce: true,
@@ -1302,8 +1296,6 @@ mod reading {
             });
             frame.set_dt(1.0 / 60.0);
             support::bake_around(
-                &level.device,
-                &level.queue,
                 &mut level.gpu,
                 &mut frame,
                 &level.world,
@@ -1329,13 +1321,7 @@ mod reading {
             let mut frame = make(&mut level);
             frame.set_lights(&[light(bounce)]);
             for _ in 0..240 {
-                frame.render_once(
-                    &level.device,
-                    &level.queue,
-                    &level.gpu,
-                    &camera,
-                    &svet_render::LightSettings::default(),
-                );
+                frame.render_once(&level.gpu, &camera, &svet_render::LightSettings::default());
             }
             let ex = VEIN_POSE.exposure;
             let direct = rd(&level, debug::filtered(&frame));
@@ -1410,15 +1396,9 @@ mod reading {
                     1.0
                 };
                 for &m in &ores {
-                    frame.set_emission_scale(&level.queue, m, s);
+                    frame.set_emission_scale(m, s);
                 }
-                frame.render_once(
-                    &level.device,
-                    &level.queue,
-                    &level.gpu,
-                    &camera,
-                    &svet_render::LightSettings::default(),
-                );
+                frame.render_once(&level.gpu, &camera, &svet_render::LightSettings::default());
             }
             stages.push([
                 rd(&level, debug::direct_accumulated(&frame)),
@@ -1487,10 +1467,11 @@ mod reading {
                 return;
             };
             rig.frame = if native {
-                box_frame(&rig.device, [192, 108], [192, 108], None)
+                box_frame(&rig.device, &rig.queue, [192, 108], [192, 108], None)
             } else {
                 box_frame(
                     &rig.device,
+                    &rig.queue,
                     [128, 72],
                     [192, 108],
                     Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
@@ -1509,7 +1490,7 @@ mod reading {
                     } else {
                         1.0
                     };
-                    rig.frame.set_emission_scale(&rig.queue, ORE, s);
+                    rig.frame.set_emission_scale(ORE, s);
                     step(&mut rig, &camera);
                     changed += usize::from(debug::lights_changed(&rig.frame));
                 }
@@ -1720,11 +1701,11 @@ mod reading {
             }
             let lights = &lights[..];
             let mut f = if native {
-                box_frame(&rig.device, [192, 108], [192, 108], None)
+                box_frame(&rig.device, &rig.queue, [192, 108], [192, 108], None)
             } else {
-                box_frame(&rig.device, [128, 72], [192, 108], Some(fsr()))
+                box_frame(&rig.device, &rig.queue, [128, 72], [192, 108], Some(fsr()))
             };
-            f.set_resolution(&rig.device, res);
+            f.set_resolution(res);
             f.set_lighting(Lighting {
                 tone_map: ToneMap::Identity,
                 exposure,
@@ -1753,9 +1734,7 @@ mod reading {
                     Exposure::Auto(AutoExposure::instant()),
                     &[make([1.0; 3])],
                 );
-                let settled = auto
-                    .exposure_readout(&rig.device)
-                    .map_or(1.0, |r| r.exposure);
+                let settled = auto.exposure_readout().map_or(1.0, |r| r.exposure);
                 let exposures = if wide { vec![16.0] } else { vec![1.0, settled] };
                 for ex in exposures {
                     println!(
@@ -1841,8 +1820,8 @@ mod reading {
             budget_bytes: 64 << 20,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
-        let gpu = GpuWorld::with_config(&device, cfg);
-        let frame = box_frame(&device, [192, 108], [192, 108], None);
+        let gpu = GpuWorld::with_config(&device, &queue, cfg);
+        let frame = box_frame(&device, &queue, [192, 108], [192, 108], None);
         let mut rig = Rig {
             device,
             queue,
@@ -1873,7 +1852,7 @@ mod reading {
             } else {
                 [192, 108]
             };
-            rig.frame = box_frame(&rig.device, internal, [192, 108], kind);
+            rig.frame = box_frame(&rig.device, &rig.queue, internal, [192, 108], kind);
             rig.frame.set_lighting(Lighting {
                 young_filter: young,
                 ..box_lighting()

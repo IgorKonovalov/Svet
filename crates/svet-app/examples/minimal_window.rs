@@ -68,15 +68,15 @@ impl App for Demo {
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());
         let lamp = LightSettings::headlamp_for(world);
-        let mut mirror = GpuWorld::with_config(dev, mirror_config());
+        let mut mirror = GpuWorld::with_config(dev, queue, mirror_config());
         let mut enc = dev.create_command_encoder(&Default::default());
-        mirror.sync(world, queue, &mut enc).expect("the world fits");
+        mirror.sync(world, &mut enc).expect("the world fits");
         queue.submit([enc.finish()]);
-        let mut frame = Frame::new(dev, gpu.size[0], gpu.size[1]);
-        frame.apply_settings(dev, queue, &RenderSettings::profile(Profile::Floor));
+        let mut frame = Frame::new(dev, queue, gpu.size[0], gpu.size[1]);
+        frame.apply_settings(&RenderSettings::profile(Profile::Floor));
         frame.set_sky(Some(Sky::new(Body::sun(SUN), Body::moon([0.0, 0.0, -1.0]))));
         let (all, bake, mut light) = (world.extent(), Default::default(), frame.light_mut());
-        let baked = light.bake_until(dev, queue, &mut mirror, world, all, &bake, &mut |_| {});
+        let baked = light.bake_until(&mut mirror, world, all, &bake, &mut |_| {});
         baked.expect("the light store holds the world");
         self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format), lamp));
     }
@@ -84,9 +84,9 @@ impl App for Demo {
         let (mirror, frame, presenter, lamp) = self.0.as_mut().expect("init ran");
         let quit = input.pressed(KeyCode::Escape);
         frame.set_dt(dt);
-        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, lamp);
+        frame.render_once(mirror, &EYE, lamp);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        presenter.encode(&gpu.device, &mut enc, frame.target(), out);
+        presenter.encode(&mut enc, frame.target(), out);
         gpu.queue.submit([enc.finish()]);
         if quit { Flow::Exit } else { Flow::Continue }
     }

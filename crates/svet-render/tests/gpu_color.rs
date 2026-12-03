@@ -203,11 +203,11 @@ fn box_image(
     world: &World,
     rows: &[Option<&[(u16, MaterialColor)]>],
 ) -> Vec<Vec<u8>> {
-    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(world, queue, &mut enc).expect("sync");
+    gpu.sync(world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, 160, 90);
+    let mut frame = Frame::new(device, queue, 160, 90);
     frame.set_color(ColorLayers {
         speckle: true,
         ..ColorLayers::default()
@@ -221,9 +221,9 @@ fn box_image(
     rows.iter()
         .map(|r| {
             if let Some(r) = r {
-                frame.set_material_colors(device, queue, r);
+                frame.set_material_colors(r);
             }
-            frame.render(device, queue, &gpu, &camera, &LightSettings::at_eye());
+            frame.render(&gpu, &camera, &LightSettings::at_eye());
             svet_render::debug::read_rgba8(device, queue, frame.target())
         })
         .collect()

@@ -63,12 +63,12 @@ fn pixel(
     view: ViewMode,
     layers: u32,
 ) -> [u8; 4] {
-    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(world, queue, &mut enc).expect("sync");
+    gpu.sync(world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, 1, 1);
-    frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
+    let mut frame = Frame::new(device, queue, 1, 1);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
         tone_map: ToneMap::Identity,
@@ -85,7 +85,7 @@ fn pixel(
         pitch: 0.0,
         vfov: 1.0,
     };
-    frame.render(device, queue, &gpu, &camera, &LightSettings::at_eye());
+    frame.render(&gpu, &camera, &LightSettings::at_eye());
     let px = svet_render::debug::read_rgba8(device, queue, frame.target());
     [px[0], px[1], px[2], px[3]]
 }

@@ -25,9 +25,9 @@ fn empty(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
         &FnSource(|_: [i32; 3]| AIR),
         &MaterialTable::new(),
     );
-    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, queue, &mut enc).expect("sync");
+    gpu.sync(&world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     gpu
 }
@@ -48,8 +48,8 @@ fn south() -> Camera {
     }
 }
 
-fn frame(device: &wgpu::Device, size: [u32; 2], exposure: f32) -> Frame {
-    let mut frame = Frame::new(device, size[0], size[1]);
+fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], exposure: f32) -> Frame {
+    let mut frame = Frame::new(device, queue, size[0], size[1]);
     frame.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Manual(exposure),
@@ -86,9 +86,9 @@ fn the_transmittance_lut_matches_the_closed_form() {
         return;
     };
     let gpu = empty(&device, &queue);
-    let mut f = frame(&device, [64, 36], 1.0);
+    let mut f = frame(&device, &queue, [64, 36], 1.0);
     f.set_sky(Some(noon()));
-    f.render(&device, &queue, &gpu, &south(), &LightSettings::at_eye());
+    f.render(&gpu, &south(), &LightSettings::at_eye());
     let (t, w) = lut(&device, &queue, &f, 0);
     let ground_up = t[0];
     let want = [0.9404, 0.8677, 0.7623];
@@ -151,10 +151,10 @@ fn the_noon_sky_is_blue_and_bright_at_the_horizon() {
         return;
     };
     let gpu = empty(&device, &queue);
-    let mut f = frame(&device, [64, 36], 1.0);
+    let mut f = frame(&device, &queue, [64, 36], 1.0);
     let sky = noon();
     f.set_sky(Some(sky));
-    f.render(&device, &queue, &gpu, &south(), &LightSettings::at_eye());
+    f.render(&gpu, &south(), &LightSettings::at_eye());
     let (t, w) = lut(&device, &queue, &f, 1);
     let zenith = t[0];
     assert!(
@@ -181,12 +181,12 @@ fn the_hdr_composite_carries_the_sky() {
     };
     let gpu = empty(&device, &queue);
     let (size, ex) = ([320u32, 180u32], 1e-3f32);
-    let mut f = frame(&device, size, ex);
-    f.set_upscaler_kind(&device, UpscalerKind::Fsr2(Fsr2Settings::default()));
+    let mut f = frame(&device, &queue, size, ex);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
     let sky = noon();
     f.set_sky(Some(sky));
     let cam = south();
-    f.render(&device, &queue, &gpu, &cam, &LightSettings::at_eye());
+    f.render(&gpu, &cam, &LightSettings::at_eye());
     let fsr = f.fsr2().expect("FSR 2 runs");
     let color = svet_render::debug::read_float(&device, &queue, fsr.color_in());
     let cw = fsr.color_in().width() as usize;
@@ -222,10 +222,10 @@ fn view_lut(
     sky: Sky,
     multiscatter: bool,
 ) -> (Vec<[f32; 4]>, usize) {
-    let mut f = frame(device, [64, 36], 1.0);
+    let mut f = frame(device, queue, [64, 36], 1.0);
     f.set_sky_multiscatter(multiscatter);
     f.set_sky(Some(sky));
-    f.render(device, queue, gpu, &south(), &LightSettings::at_eye());
+    f.render(gpu, &south(), &LightSettings::at_eye());
     lut(device, queue, &f, 1)
 }
 
@@ -300,7 +300,7 @@ fn moon_over_scaled_sun(device: &wgpu::Device, queue: &wgpu::Queue, multiscatter
 /// LUT is rebuilt).
 fn twilight_zenith(device: &wgpu::Device, queue: &wgpu::Queue, multiscatter: bool) -> Vec<f32> {
     let gpu = empty(device, queue);
-    let mut f = frame(device, [64, 36], 1.0);
+    let mut f = frame(device, queue, [64, 36], 1.0);
     f.set_sky_multiscatter(multiscatter);
     (0..=9)
         .map(|step| {
@@ -312,7 +312,7 @@ fn twilight_zenith(device: &wgpu::Device, queue: &wgpu::Queue, multiscatter: boo
                     ..Body::moon([0.0, 0.0, -1.0])
                 },
             )));
-            f.render(device, queue, &gpu, &south(), &LightSettings::at_eye());
+            f.render(&gpu, &south(), &LightSettings::at_eye());
             lum(lut(device, queue, &f, 1).0[0])
         })
         .collect()
@@ -367,9 +367,9 @@ mod reading {
         gpu: &GpuWorld,
         sky: Sky,
     ) -> ([[f32; 3]; 6], Vec<[f32; 4]>, usize) {
-        let mut f = frame(device, [64, 36], 1.0);
+        let mut f = frame(device, queue, [64, 36], 1.0);
         f.set_sky(Some(sky));
-        f.render(device, queue, gpu, &south(), &LightSettings::at_eye());
+        f.render(gpu, &south(), &LightSettings::at_eye());
         let bytes = svet_render::debug::read_buffer(
             device,
             queue,

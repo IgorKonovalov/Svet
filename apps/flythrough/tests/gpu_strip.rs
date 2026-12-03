@@ -277,9 +277,9 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
         light_radius: 0,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
-    let mut frame = Frame::new(&device, 192, 108);
+    let mut frame = Frame::new(&device, &queue, 192, 108);
     frame.set_lighting(aliasing::eye_lighting(Lighting {
         exposure: Exposure::Manual(1.0),
         ..Lighting::default()
@@ -289,7 +289,7 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
     let camera = support::cavity_camera();
     let mut frames = Vec::new();
     for _ in 0..=128 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,
@@ -324,10 +324,10 @@ fn the_pan_moves_the_center_band_one_pixel() {
         light_radius: 0,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
     let (w, h) = (support::WIDTH, support::HEIGHT);
-    let mut frame = Frame::new(&device, w, h);
+    let mut frame = Frame::new(&device, &queue, w, h);
     frame.set_lighting(aliasing::eye_lighting(Lighting {
         exposure: Exposure::Manual(1.0),
         ..Lighting::default()
@@ -341,7 +341,7 @@ fn the_pan_moves_the_center_band_one_pixel() {
     let cols = aliasing::band(w);
     let mut frames = Vec::new();
     for _ in 0..8 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,

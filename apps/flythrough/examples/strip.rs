@@ -217,7 +217,7 @@ fn sync_whole(scene: &mut Scene) {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         scene
             .gpu
-            .sync(&scene.world, &scene.queue, &mut enc)
+            .sync(&scene.world, &mut enc)
             .expect("the mirror fits");
         scene.queue.submit([enc.finish()]);
         scene
@@ -266,7 +266,7 @@ fn level_scene(args: &Args, base: &MaterialTable) -> Option<Scene> {
         ..base_cfg
     };
     let radius = cfg.light_radius;
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(VoxelCoord(pose.position.map(|v| v.floor() as i32)));
     let mut scene = Scene {
         device,
@@ -305,7 +305,7 @@ fn scene(args: &Args) -> Option<Scene> {
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let radius = cfg.light_radius;
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(shot.eye);
     let camera = Camera {
         position: shot.eye.0.map(|v| v as f32 + 0.5).into(),
@@ -504,15 +504,7 @@ fn bake_view(scene: &mut Scene, frame: &mut Frame, radius: i32) {
     let t = std::time::Instant::now();
     let r = frame
         .light_mut()
-        .bake_until(
-            &scene.device,
-            &scene.queue,
-            &mut scene.gpu,
-            &scene.world,
-            extent,
-            &settings,
-            &mut |_| {},
-        )
+        .bake_until(&mut scene.gpu, &scene.world, extent, &settings, &mut |_| {})
         .expect("the view's chunks fit the store's pool");
     println!(
         "strip: baked chunks {lo:?}..{hi:?} (radius {radius}) at rounds of 512: {} chunks, {} faces, {:.3e} samples in {:.0} ms",
@@ -613,7 +605,7 @@ impl PanRead<'_> {
         let mut first_dots = None;
         let mut last = Vec::new();
         for _ in 0..self.frames {
-            frame.render_once(&scene.device, &scene.queue, &scene.gpu, camera, light);
+            frame.render_once(&scene.gpu, camera, light);
             let rgba = display(scene, frame, self.shrink);
             let (pos, info) = read_hits(scene, frame);
             let hits = Hits {
@@ -779,7 +771,7 @@ impl FoldRead<'_> {
         let mut frames = Vec::with_capacity(self.frames as usize);
         let mut mask: Option<Mask> = None;
         for f in 0..self.frames {
-            frame.render_once(&scene.device, &scene.queue, &scene.gpu, camera, light);
+            frame.render_once(&scene.gpu, camera, light);
             frames.push(display(scene, frame, self.shrink));
             if f < self.phases.max(1) {
                 let (pos, info) = read_hits(scene, frame);
@@ -1171,7 +1163,7 @@ fn hall_floor_terraces() {
 }
 
 /// The strip's frame: its sizes and upscaler, with the jitter's phase count a fold reads.
-fn make_frame(args: &Args, device: &wgpu::Device) -> (Frame, u32) {
+fn make_frame(args: &Args, device: &wgpu::Device, queue: &wgpu::Queue) -> (Frame, u32) {
     let [w, h] = args.size;
     let output = args.size;
     let shrink = args.shrink;
@@ -1180,18 +1172,15 @@ fn make_frame(args: &Args, device: &wgpu::Device) -> (Frame, u32) {
         "--shrink renders the native frame larger: --upscaler off"
     );
     let frame = match args.upscaler {
-        "off" => Frame::new(device, w * shrink, h * shrink),
+        "off" => Frame::new(device, queue, w * shrink, h * shrink),
         _ => {
-            let mut f = Frame::with_sizes(device, args.scale.internal(output), output);
-            f.set_upscaler_kind(
-                device,
-                UpscalerKind::Fsr2(Fsr2Settings {
-                    sharpness: args.sharpen,
-                    jitter_phases: args.jitter_phases,
-                    dither: args.dither,
-                    ..Fsr2Settings::default()
-                }),
-            );
+            let mut f = Frame::with_sizes(device, queue, args.scale.internal(output), output);
+            f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings {
+                sharpness: args.sharpen,
+                jitter_phases: args.jitter_phases,
+                dither: args.dither,
+                ..Fsr2Settings::default()
+            }));
             f
         }
     };
@@ -1213,7 +1202,6 @@ fn light_frame(
     frame: &mut Frame,
     preset: &LookPreset,
 ) -> (Lighting, LightSettings, u32) {
-    let (device, queue) = (&scene.device, &scene.queue);
     let mut lighting = Lighting {
         lamp: args.lamp.unwrap_or(scene.lamp),
         lamp_bounce: args.indirect,
@@ -1234,7 +1222,7 @@ fn light_frame(
     };
     if args.light == Some(LightMode::Eye0) {
         for &m in &scene.emits {
-            frame.set_emission_scale(queue, m, 0.0);
+            frame.set_emission_scale(m, 0.0);
         }
     }
     let baked = args.light == Some(LightMode::Baked);
@@ -1245,9 +1233,9 @@ fn light_frame(
         } else {
             svet_render::RenderSettings::DEFAULT_PROBE_SPACING
         });
-    frame.set_probe_spacing(device, spacing);
+    frame.set_probe_spacing(spacing);
     if let Some(r) = args.lighting {
-        frame.set_resolution(device, r);
+        frame.set_resolution(r);
     }
     frame.set_lighting(lighting);
     frame.set_look(LookSettings {
@@ -1293,7 +1281,7 @@ fn strip_run(args: &Args) {
             vfov: 70f32.to_radians(),
         };
     }
-    let (mut frame, phases) = make_frame(args, &scene.device);
+    let (mut frame, phases) = make_frame(args, &scene.device, &scene.queue);
     let (lighting, light, spacing) = light_frame(args, &scene, &mut frame, &preset);
     if args.light == Some(LightMode::Baked) {
         bake_view(&mut scene, &mut frame, args.bake_radius);
@@ -1334,7 +1322,7 @@ fn strip_run(args: &Args) {
     );
     let camera = scene.camera;
     for _ in 0..args.settle {
-        frame.render_once(&scene.device, &scene.queue, &scene.gpu, &camera, &light);
+        frame.render_once(&scene.gpu, &camera, &light);
     }
     let mut run = Run {
         frame,
@@ -1382,14 +1370,11 @@ fn strip_run(args: &Args) {
 /// `--read drift`: step `settle + 1` against step `--drift-to`.
 fn drift(args: &Args, scene: &Scene, run: &mut Run) {
     let [w, h] = args.size;
-    let (device, queue) = (&scene.device, &scene.queue);
-    run.frame
-        .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
+    run.frame.render_once(&scene.gpu, &run.camera, &run.light);
     let a = display(scene, &run.frame, args.shrink);
     let to = args.drift_to;
     for _ in args.settle + 1..to {
-        run.frame
-            .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
+        run.frame.render_once(&scene.gpu, &run.camera, &run.light);
     }
     let b = display(scene, &run.frame, args.shrink);
     let mut hist = aliasing::Hist::default();
@@ -1442,8 +1427,7 @@ fn strip_frames(args: &Args, scene: &mut Scene, run: &mut Run) {
             );
         }
         let (device, queue) = (&scene.device, &scene.queue);
-        run.frame
-            .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
+        run.frame.render_once(&scene.gpu, &run.camera, &run.light);
         let rgba = svet_render::debug::read_rgba8(device, queue, run.frame.target());
         let y: Vec<f32> = rgba.chunks_exact(4).map(luma).collect();
         let mean = y.iter().sum::<f32>() / n as f32;

@@ -119,7 +119,7 @@ mod canopy {
 
         impl Run {
             pub(in super::super) fn step(&mut self, rig: &Rig, cam: &Camera, light: &LightSettings) {
-                self.f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, light);
+                self.f.render_once(&rig.gpu, cam, light);
                 self.steps += 1;
             }
 
@@ -154,9 +154,8 @@ mod canopy {
             internal: [u32; 2],
             out: [u32; 2],
         ) -> Run {
-            let mut f = Frame::with_sizes(&rig.device, internal, out);
+            let mut f = Frame::with_sizes(&rig.device, &rig.queue, internal, out);
             f.set_upscaler_kind(
-                &rig.device,
                 svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
             );
             f.set_look(svet_render::settings::LookSettings {
@@ -164,7 +163,6 @@ mod canopy {
                 ..svet_render::settings::LookSettings::default()
             });
             f.set_material_styles(
-                &rig.queue,
                 &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
             );
             let base = flythrough::default_lighting();
@@ -181,8 +179,6 @@ mod canopy {
             f.set_sky(sky);
             if baked && sky.is_some() {
                 f.light_mut().bake_until(
-                    &rig.device,
-                    &rig.queue,
                     &mut rig.gpu,
                     &rig.world,
                     rig.world.extent(),
@@ -315,7 +311,7 @@ mod canopy {
             let mut diffs: [Vec<u8>; 2] = Default::default();
             for _ in 0..POP_PAIRS {
                 r.step(rig, cam, &light);
-                rejections.push(r.f.light().read_history_rejections(d, q));
+                rejections.push(r.f.light().read_history_rejections());
                 let now = level(&r.f);
                 for (i, (&a, &b)) in last.iter().zip(&now).enumerate() {
                     let k = match class[i] {

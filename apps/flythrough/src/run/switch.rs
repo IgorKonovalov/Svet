@@ -206,19 +206,18 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
-        device: _,
-        queue: _,
     } = old;
     drop(mirror);
-    frame.set_sizes(device, plan.internal, plan.output);
-    set_plan(&mut frame, device, queue, &plan);
+    frame.set_sizes(plan.internal, plan.output);
+    set_plan(&mut frame, &plan);
     frame.reset_history();
     frame.reset_exposure();
     frame.set_entity_mirror(svet_render::EntityMirror::new(
         device,
+        queue,
         svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES,
     ));
-    let mut mirror = reserve_mirror(device, plan.mirror, plan.field);
+    let mut mirror = reserve_mirror(device, queue, plan.mirror, plan.field);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
     }
@@ -230,8 +229,6 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
-        device: device.clone(),
-        queue: queue.clone(),
     }
 }
 
@@ -248,8 +245,9 @@ impl Run {
         println!("{}", self.modes.line());
         self.gfx = Some(rebuild_gfx(&gpu.device, &gpu.queue, plan, old));
         if self.args.loading.screen_on(self.args.headless) {
-            let screen = screen
-                .unwrap_or_else(|| LoadingScreen::new(&gpu.device, gpu.surface_format, HUD_SCALE));
+            let screen = screen.unwrap_or_else(|| {
+                LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE)
+            });
             self.loading = Some(self.start_loading_switched(screen));
             return;
         }
@@ -285,7 +283,8 @@ impl Flythrough {
             return;
         };
         if args.loading.screen_on(args.headless) {
-            let mut screen = LoadingScreen::new(&gpu.device, gpu.surface_format, HUD_SCALE);
+            let mut screen =
+                LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE);
             let title = format!("loading {}", scene_title(&args));
             let stage = switching_stage(&run.args);
             draw_view(

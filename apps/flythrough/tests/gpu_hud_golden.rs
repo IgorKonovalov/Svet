@@ -92,18 +92,12 @@ fn render_overlay(
     let world = carved_world();
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device((full + 4096) * 512)?;
-    let mut gpu = GpuWorld::new(&device, world.extent());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
-    let mut marcher = svet_render::Frame::new(&device, WIDTH, HEIGHT);
-    marcher.set_resolution(&device, svet_render::settings::LightingResolution::Full);
-    marcher.render(
-        &device,
-        &queue,
-        &gpu,
-        &scene_camera(),
-        &LightSettings::at_eye(),
-    );
+    let mut marcher = svet_render::Frame::new(&device, &queue, WIDTH, HEIGHT);
+    marcher.set_resolution(svet_render::settings::LightingResolution::Full);
+    marcher.render(&gpu, &scene_camera(), &LightSettings::at_eye());
     let march = svet_render::debug::read_rgba8(&device, &queue, marcher.target());
 
     let size = wgpu::Extent3d {
@@ -123,7 +117,7 @@ fn render_overlay(
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let mut overlay = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut overlay = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
     let (mut text, mut colors) = (String::new(), Vec::new());
     fixed_stats().write_rows(&mut text, &mut colors);
     let rows: Vec<(&[u8], HudColor)> = text
@@ -131,18 +125,18 @@ fn render_overlay(
         .map(str::as_bytes)
         .zip(colors.iter().copied())
         .collect();
-    overlay.set_rows(&queue, &rows);
-    overlay.set_samples(&queue, &fixed_strip(), CEILING_MS);
+    overlay.set_rows(&rows);
+    overlay.set_samples(&fixed_strip(), CEILING_MS);
     if let Some(b) = banner {
-        overlay.set_lines(&queue, b, &[HudColor::Yellow; flythrough::hud::BANNER_ROWS]);
-        overlay.set_samples(&queue, &[], 0.0);
+        overlay.set_lines(b, &[HudColor::Yellow; flythrough::hud::BANNER_ROWS]);
+        overlay.set_samples(&[], 0.0);
     }
     if let Some(m) = &menu {
         for (i, px) in m.tiles {
-            overlay.set_tile(&queue, *i, px);
+            overlay.set_tile(*i, px);
         }
-        overlay.set_lines_painted(&queue, m.text, m.colors, m.paint);
-        overlay.set_samples(&queue, &[], 0.0);
+        overlay.set_lines_painted(m.text, m.colors, m.paint);
+        overlay.set_samples(&[], 0.0);
     }
     if let Some(p) = &page {
         let rows: Vec<(&[u8], HudColor)> = p
@@ -151,9 +145,9 @@ fn render_overlay(
             .map(str::as_bytes)
             .zip(p.colors.iter().copied())
             .collect();
-        overlay.set_rows(&queue, &rows);
-        overlay.set_samples(&queue, p.strip, CEILING_MS);
-        overlay.set_pick(&queue, p.pick);
+        overlay.set_rows(&rows);
+        overlay.set_samples(p.strip, CEILING_MS);
+        overlay.set_pick(p.pick);
     }
 
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -709,7 +703,7 @@ mod reading {
         let Some((device, queue, adapter)) = reading_device(1 << 20) else {
             return;
         };
-        let mut overlay = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+        let mut overlay = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
         let m = flythrough::hud::Modes::new(
             svet_render::settings::Lighting::default(),
             svet_render::settings::LightingResolution::Half,
@@ -719,7 +713,7 @@ mod reading {
         let (mut text, mut colors) = (String::new(), Vec::new());
         let (mut placed, mut placed_colors) = (String::new(), Vec::new());
         let panel = Panel::of(2530, 1378);
-        overlay.set_scale(&queue, panel.scale);
+        overlay.set_scale(panel.scale);
         let readout = "fps 59.9  frame 16.7 ms p99 16.7";
         for (name, filter) in [("root", ""), ("palette l", "l")] {
             let mut menu = Menu::default();
@@ -741,7 +735,7 @@ mod reading {
                     &mut placed_colors,
                 );
                 let took = (flythrough::now() - t).as_secs_f64() * 1e6;
-                overlay.set_lines_over(&queue, &placed, &placed_colors, backdrop);
+                overlay.set_lines_over(&placed, &placed_colors, backdrop);
                 if frame == 0 {
                     first = overlay.allocations();
                 } else {

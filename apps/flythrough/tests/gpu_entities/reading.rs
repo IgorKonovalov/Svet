@@ -15,11 +15,11 @@ mod reading {
             budget_bytes: 64 << 20,
             ..base
         };
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         for _ in 0..2 {
             support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("fits");
         }
-        let mut frame = support::bake::new_frame(&device, [W, H]);
+        let mut frame = support::bake::new_frame(&device, &queue, [W, H]);
         frame.set_lighting(support::lights::box_lighting());
         Some((
             Rig {
@@ -123,8 +123,6 @@ mod reading {
                     .params(&rig.gpu, &camera, &svet_render::LightSettings::default());
                 let mut enc = rig.device.create_command_encoder(&Default::default());
                 rig.frame.encode(
-                    &rig.device,
-                    &rig.queue,
                     &mut enc,
                     &rig.gpu,
                     &params,
@@ -161,7 +159,7 @@ mod reading {
         let h = rig
             .frame
             .entity_mirror_mut()
-            .upload_model(&rig.queue, &model, rig.world.materials())
+            .upload_model(&model, rig.world.materials())
             .expect("room");
         let center = [64.0f32, 32.0, 2.0];
         let feet: Vec<[f32; 3]> = (0..64)
@@ -188,7 +186,7 @@ mod reading {
                     .expect("fits");
             }
             let t0 = std::time::Instant::now();
-            rig.frame.set_entities(&rig.queue, &set, &list);
+            rig.frame.set_entities(&set, &list);
             set_ms.push(t0.elapsed().as_secs_f64() * 1e3);
         }
         assert_eq!(rig.frame.entity_mirror().parts_drawn(), 256);
@@ -308,7 +306,7 @@ mod reading {
             vfov: 1.2,
         };
         let internal = if kind.is_some() { [128, 72] } else { [W, H] };
-        let mut frame = support::lights::box_frame(&rig.device, internal, [W, H], kind);
+        let mut frame = support::lights::box_frame(&rig.device, &rig.queue, internal, [W, H], kind);
         frame.set_lighting(svet_render::settings::Lighting {
             entity_light: light,
             ..support::lights::box_lighting()
@@ -321,7 +319,7 @@ mod reading {
         let h = rig
             .frame
             .entity_mirror_mut()
-            .upload_model(&rig.queue, model, rig.world.materials())
+            .upload_model(model, rig.world.materials())
             .expect("room");
         let mut set = EntitySet::new();
         let ids: Vec<EntityId> = (0..8)
@@ -336,7 +334,7 @@ mod reading {
             for (k, &id) in ids.iter().enumerate() {
                 set.set_pose(id, grain_pose(k, f, walking)).expect("fits");
             }
-            rig.frame.set_entities(&rig.queue, &set, &list);
+            rig.frame.set_entities(&set, &list);
             rig.step(&camera);
             if f >= 64 {
                 shots.push(grain_shot(rig, internal));
@@ -489,17 +487,17 @@ mod reading {
         reason = "a reading of the frame's creation time, by wall clock"
     )]
     fn the_frame_creation_time() {
-        let Some((device, _queue, adapter)) = support::reading_device(64 << 20) else {
+        let Some((device, queue, adapter)) = support::reading_device(64 << 20) else {
             return;
         };
         for k in 0..3 {
             let made = svet_render::debug::compute_pipelines_created();
             let t0 = std::time::Instant::now();
-            let frame = svet_render::Frame::new(&device, W, H);
+            let frame = svet_render::Frame::new(&device, &queue, W, H);
             let ms = t0.elapsed().as_secs_f64() * 1e3;
             let n = svet_render::debug::compute_pipelines_created() - made;
             let t1 = std::time::Instant::now();
-            frame.prepare_entities(&device);
+            frame.prepare_entities();
             let prep = t1.elapsed().as_secs_f64() * 1e3;
             let m = svet_render::debug::compute_pipelines_created() - made - n;
             println!(

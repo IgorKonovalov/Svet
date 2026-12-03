@@ -262,7 +262,7 @@ mod reading {
             exposure,
         };
         // The exposure to pin: the outdoor auto exposure's after 64 frames.
-        let mut frame = Frame::new(&level.device, SIZE[0], SIZE[1]);
+        let mut frame = Frame::new(&level.device, &level.queue, SIZE[0], SIZE[1]);
         frame.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Auto(AutoExposure {
@@ -276,16 +276,10 @@ mod reading {
         frame.set_dt(1.0 / 60.0);
         let camera = pose(1.0).camera();
         for _ in 0..64 {
-            frame.render_once(
-                &level.device,
-                &level.queue,
-                &level.gpu,
-                &camera,
-                &LightSettings::default(),
-            );
+            frame.render_once(&level.gpu, &camera, &LightSettings::default());
         }
         let exposure = frame
-            .exposure_readout(&level.device)
+            .exposure_readout()
             .expect("the exposure read back")
             .exposure;
         println!(
@@ -354,6 +348,7 @@ mod reading {
             .map(|w| {
                 let mut gpu = GpuWorld::with_config(
                     &device,
+                    &queue,
                     GpuWorldConfig::new(MirrorWindow::Fixed(w.extent())),
                 );
                 while gpu
@@ -406,8 +401,8 @@ mod reading {
         };
         // Each run's direct part's luminance and hits every 16 frames, and the sun's elevation.
         let run = |gpu: &GpuWorld, drift: bool| {
-            let mut f = Frame::new(&device, 320, 180);
-            f.set_resolution(&device, LightingResolution::Full);
+            let mut f = Frame::new(&device, &queue, 320, 180);
+            f.set_resolution(LightingResolution::Full);
             f.set_lighting(Lighting {
                 lamp: false,
                 filter: true,
@@ -423,7 +418,7 @@ mod reading {
                     60.0
                 };
                 f.set_sky(Some(sky_at(el)));
-                f.render_once(&device, &queue, gpu, &camera, &LightSettings::default());
+                f.render_once(gpu, &camera, &LightSettings::default());
                 if k % 16 == 15 {
                     let d = svet_render::debug::read_rgba16f(
                         &device,
@@ -516,8 +511,8 @@ mod reading {
         let (device, queue, adapter, gpus, camera) = tree_rig()?;
         // Per lighting pixel: the 16-frame mean luminance of the direct part and the hit.
         // One frame for every run: its pipelines are built once.
-        let mut frame = Frame::new(&device, size[0], size[1]);
-        frame.set_resolution(&device, LightingResolution::Full);
+        let mut frame = Frame::new(&device, &queue, size[0], size[1]);
+        frame.set_resolution(LightingResolution::Full);
         let mut read = |gpu: &GpuWorld, sun: [f32; 3], walk: ShadowWalk| {
             frame.set_lighting(Lighting {
                 lamp: false,
@@ -543,7 +538,7 @@ mod reading {
             let n = (size[0] * size[1]) as usize;
             let mut sum = vec![0.0f64; n];
             for _ in 0..16 {
-                frame.render_once(&device, &queue, gpu, &camera, &LightSettings::default());
+                frame.render_once(gpu, &camera, &LightSettings::default());
                 let d = svet_render::debug::read_rgba16f(
                     &device,
                     &queue,
@@ -667,6 +662,7 @@ mod reading {
         );
         let mut gpu = GpuWorld::with_config(
             &device,
+            &queue,
             GpuWorldConfig {
                 budget_bytes: budget,
                 ..GpuWorldConfig::new(MirrorWindow::Follow { side })
@@ -688,10 +684,10 @@ mod reading {
             gpu.apply_events(&ev);
             gpu.set_focus(eye);
             let mut enc = device.create_command_encoder(&Default::default());
-            gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+            gpu.sync(&world, &mut enc).expect("the mirror fits");
             queue.submit([enc.finish()]);
         };
-        let mut frame = Frame::new(&device, SIZE[0], SIZE[1]);
+        let mut frame = Frame::new(&device, &queue, SIZE[0], SIZE[1]);
         frame.set_lod(LodSettings {
             r_full: residency.r_full,
             forced_level: None,
@@ -715,7 +711,7 @@ mod reading {
         .camera();
         for f in 0..=READS[2] {
             stream(&mut gpu);
-            frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::default());
+            frame.render_once(&gpu, &camera, &LightSettings::default());
             if !READS.contains(&f) {
                 continue;
             }
@@ -782,8 +778,11 @@ mod reading {
         let Some((device, queue, adapter)) = support::reading_device(pool) else {
             return;
         };
-        let mut gpu =
-            GpuWorld::with_config(&device, GpuWorldConfig::new(MirrorWindow::Fixed(extent)));
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig::new(MirrorWindow::Fixed(extent)),
+        );
         gpu.set_focus(eye);
         // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
         while gpu
@@ -799,7 +798,7 @@ mod reading {
         let inward = flythrough::camera_looking_at(p, [p[0] - d[0], p[1] - d[1], p[2] - d[2]]);
         // The hit rate per lighting pixel, and the grid's width.
         let hit_rate = |cam: &Camera| {
-            let mut f = Frame::new(&device, 320, 180);
+            let mut f = Frame::new(&device, &queue, 320, 180);
             f.set_lighting(Lighting {
                 lamp: false,
                 filter: false,
@@ -813,7 +812,7 @@ mod reading {
             }));
             let mut sum: Vec<f64> = Vec::new();
             for _ in 0..64 {
-                f.render_once(&device, &queue, &gpu, cam, &light);
+                f.render_once(&gpu, cam, &light);
                 // The sky rays' share that reached the sky (ADR-0070), in r of 255.
                 let px = svet_render::debug::read_rgba8(
                     &device,
@@ -839,11 +838,10 @@ mod reading {
         };
         // The per-pixel changes of the displayed image over 64 still frames, by display pixel.
         let changes = |cam: &Camera, sky: bool| {
-            let mut f = Frame::with_sizes(&device, [320, 180], [480, 270]);
-            f.set_upscaler_kind(
-                &device,
-                UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
-            );
+            let mut f = Frame::with_sizes(&device, &queue, [320, 180], [480, 270]);
+            f.set_upscaler_kind(UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings::default(),
+            ));
             let auto = if sky {
                 AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
@@ -864,9 +862,9 @@ mod reading {
             f.set_sky(sky.then(|| flythrough::daylight::Clock::default().sky(BASE_Z as f32)));
             f.set_dt(1.0 / 60.0);
             for _ in 0..64 {
-                f.render_once(&device, &queue, &gpu, cam, &light);
+                f.render_once(&gpu, cam, &light);
             }
-            let e = f.exposure_readout(&device).expect("the exposure").exposure;
+            let e = f.exposure_readout().expect("the exposure").exposure;
             f.set_lighting(Lighting {
                 exposure: Exposure::Manual(e),
                 ..base
@@ -875,7 +873,7 @@ mod reading {
             let mut last = read(&f);
             let mut per_px: Vec<Vec<u8>> = vec![Vec::new(); last.len() / 4];
             for _ in 0..64 {
-                f.render_once(&device, &queue, &gpu, cam, &light);
+                f.render_once(&gpu, cam, &light);
                 let now = read(&f);
                 for (i, (a, b)) in now.chunks(4).zip(last.chunks(4)).enumerate() {
                     per_px[i].push((0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0));
@@ -1278,14 +1276,12 @@ mod reading {
             );
         }
         let noon = flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
-        let mut f = Frame::new(&rig.device, 320, 180);
+        let mut f = Frame::new(&rig.device, &rig.queue, 320, 180);
         f.set_sky(Some(noon));
         let t = std::time::Instant::now();
         let report = f
             .light_mut()
             .bake_until(
-                &rig.device,
-                &rig.queue,
                 &mut rig.gpu,
                 &rig.world,
                 rig.world.extent(),
@@ -1300,7 +1296,7 @@ mod reading {
             report.sky_rays,
             t.elapsed().as_secs_f64()
         );
-        let blocks = support::bake::frame_blocks(&rig.device, &rig.queue, &f, rig.world.extent());
+        let blocks = support::bake::frame_blocks(&f, rig.world.extent());
         let (vis, _) = support::bake::sky_cells_of(&blocks);
         let eb = eye.0.map(|v| v.div_euclid(8));
         for (label, near) in [
@@ -1347,13 +1343,7 @@ mod reading {
                     ..flythrough::default_lighting()
                 });
                 for _ in 0..64 {
-                    f.render_once(
-                        &rig.device,
-                        &rig.queue,
-                        &rig.gpu,
-                        cam,
-                        &LightSettings::default(),
-                    );
+                    f.render_once(&rig.gpu, cam, &LightSettings::default());
                 }
                 let (n, a, d) = hit_parts(&rig.device, &rig.queue, &f);
                 println!(
@@ -1487,12 +1477,10 @@ mod reading {
         let source = flythrough::outdoor::OutdoorSource::new(1);
         let [a, c] = source.tunnel();
         let noon = flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
-        let mut f = Frame::new(&rig.device, 320, 180);
+        let mut f = Frame::new(&rig.device, &rig.queue, 320, 180);
         f.set_sky(Some(noon));
         f.light_mut()
             .bake_until(
-                &rig.device,
-                &rig.queue,
                 &mut rig.gpu,
                 &rig.world,
                 rig.world.extent(),
@@ -1500,7 +1488,7 @@ mod reading {
                 &mut |_| {},
             )
             .expect("the store fits");
-        let blocks = support::bake::frame_blocks(&rig.device, &rig.queue, &f, rig.world.extent());
+        let blocks = support::bake::frame_blocks(&f, rig.world.extent());
         let (vis, _) = support::bake::sky_cells_of(&blocks);
         println!("reading: the_tunnel_bake_by_station on {}", rig.adapter);
         for station in 0..=10i64 {
@@ -1763,11 +1751,10 @@ mod reading {
     ) -> FloorRun {
         use flythrough::outdoor::{BARK, is_leaf};
         use svet_render::{glam::Vec3, settings::UpscalerKind};
-        let mut f = Frame::with_sizes(&rig.device, [320, 180], [480, 270]);
-        f.set_upscaler_kind(
-            &rig.device,
-            UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
-        );
+        let mut f = Frame::with_sizes(&rig.device, &rig.queue, [320, 180], [480, 270]);
+        f.set_upscaler_kind(UpscalerKind::Fsr2(
+            svet_render::settings::Fsr2Settings::default(),
+        ));
         let base = Lighting {
             lamp: sky.is_none(),
             ..flythrough::default_lighting()
@@ -1776,10 +1763,7 @@ mod reading {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        f.set_material_styles(
-            &rig.queue,
-            &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
-        );
+        f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::Voxel));
         f.set_lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
@@ -1795,8 +1779,6 @@ mod reading {
             let t = std::time::Instant::now();
             f.light_mut()
                 .bake_until(
-                    &rig.device,
-                    &rig.queue,
                     &mut rig.gpu,
                     &rig.world,
                     rig.world.extent(),
@@ -1809,7 +1791,7 @@ mod reading {
         f.set_dt(1.0 / 60.0);
         let light = LightSettings::default();
         for _ in 0..64 {
-            f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+            f.render_once(&rig.gpu, cam, &light);
         }
         let st = svet_render::debug::read_buffer(
             &rig.device,
@@ -1844,7 +1826,7 @@ mod reading {
             if turn && k < 10 {
                 c.yaw += std::f32::consts::FRAC_PI_2 / 10.0;
             }
-            f.render_once(&rig.device, &rig.queue, &rig.gpu, &c, &light);
+            f.render_once(&rig.gpu, &c, &light);
             let now = read(&f);
             let hits = svet_render::debug::read_rgba32f(
                 &rig.device,

@@ -54,7 +54,7 @@ fn blit_ramp(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFo
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let presenter = Presenter::new(device, format);
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    presenter.encode(device, &mut enc, &source, &view);
+    presenter.encode(&mut enc, &source, &view);
     queue.submit([enc.finish()]);
     svet_render::debug::read_rgba8(device, queue, &target)
 }

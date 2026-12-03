@@ -296,7 +296,7 @@ fn a_baked_view_is_final_on_its_first_frame() {
     let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
     let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
     let light = debug::read_float(&rig.device, &rig.queue, debug::irradiance(&rig.frame));
-    let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
+    let stats = rig.frame.light().read_store_stats();
     assert_eq!(stats.missing, 0, "store_missing");
     let eye = camera.position.to_array();
     let (mut checked, mut lit) = (0, 0);
@@ -363,8 +363,6 @@ fn the_store_counters_count_with_the_override_on() {
     rig.frame
         .light_mut()
         .bake_until(
-            &rig.device,
-            &rig.queue,
             &mut rig.gpu,
             &rig.world,
             ChunkExtent::new([1, 0, 0], [2, 1, 1]),
@@ -381,12 +379,12 @@ fn the_store_counters_count_with_the_override_on() {
     let counts = |s: svet_render::bake::StoreStats| [s.missing, s.brick_reads, s.coarse_reads];
     rig.frame.light_mut().set_count_store(true);
     rig.step(&camera);
-    let on = counts(rig.frame.light().read_store_stats(&rig.device, &rig.queue));
+    let on = counts(rig.frame.light().read_store_stats());
     println!("counting: missing, brick reads, coarse reads {on:?}");
     assert_eq!(on, [366, 658, 0], "the counts against the start commit's");
     rig.frame.light_mut().set_count_store(false);
     rig.step(&camera);
-    let off = counts(rig.frame.light().read_store_stats(&rig.device, &rig.queue));
+    let off = counts(rig.frame.light().read_store_stats());
     assert_eq!(off, [0; 3], "the counters with the override off");
 }
 
@@ -416,8 +414,6 @@ fn fallback_rig(size: [u32; 2]) -> Option<Rig> {
     rig.frame
         .light_mut()
         .bake_until(
-            &rig.device,
-            &rig.queue,
             &mut rig.gpu,
             &rig.world,
             ChunkExtent::new([0, 0, 0], [1, 1, 2]),
@@ -473,7 +469,7 @@ fn a_missing_brick_reads_its_neighbor_then_its_parent() {
         let block = rig
             .frame
             .light()
-            .read_store_block(&rig.device, &rig.queue, ChunkCoord(c))
+            .read_store_block(ChunkCoord(c))
             .expect("a baked block");
         let at = svet_render::internals::SUMMARY_AT as usize;
         assert_eq!(
@@ -494,12 +490,12 @@ fn a_missing_brick_reads_its_neighbor_then_its_parent() {
     rig.frame.light_mut().set_count_store(true);
     let mut missing = None;
     for mode in MissingLight::ALL {
-        rig.frame.light_mut().set_missing_light(&rig.queue, mode);
+        rig.frame.light_mut().set_missing_light(mode);
         rig.step(&camera);
         let accum = rig.accum();
         let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
         let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
-        let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
+        let stats = rig.frame.light().read_store_stats();
         assert_eq!(
             *missing.get_or_insert(stats.missing),
             stats.missing,
@@ -707,13 +703,11 @@ fn a_moving_camera_reads_what_a_still_one_reads() {
     let moved = faced(&rig, &turned, &moved);
     assert!(moved.len() > 100, "{} pixels with a face", moved.len());
 
-    let mut fresh = new_frame(&rig.device, [64, 36]);
+    let mut fresh = new_frame(&rig.device, &rig.queue, [64, 36]);
     let extent = rig.world.extent();
     fresh
         .light_mut()
         .bake_until(
-            &rig.device,
-            &rig.queue,
             &mut rig.gpu,
             &rig.world,
             extent,
@@ -813,7 +807,7 @@ fn a_dug_hole_is_final_on_its_first_frame() {
         on_screen
     );
     assert!(on_screen > 0, "the hole is on screen");
-    let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
+    let stats = rig.frame.light().read_store_stats();
     assert_eq!(stats.missing, 0, "store_missing");
     for _ in 0..64 {
         rig.step(&camera);
@@ -866,7 +860,7 @@ fn a_scale_change_moves_no_bake() {
     let Some(mut rig) = rig_on(world, [64, 36], None) else {
         return;
     };
-    rig.frame.set_emission_scale(&rig.queue, ORE, 0.0);
+    rig.frame.set_emission_scale(ORE, 0.0);
     rig.bake(&test_counts(1024));
     let cells = rig.cells();
     rig.step(&camera);
@@ -876,10 +870,10 @@ fn a_scale_change_moves_no_bake() {
             .all(|p| p[0] == 0.0 && p[1] == 0.0 && p[2] == 0.0),
         "the ore at 0 lights nothing"
     );
-    rig.frame.set_emission_scale(&rig.queue, ORE, 1.0);
+    rig.frame.set_emission_scale(ORE, 1.0);
     rig.step(&camera);
     let full = rig.accum();
-    rig.frame.set_emission_scale(&rig.queue, ORE, 0.5);
+    rig.frame.set_emission_scale(ORE, 0.5);
     rig.step(&camera);
     let half = rig.accum();
     assert_eq!(rig.cells(), cells, "the records after the scale changes");
@@ -1368,15 +1362,7 @@ fn a_piece_reads_what_the_whole_world_reads() {
     let piece = ChunkExtent::new([1, 0, 0], [2, 1, 1]);
     rig.frame
         .light_mut()
-        .bake_until(
-            &rig.device,
-            &rig.queue,
-            &mut rig.gpu,
-            &rig.world,
-            piece,
-            &settings,
-            &mut |_| {},
-        )
+        .bake_until(&mut rig.gpu, &rig.world, piece, &settings, &mut |_| {})
         .expect("the piece fits");
     let blocks = rig.blocks();
     assert!(
@@ -1402,7 +1388,7 @@ fn a_piece_reads_what_the_whole_world_reads() {
     };
     rig.frame.light_mut().set_count_store(true);
     rig.step(&camera);
-    let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
+    let stats = rig.frame.light().read_store_stats();
     println!("store_missing {} over the chunk outside", stats.missing);
     assert!(stats.missing > 100, "store_missing {}", stats.missing);
     let (dig, _) = rig.dig(&sphere([64, 30, 20], 3, Mode::Carve), &settings);

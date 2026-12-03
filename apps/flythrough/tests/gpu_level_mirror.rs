@@ -49,7 +49,7 @@ fn the_first_sync_issues_at_most_three_writes_per_chunk() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut gpu = GpuWorld::with_config(&device, level_config(&world));
+    let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
     println!(
@@ -110,6 +110,7 @@ fn every_budgeted_sync_writes_at_most_the_budget_plus_one_chunk() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             window: MirrorWindow::Fixed(world.extent()),
             sync_budget_bytes: BUDGET,
@@ -177,7 +178,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut whole = GpuWorld::with_config(&device, level_config(&world));
+    let mut whole = GpuWorld::with_config(&device, &queue, level_config(&world));
     whole.set_focus(source.spawn());
     whole.sync_now(&world, &device, &queue).unwrap();
     let expected = mirror_bytes(&device, &queue, &whole);
@@ -187,6 +188,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     let (world, _) = level();
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             sync_budget_bytes: BUDGET,
             ..level_config(&world)
@@ -255,6 +257,7 @@ fn the_level_spreads_over_capped_shards() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             max_shard_units: Some(64 * PAGE_UNITS),
             ..level_config(&world)
@@ -335,6 +338,7 @@ fn the_default_mirror_over_the_level_holds_no_band_slot() {
     let chunks = world.extent().len() as u64;
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
@@ -368,7 +372,7 @@ fn the_level_s_brick_bits_and_empty_bits_match_its_bricks() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut gpu = GpuWorld::with_config(&device, level_config(&world));
+    let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
     gpu.sync_now(&world, &device, &queue).unwrap();
     let words = |b: &wgpu::Buffer| -> Vec<u32> {
@@ -413,7 +417,7 @@ fn the_level_s_opaque_masks_are_its_solid_bits() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut gpu = GpuWorld::with_config(&device, level_config(&world));
+    let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
     gpu.sync_now(&world, &device, &queue).unwrap();
     let bins = gpu.bin_stats();
@@ -491,6 +495,7 @@ fn band_census() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: 1 << 30,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))

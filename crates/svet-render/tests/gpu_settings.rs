@@ -41,9 +41,9 @@ fn mirrored(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
     let mut t = MaterialTable::new();
     t.push(Material::named("rock"));
     let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &BoxRoom, &t);
-    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, queue, &mut enc).expect("sync");
+    gpu.sync(&world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     gpu
 }
@@ -69,7 +69,7 @@ fn frames(
 ) -> Vec<Vec<u8>> {
     (0..n)
         .map(|_| {
-            frame.render_once(device, queue, gpu, &camera(), &LightSettings::default());
+            frame.render_once(gpu, &camera(), &LightSettings::default());
             svet_render::debug::read_rgba8(device, queue, frame.target())
         })
         .collect()
@@ -83,10 +83,10 @@ fn applying_the_frames_own_settings_changes_nothing() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let mut plain = Frame::new(&device, SIZE[0], SIZE[1]);
-    let mut applied = Frame::new(&device, SIZE[0], SIZE[1]);
+    let mut plain = Frame::new(&device, &queue, SIZE[0], SIZE[1]);
+    let mut applied = Frame::new(&device, &queue, SIZE[0], SIZE[1]);
     let own = applied.settings();
-    let change = applied.apply_settings(&device, &queue, &own);
+    let change = applied.apply_settings(&own);
     assert!(change.is_empty(), "{change:?}");
     assert_eq!(applied.settings(), own);
     let a = frames(&device, &queue, &mut plain, &gpu, 8);
@@ -106,18 +106,17 @@ fn a_scale_change_settles_and_a_budget_change_waits_for_a_rebuild() {
     };
     let gpu = mirrored(&device, &queue);
     let internal = RenderScale::OneHalf.internal(SIZE);
-    let mut frame = Frame::with_sizes(&device, internal, SIZE);
-    frame.set_upscaler_kind(
-        &device,
-        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
-    );
+    let mut frame = Frame::with_sizes(&device, &queue, internal, SIZE);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
     assert_eq!(frame.settings().scale, RenderScale::OneHalf);
     frames(&device, &queue, &mut frame, &gpu, 2);
     let mut s = frame.settings();
     s.scale = RenderScale::Two;
     let budget = s.build.mirror_budget_bytes;
     s.build.mirror_budget_bytes = budget / 2;
-    let change = frame.apply_settings(&device, &queue, &s);
+    let change = frame.apply_settings(&s);
     assert_eq!(change.settled, ["scale"]);
     assert_eq!(change.rebuild, ["build.mirror_budget_bytes"]);
     assert!(change.live.is_empty(), "{change:?}");
@@ -151,7 +150,7 @@ fn assert_classes(
         }
         let s = base.with_test_value(name).expect("a test value");
         let before = svet_render::debug::history_restarts(frame);
-        let change = frame.apply_settings(device, queue, &s);
+        let change = frame.apply_settings(&s);
         let after = svet_render::debug::history_restarts(frame);
         if name == "scale" && base.upscaler == UpscalerChoice::Off {
             assert!(change.is_empty(), "the scale off FSR 2: {change:?}");
@@ -176,7 +175,7 @@ fn assert_classes(
             }
         }
         frames(device, queue, frame, gpu, 1);
-        frame.apply_settings(device, queue, &base);
+        frame.apply_settings(&base);
         frames(device, queue, frame, gpu, 1);
         read += 1;
     }
@@ -190,7 +189,7 @@ fn every_live_field_keeps_the_history_and_every_settle_field_restarts_it() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let mut frame = Frame::new(&device, 64, 36);
+    let mut frame = Frame::new(&device, &queue, 64, 36);
     let read = assert_classes(&device, &queue, &mut frame, &gpu, |_| true);
     let rows = RenderSettings::FIELDS
         .iter()
@@ -207,11 +206,11 @@ fn under_fsr2_its_knobs_keep_the_history_and_the_scale_restarts_it() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let mut frame = Frame::new(&device, 64, 36);
+    let mut frame = Frame::new(&device, &queue, 64, 36);
     let mut s = frame.settings();
     s.upscaler = UpscalerChoice::Fsr2;
     s.scale = RenderScale::OneHalf;
-    frame.apply_settings(&device, &queue, &s);
+    frame.apply_settings(&s);
     assert!(frame.fsr2().is_some());
     let read = assert_classes(&device, &queue, &mut frame, &gpu, |n| {
         n.starts_with("fsr2.") || ["scale", "upscaler"].contains(&n)

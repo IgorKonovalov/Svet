@@ -414,7 +414,7 @@ fn term_sums(rig: &mut Rig, cam0: Camera, arm: &Arm, exposure: Option<f32>) -> (
     support::baked::settle(rig, &mut s.frame, &cam0, 0, "fsr settle");
     let e = s
         .frame
-        .exposure_readout(&rig.device)
+        .exposure_readout()
         .map(|r| r.exposure)
         .expect("a read-back");
     s.frame.set_lighting(svet_render::settings::Lighting {

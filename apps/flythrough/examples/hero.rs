@@ -540,7 +540,7 @@ fn render_still(
     }
     .frame(device, queue, gpu, world)?;
     for _ in 0..frames {
-        frame.render_once(device, queue, gpu, &still.camera, &LightSettings::default());
+        frame.render_once(gpu, &still.camera, &LightSettings::default());
     }
     let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
     write_png(&still.path, &rgba, [w, h])?;

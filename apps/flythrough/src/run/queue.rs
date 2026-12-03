@@ -296,9 +296,9 @@ impl QueueRun {
 
 /// The share of `frame`'s lighting pixels that read no value from the store, its counters
 /// read back blocking.
-fn missing_share(frame: &svet_render::Frame, gpu: &Gpu) -> f64 {
+fn missing_share(frame: &svet_render::Frame) -> f64 {
     let light = frame.light();
-    let missing = light.read_store_stats(&gpu.device, &gpu.queue).missing;
+    let missing = light.read_store_stats().missing;
     f64::from(missing) / f64::from(light.light_pixels().max(1))
 }
 
@@ -431,8 +431,7 @@ impl Run {
         let waiting_before = self.queue.stats.is_some_and(|s| s.draining);
         let t_cpu = now();
         let mut light = gfx.frame.light_mut();
-        let stepped =
-            light.bake_queue_step(&gpu.device, &gpu.queue, &mut gfx.mirror, &self.world, &view);
+        let stepped = light.bake_queue_step(&mut gfx.mirror, &self.world, &view);
         // A box waits until the books of the step that read it are taken (the stats predate it).
         let light = gfx.frame.light();
         let box_answered = !light.bake_queue().is_some_and(|q| q.boxes_waiting());
@@ -469,7 +468,7 @@ impl Run {
                     if w.rings_ms.is_none() && self.args.bake.read_missing {
                         // The store's counters, read back blocking: the wait it adds to each
                         // frame is in the frames this line reads.
-                        w.missing_max = w.missing_max.max(missing_share(&gfx.frame, gpu));
+                        w.missing_max = w.missing_max.max(missing_share(&gfx.frame));
                     }
                     if w.rings_ms.is_none() && st.digs == 0 && box_answered {
                         w.rings_ms = Some((t_step - w.start_ms, w.frames));
@@ -654,7 +653,7 @@ impl Run {
             // The store's counters without waiting: the newest copy finished on the GPU, its
             // age in frames on the line.
             let light = gfx.frame.light();
-            let (store_stats, store_age) = light.try_store_stats(&gpu.device).map_or(
+            let (store_stats, store_age) = light.try_store_stats().map_or(
                 (svet_render::bake::StoreStats::default(), None),
                 |(s, age)| (s, Some(age)),
             );

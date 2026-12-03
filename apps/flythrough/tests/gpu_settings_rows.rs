@@ -278,7 +278,7 @@ fn fixture() -> Option<Fixture> {
         budget_bytes: 128 << 20,
         ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(svet_world::VoxelCoord([10, 32, 14]));
     while gpu
         .sync_now(&world, &device, &queue)
@@ -340,19 +340,14 @@ fn lights() -> Vec<Light> {
 /// baked over the first chunk alone (the shelter), so both a baked and an unbaked face are in
 /// view, and a dig into the baked floor after it.
 fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
-    let mut f = Frame::new(&fx.device, OUT[0], OUT[1]);
-    f.apply_settings(&fx.device, &fx.queue, s);
-    f.set_material_styles(
-        &fx.queue,
-        &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
-    );
+    let mut f = Frame::new(&fx.device, &fx.queue, OUT[0], OUT[1]);
+    f.apply_settings(s);
+    f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::Voxel));
     f.set_sky(Some(sky()));
     f.set_lights(&lights());
     f.set_dt(1.0 / 60.0);
     f.light_mut()
         .bake_until(
-            &fx.device,
-            &fx.queue,
             &mut fx.gpu,
             &fx.world,
             ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -387,24 +382,12 @@ fn render(fx: &Fixture, f: &mut Frame, s: &RenderSettings) -> Vec<u8> {
     let mut other = s.clone();
     other.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 };
     other.lighting.lamp_bounce = false;
-    f.apply_settings(&fx.device, &fx.queue, &other);
-    f.render_once(
-        &fx.device,
-        &fx.queue,
-        &fx.gpu,
-        &fx.camera,
-        &LightSettings::default(),
-    );
-    f.apply_settings(&fx.device, &fx.queue, s);
-    f.restart_as_new(&fx.queue);
+    f.apply_settings(&other);
+    f.render_once(&fx.gpu, &fx.camera, &LightSettings::default());
+    f.apply_settings(s);
+    f.restart_as_new();
     for _ in 0..FRAMES {
-        f.render_once(
-            &fx.device,
-            &fx.queue,
-            &fx.gpu,
-            &fx.camera,
-            &LightSettings::default(),
-        );
+        f.render_once(&fx.gpu, &fx.camera, &LightSettings::default());
     }
     svet_render::debug::read_rgba8(&fx.device, &fx.queue, f.target())
 }

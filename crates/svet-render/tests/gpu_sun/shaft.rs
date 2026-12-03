@@ -87,16 +87,13 @@ fn shaft_dug_cells(world: &World, (lo, hi): ([i32; 3], [i32; 3])) -> Vec<([i32; 
 }
 
 /// One step of the shaft rig: the queue's step, the frame, the device's wait; the queue's stats.
-fn shaft_step(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+fn shaft_step(device: &wgpu::Device,
     f: &mut Frame,
     gpu: &mut GpuWorld,
     world: &World,
-    cam: &Camera,
-) -> svet_render::bake::QueueStats {
-    dig_queue_step(device, queue, f, gpu, world, cam);
-    f.render_once(device, queue, gpu, cam, &LightSettings::default());
+    cam: &Camera) -> svet_render::bake::QueueStats {
+    dig_queue_step(f, gpu, world, cam);
+    f.render_once(gpu, cam, &LightSettings::default());
     // The device waited each frame: the next step's read-backs are all in, whatever the
     // adapter's pace, so the queue's bake order is the same on every run.
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
@@ -122,7 +119,7 @@ fn shaft_run() -> Option<ShaftRun> {
     let (device, queue) = device()?;
     let world = floor_world([3, 3, 2], |p| p[2] < SHAFT_GROUND);
     let mut gpu = mirror(&device, &queue, &world, None);
-    let mut f = dig_frame(&device);
+    let mut f = dig_frame(&device, &queue);
     f.set_sky(Some(Sky {
         altitude_zero_z: SHAFT_GROUND as f32,
         ..Sky::uniform(1.0)
@@ -133,7 +130,6 @@ fn shaft_run() -> Option<ShaftRun> {
         "the default estimate"
     );
     f.light_mut().start_bake_queue(
-        &queue,
         &gpu,
         svet_render::bake::queue_settings(),
         svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
@@ -143,7 +139,7 @@ fn shaft_run() -> Option<ShaftRun> {
     let settle = |f: &mut Frame, gpu: &mut GpuWorld, what: &str| {
         let mut n = 0;
         loop {
-            let st = shaft_step(&device, &queue, f, gpu, &world, &cam);
+            let st = shaft_step(&device, f, gpu, &world, &cam);
             n += 1;
             let baked = (0..9).all(|k| {
                 f.light().store()
@@ -156,7 +152,7 @@ fn shaft_run() -> Option<ShaftRun> {
             assert!(n < SHAFT_SETTLE_CAP, "rig fault: {what} did not settle in {n} frames");
         }
         for _ in 0..SHAFT_TAIL {
-            shaft_step(&device, &queue, f, gpu, &world, &cam);
+            shaft_step(&device, f, gpu, &world, &cam);
         }
         n + SHAFT_TAIL
     };
@@ -172,7 +168,7 @@ fn shaft_run() -> Option<ShaftRun> {
             .expect("the dig is resident");
         let (a, b) = r.aabb.expect("the dig changed voxels");
         let mut enc = device.create_command_encoder(&Default::default());
-        gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+        gpu.sync(&world, &mut enc).expect("the mirror fits");
         queue.submit([enc.finish()]);
         f.invalidate(a.0, b.0);
     };
@@ -188,7 +184,7 @@ fn shaft_run() -> Option<ShaftRun> {
     let mut shots = Vec::new();
     let mut landed = None;
     for k in 0..SHAFT_READ {
-        let st = shaft_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+        let st = shaft_step(&device, &mut f, &mut gpu, &world, &cam);
         if k == 0 {
             println!(
                 "the last dig's step: whole digs {}, digs {}",

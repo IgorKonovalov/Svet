@@ -128,7 +128,7 @@ pub(super) fn face_normal(face: u8) -> [f32; 3] {
 }
 
 /// The store's blocks of every chunk within 8 voxels of a face of `px`.
-fn records(rig: &Rig, f: &Frame, px: &[PixelFace]) -> Records {
+fn records(f: &Frame, px: &[PixelFace]) -> Records {
     let mut want = std::collections::BTreeSet::new();
     for (v, ..) in px.iter().flatten() {
         for dz in [-8, 0, 8] {
@@ -141,10 +141,7 @@ fn records(rig: &Rig, f: &Frame, px: &[PixelFace]) -> Records {
     }
     let mut r = Records::default();
     for c in want {
-        if let Some(b) =
-            f.light()
-                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
-        {
+        if let Some(b) = f.light().read_store_block(svet_world::ChunkCoord(c)) {
             r.blocks.insert(c, b);
         }
     }
@@ -161,10 +158,7 @@ fn census(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> [usize; 3] {
     }
     let mut r = Records::default();
     for &c in &chunks {
-        if let Some(b) =
-            f.light()
-                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
-        {
+        if let Some(b) = f.light().read_store_block(svet_world::ChunkCoord(c)) {
             r.blocks.insert(c, b);
         }
     }
@@ -417,7 +411,7 @@ mod reading {
             svet_render::debug::visibility_pair(&s.frame),
         );
         let px = pixel_faces(rig, &s.frame, eye, l);
-        let rec = records(rig, &s.frame, &px);
+        let rec = records(&s.frame, &px);
         let ext = rig.world.extent();
         let cols = Columns {
             map: svet_render::debug::read_r32i(&rig.device, &rig.queue, rig.gpu.column_map()),

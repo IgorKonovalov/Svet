@@ -579,8 +579,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 7: American spelling, the public identifiers | dev | done | `ad9856ee` |
 | 8: American spelling, everything a machine matches | dev | done | `7f6943ff` |
 | 9: the world's writers out of reach | dev | done | `822a10c5` |
-| 10: the guide, the CHANGELOG, the plans on old names | dev | done | committed with this row |
-| 11: the render objects hold their device and queue | dev | not started | |
+| 10: the guide, the CHANGELOG, the plans on old names | dev | done | `43712c81` |
+| 11: the render objects hold their device and queue | dev | done | committed with this row |
 
 Readings and gate counts: [logs/0125.md](logs/0125.md).
 
@@ -600,10 +600,7 @@ each. Empty is fine.)_
   `surface/` section in `scripts/fixtures/README.md`.
 - Phase 1: the gpu binaries `test-changed.mjs` picked beyond `gpu_one_frame` (52) were not run;
   `gpu_one_frame` and `gpu_minimal_window` were.
-- Phase 1, noticed: comments still name removed `Frame::` readings in
-  `apps/flythrough/tests/support/{settle/mod.rs,stillness.rs,aliasing.rs}`,
-  `apps/flythrough/tests/gpu_bake.rs`, `crates/svet-render/tests/gpu_mirror_budget.rs` and
-  `crates/svet-render/src/shaders/common.wgsl`.
+- Phase 1, noticed: stale `Frame::` reading comments in five test files and `common.wgsl`.
 - Phase 2 (`eeb4970b`): the root keeps 50 names, not Data shapes' list: also `ImageHook`,
   `ImageHookStats` and `Packing` (the fly-through's packed stream setup), `Params` (until
   Phase 3) and `limits_within` (the tester's floor check; the apps' internals gate refused it
@@ -621,25 +618,22 @@ each. Empty is fine.)_
   `ShardLayout` and the `COLUMN_*` constants to `internals`; `BakeProgress`, `FaceOutcome`,
   `LoadStage`, `LoadingLayout` and `SettingsChange` (R1's dead list) stay public in their
   modules, a public signature returning each.
-- Phase 2 (`eeb4970b`): outside `Files touched`: `apps/tester/src/system.rs` and
-  `crates/svet-render/src/settings/fields.rs` (new: the field-type re-exports and the
-  associated defaults, which kept `settings.rs` under the 1200-line cap). The Phase 1 stale
-  `Frame::` reading comments are fixed, `common.wgsl`'s left as the shader text.
-- Phase 3 (this commit): `limits_for` and `limits_within` leave the root (Data shapes kept
+- Phase 2 (`eeb4970b`): outside `Files touched`: `apps/tester/src/system.rs`, the new
+  `settings/fields.rs` (the 1200-line cap). Phase 1's stale comments fixed but `common.wgsl`'s.
+- Phase 3 (`3329a3c9`): `limits_for` and `limits_within` leave the root (Data shapes kept
   `limits_for`); `GpuWorldConfig::limits_within(&self, offered)` is added beside `limits`
   for the tester's offer check, `internals::headless_limits` for the CPU test, and
   `debug::input_views` for the tests that read a frame's jitter. `GpuWorldConfig` gained
   `Default` (a one-chunk following window); `BuildSettings::default` reads it.
-- Phase 3 (this commit): the CPU test's 16 MiB claim reads 256 MiB under a 1 GiB offer (the
+- Phase 3 (`3329a3c9`): the CPU test's 16 MiB claim reads 256 MiB under a 1 GiB offer (the
   light store's pool is the binding floor) and 128 MiB under a 128 MiB offer.
-- Phase 3 (this commit): `minimal_window.rs` builds its mirror with `GpuWorld::with_config`
+- Phase 3 (`3329a3c9`): `minimal_window.rs` builds its mirror with `GpuWorld::with_config`
   of a fixed-window `GpuWorldConfig` (default budget) and asks for that config's limits, where
   it asked for a 16 MiB pool's.
-- Phase 3 (this commit): `FrameInput` lives in `frame/encode.rs` and the config's limit
+- Phase 3 (`3329a3c9`): `FrameInput` lives in `frame/encode.rs` and the config's limit
   methods in `device.rs` (the 1200-line cap on `frame/settings.rs` and `gpu_world/mod.rs`).
-- Phase 3 (this commit): outside `Files touched`: `CHANGELOG.md`, `crates/svet-render/src/{colour.rs,frame/baked.rs,settings.rs}`,
-  `crates/svet-render/tests/surface.rs` (`FRAME_PUB_FNS` 59 to 58), `scripts/check-surface.mjs`
-  (pins), `crates/svet-render/examples/pipeline_times.rs`, `apps/tester/src/system.rs`.
+- Phase 3: outside `Files touched`: `CHANGELOG.md`, `svet-render`'s `src/{colour.rs,frame/baked.rs,settings.rs}`,
+  `tests/surface.rs` (`FRAME_PUB_FNS` 59 to 58), `examples/pipeline_times.rs`, `check-surface.mjs`, the tester.
 - Phase 3: the quick-profile timeout override for the two fly-through structure tests (asked
   by the orchestrator) was not made: the agent's permission check refused the edit.
 - Phase 4 (`3dfd00a9`), unmet as stated: the new `gpu_frame` test reads 5.8 s alone on
@@ -658,8 +652,7 @@ each. Empty is fine.)_
   `find_unsupported_with_stats`; `layout` and `lod` are facade modules in `lib.rs`.
 - Phase 5: `SupportSettings::DEFAULT` (a const, for `YIELD_BELOW`) beside `Default`;
   `Fixed3::to_voxels_f32` is in `material.rs` (the float-exempt file).
-- Phase 5: outside `Files touched`: every file the moved names reach (the readings log).
-- Phase 6 (this commit), unmet as stated: `check-surface.mjs`'s allow-list holds `wire`;
+- Phase 6 (`a36517f6`), unmet as stated: `check-surface.mjs`'s allow-list holds `wire`;
   `svet_net::wire` (the phase's module) and `svet_world::wire` share the root name.
 - Phase 6: `reflection_keep`, `reflection_directions` and `room_directions` are re-exported
   under `test-support` (the tests call them), as `taps` is; `RATE` and `BLOCK` stay at the
@@ -669,24 +662,22 @@ each. Empty is fine.)_
   reads no `off` (the fly-through maps it). The four flags' errors now name the flag.
 - Phase 6: `BuildSettings::mirror_config` is gone for the `From`; `BuildSettings::default`
   still reads `GpuWorldConfig::default`, and a CPU test pins the round trip.
-- Phase 6: outside `Files touched`: the readings log's list.
-- Phase 7 (this commit): 39 public names renamed (the readings log's table), with private
+- Phases 5 and 6: outside `Files touched`: the readings log's lists.
+- Phase 7 (`ad9856ee`): 39 public names renamed (the readings log's table), with private
   items of the same name (svet-entity's `fn normalise`, `Frame`'s `set_colour` and
   `mark_colours`); the settings paths `colour.*`, `mark_colours` and the setter names in
   `RenderSettings::SETTERS` and `NOT_SETTINGS` follow their fields.
 - Phase 7: the scan reads a bare `pub` as public in every crate (only `svet-render` denies
   `unreachable_pub`), so `PROBE_MOVE_METRES` (unexported) was renamed too. CI does not run
   `check-spelling.mjs` (`ci.yml` is Phase 8's).
-- Phase 7: outside `Files touched`: `docs/consumer-guide.md` (the quote),
-  `docs/flythrough.md` (one `kelvin_color`), `scripts/fixtures/README.md`.
-- Phase 8 (this commit): the toggle `voxel colour` is `voxel color` too, beside the named
+- Phase 8 (`7f6943ff`): the toggle `voxel colour` is `voxel color` too, beside the named
   `colour` toggle; HUD and banner sentences that echo either (`colour warm`, `colour: off`)
   keep their spelling, as prose.
 - Phase 8: the missing-light test's refused value `neighbor` (the American value was not yet
   taken) became `nearest`; no test refuses the old `neighbour` (a whole-word literal the gate
   would name).
-- Phase 8: outside `Files touched`: `scripts/fixtures/spelling/wide-*`,
-  `scripts/fixtures/README.md`, `docs/consumer-guide.md` (two parameter names).
+- Phases 7 and 8: outside `Files touched`: `docs/consumer-guide.md`, `docs/flythrough.md` (one
+  `kelvin_color`), `scripts/fixtures/README.md`, `scripts/fixtures/spelling/wide-*`.
 - Phase 8, noticed: docs outside `docs/flythrough.md` and the CHANGELOG's released entries
   still name `--colour-*`, `gpu_colour*` and the old golden names (`docs/nfr/02-frame-budget.md`,
   closed plans and logs); Phase 10's list.
@@ -695,9 +686,13 @@ each. Empty is fine.)_
   and compiles it plainly. So `svet-world`'s own tests leave the feature off and its four
   writer-calling integration tests moved to `src/store/tests.rs`, bodies unchanged. Outside
   `Files touched`: `tests/{census,clip,stream}.rs`, `scripts/test-clocks-allow.txt`.
-- Phase 10 (this commit): the CHANGELOG's Unreleased is one Plan 0125 entry: the per-phase
+- Phase 10 (`43712c81`): the CHANGELOG's Unreleased is one Plan 0125 entry: the per-phase
   move lists became its three tables (Phase 2's `limits_within` row reads
   `GpuWorldConfig::limits_within`). `docs/backlog.md` (2 old names) left to the amend pass.
+- Phase 11 (this commit): `one_frame.rs` names `device` and `queue` at its two constructors and
+  where it makes an encoder and submits (the caller's, ADR-0105). `Frame::join_bake` (private)
+  keeps its `Option<&wgpu::Queue>`. Outside `Files touched`: `.github/workflows/ci.yml`
+  (`cargo test --doc -p svet-world`, Phase 9's gap, the orchestrator's pick).
 
 ### Close triggers
 

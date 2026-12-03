@@ -108,6 +108,7 @@ pub fn streamed_with(
     );
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: budget,
             record_chunks: s.hold.map(|_| flythrough::stream_record_chunks(residency)),
@@ -135,7 +136,7 @@ pub fn streamed_with(
         gpu.apply_events(&events);
         gpu.set_focus(eye);
         let mut enc = device.create_command_encoder(&Default::default());
-        gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+        gpu.sync(&world, &mut enc).expect("the mirror fits");
         queue.submit([enc.finish()]);
         let view = QueueView {
             eye: camera.position.to_array(),
@@ -157,10 +158,10 @@ pub fn streamed_with(
         };
         let st = frame
             .light_mut()
-            .bake_queue_step(&device, &queue, &mut gpu, &world, &view)
+            .bake_queue_step(&mut gpu, &world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
-        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::default());
+        frame.render_once(&gpu, &camera, &LightSettings::default());
         if s.stepped {
             device
                 .poll(svet_render::wgpu::PollType::wait_indefinitely())
@@ -178,7 +179,7 @@ pub fn streamed_with(
         let acc = debug::read_rgba16f(&device, &queue, debug::accumulated(&frame));
         let dir = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&frame));
         let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&frame));
-        let ss = frame.light().read_store_stats(&device, &queue);
+        let ss = frame.light().read_store_stats();
         let (mut n, mut a, mut d, mut cast, mut open) = (0usize, 0.0f64, 0.0f64, 0usize, 0.0f64);
         for i in 0..hits.len() {
             if hits[i][3] < 1.0e30 {
@@ -234,7 +235,7 @@ fn streamed_frame(
     s: &Streamed,
     r_full: i32,
 ) -> Frame {
-    let mut frame = Frame::new(device, 320, 180);
+    let mut frame = Frame::new(device, queue, 320, 180);
     frame.set_lod(svet_render::settings::LodSettings {
         r_full,
         forced_level: None,
@@ -248,12 +249,11 @@ fn streamed_frame(
     });
     frame.set_sky(Some(s.sky));
     if !s.styles.is_empty() {
-        frame.set_material_styles(queue, &s.styles);
+        frame.set_material_styles(&s.styles);
     }
     frame.light_mut().set_count_store(true);
     frame.set_dt(1.0 / 60.0);
     frame.light_mut().start_bake_queue(
-        queue,
         gpu,
         svet_render::bake::queue_settings(),
         svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
@@ -421,7 +421,7 @@ fn held_hits(
         );
     }
     // The fly-through's `--dump-black` lines on the same read-back.
-    let black = frame.light().read_store_stats(device, queue).still_black;
+    let black = frame.light().read_store_stats().still_black;
     for l in flythrough::black_dump_lines(gpu, frame, &hits, view, 0, black) {
         println!("reading: {l}");
     }

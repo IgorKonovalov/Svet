@@ -57,10 +57,9 @@ fn cavity_camera() -> Camera {
 /// The cavity at scale 1.5 on the software adapter with FSR 2, lighting at full resolution.
 fn cavity_rig() -> Option<LookRig> {
     let mut rig = WorldRig::new(cavity_world(), INTERNAL, OUTPUT, cavity_camera())?;
-    rig.frame.set_upscaler_kind(
-        &rig.device,
-        UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
-    );
+    rig.frame.set_upscaler_kind(UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
     Some(rig)
 }
 
@@ -92,8 +91,7 @@ fn a_sideways_step_keeps_fsr2s_history() {
     let light = LightSettings::default();
     let mut camera = cavity_camera();
     for _ in 0..4 {
-        rig.frame
-            .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+        rig.frame.render_once(&rig.gpu, &camera, &light);
     }
     let read_hits = |rig: &LookRig, camera: &svet_render::Camera| {
         (
@@ -113,8 +111,7 @@ fn a_sideways_step_keeps_fsr2s_history() {
     let (pos0, info0, view0) = read_hits(&rig, &camera);
     let (_, right, _) = camera.basis();
     camera.position += right;
-    rig.frame
-        .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+    rig.frame.render_once(&rig.gpu, &camera, &light);
     let (pos1, info1, view1) = read_hits(&rig, &camera);
     let weight = read_f32_texels(
         &rig.device,
