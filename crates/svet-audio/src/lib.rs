@@ -8,9 +8,9 @@
 //! each block and never blocks, allocates or frees for a command: what a voice leaves behind
 //! goes back to the game thread through a [`Recycler`].
 //!
-//! Positions are in voxel units; the mixer turns them into metres with the world's
-//! `metres_per_voxel`. A [`Sound`] is mono PCM at [`RATE`] that the consumer decodes; the engine
-//! reads no audio files.
+//! Positions are in voxel units; the mixer and the probes turn them into metres with the
+//! world's [`svet_world::World::voxel_size`]. A [`Sound`] is mono PCM at [`RATE`] that the
+//! consumer decodes; the engine reads no audio files.
 //!
 //! This crate is the perceptual layer and is not deterministic by contract.
 //!
@@ -80,8 +80,11 @@ pub const SMOOTHING_SECONDS: f32 = 0.05;
 /// The listener: a position and an orientation in voxel units. `right` is `forward x up`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Listener {
+    /// Voxel units.
     pub position: [f32; 3],
+    /// Unit look direction.
     pub forward: [f32; 3],
+    /// Unit up direction.
     pub up: [f32; 3],
 }
 
@@ -103,7 +106,8 @@ pub enum AudioError {
     NoDevice,
     /// The host has no default input device.
     NoInputDevice,
-    /// The device cannot open 48 kHz `f32` (stereo for output); names what it offered.
+    /// The device cannot open 48 kHz `f32` (stereo for output); names what it offered. A
+    /// `String`, since `cpal` reports the offer as text, not as a type this crate can carry.
     Format(String),
     /// The command channel is full; the command was not sent.
     Busy,
@@ -111,7 +115,8 @@ pub enum AudioError {
     Pack(&'static str),
     /// A [`RoomCurve`]'s knots are malformed; names how.
     Curve(&'static str),
-    /// The backend failed to build, start or keep the stream.
+    /// The backend failed to build, start or keep the stream. A `String`: `cpal`'s message,
+    /// kept as text so this enum stays `Clone + Eq` across `cpal`'s several error types.
     Stream(String),
 }
 

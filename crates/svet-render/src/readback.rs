@@ -162,6 +162,7 @@ pub struct StepHistogram {
     /// The sum over 8 × 8 pixel blocks (those at the right and bottom edges may be smaller) of
     /// each block's maximum steps, and the number of blocks.
     pub block_max_sum: u64,
+    /// The number of 8 × 8 pixel blocks summed in `block_max_sum`.
     pub blocks: u64,
 }
 
@@ -198,6 +199,7 @@ impl StepHistogram {
         h
     }
 
+    /// The rays counted.
     pub fn rays(&self) -> u64 {
         self.steps.iter().sum()
     }
@@ -227,14 +229,17 @@ impl StepHistogram {
         mean(&self.loads)
     }
 
+    /// The 99th percentile of storage loads per ray, 255 when more than 1 % clamp.
     pub fn p99_loads(&self) -> u32 {
         percentile(&self.loads, 0.99)
     }
 
+    /// Mean pool words loaded per ray, a clamped ray counting 255; 0 with no rays.
     pub fn mean_pool_reads(&self) -> f64 {
         mean(&self.pool_reads)
     }
 
+    /// The 99th percentile of pool words loaded per ray, 255 when more than 1 % clamp.
     pub fn p99_pool_reads(&self) -> u32 {
         percentile(&self.pool_reads, 0.99)
     }

@@ -36,15 +36,33 @@ pub enum VoxError {
     Version(u32),
     /// Chunk `chunk` needed bytes the file (or its parent chunk) does not have; `at` is the
     /// file offset of the first missing byte.
-    Truncated { chunk: [u8; 4], at: usize },
+    Truncated {
+        /// The chunk id.
+        chunk: [u8; 4],
+        /// The file offset of the first missing byte.
+        at: usize,
+    },
     /// A model edge over [`MAX_MODEL_EDGE`].
-    TooLarge { size: [u32; 3] },
+    TooLarge {
+        /// The model's size as written.
+        size: [u32; 3],
+    },
     /// A transform's `_r` byte that is not a rotation (a repeated axis or a reflection).
     Rotation(u8),
     /// A chunk whose content contradicts the format.
-    Malformed { chunk: [u8; 4], what: &'static str },
+    Malformed {
+        /// The chunk id.
+        chunk: [u8; 4],
+        /// What is wrong with it.
+        what: &'static str,
+    },
     /// The scene graph names a missing node or model, has a cycle, or lacks node 0.
-    SceneGraph { node: u32, what: &'static str },
+    SceneGraph {
+        /// The node id at fault.
+        node: u32,
+        /// What is wrong with it.
+        what: &'static str,
+    },
 }
 
 impl std::fmt::Display for VoxError {
@@ -71,22 +89,32 @@ impl std::error::Error for VoxError {}
 /// One model: its size and its voxels as `(x, y, z, palette index)` in file order.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct VoxModel {
+    /// The model's edge lengths in voxels, x, y, z.
     pub size: [u32; 3],
+    /// The voxels as `(x, y, z, palette index)`, in file order.
     pub voxels: Vec<[u8; 4]>,
 }
 
 /// A scene-graph node, frame 0 only.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Node {
+    /// An `nTRN` node: one child, moved and turned.
     Transform {
+        /// The child node's id.
         child: u32,
+        /// The frame-0 `_t` translation, in voxels.
         translation: [i32; 3],
+        /// The frame-0 `_r` rotation.
         rot: Rot,
     },
+    /// An `nGRP` node: children with no transform of their own.
     Group {
+        /// The child node ids.
         children: Vec<u32>,
     },
+    /// An `nSHP` node: the models it shows.
     Shape {
+        /// The model ids.
         models: Vec<u32>,
     },
 }
@@ -95,8 +123,11 @@ pub enum Node {
 /// [`Placement::min_corner`]) at `translation`, turned by `rot`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Placement {
+    /// The model's id, its index in [`VoxFile::models`].
     pub model: usize,
+    /// Where the model's centre goes, in voxels.
     pub translation: [i32; 3],
+    /// The model's turn about its centre.
     pub rot: Rot,
 }
 
@@ -121,24 +152,42 @@ pub enum VoxMaterialKind {
     #[default]
     Diffuse,
     /// `_metal`: `_rough`.
-    Metal { rough: f32 },
+    Metal {
+        /// Roughness, 0 to 1.
+        rough: f32,
+    },
     /// `_glass`: `_trans` (or the older `_alpha`), the share of light let through, and `_rough`.
-    Glass { trans: f32, rough: f32 },
+    Glass {
+        /// The share of light let through, 0 to 1.
+        trans: f32,
+        /// Roughness, 0 to 1.
+        rough: f32,
+    },
     /// `_emit`: `_emit` (or the older `_weight`) and `_flux`, MagicaVoxel's power step 0 to 4.
-    Emit { emit: f32, flux: u8 },
+    Emit {
+        /// The emission strength.
+        emit: f32,
+        /// MagicaVoxel's power step, 0 to 4.
+        flux: u8,
+    },
     /// `_media` and `_cloud`: `_trans` (or `_alpha`).
-    Media { trans: f32 },
+    Media {
+        /// The share of light let through, 0 to 1.
+        trans: f32,
+    },
 }
 
 /// One palette entry's material.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VoxMaterial {
+    /// What the entry's `MATL` makes it.
     pub kind: VoxMaterialKind,
 }
 
 /// A parsed `.vox` file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VoxFile {
+    /// The file's version, 150 or 200.
     pub version: u32,
     /// Models in file order; a model's id is its index here.
     pub models: Vec<VoxModel>,
@@ -174,7 +223,9 @@ pub struct VoxFile {
 /// A `LAYR` chunk: the layer's `_name` (empty when it has none) and its `_hidden` flag.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct VoxLayer {
+    /// The layer's `_name`, empty when it has none.
     pub name: String,
+    /// Whether the layer is hidden.
     pub hidden: bool,
 }
 
@@ -609,6 +660,7 @@ fn matl(c: &mut Reader<'_>) -> Result<(usize, VoxMaterial), VoxError> {
 pub const DEFAULT_ROUGH: f32 = 0.1;
 
 impl VoxFile {
+    /// Parses a whole `.vox` file from its bytes.
     pub fn parse(bytes: &[u8]) -> Result<Self, VoxError> {
         let (version, mut r) = main_chunk(bytes)?;
         let mut file = Self {

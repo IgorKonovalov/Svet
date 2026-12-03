@@ -1,3 +1,5 @@
+//! Edit ops over every shape and mode: exact counts, touched chunks, brick collapse, refusals.
+
 mod support;
 
 use support::*;

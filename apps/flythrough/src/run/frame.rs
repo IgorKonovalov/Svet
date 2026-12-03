@@ -1,7 +1,7 @@
 //! The run's per-frame update: the frame, the stream step, the audio step and the draw.
 
 use crate::app::{mark, ms_since};
-use crate::audio::{METRES_PER_VOXEL, MIC_VOICE, room_line, room_sent_line};
+use crate::audio::{MIC_VOICE, room_line, room_sent_line};
 use crate::autopilot::Leg;
 use crate::edits::voxel_of;
 use crate::hud::menu::{self, Passed, all_keys, keep};
@@ -432,14 +432,10 @@ impl Run {
         let Some(audio) = self.audio.as_mut() else {
             if let Some(p) = self.room_probe.as_mut() {
                 let mut completed = false;
-                p.acoustics.update(
-                    &self.world,
-                    &p.table,
-                    &listener,
-                    &[],
-                    METRES_PER_VOXEL,
-                    &mut |cmd| completed |= matches!(cmd, Command::SetRoom(_)),
-                );
+                p.acoustics
+                    .update(&self.world, &p.table, &listener, &[], &mut |cmd| {
+                        completed |= matches!(cmd, Command::SetRoom(_))
+                    });
                 if completed && let Some(r) = p.acoustics.room() {
                     println!("{}", room_line(&r));
                     if p.mix.take_room(r.mean_free_path_m) {
@@ -510,7 +506,6 @@ impl Run {
             &audio.table,
             &listener,
             &audio.voices,
-            METRES_PER_VOXEL,
             // A full channel drops these targets; the voice is probed again within 500 ms.
             &mut |cmd| {
                 if let Command::SetRoom(r) = &cmd {

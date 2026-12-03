@@ -1,12 +1,13 @@
-// A window on a small voxel world: a stone floor with a wall, an arch and a crater carved into
-// it, ray-marched under a sunlit sky with the settings of the renderer's default profile.
-// Escape quits.
-//
-//     cargo run --release -p svet-app --example minimal_window
-//
-// The span between the `readme:` markers is quoted in the README's `Use it as a library`
-// section; `tests/readme_example.rs` holds the two byte-equal, and
-// `tests/gpu_minimal_window.rs` includes this file and runs it without a window.
+//! A window on a small voxel world: a stone floor with a wall, an arch and a crater carved into
+//! it, ray-marched under a sunlit sky with the settings of the renderer's default profile.
+//! Escape quits.
+//!
+//!     cargo run --release -p svet-app --example minimal_window
+//!
+//! The span between the `readme:` markers is quoted in the README's `Use it as a library`
+//! section; `tests/readme_example.rs` holds the two byte-equal, and
+//! `tests/gpu_minimal_window.rs` mounts this file as a module and runs it without a window,
+//! which is why `Demo` is `pub(crate)`.
 
 use svet_app::{App, Flow, Gpu, Input, KeyCode, ShellConfig, wgpu};
 use svet_render::{Camera, Frame, GpuWorld, LightSettings, Presenter, glam::Vec3};
@@ -42,7 +43,7 @@ fn world() -> World {
 }
 
 /// The mirror of the world on the GPU, the frame that ray-marches it and the blit to the window.
-struct Demo(Option<(GpuWorld, Frame, Presenter)>);
+pub(crate) struct Demo(pub(crate) Option<(GpuWorld, Frame, Presenter)>);
 
 // readme:begin
 impl App for Demo {

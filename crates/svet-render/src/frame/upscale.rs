@@ -165,6 +165,7 @@ impl Frame {
         self.up.fsr.as_ref()
     }
 
+    /// FSR 2's context while the frame runs it, mutable.
     pub fn fsr2_mut(&mut self) -> Option<&mut Fsr2> {
         self.up.fsr.as_mut()
     }

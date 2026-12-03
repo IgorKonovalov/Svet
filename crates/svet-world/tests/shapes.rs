@@ -1,3 +1,5 @@
+//! The shapes' row spans against the voxel centres they contain, and the shapes' range checks.
+
 mod support;
 
 use support::*;

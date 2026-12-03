@@ -79,8 +79,11 @@ pub const EVICT_PER_POLL: usize = 256;
 /// Residency radii in chunks, and the hysteresis applied past each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Residency {
+    /// The full-resolution ball's radius, in chunks.
     pub r_full: i32,
+    /// The LOD-only ball's radius (at least `r_full`), in chunks.
     pub r_lod: i32,
+    /// Chunks past each radius a resident chunk is kept to.
     pub hysteresis: i32,
     /// The far field's clip levels, or none.
     pub clip: Option<ClipResidency>,
@@ -104,11 +107,14 @@ impl Residency {
     }
 }
 
+/// A streamer's residency, workers and persistence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamConfig {
+    /// The residency radii.
     pub residency: Residency,
     /// Worker threads; at least one is started.
     pub workers: usize,
+    /// Where edited chunks go when they leave residency.
     pub persist: PersistConfig,
 }
 
@@ -126,7 +132,28 @@ pub enum Tier {
 pub enum StreamError {
     /// Writing or reading `coord`'s spill file failed. On a failed write the chunk stays in
     /// RAM; on a failed read it stays non-resident and the file is left in place.
-    Spill { coord: ChunkCoord, kind: SpillError },
+    Spill {
+        /// The chunk whose spill file failed.
+        coord: ChunkCoord,
+        /// What failed.
+        kind: SpillError,
+    },
+}
+
+impl std::fmt::Display for StreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spill { coord, kind } => write!(f, "chunk {:?}: {kind}", coord.0),
+        }
+    }
+}
+
+impl std::error::Error for StreamError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Spill { kind, .. } => Some(kind),
+        }
+    }
 }
 
 /// What one `poll` (or `wait_idle`) changed.
@@ -139,6 +166,7 @@ pub struct StreamEvents {
     pub demoted: Vec<ChunkCoord>,
     /// Chunks removed from residency.
     pub evicted: Vec<ChunkCoord>,
+    /// Failures met, such as a spill that did not write.
     pub errors: Vec<StreamError>,
     /// For each chunk in `loaded` as `Full`, the `update` calls between the one that first
     /// wanted it full and its insertion.
@@ -173,6 +201,7 @@ impl StreamEvents {
         self.clip_patched.append(&mut other.clip_patched);
     }
 
+    /// Whether nothing changed.
     pub fn is_empty(&self) -> bool {
         self.loaded.is_empty()
             && self.demoted.is_empty()
@@ -189,7 +218,9 @@ impl StreamEvents {
 pub struct StreamStats {
     /// `update` calls so far.
     pub ticks: u64,
+    /// Chunks resident at full resolution.
     pub resident_full: usize,
+    /// Chunks resident LOD-only.
     pub resident_lod: usize,
     /// Jobs queued and not yet taken by a worker.
     pub queued: usize,
@@ -201,6 +232,7 @@ pub struct StreamStats {
     pub restored_chunks: u64,
     /// Persisted chunks held in RAM, and their bytes.
     pub persisted_ram_chunks: usize,
+    /// The bytes of the persisted chunks held in RAM.
     pub persisted_ram_bytes: u64,
     /// Persisted chunks held in spill files.
     pub spilled_chunks: usize,
@@ -218,6 +250,7 @@ pub struct StreamStats {
     pub far_field_unsupported: bool,
     /// Edit overlay entries (edited chunks' mips under the far field's rule), and their bytes.
     pub overlay_entries: usize,
+    /// The bytes of the edit overlay entries.
     pub overlay_bytes: u64,
 }
 
@@ -259,6 +292,7 @@ pub struct Streamer {
 /// reads these beside its time ([`Streamer::last_update`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UpdateCounts {
+    /// Whether the focus stayed, stepped or jumped.
     pub kind: UpdateKind,
     /// The queued jobs taken off the queue, to be re-keyed or dropped.
     pub drained: u64,
@@ -274,9 +308,12 @@ pub struct UpdateCounts {
 /// Whether an update kept the focus chunks, stepped the single focus one chunk, or jumped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UpdateKind {
+    /// The focus chunks did not change.
     #[default]
     Same,
+    /// The single focus moved one chunk.
     Step,
+    /// The focus moved any other way.
     Jump,
 }
 
@@ -349,6 +386,7 @@ impl Streamer {
         }
     }
 
+    /// The configuration the streamer runs with.
     pub fn config(&self) -> &StreamConfig {
         &self.cfg
     }

@@ -43,6 +43,7 @@ struct Move {
 /// The live walker and the moves it made.
 pub struct Walker {
     controller: CharacterController,
+    /// The walker's current state.
     pub state: CharacterState,
     moves: Vec<Move>,
 }

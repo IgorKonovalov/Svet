@@ -1,13 +1,14 @@
-// One frame, headless: a closed rock room lit only by a glowing panel in its ceiling, rendered
-// with the renderer's floor profile and written to `one_frame.png`. This is the path a
-// consumer follows from a `World` to an image (ADR-0057): a device, the world's GPU mirror, a
-// frame, its settings, the light store's bake, then frames encoded and read back.
-//
-//     cargo run -p svet-render --example one_frame
-//
-// The crate doc of `svet-render` and the README's "Render a frame" section quote this file;
-// `tests/one_frame.rs` holds them equal and the consumer code short, and
-// `tests/gpu_one_frame.rs` runs `render` on the software adapter and pins its image.
+//! One frame, headless: a closed rock room lit only by a glowing panel in its ceiling, rendered
+//! with the renderer's floor profile and written to `one_frame.png`. This is the path a
+//! consumer follows from a `World` to an image (ADR-0057): a device, the world's GPU mirror, a
+//! frame, its settings, the light store's bake, then frames encoded and read back.
+//!
+//!     cargo run -p svet-render --example one_frame
+//!
+//! The crate doc of `svet-render` and the README's "Render a frame" section quote this file;
+//! `tests/one_frame.rs` holds them equal and the consumer code short, and
+//! `tests/gpu_one_frame.rs` mounts this file as a module, runs `render` on the software adapter
+//! and pins its image.
 
 use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
 use svet_render::{Profile, RenderSettings, debug, glam::Vec3};

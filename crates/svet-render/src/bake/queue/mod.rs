@@ -181,6 +181,7 @@ pub(super) struct DigChunk {
 pub struct QueueView {
     /// The camera's position and forward direction, in voxels.
     pub eye: [f32; 3],
+    /// The camera's forward direction, a unit vector.
     pub forward: [f32; 3],
     /// Which chunks are resident full (a streamed world), owned; `None` for a bounded world,
     /// whose mirror holds every chunk it has and whose absent chunks are empty.
@@ -268,6 +269,7 @@ impl QueueView {
 /// passes and with the refinements, fading. A chunk re-dug while its dig job runs throws the
 /// job's block away and re-bakes the union of its bricks.
 pub struct BakeQueue {
+    /// The bake's settings.
     pub settings: BakeSettings,
     /// The bake budget: the slice a frame, or milliseconds a second sized by the view's
     /// interval ([`QueueView::interval_s`]).
@@ -989,6 +991,7 @@ impl BakeQueue {
         }
     }
 
+    /// The counters after the last step.
     pub fn stats(&self) -> QueueStats {
         self.stats
     }

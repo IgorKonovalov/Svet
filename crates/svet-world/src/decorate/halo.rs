@@ -50,6 +50,7 @@ impl Halo {
         self.size
     }
 
+    /// Whether voxel `v` lies inside the box.
     pub fn contains(&self, v: VoxelCoord) -> bool {
         (0..3).all(|k| v.0[k] >= self.min[k] && v.0[k] - self.min[k] < self.size[k])
     }

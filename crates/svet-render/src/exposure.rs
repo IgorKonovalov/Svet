@@ -58,7 +58,12 @@ pub const METER_LOG2_LIMIT: f32 = 16.0;
 pub enum Metering {
     /// Tile `i` weighs `1 + strength exp(-r_i^2 / (2 sigma^2))`, `r_i` its centre's distance
     /// from its view's centre in units of half the view's height.
-    CentreWeighted { strength: f32, sigma: f32 },
+    CentreWeighted {
+        /// The centre's extra weight; 0 weighs every tile 1.
+        strength: f32,
+        /// The falloff's width, in half view heights.
+        sigma: f32,
+    },
     /// Every tile weighs 1 (`strength` 0).
     Average,
 }
@@ -127,15 +132,20 @@ pub struct AutoExposure {
     pub key: f32,
     /// The game's bias in EV (0).
     pub compensation_ev: f32,
+    /// The least exposure, a multiplier on radiance.
     pub min: f32,
+    /// The most exposure, a multiplier on radiance: the ceiling with no sky anchor.
     pub max: f32,
     /// Time constants in seconds: toward bright, toward dark above the floor, below it.
     pub tau_light: f32,
+    /// The dark time constant above `cone_floor`, in seconds.
     pub tau_cone: f32,
+    /// The dark time constant below `cone_floor`, in seconds.
     pub tau_rod: f32,
     /// The frame luminance where dark adaptation turns from `tau_cone` to `tau_rod`; 0 is one
     /// dark stage at `tau_cone`.
     pub cone_floor: f32,
+    /// How the meter weights its tiles.
     pub metering: Metering,
     /// The ceiling anchored to the sky, `N` EV: while the frame holds a sky, the exposure
     /// opens at most `2^N` times the one that puts a sunlit horizontal face of albedo 0.5 at
@@ -476,6 +486,7 @@ impl ExposureState {
         bytemuck::pod_read_unaligned(&bytes[..size_of::<Self>()])
     }
 
+    /// The state as a [`ExposureReadout`], with no sky floor or highlight read.
     pub fn readout(&self) -> ExposureReadout {
         ExposureReadout {
             exposure: self.current,
@@ -496,7 +507,9 @@ impl ExposureState {
 pub struct ExposureReadout {
     /// The exposure the frame after the read one uses.
     pub exposure: f32,
+    /// The adapted level, log2 of frame luminance.
     pub adapted_log2: f32,
+    /// The last metered level, log2 of frame luminance.
     pub metered_log2: f32,
     /// Exposure passes run up to the read one.
     pub frame: u32,

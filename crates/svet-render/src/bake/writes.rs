@@ -206,11 +206,14 @@ pub struct ListsApplied {
     pub writes: u64,
     /// The applier's calls (`queue.write_buffer` in the frame) they were applied in.
     pub calls: u64,
+    /// The bytes those calls wrote.
     pub bytes: u64,
     /// The lists applied, and of them the units over the maker's cap sent whole, and the
     /// largest of those in bytes.
     pub lists: u64,
+    /// Of the lists, the units over the maker's cap sent whole.
     pub whole: u64,
+    /// The largest unit sent whole, in bytes.
     pub whole_max: u64,
     /// The calls to [`Lists::apply`]: one a frame with the bake thread on.
     pub frames: u64,
@@ -219,7 +222,9 @@ pub struct ListsApplied {
     pub carried: u64,
     /// The lists and bytes waiting after the last call, and the most bytes waiting after any.
     pub waiting_lists: u64,
+    /// The bytes waiting after the last call.
     pub waiting_bytes: u64,
+    /// The most bytes waiting after any call.
     pub waiting_max: u64,
 }
 

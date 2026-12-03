@@ -1,18 +1,22 @@
 //! The spot lamp the marcher shades with: placed relative to the camera, cone falloff,
 //! inverse-square attenuation, and optionally one shadow ray per pixel.
 
-/// Voxels per metre at the first consumer's 10 cm scale; the lamp offsets are given in metres.
-const VOXELS_PER_METRE: f32 = 10.0;
+/// The voxel edge, in metres, that [`LightSettings::headlamp`] and [`LightSettings::at_eye`]'s
+/// numbers are given at: [`svet_world::World`]'s default.
+const DEFAULT_VOXEL_SIZE: f32 = 0.1;
 
+/// The spot lamp's placement, strength, cone and shadows, in voxels and radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightSettings {
     /// Lamp offset from the eye along the camera's right and down vectors, in voxels.
     pub offset_right: f32,
+    /// Lamp offset from the eye along the camera's down vector, in voxels.
     pub offset_down: f32,
     /// Radiance on the cone axis at one voxel of distance.
     pub intensity: f32,
     /// Cone half-angles in radians: full intensity inside `inner`, none outside `outer`.
     pub inner: f32,
+    /// The cone's outer half-angle, in radians: no light outside it.
     pub outer: f32,
     /// Trace one shadow ray from each lit hit toward the lamp. Off only for tests and the
     /// fly-through's debug toggle.
@@ -89,13 +93,35 @@ impl LightSettings {
         rgb.map(|c| (c / lum) as f32)
     }
 
-    /// A headlamp 0.25 m right of and 0.15 m below the eye, casting shadows.
+    /// A headlamp 0.25 m right of and 0.15 m below the eye, casting shadows, in a world of
+    /// 10 cm voxels: [`LightSettings::headlamp_for`] at the default
+    /// [`World::voxel_size`](svet_world::World::voxel_size).
     pub fn headlamp() -> Self {
+        Self::headlamp_at(DEFAULT_VOXEL_SIZE)
+    }
+
+    /// [`LightSettings::headlamp`] in `world`, at its
+    /// [`World::voxel_size`](svet_world::World::voxel_size): the offsets are the same metres,
+    /// so more voxels at a finer scale, and the intensity
+    /// (radiance at one voxel of distance) scales by the square of the voxels per metre, so the
+    /// lamp lights the same metres. At 0.05 m its reach in voxels doubles. At the default
+    /// 0.1 m it is [`LightSettings::headlamp`], bit for bit.
+    pub fn headlamp_for(world: &svet_world::World) -> Self {
+        Self::headlamp_at(world.voxel_size())
+    }
+
+    fn headlamp_at(voxel_size: f32) -> Self {
+        let voxels_per_metre = 1.0 / voxel_size;
+        let at_eye = Self::at_eye();
+        // At the default the factor is exactly 1.0 (0.1 / 0.1), so the default lamp's numbers
+        // and every golden lit by it are unchanged.
+        let scale = DEFAULT_VOXEL_SIZE / voxel_size;
         Self {
-            offset_right: 0.25 * VOXELS_PER_METRE,
-            offset_down: 0.15 * VOXELS_PER_METRE,
+            offset_right: 0.25 * voxels_per_metre,
+            offset_down: 0.15 * voxels_per_metre,
             shadows: true,
-            ..Self::at_eye()
+            intensity: at_eye.intensity * scale * scale,
+            ..at_eye
         }
     }
 }

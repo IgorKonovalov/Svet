@@ -84,6 +84,7 @@ impl WalkableMap {
         Self { params, masks }
     }
 
+    /// The settings the map was built with.
     pub fn params(&self) -> WalkableSettings {
         self.params
     }
@@ -132,6 +133,7 @@ impl WalkableMap {
         (flipped, stats)
     }
 
+    /// Whether cell `slot` of chunk `chunk` is walkable; `false` for a chunk the map lacks.
     pub fn is_walkable(&self, chunk: ChunkCoord, slot: usize) -> bool {
         self.masks
             .get(&chunk)

@@ -82,9 +82,17 @@ pub const MAX_CELL_LOG2: u8 = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScatterError {
     /// Layer `layer`'s cell is over [`MAX_CELL_LOG2`].
-    CellTooLarge { layer: u8 },
+    CellTooLarge {
+        /// The layer's index.
+        layer: u8,
+    },
     /// Layer `layer`'s cross list names `other`, which is not an earlier layer.
-    CrossNotEarlier { layer: u8, other: u8 },
+    CrossNotEarlier {
+        /// The layer's index.
+        layer: u8,
+        /// The layer its cross list names.
+        other: u8,
+    },
     /// More than 256 layers.
     TooManyLayers,
 }
@@ -112,10 +120,15 @@ impl std::error::Error for ScatterError {}
 /// caller draws its own choices from (an item, a turn).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Candidate {
+    /// The candidate's layer.
     pub layer: u8,
+    /// Its lattice cell `(cx, cy)`.
     pub cell: [i32; 2],
+    /// Its jittered column, in voxels.
     pub xy: [i32; 2],
+    /// Its ground z, from [`PlantSurface::sample`].
     pub z: i32,
+    /// Its priority: the pass hash's upper 48 bits.
     pub priority: u64,
     /// `hash3(seed ^ salt(layer), [cx, cy, 2])`.
     pub pick: u64,
@@ -154,6 +167,8 @@ pub struct ScatterMemo {
 const LAYER_SALT: u64 = 0x5CA7_7E40_0000_0001;
 
 impl<P: PlantSurface> Scatter<P> {
+    /// A scatter of `layers` seeded by `seed` over `surface`; refuses more than 256 layers, a cell
+    /// over [`MAX_CELL_LOG2`] and a cross list naming a layer not before its own.
     pub fn new(seed: u64, layers: Vec<ScatterLayer>, surface: P) -> Result<Self, ScatterError> {
         if layers.len() > 256 {
             return Err(ScatterError::TooManyLayers);
@@ -174,14 +189,17 @@ impl<P: PlantSurface> Scatter<P> {
         })
     }
 
+    /// The layers, in order.
     pub fn layers(&self) -> &[ScatterLayer] {
         &self.layers
     }
 
+    /// The consumer's surface.
     pub fn surface(&self) -> &P {
         &self.surface
     }
 
+    /// The scatter's seed.
     pub fn seed(&self) -> u64 {
         self.seed
     }

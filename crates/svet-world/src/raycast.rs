@@ -29,11 +29,17 @@ use crate::store::{ChunkReader, read};
 /// minimum z, entered by a ray travelling toward +z.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
+    /// The face at the voxel's minimum x.
     NegX,
+    /// The face at the voxel's maximum x.
     PosX,
+    /// The face at the voxel's minimum y.
     NegY,
+    /// The face at the voxel's maximum y.
     PosY,
+    /// The face at the voxel's minimum z.
     NegZ,
+    /// The face at the voxel's maximum z.
     PosZ,
 }
 
@@ -54,11 +60,13 @@ impl Face {
 /// The first non-air voxel along a ray.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hit {
+    /// The voxel hit.
     pub voxel: VoxelCoord,
     /// `None` when the ray starts inside the voxel.
     pub face: Option<Face>,
     /// Ray parameter where the ray enters the voxel, rounded down.
     pub t: i64,
+    /// The hit voxel's material.
     pub material: MaterialId,
 }
 
@@ -66,8 +74,11 @@ pub struct Hit {
 /// times rounded down (`t1` is `max_t` for the last run).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Run {
+    /// The run's material.
     pub material: MaterialId,
+    /// Ray parameter where the run starts.
     pub t0: i64,
+    /// Ray parameter where the run ends.
     pub t1: i64,
 }
 

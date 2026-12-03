@@ -242,6 +242,7 @@ impl ColourTable {
         self.rows.len()
     }
 
+    /// Whether the table holds no row.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }

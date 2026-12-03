@@ -90,9 +90,13 @@ impl Default for WasmConfig {
 /// machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkRates {
+    /// Fuel per voxel an import's work covers.
     pub per_voxel: u64,
+    /// Fuel per step of a ray walk or cell of a support query.
     pub per_step: u64,
+    /// Fuel per import call.
     pub per_call: u64,
+    /// Fuel per byte of an import's list argument.
     pub per_byte: u64,
 }
 

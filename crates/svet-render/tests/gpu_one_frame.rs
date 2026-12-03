@@ -7,9 +7,8 @@ use svet_render::{DeviceError, DevicePreference, test_support};
     dead_code,
     reason = "the example's `main` writes a file; the test calls its `render`"
 )]
-mod example {
-    include!("../examples/one_frame.rs");
-}
+#[path = "../examples/one_frame.rs"]
+mod example;
 
 /// The seed the example's `main` renders with.
 const SEED: u64 = 7;

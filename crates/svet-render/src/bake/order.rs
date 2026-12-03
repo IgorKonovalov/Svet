@@ -26,7 +26,12 @@ pub enum Refine {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum QueueOrder {
     /// ADR-0048's score ([`queue_score`]), ties by the view cosine then the coordinate.
-    Score { angle: f32, refine: Refine },
+    Score {
+        /// The angle term's weight in the score.
+        angle: f32,
+        /// How the score treats a chunk that holds a block.
+        refine: Refine,
+    },
     /// The class first, then the squared chunk distance, ties by the view (ADR-0046 as built).
     Distance,
 }

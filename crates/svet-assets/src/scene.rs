@@ -30,7 +30,12 @@ pub enum SceneError {
     /// A scale outside `1..=MAX_SCALE`.
     Scale(u32),
     /// A placed model uses palette indices the map leaves [`Slot::Unset`], ascending.
-    Unmapped { model: usize, indices: Vec<u8> },
+    Unmapped {
+        /// The model's id.
+        model: usize,
+        /// The unmapped palette indices, ascending.
+        indices: Vec<u8>,
+    },
 }
 
 impl std::fmt::Display for SceneError {
@@ -148,7 +153,9 @@ impl Frame {
 /// placements, each the prefab's index, the minimum corner of its turned box and the turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VoxScene {
+    /// One prefab per placed model, and one per mirrored model.
     pub prefabs: Vec<Arc<Prefab>>,
+    /// Each placement: its prefab's index, the minimum corner of its turned box and the turn.
     pub placements: Vec<(usize, VoxelCoord, Rot)>,
     /// Each layer that holds a placement, by ascending layer id: its name (`layer <id>` when
     /// it has none) and the indices into `placements` of the placements under it.

@@ -113,7 +113,6 @@ fn fly(world: &World, full: bool, mix: MixSettings) -> (Vec<f32>, Vec<(usize, Ro
                 world.materials(),
                 &listener,
                 &[(id, SOURCE)],
-                MPV,
                 &mut |cmd| {
                     if let Command::SetRoom(r) = cmd {
                         rooms.push((b, r));

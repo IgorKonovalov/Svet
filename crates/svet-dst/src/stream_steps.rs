@@ -44,7 +44,12 @@ pub fn table() -> MaterialTable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamStep {
     /// An edit applied to the world; refused when it reaches a chunk that is not resident.
-    Edit { shape: ShapeSpec, mode: Mode },
+    Edit {
+        /// The edit's shape.
+        shape: ShapeSpec,
+        /// The edit's mode.
+        mode: Mode,
+    },
     /// The focus moves by this many chunks (one axis, one chunk): the streamer and the
     /// mirror take the new focus.
     Focus([i32; 3]),
@@ -85,8 +90,11 @@ impl fmt::Display for StreamStep {
 /// A seed's world and streamed steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Schedule {
+    /// The seed the schedule was drawn from.
     pub seed: u64,
+    /// The world it streams.
     pub world: WorldSpec,
+    /// Its steps, in order.
     pub steps: Vec<StreamStep>,
 }
 

@@ -9,18 +9,22 @@ use crate::stream::StreamReader;
 pub struct Sound(Arc<[f32]>);
 
 impl Sound {
+    /// Wraps `samples`, mono at [`crate::RATE`].
     pub fn new(samples: impl Into<Arc<[f32]>>) -> Self {
         Self(samples.into())
     }
 
+    /// The samples, mono at [`crate::RATE`].
     pub fn samples(&self) -> &[f32] {
         &self.0
     }
 
+    /// Length in frames.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    /// The sound holds no sample.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -37,6 +41,7 @@ pub struct PlaySettings {
     pub position: [f32; 3],
     /// Linear gain applied before distance and acoustics.
     pub gain: f32,
+    /// Restart at the end instead of finishing.
     pub looping: bool,
     /// Whether the voice's direct path sounds. Off, only its early reflections and its send
     /// into the tail do: a voice at the listener heard only as it comes back off the walls.
@@ -66,7 +71,9 @@ pub const OPEN_CUTOFF_HZ: f32 = 20_000.0;
 /// One delayed copy of a voice's signal: an early reflection. Gain 0 is a slot with no hit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tap {
+    /// Delay behind the direct path, frames at [`crate::RATE`].
     pub delay_frames: u32,
+    /// Linear amplitude.
     pub gain: f32,
 }
 
@@ -78,8 +85,11 @@ pub struct Tap {
 /// and the mixer glides each slot to its new delay and gain instead of swapping the set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AcousticTargets {
+    /// Linear gain multiplier on the direct path.
     pub gain: f32,
+    /// Low-pass cutoff on the direct path, Hz; at or above [`OPEN_CUTOFF_HZ`] it is bypassed.
     pub cutoff_hz: f32,
+    /// The reflection taps, slot-indexed.
     pub taps: [Tap; MAX_TAPS],
     /// The voice's send into the late tail: the occlusion multiplier.
     pub send: f32,

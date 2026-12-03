@@ -27,7 +27,9 @@ pub(crate) type SpareArrays = Vec<Box<Voxels>>;
 /// [`Brick::from_voxels`], [`Brick::from_fn`] and [`Brick::modify`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Brick {
+    /// Every voxel is this material.
     Uniform(MaterialId),
+    /// Two or more materials, packed by their count.
     Full(Packed),
 }
 
@@ -115,6 +117,7 @@ impl Brick {
         }
     }
 
+    /// Whether the brick holds more than one material.
     pub fn is_full(&self) -> bool {
         matches!(self, Self::Full(_))
     }

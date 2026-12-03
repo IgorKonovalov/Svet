@@ -11,6 +11,7 @@ use svet_world::{CellCoord, EditError, Fixed3, Hit, MaterialId, Op, OpResult, Re
 pub struct ClientInput {
     /// The client's index, in attach order from 0.
     pub client: u32,
+    /// The input, opaque to the engine.
     pub bytes: Vec<u8>,
 }
 
@@ -30,20 +31,39 @@ pub enum LogicError {
     /// The logic could not be loaded, linked or instantiated.
     Load(String),
     /// The logic trapped during the call for `tick`.
-    Trap { tick: u64, message: String },
+    Trap {
+        /// The tick whose call trapped.
+        tick: u64,
+        /// The trap's message.
+        message: String,
+    },
     /// The logic used up its fuel for `tick`.
-    Fuel { tick: u64 },
+    Fuel {
+        /// The tick whose call ran out of fuel.
+        tick: u64,
+    },
     /// The logic tried to grow its memory past its cap during `tick`.
-    Memory { tick: u64 },
+    Memory {
+        /// The tick whose call hit the memory cap.
+        tick: u64,
+    },
     /// The logic was not called for `tick` because its call for tick `since` failed (0 for
     /// a failed `init`) and its restarts are spent; it stays stopped for the rest of the run.
-    Stopped { tick: u64, since: u64 },
+    Stopped {
+        /// The tick that was not called.
+        tick: u64,
+        /// The tick whose call failed last, 0 for a failed `init`.
+        since: u64,
+    },
     /// Before its call for `tick`, the logic was started afresh from its seed (a new
     /// instance and `init`) because its call for tick `after` failed; `restarts` counts the
     /// restarts so far, this one included. Not a failure of `tick` itself.
     Restarted {
+        /// The tick about to be called on the fresh instance.
         tick: u64,
+        /// The tick whose call failed.
         after: u64,
+        /// Restarts so far, this one included.
         restarts: u32,
     },
 }

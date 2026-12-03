@@ -603,7 +603,9 @@ pub struct SurfaceTuning {
 /// off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookSettings {
+    /// How the marcher finds the normal at a hit.
     pub normal_mode: NormalMode,
+    /// What the marcher writes to its target.
     pub view: ViewMode,
     /// Translucent voxels composited in front of the opaque hit, nearest first; 0 ignores
     /// them. The translucent walk runs only when the opaque walk read a brick entry flagged
@@ -617,6 +619,7 @@ pub struct LookSettings {
     /// hemisphere light (`albedo × (0.3 + 0.7 × (0.5 + 0.5 n.z))`, world z up) with no lamp and
     /// no shadow ray, and a miss is a flat grey-blue sky.
     pub cutaway: bool,
+    /// The mix of a field-surface hit's shading normal toward its entry face's.
     pub tuning: SurfaceTuning,
     /// Face mode's far shading normal, `[lo, hi]` in pixels per voxel across the view's width:
     /// at or below `lo` a hit shades with the 27-count gradient, at or above `hi` with its face
@@ -855,11 +858,13 @@ impl RenderScale {
 pub struct Lighting {
     /// Radiance is multiplied by the exposure before the tone map (ADR-0033).
     pub exposure: Exposure,
+    /// How the composite maps HDR radiance to the display.
     pub tone_map: ToneMap,
     /// The headlamp lights the frame; off leaves emissive light alone.
     pub lamp: bool,
     /// Emissive candidates the light pass resamples per pixel; 0 turns emissive light off.
     pub candidates: u32,
+    /// The walk a shadow ray takes.
     pub shadow_walk: ShadowWalk,
     /// The a-trous filter runs over the direct part (and a fallback hit's emissive part); off,
     /// the composite shows the temporal pass's accumulation unfiltered (a cube face's emissive
@@ -869,6 +874,7 @@ pub struct Lighting {
     /// turn, clamped to 1 ..= [`ATROUS_ITERATIONS`] (default 4); the composite reads the
     /// target the last one wrote.
     pub atrous_iterations: u32,
+    /// What kills the temporal pass's history.
     pub history: HistoryKill,
     /// The lamp's bounce from the probe volume (ADR-0043's lamp channel over ADR-0023's
     /// volume): with the lamp on, the probes within [`Lighting::lamp_reach`] of it trace the

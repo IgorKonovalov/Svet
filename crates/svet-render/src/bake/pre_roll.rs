@@ -32,9 +32,19 @@ pub struct PreRollConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreRollState {
     /// `settled` of the `of` near chunks hold their light.
-    Near { settled: usize, of: usize },
+    Near {
+        /// The near chunks that hold their light.
+        settled: usize,
+        /// The near chunks.
+        of: usize,
+    },
     /// `passed` of the `of` chunks the coarse pass covers have had it.
-    Coarse { passed: usize, of: usize },
+    Coarse {
+        /// The chunks that have had the coarse pass.
+        passed: usize,
+        /// The chunks the coarse pass covers.
+        of: usize,
+    },
     /// The pre-roll has ended.
     Done(PreRollSummary),
 }
@@ -43,18 +53,28 @@ pub enum PreRollState {
 /// moment and at the end, the coarse pass's chunks, and whether the box or the cap ended it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PreRollSummary {
+    /// The steps the pre-roll ran.
     pub steps: u32,
     /// The chunks the steps' syncs selected and left for a later sync because the mirror's
     /// time budget was spent (summed `SyncStats::time_deferred_chunks`): 0 under no budget.
     pub time_deferred_chunks: u64,
+    /// The work time at the near chunks' moment, in ms.
     pub near_ms: f64,
+    /// The chunks baked at the near chunks' moment.
     pub near_baked: u64,
+    /// The samples drawn at the near chunks' moment.
     pub near_samples: u64,
+    /// The work time at the end, in ms.
     pub total_ms: f64,
+    /// The chunks baked at the end.
     pub baked: u64,
+    /// The samples drawn at the end.
     pub samples: u64,
+    /// The chunks the coarse pass covered.
     pub coarse_chunks: usize,
+    /// Whether the box ended the pre-roll.
     pub boxed: bool,
+    /// Whether the work-time cap ended the pre-roll.
     pub capped: bool,
 }
 
@@ -73,6 +93,7 @@ pub struct PreRoll {
 }
 
 impl PreRoll {
+    /// A pre-roll at its start, waiting for `cfg`'s near chunks.
     pub fn new(cfg: PreRollConfig) -> Self {
         let of = cfg.near.len();
         Self {
@@ -85,6 +106,7 @@ impl PreRoll {
         }
     }
 
+    /// The pre-roll's configuration.
     pub fn config(&self) -> &PreRollConfig {
         &self.cfg
     }

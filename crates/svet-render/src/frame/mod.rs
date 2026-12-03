@@ -195,6 +195,7 @@ impl Frame {
         };
     }
 
+    /// The frame's step in seconds ([`Frame::set_dt`]).
     pub fn dt(&self) -> f32 {
         self.dt
     }
@@ -267,6 +268,7 @@ impl Frame {
         self.output
     }
 
+    /// Sets the frame counter the jitter phase and the frame-stamped passes read.
     pub fn set_frame_index(&mut self, frame: u32) {
         self.state.frame = frame;
     }
@@ -516,6 +518,7 @@ impl Frame {
         &self.entities
     }
 
+    /// The entity mirror the frame draws, to upload and free models.
     pub fn entity_mirror_mut(&mut self) -> &mut crate::EntityMirror {
         &mut self.entities
     }

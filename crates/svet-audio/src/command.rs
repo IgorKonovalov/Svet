@@ -28,14 +28,21 @@ pub struct RoomTargets {
 /// One instruction for the mixer. Not `Clone`: a stream has one reader.
 #[derive(Debug, PartialEq)]
 pub enum Command {
+    /// Starts a sound as a voice.
     Play(VoiceId, Sound, PlaySettings),
     /// Plays a stream as a voice until stopped; an underrun plays silence.
     PlayStream(VoiceId, StreamReader, PlaySettings),
+    /// Moves a voice, voxel units.
     SetPosition(VoiceId, [f32; 3]),
+    /// Sets a voice's linear gain.
     SetGain(VoiceId, f32),
+    /// Stops a voice.
     Stop(VoiceId),
+    /// Moves and turns the listener.
     SetListener(Listener),
+    /// The world's effect on a voice: occlusion, reflection taps and tail send.
     SetAcoustics(VoiceId, AcousticTargets),
+    /// The late tail's targets from a completed room fan.
     SetRoom(RoomTargets),
     /// The balance: echo gain, direct delay, the tail's settings.
     SetMix(MixSettings),

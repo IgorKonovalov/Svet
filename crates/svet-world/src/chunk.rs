@@ -7,6 +7,7 @@ use crate::brick::Brick;
 use crate::coords::CHUNK_BRICKS;
 use crate::material::{AIR, MaterialId};
 
+/// 8 × 8 × 8 brick slots (64³ voxels), a dirty bit per slot and a flag set by any edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
     bricks: [Brick; CHUNK_BRICKS],
@@ -34,10 +35,12 @@ impl Chunk {
         }
     }
 
+    /// The brick in slot `slot` (`x + 8 y + 64 z`).
     pub fn brick(&self, slot: usize) -> &Brick {
         &self.bricks[slot]
     }
 
+    /// Every slot's brick, in slot order.
     pub fn bricks(&self) -> &[Brick; CHUNK_BRICKS] {
         &self.bricks
     }
@@ -57,10 +60,12 @@ impl Chunk {
         self.dirty[slot / 64] |= 1 << (slot % 64);
     }
 
+    /// Whether slot `slot` changed since the mirror last cleared it.
     pub fn is_dirty(&self, slot: usize) -> bool {
         self.dirty[slot / 64] & (1 << (slot % 64)) != 0
     }
 
+    /// Whether any slot is dirty.
     pub fn any_dirty(&self) -> bool {
         self.dirty.iter().any(|&w| w != 0)
     }

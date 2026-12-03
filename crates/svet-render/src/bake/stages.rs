@@ -303,8 +303,11 @@ impl Laps {
 /// loop, few chunks baked a second at many samples each; [`Regime::Mixed`] between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Regime {
+    /// (A) The near shell's full jobs hold the loop: few chunks a second at many samples.
     Starved,
+    /// (B) The coarse front keeps up: every opening a small coarse job.
     KeepingUp,
+    /// Between starved and keeping up.
     Mixed,
 }
 

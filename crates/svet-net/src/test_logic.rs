@@ -69,7 +69,9 @@ pub fn op_bytes(op: impl Into<Op>) -> Vec<u8> {
 
 /// Outcome bytes [`EchoLogic`] broadcasts, one per input.
 pub const ECHO_APPLIED: u8 = 1;
+/// The input's op was refused.
 pub const ECHO_REFUSED: u8 = 2;
+/// The input could not be decoded.
 pub const ECHO_UNDECODABLE: u8 = 3;
 /// The outcome of a support query input; the regions follow it ([`EchoLogic`]).
 pub const ECHO_REGIONS: u8 = 4;
@@ -182,12 +184,16 @@ pub fn box_voxels(lo: [i32; 3], hi: [i32; 3], mode: Mode) -> EditOp {
 /// [`slab_world`]'s materials: the floor, the pillars and slabs, the vault's shell, the
 /// rubble a removal piles.
 pub const SLAB_FLOOR: MaterialId = 3;
+/// [`slab_world`]'s pillars and slabs.
 pub const SLAB_ROCK: MaterialId = 1;
+/// [`slab_world`]'s vault shell.
 pub const SLAB_SHELL: MaterialId = 2;
+/// The rubble a removal piles in [`slab_world`].
 pub const SLAB_RUBBLE: MaterialId = 5;
 
 /// The pillars under [`slab_world`]'s two slabs, as half-open voxel bounds.
 pub const PILLAR_A: ([i32; 3], [i32; 3]) = ([72, 24, 8], [80, 32, 40]);
+/// The second pillar, as half-open voxel bounds.
 pub const PILLAR_B: ([i32; 3], [i32; 3]) = ([72, 88, 8], [80, 96, 40]);
 
 /// Air over chunks `[0, 2)³` (voxels `[0, 128)`), a floor 8 voxels deep, and two 3 x 3-cell

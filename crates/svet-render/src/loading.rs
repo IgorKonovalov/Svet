@@ -7,6 +7,7 @@ use crate::hud::{HudColor, HudOverlay};
 /// One stage of loading: its name, its share of the bar, and its count when it has one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoadStage {
+    /// The stage's name on the bar.
     pub name: &'static str,
     /// The stage's share of the bar, relative to the other stages' weights.
     pub weight: f32,
@@ -169,6 +170,7 @@ impl EasedBar {
         self.shown
     }
 
+    /// The bar's shown value, 0 to 1.
     pub fn value(&self) -> f32 {
         self.shown
     }

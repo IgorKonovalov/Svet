@@ -127,6 +127,7 @@ enum Work {
 /// events and never reads. A caller keeps an inline path for a chunk with no result, and
 /// throws a result away once the chunk is edited ([`Chunk::is_edited`]).
 pub trait ChunkPrep: Send + Sync {
+    /// The result for chunk `coord`, a pure function of its content `chunk`.
     fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> Prepared;
 }
 

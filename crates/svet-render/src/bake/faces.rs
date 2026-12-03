@@ -32,7 +32,9 @@ pub fn face_classes(materials: &MaterialTable) -> Vec<u8> {
 /// `(brick slot, key)` of every translucent voxel's face among them, ascending.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChunkFaces {
+    /// Each surface brick's slot and its face keys, ascending.
     pub bricks: Vec<(u16, Vec<u16>)>,
+    /// The `(brick slot, key)` of every translucent voxel's face, ascending.
     pub glass: Vec<(u16, u16)>,
 }
 

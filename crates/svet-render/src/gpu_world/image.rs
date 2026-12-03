@@ -300,8 +300,10 @@ impl SlotImage {
 /// (`Workers`, the default). The mirror's bytes are the same under either.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Packing {
+    /// Packed on the render thread at the upload.
     Inline,
     #[default]
+    /// Packed on the stream workers into a [`SlotImage`] the upload copies.
     Workers,
 }
 
@@ -361,10 +363,15 @@ pub struct ImageHook(Arc<HookShared>);
 /// at most, and the nanoseconds spent making the images.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ImageHookStats {
+    /// Images made.
     pub made: u64,
+    /// Images the cap refused.
     pub refused: u64,
+    /// The bytes of images held now.
     pub held_bytes: u64,
+    /// The most bytes of images held at once.
     pub peak_bytes: u64,
+    /// The nanoseconds spent making the images.
     pub ns: u64,
 }
 
@@ -394,6 +401,7 @@ impl ImageHook {
             .store(packing == Packing::Workers, Ordering::Relaxed);
     }
 
+    /// Where the hook packs new full records now.
     pub fn packing(&self) -> Packing {
         if self.0.workers.load(Ordering::Relaxed) {
             Packing::Workers
@@ -402,6 +410,7 @@ impl ImageHook {
         }
     }
 
+    /// The hook's counters, read now.
     pub fn stats(&self) -> ImageHookStats {
         let s = &self.0;
         ImageHookStats {

@@ -43,16 +43,41 @@ pub enum ModelError {
     /// No parts at all.
     NoParts,
     /// More than [`MAX_PARTS`] parts.
-    TooManyParts { count: usize },
+    TooManyParts {
+        /// The number of parts given.
+        count: usize,
+    },
     /// A parent that is not an earlier part: itself, a later part or one past the end. Only such
     /// a parent can close a cycle, so every parent chain ends at the root.
-    ParentCycle { part: u8, parent: u8 },
+    ParentCycle {
+        /// The offending part's index.
+        part: u8,
+        /// The parent it names.
+        parent: u8,
+    },
     /// A volume with an edge longer than [`MAX_EDGE`].
-    OversizedVolume { part: u8, size: [u32; 3] },
+    OversizedVolume {
+        /// The offending part's index.
+        part: u8,
+        /// The volume's size, in model voxels.
+        size: [u32; 3],
+    },
     /// A detail other than 1, 2 or 4.
-    BadDetail { part: u8, detail: u8 },
+    BadDetail {
+        /// The offending part's index.
+        part: u8,
+        /// The detail given.
+        detail: u8,
+    },
     /// A coarse factor outside 1 to [`MAX_COARSE`], or over 1 on a part whose detail is not 1.
-    BadCoarse { part: u8, coarse: u8, detail: u8 },
+    BadCoarse {
+        /// The offending part's index.
+        part: u8,
+        /// The coarse factor given.
+        coarse: u8,
+        /// The part's detail.
+        detail: u8,
+    },
 }
 
 impl std::fmt::Display for ModelError {
@@ -146,6 +171,7 @@ impl Model {
         Ok(Self { parts, reach, id })
     }
 
+    /// The parts, in index order; each parent comes before its children.
     pub fn parts(&self) -> &[Part] {
         &self.parts
     }

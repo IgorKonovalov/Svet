@@ -34,12 +34,20 @@ pub enum Mode {
     /// Every air voxel becomes this material; non-air voxels are left alone.
     Fill(MaterialId),
     /// Every voxel of `from` becomes `to`, whatever the flags of either.
-    Replace { from: MaterialId, to: MaterialId },
+    Replace {
+        /// The material replaced.
+        from: MaterialId,
+        /// The material it becomes.
+        to: MaterialId,
+    },
 }
 
+/// An edit: a shape and what it does to the voxels whose centres lie inside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EditOp {
+    /// The region, in fixed point.
     pub shape: Shape,
+    /// What the op does to the voxels inside.
     pub mode: Mode,
 }
 
@@ -54,6 +62,7 @@ pub struct EditResult {
     pub aabb: Option<(VoxelCoord, VoxelCoord)>,
 }
 
+/// Why an op was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EditError {
     /// The shape reaches this chunk and it is not resident. Nothing was changed.
@@ -64,7 +73,10 @@ pub enum EditError {
     /// A shape, ray, box query or region parameter lies outside the world's
     /// [`WorldLimits`](crate::WorldLimits).
     /// Nothing was changed.
-    OutOfRange { what: Field },
+    OutOfRange {
+        /// The parameter out of range.
+        what: Field,
+    },
 }
 
 impl std::fmt::Display for EditError {
@@ -80,6 +92,7 @@ impl std::fmt::Display for EditError {
 impl std::error::Error for EditError {}
 
 impl EditOp {
+    /// A sphere op: centre `c` and radius `r` in fixed point (1/256 voxel).
     pub fn sphere(c: Fixed3, r: i64, mode: Mode) -> Self {
         Self {
             shape: Shape::Sphere { c, r },
@@ -87,6 +100,7 @@ impl EditOp {
         }
     }
 
+    /// A box op over the half-open fixed-point box `[min, max)`.
     pub fn box_(min: Fixed3, max: Fixed3, mode: Mode) -> Self {
         Self {
             shape: Shape::Box_ { min, max },
@@ -94,6 +108,7 @@ impl EditOp {
         }
     }
 
+    /// A capsule op: the segment `a..b` and radius `r`, in fixed point.
     pub fn capsule(a: Fixed3, b: Fixed3, r: i64, mode: Mode) -> Self {
         Self {
             shape: Shape::Capsule { a, b, r },
@@ -346,13 +361,16 @@ impl Stamps for NoStages {}
 #[cfg(feature = "edit-stages")]
 #[derive(Clone, Debug, Default)]
 pub struct EditStages {
+    /// Nanoseconds summed per stage.
     pub ns: [u64; 10],
+    /// Clock reads per stage.
     pub stamps: [u64; 10],
     last: Option<std::time::Instant>,
 }
 
 #[cfg(feature = "edit-stages")]
 impl EditStages {
+    /// The stages' names, in the order the op runs them.
     pub const NAMES: [&'static str; 10] = [
         "scan", "lock", "spans", "coverage", "clip", "words", "kernel", "canon", "tally", "result",
     ];

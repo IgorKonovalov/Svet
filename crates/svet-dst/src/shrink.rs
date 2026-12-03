@@ -25,12 +25,15 @@ pub const MAX_TRIALS: usize = 2000;
 /// A shrunk failure: the original, the minimal scenario and how it fails.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shrunk {
+    /// The original scenario's failure.
     pub original: Failure,
     /// The original scenario's step count.
     pub original_steps: usize,
+    /// The smallest scenario found that still fails.
     pub minimal: Scenario,
     /// The minimal scenario's failure, which a rerun of it reproduces.
     pub failure: Failure,
+    /// The trials the shrink ran.
     pub trials: usize,
 }
 

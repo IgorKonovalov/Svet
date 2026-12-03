@@ -78,7 +78,9 @@ impl Eq for Line {}
 /// single line) and a message that quotes the token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RigError {
+    /// The 1-based line, or `None` for an error found against the `.vox` file.
     pub line: Option<usize>,
+    /// What is wrong, quoting the offending token.
     pub message: String,
 }
 
@@ -112,8 +114,11 @@ pub enum VoxSource {
 /// An axis of a `rot`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Axis {
+    /// The x axis.
     X,
+    /// The y axis.
     Y,
+    /// The z axis (up).
     Z,
 }
 
@@ -130,47 +135,63 @@ impl Axis {
 /// A `material` line: a palette index and a material name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RigMaterial {
+    /// The palette index.
     pub index: u8,
+    /// The material table row's name, or `auto`, `air` or `skip`.
     pub name: String,
+    /// Where the line was written.
     pub line: Line,
 }
 
 /// A `part` line. Lengths are in 1/256 model voxel.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RigPart {
+    /// The part's name.
     pub name: String,
+    /// Where its voxels come from.
     pub source: VoxSource,
+    /// The parent part's name; `None` for the root.
     pub parent: Option<String>,
     /// The pivot's rest place from the parent's pivot, in 1/256 of the parent's model voxel (of
     /// the part's own for a part with no parent).
     pub at: [i32; 3],
     /// The pivot in the part's space, 1/256 model voxel.
     pub pivot: [i32; 3],
+    /// Voxels per model voxel along each axis: 1, 2 or 4.
     pub detail: u8,
+    /// Where the line was written.
     pub line: Line,
 }
 
 /// A `key` line.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RigKey {
+    /// The tick the key sits at, from the clip's start.
     pub tick: u32,
+    /// The part it poses.
     pub part: String,
     /// In the order written, whole degrees.
     pub rots: Vec<(Axis, i32)>,
     /// The offset from the rest place, in 1/256 of the parent's model voxel as [`RigPart::at`].
     pub moved: [i32; 3],
+    /// Where the line was written.
     pub line: Line,
 }
 
 /// A `clip` line and the keys under it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RigClip {
+    /// The clip's name.
     pub name: String,
+    /// Its length in ticks, at least 1.
     pub ticks: u32,
+    /// Whether it repeats from tick 0 at its end.
     pub looped: bool,
     /// One cycle's distance, 1/256 of the root part's model voxel; 0 is in place.
     pub stride: i32,
+    /// The keys under the clip, in file order.
     pub keys: Vec<RigKey>,
+    /// Where the line was written.
     pub line: Line,
 }
 
@@ -178,15 +199,24 @@ pub struct RigClip {
 /// are applied at build.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RigBodyLine {
+    /// `body ground`: a vertical cylinder for the character controller.
     Ground {
+        /// The cylinder's radius.
         radius: i32,
+        /// The cylinder's height.
         height: i32,
+        /// The step height; `None` takes the radius.
         step: Option<i32>,
+        /// Where the line was written.
         line: Line,
     },
+    /// `body surface`: a sphere for the surface mover.
     Surface {
+        /// The sphere's radius.
         radius: i32,
+        /// The attach reach; `None` takes half the radius plus one world voxel.
         reach: Option<i32>,
+        /// Where the line was written.
         line: Line,
     },
 }
@@ -195,9 +225,21 @@ pub enum RigBodyLine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RigBody {
     /// A vertical cylinder for the character controller.
-    Ground { radius: i64, height: i64, step: i64 },
+    Ground {
+        /// The cylinder's radius.
+        radius: i64,
+        /// The cylinder's height.
+        height: i64,
+        /// The highest step it climbs.
+        step: i64,
+    },
     /// A sphere for the surface mover; `reach` is its attach reach.
-    Surface { radius: i64, reach: i64 },
+    Surface {
+        /// The sphere's radius.
+        radius: i64,
+        /// How far it reaches to attach to a face.
+        reach: i64,
+    },
 }
 
 /// A parsed rig: every statement as written, checked for names and order but not yet against
@@ -208,10 +250,13 @@ pub struct Rig {
     pub vox: String,
     /// Ticks per second, for viewers.
     pub rate: u32,
+    /// The `material` lines, in file order.
     pub materials: Vec<RigMaterial>,
     /// In file order.
     pub parts: Vec<RigPart>,
+    /// The `body` line, if any.
     pub body: Option<RigBodyLine>,
+    /// The clips, in file order.
     pub clips: Vec<RigClip>,
 }
 

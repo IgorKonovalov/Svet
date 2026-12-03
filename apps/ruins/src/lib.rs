@@ -9,6 +9,11 @@
 //! [`preview`] draws a source's height, slope and a material slice as images without a GPU;
 //! [`RuinsSource::shot`] names the cameras a viewer starts at.
 
+#![allow(
+    missing_docs,
+    reason = "an application of the engine, not a library a consumer builds on"
+)]
+
 pub mod canyon;
 pub mod overgrowth;
 pub mod preview;

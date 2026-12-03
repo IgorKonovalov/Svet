@@ -121,6 +121,7 @@ impl Fsr2 {
         self.settings = settings;
     }
 
+    /// The settings FSR 2 runs with.
     pub fn settings(&self) -> Fsr2Settings {
         self.settings
     }
@@ -131,6 +132,7 @@ impl Fsr2 {
         self.bypass = bypass;
     }
 
+    /// Whether FSR 2 is bypassed ([`Fsr2::set_bypass`]).
     pub fn bypassed(&self) -> bool {
         self.bypass
     }

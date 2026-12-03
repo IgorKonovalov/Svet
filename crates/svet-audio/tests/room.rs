@@ -26,7 +26,7 @@ fn fan(world: &World, at: [f32; 3], calls: usize) -> (Acoustics, Vec<RoomTargets
     };
     let mut rooms = Vec::new();
     for _ in 0..calls {
-        acoustics.update(world, world.materials(), &listener, &[], MPV, &mut |cmd| {
+        acoustics.update(world, world.materials(), &listener, &[], &mut |cmd| {
             if let Command::SetRoom(r) = cmd {
                 rooms.push(r);
             }
@@ -114,7 +114,7 @@ fn a_listener_inside_a_solid_sends_no_room() {
     };
     let mut sent = 0;
     for _ in 0..16 {
-        acoustics.update(&room, room.materials(), &listener, &[], MPV, &mut |cmd| {
+        acoustics.update(&room, room.materials(), &listener, &[], &mut |cmd| {
             sent += usize::from(matches!(cmd, Command::SetRoom(_)));
         });
         assert_eq!(acoustics.last_room_rays(), 0);
@@ -143,7 +143,7 @@ fn the_fan_follows_its_cadence() {
     };
     let call = |acoustics: &mut Acoustics, listener: &Listener| {
         let mut sent = 0;
-        acoustics.update(&room, room.materials(), listener, &[], MPV, &mut |cmd| {
+        acoustics.update(&room, room.materials(), listener, &[], &mut |cmd| {
             sent += usize::from(matches!(cmd, Command::SetRoom(_)));
         });
         (sent, acoustics.last_room_rays())
@@ -192,11 +192,11 @@ fn switching_the_tail_resends_the_room() {
     let mut sent = Vec::new();
     acoustics.set_reverb(false);
     assert!(!acoustics.reverb_on());
-    acoustics.update(&room, room.materials(), &listener, &[], MPV, &mut |cmd| {
+    acoustics.update(&room, room.materials(), &listener, &[], &mut |cmd| {
         sent.push(cmd)
     });
     acoustics.set_reverb(true);
-    acoustics.update(&room, room.materials(), &listener, &[], MPV, &mut |cmd| {
+    acoustics.update(&room, room.materials(), &listener, &[], &mut |cmd| {
         sent.push(cmd)
     });
     let energies: Vec<f32> = sent

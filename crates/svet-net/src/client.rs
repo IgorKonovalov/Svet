@@ -38,32 +38,55 @@ pub enum ClientWorld {
 pub enum Event {
     /// The server applied this op; `result` is the server's.
     Applied {
+        /// The server tick the op was applied in.
         tick: u64,
+        /// The op's sequence number.
         seq: u32,
+        /// The op as the server applied it.
         op: Op,
+        /// What the op changed, as the server reported it.
         result: OpResult,
     },
     /// The server refused this op; nothing changed.
     Refused {
+        /// The server tick the op was refused in.
         tick: u64,
+        /// The op's sequence number.
         seq: u32,
+        /// The refused op.
         op: Op,
+        /// Why the server refused it.
         error: EditError,
     },
     /// The logic's broadcast for a tick.
-    Logic { tick: u64, bytes: Vec<u8> },
+    Logic {
+        /// The tick the broadcast belongs to.
+        tick: u64,
+        /// The broadcast, opaque to the engine.
+        bytes: Vec<u8>,
+    },
     /// An owned client's result for op `seq` differs from the server's. `ours` is `None`
     /// when the client's world refused the op. The client applies nothing after this.
     Desync {
+        /// The op's sequence number.
         seq: u32,
+        /// The client's own result, `None` when its world refused the op.
         ours: Option<OpResult>,
+        /// The server's result.
         theirs: OpResult,
     },
     /// The client expected seq `expected` and got the later `got`: the messages between went
     /// missing. An owned client applies nothing after this.
-    Lost { expected: u32, got: u32 },
+    Lost {
+        /// The seq the client expected next.
+        expected: u32,
+        /// The later seq that arrived.
+        got: u32,
+    },
 }
 
+/// A client: reads the server's messages from its channel endpoint into its world and
+/// reports each as [`Event`]s.
 pub struct Client {
     world: ClientWorld,
     endpoint: Box<dyn Channel + Send + Sync>,

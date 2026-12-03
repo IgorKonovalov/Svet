@@ -452,11 +452,17 @@ pub fn octa16_normal(u: u16, v: u16) -> [f32; 3] {
 /// starts from, with no scene of the testbed's. Its parts are public, so a test drives the
 /// frame (`frame.step`), the mirror and the bake queue as a consumer would.
 pub struct WorldRig {
+    /// The device the rig renders on.
     pub device: wgpu::Device,
+    /// The device's queue.
     pub queue: wgpu::Queue,
+    /// The world the mirror holds.
     pub world: World,
+    /// The world's GPU mirror.
     pub gpu: GpuWorld,
+    /// The frame over the mirror.
     pub frame: Frame,
+    /// The camera the frame renders from.
     pub camera: Camera,
 }
 

@@ -84,7 +84,10 @@ pub const ERROR_UNKNOWN_PREFAB: u8 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WireError {
     /// The bytes end inside the entry (or message) that starts at byte offset `at`.
-    Truncated { at: usize },
+    Truncated {
+        /// The entry's byte offset.
+        at: usize,
+    },
     /// A kind, mode, shape, error or message tag with no meaning in this format.
     UnknownKind(u8),
     /// A log file that does not start with `VXEL`.
@@ -92,15 +95,27 @@ pub enum WireError {
     /// A log file of a format version this build does not read.
     UnsupportedFormat(u32),
     /// Bytes left over after the last entry a log file's header counts, starting at `at`.
-    Trailing { at: usize },
+    Trailing {
+        /// The first leftover byte's offset.
+        at: usize,
+    },
     /// An op log entry, starting at `at`, whose seq does not exceed the previous entry's.
-    OutOfOrder { at: usize },
+    OutOfOrder {
+        /// The entry's byte offset.
+        at: usize,
+    },
     /// A log file's prefab table holds content whose [`crate::Prefab::id`] is not the id
     /// the table gives it.
-    PrefabMismatch { id: u64 },
+    PrefabMismatch {
+        /// The id the table gives.
+        id: u64,
+    },
     /// An entry, starting at `at`, in an encoding the format leaves to another kind: a kind-5
     /// drop whose yield threshold is 0, which only kind 3 encodes.
-    NonCanonical { at: usize },
+    NonCanonical {
+        /// The entry's byte offset.
+        at: usize,
+    },
     /// Reading or writing the underlying stream failed.
     Io(std::io::ErrorKind),
 }
@@ -147,6 +162,7 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// A reader at the start of `bytes`.
     pub fn new(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
@@ -206,34 +222,42 @@ impl<'a> Reader<'a> {
             .ok_or(WireError::Truncated { at: self.entry })
     }
 
+    /// Reads a `u8`.
     pub fn u8(&mut self) -> Result<u8, WireError> {
         Ok(self.array::<1>()?[0])
     }
 
+    /// Reads a little-endian `u16`.
     pub fn u16(&mut self) -> Result<u16, WireError> {
         Ok(u16::from_le_bytes(self.array()?))
     }
 
+    /// Reads a little-endian `u32`.
     pub fn u32(&mut self) -> Result<u32, WireError> {
         Ok(u32::from_le_bytes(self.array()?))
     }
 
+    /// Reads a little-endian `u64`.
     pub fn u64(&mut self) -> Result<u64, WireError> {
         Ok(u64::from_le_bytes(self.array()?))
     }
 
+    /// Reads a little-endian `i32`.
     pub fn i32(&mut self) -> Result<i32, WireError> {
         Ok(i32::from_le_bytes(self.array()?))
     }
 
+    /// Reads a little-endian `i64`.
     pub fn i64(&mut self) -> Result<i64, WireError> {
         Ok(i64::from_le_bytes(self.array()?))
     }
 
+    /// Reads a [`Fixed3`] as three `i64`s.
     pub fn fixed3(&mut self) -> Result<Fixed3, WireError> {
         Ok(Fixed3([self.i64()?, self.i64()?, self.i64()?]))
     }
 
+    /// Reads three `i32`s.
     pub fn i32x3(&mut self) -> Result<[i32; 3], WireError> {
         Ok([self.i32()?, self.i32()?, self.i32()?])
     }
@@ -247,6 +271,7 @@ pub struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
+    /// A writer appending to `out`.
     pub fn new(out: &'a mut Vec<u8>) -> Self {
         Self { out }
     }
@@ -256,26 +281,32 @@ impl<'a> Writer<'a> {
         self.out.extend_from_slice(b);
     }
 
+    /// Appends `v`.
     pub fn u8(&mut self, v: u8) {
         self.out.push(v);
     }
 
+    /// Appends `v`, little-endian.
     pub fn u16(&mut self, v: u16) {
         self.bytes(&v.to_le_bytes());
     }
 
+    /// Appends `v`, little-endian.
     pub fn u32(&mut self, v: u32) {
         self.bytes(&v.to_le_bytes());
     }
 
+    /// Appends `v`, little-endian.
     pub fn u64(&mut self, v: u64) {
         self.bytes(&v.to_le_bytes());
     }
 
+    /// Appends `v`, little-endian.
     pub fn i32(&mut self, v: i32) {
         self.bytes(&v.to_le_bytes());
     }
 
+    /// Appends `v`, little-endian.
     pub fn i64(&mut self, v: i64) {
         self.bytes(&v.to_le_bytes());
     }

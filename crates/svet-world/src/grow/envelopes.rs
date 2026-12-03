@@ -12,7 +12,9 @@ use crate::fixed::{FIXED_HALF, FIXED_ONE, Fixed3};
 /// teardrops are tables.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Revolved {
+    /// The voxel whose centre is the axis's foot.
     pub base: [i32; 3],
+    /// From the base up, in voxels.
     pub height: u32,
     /// Radii in voxels, the first at the base and the last at the top; at least two.
     pub radii: Vec<u16>,
@@ -89,7 +91,9 @@ impl Envelope for Union {
 /// (rounded toward zero per axis), so the points of a crown sit in its outer shell. A `core`
 /// of 0 is no core.
 pub struct Shell<E> {
+    /// The envelope.
     pub outer: E,
+    /// The core's scale, in 256ths of `outer`; 0 is no core.
     pub core: u16,
 }
 

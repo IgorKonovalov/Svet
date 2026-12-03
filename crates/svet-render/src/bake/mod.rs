@@ -99,8 +99,11 @@ pub(crate) use self::writes::*;
 /// One face after its bake.
 #[derive(Clone, Debug)]
 pub struct FaceOutcome {
+    /// The face's voxel, in world voxels.
     pub voxel: [i32; 3],
+    /// The face's direction (`2 axis + 1` toward `+axis`).
     pub face: u8,
+    /// The samples the face kept.
     pub samples: u32,
     /// The mean irradiance, unclamped and clamped.
     pub mean: [[f32; 3]; 2],
@@ -115,12 +118,15 @@ pub struct FaceOutcome {
 /// What a bake did.
 #[derive(Clone, Debug, Default)]
 pub struct BakeReport {
+    /// Chunks baked.
     pub chunks: u64,
+    /// Faces baked.
     pub faces: u64,
     /// Samples kept: the rounds up to each face's stop.
     pub samples: u64,
     /// Samples of rounds drawn past a face's stop in the same submit, thrown away.
     pub wasted: u64,
+    /// Submits sent.
     pub submits: u64,
     /// The most jobs one submit held.
     pub max_jobs_in_submit: u64,
@@ -130,9 +136,13 @@ pub struct BakeReport {
     pub gpu_seconds: f64,
     /// Seconds of the dispatches on the GPU's timestamps, under [`BakeSettings::timer`].
     pub dispatch_seconds: f64,
+    /// Faces that stopped at the least sample count.
     pub faces_at_min: u64,
+    /// Faces that stopped at the most sample count.
     pub faces_at_max: u64,
+    /// Rays the kept samples traced.
     pub rays: u64,
+    /// Those rays' lengths summed, in voxels.
     pub ray_len: f64,
     /// Sky rays the kept samples drew (ADR-0070).
     pub sky_rays: u64,
@@ -145,11 +155,17 @@ pub struct BakeReport {
 /// The bake's progress, after a submit.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BakeProgress {
+    /// Chunks baked so far.
     pub chunks_done: u64,
+    /// Chunks the bake covers.
     pub chunks: u64,
+    /// Faces baked so far.
     pub faces_done: u64,
+    /// Faces the bake covers.
     pub faces: u64,
+    /// Samples kept so far.
     pub samples: u64,
+    /// Seconds from each submit to its readback so far.
     pub gpu_seconds: f64,
 }
 
@@ -157,7 +173,12 @@ pub struct BakeProgress {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BakeError {
     /// The pool cannot hold the extent's blocks.
-    PoolFull { needed: u64, capacity: u64 },
+    PoolFull {
+        /// The bytes the extent's blocks need.
+        needed: u64,
+        /// The bytes the pool holds.
+        capacity: u64,
+    },
     /// The light-sample buffer refused a chunk in the bake's reach.
     LightsRefused(u64),
     /// The bake thread ended by a panic (ADR-0083): its message. The live queue ends with it.

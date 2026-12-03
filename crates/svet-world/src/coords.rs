@@ -143,11 +143,14 @@ pub(crate) fn to_i32(v: [i64; 3]) -> [i32; 3] {
 /// A half-open box of chunks, `min` inclusive and `max` exclusive on every axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ChunkExtent {
+    /// The minimum corner, inclusive.
     pub min: ChunkCoord,
+    /// The maximum corner, exclusive.
     pub max: ChunkCoord,
 }
 
 impl ChunkExtent {
+    /// The chunks from `min` (inclusive) to `max` (exclusive).
     pub fn new(min: impl Into<ChunkCoord>, max: impl Into<ChunkCoord>) -> Self {
         Self {
             min: min.into(),
@@ -165,10 +168,12 @@ impl ChunkExtent {
         self.size().iter().map(|&n| n as usize).product()
     }
 
+    /// Whether the extent holds no chunk.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    /// Whether chunk `c` lies inside the extent.
     pub fn contains(&self, c: ChunkCoord) -> bool {
         (0..3).all(|k| c.0[k] >= self.min.0[k] && c.0[k] < self.max.0[k])
     }

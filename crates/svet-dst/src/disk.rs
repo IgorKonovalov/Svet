@@ -28,8 +28,11 @@ pub const SPILL_DIR: &str = "/sim/spill";
 /// The faults a [`SimDisk`] injects, each in parts per million of its calls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Faults {
+    /// Writes that fail, ppm.
     pub fail_write_ppm: u32,
+    /// Renames that fail, ppm.
     pub fail_rename_ppm: u32,
+    /// Reads that fail, ppm.
     pub fail_read_ppm: u32,
     /// [`SimDisk::crash`] cuts one durable file at a seeded byte.
     pub truncate_on_crash: bool,
@@ -52,10 +55,15 @@ impl Faults {
 /// What a [`SimDisk`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiskCounts {
+    /// Write calls, failed ones included.
     pub writes: u64,
+    /// Writes that failed.
     pub failed_writes: u64,
+    /// Renames that failed.
     pub failed_renames: u64,
+    /// Read calls, failed ones included.
     pub reads: u64,
+    /// Reads that failed.
     pub failed_reads: u64,
 }
 
@@ -82,6 +90,7 @@ pub struct SimDisk {
 }
 
 impl SimDisk {
+    /// An empty disk whose faults are drawn from `seed`.
     pub fn new(seed: u64, faults: Faults) -> Self {
         Self {
             seed,
@@ -150,6 +159,7 @@ impl SimDisk {
         self.lock().durable.clone()
     }
 
+    /// What the disk did so far.
     pub fn counts(&self) -> DiskCounts {
         self.lock().counts
     }
@@ -218,16 +228,19 @@ pub fn file_coord(path: &Path) -> Option<ChunkCoord> {
 /// What a disk run saw.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiskSummary {
+    /// Edits the world applied.
     pub edits_applied: u64,
     /// Resident edited chunks compared with their last edited bytes, over the run.
     pub compared: u64,
     /// The spill errors the streamer reported, in order.
     pub errors: Vec<StreamError>,
+    /// What the disk did.
     pub counts: DiskCounts,
     /// The file the crash cut, if any.
     pub cut: Option<PathBuf>,
     /// Durable files after the crash, and those of them that decode as `Corrupt`.
     pub durable_files: usize,
+    /// Of [`Self::durable_files`], those that decode as `Corrupt`.
     pub corrupt_files: usize,
 }
 

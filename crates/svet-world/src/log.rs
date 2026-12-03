@@ -65,8 +65,11 @@ pub enum Op {
     /// The prefab with content id `prefab`, turned by `rot`, its minimum corner at `origin`
     /// ([`World::stamp`]).
     Stamp {
+        /// The prefab's content id.
         prefab: u64,
+        /// The turned prefab's minimum corner.
         origin: VoxelCoord,
+        /// The rotation applied to the prefab.
         rot: Rot,
     },
     /// A rigid drop of the cells' solid voxels by at most `max_drop`, through the voxels of
@@ -74,24 +77,35 @@ pub enum Op {
     /// `yield_below == 0` is [`World::drop_region`]). Wire kind 3 when `yield_below == 0`,
     /// kind 5 otherwise.
     Drop {
+        /// The cells whose solid voxels drop.
         cells: Vec<CellCoord>,
+        /// The most voxels the cells drop.
         max_drop: i32,
+        /// Cells with fewer solid voxels than this yield; 0 yields none.
         yield_below: u16,
     },
     /// The cells' voxels carved, with `fraction` of them piled as `rubble` on the ground
     /// within `max_depth` below ([`World::remove_region`]).
     Remove {
+        /// The cells carved.
         cells: Vec<CellCoord>,
+        /// The rubble's material.
         rubble: MaterialId,
+        /// The share of carved voxels piled, `(numerator, denominator)`.
         fraction: (u32, u32),
+        /// How far below a column the ground is searched, in voxels.
         max_depth: i32,
     },
     /// `count` voxels of `rubble` spread over the cells' footprint columns, on the ground
     /// within `max_depth` below the top of each ([`World::pile_rubble`]). Wire kind 6.
     Pile {
+        /// The cells whose footprint columns take the rubble.
         cells: Vec<CellCoord>,
+        /// The rubble's material.
         rubble: MaterialId,
+        /// Rubble voxels to place.
         count: u32,
+        /// How far below a column's top the ground is searched, in voxels.
         max_depth: i32,
     },
 }
@@ -143,9 +157,13 @@ impl Op {
 /// own result with the fields an edit result lacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpResult {
+    /// An edit's or a stamp's result.
     Edit(EditResult),
+    /// A drop's result.
     Drop(DropResult),
+    /// A remove's result.
     Remove(RemoveResult),
+    /// A pile's result.
     Pile(PileResult),
 }
 
@@ -197,17 +215,33 @@ impl From<EditOp> for Op {
 /// re-simulation applies the tick's op entries below it before running the logic.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LogEntry {
-    Op { tick: u64, seq: u32, op: Op },
-    Boundary { tick: u64, seq: u32 },
+    /// An applied op.
+    Op {
+        /// The tick the op applied in.
+        tick: u64,
+        /// The op's sequence number.
+        seq: u32,
+        /// The op.
+        op: Op,
+    },
+    /// The end of a tick's directly submitted ops.
+    Boundary {
+        /// The tick.
+        tick: u64,
+        /// The first seq left to the logic in that tick.
+        seq: u32,
+    },
 }
 
 impl LogEntry {
+    /// The entry's tick.
     pub fn tick(&self) -> u64 {
         match *self {
             Self::Op { tick, .. } | Self::Boundary { tick, .. } => tick,
         }
     }
 
+    /// The entry's seq.
     pub fn seq(&self) -> u32 {
         match *self {
             Self::Op { seq, .. } | Self::Boundary { seq, .. } => seq,
@@ -261,6 +295,7 @@ pub struct OpLog {
 }
 
 impl OpLog {
+    /// An empty log.
     pub fn new() -> Self {
         Self::default()
     }
@@ -377,8 +412,11 @@ impl OpLog {
 /// One client input, opaque to the engine, and the tick it was consumed in.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct InputEntry {
+    /// The tick the input was consumed in.
     pub tick: u64,
+    /// The client that sent it.
     pub client: u32,
+    /// The input, opaque to the engine.
     pub bytes: Vec<u8>,
 }
 
@@ -416,6 +454,7 @@ pub struct InputLog {
 }
 
 impl InputLog {
+    /// An empty log.
     pub fn new() -> Self {
         Self::default()
     }
@@ -434,14 +473,17 @@ impl InputLog {
         });
     }
 
+    /// The entries, in the order consumed.
     pub fn entries(&self) -> &[InputEntry] {
         &self.entries
     }
 
+    /// Entries held.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    /// Whether the log holds no entry.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -481,8 +523,11 @@ pub struct LogFile {
     pub seed: u64,
     /// The world source's own version; a different source makes the log meaningless.
     pub source_version: u32,
+    /// The world's chunk extent.
     pub extent: ChunkExtent,
+    /// The applied ops and tick boundaries.
     pub ops: OpLog,
+    /// The consumed client inputs.
     pub inputs: InputLog,
     /// The prefab table: the prefabs the op log's stamps name, so a replay resolves them
     /// without the application's assets ([`OpLog::prefab_ids`], [`PrefabRegistry::subset`]).
@@ -580,6 +625,7 @@ impl LogFile {
         })
     }
 
+    /// Writes the file's bytes ([`LogFile::encode`]) to `w`.
     pub fn write_to(&self, w: &mut impl Write) -> std::io::Result<()> {
         w.write_all(&self.encode())
     }

@@ -30,12 +30,14 @@ pub(crate) const OPAQUE_WORDS: usize = 16;
 /// 2^3 block), two words held at 0 (10 and 11), the band prefix (two words,
 /// [`pack_prefix`]: the band voxels below each layer), word 14 held at 0, then the band slot.
 pub(crate) const HEADER_PALETTE_WORD: usize = 0;
+/// The first of the header's two translucent words (one bit per 2^3 block).
 pub const HEADER_TRANSLUCENT_WORD: usize = 8;
 /// The band prefix of a band brick (ADR-0041), [`pack_prefix`] of its band mask.
 pub const HEADER_BAND_PREFIX_WORD: usize = 12;
 /// The header word naming a band brick's band slot (ADR-0041): [`HEADER_BAND_BIT`] and the
 /// band slot's first unit; 0 for a brick without one.
 pub const HEADER_BAND_WORD: usize = 15;
+/// The bit of [`HEADER_BAND_WORD`] marking a band brick.
 pub const HEADER_BAND_BIT: u32 = 1 << 31;
 /// The bit offset and width of layer `z`'s prefix (`z` in 1..8) inside the two words of a
 /// packed prefix: layers 1 to 4 in the first word at bits 0, 7, 15 and 23 (7, 8, 8 and 9 bits
@@ -115,6 +117,7 @@ pub const TRANSLUCENT_BIT: u32 = 1 << 29;
 pub const MATERIAL_MASK: u32 = 0xFFFF;
 /// Where a `Full` entry's class lies: bits 26..29, [`class_code`].
 pub const CLASS_SHIFT: u32 = 26;
+/// The mask of a `Full` entry's class after [`CLASS_SHIFT`].
 pub const CLASS_MASK: u32 = 7;
 /// The first unit of the slot in a `Full` entry: 26 bits, 4 GiB of units.
 pub const UNIT_MASK: u32 = (1 << CLASS_SHIFT) - 1;

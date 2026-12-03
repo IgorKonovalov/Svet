@@ -415,6 +415,7 @@ pub struct LightNotesProbe {
 }
 
 impl LightNotesProbe {
+    /// A probe with an empty shadow.
     pub fn new() -> Self {
         Self::default()
     }
@@ -487,6 +488,7 @@ impl LightNotesProbe {
         self.shadow.lights.len()
     }
 
+    /// Whether the shadow holds no chunk with lights.
     pub fn is_empty(&self) -> bool {
         self.shadow.lights.is_empty()
     }

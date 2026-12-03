@@ -87,6 +87,7 @@ impl Default for Faults {
 /// What became of one send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Fate {
+    /// Never delivered.
     Dropped,
     /// Delivered once, at this tick.
     Delivered(u64),

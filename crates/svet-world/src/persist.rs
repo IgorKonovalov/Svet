@@ -71,6 +71,19 @@ pub enum SpillError {
     Version,
 }
 
+impl std::fmt::Display for SpillError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Io => "the file system refused a spill file read, write, rename or delete",
+            Self::Corrupt => "the spill file's trailer, magic, coordinate or length is corrupt",
+            Self::WorldMismatch => "the spill file was written under another world key",
+            Self::Version => "the spill file was written by another format version",
+        })
+    }
+}
+
+impl std::error::Error for SpillError {}
+
 /// Encodes `chunk` at `coord` as a spill file's bytes.
 pub fn encode_spill(coord: ChunkCoord, chunk: &Chunk, world_key: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(HEADER + CHUNK_BRICKS * 3 + 8);

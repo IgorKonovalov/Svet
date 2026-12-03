@@ -499,6 +499,7 @@ pub(super) const FIT_SCAN: usize = 64;
 
 /// Light samples [`GpuWorldConfig::new`] reserves, and the samples one chunk keeps at most.
 pub const DEFAULT_LIGHT_SAMPLES: u32 = 1 << 20;
+/// The light samples one chunk keeps at most, by default.
 pub const DEFAULT_LIGHT_CHUNK_CAP: u32 = 8192;
 /// The light radius in chunks and the light samples one sync writes, by default.
 pub const DEFAULT_LIGHT_RADIUS: i32 = 4;
@@ -510,11 +511,14 @@ pub(crate) const DEFAULT_LIGHT_SYNC_SAMPLES: u32 = 16_384;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct LightSample {
+    /// The emissive voxel's world voxel coordinate.
     pub voxel: [i32; 3],
+    /// The material in bits 0..16 and the faces it shows in bits 16..22.
     pub material_faces: u32,
 }
 
 impl LightSample {
+    /// The sample's material (bits 0..16); 0 is no sample.
     pub fn material(&self) -> MaterialId {
         (self.material_faces & 0xFFFF) as MaterialId
     }

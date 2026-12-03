@@ -44,6 +44,7 @@ pub struct SupportSettings {
 /// (or anywhere, in an unbounded world) that the grid or the world lacks).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Anchors<'a> {
+    /// The cells declared anchored.
     pub explicit: &'a [CellCoord],
 }
 

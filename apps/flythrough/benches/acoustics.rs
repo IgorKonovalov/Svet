@@ -65,7 +65,7 @@ fn acoustics_update(c: &mut Criterion) {
     // call probes all 32 and traces one slice of the fan.
     let mut probe = Acoustics::new(clock.clone());
     let mut sent = 0;
-    probe.update(&world, &table, &listener, &voices, MPV, &mut |_| sent += 1);
+    probe.update(&world, &table, &listener, &voices, &mut |_| sent += 1);
     assert_eq!(probe.last_probed(), SOURCES);
     assert_eq!(probe.last_room_rays(), ROOM_RAYS_PER_UPDATE);
     assert_eq!(sent, SOURCES);
@@ -76,7 +76,7 @@ fn acoustics_update(c: &mut Criterion) {
     );
     // The spawn pocket's room, from a complete fan.
     for _ in 1..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
-        probe.update(&world, &table, &listener, &voices, MPV, &mut |_| {});
+        probe.update(&world, &table, &listener, &voices, &mut |_| {});
     }
     println!(
         "acoustics: the room at the seed-1 level spawn {:?}",
@@ -90,7 +90,7 @@ fn acoustics_update(c: &mut Criterion) {
             b.iter_batched(
                 || Acoustics::new(clock.clone()),
                 |mut a| {
-                    a.update(&world, &table, &listener, &voices, MPV, &mut |cmd| {
+                    a.update(&world, &table, &listener, &voices, &mut |cmd| {
                         black_box(cmd);
                     });
                     a
@@ -108,7 +108,7 @@ fn walk_from_spawn(world: &World, table: &MaterialTable, spawn: [f32; 3]) {
     let (mut lo, mut hi) = (f32::INFINITY, 0.0f32);
     for step in 0..=200 {
         let listener = [spawn[0] + step as f32, spawn[1], spawn[2]];
-        let o = occlusion(world, table, listener, spawn, MPV);
+        let o = occlusion(world, table, listener, spawn);
         let solid = world
             .material_at(listener.map(|c| c.floor() as i32))
             .is_some_and(|m| m != svet_world::AIR);

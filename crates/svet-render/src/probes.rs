@@ -123,6 +123,7 @@ pub struct ProbeUniform {
     pub reach: f32,
     /// A probe's blend in reach while the lamp moves.
     pub h_move: f32,
+    /// Padding to a 16-byte multiple.
     pub _pad: [u32; 2],
 }
 
@@ -138,6 +139,7 @@ pub struct TestProbe {
 /// One probe read back by [`ProbeVolume::read_probe`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProbeRead {
+    /// The state word: bit 0 inside rock, bits 1..8 the age in updates, the probe's tag above.
     pub state: u32,
     /// The irradiance tile, `x + 8 y`, borders included.
     pub irradiance: Vec<[f32; 3]>,
@@ -146,10 +148,12 @@ pub struct ProbeRead {
 }
 
 impl ProbeRead {
+    /// Whether the probe lies inside rock (bit 0 of `state`).
     pub fn inside(&self) -> bool {
         self.state & 1 != 0
     }
 
+    /// The probe's age in updates, saturating at [`MAX_AGE`].
     pub fn age(&self) -> u32 {
         (self.state >> 1) & MAX_AGE
     }
@@ -304,6 +308,7 @@ impl ProbeVolume {
         }
     }
 
+    /// The spacing between probes, in voxels.
     pub fn spacing(&self) -> u32 {
         self.spacing
     }
@@ -386,6 +391,7 @@ impl ProbeVolume {
         self.updates = on;
     }
 
+    /// Whether the per-frame update runs.
     pub fn updates(&self) -> bool {
         self.updates
     }

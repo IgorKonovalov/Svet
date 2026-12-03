@@ -14,8 +14,11 @@ use crate::input::Input;
 
 /// What the shell created for the app: the device, its queue and the surface's state.
 pub struct Gpu {
+    /// The adapter the device was created on.
     pub adapter: wgpu::Adapter,
+    /// The device every GPU resource is created on.
     pub device: wgpu::Device,
+    /// The device's queue; work submitted here runs in order.
     pub queue: wgpu::Queue,
     /// Format of the surface textures handed to [`App::frame`].
     pub surface_format: wgpu::TextureFormat,
@@ -29,7 +32,9 @@ pub struct Gpu {
 /// Whether the loop keeps running after a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flow {
+    /// Keep running: the shell requests the next frame.
     Continue,
+    /// Leave the event loop after this frame.
     Exit,
 }
 
@@ -91,8 +96,10 @@ pub struct ShellTimes {
     pub present_ms: f64,
 }
 
+/// How [`run`] opens the window and picks the adapter, surface and pacing.
 #[derive(Clone, Debug)]
 pub struct ShellConfig {
+    /// The window's title.
     pub title: String,
     /// Requested inner size in physical pixels; the window manager may override it.
     pub size: [u32; 2],
@@ -153,7 +160,10 @@ pub enum Pacing {
     /// Start a frame at most `hz` times a second: the loop sleeps
     /// (`ControlFlow::WaitUntil`) until `1 / hz` after the last frame started. `hz` 0 is
     /// treated as 1. Each present also asks for a frame callback, as [`Pacing::Compositor`].
-    Cap { hz: u32 },
+    Cap {
+        /// Frames a second at most; 0 reads as 1.
+        hz: u32,
+    },
 }
 
 impl Pacing {
@@ -214,10 +224,13 @@ fn granted_present_mode(
     fallbacks.iter().copied().find(|m| offered.contains(m))
 }
 
+/// Why [`run`] could not start or keep the window.
 #[derive(Debug)]
 pub enum ShellError {
+    /// `winit`'s event loop failed to build or run.
     EventLoop(winit::error::EventLoopError),
-    /// Window, surface, adapter or device creation failed.
+    /// Window, surface, adapter or device creation failed. A `String`: the message of
+    /// whichever of `winit`'s or `wgpu`'s several error types failed, kept as text.
     Setup(String),
 }
 

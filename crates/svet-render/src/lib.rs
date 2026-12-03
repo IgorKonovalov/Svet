@@ -237,7 +237,9 @@ pub const FIELD_WGSL: &str = include_str!("shaders/field.wgsl");
 pub struct LimitsError {
     /// The `wgpu::Limits` field.
     pub limit: &'static str,
+    /// The limit the shaders need.
     pub needed: u64,
+    /// The limit the adapter offers.
     pub offered: u64,
     /// The request with the limit at what the shaders need: a device request with it fails
     /// in `wgpu` on the same limit.

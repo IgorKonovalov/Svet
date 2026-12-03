@@ -63,6 +63,8 @@ pub struct TickReport {
     pub restart: Option<LogicError>,
 }
 
+/// The server: owns the world, the logic and the op and input logs, and runs the tick loop
+/// that applies submitted ops and announces them to every attached client.
 pub struct Server {
     world: Arc<World>,
     /// Behind a mutex only so the server is `Sync` for threads calling [`Server::submit`];

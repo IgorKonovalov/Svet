@@ -61,6 +61,7 @@ impl UpscalerKind {
         }
     }
 
+    /// Whether the upscaler is FSR 2.
     pub fn is_fsr2(&self) -> bool {
         matches!(self, Self::Fsr2(_))
     }

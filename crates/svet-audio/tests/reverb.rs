@@ -182,7 +182,7 @@ fn cube_impulse(
     let mut acoustics = Acoustics::new(mixer.clock());
     acoustics.set_reverb(on);
     for _ in 0..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
-        acoustics.update(world, world.materials(), &listener, &[], MPV, &mut |cmd| {
+        acoustics.update(world, world.materials(), &listener, &[], &mut |cmd| {
             mixer.apply(cmd)
         });
     }
@@ -200,7 +200,6 @@ fn cube_impulse(
         world.materials(),
         &listener,
         &[(VoiceId(1), source)],
-        MPV,
         &mut |cmd| {
             if matches!(cmd, Command::SetAcoustics(..)) {
                 mixer.apply(cmd);

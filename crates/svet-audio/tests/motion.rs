@@ -77,7 +77,6 @@ fn walk(world: &World, delayed: bool) -> (Vec<f32>, Vec<AcousticTargets>) {
                 world.materials(),
                 &listener,
                 &[(id, SOURCE)],
-                MPV,
                 &mut |cmd| {
                     if let Command::SetAcoustics(_, t) = &cmd {
                         sent.push(*t);

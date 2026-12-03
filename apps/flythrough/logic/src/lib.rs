@@ -43,6 +43,11 @@
 //! `, crushed K voxels, P rubble` (`P` the pile's placed voxels) or `, crushed K voxels, pile
 //! refused: <error>`. Any other line is a message to print as it is.
 
+#![allow(
+    missing_docs,
+    reason = "an application of the engine, not a library a consumer builds on"
+)]
+
 use std::collections::VecDeque;
 
 use svet_net::{ClientInput, DEFAULT_SUPPORT, Host, Logic, TickOutput, cells_in};

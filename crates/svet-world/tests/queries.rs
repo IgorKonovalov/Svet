@@ -1,3 +1,5 @@
+//! The spatial queries: box counts, raycasts, material traces, region counts, normals, limits.
+
 mod support;
 
 use support::*;

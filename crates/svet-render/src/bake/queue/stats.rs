@@ -12,19 +12,23 @@ pub struct QueueStats {
     /// Of the candidates checked at the last opening, those whose reach was not ready, and those
     /// whose emitters' ranges were not.
     pub waiting_reach: u64,
+    /// Of those candidates, the ones whose emitters' ranges were not ready.
     pub waiting_lights: u64,
     /// Chunks baked, and of them listed from a prepared result.
     pub baked: u64,
+    /// Of the chunks baked, those listed from a prepared result.
     pub prepared: u64,
     /// Blocks fading.
     pub fading: u64,
     /// The bytes the fades' shows wrote into the write lists since the queue started (each
     /// fading block, its summary and parents, every step), and the most of them in one step.
     pub fade_bytes: u64,
+    /// The most fade bytes written in one step.
     pub fade_bytes_max: u64,
     /// The samples read back in the last step and their milliseconds on the GPU's timestamps
     /// (submit to readback where there are none).
     pub samples: u64,
+    /// The GPU milliseconds of the samples read back in the last step.
     pub ms: f64,
     /// The submits read back in the last step whose GPU time is in `ms` (0 where none was
     /// timed).
@@ -36,22 +40,28 @@ pub struct QueueStats {
     /// the chunks in view still waiting for their tier's record it was read from
     /// ([`BakeQueue::view_waiting`]).
     pub draining: bool,
+    /// The chunks in view still waiting for their tier's record at the last sliced step.
     pub drain_waiting: u64,
     /// Reads of that set since the queue started ([`BakeQueue::refresh_waiting`]), their CPU
     /// milliseconds summed, and the longest read's.
     pub waiting_reads: u64,
+    /// The CPU milliseconds of the waiting set's reads, summed.
     pub waiting_ms: f64,
+    /// The longest read of the waiting set, in CPU milliseconds.
     pub waiting_max_ms: f64,
     /// Since the queue started: the submits' plans that stopped at the sample cap, at the
     /// entries' batch, and out of rounds to plan; and the steps that sent no submit because
     /// the loop's bound were unread ([`crate::bake::IN_FLIGHT`] in lockstep, the bake thread's
     /// depth with it on); and of the plans out of rounds, those that found no table slot free.
     pub plan_stops: [u64; 3],
+    /// Steps that sent no submit because the loop's bound on submits in flight was full.
     pub in_flight_full: u64,
+    /// Plans out of rounds that found no table slot free.
     pub slotless_stops: u64,
     /// Steps since the queue started that sent no submit with a submit slot free (neither
     /// blocked nor sent), and the jobs open after the last step's submit (0 where it sent none).
     pub idle_steps: u64,
+    /// The jobs open after the last step's submit (0 where it sent none).
     pub open_at_draw: u64,
     /// Steps since the queue started.
     pub steps: u64,
@@ -70,20 +80,25 @@ pub struct QueueStats {
     /// The price the cap is sized by: a dispatch's fixed ms (0 until the submits' sizes first
     /// spread) and the ns a sample beyond it ([`SampleCost`]).
     pub fixed_ms: f64,
+    /// The nanoseconds a sample beyond the fixed cost of a dispatch.
     pub cost_ns: f64,
     /// The samples the last step's read-backs drew, kept or not (`samples` counts those kept),
     /// and their rays' mean length in voxels (0 where none was read).
     pub drawn: u64,
+    /// The mean ray length of the samples drawn in the last step, in voxels.
     pub ray_len: f64,
     /// A dig's price by its first job's class: the ns a sample all in of ring-1 dig work and
     /// of other dig work, 0 until first read ([`DigCost`]).
     pub ring1_ns: f64,
+    /// The nanoseconds a sample all in of other dig work, 0 until first read.
     pub dig_ns: f64,
     /// Chunks with dig bricks waiting or in a job, and chunks waiting to re-bake whole (ring 3).
     pub digs: u64,
+    /// Chunks waiting to re-bake whole (ring 3).
     pub reach: u64,
     /// Dig jobs ended, and the bricks they re-baked, since the queue started.
     pub digs_baked: u64,
+    /// The bricks the ended dig jobs re-baked, since the queue started.
     pub dig_bricks: u64,
     /// Block-less chunks an edit's box touched, taken as whole digs since the queue started.
     pub digs_whole: u64,
@@ -97,6 +112,7 @@ pub struct QueueStats {
     /// The last step's sample cap, and the samples its one submit planned (0 for none): a submit
     /// passes the cap by less than one entry's round.
     pub cap: u64,
+    /// The samples the last step's one submit planned (0 for none).
     pub submitted: u64,
     /// The submits the last step planned, 0 or 1 (summed over the steps a frame of the bake
     /// thread took, as `submitted` is).
@@ -107,11 +123,14 @@ pub struct QueueStats {
     /// The stream workers' results taken since the queue started, and their time on the
     /// workers in total and at most, in nanoseconds ([`FacePrep`]).
     pub hook_chunks: u64,
+    /// The workers' time on those results in total, in nanoseconds.
     pub hook_ns: u64,
+    /// The workers' longest time on one result, in nanoseconds.
     pub hook_max_ns: u64,
     /// Of that time, the no-face verdict's in total and at most: the shell and the shared
     /// map's update under its lock ([`crate::bake::seal`]).
     pub seal_ns: u64,
+    /// The no-face verdict's longest time on one result, in nanoseconds.
     pub seal_max_ns: u64,
     /// Full chunks the workers' verdicts hold sealed (no exposed face, no candidate); the
     /// shells behind them are read by [`BakeQueue::shells`], which takes the workers' lock.
@@ -144,10 +163,12 @@ pub struct QueueStats {
     /// Jobs withdrawn since the queue started ([`BakeQueue::withdraw`]), and the samples their
     /// faces had drawn: lost.
     pub withdrawn: u64,
+    /// The samples the withdrawn jobs' faces had drawn: lost.
     pub withdrawn_samples: u64,
     /// Jobs an edit withdrew from its ring ([`BakeQueue::withdraw_at`]) since the queue
     /// started, and the samples their faces had drawn: lost.
     pub dig_withdrawn: u64,
+    /// The samples the edit-withdrawn jobs' faces had drawn: lost.
     pub dig_withdrawn_samples: u64,
     /// The last step's CPU time by stage ([`StepStages`]).
     pub stages: StepStages,
@@ -158,11 +179,14 @@ pub struct QueueStats {
     /// whether the order's index was read whole again (1, at a change of the order's leads)
     /// or kept (0).
     pub scanned: u64,
+    /// In the last step: the reach walks run, not answered from the cache.
     pub reach_checks: u64,
+    /// In the last step: 1 where the order's index was read whole again, else 0.
     pub rebuilt: u64,
     /// In the last step: the candidates the order scored (its walks from the camera outward),
     /// 0 at a still camera with no candidate joining; and their sum since the queue started.
     pub visited: u64,
+    /// The candidates the order scored, summed since the queue started.
     pub visited_total: u64,
     /// Of the candidates in the view cone beyond the shell at the last census, waiting for
     /// their light (blank or coarse), those whose reach crosses the streamer's full radius
@@ -210,6 +234,7 @@ pub struct QueueStats {
     /// their own count (the coarse pass), and the GPU milliseconds of their submits split
     /// between them by those samples: an attribution, not a measurement of each class.
     pub class_samples: [u64; 2],
+    /// The GPU milliseconds of the full-count and own-count submits, split by their samples.
     pub class_ms: [f64; 2],
     /// The mirror's changes the steps read since the queue started, each chunk once a step:
     /// what the step's `filter` stages walk.
@@ -218,6 +243,7 @@ pub struct QueueStats {
     /// ([`BakeQueue::zero_rule`]), and zeroed chunks baked again since, a change near them
     /// having broken the rule.
     pub zeroed: u64,
+    /// Zeroed chunks baked again since, a change near them having broken the rule.
     pub zero_relisted: u64,
     /// Zeroed chunks listed again since the queue started because a neighbour their record was
     /// listed without (not held full) is held full now; each is ruled again or baked.
@@ -227,7 +253,9 @@ pub struct QueueStats {
     /// the step drew nothing; the two fills of the listing bounds, listed from the world and
     /// from prepared masks; and the openings the pool's guard of 64 candidates stopped.
     pub projected: f64,
+    /// The two fills of the listing bounds: listed from the world and from prepared masks.
     pub fill: [f64; 2],
+    /// The openings the listing pool's guard of 64 candidates stopped.
     pub pool_guard: u64,
     /// The jobs the rule would have answered, while [`BakeQueue::rule_reading`] is on.
     pub rule_missed: RuleMissed,
@@ -236,6 +264,7 @@ pub struct QueueStats {
     /// Blocks whose band changed as the camera's chunk changed (their candidacy read again),
     /// and pending jobs withdrawn above their new band's count, since the queue started.
     pub retiered: u64,
+    /// Pending jobs withdrawn above their new band's count, since the queue started.
     pub withdrawn_band: u64,
 }
 
@@ -252,8 +281,11 @@ impl QueueStats {
 /// far-normal band's top (near), within the band (mid), or under its bottom (far) ([`Bands`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Band {
+    /// A voxel spans more pixels than the band's top.
     Near,
+    /// A voxel spans pixels within the band.
     Mid,
+    /// A voxel spans fewer pixels than the band's bottom.
     Far,
 }
 
@@ -278,8 +310,11 @@ impl Band {
 /// shader's `far_normal_weight`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bands {
+    /// The view's focal length in pixels.
     pub focal_px: f32,
+    /// The band's bottom, in pixels a voxel.
     pub lo: f32,
+    /// The band's top, in pixels a voxel.
     pub hi: f32,
 }
 
@@ -332,7 +367,9 @@ pub fn chunk_nearest(c: [i32; 3], eye: [f32; 3]) -> f32 {
 /// (bounded from its prepared masks, else six a brick) at the count of every pass it has left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct InViewWaiting {
+    /// The waiting chunks by band and class (no record, coarse record).
     pub chunks: [[u64; 2]; 3],
+    /// The samples the waiting chunks still need.
     pub samples: u64,
 }
 
@@ -387,6 +424,7 @@ pub struct ListingCensus {
     /// light radius and every column over the reach final; and those that would be but for a
     /// column not yet final.
     pub buried: u64,
+    /// Chunks that would be buried but for a column over the reach not yet final.
     pub buried_unfinal: u64,
     /// The rest (surface chunks) by band ([`Band::ALL`]'s order) and out of view (0) or in
     /// view (1: the view cone or the near shell).
@@ -407,13 +445,16 @@ pub struct ListingCensus {
 pub struct RuleMissed {
     /// The jobs and their samples by exclusion, every opening.
     pub jobs: [u64; 3],
+    /// The samples of those jobs, by exclusion.
     pub samples: [u64; 3],
     /// The same for the jobs opened before the in-view landing on chunks in the view cone or
     /// the near shell.
     pub before_jobs: [u64; 3],
+    /// The samples of those jobs before the in-view landing, by exclusion.
     pub before_samples: [u64; 3],
     /// Every job opened and its samples, and those opened before the in-view landing.
     pub opened: [u64; 2],
+    /// The jobs opened before the in-view landing, and their samples.
     pub opened_before: [u64; 2],
     /// The step of the in-view landing: the first at which the drain's set is empty after a
     /// read found it not ([`BakeQueue::refresh_waiting`]); `None` until it lands.
@@ -469,10 +510,15 @@ pub(crate) const AUDIT_KEPT: usize = 16;
 /// first differing word's index in the block, and the job's word and the rule's there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AuditDiffer {
+    /// The block's chunk coordinate.
     pub chunk: [i32; 3],
+    /// The audit case at the opening ([`AUDIT_FULL`] and on).
     pub case: u8,
+    /// The index in the block of the first differing word.
     pub word: u32,
+    /// The job's word there (`u32::MAX` past the block's end).
     pub job: u32,
+    /// The rule's word there (`u32::MAX` past the record's end).
     pub rule: u32,
 }
 
@@ -484,12 +530,15 @@ pub struct AuditDiffer {
 /// ruled record's (counted in `tier_masked`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RuleAudit {
+    /// Blocks compared, by case.
     pub compared: [u64; 4],
+    /// Blocks that differ from the rule's record, by case.
     pub differ: [u64; 4],
     /// Blocks compared with the tier bits masked: a job at a lesser tier (ADR-0080 rule 2).
     pub tier_masked: u64,
     /// The first [`AUDIT_KEPT`] that differ, `kept` of them.
     pub first: [AuditDiffer; AUDIT_KEPT],
+    /// The differing blocks kept in `first`.
     pub kept: u8,
 }
 
@@ -585,6 +634,7 @@ pub struct RuleHashes {
     /// The whole store's: every block, and its count. A job's record on a partial reach casts
     /// from what was resident (ADR-0080 rule 4), so this one depends on the camera's start.
     pub store: u64,
+    /// The blocks in the whole store.
     pub blocks: u64,
 }
 
@@ -686,11 +736,17 @@ pub const LANDING_RECORDS: usize = 6;
 /// voxel, the samples its faces still have to submit, have in flight and have drawn.
 #[derive(Clone, Debug, Default)]
 pub struct DigTraceJob {
+    /// The job's chunk coordinate.
     pub coord: [i32; 3],
+    /// Whether the job is open (else pending).
     pub open: bool,
+    /// The job's index in its open or pending list.
     pub at: usize,
+    /// Whether the job is a dig's.
     pub dig: bool,
+    /// Whether an edit made the job stale.
     pub stale: bool,
+    /// Per brick with a live face: its lowest voxel and its samples left, in flight and drawn.
     pub bricks: Vec<([i32; 3], u64, u64, u64)>,
 }
 
@@ -710,14 +766,21 @@ impl DigTraceJob {
 /// withdrawn jobs whose rounds are.
 #[derive(Clone, Debug, Default)]
 pub struct DigTrace {
+    /// The chunks waiting in `digs`: coordinate, ring-1 flag, dig bricks, whether a job holds it.
     pub waiting: Vec<([i32; 3], bool, usize, bool)>,
+    /// The jobs of chunks in `digs`, `dig_open` or `stale`.
     pub jobs: Vec<DigTraceJob>,
     /// Every other job's samples left, in flight and drawn, summed.
     pub others: [u64; 3],
+    /// The free table slots.
     pub free_slots: usize,
+    /// The pending jobs.
     pub pending: usize,
+    /// The open jobs.
     pub open: usize,
+    /// The submits in flight.
     pub in_flight: usize,
+    /// The withdrawn jobs whose rounds are still in flight.
     pub withdrawn: usize,
     /// The loop's report: the samples read back, those read into nothing, and the submits.
     pub read: [u64; 3],
@@ -829,8 +892,11 @@ pub struct BakeRoundTrip {
     /// Read-backs by their round trip in frames: index `k` counts those of `k` frames, the
     /// last index those of that many or more.
     pub frames: Vec<u64>,
+    /// The submits issued.
     pub issued: u64,
+    /// The frames that carried a submit past the frame that issued it.
     pub carried: u64,
+    /// The most readback buffers the issuer held at once.
     pub peak_buffers: usize,
 }
 
@@ -884,9 +950,13 @@ impl BakeRoundTrip {
 /// mean cap), whose product it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QueueFed {
+    /// The frames pushed.
     pub frames: u64,
+    /// The sample caps granted, summed over the frames.
     pub caps: u64,
+    /// The samples the steps planned into submits, summed.
     pub planned: u64,
+    /// The submits planned, summed.
     pub submits: u64,
 }
 
@@ -937,7 +1007,9 @@ impl QueueFed {
 /// the time from one step's pick-up to the next's; beside them the wall of the frames pushed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CycleLine {
+    /// Per step pushed: the wait, the step, the snapshot and the hand-over, in ms.
     pub parts: Vec<[f64; 4]>,
+    /// Per frame pushed: its wall time, in ms.
     pub walls: Vec<f64>,
 }
 

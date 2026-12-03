@@ -98,10 +98,13 @@ impl PartialEq<[i32; 3]> for CellCoord {
 /// A cell that an update changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CellChange {
+    /// The cell's chunk.
     pub chunk: ChunkCoord,
     /// The brick slot, `x + 8 y + 64 z`.
     pub slot: u16,
+    /// The cell before the update.
     pub before: CoarseCell,
+    /// The cell after the update.
     pub after: CoarseCell,
 }
 
@@ -184,6 +187,7 @@ impl CoarseGrid {
         self.cells.get(&chunk).map(|c| &**c)
     }
 
+    /// Whether the grid holds `chunk`.
     pub fn contains(&self, chunk: ChunkCoord) -> bool {
         self.cells.contains_key(&chunk)
     }
@@ -200,6 +204,7 @@ impl CoarseGrid {
         self.cells.len()
     }
 
+    /// Whether the grid holds no chunk.
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }

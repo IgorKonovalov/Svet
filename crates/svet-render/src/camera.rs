@@ -6,9 +6,13 @@ use glam::Vec3;
 /// both in radians, and the vertical field of view in radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
+    /// The eye's position, in voxels.
     pub position: Vec3,
+    /// Rotation about +z from +x, in radians.
     pub yaw: f32,
+    /// Rotation toward +z, in radians.
     pub pitch: f32,
+    /// The vertical field of view, in radians.
     pub vfov: f32,
 }
 
@@ -36,19 +40,30 @@ impl Camera {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct View {
+    /// The eye, in voxels.
     pub origin: [f32; 3],
+    /// The tangent of the left half-angle.
     pub tan_left: f32,
+    /// The unit right vector.
     pub right: [f32; 3],
+    /// The tangent of the right half-angle.
     pub tan_right: f32,
+    /// The unit up vector.
     pub up: [f32; 3],
+    /// The tangent of the upper half-angle.
     pub tan_up: f32,
+    /// The unit forward vector.
     pub fwd: [f32; 3],
+    /// The tangent of the lower half-angle.
     pub tan_down: f32,
+    /// The rectangle of the internal target the view fills: `x, y, w, h` in pixels.
     pub rect: [u32; 4],
+    /// The ratio the shader scales the mean vertical tangent by for horizontal tangents.
     pub aspect: f32,
     /// `(tan_left + tan_right) / unit` and `tan_left / unit`, `unit` the mean vertical
     /// tangent times `aspect`: set by the constructors.
     pub unit_scale: f32,
+    /// `tan_left / unit`, set by the constructors.
     pub unit_offset: f32,
     #[doc(hidden)]
     pub _pad: f32,

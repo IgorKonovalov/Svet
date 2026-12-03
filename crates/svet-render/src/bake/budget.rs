@@ -16,11 +16,19 @@ pub(crate) const BAKE_SLICE_FLOOR_MS: f64 = 0.25;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Budget {
     /// Milliseconds of bake a frame, whatever the frame's length.
-    PerFrame { ms: f64 },
+    PerFrame {
+        /// Milliseconds of bake a frame.
+        ms: f64,
+    },
     /// Milliseconds of bake a second: a step's slice is `ms_per_s` times the last frame's
     /// interval in seconds, at most `cap` of that interval and at least
     /// [`BAKE_SLICE_FLOOR_MS`].
-    PerSecond { ms_per_s: f64, cap: f64 },
+    PerSecond {
+        /// Milliseconds of bake a second of wall time.
+        ms_per_s: f64,
+        /// The most of a frame's interval a slice takes, a fraction.
+        cap: f64,
+    },
 }
 
 impl Default for Budget {
@@ -91,7 +99,9 @@ impl std::fmt::Display for Budget {
 /// (the `docs/nfr.md` bake line).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drain {
+    /// Milliseconds of bake a frame while a chunk in view waits for its tier's record.
     pub drain_ms: f64,
+    /// Milliseconds of bake a frame once no chunk in view waits.
     pub line_ms: f64,
 }
 

@@ -13,15 +13,22 @@ pub use winit::keyboard::KeyCode;
 /// (forward on the move stick); triggers read `[0, 1]`, 1 fully pulled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Axis {
+    /// The move stick's x, positive right.
     MoveX,
+    /// The move stick's y, positive up (forward).
     MoveY,
+    /// The look stick's x, positive right.
     LookX,
+    /// The look stick's y, positive up.
     LookY,
+    /// The left trigger, `[0, 1]`.
     TriggerL,
+    /// The right trigger, `[0, 1]`.
     TriggerR,
 }
 
 impl Axis {
+    /// Every axis, in declaration order.
     pub const ALL: [Axis; 6] = [
         Axis::MoveX,
         Axis::MoveY,
@@ -36,23 +43,38 @@ impl Axis {
 /// DualSense, A on an Xbox pad), `L3`/`R3` the stick clicks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PadButton {
+    /// The bottom face button.
     South,
+    /// The right face button.
     East,
+    /// The left face button.
     West,
+    /// The top face button.
     North,
+    /// The left shoulder button.
     L1,
+    /// The right shoulder button.
     R1,
+    /// The left stick click.
     L3,
+    /// The right stick click.
     R3,
+    /// The d-pad's up.
     DpadUp,
+    /// The d-pad's down.
     DpadDown,
+    /// The d-pad's left.
     DpadLeft,
+    /// The d-pad's right.
     DpadRight,
+    /// The right centre button (Options on a DualSense, Menu on an Xbox pad).
     Start,
+    /// The left centre button (Create on a DualSense, View on an Xbox pad).
     Select,
 }
 
 impl PadButton {
+    /// Every button, in declaration order.
     pub const ALL: [PadButton; 14] = [
         PadButton::South,
         PadButton::East,
@@ -75,6 +97,7 @@ impl PadButton {
     }
 }
 
+/// The input one frame sees; see the module docs.
 #[derive(Debug, Default)]
 pub struct Input {
     held: HashSet<KeyCode>,
@@ -153,6 +176,7 @@ impl Input {
         }
     }
 
+    /// `button` went up.
     pub fn pad_up(&mut self, button: PadButton) {
         self.pad_held &= !button.bit();
     }
@@ -163,25 +187,30 @@ impl Input {
         self.pad_held = 0;
     }
 
+    /// `key` went down; a key already held does not press again.
     pub fn key_down(&mut self, key: KeyCode) {
         if self.held.insert(key) {
             self.pressed.push(key);
         }
     }
 
+    /// `key` went up.
     pub fn key_up(&mut self, key: KeyCode) {
         self.held.remove(&key);
     }
 
+    /// `button` went down this frame.
     pub fn button_down(&mut self, button: MouseButton) {
         self.clicked.push(button);
     }
 
+    /// Adds relative mouse motion, in device units (x right, y down).
     pub fn add_mouse_delta(&mut self, dx: f64, dy: f64) {
         self.mouse_delta[0] += dx;
         self.mouse_delta[1] += dy;
     }
 
+    /// Adds scroll, in lines; positive away from the user.
     pub fn add_scroll(&mut self, lines: f32) {
         self.scroll += lines;
     }

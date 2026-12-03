@@ -100,8 +100,11 @@ pub(crate) const MARK_TINT_SHIFT: u32 = 11;
 /// silhouette meets the world or another entity. The renderer gives a mark no meaning.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
+    /// The mark's colour, RGB, each channel 0 to 1.
     pub colour: [f32; 3],
+    /// Whether a one-pixel line of `colour` traces the entity's silhouette.
     pub outline: bool,
+    /// How far the shaded colour mixes toward `colour`, 0 to 1.
     pub tint: f32,
 }
 
@@ -129,14 +132,25 @@ pub enum EntityUploadError {
     /// over all its holes, `largest` in its largest. `largest < needed <= free` is a
     /// fragmented pool, which a [`EntityMirror::clear`] and a re-upload answers.
     PoolFull {
+        /// The bytes the model's new volumes need in one range.
         needed: u64,
+        /// The bytes free over all the pool's holes.
         free: u64,
+        /// The bytes of the pool's largest hole.
         largest: u64,
     },
     /// Part `part` holds more than 255 materials.
-    Palette { part: usize },
+    Palette {
+        /// The part's index in the model.
+        part: usize,
+    },
     /// Part `part` holds a material the table has no row for.
-    UnknownMaterial { part: usize, material: u16 },
+    UnknownMaterial {
+        /// The part's index in the model.
+        part: usize,
+        /// The material id with no row.
+        material: u16,
+    },
     /// The handle names no model of this mirror: freed, or another mirror's.
     UnknownModel,
     /// The model table holds 65 536 live models.

@@ -15,8 +15,11 @@ use svet_world::{
 /// `[foot.z, foot.z + height)` and horizontal distance `< radius` from the axis (ADR-0005).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Body {
+    /// The centre of the base, in fixed point.
     pub foot: Fixed3,
+    /// The radius, in 1/256 voxel.
     pub radius: i64,
+    /// The height, in 1/256 voxel.
     pub height: i64,
 }
 
@@ -38,8 +41,11 @@ impl Body {
 /// but its xy rectangle is not within the radius of the axis) counts as a wall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Contact {
+    /// The voxel touched.
     pub voxel: VoxelCoord,
+    /// The touched voxel's material.
     pub material: MaterialId,
+    /// The integer direction away from the voxel (see the type's docs).
     pub normal: [i64; 3],
 }
 
@@ -49,10 +55,12 @@ impl Contact {
         self.normal[2] > 0
     }
 
+    /// A ceiling contact: the box is above the body's top.
     pub fn is_ceiling(&self) -> bool {
         self.normal[2] < 0
     }
 
+    /// A wall contact, rim contacts included.
     pub fn is_wall(&self) -> bool {
         self.normal[2] == 0
     }
@@ -228,7 +236,9 @@ impl SolidBox {
 /// mover's body (ADR-0062).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Sphere {
+    /// The centre, in fixed point.
     pub centre: Fixed3,
+    /// The radius, in 1/256 voxel.
     pub radius: i64,
 }
 

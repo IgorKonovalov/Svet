@@ -34,6 +34,7 @@ const RUBBLE: MaterialId = 2;
 /// A spec's generated world, kept so each run (and each shrink trial) starts from a copy
 /// instead of generating it again; with the grid, the snapshot and the start check over it.
 pub struct Start {
+    /// The spec the world was generated from.
     pub spec: WorldSpec,
     chunks: Vec<(ChunkCoord, Chunk)>,
     grid: CoarseGrid,
@@ -120,18 +121,24 @@ impl Start {
 /// so the plant follows that step through a shrink). Steps count from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arm {
+    /// Fires at the first step from this one on where the check has input.
     From(Plant, usize),
+    /// Fires at this step only.
     At(Plant, usize),
 }
 
 /// A world, its grid and log, and the state of the checks.
 pub struct Runner {
+    /// The spec the world was generated from.
     pub spec: WorldSpec,
+    /// The world the steps run on.
     pub world: World,
     grid: CoarseGrid,
     prefabs: PrefabRegistry,
     ids: Vec<u64>,
+    /// Every op run, refused ones included, by step.
     pub log: OpLog,
+    /// Each op's result, in log order.
     pub results: Vec<Result<OpResult, EditError>>,
     snap: Snapshot,
     /// Cells the grid reported changed since the last collapse step.
@@ -140,10 +147,12 @@ pub struct Runner {
     plant: Option<Arm>,
     /// The step the plant fired at.
     pub fired: Option<usize>,
+    /// The step being run, from 1; 0 before the first.
     pub step: usize,
 }
 
 impl Runner {
+    /// A runner on a copy of `start`'s world, with `plant` armed.
     pub fn new(start: &Start, plant: Option<Arm>) -> Self {
         Self {
             spec: start.spec,

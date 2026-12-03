@@ -21,7 +21,9 @@ pub const MAX_CONTACTS: usize = 4;
 /// Body size and motion limits, in fixed units (1/256 voxel) and fixed units per tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ControllerSettings {
+    /// The body's radius.
     pub radius: i64,
+    /// The body's height.
     pub height: i64,
     /// The highest rise a horizontal move climbs without stopping.
     pub step_height: i64,
@@ -33,6 +35,7 @@ pub struct ControllerSettings {
     pub gravity: i64,
     /// The fastest fall, as a positive speed.
     pub max_fall: i64,
+    /// The upward speed a jump starts with.
     pub jump_speed: i64,
     /// A downward sweep this long that hits a floor makes the body grounded.
     pub ground_probe: i64,
@@ -43,6 +46,7 @@ pub struct ControllerSettings {
 pub struct MoveInput {
     /// Horizontal motion wanted this tick, in fixed units.
     pub wish: [i64; 2],
+    /// Jump this tick, if grounded.
     pub jump: bool,
     /// Held to climb a ledge the body is blocked by, and to keep climbing it.
     pub climb: bool,
@@ -51,9 +55,11 @@ pub struct MoveInput {
 /// A body's motion state between ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CharacterState {
+    /// The centre of the body's base, in fixed point.
     pub foot: Fixed3,
     /// Vertical speed, fixed units per tick, up positive.
     pub vz: i64,
+    /// Standing on a floor, as the last tick's ground probe found.
     pub grounded: bool,
     climbing: Option<Climb>,
 }
@@ -76,6 +82,7 @@ impl CharacterState {
         }
     }
 
+    /// Whether a ledge climb is under way.
     pub fn is_climbing(&self) -> bool {
         self.climbing.is_some()
     }
@@ -84,12 +91,15 @@ impl CharacterState {
 /// What one tick did.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct MoveResult {
+    /// The foot's displacement over the tick, in fixed units.
     pub moved: Fixed3,
+    /// Grounded at the end of the tick.
     pub grounded: bool,
     /// The horizontal move stayed blocked by a wall after the step attempt and the slides.
     pub blocked: bool,
     /// The horizontal move stepped up onto a rise of more than zero and at most `step_height`.
     pub stepped: bool,
+    /// A ledge climb finished this tick, with the body moved onto the ledge.
     pub climbed: bool,
     /// Where the foot would land climbing the ledge the body is blocked by, or, with `climb`
     /// held, the ledge whose wall the wish ran into within 60 degrees of head-on: a floor
@@ -209,10 +219,12 @@ pub(crate) fn depenetration_offsets(up_to: i64, around_to: i64) -> impl Iterator
 /// Moves a body through a world, one tick at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CharacterController {
+    /// The body size and motion limits.
     pub params: ControllerSettings,
 }
 
 impl CharacterController {
+    /// A controller with these settings.
     pub fn new(params: ControllerSettings) -> Self {
         Self { params }
     }

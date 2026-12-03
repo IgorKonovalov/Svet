@@ -67,6 +67,7 @@ impl PassTimer {
         })
     }
 
+    /// The passes the timer brackets.
     pub fn passes(&self) -> u32 {
         self.passes
     }

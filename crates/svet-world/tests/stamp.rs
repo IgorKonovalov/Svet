@@ -1,3 +1,5 @@
+//! Prefabs and stamping: rotations, content ids, runtime and generation-time stamps vs edit ops.
+
 mod support;
 
 use std::collections::HashSet;

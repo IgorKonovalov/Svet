@@ -58,8 +58,11 @@ pub(crate) const ATLAS_BYTES: u64 = (MAX_TILES * TILE_PX * TILE_PX * 4) as u64;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HudColor {
     #[default]
+    /// White text.
     White = 0,
+    /// Yellow text.
     Yellow = 1,
+    /// Red text.
     Red = 2,
     /// A row that is shown but does not act, such as an unavailable entry.
     Grey = 3,
@@ -69,9 +72,13 @@ pub enum HudColor {
 /// backdrop. Cells past the grid's cap are dropped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HudBox {
+    /// The box's first column, in cells.
     pub col: u32,
+    /// The box's first row, in cells.
     pub row: u32,
+    /// The box's width, in cells.
     pub cols: u32,
+    /// The box's height, in cells.
     pub rows: u32,
 }
 
@@ -87,8 +94,11 @@ impl HudBox {
 /// (`col`, `row`). Cells past the grid's cap are dropped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HudTile {
+    /// The tile's first column, in cells.
     pub col: u32,
+    /// The tile's first row, in cells.
     pub row: u32,
+    /// The tile's index in the atlas.
     pub index: u32,
 }
 
@@ -97,8 +107,11 @@ pub struct HudTile {
 /// spans over earlier ones) and the tiles.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HudPaint<'a> {
+    /// The boxes whose cells carry the dim backdrop.
     pub backdrops: &'a [HudBox],
+    /// Each box's cells take its colour, later spans over earlier ones.
     pub spans: &'a [(HudBox, HudColor)],
+    /// The atlas tiles shown.
     pub tiles: &'a [HudTile],
 }
 

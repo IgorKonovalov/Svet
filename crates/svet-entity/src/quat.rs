@@ -23,6 +23,7 @@ impl Default for Quat {
 pub(crate) type Mat3 = [[i32; 3]; 3];
 
 impl Quat {
+    /// The rotation that turns nothing.
     pub const IDENTITY: Self = Self([Q14_ONE as i16, 0, 0, 0]);
 
     /// The same rotation scaled to unit length in Q14 (a zero quaternion becomes the identity).

@@ -203,7 +203,6 @@ fn undirected_burst(world: &World) -> (Vec<f32>, usize) {
         world.materials(),
         &listener,
         &[(VoiceId(2), at)],
-        MPV,
         &mut |cmd| {
             if let Command::SetAcoustics(_, t) = &cmd {
                 first = t
@@ -264,7 +263,6 @@ fn a_stream_renders_without_allocating() {
             walled.materials(),
             &listener,
             &[(VoiceId(3), [0.0; 3])],
-            MPV,
             &mut |cmd| mixer.apply(cmd),
         );
     }

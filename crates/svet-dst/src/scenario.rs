@@ -49,10 +49,12 @@ const PREFAB_SALT: u64 = 0x5052_4546;
 /// What the world is generated from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorldSpec {
+    /// The seed of the terrain noise.
     pub noise_seed: u64,
 }
 
 impl WorldSpec {
+    /// The chunks the world spans.
     pub fn extent(&self) -> ChunkExtent {
         ChunkExtent::new(EXTENT_MIN, EXTENT_MAX)
     }
@@ -132,25 +134,39 @@ impl WorldSpec {
 /// fixed point (1/256 voxel), drawn in eighths of a voxel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShapeSpec {
+    /// A sphere.
     Sphere {
+        /// The centre voxel.
         c: [i32; 3],
+        /// The radius, fixed point.
         r: i64,
     },
+    /// An axis-aligned box.
     Box {
+        /// The minimum corner, inclusive.
         min: [i32; 3],
+        /// The maximum corner, exclusive.
         max: [i32; 3],
     },
+    /// A capsule between two voxel centres.
     Capsule {
+        /// One end's voxel.
         a: [i32; 3],
+        /// The other end's voxel.
         b: [i32; 3],
+        /// The radius, fixed point.
         r: i64,
     },
     /// [`EditOp::tool_along_ray`] from the centre of `o` along `dir` (1/256 voxel per unit of
     /// `t`) up to `max_t`, resolved against the world when the step runs.
     Tool {
+        /// The ray's origin voxel.
         o: [i32; 3],
+        /// The ray's direction, 1/256 voxel per unit of `t`.
         dir: [i64; 3],
+        /// How far along the ray the tool reaches, in units of `t`.
         max_t: i64,
+        /// The radius, fixed point.
         r: i64,
     },
 }
@@ -158,8 +174,22 @@ pub enum ShapeSpec {
 /// An op a net step asks for: an edit or a stamp, as the world steps of the same name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
-    Edit { shape: ShapeSpec, mode: Mode },
-    Stamp { prefab: u8, rot: Rot, at: [i32; 3] },
+    /// An edit of `shape` in `mode`.
+    Edit {
+        /// The edit's shape.
+        shape: ShapeSpec,
+        /// The edit's mode.
+        mode: Mode,
+    },
+    /// A stamp, as [`Step::Stamp`].
+    Stamp {
+        /// An index into [`WorldSpec::prefabs`].
+        prefab: u8,
+        /// The prefab's rotation.
+        rot: Rot,
+        /// The minimum corner of the stamped prefab.
+        at: [i32; 3],
+    },
 }
 
 impl Act {
@@ -184,15 +214,21 @@ impl Act {
 /// One step of a scenario.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// An edit of `shape` in `mode`.
     Edit {
+        /// The edit's shape.
         shape: ShapeSpec,
+        /// The edit's mode.
         mode: Mode,
     },
     /// Prefab `prefab` (an index into [`WorldSpec::prefabs`]) turned by `rot`, its minimum
     /// corner at `at`.
     Stamp {
+        /// An index into [`WorldSpec::prefabs`].
         prefab: u8,
+        /// The prefab's rotation.
         rot: Rot,
+        /// The stamped prefab's minimum corner.
         at: [i32; 3],
     },
     /// The support query over every cell changed since the last collapse, and each region it
@@ -202,7 +238,9 @@ pub enum Step {
     /// Client `client` sends an input to the server's logic: `act`'s op in the wire encoding,
     /// or, for `None`, an empty input the logic answers with a seeded carve.
     Input {
+        /// The sending client's index, in attach order.
         client: u8,
+        /// The op the input carries; `None` for an empty input.
         act: Option<Act>,
     },
     /// `act`'s op submitted to the server directly, for its next tick.
@@ -241,8 +279,11 @@ impl Step {
 /// A seed's world and steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scenario {
+    /// The seed the scenario was generated from.
     pub seed: u64,
+    /// The world it runs on.
     pub world: WorldSpec,
+    /// Its steps, in order.
     pub steps: Vec<Step>,
     /// A planted fault attached to the step at this index of `steps`: it fires at that step
     /// only, so it follows the step when a shrink removes others.

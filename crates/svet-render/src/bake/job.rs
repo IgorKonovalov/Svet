@@ -349,6 +349,7 @@ pub(crate) const DIG_REACH: i32 = 32;
 pub struct DigReport {
     /// The ring's bricks inside the piece; 0 is a dig wholly outside it.
     pub bricks: u64,
+    /// The re-bake's report.
     pub bake: BakeReport,
 }
 

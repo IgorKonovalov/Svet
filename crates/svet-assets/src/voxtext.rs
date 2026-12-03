@@ -37,7 +37,9 @@ const CHARS: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456
 /// A `.voxtext` error: the line (1-based) and a message that quotes the token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VoxTextError {
+    /// The 1-based line.
     pub line: usize,
+    /// What is wrong, quoting the token.
     pub message: String,
 }
 
@@ -59,8 +61,11 @@ fn err(line: usize, message: impl Into<String>) -> VoxTextError {
 /// A `color` line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextColor {
+    /// The character that stands for the index in the drawing.
     pub ch: char,
+    /// The palette index, 1 to 255.
     pub index: u8,
+    /// The colour, red, green, blue.
     pub rgb: [u8; 3],
 }
 
@@ -68,9 +73,13 @@ pub struct TextColor {
 /// empty), x fastest, then y, then z.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TextModel {
+    /// The model's name.
     pub name: String,
+    /// The model's `.vox` translation, in voxels.
     pub at: [i32; 3],
+    /// The model's edge lengths in voxels, x, y, z.
     pub size: [u32; 3],
+    /// One palette index a cell (0 is empty), x fastest, then y, then z.
     pub cells: Vec<u8>,
 }
 
@@ -78,7 +87,9 @@ pub struct TextModel {
 /// chosen for them.
 #[derive(Clone, Debug, Eq)]
 pub struct VoxText {
+    /// The `color` lines, in file order.
     pub colors: Vec<TextColor>,
+    /// The models, in file order.
     pub models: Vec<TextModel>,
 }
 
