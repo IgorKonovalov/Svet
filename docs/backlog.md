@@ -35,7 +35,7 @@ Reviewed in `docs/reviews/2026-12-03-api-surface-review.md`; its fixes are Plan 
 
 ### The world's write capability and change feed (owner, 2026-12-03)
 
-Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03, owner questions open); its plan is owed after Plan 0125 merges, before the runtime-layer plan.
+Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight); its plan is owed after Plan 0125 merges, before the runtime-layer plan.
 
 ### Plan 0071's leftovers (close review, 2026-12-03)
 
