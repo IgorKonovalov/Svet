@@ -176,6 +176,7 @@ mod flicker {
     const DIG_DRAIN: u32 = 0;
 
     pub(super) mod reading {
+        use svet_render::test_support::{FrameSetters, LightSetters};
         use super::super::support;
         use support::defects::{Shot, Stepper, dig_ahead, grid_of, queue_step};
         use support::terms::Rig;
@@ -270,7 +271,7 @@ mod flicker {
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
             let arm = std::env::var("SVET_HOLE_ARM").unwrap_or_else(|_| "no-pool".into());
-            s.frame.set_light_hooks(svet_render::LightHooks {
+            s.frame.light_mut().set_light_hooks(svet_render::LightHooks {
                 pool: !arm.ends_with("no-pool"),
                 seed_stale_f: arm.starts_with("seed-f"),
                 ..Default::default()
@@ -278,14 +279,14 @@ mod flicker {
             println!("split: arm {arm}");
             // Drained before the dig, so the split reads one state on any binary.
             let mut n = 0;
-            while n < 30_000 && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+            while n < 30_000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
                 queue_step(&mut rig, &mut s.frame, &cam);
                 s.run(&rig, &cam);
                 n += 1;
             }
             println!(
                 "split: drained {} after {n} more frames",
-                s.frame.bake_queue().is_some_and(|q| q.empty())
+                s.frame.light().bake_queue().is_some_and(|q| q.empty())
             );
             settle(&mut rig, &mut s, &cam, 240);
             Some(split_frames(&mut rig, &mut s, &cam, "dig", &mut queue_step))
@@ -318,7 +319,7 @@ mod flicker {
                     ..s.frame.lighting()
                 });
             }
-            s.frame.set_light_hooks(hooks);
+            s.frame.light_mut().set_light_hooks(hooks);
             settle(&mut rig, &mut s, &cam, 64);
             let mut last = s.step(&rig, &cam).display;
             let n = last.len() / 4;
@@ -410,14 +411,14 @@ mod flicker {
                 let f = flicker_frame_with(&rig, sky, None, false, leaf);
                 let mut s = Stepper::new(&rig, f);
                 let mut n = 0;
-                while n < 30_000 && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+                while n < 30_000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
                     queue_step(&mut rig, &mut s.frame, &cam);
                     s.run(&rig, &cam);
                     n += 1;
                 }
                 println!(
                     "turn and return, leaves {leaf:?}: the queue drained {} after {n} frames",
-                    s.frame.bake_queue().is_some_and(|q| q.empty())
+                    s.frame.light().bake_queue().is_some_and(|q| q.empty())
                 );
                 settle(&mut rig, &mut s, &cam, 240);
                 let settled = s.step(&rig, &cam).display;
@@ -489,21 +490,21 @@ mod flicker {
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
             let arm = std::env::var("SVET_HOLE_ARM").unwrap_or_else(|_| "no-pool".into());
-            s.frame.set_light_hooks(svet_render::LightHooks {
+            s.frame.light_mut().set_light_hooks(svet_render::LightHooks {
                 pool: !arm.ends_with("no-pool"),
                 key_off: arm == "key-off",
                 seed_stale_f: arm.starts_with("seed-f"),
                 ..Default::default()
             });
             let mut n = 0;
-            while n < 30_000 && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+            while n < 30_000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
                 queue_step(&mut rig, &mut s.frame, &cam);
                 s.run(&rig, &cam);
                 n += 1;
             }
             settle(&mut rig, &mut s, &cam, 240);
             let pair_of = |rig: &Rig, s: &Stepper| {
-                svet_render::debug::read_rgba16f(&rig.device, &rig.queue, s.frame.visibility_pair())
+                svet_render::debug::read_rgba16f(&rig.device, &rig.queue, svet_render::debug::visibility_pair(&s.frame))
             };
             let mut shots: Vec<(Shot, Vec<[f32; 4]>)> = Vec::new();
             for _ in 0..MEAN_FRAMES {
@@ -647,7 +648,7 @@ mod flicker {
         #[ignore = "reading"]
         fn flicker_dig_streamed() {
             use std::cell::RefCell;
-            use svet_render::{GpuWorld, MirrorConfig, QueueView, Window};
+            use svet_render::{GpuWorld, GpuWorldConfig, QueueView, Window};
             use svet_world::{PersistConfig, StreamConfig, Streamer, World};
             let residency = flythrough::RESIDENCY;
             let budget = svet_render::DEFAULT_BUDGET_BYTES;
@@ -668,17 +669,17 @@ mod flicker {
             let side = 2 * (residency.r_lod + residency.hysteresis) + 1;
             let mut gpu = GpuWorld::with_config(
                 &device,
-                MirrorConfig {
+                GpuWorldConfig {
                     budget_bytes: budget,
                     record_chunks: Some(flythrough::stream_record_chunks(residency)),
-                    ..MirrorConfig::new(Window::Follow { side })
+                    ..GpuWorldConfig::new(Window::Follow { side })
                 },
             );
             {
                 use support::SyncNow;
                 let mut st = streamer.borrow_mut();
                 st.set_radii(1, 1);
-                st.update(&world, &[eye]);
+                st.update(&[eye]);
                 gpu.apply_events(&st.wait_idle(&world));
                 gpu.set_focus(eye);
                 gpu.sync_now(&world, &device, &queue).expect("the mirror fits");
@@ -699,7 +700,7 @@ mod flicker {
             let mut s = Stepper::new(&rig, f);
             let mut tick = |rig: &mut Rig, f: &mut svet_render::Frame, cam: &Camera| {
                 let mut st = streamer.borrow_mut();
-                st.update(&rig.world, &[eye]);
+                st.update(&[eye]);
                 rig.gpu.apply_events(&st.poll(&rig.world));
                 rig.gpu.set_focus(eye);
                 let mut enc = rig.device.create_command_encoder(&Default::default());
@@ -723,7 +724,7 @@ mod flicker {
                     lod_radius: Some(residency.r_lod.max(residency.r_full)),
                     focal_px: None,
                 };
-                f.bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
+                f.light_mut().bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
                     .expect("the queue runs")
                     .expect("the queue's step")
             };
@@ -872,7 +873,7 @@ mod flicker {
             let mut s = Stepper::new(&rig, f);
             s.wait = wait;
             let mut n = 0;
-            while n < drain && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+            while n < drain && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
                 queue_step(&mut rig, &mut s.frame, &cam);
                 s.run(&rig, &cam);
                 n += 1;
@@ -880,11 +881,11 @@ mod flicker {
             println!(
                 "dig {scene} {arm}: adapter {}, drained {} after {n} frames",
                 rig.adapter,
-                s.frame.bake_queue().is_some_and(|q| q.empty())
+                s.frame.light().bake_queue().is_some_and(|q| q.empty())
             );
             settle(&mut rig, &mut s, &cam, 240);
             if pin {
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, s.frame.exposure_state(), 0, 32);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&s.frame), 0, 32);
                 let e = svet_render::ExposureState::from_bytes(&st).current;
                 s.frame.set_lighting(svet_render::Lighting {
                     exposure: svet_render::Exposure::Manual(e),
@@ -974,9 +975,9 @@ mod flicker {
             if portable {
                 // The Portable profile's queue and lamp (`RenderSettings::profile`).
                 let p = svet_render::RenderSettings::profile(svet_render::Profile::Portable);
-                f.set_bake_budget(p.bake.budget);
-                f.set_bake_tiers(p.bake.tiers);
-                f.set_bake_drain(p.bake.drain);
+                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_tiers(p.bake.tiers);
+                f.light_mut().set_bake_drain(p.bake.drain);
                 f.set_lighting(svet_render::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     ..f.lighting()
@@ -1109,17 +1110,17 @@ mod flicker {
             let q = tick(rig, &mut s.frame, cam);
             let shot = s.step(rig, cam);
             let f = &s.frame;
-            let (history, lighting) = f.last_encoded_flags();
-            let st = f.store().stats(0, 0, 0);
+            let (history, lighting) = svet_render::debug::last_encoded_flags(f);
+            let st = f.light().store().stats(0, 0, 0);
             let parts = {
                 use svet_render::debug::read_rgba16f;
                 let (d, q) = (&rig.device, &rig.queue);
                 let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-                let acc = read_rgba16f(d, q, f.accumulated());
-                let dir = read_rgba16f(d, q, f.direct_accumulated());
-                let fil = read_rgba16f(d, q, f.filtered());
-                let pair = read_rgba16f(d, q, f.visibility_pair());
-                let mom = read_rgba16f(d, q, f.moments());
+                let acc = read_rgba16f(d, q, svet_render::debug::accumulated(f));
+                let dir = read_rgba16f(d, q, svet_render::debug::direct_accumulated(f));
+                let fil = read_rgba16f(d, q, svet_render::debug::filtered(f));
+                let pair = read_rgba16f(d, q, svet_render::debug::visibility_pair(f));
+                let mom = read_rgba16f(d, q, svet_render::debug::moments(f));
                 (0..acc.len())
                     .map(|i| [lum(&acc[i]), lum(&dir[i]), lum(&fil[i]), pair[i][0], mom[i][3]])
                     .collect()
@@ -1129,12 +1130,12 @@ mod flicker {
                 shot,
                 history,
                 lighting,
-                restarts: f.history_restarts(),
-                sky_changed: f.sky_changed(),
-                lights_changed: f.lights_changed(),
+                restarts: svet_render::debug::history_restarts(f),
+                sky_changed: svet_render::debug::sky_changed(f),
+                lights_changed: svet_render::debug::lights_changed(f),
                 store_chunks: st.chunks,
                 store_coarse: st.coarse_chunks,
-                window: f.store().piece(),
+                window: f.light().store().piece(),
                 q,
             }
         }
@@ -1462,20 +1463,20 @@ mod flicker {
             let d = [y.cos() * pt.cos(), y.sin() * pt.cos(), pt.sin()];
             let cam = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
             let mut s = strip_frame_with(&mut rig, noon(), &cam, pin, key_off);
-            s.frame.set_light_hooks(svet_render::LightHooks {
+            s.frame.light_mut().set_light_hooks(svet_render::LightHooks {
                 key_off,
                 column_prior: COLUMN_PRIOR.with(std::cell::Cell::get),
                 ..Default::default()
             });
             let mut pre = 0;
-            while pre < 30_000 && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+            while pre < 30_000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
                 queue_step(&mut rig, &mut s.frame, &cam);
                 s.run(&rig, &cam);
                 pre += 1;
             }
             println!(
                 "castle: before the stamps the queue drained {} after {pre} more frames",
-                s.frame.bake_queue().is_some_and(|q| q.empty())
+                s.frame.light().bake_queue().is_some_and(|q| q.empty())
             );
             settle(&mut rig, &mut s, &cam, 240);
             let t = std::time::Instant::now();
@@ -1499,7 +1500,7 @@ mod flicker {
             let mut missing = Vec::new();
             let mut light = Vec::new();
             let t = std::time::Instant::now();
-            while n < 3000 && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+            while n < 3000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
                 let tf = std::time::Instant::now();
                 queue_step(&mut rig, &mut s.frame, &cam);
                 if n % 100 == 0 {
@@ -1513,10 +1514,10 @@ mod flicker {
                 let frame = std::time::Duration::from_micros(16_667);
                 std::thread::sleep(frame.saturating_sub(tf.elapsed()));
             }
-            let st = s.frame.bake_queue().map(|q| q.stats());
+            let st = s.frame.light().bake_queue().map(|q| q.stats());
             println!(
                 "castle: the queue drained {} after {n} frames, {:.1} s; missing every 100 frames {missing:?}; digs {:?}, digs baked {:?}",
-                s.frame.bake_queue().is_some_and(|q| q.empty()),
+                s.frame.light().bake_queue().is_some_and(|q| q.empty()),
                 t.elapsed().as_secs_f64(),
                 st.as_ref().map(|st| st.digs),
                 st.as_ref().map(|st| st.digs_baked),
@@ -1572,11 +1573,11 @@ mod flicker {
             pool: u64,
         ) -> Option<Rig> {
             use support::SyncNow;
-            use svet_render::{GpuWorld, MirrorConfig, Window};
+            use svet_render::{GpuWorld, GpuWorldConfig, Window};
             let (device, queue, adapter) = support::reading_device(pool)?;
-            let cfg = MirrorConfig {
+            let cfg = GpuWorldConfig {
                 budget_bytes: pool.max(512 << 20),
-                ..MirrorConfig::new(Window::Fixed(world.extent()))
+                ..GpuWorldConfig::new(Window::Fixed(world.extent()))
             };
             let mut gpu = GpuWorld::with_config(&device, cfg);
             gpu.set_focus(eye);
@@ -1638,7 +1639,7 @@ mod flicker {
             let f = flicker_frame(rig, sky, pin, key_off);
             let mut s = Stepper::new(rig, f);
             let mut n = 0;
-            while n < 30_000 && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+            while n < 30_000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
                 queue_step(rig, &mut s.frame, cam);
                 s.run(rig, cam);
                 n += 1;
@@ -1646,7 +1647,7 @@ mod flicker {
             println!(
                 "adapter {}, the queue drained {} after {n} frames",
                 rig.adapter,
-                s.frame.bake_queue().is_some_and(|q| q.empty())
+                s.frame.light().bake_queue().is_some_and(|q| q.empty())
             );
             s
         }
@@ -1687,10 +1688,10 @@ mod flicker {
                 &rig.device,
                 svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
             );
-            f.set_count_store(true);
-            f.set_look(svet_render::LookParams {
+            f.light_mut().set_count_store(true);
+            f.set_look(svet_render::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookParams::default()
+                ..svet_render::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,
@@ -1712,20 +1713,20 @@ mod flicker {
                 });
             }
             if key_off {
-                f.set_light_hooks(svet_render::LightHooks {
+                f.light_mut().set_light_hooks(svet_render::LightHooks {
                     key_off: true,
                     ..Default::default()
                 });
             }
             f.set_sky(Some(sky));
             f.set_dt(1.0 / 60.0);
-            f.start_bake_queue(
+            f.light_mut().start_bake_queue(
                 &rig.queue,
                 &rig.gpu,
                 svet_render::queue_settings(),
                 svet_render::DEFAULT_BAKE_SLICE_MS,
             );
-            f.set_bake_coarse(8, 2);
+            f.light_mut().set_bake_coarse(8, 2);
             f
         }
 
@@ -1748,11 +1749,11 @@ mod flicker {
             use svet_render::debug::{read_buffer, read_rgba16f};
             let (d, q) = (&rig.device, &rig.queue);
             let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-            let st = read_buffer(d, q, s.frame.exposure_state(), 0, 32);
+            let st = read_buffer(d, q, svet_render::debug::exposure_state(&s.frame), 0, 32);
             CastleParts {
                 exposure: svet_render::ExposureState::from_bytes(&st).previous,
-                stored: read_rgba16f(d, q, s.frame.accumulated()).iter().map(lum).collect(),
-                direct: read_rgba16f(d, q, s.frame.direct_accumulated()).iter().map(lum).collect(),
+                stored: read_rgba16f(d, q, svet_render::debug::accumulated(&s.frame)).iter().map(lum).collect(),
+                direct: read_rgba16f(d, q, svet_render::debug::direct_accumulated(&s.frame)).iter().map(lum).collect(),
             }
         }
 

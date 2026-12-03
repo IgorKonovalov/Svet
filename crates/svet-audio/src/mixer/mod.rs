@@ -78,7 +78,7 @@ use crate::room_curve::{ECHO_KNOTS, RoomCurve, curve_of};
 #[cfg(feature = "test-hooks")]
 use crate::voice::Tap;
 use crate::voice::{
-    MAX_DELAY_FRAMES, MAX_TAPS, PlayParams, Source, TapState, Voice, VoiceBuffers, VoiceId,
+    MAX_DELAY_FRAMES, MAX_TAPS, PlaySettings, Source, TapState, Voice, VoiceBuffers, VoiceId,
 };
 use crate::{BLOCK, Listener, RATE, SMOOTHING_SECONDS};
 
@@ -149,7 +149,9 @@ impl MixSettings {
 pub struct TapSlot {
     /// Frames, fractional while gliding.
     pub delay: f32,
+    /// Linear gain now.
     pub gain: f32,
+    /// The tap the slot glides toward.
     pub target: Tap,
 }
 
@@ -253,12 +255,15 @@ pub struct Mixer {
 }
 
 impl Mixer {
-    /// A binaural mixer over `hrtf` for a world of `metres_per_voxel` (0.1 for 10 cm voxels).
+    /// A binaural mixer over `hrtf` for a world of `metres_per_voxel`: the world's
+    /// [`svet_world::World::voxel_size`] (0.1 for 10 cm voxels). The mixer holds no world, so
+    /// the caller passes the number.
     pub fn new(hrtf: Arc<Hrtf>, metres_per_voxel: f32) -> Self {
         Self::build(Some(hrtf), metres_per_voxel)
     }
 
-    /// A mixer that pans with constant power instead of filtering through an HRTF.
+    /// A mixer that pans with constant power instead of filtering through an HRTF;
+    /// `metres_per_voxel` as [`Mixer::new`]'s.
     pub fn panning(metres_per_voxel: f32) -> Self {
         Self::build(None, metres_per_voxel)
     }
@@ -331,10 +336,12 @@ impl Mixer {
         self.clock.clone()
     }
 
+    /// The listener applied last.
     pub fn listener(&self) -> &Listener {
         &self.listener
     }
 
+    /// The HRIR set the spatialiser uses; `None` when it pans without one.
     pub fn hrtf(&self) -> Option<&Arc<Hrtf>> {
         self.spatialiser.hrtf()
     }
@@ -461,7 +468,7 @@ impl Mixer {
         }
     }
 
-    fn start(&mut self, id: VoiceId, source: Source, params: PlayParams) {
+    fn start(&mut self, id: VoiceId, source: Source, params: PlaySettings) {
         let buffers = if self.is_playing(id) {
             None
         } else {

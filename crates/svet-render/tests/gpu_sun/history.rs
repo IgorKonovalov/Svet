@@ -26,32 +26,32 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         light_history: true,
         ..Lighting::default()
     });
-    frame.set_light_hooks(svet_render::LightHooks {
+    frame.light_mut().set_light_hooks(svet_render::LightHooks {
         no_stair,
         ..Default::default()
     });
-    frame.set_count_store(true);
+    frame.light_mut().set_count_store(true);
     frame.set_resolution(&device, LightingResolution::Full);
     // The far normal the bar was written at (the fly-through's default before ADR-0082's 4..8).
-    frame.set_look(svet_render::LookParams {
+    frame.set_look(svet_render::LookSettings {
         far_normal: [2.0, 6.0],
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     frame.set_sky(Some(sky_));
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     for _ in 0..16 {
-        frame.step(&device, &queue, &gpu, cam, &light);
+        frame.render_once(&device, &queue, &gpu, cam, &light);
     }
     let mut counts = Vec::new();
     for _ in 0..64 {
-        frame.step(&device, &queue, &gpu, cam, &light);
-        counts.push(frame.read_history_rejections(&device, &queue));
+        frame.render_once(&device, &queue, &gpu, cam, &light);
+        counts.push(frame.light().read_history_rejections(&device, &queue));
     }
-    let lum = svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated())
+    let lum = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&frame))
         .iter()
         .map(|p| p[3])
         .collect();
-    let hits = svet_render::debug::read_rgba32f(&device, &queue, frame.light_hit_positions());
+    let hits = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&frame));
     Some((counts, lum, hits))
 }
 
@@ -91,7 +91,7 @@ fn pair_run(
         sky_rays: 1,
         ..f.lighting()
     });
-    f.set_light_hooks(hooks);
+    f.light_mut().set_light_hooks(hooks);
     f.set_sky(Some(Sky {
         altitude_zero_z: FLOOR as f32,
         ..Sky::uniform(1.0)
@@ -105,9 +105,9 @@ fn pair_run(
             queue.submit([enc.finish()]);
             f.invalidate(min, max);
         }
-        f.step(&device, &queue, &gpu, cam, &LightParams::headlamp());
-        let pair = svet_render::debug::read_rgba16f(&device, &queue, f.visibility_pair());
-        let vis = svet_render::debug::read_rgba8(&device, &queue, f.visibility_samples());
+        f.render_once(&device, &queue, &gpu, cam, &LightSettings::headlamp());
+        let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f));
+        let vis = svet_render::debug::read_rgba8(&device, &queue, svet_render::debug::visibility_samples(&f));
         let vis = vis.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
         out.push((pair, vis));
     }

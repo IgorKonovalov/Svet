@@ -1,5 +1,5 @@
 //! The models the placed entities need, kept in an entity pool: the frame's mirror
-//! ([`MirrorPool`]) or the bookkeeping alone in a test, with the free, retry and reset path of
+//! ([`MirrorPool`]) or a test's pool with no device, with the free, retry and reset path of
 //! a full or fragmented pool ([`sync_models`]), and one frame's feed ([`feed`]).
 
 use svet_entity::Model;
@@ -9,7 +9,7 @@ use svet_world::{Fixed3, MaterialTable};
 use super::Walkers;
 
 /// What [`sync_models`] needs of an entity pool: the frame's mirror with its queue
-/// ([`MirrorPool`]), or the bookkeeping alone ([`svet_render::internals::VolumePool`]) in a test.
+/// ([`MirrorPool`]), or a test's pool with no device (the pool's bookkeeping alone).
 pub trait ModelPool {
     fn upload(
         &mut self,
@@ -23,6 +23,8 @@ pub trait ModelPool {
     fn total_bytes(&self) -> u64;
 }
 
+/// The pool's bookkeeping alone, for the unit tests: no device.
+#[cfg(test)]
 impl ModelPool for svet_render::internals::VolumePool {
     fn upload(
         &mut self,
@@ -298,7 +300,7 @@ pub fn feed(
         },
         world.materials(),
     );
-    walkers.ghost_colour = Some(frame.mark_colours()[0]);
+    walkers.ghost_colour = Some(frame.settings().mark_colours[0]);
     walkers.refresh_displays();
     frame.entity_mirror_mut().set_marks(queue, walkers.marks());
     frame.set_entity_displays(

@@ -67,7 +67,7 @@ impl Logic for Greedy {
                     let n = f.u32();
                     let (origin, dir, max) = (f.fixed3(), f.fixed3(), f.i64());
                     let hits = (0..n)
-                        .filter(|_| host.raycast(origin, dir, max).is_some())
+                        .filter(|_| host.raycast(origin, dir.0, max).is_some())
                         .count() as u32;
                     broadcast.extend_from_slice(&hits.to_le_bytes());
                 }

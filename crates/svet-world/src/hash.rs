@@ -18,6 +18,7 @@ impl Default for Fnv1a {
 }
 
 impl Fnv1a {
+    /// Folds `bytes` into the hash.
     pub fn write(&mut self, bytes: &[u8]) {
         for &b in bytes {
             self.0 ^= u64::from(b);
@@ -25,6 +26,7 @@ impl Fnv1a {
         }
     }
 
+    /// The hash so far.
     pub fn finish(&self) -> u64 {
         self.0
     }
@@ -108,6 +110,7 @@ pub const fn mix64(mut z: u64) -> u64 {
 pub struct SplitMix64(pub u64);
 
 impl SplitMix64 {
+    /// Advances the state and returns the next value.
     pub fn next_u64(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         mix64(self.0)
@@ -136,12 +139,14 @@ pub const fn hash3(seed: u64, p: [i32; 3]) -> u64 {
 /// any box inside one cell it lies within one unit of the range spanned by the box's corners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ValueNoise {
+    /// The seed of the lattice values.
     pub seed: u64,
     /// `cell == 1 << cell_log2` voxels between lattice points.
     pub cell_log2: u32,
 }
 
 impl ValueNoise {
+    /// Noise of `seed` with `1 << cell_log2` voxels between lattice points.
     pub const fn new(seed: u64, cell_log2: u32) -> Self {
         Self { seed, cell_log2 }
     }

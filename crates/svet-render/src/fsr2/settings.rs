@@ -42,7 +42,7 @@ impl Default for Fsr2Settings {
     }
 }
 
-/// Which upscaler a [`crate::Frame`] runs ([`crate::Frame::set_upscaler_kind`]).
+/// Which upscaler a [`crate::Frame`] runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UpscalerKind {
     /// No upscaler: the frame renders at its output size, unjittered, and the composite's
@@ -61,6 +61,7 @@ impl UpscalerKind {
         }
     }
 
+    /// Whether the upscaler is FSR 2.
     pub fn is_fsr2(&self) -> bool {
         matches!(self, Self::Fsr2(_))
     }

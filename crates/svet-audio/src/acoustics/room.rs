@@ -51,11 +51,15 @@ pub fn room_directions() -> [[f32; 3]; ROOM_RAYS] {
 /// The room the listener sees, from a complete fan.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RoomEstimate {
+    /// The room's volume, cubic metres.
     pub volume_m3: f32,
+    /// The room's surface area, square metres.
     pub surface_m2: f32,
+    /// `4V / S`, metres.
     pub mean_free_path_m: f32,
     /// The area-weighted energy absorption of the faces, clamped to `[0.02, 0.98]`.
     pub absorption: f32,
+    /// Decay time to 60 dB down (Eyring), seconds, clamped to `[0.05, MAX_T60_SECONDS]`.
     pub t60_s: f32,
     /// The tail's energy relative to a unit-energy direct impulse.
     pub energy: f32,

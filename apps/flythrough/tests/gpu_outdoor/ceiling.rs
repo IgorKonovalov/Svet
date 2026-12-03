@@ -2,9 +2,10 @@
 // `gpu_outdoor.rs` (kept apart for the file-size cap).
 
 mod ceiling {
+    use svet_render::test_support::{FrameSetters, LightSetters};
     use super::support;
     use support::terms::Rig;
-    use svet_render::{AutoExposure, Camera, Exposure, Frame, LightParams, Lighting};
+    use svet_render::{AutoExposure, Camera, Exposure, Frame, LightSettings, Lighting};
 
     /// What [`read`] reads at its last frame: the metered share of sky, the metered level
     /// (log2), the exposure in force (`eye`, log2), the exposure the meter settles at under the
@@ -109,9 +110,9 @@ mod ceiling {
         bake: bool,
     ) -> (Read, Option<(f32, svet_render::AroundSource)>) {
         let mut f = Frame::new(&rig.device, 160, 90);
-        f.set_look(svet_render::LookParams {
+        f.set_look(svet_render::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-            ..svet_render::LookParams::default()
+            ..svet_render::LookSettings::default()
         });
         f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(leaf));
         f.set_lighting(Lighting {
@@ -126,14 +127,14 @@ mod ceiling {
             let centre = eye.map(|v| v.floor() as i32);
             support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, centre, 1, 256);
         }
-        let light = LightParams::headlamp();
+        let light = LightSettings::headlamp();
         for k in 0..48 {
             if k == 24 {
                 f.reset_exposure();
             }
-            f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
+            f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         }
-        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
         let s = svet_render::ExposureState::from_bytes(&st);
         let px = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());
         let (w, h) = (160usize, 90usize);
@@ -147,7 +148,7 @@ mod ceiling {
                 centre.push([p[0], p[1], p[2]]);
             }
         }
-        let hb = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_highlight(), 0, 16);
+        let hb = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_highlight(&f), 0, 16);
         let hi = svet_render::ExposureHighlight::from_bytes(&hb);
         let white = (255.0 * svet_render::HIGHLIGHT_WHITE.powf(1.0 / 2.2)).round() as u8;
         let mut tops: Vec<u8> = px.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect();
@@ -157,10 +158,10 @@ mod ceiling {
         tops.sort_unstable();
         let q = |p: f64| tops[((p * np) as usize).min(tops.len() - 1)];
         let top = [q(0.99), q(0.999)];
-        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::sky_irradiance(&f), 0, 96);
         let up: Vec<f32> = b[80..96].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         let ground = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
-        let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, f.hit_records());
+        let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, svet_render::debug::hit_records(&f));
         let mut bb = [usize::MAX, usize::MAX, 0, 0];
         let mut nm = 0;
         for (i, r) in rec.iter().enumerate() {
@@ -186,7 +187,7 @@ mod ceiling {
             floor: f.sky_floor(),
             centre,
         };
-        (read, svet_render::sky_over_floor(f.store(), eye))
+        (read, svet_render::sky_over_floor(f.light().store(), eye))
     }
 
     /// The tunnel rig with the inside spawn's view out (the cave mouth from inside) and the
@@ -388,9 +389,9 @@ mod ceiling {
         };
         let a = auto(svet_render::DEFAULT_SKY_ANCHOR_SHARE);
         let mut f = Frame::new(&rig.device, 160, 90);
-        f.set_look(svet_render::LookParams {
+        f.set_look(svet_render::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-            ..svet_render::LookParams::default()
+            ..svet_render::LookSettings::default()
         });
         f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(flythrough::LeafShadow::default()));
         f.set_lighting(Lighting {
@@ -400,9 +401,9 @@ mod ceiling {
         });
         f.set_sky(Some(clock(720.0, Some([40.0, 200.0]))));
         f.set_dt(1.0 / 60.0);
-        f.start_bake_queue(&rig.queue, &rig.gpu, svet_render::queue_settings(), svet_render::DEFAULT_BAKE_SLICE_MS);
-        f.set_bake_coarse(8, 2);
-        let light = LightParams::headlamp();
+        f.light_mut().start_bake_queue(&rig.queue, &rig.gpu, svet_render::queue_settings(), svet_render::DEFAULT_BAKE_SLICE_MS);
+        f.light_mut().set_bake_coarse(8, 2);
+        let light = LightSettings::headlamp();
         let ahead = {
             let d = cam0.basis().0;
             let h = (d.x * d.x + d.y * d.y).sqrt().max(1e-6);
@@ -425,11 +426,11 @@ mod ceiling {
             // The frame before finished first, so the step reads its read-backs at a count.
             support::baked::wait(&rig);
             support::defects::queue_step(&mut rig, &mut f, &cam);
-            f.step(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
+            f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
             if k + 2 < 120 + 20 {
                 continue;
             }
-            let st = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32));
+            let st = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32));
             let used = f64::from(st.previous).log2();
             let label = k as i64 - 140;
             if let Some(p) = last {
@@ -463,9 +464,9 @@ mod ceiling {
     pub(super) fn canopy_walk(rig: &mut Rig, size: (u32, u32), step: f32) -> (CanopyTrace, f64, Vec<std::time::Duration>) {
         let a = auto(svet_render::DEFAULT_SKY_ANCHOR_SHARE);
         let mut f = Frame::new(&rig.device, size.0, size.1);
-        f.set_look(svet_render::LookParams {
+        f.set_look(svet_render::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-            ..svet_render::LookParams::default()
+            ..svet_render::LookSettings::default()
         });
         f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(flythrough::LeafShadow::default()));
         f.set_lighting(Lighting {
@@ -490,9 +491,9 @@ mod ceiling {
                 vfov: 70f32.to_radians(),
             }
         };
-        let light = LightParams::headlamp();
+        let light = LightSettings::headlamp();
         for _ in 0..120 {
-            f.step(&rig.device, &rig.queue, &rig.gpu, &cam(0.0, false), &light);
+            f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam(0.0, false), &light);
         }
         let mut trace = CanopyTrace::new();
         let mut walk = Vec::new();
@@ -500,16 +501,16 @@ mod ceiling {
             for k in 1..=frames {
                 let t = (k as f32 * step / len).min(1.0);
                 let c = cam(if back { 1.0 - t } else { t }, back);
-                f.step(&rig.device, &rig.queue, &rig.gpu, &c, &light);
+                f.render_once(&rig.device, &rig.queue, &rig.gpu, &c, &light);
                 let t0 = std::time::Instant::now();
-                std::hint::black_box(svet_render::sky_over_floor(f.store(), c.position.to_array()));
+                std::hint::black_box(svet_render::sky_over_floor(f.light().store(), c.position.to_array()));
                 walk.push(t0.elapsed());
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
                 let st = svet_render::ExposureState::from_bytes(&st);
                 trace.push((f.sky_floor(), st.sky, f64::from(st.ceiling).log2(), f64::from(st.current).log2()));
             }
         }
-        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::sky_irradiance(&f), 0, 96);
         let up: Vec<f32> = b[80..96].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         let ground = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
         (trace, f64::from(a.ceiling(Some(ground))).log2(), walk)
@@ -573,9 +574,9 @@ mod ceiling {
         let at = |t: f32| [0, 1, 2].map(|k| a[k] as f32 + 0.5 + (c[k] - a[k]) as f32 * t);
         let (deep, out) = (0.5f32, -0.15f32);
         let mut f = Frame::new(&rig.device, 320, 180);
-        f.set_look(svet_render::LookParams {
+        f.set_look(svet_render::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-            ..svet_render::LookParams::default()
+            ..svet_render::LookSettings::default()
         });
         f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(flythrough::LeafShadow::default()));
         f.set_lighting(Lighting {
@@ -584,7 +585,7 @@ mod ceiling {
         });
         f.set_sky(Some(clock(720.0, None)));
         f.set_dt(1.0 / 60.0);
-        let light = LightParams::headlamp();
+        let light = LightSettings::headlamp();
         let mut trace = Trace::new();
         let legs = [(deep, out), (out, deep)];
         for (leg, (from, to)) in legs.into_iter().enumerate() {
@@ -594,8 +595,8 @@ mod ceiling {
                 let p = at(t);
                 let ahead = at(t + if to < from { -0.05 } else { 0.05 });
                 let cam = flythrough::camera_looking_at(p, ahead);
-                f.step(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+                f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
                 let st = svet_render::ExposureState::from_bytes(&st);
                 trace.push((st.sky, st.metered_log2, f64::from(st.ceiling).log2(), f64::from(st.current).log2()));
             }
@@ -628,13 +629,13 @@ mod ceiling {
                 ..flythrough::default_lighting()
             });
             f.set_dt(1.0 / 60.0);
-            let light = LightParams::headlamp();
+            let light = LightSettings::headlamp();
             let mut last: Option<(f64, f32)> = None;
             for q in 0..=96 {
                 let minutes = f64::from(q) * 15.0;
                 f.set_sky(Some(clock(minutes, None)));
-                f.step(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
-                let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+                f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
+                let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::sky_irradiance(&f), 0, 96);
                 let up: Vec<f32> = b[80..96].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
                 let e = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
                 let ca = (n.exp2() * a.key * a.compensation_ev.exp2() / (0.5 * e / std::f32::consts::PI)).log2();
@@ -774,7 +775,7 @@ mod ceiling {
                     let t = k as f32 / 599.0;
                     let eye = [0, 1, 2].map(|i| W2_SHADE[i] + (W2_SKY[i] - W2_SHADE[i]) * t);
                     let t0 = std::time::Instant::now();
-                    let fl = std::hint::black_box(svet_render::sky_over_floor(f.store(), std::hint::black_box(eye)));
+                    let fl = std::hint::black_box(svet_render::sky_over_floor(f.light().store(), std::hint::black_box(eye)));
                     let us = t0.elapsed().as_secs_f64() * 1e6;
                     total += us;
                     worst = worst.max(us);

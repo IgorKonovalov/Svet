@@ -50,11 +50,13 @@ impl VoxMap {
         Self(s)
     }
 
+    /// Sets palette index `index` to `slot`.
     pub fn set(&mut self, index: u8, slot: Slot) -> &mut Self {
         self.0[usize::from(index)] = slot;
         self
     }
 
+    /// The slot of palette index `index`.
     pub fn get(&self, index: u8) -> Slot {
         self.0[usize::from(index)]
     }

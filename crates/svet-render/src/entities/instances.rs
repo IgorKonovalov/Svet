@@ -109,6 +109,7 @@ impl Default for EntityInstances {
 }
 
 impl EntityInstances {
+    /// An empty instance list, every part slot free.
     pub fn new() -> Self {
         Self {
             slots: vec![Slot::default(); MAX_ENTITY_PARTS],

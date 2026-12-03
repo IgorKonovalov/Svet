@@ -26,7 +26,12 @@ pub enum Refine {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum QueueOrder {
     /// ADR-0048's score ([`queue_score`]), ties by the view cosine then the coordinate.
-    Score { angle: f32, refine: Refine },
+    Score {
+        /// The angle term's weight in the score.
+        angle: f32,
+        /// How the score treats a chunk that holds a block.
+        refine: Refine,
+    },
     /// The class first, then the squared chunk distance, ties by the view (ADR-0046 as built).
     Distance,
 }
@@ -484,11 +489,11 @@ pub(crate) fn queue_score(
 
 /// Where a chunk lies against the queue's view ([`QueueStats::view_waiting`]): the near shell,
 /// in the view cone beyond it, or out of view.
-pub const VIEW_SHELL: usize = 0;
+pub(crate) const VIEW_SHELL: usize = 0;
 
-pub const VIEW_IN: usize = 1;
+pub(crate) const VIEW_IN: usize = 1;
 
-pub const VIEW_OUT: usize = 2;
+pub(crate) const VIEW_OUT: usize = 2;
 
 /// Whether `offset` lies inside the frustum of half-angles `half` (horizontal, vertical, each
 /// widened by [`QUEUE_VIEW_MARGIN_DEG`]) about `forward`, its up the camera's with no roll.

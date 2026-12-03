@@ -40,6 +40,7 @@ pub const MAX_VIEWS: usize = 2;
 /// The uniform block every frame shader reads, field for field.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+#[doc(hidden)]
 pub struct Params {
     /// The views; `view_count` of them are in use.
     pub views: [View; MAX_VIEWS],
@@ -82,7 +83,7 @@ pub struct Params {
     /// Bit 0: the previous frame's hit buffer and history are valid (set by
     /// [`Frame::encode`]).
     pub history: u32,
-    /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightParams`]): what
+    /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
     /// [`LIGHTING_LIGHTS_CHANGED`] for the headlamp's slot. The shaders read these words as
     /// padding.
@@ -103,7 +104,7 @@ pub struct Params {
     /// [`Lighting::key_cap`]: the key ray's length in voxels, past which the face counts lit;
     /// 0 for no cap.
     pub key_cap: f32,
-    /// [`LookParams::far_normal`].
+    /// [`LookSettings::far_normal`].
     pub far_normal: [f32; 2],
     /// [`Lighting::sky_bounce`] clamped to 0 ..= 1.
     pub sky_bounce: f32,
@@ -308,7 +309,7 @@ pub(crate) const LIGHTING2_SKY_DOWN_SKIP: u32 = 1;
 /// light's disc centre and the shown visibility is the larger of the two.
 pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
 
-/// The light passes' reading hooks ([`Frame::set_light_hooks`]): switches that take a term or a
+/// The light passes' reading hooks ([`LightStoreMut::set_light_hooks`]): switches that take a term or a
 /// test out of the frame to attribute what the image does to it. All off by default; each is
 /// a uniform branch on a `Params::lighting` bit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -405,11 +406,11 @@ pub(crate) const NORMAL_SHIFT: u32 = 2;
 /// `Params::flags` bits 5..8: the [`ViewMode`].
 pub(crate) const VIEW_SHIFT: u32 = 5;
 
-/// `Params::flags` bit: skip empty cells larger than a voxel (`LightParams::skips`).
+/// `Params::flags` bit: skip empty cells larger than a voxel (`LightSettings::skips`).
 pub(crate) const FLAG_SKIPS: u32 = 1 << 9;
 
 /// `Params::flags` bit: the primary ray passes through solid until it has crossed real air
-/// (`LookParams::cutaway`).
+/// (`LookSettings::cutaway`).
 pub(crate) const FLAG_CUTAWAY: u32 = 1 << 10;
 
 /// `Params::flags` bit: the colour's layer 1, the speckle (`ColourLayers::speckle`,
@@ -601,8 +602,10 @@ pub struct SurfaceTuning {
 /// The default is face normals, shaded, 4 layers, cutaway off, the tuning off, the far normal
 /// off.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LookParams {
+pub struct LookSettings {
+    /// How the marcher finds the normal at a hit.
     pub normal_mode: NormalMode,
+    /// What the marcher writes to its target.
     pub view: ViewMode,
     /// Translucent voxels composited in front of the opaque hit, nearest first; 0 ignores
     /// them. The translucent walk runs only when the opaque walk read a brick entry flagged
@@ -616,6 +619,7 @@ pub struct LookParams {
     /// hemisphere light (`albedo × (0.3 + 0.7 × (0.5 + 0.5 n.z))`, world z up) with no lamp and
     /// no shadow ray, and a miss is a flat grey-blue sky.
     pub cutaway: bool,
+    /// The mix of a field-surface hit's shading normal toward its entry face's.
     pub tuning: SurfaceTuning,
     /// Face mode's far shading normal, `[lo, hi]` in pixels per voxel across the view's width:
     /// at or below `lo` a hit shades with the 27-count gradient, at or above `hi` with its face
@@ -624,7 +628,7 @@ pub struct LookParams {
     pub far_normal: [f32; 2],
 }
 
-impl Default for LookParams {
+impl Default for LookSettings {
     fn default() -> Self {
         Self {
             normal_mode: NormalMode::default(),
@@ -637,7 +641,7 @@ impl Default for LookParams {
     }
 }
 
-impl LookParams {
+impl LookSettings {
     /// The look's bits of `Params::flags`.
     pub fn flags(&self) -> u32 {
         (self.normal_mode as u32) << NORMAL_SHIFT
@@ -648,7 +652,7 @@ impl LookParams {
 
 /// How the marcher picks the mip level of a LOD-only chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LodParams {
+pub struct LodSettings {
     /// The streamer's full-detail radius in chunks. A LOD-only chunk within squared chunk
     /// distance `(2 r_full)^2` of the camera chunk is walked at level 1, within
     /// `(4 r_full)^2` at level 2, and farther at level 3.
@@ -657,7 +661,7 @@ pub struct LodParams {
     pub forced_level: Option<u32>,
 }
 
-impl Default for LodParams {
+impl Default for LodSettings {
     fn default() -> Self {
         Self {
             r_full: 16,
@@ -849,16 +853,18 @@ impl RenderScale {
     }
 }
 
-/// The frame's lighting knobs beside the lamp's own ([`LightParams`]).
+/// The frame's lighting knobs beside the lamp's own ([`LightSettings`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lighting {
     /// Radiance is multiplied by the exposure before the tone map (ADR-0033).
     pub exposure: Exposure,
+    /// How the composite maps HDR radiance to the display.
     pub tone_map: ToneMap,
     /// The headlamp lights the frame; off leaves emissive light alone.
     pub lamp: bool,
     /// Emissive candidates the light pass resamples per pixel; 0 turns emissive light off.
     pub candidates: u32,
+    /// The walk a shadow ray takes.
     pub shadow_walk: ShadowWalk,
     /// The a-trous filter runs over the direct part (and a fallback hit's emissive part); off,
     /// the composite shows the temporal pass's accumulation unfiltered (a cube face's emissive
@@ -868,6 +874,7 @@ pub struct Lighting {
     /// turn, clamped to 1 ..= [`ATROUS_ITERATIONS`] (default 4); the composite reads the
     /// target the last one wrote.
     pub atrous_iterations: u32,
+    /// What kills the temporal pass's history.
     pub history: HistoryKill,
     /// The lamp's bounce from the probe volume (ADR-0043's lamp channel over ADR-0023's
     /// volume): with the lamp on, the probes within [`Lighting::lamp_reach`] of it trace the
@@ -900,7 +907,7 @@ pub struct Lighting {
     pub probe_move_blend: f32,
     /// The store's pool (ADR-0046), clamped to the device's storage binding (default
     /// [`crate::bake::DEFAULT_BAKE_POOL_BYTES`]): allocated by the first bake or live queue
-    /// ([`Frame::bake_until`], [`Frame::start_bake_queue`]); a minimal one until then, which
+    /// ([`LightStoreMut::bake_until`], [`LightStoreMut::start_bake_queue`]); a minimal one until then, which
     /// holds no light.
     pub bake_pool_bytes: u64,
     /// How a cube face reads the store ([`StoreRead`]; default `Face`).
@@ -1066,6 +1073,9 @@ impl Lighting {
     pub(super) fn probe_steady(&self) -> u32 {
         self.probe_freeze.clamp(1, crate::probes::MAX_AGE)
     }
+
+    /// The most rays [`Lighting::probe_rays`] takes: 64, the default.
+    pub const MAX_PROBE_RAYS: u32 = crate::probes::RAYS_PER_PROBE;
 
     /// [`Lighting::probe_rays`] as the probe passes take it.
     pub fn rays(&self) -> u32 {

@@ -302,7 +302,7 @@ impl GpuWorld {
                     self.recs.entries[r as usize * RECORD_WORDS + ENTRY_WORD + i]
                 })
             },
-            |u| self.bin_of_unit(u),
+            |u| crate::debug::bin_of_unit(self, u),
         )
     }
 
@@ -367,7 +367,7 @@ impl GpuWorld {
         image: Option<&mut SlotImage>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let lod = bricks.is_lod();
         let (rec, kept_emits, new) = match self.recs.mirrored.remove(&coord) {
             Some(m) => (m.record, m.emits, false),
@@ -548,7 +548,7 @@ impl GpuWorld {
         self.stage_record(rec, enc, st);
         st.bytes += RECORD_BYTES;
         // A re-synced record can turn empty or stop being so: its table entry follows it.
-        let t = self.table_index(coord) as usize;
+        let t = crate::debug::table_index(self, coord) as usize;
         let want = rec | if lod { LOD_BIT } else { 0 } | if empty { EMPTY_BIT } else { 0 };
         if new || self.window.table[t] != want {
             self.window.table[t] = want;
@@ -570,7 +570,7 @@ impl GpuWorld {
         world: &World,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let Some(band) = &mut self.field.band else {
             return Ok(());
         };
@@ -659,7 +659,7 @@ impl GpuWorld {
                         self.mats.fill_slot(p, ptr.zip(mask.as_ref()), &mut words);
                         st.packed_bricks += 1;
                         let u = entry & UNIT_MASK;
-                        let k = self.bin_of_unit(u).expect("a live slot");
+                        let k = crate::debug::bin_of_unit(self, u).expect("a live slot");
                         self.stage(k, u + 1, &words[UNIT_WORDS..2 * UNIT_WORDS], enc, st);
                         st.bytes += UNIT_BYTES;
                         self.up.slot_words = words;
@@ -678,7 +678,7 @@ impl GpuWorld {
                 let empty = self.recs.write_bits(base);
                 self.stage_record(rec, enc, st);
                 st.bytes += RECORD_BYTES;
-                let t = self.table_index(c) as usize;
+                let t = crate::debug::table_index(self, c) as usize;
                 let want = rec | if empty { EMPTY_BIT } else { 0 };
                 if self.window.table[t] != want {
                     self.window.table[t] = want;
@@ -712,7 +712,7 @@ impl GpuWorld {
         band: Option<Option<[u64; 8]>>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let old = self.recs.entries[i];
         let old_unit = (old & FULL_BIT != 0).then_some(old & UNIT_MASK);
         let mask = band.flatten();
@@ -737,7 +737,7 @@ impl GpuWorld {
         };
         st.packed_bricks += 1;
         let u = match old_unit {
-            Some(u) if self.bin_of_unit(u) == Some(k) => u,
+            Some(u) if crate::debug::bin_of_unit(self, u) == Some(k) => u,
             _ => match self.pool.alloc(k) {
                 Ok(u) => {
                     if let Some(o) = old_unit {
@@ -770,7 +770,7 @@ impl GpuWorld {
         mask: Option<[u64; 8]>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<Option<u32>, MirrorError> {
+    ) -> Result<Option<u32>, GpuWorldError> {
         let had = self
             .field
             .band
@@ -798,7 +798,7 @@ impl GpuWorld {
         };
         let units = crate::field::band_slot_units(crate::field::band_count(&m));
         let k = band_bin_of(units);
-        let u = if had != ABSENT && self.bin_of_unit(had) == Some(k) {
+        let u = if had != ABSENT && crate::debug::bin_of_unit(self, had) == Some(k) {
             had
         } else {
             let u = self.pool.alloc(k)?;

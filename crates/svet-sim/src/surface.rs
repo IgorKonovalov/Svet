@@ -45,7 +45,8 @@ pub const SLIDE_LIFT: i64 = 8;
 
 /// The sphere's size and motion limits, in fixed units (1/256 voxel) and fixed units per tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SurfaceParams {
+pub struct SurfaceSettings {
+    /// The sphere's radius.
     pub radius: i64,
     /// How far along `-normal` a tick looks for the surface; past it the body detaches.
     pub attach_reach: i64,
@@ -63,6 +64,7 @@ pub struct SurfaceParams {
 /// A surface body's motion state between ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceState {
+    /// The sphere's centre, in fixed point.
     pub centre: Fixed3,
     /// The contact normal, solid toward air, length [`DIR_ONE`] (exact on an axis).
     pub normal: [i64; 3],
@@ -70,11 +72,12 @@ pub struct SurfaceState {
     /// solid-count gradient ([`World::solid_gradient`]) at the air voxel holding the contact
     /// point pushed half a voxel along the normal, over a cube of half-width `radius / 256`
     /// (at least 1). The contact normal where the gradient is zero, the query is refused or
-    /// [`SurfaceParams::smooth`] is off; kept while detached. For aligning a body's pose; the
+    /// [`SurfaceSettings::smooth`] is off; kept while detached. For aligning a body's pose; the
     /// motion follows the contact normal.
     pub smooth_normal: [i64; 3],
     /// The direction of motion in the tangent plane, length [`DIR_ONE`].
     pub forward: [i64; 3],
+    /// Held to a surface; off, the body falls under gravity.
     pub attached: bool,
     /// Vertical speed while detached, fixed units per tick, up positive.
     pub vz: i64,
@@ -131,7 +134,9 @@ pub enum SurfaceEvent {
 /// What one tick did.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct SurfaceResult {
+    /// The centre's displacement over the tick, in fixed units.
     pub moved: Fixed3,
+    /// The surface change the tick made, if any.
     pub event: Option<SurfaceEvent>,
     /// The first [`MAX_CONTACTS`] contacts of the tick's sweeps, in sweep order.
     pub contacts: Vec<Contact>,
@@ -211,11 +216,13 @@ fn add(a: [i64; 3], b: Fixed3) -> [i64; 3] {
 /// Moves a sphere over the surfaces of a world, one tick at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceMover {
-    pub params: SurfaceParams,
+    /// The sphere's size and motion limits.
+    pub params: SurfaceSettings,
 }
 
 impl SurfaceMover {
-    pub fn new(params: SurfaceParams) -> Self {
+    /// A mover with these settings.
+    pub fn new(params: SurfaceSettings) -> Self {
         Self { params }
     }
 

@@ -21,8 +21,8 @@ fn mix(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-fn params() -> SupportParams {
-    SupportParams {
+fn params() -> SupportSettings {
+    SupportSettings {
         solid_min: 64,
         max_region: 4096,
         boundary_anchors: true,
@@ -83,7 +83,7 @@ impl Digs {
             &self.grid,
             &params(),
             &Anchors { explicit: &[] },
-            &changes,
+            &changes.iter().map(|c| c.cell()).collect::<Vec<_>>(),
         )
     }
 }

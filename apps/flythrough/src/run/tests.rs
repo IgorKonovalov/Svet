@@ -100,7 +100,7 @@ fn a_failed_mirror_sync_ends_the_session_as_a_failure() {
     let mut run = bare_run(carved_rock());
     assert!(!run.failure.is_some());
     assert_eq!(session_outcome(&run.failure), Ok(()));
-    let e = svet_render::MirrorError::PoolTooLarge {
+    let e = svet_render::GpuWorldError::PoolTooLarge {
         needed: 2 << 20,
         limit: 1 << 20,
     };

@@ -53,6 +53,7 @@ pub fn surface_mask(solid: &[u64; 8], beside: &[[Option<[u64; 8]>; 2]; 3]) -> [u
 /// Counts over a set of bricks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct BrickCensus {
+    /// `Uniform` bricks.
     pub uniform: u64,
     /// `Full` bricks by their count `n` of non-air materials, in the bins of
     /// [`BrickCensus::BINS`].
@@ -217,7 +218,9 @@ impl std::fmt::Display for BrickCensus {
 /// The census of a world: its resident chunks' bricks and its LOD-only chunks' mip-bricks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct WorldCensus {
+    /// The resident chunks' bricks.
     pub bricks: BrickCensus,
+    /// The LOD-only chunks' mip-bricks.
     pub mip_bricks: BrickCensus,
 }
 
@@ -301,8 +304,11 @@ impl Distinct {
 /// chunk adds no brick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct ClipCensus {
+    /// Clip chunks all air.
     pub uniform_air: u64,
+    /// Clip chunks all one solid material.
     pub uniform_solid: u64,
+    /// Clip chunks that hold cells.
     pub cells: u64,
     /// The bricks of the `Cells` clip chunks.
     pub bricks: BrickCensus,

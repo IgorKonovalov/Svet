@@ -2,9 +2,10 @@
 //! nothing, a `Settle` field applies on the next frame and restarts the history once, a `Live`
 //! field keeps it, and a `Rebuild` field waits for the caller.
 
+use svet_render::test_support::FrameSetters;
 use svet_render::{
-    ApplyClass, Camera, Frame, GpuWorld, LightParams, RenderScale, RenderSettings, UpscalerChoice,
-    glam::Vec3, wgpu,
+    ApplyClass, Camera, Frame, GpuWorld, LightSettings, RenderScale, RenderSettings,
+    UpscalerChoice, glam::Vec3, wgpu,
 };
 use svet_world::*;
 
@@ -65,7 +66,7 @@ fn frames(
 ) -> Vec<Vec<u8>> {
     (0..n)
         .map(|_| {
-            frame.step(device, queue, gpu, &camera(), &LightParams::default());
+            frame.render_once(device, queue, gpu, &camera(), &LightSettings::default());
             svet_render::debug::read_rgba8(device, queue, frame.target())
         })
         .collect()
@@ -146,9 +147,9 @@ fn assert_classes(
             continue;
         }
         let s = base.with_test_value(name).expect("a test value");
-        let before = frame.history_restarts();
+        let before = svet_render::debug::history_restarts(frame);
         let change = frame.apply_settings(device, queue, &s);
-        let after = frame.history_restarts();
+        let after = svet_render::debug::history_restarts(frame);
         if name == "scale" && base.upscaler == UpscalerChoice::Off {
             assert!(change.is_empty(), "the scale off FSR 2: {change:?}");
             assert_eq!(after, before, "the scale off FSR 2 restarted the history");

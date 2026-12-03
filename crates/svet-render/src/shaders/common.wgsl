@@ -115,7 +115,7 @@ struct Params {
     // The size of the frame's image (FSR 2's output); `size` without the upscaler.
     output_size: vec2<u32>,
     key_cap: f32,
-    // The face look's far shading normal (`LookParams::far_normal`), in pixels per voxel:
+    // The face look's far shading normal (`LookSettings::far_normal`), in pixels per voxel:
     // `far_hi <= far_lo` is off.
     far_lo: f32,
     far_hi: f32,

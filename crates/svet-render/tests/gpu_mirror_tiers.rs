@@ -7,7 +7,7 @@ use support::*;
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use svet_render::{COLUMN_NONE, GpuWorld, MirrorConfig, SyncPoint, Window, wgpu};
+use svet_render::{COLUMN_NONE, GpuWorld, GpuWorldConfig, SyncPoint, Window, wgpu};
 use svet_render::{
     internals::ABSENT, internals::BINS, internals::FULL_BIT, internals::PAGE_BYTES,
     internals::PAGE_UNITS, internals::PLACEHOLDER_BYTES, internals::RECORD_BYTES,
@@ -21,8 +21,8 @@ fn is_free(gpu: &GpuWorld, u: u32) -> bool {
     if gpu.free_pages().contains(&p) {
         return true;
     }
-    gpu.bin_of_unit(u)
-        .is_some_and(|k| gpu.free_slots(k).contains(&u))
+    svet_render::debug::bin_of_unit(gpu, u)
+        .is_some_and(|k| svet_render::debug::free_slots(gpu, k).contains(&u))
 }
 
 /// The buffers a mirror reserved: its four shards and records.
@@ -70,7 +70,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
     let buffers = reserved_buffers(&gpu);
 
     let focus = VoxelCoord([0, 0, 0]);
-    s.update(&world, &[focus]);
+    s.update(&[focus]);
     let ev = s.wait_idle(&world);
     gpu.apply_events(&ev);
     gpu.set_focus(focus);
@@ -87,7 +87,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
     }
 
     let focus = VoxelCoord([192, 0, 0]);
-    s.update(&world, &[focus]);
+    s.update(&[focus]);
     let ev = s.wait_idle(&world);
     assert_eq!(ev.evicted.len(), 22);
     let evicted_units: HashSet<u32> = ev
@@ -133,7 +133,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
         for u in rb.assert_chunk(&gpu, &world, c) {
             assert!(live.insert(u), "unit {u} held twice");
             assert!(!is_free(&gpu, u), "unit {u} is live and free");
-            units += u64::from(BINS[gpu.bin_of_unit(u).unwrap()]);
+            units += u64::from(BINS[svet_render::debug::bin_of_unit(&gpu, u).unwrap()]);
         }
     }
     assert_eq!(gpu.live_bricks(), full_bricks(&world, &resident));
@@ -143,10 +143,12 @@ fn a_following_window_mirrors_the_streamed_residency() {
     // The evicted chunks' table entries are gone: their wrapped indices now hold new chunks
     // or nothing.
     for &c in &ev.evicted {
-        let t = gpu.table_index(c) as usize;
-        let holder = resident.iter().find(|&&r| gpu.table_index(r) as usize == t);
+        let t = svet_render::debug::table_index(&gpu, c) as usize;
+        let holder = resident
+            .iter()
+            .find(|&&r| svet_render::debug::table_index(&gpu, r) as usize == t);
         match holder {
-            Some(&r) => assert_eq!(Some(rb.table[t]), gpu.record_index(r)),
+            Some(&r) => assert_eq!(Some(rb.table[t]), svet_render::debug::record_index(&gpu, r)),
             None => assert_eq!(rb.table[t], ABSENT),
         }
     }
@@ -176,7 +178,7 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
     );
     let mut gpu = GpuWorld::with_config(&device, small(Window::Follow { side: 7 }));
     let step = |s: &mut Streamer, gpu: &mut GpuWorld, focus: VoxelCoord| {
-        s.update(&world, &[focus]);
+        s.update(&[focus]);
         let ev = s.wait_idle(&world);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);
@@ -255,9 +257,9 @@ fn a_demotion_that_empties_pages_fits_a_full_pool() {
     let pages = pages_taken(&device, &queue, &world, true);
     let mut gpu = GpuWorld::with_field_surface(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(u64::from(pages), 12),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -303,9 +305,9 @@ fn a_plain_demotion_fits_a_full_pool() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(4, 12),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -352,9 +354,9 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(4, 10),
-            ..MirrorConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(Window::Fixed(extent))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -408,9 +410,9 @@ fn a_demotion_behind_a_deferred_chunk_still_uploads() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(2, 12),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -462,7 +464,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         .store()
         .coords()
         .iter()
-        .max_by_key(|&&c| probe.record_index(c))
+        .max_by_key(|&&c| svet_render::debug::record_index(&probe, c))
         .unwrap();
     let edit = |w: &mut World| {
         let v = last.min_voxel().0;
@@ -484,7 +486,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
     let mut split_world = fresh();
     let mut split = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             sync_budget_time: Some(8 * step),
             ..small(Window::Fixed(extent))
         },
@@ -493,7 +495,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
     let s = split.sync_now(&split_world, &device, &queue).unwrap();
     assert_eq!((s.chunks, s.sized_chunks, s.pending_chunks), (8, 64, 56));
     assert_eq!(
-        split.record_index(last),
+        svet_render::debug::record_index(&split, last),
         None,
         "the edited chunk is still deferred"
     );
@@ -509,7 +511,10 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
     }
     let coords = whole_world.store().coords();
     let order = |gpu: &GpuWorld| -> Vec<Option<u32>> {
-        coords.iter().map(|&c| gpu.record_index(c)).collect()
+        coords
+            .iter()
+            .map(|&c| svet_render::debug::record_index(gpu, c))
+            .collect()
     };
     assert_eq!(order(&split), order(&whole));
     let read = |b: &wgpu::Buffer| svet_render::debug::read_buffer(&device, &queue, b, 0, b.size());
@@ -560,7 +565,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     let read = |gpu: &GpuWorld, kept: &mut std::collections::HashMap<[i32; 2], i32>, at: &str| {
         let w = gpu.window();
         assert_eq!(
-            gpu.column_sheets_outside_window(),
+            svet_render::debug::column_sheets_outside_window(gpu),
             0,
             "{at}: sheets outside"
         );
@@ -603,7 +608,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
         ([64 * 21, -64 * 9, 64 * 6], "jump"),
     ] {
         let focus = VoxelCoord(focus);
-        s.update(&world, &[focus]);
+        s.update(&[focus]);
         let ev = s.wait_idle(&world);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);

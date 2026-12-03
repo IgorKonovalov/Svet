@@ -428,7 +428,7 @@ impl GpuWorld {
     /// time budget is spent no further chunk is sized, and the walk stops there. A chunk taking
     /// a new full record with a slot image held for it ([`GpuWorld::image_need`]) is not sized:
     /// the image's counts are its size. Returns the error of the first deferral, if any.
-    pub(super) fn select(&mut self, world: &World, st: &mut SyncStats) -> Option<MirrorError> {
+    pub(super) fn select(&mut self, world: &World, st: &mut SyncStats) -> Option<GpuWorldError> {
         if !self.mats.written {
             // The flags the upload packs under, read before the first sync's sizes: a size and
             // an image's key are both taken under them.
@@ -574,10 +574,10 @@ impl GpuWorld {
     pub(super) fn upload(
         &mut self,
         world: &World,
-        short: &mut Option<MirrorError>,
+        short: &mut Option<GpuWorldError>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let mut selected = std::mem::take(&mut self.window.selected);
         let mut result = Ok(());
         let mut defer_rest = false;

@@ -2,13 +2,13 @@
 //! `gpu_look` binaries take.
 
 use super::*;
-use svet_render::{LightParams, LookParams, NormalMode, ViewMode};
+use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
 
-pub fn look(normal_mode: NormalMode, view: ViewMode) -> LookParams {
-    LookParams {
+pub fn look(normal_mode: NormalMode, view: ViewMode) -> LookSettings {
+    LookSettings {
         normal_mode,
         view,
-        ..LookParams::default()
+        ..LookSettings::default()
     }
 }
 
@@ -35,10 +35,10 @@ pub struct Guardrails {
 
 /// [`Guardrails`] of `mode`, over mirrors with the field's band slots when `attrs` is set.
 pub fn guardrails_of(mode: NormalMode, attrs: bool) -> Option<Guardrails> {
-    let look = |view| LookParams {
+    let look = |view| LookSettings {
         normal_mode: mode,
         view,
-        ..LookParams::default()
+        ..LookSettings::default()
     };
     let cavity = cavity_world_with(look_table());
     let mut rig = if attrs {
@@ -47,7 +47,7 @@ pub fn guardrails_of(mode: NormalMode, attrs: bool) -> Option<Guardrails> {
         LookRig::new(&cavity, None)?
     };
     let cam = cavity_camera();
-    let normals = rig.render(&cam, &LightParams::at_eye(), look(ViewMode::Normals));
+    let normals = rig.render(&cam, &LightSettings::at_eye(), look(ViewMode::Normals));
     let normal_error = cavity_normal_error(&normals, &cam);
     let axis = axis_fraction(&normals);
 
@@ -58,7 +58,7 @@ pub fn guardrails_of(mode: NormalMode, attrs: bool) -> Option<Guardrails> {
         LookRig::on(rig.device, rig.queue, &pillar, None)
     };
     let cam = pillar_camera();
-    let mask = rig.render(&cam, &LightParams::at_eye(), look(ViewMode::HitMask));
+    let mask = rig.render(&cam, &LightSettings::at_eye(), look(ViewMode::HitMask));
     let silhouette = pillar_silhouette_error(&mask, &cam);
     println!(
         "{}: cavity normal error {normal_error:.2} degrees, pillar silhouette error {silhouette} pixels, axis fraction {:.2} %",

@@ -3,9 +3,10 @@
 
 mod canopy {
     pub(super) mod reading {
+        use svet_render::test_support::{FrameSetters};
         use super::super::support;
         use support::terms::Rig;
-        use svet_render::{Camera, Exposure, Frame, LightHooks, LightParams, Lighting};
+        use svet_render::{Camera, Exposure, Frame, LightHooks, LightSettings, Lighting};
 
         const INTERNAL: [u32; 2] = [320, 180];
         const OUT: [u32; 2] = [480, 270];
@@ -117,8 +118,8 @@ mod canopy {
         }
 
         impl Run {
-            pub(in super::super) fn step(&mut self, rig: &Rig, cam: &Camera, light: &LightParams) {
-                self.f.step(&rig.device, &rig.queue, &rig.gpu, cam, light);
+            pub(in super::super) fn step(&mut self, rig: &Rig, cam: &Camera, light: &LightSettings) {
+                self.f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, light);
                 self.steps += 1;
             }
 
@@ -158,9 +159,9 @@ mod canopy {
                 &rig.device,
                 svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
             );
-            f.set_look(svet_render::LookParams {
+            f.set_look(svet_render::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookParams::default()
+                ..svet_render::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,
@@ -179,7 +180,7 @@ mod canopy {
             });
             f.set_sky(sky);
             if baked && sky.is_some() {
-                f.bake_until(
+                f.light_mut().bake_until(
                     &rig.device,
                     &rig.queue,
                     &mut rig.gpu,
@@ -205,9 +206,9 @@ mod canopy {
             });
             let mut r = frame(rig, sky, sky.is_some(), auto);
             for _ in 0..64 {
-                r.step(rig, cam, &LightParams::headlamp());
+                r.step(rig, cam, &LightSettings::headlamp());
             }
-            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, r.f.exposure_state(), 0, 32);
+            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 32);
             svet_render::ExposureState::from_bytes(&st).current
         }
 
@@ -225,7 +226,7 @@ mod canopy {
             pub(in super::super) light_age: Vec<f32>,
             light_g: Vec<f32>,
             /// The history rejections per frame over the last [`POP_PAIRS`] frames (tested,
-            /// material, normal, other: [`Frame::read_history_rejections`]).
+            /// material, normal, other: [`svet_render::LightStore::read_history_rejections`]).
             pub(in super::super) rejections: Vec<[u32; 4]>,
             /// Per class (floor, trunk) the frame-to-frame display changes over the last
             /// [`POP_PAIRS`] pairs.
@@ -269,8 +270,8 @@ mod canopy {
         ) -> Read {
             use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba32f};
             let out = r.out;
-            r.f.set_light_hooks(hooks);
-            r.f.set_count_store(true);
+            r.f.light_mut().set_light_hooks(hooks);
+            r.f.light_mut().set_count_store(true);
             r.f.set_lighting(Lighting {
                 sky_history: history,
                 key_history: key,
@@ -283,15 +284,15 @@ mod canopy {
                     total += 1;
                 }
             }
-            let light = LightParams::headlamp();
+            let light = LightSettings::headlamp();
             for _ in 0..total - POP_PAIRS - 1 {
                 r.step(rig, cam, &light);
             }
             let (d, q) = (&rig.device, &rig.queue);
             let level = |f: &Frame| support::defects::level(&read_rgba8(d, q, f.target()));
             let classify = |f: &Frame| {
-                let hits = read_rgba32f(d, q, f.light_hit_positions());
-                let gw = f.light_hit_positions().width() as usize;
+                let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(f));
+                let gw = svet_render::debug::light_hit_positions(f).width() as usize;
                 let cls: Vec<Class> = hits.iter().map(|h| class_of(&rig.world, h)).collect();
                 let n = (out[0] * out[1]) as usize;
                 (0..n)
@@ -314,7 +315,7 @@ mod canopy {
             let mut diffs: [Vec<u8>; 2] = Default::default();
             for _ in 0..POP_PAIRS {
                 r.step(rig, cam, &light);
-                rejections.push(r.f.read_history_rejections(d, q));
+                rejections.push(r.f.light().read_history_rejections(d, q));
                 let now = level(&r.f);
                 for (i, (&a, &b)) in last.iter().zip(&now).enumerate() {
                     let k = match class[i] {
@@ -328,22 +329,22 @@ mod canopy {
                 }
                 last = now;
             }
-            let pair = read_rgba16f(d, q, r.f.visibility_pair());
-            let gw = r.f.visibility_pair().width() as usize;
+            let pair = read_rgba16f(d, q, svet_render::debug::visibility_pair(&r.f));
+            let gw = svet_render::debug::visibility_pair(&r.f).width() as usize;
             let n = (out[0] * out[1]) as usize;
             let g = (0..n)
                 .map(|i| {
                     pair[support::defects::grid_of(i, out[0] as usize, out[1] as usize, gw, pair.len())][1]
                 })
                 .collect();
-            let hits = read_rgba32f(d, q, r.f.light_hit_positions());
+            let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(&r.f));
             Read {
                 level: last,
                 class,
                 g,
                 pops,
                 light_class: hits.iter().map(|h| class_of(&rig.world, h)).collect(),
-                light_age: read_rgba16f(d, q, r.f.moments()).iter().map(|m| m[2]).collect(),
+                light_age: read_rgba16f(d, q, svet_render::debug::moments(&r.f)).iter().map(|m| m[2]).collect(),
                 light_g: pair.iter().map(|p| p[1]).collect(),
                 rejections,
                 diffs,

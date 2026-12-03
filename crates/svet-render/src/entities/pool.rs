@@ -67,7 +67,9 @@ struct ModelSlot {
 /// What an upload asks the mirror to write: `(word, words)`, each new volume at its first
 /// word in the mirror's buffer.
 pub struct PoolUpload {
+    /// The handle the model is uploaded under.
     pub handle: ModelHandle,
+    /// Each new volume's first word in the mirror's buffer and its words.
     pub writes: Vec<(u32, Vec<u32>)>,
 }
 

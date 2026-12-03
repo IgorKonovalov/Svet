@@ -23,7 +23,7 @@ fn key_bake(
         })),
         ..Default::default()
     };
-    f.bake_until(
+    f.light_mut().bake_until(
         device,
         queue,
         &mut gpu,
@@ -40,7 +40,7 @@ fn key_bake(
 /// `u8` level; `None` where its record lacks it.
 fn brick_key(f: &Frame, b: [i32; 3], face: u8) -> Option<u32> {
     let w = svet_render::internals::BRICK_WORDS;
-    let block = f.store().block_words(ChunkCoord(b.map(|v| v.div_euclid(8))))?;
+    let block = f.light().store().block_words(ChunkCoord(b.map(|v| v.div_euclid(8))))?;
     let dir = block[brick_slot(b.map(|v| v.rem_euclid(8)))];
     if dir == 0 {
         return None;
@@ -122,7 +122,7 @@ fn a_wall_facing_away_from_the_sun_bakes_dark() {
 /// every pixel, a sun at elevation `el` in the west of radius 3 degrees.
 fn far_frame(device: &wgpu::Device, key_far: svet_render::KeyFar, el: f32) -> Frame {
     let mut f = frame(device, [128, 128], ShadowWalk::Full);
-    f.set_look(svet_render::LookParams {
+    f.set_look(svet_render::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });
@@ -169,10 +169,10 @@ fn far_floor(
     f: &mut Frame,
     gpu: &GpuWorld,
 ) -> Vec<(usize, f32, f32, u8)> {
-    f.step(device, queue, gpu, &far_camera(), &LightParams::headlamp());
-    let h = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
-    let vis = svet_render::debug::read_rgba8(device, queue, f.visibility_samples());
+    f.render_once(device, queue, gpu, &far_camera(), &LightSettings::headlamp());
+    let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
+    let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
+    let vis = svet_render::debug::read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
     (0..h.len())
         .filter(|&i| h[i][3] < 1e30 && (h[i][2] - FLOOR as f32).abs() < 0.01)
         .map(|i| (i, h[i][0], pair[i][1], vis[4 * i + 2]))
@@ -298,7 +298,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
         penumbra: d.penumbra,
         ..near.lighting()
     });
-    near.set_look(svet_render::LookParams {
+    near.set_look(svet_render::LookSettings {
         far_normal: [0.0, 0.0],
         ..near.look()
     });
@@ -306,7 +306,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     let shots: Vec<Vec<(usize, f32)>> = (0..3)
         .map(|_| {
             let px = far_floor(&device, &queue, &mut near, &gpu);
-            let d = svet_render::debug::read_rgba16f(&device, &queue, near.direct_accumulated());
+            let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&near));
             shown.push(px.iter().map(|p| (p.0, d[p.0][0..3].to_vec())).collect::<Vec<_>>());
             px.iter().map(|p| (p.0, key_slot(p.2).0)).collect()
         })
@@ -322,7 +322,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     assert_eq!(shots[1], shots[2]);
     // The far estimate alone: the same frame with the far normal's weight 1 at every pixel (as
     // in [`far_frame`]), where no key ray is cast.
-    near.set_look(svet_render::LookParams {
+    near.set_look(svet_render::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..near.look()
     });
@@ -389,14 +389,14 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
             key_cover,
             ..f.lighting()
         });
-        f.set_look(svet_render::LookParams {
+        f.set_look(svet_render::LookSettings {
             far_normal: [0.0, 0.0],
             ..f.look()
         });
         (0..3)
             .map(|_| {
                 let px = far_floor(&device, &queue, &mut f, &gpu);
-                let dt = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
+                let dt = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f));
                 (
                     px.iter().map(|p| (p.0, dt[p.0][0..3].to_vec())).collect(),
                     px.iter().map(|p| (p.0, p.2)).collect(),
@@ -464,7 +464,7 @@ fn a_records_landing_at_the_far_is_one_fade() {
         last = far_floor(&device, &queue, &mut f, &gpu);
     }
     assert!(last.iter().all(|p| key_slot(p.2).1 == 'h'));
-    f.bake_until(
+    f.light_mut().bake_until(
         &device,
         &queue,
         &mut gpu,
@@ -557,9 +557,9 @@ fn near_floor(
     gpu: &GpuWorld,
     cam: &Camera,
 ) -> Vec<(usize, f32, f32, f32)> {
-    f.step(device, queue, gpu, cam, &LightParams::headlamp());
-    let h = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
+    f.render_once(device, queue, gpu, cam, &LightSettings::headlamp());
+    let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
+    let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
     (0..h.len())
         .filter(|&i| h[i][3] < 1e30 && (h[i][2] - FLOOR as f32).abs() < 0.01)
         .map(|i| (i, h[i][0], h[i][1], pair[i][1]))
@@ -678,9 +678,9 @@ fn lever_shot(
         pitch: 10f32.to_radians(),
         vfov: 60f32.to_radians(),
     };
-    f.step(device, queue, gpu, &cam, &LightParams::headlamp());
-    let h = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
+    f.render_once(device, queue, gpu, &cam, &LightSettings::headlamp());
+    let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(&f));
+    let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(&f));
     (h, pair)
 }
 

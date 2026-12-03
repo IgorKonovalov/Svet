@@ -6,6 +6,7 @@
 mod support;
 
 use std::path::Path;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::entities::{self, library};
@@ -94,7 +95,11 @@ fn two_models_draw_from_one_mirror() {
         None
     );
     rig.step(&camera);
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
 
     let origin = Fixed3(eye.map(|v| (v * 256.0).round() as i64));
     let cpu: Vec<Option<(svet_entity::EntityId, u8)>> = (0..rec.len())
@@ -202,8 +207,11 @@ fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 
     let mut frame = |marks: &[(svet_entity::EntityId, svet_render::Mark)]| {
         rig.frame.entity_mirror_mut().set_marks(&rig.queue, marks);
         rig.step(&camera);
-        let rec =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+        let rec = svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        );
         let rgb = rig
             .display()
             .chunks(4)
@@ -415,7 +423,7 @@ fn marks_hold_two_touching_instances_apart() {
 mod reading {
     use super::*;
     use svet_render::{
-        FRAME_PASSES, Fsr2Settings, GpuWorld, MirrorConfig, PassTimer, UpscalerKind, Window,
+        FRAME_PASSES, Fsr2Settings, GpuWorld, GpuWorldConfig, PassTimer, UpscalerKind, Window,
     };
 
     /// Plan 0077 Phase 6's reading (ADR-0074): the composite pass's GPU time at 1920 x 1080
@@ -441,9 +449,9 @@ mod reading {
         let Some((device, queue, adapter)) = support::reading_device(64 << 20) else {
             return;
         };
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         for _ in 0..2 {
@@ -492,7 +500,7 @@ mod reading {
                 entities::feed(&mut w, &world, eye, &mut frame, &queue);
                 frame.entity_mirror_mut().set_marks(&queue, &marks);
                 frame.advance();
-                let params = frame.params(&gpu, &camera, &svet_render::LightParams::default());
+                let params = frame.params(&gpu, &camera, &svet_render::LightSettings::default());
                 let mut enc = device.create_command_encoder(&Default::default());
                 frame.encode(&device, &queue, &mut enc, &gpu, &params, Some(&timer));
                 timer.resolve(&mut enc);

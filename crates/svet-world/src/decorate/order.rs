@@ -22,16 +22,22 @@ pub fn chunk_hash(chunk: &Chunk) -> u64 {
 /// The generation order in which [`order_check`] found a chunk differing from the ascending one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
+    /// Every chunk generated in descending coordinate order.
     Descending,
+    /// The chunks split across threads.
     Threaded,
 }
 
 /// A chunk whose [`chunk_hash`] differs between the ascending order and `order`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderMismatch {
+    /// The chunk that differs.
     pub chunk: ChunkCoord,
+    /// The order it differs in.
     pub order: Order,
+    /// Its hash generated in ascending order.
     pub ascending: u64,
+    /// Its hash generated in `order`.
     pub other: u64,
 }
 

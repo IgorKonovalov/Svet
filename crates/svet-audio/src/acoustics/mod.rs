@@ -80,6 +80,7 @@ fn fibonacci_sphere<const N: usize>() -> [[f32; 3]; N] {
 pub struct BlockClock(Arc<AtomicU64>);
 
 impl BlockClock {
+    /// Blocks rendered so far.
     pub fn blocks(&self) -> u64 {
         self.0.load(Ordering::Relaxed)
     }
@@ -194,15 +195,16 @@ impl Acoustics {
     /// Probes each of `voices` (id and position, voxel units) that is due and sends a
     /// [`Command::SetAcoustics`] for it through `send`, then advances the room fan, sending a
     /// [`Command::SetRoom`] when a fan completes. Voices missing from `voices` are forgotten.
+    /// Distances are in metres at the world's [`World::voxel_size`].
     pub fn update(
         &mut self,
         world: &World,
         table: &MaterialTable,
         listener: &Listener,
         voices: &[(VoiceId, [f32; 3])],
-        metres_per_voxel: f32,
         send: &mut dyn FnMut(Command),
     ) {
+        let metres_per_voxel = world.voxel_size();
         let now = self.clock.blocks();
         let interval = (PROBE_INTERVAL_SECONDS * RATE as f32 / BLOCK as f32).ceil() as u64;
         let moved = PROBE_MOVE_METRES / metres_per_voxel;
@@ -220,16 +222,10 @@ impl Acoustics {
             if !due {
                 continue;
             }
-            let o = occlusion(world, table, listener.position, source, metres_per_voxel);
+            let o = occlusion(world, table, listener.position, source);
             let taps = if self.reflections {
                 let hits = hits.get_or_insert_with(|| {
-                    reflections(
-                        world,
-                        table,
-                        listener.position,
-                        &self.directions,
-                        metres_per_voxel,
-                    )
+                    reflections(world, table, listener.position, &self.directions)
                 });
                 taps(hits, listener.position, source, metres_per_voxel, o.gain)
             } else {

@@ -6,19 +6,20 @@ use flythrough::cave::ROCK;
 use flythrough::cave_materials;
 use support::showcase::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Frame, GpuWorld, LightParams, LodParams, MirrorConfig, ShadowWalk, Window, wgpu,
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, LodSettings, ShadowWalk, Window, wgpu,
 };
 use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
 use svet_world::*;
 
 /// The scene from the spawn pose under each of `lights`, on one device.
-fn render(world: &World, lights: &[LightParams]) -> Option<Vec<Vec<u8>>> {
+fn render(world: &World, lights: &[LightSettings]) -> Option<Vec<Vec<u8>>> {
     render_from(world, &scene_camera(), lights)
 }
 
 /// `world` from `camera` under each of `lights`, on one device.
-fn render_from(world: &World, camera: &Camera, lights: &[LightParams]) -> Option<Vec<Vec<u8>>> {
+fn render_from(world: &World, camera: &Camera, lights: &[LightSettings]) -> Option<Vec<Vec<u8>>> {
     render_lit(world, camera, lights, true)
 }
 
@@ -27,7 +28,7 @@ fn render_from(world: &World, camera: &Camera, lights: &[LightParams]) -> Option
 fn render_lit(
     world: &World,
     camera: &Camera,
-    lights: &[LightParams],
+    lights: &[LightSettings],
     filter: bool,
 ) -> Option<Vec<Vec<u8>>> {
     let full = world.stats().full_bricks as u64;
@@ -54,7 +55,7 @@ fn render_lit(
 
 #[test]
 fn primary_golden_shows_the_carve() {
-    let Some(images) = render(&carved_world(), &[LightParams::at_eye()]) else {
+    let Some(images) = render(&carved_world(), &[LightSettings::at_eye()]) else {
         return;
     };
     assert_golden("primary.png", &images[0]);
@@ -66,7 +67,7 @@ fn primary_golden_shows_the_carve() {
     assert!(bins >= 2, "{bins} bins");
 
     // The carve is visible: the uncarved scene differs from the golden.
-    let plain = render(&scene_world(), &[LightParams::at_eye()]).unwrap();
+    let plain = render(&scene_world(), &[LightSettings::at_eye()]).unwrap();
     let f = fraction_differing(&plain[0], &golden, 8);
     println!(
         "uncarved differs from golden at {:.2} % of pixels",
@@ -77,8 +78,8 @@ fn primary_golden_shows_the_carve() {
 
 #[test]
 fn headlamp_shadows_only_remove_light() {
-    let lit = LightParams::headlamp();
-    let unshadowed = LightParams {
+    let lit = LightSettings::headlamp();
+    let unshadowed = LightSettings {
         shadows: false,
         ..lit
     };
@@ -118,30 +119,30 @@ fn the_walk_renders_the_same_bytes_with_every_skip_on_or_off() {
         (
             "primary.png",
             &carved,
-            LightParams::at_eye(),
-            LodParams::default(),
+            LightSettings::at_eye(),
+            LodSettings::default(),
         ),
         (
             "headlamp.png",
             &carved,
-            LightParams::headlamp(),
-            LodParams::default(),
+            LightSettings::headlamp(),
+            LodSettings::default(),
         ),
-        ("lod.png", &lod, LightParams::at_eye(), forced(1)),
+        ("lod.png", &lod, LightSettings::at_eye(), forced(1)),
     ];
     for (name, world, light, lod) in scenes {
         let variants = [
             ("every skip on", light),
             (
                 "every skip off",
-                LightParams {
+                LightSettings {
                     skips: false,
                     ..light
                 },
             ),
             (
                 "the mask tests off",
-                LightParams {
+                LightSettings {
                     masks: false,
                     ..light
                 },
@@ -214,8 +215,8 @@ fn headlamp_slab_casts_the_computed_shadow() {
         pitch: 0.0,
         vfov: 70f32.to_radians(),
     };
-    let lit = LightParams::headlamp();
-    let unshadowed = LightParams {
+    let lit = LightSettings::headlamp();
+    let unshadowed = LightSettings {
         shadows: false,
         ..lit
     };
@@ -296,8 +297,8 @@ fn translucent_golden_composites_the_slab_over_the_wall() {
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
-    let light = [LightParams::headlamp()];
-    let lod = LodParams::default();
+    let light = [LightSettings::headlamp()];
+    let lod = LodSettings::default();
     let glass = render_with(
         &device,
         &queue,
@@ -344,8 +345,8 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
         return;
     };
     let goldens = [
-        ("primary.png", LightParams::at_eye()),
-        ("headlamp.png", LightParams::headlamp()),
+        ("primary.png", LightSettings::at_eye()),
+        ("headlamp.png", LightSettings::headlamp()),
     ]
     .map(|(name, light)| (name, light, read_png(&golden_path(name)).0));
     let mut frame = Frame::new(&device, WIDTH, HEIGHT);
@@ -356,9 +357,9 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
         let max_shard_units = several.then(|| pages.div_ceil(3) * PAGE_UNITS);
         let mut gpu = GpuWorld::with_config(
             &device,
-            MirrorConfig {
+            GpuWorldConfig {
                 max_shard_units,
-                ..MirrorConfig::new(Window::Fixed(world.extent()))
+                ..GpuWorldConfig::new(Window::Fixed(world.extent()))
             },
         );
         gpu.sync_now(&world, &device, &queue)
@@ -389,8 +390,8 @@ fn render_with(
     queue: &wgpu::Queue,
     world: &World,
     camera: &Camera,
-    lights: &[LightParams],
-    lod: LodParams,
+    lights: &[LightSettings],
+    lod: LodSettings,
 ) -> Vec<Vec<u8>> {
     render_walk(
         device,
@@ -409,8 +410,8 @@ fn render_walk(
     queue: &wgpu::Queue,
     world: &World,
     camera: &Camera,
-    lights: &[LightParams],
-    lod: LodParams,
+    lights: &[LightSettings],
+    lod: LodSettings,
     walk: ShadowWalk,
 ) -> Vec<Vec<u8>> {
     let mut gpu = GpuWorld::new(device, world.extent());
@@ -432,8 +433,8 @@ fn render_walk(
         .collect()
 }
 
-fn forced(level: u32) -> LodParams {
-    LodParams {
+fn forced(level: u32) -> LodSettings {
+    LodSettings {
         r_full: 1,
         forced_level: Some(level),
     }
@@ -457,7 +458,7 @@ fn uniform_chunks_render_identically_from_their_mips() {
         vfov: 70f32.to_radians(),
     };
     let cam_chunk = ChunkCoord([0, 0, 0]);
-    let lights = [LightParams::at_eye(), LightParams::headlamp()];
+    let lights = [LightSettings::at_eye(), LightSettings::headlamp()];
     let lod = World::generate(extent, &source, &cave_materials());
     make_lod(&lod, |c| c != cam_chunk);
     assert_eq!(lod.store().coords(), [cam_chunk]);
@@ -516,7 +517,7 @@ fn lod_golden_walks_the_ring_at_level_1() {
         &queue,
         &world,
         &scene_camera(),
-        &[LightParams::at_eye()],
+        &[LightSettings::at_eye()],
         forced(1),
     );
     assert_golden("lod.png", &images[0]);
@@ -538,8 +539,8 @@ fn the_lod_level_follows_the_distance_to_the_camera_chunk() {
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
-    let light = [LightParams::at_eye()];
-    let auto = |r_full| LodParams {
+    let light = [LightSettings::at_eye()];
+    let auto = |r_full| LodSettings {
         r_full,
         forced_level: None,
     };
@@ -616,10 +617,10 @@ fn outside_level_camera() -> Camera {
 }
 
 /// The cutaway look: face normals, shaded.
-fn cutaway_look() -> svet_render::LookParams {
-    svet_render::LookParams {
+fn cutaway_look() -> svet_render::LookSettings {
+    svet_render::LookSettings {
         cutaway: true,
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     }
 }
 
@@ -634,14 +635,14 @@ fn cutaway_level_golden_shows_sky_and_lit_rock() {
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut rig = LookRig::on(device, queue, &world, Some(cfg));
     let img = rig.render(
         &outside_level_camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         cutaway_look(),
     );
     assert_golden("cutaway_level.png", &img);
@@ -649,8 +650,8 @@ fn cutaway_level_golden_shows_sky_and_lit_rock() {
     // The sky is the colour of a miss: read it off the hit mask.
     let mask = rig.render(
         &outside_level_camera(),
-        &LightParams::headlamp(),
-        svet_render::LookParams {
+        &LightSettings::headlamp(),
+        svet_render::LookSettings {
             view: svet_render::ViewMode::HitMask,
             ..cutaway_look()
         },
@@ -690,7 +691,7 @@ fn hit_buffer_views_match_the_single_pass_march() {
     let carved = carved_world();
     let lod = lod_scene();
     let occluder = occluder_world();
-    let scenes: [(&str, &World, Camera, Option<LodParams>); 3] = [
+    let scenes: [(&str, &World, Camera, Option<LodSettings>); 3] = [
         ("carve", &carved, scene_camera(), None),
         ("lod", &lod, scene_camera(), Some(lod_forced_1())),
         ("occluder", &occluder, occluder_camera(), None),
@@ -711,11 +712,11 @@ fn hit_buffer_views_match_the_single_pass_march() {
                         svet_render::ViewMode::HitMask,
                         svet_render::ViewMode::Normals,
                     ] {
-                        let look = svet_render::LookParams {
+                        let look = svet_render::LookSettings {
                             view,
-                            ..svet_render::LookParams::default()
+                            ..svet_render::LookSettings::default()
                         };
-                        let img = rig.render(&camera, &LightParams::headlamp(), look);
+                        let img = rig.render(&camera, &LightSettings::headlamp(), look);
                         let name = format!("split_{}_{scene}.png", view.name());
                         let differing = differing_bytes(&img, &read_png(&golden_path(&name)).0);
                         println!("{name}: {differing} bytes differ");
@@ -747,8 +748,8 @@ fn the_identity_tone_map_reproduces_the_single_pass_carve() {
     });
     let img = rig.render(
         &scene_camera(),
-        &LightParams::at_eye(),
-        svet_render::LookParams::default(),
+        &LightSettings::at_eye(),
+        svet_render::LookSettings::default(),
     );
     let (old, _, _) = read_png(&golden_path("primary_pre_split.png"));
     let worst = img
@@ -775,7 +776,7 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
     let camera = scene_camera();
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     // Unfiltered: the filter's neighbourhoods differ along the half view's right edge.
     let unfiltered = svet_render::Lighting {
         filter: false,
@@ -872,12 +873,12 @@ fn settled_dark_cave_at(
     let eye = vein_camera().position.to_array().map(|c| c.floor() as i32);
     rig.bake_around(&world, eye, DARK_CAVE_BAKE.0, DARK_CAVE_BAKE.1);
     for _ in 0..SETTLE_FRAMES {
-        rig.frame.step(
+        rig.frame.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             &vein_camera(),
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
     }
     Some((world, rig))
@@ -967,16 +968,24 @@ fn carve_reading(
     rig.gpu.sync_now(world, &rig.device, &rig.queue).unwrap();
     rig.frame.invalidate(aabb.0.0, aabb.1.0);
     let camera = vein_camera();
-    rig.frame.step(
+    rig.frame.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         &camera,
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
     );
     let after = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
-    let now = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let age = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, rig.frame.moments());
+    let now = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let age = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::moments(&rig.frame),
+    );
     let rect = box_projection(&camera, aabb);
     let mut out = CarveReading {
         in_box: 0,
@@ -1058,8 +1067,16 @@ fn dark_cave_golden_is_lit_by_its_ore_alone() {
 
     // The carve at the brightest rock pixel 15 to 25 voxels away, and the frame right after
     // it.
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let target = (0..pos.len())
         .filter(|&i| {
             // The radius-6 sphere stays inside the scene's 384-voxel extent.
@@ -1142,12 +1159,12 @@ fn slab_renders(world: &World, walk: svet_render::ShadowWalk) -> Option<[Vec<u8>
         ..svet_render::Lighting::default()
     });
     let camera = occluder_camera();
-    let lit = LightParams::headlamp();
-    let look = svet_render::LookParams::default();
+    let lit = LightSettings::headlamp();
+    let look = svet_render::LookSettings::default();
     let shadowed = rig.render(&camera, &lit, look);
     let plain = rig.render(
         &camera,
-        &LightParams {
+        &LightSettings {
             shadows: false,
             ..lit
         },
@@ -1393,9 +1410,9 @@ fn the_lighting_targets_are_scale_free() {
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.sync_now(&world, &device, &queue)
@@ -1419,12 +1436,12 @@ fn the_lighting_targets_are_scale_free() {
         for &m in &emitters {
             frame.set_emission_scale(&queue, m, s);
         }
-        let light = LightParams {
-            intensity: LightParams::headlamp().intensity * s,
-            ..LightParams::headlamp()
+        let light = LightSettings {
+            intensity: LightSettings::headlamp().intensity * s,
+            ..LightSettings::headlamp()
         };
         for _ in 0..64 {
-            frame.step(&device, &queue, &gpu, &camera, &light);
+            frame.render_once(&device, &queue, &gpu, &camera, &light);
         }
         svet_render::debug::read_rgba8(&device, &queue, frame.target())
     };
@@ -1479,12 +1496,12 @@ fn fsr2_cavity(sharpness: &[f32]) -> Option<Vec<Fsr2Shot>> {
             }),
         );
         for _ in 0..32 {
-            frame.step(
+            frame.render_once(
                 &rig.device,
                 &rig.queue,
                 &rig.gpu,
                 &cavity_camera(),
-                &LightParams::headlamp(),
+                &LightSettings::headlamp(),
             );
         }
         let fsr = frame.fsr2().expect("FSR mode");
@@ -1493,7 +1510,7 @@ fn fsr2_cavity(sharpness: &[f32]) -> Option<Vec<Fsr2Shot>> {
             accumulated: svet_render::debug::read_rgba16f(
                 &rig.device,
                 &rig.queue,
-                fsr.upscaled(frame.current_copy()),
+                fsr.upscaled(svet_render::debug::current_copy(&frame)),
             ),
             sharpened: fsr.sharpens(),
             lighting: frame.lighting(),
@@ -1651,12 +1668,12 @@ mod reading {
             }),
         );
         for _ in 0..frames {
-            frame.step(
+            frame.render_once(
                 &rig.device,
                 &rig.queue,
                 &rig.gpu,
                 &cavity_camera(),
-                &LightParams::headlamp(),
+                &LightSettings::headlamp(),
             );
         }
         Some(svet_render::debug::read_rgba8(
@@ -1721,9 +1738,9 @@ mod reading {
         else {
             return;
         };
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         gpu.sync_now(&world, &device, &queue)
@@ -1732,7 +1749,7 @@ mod reading {
         let mut frame = Frame::new(&device, w, h);
         frame.set_resolution(&device, svet_render::LightingResolution::Full);
         for cutaway in [false, true] {
-            frame.set_look(svet_render::LookParams {
+            frame.set_look(svet_render::LookSettings {
                 view: svet_render::ViewMode::Steps,
                 cutaway,
                 ..cutaway_look()
@@ -1742,7 +1759,7 @@ mod reading {
                 &queue,
                 &gpu,
                 &outside_level_camera(),
-                &LightParams::headlamp(),
+                &LightSettings::headlamp(),
             );
             let px = svet_render::debug::read_rgba8(&device, &queue, frame.target());
             let hist = svet_render::debug::StepHistogram::from_rgba8(&px, w as usize);

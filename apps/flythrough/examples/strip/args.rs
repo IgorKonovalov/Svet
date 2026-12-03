@@ -469,7 +469,7 @@ fn frame_flags() -> Vec<Flag<Args>> {
         Flag::value(
             &["--far"],
             "LO,HI",
-            "LookParams::far_normal (default: the preset's)",
+            "LookSettings::far_normal (default: the preset's)",
             |a: &mut Args, v| {
                 a.far = Some(list::<2>(v)?);
                 Ok(())

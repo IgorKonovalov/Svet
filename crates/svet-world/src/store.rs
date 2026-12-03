@@ -18,7 +18,7 @@ use crate::clip::{ClipChunk, ClipCoord};
 use crate::coarse::CellCoord;
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::limits::WorldLimits;
-use crate::material::{MaterialId, MaterialTable};
+use crate::material::{MaterialId, MaterialTable, WorldScale};
 use crate::mips::ChunkMips;
 use crate::packed::PackedStats;
 use crate::source::WorldSource;
@@ -52,6 +52,7 @@ pub struct ChunkStore {
 }
 
 impl ChunkStore {
+    /// An empty store.
     pub fn new() -> Self {
         Self::default()
     }
@@ -98,14 +99,17 @@ impl ChunkStore {
         read(&self.chunks).get(&coord).cloned()
     }
 
+    /// Whether chunk `coord` is resident.
     pub fn contains(&self, coord: ChunkCoord) -> bool {
         read(&self.chunks).contains_key(&coord)
     }
 
+    /// Resident chunks.
     pub fn len(&self) -> usize {
         read(&self.chunks).len()
     }
 
+    /// Whether no chunk is resident.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -208,10 +212,12 @@ impl StoreWriteGuard<'_> {
         self.map.remove(&coord)
     }
 
+    /// Whether the map holds chunk `coord`.
     pub fn contains(&self, coord: ChunkCoord) -> bool {
         self.map.contains_key(&coord)
     }
 
+    /// The chunk at `coord`, if the map holds it.
     pub fn get(&self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
         self.map.get(&coord).cloned()
     }
@@ -220,8 +226,11 @@ impl StoreWriteGuard<'_> {
 /// Brick counts over the resident world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct WorldStats {
+    /// Resident chunks.
     pub chunks: usize,
+    /// Bricks of one material.
     pub uniform_bricks: usize,
+    /// Bricks of more than one material.
     pub full_bricks: usize,
 }
 
@@ -243,6 +252,8 @@ pub struct World {
     /// [`World::packed_stats`]: class changes, entry removals and renames, in that order.
     packed: [AtomicU64; 3],
     limits: WorldLimits,
+    /// [`World::voxel_size`].
+    pub(crate) scale: WorldScale,
 }
 
 impl World {
@@ -274,6 +285,7 @@ impl World {
             materials: table.clone(),
             packed: Default::default(),
             limits: WorldLimits::DEFAULT,
+            scale: WorldScale::DEFAULT,
         }
     }
 
@@ -342,6 +354,7 @@ impl World {
             materials: table.clone(),
             packed: Default::default(),
             limits: WorldLimits::DEFAULT,
+            scale: WorldScale::DEFAULT,
         }
     }
 
@@ -380,6 +393,7 @@ impl World {
         &self.materials
     }
 
+    /// The resident chunks.
     pub fn store(&self) -> &ChunkStore {
         &self.store
     }

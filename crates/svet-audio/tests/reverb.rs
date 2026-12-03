@@ -116,7 +116,7 @@ fn impulse_in_room(lines: TailLines, room: Option<RoomTargets>, seconds: f64) ->
     m.apply(Command::Play(
         VoiceId(1),
         impulse(),
-        PlayParams::at([10.0, 0.0, 0.0]),
+        PlaySettings::at([10.0, 0.0, 0.0]),
     ));
     let frames = (seconds * FS) as usize;
     let mut out = vec![0.0; 2 * frames];
@@ -182,7 +182,7 @@ fn cube_impulse(
     let mut acoustics = Acoustics::new(mixer.clock());
     acoustics.set_reverb(on);
     for _ in 0..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
-        acoustics.update(world, world.materials(), &listener, &[], MPV, &mut |cmd| {
+        acoustics.update(world, world.materials(), &listener, &[], &mut |cmd| {
             mixer.apply(cmd)
         });
     }
@@ -190,13 +190,16 @@ fn cube_impulse(
     // The tail's input gain fades in over its smoother before the impulse plays.
     let mut silence = vec![0.0; RATE as usize];
     mixer.render(&mut silence, RATE as usize / 2);
-    mixer.apply(Command::Play(VoiceId(1), impulse(), PlayParams::at(source)));
+    mixer.apply(Command::Play(
+        VoiceId(1),
+        impulse(),
+        PlaySettings::at(source),
+    ));
     acoustics.update(
         world,
         world.materials(),
         &listener,
         &[(VoiceId(1), source)],
-        MPV,
         &mut |cmd| {
             if matches!(cmd, Command::SetAcoustics(..)) {
                 mixer.apply(cmd);
@@ -283,9 +286,9 @@ fn hum_with_room_change(
     m.apply(Command::Play(
         VoiceId(1),
         Sound::new(hum),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let blocks = 4 * RATE as usize / BLOCK;
@@ -451,9 +454,9 @@ fn a_pre_delay_step_under_a_hum_does_not_click() {
     m.apply(Command::Play(
         VoiceId(1),
         Sound::new(hum),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let frames = 4 * RATE as usize;
@@ -525,10 +528,10 @@ fn hum_through_alternating_rooms(lines: TailLines) -> (Vec<f32>, Vec<[ReverbNetw
     m.apply(Command::Play(
         VoiceId(1),
         Sound::new(hum),
-        PlayParams {
+        PlaySettings {
             looping: true,
             direct: false,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let blocks = 4 * RATE as usize / BLOCK;
@@ -603,9 +606,9 @@ fn the_tail_renders_without_allocating() {
         m.apply(Command::Play(
             VoiceId(i),
             hum.clone(),
-            PlayParams {
+            PlaySettings {
                 looping: true,
-                ..PlayParams::at([20.0, i as f32, 0.0])
+                ..PlaySettings::at([20.0, i as f32, 0.0])
             },
         ));
     }
@@ -649,7 +652,7 @@ fn a_silent_tail_rings_out_to_zero_not_subnormals() {
     m.apply(Command::Play(
         VoiceId(1),
         impulse(),
-        PlayParams::at([10.0, 0.0, 0.0]),
+        PlaySettings::at([10.0, 0.0, 0.0]),
     ));
     let seconds = 30;
     let mut subnormal = 0usize;
@@ -707,7 +710,7 @@ fn a_ring_out_clears_no_more_than_two_blocks_of_lines_per_block() {
         m.apply(Command::Play(
             VoiceId(id),
             impulse(),
-            PlayParams::at([10.0, 0.0, 0.0]),
+            PlaySettings::at([10.0, 0.0, 0.0]),
         ));
     };
     m.apply(room(2.667));
@@ -795,9 +798,9 @@ fn rapid_handovers_zero_no_more_than_two_blocks_of_lines_per_block() {
                 .map(|n| 0.3 * (std::f64::consts::TAU * 440.0 * f64::from(n) / FS).sin() as f32)
                 .collect::<Vec<_>>(),
         ),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at([10.0, 0.0, 0.0])
+            ..PlaySettings::at([10.0, 0.0, 0.0])
         },
     ));
     render(&mut m, 100);

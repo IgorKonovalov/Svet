@@ -100,7 +100,7 @@ pub(crate) struct Issuer {
     pub(super) returned: VecDeque<ReadBack>,
     /// The most readback buffers held at once, free and in flight (a reading).
     pub(crate) peak_buffers: usize,
-    /// Submits issued so far (a reading: [`crate::Frame::bake_frame_issue`]).
+    /// Submits issued so far (a reading: [`crate::LightStore::bake_frame_issue`]).
     pub(crate) issued: u64,
 }
 

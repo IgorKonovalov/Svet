@@ -13,7 +13,9 @@ use crate::prefab::Prefab;
 /// A cluster: a small grown crown and its root node's radius (fixed point).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cluster {
+    /// The grown crown.
     pub grown: Grown,
+    /// Its root node's radius, in fixed point.
     pub radius: i64,
 }
 
@@ -23,6 +25,7 @@ type Turns = [(Arc<Prefab>, [i32; 3]); 4];
 /// Cluster variants for a scaffold's tips (module docs).
 #[derive(Clone, Debug)]
 pub struct Crowns {
+    /// The seed a tip's hash picks its variant and z turn from.
     pub seed: u64,
     turns: Arc<[Turns]>,
     radii: Arc<[i64]>,
@@ -32,9 +35,13 @@ pub struct Crowns {
 /// prefab's minimum corner in the skeleton's voxels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CrownStamp {
+    /// The tip's node index.
     pub node: u32,
+    /// The cluster variant stamped.
     pub variant: u32,
+    /// Quarter turns about z, `0..=3`.
     pub turn: u8,
+    /// The turned prefab's minimum corner, in the skeleton's voxels.
     pub at: [i32; 3],
 }
 
@@ -73,6 +80,7 @@ impl Crowns {
         self.radii.len()
     }
 
+    /// Whether no variant is held.
     pub fn is_empty(&self) -> bool {
         self.radii.is_empty()
     }
@@ -118,6 +126,7 @@ impl Crowns {
 /// What [`super::rasterise_tips`] puts at a skeleton's tips.
 #[derive(Clone, Debug, Default)]
 pub enum Tips {
+    /// Nothing at the tips.
     #[default]
     None,
     /// A seeded blob on every tip.

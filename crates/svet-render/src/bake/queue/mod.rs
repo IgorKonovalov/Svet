@@ -181,6 +181,7 @@ pub(super) struct DigChunk {
 pub struct QueueView {
     /// The camera's position and forward direction, in voxels.
     pub eye: [f32; 3],
+    /// The camera's forward direction, a unit vector.
     pub forward: [f32; 3],
     /// Which chunks are resident full (a streamed world), owned; `None` for a bounded world,
     /// whose mirror holds every chunk it has and whose absent chunks are empty.
@@ -214,6 +215,31 @@ pub struct QueueView {
     pub focal_px: Option<f32>,
 }
 
+impl QueueView {
+    /// The view of `camera` drawn at `size` output pixels: its eye and forward, the half-angles
+    /// of its field of view at the output's aspect ([`view_half_angle`], [`view_half_angles`])
+    /// and the output's focal length ([`Bands::focal_px`]). The rest is a bounded world's and
+    /// a first step's: nothing resident by list, the samples by the budget, no interval, the
+    /// default hold, no streamer radii. A streamed world sets those with struct update
+    /// syntax: `QueueView { resident, ..QueueView::from_camera(&camera, size) }`.
+    pub fn from_camera(camera: &crate::Camera, size: [u32; 2]) -> Self {
+        let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+        Self {
+            eye: camera.position.to_array(),
+            forward: camera.basis().0.to_array(),
+            resident: None,
+            samples: None,
+            interval_s: 0.0,
+            hold: None,
+            half_angle: view_half_angle(camera.vfov, aspect),
+            frustum: Some(view_half_angles(camera.vfov, aspect)),
+            full_radius: None,
+            lod_radius: None,
+            focal_px: Some(Bands::focal_px(size[1], camera.vfov)),
+        }
+    }
+}
+
 /// The live queue (ADR-0046's scheduler, Plan 0059 Phase 8 as re-read at Phase 7b): the brick
 /// level of every full chunk in the mirror, baked a slice a frame on the render thread. A chunk
 /// is opened in [`BakeQueue::order`] (ADR-0048's score of distance and angle to the view by
@@ -243,6 +269,7 @@ pub struct QueueView {
 /// passes and with the refinements, fading. A chunk re-dug while its dig job runs throws the
 /// job's block away and re-bakes the union of its bricks.
 pub struct BakeQueue {
+    /// The bake's settings.
     pub settings: BakeSettings,
     /// The bake budget: the slice a frame, or milliseconds a second sized by the view's
     /// interval ([`QueueView::interval_s`]).
@@ -268,8 +295,8 @@ pub struct BakeQueue {
     pub near: i32,
     /// Chunks (Chebyshev) around the camera's within which a chunk with no block takes the full
     /// count directly; beyond it, or everywhere when `None`, its first pass is the coarse pass
-    /// and a chunk refines as class 1. [`Frame::set_bake_coarse`](crate::Frame::set_bake_coarse)
-    /// sets it to `Some(near)`.
+    /// and a chunk refines as class 1. A change of
+    /// [`crate::BakeKnobs::near`] sets it to `Some(near)`.
     pub full_first: Option<i32>,
     /// Milliseconds a frame the slice grows by while a dig's bricks wait.
     pub edit_ms: f64,
@@ -510,7 +537,7 @@ pub struct BakeQueue {
     /// The step's lowest column tops by chunk column ([`GpuWorld::column_lowest`]), emptied
     /// each step.
     pub(super) columns_lowest: std::collections::HashMap<[i32; 2], i32>,
-    /// `LookParams::far_normal` (`[lo, hi]` pixels a voxel), set by the frame each step: with
+    /// `LookSettings::far_normal` (`[lo, hi]` pixels a voxel), set by the frame each step: with
     /// [`QueueView::focal_px`] the band a chunk's size on screen puts it in ([`Bands`]).
     pub far_normal: [f32; 2],
     /// Chunks whose block was baked while a column over its reach was not final (the wait
@@ -964,6 +991,7 @@ impl BakeQueue {
         }
     }
 
+    /// The counters after the last step.
     pub fn stats(&self) -> QueueStats {
         self.stats
     }

@@ -7,7 +7,7 @@ mod support;
 use support::*;
 
 use std::sync::Arc;
-use svet_render::{GpuWorld, MirrorConfig, SyncPoint, Window, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, SyncPoint, Window, wgpu};
 use svet_render::{
     internals::FULL_BIT, internals::PAGE_BYTES, internals::PLACEHOLDER_BYTES,
     internals::RECORD_MASK, internals::RECORD_WORDS, internals::bin_of,
@@ -31,9 +31,9 @@ fn a_world_past_the_budget_fails_and_leaves_the_mirror_untouched() {
     let budget = pages_budget(4, 36);
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: budget,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     assert!(gpu.shard_layout().capacity() > 4 * 4096);
@@ -48,7 +48,7 @@ fn a_world_past_the_budget_fails_and_leaves_the_mirror_untouched() {
         &queue,
         10,
         26,
-        svet_render::MirrorError::PoolTooLarge {
+        svet_render::GpuWorldError::PoolTooLarge {
             needed: 5 * PAGE_BYTES,
             limit: 4 * PAGE_BYTES,
         },
@@ -63,9 +63,9 @@ fn a_world_past_the_budget_fails_and_leaves_the_mirror_untouched() {
     );
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(4, 8),
-            ..MirrorConfig::new(Window::Fixed(fits.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(fits.extent()))
         },
     );
     let st = gpu.sync_now(&fits, &device, &queue).unwrap();
@@ -89,10 +89,10 @@ fn pressure_follows_the_units_when_they_run_out() {
     );
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(6, 40),
             record_chunks: Some(40),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     assert_eq!(
@@ -125,10 +125,10 @@ fn pressure_follows_the_records_when_they_run_out() {
     let budget = pages_budget(1, 40);
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: budget,
             record_chunks: Some(40),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     assert_eq!(gpu.reserved_records(), 40);
@@ -159,9 +159,9 @@ fn a_selection_past_the_reservation_net_of_its_frees_still_fails_untouched() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(4, 12),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -181,16 +181,20 @@ fn a_selection_past_the_reservation_net_of_its_frees_still_fails_untouched() {
     assert!(gpu.is_mirrored(ChunkCoord([10, 0, 0])));
     assert!(!gpu.is_mirrored(ChunkCoord([11, 0, 0])));
     assert_eq!(gpu.live_bricks(), 5120);
-    let (bytes, mirrored, live) = (gpu.bytes_written(), gpu.mirrored_chunks(), gpu.live_units());
+    let (bytes, mirrored, live) = (
+        svet_render::debug::bytes_written(&gpu),
+        gpu.mirrored_chunks(),
+        gpu.live_units(),
+    );
     let err = gpu.sync_now(&world, &device, &queue).unwrap_err();
     assert_eq!(
         err,
-        svet_render::MirrorError::PoolTooLarge {
+        svet_render::GpuWorldError::PoolTooLarge {
             needed: 5 * PAGE_BYTES,
             limit: 4 * PAGE_BYTES,
         }
     );
-    assert_eq!(gpu.bytes_written(), bytes);
+    assert_eq!(svet_render::debug::bytes_written(&gpu), bytes);
     assert_eq!(gpu.mirrored_chunks(), mirrored);
     assert_eq!(gpu.live_units(), live);
     assert_eq!(gpu.pending_chunks(), 1);
@@ -198,7 +202,7 @@ fn a_selection_past_the_reservation_net_of_its_frees_still_fails_untouched() {
 
 /// Record words and table entry the GPU holds for `coord`.
 fn record_and_entry(rb: &Readback, gpu: &GpuWorld, coord: ChunkCoord) -> (Vec<u32>, u32) {
-    let t = rb.table[gpu.table_index(coord) as usize];
+    let t = rb.table[svet_render::debug::table_index(gpu, coord) as usize];
     let rec = (t & RECORD_MASK) as usize;
     (rb.records[rec * RECORD_WORDS..][..RECORD_WORDS].to_vec(), t)
 }
@@ -241,9 +245,9 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
     let mip_pages = pages_taken(&device, &queue, &world, false);
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(u64::from(mip_pages) + 4, 12),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -312,9 +316,9 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     let world = World::generate(extent, &FloorAndChecker, &numbered_table(3));
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(2, 3),
-            ..MirrorConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(Window::Fixed(extent))
         },
     );
     let c = ChunkCoord([0, 0, 0]);
@@ -343,12 +347,16 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
             .unwrap();
         assert_eq!(r.changed_from, [(0, 64 * 64)]);
     }
-    let written = gpu.bytes_written();
+    let written = svet_render::debug::bytes_written(&gpu);
     let err = gpu.sync_now(&world, &device, &queue).unwrap_err();
-    assert_eq!(gpu.bytes_written(), written, "an empty sync writes nothing");
+    assert_eq!(
+        svet_render::debug::bytes_written(&gpu),
+        written,
+        "an empty sync writes nothing"
+    );
     assert_eq!(
         err,
-        svet_render::MirrorError::PoolTooLarge {
+        svet_render::GpuWorldError::PoolTooLarge {
             needed: 3 * PAGE_BYTES,
             limit: 2 * PAGE_BYTES,
         }
@@ -386,9 +394,9 @@ fn a_page_the_sync_allocated_into_is_not_credited_free() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: pages_budget(2, 12),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -470,7 +478,10 @@ fn a_sync_stops_at_its_time_budget() {
     let coords = whole_world.store().coords();
     assert_eq!(coords.len(), 64);
     let order = |gpu: &GpuWorld| -> Vec<Option<u32>> {
-        coords.iter().map(|&c| gpu.record_index(c)).collect()
+        coords
+            .iter()
+            .map(|&c| svet_render::debug::record_index(gpu, c))
+            .collect()
     };
     let whole_order = order(&whole);
     let first_n = |n: u32| -> Vec<bool> {
@@ -483,7 +494,7 @@ fn a_sync_stops_at_its_time_budget() {
     let split_world = fresh();
     let mut split = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             sync_budget_time: Some(8 * step),
             ..small(Window::Fixed(extent))
         },
@@ -553,13 +564,16 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
     assert_eq!((s.chunks, s.sized_chunks, s.kept_sizes), (64, 64, 0));
     let coords = whole_world.store().coords();
     let order = |gpu: &GpuWorld| -> Vec<Option<u32>> {
-        coords.iter().map(|&c| gpu.record_index(c)).collect()
+        coords
+            .iter()
+            .map(|&c| svet_render::debug::record_index(gpu, c))
+            .collect()
     };
 
     let split_world = fresh();
     let mut split = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             sync_budget_time: Some(8 * step),
             ..small(Window::Fixed(extent))
         },
@@ -721,7 +735,8 @@ fn first_sync_light_hash(device: &wgpu::Device, queue: &wgpu::Queue) -> (u64, u6
     queue.submit([enc.finish()]);
     assert_eq!(s.chunks, 64);
     assert!(s.rescan_inserts > s.bricks, "{} inserts", s.rescan_inserts);
-    let span = u64::from(gpu.light_span()) * svet_render::internals::LIGHT_SAMPLE_BYTES;
+    let span = u64::from(svet_render::debug::light_span(&gpu))
+        * svet_render::internals::LIGHT_SAMPLE_BYTES;
     let bytes = svet_render::debug::read_buffer(device, queue, gpu.light_buffer(), 0, span);
     let mut chunks: Vec<_> = gpu.light_chunks().collect();
     chunks.sort_by_key(|c| c.0.0);
@@ -790,13 +805,13 @@ fn the_light_walks_skip_only_what_did_not_change() {
     let mut mirrors = [false, true].map(|force| {
         let mut g = GpuWorld::with_config(
             &device,
-            MirrorConfig {
+            GpuWorldConfig {
                 light_radius: 1,
                 light_sync_samples: 6000,
                 ..small(Window::Fixed(extent))
             },
         );
-        g.force_light_walks(force);
+        svet_render::debug::force_light_walks(&mut g, force);
         g
     });
     #[derive(Clone, Copy, Debug)]
@@ -852,7 +867,11 @@ fn the_light_walks_skip_only_what_did_not_change() {
         );
         waited = waited.max(stats[0].light_oldest_wait);
         assert_eq!(a.light_samples(), b.light_samples(), "{at}");
-        assert_eq!(a.light_span(), b.light_span(), "{at}");
+        assert_eq!(
+            svet_render::debug::light_span(a),
+            svet_render::debug::light_span(b),
+            "{at}"
+        );
         let chunks = |g: &GpuWorld| {
             let mut v: Vec<_> = g
                 .light_chunks()
@@ -862,7 +881,8 @@ fn the_light_walks_skip_only_what_did_not_change() {
             v
         };
         assert_eq!(chunks(a), chunks(b), "{at}");
-        let span = u64::from(a.light_span()) * svet_render::internals::LIGHT_SAMPLE_BYTES;
+        let span = u64::from(svet_render::debug::light_span(a))
+            * svet_render::internals::LIGHT_SAMPLE_BYTES;
         if span > 0 {
             let read = |g: &GpuWorld| {
                 svet_render::debug::read_buffer(&device, &queue, g.light_buffer(), 0, span)
@@ -876,7 +896,7 @@ fn the_light_walks_skip_only_what_did_not_change() {
                     for r in [1, 2] {
                         assert_eq!(
                             a.lights_ready_near(c, r),
-                            a.lights_ready_near_uncached(c, r),
+                            svet_render::debug::lights_ready_near_uncached(a, c, r),
                             "{at}: {c:?} at {r}"
                         );
                         assert_eq!(a.lights_ready_near(c, r), b.lights_ready_near(c, r), "{at}");
@@ -888,12 +908,12 @@ fn the_light_walks_skip_only_what_did_not_change() {
     let [a, b] = &mirrors;
     println!(
         "walks: skipping {}, forced {}; longest wait {waited}",
-        a.light_walks(),
-        b.light_walks()
+        svet_render::debug::light_walks(a),
+        svet_render::debug::light_walks(b)
     );
     assert!(waited > 0, "no chunk waited for the sample budget");
-    assert_eq!(b.light_walks(), script.len() as u64);
-    assert!(a.light_walks() + 20 <= b.light_walks());
+    assert_eq!(svet_render::debug::light_walks(b), script.len() as u64);
+    assert!(svet_render::debug::light_walks(a) + 20 <= svet_render::debug::light_walks(b));
 }
 
 /// A 4 x 1 x 4 chunk world of [`Mixed`] bricks whose material 2 emits, every chunk inside a
@@ -919,7 +939,7 @@ fn the_light_counters_follow_a_full_buffer() {
     let flight = |samples: u32| {
         let mut gpu = GpuWorld::with_config(
             &device,
-            MirrorConfig {
+            GpuWorldConfig {
                 light_samples: samples,
                 light_chunk_cap: 256,
                 light_radius: 6,
@@ -1001,7 +1021,7 @@ fn the_light_notes_delta_reads_as_the_whole() {
     let world = World::generate(ChunkExtent::new([0, 0, 0], [10, 2, 10]), &Mixed, &t);
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             light_radius: 1,
             light_sync_samples: 6000,
             ..small(Window::Follow { side: 4 })

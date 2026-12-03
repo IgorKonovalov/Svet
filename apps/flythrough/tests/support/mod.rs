@@ -20,10 +20,11 @@ pub mod terms;
 pub mod wobble;
 
 use std::path::PathBuf;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::CaveSource;
 use flythrough::cave_materials;
-use svet_render::{Camera, MirrorError, SyncStats, wgpu};
+use svet_render::{Camera, GpuWorldError, SyncStats, wgpu};
 use svet_world::*;
 
 /// The exposure's buffers in `Frame::frame_bytes`: the state twice (32 B each), the
@@ -48,15 +49,16 @@ pub fn joined<T>(h: std::thread::ScopedJoinHandle<'_, T>) -> T {
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 180;
 
-/// A sync outside a frame: records into an encoder of its own, submits it and waits for the
-/// copies, so the belt's chunks come back before the next sync.
+/// A sync outside a frame (`svet_render::test_support::sync_now`): records into an encoder of
+/// its own, submits it and waits for the copies, so the belt's chunks come back before the next
+/// sync.
 pub trait SyncNow {
     fn sync_now(
         &mut self,
         world: &World,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-    ) -> Result<SyncStats, MirrorError>;
+    ) -> Result<SyncStats, GpuWorldError>;
 }
 
 impl SyncNow for GpuWorld {
@@ -65,14 +67,8 @@ impl SyncNow for GpuWorld {
         world: &World,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-    ) -> Result<SyncStats, MirrorError> {
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let r = self.sync(world, queue, &mut enc);
-        queue.submit([enc.finish()]);
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("device poll after a sync");
-        r
+    ) -> Result<SyncStats, GpuWorldError> {
+        svet_render::test_support::sync_now(self, world, device, queue)
     }
 }
 
@@ -298,7 +294,7 @@ pub fn assert_golden_ssim(name: &str, rgba: &[u8], floor: f64) {
 
 use flythrough::cave::ROCK;
 use svet_render::glam::Vec3;
-use svet_render::{Frame, GpuWorld, LightParams, LodParams, LookParams, MirrorConfig};
+use svet_render::{Frame, GpuWorld, GpuWorldConfig, LightSettings, LodSettings, LookSettings};
 
 /// Rows 0 (air) and 1..=5, plain, row 3 with the cave's rock albedo: the solid material-3
 /// world of the cavity scene.
@@ -508,8 +504,8 @@ pub fn lod_scene() -> World {
 }
 
 /// The LOD walk `lod.png` uses: every LOD-only chunk at level 1.
-pub fn lod_forced_1() -> LodParams {
-    LodParams {
+pub fn lod_forced_1() -> LodSettings {
+    LodSettings {
         r_full: 1,
         forced_level: Some(1),
     }
@@ -526,9 +522,8 @@ pub struct LookRig {
 impl LookRig {
     /// `world` mirrored under `cfg` (`None`: a fixed window over its extent) on the software
     /// adapter; `None` with a printed skip when there is none.
-    pub fn new(world: &World, cfg: Option<MirrorConfig>) -> Option<Self> {
-        let full = world.stats().full_bricks as u64;
-        let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
+    pub fn new(world: &World, cfg: Option<GpuWorldConfig>) -> Option<Self> {
+        let (device, queue) = software_device(svet_render::test_support::pool_bytes_for(world))?;
         Some(Self::on(device, queue, world, cfg))
     }
 
@@ -536,10 +531,10 @@ impl LookRig {
         device: wgpu::Device,
         queue: wgpu::Queue,
         world: &World,
-        cfg: Option<MirrorConfig>,
+        cfg: Option<GpuWorldConfig>,
     ) -> Self {
         let cfg =
-            cfg.unwrap_or_else(|| MirrorConfig::new(svet_render::Window::Fixed(world.extent())));
+            cfg.unwrap_or_else(|| GpuWorldConfig::new(svet_render::Window::Fixed(world.extent())));
         let mut gpu = GpuWorld::with_config(&device, cfg);
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
@@ -555,7 +550,12 @@ impl LookRig {
     }
 
     /// One render of `camera` lit by `light` in `look`, read back as RGBA8.
-    pub fn render(&mut self, camera: &Camera, light: &LightParams, look: LookParams) -> Vec<u8> {
+    pub fn render(
+        &mut self,
+        camera: &Camera,
+        light: &LightSettings,
+        look: LookSettings,
+    ) -> Vec<u8> {
         self.frame.set_look(look);
         self.frame
             .render(&self.device, &self.queue, &self.gpu, camera, light);
@@ -589,6 +589,7 @@ pub fn bake_around(
         ..svet_render::BakeSettings::default()
     };
     frame
+        .light_mut()
         .bake_until(
             device,
             queue,
@@ -658,9 +659,9 @@ pub fn field_mirror_rig_on(
     world: &World,
     max_shard_units: Option<u32>,
 ) -> LookRig {
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         max_shard_units,
-        ..MirrorConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_field_surface(&device, cfg);
     gpu.sync_now(world, &device, &queue)

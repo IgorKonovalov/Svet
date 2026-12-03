@@ -220,7 +220,7 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             "rays each updated probe traces, 1 to 64",
             move |t, v| {
                 part(t).probe_rays = v.parse_if(
-                    |n: &u32| (1..=svet_render::internals::RAYS_PER_PROBE).contains(n),
+                    |n: &u32| (1..=svet_render::Lighting::MAX_PROBE_RAYS).contains(n),
                     "1 to 64 rays",
                 )?;
                 Ok(())

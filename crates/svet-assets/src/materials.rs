@@ -29,7 +29,9 @@ use crate::rows::srgb_to_linear;
 /// A material file's error: its line (1-based) and what is wrong, quoting the token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MaterialFileError {
+    /// The 1-based line.
     pub line: usize,
+    /// What is wrong, quoting the token.
     pub message: String,
 }
 
@@ -58,6 +60,7 @@ const FLAGS: [(&str, MaterialFlags); 3] = [
 /// A parsed material file: its rows in file order, which take ids 1, 2, ... in a table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaterialFile {
+    /// The rows in file order; row `k` takes id `k + 1`.
     pub rows: Vec<Material>,
 }
 

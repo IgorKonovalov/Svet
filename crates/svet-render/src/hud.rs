@@ -56,10 +56,13 @@ pub(crate) const ATLAS_BYTES: u64 = (MAX_TILES * TILE_PX * TILE_PX * 4) as u64;
 
 /// The colour of a row of text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HudColour {
+pub enum HudColor {
     #[default]
+    /// White text.
     White = 0,
+    /// Yellow text.
     Yellow = 1,
+    /// Red text.
     Red = 2,
     /// A row that is shown but does not act, such as an unavailable entry.
     Grey = 3,
@@ -69,9 +72,13 @@ pub enum HudColour {
 /// backdrop. Cells past the grid's cap are dropped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HudBox {
+    /// The box's first column, in cells.
     pub col: u32,
+    /// The box's first row, in cells.
     pub row: u32,
+    /// The box's width, in cells.
     pub cols: u32,
+    /// The box's height, in cells.
     pub rows: u32,
 }
 
@@ -87,8 +94,11 @@ impl HudBox {
 /// (`col`, `row`). Cells past the grid's cap are dropped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HudTile {
+    /// The tile's first column, in cells.
     pub col: u32,
+    /// The tile's first row, in cells.
     pub row: u32,
+    /// The tile's index in the atlas.
     pub index: u32,
 }
 
@@ -97,8 +107,11 @@ pub struct HudTile {
 /// spans over earlier ones) and the tiles.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HudPaint<'a> {
+    /// The boxes whose cells carry the dim backdrop.
     pub backdrops: &'a [HudBox],
-    pub spans: &'a [(HudBox, HudColour)],
+    /// Each box's cells take its colour, later spans over earlier ones.
+    pub spans: &'a [(HudBox, HudColor)],
+    /// The atlas tiles shown.
     pub tiles: &'a [HudTile],
 }
 
@@ -381,14 +394,14 @@ impl HudOverlay {
     pub fn set_text(&mut self, queue: &wgpu::Queue, rows: &[&[u8]]) {
         self.write_rows(
             queue,
-            rows.iter().map(|&r| (r, HudColour::White)),
+            rows.iter().map(|&r| (r, HudColor::White)),
             HudPaint::default(),
         );
     }
 
     /// Replaces the text with the lines of `text`, line `i` in `colours[i]` (white past the
     /// end of `colours`), as [`Self::set_rows`] does, without a slice of rows to build.
-    pub fn set_lines(&mut self, queue: &wgpu::Queue, text: &str, colours: &[HudColour]) {
+    pub fn set_lines(&mut self, queue: &wgpu::Queue, text: &str, colours: &[HudColor]) {
         let colour = |i| colours.get(i).copied().unwrap_or_default();
         let rows = text
             .lines()
@@ -408,7 +421,7 @@ impl HudOverlay {
         &mut self,
         queue: &wgpu::Queue,
         text: &str,
-        colours: &[HudColour],
+        colours: &[HudColor],
         backdrop: HudBox,
     ) {
         let colour = |i| colours.get(i).copied().unwrap_or_default();
@@ -429,7 +442,7 @@ impl HudOverlay {
         &mut self,
         queue: &wgpu::Queue,
         text: &str,
-        colours: &[HudColour],
+        colours: &[HudColor],
         paint: HudPaint<'_>,
     ) {
         let colour = |i| colours.get(i).copied().unwrap_or_default();
@@ -455,14 +468,14 @@ impl HudOverlay {
     /// Replaces the text with `rows`, each in its colour, from the top-left cell. A row past
     /// [`GRID_ROWS`] or a byte past [`GRID_COLS`] is dropped; a byte outside 32 to 126 draws
     /// as `?`.
-    pub fn set_rows(&mut self, queue: &wgpu::Queue, rows: &[(&[u8], HudColour)]) {
+    pub fn set_rows(&mut self, queue: &wgpu::Queue, rows: &[(&[u8], HudColor)]) {
         self.write_rows(queue, rows.iter().copied(), HudPaint::default());
     }
 
     fn write_rows<'a>(
         &mut self,
         queue: &wgpu::Queue,
-        rows: impl ExactSizeIterator<Item = (&'a [u8], HudColour)>,
+        rows: impl ExactSizeIterator<Item = (&'a [u8], HudColor)>,
         paint: HudPaint<'_>,
     ) {
         let n = (rows.len() as u32).max(paint.rows()).min(GRID_ROWS);
@@ -620,8 +633,8 @@ mod tests {
             rows: 1,
         };
         let spans = [
-            (row(1, 4, 3), HudColour::Yellow),
-            (row(0, GRID_COLS - 2, 9), HudColour::Red),
+            (row(1, 4, 3), HudColor::Yellow),
+            (row(0, GRID_COLS - 2, 9), HudColor::Red),
         ];
         let tiles = [HudTile {
             col: 20,
@@ -637,7 +650,7 @@ mod tests {
         let colour = |w: u32| (w >> 8) & 0xff;
         let second = &cells[GRID_COLS as usize..];
         let yellow: Vec<usize> = (0..GRID_COLS as usize)
-            .filter(|&i| colour(second[i]) == HudColour::Yellow as u32)
+            .filter(|&i| colour(second[i]) == HudColor::Yellow as u32)
             .collect();
         assert_eq!(yellow, [4, 5, 6]);
         assert!((0..GRID_COLS as usize).all(|i| yellow.contains(&i) || colour(second[i]) == 0));
@@ -648,7 +661,7 @@ mod tests {
         );
         assert_eq!(second[6] & BACKDROP_BIT, 0);
         let red: Vec<usize> = (0..GRID_COLS as usize)
-            .filter(|&i| colour(cells[i]) == HudColour::Red as u32)
+            .filter(|&i| colour(cells[i]) == HudColor::Red as u32)
             .collect();
         assert_eq!(red, [GRID_COLS as usize - 2, GRID_COLS as usize - 1]);
         assert_eq!(

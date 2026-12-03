@@ -89,7 +89,9 @@ fn rel(p: Fixed3, c: [i32; 3]) -> [i64; 3] {
 /// An ellipsoid about voxel `centre`'s centre with `radii` in voxels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ellipsoid {
+    /// The voxel whose centre is the ellipsoid's.
     pub centre: [i32; 3],
+    /// The semi-axes along x, y and z, in voxels.
     pub radii: [u32; 3],
 }
 
@@ -121,8 +123,11 @@ impl Envelope for Ellipsoid {
 /// `height` voxels over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cone {
+    /// The voxel whose centre is the base disc's.
     pub base: [i32; 3],
+    /// The base disc's radius, in voxels.
     pub radius: u32,
+    /// Base to apex, in voxels.
     pub height: u32,
 }
 
@@ -157,8 +162,11 @@ impl Envelope for Cone {
 /// that centre up (a drape's region, grown from its centre).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Disc {
+    /// The voxel whose centre is the disc's.
     pub centre: [i32; 3],
+    /// The radius, in voxels.
     pub radius: u32,
+    /// Voxels tall from the centre up; 0 counts as 1.
     pub thickness: u32,
 }
 
@@ -188,8 +196,11 @@ impl Envelope for Disc {
 /// centres.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capsule {
+    /// The voxel at one end of the segment, through its centre.
     pub a: [i32; 3],
+    /// The voxel at the other end.
     pub b: [i32; 3],
+    /// The distance from the segment, in voxels.
     pub radius: u32,
 }
 
@@ -288,6 +299,7 @@ pub enum GrowEnd {
 /// One node of a skeleton.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Node {
+    /// The node's position, in fixed point.
     pub pos: Fixed3,
     /// The parent's index, `None` for the root; a parent's index is always lower.
     pub parent: Option<u32>,
@@ -298,6 +310,7 @@ pub struct Node {
 /// A tree of nodes from a root, grown or built by hand.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Skeleton {
+    /// The nodes, the root first; a parent precedes its children.
     pub nodes: Vec<Node>,
     /// How growth ended.
     pub end: GrowEnd,
@@ -308,6 +321,7 @@ pub struct Skeleton {
 /// The pipe model's tip radius, in fixed point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pipe {
+    /// The radius a tip node gets, in fixed point.
     pub tip: i64,
 }
 
@@ -566,9 +580,13 @@ pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowParams) -> Skeleton {
 /// `material`, its seed `seed` mixed with the tip's node index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TipBlobs {
+    /// The blobs' seed, mixed with each tip's node index.
     pub seed: u64,
+    /// A blob's radii along x, y and z, in voxels.
     pub radii: [u32; 3],
+    /// A blob's roughness, as [`blob`] reads it.
     pub roughness: u8,
+    /// The blobs' material.
     pub material: MaterialId,
 }
 
@@ -588,7 +606,9 @@ impl TipBlobs {
 /// A skeleton rasterised: the prefab, and the local voxel holding the root node's centre.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grown {
+    /// The rasterised voxels.
     pub prefab: Prefab,
+    /// The local voxel holding the root node's centre.
     pub root: [i32; 3],
 }
 

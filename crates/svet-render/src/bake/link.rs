@@ -23,7 +23,7 @@ pub(crate) const OUTBOX_BYTES: usize = 8 << 20;
 pub(crate) const THREAD_LIST_CAP: usize = 1 << 20;
 
 /// The bytes a frame applies at most with the bake thread on, by default ([`Lists::cap`],
-/// `Frame::set_apply_cap`). The drain must keep pace with what the bake thread lists, or the
+/// `crate::LightStoreMut::set_apply_cap`). The drain must keep pace with what the bake thread lists, or the
 /// lists wait frames behind the cap; a front list over it applies alone.
 pub const DEFAULT_APPLY_CAP: usize = 2 << 20;
 

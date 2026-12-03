@@ -29,10 +29,12 @@ impl MaterialFlags {
     /// renderer's translucent walk draws.
     pub const CRISP: Self = Self(4);
 
+    /// No flag set.
     pub const fn empty() -> Self {
         Self(0)
     }
 
+    /// Whether every flag of `other` is set.
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
@@ -49,11 +51,17 @@ impl std::ops::BitOr for MaterialFlags {
 /// renderer and the consumer. `payload` is opaque to the engine.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Material {
+    /// The row's name.
     pub name: String,
+    /// The renderer's base colour, linear RGB.
     pub albedo: [f32; 3],
+    /// The renderer's surface roughness.
     pub roughness: f32,
+    /// Emitted light, RGB, read by the renderer.
     pub emission: [f32; 3],
+    /// Carried for the consumer; nothing in the engine reads it.
     pub hardness: f32,
+    /// Behaviour bits; the only field edits read.
     pub flags: MaterialFlags,
     /// The acoustic triple `[A, T, R]`. `A` is absorption per metre of path: a sound crossing
     /// the material keeps `(1 - A)` of its amplitude per metre, and a reflection off its face
@@ -62,6 +70,7 @@ pub struct Material {
     /// (transmission 0) blocks sound completely. The `svet-audio` crate's `acoustics` module
     /// applies it; nothing in this crate reads it.
     pub acoustic: [f32; 3],
+    /// Opaque to the engine; the consumer interprets it.
     pub payload: u64,
     /// The alpha the renderer composites a `TRANSLUCENT` voxel at, in `[0, 1]`; ignored
     /// without the flag.
@@ -120,18 +129,22 @@ impl MaterialTable {
         id
     }
 
+    /// The row of `id`, if the table holds it.
     pub fn get(&self, id: MaterialId) -> Option<&Material> {
         self.rows.get(usize::from(id))
     }
 
+    /// Rows, air included.
     pub fn len(&self) -> usize {
         self.rows.len()
     }
 
+    /// Whether the table holds no row.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
+    /// Every row, indexed by `MaterialId`.
     pub fn rows(&self) -> &[Material] {
         &self.rows
     }
@@ -167,6 +180,42 @@ impl FromIterator<Material> for MaterialTable {
             t.push(m);
         }
         t
+    }
+}
+
+/// The edge of one voxel in metres, beside the material table: a property of the world that
+/// the renderer's lamp and the audio's distances read through [`World::voxel_size`]. Lives here
+/// because this file may hold floats; no edit, query, hash or log reads it, so the same ops
+/// give the same voxels and results at any scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WorldScale(f32);
+
+impl WorldScale {
+    /// 10 cm voxels.
+    pub(crate) const DEFAULT: Self = Self(0.1);
+}
+
+impl crate::World {
+    /// The edge of one voxel in metres: 0.1 (10 cm) unless set by
+    /// [`World::with_voxel_size`](crate::World::with_voxel_size). A consumer that turns voxels
+    /// into metres (a lamp's offset, a sound's distance) reads it here rather than assuming
+    /// 0.1. No edit, query, hash or log reads it.
+    pub fn voxel_size(&self) -> f32 {
+        self.scale.0
+    }
+
+    /// This world with voxels `metres` on an edge.
+    ///
+    /// # Panics
+    ///
+    /// If `metres` is not finite and positive.
+    pub fn with_voxel_size(mut self, metres: f32) -> Self {
+        assert!(
+            metres.is_finite() && metres > 0.0,
+            "a voxel size of {metres} m"
+        );
+        self.scale = WorldScale(metres);
+        self
     }
 }
 

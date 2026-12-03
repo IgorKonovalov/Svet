@@ -1,18 +1,20 @@
 //! The live queue (ADR-0046's scheduler), the fly-through's light, its order: stepped headless on
 //! the software adapter as the window's frame steps it (the mirror synced, then
-//! `Frame::bake_queue_step` with no sample count, so each step is sized by its slice and waits on
+//! `svet_render::LightStoreMut::bake_queue_step` with no sample count, so each step is sized by its slice and waits on
 //! nothing), its store read back against one-shot bakes of the same world.
 //!
 //! Every world here is a few hand-built boxes at test counts (64 samples a brick direction, a
 //! coarse pass of 16); the rigs are `support::queue`'s.
 //!
-//! This binary reads the order: settling to a direct bake, near first, the score, a turn's re-sort,
-//! and what is withdrawn and what is not.
+//! This binary reads the order: settling to a direct bake, near first, the score under edits and
+//! arrivals, a turn's re-sort, and what is withdrawn and what is not. The score's blend of
+//! distance and view on a plain row is `svet-render`'s `gpu_queue`.
 
 mod support;
 
 use support::SyncNow;
 use support::queue::*;
+use svet_render::test_support::LightSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::BakeSettings;
@@ -156,55 +158,6 @@ fn the_queue_runs_near_first_and_within_its_samples() {
     assert_eq!(order, [2, 3, 1, 4, 0, 5]);
 }
 
-/// Steps until the queue is empty: the chunks' x in the order they first appear in `jobs()`.
-fn open_order(q: &mut Q) -> Vec<i32> {
-    let mut order = Vec::new();
-    for _ in 0..MAX_STEPS {
-        q.step();
-        for c in q.q().jobs() {
-            if !order.contains(&c.0[0]) {
-                order.push(c.0[0]);
-            }
-        }
-        if q.q().empty() {
-            return order;
-        }
-    }
-    panic!("the queue is not empty after {MAX_STEPS} steps");
-}
-
-/// ADR-0048's score on the row, camera in chunk 2 looking +x, `near` 0, coarse pass on, refine
-/// weight 2: the chunks first open by `|o| x (1 + W x a)`, behind the camera `a` 0.632. At
-/// angle weight 4: ahead 1, 2, 3, behind 1 x 3.53 and 2 x 3.53, so 2, 3, 4, 5, 1, 0; at 1:
-/// behind 1.63 and 3.26, so 2, 3, 1, 4, 5, 0; at 0 the distance, ties ahead first, so 2, 3, 1,
-/// 4, 0, 5, as under the distance order. About 15 s on lavapipe: soak.
-#[test]
-#[ignore = "soak"]
-fn the_score_blends_distance_and_the_view() {
-    for (order, want) in [
-        (score(4.0), [2, 3, 4, 5, 1, 0]),
-        (score(1.0), [2, 3, 1, 4, 5, 0]),
-        (score(0.0), [2, 3, 1, 4, 0, 5]),
-        (svet_render::QueueOrder::Distance, [2, 3, 1, 4, 0, 5]),
-    ] {
-        let Some(mut q) = rig(
-            row(&[0, 1, 2, 3, 4, 5]),
-            &Setup {
-                coarse: COARSE,
-                near: 0,
-                slice_ms: 1e-6,
-                order: Some(order),
-                ..Setup::at(ROW_EYE)
-            },
-        ) else {
-            return;
-        };
-        let got = open_order(&mut q);
-        println!("{order:?}: {got:?}");
-        assert_eq!(got, want, "{order:?}");
-    }
-}
-
 /// The three orders the blank-chunk tests run under: the score at angle weight 4 and refine
 /// weight 2, the score with the class as a tier, and the distance.
 fn three_orders() -> [svet_render::QueueOrder; 3] {
@@ -248,14 +201,14 @@ impl Q {
     /// Steps until `c` holds a coarse block and no job: its refinement pending.
     fn step_until_coarse(&mut self, c: ChunkCoord) {
         let mut steps = 0;
-        while !(self.frame.store().is_coarse(c) && !self.q().jobs().contains(&c)) {
+        while !(self.frame.light().store().is_coarse(c) && !self.q().jobs().contains(&c)) {
             self.step();
             steps += 1;
             assert!(
                 steps < MAX_STEPS,
                 "chunk {c:?}'s coarse block lands: block {:?}, coarse {}, tracks {:?}, mirrored {}",
-                self.frame.store().block(c),
-                self.frame.store().is_coarse(c),
+                self.frame.light().store().block(c),
+                self.frame.light().store().is_coarse(c),
                 self.q().tracks(c),
                 self.gpu.is_mirrored(c)
             );
@@ -326,19 +279,19 @@ fn edit_fills_is_a_dig(order: svet_render::QueueOrder) {
                     seen.push(c.0[0]);
                 }
             }
-            coarse_three |= q.frame.store().is_coarse(three);
-            if seen.len() == 3 && q.frame.store().block(three).is_some() {
+            coarse_three |= q.frame.light().store().is_coarse(three);
+            if seen.len() == 3 && q.frame.light().store().block(three).is_some() {
                 break;
             }
             q.step();
         }
         q.settle();
-        coarse_three |= q.frame.store().is_coarse(three);
+        coarse_three |= q.frame.light().store().is_coarse(three);
         println!("{order:?}: opened {seen:?}");
         assert_eq!(seen.first(), Some(&3), "{order:?}: {seen:?}");
         assert_eq!(seen.len(), 3, "{order:?}: all three open: {seen:?}");
         assert!(
-            q.frame.store().block(three).is_some(),
+            q.frame.light().store().block(three).is_some(),
             "{order:?}: the dig's block lands"
         );
         assert!(!coarse_three, "{order:?}: the dig lands no coarse block");
@@ -480,7 +433,13 @@ fn a_passed_chunk_is_withdrawn() {
     let steps = q.step_until_job(2);
     let held: Vec<[i32; 3]> = q.q().jobs().iter().map(|c| c.0).collect();
     let had: Vec<bool> = (0..5)
-        .map(|x| q.frame.store().block(ChunkCoord([x, 0, 0])).is_some())
+        .map(|x| {
+            q.frame
+                .light()
+                .store()
+                .block(ChunkCoord([x, 0, 0]))
+                .is_some()
+        })
         .collect();
     println!("chunk 2 opened after {steps} steps; jobs {held:?}, blocks {had:?}");
     assert!(
@@ -496,7 +455,7 @@ fn a_passed_chunk_is_withdrawn() {
     assert!(st.withdrawn_samples > 0, "{st:?}");
     for c in &held {
         if (0..5).contains(&c[0]) {
-            let block = q.frame.store().block(ChunkCoord(*c));
+            let block = q.frame.light().store().block(ChunkCoord(*c));
             assert!(
                 block.is_none() || had[c[0] as usize],
                 "{c:?} holds a block it did not hold"
@@ -541,7 +500,7 @@ fn a_pre_roll_step_withdraws_nothing() {
     assert_eq!(st.withdrawn, 0, "{st:?}");
     for c in &held {
         assert!(
-            jobs.contains(c) || q.frame.store().block(ChunkCoord(*c)).is_some(),
+            jobs.contains(c) || q.frame.light().store().block(ChunkCoord(*c)).is_some(),
             "{c:?} left the loop with no block"
         );
     }
@@ -558,10 +517,10 @@ fn a_dig_is_never_withdrawn() {
     };
     // No extra slice for digs: the dig's job draws the cap's floor a step, so it is still in
     // the loop at the step after the move.
-    q.frame.set_bake_queue(|q| q.edit_ms = 0.0);
+    q.frame.light_mut().set_bake_queue(|q| q.edit_ms = 0.0);
     let one = ChunkCoord([1, 0, 0]);
     let mut n = 0;
-    while q.frame.store().block(one).is_none() {
+    while q.frame.light().store().block(one).is_none() {
         q.step();
         n += 1;
         assert!(n < MAX_STEPS, "chunk 1 is baked");
@@ -682,7 +641,7 @@ fn still_rig() -> Option<Q> {
         let st = q.step_with(false);
         assert_eq!(st.withdrawn, 0, "step {n}: {st:?}");
         let jobs = q.q().jobs();
-        let store = q.frame.store();
+        let store = q.frame.light().store();
         if jobs.contains(&one)
             && store.is_coarse(one)
             && store.is_coarse(six)
@@ -732,7 +691,7 @@ fn a_still_camera_drains_and_withdraws_nothing() {
     let full = |q: &Q| {
         STILL_ROCKS.iter().all(|&x| {
             let c = ChunkCoord([x, 0, 0]);
-            q.frame.store().block(c).is_some() && !q.frame.store().is_coarse(c)
+            q.frame.light().store().block(c).is_some() && !q.frame.light().store().is_coarse(c)
         })
     };
     let mut steps = 0;
@@ -846,29 +805,40 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     drop(lock);
     let (world, eye) = pillars();
     let mut q = rig(world, &Setup::at(eye)).expect("the device opened once");
-    q.frame.share_bake_world(q.world.clone());
-    q.frame.set_bake_thread(&q.queue, true);
+    q.frame.light_mut().share_bake_world(q.world.clone());
+    q.frame.light_mut().set_bake_thread(&q.queue, true);
     // (12)'s frame half: the thread starts at the first sliced step; a knob set while it runs
     // waits in the message until a step reads it.
     q.step();
-    assert!(q.frame.bake_thread_running(), "the thread runs");
-    assert!(q.frame.bake_queue_mut().is_none(), "no direct write");
-    let old = q.frame.bake_knobs().edit_ms;
-    q.frame.set_bake_digs(old + 5.0, true);
-    q.frame.set_bake_thread(&q.queue, false);
+    assert!(q.frame.light().bake_thread_running(), "the thread runs");
+    assert!(
+        q.frame.light_mut().bake_queue_mut().is_none(),
+        "no direct write"
+    );
+    let old = q.frame.settings().bake.edit_ms;
+    q.frame.light_mut().set_bake_digs(old + 5.0, true);
+    q.frame.light_mut().set_bake_thread(&q.queue, false);
     assert_eq!(
-        q.frame.bake_queue_mut().expect("lockstep").edit_ms,
+        q.frame
+            .light_mut()
+            .bake_queue_mut()
+            .expect("lockstep")
+            .edit_ms,
         old,
         "joined before a step read the message: the books hold the old value"
     );
     q.step();
     assert_eq!(
-        q.frame.bake_queue_mut().expect("lockstep").edit_ms,
+        q.frame
+            .light_mut()
+            .bake_queue_mut()
+            .expect("lockstep")
+            .edit_ms,
         old + 5.0,
         "the next step reads the knob set"
     );
-    q.frame.set_bake_digs(old, true);
-    q.frame.set_bake_thread(&q.queue, true);
+    q.frame.light_mut().set_bake_digs(old, true);
+    q.frame.light_mut().set_bake_thread(&q.queue, true);
     let mut quiet = 0;
     let mut frames = 0;
     for n in 0..THREAD_FRAMES {
@@ -876,7 +846,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
         q.step_counted();
         frames = n + 1;
         assert!(
-            q.frame.bake_thread_running(),
+            q.frame.light().bake_thread_running(),
             "the thread runs at frame {n}"
         );
         quiet = if n > 32 && q.q().empty() {
@@ -890,8 +860,8 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     }
     println!("threaded drain: {frames} frames");
     assert!(quiet >= 8, "the threaded queue drains: {:?}", q.q().stats());
-    q.frame.set_bake_thread(&q.queue, false);
-    assert!(!q.frame.bake_thread_running(), "off joins");
+    q.frame.light_mut().set_bake_thread(&q.queue, false);
+    assert!(!q.frame.light().bake_thread_running(), "off joins");
     assert!(
         q.q().empty(),
         "the joined books are empty: {:?}",
@@ -945,7 +915,9 @@ fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
         drain_ms: 0.2,
         line_ms: 0.1,
     };
-    q.frame.set_bake_queue(move |q| q.drain = Some(drain));
+    q.frame
+        .light_mut()
+        .set_bake_queue(move |q| q.drain = Some(drain));
     let unbaked_behind = |q: &Q| {
         (0..8)
             .filter(|&x| q.target([x, 0, 0]).is_none())
@@ -1035,7 +1007,7 @@ fn a_dig_jumps_every_open_job_and_withdraws_its_stale_one() {
         q.step();
         n += 1;
         let t = q.q().dig_trace();
-        if q.frame.store().block(zero).is_some() && t.open == 16 && t.pending > 0 {
+        if q.frame.light().store().block(zero).is_some() && t.open == 16 && t.pending > 0 {
             break;
         }
         assert!(n < MAX_STEPS, "the slots fill: {t:?}");
@@ -1090,11 +1062,23 @@ fn a_dig_jumps_every_open_job_and_withdraws_its_stale_one() {
         }
     }
     assert!(ring2, "ring 2's job opens after ring 1's is placed");
-    let landed = slot_records(q.frame.store().block_words(zero).expect("chunk 0's block"));
+    let landed = slot_records(
+        q.frame
+            .light()
+            .store()
+            .block_words(zero)
+            .expect("chunk 0's block"),
+    );
     let (lo2, hi2) = ([40, 40, 28], [43, 43, 31]);
     let withdrawn = carve(&mut q, lo2, hi2);
     assert!(withdrawn > 0, "the first dig's ring-2 job is withdrawn");
-    let now = slot_records(q.frame.store().block_words(zero).expect("chunk 0's block"));
+    let now = slot_records(
+        q.frame
+            .light()
+            .store()
+            .block_words(zero)
+            .expect("chunk 0's block"),
+    );
     let mut kept = 0;
     for (slot, r) in &landed {
         let b = [slot % 8, slot / 8 % 8, slot / 64].map(|v| v as i32 * 8);
@@ -1194,8 +1178,8 @@ fn dig_reads(thread: bool, mut frame: impl FnMut(&mut Q, u32)) -> Option<Vec<Dig
     let mut q = dig_rig()?;
     let zero = ChunkCoord([0, 0, 0]);
     if thread {
-        q.frame.share_bake_world(q.world.clone());
-        q.frame.set_bake_thread(&q.queue, true);
+        q.frame.light_mut().share_bake_world(q.world.clone());
+        q.frame.light_mut().set_bake_thread(&q.queue, true);
     }
     q.samples = Some(1 << 20);
     for n in 0.. {
@@ -1218,7 +1202,7 @@ fn dig_reads(thread: bool, mut frame: impl FnMut(&mut Q, u32)) -> Option<Vec<Dig
         for _ in 0..16 {
             q.step();
         }
-        assert_eq!(q.frame.bake_thread_running(), thread);
+        assert_eq!(q.frame.light().bake_thread_running(), thread);
         q.edit(&box_op(lo, [hi[0] + 1, hi[1] + 1, hi[2] + 1], Mode::Carve));
         let pre = ring1_pool(&q, lo, hi);
         frame(&mut q, 1);
@@ -1303,11 +1287,11 @@ fn the_dig_line_counts_the_chunks_with_no_block_a_dig_reached() {
     q.settle();
     let (low, high) = (ChunkCoord([0, 0, 0]), ChunkCoord([0, 0, 1]));
     assert!(
-        q.frame.store().block(low).is_none(),
+        q.frame.light().store().block(low).is_none(),
         "the lower chunk holds no block"
     );
     assert!(
-        q.frame.store().block(high).is_some(),
+        q.frame.light().store().block(high).is_some(),
         "the upper chunk holds its block"
     );
     let mut texts = Vec::new();

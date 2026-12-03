@@ -3,6 +3,11 @@
 //! tester sends back by hand. Its parts live here so the tests reach them; `main.rs` is the
 //! binary `svet-tester`.
 
+#![allow(
+    missing_docs,
+    reason = "an application of the engine, not a library a consumer builds on"
+)]
+
 pub mod menu;
 pub mod run;
 pub mod system;

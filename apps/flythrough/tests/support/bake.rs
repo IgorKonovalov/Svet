@@ -3,11 +3,12 @@
 //! brick and face, the CPU's brick-level value of a face, ADR-0049's staircase and its frames.
 
 use std::collections::{BTreeMap, HashMap};
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::{
-    BakeSettings, Camera, Exposure, Frame, GpuWorld, LightParams, Lighting, LightingResolution,
-    MirrorConfig, Window, wgpu,
+    BakeSettings, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
+    LightingResolution, Window, wgpu,
 };
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, UniformSource,
@@ -23,7 +24,7 @@ pub struct Rig {
     pub gpu: GpuWorld,
     pub world: World,
     pub frame: Frame,
-    pub cfg: MirrorConfig,
+    pub cfg: GpuWorldConfig,
 }
 
 pub fn fill(world: &World, min: [i64; 3], max: [i64; 3], m: svet_world::MaterialId) {
@@ -48,8 +49,8 @@ pub fn air_world(size: [i32; 3], table: &MaterialTable) -> World {
 /// probes off, exposure 8).
 pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
     let (device, queue) = super::software_device(64 << 20)?;
-    let base = MirrorConfig::new(Window::Fixed(world.extent()));
-    let cfg = MirrorConfig {
+    let base = GpuWorldConfig::new(Window::Fixed(world.extent()));
+    let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: light_radius.unwrap_or(base.light_radius),
         ..base
@@ -88,6 +89,7 @@ impl Rig {
     pub fn bake(&mut self, settings: &BakeSettings) -> svet_render::BakeReport {
         let extent = self.world.extent();
         self.frame
+            .light_mut()
             .bake_until(
                 &self.device,
                 &self.queue,
@@ -125,6 +127,7 @@ impl Rig {
         self.frame.invalidate(min.0, max.0);
         let report = self
             .frame
+            .light_mut()
             .rebake_digs(
                 &self.device,
                 &self.queue,
@@ -162,6 +165,7 @@ impl Rig {
         }
         let mut frame = new_frame(&self.device, [16, 16]);
         frame
+            .light_mut()
             .bake_until(
                 &self.device,
                 &self.queue,
@@ -176,7 +180,11 @@ impl Rig {
     }
 
     pub fn accum(&self) -> Vec<[f32; 4]> {
-        svet_render::debug::read_float(&self.device, &self.queue, self.frame.accumulated())
+        svet_render::debug::read_float(
+            &self.device,
+            &self.queue,
+            svet_render::debug::accumulated(&self.frame),
+        )
     }
 }
 
@@ -193,7 +201,7 @@ pub fn frame_blocks(
         for y in 0..s[1] {
             for x in 0..s[0] {
                 let c = [e.min.0[0] + x, e.min.0[1] + y, e.min.0[2] + z];
-                if let Some(b) = frame.read_store_block(device, queue, ChunkCoord(c)) {
+                if let Some(b) = frame.light().read_store_block(device, queue, ChunkCoord(c)) {
                     out.insert(c, b);
                 }
             }
@@ -300,12 +308,12 @@ pub fn brick_value(
 
 impl Rig {
     pub fn step(&mut self, camera: &Camera) {
-        self.frame.step(
+        self.frame.render_once(
             &self.device,
             &self.queue,
             &self.gpu,
             camera,
-            &LightParams::default(),
+            &LightSettings::default(),
         );
     }
 
@@ -419,18 +427,30 @@ pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame
         light_weights: arm.weights,
         ..Lighting::default()
     });
-    rig.frame.set_look(svet_render::LookParams {
+    rig.frame.set_look(svet_render::LookSettings {
         normal_mode: arm.mode,
         far_normal: arm.far_normal,
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     // Two frames: the first after a setting change carries no history to differ by.
     rig.step(camera);
     rig.step(camera);
     StairFrame {
-        accum: svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.accumulated()),
-        pos: svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions()),
-        info: svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records()),
+        accum: svet_render::debug::read_float(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::accumulated(&rig.frame),
+        ),
+        pos: svet_render::debug::read_float(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_positions(&rig.frame),
+        ),
+        info: svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        ),
         display: rig.display(),
     }
 }

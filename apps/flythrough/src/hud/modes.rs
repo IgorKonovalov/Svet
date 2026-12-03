@@ -149,7 +149,7 @@ pub struct Modes {
     pub(crate) lamp_colour: crate::cli::LampColour,
     /// The look the frame takes: `N` steps its preset's normal mode and tuning, `V` its far
     /// normal, `F9` its view.
-    pub(crate) look: svet_render::LookParams,
+    pub(crate) look: svet_render::LookSettings,
     /// The preset `N` last chose, or `--look`'s with its part flags.
     pub(crate) preset: crate::LookPreset,
     /// The run's mirror holds the field's band slots, so `N` steps through the field look.
@@ -367,7 +367,7 @@ impl Modes {
             view: None,
             probe_spacing: svet_render::DEFAULT_PROBE_SPACING,
             lamp_colour: crate::cli::LampColour::default(),
-            look: svet_render::LookParams::default(),
+            look: svet_render::LookSettings::default(),
             preset: crate::LookPreset::DEFAULT,
             field_surface: false,
             mirror_pack: svet_render::Packing::default(),
@@ -597,7 +597,7 @@ impl Modes {
 
     /// Shows the banner from `now_ms` with the look in words, `look field, far normal off`:
     /// the first row of every banner from then on. `far_normal` is the run's
-    /// (`LookParams::far_normal`), which `N` leaves alone; it is named in face mode only.
+    /// (`LookSettings::far_normal`), which `N` leaves alone; it is named in face mode only.
     pub fn show_look(&mut self, preset: &crate::LookPreset, far_normal: [f32; 2], now_ms: f64) {
         self.look_words = Some(format!(
             "look {}, {}",

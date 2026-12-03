@@ -23,6 +23,7 @@
 //! decide what is baked (coarse samples, near and full-first radii, tiers by size on screen) are
 //! the fly-through's; the budget before is restored at the settle's end.
 
+use svet_render::test_support::LightSetters;
 use svet_render::{Budget, Camera, Frame, QueueStats, wgpu};
 
 use super::terms::Rig;
@@ -48,13 +49,15 @@ pub const PROGRESS_EVERY: usize = 100;
 /// radius, the full-first radius, the tiers by size on screen and the pre-roll drain's radius
 /// (as `run::loading` sets them from the default flags).
 pub fn fly_through_knobs(f: &mut Frame) {
-    f.set_bake_coarse(
+    f.light_mut().set_bake_coarse(
         svet_render::DEFAULT_COARSE_SAMPLES,
         svet_render::DEFAULT_NEAR,
     );
-    f.set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-    f.set_bake_tiers(svet_render::DEFAULT_TIERS);
-    f.set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+    f.light_mut()
+        .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
+    f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+    f.light_mut()
+        .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
 }
 
 /// The queue's view of `cam` as the fly-through gives it: the view's half angles (the frustum)
@@ -94,7 +97,8 @@ pub fn queue_step(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
 pub fn queue_step_at(rig: &mut Rig, f: &mut Frame, cam: &Camera, interval_s: f64) -> QueueStats {
     wait(rig);
     let v = view(f, cam, interval_s);
-    f.bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &v)
+    f.light_mut()
+        .bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &v)
         .expect("the queue runs")
         .expect("the queue's step")
 }
@@ -103,12 +107,12 @@ pub fn queue_step_at(rig: &mut Rig, f: &mut Frame, cam: &Camera, interval_s: f64
 /// params, as `Stepper::run`), a device wait.
 pub fn frame(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
     let q = queue_step(rig, f, cam);
-    f.step(
+    f.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         cam,
-        &svet_render::LightParams::headlamp(),
+        &svet_render::LightSettings::headlamp(),
     );
     wait(rig);
     q
@@ -141,7 +145,11 @@ impl Census {
 
 /// The census of `f`'s store at its last frame from `cam` (see the module's doc).
 pub fn census(rig: &Rig, f: &Frame, cam: &Camera) -> Census {
-    let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
+    let hits = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::light_hit_positions(f),
+    );
     let eye = cam.position.to_array();
     let mut chunks = std::collections::HashSet::new();
     for h in &hits {
@@ -153,13 +161,13 @@ pub fn census(rig: &Rig, f: &Frame, cam: &Camera) -> Census {
         let v = [0, 1, 2].map(|k| (h[k] + 0.01 * d[k] / t).floor() as i32);
         chunks.insert(v.map(|x| x.div_euclid(svet_world::CHUNK_EDGE)));
     }
-    let Some(q) = f.bake_queue() else {
+    let Some(q) = f.light().bake_queue() else {
         return Census {
             chunks: chunks.len(),
             ..Census::default()
         };
     };
-    let store = f.store();
+    let store = f.light().store();
     Census {
         settled: chunks
             .iter()
@@ -210,10 +218,10 @@ pub fn tally(world: &svet_world::World, f: &Frame) -> Tally {
         digest: 0xcbf2_9ce4_8422_2325,
         ..Tally::default()
     };
-    let Some(q) = f.bake_queue() else {
+    let Some(q) = f.light().bake_queue() else {
         return t;
     };
-    let store = f.store();
+    let store = f.light().store();
     for c in world.store().coords() {
         let settled = q.settled(c, false);
         let words = store.block_words(c);
@@ -293,11 +301,14 @@ impl Settled {
 )]
 pub fn settle(rig: &mut Rig, f: &mut Frame, cam: &Camera, min: usize, label: &str) -> Settled {
     let t0 = std::time::Instant::now();
-    let before = f.bake_queue().map(|q| q.budget);
-    f.set_bake_budget(Budget::PerFrame {
+    let before = f.light().bake_queue().map(|q| q.budget);
+    f.light_mut().set_bake_budget(Budget::PerFrame {
         ms: SETTLE_SLICE_MS,
     });
-    let samples0 = f.bake_queue().map_or(0, |q| q.stats().total_samples);
+    let samples0 = f
+        .light()
+        .bake_queue()
+        .map_or(0, |q| q.stats().total_samples);
     let mut cap = 0u64;
     let mut n = 0usize;
     loop {
@@ -322,7 +333,7 @@ pub fn settle(rig: &mut Rig, f: &mut Frame, cam: &Camera, min: usize, label: &st
         let c = census(rig, f, cam);
         if (quiet && c.whole()) || n >= SETTLE_MAX {
             if let Some(b) = before {
-                f.set_bake_budget(b);
+                f.light_mut().set_bake_budget(b);
             }
             let s = Settled {
                 frames: n,

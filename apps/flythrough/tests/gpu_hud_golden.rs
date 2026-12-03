@@ -10,7 +10,8 @@ mod support;
 
 use flythrough::hud::{CEILING_MS, HudStats, RING};
 use support::*;
-use svet_render::{GpuWorld, HudBox, HudColour, HudOverlay, LightParams, wgpu};
+use svet_render::test_support::FrameSetters;
+use svet_render::{GpuWorld, HudBox, HudColor, HudOverlay, LightSettings, wgpu};
 
 /// Glyph cells are 8 pixels; the overlay is drawn at scale 1.
 const CELL: u32 = 8;
@@ -60,7 +61,7 @@ fn render(hud: bool) -> Option<Frame> {
 /// them (the backdrop's box, spans and tiles) and the tiles' pixels by atlas index.
 struct MenuText<'a> {
     text: &'a str,
-    colours: &'a [HudColour],
+    colours: &'a [HudColor],
     paint: svet_render::HudPaint<'a>,
     tiles: &'a [(u32, Vec<u8>)],
 }
@@ -69,7 +70,7 @@ struct MenuText<'a> {
 /// and the picked bar.
 struct PageText<'a> {
     text: &'a str,
-    colours: &'a [HudColour],
+    colours: &'a [HudColor],
     strip: &'a [f32],
     pick: Option<usize>,
 }
@@ -97,7 +98,7 @@ fn render_overlay(
         &queue,
         &gpu,
         &scene_camera(),
-        &LightParams::at_eye(),
+        &LightSettings::at_eye(),
     );
     let march = svet_render::debug::read_rgba8(&device, &queue, marcher.target());
 
@@ -121,7 +122,7 @@ fn render_overlay(
     let mut overlay = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
     let (mut text, mut colours) = (String::new(), Vec::new());
     fixed_stats().write_rows(&mut text, &mut colours);
-    let rows: Vec<(&[u8], HudColour)> = text
+    let rows: Vec<(&[u8], HudColor)> = text
         .lines()
         .map(str::as_bytes)
         .zip(colours.iter().copied())
@@ -129,11 +130,7 @@ fn render_overlay(
     overlay.set_rows(&queue, &rows);
     overlay.set_samples(&queue, &fixed_strip(), CEILING_MS);
     if let Some(b) = banner {
-        overlay.set_lines(
-            &queue,
-            b,
-            &[HudColour::Yellow; flythrough::hud::BANNER_ROWS],
-        );
+        overlay.set_lines(&queue, b, &[HudColor::Yellow; flythrough::hud::BANNER_ROWS]);
         overlay.set_samples(&queue, &[], 0.0);
     }
     if let Some(m) = &menu {
@@ -144,7 +141,7 @@ fn render_overlay(
         overlay.set_samples(&queue, &[], 0.0);
     }
     if let Some(p) = &page {
-        let rows: Vec<(&[u8], HudColour)> = p
+        let rows: Vec<(&[u8], HudColor)> = p
             .text
             .lines()
             .map(str::as_bytes)
@@ -655,7 +652,7 @@ fn the_profiler_page_frozen_on_a_spike() {
             frozen.pick() + 1
         )
     );
-    assert_eq!(colours, [HudColour::Red, HudColour::Yellow]);
+    assert_eq!(colours, [HudColor::Red, HudColor::Yellow]);
     let shown = PageText {
         text: &text,
         colours: &colours,

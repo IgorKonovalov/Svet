@@ -7,7 +7,7 @@
 //! of the generated world, applying before each move the op log entries the live walker had
 //! seen, and must reach the same [`CharacterState`] at every move.
 
-use svet_sim::{CharacterController, CharacterState, ControllerParams, MoveInput, overlaps};
+use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
 use svet_world::{FIXED_ONE, OpLog, PrefabRegistry, World};
 
 use crate::report::Invariant;
@@ -16,7 +16,7 @@ use crate::world_steps::Start;
 
 /// A 0.6 m by 1.8 m cylinder that steps 0.4 m, climbs ledges up to 1.2 m and jumps about
 /// 0.6 m, at 60 ticks a second (the fly-through's walk mode).
-pub const PARAMS: ControllerParams = ControllerParams {
+pub const PARAMS: ControllerSettings = ControllerSettings {
     radius: 768,
     height: 4608,
     step_height: 1024,
@@ -43,6 +43,7 @@ struct Move {
 /// The live walker and the moves it made.
 pub struct Walker {
     controller: CharacterController,
+    /// The walker's current state.
     pub state: CharacterState,
     moves: Vec<Move>,
 }

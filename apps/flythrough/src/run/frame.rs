@@ -1,7 +1,7 @@
 //! The run's per-frame update: the frame, the stream step, the audio step and the draw.
 
 use crate::app::{mark, ms_since};
-use crate::audio::{METRES_PER_VOXEL, MIC_VOICE, room_line, room_sent_line};
+use crate::audio::{MIC_VOICE, room_line, room_sent_line};
 use crate::autopilot::Leg;
 use crate::edits::voxel_of;
 use crate::hud::menu::{self, Passed, all_keys, keep};
@@ -28,7 +28,7 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{LodParams, MarchTimer, PassTimer, ViewMode, wgpu};
+use svet_render::{MarchTimer, PassTimer, ViewMode, wgpu};
 
 impl Run {
     /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
@@ -43,17 +43,16 @@ impl Run {
         };
         let cam = voxel_of(self.fly.camera.position);
         let t = now();
-        scoped!(
-            "stream: request chunks",
-            stream.streamer.update(&self.world, &[cam])
-        );
+        scoped!("stream: request chunks", stream.streamer.update(&[cam]));
         let update_ms = ms_since(t);
         let tp = now();
         let ev = scoped!("stream: take arrivals", stream.streamer.poll(&self.world));
         let poll_ms = ms_since(tp);
         let ta = now();
         gfx.mirror.apply_events(&ev);
-        gfx.frame.take_prepared(&ev.prepared, &self.world);
+        gfx.frame
+            .light_mut()
+            .take_prepared(&ev.prepared, &self.world);
         gfx.mirror.set_focus(cam);
         let apply_ms = ms_since(ta);
         let ts = now();
@@ -149,10 +148,7 @@ impl Run {
         if let Some(r_full) = stream.rule.step(pressure) {
             let r = stream.streamer.config().residency;
             stream.streamer.set_radii(r_full, r.r_lod);
-            gfx.frame.set_lod(LodParams {
-                r_full,
-                forced_level: None,
-            });
+            gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
             stream.radius_changes += 1;
             println!(
                 "radius: r_full {} -> {r_full} at mirror pressure {pressure:.3} after {:.0} ms (tick {tick})",
@@ -436,14 +432,10 @@ impl Run {
         let Some(audio) = self.audio.as_mut() else {
             if let Some(p) = self.room_probe.as_mut() {
                 let mut completed = false;
-                p.acoustics.update(
-                    &self.world,
-                    &p.table,
-                    &listener,
-                    &[],
-                    METRES_PER_VOXEL,
-                    &mut |cmd| completed |= matches!(cmd, Command::SetRoom(_)),
-                );
+                p.acoustics
+                    .update(&self.world, &p.table, &listener, &[], &mut |cmd| {
+                        completed |= matches!(cmd, Command::SetRoom(_))
+                    });
                 if completed && let Some(r) = p.acoustics.room() {
                     println!("{}", room_line(&r));
                     if p.mix.take_room(r.mean_free_path_m) {
@@ -514,7 +506,6 @@ impl Run {
             &audio.table,
             &listener,
             &audio.voices,
-            METRES_PER_VOXEL,
             // A full channel drops these targets; the voice is probed again within 500 ms.
             &mut |cmd| {
                 if let Command::SetRoom(r) = &cmd {
@@ -613,7 +604,7 @@ impl Run {
         if let Some(t) = timer {
             t.resolve(&mut enc);
         }
-        gfx.frame.copy_store_stats(&mut enc);
+        gfx.frame.light().copy_store_stats(&mut enc);
         gfx.frame.advance();
         let (p, dev, tgt) = (&gfx.presenter, &gpu.device, gfx.frame.target());
         scoped!("present encode", p.encode(dev, &mut enc, tgt, surface));
@@ -679,7 +670,7 @@ impl Run {
         if self.args.light.lamp_toggle.is_some()
             && let Some(p) = &pass_ms
         {
-            let window = usize::from(gfx.frame.probe_light_window());
+            let window = usize::from(svet_render::debug::probe_light_window(&gfx.frame));
             self.window_ms[window].push(probe_passes_ms(p));
         }
         if self.args.light.fade_reading && self.frame >= FADE_DIGS {
@@ -789,7 +780,11 @@ impl Run {
             let px = svet_render::debug::read_rgba8(&gpu.device, &gpu.queue, gfx.frame.target());
             let width = gfx.frame.target().width() as usize;
             let h = StepHistogram::from_rgba8(&px, width);
-            let key = svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, gfx.frame.direct());
+            let key = svet_render::debug::read_rgba16f(
+                &gpu.device,
+                &gpu.queue,
+                svet_render::debug::direct(&gfx.frame),
+            );
             self.hud.steps = Some(hud::StepsSample {
                 key: key_ray_steps(&key).map(|(_, [mean, p99, _, _])| [mean as f32, p99 as f32]),
                 ..hud::StepsSample::from_histogram(&h)
@@ -897,9 +892,9 @@ impl Run {
         };
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
-        gfx.frame.set_light_cap(self.args.light_cap);
+        gfx.apply(|s| s.light_cap = self.args.light_cap);
         if self.args.light_hooks != svet_render::LightHooks::default() {
-            gfx.frame.set_light_hooks(self.args.light_hooks);
+            gfx.frame.light_mut().set_light_hooks(self.args.light_hooks);
         }
         let fed = scoped!(
             "entities: feed",
@@ -918,7 +913,7 @@ impl Run {
         if std::mem::take(&mut self.upscaler_changed) {
             let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
             let output = self.args.output_size(gpu.size);
-            gfx.frame.set_upscaler_kind(&gpu.device, kind);
+            gfx.apply(|s| crate::run::set_upscaler(s, kind, scale));
             gfx.frame
                 .set_sizes(&gpu.device, scale.internal(output), output);
         }
@@ -927,10 +922,10 @@ impl Run {
             && self.modes.upscaler.mode == hud::UpscalerMode::Fsr2
         {
             let (kind, _) = self.args.upscaler_settings(self.modes.upscaler.mode);
-            gfx.frame.set_upscaler_kind(&gpu.device, kind);
+            gfx.apply(|s| crate::run::set_upscaler(s, kind, s.scale));
         }
-        gfx.frame.set_lighting(self.modes.lighting);
-        gfx.frame.set_light_hooks(self.modes.diag.hooks);
+        gfx.apply(|s| s.lighting = self.modes.lighting);
+        gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step; the engine holds none.
         self.modes.clock.advance(step);
@@ -940,26 +935,21 @@ impl Run {
             gpu,
             &mut gfx.frame,
         );
-        gfx.frame.set_resolution(&gpu.device, self.modes.resolution);
-        gfx.frame.set_look(self.modes.look);
-        gfx.frame.set_colour(self.modes.colour);
-        // The bloom's four `Live` fields, the menu's and a profile cycle's.
-        let b = self.modes.bloom;
-        gfx.frame.set_bloom_levels(&gpu.device, b.levels);
-        gfx.frame.set_bloom_threshold(b.threshold);
-        gfx.frame.set_bloom_knee(b.knee);
-        gfx.frame.set_bloom_strength(b.strength);
+        // The bloom's four `Live` fields are the menu's and a profile cycle's.
+        let (m, b) = (&self.modes, self.modes.bloom);
+        gfx.apply(|s| {
+            (s.lighting_resolution, s.look, s.colour) = (m.resolution, m.look, m.colour);
+            (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
+            (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
+        });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.
-        gfx.frame.set_count_store(
+        gfx.frame.light_mut().set_count_store(
             hud || self.args.bake.read_missing
                 || self.args.outdoor.dump_black
                 || matches!(self.queue.drain, crate::run::queue::Drain::Draining { .. }),
         );
-        if gfx.frame.missing_light() != self.args.bake.missing_light {
-            gfx.frame
-                .set_missing_light(&gpu.queue, self.args.bake.missing_light);
-        }
+        gfx.apply(|s| s.missing_light = self.args.bake.missing_light);
         let scale = if self.modes.pulse {
             ore_pulse(ms_since(self.start))
         } else {
@@ -1002,14 +992,22 @@ impl Run {
             let px = svet_render::debug::read_rgba8(&gpu.device, &gpu.queue, gfx.frame.target());
             let width = gfx.frame.target().width() as usize;
             println!("{}", steps_line(&StepHistogram::from_rgba8(&px, width)));
-            let shadow =
-                svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, gfx.frame.irradiance());
+            let shadow = svet_render::debug::read_rgba16f(
+                &gpu.device,
+                &gpu.queue,
+                svet_render::debug::irradiance(&gfx.frame),
+            );
             println!(
                 "{}",
-                shadow_steps_line(&shadow, gfx.frame.lighting().shadow_walk)
+                shadow_steps_line(&shadow, gfx.frame.settings().lighting.shadow_walk)
             );
-            let key = svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, gfx.frame.direct());
-            println!("{}", key_steps_line(&key, gfx.frame.lighting().shadow_walk));
+            let key = svet_render::debug::read_rgba16f(
+                &gpu.device,
+                &gpu.queue,
+                svet_render::debug::direct(&gfx.frame),
+            );
+            let walk = gfx.frame.settings().lighting.shadow_walk;
+            println!("{}", key_steps_line(&key, walk));
         }
         if let Some(gfx) = &self.gfx {
             println!("mirror: {}", belt_line(&gfx.mirror));

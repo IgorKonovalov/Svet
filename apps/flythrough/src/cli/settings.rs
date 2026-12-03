@@ -393,7 +393,7 @@ impl Args {
             lighting: self.start_lighting(),
             look: self.start_look(),
             colour: self.colour_layers(),
-            lod: svet_render::LodParams {
+            lod: svet_render::LodSettings {
                 r_full: self.residency.r_full,
                 forced_level: None,
             },

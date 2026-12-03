@@ -41,8 +41,8 @@ fn fixture() -> World {
     ])
 }
 
-fn params() -> SupportParams {
-    SupportParams {
+fn params() -> SupportSettings {
+    SupportSettings {
         solid_min: 64,
         max_region: 4096,
         boundary_anchors: true,
@@ -57,10 +57,16 @@ fn carve(world: &World, grid: &mut CoarseGrid, lo: [i32; 3], hi: [i32; 3]) -> Ve
 fn query(
     world: &World,
     grid: &CoarseGrid,
-    p: SupportParams,
+    p: SupportSettings,
     changed: &[CellChange],
 ) -> Vec<Region> {
-    find_unsupported(world, grid, &p, &Anchors::default(), changed)
+    find_unsupported(
+        world,
+        grid,
+        &p,
+        &Anchors::default(),
+        &changed.iter().map(|c| c.cell()).collect::<Vec<_>>(),
+    )
 }
 
 /// The nine slab cells, ascending.
@@ -193,12 +199,12 @@ fn a_second_pillar_holds_the_slab_until_it_is_carved_too() {
 #[test]
 fn a_region_over_the_cap_counts_as_supported() {
     let (world, grid, changes) = carved();
-    let p = SupportParams {
+    let p = SupportSettings {
         max_region: 8,
         ..params()
     };
     assert_eq!(query(&world, &grid, p, &changes), []);
-    let p = SupportParams {
+    let p = SupportSettings {
         max_region: 9,
         ..params()
     };
@@ -224,7 +230,7 @@ fn a_thinned_pillar_cell_holds_or_drops_by_the_threshold() {
         }
     );
 
-    let p = SupportParams {
+    let p = SupportSettings {
         solid_min: 300,
         ..params()
     };
@@ -242,7 +248,7 @@ fn a_thinned_pillar_cell_holds_or_drops_by_the_threshold() {
         }]
     );
 
-    let p = SupportParams {
+    let p = SupportSettings {
         solid_min: 200,
         ..params()
     };
@@ -258,7 +264,7 @@ fn explicit_and_indestructible_anchors_hold_the_slab() {
         &grid,
         &params(),
         &Anchors { explicit: &anchor },
-        &changes,
+        &changes.iter().map(|c| c.cell()).collect::<Vec<_>>(),
     );
     assert_eq!(regions, []);
 
@@ -293,7 +299,7 @@ fn boundary_anchors_off_lets_the_floor_go_and_a_missing_chunk_anchors() {
     }
     let mut grid = CoarseGrid::build(&world);
     let changes = carve(&world, &mut grid, PILLAR.0, PILLAR.1);
-    let off = SupportParams {
+    let off = SupportSettings {
         boundary_anchors: false,
         ..params()
     };
@@ -1151,8 +1157,13 @@ fn region_ops_over_the_cell_cap_are_refused() {
 fn the_support_query_counts_its_candidates_and_flood_cells() {
     let (world, grid, changes) = carved();
     assert_eq!(changes.len(), 4);
-    let (regions, steps) =
-        find_unsupported_with_stats(&world, &grid, &params(), &Anchors::default(), &changes);
+    let (regions, steps) = find_unsupported_with_stats(
+        &world,
+        &grid,
+        &params(),
+        &Anchors::default(),
+        &changes.iter().map(|c| c.cell()).collect::<Vec<_>>(),
+    );
     assert_eq!(regions, query(&world, &grid, params(), &changes));
     assert_eq!(regions[0].cells, slab_cells());
     assert_eq!(steps, 32);

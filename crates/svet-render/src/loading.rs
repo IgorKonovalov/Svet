@@ -2,11 +2,12 @@
 //! overall fraction never moves back; [`EasedBar`], the bar's shown value; and
 //! [`LoadingScreen`], the engine's default loading frame on the text overlay.
 
-use crate::hud::{HudColour, HudOverlay};
+use crate::hud::{HudColor, HudOverlay};
 
 /// One stage of loading: its name, its share of the bar, and its count when it has one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoadStage {
+    /// The stage's name on the bar.
     pub name: &'static str,
     /// The stage's share of the bar, relative to the other stages' weights.
     pub weight: f32,
@@ -169,6 +170,7 @@ impl EasedBar {
         self.shown
     }
 
+    /// The bar's shown value, 0 to 1.
     pub fn value(&self) -> f32 {
         self.shown
     }
@@ -405,7 +407,7 @@ impl LoadingScreen {
             view.seconds
         );
         self.hud
-            .set_lines(queue, &self.text, &[HudColour::Yellow, HudColour::White]);
+            .set_lines(queue, &self.text, &[HudColor::Yellow, HudColor::White]);
         self.hud.encode(encoder, target, size[0], size[1]);
     }
 }

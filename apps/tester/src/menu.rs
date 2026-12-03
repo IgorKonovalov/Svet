@@ -5,7 +5,7 @@
 
 use flythrough::path::{PathMode, Scene};
 use svet_app::KeyCode;
-use svet_render::HudColour;
+use svet_render::HudColor;
 
 use crate::run::{Output, Profile, RunSpec};
 
@@ -150,7 +150,7 @@ impl Menu {
 
     /// Appends the menu's rows to `text`, one a line, with their colours: the selected row
     /// yellow.
-    pub fn write(&self, text: &mut String, colours: &mut Vec<HudColour>) {
+    pub fn write(&self, text: &mut String, colours: &mut Vec<HudColor>) {
         for (i, row) in ROWS.iter().enumerate() {
             let label = match row {
                 Row::Scene => format!("scene    < {} >", self.scene.name()),
@@ -172,9 +172,9 @@ impl Menu {
             let mark = if i == self.selected { '>' } else { ' ' };
             text.push_str(&format!("{mark} {} {label}\n", i + 1));
             colours.push(if i == self.selected {
-                HudColour::Yellow
+                HudColor::Yellow
             } else {
-                HudColour::White
+                HudColor::White
             });
         }
     }

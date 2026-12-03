@@ -47,7 +47,7 @@ fn render_at(mut m: Mixer, position: [f32; 3]) -> [f32; 2] {
     m.apply(Command::Play(
         VoiceId(1),
         tone(1000.0, 0.5, FRAMES),
-        PlayParams::at(position),
+        PlaySettings::at(position),
     ));
     let mut out = vec![0.0; 2 * FRAMES];
     m.render(&mut out, FRAMES);
@@ -135,7 +135,7 @@ fn a_looping_voice_wraps_without_a_discontinuity() {
         m.apply(Command::Play(
             VoiceId(7),
             sound,
-            PlayParams {
+            PlaySettings {
                 position: [10.0, 0.0, 0.0],
                 gain: 1.0,
                 looping,
@@ -164,7 +164,7 @@ fn a_one_shot_voice_ends_and_reports_finished() {
     m.apply(Command::Play(
         VoiceId(3),
         tone(480.0, 0.5, 1000),
-        PlayParams::at([10.0, 0.0, 0.0]),
+        PlaySettings::at([10.0, 0.0, 0.0]),
     ));
     let mut out = vec![0.0; 2 * 2048];
     m.render(&mut out, 2048);
@@ -204,7 +204,7 @@ fn sixty_four_voices_render_a_block_without_allocating() {
     let sound = tone(440.0, 0.1, 48_000);
     let params = |i: u32| {
         let a = i as f32 * 0.1;
-        PlayParams {
+        PlaySettings {
             position: [30.0 * a.cos(), 30.0 * a.sin(), 0.0],
             gain: 1.0,
             looping: true,
@@ -255,9 +255,9 @@ fn smoothers_heading_for_zero_settle_on_exact_zeros() {
     m.apply(Command::Play(
         VoiceId(1),
         tone(440.0, 0.5, RATE as usize),
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let (mut writer, reader) = Stream::new();
@@ -271,7 +271,7 @@ fn smoothers_heading_for_zero_settle_on_exact_zeros() {
     m.apply(Command::PlayStream(
         VoiceId(2),
         reader,
-        PlayParams::at([0.0, 20.0, 0.0]),
+        PlaySettings::at([0.0, 20.0, 0.0]),
     ));
     let occluded = AcousticTargets {
         gain: 0.5,
@@ -299,7 +299,7 @@ fn a_voice_whose_sound_the_game_dropped_ends_without_a_free_on_the_callback() {
     let mut m = mixer();
     let recycler = m.take_recycler().expect("a new mixer holds its recycler");
     let game = tone(440.0, 0.1, 4 * BLOCK);
-    let play = Command::Play(VoiceId(1), game.clone(), PlayParams::at([10.0, 0.0, 0.0]));
+    let play = Command::Play(VoiceId(1), game.clone(), PlaySettings::at([10.0, 0.0, 0.0]));
     drop(game);
     let mut out = vec![0.0; 2 * BLOCK];
     let (blocks, counts) = support::count(|| {
@@ -329,9 +329,9 @@ fn a_voice_whose_sound_the_game_dropped_ends_without_a_free_on_the_callback() {
 fn a_stopped_voice_and_a_dropped_play_free_nothing_on_the_callback() {
     let mut m = mixer();
     let recycler = m.take_recycler().expect("a new mixer holds its recycler");
-    let looping = PlayParams {
+    let looping = PlaySettings {
         looping: true,
-        ..PlayParams::at([10.0, 0.0, 0.0])
+        ..PlaySettings::at([10.0, 0.0, 0.0])
     };
     let first = Command::Play(VoiceId(1), tone(440.0, 0.1, BLOCK), looping);
     let again = Command::Play(VoiceId(1), tone(550.0, 0.1, BLOCK), looping);
@@ -368,7 +368,7 @@ fn a_full_recycling_channel_holds_on_the_callback_and_frees_nothing() {
             Command::Play(
                 VoiceId(i),
                 tone(400.0 + i as f32, 0.1, BLOCK),
-                PlayParams::at([10.0, 0.0, 0.0]),
+                PlaySettings::at([10.0, 0.0, 0.0]),
             )
         })
         .collect();
@@ -395,7 +395,7 @@ fn a_full_recycling_channel_holds_on_the_callback_and_frees_nothing() {
     let replay = Command::Play(
         VoiceId(999),
         tone(300.0, 0.1, BLOCK),
-        PlayParams::at([10.0, 0.0, 0.0]),
+        PlaySettings::at([10.0, 0.0, 0.0]),
     );
     let ((), counts) = support::count(|| {
         m.render(&mut out, BLOCK);
@@ -421,9 +421,9 @@ fn a_full_recycling_channel_holds_on_the_callback_and_frees_nothing() {
 fn a_burst_past_every_hold_keeps_every_voice_buffer_and_frees_nothing() {
     let mut m = mixer();
     let recycler = m.take_recycler().expect("a new mixer holds its recycler");
-    let looping = PlayParams {
+    let looping = PlaySettings {
         looping: true,
-        ..PlayParams::at([10.0, 0.0, 0.0])
+        ..PlaySettings::at([10.0, 0.0, 0.0])
     };
     // One sound the test keeps, so a dropped `Play`'s source is never its last reference.
     let sound = tone(440.0, 0.1, BLOCK);
@@ -487,7 +487,7 @@ fn a_dropped_recycler_keeps_every_voice_buffer_on_the_mixer() {
             m.apply(Command::Play(
                 VoiceId(round * 1000 + i),
                 sound.clone(),
-                PlayParams::at([10.0, 0.0, 0.0]),
+                PlaySettings::at([10.0, 0.0, 0.0]),
             ));
         }
         assert_eq!(m.voice_count(), MAX_VOICES, "round {round}");

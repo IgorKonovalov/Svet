@@ -527,7 +527,7 @@ fn clip(subject: &str, arm_name: &str, stem: &str, opts: &str) {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );

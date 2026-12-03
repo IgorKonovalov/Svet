@@ -3,6 +3,7 @@
 
 mod defects {
     pub(super) mod reading {
+        use svet_render::test_support::{FrameSetters, LightSetters};
         use super::super::support;
 
         /// Plan 0086 Phase 16 reading 1 (defect 1, the window's 21.png): the hills at 17:00
@@ -218,18 +219,18 @@ mod defects {
                     if f > FRAMES {
                         return;
                     }
-                    let vis = read_rgba8(device, queue, frame.visibility_samples());
-                    let hits = read_rgba32f(device, queue, frame.light_hit_positions());
+                    let vis = read_rgba8(device, queue, svet_render::debug::visibility_samples(frame));
+                    let hits = read_rgba32f(device, queue, svet_render::debug::light_hit_positions(frame));
                     let (lw, lh) = (
-                        frame.visibility_samples().width() as usize,
-                        frame.visibility_samples().height() as usize,
+                        svet_render::debug::visibility_samples(frame).width() as usize,
+                        svet_render::debug::visibility_samples(frame).height() as usize,
                     );
                     let disp = read_rgba8(device, queue, frame.target());
                     let (dw, dh) = (
                         frame.target().width() as usize,
                         frame.target().height() as usize,
                     );
-                    let store = frame.store();
+                    let store = frame.light().store();
                     let cell = store.brick_cell().max(1) as i32;
                     src.push(
                         (0..lw * lh)
@@ -433,11 +434,11 @@ mod defects {
             } else {
                 svet_render::Frame::new(&rig.device, 320, 180)
             };
-            f.set_count_store(true);
-            f.set_light_hooks(hooks);
-            f.set_look(svet_render::LookParams {
+            f.light_mut().set_count_store(true);
+            f.light_mut().set_light_hooks(hooks);
+            f.set_look(svet_render::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookParams::default()
+                ..svet_render::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,
@@ -449,7 +450,7 @@ mod defects {
             }));
             f.set_sky(sky);
             if bake {
-                f.bake_until(
+                f.light_mut().bake_until(
                     &rig.device,
                     &rig.queue,
                     &mut rig.gpu,
@@ -714,30 +715,30 @@ mod defects {
                     },
                     false,
                 );
-                f.start_bake_queue(
+                f.light_mut().start_bake_queue(
                     &rig.queue,
                     &rig.gpu,
                     svet_render::queue_settings(),
                     svet_render::DEFAULT_BAKE_SLICE_MS,
                 );
-                f.set_bake_coarse(8, 2);
+                f.light_mut().set_bake_coarse(8, 2);
                 let mut drained = None;
                 for i in 0..6000 {
                     queue_step(&mut rig, &mut f, &cam);
-                    f.step(
+                    f.render_once(
                         &rig.device,
                         &rig.queue,
                         &rig.gpu,
                         &cam,
-                        &svet_render::LightParams::headlamp(),
+                        &svet_render::LightSettings::headlamp(),
                     );
-                    if f.bake_queue().is_some_and(|q| q.empty()) {
+                    if f.light().bake_queue().is_some_and(|q| q.empty()) {
                         drained = Some(i);
                         break;
                     }
                 }
                 let st =
-                    svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+                    svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
                 let ex = svet_render::ExposureState::from_bytes(&st).current;
                 let l = f.lighting();
                 f.set_lighting(svet_render::Lighting {
@@ -757,7 +758,7 @@ mod defects {
                     shots.push((
                         sh,
                         q.digs,
-                        s.frame.bake_queue().is_some_and(|q| q.digs_settled()),
+                        s.frame.light().bake_queue().is_some_and(|q| q.digs_settled()),
                     ));
                 }
                 let lum: Vec<Vec<f32>> = shots
@@ -893,9 +894,9 @@ mod defects {
             let (d, q) = (&rig.device, &rig.queue);
             let f = &s.frame;
             let disp = support::defects::level(&read_rgba8(d, q, f.target()));
-            let hits = read_rgba32f(d, q, f.light_hit_positions());
-            let acc = read_rgba16f(d, q, f.accumulated());
-            let dir = read_rgba16f(d, q, f.direct_accumulated());
+            let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(f));
+            let acc = read_rgba16f(d, q, svet_render::debug::accumulated(f));
+            let dir = read_rgba16f(d, q, svet_render::debug::direct_accumulated(f));
             let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
             let (gl, gw) = (hits.len(), 160.min(hits.len()));
             let (mut hit, mut clip, mut tread, mut tread_sum) = (0usize, 0usize, 0usize, 0.0f64);
@@ -912,7 +913,7 @@ mod defects {
                     tread_sum += f64::from(v);
                 }
             }
-            let st = svet_render::debug::read_buffer(d, q, f.exposure_state(), 0, 32);
+            let st = svet_render::debug::read_buffer(d, q, svet_render::debug::exposure_state(f), 0, 32);
             let state = svet_render::ExposureState::from_bytes(&st);
             let share = 100.0 * clip as f64 / hit.max(1) as f64;
             let mean = tread_sum / tread.max(1) as f64;

@@ -1,3 +1,5 @@
+//! `.vox` files: parsing, the scene graph and its placements, the palette map, `MATL` and encoding.
+
 mod support;
 
 use support::*;

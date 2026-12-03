@@ -148,14 +148,17 @@ impl Hrtf {
         }))
     }
 
+    /// Taps per impulse response.
     pub fn taps(&self) -> usize {
         self.taps
     }
 
+    /// Measurement directions in the set.
     pub fn len(&self) -> usize {
         self.dirs.len()
     }
 
+    /// The set holds no measurement.
     pub fn is_empty(&self) -> bool {
         self.dirs.is_empty()
     }

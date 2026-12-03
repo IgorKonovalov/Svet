@@ -164,6 +164,7 @@ impl Default for ReverbSettings {
 #[cfg(feature = "test-hooks")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReverbNetwork {
+    /// The network's delay lines.
     pub lines: [ReverbLine; REVERB_LINES],
     /// Some line or filter state is nonzero.
     pub holds_signal: bool,
@@ -179,6 +180,7 @@ pub struct ReverbNetwork {
 pub struct ReverbLine {
     /// Frames, fractional while gliding.
     pub length: f32,
+    /// The length the line glides toward, frames.
     pub target: u32,
 }
 

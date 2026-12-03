@@ -33,34 +33,39 @@ impl Run {
         );
         let frame = &mut gfx.frame;
         let settings = svet_render::queue_settings();
-        frame.start_bake_queue(
+        frame.light_mut().start_bake_queue(
             &gpu.queue,
             &gfx.mirror,
             settings,
             svet_render::DEFAULT_BAKE_SLICE_MS,
         );
-        frame.set_bake_budget(self.args.bake.budget);
-        frame.set_bake_coarse(self.args.bake.coarse, self.args.bake.near);
-        frame.set_bake_digs(self.args.bake.edit_ms, self.args.bake.dig_reach);
-        frame.set_bake_ring1_stretch(self.args.bake.ring1_stretch);
-        frame.set_bake_reach(self.args.bake.reach);
-        frame.set_bake_tiers(self.args.bake.tiers);
-        frame.set_bake_drain(self.args.bake.drain);
-        frame.share_bake_world(self.world.clone());
-        frame.set_bake_thread(&gpu.queue, self.args.bake_thread());
-        frame.set_bake_depth(self.args.bake.depth);
-        frame.set_apply_cap(self.args.bake.apply_mib << 20);
+        let a = &self.args.bake;
+        crate::setup::apply_to(frame, &gpu.device, &gpu.queue, |s| {
+            let k = &mut s.bake;
+            // The full-first radius follows `--near` until the pre-roll ends.
+            (k.budget, k.coarse_samples, k.near, k.full_first) =
+                (a.budget, a.coarse, a.near, Some(a.near));
+            (k.edit_ms, k.dig_reach, k.ring1_stretch) = (a.edit_ms, a.dig_reach, a.ring1_stretch);
+            (k.reach, k.tiers, k.drain) = (a.reach, a.tiers, a.drain);
+        });
+        frame.light_mut().share_bake_world(self.world.clone());
+        let thread = self.args.bake_thread();
+        crate::setup::apply_to(frame, &gpu.device, &gpu.queue, |s| s.bake_thread = thread);
+        frame.light_mut().set_bake_depth(self.args.bake.depth);
+        frame
+            .light_mut()
+            .set_apply_cap(self.args.bake.apply_mib << 20);
         println!("{}", crate::hud::bake_apply_row(self.args.bake.apply_mib));
-        frame.set_bake_slots(self.args.bake.slots);
+        frame.light_mut().set_bake_slots(self.args.bake.slots);
         println!("{}", frame.threads());
-        if frame.bake_queue().is_some() {
+        if frame.light().bake_queue().is_some() {
             let (order, withdraw) = (self.args.queue_order(), self.args.bake.queue_withdraw);
             let (census, rule, audit) = (
                 self.args.bake.queue_census,
                 self.args.bake.queue_rule_reading,
                 self.args.bake.queue_rule_audit,
             );
-            frame.set_bake_queue(move |q| {
+            frame.light_mut().set_bake_queue(move |q| {
                 q.order = order;
                 q.withdraw = withdraw;
                 q.census_every_opening = census;
@@ -70,7 +75,9 @@ impl Run {
             self.queue.listing_due = self.args.bake.queue_census;
         }
         println!("{}", self.queue_row());
-        frame.take_prepared(&std::mem::take(&mut self.queue.prepared), &self.world);
+        frame
+            .light_mut()
+            .take_prepared(&std::mem::take(&mut self.queue.prepared), &self.world);
         let camera = start_camera(&self.args, self.spawn);
         let centre = ChunkCoord(
             camera
@@ -131,37 +138,28 @@ impl Run {
         let frame = &mut gfx.frame;
         let mirror = &mut gfx.mirror;
         if let Some(stream) = self.stream.as_mut() {
-            stream
-                .streamer
-                .update(&self.world, &[voxel_of(camera.position)]);
+            stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
             // tick through it.
             stream.tick_ms.push(ms_since(self.start));
             let ev = stream.streamer.poll(&self.world);
             mirror.apply_events(&ev);
-            frame.take_prepared(&ev.prepared, &self.world);
+            frame.light_mut().take_prepared(&ev.prepared, &self.world);
             stream.track(&ev, mirror);
         }
         mirror.set_focus(voxel_of(camera.position));
         let stream = self.stream.as_ref();
         let resident = stream.map(|s| svet_render::Residency::of_chunks(s.streamer.full_chunks()));
-        let (forward, _, _) = camera.basis();
-        let (half_angle, frustum, focal) = queue_view_angles(camera.vfov, frame.output_size());
         let view = svet_render::QueueView {
-            eye: camera.position.to_array(),
-            forward: forward.to_array(),
             resident,
             samples: Some(PRE_ROLL_SAMPLES),
-            interval_s: 0.0,
             hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
-            half_angle,
-            frustum: Some(frustum),
             full_radius: stream.map(|s| s.rule.r_full),
             lod_radius: stream.map(|s| {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)
             }),
-            focal_px: Some(focal),
+            ..svet_render::QueueView::from_camera(&camera, frame.output_size())
         };
         let state = p.pre.step(
             frame,
@@ -208,7 +206,7 @@ impl Run {
             }
             PreRollState::Done(s) => {
                 self.restore_sync_budget(mirror);
-                self.end_pre_roll(frame, &p, &s);
+                self.end_pre_roll(gpu, frame, &p, &s);
                 l.progress.enter(COARSE);
                 l.progress.next();
                 if self.args.still.settled {
@@ -240,11 +238,16 @@ impl Run {
     /// Prints the pre-roll's lines and hands the live queue its full-first radius.
     fn end_pre_roll(
         &mut self,
+        gpu: &Gpu,
         frame: &mut svet_render::Frame,
         p: &PreRollRun,
         s: &svet_render::PreRollSummary,
     ) {
-        let st = frame.bake_queue().map(|q| q.stats()).unwrap_or_default();
+        let st = frame
+            .light()
+            .bake_queue()
+            .map(|q| q.stats())
+            .unwrap_or_default();
         if s.capped {
             println!("bake queue: the pre-roll did not end in 120 s; going on");
         }
@@ -278,11 +281,11 @@ impl Run {
             "pre-roll: {} steps, {} chunks baked, {} samples, {:.0} ms of steps, the longest {:.1} ms, {} chunks left by a sync's time budget",
             s.steps, s.baked, s.samples, p.work_ms, p.longest_ms, s.time_deferred_chunks
         );
-        if let Some(q) = frame.bake_queue() {
+        if let Some(q) = frame.light().bake_queue() {
             let qs = q.stats();
             println!(
                 "pre-roll: column wait {}, {} jobs opened provisional, {} catch-ups queued, {} chunks provisional",
-                if frame.lighting().column_wait {
+                if frame.settings().lighting.column_wait {
                     "on"
                 } else {
                     "off"
@@ -294,10 +297,15 @@ impl Run {
         }
         // The pre-roll's near chunks take the full count under `--near`; the live queue's
         // full-first radius starts here.
-        frame.set_bake_full_first(self.args.full_first());
+        let full_first = self.args.full_first();
+        crate::setup::apply_to(frame, &gpu.device, &gpu.queue, |s| {
+            s.bake.full_first = full_first
+        });
         // The `first frame light:` line reads the census of the first opening after the
         // pre-roll, asked for here.
         self.queue.first_light = Some(st.openings);
-        frame.set_bake_queue(svet_render::BakeQueue::request_census);
+        frame
+            .light_mut()
+            .set_bake_queue(svet_render::BakeQueue::request_census);
     }
 }

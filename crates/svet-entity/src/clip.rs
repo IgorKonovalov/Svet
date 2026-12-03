@@ -45,15 +45,38 @@ pub enum ClipError {
     /// A length of zero ticks.
     ZeroLength,
     /// A track whose ticks do not strictly increase, at the key `key` (its index).
-    UnsortedTrack { part: u8, key: usize },
+    UnsortedTrack {
+        /// The track's part index.
+        part: u8,
+        /// The index of the first key out of order.
+        key: usize,
+    },
     /// A key at a tick past the clip's length.
-    KeyPastLength { part: u8, tick: u32, length: u32 },
+    KeyPastLength {
+        /// The track's part index.
+        part: u8,
+        /// The key's tick.
+        tick: u32,
+        /// The clip's length, in ticks.
+        length: u32,
+    },
     /// A track for a part the model lacks.
-    UnknownPart { part: u8, parts: usize },
+    UnknownPart {
+        /// The track's part index.
+        part: u8,
+        /// The number of parts the model has.
+        parts: usize,
+    },
     /// A track with no keys.
-    EmptyTrack { part: u8 },
+    EmptyTrack {
+        /// The track's part index.
+        part: u8,
+    },
     /// Two tracks for one part.
-    DuplicateTrack { part: u8 },
+    DuplicateTrack {
+        /// The part index both tracks name.
+        part: u8,
+    },
 }
 
 impl std::fmt::Display for ClipError {
@@ -148,10 +171,12 @@ impl Clip {
         self.stride
     }
 
+    /// The clip's length, in clip ticks.
     pub fn length(&self) -> u32 {
         self.length
     }
 
+    /// Whether the clip wraps past its length instead of holding its last pose.
     pub fn looped(&self) -> bool {
         self.looped
     }
@@ -273,6 +298,7 @@ pub fn blend(a: &Pose, b: &Pose, w: u16) -> Pose {
 /// keeps none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playback {
+    /// The clip played.
     pub clip: Arc<Clip>,
     /// The consumer tick the clip's tick 0 falls on.
     pub start_tick: u64,
@@ -337,6 +363,7 @@ impl Fade {
 /// not jump, and neither does a change during a fade (it fades from the blend shown then).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Player {
+    /// The clip playing now.
     pub playback: Playback,
     /// The fade under way, if any; it stays after it ends, at weight 256.
     pub fade: Option<Fade>,

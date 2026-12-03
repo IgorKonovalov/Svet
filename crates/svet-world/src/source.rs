@@ -20,6 +20,7 @@ use crate::stamp::{blit_into, chunks_of, voxel_box};
 ///
 /// `out` arrives as all air with every slot dirty.
 pub trait WorldSource {
+    /// Writes chunk `coord`'s voxels into `out`.
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk);
 
     /// The far field's coarse path (ADR-0028): the 64³ cells of clip chunk `at`, each
@@ -278,6 +279,7 @@ impl<S> StampedSource<S> {
         }
     }
 
+    /// The source the placements are stamped over.
     pub fn base(&self) -> &S {
         &self.base
     }

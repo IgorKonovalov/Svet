@@ -17,13 +17,16 @@ pub struct EntityId(pub u32);
 /// The first entity voxel along a ray.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EntityHit {
+    /// The entity hit.
     pub entity: EntityId,
+    /// The index of the part hit in the entity's model.
     pub part: u8,
     /// The voxel in the part's volume.
     pub voxel: [u8; 3],
     /// The face of that voxel the ray entered through, in the part's space (`NegX` is the face
     /// at the voxel's minimum x). `None` when the ray starts inside the voxel.
     pub face: Option<Face>,
+    /// The voxel's material.
     pub material: MaterialId,
     /// Ray parameter where the ray enters the voxel, rounded down.
     pub t: i64,
@@ -69,6 +72,7 @@ pub struct EntitySet {
 }
 
 impl EntitySet {
+    /// An empty set.
     pub fn new() -> Self {
         Self::default()
     }
@@ -123,6 +127,7 @@ impl EntitySet {
         self.entries.remove(&entity).map(|e| (e.model, e.pose))
     }
 
+    /// An entity's model and pose, if it is in the set.
     pub fn get(&self, entity: EntityId) -> Option<(&Arc<Model>, &Pose)> {
         self.entries.get(&entity).map(|e| (&e.model, &e.pose))
     }
@@ -132,10 +137,12 @@ impl EntitySet {
         self.entries.iter().map(|(&id, e)| (id, &e.model, &e.pose))
     }
 
+    /// The number of entities in the set.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    /// Whether the set holds no entity.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

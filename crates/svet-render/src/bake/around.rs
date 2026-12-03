@@ -21,6 +21,7 @@ pub enum AroundSource {
 }
 
 impl AroundSource {
+    /// The source's name on the lines: `record` or `summary`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Record => "record",

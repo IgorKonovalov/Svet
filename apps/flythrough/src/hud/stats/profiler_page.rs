@@ -16,7 +16,7 @@
 
 use crate::profiler::{FrameRecord, budget, gpu};
 use std::fmt::Write as _;
-use svet_render::HudColour;
+use svet_render::HudColor;
 
 /// The frames the live page's mean reads.
 pub const LIVE_FRAMES: usize = 60;
@@ -28,13 +28,13 @@ pub const BAKE_THREAD: &str = "svet bake";
 
 /// The colour of `ms` against `line_ms`: white at or under the line, yellow up to 1.5 times
 /// it, red above.
-pub fn glance_colour(ms: f64, line_ms: f64) -> HudColour {
+pub fn glance_colour(ms: f64, line_ms: f64) -> HudColor {
     if ms <= line_ms {
-        HudColour::White
+        HudColor::White
     } else if ms <= 1.5 * line_ms {
-        HudColour::Yellow
+        HudColor::Yellow
     } else {
-        HudColour::Red
+        HudColor::Red
     }
 }
 
@@ -176,8 +176,8 @@ impl Page {
 
     /// Writes the page's two rows to `out`, a colour per row to `colours`: the glance, then
     /// the state.
-    pub fn write(&self, out: &mut String, colours: &mut Vec<HudColour>) {
-        let mut worst = HudColour::White;
+    pub fn write(&self, out: &mut String, colours: &mut Vec<HudColor>) {
+        let mut worst = HudColor::White;
         for (k, label) in GLANCE.iter().enumerate() {
             if k > 0 {
                 out.push_str("  ");
@@ -218,15 +218,15 @@ impl Page {
                 );
             }
         }
-        colours.push(HudColour::Yellow);
+        colours.push(HudColor::Yellow);
     }
 }
 
 /// The worse of two glance colours.
-fn worse(a: HudColour, b: HudColour) -> HudColour {
+fn worse(a: HudColor, b: HudColor) -> HudColor {
     let rank = |c| match c {
-        HudColour::Red => 2,
-        HudColour::Yellow => 1,
+        HudColor::Red => 2,
+        HudColor::Yellow => 1,
         _ => 0,
     };
     if rank(b) > rank(a) { b } else { a }
@@ -236,7 +236,7 @@ fn worse(a: HudColour, b: HudColour) -> HudColour {
 mod tests {
     use super::{Page, Shown, glance_colour};
     use crate::profiler::{Category, FrameRecord, ScopeRecord, gpu};
-    use svet_render::HudColour;
+    use svet_render::HudColor;
 
     fn frame(scopes: Vec<ScopeRecord>, gpu_ms: Option<[f64; gpu::PASSES]>) -> FrameRecord {
         FrameRecord {
@@ -292,8 +292,8 @@ mod tests {
     /// White at or under the line, yellow up to 1.5 times it, red above.
     #[test]
     fn the_glance_colours_against_the_line() {
-        assert_eq!(glance_colour(16.0, 16.0), HudColour::White);
-        assert_eq!(glance_colour(24.0, 16.0), HudColour::Yellow);
-        assert_eq!(glance_colour(24.1, 16.0), HudColour::Red);
+        assert_eq!(glance_colour(16.0, 16.0), HudColor::White);
+        assert_eq!(glance_colour(24.0, 16.0), HudColor::Yellow);
+        assert_eq!(glance_colour(24.1, 16.0), HudColor::Red);
     }
 }

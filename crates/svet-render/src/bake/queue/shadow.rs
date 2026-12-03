@@ -409,13 +409,13 @@ impl Shadow {
 /// A shadow of a mirror's lights fed its light change list's deltas, checked against one fed
 /// the whole light notes: a test's view of what the bake half reads. [`LightNotesProbe::take`]
 /// takes the mirror's light changes, so nothing else (a frame's bake) may read that mirror.
-#[doc(hidden)]
 #[derive(Debug, Default)]
 pub struct LightNotesProbe {
     shadow: Shadow,
 }
 
 impl LightNotesProbe {
+    /// A probe with an empty shadow.
     pub fn new() -> Self {
         Self::default()
     }
@@ -464,7 +464,7 @@ impl LightNotesProbe {
                             (whole.emitters_near(c, r), whole.lights_ready_near(c, r)),
                             (
                                 gpu.emitters_near(c, r),
-                                gpu.lights_ready_near_uncached(c, r),
+                                crate::debug::lights_ready_near_uncached(gpu, c, r),
                             ),
                         ];
                         for (by, w) in ["whole", "mirror"].iter().zip(want) {
@@ -488,6 +488,7 @@ impl LightNotesProbe {
         self.shadow.lights.len()
     }
 
+    /// Whether the shadow holds no chunk with lights.
     pub fn is_empty(&self) -> bool {
         self.shadow.lights.is_empty()
     }

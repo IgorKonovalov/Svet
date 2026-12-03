@@ -70,14 +70,14 @@ fn ray(
 }
 
 /// The occlusion of a source at `source` heard at `listener` (voxel units), probed through
-/// `world` with the acoustic triples of `table`.
+/// `world` with the acoustic triples of `table`, at the world's [`World::voxel_size`].
 pub fn occlusion(
     world: &World,
     table: &MaterialTable,
     listener: [f32; 3],
     source: [f32; 3],
-    metres_per_voxel: f32,
 ) -> Occlusion {
+    let metres_per_voxel = world.voxel_size();
     let (direct, thickness_m) = ray(world, table, listener, source, metres_per_voxel);
     let side = SIDE_PROBE_METRES / metres_per_voxel;
     let mut sum = direct;

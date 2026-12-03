@@ -6,9 +6,11 @@
 
 use crate::bake::{Budget, MissingLight, ReachMode};
 use crate::exposure::Metering;
-use crate::frame::{Lighting, LightingResolution, LodParams, LookParams, MAX_LIGHTS, RenderScale};
+use crate::frame::{
+    Lighting, LightingResolution, LodSettings, LookSettings, MAX_LIGHTS, RenderScale,
+};
 use crate::fsr2::{Fsr2Settings, UpscalerKind};
-use crate::gpu_world::{MirrorConfig, Window};
+use crate::gpu_world::{GpuWorldConfig, Window};
 
 /// When a changed field takes effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -63,34 +65,31 @@ impl UpscalerChoice {
 }
 
 /// The live queue's knobs ([`crate::BakeQueue`]); each is `Live`. A frame keeps them while no
-/// queue runs and hands them to the queue [`crate::Frame::start_bake_queue`] starts.
+/// queue runs and hands them to the queue [`crate::LightStoreMut::start_bake_queue`] starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BakeKnobs {
-    /// The bake budget (ADR-0052; [`crate::Frame::set_bake_budget`]).
+    /// The bake budget (ADR-0052).
     pub budget: Budget,
-    /// Samples a brick direction of the coarse pass, 0 for none
-    /// ([`crate::Frame::set_bake_coarse`]).
+    /// Samples a brick direction of the coarse pass, 0 for none.
     pub coarse_samples: u32,
     /// The chunks (Chebyshev) around the camera's past which a chunk's first block takes the
     /// coarse pass.
     pub near: i32,
-    /// The full-first radius ([`crate::Frame::set_bake_full_first`]).
+    /// The full-first radius.
     pub full_first: Option<i32>,
-    /// The reach mode ([`crate::Frame::set_bake_reach`]).
+    /// The reach mode.
     pub reach: ReachMode,
-    /// The slice's growth a frame while a dig's bricks wait, in ms
-    /// ([`crate::Frame::set_bake_digs`]).
+    /// The slice's growth a frame while a dig's bricks wait, in ms.
     pub edit_ms: f64,
     /// Whether a dig that touched lit bricks re-bakes the chunks within the light radius.
     pub dig_reach: bool,
-    /// The ring-1 stretch, 1.0 to 2.0 ([`crate::Frame::set_bake_ring1_stretch`]): how far over
+    /// The ring-1 stretch, 1.0 to 2.0: how far over
     /// its priced cap a submit goes to send a dig's ring 1 whole; 1.0 is the cap alone. 1.5 in
     /// every profile ([`crate::DEFAULT_RING1_STRETCH`]).
     pub ring1_stretch: f64,
-    /// The sample tiers a brick direction by band, near, mid and far (ADR-0080;
-    /// [`crate::Frame::set_bake_tiers`]).
+    /// The sample tiers a brick direction by band, near, mid and far (ADR-0080).
     pub tiers: [u32; 3],
-    /// The slice's drain and line values (ADR-0080 rule 3; [`crate::Frame::set_bake_drain`]);
+    /// The slice's drain and line values (ADR-0080 rule 3);
     /// `None` is the budget alone.
     pub drain: Option<crate::bake::Drain>,
 }
@@ -118,21 +117,21 @@ impl Default for BakeKnobs {
 /// ([`crate::Frame::built_with`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuildSettings {
-    /// The mirror's VRAM reservation ([`MirrorConfig::budget_bytes`]).
+    /// The mirror's VRAM reservation ([`GpuWorldConfig::budget_bytes`]).
     pub mirror_budget_bytes: u64,
-    /// Chunk records the mirror reserves ([`MirrorConfig::record_chunks`]).
+    /// Chunk records the mirror reserves ([`GpuWorldConfig::record_chunks`]).
     pub record_chunks: Option<u64>,
-    /// Light samples the mirror's light-sample buffer holds ([`MirrorConfig::light_samples`]).
+    /// Light samples the mirror's light-sample buffer holds ([`GpuWorldConfig::light_samples`]).
     pub light_samples: u32,
-    /// Most light samples one chunk keeps ([`MirrorConfig::light_chunk_cap`]).
+    /// Most light samples one chunk keeps ([`GpuWorldConfig::light_chunk_cap`]).
     pub light_chunk_cap: u32,
-    /// Chunks around the focus whose emitters light the frame ([`MirrorConfig::light_radius`]).
+    /// Chunks around the focus whose emitters light the frame ([`GpuWorldConfig::light_radius`]).
     pub light_radius: i32,
-    /// Light samples one sync writes ([`MirrorConfig::light_sync_samples`]).
+    /// Light samples one sync writes ([`GpuWorldConfig::light_sync_samples`]).
     pub light_sync_samples: u32,
-    /// Bytes a sync writes ([`MirrorConfig::sync_budget_bytes`]).
+    /// Bytes a sync writes ([`GpuWorldConfig::sync_budget_bytes`]).
     pub sync_budget_bytes: u64,
-    /// Time a sync spends ([`MirrorConfig::sync_budget_time`];
+    /// Time a sync spends ([`GpuWorldConfig::sync_budget_time`];
     /// [`crate::GpuWorld::set_sync_budget_time`]).
     pub sync_budget_time: Option<std::time::Duration>,
     /// The mirror holds the field surface's band slots ([`crate::GpuWorld::set_field_surface`]).
@@ -146,10 +145,10 @@ pub struct BuildSettings {
 }
 
 impl Default for BuildSettings {
-    /// A mirror of [`MirrorConfig::new`] with no field slots, the default entity pool, and a
+    /// A mirror of [`GpuWorldConfig::new`] with no field slots, the default entity pool, and a
     /// residency of 16 chunks full, 24 in mips, one of hysteresis.
     fn default() -> Self {
-        let m = MirrorConfig::new(Window::Follow { side: 1 });
+        let m = GpuWorldConfig::new(Window::Follow { side: 1 });
         Self {
             mirror_budget_bytes: m.budget_bytes,
             record_chunks: m.record_chunks,
@@ -174,8 +173,8 @@ impl Default for BuildSettings {
 
 impl BuildSettings {
     /// A mirror configuration of `window` with these values.
-    pub fn mirror_config(&self, window: Window) -> MirrorConfig {
-        MirrorConfig {
+    pub fn mirror_config(&self, window: Window) -> GpuWorldConfig {
+        GpuWorldConfig {
             sync_budget_bytes: self.sync_budget_bytes,
             sync_budget_time: self.sync_budget_time,
             budget_bytes: self.mirror_budget_bytes,
@@ -184,7 +183,7 @@ impl BuildSettings {
             light_chunk_cap: self.light_chunk_cap,
             light_radius: self.light_radius,
             light_sync_samples: self.light_sync_samples,
-            ..MirrorConfig::new(window)
+            ..GpuWorldConfig::new(window)
         }
     }
 }
@@ -193,48 +192,45 @@ impl BuildSettings {
 /// names each leaf and its [`ApplyClass`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderSettings {
-    /// The lighting ([`crate::Frame::set_lighting`]); `Live`, but for
+    /// The lighting; `Live`, but for
     /// [`Lighting::bake_pool_bytes`], which is `Rebuild` (the store is allocated once).
     pub lighting: Lighting,
-    /// The surface look ([`crate::Frame::set_look`]); `Live`, but for the view, which is
+    /// The surface look; `Live`, but for the view, which is
     /// `Settle` (it drops the upscaler's history).
-    pub look: LookParams,
-    /// The colour layers drawn over the materials' albedo ([`crate::Frame::set_colour`],
-    /// ADR-0090); `Live`. The rows they read are a per-material input
+    pub look: LookSettings,
+    /// The colour layers drawn over the materials' albedo (ADR-0090); `Live`. The rows they read are a per-material input
     /// ([`crate::Frame::set_material_colours`]), not a setting.
     pub colour: crate::ColourLayers,
-    /// The LOD rule ([`crate::Frame::set_lod`]); `Live`.
-    pub lod: LodParams,
-    /// The lighting passes' resolution ([`crate::Frame::set_resolution`]); `Settle`.
+    /// The LOD rule; `Live`.
+    pub lod: LodSettings,
+    /// The lighting passes' resolution; `Settle`.
     pub lighting_resolution: LightingResolution,
     /// The output size over the internal size ([`crate::Frame::set_sizes`]); `Settle`. It
     /// applies under FSR 2 alone: with [`UpscalerChoice::Off`] the frame renders at its output
     /// size, so the scale applies as 1 and reads back as 1 ([`RenderSettings::clamped`]).
     pub scale: RenderScale,
-    /// The upscaler ([`crate::Frame::set_upscaler_kind`]); `Settle`.
+    /// The upscaler; `Settle`.
     pub upscaler: UpscalerChoice,
     /// FSR 2's knobs (`UpscalerKind::Fsr2`); `Live` (a change of them keeps the history).
     pub fsr2: Fsr2Settings,
     /// Slots of the list of lights the frame shades, the headlamp's included, 1 to
-    /// [`MAX_LIGHTS`] ([`crate::Frame::set_light_cap`]); `Live`.
+    /// [`MAX_LIGHTS`]; `Live`.
     pub light_cap: u32,
-    /// How the exposure pass weights the meter under a manual exposure
-    /// ([`crate::Frame::set_metering`]); `Live`.
+    /// How the exposure pass weights the meter under a manual exposure; `Live`.
     pub metering: Metering,
-    /// The field look's split walk ([`crate::Frame::set_field_split`]); `Live`.
+    /// The field look's split walk; `Live`.
     pub field_split: bool,
-    /// Voxels between the probe volume's probes ([`crate::Frame::set_probe_spacing`]); `Live`.
+    /// Voxels between the probe volume's probes; `Live`.
     pub probe_spacing: u32,
-    /// The probe volume's fixed side, `None` to follow the lamp's reach
-    /// ([`crate::Frame::set_probe_axis`]); `Live`.
+    /// The probe volume's fixed side, `None` to follow the lamp's reach; `Live`.
     pub probe_axis: Option<u32>,
-    /// What a cube face with no brick value reads ([`crate::Frame::set_missing_light`]);
+    /// What a cube face with no brick value reads;
     /// `Live`.
     pub missing_light: MissingLight,
     /// The live queue's knobs; `Live`.
     pub bake: BakeKnobs,
     /// Whether the live queue's sliced steps run on the bake thread, off being lockstep
-    /// (ADR-0083; [`crate::Frame::set_bake_thread`]); `Live`, off in every profile.
+    /// (ADR-0083); `Live`, off in every profile.
     pub bake_thread: bool,
     /// The mirror's, the streamer's and the entity pool's creation values; `Rebuild`.
     pub build: BuildSettings,
@@ -246,18 +242,17 @@ pub struct RenderSettings {
     /// scales the frame up. `Rebuild`.
     pub output_hint: Option<[u32; 2]>,
     /// The colours a consumer marks entities with, the first and the second
-    /// ([`crate::Frame::set_mark_colours`], ADR-0074); `Live`, the same in every profile.
+    /// (ADR-0074); `Live`, the same in every profile.
     pub mark_colours: [[f32; 3]; 2],
     /// The bloom chain's level count, 0 (off) to [`crate::MAX_BLOOM_LEVELS`]: its form, 3 the
-    /// floor's and 5 the rich one (ADR-0096, ADR-0090; [`crate::Frame::set_bloom_levels`]);
+    /// floor's and 5 the rich one (ADR-0096, ADR-0090);
     /// `Live`.
     pub bloom_levels: u32,
-    /// The exposed luminance the bloom's soft knee is centred on
-    /// ([`crate::Frame::set_bloom_threshold`]); `Live`.
+    /// The exposed luminance the bloom's soft knee is centred on; `Live`.
     pub bloom_threshold: f32,
-    /// The knee's half width ([`crate::Frame::set_bloom_knee`]); `Live`.
+    /// The knee's half width; `Live`.
     pub bloom_knee: f32,
-    /// The halo's share of the thresholded energy ([`crate::Frame::set_bloom_strength`]);
+    /// The halo's share of the thresholded energy;
     /// `Live`.
     pub bloom_strength: f32,
 }
@@ -340,16 +335,16 @@ impl RenderSettings {
                 light_weights: crate::frame::LightWeights::Face,
                 ..Lighting::default()
             },
-            look: LookParams {
+            look: LookSettings {
                 far_normal: DEFAULT_FAR_NORMAL,
-                ..LookParams::default()
+                ..LookSettings::default()
             },
             colour: crate::ColourLayers {
                 speckle: true,
                 drift: true,
                 ..crate::ColourLayers::default()
             },
-            lod: LodParams::default(),
+            lod: LodSettings::default(),
             lighting_resolution: LightingResolution::Half,
             scale: RenderScale::OneHalf,
             upscaler: UpscalerChoice::Fsr2,
@@ -431,7 +426,7 @@ impl RenderSettings {
     /// as [`RenderSettings::table`] prints it, in [`Profile::ALL`]'s order. Every field not
     /// listed is the floor's in every profile. The profiles' tests and the fly-through's
     /// `--settings` test read it.
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub const PROFILE_PICKS: &'static [(&'static str, [&'static str; Profile::ALL.len()])] = &[
         ("scale", ["OneHalf", "OneHalf", "Two", "One", "OneHalf"]),
         ("upscaler", ["Fsr2", "Fsr2", "Fsr2", "Fsr2", "Fsr2"]),
@@ -619,7 +614,7 @@ impl RenderSettings {
         ("bloom_strength", Live),
     ];
 
-    /// Each `pub fn set_*` of the crate that sets a field, and the fields it sets: a name, or a
+    /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
     /// group's prefix ending in a dot.
     pub const SETTERS: &'static [(&'static str, &'static [&'static str])] = &[
         ("set_lighting", &["lighting."]),
@@ -780,7 +775,7 @@ impl RenderSettings {
         ),
         (
             "set_reach_mode",
-            "BakeQueue's own method, which Frame::set_bake_reach calls",
+            "BakeQueue's own method, which crate::LightStoreMut::set_bake_reach calls",
         ),
         (
             "set_origin",
@@ -825,7 +820,7 @@ impl RenderSettings {
     /// `self` with field `name` given a value other than its own, the others as they are: the
     /// test value of each row of [`RenderSettings::FIELDS`], for the tests that prove each
     /// field's class. `None` for no field.
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_test_value(&self, name: &str) -> Option<Self> {
         use crate::frame::{NormalMode, ViewMode};
         let mut s = self.clone();
@@ -1036,15 +1031,18 @@ impl RenderSettings {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// Gives `v` the value of `a` and `b` it does not hold.
 fn other<T: PartialEq + Copy>(v: &mut T, a: T, b: T) {
     *v = if *v == a { b } else { a };
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn flip(b: &mut bool) {
     *b = !*b;
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// [`RenderSettings::with_test_value`] for the lighting's field `name`; false for no field.
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;

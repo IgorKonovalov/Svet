@@ -12,7 +12,7 @@ use flythrough::hud::{HudRow, Modes};
 use flythrough::toggles::{ACTIONS, TOGGLES};
 use flythrough::toggles::{Press, Toggle, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
-use svet_render::{HudBox, HudColour, Lighting, LightingResolution};
+use svet_render::{HudBox, HudColor, Lighting, LightingResolution};
 
 fn argv(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).to_owned()).collect()
@@ -161,7 +161,7 @@ fn key(menu: &mut Menu, m: &Modes, k: KeyCode) -> Vec<Activated> {
 }
 
 /// The menu's text and colours at `m`.
-fn drawn(menu: &Menu, m: &Modes) -> (String, Vec<HudColour>) {
+fn drawn(menu: &Menu, m: &Modes) -> (String, Vec<HudColor>) {
     let (mut text, mut colours) = (String::new(), Vec::new());
     menu.write(m, &RunView::default(), &mut text, &mut colours);
     assert_eq!(
@@ -202,9 +202,9 @@ fn the_root_and_a_group_draw_their_rows() {
          Esc closes  Tab closes  type to search"
     );
     assert_eq!(text, want);
-    let mut want_colours = vec![HudColour::White; 16];
-    want_colours[1] = HudColour::Yellow;
-    want_colours[11] = HudColour::Grey;
+    let mut want_colours = vec![HudColor::White; 16];
+    want_colours[1] = HudColor::Yellow;
+    want_colours[11] = HudColor::Grey;
     assert_eq!(colours, want_colours);
     for _ in 0..5 {
         key(&mut menu, &m, KeyCode::ArrowDown);
@@ -234,8 +234,8 @@ fn the_root_and_a_group_draw_their_rows() {
     want.push(String::new());
     want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
     assert_eq!(text, want.join("\n"));
-    let mut want_colours = vec![HudColour::White; 17];
-    want_colours[1] = HudColour::Yellow;
+    let mut want_colours = vec![HudColor::White; 17];
+    want_colours[1] = HudColor::Yellow;
     assert_eq!(colours, want_colours);
 }
 

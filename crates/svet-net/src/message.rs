@@ -39,30 +39,55 @@ pub const MSG_BOUNDARY: u8 = 5;
 /// Tag of [`Message::Start`].
 pub const MSG_START: u8 = 6;
 
+/// One message between server and clients, encoded as in the table above.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
     /// Server to client: the op with this seq was applied in this tick and changed this.
     Applied {
+        /// The server tick.
         tick: u64,
+        /// The op's sequence number.
         seq: u32,
+        /// The applied op.
         op: Op,
+        /// What the op changed.
         result: OpResult,
     },
     /// Server to client: the op with this seq was refused in this tick and changed nothing.
     Refused {
+        /// The server tick.
         tick: u64,
+        /// The op's sequence number.
         seq: u32,
+        /// The refused op.
         op: Op,
+        /// Why it was refused.
         error: EditError,
     },
     /// Server to client: the logic's broadcast for this tick, opaque to the engine.
-    Event { tick: u64, bytes: Vec<u8> },
+    Event {
+        /// The server tick.
+        tick: u64,
+        /// The broadcast.
+        bytes: Vec<u8>,
+    },
     /// Client to server: one input for the logic, opaque to the engine.
-    Input { bytes: Vec<u8> },
+    Input {
+        /// The input.
+        bytes: Vec<u8>,
+    },
     /// Server to client: this tick's op log boundary took this seq; no op holds it.
-    Boundary { tick: u64, seq: u32 },
+    Boundary {
+        /// The server tick.
+        tick: u64,
+        /// The seq the boundary took.
+        seq: u32,
+    },
     /// Server to a client attached after seqs were used: the next seq announced to it.
-    Start { seq: u32 },
+    Start {
+        /// The seq of the client's first announcement.
+        seq: u32,
+    },
 }
 
 /// The bytes of [`Message::Applied`] for these fields, from borrowed parts.

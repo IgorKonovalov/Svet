@@ -646,7 +646,7 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
 /// laid over them, as the overlay writes them: rows of `svet_render::HUD_GRID_COLS` words.
 fn cell_words(
     text: &str,
-    colours: &[svet_render::HudColour],
+    colours: &[svet_render::HudColor],
     paint: svet_render::HudPaint<'_>,
 ) -> Vec<u32> {
     let cols = svet_render::HUD_GRID_COLS as usize;
@@ -677,7 +677,7 @@ fn the_belt_draws_its_slots() {
     let at = w.belt.changed_at.expect("a change");
     let draw = |now: f64| {
         let mut text = String::from("row a\nrow b");
-        let mut colours = vec![svet_render::HudColour::White; 2];
+        let mut colours = vec![svet_render::HudColor::White; 2];
         let mut paint = belt::Paint::default();
         let b = belt::append_belt(
             &mut text,
@@ -712,7 +712,7 @@ fn the_belt_draws_its_slots() {
     assert_eq!(belt[4], format!("{}|      |", pad(4)));
     assert_eq!(belt[5], belt[4]);
     assert_eq!(belt[6], belt[1]);
-    use svet_render::HudColour::{White, Yellow};
+    use svet_render::HudColor::{White, Yellow};
     assert_eq!(
         &colours[45 - BELT_ROWS..],
         [Yellow, White, White, White, White, White, White]

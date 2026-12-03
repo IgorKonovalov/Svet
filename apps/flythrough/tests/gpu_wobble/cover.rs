@@ -21,6 +21,7 @@
 
 use super::*;
 use support::cover::{Columns, Records, Solid, disc_direction, octa16_decode};
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 #[path = "walked.rs"]
 mod walked;
@@ -97,8 +98,16 @@ fn slot_pose() -> Option<(Rig, Camera)> {
 pub(super) type PixelFace = Option<([i32; 3], u8, [f32; 3], [f32; 3])>;
 
 fn pixel_faces(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> Vec<PixelFace> {
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, f.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(f),
+    );
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(f),
+    );
     pos.iter()
         .zip(&info)
         .map(|(p, i)| {
@@ -132,7 +141,10 @@ fn records(rig: &Rig, f: &Frame, px: &[PixelFace]) -> Records {
     }
     let mut r = Records::default();
     for c in want {
-        if let Some(b) = f.read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c)) {
+        if let Some(b) =
+            f.light()
+                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
+        {
             r.blocks.insert(c, b);
         }
     }
@@ -149,7 +161,10 @@ fn census(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> [usize; 3] {
     }
     let mut r = Records::default();
     for &c in &chunks {
-        if let Some(b) = f.read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c)) {
+        if let Some(b) =
+            f.light()
+                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
+        {
             r.blocks.insert(c, b);
         }
     }
@@ -158,7 +173,8 @@ fn census(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> [usize; 3] {
         out[0] += 1;
         out[1] += usize::from(r.key_cell(v.map(|x| x >> 3), *face).is_some());
         out[2] += usize::from(
-            f.store()
+            f.light()
+                .store()
                 .is_coarse(svet_world::ChunkCoord(v.map(|x| x >> 6))),
         );
     }
@@ -313,13 +329,15 @@ mod reading {
         let (_, body) = sky.key_light().expect("the sun is up");
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
-        f.set_bake_coarse(
+        f.light_mut().set_bake_coarse(
             svet_render::DEFAULT_COARSE_SAMPLES,
             svet_render::DEFAULT_NEAR,
         );
-        f.set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-        f.set_bake_tiers(svet_render::DEFAULT_TIERS);
-        f.set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+        f.light_mut()
+            .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
+        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let eye = cam.position.to_array();
         let mut out = format!(
@@ -379,7 +397,7 @@ mod reading {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );
@@ -392,8 +410,11 @@ mod reading {
             s.run(rig, &cam);
         }
         let shot = s.step(rig, &cam);
-        let pair =
-            svet_render::debug::read_rgba16f(&rig.device, &rig.queue, s.frame.visibility_pair());
+        let pair = svet_render::debug::read_rgba16f(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::visibility_pair(&s.frame),
+        );
         let px = pixel_faces(rig, &s.frame, eye, l);
         let rec = records(rig, &s.frame, &px);
         let ext = rig.world.extent();
@@ -409,10 +430,12 @@ mod reading {
             OUT[0],
             OUT[1],
         );
-        s.frame.set_light_hooks(svet_render::LightHooks {
-            key_off: true,
-            ..Default::default()
-        });
+        s.frame
+            .light_mut()
+            .set_light_hooks(svet_render::LightHooks {
+                key_off: true,
+                ..Default::default()
+            });
         for _ in 0..svet_render::internals::FADE as usize + 8 {
             s.run(rig, &cam);
         }
@@ -426,7 +449,7 @@ mod reading {
         );
         // The port's check: the GPU's key value at each lighting pixel under the defaults (the
         // horizon at its hit) against the CPU's horizon at that hit.
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let (mut checked, mut agree) = (0usize, 0usize);
         let mut mismatches = Vec::new();
         // Every compared pixel by the key slot's source, agree or mismatch, and the hit's
@@ -755,7 +778,12 @@ mod reading {
         let coarse: std::collections::HashSet<[i32; 3]> = faces
             .iter()
             .map(|(v, _)| v.map(|x| x >> 6))
-            .filter(|c| s.frame.store().is_coarse(svet_world::ChunkCoord(*c)))
+            .filter(|c| {
+                s.frame
+                    .light()
+                    .store()
+                    .is_coarse(svet_world::ChunkCoord(*c))
+            })
             .collect();
         let text = walked::read(&walked::Input {
             faces: &faces,

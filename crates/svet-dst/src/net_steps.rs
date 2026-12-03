@@ -188,6 +188,7 @@ pub struct NetRunner<'a> {
     candidate: Option<(usize, Op)>,
     /// The step the plant fired at: the input whose applied op was corrupted.
     pub fired: Option<usize>,
+    /// The step being run, from 1; 0 before the first.
     pub step: usize,
 }
 

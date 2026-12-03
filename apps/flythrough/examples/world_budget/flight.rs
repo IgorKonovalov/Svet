@@ -152,7 +152,7 @@ pub fn run<S: WorldSource + Send + Sync + 'static>(
         "flight:", f.eye, f.seconds, f.levels, f.r, f.threads
     );
     let start = now();
-    s.update(&world, &[VoxelCoord(f.eye)]);
+    s.update(&[VoxelCoord(f.eye)]);
     let ev = s.wait_idle(&world);
     let fill_wall = (now() - start).as_secs_f64();
     let fill = snapshot(&timed.meters);
@@ -184,7 +184,7 @@ pub fn run<S: WorldSource + Send + Sync + 'static>(
         let y = f.eye[1] + (SPEED * f64::from(t) / f64::from(HZ)).round() as i32;
         let eye = [f.eye[0], y, f.eye[2]];
         let fc = ChunkCoord(eye.map(|v| v.div_euclid(CHUNK_EDGE)));
-        s.update(&world, &[VoxelCoord(eye)]);
+        s.update(&[VoxelCoord(eye)]);
         let ev = s.poll(&world);
         near_lat.extend(&ev.latency_ticks);
         for (at, &l) in ev.clip_loaded.iter().zip(&ev.clip_latency_ticks) {

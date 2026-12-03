@@ -1,8 +1,8 @@
 # ADR-0057: The render API is three objects and a settings struct, with a compiled example as the contract
 
-> **Status:** accepted (owner, 2026-11-12, with its plan)
+> **Status:** accepted (owner, 2026-11-12, with its plan), with an Outcome (Plan 0071's close, 2026-12-03)
 > **Date:** 2026-11-12
-> **Related plan(s):** [Plan 0071](../plans/0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md)
+> **Related plan(s):** [Plan 0071](../plans/done/0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md)
 
 ## Context
 
@@ -75,4 +75,18 @@ methods and 10 dead ones in `Frame` after 68 plans). Rejected: a document is not
 
 ## Outcome
 
-_(At acceptance.)_
+Plan 0071's close, 2026-12-03 (readings in `docs/plans/logs/0071.md`). The three objects, the
+settings struct and the compiled example hold as decided: `examples/one_frame.rs` goes from a
+closure world to a PNG through `headless_device`, `GpuWorld`, `Frame::apply_settings` and
+`Frame::encode`, and CI runs it. What the plan added to the shape:
+
+- **A light handle.** The light store's bakes, live queue and readings moved off `Frame` onto
+  `LightStore<'_>` and `LightStoreMut<'_>`, reached by `Frame::light()` and
+  `Frame::light_mut()`. They borrow the frame and are never built alone, so the three
+  top-level objects stand; the surface ratchet (`crates/svet-render/tests/surface.rs`) counts
+  the handles apart from `Frame`.
+- **`debug` holds the readings** as free functions over `&Frame` and `&GpuWorld`, and setters
+  whose value is a `RenderSettings` field are crate-private behind `apply_settings`.
+- **The device helper** is `headless_device(DevicePreference) -> Result<_, DeviceError>`, not
+  the `LimitsError` the plan sketched: a missing adapter and a refused device are errors of
+  their own.

@@ -59,21 +59,23 @@ pub fn reflection_directions() -> [[f32; 3]; REFLECTION_RAYS] {
 /// amplitude its face keeps ([`reflection_keep`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reflection {
+    /// Where the ray entered the first solid, voxel units.
     pub point: [f32; 3],
+    /// The amplitude the face keeps, 0 to 1.
     pub keep: f32,
 }
 
 /// The surface each reflection ray from `listener` (voxel units) hits within
-/// [`REFLECTION_RANGE_METRES`], by ray; `None` for a ray that hits nothing.
+/// [`REFLECTION_RANGE_METRES`] at the world's [`World::voxel_size`], by ray; `None` for a ray
+/// that hits nothing.
 pub fn reflections(
     world: &World,
     table: &MaterialTable,
     listener: [f32; 3],
     directions: &[[f32; 3]; REFLECTION_RAYS],
-    metres_per_voxel: f32,
 ) -> [Option<Reflection>; REFLECTION_RAYS] {
     let one = FIXED_ONE as f64;
-    let range = REFLECTION_RANGE_METRES / metres_per_voxel;
+    let range = REFLECTION_RANGE_METRES / world.voxel_size();
     directions.map(|d| {
         let (origin, dir, dir_len) = fixed_ray(listener, d);
         let max_t = (range * FIXED_ONE as f32 * FIXED_ONE as f32 / dir_len).round() as i64;
@@ -94,6 +96,7 @@ pub fn reflections(
 /// The tap each of `hits` gives a voice at `source` heard at `listener` (voxel units), slot
 /// for slot, each gain scaled by the source's occlusion multiplier `occlusion_gain`. A slot
 /// without a hit, or whose delay is past [`MAX_DELAY_FRAMES`], is silent (gain 0, delay 0).
+/// `metres_per_voxel` is the world's [`World::voxel_size`].
 pub fn taps(
     hits: &[Option<Reflection>; REFLECTION_RAYS],
     listener: [f32; 3],

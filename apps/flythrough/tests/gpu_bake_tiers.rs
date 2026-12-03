@@ -10,9 +10,10 @@
 mod support;
 
 use support::queue::*;
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
-use svet_render::LookParams;
+use svet_render::LookSettings;
 use svet_render::internals::FADE;
 use svet_world::{AIR, ChunkCoord, World};
 
@@ -28,11 +29,11 @@ fn focal_1080() -> f32 {
 fn tiered(world: World, setup: &Setup) -> Option<Q> {
     let mut q = rig(world, setup)?;
     q.focal_px = Some(focal_1080());
-    q.frame.set_look(LookParams {
+    q.frame.set_look(LookSettings {
         far_normal: [2.0, 6.0],
-        ..LookParams::default()
+        ..LookSettings::default()
     });
-    q.frame.set_bake_tiers(TIERS);
+    q.frame.light_mut().set_bake_tiers(TIERS);
     Some(q)
 }
 
@@ -159,7 +160,9 @@ fn partial_rig(wall: bool, lod_wall: bool) -> Option<Q> {
     )?;
     q.resident = Some(if lod_wall { but_wall } else { every });
     q.full_radius = Some(0);
-    q.frame.set_bake_reach(svet_render::ReachMode::Partial);
+    q.frame
+        .light_mut()
+        .set_bake_reach(svet_render::ReachMode::Partial);
     Some(q)
 }
 
@@ -238,8 +241,11 @@ fn dig_samples(near: u32) -> Option<(u64, Vec<u8>)> {
         ..Setup::at([32.5, 32.5, 32.5])
     };
     let mut q = tiered(far_row(), &setup)?;
-    q.frame.set_bake_tiers([near, TIERS[1], TIERS[2]]);
     q.frame
+        .light_mut()
+        .set_bake_tiers([near, TIERS[1], TIERS[2]]);
+    q.frame
+        .light_mut()
         .set_bake_digs(svet_render::DEFAULT_BAKE_EDIT_MS, false);
     q.settle();
     assert_eq!(tiers_of(&q.target([8, 0, 0])?), vec![2], "baked far first");
@@ -284,7 +290,7 @@ mod reading {
     fn far_tier_against_the_full_count() {
         let bake = |tiers: [u32; 3]| {
             let mut q = tiered(far_row(), &Setup::at([32.5, 32.5, 32.5]))?;
-            q.frame.set_bake_tiers(tiers);
+            q.frame.light_mut().set_bake_tiers(tiers);
             q.settle();
             q.target([8, 0, 0])
         };

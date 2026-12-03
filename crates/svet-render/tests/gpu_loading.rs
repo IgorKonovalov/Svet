@@ -2,6 +2,7 @@
 //! fraction, a second frame with new rows allocates nothing, and the frame matches its golden
 //! (`tests/golden/loading_screen.png`; `SVET_BLESS=1` rewrites it).
 
+use svet_render::test_support::LightSetters;
 use svet_render::{
     LoadingScreen, LoadingView, loading_bar_inner, loading_bar_rect, loading_layout, wgpu,
 };
@@ -277,7 +278,7 @@ fn pre_roll_rig(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> (svet_world::World, svet_render::GpuWorld, svet_render::Frame) {
-    use svet_render::{Frame, GpuWorld, MirrorConfig, Window, sky::Sky};
+    use svet_render::{Frame, GpuWorld, GpuWorldConfig, Window, sky::Sky};
     use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
     let table: MaterialTable = [Material::named("rock")].into_iter().collect();
     let extent = ChunkExtent::new([0, 0, 0], [6, 6, 2]);
@@ -288,9 +289,9 @@ fn pre_roll_rig(
     );
     let mut gpu = GpuWorld::with_config(
         device,
-        MirrorConfig {
+        GpuWorldConfig {
             light_radius: 1,
-            ..MirrorConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(Window::Fixed(extent))
         },
     );
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -306,8 +307,10 @@ fn pre_roll_rig(
         round: 64,
         ..Default::default()
     };
-    frame.start_bake_queue(queue, &gpu, settings, 1.0e9);
-    frame.set_bake_coarse(16, 1);
+    frame
+        .light_mut()
+        .start_bake_queue(queue, &gpu, settings, 1.0e9);
+    frame.light_mut().set_bake_coarse(16, 1);
     (world, gpu, frame)
 }
 
@@ -367,7 +370,10 @@ fn boxed_at_zero(
                 s.steps
             );
             for &c in &pre.config().near {
-                assert!(frame.bake_held_for_start(c, false), "{c:?} holds its light");
+                assert!(
+                    frame.light().bake_held_for_start(c, false),
+                    "{c:?} holds its light"
+                );
             }
             return Some((at, full, s));
         }

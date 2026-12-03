@@ -168,7 +168,7 @@ fn echo_component_equals_native_echo_logic_on_every_kind() {
         &grid,
         &DEFAULT_SUPPORT,
         &Anchors::default(),
-        &changed,
+        &changed.iter().map(|c| c.cell()).collect::<Vec<_>>(),
     );
     assert_eq!(regions, expected);
 

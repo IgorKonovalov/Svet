@@ -15,6 +15,7 @@ use crate::set::EntityId;
 pub struct PartPose {
     /// The translation, in 1/256 world voxel.
     pub t: [i32; 3],
+    /// The rotation relative to the parent, a Q14 unit quaternion.
     pub q: Quat,
 }
 
@@ -23,6 +24,7 @@ pub struct PartPose {
 pub struct Pose {
     /// The root in world fixed point, 1/256 voxel.
     pub root: Fixed3,
+    /// The root's rotation, a Q14 unit quaternion.
     pub root_q: Quat,
     /// One per part of the model, in the model's part order.
     pub parts: Vec<PartPose>,
@@ -32,9 +34,17 @@ pub struct Pose {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PoseError {
     /// The pose holds `got` part poses for a model of `expected` parts.
-    PartCount { expected: usize, got: usize },
+    PartCount {
+        /// The model's part count.
+        expected: usize,
+        /// The pose's part pose count.
+        got: usize,
+    },
     /// No entity of this id is in the set.
-    UnknownEntity { entity: EntityId },
+    UnknownEntity {
+        /// The id asked for.
+        entity: EntityId,
+    },
 }
 
 impl std::fmt::Display for PoseError {

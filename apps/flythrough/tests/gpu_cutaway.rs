@@ -5,14 +5,14 @@
 mod support;
 
 use support::*;
-use svet_render::{LightParams, LookParams, ViewMode};
+use svet_render::{LightSettings, LookSettings, ViewMode};
 
 /// A face-normal look in `view`, cutaway as given.
-fn look(view: ViewMode, cutaway: bool) -> LookParams {
-    LookParams {
+fn look(view: ViewMode, cutaway: bool) -> LookSettings {
+    LookSettings {
         view,
         cutaway,
-        ..LookParams::default()
+        ..LookSettings::default()
     }
 }
 
@@ -35,12 +35,12 @@ fn centre(rig: &mut LookRig, position: [f32; 3], cutaway: bool) -> ([u8; 3], [u8
     let cam = camera_looking_x(position);
     let n = centre_pixel(&rig.render(
         &cam,
-        &LightParams::at_eye(),
+        &LightSettings::at_eye(),
         look(ViewMode::Normals, cutaway),
     ));
     let m = centre_pixel(&rig.render(
         &cam,
-        &LightParams::at_eye(),
+        &LightSettings::at_eye(),
         look(ViewMode::HitMask, cutaway),
     ));
     println!("camera {position:?}, cutaway {cutaway}: normals {n:?}, hitmask {m:?}");
@@ -89,8 +89,16 @@ fn without_cutaway_the_outside_camera_meets_the_hull() {
         on_m != off_m
     );
     let cam = camera_looking_x(position);
-    let on = rig.render(&cam, &LightParams::at_eye(), look(ViewMode::Normals, true));
-    let off = rig.render(&cam, &LightParams::at_eye(), look(ViewMode::Normals, false));
+    let on = rig.render(
+        &cam,
+        &LightSettings::at_eye(),
+        look(ViewMode::Normals, true),
+    );
+    let off = rig.render(
+        &cam,
+        &LightSettings::at_eye(),
+        look(ViewMode::Normals, false),
+    );
     let f = fraction_differing(&on, &off, 2);
     println!(
         "normals view: {:.2} % of pixels differ between cutaway on and off",

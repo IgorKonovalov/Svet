@@ -71,9 +71,9 @@ fn loaded_mixer_n(direct_delay: bool, n: usize) -> Mixer {
         mixer.apply(Command::Play(
             id,
             sound.clone(),
-            PlayParams {
+            PlaySettings {
                 looping: true,
-                ..PlayParams::at(p)
+                ..PlaySettings::at(p)
             },
         ));
         let mut taps = [Tap::default(); MAX_TAPS];

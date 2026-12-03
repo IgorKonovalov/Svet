@@ -3,6 +3,7 @@
 
 mod dig_depth {
     pub(crate) mod reading {
+        use svet_render::test_support::{FrameSetters, LightSetters};
         use super::super::dig_line::reading as dl;
         use super::super::flicker::reading as fl;
         use super::super::support;
@@ -135,7 +136,7 @@ mod dig_depth {
         /// brick holds no record.
         fn record_of(f: &svet_render::Frame, p: &HeldPart) -> Option<[f32; 2]> {
             use svet_render::internals::{BRICK_WORDS, record_visibility, rgb9e5_unpack};
-            let w = f.store().block_words(svet_world::ChunkCoord(p.chunk))?;
+            let w = f.light().store().block_words(svet_world::ChunkCoord(p.chunk))?;
             let d = w[usize::from(p.slot)];
             if d == 0 {
                 return None;
@@ -173,23 +174,23 @@ mod dig_depth {
                 let out = p.output_hint.expect("the floor's output");
                 let internal = [out[0] * 2 / 3, out[1] * 2 / 3];
                 let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [internal, out]);
-                f.set_bake_budget(p.bake.budget);
-                f.set_bake_coarse(svet_render::DEFAULT_COARSE_SAMPLES, svet_render::DEFAULT_NEAR);
-                f.set_bake_tiers(p.bake.tiers);
-                f.set_bake_drain(p.bake.drain);
-                f.set_bake_digs(svet_render::DEFAULT_BAKE_EDIT_MS, true);
-                f.set_bake_ring1_stretch(svet_render::DEFAULT_RING1_STRETCH);
+                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_coarse(svet_render::DEFAULT_COARSE_SAMPLES, svet_render::DEFAULT_NEAR);
+                f.light_mut().set_bake_tiers(p.bake.tiers);
+                f.light_mut().set_bake_drain(p.bake.drain);
+                f.light_mut().set_bake_digs(svet_render::DEFAULT_BAKE_EDIT_MS, true);
+                f.light_mut().set_bake_ring1_stretch(svet_render::DEFAULT_RING1_STRETCH);
                 f.set_lighting(svet_render::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     dig_estimate: estimate,
                     ..f.lighting()
                 });
                 if thread {
-                    f.share_bake_world(rig.world.clone());
-                    f.set_bake_thread(&rig.queue, true);
-                    f.set_bake_queue(|q| q.trace_digs = true);
+                    f.light_mut().share_bake_world(rig.world.clone());
+                    f.light_mut().set_bake_thread(&rig.queue, true);
+                    f.light_mut().set_bake_queue(|q| q.trace_digs = true);
                 } else {
-                    f.set_bake_queue(|q| q.trace_held = true);
+                    f.light_mut().set_bake_queue(|q| q.trace_held = true);
                 }
                 let mut s = Stepper::new(&rig, f);
                 s.wait = true;
@@ -233,7 +234,7 @@ mod dig_depth {
             /// The exposure state buffer after the last frame.
             fn state(&self) -> svet_render::ExposureState {
                 use svet_render::debug::read_buffer;
-                let b = read_buffer(&self.rig.device, &self.rig.queue, self.s.frame.exposure_state(), 0, 32);
+                let b = read_buffer(&self.rig.device, &self.rig.queue, svet_render::debug::exposure_state(&self.s.frame), 0, 32);
                 svet_render::ExposureState::from_bytes(&b)
             }
 
@@ -307,7 +308,7 @@ mod dig_depth {
                 let q = queue_step(&mut self.rig, &mut self.s.frame, cam);
                 let mut frames = vec![hole_frame(&self.rig, &mut self.s, cam, q, "D-1".into(), self.out, true, None)];
                 if !self.thread {
-                    self.s.frame.set_bake_queue(|q| q.held_trace.clear());
+                    self.s.frame.light_mut().set_bake_queue(|q| q.held_trace.clear());
                 }
                 let Some((lo, hi, end)) = dig(&mut self.rig, &mut self.s.frame, dig_cam, self.radius) else {
                     let _ = writeln!(self.log, "{label}: the dig changed nothing");
@@ -317,7 +318,7 @@ mod dig_depth {
                 let fades = {
                     use svet_world::CHUNK_EDGE;
                     let e = i64::from(CHUNK_EDGE);
-                    let b = self.s.frame.bake_queue().expect("the live queue");
+                    let b = self.s.frame.light().bake_queue().expect("the live queue");
                     let mut touched = Vec::new();
                     for z in lo[2].div_euclid(e)..=hi[2].div_euclid(e) {
                         for y in lo[1].div_euclid(e)..=hi[1].div_euclid(e) {
@@ -333,9 +334,9 @@ mod dig_depth {
                 let mut held: Option<dl::RingRecords> = None;
                 let mut fresh_at = None;
                 let mut writes = vec!["before".to_string()];
-                let whole0 = self.s.frame.bake_queue().expect("the live queue").stats().digs_whole;
-                let full0 = self.s.frame.bake_queue().expect("the live queue").stats().pool_full;
-                let free0 = (!self.thread).then(|| self.s.frame.store().free_words());
+                let whole0 = self.s.frame.light().bake_queue().expect("the live queue").stats().digs_whole;
+                let full0 = self.s.frame.light().bake_queue().expect("the live queue").stats().pool_full;
+                let free0 = (!self.thread).then(|| self.s.frame.light().store().free_words());
                 let mut pool = (None, 0);
                 let mut whole = 0;
                 let mut parts = Vec::new();
@@ -344,10 +345,10 @@ mod dig_depth {
                     let q = queue_step(&mut self.rig, &mut self.s.frame, cam);
                     if k == 0 {
                         whole = q.digs_whole - whole0;
-                        pool = (free0.map(|f| [f, self.s.frame.store().free_words()]), q.pool_full - full0);
+                        pool = (free0.map(|f| [f, self.s.frame.light().store().free_words()]), q.pool_full - full0);
                     }
                     if k == 0 && !self.thread {
-                        let b = self.s.frame.bake_queue().expect("the live queue");
+                        let b = self.s.frame.light().bake_queue().expect("the live queue");
                         let trace: Vec<HeldPart> = b.held_trace.clone();
                         parts = trace.into_iter().map(|p| (p, [record_of(&self.s.frame, &p), None])).collect();
                     }
@@ -367,7 +368,7 @@ mod dig_depth {
                         });
                         frames.push(hole_frame(&self.rig, &mut self.s, cam, q, format!("D+{k}"), self.out, true, None));
                         if k <= AFTER {
-                            let mom = svet_render::debug::read_rgba16f(&self.rig.device, &self.rig.queue, self.s.frame.moments());
+                            let mom = svet_render::debug::read_rgba16f(&self.rig.device, &self.rig.queue, svet_render::debug::moments(&self.s.frame));
                             held_px.push(mom.iter().filter(|m| (2.0..3.0).contains(&m[3])).count());
                         }
                     } else {

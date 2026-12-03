@@ -61,6 +61,7 @@ pub fn rotate_local(rot: Rot, size: [u32; 3], a: [i32; 3]) -> [i32; 3] {
 /// A prefab a planting may put down.
 #[derive(Clone, Debug)]
 pub struct Item {
+    /// The voxels the item writes.
     pub prefab: Arc<Prefab>,
     /// The local voxel stood on the plant's position.
     pub anchor: [i32; 3],
@@ -89,6 +90,8 @@ pub struct Item {
 }
 
 impl Item {
+    /// An item of `prefab` anchored at local voxel `anchor`, picked by `weight`; no drape, rest,
+    /// footing, remap or far copy.
     pub fn new(prefab: Arc<Prefab>, anchor: [i32; 3], weight: u16) -> Self {
         Self {
             prefab,
@@ -219,9 +222,13 @@ impl Item {
 /// item's row remap it wears ([`Item::remaps`]; 0 is none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Plant {
+    /// The item's index in the planting's table.
     pub item: u32,
+    /// The anchor's world voxel.
     pub at: VoxelCoord,
+    /// The rotation the item is planted with.
     pub rot: Rot,
+    /// The row remap worn ([`Item::remaps`]); 0 is none.
     pub remap: u8,
 }
 
@@ -298,8 +305,11 @@ pub trait Planting: Sync {
 /// A scatter layer with its item table.
 #[derive(Clone, Debug)]
 pub struct Layer {
+    /// The cell's edge is `2^cell_log2` voxels ([`ScatterLayer::cell_log2`]).
     pub cell_log2: u8,
+    /// No two survivors of the layer are closer than this, in voxels.
     pub radius: u16,
+    /// `(earlier layer, cross radius)` pairs ([`ScatterLayer::cross`]).
     pub cross: Vec<(u8, u16)>,
     /// A survivor plants one of these, picked by weight; an empty table plants nothing (the
     /// layer still keeps later layers away through their cross radii).
@@ -328,6 +338,7 @@ pub struct Scattered<P> {
 }
 
 impl<P: PlantSurface> Scattered<P> {
+    /// A planting of `layers` seeded by `seed` over `surface`; refused as [`Scatter::new`] refuses.
     pub fn new(seed: u64, layers: Vec<Layer>, surface: P) -> Result<Self, ScatterError> {
         let mut items = Vec::new();
         let mut tables = Vec::new();
@@ -368,6 +379,7 @@ impl<P: PlantSurface> Scattered<P> {
         })
     }
 
+    /// The scatter that places the plants.
     pub fn scatter(&self) -> &Scatter<P> {
         &self.scatter
     }
@@ -487,14 +499,17 @@ pub struct PlantedSource<S, P> {
 }
 
 impl<S, P: Planting> PlantedSource<S, P> {
+    /// `inner` with `planting`'s plants written over it.
     pub fn new(inner: S, planting: P) -> Self {
         Self { inner, planting }
     }
 
+    /// The source planted over.
     pub fn inner(&self) -> &S {
         &self.inner
     }
 
+    /// The planting.
     pub fn planting(&self) -> &P {
         &self.planting
     }

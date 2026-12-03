@@ -4,7 +4,7 @@
 //! stream is opened with). A source on the camera's right must be louder and earlier in the
 //! right channel, the mirror on the left, and front and back must not collapse into one.
 
-use svet_audio::{Command, Hrtf, Mixer, PlayParams, Sound, VoiceId};
+use svet_audio::{Command, Hrtf, Mixer, PlaySettings, Sound, VoiceId};
 use svet_render::Camera;
 use svet_render::glam::Vec3;
 
@@ -41,7 +41,7 @@ fn render(camera: &Camera, source: Vec3) -> [(f32, usize); 2] {
     m.apply(Command::Play(
         VoiceId(1),
         burst(),
-        PlayParams::at(source.to_array()),
+        PlaySettings::at(source.to_array()),
     ));
     let mut out = vec![0.0; 2 * FRAMES];
     m.render(&mut out, FRAMES);

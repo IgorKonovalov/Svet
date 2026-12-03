@@ -22,6 +22,7 @@ use crate::hash::{ValueNoise, hash3, mix64};
 /// A region map's parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Regions {
+    /// The seed of the sites and the warp.
     pub seed: u64,
     /// The lattice's cell edge in voxels (at least 2).
     pub cell: u32,
@@ -36,15 +37,20 @@ pub struct Regions {
 /// One region's site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Site {
+    /// The lattice cell holding the site.
     pub cell: [i32; 2],
+    /// The site's column, in voxels.
     pub at: [i32; 2],
+    /// The site's hash, for the consumer to map to a region.
     pub hash: u64,
 }
 
 /// A column's two nearest sites and its distance to the border between them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RegionSample {
+    /// The nearest site.
     pub site: Site,
+    /// The second-nearest site.
     pub next: Site,
     /// The warped column's distance to the bisector of `site` and `next`, in voxels, rounded
     /// down: 0 on the border.

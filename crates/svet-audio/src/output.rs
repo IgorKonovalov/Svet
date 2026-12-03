@@ -20,7 +20,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::command::{CommandSender, channel};
 use crate::mixer::{MAX_VOICES, Mixer, Recycler};
-use crate::voice::{PlayParams, Sound, VoiceId};
+use crate::voice::{PlaySettings, Sound, VoiceId};
 use crate::{AudioError, Command, Listener, RATE};
 
 /// An open output stream playing a [`Mixer`].
@@ -40,9 +40,11 @@ pub struct Output {
 /// The callback's own readings since the last [`Output::take_stats`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OutputStats {
+    /// Callbacks run.
     pub callbacks: u64,
     /// Smallest and largest buffer, frames.
     pub frames_min: u64,
+    /// Largest buffer, frames.
     pub frames_max: u64,
     /// Longest callback, start to return, milliseconds.
     pub busy_max_ms: f32,
@@ -360,7 +362,7 @@ impl Output {
     }
 
     /// Starts `sound` and returns the voice's id.
-    pub fn play(&mut self, sound: &Sound, params: PlayParams) -> Result<VoiceId, AudioError> {
+    pub fn play(&mut self, sound: &Sound, params: PlaySettings) -> Result<VoiceId, AudioError> {
         self.recycle();
         let id = VoiceId(self.next_id);
         self.send(Command::Play(id, sound.clone(), params))?;
@@ -368,18 +370,22 @@ impl Output {
         Ok(id)
     }
 
+    /// Moves voice `id` to `position`, voxel units.
     pub fn set_position(&self, id: VoiceId, position: [f32; 3]) -> Result<(), AudioError> {
         self.send(Command::SetPosition(id, position))
     }
 
+    /// Sets voice `id`'s linear gain.
     pub fn set_gain(&self, id: VoiceId, gain: f32) -> Result<(), AudioError> {
         self.send(Command::SetGain(id, gain))
     }
 
+    /// Stops voice `id`.
     pub fn stop(&self, id: VoiceId) -> Result<(), AudioError> {
         self.send(Command::Stop(id))
     }
 
+    /// Moves and turns the listener.
     pub fn set_listener(&self, listener: Listener) -> Result<(), AudioError> {
         self.send(Command::SetListener(listener))
     }

@@ -304,36 +304,30 @@ impl Frame {
     /// The bloom's level count, 0 (off) to [`MAX_BLOOM_LEVELS`] (clamped), from the next frame
     /// on (`RenderSettings::bloom_levels`). The chain runs under FSR 2 alone and in the shaded
     /// view; its textures are made at the output size the first time it is on.
-    pub fn set_bloom_levels(&mut self, device: &wgpu::Device, levels: u32) {
+    pub(crate) fn set_bloom_levels(&mut self, device: &wgpu::Device, levels: u32) {
         self.up.bloom_knobs.levels = levels.min(MAX_BLOOM_LEVELS);
         self.sync_bloom(device);
     }
 
     /// The exposed luminance the bloom's knee is centred on (`RenderSettings::bloom_threshold`).
-    pub fn set_bloom_threshold(&mut self, threshold: f32) {
+    pub(crate) fn set_bloom_threshold(&mut self, threshold: f32) {
         self.up.bloom_knobs.threshold = threshold;
     }
 
     /// The bloom knee's half width (`RenderSettings::bloom_knee`).
-    pub fn set_bloom_knee(&mut self, knee: f32) {
+    pub(crate) fn set_bloom_knee(&mut self, knee: f32) {
         self.up.bloom_knobs.knee = knee;
     }
 
     /// The bloom's strength (`RenderSettings::bloom_strength`): the share of the thresholded
     /// energy the halo adds back.
-    pub fn set_bloom_strength(&mut self, strength: f32) {
+    pub(crate) fn set_bloom_strength(&mut self, strength: f32) {
         self.up.bloom_knobs.strength = strength;
     }
 
     /// A test hook: the threshold pass's Karis average (on by default).
     pub fn set_bloom_karis(&mut self, on: bool) {
         self.up.bloom_knobs.karis = on;
-    }
-
-    /// The bloom's level count, threshold, knee and strength.
-    pub fn bloom_settings(&self) -> (u32, f32, f32, f32) {
-        let k = &self.up.bloom_knobs;
-        (k.levels, k.threshold, k.knee, k.strength)
     }
 
     /// The bloom chain, once made.

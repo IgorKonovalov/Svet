@@ -244,7 +244,7 @@ mod reading {
                 },
             );
             let t = flythrough::now();
-            s.update(&world, &[UNBOUNDED_SPAWN]);
+            s.update(&[UNBOUNDED_SPAWN]);
             s.wait_idle(&world);
             let t1 = flythrough::now();
             let gen_ms = t1.duration_since(t).as_secs_f64() * 1e3;
@@ -367,7 +367,7 @@ mod reading {
                 persist: PersistConfig::default(),
             },
         );
-        s.update(&world, &[UNBOUNDED_SPAWN]);
+        s.update(&[UNBOUNDED_SPAWN]);
         s.wait_idle(&world);
         let at = [
             castle::ORIGIN[0] - 10,

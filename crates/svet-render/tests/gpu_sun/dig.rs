@@ -55,7 +55,7 @@ fn dig_queue_step(
         lod_radius: Some(8),
         focal_px: None,
     };
-    f.bake_queue_step(device, queue, gpu, world, &view)
+    f.light_mut().bake_queue_step(device, queue, gpu, world, &view)
         .expect("the queue runs")
         .expect("the queue's step");
 }
@@ -84,11 +84,11 @@ fn dig_shot(device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame) -> DigShot {
             .chunks(4)
             .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
             .collect(),
-        cast: read_rgba8(device, queue, f.visibility_samples())
+        cast: read_rgba8(device, queue, svet_render::debug::visibility_samples(f))
             .chunks(4)
             .map(|p| p[3] > 127)
             .collect(),
-        hit: read_rgba32f(device, queue, f.light_hit_positions()),
+        hit: read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f)),
     }
 }
 
@@ -132,13 +132,13 @@ fn dig_run_with(
             ..f.lighting()
         });
     }
-    f.start_bake_queue(
+    f.light_mut().start_bake_queue(
         &queue,
         &gpu,
         svet_render::queue_settings(),
         svet_render::DEFAULT_BAKE_SLICE_MS,
     );
-    f.set_bake_coarse(8, 2);
+    f.light_mut().set_bake_coarse(8, 2);
     let cam = dig_camera();
     let mut shots = Vec::new();
     for i in 0..DIG_AT + DIG_READ {
@@ -156,13 +156,13 @@ fn dig_run_with(
         }
         dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
         if i == DIG_AT {
-            let st = f.bake_queue().expect("the queue runs").stats();
+            let st = f.light().bake_queue().expect("the queue runs").stats();
             println!(
                 "the dig's step: whole digs {}, digs {}",
                 st.digs_whole, st.digs
             );
         }
-        f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
         // The device waited each frame: the next step's read-backs are all in, whatever the
         // adapter's pace, so the queue's bake order is the same on every run.
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
@@ -170,7 +170,7 @@ fn dig_run_with(
         if i + 1 == DIG_AT {
             let bare: Vec<[i32; 2]> = (0..9)
                 .map(|k| [k % 3, k / 3])
-                .filter(|c| f.store().block_words(ChunkCoord([c[0], c[1], 0])).is_none())
+                .filter(|c| f.light().store().block_words(ChunkCoord([c[0], c[1], 0])).is_none())
                 .collect();
             assert!(
                 bare.is_empty(),
@@ -218,12 +218,12 @@ fn the_direct_part_holds_no_sky_term() {
     let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
     let mut worst = 0.0f32;
     for _ in 0..16 {
-        f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
-        let d = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated())[c];
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+        let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f))[c];
         worst = worst.max(d[0].max(d[1]).max(d[2]));
     }
-    let pair = svet_render::debug::read_rgba16f(&device, &queue, f.visibility_pair())[c];
-    let filt = svet_render::debug::read_rgba16f(&device, &queue, f.filtered())[c];
+    let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f))[c];
+    let filt = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::filtered(&f))[c];
     let want = pair[0] * std::f32::consts::PI;
     println!(
         "the direct part's largest rgb over 16 frames {worst:.4}; the pair {:.4}, the filter's output {:?}, the pair's term {want:.4}",
@@ -384,7 +384,7 @@ fn a_dig_leaves_no_dots() {
     let mut lumas: Vec<Vec<f32>> = Vec::new();
     let eye = dig_camera().position.to_array();
     let Some((shots, world)) = dig_run_with(None, |i, device, queue, f| {
-        baked_count.push(f.bake_queue().expect("the queue runs").stats().digs_baked);
+        baked_count.push(f.light().bake_queue().expect("the queue runs").stats().digs_baked);
         if i + 16 >= DIG_AT {
             lumas.push(dig_shot(device, queue, f).luma);
         }
@@ -478,7 +478,7 @@ fn a_dig_leaves_no_dots() {
     let (device, queue) = device().expect("the device opened once");
     let mut gpu = mirror(&device, &queue, &world, None);
     let mut f = dig_frame(&device);
-    f.bake_until(
+    f.light_mut().bake_until(
         &device,
         &queue,
         &mut gpu,
@@ -490,7 +490,7 @@ fn a_dig_leaves_no_dots() {
     .expect("the store fits");
     let cam = dig_camera();
     for _ in 0..64 {
-        f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
     }
     let baked = dig_shot(&device, &queue, &f);
     let mean = |l: &[f32]| floor_mean(l, &floor_px);
@@ -531,8 +531,8 @@ const SRC_CHAIN: u8 = 2;
 /// visibility ([`face_record`]), else the chain (a miss included).
 fn sky_sources(device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame, eye: [f32; 3]) -> Vec<u8> {
     use svet_render::debug::{read_rgba8, read_rgba32f};
-    let vis = read_rgba8(device, queue, f.visibility_samples());
-    let hits = read_rgba32f(device, queue, f.light_hit_positions());
+    let vis = read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
+    let hits = read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
     hits.iter()
         .enumerate()
         .map(|(i, h)| {
@@ -560,7 +560,7 @@ fn face_record(f: &Frame, h: [f32; 4], eye: [f32; 3]) -> Option<f32> {
         v[k] = (h[k] - 0.5 * n).floor() as i32;
     }
     let face = 2 * axis + usize::from(s > 0.0);
-    let block = f.store().block_words(ChunkCoord(v.map(|c| c.div_euclid(64))))?;
+    let block = f.light().store().block_words(ChunkCoord(v.map(|c| c.div_euclid(64))))?;
     let l = v.map(|c| c.rem_euclid(64));
     let b = l.map(|c| c / 8);
     let dir = block[(b[0] + 8 * (b[1] + 8 * b[2])) as usize];
@@ -587,7 +587,7 @@ const SEED_COLUMN: f32 = 2.0;
 /// direction under a sky.
 fn up_record(f: &Frame, h: [f32; 4]) -> Option<(f32, bool)> {
     let v = [h[0].floor() as i32, h[1].floor() as i32, h[2].round() as i32 - 1];
-    let block = f.store().block_words(ChunkCoord(v.map(|c| c.div_euclid(64))))?;
+    let block = f.light().store().block_words(ChunkCoord(v.map(|c| c.div_euclid(64))))?;
     let l = v.map(|c| c.rem_euclid(64));
     let b = l.map(|c| c / 8);
     let dir = block[(b[0] + 8 * (b[1] + 8 * b[2])) as usize];
@@ -678,8 +678,8 @@ fn a_reset_pixel_starts_from_its_record() {
         let mut f = dig_frame(&device);
         let w = DIG_SIZE[0] as usize;
         let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
-        f.step(&device, &queue, &gpu, &camera([96.0, 96.0]), &LightParams::headlamp());
-        let pair = svet_render::debug::read_rgba16f(&device, &queue, f.visibility_pair())[c];
+        f.render_once(&device, &queue, &gpu, &camera([96.0, 96.0]), &LightSettings::headlamp());
+        let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f))[c];
         println!("the open floor's first frame, the record withheld: pair {:.4} at age {}", pair[0], pair[3]);
         assert_eq!((pair[0], pair[3]), (1.0, SEED_COLUMN));
     }
@@ -702,12 +702,12 @@ fn a_reset_pixel_starts_from_its_record() {
         if ![1, 8, 16, 60].contains(&k) {
             return;
         }
-        let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
-        let vis = svet_render::debug::read_rgba8(device, queue, f.visibility_samples());
-        let hits = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
+        let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
+        let vis = svet_render::debug::read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
+        let hits = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
         let (mut sum, mut n) = (0.0f64, 0usize);
         if k == 1 {
-            let block = f.store().block_words(ChunkCoord([1, 1, 0])).expect("the centre's block");
+            let block = f.light().store().block_words(ChunkCoord([1, 1, 0])).expect("the centre's block");
             let at = svet_render::internals::SUMMARY_AT as usize;
             let rec = &block[at..at + svet_render::internals::BRICK_WORDS];
             summary_stale = Some(svet_render::internals::record_sky_stale(rec));
@@ -791,7 +791,7 @@ fn a_stamp_into_air_is_a_dig() {
         ChunkCoord([1, 0, 1]),
     );
     // Only the first column baked: the neighbour holds no block and waits in the pool.
-    f.bake_until(
+    f.light_mut().bake_until(
         &device,
         &queue,
         &mut gpu,
@@ -801,8 +801,8 @@ fn a_stamp_into_air_is_a_dig() {
         &mut |_| {},
     )
     .expect("the store fits");
-    assert!(f.store().block_words(neighbour).is_none(), "withheld");
-    f.start_bake_queue(
+    assert!(f.light().store().block_words(neighbour).is_none(), "withheld");
+    f.light_mut().start_bake_queue(
         &queue,
         &gpu,
         svet_render::queue_settings(),
@@ -825,7 +825,7 @@ fn a_stamp_into_air_is_a_dig() {
     queue.submit([enc.finish()]);
     f.invalidate(a.0, b.0);
     dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
-    let q = f.bake_queue().expect("the queue runs");
+    let q = f.light().bake_queue().expect("the queue runs");
     let tracks = q.tracks(air);
     let jobs = q.jobs();
     let at = |c: ChunkCoord| jobs.iter().position(|j| *j == c);
@@ -843,8 +843,8 @@ fn a_stamp_into_air_is_a_dig() {
     }
     let mut steps = 1;
     while steps < 600
-        && (f.store().block_words(air).is_none()
-            || !f.bake_queue().is_some_and(|q| q.tracks(air).is_empty()))
+        && (f.light().store().block_words(air).is_none()
+            || !f.light().bake_queue().is_some_and(|q| q.tracks(air).is_empty()))
     {
         dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
         device
@@ -852,7 +852,7 @@ fn a_stamp_into_air_is_a_dig() {
             .expect("device poll");
         steps += 1;
     }
-    let block = f.store().block_words(air).expect("the stamped chunk's block landed");
+    let block = f.light().store().block_words(air).expect("the stamped chunk's block landed");
     let w = svet_render::internals::BRICK_WORDS;
     let (mut bricks, mut baked, mut stale) = (0, 0, 0);
     for slot in 0..512usize {
@@ -879,8 +879,8 @@ fn a_stamp_into_air_is_a_dig() {
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device poll");
     }
-    let tracks = f.bake_queue().expect("the queue runs").tracks(empty);
+    let tracks = f.light().bake_queue().expect("the queue runs").tracks(empty);
     println!("the empty stamp's chunk: tracks {tracks:?}");
-    assert!(f.store().block_words(empty).is_none());
+    assert!(f.light().store().block_words(empty).is_none());
     assert!(tracks.contains(&"faceless"), "{tracks:?}");
 }

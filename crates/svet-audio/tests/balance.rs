@@ -67,7 +67,7 @@ fn impulse(world: &World, edge: i32, mix: MixSettings, parts: Parts, seconds: f6
     acoustics.set_reflections(parts.echoes);
     acoustics.set_reverb(parts.tail);
     for _ in 0..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
-        acoustics.update(world, world.materials(), &listener, &[], MPV, &mut |cmd| {
+        acoustics.update(world, world.materials(), &listener, &[], &mut |cmd| {
             mixer.apply(cmd)
         });
     }
@@ -79,9 +79,9 @@ fn impulse(world: &World, edge: i32, mix: MixSettings, parts: Parts, seconds: f6
     mixer.apply(Command::Play(
         id,
         Sound::new(vec![1.0]),
-        PlayParams {
+        PlaySettings {
             direct: parts.direct,
-            ..PlayParams::at(source)
+            ..PlaySettings::at(source)
         },
     ));
     acoustics.update(
@@ -89,7 +89,6 @@ fn impulse(world: &World, edge: i32, mix: MixSettings, parts: Parts, seconds: f6
         world.materials(),
         &listener,
         &[(id, source)],
-        MPV,
         &mut |cmd| {
             if matches!(cmd, Command::SetAcoustics(..)) {
                 mixer.apply(cmd);
@@ -194,7 +193,7 @@ fn fan_room(world: &World, edge: i32) -> (RoomEstimate, [ReverbLine; REVERB_LINE
     };
     let mut acoustics = Acoustics::new(mixer.clock());
     for _ in 0..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
-        acoustics.update(world, world.materials(), &listener, &[], MPV, &mut |cmd| {
+        acoustics.update(world, world.materials(), &listener, &[], &mut |cmd| {
             mixer.apply(cmd)
         });
     }
@@ -359,10 +358,10 @@ fn hum_echoes(mix: MixSettings, segments: &[(Option<f32>, f64)]) -> Vec<f32> {
     m.apply(Command::Play(
         VoiceId(1),
         Sound::new(hum),
-        PlayParams {
+        PlaySettings {
             looping: true,
             direct: false,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let mut taps = [Tap::default(); MAX_TAPS];
@@ -543,9 +542,9 @@ fn a_changing_balance_renders_without_allocating() {
     m.apply(Command::Play(
         VoiceId(1),
         hum,
-        PlayParams {
+        PlaySettings {
             looping: true,
-            ..PlayParams::at([20.0, 0.0, 0.0])
+            ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
     let mut taps = [Tap::default(); MAX_TAPS];

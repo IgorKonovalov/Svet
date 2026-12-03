@@ -7,6 +7,7 @@ mod support;
 
 use support::showcase::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Profile, RenderSettings};
 
 /// The hall in `p`, or in `p` with the bloom off.
@@ -70,7 +71,7 @@ fn vein_still(
     bloom: bool,
     lamp: bool,
 ) -> (Vec<u8>, Vec<bool>) {
-    use svet_render::{Exposure, Frame, LightParams};
+    use svet_render::{Exposure, Frame, LightSettings};
     let (device, queue) = (&level.device, &level.queue);
     let mut s = RenderSettings::profile(Profile::Floor);
     if !bloom {
@@ -110,12 +111,18 @@ fn vein_still(
         support::stillness::STILL_BAKE.1,
     );
     for _ in 0..VEIN_FRAMES {
-        frame.step(device, queue, &level.gpu, &camera, &LightParams::headlamp());
+        frame.render_once(
+            device,
+            queue,
+            &level.gpu,
+            &camera,
+            &LightSettings::headlamp(),
+        );
     }
     let e = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
         device,
         queue,
-        frame.exposure_state(),
+        svet_render::debug::exposure_state(&frame),
         0,
         32,
     ));
@@ -124,7 +131,8 @@ fn vein_still(
         if bloom { s.bloom_levels } else { 0 },
         f64::from(e.current).log2()
     );
-    let rec = svet_render::debug::read_rgba16u(device, queue, frame.hit_records());
+    let rec =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(&frame));
     let ore = (0..output[0] * output[1])
         .map(|i| {
             let (x, y) = (i % output[0], i / output[0]);

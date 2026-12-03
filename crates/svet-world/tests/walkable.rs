@@ -6,7 +6,7 @@ mod support;
 use support::*;
 use svet_world::*;
 
-const PARAMS: WalkableParams = WalkableParams {
+const PARAMS: WalkableSettings = WalkableSettings {
     max_solid: 64,
     min_floor: 448,
     clearance: 2,

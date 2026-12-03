@@ -8,7 +8,7 @@ mod support;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use support::*;
-use svet_sim::{SurfaceInput, SurfaceMover, SurfaceParams, SurfaceState, probe_ahead};
+use svet_sim::{SurfaceInput, SurfaceMover, SurfaceSettings, SurfaceState, probe_ahead};
 use svet_world::Fixed3;
 
 const CRAWL: SurfaceInput = SurfaceInput {
@@ -17,7 +17,7 @@ const CRAWL: SurfaceInput = SurfaceInput {
 };
 
 fn tick_on(c: &mut Criterion, name: &str, world: &svet_world::World, start: SurfaceState) {
-    let m = SurfaceMover::new(SurfaceParams {
+    let m = SurfaceMover::new(SurfaceSettings {
         smooth: true,
         ..surface_params()
     });

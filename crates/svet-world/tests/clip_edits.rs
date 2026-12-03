@@ -59,7 +59,7 @@ impl Drop for TempDir {
 /// the streamer and the poll's events after the note.
 fn carved(world: &World, rule: MipRule, persist: PersistConfig) -> (Streamer, StreamEvents) {
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(rule, persist));
-    s.update(world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(world);
     assert_eq!(s.stats().resident_clip, [257; 3]);
     let r = world
@@ -168,7 +168,7 @@ fn a_regenerated_clip_chunk_equals_the_patched_one() {
             let patched = ats.map(|at| world.clip(at).unwrap());
             assert!(patched.iter().all(|c| matches!(**c, ClipChunk::Cells(_))));
 
-            s.update(&world, &[at_chunk([60, 0, 0])]);
+            s.update(&[at_chunk([60, 0, 0])]);
             let ev = s.wait_idle(&world);
             for at in ats {
                 assert!(world.clip(at).is_none(), "{what}: {at:?} resident");
@@ -192,7 +192,7 @@ fn a_regenerated_clip_chunk_equals_the_patched_one() {
                 );
             }
 
-            s.update(&world, &[at_chunk([0, 0, 0])]);
+            s.update(&[at_chunk([0, 0, 0])]);
             let ev = s.wait_idle(&world);
             assert!(ev.clip_patched.is_empty(), "{what}");
             for (at, before) in ats.iter().zip(&patched) {
@@ -216,7 +216,7 @@ fn no_edit_leaves_the_overlay_empty() {
         Arc::new(UniformSource(3)),
         config(MipRule::Half, PersistConfig::default()),
     );
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert!(ev.clip_patched.is_empty());
     s.note_edits(&world, &[ChunkCoord([40, 0, 0])]);
@@ -228,7 +228,7 @@ fn no_edit_leaves_the_overlay_empty() {
     cfg.residency.clip = None;
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), cfg);
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(&world);
     s.note_edits(&world, &[ORIGIN]);
     assert!(s.wait_idle(&world).is_empty());

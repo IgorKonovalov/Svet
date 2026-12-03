@@ -6,9 +6,10 @@ use super::cave_table;
 use flythrough::cave::{ORE, ROCK};
 use std::collections::BTreeMap;
 use svet_render::LightingResolution;
+use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{BakeSettings, QueueStats};
-use svet_render::{Camera, Exposure, Frame, LightParams, Lighting, QueueView, wgpu};
-use svet_render::{GpuWorld, MirrorConfig, Window};
+use svet_render::{Camera, Exposure, Frame, LightSettings, Lighting, QueueView, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, Window};
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, VoxelCoord, World,
 };
@@ -54,10 +55,10 @@ pub struct Q {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub gpu: GpuWorld,
-    /// Shared, so a rig can hand it to the bake thread (`Frame::share_bake_world`).
+    /// Shared, so a rig can hand it to the bake thread (`svet_render::LightStoreMut::share_bake_world`).
     pub world: std::sync::Arc<World>,
     pub frame: Frame,
-    pub cfg: MirrorConfig,
+    pub cfg: GpuWorldConfig,
     pub camera: Camera,
     pub counts: BakeSettings,
     /// The steps' sample count: `None` is a frame's sliced step, `Some` the pre-roll's.
@@ -142,26 +143,28 @@ pub fn new_frame(device: &wgpu::Device, pool_bytes: u64) -> Frame {
 /// [`counts`] with `setup`'s coarse pass, near ring and slice.
 pub fn rig(world: World, setup: &Setup) -> Option<Q> {
     let (device, queue) = super::software_device(64 << 20)?;
-    let cfg = MirrorConfig {
+    let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: setup.light_radius,
         sync_budget_bytes: setup.sync_budget,
-        ..MirrorConfig::new(setup.window.unwrap_or(Window::Fixed(world.extent())))
+        ..GpuWorldConfig::new(setup.window.unwrap_or(Window::Fixed(world.extent())))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(VoxelCoord(setup.eye.map(|v| v.floor() as i32)));
     gpu.sync_now(&world, &device, &queue)
         .expect("the mirror fits");
     let mut frame = new_frame(&device, setup.pool_bytes);
-    frame.start_bake_queue(&queue, &gpu, setup.counts.clone(), setup.slice_ms);
-    frame.set_bake_coarse(setup.coarse, setup.near);
+    frame
+        .light_mut()
+        .start_bake_queue(&queue, &gpu, setup.counts.clone(), setup.slice_ms);
+    frame.light_mut().set_bake_coarse(setup.coarse, setup.near);
     if setup.slice_ms < SMALLEST_SLICE_MS {
         // The smallest slice holds jobs in the loop over several steps; the drain value would
         // replace it while chunks in view wait (ADR-0080 rule 3), so such a rig runs without one.
-        frame.set_bake_queue(|q| q.drain = None);
+        frame.light_mut().set_bake_queue(|q| q.drain = None);
     }
     if let Some(order) = setup.order {
-        frame.set_bake_queue(move |q| q.order = order);
+        frame.light_mut().set_bake_queue(move |q| q.order = order);
     }
     Some(Q {
         device,
@@ -218,6 +221,7 @@ impl Q {
         let t = std::time::Instant::now();
         let st = self
             .frame
+            .light_mut()
             .bake_queue_step(&self.device, &self.queue, &mut self.gpu, &self.world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
@@ -238,16 +242,16 @@ impl Q {
     }
 
     /// One frame stepped by count: [`Q::step`] (which waits on the device), then the bake
-    /// thread's step of the message that frame sent waited for (`Frame::wait_bake_step`; at
+    /// thread's step of the message that frame sent waited for (`svet_render::LightStore::wait_bake_step`; at
     /// once in lockstep), so the next frame's take finds this one's step made.
     pub fn step_counted(&mut self) -> QueueStats {
         let st = self.step();
-        self.frame.wait_bake_step();
+        self.frame.light().wait_bake_step();
         st
     }
 
     pub fn q(&self) -> svet_render::QueueRead<'_> {
-        self.frame.bake_queue().expect("the queue started")
+        self.frame.light().bake_queue().expect("the queue started")
     }
 
     /// Steps until the queue is empty: the steps taken.
@@ -267,12 +271,14 @@ impl Q {
     /// The pool's copy of `c`'s block (what the frame reads), if it has one.
     pub fn shown(&self, c: [i32; 3]) -> Option<Vec<u32>> {
         self.frame
+            .light()
             .read_store_block(&self.device, &self.queue, ChunkCoord(c))
     }
 
     /// The store's own copy of `c`'s block: its target.
     pub fn target(&self, c: [i32; 3]) -> Option<Vec<u32>> {
         self.frame
+            .light()
             .store()
             .block_words(ChunkCoord(c))
             .map(<[u32]>::to_vec)
@@ -286,7 +292,7 @@ impl Q {
     /// A fresh mirror and frame of the world as it is now, its extent baked in one go at the
     /// rig's counts: every block.
     pub fn fresh(&self) -> BTreeMap<[i32; 3], Vec<u32>> {
-        let cfg = MirrorConfig {
+        let cfg = GpuWorldConfig {
             sync_budget_bytes: u64::MAX,
             window: Window::Fixed(self.world.extent()),
             ..self.cfg
@@ -302,6 +308,7 @@ impl Q {
         let mut frame = new_frame(&self.device, 16 << 20);
         let extent = self.world.extent();
         frame
+            .light_mut()
             .bake_until(
                 &self.device,
                 &self.queue,
@@ -326,12 +333,12 @@ impl Q {
     }
 
     pub fn render(&mut self) -> Vec<u8> {
-        self.frame.step(
+        self.frame.render_once(
             &self.device,
             &self.queue,
             &self.gpu,
             &self.camera,
-            &LightParams::default(),
+            &LightSettings::default(),
         );
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }
@@ -342,6 +349,7 @@ impl Q {
             .iter()
             .filter_map(|&c| {
                 self.frame
+                    .light()
                     .store()
                     .block(ChunkCoord(c))
                     .map(|(f, w)| (f, w, c))
@@ -376,7 +384,7 @@ pub fn blocks_of(
         for y in 0..s[1] {
             for x in 0..s[0] {
                 let c = [e.min.0[0] + x, e.min.0[1] + y, e.min.0[2] + z];
-                if let Some(b) = frame.read_store_block(device, queue, ChunkCoord(c)) {
+                if let Some(b) = frame.light().read_store_block(device, queue, ChunkCoord(c)) {
                     out.insert(c, b);
                 }
             }
@@ -419,7 +427,7 @@ pub fn score(angle: f32) -> svet_render::QueueOrder {
 impl Q {
     /// Every pool word is the header's, a held block's, a job's place or free.
     pub fn assert_pool_accounted(&self) {
-        let store = self.frame.store();
+        let store = self.frame.light().store();
         let used = store.stats(0, 0, 0).bytes / 4;
         assert_eq!(
             used + store.free_words() + self.q().job_words(),

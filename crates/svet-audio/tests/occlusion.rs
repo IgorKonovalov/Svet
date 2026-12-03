@@ -43,13 +43,7 @@ fn wall(x0: i32, x1: i32) -> impl Fn([i32; 3]) -> bool + Sync {
 }
 
 fn occ(world: &World) -> Occlusion {
-    occlusion(
-        world,
-        world.materials(),
-        centre(LISTENER),
-        centre(SOURCE),
-        MPV,
-    )
+    occlusion(world, world.materials(), centre(LISTENER), centre(SOURCE))
 }
 
 /// RMS over both channels of the last `TAIL` frames.
@@ -74,7 +68,7 @@ fn render(world: &World, freq: f32) -> f32 {
     mixer.apply(Command::Play(
         id,
         tone(freq, 0.5, FRAMES),
-        PlayParams::at(centre(SOURCE)),
+        PlaySettings::at(centre(SOURCE)),
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
     acoustics.set_reflections(false);
@@ -83,7 +77,6 @@ fn render(world: &World, freq: f32) -> f32 {
         world.materials(),
         &listener,
         &[(id, centre(SOURCE))],
-        MPV,
         &mut |cmd| mixer.apply(cmd),
     );
     assert_eq!(acoustics.last_probed(), 1);
@@ -107,6 +100,62 @@ fn without_a_wall_nothing_is_occluded() {
     assert_eq!(o.gain, 1.0);
     assert_eq!(o.thickness_m, 0.0);
     assert_eq!(o.cutoff_hz, 20_000.0);
+}
+
+/// The occlusion of the wall scene drawn `k` times larger in voxels (listener, source and wall
+/// `[100, 110)` scaled by `k`) in a world of `voxel_size` metres: air over chunks `[0, 8)` in
+/// x and `[1, 3)` in y and z, so the side probes (`0.5 m` off the source) stay inside it.
+fn scaled_wall(k: i32, voxel_size: f32) -> Occlusion {
+    let world = World::generate(
+        ChunkExtent::new([0, 1, 1], [8, 3, 3]),
+        &FnSource(move |v: [i32; 3]| {
+            if (100 * k..110 * k).contains(&v[0]) {
+                W
+            } else {
+                AIR
+            }
+        }),
+        &table(),
+    )
+    .with_voxel_size(voxel_size);
+    let at = |x: i32| [(x * k) as f32 + 0.5, 128.5, 128.5];
+    occlusion(&world, world.materials(), at(50), at(200))
+}
+
+#[test]
+fn the_scale_is_read_not_assumed() {
+    // A 10-voxel wall: 1 m at 10 cm voxels, 0.5 m at 5 cm.
+    let coarse = scaled_wall(1, 0.1);
+    assert_within(coarse.thickness_m, 1.0, 1e-6, "10 voxels at 0.1 m");
+    assert_within(
+        scaled_wall(1, 0.05).thickness_m,
+        0.5,
+        1e-6,
+        "10 voxels at 0.05 m",
+    );
+    // The same scene in metres at 5 cm voxels is twice the voxel distance: listener, source,
+    // wall and the side probes' offset (10 voxels, not 5) all double, and it hears the same.
+    let fine = scaled_wall(2, 0.05);
+    assert_within(
+        fine.thickness_m,
+        coarse.thickness_m,
+        1e-5,
+        "thickness, doubled scene",
+    );
+    assert_within(fine.gain, coarse.gain, 1e-5, "gain, doubled scene");
+    assert_within(
+        fine.cutoff_hz,
+        coarse.cutoff_hz,
+        1e-5,
+        "cutoff, doubled scene",
+    );
+    // Read at an assumed 10 cm, the doubled scene would be a 2 m wall.
+    assert_within(
+        scaled_wall(2, 0.1).thickness_m,
+        2.0,
+        1e-6,
+        "20 voxels at 0.1 m",
+    );
 }
 
 #[test]
@@ -169,7 +218,6 @@ fn probes_follow_movement_and_the_500_ms_cadence() {
             world.materials(),
             listener,
             &[(id, source)],
-            MPV,
             &mut |cmd| sent.push(cmd),
         );
         assert_eq!(sent.len(), acoustics.last_probed());

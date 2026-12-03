@@ -48,7 +48,7 @@ use flythrough::cli::{
 };
 use flythrough::showcase::{SHOTS, Shot};
 use svet_render::{
-    AutoExposure, Camera, Exposure, GpuWorld, LightParams, Lighting, RenderScale, wgpu,
+    AutoExposure, Camera, Exposure, GpuWorld, LightSettings, Lighting, RenderScale, wgpu,
 };
 use svet_world::*;
 
@@ -537,7 +537,13 @@ fn render_still(
     }
     .frame(device, queue, gpu, world)?;
     for _ in 0..frames {
-        frame.step(device, queue, gpu, &still.camera, &LightParams::headlamp());
+        frame.render_once(
+            device,
+            queue,
+            gpu,
+            &still.camera,
+            &LightSettings::headlamp(),
+        );
     }
     let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
     write_png(&still.path, &rgba, [w, h])?;

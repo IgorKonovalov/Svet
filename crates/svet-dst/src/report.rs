@@ -31,6 +31,7 @@ pub enum Invariant {
 }
 
 impl Invariant {
+    /// The invariant's name in reports.
     pub fn name(self) -> &'static str {
         match self {
             Self::Counts => "counts",
@@ -54,9 +55,13 @@ impl fmt::Display for Invariant {
 /// step count for the end-of-run replay), the invariant and what differed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
+    /// The scenario's seed.
     pub seed: u64,
+    /// The step the check failed at.
     pub step: usize,
+    /// The invariant that broke.
     pub invariant: Invariant,
+    /// What differed.
     pub detail: String,
 }
 
@@ -96,6 +101,7 @@ impl Plant {
         }
     }
 
+    /// The invariant the plant is planted against.
     pub fn invariant(self) -> Invariant {
         match self {
             Self::Counts => Invariant::Counts,
@@ -126,9 +132,13 @@ impl FromStr for Plant {
 /// the server's op log, its input log and the walker's state after every move).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
+    /// Steps run.
     pub steps: usize,
+    /// Entries in the op log.
     pub ops: usize,
+    /// The final world's voxel hash.
     pub voxel_hash: u64,
+    /// The encoded logs.
     pub log_bytes: Vec<u8>,
     /// A net run's channel counts; zero for a world run.
     pub net: NetReading,

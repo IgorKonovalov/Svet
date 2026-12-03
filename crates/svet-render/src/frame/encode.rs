@@ -107,7 +107,7 @@ fn frame_pass<'a>(
 }
 
 impl Frame {
-    /// The temporal pass's pipeline: with [`Frame::set_count_store`] on, the one whose
+    /// The temporal pass's pipeline: with [`LightStoreMut::set_count_store`] on, the one whose
     /// `COUNT_STORE` is true, built on its first use.
     pub(super) fn temporal_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
         let pass = if self.baked.count_store {
@@ -139,7 +139,7 @@ impl Frame {
 
     /// Whether the light pass needs its default-off arm: some material's style word absorbs
     /// ([`SHADOW_ABSORB`]). The approach penumbra's probes are in every light pipeline.
-    pub fn light_arms(&self) -> bool {
+    pub(crate) fn light_arms(&self) -> bool {
         self.state.styles.iter().any(|&w| w & SHADOW_ABSORB != 0)
     }
 
@@ -162,7 +162,7 @@ impl Frame {
 
     /// The uniform block for `camera` over `world`, lit by `light`: one view filling the
     /// target.
-    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightParams) -> Params {
+    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightSettings) -> Params {
         let rect = [0, 0, self.targets.width, self.targets.height];
         self.params_for(world, &[View::of_camera(camera, rect)], camera, light)
     }
@@ -175,7 +175,7 @@ impl Frame {
         world: &GpuWorld,
         views: &[View],
         camera: &Camera,
-        light: &LightParams,
+        light: &LightSettings,
     ) -> Params {
         assert!(
             (1..=MAX_VIEWS).contains(&views.len()),
@@ -213,7 +213,7 @@ impl Frame {
             key_cap: self.state.lighting.key_cap.max(0.0),
             lighting2: self.state.lighting.flags2(),
             window_size: e.size(),
-            column_top: world.column_top_max(),
+            column_top: crate::debug::column_top_max(world),
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
             size: [self.targets.width, self.targets.height],
@@ -1111,7 +1111,7 @@ impl Frame {
         queue: &wgpu::Queue,
         world: &GpuWorld,
         camera: &Camera,
-        light: &LightParams,
+        light: &LightSettings,
     ) {
         let params = self.params(world, camera, light);
         self.submit(device, queue, world, &params);

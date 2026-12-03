@@ -20,7 +20,7 @@ use crate::run::hud_feed::Samples;
 use crate::setup::{castle_banner, castle_camera};
 use crate::toggles::{ACTIONS, Act, BELT_KEYS, KEY_CLIP_BACK, KEY_CLIP_ON, TOGGLES, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
-use svet_audio::{Command, PlayParams};
+use svet_audio::{Command, PlaySettings};
 use svet_render::Camera;
 use svet_world::{FIXED_ONE, Face, Fixed3};
 
@@ -113,18 +113,21 @@ impl Run {
             s.images.set_packing(m.mirror_pack);
         }
         let Some(g) = self.gfx.as_mut() else { return };
-        if q.reach != b.reach {
-            g.frame.set_bake_reach(q.reach);
-        }
-        if q.full_first != b.full_first {
-            g.frame.set_bake_full_first(q.full_first);
-        }
-        if q.budget != b.budget {
-            g.frame.set_bake_budget(q.budget);
-        }
+        // Only the knobs the menu changed: the frame may hold others the run set.
+        g.apply(|s| {
+            if q.reach != b.reach {
+                s.bake.reach = q.reach;
+            }
+            if q.full_first != b.full_first {
+                s.bake.full_first = q.full_first;
+            }
+            if q.budget != b.budget {
+                s.bake.budget = q.budget;
+            }
+        });
         if (q.order(), q.withdraw) != (b.order(), b.withdraw) {
             let (order, withdraw) = (q.order(), q.withdraw);
-            g.frame.set_bake_queue(move |queue| {
+            g.frame.light_mut().set_bake_queue(move |queue| {
                 queue.order = order;
                 queue.withdraw = withdraw;
             });
@@ -989,14 +992,14 @@ impl Run {
         let mut mix = audio.mix;
         match act {
             Act::Knock => {
-                let line = audio.play("knock", PlayParams::at);
+                let line = audio.play("knock", PlaySettings::at);
                 return self.say(line);
             }
             Act::Pulse | Act::Hum => {
                 let name = if act == Act::Hum { "hum" } else { "pulse" };
-                let line = audio.play(name, |p| PlayParams {
+                let line = audio.play(name, |p| PlaySettings {
                     looping: true,
-                    ..PlayParams::at(p)
+                    ..PlaySettings::at(p)
                 });
                 return self.say(line);
             }

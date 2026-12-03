@@ -44,7 +44,7 @@ fn a_radius_2_residency_loads_33_chunks_then_keeps_42_after_a_move() {
     let (world, mut s) = solid3_streamer(4);
     let mut loads = BTreeMap::new();
 
-    s.update(&world, &[VoxelCoord([0, 0, 0])]);
+    s.update(&[VoxelCoord([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     let first = ball([0, 0, 0], 4);
     assert_eq!(first.len(), 33);
@@ -52,7 +52,7 @@ fn a_radius_2_residency_loads_33_chunks_then_keeps_42_after_a_move() {
     assert!(ev.evicted.is_empty());
     tally(&ev.loaded, &mut loads);
 
-    s.update(&world, &[VoxelCoord([192, 0, 0])]);
+    s.update(&[VoxelCoord([192, 0, 0])]);
     let ev = s.wait_idle(&world);
     tally(&ev.loaded, &mut loads);
 
@@ -109,7 +109,7 @@ impl ChunkPrep for FirstBrick {
 fn the_workers_hand_back_the_hooks_result_for_each_full_load() {
     let (world, mut s) = solid3_streamer(2);
     s.set_prep(Some(Arc::new(FirstBrick)));
-    s.update(&world, &[VoxelCoord([0, 0, 0])]);
+    s.update(&[VoxelCoord([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     let full: Vec<ChunkCoord> = ev
         .loaded
@@ -126,7 +126,7 @@ fn the_workers_hand_back_the_hooks_result_for_each_full_load() {
     }
     // Without the hook, a load carries none.
     s.set_prep(None);
-    s.update(&world, &[VoxelCoord([192, 0, 0])]);
+    s.update(&[VoxelCoord([192, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert!(ev.loaded.iter().any(|(_, t)| *t == Tier::Full));
     assert!(ev.prepared.is_empty());
@@ -136,7 +136,7 @@ fn the_workers_hand_back_the_hooks_result_for_each_full_load() {
 fn streamed_chunks_equal_generated_chunks() {
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(cave_like_source()), config(1, 1, 0, 4));
-    s.update(&world, &[VoxelCoord([10, 20, 30])]);
+    s.update(&[VoxelCoord([10, 20, 30])]);
     s.wait_idle(&world);
     let coords = world.store().coords();
     assert_eq!(coords, ball([0, 0, 0], 1));
@@ -166,7 +166,7 @@ fn residency_hash_does_not_depend_on_worker_count() {
     let hash = |workers| {
         let world = World::new(&test_table());
         let mut s = Streamer::new(Arc::new(cave_like_source()), config(2, 2, 1, workers));
-        s.update(&world, &[VoxelCoord([0, 0, 0])]);
+        s.update(&[VoxelCoord([0, 0, 0])]);
         s.wait_idle(&world);
         assert_eq!(world.store().len(), 33);
         world_hash(&world)
@@ -177,9 +177,9 @@ fn residency_hash_does_not_depend_on_worker_count() {
 #[test]
 fn a_carve_on_an_evicted_chunk_is_refused_and_changes_nothing() {
     let (world, mut s) = solid3_streamer(2);
-    s.update(&world, &[VoxelCoord([0, 0, 0])]);
+    s.update(&[VoxelCoord([0, 0, 0])]);
     s.wait_idle(&world);
-    s.update(&world, &[VoxelCoord([192, 0, 0])]);
+    s.update(&[VoxelCoord([192, 0, 0])]);
     let ev = s.wait_idle(&world);
     let gone = ChunkCoord([-2, 0, 0]);
     assert!(ev.evicted.contains(&gone));
@@ -196,7 +196,7 @@ fn a_carve_on_an_evicted_chunk_is_refused_and_changes_nothing() {
 #[test]
 fn apply_waits_for_the_store_write_lock() {
     let (world, mut s) = solid3_streamer(2);
-    s.update(&world, &[VoxelCoord([0, 0, 0])]);
+    s.update(&[VoxelCoord([0, 0, 0])]);
     s.wait_idle(&world);
     let world = Arc::new(world);
     let target = ChunkCoord([0, 0, 0]);
@@ -241,7 +241,7 @@ fn apply_waits_for_the_store_write_lock() {
 #[test]
 fn the_store_write_lock_never_sees_half_an_op() {
     let (world, mut s) = solid3_streamer(2);
-    s.update(&world, &[VoxelCoord([0, 0, 0])]);
+    s.update(&[VoxelCoord([0, 0, 0])]);
     s.wait_idle(&world);
     let world = Arc::new(world);
     let second = world.store().get(ChunkCoord([1, 0, 0])).unwrap();
@@ -304,7 +304,7 @@ fn air_cells(mips: &ChunkMips, n: usize) -> usize {
 fn a_lod_ring_holds_26_mip_only_chunks_that_edits_and_queries_cannot_see() {
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(1, 2, 0, 4));
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     let full = ball([0, 0, 0], 1);
     let ring: Vec<ChunkCoord> = ball([0, 0, 0], 4)
@@ -336,7 +336,7 @@ fn a_lod_ring_holds_26_mip_only_chunks_that_edits_and_queries_cannot_see() {
 fn a_carved_chunk_demotes_to_its_mips_and_promotes_back_from_persistence() {
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(1, 2, 0, 4));
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(&world);
     let carved = ChunkCoord([1, 0, 0]);
     let r = world
@@ -351,7 +351,7 @@ fn a_carved_chunk_demotes_to_its_mips_and_promotes_back_from_persistence() {
     let after_carve = chunks_hash(&world, &[carved]);
 
     // Squared distance 4 from [-1, 0, 0]: past r_full = 1, within r_lod = 2.
-    s.update(&world, &[at_chunk([-1, 0, 0])]);
+    s.update(&[at_chunk([-1, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert!(ev.demoted.contains(&carved), "{:?}", ev.demoted);
     assert_eq!(s.tier(carved), Some(Tier::LodOnly));
@@ -367,7 +367,7 @@ fn a_carved_chunk_demotes_to_its_mips_and_promotes_back_from_persistence() {
         (410, 32, 0)
     );
 
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert!(ev.loaded.contains(&(carved, Tier::Full)));
     assert_eq!(s.tier(carved), Some(Tier::Full));
@@ -386,7 +386,7 @@ fn full_bricks(world: &World) -> usize {
 fn cave_residency() -> (World, Streamer) {
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(cave_like_source()), config(1, 1, 0, 2));
-    s.update(&world, &[VoxelCoord([0, 0, 0])]);
+    s.update(&[VoxelCoord([0, 0, 0])]);
     s.wait_idle(&world);
     assert_eq!(world.store().coords(), ball([0, 0, 0], 1));
     (world, s)
@@ -395,7 +395,7 @@ fn cave_residency() -> (World, Streamer) {
 /// Moves the focus 16 chunks away, so every chunk of [`cave_residency`] is evicted, and
 /// returns the evicted coordinates.
 fn move_away(world: &World, s: &mut Streamer) -> Vec<ChunkCoord> {
-    s.update(world, &[VoxelCoord([16 * 64, 0, 0])]);
+    s.update(&[VoxelCoord([16 * 64, 0, 0])]);
     let mut evicted = s.wait_idle(world).evicted;
     evicted.sort_unstable();
     evicted
@@ -436,7 +436,7 @@ fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 3, 0, 4));
     let focus = VoxelCoord([0, 0, 0]);
-    s.update(&world, &[focus]);
+    s.update(&[focus]);
     s.wait_idle(&world);
     let full = ball([0, 0, 0], 4);
     assert_eq!(world.store().coords(), full);
@@ -475,7 +475,7 @@ fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
     assert!(s.is_persisted(edited));
 
     s.set_radii(2, 3);
-    s.update(&world, &[focus]);
+    s.update(&[focus]);
     let ev = settle(&mut s, &world, chunks_in_ball(3));
     let mut promoted: Vec<ChunkCoord> = ev
         .loaded
@@ -557,7 +557,7 @@ fn the_incremental_queue_and_sweep_equal_the_full_rebuild_over_a_walk() {
         if step == 150 {
             s.set_radii(2, 4);
         }
-        s.update(&world, &[VoxelCoord(at.map(|v| v * 64 + 5))]);
+        s.update(&[VoxelCoord(at.map(|v| v * 64 + 5))]);
         s.poll(&world);
         if step % 7 == 0 {
             s.wait_idle(&world);
@@ -614,11 +614,11 @@ fn a_full_chunk_landing_outside_its_band_is_demoted_by_the_next_poll() {
     // keep_full2 = 1, keep_lod2 = 9.
     let mut s = Streamer::new(Arc::new(source), config(1, 3, 0, 1));
     s.set_incremental_oracle(true);
-    s.update(&world, &[VoxelCoord([5, 5, 5])]);
+    s.update(&[VoxelCoord([5, 5, 5])]);
     let held = entered_rx.recv().unwrap();
     // Two chunks along x from the held chunk: past the full band, inside the LOD band.
     let focus = ChunkCoord([held.0[0] + 2, held.0[1], held.0[2]]);
-    s.update(&world, &[VoxelCoord(focus.0.map(|c| c * 64 + 5))]);
+    s.update(&[VoxelCoord(focus.0.map(|c| c * 64 + 5))]);
     release_tx.send(()).unwrap();
     // The LOD band around the new focus holds jobs, so the worker starts another.
     next_rx.recv().unwrap();
@@ -694,7 +694,7 @@ fn stats_counts_match_a_walk() {
             };
             s.set_radii(r_full, 4);
         }
-        s.update(&world, &[VoxelCoord(focus.map(|c| c * CHUNK_EDGE))]);
+        s.update(&[VoxelCoord(focus.map(|c| c * CHUNK_EDGE))]);
         let ev = if step % 10 == 9 {
             s.wait_idle(&world)
         } else {
@@ -739,7 +739,7 @@ fn a_stamp_past_residency_finishes_when_the_chunk_arrives() {
 
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 2, 1, 2));
-    s.update(&world, &ends);
+    s.update(&ends);
     s.wait_idle(&world);
     let middle = ChunkCoord([3, 0, 0]);
     assert!(world.store().contains(ChunkCoord([2, 0, 0])));
@@ -765,7 +765,7 @@ fn a_stamp_past_residency_finishes_when_the_chunk_arrives() {
     assert_eq!(r.changed_from, [(3, written_in(2) + written_in(4))]);
     assert_eq!(world.store().pending_placements(), 1);
 
-    s.update(&world, &all);
+    s.update(&all);
     s.wait_idle(&world);
     assert!(world.store().contains(middle));
     assert_eq!(world.store().pending_placements(), 0);
@@ -773,7 +773,7 @@ fn a_stamp_past_residency_finishes_when_the_chunk_arrives() {
 
     let whole = World::new(&test_table());
     let mut t = Streamer::new(Arc::new(UniformSource(3)), config(2, 2, 1, 2));
-    t.update(&whole, &all);
+    t.update(&all);
     t.wait_idle(&whole);
     whole.stamp(&p, origin, Rot::IDENTITY).unwrap();
     assert_eq!(whole.store().pending_placements(), 0);
@@ -794,7 +794,7 @@ fn a_focus_jump_evicts_at_most_the_cap_a_poll_in_the_sweeps_order() {
     let world = World::new(&test_table());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 7, 1, 4));
     s.set_incremental_oracle(true);
-    s.update(&world, &[VoxelCoord([5, 5, 5])]);
+    s.update(&[VoxelCoord([5, 5, 5])]);
     s.wait_idle(&world);
     let old = ball([0, 0, 0], 49);
     let n = old.len();
@@ -805,7 +805,7 @@ fn a_focus_jump_evicts_at_most_the_cap_a_poll_in_the_sweeps_order() {
         assert!(s.tier(c).is_some(), "{c:?} resident before the jump");
     }
 
-    s.update(&world, &[VoxelCoord([100 * CHUNK_EDGE + 5, 5, 5])]);
+    s.update(&[VoxelCoord([100 * CHUNK_EDGE + 5, 5, 5])]);
     let polls = n.div_ceil(EVICT_PER_POLL);
     assert_eq!(polls, 6, "{n} chunks at {EVICT_PER_POLL} a poll");
     let (_, sweeps_before) = s.oracle_checks();
@@ -836,16 +836,16 @@ fn a_focus_jump_evicts_at_most_the_cap_a_poll_in_the_sweeps_order() {
 /// no shell, a one-chunk move a step that evaluates some, an unchanged focus nothing.
 #[test]
 fn the_last_update_counts_its_refocus() {
-    let (world, mut s) = solid3_streamer(1);
+    let (_world, mut s) = solid3_streamer(1);
     assert_eq!(s.last_update(), UpdateCounts::default());
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let first = s.last_update();
     assert_eq!(first.kind, UpdateKind::Jump);
     assert_eq!((first.drained, first.eval, first.clip_queued), (0, 0, 0));
-    s.update(&world, &[at_chunk([1, 0, 0])]);
+    s.update(&[at_chunk([1, 0, 0])]);
     let step = s.last_update();
     assert_eq!(step.kind, UpdateKind::Step);
     assert!(step.eval > 0, "{step:?}");
-    s.update(&world, &[at_chunk([1, 0, 0])]);
+    s.update(&[at_chunk([1, 0, 0])]);
     assert_eq!(s.last_update(), UpdateCounts::default());
 }

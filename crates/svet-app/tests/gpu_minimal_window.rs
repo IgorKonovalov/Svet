@@ -9,13 +9,12 @@ use svet_app::{App, Flow, Gpu, HeadlessConfig, Input, wgpu};
     dead_code,
     reason = "the example's `main` opens a window; the test runs its app headless"
 )]
-mod example {
-    include!("../examples/minimal_window.rs");
+#[path = "../examples/minimal_window.rs"]
+mod example;
 
-    /// The app the example's `main` runs.
-    pub(super) fn app() -> impl svet_app::App {
-        Demo(None)
-    }
+/// The app the example's `main` runs.
+fn example_app() -> impl App {
+    example::Demo(None)
 }
 
 /// Frames the test runs before it reads the image.
@@ -77,7 +76,7 @@ fn the_example_draws_a_frame_of_more_than_one_colour() {
     };
     let image = Arc::new(Mutex::new(None));
     let probe = Probe {
-        app: example::app(),
+        app: example_app(),
         frames: 0,
         target: None,
         image: Arc::clone(&image),

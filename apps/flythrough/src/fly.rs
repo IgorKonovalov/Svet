@@ -9,8 +9,8 @@
 
 use svet_app::{Axis, Input, KeyCode, PadButton};
 use svet_render::glam::{Vec2, Vec3};
-use svet_render::{Camera, LookParams};
-use svet_sim::{CharacterController, CharacterState, ControllerParams, MoveInput, overlaps};
+use svet_render::{Camera, LookSettings};
+use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
 use svet_world::{AIR, FIXED_ONE, Fixed3, World};
 
 /// Radians of turn per unit of relative mouse motion.
@@ -119,8 +119,8 @@ const WALK_WISH: f32 = 128.0;
 
 /// The body and limits of walk mode (Plan 0004's test parameters): a 0.6 m by 1.8 m cylinder
 /// that steps 0.4 m, climbs ledges up to 1.2 m and jumps about 0.6 m.
-pub fn walk_params() -> ControllerParams {
-    ControllerParams {
+pub fn walk_params() -> ControllerSettings {
+    ControllerSettings {
         radius: 768,
         height: 4608,
         step_height: 1024,
@@ -240,7 +240,7 @@ impl Walk {
     }
 }
 
-/// When the cutaway view is on (`LookParams::cutaway`): `Auto` while the camera's voxel is
+/// When the cutaway view is on (`LookSettings::cutaway`): `Auto` while the camera's voxel is
 /// neither air nor translucent (rock, or not resident: outside the level or beyond the
 /// streamed window), or forced `On` or `Off`. `--cutaway` sets it and `X` cycles it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -288,7 +288,7 @@ impl CutawayMode {
     }
 
     /// Sets `look.cutaway` for a camera at `position` over `world`; once a frame.
-    pub fn update(self, look: &mut LookParams, world: &World, position: Vec3) {
+    pub fn update(self, look: &mut LookSettings, world: &World, position: Vec3) {
         look.cutaway = self.active(world, position);
     }
 }
@@ -320,7 +320,7 @@ mod tests {
         let outside = Vec3::new(-200.0, 128.5, 64.5);
         assert_ne!(world.material_at([0, 0, 0]), Some(AIR));
         assert_eq!(world.material_at(source.spawn()), Some(AIR));
-        let mut look = LookParams::default();
+        let mut look = LookSettings::default();
         assert!(!look.cutaway);
         CutawayMode::Auto.update(&mut look, &world, rock);
         assert!(look.cutaway, "in rock");

@@ -520,7 +520,7 @@ impl Host for PanicHost {
         None
     }
 
-    fn raycast(&self, _origin: Fixed3, _dir: Fixed3, _max: i64) -> Option<Hit> {
+    fn raycast(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> Option<Hit> {
         None
     }
 
@@ -653,7 +653,7 @@ impl Host for CountingHost<'_> {
         self.world.material_at(v)
     }
 
-    fn raycast(&self, origin: Fixed3, dir: Fixed3, max: i64) -> Option<Hit> {
+    fn raycast(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> Option<Hit> {
         self.world.raycast(origin, dir, max)
     }
 

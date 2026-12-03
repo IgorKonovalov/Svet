@@ -10,7 +10,7 @@ use crate::exposure::{
 use crate::fsr2::{Fsr2, UpscalerKind};
 use crate::gpu_util::*;
 use crate::gpu_world::GpuWorld;
-use crate::light::LightParams;
+use crate::light::LightSettings;
 use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};
 use crate::{
     ATROUS_WGSL, COMPOSITE_WGSL, GRADIENT_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL,
@@ -25,12 +25,14 @@ mod bloom;
 mod compose;
 mod dispatch;
 mod encode;
+mod light_store;
 mod lights;
 mod marcher;
 mod output_binds;
 mod pipelines;
 mod probe_channel;
 mod readback_ring;
+pub(crate) mod readings;
 mod settings;
 mod sky;
 mod state;
@@ -43,6 +45,7 @@ pub use self::bloom::*;
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;
+pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
 pub use self::marcher::*;
 pub(crate) use self::pipelines::*;
@@ -118,7 +121,7 @@ impl Frame {
     }
 
     /// A frame for an image presented at `output` pixels that renders at `internal` pixels
-    /// under FSR 2 ([`Frame::set_upscaler_kind`]); without FSR 2 it renders at `output`. Its
+    /// under FSR 2; without FSR 2 it renders at `output`. Its
     /// start-up pipelines build on the calling thread, and it lists on this machine's default
     /// [`crate::ThreadPlan`]'s listers.
     pub fn with_sizes(device: &wgpu::Device, internal: [u32; 2], output: [u32; 2]) -> Self {
@@ -192,6 +195,7 @@ impl Frame {
         };
     }
 
+    /// The frame's step in seconds ([`Frame::set_dt`]).
     pub fn dt(&self) -> f32 {
         self.dt
     }
@@ -230,12 +234,8 @@ impl Frame {
 
     /// Sets how the exposure pass weights the meter's tiles under a manual exposure
     /// (centre-weighted by default); in auto, [`crate::AutoExposure::metering`] does.
-    pub fn set_metering(&mut self, metering: Metering) {
+    pub(crate) fn set_metering(&mut self, metering: Metering) {
         self.metering = metering;
-    }
-
-    pub fn metering(&self) -> Metering {
-        self.metering
     }
 
     /// The exposure state as last read back, without waiting: a non-blocking poll of
@@ -258,46 +258,6 @@ impl Frame {
             .1
     }
 
-    /// The exposure state buffer the exposure pass writes (32 bytes, `COPY_SRC`:
-    /// [`crate::exposure::ExposureState::from_bytes`] reads a copy), for tests and tools.
-    pub fn exposure_state(&self) -> &wgpu::Buffer {
-        self.exposure.state()
-    }
-
-    /// The exposure's highlight state the exposure pass writes (16 bytes, `COPY_SRC`:
-    /// [`crate::exposure::ExposureHighlight::from_bytes`] reads a copy), for tests and tools.
-    pub fn exposure_highlight(&self) -> &wgpu::Buffer {
-        self.exposure.highlight()
-    }
-
-    /// The meter's tiles the composite writes (`COPY_SRC`): per 8 x 8 workgroup of the
-    /// internal target, row-major over `ceil(w / 8) x ceil(h / 8)`, the sum of its pixels'
-    /// clamped log2 luminance, their count, the count of those that are sky (a miss) and 0, as
-    /// four `f32`.
-    pub fn exposure_tiles(&self) -> &wgpu::Buffer {
-        &self.targets.tiles
-    }
-
-    /// Whether the last encode with history found the headlamp's light changed: the lamp's
-    /// switch, its parameters or its shadow walk differ from the encode before. Such a frame
-    /// sets [`LIGHTING_LIGHTS_CHANGED`], as a changed list does ([`Frame::lights_changed`]).
-    pub fn lamp_changed(&self) -> bool {
-        self.state
-            .lamp_changed
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// `Params.history` (bit 0 the lighting history, bit 1 the upscaler's) and `Params.lighting`
-    /// as the last encode wrote them to the GPU: a reading of which frame-wide flags a frame
-    /// raised.
-    pub fn last_encoded_flags(&self) -> (u32, u32) {
-        let [h, l] = &self.state.last_flags;
-        (
-            h.load(std::sync::atomic::Ordering::Relaxed),
-            l.load(std::sync::atomic::Ordering::Relaxed),
-        )
-    }
-
     /// The size the hit pass and the lighting passes render at.
     pub fn internal_size(&self) -> [u32; 2] {
         [self.targets.width, self.targets.height]
@@ -308,16 +268,7 @@ impl Frame {
         self.output
     }
 
-    /// The copy of the double-buffered targets the last (or next) encode writes.
-    pub fn current_copy(&self) -> usize {
-        self.cur
-    }
-
-    /// The frame index the next `params` seeds its random numbers with.
-    pub fn frame_index(&self) -> u32 {
-        self.state.frame
-    }
-
+    /// Sets the frame counter the jitter phase and the frame-stamped passes read.
     pub fn set_frame_index(&mut self, frame: u32) {
         self.state.frame = frame;
     }
@@ -348,7 +299,7 @@ impl Frame {
     /// next encoded frame also restarts every probe within the lamp's reach whose cell the box
     /// touches ([`ProbeVolume::touched`]): it blends at hysteresis 0, its age at 1; boxes past
     /// [`MAX_EDITS`] touch no probe, which then refresh in their slices.
-    /// A store holding a piece also keeps the box for [`Frame::rebake_digs`]; under the live
+    /// A store holding a piece also keeps the box for [`LightStoreMut::rebake_digs`]; under the live
     /// queue the box goes to the queue instead, which re-bakes its rings over its slices.
     pub fn invalidate(&mut self, min: [i32; 3], max: [i32; 3]) {
         if self.baked.store.piece().is_some() && !self.queue_running() {
@@ -373,23 +324,28 @@ impl Frame {
         h.encoded = false;
     }
 
-    /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
-    /// upscaler, a jitter or a lighting resolution change makes one) and each drop of the
-    /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An
-    /// edit's history kill is not one.
-    pub fn history_restarts(&self) -> u64 {
-        self.restarts
-    }
-
-    /// Encodes and submits one frame of `camera` over `world` with history, after advancing
-    /// from the frame before: what a frame loop does, for tests and tools.
+    /// Renamed to [`Frame::render_once`] (it submits).
+    #[deprecated(since = "0.92.0", note = "renamed to `Frame::render_once`")]
     pub fn step(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &GpuWorld,
         camera: &Camera,
-        light: &LightParams,
+        light: &LightSettings,
+    ) {
+        self.render_once(device, queue, world, camera, light);
+    }
+
+    /// Encodes and submits one frame of `camera` over `world` with history, after advancing
+    /// from the frame before: what a frame loop does, for tests and tools.
+    pub fn render_once(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &GpuWorld,
+        camera: &Camera,
+        light: &LightSettings,
     ) {
         self.advance();
         let params = self.params(world, camera, light);
@@ -425,11 +381,6 @@ impl Frame {
             bytemuck::cast_slice(&words),
         );
         self.state.styles = styles.to_vec();
-    }
-
-    /// The style words [`Frame::set_material_styles`] last set, trailing zeros dropped.
-    pub fn material_styles(&self) -> &[u32] {
-        &self.state.styles
     }
 
     /// The colour rows (`crate::colour`, ADR-0090) from the next frame on: each a material id
@@ -472,20 +423,10 @@ impl Frame {
         self.state.colours = table;
     }
 
-    /// The colour rows [`Frame::set_material_colours`] last set.
-    pub fn material_colours(&self) -> &crate::colour::ColourTable {
-        &self.state.colours
-    }
-
     /// The colour layers drawn from the next frame on (`RenderSettings::colour`): each draws
     /// for the materials whose row ([`Frame::set_material_colours`]) gives it an amplitude.
-    pub fn set_colour(&mut self, layers: crate::colour::ColourLayers) {
+    pub(crate) fn set_colour(&mut self, layers: crate::colour::ColourLayers) {
         self.state.colour = layers;
-    }
-
-    /// The colour layers [`Frame::set_colour`] last set.
-    pub fn colour(&self) -> crate::colour::ColourLayers {
-        self.state.colour
     }
 
     /// Scales material `material`'s emission by `pixels` in the light the frame's pixels
@@ -521,37 +462,18 @@ impl Frame {
         self.state.emission_cpu[usize::from(material)]
     }
 
-    /// Material `material`'s emission scale in the probe rays' light.
-    pub fn probe_emission_scale(&self, material: u16) -> f32 {
-        self.state.emission_cpu[EMISSION_ROWS + usize::from(material)]
-    }
-
-    /// The emission-scale buffer: an `f32` per material id for the pixels' light, then one
-    /// per material id for the probe rays' (see [`Frame::set_emission_scales`]).
-    pub fn emission_scales(&self) -> &wgpu::Buffer {
-        &self.state.emission_scale
-    }
-
     /// Sets how LOD-only chunks pick their mip level.
-    pub fn set_lod(&mut self, lod: LodParams) {
+    pub(crate) fn set_lod(&mut self, lod: LodSettings) {
         self.state.lod = lod;
-    }
-
-    pub fn lod(&self) -> LodParams {
-        self.state.lod
     }
 
     /// Sets the surface look: normal mode and view. A change of view drops the
     /// upscaler's history (not the lighting's).
-    pub fn set_look(&mut self, look: LookParams) {
+    pub(crate) fn set_look(&mut self, look: LookSettings) {
         if look.view != self.state.look.view {
             self.reset_upscaler_history();
         }
         self.state.look = look;
-    }
-
-    pub fn look(&self) -> LookParams {
-        self.state.look
     }
 
     /// Whether the field look walks split ([`FLAG_FIELD_SPLIT`], the default): the cube
@@ -559,32 +481,16 @@ impl Frame {
     /// walk goes on from there. Off, the field walk carries every ray from its origin. Either
     /// gives the same hit records; the split walks only when the world's table holds a crisp
     /// row ([`GpuWorld::crisp_rows`]), outside the cracks and steps views.
-    pub fn set_field_split(&mut self, on: bool) {
+    pub(crate) fn set_field_split(&mut self, on: bool) {
         self.state.field_split = on;
     }
 
     /// Sets the lighting knobs; a change of [`Lighting::bake_pool_bytes`] rebuilds an allocated
     /// store empty.
-    pub fn set_lighting(&mut self, lighting: Lighting) {
+    pub(crate) fn set_lighting(&mut self, lighting: Lighting) {
         self.state.lighting = lighting;
         self.fit_store(false);
         self.rebuild_probes();
-    }
-
-    pub fn lighting(&self) -> Lighting {
-        self.state.lighting
-    }
-
-    /// Bind groups the frame's passes created so far, FSR 2's and the exposure pass's
-    /// included: a pass takes its group back while what it binds is unchanged, so an encode
-    /// whose targets, buffers and passes the last two encodes also had creates none.
-    pub fn bind_groups_built(&self) -> u64 {
-        self.binds.built().0 + self.exposure.binds_built().0
-    }
-
-    /// Texture views the frame's bind groups created so far ([`Frame::bind_groups_built`]).
-    pub fn views_built(&self) -> u64 {
-        self.binds.built().1 + self.exposure.binds_built().1
     }
 
     /// The frame's `rgba8unorm` image: the composite's output, or with the upscaler (see
@@ -592,52 +498,6 @@ impl Frame {
     /// writes whole; the composite then writes linear radiance to its own target, not this one.
     pub fn target(&self) -> &wgpu::Texture {
         &self.targets.output
-    }
-
-    /// The hit buffer's position texture the next or last encode writes (rgba32float: world
-    /// position in voxels, then `t`, `3e38` on a miss).
-    pub fn hit_positions(&self) -> &wgpu::Texture {
-        &self.targets.hit_pos[self.cur]
-    }
-
-    /// The lighting grid's hit positions the next or last encode writes: [`Frame::hit_positions`]
-    /// at the full tier, the half tier's downsampled hits otherwise; the pixels of
-    /// [`Frame::irradiance`], [`Frame::accumulated`] and [`Frame::filtered`].
-    pub fn light_hit_positions(&self) -> &wgpu::Texture {
-        self.targets.lit_pos(self.cur)
-    }
-
-    /// The hit buffer's record texture (rgba16uint: octahedral normal u and v as snorm16
-    /// bits, material id, flags: bit 0 hit, bit 1 field-surface hit, bit 2 translucent layers
-    /// in front, bits 3..5 the entry face's axis plus one, 0 for none).
-    pub fn hit_records(&self) -> &wgpu::Texture {
-        &self.targets.hit_info[self.cur]
-    }
-
-    /// The translucent solid in front of each hit (rgba16float: its reflected light before
-    /// exposure in rgb, the luminance of its transmittance in a; ADR-0047).
-    pub fn layers(&self) -> &wgpu::Texture {
-        &self.targets.layer
-    }
-
-    /// The translucent solid's transmittance per channel in front of each hit (r32uint, rgb9e5;
-    /// `bake::rgb9e5_unpack` reads a texel), 1 where none is in front.
-    pub fn transmittance(&self) -> &wgpu::Texture {
-        &self.targets.transmit
-    }
-
-    /// The light pass's irradiance (rgba16float: the emissive sample in rgb; in a 1 at a fresh
-    /// pixel, one whose shadow ray entered the box of an entity with a moved part or whose hit
-    /// is a moved part's voxel, else 0; in the steps view the list's shadow rays' counters, the
-    /// rays cast in a).
-    pub fn irradiance(&self) -> &wgpu::Texture {
-        &self.targets.irradiance
-    }
-
-    /// The light pass's direct part (rgba16float: the list of lights' terms, each times its
-    /// colour, in rgb; their luminance in a; pre-exposed).
-    pub fn direct(&self) -> &wgpu::Texture {
-        &self.targets.direct
     }
 
     /// Turns the composite capture on or off: while on, every encode copies the composite's
@@ -652,66 +512,13 @@ impl Frame {
             on.then(|| composite_capture_texture(device, self.internal_size()));
     }
 
-    /// The composite capture the last encode wrote, or `None` while it is off.
-    pub fn composite_capture(&self) -> Option<&wgpu::Texture> {
-        self.composite_capture.as_ref()
-    }
-
-    /// The temporal pass's accumulated irradiance (rgba16float: the emissive part in rgb; in a
-    /// 1 at a fresh pixel, as [`Frame::irradiance`], else 0).
-    pub fn accumulated(&self) -> &wgpu::Texture {
-        &self.targets.accum[self.cur]
-    }
-
-    /// The a-trous iterations the last encode recorded: [`Lighting::atrous_count`] while the
-    /// filter runs, 0 while it is off or the view does not shade.
-    pub fn atrous_dispatches(&self) -> u32 {
-        self.state
-            .atrous_dispatches
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// The temporal pass's accumulated direct part (rgba16float: as [`Frame::direct`]).
-    pub fn direct_accumulated(&self) -> &wgpu::Texture {
-        &self.targets.direct_accum[self.cur]
-    }
-
-    /// The light pass's visibility samples (rgba8unorm, ADR-0070): the sky rays' share that
-    /// reached the sky in r, and 1 in a where the sky rays were cast this frame, else 0.
-    pub fn visibility_samples(&self) -> &wgpu::Texture {
-        &self.targets.vis
-    }
-
-    /// The temporal pass's visibility pair (rgba16float, ADR-0070): the sky visibility's
-    /// running mean in r, the key light's in g (0), the sky's short mean in b, its age in a.
-    pub fn visibility_pair(&self) -> &wgpu::Texture {
-        &self.targets.pair[self.cur]
-    }
-
-    /// The filter's output, the irradiance the composite shades with when the filter runs
-    /// (rgba16float: irradiance rgb, variance a): the target the last of
-    /// [`Lighting::atrous_iterations`] wrote.
-    pub fn filtered(&self) -> &wgpu::Texture {
-        &self.targets.filter[self.state.lighting.atrous_count() % 2]
-    }
-
-    /// The gradient pass's strata, one texel per 3 x 3 lighting pixels (rgba16float: lambda,
-    /// the re-shaded and the last frame's direct luminance, 0); all 0 outside the gradient mode.
-    pub fn gradient_strata(&self) -> &wgpu::Texture {
-        &self.targets.strata
-    }
-
-    /// The temporal pass's moments (rgba16float: luminance, its square, the age in frames).
-    pub fn moments(&self) -> &wgpu::Texture {
-        &self.targets.moments[self.cur]
-    }
-
     /// The entity mirror the frame draws (ADR-0050): its pool takes models
     /// ([`crate::EntityMirror::upload_model`]).
     pub fn entity_mirror(&self) -> &crate::EntityMirror {
         &self.entities
     }
 
+    /// The entity mirror the frame draws, to upload and free models.
     pub fn entity_mirror_mut(&mut self) -> &mut crate::EntityMirror {
         &mut self.entities
     }
@@ -734,14 +541,6 @@ impl Frame {
     /// The thread plan the frame was made on ([`Frame::with_threads`]).
     pub fn threads(&self) -> crate::ThreadPlan {
         self.threads
-    }
-
-    /// Each pipeline the frame's start-up builds have created so far (its creation, then
-    /// [`Frame::prepare_entities`] and [`Frame::prepare_light_arms`]), by label, with its wall
-    /// time in ms, in build order: a reading of the driver's compile times. A pipeline built
-    /// on its first use is not listed.
-    pub fn pipeline_build_times(&self) -> Vec<(&'static str, f64)> {
-        self.pipes.build_times()
     }
 
     /// Builds the light pass's pipelines with the default-off arms compiled in (the ones
@@ -793,18 +592,8 @@ impl Frame {
 
     /// The colours a consumer marks entities with ([`crate::Mark`], ADR-0074), the first
     /// and the second: settings the consumer reads, which the frame keeps and never applies.
-    pub fn set_mark_colours(&mut self, colours: [[f32; 3]; 2]) {
+    pub(crate) fn set_mark_colours(&mut self, colours: [[f32; 3]; 2]) {
         self.mark_colours = colours;
-    }
-
-    /// [`Frame::set_mark_colours`]' colours, [`crate::MARK_COLOURS`] until set.
-    pub fn mark_colours(&self) -> [[f32; 3]; 2] {
-        self.mark_colours
-    }
-
-    /// Entities the last [`Frame::set_entities`] was given and did not draw.
-    pub fn entities_over_cap(&self) -> usize {
-        self.entities.entities_over_cap()
     }
 
     /// Whether any part the last [`Frame::set_entities`] drew moved since the call before: its
@@ -860,14 +649,10 @@ impl Frame {
 
     /// Runs the lighting passes at `resolution`; the lighting targets are replaced and the
     /// history dropped when it changes.
-    pub fn set_resolution(&mut self, device: &wgpu::Device, resolution: LightingResolution) {
+    pub(crate) fn set_resolution(&mut self, device: &wgpu::Device, resolution: LightingResolution) {
         if resolution != self.resolution {
             self.resolution = resolution;
             self.set_sizes(device, self.up.requested, self.output);
         }
-    }
-
-    pub fn resolution(&self) -> LightingResolution {
-        self.resolution
     }
 }

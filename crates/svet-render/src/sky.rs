@@ -10,12 +10,19 @@ use bytemuck::{Pod, Zeroable};
 /// The atmosphere's parameters (Hillaire 2020's Earth defaults). Coefficients are per metre.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Atmosphere {
+    /// The planet's radius, in km.
     pub bottom_radius_km: f32,
+    /// The atmosphere's top radius, in km.
     pub top_radius_km: f32,
+    /// Rayleigh scattering per metre, per channel.
     pub rayleigh_scattering: [f32; 3],
+    /// Rayleigh density's scale height, in km.
     pub rayleigh_scale_height_km: f32,
+    /// Mie scattering per metre, per channel.
     pub mie_scattering: [f32; 3],
+    /// Mie extinction per metre, per channel.
     pub mie_extinction: [f32; 3],
+    /// Mie density's scale height, in km.
     pub mie_scale_height_km: f32,
     /// The Mie phase function's asymmetry (Cornette-Shanks).
     pub mie_g: f32,
@@ -56,8 +63,11 @@ pub const MOON_OVER_SUN: f32 = 1.0 / 400_000.0;
 /// illuminance per channel, and its angular radius in radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Body {
+    /// The unit direction toward the body, in world axes.
     pub direction: [f32; 3],
+    /// The top-of-atmosphere illuminance, per channel.
     pub illuminance: [f32; 3],
+    /// The body's angular radius, in radians.
     pub angular_radius: f32,
 }
 
@@ -101,8 +111,11 @@ pub fn disc_solid_angle(r: f32) -> f32 {
 /// The sky of a frame ([`crate::Frame::set_sky`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sky {
+    /// The atmosphere's parameters.
     pub atmosphere: Atmosphere,
+    /// The sun.
     pub sun: Body,
+    /// The moon.
     pub moon: Body,
     /// The world voxel z of altitude `base_altitude_m`.
     pub altitude_zero_z: f32,
@@ -183,7 +196,9 @@ impl Sky {
 /// Which body is the key light ([`Sky::key_light`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyBody {
+    /// The sun is the key light.
     Sun,
+    /// The moon is the key light.
     Moon,
 }
 

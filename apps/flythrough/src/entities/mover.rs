@@ -12,8 +12,8 @@
 use svet_assets::RigBody;
 use svet_entity::{Clip, Pose, Quat, blend, sample};
 use svet_sim::{
-    CharacterController, CharacterState, ControllerParams, MoveInput, SurfaceEvent, SurfaceMover,
-    SurfaceParams, SurfaceState, isqrt, normalise,
+    CharacterController, CharacterState, ControllerSettings, MoveInput, SurfaceEvent, SurfaceMover,
+    SurfaceSettings, SurfaceState, isqrt, normalise,
 };
 use svet_world::{Fixed3, World};
 
@@ -76,8 +76,8 @@ pub struct Mover {
 
 /// The controller's params for a ground body of `radius`, `height` and `step`: the rest
 /// (climb, gravity, the fastest fall, the ground probe) the fly-through's walk mode's.
-pub fn ground_params(radius: i64, height: i64, step: i64) -> ControllerParams {
-    ControllerParams {
+pub fn ground_params(radius: i64, height: i64, step: i64) -> ControllerSettings {
+    ControllerSettings {
         radius,
         height,
         step_height: step,
@@ -87,9 +87,9 @@ pub fn ground_params(radius: i64, height: i64, step: i64) -> ControllerParams {
 
 /// The surface mover's params for a surface body of `radius` and `reach`: the wander's speed,
 /// the walk mode's gravity and fastest fall, the smoothed normal on.
-pub fn surface_params(radius: i64, reach: i64) -> SurfaceParams {
+pub fn surface_params(radius: i64, reach: i64) -> SurfaceSettings {
     let w = crate::fly::walk_params();
-    SurfaceParams {
+    SurfaceSettings {
         radius,
         attach_reach: reach,
         speed_max: SURFACE_SPEED,

@@ -17,7 +17,7 @@ use crate::streaming::{SYNC_BUDGET_MIB, SYNC_MS};
 use crate::trees::{LEAF_FILL, TreeDensity};
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
-use svet_render::{LookParams, ViewMode};
+use svet_render::{LookSettings, ViewMode};
 use svet_world::Residency;
 
 /// `--keys`' row: print the key tree ([`crate::hud::menu::keys_text`]) and exit.
@@ -136,7 +136,7 @@ impl Args {
             look: LookArgs {
                 preset: LookPreset::DEFAULT,
                 view: ViewMode::Shaded,
-                translucent_layers: LookParams::default().translucent_layers,
+                translucent_layers: LookSettings::default().translucent_layers,
                 cutaway: CutawayMode::Auto,
                 crisp: CrispRows::None,
                 band_census: false,

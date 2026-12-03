@@ -9,6 +9,8 @@
 mod support;
 
 use std::collections::{BTreeMap, HashMap};
+use svet_render::debug;
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
 use support::bake::{
@@ -281,14 +283,14 @@ fn a_baked_view_is_final_on_its_first_frame() {
     };
     rig.bake(&test_counts(1024));
     let cells = rig.cells();
-    rig.frame.set_count_store(true);
+    rig.frame.light_mut().set_count_store(true);
     rig.step(&camera);
     let first = rig.display();
-    let accum = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.accumulated());
-    let pos = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
-    let light = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.irradiance());
-    let stats = rig.frame.read_store_stats(&rig.device, &rig.queue);
+    let accum = debug::read_float(&rig.device, &rig.queue, debug::accumulated(&rig.frame));
+    let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
+    let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
+    let light = debug::read_float(&rig.device, &rig.queue, debug::irradiance(&rig.frame));
+    let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
     assert_eq!(stats.missing, 0, "store_missing");
     let eye = camera.position.to_array();
     let (mut checked, mut lit) = (0, 0);
@@ -327,7 +329,7 @@ fn a_baked_view_is_final_on_its_first_frame() {
 /// The store's read counters on a fixed frame: a box of two chunks whose emitter lies in the
 /// one-chunk piece that is baked, seen from above, so its cube-face hits split between brick reads
 /// (the piece) and no value (the chunk outside, no block). With the counting pipeline
-/// (`Frame::set_count_store`) the three counts equal the ones the temporal pass wrote into the
+/// (`svet_render::LightStoreMut::set_count_store`) the three counts equal the ones the temporal pass wrote into the
 /// store's own words before the counters had a buffer of their own (read at 486a53e through the
 /// same `read_store_stats`); with it off the temporal pass writes nothing, so the counter buffer,
 /// cleared at the frame's start, still reads zero after it.
@@ -353,6 +355,7 @@ fn the_store_counters_count_with_the_override_on() {
         return;
     };
     rig.frame
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,
@@ -370,14 +373,14 @@ fn the_store_counters_count_with_the_override_on() {
         vfov: 90f32.to_radians(),
     };
     let counts = |s: svet_render::StoreStats| [s.missing, s.brick_reads, s.coarse_reads];
-    rig.frame.set_count_store(true);
+    rig.frame.light_mut().set_count_store(true);
     rig.step(&camera);
-    let on = counts(rig.frame.read_store_stats(&rig.device, &rig.queue));
+    let on = counts(rig.frame.light().read_store_stats(&rig.device, &rig.queue));
     println!("counting: missing, brick reads, coarse reads {on:?}");
     assert_eq!(on, [366, 658, 0], "the counts against the start commit's");
-    rig.frame.set_count_store(false);
+    rig.frame.light_mut().set_count_store(false);
     rig.step(&camera);
-    let off = counts(rig.frame.read_store_stats(&rig.device, &rig.queue));
+    let off = counts(rig.frame.light().read_store_stats(&rig.device, &rig.queue));
     assert_eq!(off, [0; 3], "the counters with the override off");
 }
 
@@ -405,6 +408,7 @@ fn fallback_rig(size: [u32; 2]) -> Option<Rig> {
     fill(&world, [20, 20, 84], [44, 44, 88], ORE);
     let mut rig = rig_on(world, size, None)?;
     rig.frame
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,
@@ -445,7 +449,7 @@ fn a_missing_brick_reads_its_neighbour_then_its_parent() {
     let Some(mut rig) = fallback_rig([128, 72]) else {
         return;
     };
-    let light = rig.frame.store().light().clone();
+    let light = rig.frame.light().store().light().clone();
     let (a1, a2) = (
         *light.summary([0, 0, 0]).expect("A1 is lit"),
         *light.summary([0, 0, 1]).expect("A2 is lit"),
@@ -462,6 +466,7 @@ fn a_missing_brick_reads_its_neighbour_then_its_parent() {
     for (c, s) in [([0, 0, 0], a1), ([0, 0, 1], a2)] {
         let block = rig
             .frame
+            .light()
             .read_store_block(&rig.device, &rig.queue, ChunkCoord(c))
             .expect("a baked block");
         let at = svet_render::internals::SUMMARY_AT as usize;
@@ -473,24 +478,22 @@ fn a_missing_brick_reads_its_neighbour_then_its_parent() {
     }
     for c in [[1, 0, 0], [1, 1, 0], [4, 0, 0]] {
         assert!(
-            rig.frame.store().block(ChunkCoord(c)).is_none(),
+            rig.frame.light().store().block(ChunkCoord(c)).is_none(),
             "{c:?} is blockless"
         );
     }
     let cells = rig.cells();
     let camera = fallback_camera();
     let eye = camera.position.to_array();
-    rig.frame.set_count_store(true);
+    rig.frame.light_mut().set_count_store(true);
     let mut missing = None;
     for mode in MissingLight::ALL {
-        rig.frame.set_missing_light(&rig.queue, mode);
+        rig.frame.light_mut().set_missing_light(&rig.queue, mode);
         rig.step(&camera);
         let accum = rig.accum();
-        let pos =
-            svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
-        let info =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
-        let stats = rig.frame.read_store_stats(&rig.device, &rig.queue);
+        let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
+        let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
+        let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
         assert_eq!(
             *missing.get_or_insert(stats.missing),
             stats.missing,
@@ -602,7 +605,7 @@ fn the_missing_light_golden() {
         return;
     };
     assert_eq!(
-        rig.frame.missing_light(),
+        rig.frame.settings().missing_light,
         svet_render::MissingLight::Chain,
         "the default missing light"
     );
@@ -633,8 +636,8 @@ fn the_baked_light_shows_with_the_filter_off() {
         rig.display()
     };
     let on = frames(&mut rig, true);
-    let pos = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
+    let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
     let off = frames(&mut rig, false);
     let eye = camera.position.to_array();
     let lit: Vec<usize> = (0..pos.len())
@@ -679,10 +682,8 @@ fn a_moving_camera_reads_what_a_still_one_reads() {
     };
     rig.bake(&test_counts(1024));
     let faced = |rig: &Rig, cam: &Camera, img: &[u8]| -> Vec<(usize, [u8; 4])> {
-        let pos =
-            svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
-        let info =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+        let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
+        let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
         (0..pos.len())
             .filter(|&i| hit_face(cam.position.to_array(), pos[i], info[i]).is_some())
             .map(|i| {
@@ -703,6 +704,7 @@ fn a_moving_camera_reads_what_a_still_one_reads() {
     let mut fresh = new_frame(&rig.device, [64, 36]);
     let extent = rig.world.extent();
     fresh
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,
@@ -786,11 +788,11 @@ fn a_dug_hole_is_final_on_its_first_frame() {
     // The hole's new faces: directions of bricks within the carve's reach that held none before.
     let new: Vec<_> = after.keys().filter(|k| !before.contains_key(k)).collect();
     assert!(!new.is_empty(), "the carve exposed no face");
-    rig.frame.set_count_store(true);
+    rig.frame.light_mut().set_count_store(true);
     rig.step(&camera);
     let first = rig.display();
-    let pos = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
+    let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
     let eye = camera.position.to_array();
     let on_screen = (0..pos.len())
         .filter_map(|i| hit_face(eye, pos[i], info[i]))
@@ -805,7 +807,7 @@ fn a_dug_hole_is_final_on_its_first_frame() {
         on_screen
     );
     assert!(on_screen > 0, "the hole is on screen");
-    let stats = rig.frame.read_store_stats(&rig.device, &rig.queue);
+    let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
     assert_eq!(stats.missing, 0, "store_missing");
     for _ in 0..64 {
         rig.step(&camera);
@@ -987,8 +989,7 @@ fn a_glass_pane_does_not_brighten_what_it_covers() {
         for _ in 0..16 {
             rig.step(&camera);
         }
-        let info =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+        let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
         let covered = info.iter().filter(|r| r[3] & 4 != 0).count();
         println!("{name}: {covered} pixels behind a translucent voxel");
         (rig.display(), covered)
@@ -1047,13 +1048,13 @@ fn hit_radiance(
     ex: f32,
 ) -> Vec<[f32; 3]> {
     let filter = frame.lighting().filter;
-    let info = svet_render::debug::read_rgba16u(device, queue, frame.hit_records());
+    let info = debug::read_rgba16u(device, queue, debug::hit_records(frame));
     let lit_tex = if filter {
-        frame.filtered()
+        debug::filtered(frame)
     } else {
-        frame.irradiance()
+        debug::irradiance(frame)
     };
-    let lit = svet_render::debug::read_float(device, queue, lit_tex);
+    let lit = debug::read_float(device, queue, lit_tex);
     info.iter()
         .zip(&lit)
         .map(|(r, l)| {
@@ -1195,10 +1196,8 @@ fn a_glass_pane_filters_by_path_length() {
     ] {
         settle(&mut rig, camera);
         let shown = luma(&rig.display());
-        let info =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
-        let pos =
-            svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
+        let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
+        let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
         let eye = camera.position.to_array().map(f64::from);
         let (mut worst, mut n) = (0f32, 0usize);
         let mut by_half: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
@@ -1259,9 +1258,9 @@ fn a_glass_pane_filters_by_path_length() {
     // The lit pane over the black wall: its reflected share from its +x face's brick record.
     settle(&mut rig, &lit_view);
     let shown = luma(&rig.display());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
-    let pos = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let layer = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.layers());
+    let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
+    let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
+    let layer = debug::read_float(&rig.device, &rig.queue, debug::layers(&rig.frame));
     let cells = rig.cells();
     let scale = rig.frame.emission_scale(ORE);
     let eye = lit_view.position.to_array().map(f64::from);
@@ -1323,7 +1322,7 @@ fn a_glass_pane_filters_by_path_length() {
         &settings,
     );
     settle(&mut rig, &lit_view);
-    let layer = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.layers());
+    let layer = debug::read_float(&rig.device, &rig.queue, debug::layers(&rig.frame));
     let unlit = lit
         .iter()
         .filter(|&&i| layer[i][0] != 0.0 || layer[i][1] != 0.0 || layer[i][2] != 0.0)
@@ -1362,6 +1361,7 @@ fn a_piece_reads_what_the_whole_world_reads() {
     let whole = rig.cells();
     let piece = ChunkExtent::new([1, 0, 0], [2, 1, 1]);
     rig.frame
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,
@@ -1394,9 +1394,9 @@ fn a_piece_reads_what_the_whole_world_reads() {
         pitch: (-80f32).to_radians(),
         vfov: 90f32.to_radians(),
     };
-    rig.frame.set_count_store(true);
+    rig.frame.light_mut().set_count_store(true);
     rig.step(&camera);
-    let stats = rig.frame.read_store_stats(&rig.device, &rig.queue);
+    let stats = rig.frame.light().read_store_stats(&rig.device, &rig.queue);
     println!("store_missing {} over the chunk outside", stats.missing);
     assert!(stats.missing > 100, "store_missing {}", stats.missing);
     let (dig, _) = rig.dig(&sphere([64, 30, 20], 3, Mode::Carve), &settings);
@@ -1729,10 +1729,12 @@ fn a_sealed_cavern_wider_than_the_cap_reads_no_sky() {
         ..test_counts(256)
     };
     let mut read = |end_is_sky: bool| {
-        rig.frame.set_light_hooks(svet_render::LightHooks {
-            sky_end_is_sky: end_is_sky,
-            ..Default::default()
-        });
+        rig.frame
+            .light_mut()
+            .set_light_hooks(svet_render::LightHooks {
+                sky_end_is_sky: end_is_sky,
+                ..Default::default()
+            });
         let report = rig.bake(&settings);
         let (vis, _) = sky_cells_of(&rig.blocks());
         let v: Vec<f32> = vis
@@ -1782,7 +1784,7 @@ fn pit_floor(rig: &Rig) -> Vec<([i32; 3], Option<f32>, bool)> {
 
 /// The frame's mean luminance of `Frame::filtered()` over every pixel.
 fn mean_filtered(rig: &Rig) -> f32 {
-    let f = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.filtered());
+    let f = debug::read_float(&rig.device, &rig.queue, debug::filtered(&rig.frame));
     f.iter()
         .map(|p| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2])
         .sum::<f32>()

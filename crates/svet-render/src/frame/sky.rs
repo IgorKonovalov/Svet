@@ -128,7 +128,7 @@ pub(super) struct SkyState {
     /// the uniform's `prev_key_*` and `prev_sky_scale` hold.
     keys: Mutex<(Option<SkyKey>, Option<SkyKey>)>,
     /// The last encode with history raised [`LIGHTING_SKY_CHANGED`].
-    changed: AtomicBool,
+    pub(super) changed: AtomicBool,
 }
 
 impl SkyState {
@@ -348,34 +348,8 @@ impl Frame {
         self.sky.multiscatter = on;
     }
 
-    /// Whether the last encode with history raised the sky-change bit: the sky jumped (its
-    /// key light turned by more than its angular radius, switched body or changed
-    /// illuminance, its scale changed, or it was set or cleared). A drift raises nothing.
-    pub fn sky_changed(&self) -> bool {
-        self.sky.changed.load(Ordering::Relaxed)
-    }
-
-    /// `E_sky` (ADR-0070): six `vec4<f32>`, the sky's cosine-weighted irradiance about each
-    /// axis in face order (2 k toward -k, 2 k + 1 toward +k) in xyz, written by the last encode
-    /// with a sky set; zero before the first. `+z`'s w is the key light's irradiance on a
-    /// horizontal face at the base altitude, in luminance (the exposure's anchored ceiling).
-    pub fn sky_irradiance(&self) -> &wgpu::Buffer {
-        &self.sky.irradiance
-    }
-
     /// The sky [`Frame::set_sky`] last set.
     pub fn sky(&self) -> Option<&Sky> {
         self.sky.sky.as_ref()
-    }
-
-    /// The transmittance LUT (rgba16float, 256 x 64, by `transmittance_uv` in
-    /// `sky_atmosphere.wgsl`), the sky-view LUT (rgba32float, 192 x 108, radiance times
-    /// the sky's view scale) and the multiple-scattering LUT (rgba16float, 32 x 32), `None`
-    /// before the first sky.
-    pub fn sky_luts(&self) -> Option<[&wgpu::Texture; 3]> {
-        self.sky
-            .luts
-            .as_ref()
-            .map(|l| [&l.transmittance, &l.view, &l.multiscatter])
     }
 }

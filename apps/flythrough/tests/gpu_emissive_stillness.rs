@@ -5,6 +5,7 @@
 mod support;
 
 use support::stillness::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{HistoryKill, Lighting};
 
 /// The off frame at which `the_vein_wall_patches_are_counted` halves the emission, inside

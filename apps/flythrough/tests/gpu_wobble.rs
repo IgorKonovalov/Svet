@@ -56,6 +56,7 @@ mod support;
 mod terraces;
 
 use std::path::{Path, PathBuf};
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use support::defects::{Stepper, grid_of};
 
@@ -359,8 +360,8 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         ),
         _ => f.set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off),
     }
-    f.set_count_store(true);
-    f.set_look(svet_render::LookParams {
+    f.light_mut().set_count_store(true);
+    f.set_look(svet_render::LookSettings {
         far_normal: arm.far_normal,
         view: if arm.albedo {
             svet_render::ViewMode::Albedo
@@ -369,7 +370,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         } else {
             svet_render::ViewMode::Shaded
         },
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     let leaf = if arm.leaves_brick {
         flythrough::LeafShadow::Brick
@@ -419,7 +420,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     if arm.lighting_full {
         f.set_resolution(&rig.device, svet_render::LightingResolution::Full);
     }
-    f.set_light_hooks(svet_render::LightHooks {
+    f.light_mut().set_light_hooks(svet_render::LightHooks {
         any_history: arm.any_history,
         key_off: arm.key_off,
         no_stair: arm.no_stair,
@@ -433,7 +434,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     .sky(flythrough::outdoor::BASE_Z as f32);
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
-    f.start_bake_queue(
+    f.light_mut().start_bake_queue(
         &rig.queue,
         &rig.gpu,
         svet_render::queue_settings(),
@@ -599,9 +600,21 @@ const FRESH: usize = 60;
 /// shares of the record, the horizon, a landing's fade and the ray (the light pass's sample's b
 /// says a ray was cast; else the key slot's tag, pair.wgsl's `key_slot_decode`).
 fn far_sources(rig: &Rig, f: &Frame, eye: [f32; 3]) -> [f64; 4] {
-    let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.visibility_pair());
-    let vis = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.visibility_samples());
+    let hits = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::light_hit_positions(f),
+    );
+    let pair = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_pair(f),
+    );
+    let vis = svet_render::debug::read_rgba8(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_samples(f),
+    );
     let mut n = [0usize; 4];
     for (i, h) in hits.iter().enumerate() {
         if h[3] > 1e30 || !h[3].is_finite() {
@@ -671,7 +684,11 @@ struct SrcRow {
 /// and each hit's chunk (the hit nudged along the view ray into the solid) looked up in the
 /// store.
 fn src_state(rig: &Rig, f: &Frame, shot: &support::defects::Shot, eye: [f32; 3]) -> SrcState {
-    let pair = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.visibility_pair());
+    let pair = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_pair(f),
+    );
     let mut held = std::collections::HashMap::<[i32; 3], bool>::new();
     let block = shot
         .hits
@@ -685,7 +702,7 @@ fn src_state(rig: &Rig, f: &Frame, shot: &support::defects::Shot, eye: [f32; 3])
             let c = [0, 1, 2].map(|k| ((h[k] + 0.01 * d[k] / l) / 64.0).floor() as i32);
             *held
                 .entry(c)
-                .or_insert_with(|| f.store().block(svet_world::ChunkCoord(c)).is_some())
+                .or_insert_with(|| f.light().store().block(svet_world::ChunkCoord(c)).is_some())
         })
         .collect();
     SrcState {
@@ -823,7 +840,13 @@ fn run_segment(
             );
         }
         queue_step(rig, &mut s.frame, &cam);
-        queue.push(s.frame.bake_queue().map(|q| q.stats()).unwrap_or_default());
+        queue.push(
+            s.frame
+                .light()
+                .bake_queue()
+                .map(|q| q.stats())
+                .unwrap_or_default(),
+        );
         let shot = s.step(rig, &cam);
         if sum_pass.len() < shot.passes.len() {
             sum_pass.resize(shot.passes.len(), 0.0);
@@ -831,12 +854,16 @@ fn run_segment(
         for (a, b) in sum_pass.iter_mut().zip(&shot.passes) {
             *a += b;
         }
-        gw = s.frame.light_hit_positions().width() as usize;
+        gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let cls = classes_at(&shot.hits, &shot.source, gw, cam.position.to_array(), out);
         let y = lumas(&shot.display);
         sources.push(far_sources(rig, &s.frame, cam.position.to_array()));
         if keep && DIAG_AT.contains(&k) {
-            let mom = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, s.frame.moments());
+            let mom = svet_render::debug::read_rgba16f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::moments(&s.frame),
+            );
             let kind: Vec<u8> = mom.iter().map(|p| p[3].floor() as u8).collect();
             diag.push((
                 k,
@@ -977,7 +1004,7 @@ fn landing_rows(seg: &Segment, cls: &[u8]) -> f64 {
 
 /// The live queue's depth in words: its jobs and the chunks it waits on.
 fn depth(f: &Frame) -> String {
-    f.bake_queue().map_or("no queue".into(), |q| {
+    f.light().bake_queue().map_or("no queue".into(), |q| {
         let st = q.stats();
         format!("queue depth {} ({} jobs)", st.depth, st.jobs)
     })
@@ -1195,26 +1222,31 @@ mod reading {
             let st = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
                 &rig.device,
                 &rig.queue,
-                f.exposure_state(),
+                svet_render::debug::exposure_state(f),
                 0,
                 32,
             ));
             let hi = svet_render::ExposureHighlight::from_bytes(&svet_render::debug::read_buffer(
                 &rig.device,
                 &rig.queue,
-                f.exposure_highlight(),
+                svet_render::debug::exposure_highlight(f),
                 0,
                 16,
             ));
-            let b =
-                svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+            let b = svet_render::debug::read_buffer(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::sky_irradiance(f),
+                0,
+                96,
+            );
             let up: Vec<f32> = b[80..96]
                 .chunks_exact(4)
                 .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect();
             let ground = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
             let floor = f.sky_floor();
-            let gw = f.light_hit_positions().width() as usize;
+            let gw = svet_render::debug::light_hit_positions(f).width() as usize;
             let cls = classes(&shot.hits, &shot.source, gw, cam.position.to_array());
             let y = lumas(&shot.display);
             let used = f64::from(st.previous).log2();
@@ -1351,7 +1383,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                     s.run(rig, &c);
                 }
                 let shot = s.step(rig, &c);
-                let gw = s.frame.light_hit_positions().width() as usize;
+                let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
                 let cls = classes_at(&shot.hits, &shot.source, gw, c.position.to_array(), arm.out);
                 let n = cls.len() as f64;
                 let share: Vec<String> = (0..5)
@@ -1382,17 +1414,20 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         }
         if let Some(ms) = arm.pre_ms {
             s.frame
+                .light_mut()
                 .set_bake_budget(svet_render::Budget::PerFrame { ms });
         }
         let t = std::time::Instant::now();
         let mut n = 0;
-        while n < arm.drain && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+        while n < arm.drain && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
             queue_step(rig, &mut s.frame, &cam0);
             s.run(rig, &cam0);
             n += 1;
         }
-        let drained = s.frame.bake_queue().is_some_and(|q| q.empty());
-        s.frame.set_bake_budget(svet_render::Budget::default());
+        let drained = s.frame.light().bake_queue().is_some_and(|q| q.empty());
+        s.frame
+            .light_mut()
+            .set_bake_budget(svet_render::Budget::default());
         println!(
             "  queue drained {drained} after {n} frames ({:.1} s)",
             t.elapsed().as_secs_f64()
@@ -1402,7 +1437,12 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         // chunks land here).
         let mut fresh = Vec::<f64>::new();
         let mut prev: Option<Vec<u8>> = None;
-        let mut q_prev = s.frame.bake_queue().map(|q| q.stats()).unwrap_or_default();
+        let mut q_prev = s
+            .frame
+            .light()
+            .bake_queue()
+            .map(|q| q.stats())
+            .unwrap_or_default();
         for k in 0..SETTLE {
             queue_step(rig, &mut s.frame, &cam0);
             let shot = s.step(rig, &cam0);
@@ -1412,7 +1452,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                     *a += b / FRESH as f64;
                 }
             }
-            let gw = s.frame.light_hit_positions().width() as usize;
+            let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
             let cls = classes_at(
                 &shot.hits,
                 &shot.source,
@@ -1421,7 +1461,12 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                 arm.out,
             );
             let y = lumas(&shot.display);
-            let q = s.frame.bake_queue().map(|q| q.stats()).unwrap_or_default();
+            let q = s
+                .frame
+                .light()
+                .bake_queue()
+                .map(|q| q.stats())
+                .unwrap_or_default();
             if let Some(p) = &prev {
                 pop_line("settle", k, &change_by_class(p, &y, &cls, 4), &q_prev, &q);
             }
@@ -1477,7 +1522,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         summarise(&hold, "classes per frame");
         {
             let shot = support::defects::read(rig, &s.frame, None);
-            let gw = s.frame.light_hit_positions().width() as usize;
+            let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
             let cls = classes_at(
                 &shot.hits,
                 &shot.source,
@@ -1548,7 +1593,7 @@ fn to_the_stop(
     summarise(&still, "classes per frame");
     {
         let shot = support::defects::read(rig, &s.frame, None);
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let cls = classes_at(
             &shot.hits,
             &shot.source,
@@ -1601,7 +1646,7 @@ fn to_the_stop(
     let stop_read;
     {
         let shot = support::defects::read(rig, &s.frame, None);
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let cls = classes_at(
             &shot.hits,
             &shot.source,

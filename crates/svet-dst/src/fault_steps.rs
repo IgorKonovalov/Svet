@@ -32,7 +32,9 @@ pub const DRAIN: u64 = 16;
 /// A fault mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
+    /// Mode R: ordered, no drops; delays, partitions that hold and duplicates.
     Reliable,
+    /// Mode L: 5 % drops, ordered for an even seed and unordered for an odd one.
     Lossy,
 }
 

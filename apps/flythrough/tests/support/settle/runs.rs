@@ -2,6 +2,7 @@
 //! runs over many seeds, and the wander, each reading the parts of the rig's frames.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 
 pub fn camera_at(position: [f32; 3], yaw_deg: f32, pitch_deg: f32) -> Camera {
     Camera {
@@ -30,7 +31,7 @@ pub fn settle_run(
     let strip_tag = strip_tag.filter(|_| seed == 0);
     let mut frame = make_frame(level, pose, setting);
     frame.set_frame_index(seed);
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     let end = dig_camera(pose, event);
     if let Event::FlyIn { pinned: true } = event {
         let o = frame.probes().origin_for(pose.position);
@@ -64,7 +65,7 @@ pub fn settle_run(
                     position: start.lerp(to, i as f32 / steps as f32),
                     ..end
                 };
-                frame.step(&level.device, &level.queue, &level.gpu, &c, &light);
+                frame.render_once(&level.device, &level.queue, &level.gpu, &c, &light);
             }
         }
         Event::Toggle | Event::Dig | Event::DigFar => render(level, &mut frame, &end, SETTLE),
@@ -79,7 +80,7 @@ pub fn settle_run(
                     pose.pitch_deg,
                 );
                 let last = i == frames;
-                frame.step(&level.device, &level.queue, &level.gpu, &c, &light);
+                frame.render_once(&level.device, &level.queue, &level.gpu, &c, &light);
                 if last && dots_on {
                     prev = Some(read(level, &frame, c, want_dots));
                 }
@@ -137,9 +138,9 @@ pub fn settle_run(
         strip_dots.push(Vec::new());
     }
     for f in 1..=REF.1 {
-        frame.step(&level.device, &level.queue, &level.gpu, &end, &light);
+        frame.render_once(&level.device, &level.queue, &level.gpu, &end, &light);
         if f <= 64 {
-            window.push(frame.probe_light_window());
+            window.push(svet_render::debug::probe_light_window(&frame));
         }
         let dot_frame = dots_on && (f <= DOT_FRAMES || f >= REF.0);
         let sampled = settle_sampled(f);
@@ -941,7 +942,7 @@ pub fn flicker_run(
     run: KRun,
 ) -> (KeyFlicker, KeyFlicker) {
     let mut frame = make_frame(level, pose, setting);
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     render(level, &mut frame, &run.camera(pose, 0), SETTLE);
     let want = Want {
         hits: true,
@@ -951,7 +952,7 @@ pub fn flicker_run(
     let (mut late, mut early) = (KeyFlicker::new(), KeyFlicker::new());
     for f in 1..FLIGHT_FRAMES {
         let cam = run.camera(pose, f);
-        frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
+        frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
         let keys = frame_keys(&read(level, &frame, cam, want));
         early.add(keys.clone(), f < SHIMMER_FROM);
         late.add(keys, f >= SHIMMER_FROM);
@@ -1094,8 +1095,13 @@ pub fn eye_exposure(level: &VeinLevel, pose: &Pose, setting: Setting, frames: us
     };
     let mut frame = make_frame(level, pose, auto);
     render(level, &mut frame, &pose.camera(), frames);
-    let st =
-        svet_render::debug::read_buffer(&level.device, &level.queue, frame.exposure_state(), 0, 32);
+    let st = svet_render::debug::read_buffer(
+        &level.device,
+        &level.queue,
+        svet_render::debug::exposure_state(&frame),
+        0,
+        32,
+    );
     ExposureState::from_bytes(&st).previous
 }
 
@@ -1114,8 +1120,13 @@ pub fn eye_after_lamp_off(level: &VeinLevel, pose: &Pose, probe_move: Option<f32
     render(level, &mut frame, &pose.camera(), 600);
     frame.set_lighting(lighting(pose, Setting { lamp: false, ..on }));
     render(level, &mut frame, &pose.camera(), 900);
-    let st =
-        svet_render::debug::read_buffer(&level.device, &level.queue, frame.exposure_state(), 0, 32);
+    let st = svet_render::debug::read_buffer(
+        &level.device,
+        &level.queue,
+        svet_render::debug::exposure_state(&frame),
+        0,
+        32,
+    );
     ExposureState::from_bytes(&st).previous
 }
 
@@ -1212,7 +1223,7 @@ pub fn timed_step(
     timer: &svet_render::PassTimer,
     camera: &Camera,
 ) -> Vec<f64> {
-    let light = LightParams::headlamp();
+    let light = LightSettings::headlamp();
     frame.advance();
     let params = frame.params(&level.gpu, camera, &light);
     let mut enc = level

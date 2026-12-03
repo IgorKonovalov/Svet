@@ -13,7 +13,7 @@ use support::{solid_world, timed};
 
 /// Walkable cells: at most 64 solid voxels, on a floor cell of at least 448, under two open
 /// cells.
-const WALKABLE: WalkableParams = WalkableParams {
+const WALKABLE: WalkableSettings = WalkableSettings {
     max_solid: 64,
     min_floor: 448,
     clearance: 2,

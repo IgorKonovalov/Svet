@@ -67,9 +67,8 @@ impl Run {
         self.args.bake.drain = to.bake.drain;
         self.modes.queue.budget = to.bake.budget;
         if let Some(g) = self.gfx.as_mut() {
-            g.frame.set_bake_budget(to.bake.budget);
-            g.frame.set_bake_tiers(to.bake.tiers);
-            g.frame.set_bake_drain(to.bake.drain);
+            let k = to.bake;
+            g.apply(|s| (s.bake.budget, s.bake.tiers, s.bake.drain) = (k.budget, k.tiers, k.drain));
         }
         let pending = to.changed_fields(&self.live_settings());
         self.modes.profile = self.args.profile_row(&self.live_settings(), &pending);

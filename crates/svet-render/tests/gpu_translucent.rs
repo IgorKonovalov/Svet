@@ -1,8 +1,10 @@
 //! The translucent class: translucent voxels are air to the opaque walk and are composited by
 //! the bounded second walk, read back from one-pixel targets on closure worlds.
 
+use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Frame, GpuWorld, LightParams, Lighting, LookParams, ToneMap, ViewMode, glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, LightSettings, Lighting, LookSettings, ToneMap, ViewMode, glam::Vec3,
+    wgpu,
 };
 use svet_world::*;
 
@@ -70,10 +72,10 @@ fn pixel(
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
-    frame.set_look(LookParams {
+    frame.set_look(LookSettings {
         view,
         translucent_layers: layers,
-        ..LookParams::default()
+        ..LookSettings::default()
     });
     let camera = Camera {
         position: Vec3::from_array(origin),
@@ -81,7 +83,7 @@ fn pixel(
         pitch: 0.0,
         vfov: 1.0,
     };
-    frame.render(device, queue, &gpu, &camera, &LightParams::at_eye());
+    frame.render(device, queue, &gpu, &camera, &LightSettings::at_eye());
     let px = svet_render::debug::read_rgba8(device, queue, frame.target());
     [px[0], px[1], px[2], px[3]]
 }

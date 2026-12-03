@@ -1,15 +1,24 @@
-//! Renderer: uploads the world's bricks to the GPU and ray-marches them in compute shaders
+//! Renderer: syncs a GPU mirror of the world's bricks and ray-marches it in compute shaders
 //! through `wgpu` (ADR-0001). Shaders are WGSL under `src/shaders/`. Nothing here branches
 //! on the graphics backend.
 //!
 //! [`GpuWorld`] mirrors a `svet_world::World` into the ADR-0002 buffers; [`Frame`] draws it
 //! (its hit pass is the [`Marcher`]) and [`Presenter`] puts the result on a surface; [`HudOverlay`] draws text over it.
-
+//!
+//! # Render a frame
+//!
+//! The `one_frame` example, whole (`cargo run -p svet-render --example one_frame`): a closed
+//! rock room lit by a glowing panel, rendered headless on the software adapter
+//! ([`headless_device`]) with the floor profile ([`RenderSettings::profile`]) and written to
+//! `one_frame.png`.
+//!
+#![doc = concat!("```no_run\n", include_str!("../examples/one_frame.rs"), "```")]
 #![deny(unreachable_pub, unnameable_types)]
 
 mod bake;
 mod camera;
 mod colour;
+mod device;
 mod entities;
 mod exposure;
 mod field;
@@ -37,10 +46,14 @@ mod threads;
 /// tests that measure the renderer; the API it reads may change with what is measured.
 pub mod debug {
     pub use crate::bake::{
-        HeldBase, HeldPart, LightNotesProbe, LightSummaries, ParentTable, RadianceFrom, Regime,
-        STEP_STAGES, StepStages, StepTally, WRITE_KINDS,
+        BRICK_CELL, HeldBase, HeldPart, LightNotesProbe, LightSummaries, ParentTable, RadianceFrom,
+        Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS,
     };
+    pub use crate::frame::CrackShares;
+    pub use crate::frame::readings::*;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
+    pub use crate::gpu_world::readings::*;
+    pub use crate::gpu_world::slot_image_maker;
     pub use crate::probes::ProbeRead;
     pub use crate::readback::{
         StepHistogram, f16_to_f32, read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f,
@@ -54,12 +67,11 @@ pub mod debug {
 #[doc(hidden)]
 pub mod internals {
     pub use crate::bake::{
-        BAKE_ROUND, BRICK_CELL, BRICK_WORDS, ChunkFaces, DIG_FADE, FADE, FacePrep, KEY_BAKE_RAYS,
-        KEY_SUN_AT, LANDED_AT, QUEUE_VIEW_MARGIN_DEG, SKY_BAKE_RAYS, STORE_COARSE_READS,
-        SUMMARY_AT, VIEW_IN, VIEW_OUT, VIEW_SHELL, angle_term, dig_ring, face_classes,
-        in_near_shell, list_world_chunk, record_dig_visibility, record_key_visibility,
-        record_sky_stale, record_tier, record_visibility, rgb9e5_unpack, tone_level,
-        unpack_direction, view_half_angle, view_half_angles,
+        BAKE_ROUND, BRICK_WORDS, ChunkFaces, DIG_FADE, FADE, FacePrep, KEY_BAKE_RAYS, KEY_SUN_AT,
+        LANDED_AT, QUEUE_VIEW_MARGIN_DEG, SKY_BAKE_RAYS, STORE_COARSE_READS, SUMMARY_AT,
+        angle_term, dig_ring, face_classes, in_near_shell, list_world_chunk, record_dig_visibility,
+        record_key_visibility, record_sky_stale, record_tier, record_visibility, rgb9e5_unpack,
+        tone_level, unpack_direction, view_half_angle, view_half_angles,
     };
     pub use crate::colour::colour_probe_source;
     pub use crate::entities::{EntityInstances, PoolUpload, RangeAlloc, VolumePool};
@@ -84,12 +96,10 @@ pub mod internals {
         LOD_BIT, LOD_LEVEL_ENTRY, LightSample, MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES,
         PAGE_UNITS, PALETTE_ENTRIES, PLACEHOLDER_BYTES, RECORD_BYTES, RECORD_MASK, RECORD_WORDS,
         SLOT_BINS, TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of, bin_of,
-        budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_image_maker,
-        slot_units, slots_per_page,
+        budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_units,
+        slots_per_page,
     };
-    pub use crate::probes::{
-        MAX_AGE, ProbeUniform, RAYS_PER_PROBE, SLICES, TestProbe, WINDOW_FRAMES,
-    };
+    pub use crate::probes::{MAX_AGE, ProbeUniform, SLICES, TestProbe, WINDOW_FRAMES};
 }
 
 pub use bake::ChunkWork;
@@ -113,6 +123,7 @@ pub use colour::{
     DRIFT_CELL_RANGE_M, DRIFT_OCTAVE_CELL_M, GRAIN_CELLS, GRAIN_CELLS_RANGE, GRAIN_PX,
     MaterialColour,
 };
+pub use device::{DeviceError, DevicePreference, headless_device};
 pub use entities::{
     DEFAULT_ENTITY_POOL_BYTES, DisplayPose, EntityMirror, EntityUploadError, FreedBytes,
     MARK_BUFFER_BYTES, MARK_COLOURS, MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, ModelHandle,
@@ -134,29 +145,50 @@ pub use frame::{
     DEFAULT_BLOOM_THRESHOLD, MAX_BLOOM_LEVELS,
 };
 pub use frame::{
-    CrackShares, DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM,
-    HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights, Lighting,
-    LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
+    DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM, HistoryKill,
+    KeyCover, KeyFar, KeyFarMix, LightHooks, LightStore, LightStoreMut, LightWeights, Lighting,
+    LightingResolution, LodSettings, LookSettings, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
     NormalMode, PassTimer, Penumbra, RenderScale, ShadowWalk, SkyNormal, StoreRead, SurfaceTuning,
     ToneMap, ViewMode, YoungFilter, jitter_at,
 };
 pub use fsr2::{Fsr2, Fsr2Settings, Fsr2Stage, UpscalerKind};
 pub use gpu_world::{
     BELT_CHUNK_BYTES, BinStats, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, DEFAULT_BUDGET_BYTES,
-    DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_RADIUS, DEFAULT_LIGHT_SAMPLES, GpuWorld, MirrorConfig,
-    MirrorError, ShardLayout, SyncClock, SyncPoint, SyncStats, Window,
+    DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_RADIUS, DEFAULT_LIGHT_SAMPLES, GpuWorld, GpuWorldConfig,
+    GpuWorldError, MirrorBudget, ShardLayout, SyncClock, SyncPoint, SyncStats, Window,
 };
 pub use gpu_world::{DEFAULT_IMAGE_CAP_BYTES, ImageHook, ImageHookStats, Packing};
 pub use hud::{
-    BACKDROP_ALPHA, GRID_COLS as HUD_GRID_COLS, HudBox, HudColour, HudOverlay, HudPaint, HudTile,
+    BACKDROP_ALPHA, GRID_COLS as HUD_GRID_COLS, HudBox, HudColor, HudOverlay, HudPaint, HudTile,
     MAX_TILES, TILE_BIT, TILE_CELLS, TILE_PX,
 };
-pub use light::LightParams;
+pub use light::LightSettings;
 pub use loading::{
     BAR_EASE_S, EasedBar, LOADING_WGSL, LoadProgress, LoadStage, LoadingLayout, LoadingScreen,
     LoadingView, loading_bar_inner, loading_bar_rect, loading_layout,
 };
 pub use present::Presenter;
+/// Moved to [`debug::CrackShares`].
+#[deprecated(since = "0.92.0", note = "use `svet_render::debug::CrackShares`")]
+pub type CrackShares = debug::CrackShares;
+/// Renamed to [`GpuWorldConfig`].
+#[deprecated(since = "0.92.0", note = "renamed to `GpuWorldConfig`")]
+pub type MirrorConfig = GpuWorldConfig;
+/// Renamed to [`GpuWorldError`].
+#[deprecated(since = "0.92.0", note = "renamed to `GpuWorldError`")]
+pub type MirrorError = GpuWorldError;
+/// Renamed to [`LightSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `LightSettings`")]
+pub type LightParams = LightSettings;
+/// Renamed to [`LookSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `LookSettings`")]
+pub type LookParams = LookSettings;
+/// Renamed to [`LodSettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `LodSettings`")]
+pub type LodParams = LodSettings;
+/// Renamed to [`HudColor`].
+#[deprecated(since = "0.92.0", note = "renamed to `HudColor`")]
+pub type HudColour = HudColor;
 pub use probes::{DEFAULT_H_MOVE, DEFAULT_PROBE_SPACING, ProbeVolume};
 pub use settings::{
     ApplyClass, BakeKnobs, BuildSettings, DEFAULT_FAR_NORMAL, Profile, RenderSettings,
@@ -205,7 +237,9 @@ pub const FIELD_WGSL: &str = include_str!("shaders/field.wgsl");
 pub struct LimitsError {
     /// The `wgpu::Limits` field.
     pub limit: &'static str,
+    /// The limit the shaders need.
     pub needed: u64,
+    /// The limit the adapter offers.
     pub offered: u64,
     /// The request with the limit at what the shaders need: a device request with it fails
     /// in `wgpu` on the same limit.

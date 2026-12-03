@@ -2,8 +2,9 @@
 //! functions probed headless, and the composite with and without a colour row, read back on
 //! the software adapter.
 
+use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, ColourLayers, DRIFT_CELL_M, Frame, GpuWorld, LightParams, MaterialColour, glam::Vec3,
+    Camera, ColourLayers, DRIFT_CELL_M, Frame, GpuWorld, LightSettings, MaterialColour, glam::Vec3,
     wgpu,
 };
 use svet_world::*;
@@ -220,7 +221,7 @@ fn box_image(
             if let Some(r) = r {
                 frame.set_material_colours(device, queue, r);
             }
-            frame.render(device, queue, &gpu, &camera, &LightParams::at_eye());
+            frame.render(device, queue, &gpu, &camera, &LightSettings::at_eye());
             svet_render::debug::read_rgba8(device, queue, frame.target())
         })
         .collect()

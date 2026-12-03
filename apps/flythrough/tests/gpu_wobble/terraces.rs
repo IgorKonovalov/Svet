@@ -15,6 +15,7 @@
 //! slope) beside the spawn's.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 
 /// The settle's frames, the still's and the fly's, and the fly's speed in m/s.
 const SETTLE_T: usize = 600;
@@ -113,10 +114,10 @@ fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm, internal: [u3
     let shot = s.step(rig, cam);
     let (d, q) = (&rig.device, &rig.queue);
     let f = &s.frame;
-    let pair = read_rgba16f(d, q, f.visibility_pair());
-    let vis = read_rgba8(d, q, f.visibility_samples());
-    let dir = read_rgba16f(d, q, f.direct_accumulated());
-    let gw = f.light_hit_positions().width() as usize;
+    let pair = read_rgba16f(d, q, svet_render::debug::visibility_pair(f));
+    let vis = read_rgba8(d, q, svet_render::debug::visibility_samples(f));
+    let dir = read_rgba16f(d, q, svet_render::debug::direct_accumulated(f));
+    let gw = svet_render::debug::light_hit_positions(f).width() as usize;
     let eye = cam.position.to_array();
     let tan_h = (cam.vfov * 0.5).tan() * internal[0] as f32 / internal[1] as f32;
     let [lo, hi] = arm.far_normal;
@@ -349,7 +350,7 @@ mod reading {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );

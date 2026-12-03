@@ -151,10 +151,10 @@ impl Fit {
         frees: Option<u32>,
         new: [u64; BIN_COUNT],
         new_record: bool,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         let reserved = u64::from(gw.pool.layout.reserved_records);
         if new_record && self.records + 1 > reserved {
-            return Err(MirrorError::RecordsTooLarge {
+            return Err(GpuWorldError::RecordsTooLarge {
                 needed: (self.records + 1) * RECORD_BYTES,
                 limit: reserved * RECORD_BYTES,
             });
@@ -206,7 +206,7 @@ impl Fit {
         let need = u64::from(gw.pool.next_page) + fresh;
         let limit = u64::from(gw.pool.layout.reserved_pages());
         if need > limit {
-            return Err(MirrorError::PoolTooLarge {
+            return Err(GpuWorldError::PoolTooLarge {
                 needed: need * PAGE_BYTES,
                 limit: limit * PAGE_BYTES,
             });
@@ -273,13 +273,13 @@ impl PoolAlloc {
     /// Moves bin `k`'s cursor onto a page: the lowest free page, of any former bin, else the
     /// next page never handed out, failing with `PoolTooLarge` when that one lies past the
     /// reservation. The current page's unused slots go to the free list.
-    pub(super) fn take_page(&mut self, k: usize) -> Result<(), MirrorError> {
+    pub(super) fn take_page(&mut self, k: usize) -> Result<(), GpuWorldError> {
         let page = match self.free_pages.pop_first() {
             Some(page) => page,
             None => {
                 let limit = self.layout.reserved_pages();
                 if self.next_page + 1 > limit {
-                    return Err(MirrorError::PoolTooLarge {
+                    return Err(GpuWorldError::PoolTooLarge {
                         needed: u64::from(self.next_page + 1) * PAGE_BYTES,
                         limit: u64::from(limit) * PAGE_BYTES,
                     });
@@ -301,7 +301,7 @@ impl PoolAlloc {
     }
 
     /// One slot of bin `k`: a free one, else the cursor, else a new page.
-    pub(super) fn alloc(&mut self, k: usize) -> Result<u32, MirrorError> {
+    pub(super) fn alloc(&mut self, k: usize) -> Result<u32, GpuWorldError> {
         let a = &mut self.bins[k];
         let u = if let Some(u) = a.free.pop() {
             u
@@ -331,12 +331,12 @@ impl PoolAlloc {
 impl Records {
     /// A free record, or the next never-used one of the reservation. `limit` is the
     /// reservation's records; `sync` checks it before uploading, so the error here is a backstop.
-    pub(super) fn alloc(&mut self, limit: u32) -> Result<u32, MirrorError> {
+    pub(super) fn alloc(&mut self, limit: u32) -> Result<u32, GpuWorldError> {
         if let Some(r) = self.free.pop() {
             return Ok(r);
         }
         if self.next >= limit {
-            return Err(MirrorError::RecordsTooLarge {
+            return Err(GpuWorldError::RecordsTooLarge {
                 needed: (u64::from(self.next) + 1) * RECORD_BYTES,
                 limit: u64::from(limit) * RECORD_BYTES,
             });

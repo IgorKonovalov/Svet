@@ -11,6 +11,55 @@ use svet_assets::{Rig, VoxText, encode};
 use svet_entity::{blend, sample};
 use svet_world::MaterialTable;
 
+/// The entity pool's bookkeeping with no device, as the pool [`entities::sync_models`] fills;
+/// its own calls read through to the bookkeeping.
+struct Bookkeeping(svet_render::internals::VolumePool);
+
+impl Bookkeeping {
+    fn new(bytes: u64) -> Self {
+        Self(svet_render::internals::VolumePool::new(bytes))
+    }
+}
+
+impl std::ops::Deref for Bookkeeping {
+    type Target = svet_render::internals::VolumePool;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Bookkeeping {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl entities::ModelPool for Bookkeeping {
+    fn upload(
+        &mut self,
+        model: &svet_entity::Model,
+        table: &MaterialTable,
+    ) -> Result<svet_render::ModelHandle, svet_render::EntityUploadError> {
+        self.0.upload(model, table).map(|u| u.handle)
+    }
+
+    fn free(&mut self, handle: svet_render::ModelHandle) {
+        let _ = self.0.free_model(handle);
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    fn used_bytes(&self) -> u64 {
+        self.0.used_bytes()
+    }
+
+    fn total_bytes(&self) -> u64 {
+        self.0.total_bytes()
+    }
+}
+
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/walker")
 }
@@ -281,7 +330,6 @@ fn a_missing_model_is_an_error_that_names_it() {
 #[test]
 fn a_reload_hands_back_the_old_handle() {
     use flythrough::entities::sync_models;
-    use svet_render::internals::VolumePool;
     use svet_render::{DEFAULT_ENTITY_POOL_BYTES, EntityMirror, EntityUploadError};
 
     let rig = std::fs::read_to_string(assets().join("walker.rig")).expect("rig reads");
@@ -300,7 +348,7 @@ fn a_reload_hands_back_the_old_handle() {
     };
     let mut w = entities::Walkers::default().with_viewer(Some(built()));
     assert!(w.place(&t, [0.0, 0.0, 2.0], [5.0, 0.0, 2.0]));
-    let mut pool = VolumePool::new(DEFAULT_ENTITY_POOL_BYTES);
+    let mut pool = Bookkeeping::new(DEFAULT_ENTITY_POOL_BYTES);
     assert_eq!(sync_models(&mut w, &mut pool, &t), None);
     let v = w.viewer_mut().expect("viewer");
     let old = v.handle.expect("uploaded");
@@ -710,7 +758,6 @@ fn the_clip_keys_follow_the_aim() {
 fn a_full_pool_refuses_one_entry_and_keeps_the_rest() {
     use flythrough::entities::library::pool_bytes;
     use flythrough::entities::sync_models;
-    use svet_render::internals::VolumePool;
     use svet_world::Prefab;
 
     let (dir, t) = library_copy("pool");
@@ -735,7 +782,7 @@ fn a_full_pool_refuses_one_entry_and_keeps_the_rest() {
     let (wb, sb) = (bytes(&w, wi), bytes(&w, si));
     assert!(wb < sb, "{wb} {sb}");
 
-    let mut pool = VolumePool::new(wb + sb / 2);
+    let mut pool = Bookkeeping::new(wb + sb / 2);
     w.place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
         .expect("walker");
     w.newest.push(true);
@@ -771,7 +818,7 @@ fn a_full_pool_refuses_one_entry_and_keeps_the_rest() {
     }])
     .expect("one part");
     let tail = sb - fb / 2;
-    let mut pool = VolumePool::new(fb + wb + tail);
+    let mut pool = Bookkeeping::new(fb + wb + tail);
     let h = pool.upload(&filler, &t).expect("room").handle;
     w.place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
         .expect("walker");

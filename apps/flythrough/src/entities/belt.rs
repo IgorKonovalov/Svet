@@ -7,7 +7,7 @@
 //! surface body's on the face it hits, [`Stand::Surface`]). A slot holds an entity or a
 //! structure ([`Item`]); a structure's box stands by [`stand_box`].
 
-use svet_render::{HudBox, HudColour, HudTile};
+use svet_render::{HudBox, HudColor, HudTile};
 
 use super::library::BUILTIN_NAME;
 use crate::hud::Modes;
@@ -24,7 +24,7 @@ pub enum Item {
 /// spans recoloured and the icons' tiles, kept across frames.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paint {
-    pub spans: Vec<(HudBox, HudColour)>,
+    pub spans: Vec<(HudBox, HudColor)>,
     pub tiles: Vec<HudTile>,
 }
 
@@ -400,36 +400,36 @@ pub fn entity_order(lib: &super::library::Library) -> Vec<usize> {
 /// The name row's words for the selected slot: the entry's name (grey with its error after
 /// it for an entry in error, and where the error starts in the words), a structure's name and
 /// size (`crate::structures::words::write_name`), or `slot <n> empty (choose with `)`.
-fn name_words(m: &Modes, out: &mut String) -> (HudColour, Option<usize>) {
+fn name_words(m: &Modes, out: &mut String) -> (HudColor, Option<usize>) {
     use std::fmt::Write as _;
     let (belt, lib) = (&m.walkers.belt, &m.walkers.library);
     match belt.item() {
         None => {
             let _ = write!(out, "slot {} empty  (choose with `)", belt.selected + 1);
-            (HudColour::Yellow, None)
+            (HudColor::Yellow, None)
         }
         Some(Item::Structure(j)) => {
             let (grey, reason) = crate::structures::words::write_name(m, j, out);
             let c = if grey {
-                HudColour::Grey
+                HudColor::Grey
             } else {
-                HudColour::Yellow
+                HudColor::Yellow
             };
             (c, reason)
         }
         Some(Item::Entity(i)) => match lib.entries.get(i) {
             None => {
                 out.push_str(BUILTIN_NAME);
-                (HudColour::Yellow, None)
+                (HudColor::Yellow, None)
             }
             Some(e) => match e.error() {
                 Some(err) => {
                     let _ = write!(out, "{}: {err}", e.name);
-                    (HudColour::Grey, Some(e.name.len() + 2))
+                    (HudColor::Grey, Some(e.name.len() + 2))
                 }
                 None => {
                     out.push_str(&e.name);
-                    (HudColour::Yellow, None)
+                    (HudColor::Yellow, None)
                 }
             },
         },
@@ -477,7 +477,7 @@ pub fn tile_of(m: &Modes, i: Item) -> usize {
 /// cut to the grid.
 pub fn append_belt(
     text: &mut String,
-    colours: &mut Vec<HudColour>,
+    colours: &mut Vec<HudColor>,
     grid: (usize, usize),
     m: &Modes,
     now_ms: f64,
@@ -498,8 +498,8 @@ pub fn append_belt(
     } else {
         text.split('\n').count()
     };
-    colours.resize(n, HudColour::White);
-    let push_row = |text: &mut String, colours: &mut Vec<HudColour>, row: &str, c| {
+    colours.resize(n, HudColor::White);
+    let push_row = |text: &mut String, colours: &mut Vec<HudColor>, row: &str, c| {
         if !colours.is_empty() {
             text.push('\n');
         }
@@ -507,7 +507,7 @@ pub fn append_belt(
         colours.push(c);
     };
     while colours.len() < first {
-        push_row(text, colours, "", HudColour::White);
+        push_row(text, colours, "", HudColor::White);
     }
     let x0 = cols.saturating_sub(BELT_COLS) / 2;
     let mut row = String::with_capacity(cols);
@@ -517,7 +517,7 @@ pub fn append_belt(
         || belt
             .structure()
             .is_some_and(|j| crate::structures::words::refusal(m, j).is_some());
-    let mut colour = HudColour::White;
+    let mut colour = HudColor::White;
     let mut reason = None;
     if shown {
         let mut words = String::new();
@@ -536,7 +536,7 @@ pub fn append_belt(
             cols: (row.len().min(cols) - col) as u32,
             rows: 1,
         };
-        paint.spans.push((cell, HudColour::Red));
+        paint.spans.push((cell, HudColor::Red));
     }
     let sel = x0 + belt.selected * SLOT_COLS;
     let frame = |row: &mut String| {
@@ -547,7 +547,7 @@ pub fn append_belt(
         row.push('+');
     };
     frame(&mut row);
-    push_row(text, colours, &cut_to(&row, cols), HudColour::White);
+    push_row(text, colours, &cut_to(&row, cols), HudColor::White);
     let icon = |s: usize| {
         belt.slots[s]
             .map(|i| tile_of(m, i))
@@ -580,10 +580,10 @@ pub fn append_belt(
             free = Some(row.len());
             row.push_str(Snap::Free.name());
         }
-        push_row(text, colours, &cut_to(&row, cols), HudColour::White);
+        push_row(text, colours, &cut_to(&row, cols), HudColor::White);
     }
     frame(&mut row);
-    push_row(text, colours, &cut_to(&row, cols), HudColour::White);
+    push_row(text, colours, &cut_to(&row, cols), HudColor::White);
     let top = first + 1;
     let cell = |col: usize, row: usize, cols: usize, rows: usize| HudBox {
         col: col as u32,
@@ -598,7 +598,7 @@ pub fn append_belt(
         cell(sel + SLOT_COLS - 1, top + 1, 1, 4),
     ]
     .into_iter()
-    .zip(std::iter::repeat(HudColour::Yellow))
+    .zip(std::iter::repeat(HudColor::Yellow))
     {
         paint.spans.push((b, c));
     }
@@ -606,7 +606,7 @@ pub fn append_belt(
         let n = Snap::Free.name().len().min(cols - col);
         paint
             .spans
-            .push((cell(col, top + 1, n, 1), HudColour::Yellow));
+            .push((cell(col, top + 1, n, 1), HudColor::Yellow));
     }
     for s in 0..SLOTS {
         if let Some(i) = icon(s) {

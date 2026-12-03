@@ -68,7 +68,7 @@ fn cube_world() -> (World, Vec<CellCoord>) {
     (world, cells)
 }
 
-const PARAMS: SupportParams = SupportParams {
+const PARAMS: SupportSettings = SupportSettings {
     solid_min: 64,
     max_region: 4096,
     boundary_anchors: true,
@@ -85,6 +85,7 @@ fn support(c: &mut Criterion) {
         ))
         .unwrap();
     let changes = grid.update(&world, &r);
+    let cells: Vec<_> = changes.iter().map(|c| c.cell()).collect();
     let mut group = c.benchmark_group("collapse");
     group.bench_function(
         format!(
@@ -93,8 +94,7 @@ fn support(c: &mut Criterion) {
         ),
         |b| {
             b.iter(|| {
-                let regions =
-                    find_unsupported(&world, &grid, &PARAMS, &Anchors::default(), &changes);
+                let regions = find_unsupported(&world, &grid, &PARAMS, &Anchors::default(), &cells);
                 assert!(regions.is_empty());
                 regions
             })

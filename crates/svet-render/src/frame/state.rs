@@ -202,12 +202,12 @@ pub(super) struct FrameState {
     pub(super) edits: wgpu::Buffer,
     /// The a-trous iterations' strides, one uniform each.
     pub(super) atrous_steps: [[wgpu::Buffer; 2]; ATROUS_ITERATIONS],
-    pub(super) lod: LodParams,
-    pub(super) look: LookParams,
+    pub(super) lod: LodSettings,
+    pub(super) look: LookSettings,
     /// Whether the field look takes the split walk ([`FLAG_FIELD_SPLIT`]); on by default.
     pub(super) field_split: bool,
     pub(super) lighting: Lighting,
-    /// The reading hooks ([`Frame::set_light_hooks`]).
+    /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
     pub(super) hooks: LightHooks,
     /// The per-material emission scales, 1.0 unless set: an `f32` per material id for the
     /// light the frame's pixels sample, then [`EMISSION_ROWS`] more for the light the probe
@@ -284,8 +284,8 @@ impl FrameState {
             params,
             edits,
             atrous_steps,
-            lod: LodParams::default(),
-            look: LookParams::default(),
+            lod: LodSettings::default(),
+            look: LookSettings::default(),
             field_split: true,
             lighting: Lighting::default(),
             hooks: LightHooks::default(),

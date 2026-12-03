@@ -45,8 +45,11 @@ pub const DRAPE_WINDOW: i32 = 32;
 /// point; z is not read), laid in `material`, `sink` voxels into the ground.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drape {
+    /// The flat skeleton, about the anchor voxel's centre in fixed point.
     pub skeleton: Skeleton,
+    /// The material laid.
     pub material: MaterialId,
+    /// Voxels the drape sinks into the ground.
     pub sink: i32,
 }
 
@@ -88,6 +91,7 @@ pub struct ColumnReader<'a, S> {
 }
 
 impl<'a, S: WorldSource> ColumnReader<'a, S> {
+    /// A reader of `source` holding no chunk yet.
     pub fn new(source: &'a S) -> Self {
         Self {
             source,
@@ -137,6 +141,7 @@ pub fn ground_of<S: WorldSource>(
 /// A laid drape: per column, its ground and the fill's inclusive z range.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Laid {
+    /// Per column xy: its ground z, then the fill's lowest and highest z.
     pub columns: BTreeMap<[i32; 2], (i32, i32, i32)>,
 }
 
@@ -244,8 +249,11 @@ pub const REST_DEPTH: i32 = 64;
 /// and that voxel's material.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FillColumn {
+    /// The column's xy in the prefab's frame.
     pub xy: [u32; 2],
+    /// Its lowest written voxel's z.
     pub z: u32,
+    /// That voxel's material.
     pub material: MaterialId,
 }
 

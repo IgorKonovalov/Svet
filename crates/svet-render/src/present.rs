@@ -3,6 +3,7 @@
 /// The source of the blit shader, for headless validation.
 pub(crate) const PRESENT_WGSL: &str = include_str!("shaders/present.wgsl");
 
+/// Draws the marcher's target onto a surface texture, scaled to fill it.
 pub struct Presenter {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,

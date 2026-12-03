@@ -6,7 +6,7 @@ use crate::now;
 use crate::run::hud_feed::SAMPLES;
 use crate::{LookPreset, percentile};
 use svet_render::debug::StepHistogram;
-use svet_render::{BELT_CHUNK_BYTES, FRAME_PASSES, GpuWorld, HudColour, LookParams, ShadowWalk};
+use svet_render::{BELT_CHUNK_BYTES, FRAME_PASSES, GpuWorld, HudColor, LookSettings, ShadowWalk};
 
 /// The probe volume's bytes inside `Frame::frame_bytes`, by part.
 pub(crate) fn probe_bytes_line(p: &svet_render::ProbeVolume) -> String {
@@ -57,7 +57,7 @@ pub(crate) fn field_line(mirror: &GpuWorld) -> String {
     format!(
         "field band: {} band bricks, {} B of band slots, mirror {} B live, {} B allocated",
         mirror.band_bricks(),
-        mirror.band_units() * svet_render::internals::UNIT_BYTES,
+        mirror.band_bytes(),
         mirror.mirror_bytes(),
         mirror.allocated_bytes()
     )
@@ -209,7 +209,7 @@ pub(crate) fn steps_line(h: &StepHistogram) -> String {
 
 /// The preset's name and parts, the far normal and the view: `look field (normals contour,
 /// face mix 0, far normal off), view shaded`.
-pub(crate) fn look_line(look: &LookParams, preset: &LookPreset) -> String {
+pub(crate) fn look_line(look: &LookSettings, preset: &LookPreset) -> String {
     format!(
         "look {} (normals {}, {}, {}), view {}",
         preset.name,
@@ -221,16 +221,16 @@ pub(crate) fn look_line(look: &LookParams, preset: &LookPreset) -> String {
 }
 
 /// A banner row's colour: red for the model viewer's error row, yellow otherwise.
-pub(crate) fn banner_colour(line: &str) -> HudColour {
+pub(crate) fn banner_colour(line: &str) -> HudColor {
     if crate::viewer::is_error_row(line) {
-        HudColour::Red
+        HudColor::Red
     } else {
-        HudColour::Yellow
+        HudColor::Yellow
     }
 }
 
 /// Each of `banner`'s rows' colours into `colours`, cleared first ([`banner_colour`]).
-pub(crate) fn banner_colours(banner: &str, colours: &mut Vec<HudColour>) {
+pub(crate) fn banner_colours(banner: &str, colours: &mut Vec<HudColor>) {
     colours.clear();
     colours.extend(banner.lines().map(banner_colour));
 }

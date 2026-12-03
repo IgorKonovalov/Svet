@@ -3,13 +3,12 @@
 
 use crate::castle;
 use crate::cave;
-use crate::census::{around_guards, brick_counts};
 use crate::logic::RUBBLE;
 use crate::showcase;
 use crate::thin_rig;
 use svet_audio::Listener;
 use svet_render::Camera;
-use svet_world::{Chunk, Material, MaterialFlags, MaterialId, MaterialTable, Residency};
+use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, Residency};
 
 /// A still camera on the bounded level (seed 1), with the manual exposure the stillness and
 /// settle rigs pin it at. `--level --pose NAME` starts the fly-through there.
@@ -119,80 +118,17 @@ pub fn stream_record_chunks(r: Residency) -> u64 {
 /// of `nfr.md` §3, 3 GiB, of which the residency's records take their share.
 pub const STREAM_MIRROR_BUDGET: u64 = svet_render::DEFAULT_BUDGET_BYTES;
 
-/// `Full` bricks of headroom beyond the bounded level's own, so digging has room: 64 Ki
-/// bricks, each at the largest slot the level's rock takes (6 units), and with the field a
-/// band slot of the most units ([`svet_render::internals::MAX_BAND_UNITS`]) beside each.
-pub const POOL_HEADROOM_BRICKS: u64 = 65_536;
-
-/// The pool units the bounded level `world` needs: each bin's `Full` bricks in whole pages
-/// of that bin, and when `field` each band brick's band slot and each uniform band brick's
-/// slot in pages of theirs (the band as [`band_census`] reads it), plus the headroom.
+/// The pool units the bounded level `world` needs, with the field surface's band slots when
+/// `field` ([`svet_render::MirrorBudget::for_world`], dig headroom included).
 pub fn level_pool_units(world: &svet_world::World, field: bool) -> u64 {
-    use svet_render::{
-        internals::BIN_COUNT, internals::BINS, internals::PAGE_UNITS, internals::band_bin_of,
-        internals::bin_of, internals::slot_units, internals::slots_per_page,
-    };
-    use svet_render::{internals::MAX_BAND_UNITS, internals::band_slot_units};
-    let table = world.materials();
-    let translucent = |m| {
-        table
-            .flags(m)
-            .contains(svet_world::MaterialFlags::TRANSLUCENT)
-    };
-    let mut bins = [0u64; BIN_COUNT];
-    for c in world.store().coords() {
-        let arcs = if field {
-            around_guards(world, c)
-        } else {
-            let mut v = vec![None; 27];
-            v[13] = world.store().get(c);
-            v
-        };
-        let guards: Vec<_> = arcs
-            .iter()
-            .map(|a| {
-                a.as_ref()
-                    .map(|a| a.read().unwrap_or_else(std::sync::PoisonError::into_inner))
-            })
-            .collect();
-        let around: [Option<&Chunk>; 27] = std::array::from_fn(|k| guards[k].as_deref());
-        let Some(chunk) = around[13] else {
-            continue;
-        };
-        for (i, b) in chunk.bricks().iter().enumerate() {
-            if let svet_world::Brick::Full(p) = b {
-                bins[bin_of(slot_units(p, translucent))] += 1;
-            }
-            if !field {
-                continue;
-            }
-            let Some((counts, _)) = brick_counts(&around, i) else {
-                continue;
-            };
-            let n = counts.iter().filter(|&&k| k > 0 && k < 27).count() as u32;
-            if n == 0 {
-                continue;
-            }
-            bins[band_bin_of(band_slot_units(n))] += 1;
-            if let svet_world::Brick::Uniform(m) = b {
-                bins[bin_of(2 + u32::from(translucent(*m)))] += 1;
-            }
-        }
-    }
-    let pages: u64 = bins
-        .iter()
-        .enumerate()
-        .map(|(k, &n)| n.div_ceil(u64::from(slots_per_page(k))))
-        .sum();
-    let per = u64::from(BINS[bin_of(6)]) + if field { u64::from(MAX_BAND_UNITS) } else { 0 };
-    pages * u64::from(PAGE_UNITS) + POOL_HEADROOM_BRICKS * per
+    svet_render::MirrorBudget::for_world(world, field).pool_units
 }
 
 /// The mirror budget of the bounded level unless `--mirror-budget` sets one: the pool
 /// [`level_pool_units`] needs and a record for each of its `chunks`, sized from the world it
 /// loads rather than the streamed default.
 pub fn level_mirror_budget(world: &svet_world::World, chunks: u64, field: bool) -> u64 {
-    svet_render::internals::budget_for(level_pool_units(world, field), chunks)
+    svet_render::MirrorBudget::for_world(world, field).budget_bytes(chunks)
 }
 
 /// The audio listener for `camera`: its position (voxel units), its forward and its up. The
@@ -808,5 +744,93 @@ mod tests {
     #[test]
     fn the_default_window_holds_the_default_residency() {
         assert_eq!(window_side(RESIDENCY), 51);
+    }
+
+    /// The world the tests size a mirror for by `name`: the golden cave with its carve
+    /// (`tests/support`'s `carved_world`), the castle gate golden's world, the showcase hall.
+    fn budget_world(name: &str) -> svet_world::World {
+        use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World, centre_of_voxel};
+        match name {
+            "cave" => {
+                let source = cave::CaveSource::new(7, ChunkExtent::new([0, 0, 0], [6, 6, 6]));
+                let cave = World::generate(source.extent, &source, &cave_materials());
+                let o = centre_of_voxel(source.spawn());
+                let hit = cave
+                    .raycast(o, [FIXED_ONE, 0, 0], 400 * FIXED_ONE)
+                    .expect("the view ray is in range")
+                    .expect("the view ray meets rock");
+                let carve = EditOp::sphere(
+                    Fixed3([o.0[0] + hit.t, o.0[1], o.0[2]]),
+                    10 * FIXED_ONE,
+                    Mode::Carve,
+                );
+                cave.apply(&carve).expect("the carve applies");
+                cave
+            }
+            "castle" => {
+                let extent = ChunkExtent::new([-1, -4, -1], [4, 5, 4]);
+                let (lo, hi) = (extent.min.0.map(|c| c * 64), extent.max.0.map(|c| c * 64));
+                let file = castle::castle_vox_where(4, castle::tiles_meeting(lo, hi));
+                let src = castle::castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
+                let table = castle_materials(&with_emissive_ore(&cave_materials()));
+                World::generate(extent, &src, &table)
+            }
+            _ => {
+                let hall = showcase::ShowcaseSource::new(1);
+                World::generate(hall.extent(), &hall, &showcase_materials())
+            }
+        }
+    }
+
+    /// The pool units and the budget (a record per extent chunk) the fly-through's own
+    /// arithmetic gave for [`budget_world`]s at Plan 0071 Phase 4's start commit (`1ed05353`),
+    /// read from a run of that code: `(world, field, pool units, budget bytes)`. The
+    /// showcase's with the field (1 409 024 units) is left out: its band takes about 7 s in a
+    /// test build, past the quick tier's 30 s under load.
+    const OLD_BUDGETS: [(&str, bool, u64, u64); 5] = [
+        ("cave", false, 479_232, 31_127_296),
+        ("cave", true, 1_200_128, 77_264_640),
+        ("castle", false, 425_984, 27_738_432),
+        ("castle", true, 1_105_920, 71_254_336),
+        ("showcase", false, 581_632, 39_708_416),
+    ];
+
+    /// The engine's budget call against [`OLD_BUDGETS`]' rows `pick` takes.
+    fn check_budgets(pick: impl Fn(&str, bool) -> bool) {
+        let mut checked = 0;
+        for name in ["cave", "castle", "showcase"] {
+            let rows: Vec<_> = OLD_BUDGETS
+                .iter()
+                .filter(|r| r.0 == name && pick(name, r.1))
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            let world = budget_world(name);
+            let chunks = world.extent().len() as u64;
+            for &&(_, field, units, budget) in &rows {
+                let b = svet_render::MirrorBudget::for_world(&world, field);
+                assert_eq!(b.pool_units, units, "{name}, field {field}: pool units");
+                assert_eq!(b.pool_bytes, units * 64, "{name}, field {field}: bytes");
+                assert_eq!(b.budget_bytes(chunks), budget, "{name}, field {field}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 0);
+    }
+
+    /// Plan 0071 Phase 4: `MirrorBudget::for_world` gives what the fly-through's
+    /// `level_pool_units` and `level_mirror_budget` gave, for the three worlds as the tests
+    /// size their mirrors (no band slots), and for the cave with the field's band slots.
+    #[test]
+    fn budget_matches_the_apps_arithmetic() {
+        check_budgets(|name, field| !field || name == "cave");
+    }
+
+    /// [`budget_matches_the_apps_arithmetic`]'s other row: the castle's with the field's band
+    /// slots (a second test, so the two run side by side).
+    #[test]
+    fn budget_matches_the_apps_arithmetic_with_the_field() {
+        check_budgets(|name, field| field && name == "castle");
     }
 }

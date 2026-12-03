@@ -13,11 +13,28 @@ use crate::fixed::{Fixed3, centre, first_centre_at_or_above, last_centre_at_or_b
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
     /// Centres within distance `r` of `c`, boundary included.
-    Sphere { c: Fixed3, r: i64 },
+    Sphere {
+        /// The centre, in fixed point.
+        c: Fixed3,
+        /// The radius, in fixed point.
+        r: i64,
+    },
     /// Centres in the half-open box `[min, max)`.
-    Box_ { min: Fixed3, max: Fixed3 },
+    Box_ {
+        /// The minimum corner, inclusive, in fixed point.
+        min: Fixed3,
+        /// The maximum corner, exclusive, in fixed point.
+        max: Fixed3,
+    },
     /// Centres within distance `r` of the segment `a..b`, boundary included.
-    Capsule { a: Fixed3, b: Fixed3, r: i64 },
+    Capsule {
+        /// One end of the segment, in fixed point.
+        a: Fixed3,
+        /// The other end, in fixed point.
+        b: Fixed3,
+        /// The radius, in fixed point.
+        r: i64,
+    },
 }
 
 /// How a box of voxel centres relates to a shape.

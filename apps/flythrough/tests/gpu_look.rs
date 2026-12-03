@@ -6,9 +6,10 @@ mod support;
 
 use support::look::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 
 use svet_render::internals::PAGE_UNITS;
-use svet_render::{LightParams, LookParams, NormalMode, ViewMode};
+use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
 use svet_world::World;
 
 #[test]
@@ -33,7 +34,7 @@ fn occluder_centre_normal(mode: NormalMode) -> Option<[f32; 3]> {
     let mut rig = LookRig::new(&world, None)?;
     let img = rig.render(
         &occluder_camera(),
-        &LightParams::at_eye(),
+        &LightSettings::at_eye(),
         look(mode, ViewMode::Normals),
     );
     let i = ((HEIGHT / 2) * WIDTH + WIDTH / 2) as usize * 4;
@@ -63,7 +64,7 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
     if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
         return;
     }
-    let default = LookParams {
+    let default = LookSettings {
         normal_mode: NormalMode::Face,
         view: ViewMode::Shaded,
         translucent_layers: 4,
@@ -71,14 +72,14 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
         tuning: svet_render::SurfaceTuning::default(),
         far_normal: [0.0; 2],
     };
-    assert_eq!(default, LookParams::default());
+    assert_eq!(default, LookSettings::default());
     let world = carved_world();
     let Some(mut rig) = LookRig::new(&world, None) else {
         return;
     };
     for (name, light) in [
-        ("primary.png", LightParams::at_eye()),
-        ("headlamp.png", LightParams::headlamp()),
+        ("primary.png", LightSettings::at_eye()),
+        ("headlamp.png", LightSettings::headlamp()),
     ] {
         let img = rig.render(&scene_camera(), &light, default);
         let golden = read_png(&golden_path(name)).0;
@@ -88,7 +89,7 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
     let lod = lod_scene();
     let mut rig = LookRig::on(rig.device, rig.queue, &lod, None);
     rig.frame.set_lod(lod_forced_1());
-    let img = rig.render(&scene_camera(), &LightParams::at_eye(), default);
+    let img = rig.render(&scene_camera(), &LightSettings::at_eye(), default);
     let golden = read_png(&golden_path("lod.png")).0;
     let differing = img.iter().zip(&golden).filter(|(a, b)| a != b).count();
     assert_eq!(differing, 0, "lod.png: {differing} bytes differ");
@@ -130,10 +131,10 @@ fn smoothing_does_not_bend_a_flat_wall() {
 }
 
 /// The golden scene under the headlamp in `look`.
-fn cave_render(look: LookParams) -> Option<Vec<u8>> {
+fn cave_render(look: LookSettings) -> Option<Vec<u8>> {
     let world = carved_world();
     let mut rig = LookRig::new(&world, None)?;
-    Some(rig.render(&scene_camera(), &LightParams::headlamp(), look))
+    Some(rig.render(&scene_camera(), &LightSettings::headlamp(), look))
 }
 
 #[test]
@@ -201,7 +202,7 @@ fn axis_fraction_of_face_and_contour() {
 }
 
 /// A world, its goldens with their lights, and whether its LOD walk is forced to level 1.
-type Scene<'a> = (&'a World, &'a [(&'a str, LightParams)], bool);
+type Scene<'a> = (&'a World, &'a [(&'a str, LightSettings)], bool);
 
 /// The band slots change no pixel in face mode: `primary.png`, `headlamp.png` and `lod.png`
 /// render byte for byte over a mirror with the field's band slots, over one shard and over two
@@ -212,7 +213,7 @@ fn band_slots_leave_the_face_goldens_byte_for_byte() {
     if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
         return;
     }
-    let face = LookParams::default();
+    let face = LookSettings::default();
     let carved = carved_world();
     let lod = lod_scene();
     let Some((device, queue)) = software_device(field_pool_bytes(&carved).max(64 << 20)) else {
@@ -222,12 +223,12 @@ fn band_slots_leave_the_face_goldens_byte_for_byte() {
         (
             &carved,
             &[
-                ("primary.png", LightParams::at_eye()),
-                ("headlamp.png", LightParams::headlamp()),
+                ("primary.png", LightSettings::at_eye()),
+                ("headlamp.png", LightSettings::headlamp()),
             ],
             false,
         ),
-        (&lod, &[("lod.png", LightParams::at_eye())], true),
+        (&lod, &[("lod.png", LightSettings::at_eye())], true),
     ];
     for (world, goldens, forced) in scenes {
         // One shard first; its pages size the cap that spreads the next mirror over several.
@@ -267,7 +268,7 @@ fn contour_golden() {
     };
     let img = rig.render(
         &scene_camera(),
-        &LightParams::headlamp(),
+        &LightSettings::headlamp(),
         look(NormalMode::Contour, ViewMode::Shaded),
     );
     assert_golden("look_contour.png", &img);
@@ -291,15 +292,15 @@ fn contour_dark_specks_with_and_without_shadows() {
     let Some(mut rig) = field_mirror_rig(&world) else {
         return;
     };
-    let off = LightParams {
+    let off = LightSettings {
         shadows: false,
-        ..LightParams::headlamp()
+        ..LightSettings::headlamp()
     };
     if std::env::var("SVET_BLESS").as_deref() != Ok("1") {
         // The golden is drawn at the default walk.
         let on_img = rig.render(
             &scene_camera(),
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
             look(NormalMode::Contour, ViewMode::Shaded),
         );
         let golden = read_png(&golden_path("look_contour.png")).0;
@@ -317,10 +318,10 @@ fn contour_dark_specks_with_and_without_shadows() {
     });
     let mut only_with = Vec::new();
     for mode in [NormalMode::Contour, NormalMode::Face] {
-        let render = |rig: &mut LookRig, light: &LightParams| {
+        let render = |rig: &mut LookRig, light: &LightSettings| {
             rig.render(&scene_camera(), light, look(mode, ViewMode::Shaded))
         };
-        let on_img = render(&mut rig, &LightParams::headlamp());
+        let on_img = render(&mut rig, &LightSettings::headlamp());
         let off_img = render(&mut rig, &off);
         let on = dark_specks(&on_img);
         let off = dark_specks(&off_img);
@@ -362,7 +363,7 @@ fn material_rows_are_64_bytes() {
     );
 }
 
-/// `LookParams::far_normal [2, 6]` on the pillar, seen along +x at 320 x 180 with 70 degrees of
+/// `LookSettings::far_normal [2, 6]` on the pillar, seen along +x at 320 x 180 with 70 degrees of
 /// vertical field of view. A view's tangents span `2 tan(35 deg) 320 / 180 = 2.4896` across
 /// its 320 pixels, so a voxel at distance `t` spans `128.53 / t` pixels. The camera `d` voxels
 /// from the sphere's centre (radius 20) hits it from `d - 20` at the pole to `sqrt(d^2 - 400)`
@@ -380,7 +381,7 @@ fn the_far_normal_is_face_up_close_and_gradient27_far() {
         position: [PILLAR_CENTRE[0] - d, PILLAR_CENTRE[1], PILLAR_CENTRE[2]].into(),
         ..pillar_camera()
     };
-    let far = LookParams {
+    let far = LookSettings {
         far_normal: [2.0, 6.0],
         ..look(NormalMode::Face, ViewMode::Normals)
     };
@@ -388,7 +389,7 @@ fn the_far_normal_is_face_up_close_and_gradient27_far() {
     let gradient = look(NormalMode::Gradient27, ViewMode::Normals);
     let mut views = |d: f32| {
         let cam = camera(d);
-        let light = LightParams::at_eye();
+        let light = LightSettings::at_eye();
         (
             rig.render(&cam, &light, far),
             rig.render(&cam, &light, face),

@@ -48,7 +48,7 @@
 //! sharded over `MAX_SHARDS` storage buffers (ADR-0004): unit `u` lives in shard
 //! `u / units_per_shard`, a multiple of a page, so a slot never straddles two shards.
 //!
-//! The mirror reserves its VRAM once, at creation (ADR-0013): [`MirrorConfig::budget_bytes`]
+//! The mirror reserves its VRAM once, at creation (ADR-0013): [`GpuWorldConfig::budget_bytes`]
 //! is split into records for every chunk the window can hold (at most the binding allows),
 //! then whole pages of units, filling shard 0 to its limit, then shard 1, and so on
 //! ([`ShardLayout::with_budget`]). A shard holding no reserved unit is a one-unit placeholder,
@@ -82,14 +82,14 @@
 //! *exposed* emissive voxels: an opaque voxel of such a material with at least one of its six
 //! neighbours not opaque, read across brick faces inside the chunk; a face on the chunk's face
 //! counts as exposed. Each becomes a [`LightSample`] (its world voxel and the faces it shows) in a
-//! light-sample buffer reserved once at creation ([`MirrorConfig::light_samples`], ADR-0013's
+//! light-sample buffer reserved once at creation ([`GpuWorldConfig::light_samples`], ADR-0013's
 //! rule). The lists stay on the CPU; a chunk's samples are one contiguous range of that buffer
-//! only while it lies within [`MirrorConfig::light_radius`] (squared chunk distance) of the
+//! only while it lies within [`GpuWorldConfig::light_radius`] (squared chunk distance) of the
 //! focus chunk, released beyond the radius plus one (ADR-0025). Ranges are written nearest
-//! first, at most [`MirrorConfig::light_sync_samples`] per sync (the rest wait), each from its
+//! first, at most [`GpuWorldConfig::light_sync_samples`] per sync (the rest wait), each from its
 //! lists after they change; a chunk the buffer cannot fit evicts the farthest range beyond
 //! it, and is refused only when none is farther. A chunk above
-//! [`MirrorConfig::light_chunk_cap`] keeps every `k`-th sample by index, `k` the least that
+//! [`GpuWorldConfig::light_chunk_cap`] keeps every `k`-th sample by index, `k` the least that
 //! fits. Freed ranges are zeroed, so a sample of material 0 is a hole the light pass skips.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -105,17 +105,20 @@ use svet_world::{
 use crate::field::FieldBindings;
 
 mod alloc;
+mod budget;
 mod columns;
 mod emitters;
 mod fit;
 mod format;
 mod image;
 mod lights;
+pub(crate) mod readings;
 mod slot;
 mod stage;
 mod window;
 
 pub use self::alloc::*;
+pub use self::budget::MirrorBudget;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
@@ -166,15 +169,25 @@ fn stopwatch() -> std::time::Instant {
 
 /// Why a sync could not complete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MirrorError {
+pub enum GpuWorldError {
     /// The pool would need `needed` bytes of slots; the reservation holds `limit`.
-    PoolTooLarge { needed: u64, limit: u64 },
+    PoolTooLarge {
+        /// The bytes of slots the pool would need.
+        needed: u64,
+        /// The bytes the reservation holds.
+        limit: u64,
+    },
     /// The chunk records would need `needed` bytes; the reservation holds `limit`, a whole
     /// number of records.
-    RecordsTooLarge { needed: u64, limit: u64 },
+    RecordsTooLarge {
+        /// The bytes the chunk records would need.
+        needed: u64,
+        /// The bytes the reservation holds, a whole number of records.
+        limit: u64,
+    },
 }
 
-impl std::fmt::Display for MirrorError {
+impl std::fmt::Display for GpuWorldError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::PoolTooLarge { needed, limit } => write!(
@@ -189,7 +202,7 @@ impl std::fmt::Display for MirrorError {
     }
 }
 
-impl std::error::Error for MirrorError {}
+impl std::error::Error for GpuWorldError {}
 
 /// What one `sync` did.
 ///
@@ -209,9 +222,13 @@ impl std::error::Error for MirrorError {}
 /// wait on other threads (a worker or the bake reading the chunk).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncStats {
+    /// The window's moves, the dirty set and the pending set's walk, in microseconds.
     pub select_us: u64,
+    /// Sizing chunks' solid masks, bands and slots, in microseconds.
     pub size_us: u64,
+    /// The band repair's pass, in microseconds.
     pub pack_us: u64,
+    /// The light-sample work, `light_place_us` plus `light_note_us`, in microseconds.
     pub light_us: u64,
     /// The per-sync part of `light_us`: the light-sample ranges' release, rebuild and writes,
     /// the dropped ranges' flush, and each record's emissive check.
@@ -219,8 +236,11 @@ pub struct SyncStats {
     /// The per-chunk part of `light_us`: the exposed emitters of the bricks in each written
     /// record's rescan set.
     pub light_note_us: u64,
+    /// The records', table's and staging belt's copies, in microseconds.
     pub copy_us: u64,
+    /// The upload's brick loop, chunk locks, allocator and record entries, in microseconds.
     pub alloc_us: u64,
+    /// The part of `select_us` and `alloc_us` spent acquiring chunk locks, in microseconds.
     pub lock_us: u64,
     /// The stage clock's span, from its first read to its last: the time the stages split.
     /// Each stage is truncated to whole microseconds on its own, so the seven stages
@@ -236,12 +256,15 @@ pub struct SyncStats {
     pub packed_bricks: u64,
     /// `Full` bricks scanned for exposed emissive voxels, and light samples written.
     pub light_bricks: u64,
+    /// Light samples written.
     pub light_samples: u64,
     /// Ranges evicted to fit a nearer chunk, chunks left without a range because nothing
     /// farther could be evicted, and the syncs the oldest chunk inside the light radius has
     /// waited for its range.
     pub light_evicted: u64,
+    /// Chunks left without a range because nothing farther could be evicted.
     pub light_refused: u64,
+    /// The syncs the oldest chunk inside the light radius has waited for its range.
     pub light_oldest_wait: u64,
     /// Of `light_bricks`, those whose palette holds an emissive material: the bricks decoded
     /// and scanned voxel by voxel.
@@ -255,15 +278,19 @@ pub struct SyncStats {
     /// and the victims' (index reads, plus the placed chunks re-indexed when the focus moved
     /// since the index was built).
     pub light_fit_steps: u64,
+    /// The victims' search steps (index reads and re-indexed placed chunks).
     pub light_victim_steps: u64,
     /// Free ranges of the light-sample buffer below its high-water mark after the sync.
     pub light_free_ranges: u64,
     /// Of `light_chunks_written`: chunks evicted in the last 8 syncs, dirty placed chunks, the rest.
     pub light_replaced: u64,
+    /// Of `light_chunks_written`: dirty placed chunks.
     pub light_rewritten: u64,
+    /// Of `light_chunks_written`: chunks placed for the first time.
     pub light_first: u64,
     /// Free samples below the high-water mark after the sync, and the longest free range.
     pub light_free_samples: u64,
+    /// The longest free range below the high-water mark after the sync, in samples.
     pub light_longest_free: u64,
     /// Refusals while the free samples below the high-water mark held the refused count.
     pub light_refused_free: u64,
@@ -287,12 +314,13 @@ pub struct SyncStats {
     /// fit.
     pub deferred_chunks: u64,
     /// Chunks selected this sync but left for the next because the sync's time budget
-    /// ([`MirrorConfig::sync_budget_time`]) was spent; they stay pending, nearest first.
+    /// ([`GpuWorldConfig::sync_budget_time`]) was spent; they stay pending, nearest first.
     /// Pending chunks selection did not reach once the budget was spent are not counted.
     pub time_deferred_chunks: u64,
     /// Pending chunks selection sized this sync, and those it took a kept size for instead:
     /// a chunk sized and not uploaded keeps its size until it uploads or changes.
     pub sized_chunks: u64,
+    /// Pending chunks that took a kept size instead of being sized.
     pub kept_sizes: u64,
     /// Column-map tiles written ([`GpuWorld::column_map`]).
     pub column_tiles: u64,
@@ -300,8 +328,11 @@ pub struct SyncStats {
     /// and the images dropped at their upload instead: the chunk edited since, the image
     /// packed under other material flags, the field surface on.
     pub images_used: u64,
+    /// Images dropped at their upload because the chunk was edited since.
     pub images_edited: u64,
+    /// Images dropped at their upload because they were packed under other material flags.
     pub images_other_flags: u64,
+    /// Images dropped at their upload because the field surface is on.
     pub images_field: u64,
 }
 
@@ -312,11 +343,16 @@ pub enum Window {
     Fixed(ChunkExtent),
     /// A cube of `side` chunks around the focus chunk, its minimum corner at
     /// `focus - side / 2`.
-    Follow { side: i32 },
+    Follow {
+        /// The cube's side, in chunks.
+        side: i32,
+    },
 }
 
+/// The mirror's configuration: the chunks it holds, its reservations and its sync budgets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MirrorConfig {
+pub struct GpuWorldConfig {
+    /// Which chunks the mirror holds.
     pub window: Window,
     /// Bytes a sync writes before it stops taking chunks; `u64::MAX` for no budget.
     pub sync_budget_bytes: u64,
@@ -346,7 +382,7 @@ pub struct MirrorConfig {
     pub light_sync_samples: u32,
 }
 
-impl MirrorConfig {
+impl GpuWorldConfig {
     /// A window with no sync budget, no shard cap, the default budget,
     /// [`DEFAULT_BUDGET_BYTES`], clamped to what the device can bind. The workers' slot images
     /// are used wherever the stream's [`crate::ChunkWork`] makes them (its hook's
@@ -371,7 +407,7 @@ impl MirrorConfig {
 /// The mirror: a composition of its parts, each owning its own state.
 pub struct GpuWorld {
     device: wgpu::Device,
-    cfg: MirrorConfig,
+    cfg: GpuWorldConfig,
     /// The queue of the last `sync`, which writes the field pass's uniform and work list.
     queue: Option<wgpu::Queue>,
     clock: SyncTimer,
@@ -390,12 +426,12 @@ pub struct GpuWorld {
 impl GpuWorld {
     /// A mirror of a bounded world: the window is `extent`, fixed, with no sync budget.
     pub fn new(device: &wgpu::Device, extent: ChunkExtent) -> Self {
-        Self::with_config(device, MirrorConfig::new(Window::Fixed(extent)))
+        Self::with_config(device, GpuWorldConfig::new(Window::Fixed(extent)))
     }
 
     /// A mirror with an explicit window, sync budget and VRAM budget. Creates every pool and
     /// record buffer at its reserved size; the pool starts empty.
-    pub fn with_config(device: &wgpu::Device, cfg: MirrorConfig) -> Self {
+    pub fn with_config(device: &wgpu::Device, cfg: GpuWorldConfig) -> Self {
         let (window_min, window_size, focus) = match cfg.window {
             Window::Fixed(e) => {
                 let s = e.size();
@@ -487,7 +523,7 @@ impl GpuWorld {
     /// Whether the table the mirror holds has a crisp row that is not translucent
     /// ([`svet_world::MaterialTable::is_crisp`]): one the field surface draws as cubes. False
     /// before the first sync writes the rows.
-    pub fn crisp_rows(&self) -> bool {
+    pub(crate) fn crisp_rows(&self) -> bool {
         self.mats.crisp
     }
 
@@ -501,9 +537,15 @@ impl GpuWorld {
         })
     }
 
-    /// Units of the band slots held (each slot's whole bin) and of the slots of uniform band
-    /// bricks ([`CLASS_UNIFORM`]); 0 without the field.
+    /// Units of the band slots held; moved to [`GpuWorld::band_bytes`].
+    #[deprecated(since = "0.92.0", note = "use `GpuWorld::band_bytes`, in bytes")]
     pub fn band_units(&self) -> u64 {
+        self.band_bytes() / UNIT_BYTES
+    }
+
+    /// Bytes of the band slots held (each slot's whole bin) and of the slots of uniform band
+    /// bricks ([`CLASS_UNIFORM`]); 0 without the field.
+    pub fn band_bytes(&self) -> u64 {
         let Some(b) = &self.field.band else {
             return 0;
         };
@@ -514,26 +556,30 @@ impl GpuWorld {
                 if u == ABSENT {
                     continue;
                 }
-                n += u64::from(SLOT_BINS[self.bin_of_unit(u).expect("a live band slot")]);
+                n += u64::from(
+                    SLOT_BINS[crate::debug::bin_of_unit(self, u).expect("a live band slot")],
+                );
                 let e = rec.map_or(0, |r| {
                     self.recs.entries[r as usize * RECORD_WORDS + ENTRY_WORD + i]
                 });
                 if e & FULL_BIT != 0 && e >> CLASS_SHIFT & CLASS_MASK == CLASS_UNIFORM {
-                    n += u64::from(SLOT_BINS[self.bin_of_unit(e & UNIT_MASK).expect("live")]);
+                    n += u64::from(
+                        SLOT_BINS[crate::debug::bin_of_unit(self, e & UNIT_MASK).expect("live")],
+                    );
                 }
             }
         }
-        n
+        n * UNIT_BYTES
     }
 
     /// Band slots waiting for the field pass at the next `update_field`.
-    pub fn field_items(&self) -> usize {
+    pub(crate) fn field_items(&self) -> usize {
         self.field.band.as_ref().map_or(0, |b| b.items.len())
     }
 
     /// A mirror under `cfg` with the field surface's band slots on
     /// ([`GpuWorld::set_field_surface`]).
-    pub fn with_field_surface(device: &wgpu::Device, cfg: MirrorConfig) -> Self {
+    pub fn with_field_surface(device: &wgpu::Device, cfg: GpuWorldConfig) -> Self {
         let mut m = Self::with_config(device, cfg);
         m.set_field_surface(true);
         m
@@ -573,7 +619,7 @@ impl GpuWorld {
     }
 
     /// The focus chunk: uploads run nearest it first, and a following window centres on it.
-    pub fn focus(&self) -> ChunkCoord {
+    pub(crate) fn focus(&self) -> ChunkCoord {
         self.window.focus
     }
 
@@ -611,10 +657,12 @@ impl GpuWorld {
         self.pool.layout.reserved_records
     }
 
+    /// The chunk records buffer.
     pub fn records(&self) -> &wgpu::Buffer {
         &self.up.records
     }
 
+    /// The chunk table buffer, addressed by chunk coordinate wrapped by the window size.
     pub fn table(&self) -> &wgpu::Buffer {
         &self.up.table
     }
@@ -627,34 +675,6 @@ impl GpuWorld {
         self.columns.texture()
     }
 
-    /// The column map's bytes on the GPU.
-    pub fn column_map_bytes(&self) -> u64 {
-        self.columns.bytes()
-    }
-
-    /// The window's size in chunks along x and y: the column map's tiles per axis.
-    pub fn column_tiles(&self) -> [i32; 2] {
-        self.columns.tiles()
-    }
-
-    /// The window's highest column top as the map holds it (the largest top of its tiles), or
-    /// [`COLUMN_NONE`].
-    pub fn column_top_max(&self) -> i32 {
-        self.columns.top_max()
-    }
-
-    /// Column-map tiles written since the mirror was made.
-    pub fn column_tiles_written(&self) -> u64 {
-        self.columns.tiles_written
-    }
-
-    /// The top the column map holds, once synced, for voxel column `(x, y)`: the highest
-    /// opaque voxel's `z` among the resident chunks of the window, [`COLUMN_NONE`] for none.
-    pub fn column_top(&self, x: i32, y: i32) -> i32 {
-        let (min, size) = (self.window.min[2], self.window.size[2].max(1));
-        self.columns.top_at(x, y, min..min + size)
-    }
-
     /// The lowest top the column map holds, once synced, over chunk column `(cx, cy)`'s
     /// footprint: [`COLUMN_NONE`] where a cell of it holds no opaque voxel among the resident
     /// chunks of the window.
@@ -663,18 +683,9 @@ impl GpuWorld {
         self.columns.lowest_top([cx, cy], min..min + size)
     }
 
-    /// The column map's sheets held for chunks outside the window: 0 once a sync has moved
-    /// the window, because the move drops every leaving chunk with its sheet. The bake's
-    /// shadow reads a column's lowest top as a delta of the noted chunks on that invariant.
-    #[doc(hidden)]
-    pub fn column_sheets_outside_window(&self) -> usize {
-        self.columns
-            .sheets_outside(self.window.min, self.window.size)
-    }
-
     /// Whether chunk column `(cx, cy)` is final: no chunk of it within the window waits to
     /// upload, and each one `wanted` names (the streamer holds or will hold it) is mirrored.
-    pub fn column_final(
+    pub(crate) fn column_final(
         &self,
         cx: i32,
         cy: i32,
@@ -691,6 +702,7 @@ impl GpuWorld {
         )
     }
 
+    /// The material table buffer, one row a material.
     pub fn materials(&self) -> &wgpu::Buffer {
         &self.up.materials
     }
@@ -754,16 +766,6 @@ impl GpuWorld {
         })
     }
 
-    /// The bin of the page holding unit `u`, `None` for a free or never-issued page.
-    pub fn bin_of_unit(&self, u: u32) -> Option<usize> {
-        self.pool.bin_of_unit(u)
-    }
-
-    /// The free slots of bin `k`, in the order they will be reused last-first.
-    pub fn free_slots(&self, k: usize) -> &[u32] {
-        &self.pool.bins[k].free
-    }
-
     /// Pages ever handed out from the reservation, free ones included: the pool's high-water
     /// mark in pages.
     pub fn pages_issued(&self) -> u32 {
@@ -773,11 +775,6 @@ impl GpuWorld {
     /// Pages handed out whose live slots fell to zero, ascending: free for any bin.
     pub fn free_pages(&self) -> Vec<u32> {
         self.pool.free_pages.iter().copied().collect()
-    }
-
-    /// Bytes written to the GPU over the mirror's life.
-    pub fn bytes_written(&self) -> u64 {
-        self.up.bytes_written
     }
 
     /// The staging belt's chunks, active, closed, in flight and free, each
@@ -803,6 +800,7 @@ impl GpuWorld {
         self.recs.mirrored.len()
     }
 
+    /// Whether chunk `coord` holds a record.
     pub fn is_mirrored(&self, coord: ChunkCoord) -> bool {
         self.recs.mirrored.contains_key(&coord)
     }
@@ -844,19 +842,6 @@ impl GpuWorld {
     pub fn entry(&self, coord: ChunkCoord, slot: usize) -> Option<u32> {
         let r = self.recs.mirrored.get(&coord)?.record;
         Some(self.recs.entries[r as usize * RECORD_WORDS + ENTRY_WORD + slot])
-    }
-
-    /// Record index of `coord`, if it is mirrored.
-    pub fn record_index(&self, coord: ChunkCoord) -> Option<u32> {
-        self.recs.mirrored.get(&coord).map(|m| m.record)
-    }
-
-    /// Index of `coord` in the chunk table: the coordinate wrapped into the window size.
-    pub fn table_index(&self, c: ChunkCoord) -> u32 {
-        let w = self.window.size.map(|v| v.max(1));
-        let wr = [0, 1, 2].map(|k| c.0[k].rem_euclid(w[k]) as u32);
-        let w = w.map(|v| v as u32);
-        wr[0] + w[0] * (wr[1] + w[1] * wr[2])
     }
 
     fn in_window(&self, c: ChunkCoord) -> bool {
@@ -1013,7 +998,7 @@ impl GpuWorld {
         }
         self.recs.free.push(rec);
         if self.in_window(coord) {
-            let i = self.table_index(coord);
+            let i = crate::debug::table_index(self, coord);
             let t = self.window.table[i as usize];
             if t != ABSENT && t & RECORD_MASK == rec {
                 self.window.table[i as usize] = ABSENT;
@@ -1022,14 +1007,14 @@ impl GpuWorld {
         }
     }
 
-    /// Replaces the sync's time budget ([`MirrorConfig::sync_budget_time`]), from the next
+    /// Replaces the sync's time budget ([`GpuWorldConfig::sync_budget_time`]), from the next
     /// sync on; `None` for none. A caller that steps a large first upload over several syncs
     /// sets one, and restores its own after.
     pub fn set_sync_budget_time(&mut self, budget: Option<std::time::Duration>) {
         self.cfg.sync_budget_time = budget;
     }
 
-    /// The sync's time budget ([`MirrorConfig::sync_budget_time`]).
+    /// The sync's time budget ([`GpuWorldConfig::sync_budget_time`]).
     pub fn sync_budget_time(&self) -> Option<std::time::Duration> {
         self.cfg.sync_budget_time
     }
@@ -1041,7 +1026,7 @@ impl GpuWorld {
     }
 
     /// Uploads what the pending chunks need, nearest the focus first, until the byte budget
-    /// or the time budget ([`MirrorConfig::sync_budget_time`]) is spent, and clears their
+    /// or the time budget ([`GpuWorldConfig::sync_budget_time`]) is spent, and clears their
     /// dirty bits. Takes one chunk lock at a time.
     ///
     /// Writes what fits the reservation, nearest first, and never part of a chunk (ADR-0013):
@@ -1061,7 +1046,7 @@ impl GpuWorld {
         world: &World,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-    ) -> Result<SyncStats, MirrorError> {
+    ) -> Result<SyncStats, GpuWorldError> {
         profiling::scope!("mirror sync");
         self.stages.start();
         self.clock.start = (self.clock.read)(SyncPoint::Start);
@@ -1089,7 +1074,7 @@ impl GpuWorld {
         world: &World,
         queue: &wgpu::Queue,
         enc: &mut wgpu::CommandEncoder,
-    ) -> Result<SyncStats, MirrorError> {
+    ) -> Result<SyncStats, GpuWorldError> {
         // Each stage's code runs inside a profiler scope named for the stage, so a profile's
         // scopes split the sync as the stage clock's laps do; a lap nested in another stage
         // (`size` inside `select`, `copy` and the lights inside `alloc`) is a scope nested in

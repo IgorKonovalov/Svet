@@ -300,8 +300,10 @@ impl SlotImage {
 /// (`Workers`, the default). The mirror's bytes are the same under either.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Packing {
+    /// Packed on the render thread at the upload.
     Inline,
     #[default]
+    /// Packed on the stream workers into a [`SlotImage`] the upload copies.
     Workers,
 }
 
@@ -361,10 +363,15 @@ pub struct ImageHook(Arc<HookShared>);
 /// at most, and the nanoseconds spent making the images.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ImageHookStats {
+    /// Images made.
     pub made: u64,
+    /// Images the cap refused.
     pub refused: u64,
+    /// The bytes of images held now.
     pub held_bytes: u64,
+    /// The most bytes of images held at once.
     pub peak_bytes: u64,
+    /// The nanoseconds spent making the images.
     pub ns: u64,
 }
 
@@ -394,6 +401,7 @@ impl ImageHook {
             .store(packing == Packing::Workers, Ordering::Relaxed);
     }
 
+    /// Where the hook packs new full records now.
     pub fn packing(&self) -> Packing {
         if self.0.workers.load(Ordering::Relaxed) {
             Packing::Workers
@@ -402,6 +410,7 @@ impl ImageHook {
         }
     }
 
+    /// The hook's counters, read now.
     pub fn stats(&self) -> ImageHookStats {
         let s = &self.0;
         ImageHookStats {
@@ -477,7 +486,7 @@ impl GpuWorld {
     /// Takes the images among the stream workers' results ([`crate::ChunkWork`]) to wait for
     /// their chunks' uploads; an image whose hook was switched to [`Packing::Inline`] since it
     /// was made is dropped here. A chunk's newer image replaces an older one.
-    pub fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {
+    pub(crate) fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {
         for (c, p) in prepared {
             let Ok(p) = p.0.clone().downcast::<crate::bake::ChunkPrepared>() else {
                 continue;
@@ -493,11 +502,6 @@ impl GpuWorld {
                 self.images.held.insert(*c, image);
             }
         }
-    }
-
-    /// Images waiting for their chunks' uploads.
-    pub fn held_images(&self) -> usize {
-        self.images.held.len()
     }
 
     /// Drops the images of chunks outside the window, which no upload takes, and those of a
@@ -575,7 +579,7 @@ impl GpuWorld {
         brick: &Brick,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), MirrorError> {
+    ) -> Result<(), GpuWorldError> {
         debug_assert_eq!(self.recs.entries[i], 0, "a new record's entry");
         let entry = img.entries[slot];
         let bin = img.bins[slot];
@@ -613,7 +617,6 @@ impl GpuWorld {
 
 /// A bench's way in (not API): makes the images of full chunks under `table`'s flags and
 /// returns each one's [`SlotImage::held_bytes`].
-#[doc(hidden)]
 pub fn slot_image_maker(table: &MaterialTable) -> impl Fn(ChunkCoord, &svet_world::Chunk) -> usize {
     let mut flags = MaterialFlags::new();
     flags.read(table);

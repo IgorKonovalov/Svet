@@ -6,6 +6,118 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-03
+
+Plan 0071 (a minor bump, breaking in 0.x: methods moved and removed, types renamed with deprecated aliases kept one minor; ADR-0057 accepted with an Outcome). **The consumer's path:** `examples/one_frame.rs` as the render API's contract, `headless_device`, a world rig in `test_support`, `Frame` narrowed with the light handle and `debug`, the `internals` the testbed used made API, one name per thing, `Display` and `Error` on every `svet-world` error, `World::voxel_size`, `missing_docs` denied, and `docs/consumer-guide.md` with an example per crate.
+
+- **Removed (`svet-render`, Plan 0071 Phase 3, breaking):** the `Frame` and `GpuWorld` methods
+  with no caller: `Frame::build_settings`, `Frame::digs_pending`, `Frame::pending_digs`,
+  `Frame::material_styles`, `Frame::material_colours`, `Frame::probe_emission_scale`,
+  `Frame::emission_scales` and `GpuWorld::column_tiles_written`.
+- **Added (`svet-render`, Plan 0071 Phase 3):** the light handles `LightStore<'_>` and
+  `LightStoreMut<'_>`, reached by `Frame::light()` and `Frame::light_mut()` and re-exported at
+  the root. A handle borrows the frame and holds nothing else.
+- **Moved (`svet-render`, Plan 0071 Phase 3):** the light store's methods, off `Frame` onto the
+  handles. The old `Frame::` paths stay one minor as `#[deprecated(since = "0.92.0")]`
+  forwarders. A getter on `LightStore` takes the handle by value and returns borrows of the
+  frame; `LightStoreMut::bake_queue_mut` consumes its handle the same way.
+  - To `LightStore` (`frame.light().x(..)`): `light_pixels`, `bake_queue`, `bake_knobs`, `bake_passed`, `bake_settled`, `bake_held_for_start`, `counts_store`, `read_history_rejections`, `read_store_stats`, `copy_store_stats`, `try_store_stats`, `missing_light`, `store_blocking_reads`, `store`, `read_store_block`, `read_table_word`, `bake_thread`, `apply_cap`, `bake_round_trip`, `bake_snapshot_reach`, `bake_render_laps`, `bake_lists_applied`, `bake_dig_waits`, `bake_frame_issue`, `bake_frame_wait_parts`, `bake_frame_wait_span`, `bake_snapshot_ms`, `bake_thread_cycles`, `bake_frame_apply`, `bake_fade_frames`, `store_holds`, `wait_bake_step`, `bake_thread_running`.
+  - To `LightStoreMut` (`frame.light_mut().x(..)`): `bake_until`, `start_bake_queue`, `prepare_bake`, `bake_queue_mut`, `set_bake_queue`, `set_bake_budget`, `set_bake_coarse`, `set_bake_full_first`, `set_bake_reach`, `set_bake_tiers`, `set_bake_drain`, `set_bake_digs`, `set_bake_ring1_stretch`, `take_prepared`, `bake_queue_step`, `rebake_digs`, `set_count_store`, `set_light_hooks`, `set_missing_light`, `set_bake_thread`, `set_bake_depth`, `set_apply_cap`, `set_bake_slots`, `share_bake_world`.
+- **Changed (examples):** `one_frame` and `minimal_window` bake through `frame.light_mut()`; the
+  README's two quotes follow them.
+- **Removed (`svet-render`, Plan 0071 Phase 3, breaking): settings go through `apply_settings`
+  only.** Each setter whose value is a `RenderSettings` field, and its getter, left the public
+  surface. Replacement: `let mut s = frame.settings();`, edit the field, then
+  `frame.apply_settings(&device, &queue, &s)` (and `frame.built_with(&s)` for
+  `lighting.bake_pool_bytes`). No deprecated forwarder is kept: these were never the consumer's
+  path.
+  - `Frame`: `set_lighting`/`lighting` (`s.lighting`), `set_look`/`look` (`s.look`),
+    `set_colour`/`colour` (`s.colour`), `set_lod`/`lod` (`s.lod`),
+    `set_resolution`/`resolution` (`s.lighting_resolution`), `set_upscaler_kind`/`upscaler_kind`
+    (`s.upscaler`, `s.fsr2`, `s.scale`), `set_light_cap`/`light_cap` (`s.light_cap`),
+    `set_metering`/`metering` (`s.metering`), `set_field_split` (`s.field_split`),
+    `set_probe_spacing` (`s.probe_spacing`), `set_probe_axis`/`probe_axis` (`s.probe_axis`),
+    `set_mark_colours`/`mark_colours` (`s.mark_colours`), `set_bloom_levels`,
+    `set_bloom_threshold`, `set_bloom_knee`, `set_bloom_strength` and `bloom_settings`
+    (`s.bloom_*`).
+  - `LightStoreMut` (and their `Frame::` forwarders, deprecated since 0.92.0, removed):
+    `set_bake_budget`, `set_bake_coarse`, `set_bake_full_first`, `set_bake_reach`,
+    `set_bake_tiers`, `set_bake_drain`, `set_bake_digs`, `set_bake_ring1_stretch` (`s.bake`),
+    `set_missing_light` (`s.missing_light`), `set_bake_thread` (`s.bake_thread`);
+    `LightStore`: `bake_knobs` (`s.bake`), `missing_light`, `bake_thread`.
+  - `apply_settings` returns at once when the settings equal the frame's, so a consumer may
+    apply its settings every frame.
+- **Added (`svet-render`, feature `test-support`, Plan 0071 Phase 3):** `test_support::FrameSetters`
+  and `test_support::LightSetters`, traits that keep the per-field setters above for tests and
+  reading tools that pin one setter's effect; each calls the setter `apply_settings` calls.
+- **Moved (`svet-render`, Plan 0071 Phase 3): the readings go to `debug`.** Each is now a free
+  function over the frame or the mirror, `svet_render::debug::x(&frame, ..)` or
+  `svet_render::debug::x(&gpu_world, ..)`; the old method stays one minor as a
+  `#[deprecated(since = "0.92.0")]` forwarder.
+  - From `Frame`: `accumulated`, `direct`, `direct_accumulated`, `filtered`, `hit_positions`,
+    `hit_records`, `irradiance`, `layers`, `light_hit_positions`, `moments`, `visibility_pair`,
+    `visibility_samples`, `current_copy`, `composite_capture`, `atrous_dispatches`,
+    `bind_groups_built`, `views_built`, `gradient_strata`, `history_restarts`,
+    `last_encoded_flags`, `pipeline_build_times`, `exposure_highlight`, `exposure_state`,
+    `exposure_tiles`, `sky_luts`, `sky_irradiance`, `probe_dispatches`, `traced_probe_rays`,
+    `probe_light_window`, `indirect_irradiance`, `lamp_changed`, `sky_changed`, `lights_changed`,
+    `lights_over_cap`.
+  - From `GpuWorld`: `emitter_lists`, `light_walks`, `force_light_walks` (`&mut`),
+    `lights_ready_near_uncached`, `bytes_written`, `bin_of_unit`, `column_map_bytes`,
+    `column_sheets_outside_window`, `column_tiles`, `column_top_max`, `held_images`,
+    `free_slots`, `record_index`, `table_index`, `light_span`.
+  - `CrackShares` to `debug::CrackShares` (a deprecated `svet_render::CrackShares` alias stays one
+    minor); `internals::slot_image_maker` to `debug::slot_image_maker`; `debug::LightNotesProbe`
+    is no longer hidden.
+- **Removed (`svet-render`, Plan 0071 Phase 3, breaking):** methods no code outside the crate
+  calls go crate-private: `Frame::light_arms`; `GpuWorld::column_final`, `crisp_rows`,
+  `emitters_near`, `field_items`, `focus`, `light_epoch`, `light_table_base`, `lights_settled`,
+  `take_images`; `LightStore::bake_passed`, `read_table_word` and their deprecated `Frame::`
+  forwarders. Deleted with no caller: `Frame::entities_over_cap`, `transmittance`,
+  `frame_index`; `GpuWorld::column_top`; `LightStore::apply_cap`, `bake_dig_waits`,
+  `bake_settled` and their `Frame::` forwarders.
+- **Changed (`svet-render`, Plan 0071 Phase 3):** `Params` and `View::_pad`, `View::_pad2` are
+  `#[doc(hidden)]` (GPU layout, not API). `RenderSettings::PROFILE_PICKS` and
+  `RenderSettings::with_test_value` are behind the `test-support` feature.
+- **Added (`svet-render`, Plan 0071 Phase 4): the calls a consumer needed `internals` for.**
+  - `MirrorBudget::for_world(&world, field)`: the pool a bounded world's mirror needs (each
+    bin's bricks in whole pages, the field's band slots when `field`, and
+    `MirrorBudget::HEADROOM_BRICKS` of dig room), as `pool_units` and `pool_bytes`, and
+    `budget_bytes(record_chunks)` for `MirrorConfig::budget_bytes`. Replaces the fly-through's
+    `level_pool_units` arithmetic over `internals::{BINS, PAGE_UNITS, bin_of, slot_units, ...}`
+    and `internals::budget_for`.
+  - `QueueView::from_camera(&camera, output_size)`: the bake queue's view of a camera (eye,
+    forward, half-angles, focal length); a streamed world sets the rest with struct update
+    syntax. Replaces `internals::view_half_angle` and `view_half_angles` at the call site.
+  - `GpuWorld::band_bytes()`: the band slots' bytes. `GpuWorld::band_units` stays one minor as
+    a `#[deprecated(since = "0.92.0")]` forwarder.
+  - `QueueStats::{VIEW_SHELL, VIEW_IN, VIEW_OUT}`: the indices of `QueueStats::view_waiting`.
+  - `Lighting::MAX_PROBE_RAYS`: the most rays `Lighting::probe_rays` takes.
+- **Removed (`svet-render`, Plan 0071 Phase 4, breaking):** `internals::VIEW_SHELL`,
+  `VIEW_IN`, `VIEW_OUT` (now `QueueStats::VIEW_*`) and `internals::RAYS_PER_PROBE` (now
+  `Lighting::MAX_PROBE_RAYS`); `internals::BRICK_CELL` moved to `debug::BRICK_CELL`.
+- **Changed (`flythrough`, Plan 0071 Phase 4):** `level_pool_units` and `level_mirror_budget`
+  call `MirrorBudget::for_world`; `POOL_HEADROOM_BRICKS` is gone (`MirrorBudget::HEADROOM_BRICKS`).
+  The `ModelPool` impl over the pool's bookkeeping is test code only. The app's `src/` names no
+  `internals::` item outside its tests, which `svet-render`'s `surface` test asserts.
+- **Renamed (Plan 0071 Phase 5): one name per thing.** Each old name stays one minor as a
+  `#[deprecated(since = "0.92.0")]` type alias at the crate root (or, for the method, a
+  forwarder); `*Settings` for a settings block, `*Config` for what is built once.
+  - `svet-render`: `MirrorConfig` -> `GpuWorldConfig`, `MirrorError` -> `GpuWorldError`,
+    `LightParams` -> `LightSettings`, `LookParams` -> `LookSettings`, `LodParams` ->
+    `LodSettings`, `HudColour` -> `HudColor` (as `svet-assets`' `TextColor`),
+    `Frame::step` -> `Frame::render_once` (it submits).
+  - `svet-world`: `SupportParams` -> `SupportSettings`, `WalkableParams` -> `WalkableSettings`.
+  - `svet-sim`: `ControllerParams` -> `ControllerSettings`, `SurfaceParams` -> `SurfaceSettings`.
+  - `svet-audio`: `PlayParams` -> `PlaySettings`.
+- **Changed (Plan 0071 Phase 5, breaking; no alias, the names are unchanged):**
+  - `svet-world`: `Streamer::update(&mut self, focus)` loses its unused `&World` argument.
+  - `svet-world`: `find_unsupported` and `find_unsupported_with_stats` take the changed cells,
+    `&[CellCoord]`, as `Host::unsupported` does; a grid update's changes pass
+    `changes.iter().map(|c| c.cell())`. The query only ever read each change's cell.
+  - `svet-net`: `Host::raycast` and `Host::raycast_with_steps` take `dir: [i64; 3]`, as
+    `World::raycast` does (was `Fixed3`). The logic component's WIT is unchanged.
+
 ## [0.91.0] - 2026-12-03
 
 Plan 0122 (a minor bump: new public modules and items on `svet-world`, two new default methods on `WorldSource`; ADR-0101 accepted with an Outcome). **Tree models with real variety and a first region map.** The hills can grow trees in four size classes, each its own scatter layer: shrubs, the small grown trees, tall trees of 13 to 24 m and giants of 38 to 58 m. Five species carry seeded ranges per variant and their own leaf rows. A giant stands on a filled footing (no trunk floats, by test), and a turned plant is a view of one stored prefab. `svet_world::regions` places seeded sites on a warped jittered lattice, and the fly-through maps them to five kinds (mixed wood, conifer stand, giant grove, glade, scrub), each with its own densities, species mix and ground row. `--woods first` stays the default. `sizes` and `biomes` are settings: their far memory, near census and start-up time are not yet read (the backlog's "Plan 0122's leftovers"). This release also lands the lineage the plan was stacked on: Plan 0116 Phases 1 to 6, the near half of planted content. Its plan stays open; its far half, Phase 6b, its window and its Phase 8 wait on Plan 0033's render half.

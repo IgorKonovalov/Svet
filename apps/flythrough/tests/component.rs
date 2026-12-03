@@ -143,7 +143,7 @@ impl svet_net::Host for Answers {
         None
     }
 
-    fn raycast(&self, _origin: Fixed3, _dir: Fixed3, _max: i64) -> Option<Hit> {
+    fn raycast(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> Option<Hit> {
         None
     }
 

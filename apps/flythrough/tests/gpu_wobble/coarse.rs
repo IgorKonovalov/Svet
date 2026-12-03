@@ -15,6 +15,7 @@
 
 use super::*;
 use support::defects::{SOURCE_NAMES, key_slot};
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 /// The fresh start's frames, the turn's, the most frames the hold and the drain may take, and
 /// the still's pairs.
@@ -87,12 +88,16 @@ struct Read {
 fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm) -> Read {
     let shot = s.step(rig, cam);
     let f = &s.frame;
-    let pair = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.visibility_pair());
+    let pair = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_pair(f),
+    );
     let internal = if arm.upscaler == "off" { OUT } else { INTERNAL };
     let eye = cam.position.to_array();
     let tan_h = (cam.vfov * 0.5).tan() * internal[0] as f32 / internal[1] as f32;
     let [lo, hi] = arm.far_normal;
-    let cell = svet_render::internals::BRICK_CELL as f32;
+    let cell = svet_render::debug::BRICK_CELL as f32;
     let mut held = std::collections::HashMap::<[i32; 3], u8>::new();
     let (mut block, mut brick, mut w, mut dist) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for h in &shot.hits {
@@ -109,7 +114,10 @@ fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm) -> Read {
         let c = v.map(|x| (x / 64.0).floor() as i32);
         block.push(*held.entry(c).or_insert_with(|| {
             let coord = svet_world::ChunkCoord(c);
-            match (f.store().block(coord).is_some(), f.store().is_coarse(coord)) {
+            match (
+                f.light().store().block(coord).is_some(),
+                f.light().store().is_coarse(coord),
+            ) {
                 (false, _) => 0,
                 (true, true) => 1,
                 (true, false) => 2,
@@ -134,7 +142,7 @@ fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm) -> Read {
         brick,
         w,
         dist,
-        gw: f.light_hit_positions().width() as usize,
+        gw: svet_render::debug::light_hit_positions(f).width() as usize,
     }
 }
 
@@ -349,10 +357,12 @@ mod reading {
         };
         let rig = &mut rig;
         let mut f = frame_for(rig, &arm);
-        f.set_bake_coarse(arm.coarse, svet_render::DEFAULT_NEAR);
-        f.set_bake_full_first(arm.full_first);
-        f.set_bake_tiers(svet_render::DEFAULT_TIERS);
-        f.set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+        f.light_mut()
+            .set_bake_coarse(arm.coarse, svet_render::DEFAULT_NEAR);
+        f.light_mut().set_bake_full_first(arm.full_first);
+        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let mut out = format!(
             "coarse {} on {}: coarse {} full-first {:?}, eye {:?}\n",
@@ -373,7 +383,7 @@ mod reading {
             s.run(rig, &cam);
         }
         let mut k = 0;
-        let baked = |s: &Stepper| s.frame.bake_queue().map_or(0, |q| q.stats().baked);
+        let baked = |s: &Stepper| s.frame.light().bake_queue().map_or(0, |q| q.stats().baked);
         let (mut prev, mut live, mut b0): (Option<Read>, Vec<(f64, f64, u64)>, u64) =
             (None, Vec::new(), baked(&s));
         let census_at_hold = loop {
@@ -405,7 +415,7 @@ mod reading {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );

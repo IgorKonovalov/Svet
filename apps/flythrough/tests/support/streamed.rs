@@ -1,7 +1,9 @@
 //! A world streamed in process around an eye, reached as by a jump, with the live bake queue
 //! and a frame stepped each frame (`streamed`): the readings of the first seconds after a jump.
 
-use svet_render::{Exposure, Frame, LightParams, Lighting};
+use svet_render::debug;
+use svet_render::test_support::{FrameSetters, LightSetters};
+use svet_render::{Exposure, Frame, LightSettings, Lighting};
 
 /// A streamed rig ([`streamed`]): the world's source, the eye the streamer follows, the
 /// camera, the sky, the material styles, the full radius, the sky rays and the frames read.
@@ -76,7 +78,7 @@ pub fn streamed_with(
     mut each: impl FnMut(u32, &svet_render::wgpu::Device, &svet_render::wgpu::Queue, &mut Frame),
 ) -> Vec<StreamedRead> {
     use super::SyncNow;
-    use svet_render::{GpuWorld, MirrorConfig, QueueView, Window};
+    use svet_render::{GpuWorld, GpuWorldConfig, QueueView, Window};
     use svet_world::{PersistConfig, Residency, StreamConfig, Streamer, World};
     let mut out = Vec::new();
     let r = s.r;
@@ -106,14 +108,14 @@ pub fn streamed_with(
     );
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: budget,
             record_chunks: s.hold.map(|_| flythrough::stream_record_chunks(residency)),
-            ..MirrorConfig::new(Window::Follow { side })
+            ..GpuWorldConfig::new(Window::Follow { side })
         },
     );
     streamer.set_radii(1, 1);
-    streamer.update(&world, &[eye]);
+    streamer.update(&[eye]);
     gpu.apply_events(&streamer.wait_idle(&world));
     gpu.set_focus(eye);
     gpu.sync_now(&world, &device, &queue)
@@ -124,7 +126,7 @@ pub fn streamed_with(
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
     let last = s.reads.iter().copied().max().unwrap_or(0);
     for f in 0..=last {
-        streamer.update(&world, &[eye]);
+        streamer.update(&[eye]);
         let events = if s.stepped {
             streamer.wait_idle(&world)
         } else {
@@ -152,10 +154,11 @@ pub fn streamed_with(
             focal_px: None,
         };
         let st = frame
+            .light_mut()
             .bake_queue_step(&device, &queue, &mut gpu, &world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
-        frame.step(&device, &queue, &gpu, &camera, &LightParams::headlamp());
+        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::headlamp());
         if s.stepped {
             device
                 .poll(svet_render::wgpu::PollType::wait_indefinitely())
@@ -169,11 +172,11 @@ pub fn streamed_with(
         if !s.reads.contains(&f) {
             continue;
         }
-        let hits = svet_render::debug::read_rgba32f(&device, &queue, frame.light_hit_positions());
-        let acc = svet_render::debug::read_rgba16f(&device, &queue, frame.accumulated());
-        let dir = svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated());
-        let vis = svet_render::debug::read_rgba8(&device, &queue, frame.visibility_samples());
-        let ss = frame.read_store_stats(&device, &queue);
+        let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&frame));
+        let acc = debug::read_rgba16f(&device, &queue, debug::accumulated(&frame));
+        let dir = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&frame));
+        let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&frame));
+        let ss = frame.light().read_store_stats(&device, &queue);
         let (mut n, mut a, mut d, mut cast, mut open) = (0usize, 0.0f64, 0.0f64, 0usize, 0.0f64);
         for i in 0..hits.len() {
             if hits[i][3] < 1.0e30 {
@@ -230,7 +233,7 @@ fn streamed_frame(
     r_full: i32,
 ) -> Frame {
     let mut frame = Frame::new(device, 320, 180);
-    frame.set_lod(svet_render::LodParams {
+    frame.set_lod(svet_render::LodSettings {
         r_full,
         forced_level: None,
     });
@@ -245,17 +248,17 @@ fn streamed_frame(
     if !s.styles.is_empty() {
         frame.set_material_styles(queue, &s.styles);
     }
-    frame.set_count_store(true);
+    frame.light_mut().set_count_store(true);
     frame.set_dt(1.0 / 60.0);
-    frame.start_bake_queue(
+    frame.light_mut().start_bake_queue(
         queue,
         gpu,
         svet_render::queue_settings(),
         svet_render::DEFAULT_BAKE_SLICE_MS,
     );
-    frame.set_bake_coarse(8, 2);
+    frame.light_mut().set_bake_coarse(8, 2);
     if let Some(h) = s.hold {
-        frame.set_bake_reach(h.reach);
+        frame.light_mut().set_bake_reach(h.reach);
     }
     frame
 }
@@ -271,8 +274,8 @@ fn unbaked(
 ) -> (u32, u32) {
     let e = eye.0.map(|v| v.div_euclid(64));
     let lr = gpu.light_radius();
-    let q = frame.bake_queue().expect("the queue runs");
-    let no_block = |c: svet_world::ChunkCoord| frame.store().block(c).is_none();
+    let q = frame.light().bake_queue().expect("the queue runs");
+    let no_block = |c: svet_world::ChunkCoord| frame.light().store().block(c).is_none();
     let inner = gpu
         .full_chunks()
         .filter(|c| {
@@ -313,8 +316,8 @@ fn held_report(
     r_full: i32,
 ) {
     let e = eye.0.map(|v| v.div_euclid(64));
-    let q = frame.bake_queue().expect("the queue runs");
-    let store = frame.store();
+    let q = frame.light().bake_queue().expect("the queue runs");
+    let store = frame.light().store();
     let lr = gpu.light_radius();
     let w = gpu.window();
     let mut unbaked = Vec::new();
@@ -369,11 +372,16 @@ fn held_hits(
     view: &svet_render::QueueView,
     tier: &dyn Fn(svet_world::ChunkCoord) -> Option<svet_world::Tier>,
 ) {
-    let hits = svet_render::debug::read_rgba32f(device, queue, frame.light_hit_positions());
+    let hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
     let mut by = std::collections::BTreeMap::<[i32; 3], usize>::new();
     for h in hits.iter().filter(|h| h[3] < 1.0e30) {
         let c = [0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64));
-        if frame.store().block(svet_world::ChunkCoord(c)).is_none() {
+        if frame
+            .light()
+            .store()
+            .block(svet_world::ChunkCoord(c))
+            .is_none()
+        {
             *by.entry(c).or_default() += 1;
         }
     }
@@ -381,9 +389,9 @@ fn held_hits(
         // The display, and beside it the lighting grid: red where the hit's chunk holds no
         // block, grey where it does, black at a miss.
         let t = frame.target();
-        let disp = svet_render::debug::read_rgba8(device, queue, t);
+        let disp = debug::read_rgba8(device, queue, t);
         super::write_png(&path.clone().into(), &disp, t.width(), t.height());
-        let g = frame.light_hit_positions();
+        let g = debug::light_hit_positions(frame);
         let mask: Vec<u8> = hits
             .iter()
             .flat_map(|h| {
@@ -391,7 +399,12 @@ fn held_hits(
                     return [0, 0, 0, 255];
                 }
                 let c = [0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64));
-                if frame.store().block(svet_world::ChunkCoord(c)).is_none() {
+                if frame
+                    .light()
+                    .store()
+                    .block(svet_world::ChunkCoord(c))
+                    .is_none()
+                {
                     [255, 0, 0, 255]
                 } else {
                     [128, 128, 128, 255]
@@ -406,11 +419,11 @@ fn held_hits(
         );
     }
     // The fly-through's `--dump-black` lines on the same read-back.
-    let black = frame.read_store_stats(device, queue).still_black;
+    let black = frame.light().read_store_stats(device, queue).still_black;
     for l in flythrough::black_dump_lines(gpu, frame, &hits, view, 0, black) {
         println!("reading: {l}");
     }
-    let q = frame.bake_queue().expect("the queue runs");
+    let q = frame.light().bake_queue().expect("the queue runs");
     let jobs = q.jobs();
     println!("reading: held hits: {} chunks hit with no block", by.len());
     for (c, n) in by {

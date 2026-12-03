@@ -29,6 +29,7 @@ use crate::source::WorldSource;
 /// One level's far copy of an item (module docs).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FarCopy {
+    /// The copy's cells as a prefab, `2^n` voxels on an edge at level `n`.
     pub cells: Arc<Prefab>,
     /// The anchor's voxel in the copy's voxel frame (turned with the copy).
     pub origin: [i32; 3],
@@ -126,7 +127,9 @@ pub fn level_one_drape(d: &Drape) -> Drape {
 /// (a one-material answer written out; no coarse path, nothing). The far drapes read their
 /// ground from it through a [`super::ColumnReader`].
 pub struct LevelOne<'a, S> {
+    /// The source whose level-1 cells are read.
     pub inner: &'a S,
+    /// The mip rule the cells are built under.
     pub rule: MipRule,
 }
 

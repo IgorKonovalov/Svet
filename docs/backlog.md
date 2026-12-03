@@ -45,6 +45,32 @@ is still internal made public, what a game needs and cannot reach, the first con
 written to `docs/reviews/`, its fixes as a plan for the owner. **Order:** right after 0071
 merges, before the pass that amends plans drafted on old names, so those are amended once.
 
+### Plan 0071's leftovers (close review, 2026-12-03)
+
+The close review's minor findings; the API review above takes the first three.
+- **The voxel scale is not yet in one place.** `World::voxel_size` feeds the headlamp
+  (`LightSettings::headlamp_for`) and the audio probes, but `Sky::metres_per_voxel` and
+  `RenderSettings`' `fsr2.metres_per_voxel` default to 0.1 on their own, `COLOUR_METRES_PER_VOXEL` is a
+  constant, the fly-through hard-codes `METRES_PER_VOXEL = 0.1` and calls
+  `LightSettings::headlamp()`, and `Mixer::new`, `Mixer::panning` and `taps` take the scale as an
+  argument. `docs/consumer-guide.md`'s "The scale" calls it "one number the world carries" and
+  named none of the render settings (the close added a line naming them). **What it takes:** a settings
+  helper (`RenderSettings::for_world`, or the frame reading the world it is given) later.
+- **The deprecated names go at v0.93.0.** Plan 0071's `#[deprecated(since = "0.92.0")]`
+  aliases and forwarders (the light handle's, `debug`'s, the renames', `Frame::step`) are kept
+  one minor; the CHANGELOG lists them.
+- **The audio's `metres_per_voxel` arguments were removed, not deprecated** (`occlusion`,
+  `reflections`, `Acoustics::update`); no consumer had code, so nothing broke. Noted for the
+  API review's rule on breaks.
+- **The examples write into the working directory** (`one_frame.png`, `knock.wav`) and
+  `.gitignore` names neither: write under `target/`, or ignore the two names.
+- **`gpu_one_frame`'s hash is pinned on this machine's lavapipe** (Mesa 26.2.5, LLVM 23.1.3),
+  CI's is the pinned Mesa 26.2.6 build; the branch has not run on CI. If the first CI run after
+  the merge reads another hash, re-pin it from CI (where goldens are blessed) or compare by the
+  goldens' tolerance.
+- **`budget_matches_the_apps_arithmetic` read 11.6 s in the close gate** (CPU, 4.5 s alone; the
+  plan asked under 1 s): the three worlds' builds. "The gate tier's slowest tests" below takes it.
+
 ### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
 
 A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
@@ -1733,7 +1759,7 @@ Parked 2026-11-12 (owner, at the settings-menu interview). The fly-through and t
 render settings in a TOML file through an app-side field table
 ([Plan 0073](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md),
 ADR-0058); the engine stays file-free (ADR-0055). An example showing a consumer doing the same
-belongs in [Plan 0071](plans/0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md)'s
+belongs in [Plan 0071](plans/done/0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md)'s
 render example or beside it. Pick up after Plan 0073 closes, if 0071 has not taken it.
 
 ### Per-job performance tracking: reserve, retire and scopes per streaming and bake job

@@ -8,9 +8,9 @@
 //! each block and never blocks, allocates or frees for a command: what a voice leaves behind
 //! goes back to the game thread through a [`Recycler`].
 //!
-//! Positions are in voxel units; the mixer turns them into metres with the world's
-//! `metres_per_voxel`. A [`Sound`] is mono PCM at [`RATE`] that the consumer decodes; the engine
-//! reads no audio files.
+//! Positions are in voxel units; the mixer and the probes turn them into metres with the
+//! world's [`svet_world::World::voxel_size`]. A [`Sound`] is mono PCM at [`RATE`] that the
+//! consumer decodes; the engine reads no audio files.
 //!
 //! This crate is the perceptual layer and is not deterministic by contract.
 //!
@@ -19,7 +19,7 @@
 //!
 //! let mut mixer = Mixer::new(Hrtf::sadie2_d2(), 0.1);
 //! let tone: Vec<f32> = (0..4800).map(|n| (n as f32 * 0.1).sin()).collect();
-//! mixer.apply(Command::Play(VoiceId(1), Sound::new(tone), PlayParams::at([10.0, 0.0, 0.0])));
+//! mixer.apply(Command::Play(VoiceId(1), Sound::new(tone), PlaySettings::at([10.0, 0.0, 0.0])));
 //! let mut out = vec![0.0; 2 * BLOCK];
 //! mixer.render(&mut out, BLOCK);
 //! assert!(out.iter().any(|&s| s != 0.0));
@@ -62,8 +62,11 @@ pub use reverb::{ReverbClears, ReverbLine, ReverbNetwork};
 pub use room_curve::{ROOM_CURVE_POINTS, RoomCurve};
 pub use stream::{STREAM_CAPACITY_FRAMES, Stream, StreamMonitor, StreamReader, StreamWriter};
 pub use voice::{
-    AcousticTargets, MAX_DELAY_FRAMES, MAX_TAPS, OPEN_CUTOFF_HZ, PlayParams, Sound, Tap, VoiceId,
+    AcousticTargets, MAX_DELAY_FRAMES, MAX_TAPS, OPEN_CUTOFF_HZ, PlaySettings, Sound, Tap, VoiceId,
 };
+/// Renamed to [`PlaySettings`].
+#[deprecated(since = "0.92.0", note = "renamed to `PlaySettings`")]
+pub type PlayParams = PlaySettings;
 
 /// The mixer's sample rate in frames per second.
 pub const RATE: u32 = 48_000;
@@ -77,8 +80,11 @@ pub const SMOOTHING_SECONDS: f32 = 0.05;
 /// The listener: a position and an orientation in voxel units. `right` is `forward x up`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Listener {
+    /// Voxel units.
     pub position: [f32; 3],
+    /// Unit look direction.
     pub forward: [f32; 3],
+    /// Unit up direction.
     pub up: [f32; 3],
 }
 
@@ -100,7 +106,8 @@ pub enum AudioError {
     NoDevice,
     /// The host has no default input device.
     NoInputDevice,
-    /// The device cannot open 48 kHz `f32` (stereo for output); names what it offered.
+    /// The device cannot open 48 kHz `f32` (stereo for output); names what it offered. A
+    /// `String`, since `cpal` reports the offer as text, not as a type this crate can carry.
     Format(String),
     /// The command channel is full; the command was not sent.
     Busy,
@@ -108,7 +115,8 @@ pub enum AudioError {
     Pack(&'static str),
     /// A [`RoomCurve`]'s knots are malformed; names how.
     Curve(&'static str),
-    /// The backend failed to build, start or keep the stream.
+    /// The backend failed to build, start or keep the stream. A `String`: `cpal`'s message,
+    /// kept as text so this enum stays `Clone + Eq` across `cpal`'s several error types.
     Stream(String),
 }
 
@@ -160,5 +168,20 @@ pub(crate) fn normalize_or(a: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
         a.map(|c| c / l)
     } else {
         fallback
+    }
+}
+
+#[cfg(test)]
+mod old_names {
+    /// Plan 0071 Phase 5's renames: each old name still resolves, for one minor, to the new
+    /// one through a deprecated alias. Each old name is used once here.
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_names_are_the_new_ones() {
+        use std::any::TypeId;
+        assert_eq!(
+            TypeId::of::<super::PlayParams>(),
+            TypeId::of::<super::PlaySettings>()
+        );
     }
 }

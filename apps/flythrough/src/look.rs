@@ -9,7 +9,7 @@ pub struct LookPreset {
     pub name: &'static str,
     pub normal_mode: NormalMode,
     pub tuning: SurfaceTuning,
-    /// `LookParams::far_normal`, `[0.0, 0.0]` off.
+    /// `LookSettings::far_normal`, `[0.0, 0.0]` off.
     pub far_normal: [f32; 2],
 }
 

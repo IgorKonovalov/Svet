@@ -52,8 +52,6 @@ pub(super) struct ColumnSheets {
     dirty: HashSet<[i32; 2]>,
     /// Per tile slot, the column its texels hold.
     held: Vec<Option<[i32; 2]>>,
-    /// Tiles written since the map was made.
-    pub(super) tiles_written: u64,
 }
 
 impl ColumnMap {
@@ -126,7 +124,6 @@ impl ColumnSheets {
             sheets: HashMap::new(),
             dirty: HashSet::new(),
             held: vec![None; n],
-            tiles_written: 0,
         }
     }
 
@@ -183,20 +180,6 @@ impl ColumnSheets {
             .keys()
             .filter(|c| (0..3).any(|a| c.0[a] < min[a] || c.0[a] >= min[a] + size[a]))
             .count()
-    }
-
-    /// The column top of map cell `cell` (in map cells, absolute) over the window's chunks
-    /// `z_range`, from the sheets.
-    fn top(&self, cell: [i32; 2], z_range: std::ops::Range<i32>) -> i32 {
-        let col = cell.map(|v| v.div_euclid(COLUMN_CELLS));
-        let i = cell[0].rem_euclid(COLUMN_CELLS) + COLUMN_CELLS * cell[1].rem_euclid(COLUMN_CELLS);
-        top_of(&self.sheets, col, i as usize, z_range)
-    }
-
-    /// The top of the column holding voxel column `(x, y)` as the map holds it once flushed,
-    /// from the CPU's sheets.
-    pub(super) fn top_at(&self, x: i32, y: i32, z_range: std::ops::Range<i32>) -> i32 {
-        self.top([x, y].map(|v| v.div_euclid(COLUMN_CELL)), z_range)
     }
 
     /// The lowest top over chunk column `col`'s 64 x 64 footprint as the map holds it once
@@ -265,7 +248,6 @@ impl ColumnSheets {
             write(tile, &texels);
             n += 1;
         }
-        self.tiles_written += n as u64;
         n
     }
 
@@ -351,6 +333,7 @@ impl super::GpuWorld {
     }
 }
 
+#[cfg(test)]
 /// Cell `i` of column `col`'s top over the chunks `z_range`: the highest chunk's sheet that
 /// holds an opaque voxel in the cell, else [`COLUMN_NONE`].
 fn top_of(

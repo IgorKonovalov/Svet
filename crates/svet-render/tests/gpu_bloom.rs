@@ -5,9 +5,10 @@
 //! term of zero reads exactly zero. Lavapipe, like every render test.
 
 use std::f32::consts::FRAC_PI_2;
+use svet_render::test_support::FrameSetters;
 
 use svet_render::{
-    Camera, Exposure, Frame, Fsr2Settings, GpuWorld, LightParams, Lighting, UpscalerKind,
+    Camera, Exposure, Frame, Fsr2Settings, GpuWorld, LightSettings, Lighting, UpscalerKind,
     glam::Vec3, wgpu,
 };
 use svet_world::*;
@@ -124,7 +125,7 @@ fn term(
     pixels: &[[f32; 4]],
 ) -> Vec<f32> {
     frame.set_tone_input(Some(input_texture(device, queue, size, pixels)));
-    frame.render(device, queue, gpu, &camera(), &LightParams::at_eye());
+    frame.render(device, queue, gpu, &camera(), &LightSettings::at_eye());
     let bloom = frame.bloom().expect("the chain is made");
     let want: &[&str] = if frame.bloom_settings().0 > 1 {
         &["bloom threshold", "bloom down", "bloom up"]
@@ -351,7 +352,7 @@ fn off_is_byte_for_byte_off() {
     let (px, _) = patch(SMALL, 100.0);
     let draw = |frame: &mut Frame| {
         frame.set_tone_input(Some(input_texture(&device, &queue, SMALL, &px)));
-        frame.render(&device, &queue, &gpu, &camera(), &LightParams::at_eye());
+        frame.render(&device, &queue, &gpu, &camera(), &LightSettings::at_eye());
         svet_render::debug::read_rgba8(&device, &queue, frame.target())
     };
     let mut never = bloom_frame(&device, SMALL, 0, true);

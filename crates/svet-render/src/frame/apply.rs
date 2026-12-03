@@ -2,7 +2,7 @@
 //! ADR-0055).
 
 use super::*;
-use crate::settings::{ApplyClass, BuildSettings, RenderSettings, SettingsChange, UpscalerChoice};
+use crate::settings::{ApplyClass, RenderSettings, SettingsChange, UpscalerChoice};
 
 impl Frame {
     /// Every setting the frame holds: what its setters last set, the scale its sizes make (1
@@ -32,9 +32,9 @@ impl Frame {
             field_split: self.state.field_split,
             probe_spacing: self.probe.spacing,
             probe_axis: self.probe.axis_fixed,
-            missing_light: self.missing_light(),
-            bake: self.bake_knobs(),
-            bake_thread: self.bake_thread(),
+            missing_light: self.light().missing_light(),
+            bake: self.light().bake_knobs(),
+            bake_thread: self.light().bake_thread(),
             build: self.build,
             output_hint: self.output_hint,
             mark_colours: self.mark_colours,
@@ -59,6 +59,9 @@ impl Frame {
     ) -> SettingsChange {
         let s = &s.clamped();
         let old = self.settings();
+        if old == *s {
+            return SettingsChange::default();
+        }
         let changed = old.changed_fields(s);
         let mut out = SettingsChange::default();
         for &name in &changed {
@@ -123,7 +126,7 @@ impl Frame {
             self.set_probe_axis(s.probe_axis);
         }
         if any("missing_light") {
-            self.set_missing_light(queue, s.missing_light);
+            self.light_mut().set_missing_light(queue, s.missing_light);
         }
         if any("mark_colours") {
             self.set_mark_colours(s.mark_colours);
@@ -142,17 +145,17 @@ impl Frame {
         }
         if any("bake.") {
             let b = s.bake;
-            self.set_bake_budget(b.budget);
-            self.set_bake_coarse(b.coarse_samples, b.near);
-            self.set_bake_full_first(b.full_first);
-            self.set_bake_reach(b.reach);
-            self.set_bake_digs(b.edit_ms, b.dig_reach);
-            self.set_bake_ring1_stretch(b.ring1_stretch);
-            self.set_bake_tiers(b.tiers);
-            self.set_bake_drain(b.drain);
+            self.light_mut().set_bake_budget(b.budget);
+            self.light_mut().set_bake_coarse(b.coarse_samples, b.near);
+            self.light_mut().set_bake_full_first(b.full_first);
+            self.light_mut().set_bake_reach(b.reach);
+            self.light_mut().set_bake_digs(b.edit_ms, b.dig_reach);
+            self.light_mut().set_bake_ring1_stretch(b.ring1_stretch);
+            self.light_mut().set_bake_tiers(b.tiers);
+            self.light_mut().set_bake_drain(b.drain);
         }
         if any("bake_thread") {
-            self.set_bake_thread(queue, s.bake_thread);
+            self.light_mut().set_bake_thread(queue, s.bake_thread);
         }
         out
     }
@@ -170,10 +173,5 @@ impl Frame {
                 ..self.state.lighting
             });
         }
-    }
-
-    /// The `Rebuild` group the frame last recorded ([`Frame::built_with`]).
-    pub fn build_settings(&self) -> BuildSettings {
-        self.build
     }
 }

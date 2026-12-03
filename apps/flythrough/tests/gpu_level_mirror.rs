@@ -15,7 +15,7 @@ use svet_render::{
     internals::RECORD_BYTES, internals::RECORD_MASK, internals::RECORD_WORDS,
     internals::UNIT_BYTES, internals::UNIT_MASK, internals::UNIT_WORDS, internals::payload_units,
 };
-use svet_render::{GpuWorld, MirrorConfig, Window, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, Window, wgpu};
 use svet_world::hash::SplitMix64;
 use svet_world::*;
 
@@ -31,10 +31,10 @@ fn level() -> (World, CaveSource) {
 const LEVEL_BUDGET: u64 = 256 << 20;
 
 /// A fixed window over the level's extent reserving [`LEVEL_BUDGET`].
-fn level_config(world: &World) -> MirrorConfig {
-    MirrorConfig {
+fn level_config(world: &World) -> GpuWorldConfig {
+    GpuWorldConfig {
         budget_bytes: LEVEL_BUDGET,
-        ..MirrorConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
     }
 }
 
@@ -111,13 +111,13 @@ fn every_budgeted_sync_writes_at_most_the_budget_plus_one_chunk() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             window: Window::Fixed(world.extent()),
             sync_budget_bytes: BUDGET,
             max_shard_units: None,
             budget_bytes: LEVEL_BUDGET,
             record_chunks: None,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -188,7 +188,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     let (world, _) = level();
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             sync_budget_bytes: BUDGET,
             ..level_config(&world)
         },
@@ -256,7 +256,7 @@ fn the_level_spreads_over_capped_shards() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             max_shard_units: Some(64 * PAGE_UNITS),
             ..level_config(&world)
         },
@@ -305,7 +305,7 @@ fn the_level_spreads_over_capped_shards() {
     let records: Vec<u32> = le_words(&records);
     let mut by_shard = [0; 4];
     for &(c, slot) in &picks {
-        let rec = gpu.record_index(c).unwrap() as usize * RECORD_WORDS;
+        let rec = svet_render::debug::record_index(&gpu, c).unwrap() as usize * RECORD_WORDS;
         let e = records[rec + ENTRY_WORD + slot];
         assert_eq!(Some(e), gpu.entry(c, slot));
         assert_eq!(e & FULL_BIT, FULL_BIT);
@@ -336,9 +336,9 @@ fn the_default_mirror_over_the_level_holds_no_band_slot() {
     let chunks = world.extent().len() as u64;
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -348,14 +348,14 @@ fn the_default_mirror_over_the_level_holds_no_band_slot() {
     let items = gpu.update_field(&mut enc);
     queue.submit([enc.finish()]);
     println!(
-        "default mirror: {} live bricks, {} band slots, {} band units, {items} field items",
+        "default mirror: {} live bricks, {} band slots, {} B of band slots, {items} field items",
         gpu.live_bricks(),
         gpu.band_bricks(),
-        gpu.band_units()
+        gpu.band_bytes()
     );
     assert!(!gpu.field_surface());
     assert_eq!(gpu.band_bricks(), 0);
-    assert_eq!(gpu.band_units(), 0);
+    assert_eq!(gpu.band_bytes(), 0);
     assert_eq!(gpu.live_bricks(), 383_608);
     assert_eq!(items, 0);
 }
@@ -390,10 +390,10 @@ fn the_level_s_brick_bits_and_empty_bits_match_its_bricks() {
                 want[b / 32] |= 1 << (b % 32);
             }
         }
-        let rec = gpu.record_index(c).unwrap();
+        let rec = svet_render::debug::record_index(&gpu, c).unwrap();
         let bits = &records[rec as usize * RECORD_WORDS..][..BITS_WORDS];
         assert_eq!(bits, want, "{c:?}");
-        let t = table[gpu.table_index(c) as usize];
+        let t = table[svet_render::debug::table_index(&gpu, c) as usize];
         assert_ne!(t, ABSENT, "{c:?}");
         assert_eq!(t & LOD_BIT, 0, "{c:?}");
         assert_eq!(t & RECORD_MASK, rec, "{c:?}");
@@ -492,9 +492,9 @@ fn band_census() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
-        MirrorConfig {
+        GpuWorldConfig {
             budget_bytes: 1 << 30,
-            ..MirrorConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -516,14 +516,14 @@ fn band_census() {
     println!(
         "band slots at the spawn: {} band bricks, {} B of band slots; mirror {} B live, {} B allocated ({live} and {allocated} without them), grown {grown} B against the census's packed {} B ({:+.3} %)",
         gpu.band_bricks(),
-        gpu.band_units() * UNIT_BYTES,
+        gpu.band_bytes(),
         gpu.mirror_bytes(),
         gpu.allocated_bytes(),
         cs.packed_bytes,
         100.0 * (grown as f64 / cs.packed_bytes as f64 - 1.0)
     );
     assert_eq!(gpu.band_bricks(), cs.bricks());
-    assert_eq!(gpu.band_units() * UNIT_BYTES, grown);
+    assert_eq!(gpu.band_bytes(), grown);
     assert!(
         grown.abs_diff(cs.packed_bytes) * 100 <= cs.packed_bytes,
         "grown {grown} B against packed {} B",

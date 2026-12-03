@@ -7,6 +7,7 @@
 //! is printed; nothing is asserted.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Fsr2Stage, View, wgpu};
 
 /// The hold's frames whose stage code is read (+0 to +30).
@@ -272,9 +273,16 @@ pub(super) fn fsr_split(rig: &mut Rig, cam0: Camera, arm: &Arm) {
     for _ in 0..STILL {
         queue_step(rig, &mut s.frame, &cam0);
         s.run(rig, &cam0);
-        let hits =
-            svet_render::debug::read_rgba32f(&rig.device, &rig.queue, s.frame.hit_positions());
-        let recs = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, s.frame.hit_records());
+        let hits = svet_render::debug::read_rgba32f(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_positions(&s.frame),
+        );
+        let recs = svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&s.frame),
+        );
         if let Some((a, ra)) = &last {
             changes.push(hit_change(a, &hits, eye0));
             let f = flip_split((a, ra), (&hits, &recs), eye0);
@@ -306,12 +314,15 @@ pub(super) fn fsr_split(rig: &mut Rig, cam0: Camera, arm: &Arm) {
         s.run(rig, &c);
         if fsr && k > MOTION_FROM {
             let x = s.frame.fsr2().unwrap();
-            let hits =
-                svet_render::debug::read_rgba32f(&rig.device, &rig.queue, s.frame.hit_positions());
+            let hits = svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&s.frame),
+            );
             let mv = read_rg32f(rig, x.motion());
             let jitter = s
                 .frame
-                .params(&rig.gpu, &c, &svet_render::LightParams::headlamp())
+                .params(&rig.gpu, &c, &svet_render::LightSettings::headlamp())
                 .views[0]
                 .jitter;
             let rect = [0, 0, size[0], size[1]];
@@ -346,7 +357,7 @@ pub(super) fn fsr_split(rig: &mut Rig, cam0: Camera, arm: &Arm) {
         queue_step(rig, &mut s.frame, &cam2);
         let shot = s.step(rig, &cam2);
         ms.push(shot.passes.iter().sum::<f64>());
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         cls = classes(&shot.hits, &shot.source, gw, cam2.position.to_array());
         if fsr && k < STAGED {
             let codes = read_r32f(rig, s.frame.fsr2().unwrap().history_weight());
@@ -425,7 +436,7 @@ fn term_sums(rig: &mut Rig, cam0: Camera, arm: &Arm, exposure: Option<f32>) -> (
         let shot = s.step(rig, &cam0);
         if let Some(a) = &last {
             let gl = shot.hits.len();
-            let gw = s.frame.light_hit_positions().width() as usize;
+            let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
             let flips: Vec<Option<bool>> = a
                 .hits
                 .iter()

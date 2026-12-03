@@ -41,6 +41,7 @@ impl Default for Rot {
 }
 
 impl Rot {
+    /// No rotation.
     pub const IDENTITY: Self = Self {
         axis: [0, 1, 2],
         neg: [false; 3],
@@ -443,6 +444,7 @@ impl Prefab {
         })
     }
 
+    /// Voxels along each axis.
     pub fn size(&self) -> [u32; 3] {
         self.size
     }
@@ -452,6 +454,7 @@ impl Prefab {
         voxel_count(self.size).unwrap_or(usize::MAX)
     }
 
+    /// Whether the prefab has no voxel: some axis is 0 long.
     pub fn is_empty(&self) -> bool {
         self.size.contains(&0)
     }
@@ -831,11 +834,14 @@ impl Prefab {
 /// [`Prefab::rotated`]'s, voxel for voxel, read from the one stored prefab.
 #[derive(Clone, Debug)]
 pub struct Turned {
+    /// The stored prefab.
     pub prefab: Arc<Prefab>,
+    /// The rotation it is read through.
     pub rot: Rot,
 }
 
 impl Turned {
+    /// `prefab` read through `rot`.
     pub fn new(prefab: Arc<Prefab>, rot: Rot) -> Self {
         Self { prefab, rot }
     }
@@ -921,6 +927,7 @@ fn uniform_word(m: MaterialId, written: bool) -> u32 {
 /// Two different prefabs with one content id: the registry keeps the first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PrefabCollision {
+    /// The content id both prefabs hash to.
     pub id: u64,
 }
 
@@ -940,6 +947,7 @@ pub struct PrefabRegistry {
 }
 
 impl PrefabRegistry {
+    /// An empty registry.
     pub fn new() -> Self {
         Self::default()
     }
@@ -963,6 +971,7 @@ impl PrefabRegistry {
         self.by_id.get(&id)
     }
 
+    /// Whether a prefab is registered under `id`.
     pub fn contains(&self, id: u64) -> bool {
         self.by_id.contains_key(&id)
     }
@@ -972,10 +981,12 @@ impl PrefabRegistry {
         self.by_id.iter().map(|(&id, p)| (id, p))
     }
 
+    /// Prefabs registered.
     pub fn len(&self) -> usize {
         self.by_id.len()
     }
 
+    /// Whether no prefab is registered.
     pub fn is_empty(&self) -> bool {
         self.by_id.is_empty()
     }

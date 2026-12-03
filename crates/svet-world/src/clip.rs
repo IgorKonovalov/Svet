@@ -25,7 +25,9 @@ pub const CLIP_LEVELS: u8 = 3;
 /// grid of `64 << level`-voxel chunks. Ordered by level, then chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ClipCoord {
+    /// The clip level: its chunks are `64 << level` voxels on an edge.
     pub level: u8,
+    /// The chunk's coordinate on that level's grid.
     pub chunk: ChunkCoord,
 }
 
@@ -79,8 +81,11 @@ impl ClipCoord {
 pub struct ClipResidency {
     /// Clip levels streamed, 0 to [`CLIP_LEVELS`]; 0 streams none.
     pub levels: u8,
+    /// Each level's ball radius, in clip chunks of that level.
     pub r_clip: i32,
+    /// Clip chunks past `r_clip` a resident clip chunk is kept to.
     pub hysteresis: i32,
+    /// The mip rule passed to [`WorldSource::coarse_chunk`].
     pub rule: MipRule,
 }
 
@@ -110,7 +115,9 @@ pub enum ClipFill {
 /// A resident clip chunk: one material, or its cells laid out as a chunk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipChunk {
+    /// Every cell is this material.
     Uniform(MaterialId),
+    /// The cells, laid out as a chunk's voxels.
     Cells(Box<Chunk>),
 }
 

@@ -6,6 +6,7 @@
 
 use super::defects::{grid_of, queue_step};
 use super::terms::Rig;
+use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{Camera, Frame};
 
 /// The frame's sizes: FSR 2 at 1.5.
@@ -92,15 +93,15 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
             ..Default::default()
         }),
     );
-    f.set_count_store(true);
-    f.set_look(svet_render::LookParams {
+    f.light_mut().set_count_store(true);
+    f.set_look(svet_render::LookSettings {
         far_normal: flythrough::LookPreset::DEFAULT.far_normal,
         view: if arm == Arm::Albedo {
             svet_render::ViewMode::Albedo
         } else {
             svet_render::ViewMode::Shaded
         },
-        ..svet_render::LookParams::default()
+        ..svet_render::LookSettings::default()
     });
     f.set_material_styles(
         &rig.queue,
@@ -129,13 +130,13 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     .sky(flythrough::outdoor::BASE_Z as f32);
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
-    f.start_bake_queue(
+    f.light_mut().start_bake_queue(
         &rig.queue,
         &rig.gpu,
         svet_render::queue_settings(),
         svet_render::DEFAULT_BAKE_SLICE_MS,
     );
-    f.set_bake_coarse(8, 2);
+    f.light_mut().set_bake_coarse(8, 2);
     f
 }
 
@@ -150,12 +151,12 @@ pub fn step(rig: &mut Rig, f: &mut Frame, cam: &Camera, queue: bool) -> Read {
     if queue {
         queue_step(rig, f, cam);
     }
-    f.step(
+    f.render_once(
         &rig.device,
         &rig.queue,
         &rig.gpu,
         cam,
-        &svet_render::LightParams::headlamp(),
+        &svet_render::LightSettings::headlamp(),
     );
     read(rig, f, cam)
 }
@@ -165,7 +166,11 @@ pub fn step(rig: &mut Rig, f: &mut Frame, cam: &Camera, queue: bool) -> Read {
 /// else [`FAR`].
 pub fn read(rig: &Rig, f: &Frame, cam: &Camera) -> Read {
     let rgba = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());
-    let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
+    let hits = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::light_hit_positions(f),
+    );
     let luma = rgba
         .chunks(4)
         .map(|p| {
@@ -174,7 +179,7 @@ pub fn read(rig: &Rig, f: &Frame, cam: &Camera) -> Read {
         })
         .collect();
     let (dw, dh) = (OUT[0] as usize, OUT[1] as usize);
-    let gw = f.light_hit_positions().width() as usize;
+    let gw = svet_render::debug::light_hit_positions(f).width() as usize;
     let eye = cam.position.to_array();
     let class = (0..dw * dh)
         .map(|i| {
@@ -228,7 +233,7 @@ pub fn yawed(cam: &Camera, deg: f32) -> Camera {
 
 /// The live queue's depth in words.
 pub fn depth(f: &Frame) -> String {
-    f.bake_queue().map_or("no queue".into(), |q| {
+    f.light().bake_queue().map_or("no queue".into(), |q| {
         let st = q.stats();
         format!("queue depth {} ({} jobs)", st.depth, st.jobs)
     })

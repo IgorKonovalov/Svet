@@ -11,8 +11,8 @@ fn start_key_queue(queue: &wgpu::Queue, f: &mut Frame, gpu: &GpuWorld) {
         round: 64,
         ..Default::default()
     };
-    f.start_bake_queue(queue, gpu, settings, 1.0e9);
-    f.set_bake_coarse(0, 0);
+    f.light_mut().start_bake_queue(queue, gpu, settings, 1.0e9);
+    f.light_mut().set_bake_coarse(0, 0);
 }
 
 /// One step of the queue ([`dig_queue_step`] from `cam`), the device waited on: its stats.
@@ -28,7 +28,7 @@ fn key_step(
     device
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("device poll");
-    f.bake_queue().expect("the queue runs").stats()
+    f.light().bake_queue().expect("the queue runs").stats()
 }
 
 /// Steps the queue until every chunk of `world` holds a block and nothing is pending or
@@ -44,7 +44,7 @@ fn bake_to_rest(
     let chunks = world_chunks(world);
     for i in 0..400 {
         let st = key_step(device, queue, f, gpu, world, cam);
-        let all = chunks.iter().all(|c| f.store().block_words(*c).is_some());
+        let all = chunks.iter().all(|c| f.light().store().block_words(*c).is_some());
         if all && st.jobs == 0 && st.depth == 0 && st.fading == 0 && st.keys == 0 {
             return i + 1;
         }
@@ -73,7 +73,7 @@ fn west_sky(el: f32) -> Sky {
 
 /// The block's sun stamp ([`svet_render::internals::KEY_SUN_AT`]) as a direction.
 fn stamp_of(f: &Frame, c: ChunkCoord) -> Option<[f32; 3]> {
-    let block = f.store().block_words(c)?;
+    let block = f.light().store().block_words(c)?;
     svet_render::internals::unpack_direction(block[svet_render::internals::KEY_SUN_AT as usize])
 }
 
@@ -99,7 +99,7 @@ fn a_fixed_sun_queues_no_key_job_and_a_turn_past_the_step_queues_every_block() {
     bake_to_rest(&device, &queue, &mut f, &mut gpu, &world, &cam);
     let blocks = world_chunks(&world)
         .into_iter()
-        .filter(|c| f.store().block_words(*c).is_some())
+        .filter(|c| f.light().store().block_words(*c).is_some())
         .count() as u64;
     assert_eq!(blocks, 4);
     for i in 0..600 {
@@ -145,7 +145,7 @@ fn a_turn_past_the_step_rebakes_the_key_words_alone() {
     let cam = camera([32.0, 32.0]);
     bake_to_rest(&device, &queue, &mut f, &mut gpu, &slab, &cam);
     let c = ChunkCoord([0, 0, 0]);
-    let before = f.store().block_words(c).expect("the block").to_vec();
+    let before = f.light().store().block_words(c).expect("the block").to_vec();
     let level_before = edge_level(&f);
     f.set_sky(Some(west_sky(36.0)));
     let mut landed = None;
@@ -157,7 +157,7 @@ fn a_turn_past_the_step_rebakes_the_key_words_alone() {
         }
     }
     let landed = landed.expect("the key job lands within 200 steps");
-    let after = f.store().block_words(c).expect("the block").to_vec();
+    let after = f.light().store().block_words(c).expect("the block").to_vec();
     let level_after = edge_level(&f);
     println!(
         "key job landed at step {landed}; x 4's +z level {level_before:.1} -> {level_after:.1}"
@@ -189,7 +189,7 @@ fn a_turn_past_the_step_rebakes_the_key_words_alone() {
 /// west.
 fn small_far_frame(device: &wgpu::Device, el: f32) -> Frame {
     let mut f = frame(device, [64, 64], ShadowWalk::Full);
-    f.set_look(svet_render::LookParams {
+    f.set_look(svet_render::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });
@@ -332,7 +332,7 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
     let c = ChunkCoord([0, 0, 0]);
     let floor_record = |f: &Frame| {
         let w = svet_render::internals::BRICK_WORDS;
-        let block = f.store().block_words(c).expect("the block");
+        let block = f.light().store().block_words(c).expect("the block");
         let d = block[brick_slot([4, 4, 1])];
         assert_ne!(d, 0, "the floor brick has a record");
         block[(d >> 11) as usize - w..(d >> 11) as usize].to_vec()
@@ -381,7 +381,7 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
     assert_eq!(brick_key(&f, [4, 4, 1], UP), Some(255));
     assert!(near_dir(stamp_of(&f, c).expect("a stamp"), dir(41.0, 270.0)));
     assert_eq!(
-        f.bake_queue().expect("the queue").stats().keys_baked,
+        f.light().bake_queue().expect("the queue").stats().keys_baked,
         0,
         "no key-only job ran"
     );

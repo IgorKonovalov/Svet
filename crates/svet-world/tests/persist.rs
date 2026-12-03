@@ -60,7 +60,7 @@ fn at_chunk(c: [i32; 3]) -> VoxelCoord {
 /// the radius-10 carve at voxel `[32, 32, 32]` applied. Returns the post-carve hash of
 /// `[0, 0, 0]`.
 fn carve_at_origin(world: &World, s: &mut Streamer) -> u64 {
-    s.update(world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(world);
     assert_eq!(world.store().coords(), ball([0, 0, 0], 1));
     let r = world
@@ -77,7 +77,7 @@ fn carve_at_origin(world: &World, s: &mut Streamer) -> u64 {
 
 /// Moves the focus to chunk `[10, 0, 0]` and checks that all 7 chunks were evicted.
 fn move_away(world: &World, s: &mut Streamer) -> StreamEvents {
-    s.update(world, &[at_chunk([10, 0, 0])]);
+    s.update(&[at_chunk([10, 0, 0])]);
     let ev = s.wait_idle(world);
     let mut evicted = ev.evicted.clone();
     evicted.sort_unstable();
@@ -103,7 +103,7 @@ fn an_evicted_edited_chunk_comes_back_from_ram() {
     }
 
     let generated = s.stats().generated_chunks;
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(&world);
     let st = s.stats();
     assert_eq!(st.restored_chunks, 1);
@@ -134,7 +134,7 @@ fn past_the_cap_an_edited_chunk_spills_to_one_file_and_comes_back() {
     assert_eq!(st.spilled_chunks, 1);
     assert!(!st.persist_over_cap);
 
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert!(ev.errors.is_empty(), "{:?}", ev.errors);
     assert!(dir.files().is_empty());
@@ -206,7 +206,7 @@ fn a_corrupt_spill_file_is_reported_and_its_chunk_stays_out() {
     bytes[i] ^= 0x40;
     std::fs::write(&files[0], &bytes).unwrap();
 
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert_eq!(
         ev.errors,
@@ -281,14 +281,14 @@ fn no_ok_edit_is_lost_to_a_racing_eviction() {
     // moves to the other end and the rest of the round races the evictions and loads.
     let foci = [at_chunk([0, 0, 0]), at_chunk([4, 0, 0])];
     for r in 0..OPS / ROUND {
-        s.update(&world, &[foci[r % 2]]);
+        s.update(&[foci[r % 2]]);
         s.wait_idle(&world);
         barrier.wait();
         let half = r * ROUND + ROUND / 2;
         while done_ops.load(Ordering::SeqCst) < half {
             std::thread::yield_now();
         }
-        s.update(&world, &[foci[(r + 1) % 2]]);
+        s.update(&[foci[(r + 1) % 2]]);
         while done_ops.load(Ordering::SeqCst) < (r + 1) * ROUND {
             s.poll(&world);
             std::thread::yield_now();
@@ -297,7 +297,7 @@ fn no_ok_edit_is_lost_to_a_racing_eviction() {
     }
     let ok = editor.join().unwrap();
     assert!(finished.load(Ordering::SeqCst));
-    s.update(&world, &[foci[0]]);
+    s.update(&[foci[0]]);
     s.wait_idle(&world);
 
     let seven = ball([0, 0, 0], 1);
@@ -442,7 +442,7 @@ fn a_spilled_chunk_reloads_with_the_placements_it_missed() {
     assert!(r.touched.is_empty() && r.changed_from.is_empty());
     assert_eq!(world.store().pending_placements(), 1);
 
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert!(ev.errors.is_empty(), "{:?}", ev.errors);
     assert_eq!(s.stats().restored_chunks, 1);
@@ -471,7 +471,7 @@ fn a_spilled_chunk_reloads_with_the_placements_it_missed() {
     assert_eq!(world.material_at([30, 30, 41]), Some(AIR));
     let tally_before = world.store().placement_writes();
     move_away(&world, &mut s);
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(&world);
     assert_eq!(
         world.store().placement_writes(),
@@ -551,7 +551,7 @@ fn the_spill_goes_through_the_callers_io() {
     assert_eq!(io.files.lock().unwrap().len(), 1);
 
     io.refuse_reads.store(true, Ordering::SeqCst);
-    s.update(&world, &[at_chunk([0, 0, 0])]);
+    s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&world);
     assert_eq!(
         ev.errors,

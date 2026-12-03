@@ -13,12 +13,13 @@ workspace = true
 [features]
 # The test devices in `test_support` (one skip-or-require rule for the software adapter), for
 # this crate's tests and the tests of crates that render.
-test-support = ["dep:pollster"]
+test-support = []
 
 [dependencies]
 bytemuck.workspace = true
 glam.workspace = true
-pollster = { workspace = true, optional = true }
+# Blocks on the adapter and device requests of `headless_device`.
+pollster.workspace = true
 # Frame profiler scopes (ADR-0077): no-ops unless the application turns a collector on.
 profiling.workspace = true
 svet-entity.workspace = true
@@ -27,7 +28,7 @@ wgpu.workspace = true
 
 [dev-dependencies]
 log.workspace = true
-pollster.workspace = true
+# The `one_frame` example writes its image as a PNG.
 png.workspace = true
 svet-render = { workspace = true, features = ["test-support"] }
 # The seeded schedule the mirror oracle drives; it links no GPU API.

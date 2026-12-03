@@ -4,6 +4,7 @@
 mod support;
 
 use flythrough::castle;
+use svet_render::test_support::FrameSetters;
 use svet_world::VoxelCoord;
 
 /// The gate golden's world: chunks x -1..4, y -4..5, z -1..4 around the spawn's view, built
@@ -100,12 +101,12 @@ fn gate_image(world: &svet_world::World, profile: Option<svet_render::Profile>) 
     // The store the cube faces read: the chunks around the eye's.
     rig.bake_around(world, eye, 1, 64);
     for _ in 0..16 {
-        rig.frame.step(
+        rig.frame.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             &camera,
-            &svet_render::LightParams::headlamp(),
+            &svet_render::LightSettings::headlamp(),
         );
     }
     let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());

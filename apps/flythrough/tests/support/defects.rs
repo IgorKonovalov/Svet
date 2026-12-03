@@ -4,7 +4,7 @@
 //! view's centre, and the live queue stepped on a bounded world.
 
 use super::terms::Rig;
-use svet_render::{Camera, Frame, LightParams, QueueStats, QueueView};
+use svet_render::{Camera, Frame, LightSettings, QueueStats, QueueView};
 
 /// One frame's read-backs ([`Stepper::step`]).
 pub struct Shot {
@@ -57,12 +57,12 @@ impl Stepper {
     /// One frame at `cam`, unread; in the device-wait mode ([`Stepper::wait`]) the device is
     /// waited on after it.
     pub fn run(&mut self, rig: &Rig, cam: &Camera) {
-        self.frame.step(
+        self.frame.render_once(
             &rig.device,
             &rig.queue,
             &rig.gpu,
             cam,
-            &LightParams::headlamp(),
+            &LightSettings::headlamp(),
         );
         if self.wait {
             rig.device
@@ -76,7 +76,7 @@ impl Stepper {
     pub fn timed(&mut self, rig: &Rig, cam: &Camera) -> Option<f64> {
         let f = &mut self.frame;
         f.advance();
-        let params = f.params(&rig.gpu, cam, &LightParams::headlamp());
+        let params = f.params(&rig.gpu, cam, &LightSettings::headlamp());
         let mut enc = rig.device.create_command_encoder(&Default::default());
         f.encode(
             &rig.device,
@@ -101,7 +101,7 @@ impl Stepper {
     pub fn step(&mut self, rig: &Rig, cam: &Camera) -> Shot {
         let f = &mut self.frame;
         f.advance();
-        let params = f.params(&rig.gpu, cam, &LightParams::headlamp());
+        let params = f.params(&rig.gpu, cam, &LightSettings::headlamp());
         let mut enc = rig.device.create_command_encoder(&Default::default());
         f.encode(
             &rig.device,
@@ -136,13 +136,16 @@ pub fn read(rig: &Rig, f: &Frame, light_ms: Option<f64>) -> Shot {
     use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba32f};
     let (d, q) = (&rig.device, &rig.queue);
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-    let ss = f.read_store_stats(d, q);
-    let mom = read_rgba16f(d, q, f.moments());
+    let ss = f.light().read_store_stats(d, q);
+    let mom = read_rgba16f(d, q, svet_render::debug::moments(f));
     Shot {
         display: read_rgba8(d, q, f.target()),
-        hits: read_rgba32f(d, q, f.light_hit_positions()),
-        direct: read_rgba16f(d, q, f.direct()).iter().map(lum).collect(),
-        cast: read_rgba8(d, q, f.visibility_samples())
+        hits: read_rgba32f(d, q, svet_render::debug::light_hit_positions(f)),
+        direct: read_rgba16f(d, q, svet_render::debug::direct(f))
+            .iter()
+            .map(lum)
+            .collect(),
+        cast: read_rgba8(d, q, svet_render::debug::visibility_samples(f))
             .chunks(4)
             .map(|p| p[3] > 0)
             .collect(),
@@ -282,7 +285,8 @@ pub fn queue_step(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
         lod_radius: None,
         focal_px: None,
     };
-    f.bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
+    f.light_mut()
+        .bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
         .expect("the queue runs")
         .expect("the queue's step")
 }
@@ -392,13 +396,18 @@ pub fn dig_frame(
     let shot = s.step(rig, cam);
     let (d, qu) = (&rig.device, &rig.queue);
     let f = &s.frame;
-    let exposure =
-        svet_render::ExposureState::from_bytes(&read_buffer(d, qu, f.exposure_state(), 0, 32))
-            .previous;
+    let exposure = svet_render::ExposureState::from_bytes(&read_buffer(
+        d,
+        qu,
+        svet_render::debug::exposure_state(f),
+        0,
+        32,
+    ))
+    .previous;
     let lum = |p: &[f32; 4]| f64::from(0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]);
-    let pair = read_rgba16f(d, qu, f.visibility_pair());
-    let acc = read_rgba16f(d, qu, f.accumulated());
-    let dir = read_rgba16f(d, qu, f.direct_accumulated());
+    let pair = read_rgba16f(d, qu, svet_render::debug::visibility_pair(f));
+    let acc = read_rgba16f(d, qu, svet_render::debug::accumulated(f));
+    let dir = read_rgba16f(d, qu, svet_render::debug::direct_accumulated(f));
     let gl = shot.hits.len();
     let gcls: Vec<u8> = shot.hits.iter().map(|h| dig_class(h, min, max)).collect();
     let mut grid = [DigGrid::default(); 2];
@@ -683,11 +692,16 @@ pub fn hole_frame(
     let shot = s.step(rig, cam);
     let (d, qu) = (&rig.device, &rig.queue);
     let f = &s.frame;
-    let exposure =
-        svet_render::ExposureState::from_bytes(&read_buffer(d, qu, f.exposure_state(), 0, 32))
-            .previous;
+    let exposure = svet_render::ExposureState::from_bytes(&read_buffer(
+        d,
+        qu,
+        svet_render::debug::exposure_state(f),
+        0,
+        32,
+    ))
+    .previous;
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-    let pair = read_rgba16f(d, qu, f.visibility_pair());
+    let pair = read_rgba16f(d, qu, svet_render::debug::visibility_pair(f));
     let table = shot
         .hits
         .iter()
@@ -697,6 +711,7 @@ pub fn hole_frame(
             }
             let c = svet_world::ChunkCoord([0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64)));
             let holds = f
+                .light()
                 .store_holds(c)
                 .expect("the store's marks (with the bake thread, its dig trace on)");
             match holds {
@@ -709,11 +724,11 @@ pub fn hole_frame(
     let march = f.internal_size();
     let e = exposure.max(1e-12);
     let (stored, direct) = if stages {
-        let st = read_rgba16f(d, qu, f.accumulated())
+        let st = read_rgba16f(d, qu, svet_render::debug::accumulated(f))
             .iter()
             .map(|p| lum(p) / e)
             .collect();
-        let dr = read_rgba16f(d, qu, f.direct_accumulated())
+        let dr = read_rgba16f(d, qu, svet_render::debug::direct_accumulated(f))
             .iter()
             .map(|p| lum(p) / e)
             .collect();
@@ -722,7 +737,10 @@ pub fn hole_frame(
         (Vec::new(), Vec::new())
     };
     let (filtered, composite) = if stages {
-        let fl = read_rgba16f(d, qu, f.filtered()).iter().map(lum).collect();
+        let fl = read_rgba16f(d, qu, svet_render::debug::filtered(f))
+            .iter()
+            .map(lum)
+            .collect();
         let cp = f
             .fsr2()
             .map(|x| read_rgba32f(d, qu, x.colour_in()).iter().map(lum).collect())

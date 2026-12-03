@@ -6,8 +6,8 @@ use std::sync::PoisonError;
 
 use svet_world::{
     AIR, BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, CHUNK_EDGE_BRICKS, CellCoord,
-    ChunkCoord, CoarseCell, CoarseGrid, MaterialId, MaterialTable, Mode, SupportParams, VoxelCoord,
-    brick_of_slot,
+    ChunkCoord, CoarseCell, CoarseGrid, MaterialId, MaterialTable, Mode, SupportSettings,
+    VoxelCoord, brick_of_slot,
 };
 
 use crate::report::Invariant;
@@ -37,6 +37,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Every voxel of `world`, air for a chunk it lacks.
     pub fn take(world: &svet_world::World) -> Self {
         let mut voxels = vec![AIR; chunks().count() * CHUNK_VOXELS];
         let mut buf = [AIR; BRICK_VOXELS];
@@ -111,8 +112,11 @@ impl Snapshot {
 /// One voxel an op changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Change {
+    /// The voxel's coordinate.
     pub at: [i32; 3],
+    /// Its material before the op.
     pub old: MaterialId,
+    /// Its material after the op.
     pub new: MaterialId,
 }
 
@@ -266,6 +270,7 @@ pub fn equal_counts(
     Ok(())
 }
 
+/// Per-material counts as a map, for signed arithmetic against a diff.
 pub fn to_map(counts: &[(MaterialId, u32)]) -> BTreeMap<MaterialId, i64> {
     counts.iter().map(|&(m, n)| (m, i64::from(n))).collect()
 }
@@ -338,7 +343,7 @@ pub fn grid_matches(grid: &CoarseGrid, cells: &[CoarseCell]) -> Check {
 pub fn unsupported(
     cells: &[CoarseCell],
     table: &MaterialTable,
-    params: &SupportParams,
+    params: &SupportSettings,
 ) -> Vec<CellCoord> {
     let bearing = |i: usize| cells[i].solid >= params.solid_min;
     let mut reached = vec![false; cells.len()];

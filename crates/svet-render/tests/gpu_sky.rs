@@ -2,10 +2,11 @@
 //! miss through FSR 2's HDR variant. Lavapipe, like every render test.
 
 use std::f32::consts::{FRAC_PI_2, PI};
+use svet_render::test_support::FrameSetters;
 
 use svet_render::sky::{Body, Sky, body_direction};
 use svet_render::{
-    Camera, Exposure, Frame, Fsr2Settings, GpuWorld, LightParams, Lighting, UpscalerKind,
+    Camera, Exposure, Frame, Fsr2Settings, GpuWorld, LightSettings, Lighting, UpscalerKind,
     glam::Vec3, wgpu,
 };
 use svet_world::*;
@@ -61,7 +62,7 @@ fn lut(
     frame: &Frame,
     i: usize,
 ) -> (Vec<[f32; 4]>, usize) {
-    let t = frame.sky_luts().expect("a sky is set")[i];
+    let t = svet_render::debug::sky_luts(frame).expect("a sky is set")[i];
     (
         svet_render::debug::read_float(device, queue, t),
         t.width() as usize,
@@ -84,7 +85,7 @@ fn the_transmittance_lut_matches_the_closed_form() {
     let gpu = empty(&device, &queue);
     let mut f = frame(&device, [64, 36], 1.0);
     f.set_sky(Some(noon()));
-    f.render(&device, &queue, &gpu, &south(), &LightParams::at_eye());
+    f.render(&device, &queue, &gpu, &south(), &LightSettings::at_eye());
     let (t, w) = lut(&device, &queue, &f, 0);
     let ground_up = t[0];
     let want = [0.9404, 0.8677, 0.7623];
@@ -150,7 +151,7 @@ fn the_noon_sky_is_blue_and_bright_at_the_horizon() {
     let mut f = frame(&device, [64, 36], 1.0);
     let sky = noon();
     f.set_sky(Some(sky));
-    f.render(&device, &queue, &gpu, &south(), &LightParams::at_eye());
+    f.render(&device, &queue, &gpu, &south(), &LightSettings::at_eye());
     let (t, w) = lut(&device, &queue, &f, 1);
     let zenith = t[0];
     assert!(
@@ -182,7 +183,7 @@ fn the_hdr_composite_carries_the_sky() {
     let sky = noon();
     f.set_sky(Some(sky));
     let cam = south();
-    f.render(&device, &queue, &gpu, &cam, &LightParams::at_eye());
+    f.render(&device, &queue, &gpu, &cam, &LightSettings::at_eye());
     let fsr = f.fsr2().expect("FSR 2 runs");
     let colour = svet_render::debug::read_float(&device, &queue, fsr.colour_in());
     let cw = fsr.colour_in().width() as usize;
@@ -221,7 +222,7 @@ fn view_lut(
     let mut f = frame(device, [64, 36], 1.0);
     f.set_sky_multiscatter(multiscatter);
     f.set_sky(Some(sky));
-    f.render(device, queue, gpu, &south(), &LightParams::at_eye());
+    f.render(device, queue, gpu, &south(), &LightSettings::at_eye());
     lut(device, queue, &f, 1)
 }
 
@@ -308,7 +309,7 @@ fn twilight_zenith(device: &wgpu::Device, queue: &wgpu::Queue, multiscatter: boo
                     ..Body::moon([0.0, 0.0, -1.0])
                 },
             )));
-            f.render(device, queue, &gpu, &south(), &LightParams::at_eye());
+            f.render(device, queue, &gpu, &south(), &LightSettings::at_eye());
             lum(lut(device, queue, &f, 1).0[0])
         })
         .collect()
@@ -365,8 +366,14 @@ mod reading {
     ) -> ([[f32; 3]; 6], Vec<[f32; 4]>, usize) {
         let mut f = frame(device, [64, 36], 1.0);
         f.set_sky(Some(sky));
-        f.render(device, queue, gpu, &south(), &LightParams::at_eye());
-        let bytes = svet_render::debug::read_buffer(device, queue, f.sky_irradiance(), 0, 96);
+        f.render(device, queue, gpu, &south(), &LightSettings::at_eye());
+        let bytes = svet_render::debug::read_buffer(
+            device,
+            queue,
+            svet_render::debug::sky_irradiance(&f),
+            0,
+            96,
+        );
         let w: Vec<f32> = bytes
             .chunks(4)
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))

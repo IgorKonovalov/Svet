@@ -194,7 +194,7 @@ pub(crate) struct DigFrame {
     /// with its wait (`QueueStats::stages`' `total_ms`).
     pub(crate) call_ms: f64,
     /// With the bake thread on, the wait, its parts in ms
-    /// ([`svet_render::Frame::bake_frame_wait_parts`]: rest, pick-up, boxes, the step's rest,
+    /// ([`svet_render::LightStore::bake_frame_wait_parts`]: rest, pick-up, boxes, the step's rest,
     /// snapshot, hand-back), the span they sum to and the frame's issue lap; NaN in lockstep.
     pub(crate) wait: f64,
     pub(crate) parts: [f64; 6],
@@ -209,13 +209,14 @@ pub(crate) struct DigFrame {
 impl DigFrame {
     /// The edit's frame `frame` just stepped, its stats `st`, `waiting` its state.
     fn of(frame: &svet_render::Frame, st: &svet_render::QueueStats, waiting: bool) -> Self {
-        let thread = frame.bake_thread_running();
-        let (wait, submits) = frame.bake_frame_issue();
-        let (apply_ms, over) = frame.bake_frame_apply();
+        let thread = frame.light().bake_thread_running();
+        let (wait, submits) = frame.light().bake_frame_issue();
+        let (apply_ms, over) = frame.light().bake_frame_apply();
         let (parts, issue_ms) = frame
+            .light()
             .bake_frame_wait_parts()
             .unwrap_or(([f64::NAN; 6], f64::NAN));
-        let span = frame.bake_frame_wait_span().unwrap_or(f64::NAN);
+        let span = frame.light().bake_frame_wait_span().unwrap_or(f64::NAN);
         Self {
             thread,
             waiting,
@@ -293,6 +294,14 @@ impl QueueRun {
     }
 }
 
+/// The share of `frame`'s lighting pixels that read no value from the store, its counters
+/// read back blocking.
+fn missing_share(frame: &svet_render::Frame, gpu: &Gpu) -> f64 {
+    let light = frame.light();
+    let missing = light.read_store_stats(&gpu.device, &gpu.queue).missing;
+    f64::from(missing) / f64::from(light.light_pixels().max(1))
+}
+
 /// Prints `--queue-census`'s listing census of the live queue under `view` when `q` has one
 /// due ([`QueueRun::listing_due`]), once.
 fn print_listing_census(
@@ -304,7 +313,7 @@ fn print_listing_census(
     if !std::mem::take(&mut q.listing_due) {
         return;
     }
-    if let Some(q) = gfx.frame.bake_queue_mut() {
+    if let Some(q) = gfx.frame.light_mut().bake_queue_mut() {
         let st = q.stats();
         let (shells, shell_bytes) = q.shells();
         let c = q.listing_census(&gfx.mirror, world, view);
@@ -352,20 +361,6 @@ pub(crate) struct DigWatch {
     pub(crate) from: svet_render::QueueStats,
 }
 
-/// The camera the run starts at: the castle's shot, the showcase's shot, `--pose`'s still
-/// camera, or the spawn facing +x.
-/// The live queue's view angles for a camera of `vfov` drawn at `size` (output pixels): the
-/// cone's half-angle (the wider of the two) and the frustum's horizontal and vertical ones;
-/// and the output's focal length in pixels ([`svet_render::Bands::focal_px`]).
-pub(crate) fn queue_view_angles(vfov: f32, size: [u32; 2]) -> (f32, [f32; 2], f32) {
-    let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
-    (
-        svet_render::internals::view_half_angle(vfov, aspect),
-        svet_render::internals::view_half_angles(vfov, aspect),
-        svet_render::Bands::focal_px(size[1], vfov),
-    )
-}
-
 impl Run {
     /// One frame of the live queue, ahead of the encode: `enc` (the sync's copies) is submitted
     /// first so the bake reads this frame's mirror, and a new encoder returned. Prints a line a
@@ -379,7 +374,7 @@ impl Run {
             return enc;
         };
         // The debug page's `queue freeze`: no step, so no record lands or starts.
-        if gfx.frame.bake_queue().is_none() || self.modes.diag.queue_frozen {
+        if gfx.frame.light().bake_queue().is_none() || self.modes.diag.queue_frozen {
             return enc;
         }
         crate::profiler::scoped!("light queue: frame so far", {
@@ -391,31 +386,24 @@ impl Run {
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         };
-        let (forward, _, _) = self.fly.camera.basis();
         let stream = self.stream.as_ref();
         let resident = stream.map(|s| svet_render::Residency::of_chunks(s.streamer.full_chunks()));
-        let (half_angle, frustum, focal) =
-            queue_view_angles(self.fly.camera.vfov, gfx.frame.output_size());
         let t_step = ms_since(self.start);
         let dt = self.queue.step_ms.replace(t_step).map(|at| t_step - at);
         let view = svet_render::QueueView {
-            eye: self.fly.camera.position.to_array(),
-            forward: forward.to_array(),
             resident,
-            samples: None,
             interval_s: dt.unwrap_or(0.0) * 1e-3,
             hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
-            half_angle,
-            frustum: Some(frustum),
             full_radius: stream.map(|s| s.rule.r_full),
             lod_radius: stream.map(|s| {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)
             }),
-            focal_px: Some(focal),
+            ..svet_render::QueueView::from_camera(&self.fly.camera, gfx.frame.output_size())
         };
-        let dug = gfx.frame.bake_queue().is_some_and(|q| !q.digs_settled());
-        let new_box = gfx.frame.bake_queue().is_some_and(|q| q.boxes_waiting());
+        let light = gfx.frame.light();
+        let dug = light.bake_queue().is_some_and(|q| !q.digs_settled());
+        let new_box = light.bake_queue().is_some_and(|q| q.boxes_waiting());
         // A dig after the last one's rings 1 and 2 starts its own watch; one before them joins it.
         if new_box && let Some(w) = self.queue.dig.take_if(|w| w.rings_ms.is_some()) {
             println!(
@@ -441,11 +429,12 @@ impl Run {
         }
         let waiting_before = self.queue.stats.is_some_and(|s| s.draining);
         let t_cpu = now();
+        let mut light = gfx.frame.light_mut();
         let stepped =
-            gfx.frame
-                .bake_queue_step(&gpu.device, &gpu.queue, &mut gfx.mirror, &self.world, &view);
+            light.bake_queue_step(&gpu.device, &gpu.queue, &mut gfx.mirror, &self.world, &view);
         // A box waits until the books of the step that read it are taken (the stats predate it).
-        let box_answered = !gfx.frame.bake_queue().is_some_and(|q| q.boxes_waiting());
+        let light = gfx.frame.light();
+        let box_answered = !light.bake_queue().is_some_and(|q| q.boxes_waiting());
         self.queue.last_step_cpu = ms_since(t_cpu);
         self.queue.step_cpu.push(self.queue.last_step_cpu);
         // After the step: the queue holds the frame's far-normal band by then.
@@ -456,14 +445,14 @@ impl Run {
                 if st.draining {
                     self.queue.fed.push(&st);
                     let c = &mut self.queue.cycles;
-                    c.parts.extend(gfx.frame.bake_thread_cycles());
+                    c.parts.extend(gfx.frame.light().bake_thread_cycles());
                     c.walls.extend(dt);
                 }
                 // With the bake thread on, the mailbox holds the box until the books of the
                 // edit's step are taken, a frame or more after the edit's: the edit's frame is
                 // the one that waited.
-                let edits_frame =
-                    !gfx.frame.bake_thread_running() || gfx.frame.bake_frame_wait_parts().is_some();
+                let edits_frame = !gfx.frame.light().bake_thread_running()
+                    || gfx.frame.light().bake_frame_wait_parts().is_some();
                 if new_box && edits_frame {
                     self.queue
                         .dig_frames
@@ -479,9 +468,7 @@ impl Run {
                     if w.rings_ms.is_none() && self.args.bake.read_missing {
                         // The store's counters, read back blocking: the wait it adds to each
                         // frame is in the frames this line reads.
-                        let missing = gfx.frame.read_store_stats(&gpu.device, &gpu.queue).missing;
-                        let share = f64::from(missing) / f64::from(gfx.frame.light_pixels().max(1));
-                        w.missing_max = w.missing_max.max(share);
+                        w.missing_max = w.missing_max.max(missing_share(&gfx.frame, gpu));
                     }
                     if w.rings_ms.is_none() && st.digs == 0 && box_answered {
                         w.rings_ms = Some((t_step - w.start_ms, w.frames));
@@ -543,8 +530,10 @@ impl Run {
             return;
         }
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.frame.set_bake_budget(svet_render::Budget::PerFrame {
-                ms: PRE_ROLL_DRAIN_MS,
+            gfx.apply(|s| {
+                s.bake.budget = svet_render::Budget::PerFrame {
+                    ms: PRE_ROLL_DRAIN_MS,
+                }
             });
         }
         self.queue.drain = Drain::Draining {
@@ -577,7 +566,8 @@ impl Run {
             return;
         }
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.frame.set_bake_budget(self.args.bake.budget);
+            let budget = self.args.bake.budget;
+            gfx.apply(|s| s.bake.budget = budget);
         }
         self.queue.drain = Drain::Done {
             at_ms: t,
@@ -612,8 +602,13 @@ impl Run {
             return;
         };
         let (d, q) = (&gpu.device, &gpu.queue);
-        let hits = svet_render::debug::read_rgba32f(d, q, gfx.frame.light_hit_positions());
-        let moments = svet_render::debug::read_rgba16f(d, q, gfx.frame.moments());
+        let hits = svet_render::debug::read_rgba32f(
+            d,
+            q,
+            svet_render::debug::light_hit_positions(&gfx.frame),
+        );
+        let moments =
+            svet_render::debug::read_rgba16f(d, q, svet_render::debug::moments(&gfx.frame));
         let eye = self.fly.camera.position.to_array();
         let far_voxels = DRAIN_FAR_M / crate::audio::METRES_PER_VOXEL;
         let (mut far, mut far_baked) = (0usize, 0usize);
@@ -657,16 +652,16 @@ impl Run {
         if due && let Some(st) = self.queue.stats {
             // The store's counters without waiting: the newest copy finished on the GPU, its
             // age in frames on the line.
-            let (store_stats, store_age) = gfx
-                .frame
+            let light = gfx.frame.light();
+            let (store_stats, store_age) = light
                 .try_store_stats(&gpu.device)
                 .map_or((svet_render::StoreStats::default(), None), |(s, age)| {
                     (s, Some(age))
                 });
             // The workers' shells under their lock, once a line.
-            let (shells, shell_bytes) = gfx.frame.bake_queue().map_or((0, 0), |q| q.shells());
-            let pixels = gfx.frame.light_pixels().max(1);
-            let reads = if gfx.frame.counts_store() {
+            let (shells, shell_bytes) = light.bake_queue().map_or((0, 0), |q| q.shells());
+            let pixels = light.light_pixels().max(1);
+            let reads = if light.counts_store() {
                 format!(
                     "no value {:.4} fallback {:.4} still black {:.4} coarse {:.4} of {} pixels (missing light {}; store {} B, summaries {} B, parents {} B; {})",
                     f64::from(store_stats.missing) / f64::from(pixels),
@@ -751,15 +746,15 @@ impl Run {
             print_slice_line(t, &st, p50, percentile(&mut projected, 50.0), open);
             // The next second's line and the HUD's row read the next opening's census: asked
             // through the frame's message, so the bake thread's queue takes it too.
-            gfx.frame
-                .set_bake_queue(svet_render::BakeQueue::request_census);
-            let needs = gfx
-                .frame
+            let mut light = gfx.frame.light_mut();
+            light.set_bake_queue(svet_render::BakeQueue::request_census);
+            let needs = light
                 .bake_queue_mut()
                 .map(svet_render::BakeQueue::take_angle_needs)
                 .unwrap_or_default();
             let (first, full) = gfx
                 .frame
+                .light()
                 .bake_queue()
                 .map(|q| {
                     let (a, b) = q.view_ages();
@@ -807,7 +802,7 @@ impl Run {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
-        if !self.queue.emptied && gfx.frame.bake_queue().is_some_and(|q| q.empty()) {
+        if !self.queue.emptied && gfx.frame.light().bake_queue().is_some_and(|q| q.empty()) {
             self.queue.emptied = true;
             println!(
                 "bake queue: empty after {:.1} s since the start ({} chunks baked, {:.3e} samples)",
@@ -818,7 +813,9 @@ impl Run {
             if self.args.bake.queue_rule_reading {
                 self.queue.hash_asked += 1;
                 let n = self.queue.hash_asked;
-                gfx.frame.set_bake_queue(move |q| q.ask_rule_hashes(n));
+                gfx.frame
+                    .light_mut()
+                    .set_bake_queue(move |q| q.ask_rule_hashes(n));
             }
         }
         self.take_rule_hashes("the queue first empty", false);
@@ -831,7 +828,7 @@ impl Run {
     pub(crate) fn take_rule_hashes(&mut self, when: &str, end: bool) {
         let asked = self.queue.hash_asked;
         let held = self.queue.rule_hashes.as_ref().map_or(0, |h| h.asked);
-        let Some(q) = self.gfx.as_ref().and_then(|g| g.frame.bake_queue()) else {
+        let Some(q) = self.gfx.as_ref().and_then(|g| g.frame.light().bake_queue()) else {
             return;
         };
         if !self.args.bake.queue_rule_reading || (!end && (asked == 0 || held >= asked)) {

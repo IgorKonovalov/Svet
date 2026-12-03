@@ -6,6 +6,7 @@
 mod support;
 
 use std::sync::Arc;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::cave_materials;
@@ -187,7 +188,11 @@ fn an_entity_hides_the_wall_behind_it() {
     );
     rig.step(&camera);
     let img = rig.display();
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
     let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
     near("centre", rgb(&img, centre), unorm(RED));
     let t = pos[centre][3];
@@ -244,7 +249,11 @@ fn the_first_frame_with_an_entity_builds_no_pipeline() {
     );
     assert_eq!(after, prepared, "pipelines built after the call");
     assert_eq!(rig.frame.entity_mirror().parts_drawn(), 1);
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
     assert!(
         entity_hit(0)(&rec[centre]),
@@ -277,7 +286,11 @@ fn a_world_voxel_in_front_hides_the_entity() {
     );
     rig.step(&camera);
     let img = rig.display();
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
     let rock = cave_materials().get(ROCK).expect("rock").albedo;
     near("centre, behind the slab", rgb(&img, centre), unorm(rock));
@@ -337,7 +350,11 @@ fn the_picture_and_the_query_name_the_same_part() {
     pose.root_q = walker::turn(0, 0.35) * pose.root_q;
     let (set, _) = draw(&mut rig, &[(model, pose)]);
     rig.step(&camera);
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let gpu: Vec<Option<u16>> = (0..rec.len()).map(|i| instance_at(&rec, i)).collect();
     let covered: Vec<usize> = (0..gpu.len()).filter(|&i| gpu[i].is_some()).collect();
     assert!(
@@ -513,8 +530,16 @@ fn within(name: &str, got: f32, want: f32, tol: f32) {
 
 /// The last frame's hits: (pixel, point, record) for every pixel that hit.
 fn hits(rig: &Rig) -> Vec<(usize, [f32; 3], [u16; 4])> {
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     (0..pos.len())
         .filter(|&i| rec[i][3] & 1 != 0)
         .map(|i| (i, [pos[i][0], pos[i][1], pos[i][2]], rec[i]))
@@ -545,10 +570,14 @@ fn entity_hit(k: u16) -> impl Fn(&[u16; 4]) -> bool {
 
 /// The direct target's luminance (`a`) per pixel.
 fn direct(rig: &Rig) -> Vec<f32> {
-    svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.direct())
-        .iter()
-        .map(|p| p[3])
-        .collect()
+    svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::direct(&rig.frame),
+    )
+    .iter()
+    .map(|p| p[3])
+    .collect()
 }
 
 /// A 16 x 16 x 2 slab of `m` (x, y wide, z thick), its pivot at `pivot` (model voxels), detail 1.
@@ -959,8 +988,11 @@ fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
         .collect();
     assert!(top.len() >= 100, "{} top-face pixels", top.len());
     let first = rig.accum();
-    let irradiance =
-        svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.irradiance());
+    let irradiance = svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::irradiance(&rig.frame),
+    );
     let (mut lo, mut hi) = (f32::MAX, 0f32);
     for &(i, p) in &top {
         let v = [p[0].floor() as i32, p[1].floor() as i32, 7];
@@ -997,7 +1029,11 @@ fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
         ..rig.frame.lighting()
     });
     rig.step(&camera);
-    let own = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.irradiance());
+    let own = svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::irradiance(&rig.frame),
+    );
     let dark = top
         .iter()
         .filter(|&&(i, _)| own[i][..3].iter().any(|&c| c <= 0.0))
@@ -1080,7 +1116,7 @@ fn direct_acc(
     queue: &svet_render::wgpu::Queue,
     frame: &svet_render::Frame,
 ) -> Vec<f32> {
-    svet_render::debug::read_float(device, queue, frame.direct_accumulated())
+    svet_render::debug::read_float(device, queue, svet_render::debug::direct_accumulated(frame))
         .iter()
         .map(|p| p[3])
         .collect()
@@ -1088,10 +1124,14 @@ fn direct_acc(
 
 /// The light pass's fresh bit (its irradiance's `a`) per pixel.
 fn fresh(rig: &Rig) -> Vec<bool> {
-    svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.irradiance())
-        .iter()
-        .map(|p| p[3] > 0.5)
-        .collect()
+    svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::irradiance(&rig.frame),
+    )
+    .iter()
+    .map(|p| p[3] > 0.5)
+    .collect()
 }
 
 /// Uploads `model` to `frame`'s mirror and returns a set holding it posed `pose`, its id
@@ -1307,8 +1347,16 @@ fn motion_and_want(
         &rig.queue,
         frame.fsr2().expect("FSR 2").motion(),
     );
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, frame.hit_positions());
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, frame.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(frame),
+    );
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(frame),
+    );
     let mut out = Vec::new();
     for i in 0..pos.len() {
         if rec[i][3] & 1 == 0 {
@@ -1342,7 +1390,7 @@ fn fsr2_motion_follows_a_moving_part() {
     };
     let camera = level_camera(86.0, 26.0);
     let view = svet_render::View::of_camera(&camera, [0, 0, 128, 72]);
-    let light = svet_render::LightParams::headlamp();
+    let light = svet_render::LightSettings::headlamp();
     let jitter = |rig: &mut Rig| rig.frame.params(&rig.gpu, &camera, &light).views[0].jitter;
 
     let cube = block([8; 3], red, 1);
@@ -1370,8 +1418,16 @@ fn fsr2_motion_follows_a_moving_part() {
             p
         })
     });
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let face = [106.0, 28.0, 26.0];
     let (centre, _) = all
         .iter()
@@ -1417,7 +1473,11 @@ fn fsr2_motion_follows_a_moving_part() {
     let all = motion_and_want(&rig, &rig.frame, &view, j, |_, p, r| {
         (r[3] & 32 != 0).then(|| back(p))
     });
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
     // The tip: 7.5 voxels along the bar's long axis (y turned 30 degrees about x) on its near
     // face (x 108).
     let a = 3.0 * step;

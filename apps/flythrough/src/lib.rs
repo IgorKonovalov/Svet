@@ -5,6 +5,11 @@
 //! The binary's run lives here too: [`cli`] parses its flags, [`setup`] builds its world and
 //! [`app`] runs it.
 
+#![allow(
+    missing_docs,
+    reason = "an application of the engine, not a library a consumer builds on"
+)]
+
 pub mod app;
 pub mod assets;
 mod audio;

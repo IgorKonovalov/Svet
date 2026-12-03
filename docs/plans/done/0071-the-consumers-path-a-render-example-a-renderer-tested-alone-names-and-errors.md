@@ -1,6 +1,6 @@
 # 0071: The consumer's path: a render example as the contract, a renderer tested without the testbed, one name per thing, every error an `Error`
 
-> **Status:** approved (owner, 2026-11-12: "all draft plans can be approved"; review question 3
+> **Status:** done, closed 2026-12-03, v0.92.0. Close review: clean; every phase landed as amended, the gate tier 1818 of 1818 on the merged tree, minor findings to the backlog ("Plan 0071's leftovers"). (Approved by the owner, 2026-11-12: "all draft plans can be approved"; review question 3
 > as recommended: after Plans 0045 and 0069, renames with deprecated re-exports for one minor).
 > **Amended 2026-12-02** (owner, from `docs/reviews/2026-12-02-codebase-health.md`): re-baselined
 > counts, a ratchet Phase 0, a light handle in Phase 3, a new Phase 4 for the `internals` the
@@ -11,7 +11,7 @@
 > **Created:** 2026-11-12 (the overnight architecture review, `docs/reviews/2026-11-12-architecture-review.md`)
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped", every P0 row). No budget figure moves.
-> **Related ADRs:** [ADR-0057](../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md)
+> **Related ADRs:** [ADR-0057](../../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md)
 > (proposed): the render API's shape and its contract. Rests on ADR-0001 (a library, not a
 > framework) and on Plan 0069's ADR-0055 (`RenderSettings`).
 > **Source:** the owner, 2026-11-11, for the review: "clear API"; the review's section 3.
@@ -177,6 +177,15 @@ byte-identical at every phase (a rename is a rename).
   - Adding one dummy `pub fn` to `impl Frame` makes it fail with the file and the count. The
     lane does this by hand and records it in the readings log; the dummy is not committed.
 
+### Amended 2026-12-03 (orchestrator): the ratchet counts the root's own items too
+
+Phase 1 added `headless_device`, `DevicePreference` and `DeviceError` as items defined in
+`src/lib.rs`, which Phase 0's root count (only `pub use` names) does not see. The root's surface
+is every public name at the crate root, re-exported or defined. Phase 2's agent extends
+`root_reexports_are_pinned` (rename it if it reads better) to count the `pub` items defined at
+the root of `src/lib.rs` (fn, struct, enum, trait, type, const, static, mod) beside the `pub use`
+names, re-pins it at the reading, and states the count in the commit.
+
 ### Phase 1: `one_frame`, the contract (walking skeleton)
 - **Owner skill:** dev
 - **What:** `crates/svet-render/examples/one_frame.rs`: a 4 x 4 x 4 chunk world from a closure
@@ -222,6 +231,14 @@ byte-identical at every phase (a rename is a rename).
   - `world_rig_is_deterministic` (`svet-render/tests/gpu_frame.rs`, lavapipe, about 2 s): two
     rigs from one seed give equal mirror bytes and equal first-frame hit buffers.
   - `check-test-tiers.mjs` passes (the new files carry `gpu_`).
+
+### Amended 2026-12-03 (orchestrator, the owner's standing rule: the recommended option): Phase 2's frame-wait test stays
+
+The only frame-wait test, `a_shown_hud_and_the_queue_line_wait_on_the_gpu_nowhere`, spawns the
+fly-through and reads its stdout, so it cannot move with its assertions byte for byte. Phase 2's
+proof is the two tests that moved (the queue score and FSR 2's history) plus
+`world_rig_is_deterministic`; the frame-wait test stays in `apps/flythrough/tests`, and the
+done-when's "lose exactly those three" reads "those two". Phase 2 is done on that reading.
 
 ### Phase 3: `Frame` is what the example, the tests and the testbed call
 - **Owner skill:** dev
@@ -457,26 +474,67 @@ CI run step is bounded at 30 s each.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 0: the surface ratchet | dev | done; pinned `Frame` 186, `GpuWorld` 81, root re-exports 237 at `3e81fe47`; bites in [the readings log](logs/0071.md) | 45429e7c |
-| 1: `one_frame`, the contract | dev | not started | |
-| 2: a renderer tested with a world, not a cave | dev | not started | |
-| 3: `Frame` is what the example, the tests and the testbed call | dev | not started | |
-| 4: the `internals` a consumer needs become API | dev | not started | |
-| 5: one name per thing | dev | not started | |
-| 6: errors, docs, the scale | dev | not started | |
-| 7: the consumer guide, and the first consumer compiles | dev | not started | |
+| 0: the surface ratchet | dev | done; pinned `Frame` 186, `GpuWorld` 81, root re-exports 237 at `3e81fe47`; bites in [the readings log](../logs/0071.md) | 45429e7c |
+| 1: `one_frame`, the contract | dev | done; `headless_device` defined in `lib.rs` (no ratchet move) with a `DevicePreference` and a `DeviceError` (not `LimitsError`); CPU tests in a new `tests/one_frame.rs`; the line bar counts the code after the `use` block; [readings](../logs/0071.md) | abcf91b3 |
+| 2: a renderer tested with a world, not a cave | dev | done but one done-when: two tests moved (queue score, FSR 2 history); the frame-wait test runs the fly-through binary and did not move (open question); `project`, `octa16_normal`, `read_f32_texels` moved into `test_support` and `support/rigs.rs` re-exports them (outside Files touched); ratchet amendment f3a37e37 (`ROOT_NAMES` 260); [readings](../logs/0071.md) | 084a6e53 |
+| 3: `Frame` is what the example, the tests and the testbed call | dev | done; four cuts: the dead deleted, the light handle, settings through `apply_settings` only (the setters `pub(crate)`, kept for tests by the `test-support` traits `FrameSetters`/`LightSetters`), 34 `Frame` and 15 `GpuWorld` readings to `debug`. `Frame` 59 (ceiling 60), handles 39 (45), `GpuWorld` 55 (55), root 262. Not done: the handles' timers and store readbacks stay on `LightStore`; no `Upscaler` type exists. Phase 1's device fix `fed20a1f`; [readings](../logs/0071.md) | 0abfd165, 3440d73b, bdea0bc6, cut 4 with this row |
+| 4: the `internals` a consumer needs become API | dev | done but two done-whens: `MirrorBudget::for_world` (root 263), `QueueView::from_camera` (takes the output size), `GpuWorld::band_bytes`, `QueueStats::VIEW_*`, `Lighting::MAX_PROBE_RAYS`, `debug::BRICK_CELL`; the budget test runs 4.5 s, not under 1 s (world builds 2.4 s), and the showcase's field row is pinned, not asserted; `ModelPool` stays as the test seam; [readings](../logs/0071.md) | 93bc698c |
+| 5: one name per thing | dev | done; 12 renames across `svet-render`, `svet-world`, `svet-sim`, `svet-audio`, each a deprecated root alias (forwarder for `Frame::step` -> `render_once`); `Lighting` already a group; `Host`: `find_unsupported` takes cells, `Host::raycast` takes `[i64; 3]` and keeps `Option`; the ratchet skips deprecated root items (root 262); "upload" kept for a chunk's belt write; [readings](../logs/0071.md) | 33a7438c |
+| 6: errors, docs, the scale | dev | done; `World::with_voxel_size` (a builder) and `LightSettings::headlamp_for`; the audio's `metres_per_voxel` arguments removed, not deprecated (a positional argument takes no `#[deprecated]`); the apps and the wit bindings allow `missing_docs`; `the_scale_is_read_not_assumed` is two CPU tests (audio, render; the lamp's reads the shaded `Light`, no lavapipe); `held.rs`'s tests to `held/tests.rs`; examples mounted by `#[path]`; [readings](../logs/0071.md) | 6f12f027 |
+| 7: the consumer guide, and the first consumer compiles | dev | done; `docs/consumer-guide.md`, four examples (`edit_and_query`, `walk`, `knock`, `solo_server`), `scripts/check-guide-examples.mjs` and its test, a CI step running the four; "under 60 lines" read as Phase 1's consumer-line count (49 to 56; files 67 to 78); the first consumer has no code, its requirement rows are mapped in the guide; the CLAUDE.md row proposed in the log; `scripts/test-changed.test.mjs`'s stale `gpu_queue` assertion fixed (outside Files touched); [readings](../logs/0071.md) | 0ab6a864 |
 
 ### Notes
 
-_(empty)_
+- Phase 1: `headless_device` returns `DeviceError`, not the data shapes' `LimitsError`, and
+  takes a `DevicePreference`; the line bar counts the code after the `use` block (abcf91b3).
+- Phase 2: two tests moved onto the world rig (queue score, FSR 2 history); the frame-wait test
+  runs the fly-through binary and stays (the orchestrator's amendment); `project`,
+  `octa16_normal`, `read_f32_texels` moved into `test_support`, outside Files touched
+  (084a6e53).
+- Phase 3: the handles' timers and store readbacks stay on `LightStore`, not `debug`; no
+  `Upscaler` type exists to re-export; the `set_*` kept for tests sit behind the `test-support`
+  traits `FrameSetters`/`LightSetters` (0abfd165, 3440d73b, bdea0bc6, f3562c9b).
+- Phase 4: the budget test runs 4.5 s, not under 1 s (its world builds take 2.4 s); the
+  showcase's field row is pinned, not asserted; `ModelPool` stays as the test seam (93bc698c).
+- Phase 5: `Host::raycast` takes `[i64; 3]` and keeps its `Option`; "upload" kept for a
+  chunk's belt write; the ratchet skips deprecated root items (33a7438c).
+- Phase 6: the audio's `metres_per_voxel` arguments are removed, not deprecated (a positional
+  argument cannot carry `#[deprecated]`); `the_scale_is_read_not_assumed` is two CPU tests, the
+  lamp's reading the shaded `Light`, not `Params` on lavapipe; the apps and the wit bindings
+  allow `missing_docs`; `held.rs`'s tests moved to `held/tests.rs` for the file cap (6f12f027).
+- Phase 7: "each under 60 lines" is read as Phase 1's consumer-line count (49 to 59; the files
+  67 to 87 lines); the first consumer has no code, so no engine item is used yet and its
+  requirement rows are mapped in the guide; the CLAUDE.md rows for the guide and its script
+  are proposed in the readings log, not written; `scripts/test-changed.test.mjs`'s stale
+  `gpu_queue` assertion (broken since Phase 2's second `gpu_queue` binary) fixed, outside
+  Files touched (0ab6a864).
+- Not widened: the fly-through still hard-codes `METRES_PER_VOXEL = 0.1` and calls
+  `LightSettings::headlamp()`; `fsr2.metres_per_voxel` does not read the `World`. The examples
+  write `one_frame.png` and `knock.wav` into the working directory; `.gitignore` names
+  neither.
+- Under load the quick tier timed a fly-through test out at 30 s twice (Phase 6
+  `run::structure_tests::the_spider_builds_on_every_source_castle`, 5.2 s alone; the tip
+  `planted::a_giant_is_one_piece`, 4.4 s alone); neither was chased.
+- `scripts/package-tester.test.mjs`'s `a_packed_archive_ships_the_assets_beside_the_binaries`
+  fails on main and on this branch alike (`plants/fir.vox` packed, not in its list).
+- The gate tier's wall against the start commit's (the Budgets section's 10 s line) is the
+  close review's reading: no gate tier ran here.
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** the surface ratchet; `one_frame` and `headless_device`; a world rig in
+  `test_support`; `Frame` narrowed (59 pub fns) with the light handle (`light()`,
+  `light_mut()`) and `debug`; the `internals` the fly-through used as API (`MirrorBudget`,
+  `QueueView::from_camera` and others); 12 renames with deprecated root aliases; `Display` and
+  `Error` on `SpillError` and `StreamError`; `missing_docs` denied workspace-wide;
+  `World::voxel_size`/`with_voxel_size` read by the lamp and the audio probes;
+  `docs/consumer-guide.md` with five quoted examples and `scripts/check-guide-examples.mjs`.
+- **Public API changed:** yes, breaking (0.x): every phase's row and `CHANGELOG.md`.
+- **Budget readings:** none; no `docs/nfr.md` figure moves.
+- **Gate at the tip:** see the readings log's "Tip check" (tip 0ab6a864 on the merge of main
+  04106415; quick 1451 of 1452, one load timeout passing alone; gpu 366 of 366, 1011 s; sole 2
+  of 2; clippy, fmt, deny, doctests and the doc and tier scripts 0).
+- **Outstanding `human` phases:** none.
 
 ## Followups
 

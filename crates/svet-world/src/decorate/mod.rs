@@ -54,10 +54,18 @@ pub const MAX_HALO: u8 = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecorateError {
     /// Prefab `id` is `size` voxels, over [`MAX_REACH`] on some axis (so under some rotation).
-    ExtentOverReach { id: u64, size: [u32; 3] },
+    ExtentOverReach {
+        /// The prefab's content id.
+        id: u64,
+        /// The prefab's size in voxels.
+        size: [u32; 3],
+    },
     /// The box of inner voxels the passes and the table need grows `halo` voxels past the
     /// chunk on some side, over [`MAX_HALO`].
-    HaloOverCap { halo: u32 },
+    HaloOverCap {
+        /// The halo needed, in voxels.
+        halo: u32,
+    },
 }
 
 impl std::fmt::Display for DecorateError {
@@ -108,7 +116,9 @@ pub struct PassCount {
 /// `lo[k]..=hi[k]` on axis `k`, with `lo <= 0 <= hi`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reads {
+    /// The lowest offset read per axis, in voxels; at most 0.
     pub lo: [i8; 3],
+    /// The highest offset read per axis, in voxels; at least 0.
     pub hi: [i8; 3],
 }
 
@@ -123,6 +133,7 @@ impl Reads {
         }
     }
 
+    /// The box `lo..=hi`.
     pub const fn new(lo: [i8; 3], hi: [i8; 3]) -> Self {
         Self { lo, hi }
     }
@@ -215,7 +226,9 @@ impl Present {
 /// source's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PassCounts {
+    /// The first pass's and the second pass's counts.
     pub passes: [PassCount; 2],
+    /// Voxels whose material differs from the inner source's.
     pub changed: u64,
 }
 
@@ -660,18 +673,22 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
 }
 
 impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
+    /// The source decorated.
     pub fn inner(&self) -> &S {
         &self.inner
     }
 
+    /// The first pass's rule.
     pub fn rule(&self) -> &R {
         &self.first
     }
 
+    /// The second pass's rule.
     pub fn second(&self) -> &R2 {
         &self.second
     }
 
+    /// The seed the passes' hashes derive from.
     pub fn seed(&self) -> u64 {
         self.seed
     }
