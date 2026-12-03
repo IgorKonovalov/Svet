@@ -308,9 +308,9 @@ cargo run --release -p flythrough -- --source outdoor --trees forest --spawn for
 
 The models we ship and how to make one: [the entities guide](docs/entities.md).
 
-![A black voxel spider with purple markings walking across a dark floor among glowing cyan, pink, blue and green crystals, seen from above, to the crystals and up onto one](docs/images/walkers.webp)
+![A black voxel spider with purple markings, seen from above, turning and then walking across the open brown floor of the showcase, its legs stepping each on its own phase](docs/images/walkers.webp)
 
-<sub>One spider walking among the lit crystals of the showcase hall and climbing one (three seconds, at its own pace).</sub>
+<sub>One spider walking on the open floor of the showcase hall (three seconds, at its own pace).</sub>
 
 Try it:
 
@@ -327,9 +327,9 @@ cargo run --release -p flythrough -- --source showcase --entities 1 --entities-w
 - Material colours and glow update live from a text file.
 - The testbed generates a castle with a nave, gate and dungeon.
 
-![A chapel built in MagicaVoxel standing in the dark cave: a tall stone front with a narrow window, ore glowing on the rock beside it](docs/images/chapel.webp)
+![A chapel built in MagicaVoxel standing in the cave in the headlamp's warm pool of light: a tall stone tower with a narrow window between two lower wings, ore glowing on the rock to the left](docs/images/chapel.webp)
 
-<sub>A chapel from a `.vox` file, placed in the streamed cave, the headlamp off.</sub>
+<sub>A chapel from a `.vox` file, placed in the streamed cave, the headlamp on.</sub>
 
 Try it:
 

@@ -119,12 +119,12 @@
       "quality": 70,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "showcase", "--entities", "1", "--entities-walk", "on", "--shot", "crystals", "--render", "1280x720", "--frames", "181", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "680,300,215,0,-65"],
+      "flags": ["--headless", "--settled-start", "--source", "showcase", "--entities", "1", "--entities-walk", "on", "--shot", "crystals", "--render", "1280x720", "--frames", "181", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "190,384,218,0,-65"],
       "still_at": "0..180/3",
       "tolerance": null,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "shows": "One spider walking from the middle of the frame to the lit crystals of the showcase and onto one, three seconds at its own pace (Entities)",
+      "shows": "One spider turning and walking across the open floor of the showcase, three seconds at its own pace (Entities)",
       "candidates": [
         ["--shot", "hall"],
         ["--shot", "chasm"],
@@ -133,8 +133,8 @@
         ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "190,384,218,0,-65"],
         ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--shot", "crystals", "--eye", "680,300,215,0,-65"]
       ],
-      "unjudged": "re-shot 2026-12-01 after the surface mover's slide (the spider walks again); its noise set is not read yet (with the next re-shoot; a tolerance for a loop that moves this much is an architect's ruling)",
-      "note": "the flags are candidate 6 with --frames 181 and still_at 0..180/3 (2026-12-01, chore-backlog-1201: the spider walks from the middle of the frame to the pink and cyan crystals and climbs one; the release binaries of edc2326e, RTX 3080 Laptop, loaded); before it, candidate 6 was a default picked by the bar (Plan 0093 Phase 5d) for the owner to correct; no tolerance: cell share at C 8, L 4 over the 61 frames; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.007414, twice it 0.014828 (G13) over the ceiling 0.011994; smallest wrong share 0.035982 (the loop started one frame late), the yaw turned 2 degrees 0.526575; unjudged (G2); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "unjudged": "the owner's pick of 2026-12-03 (candidate 5, the open floor); its noise set is not read yet (with the next re-shoot; a tolerance for a loop that moves this much is an architect's ruling)",
+      "note": "the flags are candidate 5 with --frames 181 and still_at 0..180/3, the owner's pick of 2026-12-03 (chore-lamp-readme: the spider alone on the open floor; the climb onto a crystal read erratic); before it, candidate 6 with --frames 181 and still_at 0..180/3 (2026-12-01, chore-backlog-1201: the spider walks from the middle of the frame to the pink and cyan crystals and climbs one; the release binaries of edc2326e, RTX 3080 Laptop, loaded); before it, candidate 6 was a default picked by the bar (Plan 0093 Phase 5d) for the owner to correct; no tolerance: cell share at C 8, L 4 over the 61 frames; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.007414, twice it 0.014828 (G13) over the ceiling 0.011994; smallest wrong share 0.035982 (the loop started one frame late), the yaw turned 2 degrees 0.526575; unjudged (G2); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
     },
     "spider-walk": {
       "kind": "loop",
@@ -171,11 +171,12 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "cave", "--vox", "apps/flythrough/assets/structures/chapel/chapel.vox", "--render", "1920x1080", "--frames", "64", "--eye", "32,32,32,0,15", "--lamp", "off"],
+      "flags": ["--headless", "--settled-start", "--source", "cave", "--vox", "apps/flythrough/assets/structures/chapel/chapel.vox", "--render", "1920x1080", "--frames", "64", "--eye", "20,32,34,0,0", "--lamp", "on"],
       "still_at": 63,
-      "tolerance": 0,
+      "tolerance": null,
+      "unjudged": "the owner's pick of 2026-12-03 (candidate 3, the lamp on): the tolerance 0 was read on the lamp-off flags, and the first --check on the new flags read 0.000973; its noise set is not read yet",
       "cap_bytes": 300000,
-      "shows": "The chapel's glass and lamps in the cave (Structures)",
+      "shows": "The chapel in the cave in the headlamp's light (Structures)",
       "candidates": [
         ["--lamp", "on"],
         ["--lamp", "off"],
@@ -183,7 +184,7 @@
         ["--eye", "20,32,34,0,0", "--lamp", "off"],
         ["--eye", "32,32,32,0,15", "--lamp", "off"]
       ],
-      "note": "tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0, every pair 0, so 0 (G13: 0 until a render differs); smallest wrong share 0.277434 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "the flags are candidate 3, the owner's pick of 2026-12-03 (chore-lamp-readme: with the lamp off the chapel read near black); the tolerance below was read on the earlier flags (candidate 5): tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0, every pair 0, so 0 (G13: 0 until a render differs); smallest wrong share 0.277434 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
     },
     "castle": {
       "kind": "still",

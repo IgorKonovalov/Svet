@@ -125,14 +125,15 @@ it on his word ("use what we have as images, merge and push") without his second
   (fb380894).
 - **The full re-shoot:** done 2026-12-03 by chore-lamp-readme at v0.92.0 (the lamp at 3500 K):
   every entry of `docs/images/shots.json` re-shot (RTX, one lock hold of 278 s, CPU held at 3.30
-  GHz by a firmware cap); `--check` after it read 9 of 9 within tolerance (`dig` and `walkers`
-  unjudged); `castle` now passes `--lamp on` (near black with the lamp off). Left: the hero
-  (`banner`) is frozen and composed by hand, so its re-render at the same pose on the current
-  defaults is a manual job (its pose and the title overlay are not in the manifest); the `walkers`
-  replacement, a calm walk the owner picks from candidates (candidate 5, the spider on the open
-  floor, is the open-ground one on the sheet, its motion not read); the Tracy still (a `manual`
-  entry); the `chapel`, darker than its 2026-11-27 render with the lamp off (its `--lamp on`
-  candidates read the chapel clearly), the owner's call.
+  GHz by a firmware cap); `castle` passes `--lamp on` (near black with the lamp off); the owner's
+  picks of 2026-12-03 from the candidate sheets: `chapel` candidate 3 (the lamp on, near the
+  front) and `walkers` candidate 5 (the spider alone on the open floor). The banner stays for
+  v0.92.0. `--check` after the picks: 8 of 8 judged within tolerance; `dig`, `walkers` and
+  `chapel` unjudged (the chapel's lit render moved 0.000973 against its tolerance 0, read lamp off),
+  their noise sets with the next re-shoot. Left: the Tracy still (a `manual` entry).
+- **A new hero** (owner, 2026-12-03): composed from a current render with its pose recorded in
+  `shots.json`, after the ore beacons or tall grass give a better scene; the current `banner.webp`
+  (frozen, composed by hand) shows the dropped Plan 0081 grass layer.
 
 ### Plan 0090 owes a stamp scene (a freshly placed castle under the sky) and a reading of the key mean's fade-in against `F`
 
