@@ -201,6 +201,14 @@ the mark) and **a fourth lavapipe thread** before the quiet reading (at three, o
 > `check-test-clocks` fails on this branch (`scripts/test-clocks-allow.txt:28`, the bake-thread
 > row of `gpu_shutdown.rs`, lost its site in Phase 1b's edit): the row follows the site.
 
+> **Amended 2026-12-03 (owner): the pick is 1/16.** At the window (`plan-0126`'s
+> `live/session-ore.log`, runs 14-15, 21:23) the owner picked `--sky-anchor-floor 0.0625`: "1/16
+> I think. Not much difference really. Looks ok." `AutoExposure::sky_anchor_floor`'s default
+> becomes 1/16; the canopy test holds at its **old** W2 poses under it, bars unchanged, and
+> fails with the anchor disabled (a bite run); goldens and pins the default moves are re-blessed
+> on lavapipe with before/after in the log; ADR-0081 gains an Outcome note at the close (the
+> architect's). The flag stays a setting.
+
 ### Phase 6: the gate at the tip
 - **Owner skill:** dev
 - **What:** the gate tier, quiet, at the tip; `docs/nfr/07-startup-and-build.md` gets the
