@@ -207,7 +207,7 @@ fn the_root_and_a_group_draw_their_rows() {
     assert_eq!(text, want);
     let mut want_colours = vec![HudColor::White; 16];
     want_colours[1] = HudColor::Yellow;
-    want_colours[11] = HudColor::Grey;
+    want_colours[11] = HudColor::Gray;
     assert_eq!(colours, want_colours);
     for _ in 0..5 {
         key(&mut menu, &m, KeyCode::ArrowDown);

@@ -76,7 +76,7 @@ pub(crate) fn composite_hdr_compose() -> String {
         HITREC_WGSL,
         SKY_ATMOSPHERE_WGSL,
         SKY_WGSL,
-        crate::colour::COLOUR_WGSL,
+        crate::colour::COLOR_WGSL,
         &composite_hdr_source(),
     ])
 }

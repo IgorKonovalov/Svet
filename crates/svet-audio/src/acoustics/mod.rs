@@ -19,10 +19,10 @@
 //! [`Acoustics::update`] probes a voice when it or the listener moved more than 0.1 m since its
 //! last probe, and at least once per 500 ms of audio time, counted in mixer blocks through a
 //! [`BlockClock`] (no wall clock). A room fan begins at the first update, and again once the
-//! listener has moved more than [`ROOM_MOVE_METRES`] from where the last fan began or
+//! listener has moved more than [`ROOM_MOVE_METERS`] from where the last fan began or
 //! [`ROOM_INTERVAL_SECONDS`] of audio time has passed since; otherwise no room ray is traced.
 //! A fan in progress traces from where it began and starts over if the listener moves more
-//! than [`ROOM_MOVE_METRES`] from there.
+//! than [`ROOM_MOVE_METERS`] from there.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,17 +41,17 @@ pub use occlusion::{Occlusion, occlusion};
 #[cfg(feature = "test-support")]
 pub use reflections::reflection_keep;
 pub use reflections::{
-    REFLECTION_RANGE_METRES, REFLECTION_RAYS, REFLECTION_SKIN_METRES, Reflection,
+    REFLECTION_RANGE_METERS, REFLECTION_RAYS, REFLECTION_SKIN_METERS, Reflection,
     reflection_directions, reflections, taps,
 };
 use room::Fan;
 pub use room::{
-    MAX_T60_SECONDS, ROOM_COS_FLOOR, ROOM_INTERVAL_SECONDS, ROOM_MOVE_METRES, ROOM_RAYS,
+    MAX_T60_SECONDS, ROOM_COS_FLOOR, ROOM_INTERVAL_SECONDS, ROOM_MOVE_METERS, ROOM_RAYS,
     ROOM_RAYS_PER_UPDATE, RoomEstimate, room_directions,
 };
 
 /// Movement, in metres, of a voice or the listener that triggers a fresh probe.
-pub const PROBE_MOVE_METRES: f32 = 0.1;
+pub const PROBE_MOVE_METERS: f32 = 0.1;
 /// Audio time after which a voice is probed even if nothing moved.
 pub const PROBE_INTERVAL_SECONDS: f32 = 0.5;
 
@@ -213,7 +213,7 @@ impl Acoustics {
         let metres_per_voxel = world.voxel_size();
         let now = self.clock.blocks();
         let interval = (PROBE_INTERVAL_SECONDS * RATE as f32 / BLOCK as f32).ceil() as u64;
-        let moved = PROBE_MOVE_METRES / metres_per_voxel;
+        let moved = PROBE_MOVE_METERS / metres_per_voxel;
         self.last
             .retain(|id, _| voices.iter().any(|(v, _)| v == id));
         self.probed = 0;

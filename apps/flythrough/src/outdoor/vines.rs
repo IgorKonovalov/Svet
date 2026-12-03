@@ -5,7 +5,7 @@
 //! A **hanging point** is an air voxel `T` with air under it and an earth voxel ([`GRASS`] or
 //! [`SOIL`], the surface's top [`super::SOIL_DEPTH`] + 1 voxels: no cavern wall, which is
 //! rock) `L` beside it across a side face: `L` is a lip toward `T`
-//! ([`svet_world::decorate::Neighbourhood::lip`]). Of a vertical face's lips only the top one hangs a
+//! ([`svet_world::decorate::Neighborhood::lip`]). Of a vertical face's lips only the top one hangs a
 //! vine: `T` qualifies unless the voxel over `L` is solid and the voxel over `T` air (the face
 //! continues up). The drop is the air run from `T` down, `T` included; a point with a
 //! drop of at least [`VINE_MIN`] hangs a vine on one in [`VINE_ODDS`] (hashed at `T`), of
@@ -26,7 +26,7 @@ use svet_world::hash::{hash3, mix64};
 use svet_world::prefab::build::{blob, sprinkle, strand};
 use svet_world::{
     AIR, ChunkCoord, MaterialId, Prefab, PrefabRegistry, Rot, VoxelCoord, WorldSource,
-    decorate::DecoratedSource, decorate::Decoration, decorate::Halo, decorate::Neighbourhood,
+    decorate::DecoratedSource, decorate::Decoration, decorate::Halo, decorate::Neighborhood,
     decorate::Present, decorate::Reads, decorate::Turns, layout::Chunk, lod::ClipCoord,
     lod::ClipFill, lod::MipRule,
 };
@@ -171,7 +171,7 @@ impl Vines {
     /// `h`, when `t` is a hanging point whose vine is that long and hangs (the module's doc),
     /// given that the column under `t` is a drop of `h`: `t` and the `h - 1` voxels under it
     /// air, and the voxel under those solid unless `h` is [`VINE_MAX`].
-    fn hang(&self, n: &Neighbourhood<'_>, h: u32, t: [i32; 3]) -> Option<u64> {
+    fn hang(&self, n: &Neighborhood<'_>, h: u32, t: [i32; 3]) -> Option<u64> {
         let v = n.at().0;
         let world_t = [0, 1, 2].map(|k| v[k] + t[k]);
         let hash = hash3(self.seed ^ VINE_SALT, world_t);
@@ -206,7 +206,7 @@ impl Decoration for Vines {
         !present.has(AIR) || !(present.has(GRASS) || present.has(SOIL))
     }
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 
@@ -214,7 +214,7 @@ impl Decoration for Vines {
     /// ([`Vines::top`]) from the shortest. The cheapest test runs first: lengths that share a
     /// drift `m` share the column `(m, m)` over `v`, read once for the voxel under it and its
     /// air run up, so a length whose column is no drop of it is passed over before the hash.
-    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+    fn anchors(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
         let mut column = None;
         for h in VINE_MIN..=VINE_MAX {
             let t = Self::top(h);

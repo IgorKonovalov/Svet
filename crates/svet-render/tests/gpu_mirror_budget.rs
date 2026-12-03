@@ -342,8 +342,8 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     for (m, z) in [(2, 4), (3, 5)] {
         let r = world
             .apply(&EditOp::box_(
-                centre_of_voxel([0, 0, z]),
-                centre_of_voxel([64, 64, z + 1]),
+                center_of_voxel([0, 0, z]),
+                center_of_voxel([64, 64, z + 1]),
                 Mode::Fill(m),
             ))
             .unwrap();
@@ -848,8 +848,8 @@ fn the_light_walks_skip_only_what_did_not_change() {
                     let lo = c.map(|v| v * 64 + 8);
                     world
                         .apply(&EditOp::box_(
-                            centre_of_voxel(lo),
-                            centre_of_voxel(lo.map(|v| v + 40)),
+                            center_of_voxel(lo),
+                            center_of_voxel(lo.map(|v| v + 40)),
                             Mode::Carve,
                         ))
                         .unwrap();
@@ -1062,8 +1062,8 @@ fn the_light_notes_delta_reads_as_the_whole() {
                 let lo = c.map(|v| v * 64 + if edge < 64 { 8 } else { 0 });
                 world
                     .apply(&EditOp::box_(
-                        centre_of_voxel(lo),
-                        centre_of_voxel(lo.map(|v| v + edge - 1)),
+                        center_of_voxel(lo),
+                        center_of_voxel(lo.map(|v| v + edge - 1)),
                         Mode::Carve,
                     ))
                     .unwrap();

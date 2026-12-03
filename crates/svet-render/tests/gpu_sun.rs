@@ -636,7 +636,7 @@ fn the_column_map_is_the_top_of_solid() {
     let (cell, top) = ([50, 50], h(100, 100) - 1);
     let texel = |m: &[i32]| m[(cell[0] + side * cell[1]) as usize];
     assert_eq!(texel(&map), top);
-    let centre = |v: [i32; 3]| centre_of_voxel(v);
+    let centre = |v: [i32; 3]| center_of_voxel(v);
     world
         .apply(&EditOp::box_(
             centre([100, 100, top]),
@@ -708,7 +708,7 @@ fn the_column_top_max_is_the_maps_maximum() {
     sync(&mut gpu);
     let first = check(&gpu, "first sync");
     assert!(first > 0, "the terrain tops the window: {first}");
-    let centre = |v: [i32; 3]| centre_of_voxel(v);
+    let centre = |v: [i32; 3]| center_of_voxel(v);
     let (x, y) = (100, 100);
     let top = h(x, y) - 1;
     world

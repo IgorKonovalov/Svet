@@ -88,23 +88,23 @@ pub(crate) const PALETTE: usize = 256;
 /// The marks buffer's bytes: two words per instance slot.
 pub(crate) const MARK_BUFFER_BYTES: u64 = (MAX_ENTITY_PARTS * 2 * 4) as u64;
 /// The colours a consumer reaches for first (ADR-0074): a blue, then an orange, the pair the
-/// colour-blind guidance names. The render settings' default `mark_colours`.
-pub const MARK_COLOURS: [[f32; 3]; 2] = [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]];
+/// colour-blind guidance names. The render settings' default `mark_colors`.
+pub const MARK_COLORS: [[f32; 3]; 2] = [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]];
 /// A slot's owner word: its run's first slot in the low 9 bits, then these.
 pub(crate) const MARK_LIVE: u32 = 1 << 9;
 pub(crate) const MARK_OUTLINE: u32 = 1 << 10;
 pub(crate) const MARK_TINT_SHIFT: u32 = 11;
 
-/// How an entity is marked on screen (ADR-0074): its shaded colour mixed toward `colour` by
-/// `tint` (0 to 1), and with `outline` a one-pixel line of `colour` where the entity's
+/// How an entity is marked on screen (ADR-0074): its shaded colour mixed toward `color` by
+/// `tint` (0 to 1), and with `outline` a one-pixel line of `color` where the entity's
 /// silhouette meets the world or another entity. The renderer gives a mark no meaning.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     /// The mark's colour, RGB, each channel 0 to 1.
-    pub colour: [f32; 3],
-    /// Whether a one-pixel line of `colour` traces the entity's silhouette.
+    pub color: [f32; 3],
+    /// Whether a one-pixel line of `color` traces the entity's silhouette.
     pub outline: bool,
-    /// How far the shaded colour mixes toward `colour`, 0 to 1.
+    /// How far the shaded colour mixes toward `color`, 0 to 1.
     pub tint: f32,
 }
 
@@ -118,7 +118,7 @@ impl Mark {
         let mut w = [u32::from(owner) | MARK_LIVE, 0];
         if let Some(m) = mark {
             w[0] |= (u32::from(m.outline) * MARK_OUTLINE) | (q(m.tint) << MARK_TINT_SHIFT);
-            w[1] = q(m.colour[0]) | q(m.colour[1]) << 8 | q(m.colour[2]) << 16;
+            w[1] = q(m.color[0]) | q(m.color[1]) << 8 | q(m.color[2]) << 16;
         }
         w
     }

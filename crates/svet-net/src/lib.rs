@@ -21,7 +21,7 @@
 //! let (near, far) = mem_pair();
 //! server.attach(far);
 //! let mut client = Client::shared(world, near);
-//! server.submit(EditOp::sphere(centre_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve));
+//! server.submit(EditOp::sphere(center_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve));
 //! server.tick();
 //! let events = client.poll();
 //! assert!(matches!(&events[..], [Event::Applied { seq: 0, result: OpResult::Edit(r), .. }] if r.changed_from == [(rock, 33)]));
@@ -33,12 +33,12 @@
 mod channel;
 mod client;
 mod logic;
+pub mod message;
 mod server;
 #[cfg(feature = "sim")]
 pub mod sim;
 #[cfg(feature = "test-support")]
 pub mod test_logic;
-pub mod wire;
 mod world_host;
 
 pub use channel::{Channel, Endpoint, mem_pair};

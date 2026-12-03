@@ -746,7 +746,7 @@ pub fn hole_frame(
             .collect();
         let cp = f
             .fsr2()
-            .map(|x| read_rgba32f(d, qu, x.colour_in()).iter().map(lum).collect())
+            .map(|x| read_rgba32f(d, qu, x.color_in()).iter().map(lum).collect())
             .unwrap_or_default();
         (fl, cp)
     } else {

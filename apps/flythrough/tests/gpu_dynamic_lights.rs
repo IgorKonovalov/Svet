@@ -307,7 +307,7 @@ fn fly(
         vfov: 1.4,
     };
     let mut light = Light {
-        colour,
+        color: colour,
         ..Light::point([50.0, 32.0, 22.0], 1200.0)
     };
     let start = light.pos;
@@ -492,11 +492,11 @@ fn two_coloured_lights_sum_per_channel() {
     };
     let floor = rig.frame.lighting().light_floor;
     let red = Light {
-        colour: [1.0, 0.0, 0.0],
+        color: [1.0, 0.0, 0.0],
         ..Light::point([54.0, 32.0, 22.0], 1200.0)
     };
     let blue = Light {
-        colour: [0.0, 0.0, 1.0],
+        color: [0.0, 0.0, 1.0],
         ..Light::point([74.0, 32.0, 22.0], 1200.0)
     };
     rig.frame.set_lights(&[red, blue]);
@@ -726,7 +726,7 @@ fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_ren
     let mut lights = vec![Light::point([60.0, 32.0, 26.0], 30.0)];
     if let Some(c) = colour {
         lights.push(Light {
-            colour: c,
+            color: c,
             ..Light::point([124.0, 32.0, 26.0], 600.0)
         });
     }
@@ -1703,7 +1703,7 @@ mod reading {
         };
         let at = [124.0, 32.0, 26.0];
         let make = |colour: [f32; 3]| Light {
-            colour,
+            color: colour,
             ..Light::point(at, 600.0)
         };
         let fsr = || UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default());
@@ -1776,7 +1776,7 @@ mod reading {
                                 "direct" => debug::direct(f),
                                 "direct_acc" => debug::direct_accumulated(f),
                                 "filtered" => debug::filtered(f),
-                                "colour_in" => f.fsr2().unwrap().colour_in(),
+                                "colour_in" => f.fsr2().unwrap().color_in(),
                                 "prepared" => f.fsr2().unwrap().prepared(),
                                 "upscaled0" => f.fsr2().unwrap().upscaled(0),
                                 _ => f.fsr2().unwrap().upscaled(1),

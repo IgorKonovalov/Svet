@@ -14,7 +14,7 @@
 //!   foliage tuft ([`tufts`]) stands over it, the top under the footprint's minimum corner,
 //!   when the voxels under its footprint are stone or sand and its box is air.
 //!
-//! Every distance is in the [`Neighbourhood`]'s units through [`Neighbourhood::cells`], so the
+//! Every distance is in the [`Neighborhood`]'s units through [`Neighborhood::cells`], so the
 //! same rules answer the far field's coarse grid, where a cell is the unit and the reach
 //! shrinks to `max(1, REACH >> level)` cells; every offset a rule reads stays within it.
 //! A rule's hash and the field take the decided voxel (on the coarse grid, the cell's minimum
@@ -25,7 +25,7 @@ use std::sync::Arc;
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{
     AIR, MaterialId, Prefab, PrefabRegistry, Rot, VoxelCoord, decorate::DecoratedSource,
-    decorate::Decoration, decorate::Neighbourhood, decorate::Present, decorate::Reads,
+    decorate::Decoration, decorate::Neighborhood, decorate::Present, decorate::Reads,
     decorate::Turns,
 };
 
@@ -139,7 +139,7 @@ impl Moss {
 
     /// Whether the neighbourhood's voxel at offset `d` is an open top that grows moss: ground,
     /// its [`SKY`] (in the grid's units) above air, the field over the threshold.
-    fn mossed(&self, n: &Neighbourhood<'_>, d: [i32; 3]) -> bool {
+    fn mossed(&self, n: &Neighborhood<'_>, d: [i32; 3]) -> bool {
         if !ground(&self.rows, n.get(d)) {
             return false;
         }
@@ -152,7 +152,7 @@ impl Moss {
     /// Whether the air voxel of `n` hangs in a spill: for some side, the voxel back across it
     /// `k` up is a mossed lip (air from here up to the lip's height, and under here when
     /// `k` is 0) whose spill is longer than `k`.
-    fn spill(&self, n: &Neighbourhood<'_>) -> bool {
+    fn spill(&self, n: &Neighborhood<'_>) -> bool {
         let reach = n.cells(SPILL_MAX);
         let below_air = n.get([0, 0, -1]) == AIR;
         SIDES.iter().any(|&[dx, dy]| {
@@ -172,7 +172,7 @@ impl Moss {
 }
 
 /// The voxel at offset `d` of `n` (on the coarse grid, that cell's minimum voxel).
-fn voxel_at(n: &Neighbourhood<'_>, d: [i32; 3]) -> [i32; 3] {
+fn voxel_at(n: &Neighborhood<'_>, d: [i32; 3]) -> [i32; 3] {
     let at = n.at().0;
     let unit = 1 << n.level();
     [0, 1, 2].map(|k| at[k] + d[k] * unit)
@@ -190,7 +190,7 @@ impl Decoration for Moss {
         !present.has(AIR) || !(present.has(self.rows.stone) || present.has(self.rows.sand))
     }
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if ground(&self.rows, m) {
             if self.mossed(n, [0, 0, 0]) {
@@ -204,7 +204,7 @@ impl Decoration for Moss {
 
     /// A tuft stands at an air voxel over a mossed top on one in [`TUFT_ODDS`], hashed, its
     /// radius hashed, when its footprint's floor is ground and its box air.
-    fn anchors(&self, n: &Neighbourhood<'_>, v: VoxelCoord) -> Option<(u64, Rot)> {
+    fn anchors(&self, n: &Neighborhood<'_>, v: VoxelCoord) -> Option<(u64, Rot)> {
         if n.material() != AIR || !self.mossed(n, [0, 0, -1]) {
             return None;
         }
@@ -259,7 +259,7 @@ impl Decoration for Stain {
         !(present.has(AIR) && present.has(self.rows.stone) && present.has(self.rows.moss))
     }
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if m != self.rows.stone || !SIDES.iter().any(|&[x, y]| n.get([x, y, 0]) == AIR) {
             return m;

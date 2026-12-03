@@ -56,7 +56,7 @@ impl Args {
         let lighting = crate::default_lighting();
         // The colour layers are the floor profile's, as every other setting is.
         let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
-        let floor_colour = floor.colour;
+        let floor_colour = floor.color;
         Args {
             seed: 1,
             render: None,

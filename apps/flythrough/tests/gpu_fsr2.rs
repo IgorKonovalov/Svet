@@ -1262,7 +1262,7 @@ fn wobble(
         }
         if fsr {
             let lighting = f.lighting();
-            let colour = read_f32_texels(device, queue, f.fsr2().unwrap().colour_in());
+            let colour = read_f32_texels(device, queue, f.fsr2().unwrap().color_in());
             for (i, c) in colour.chunks(4).enumerate() {
                 let [r, g, b] = tone_bytes([c[0], c[1], c[2], c[3]], &lighting).map(f64::from);
                 let v = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -1919,20 +1919,20 @@ mod reading {
     #[ignore]
     fn the_grain_on_the_still_vein() {
         use flythrough::cave::{ORE, ROCK, SHELL};
-        let row = svet_render::settings::MaterialColour {
+        let row = svet_render::settings::MaterialColor {
             seed: 7,
             grain: 0.2,
             ..Default::default()
         };
         let run = |ids: &[u16]| {
             let rows: Vec<_> = ids.iter().map(|&m| (m, row)).collect();
-            let layers = svet_render::settings::ColourLayers {
+            let layers = svet_render::settings::ColorLayers {
                 grain: !rows.is_empty(),
                 ..Default::default()
             };
             still_vein_flicker_with(fsr2_kind(), |d, q, f: &mut Frame| {
-                f.set_colour(layers);
-                f.set_material_colours(d, q, &rows);
+                f.set_color(layers);
+                f.set_material_colors(d, q, &rows);
             })
             .unwrap()
         };

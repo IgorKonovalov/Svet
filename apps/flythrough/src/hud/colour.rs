@@ -19,10 +19,7 @@ pub const DRIFT_STEPS: [f32; 3] = [0.3, 0.5, 0.7];
 /// [`crate::PRESET_DRIFT_AMOUNT`] (the rows carry the preset's).
 pub fn drawn_rows(
     m: &Modes,
-) -> Vec<(
-    svet_world::MaterialId,
-    svet_render::settings::MaterialColour,
-)> {
+) -> Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)> {
     let k = m.drift_amount / crate::PRESET_DRIFT_AMOUNT;
     m.colour_rows
         .iter()
@@ -114,7 +111,7 @@ fn write_speckle(out: &mut String, m: &Modes) {
 }
 
 /// The drift's second octave in words: `octave 6 m`.
-fn write_octave(out: &mut String, _c: svet_render::settings::ColourLayers) {
+fn write_octave(out: &mut String, _c: svet_render::settings::ColorLayers) {
     let _ = write!(
         out,
         "octave {} m",
@@ -123,15 +120,15 @@ fn write_octave(out: &mut String, _c: svet_render::settings::ColourLayers) {
 }
 
 /// The grain in words as the look row names it: `grain 4@8-16px`, its cells a voxel and its
-/// fade band (`ColourLayers::grain_band`, the low end held at twice the cells).
-fn write_grain(out: &mut String, c: svet_render::settings::ColourLayers) {
+/// fade band (`ColorLayers::grain_band`, the low end held at twice the cells).
+fn write_grain(out: &mut String, c: svet_render::settings::ColorLayers) {
     let [lo, hi] = c.grain_band();
     let _ = write!(out, "grain {}@{lo}-{hi}px", c.grain_cells());
 }
 
 /// The menu's `voxel grain` row: `grain 4@8-16px` while the grain is on (the words the look
 /// row names it by), `grain off` while it is off.
-pub fn grain_words(c: svet_render::settings::ColourLayers) -> String {
+pub fn grain_words(c: svet_render::settings::ColorLayers) -> String {
     let mut out = String::new();
     if c.grain {
         write_grain(&mut out, c);
@@ -187,7 +184,7 @@ pub fn step_drift_amount(m: &mut Modes) {
 
 /// The menu's `drift octave` row: `octave 6 m` while the drift's second octave is on (the
 /// look row's words), `octave off` while it is off.
-pub fn octave_words(c: svet_render::settings::ColourLayers) -> String {
+pub fn octave_words(c: svet_render::settings::ColorLayers) -> String {
     let mut out = String::new();
     if c.drift_octave {
         write_octave(&mut out, c);
@@ -209,7 +206,7 @@ pub fn step_octave(m: &mut Modes) {
 /// The `voxel colour` row's next layers: off, speckle, drift, ramp, speckle + drift, speckle +
 /// drift + ramp, then off again; a set off the cycle goes to off. The drift's cell and octave
 /// and the grain (the `voxel grain` row's, `--colour-grain`, the profile's) are kept.
-pub fn next_colour(c: svet_render::settings::ColourLayers) -> svet_render::settings::ColourLayers {
+pub fn next_colour(c: svet_render::settings::ColorLayers) -> svet_render::settings::ColorLayers {
     const CYCLE: [(bool, bool, bool); 6] = [
         (false, false, false),
         (true, false, false),
@@ -223,7 +220,7 @@ pub fn next_colour(c: svet_render::settings::ColourLayers) -> svet_render::setti
         .iter()
         .position(|&s| s == now)
         .map_or(CYCLE[0], |i| CYCLE[(i + 1) % CYCLE.len()]);
-    svet_render::settings::ColourLayers {
+    svet_render::settings::ColorLayers {
         speckle: next.0,
         drift: next.1,
         ao_ramp: next.2,

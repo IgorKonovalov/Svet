@@ -159,7 +159,7 @@ fn the_first_and_a_stage_frame_are_one_centred_picture() {
         let stage = frame(&mut screen, "lighting the near chunks", "31 / 49 chunks");
         let l = loading_layout(size);
         let w = size[0] as usize;
-        let top = (l.cube_centre[1] - l.cube_px).floor() as usize;
+        let top = (l.cube_center[1] - l.cube_px).floor() as usize;
         let row = w * 4;
         let differing = first[top * row..]
             .iter()
@@ -169,7 +169,7 @@ fn the_first_and_a_stage_frame_are_one_centred_picture() {
         assert_eq!(differing, 0, "{size:?}: bytes differ below row {top}");
         // The cube: pixels in its band that differ from the background at the row's left edge
         // (the background varies with the row only).
-        let bottom = (l.cube_centre[1] + l.cube_px).ceil() as usize;
+        let bottom = (l.cube_center[1] + l.cube_px).ceil() as usize;
         let (mut x0, mut x1) = (usize::MAX, 0);
         for y in top..bottom {
             let bg = &first[y * row..y * row + 3];

@@ -243,7 +243,7 @@ fn a_dig_under_a_wandering_walker_drops_it() {
             s.on_surface,
             "wander {wandering}: the spider holds the ceiling"
         );
-        let c = mover(&w, sid).surface().expect("a spider").centre.0;
+        let c = mover(&w, sid).surface().expect("a spider").center.0;
         dig(&world, [c[0], c[1], 63 * FIXED_ONE]);
         let mut events = Vec::new();
         for _ in 0..240 {

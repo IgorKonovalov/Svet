@@ -146,7 +146,7 @@ pub fn scene_world() -> World {
 /// The carve the golden shows: radius 10 voxels, centred where the camera's view ray (+x from
 /// the spawn voxel's centre) enters the first rock.
 pub fn scene_carve(world: &World) -> EditOp {
-    let o = centre_of_voxel(scene_source().spawn());
+    let o = center_of_voxel(scene_source().spawn());
     let hit = world
         .raycast(o, [FIXED_ONE, 0, 0], 400 * FIXED_ONE)
         .expect("the view ray is in range")
@@ -337,7 +337,7 @@ pub fn cavity_world_with(table: MaterialTable) -> World {
     );
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             CAVITY_RADIUS * FIXED_ONE,
             Mode::Carve,
         ))
@@ -370,7 +370,7 @@ pub fn pillar_world_with(table: MaterialTable) -> World {
     );
     world
         .apply(&EditOp::sphere(
-            centre_of_voxel([96, 64, 64]),
+            center_of_voxel([96, 64, 64]),
             20 * FIXED_ONE,
             Mode::Fill(ROCK),
         ))

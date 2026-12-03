@@ -22,7 +22,7 @@ use std::sync::Arc;
 use svet_world::{EditError, Op, OpResult, Prefab, PrefabRegistry, World, prefab::PrefabCollision};
 
 use crate::channel::Channel;
-use crate::wire::Message;
+use crate::message::Message;
 
 /// The world a client reads.
 #[derive(Debug)]

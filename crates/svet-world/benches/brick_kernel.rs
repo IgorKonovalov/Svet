@@ -74,7 +74,7 @@ fn capture(table: &MaterialTable) -> Vec<CapturedBrickEdit> {
     );
     let mut out = Vec::new();
     for v in seeded_voxels(0x5EED_0004) {
-        let op = EditOp::sphere(centre_of_voxel(v), 10 * FIXED_ONE, Mode::Carve);
+        let op = EditOp::sphere(center_of_voxel(v), 10 * FIXED_ONE, Mode::Carve);
         world.apply_capturing(&op, &mut out).expect("resident");
     }
     out

@@ -127,7 +127,7 @@ fn the_marks_follow_the_runs() {
     let a = r.place(&parts(4, 1), 0);
     let b = r.place(&parts(2, 1), 10);
     let mark = svet_render::Mark {
-        colour: [0.35, 0.65, 1.0],
+        color: [0.35, 0.65, 1.0],
         outline: true,
         tint: 0.35,
     };

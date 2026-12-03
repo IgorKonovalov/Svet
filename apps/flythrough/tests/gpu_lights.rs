@@ -386,7 +386,7 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
     }
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([40, 0, 0]),
+            center_of_voxel([40, 0, 0]),
             4 * FIXED_ONE,
             Mode::Carve,
         ))
@@ -472,7 +472,7 @@ fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Opti
     let r = q
         .world
         .apply(&EditOp::sphere(
-            centre_of_voxel([32, 32, 31]),
+            center_of_voxel([32, 32, 31]),
             6 * FIXED_ONE,
             Mode::Carve,
         ))

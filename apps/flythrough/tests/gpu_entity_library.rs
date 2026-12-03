@@ -251,7 +251,7 @@ fn near(a: [u8; 3], b: [f32; 3], tol: f32) -> bool {
 
 /// The mark colour as the marks buffer quantizes it, in 0..1.
 fn blue() -> [f32; 3] {
-    svet_render::entities::MARK_COLOURS[0].map(|v| (v * 255.0).round() / 255.0)
+    svet_render::entities::MARK_COLORS[0].map(|v| (v * 255.0).round() / 255.0)
 }
 
 fn mixed(c: [u8; 3], to: [f32; 3], t: f32) -> [f32; 3] {
@@ -259,7 +259,7 @@ fn mixed(c: [u8; 3], to: [f32; 3], t: f32) -> [f32; 3] {
 }
 
 const BLUE_MARK: svet_render::Mark = svet_render::Mark {
-    colour: svet_render::entities::MARK_COLOURS[0],
+    color: svet_render::entities::MARK_COLORS[0],
     outline: true,
     tint: 0.35,
 };

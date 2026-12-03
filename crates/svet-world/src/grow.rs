@@ -25,12 +25,12 @@
 //! squared radius is the sum of its children's (the pipe model, a parent's area the sum of
 //! its children's), its radius the integer root, floor of the sum's root.
 //!
-//! **Rasterising** ([`rasterise`]): each edge is a round cone from the parent's radius to the
+//! **Rasterising** ([`rasterize`]): each edge is a round cone from the parent's radius to the
 //! child's, at least [`FIXED_ONE`] (one voxel) wide; a voxel is wood when its centre lies
 //! within the radius interpolated at its nearest point of the edge. A tip blob
 //! ([`crate::prefab::build::blob`]) is centred on every node with no child, then the wood is
 //! written over it. The writes land in a [`SparseBricks`], so a build holds the bricks it
-//! wrote rather than its box ([`rasterise_dense`] is the dense reference, equal byte for
+//! wrote rather than its box ([`rasterize_dense`] is the dense reference, equal byte for
 //! byte).
 
 use std::collections::HashMap;
@@ -70,11 +70,11 @@ fn rel(p: Fixed3, c: [i32; 3]) -> [i64; 3] {
     [0, 1, 2].map(|k| p.0[k] - (i64::from(c[k]) * FIXED_ONE + FIXED_HALF))
 }
 
-/// An ellipsoid about voxel `centre`'s centre with `radii` in voxels.
+/// An ellipsoid about voxel `center`'s centre with `radii` in voxels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ellipsoid {
     /// The voxel whose centre is the ellipsoid's.
-    pub centre: [i32; 3],
+    pub center: [i32; 3],
     /// The semi-axes along x, y and z, in voxels.
     pub radii: [u32; 3],
 }
@@ -83,14 +83,14 @@ impl Envelope for Ellipsoid {
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
         let r = self.radii.map(|v| v as i32);
         (
-            [0, 1, 2].map(|k| self.centre[k] - r[k]),
-            [0, 1, 2].map(|k| self.centre[k] + r[k]),
+            [0, 1, 2].map(|k| self.center[k] - r[k]),
+            [0, 1, 2].map(|k| self.center[k] + r[k]),
         )
     }
 
     /// `sum_k d_k^2 / r_k^2 <= 1`, exact in `i128` with the denominators multiplied out.
     fn contains(&self, p: Fixed3) -> bool {
-        let d = rel(p, self.centre).map(i128::from);
+        let d = rel(p, self.center).map(i128::from);
         let r = self.radii.map(|v| i128::from(v) * i128::from(FIXED_ONE));
         let r2 = r.map(|v| v * v);
         if r2.contains(&0) {
@@ -142,12 +142,12 @@ impl Envelope for Cone {
     }
 }
 
-/// A flat disc: `radius` voxels about voxel `centre`'s centre, `thickness` voxels tall from
+/// A flat disc: `radius` voxels about voxel `center`'s centre, `thickness` voxels tall from
 /// that centre up (a drape's region, grown from its centre).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Disc {
     /// The voxel whose centre is the disc's.
-    pub centre: [i32; 3],
+    pub center: [i32; 3],
     /// The radius, in voxels.
     pub radius: u32,
     /// Voxels tall from the centre up; 0 counts as 1.
@@ -158,17 +158,17 @@ impl Envelope for Disc {
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
         let r = self.radius as i32;
         (
-            [self.centre[0] - r, self.centre[1] - r, self.centre[2]],
+            [self.center[0] - r, self.center[1] - r, self.center[2]],
             [
-                self.centre[0] + r,
-                self.centre[1] + r,
-                self.centre[2] + self.thickness.saturating_sub(1) as i32,
+                self.center[0] + r,
+                self.center[1] + r,
+                self.center[2] + self.thickness.saturating_sub(1) as i32,
             ],
         )
     }
 
     fn contains(&self, p: Fixed3) -> bool {
-        let d = rel(p, self.centre);
+        let d = rel(p, self.center);
         let r = i64::from(self.radius) * FIXED_ONE;
         let t = i64::from(self.thickness.max(1)) * FIXED_ONE;
         (-FIXED_HALF..t - FIXED_HALF).contains(&d[2])
@@ -560,7 +560,7 @@ pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowSettings) -> Skeleton
     Skeleton { nodes, end, rounds }
 }
 
-/// The blobs [`rasterise`] centres on a skeleton's tips: [`blob`] of `radii`, `roughness` and
+/// The blobs [`rasterize`] centres on a skeleton's tips: [`blob`] of `radii`, `roughness` and
 /// `material`, its seed `seed` mixed with the tip's node index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TipBlobs {
@@ -596,7 +596,7 @@ pub struct Grown {
     pub root: [i32; 3],
 }
 
-/// The box [`rasterise`] covers, minimum corner and size: the nodes' box grown by the widest
+/// The box [`rasterize`] covers, minimum corner and size: the nodes' box grown by the widest
 /// radius and two voxels, and every tip blob's box.
 fn raster_box(skel: &Skeleton, stamps: &Stamps<'_>) -> ([i32; 3], [u32; 3]) {
     let rmax = skel
@@ -669,7 +669,7 @@ fn tip_stamps<'a>(skel: &Skeleton, tips: &'a Tips) -> Stamps<'a> {
     out
 }
 
-/// Every write of [`rasterise`] in its order (the blobs, then the wood edge by edge, a later
+/// Every write of [`rasterize`] in its order (the blobs, then the wood edge by edge, a later
 /// write winning): `put(voxel, material)` in world voxels.
 fn raster_writes(
     skel: &Skeleton,
@@ -730,13 +730,13 @@ fn raster_writes(
 /// Rasterises `skel` (radii set) to a prefab of `wood`, with `tips` centred on every node
 /// with no child (module docs). Voxels neither covers are left unwritten. The writes go to a
 /// [`SparseBricks`] over the box, so the build holds the bricks written, not the box.
-pub fn rasterise(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
-    rasterise_tips(skel, wood, &tips.map_or(Tips::None, Tips::Blobs))
+pub fn rasterize(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
+    rasterize_tips(skel, wood, &tips.map_or(Tips::None, Tips::Blobs))
 }
 
-/// [`rasterise`] with any [`Tips`]: blobs, or whole crowns stamped root on tip ([`crowns`]).
+/// [`rasterize`] with any [`Tips`]: blobs, or whole crowns stamped root on tip ([`crowns`]).
 /// The stamps are written first, by node index, then the wood.
-pub fn rasterise_tips(skel: &Skeleton, wood: MaterialId, tips: &Tips) -> Grown {
+pub fn rasterize_tips(skel: &Skeleton, wood: MaterialId, tips: &Tips) -> Grown {
     let stamps = tip_stamps(skel, tips);
     let (lo, size) = raster_box(skel, &stamps);
     let mut cells = SparseBricks::new(lo, size);
@@ -746,9 +746,9 @@ pub fn rasterise_tips(skel: &Skeleton, wood: MaterialId, tips: &Tips) -> Grown {
     Grown { prefab, root }
 }
 
-/// [`rasterise`] through one dense array over the box (4 bytes a voxel): the reference the
+/// [`rasterize`] through one dense array over the box (4 bytes a voxel): the reference the
 /// sparse build equals, byte for byte.
-pub fn rasterise_dense(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
+pub fn rasterize_dense(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
     let tips = tips.map_or(Tips::None, Tips::Blobs);
     let stamps = tip_stamps(skel, &tips);
     let (lo, size) = raster_box(skel, &stamps);

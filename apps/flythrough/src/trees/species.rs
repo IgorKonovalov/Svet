@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use svet_world::grow::{
     Cluster, Crowns, Ellipsoid, Envelope, GrowSettings, Pipe, Revolved, Shell, Skeleton, TipBlobs,
-    Tips, Union, colonise, rasterise, rasterise_tips,
+    Tips, Union, colonise, rasterize, rasterize_tips,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
@@ -402,7 +402,7 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
                     let ring = r * 3 / 8;
                     let lz = hash3(d.seed, [i as i32, 1, 0]) % (rz as u64 / 3 + 1);
                     Box::new(Ellipsoid {
-                        centre: [
+                        center: [
                             ox + a[0] * ring / 1000,
                             oy + a[1] * ring / 1000,
                             cz - rz / 6 + lz as i32,
@@ -411,7 +411,7 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
                     }) as Box<dyn Envelope>
                 })
                 .chain(std::iter::once(Box::new(Ellipsoid {
-                    centre: [ox, oy, cz],
+                    center: [ox, oy, cz],
                     radii: [r * 3 / 4, r * 3 / 4, rz].map(|v| v.max(4) as u32),
                 }) as Box<dyn Envelope>))
                 .collect();
@@ -459,7 +459,7 @@ pub fn clusters(seed: u64, index: usize) -> Crowns {
             let s = mix64(seed ^ CLUSTER_SALT ^ ((index as u64) << 32) ^ i as u64);
             let [rx, ry, rz] = row.cluster;
             let env = Ellipsoid {
-                centre: [0, 0, rz as i32 + 1],
+                center: [0, 0, rz as i32 + 1],
                 radii: [rx, ry, rz],
             };
             let mut skel = colonise(s, &env, row.cluster_grow.params([0; 3]));
@@ -472,7 +472,7 @@ pub fn clusters(seed: u64, index: usize) -> Crowns {
                 material: row.leaves[i % 3],
             };
             Cluster {
-                grown: rasterise(&skel, row.bark, Some(tips)),
+                grown: rasterize(&skel, row.bark, Some(tips)),
                 radius,
             }
         })
@@ -500,7 +500,7 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: &Crowns) -> (Skeleton
 pub fn grow(seed: u64, index: usize, v: usize, crowns: &Crowns) -> Item {
     let row = &ROWS[index];
     let (skel, tips) = skeleton(seed, index, v, crowns);
-    let g = rasterise_tips(&skel, row.bark, &tips);
+    let g = rasterize_tips(&skel, row.bark, &tips);
     let item = Item::new(Arc::new(g.prefab), g.root, row.weight)
         .with_far(FAR_RULE)
         .with_footing(row.footing);

@@ -167,7 +167,7 @@ fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
     // The AO ramp is the rich form of the voxels' colour: on under Rich alone. The grain is
     // off in every profile (the owner's pick, Plan 0112 Phase 6).
     for p in Profile::ALL {
-        let c = RenderSettings::profile(p).colour;
+        let c = RenderSettings::profile(p).color;
         assert!(!c.grain, "{} grain", p.name());
         assert_eq!(c.ao_ramp, p == Profile::Rich, "{} ramp", p.name());
     }
@@ -179,11 +179,11 @@ fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
 #[test]
 fn every_profile_holds_the_colour_picks() {
     for p in Profile::ALL {
-        let c = RenderSettings::profile(p).colour;
+        let c = RenderSettings::profile(p).color;
         let rich = p == Profile::Rich;
         assert_eq!(
             c,
-            crate::settings::ColourLayers {
+            crate::settings::ColorLayers {
                 speckle: true,
                 drift: true,
                 drift_cell_m: 48.0,

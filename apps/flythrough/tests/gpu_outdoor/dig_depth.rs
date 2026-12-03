@@ -668,7 +668,7 @@ mod dig_depth {
                 // (parts), their cells, the old record's luminance, the record's at D+0 and
                 // landed.
                 let total = r.parts.len() as f64;
-                for from in [RadianceFrom::OldRecord, RadianceFrom::Filled, RadianceFrom::Neighbours] {
+                for from in [RadianceFrom::OldRecord, RadianceFrom::Filled, RadianceFrom::Neighbors] {
                     let of: Vec<_> = r.parts.iter().filter(|(p, _)| p.radiance_from == from).collect();
                     if of.is_empty() {
                         continue;

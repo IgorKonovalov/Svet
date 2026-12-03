@@ -769,7 +769,7 @@ fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
     let edit = |mode: Mode, lit: &mut FloorProbe, dark: &mut FloorProbe, gpu: &mut GpuWorld| {
         let r = world
             .apply(&EditOp::sphere(
-                centre_of_voxel([45, 32, 31]),
+                center_of_voxel([45, 32, 31]),
                 4 * FIXED_ONE,
                 mode,
             ))

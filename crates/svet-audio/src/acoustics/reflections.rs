@@ -4,7 +4,7 @@
 //!
 //! Sixteen rays leave the listener along a fixed Fibonacci sphere in world axes, its poles on
 //! the world `x` axis ([`reflection_directions`]). A ray that enters a solid within
-//! [`REFLECTION_RANGE_METRES`] hits at `H`, the entry of its first solid voxel
+//! [`REFLECTION_RANGE_METERS`] hits at `H`, the entry of its first solid voxel
 //! ([`World::raycast`], which stops there: `origin + dir * t`, exact in fixed point), with that
 //! voxel's material `m`. Each hit gives every voice at `S`
 //! the tap ([`crate::Tap`]) in the slot of its ray:
@@ -16,7 +16,7 @@
 //!   occluded from the listener is taken as equally occluded from every reflector, so an echo
 //!   off the near face of a wall that hides the source is no louder than the source through it.
 //!
-//! A face keeps `keep(m) = (1 - A(m)) ^ (2 * REFLECTION_SKIN_METRES / 1 m)` of the amplitude
+//! A face keeps `keep(m) = (1 - A(m)) ^ (2 * REFLECTION_SKIN_METERS / 1 m)` of the amplitude
 //! (ADR-0015): the wave enters one skin of the material and comes back out, absorbed per
 //! metre as a transmitted ray is.
 //!
@@ -33,21 +33,21 @@ use crate::voice::{MAX_DELAY_FRAMES, MAX_TAPS, Tap};
 use crate::{RATE, length, sub};
 
 /// How far a reflection or room ray looks for a surface.
-pub const REFLECTION_RANGE_METRES: f32 = 100.0;
+pub const REFLECTION_RANGE_METERS: f32 = 100.0;
 /// Reflection rays per listener.
 pub const REFLECTION_RAYS: usize = 16;
 /// The depth of material a reflection crosses on the way in, and again on the way out, for
 /// its keep factor.
-pub const REFLECTION_SKIN_METRES: f32 = 0.1;
+pub const REFLECTION_SKIN_METERS: f32 = 0.1;
 
 // One tap slot per reflection ray.
 const _: () = assert!(MAX_TAPS == REFLECTION_RAYS);
 
 /// The amplitude a face of a material with absorption `a` per metre keeps on reflection:
-/// `(1 - a) ^ (2 * REFLECTION_SKIN_METRES / 1 m)`. Crate-internal: the root re-exports it only
+/// `(1 - a) ^ (2 * REFLECTION_SKIN_METERS / 1 m)`. Crate-internal: the root re-exports it only
 /// under the `test-support` feature.
 pub fn reflection_keep(a: f32) -> f32 {
-    (1.0 - a).clamp(0.0, 1.0).powf(2.0 * REFLECTION_SKIN_METRES)
+    (1.0 - a).clamp(0.0, 1.0).powf(2.0 * REFLECTION_SKIN_METERS)
 }
 
 /// The sixteen reflection directions: a Fibonacci sphere in world axes with its poles on `x`,
@@ -59,7 +59,7 @@ pub fn reflection_directions() -> [[f32; 3]; REFLECTION_RAYS] {
 }
 
 /// A reflection ray's surface: where it entered the first solid (voxel units) and the
-/// amplitude its face keeps, `(1 - A) ^ (2 * REFLECTION_SKIN_METRES / 1 m)` for the face's
+/// amplitude its face keeps, `(1 - A) ^ (2 * REFLECTION_SKIN_METERS / 1 m)` for the face's
 /// absorption `A`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reflection {
@@ -70,7 +70,7 @@ pub struct Reflection {
 }
 
 /// The surface each reflection ray from `listener` (voxel units) hits within
-/// [`REFLECTION_RANGE_METRES`] at the world's [`World::voxel_size`], by ray; `None` for a ray
+/// [`REFLECTION_RANGE_METERS`] at the world's [`World::voxel_size`], by ray; `None` for a ray
 /// that hits nothing. `directions` is the fan to trace: the crate's own is a Fibonacci sphere of
 /// [`REFLECTION_RAYS`] points with its poles on `x`.
 ///
@@ -84,7 +84,7 @@ pub fn reflections(
     directions: &[[f32; 3]; REFLECTION_RAYS],
 ) -> [Option<Reflection>; REFLECTION_RAYS] {
     let one = FIXED_ONE as f64;
-    let range = REFLECTION_RANGE_METRES / world.voxel_size();
+    let range = REFLECTION_RANGE_METERS / world.voxel_size();
     directions.map(|d| {
         let (origin, dir, dir_len) = fixed_ray(listener, d);
         let max_t = (range * FIXED_ONE as f32 * FIXED_ONE as f32 / dir_len).round() as i64;

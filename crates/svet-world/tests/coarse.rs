@@ -17,7 +17,7 @@ fn all_cells(g: &CoarseGrid) -> Vec<(ChunkCoord, usize, CoarseCell)> {
 }
 
 fn radius10_carve() -> EditOp {
-    EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve)
+    EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve)
 }
 
 #[test]

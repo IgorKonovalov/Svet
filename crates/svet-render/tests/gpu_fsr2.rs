@@ -6,7 +6,7 @@ use svet_render::test_support::{WorldRig, octa16_normal, project, read_f32_texel
 use svet_render::{Camera, LightSettings, settings::UpscalerKind};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Material, MaterialTable, Mode, UniformSource, World,
-    centre_of_voxel,
+    center_of_voxel,
 };
 
 /// FSR 2's internal and output sizes: scale 1.5 to a 384 x 216 output.
@@ -40,7 +40,7 @@ fn cavity_world() -> World {
     );
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             40 * FIXED_ONE,
             Mode::Carve,
         ))

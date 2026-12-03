@@ -373,8 +373,8 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
 
     let r = world
         .apply(&EditOp::box_(
-            centre_of_voxel([0, 0, 8]),
-            centre_of_voxel([16, 8, 10]),
+            center_of_voxel([0, 0, 8]),
+            center_of_voxel([16, 8, 10]),
             Mode::Fill(1),
         ))
         .unwrap();
@@ -477,8 +477,8 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         let v = last.min_voxel().0;
         let r = w
             .apply(&EditOp::box_(
-                centre_of_voxel([v[0] + 1, v[1] + 1, v[2] + 3]),
-                centre_of_voxel([v[0] + 4, v[1] + 4, v[2] + 5]),
+                center_of_voxel([v[0] + 1, v[1] + 1, v[2] + 3]),
+                center_of_voxel([v[0] + 4, v[1] + 4, v[2] + 5]),
                 Mode::Fill(1),
             ))
             .unwrap();

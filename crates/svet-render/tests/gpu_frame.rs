@@ -812,10 +812,10 @@ fn the_pipeline_cache_pays_on_a_hardware_adapter() {
 /// centre under the headlamp the same hit positions and hit records, with something hit.
 #[test]
 fn world_rig_is_deterministic() {
-    use svet_render::test_support::{WorldRig, camera_at_centre, seeded_world};
+    use svet_render::test_support::{WorldRig, camera_at_center, seeded_world};
     let one = || {
         let world = seeded_world(7, [2, 2, 1]);
-        let camera = camera_at_centre(&world);
+        let camera = camera_at_center(&world);
         let cfg = svet_render::GpuWorldConfig {
             budget_bytes: 16 << 20,
             ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))

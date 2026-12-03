@@ -59,8 +59,8 @@ pub use voice::{AcousticTargets, PlaySettings, Sound, Tap, VoiceId};
 /// slews. Each is the value the crate runs with; none is a setting.
 pub mod tuning {
     pub use crate::acoustics::{
-        MAX_T60_SECONDS, REFLECTION_RANGE_METRES, REFLECTION_RAYS, REFLECTION_SKIN_METRES,
-        ROOM_COS_FLOOR, ROOM_INTERVAL_SECONDS, ROOM_MOVE_METRES, ROOM_RAYS, ROOM_RAYS_PER_UPDATE,
+        MAX_T60_SECONDS, REFLECTION_RANGE_METERS, REFLECTION_RAYS, REFLECTION_SKIN_METERS,
+        ROOM_COS_FLOOR, ROOM_INTERVAL_SECONDS, ROOM_MOVE_METERS, ROOM_RAYS, ROOM_RAYS_PER_UPDATE,
     };
     pub use crate::command::COMMAND_CAPACITY;
     pub use crate::mixer::{MAX_VOICES, TAP_JUMP_FRAMES, TAP_SILENT, TAP_SLEW_FRAMES_PER_FRAME};

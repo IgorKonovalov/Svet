@@ -7,7 +7,7 @@
 //! [`Acoustics::update`]. A ray's first solid voxel ([`World::raycast`], which stops there)
 //! gives its hit distance `r` and the face it entered, and `cos(theta) = |dir_axis| / |dir|`
 //! for that face's axis, floored at [`ROOM_COS_FLOOR`]. A ray that hits nothing
-//! within [`REFLECTION_RANGE_METRES`] counts as a fully absorbing face at the range with
+//! within [`REFLECTION_RANGE_METERS`] counts as a fully absorbing face at the range with
 //! `cos = 1`. Over the `N` rays of a complete fan:
 //! - `V = (4 pi / 3N) sum r^3`, `S = (4 pi / N) sum r^2 / cos`, the visible volume and surface;
 //! - `alpha`, the `r^2 / cos`-weighted mean of `1 - keep(m)^2` (1 for a miss), clamped to
@@ -24,7 +24,7 @@
 
 use svet_world::{AIR, FIXED_ONE, Face, MaterialTable, World};
 
-use super::reflections::{REFLECTION_RANGE_METRES, reflection_keep};
+use super::reflections::{REFLECTION_RANGE_METERS, reflection_keep};
 use super::{Acoustics, fibonacci_sphere, fixed_ray};
 use crate::command::RoomTargets;
 use crate::{BLOCK, Command, RATE, length, sub};
@@ -36,7 +36,7 @@ pub const ROOM_RAYS_PER_UPDATE: usize = 16;
 /// The floor of a room ray's `cos(theta)`, so a grazing hit counts at most ten times its area.
 pub const ROOM_COS_FLOOR: f32 = 0.1;
 /// Listener movement, metres, after which a new room fan begins.
-pub const ROOM_MOVE_METRES: f32 = 1.0;
+pub const ROOM_MOVE_METERS: f32 = 1.0;
 /// Audio time after which a new room fan begins even if the listener stood still.
 pub const ROOM_INTERVAL_SECONDS: f32 = 0.5;
 /// The longest decay time a room estimate gives.
@@ -108,12 +108,12 @@ fn room_ray(
     metres_per_voxel: f32,
 ) -> (f64, f64, f64, bool) {
     let one = FIXED_ONE as f32;
-    let range = REFLECTION_RANGE_METRES / metres_per_voxel;
+    let range = REFLECTION_RANGE_METERS / metres_per_voxel;
     let (origin, dir, dir_len) = fixed_ray(from, d);
     let max_t = (range * one * one / dir_len).round() as i64;
     // A ray the world refuses (outside its limits) counts as a miss.
     let Some(hit) = world.raycast(origin, dir, max_t).ok().flatten() else {
-        return (f64::from(REFLECTION_RANGE_METRES), 1.0, 1.0, false);
+        return (f64::from(REFLECTION_RANGE_METERS), 1.0, 1.0, false);
     };
     let r = hit.t as f64 * f64::from(dir_len) / f64::from(one * one) * f64::from(metres_per_voxel);
     // The face the ray entered, exact from the walk; a ray that starts inside a solid takes
@@ -160,7 +160,7 @@ impl Acoustics {
         send: &mut dyn FnMut(Command),
     ) {
         let now = self.clock.blocks();
-        let moved = ROOM_MOVE_METRES / metres_per_voxel;
+        let moved = ROOM_MOVE_METERS / metres_per_voxel;
         let interval = (ROOM_INTERVAL_SECONDS * RATE as f32 / BLOCK as f32).ceil() as u64;
         self.room_rays = 0;
         if self

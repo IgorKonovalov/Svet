@@ -327,6 +327,22 @@ rename, a `self` leaf, a nested group, a `const fn`, an exported macro). A reade
 excluded item shows it as a `+` line; one that dropped a read form, as a `-` line. Its `Input`,
 shared by `svet-app` and `svet-audio`, is on the tree's allow-list, so it is silent too.
 
+## `spelling/`: for `check-spelling.mjs --public`
+
+Four trees, each a root holding one `crates/seeded/src/lib.rs`; `node scripts/check-spelling.mjs
+--self-test` asserts all four and a clean repository.
+
+| Tree | Command | Expected |
+|------|---------|----------|
+| `public-struct/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/public-struct` | exit 1, exactly `crates/seeded/src/lib.rs:6 -> FooColour: colour -> color` |
+| `public-field/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/public-field` | exit 1, exactly `crates/seeded/src/lib.rs:7 -> centre: centre -> center` |
+| `public-variant/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/public-variant` | exit 1, exactly `crates/seeded/src/lib.rs:8 -> Grey: grey -> gray` |
+| `allowed/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/allowed` | exit 0: its `Neighbourhood` (a whole identifier) and `armour` (one word) are rows of the tree's own `spelling-allow.txt` |
+
+The silences sit beside each seed: a British word in a comment and in a string, a `pub(crate)`
+and a private struct, private fields and a local, a private enum's variant and a variant's doc
+comment. A reader that started reading prose or a private name shows it as an extra line.
+
 ## `--self-test`: the counts are asserted, not printed
 
 ```

@@ -50,7 +50,7 @@ fn solid<'a>(
 /// A root drape grown in a flat disc of radius 24 from the anchor, for `seed`.
 pub(crate) fn roots(seed: u64) -> Drape {
     let disc = Disc {
-        centre: [0, 0, 0],
+        center: [0, 0, 0],
         radius: 24,
         thickness: 1,
     };

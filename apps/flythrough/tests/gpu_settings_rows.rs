@@ -170,37 +170,37 @@ const INERT: &[(&str, Why)] = &[
         "output_hint",
         Why::Rebuild("a size the consumer reads; the engine never applies it"),
     ),
-    ("mark_colours", Why::Absent("a marked entity")),
+    ("mark_colors", Why::Absent("a marked entity")),
     (
-        "colour.speckle",
+        "color.speckle",
         Why::Absent("a colour row (Frame::set_material_colours)"),
     ),
     (
-        "colour.drift",
+        "color.drift",
         Why::Absent("a colour row (Frame::set_material_colours)"),
     ),
     (
-        "colour.drift_cell_m",
+        "color.drift_cell_m",
         Why::Absent("a colour row and the drift on"),
     ),
     (
-        "colour.drift_octave",
+        "color.drift_octave",
         Why::Absent("a colour row and the drift on"),
     ),
     (
-        "colour.ao_ramp",
+        "color.ao_ramp",
         Why::Absent("a colour row (Frame::set_material_colours)"),
     ),
     (
-        "colour.grain",
+        "color.grain",
         Why::Absent("a colour row (Frame::set_material_colours)"),
     ),
     (
-        "colour.grain_px",
+        "color.grain_px",
         Why::Absent("a colour row and the grain on"),
     ),
     (
-        "colour.grain_cells",
+        "color.grain_cells",
         Why::Absent("a colour row and the grain on"),
     ),
 ];

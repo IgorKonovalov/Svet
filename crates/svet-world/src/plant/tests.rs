@@ -64,7 +64,7 @@ fn a_turned_anchor_follows_its_voxel() {
             assert_eq!(r.get(d), item.prefab.get(l), "{rot:?} {l:?}");
         }
         let (p, a) = item.turned(rot);
-        assert_eq!(p.materialise(), r);
+        assert_eq!(p.materialize(), r);
         assert_eq!(p.size(), r.size());
         let s = r.size().map(|v| v as i32);
         for z in -1..=s[2] {
@@ -220,7 +220,7 @@ impl crate::decorate::Decoration for Uneven {
     const READS: crate::decorate::Reads = crate::decorate::Reads::new([-2, 0, -3], [0, 0, 1]);
     const ANCHORS: bool = false;
 
-    fn decide(&self, n: &crate::decorate::Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &crate::decorate::Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if m == AIR && n.get([-2, 0, -3]) == LEAF {
             ROCK
@@ -293,7 +293,7 @@ fn rooted(seed: u64) -> Item {
     use crate::fixed::{FIXED_HALF, FIXED_ONE};
     use crate::grow::{Disc, GrowSettings, Pipe, colonise};
     let disc = Disc {
-        centre: [0, 0, 0],
+        center: [0, 0, 0],
         radius: 12,
         thickness: 1,
     };

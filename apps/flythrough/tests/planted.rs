@@ -376,11 +376,11 @@ fn the_first_woods_are_plan_0116s() {
 #[test]
 fn sparse_rasterise_is_the_dense_one() {
     use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
-    use svet_world::grow::{rasterise, rasterise_dense};
+    use svet_world::grow::{rasterize, rasterize_dense};
     let mut n = 0;
     let mut check = |skel: &svet_world::grow::Skeleton, tips| {
-        let sparse = rasterise(skel, BARK, tips);
-        let dense = rasterise_dense(skel, BARK, tips);
+        let sparse = rasterize(skel, BARK, tips);
+        let dense = rasterize_dense(skel, BARK, tips);
         assert_eq!(sparse.prefab.id(), dense.prefab.id());
         assert_eq!(sparse.root, dense.root);
         n += 1;
@@ -651,7 +651,7 @@ impl Planting for Listed {
 fn turned_copy(item: &svet_world::plant::Item, rot: svet_world::Rot) -> svet_world::plant::Item {
     use svet_world::Rot;
     let (view, anchor) = item.turned(rot);
-    let mut copy = svet_world::plant::Item::new(std::sync::Arc::new(view.materialise()), anchor, 1)
+    let mut copy = svet_world::plant::Item::new(std::sync::Arc::new(view.materialize()), anchor, 1)
         .with_far_copies([1u8, 2, 3].map(|l| {
             item.far_copy(l, Rot::IDENTITY)
                 .map(|c| c.turned_copy(l, rot))

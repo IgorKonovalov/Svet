@@ -125,7 +125,7 @@ pub struct Walkers {
     displays: Vec<(EntityId, ModelHandle, svet_render::DisplayPose)>,
     shown: usize,
     /// The ghost's mark colour, the frame's first mark colour as the last
-    /// [`super::feed`] read it; `None` before, [`svet_render::entities::MARK_COLOURS`]' first.
+    /// [`super::feed`] read it; `None` before, [`svet_render::entities::MARK_COLORS`]' first.
     pub ghost_colour: Option<[f32; 3]>,
     /// The marks [`Walkers::refresh_displays`] last refreshed: the ghost's, when there is
     /// one, kept across frames.
@@ -466,13 +466,13 @@ impl Walkers {
         self.marks.clear();
         let colour = self
             .ghost_colour
-            .unwrap_or(svet_render::entities::MARK_COLOURS[0]);
+            .unwrap_or(svet_render::entities::MARK_COLORS[0]);
         let ghosts = self.preview.as_ref().map(|p| p.id);
         for id in ghosts.into_iter().chain(self.frame.as_ref().map(|f| f.id)) {
             self.marks.push((
                 id,
                 svet_render::Mark {
-                    colour,
+                    color: colour,
                     outline: true,
                     tint: GHOST_TINT,
                 },
@@ -505,7 +505,7 @@ impl Walkers {
                 let at = pose.part_point(model, 1, EYE_LIGHT_AT)?;
                 let mut l =
                     svet_render::Light::point(at.0.map(|v| v as f32 / 256.0), EYE_LIGHT_INTENSITY);
-                l.colour = EYE_LIGHT_COLOUR;
+                l.color = EYE_LIGHT_COLOUR;
                 l.flags = svet_render::Light::ON | svet_render::Light::SHADOWS;
                 Some(l)
             })
@@ -1015,7 +1015,7 @@ mod tests {
         assert_eq!(lights.len(), 1);
         let l = lights[0];
         assert_eq!(
-            (l.colour, l.intensity),
+            (l.color, l.intensity),
             (EYE_LIGHT_COLOUR, EYE_LIGHT_INTENSITY)
         );
         assert_eq!(

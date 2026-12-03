@@ -127,7 +127,7 @@ pub fn carved_world() -> World {
     let world = solid3_world();
     world
         .apply(&EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             10 * FIXED_ONE,
             Mode::Carve,
         ))

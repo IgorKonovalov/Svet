@@ -205,8 +205,8 @@ pub struct RenderSettings {
     /// `Settle` (it drops the upscaler's history).
     pub look: LookSettings,
     /// The colour layers drawn over the materials' albedo (ADR-0090); `Live`. The rows they read are a per-material input
-    /// ([`crate::Frame::set_material_colours`]), not a setting.
-    pub colour: crate::settings::ColourLayers,
+    /// ([`crate::Frame::set_material_colors`]), not a setting.
+    pub color: crate::settings::ColorLayers,
     /// The LOD rule; `Live`.
     pub lod: LodSettings,
     /// The lighting passes' resolution; `Settle`.
@@ -249,7 +249,7 @@ pub struct RenderSettings {
     pub output_hint: Option<[u32; 2]>,
     /// The colours a consumer marks entities with, the first and the second
     /// (ADR-0074); `Live`, the same in every profile.
-    pub mark_colours: [[f32; 3]; 2],
+    pub mark_colors: [[f32; 3]; 2],
     /// The bloom chain's level count, 0 (off) to [`crate::settings::MAX_BLOOM_LEVELS`]: its form, 3 the
     /// floor's and 5 the rich one (ADR-0096, ADR-0090);
     /// `Live`.
@@ -331,7 +331,7 @@ impl RenderSettings {
     /// Every profile draws the colour's floor form, the speckle and the drift over cells of
     /// [`crate::settings::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
     /// draw only on the materials a consumer gives a colour row
-    /// ([`crate::Frame::set_material_colours`]), so with none set the image is the albedo's.
+    /// ([`crate::Frame::set_material_colors`]), so with none set the image is the albedo's.
     pub fn profile(p: Profile) -> Self {
         let floor = Self {
             lighting: Lighting {
@@ -345,10 +345,10 @@ impl RenderSettings {
                 far_normal: DEFAULT_FAR_NORMAL,
                 ..LookSettings::default()
             },
-            colour: crate::settings::ColourLayers {
+            color: crate::settings::ColorLayers {
                 speckle: true,
                 drift: true,
-                ..crate::settings::ColourLayers::default()
+                ..crate::settings::ColorLayers::default()
             },
             lod: LodSettings::default(),
             lighting_resolution: LightingResolution::Half,
@@ -372,7 +372,7 @@ impl RenderSettings {
                 ..BuildSettings::default()
             },
             output_hint: Some([1920, 1080]),
-            mark_colours: crate::entities::MARK_COLOURS,
+            mark_colors: crate::entities::MARK_COLORS,
             bloom_levels: 3,
             bloom_threshold: crate::frame::DEFAULT_BLOOM_THRESHOLD,
             bloom_knee: crate::frame::DEFAULT_BLOOM_KNEE,
@@ -417,7 +417,7 @@ impl RenderSettings {
             },
             Profile::Rich => {
                 let mut s = floor;
-                s.colour.ao_ramp = true;
+                s.color.ao_ramp = true;
                 s.bloom_levels = 5;
                 s
             }
@@ -504,7 +504,7 @@ impl RenderSettings {
             ],
         ),
         (
-            "colour.ao_ramp",
+            "color.ao_ramp",
             ["false", "false", "false", "false", "true"],
         ),
         ("bloom_levels", ["3", "0", "3", "3", "5"]),
@@ -513,7 +513,7 @@ impl RenderSettings {
     /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
     /// [`RenderSettings::PROFILE_PICKS`] whose fifth column differs from its first (ADR-0090,
     /// the rich forms). Every other field is the floor's.
-    pub const RICH_FIELDS: &'static [&'static str] = &["colour.ao_ramp", "bloom_levels"];
+    pub const RICH_FIELDS: &'static [&'static str] = &["color.ao_ramp", "bloom_levels"];
 
     /// Each setting's name, a leaf of the struct (an enum, an `Option` or an array counts as
     /// one), and its apply class.
@@ -564,14 +564,14 @@ impl RenderSettings {
         ("look.cutaway", Live),
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
-        ("colour.speckle", Live),
-        ("colour.drift", Live),
-        ("colour.drift_cell_m", Live),
-        ("colour.drift_octave", Live),
-        ("colour.ao_ramp", Live),
-        ("colour.grain", Live),
-        ("colour.grain_px", Live),
-        ("colour.grain_cells", Live),
+        ("color.speckle", Live),
+        ("color.drift", Live),
+        ("color.drift_cell_m", Live),
+        ("color.drift_octave", Live),
+        ("color.ao_ramp", Live),
+        ("color.grain", Live),
+        ("color.grain_px", Live),
+        ("color.grain_cells", Live),
         ("lod.r_full", Live),
         ("lod.forced_level", Live),
         ("lighting_resolution", Settle),
@@ -612,7 +612,7 @@ impl RenderSettings {
         ("build.residency", Rebuild),
         ("build.workers", Rebuild),
         ("output_hint", Rebuild),
-        ("mark_colours", Live),
+        ("mark_colors", Live),
         ("bloom_levels", Live),
         ("bloom_threshold", Live),
         ("bloom_knee", Live),
@@ -624,7 +624,7 @@ impl RenderSettings {
     pub const SETTERS: &'static [(&'static str, &'static [&'static str])] = &[
         ("set_lighting", &["lighting."]),
         ("set_look", &["look."]),
-        ("set_colour", &["colour."]),
+        ("set_color", &["color."]),
         ("set_lod", &["lod."]),
         ("set_resolution", &["lighting_resolution"]),
         ("set_upscaler_kind", &["upscaler", "fsr2."]),
@@ -649,7 +649,7 @@ impl RenderSettings {
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
         ("set_field_surface", &["build.field_surface"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
-        ("set_mark_colours", &["mark_colours"]),
+        ("set_mark_colours", &["mark_colors"]),
         ("set_bloom_levels", &["bloom_levels"]),
         ("set_bloom_threshold", &["bloom_threshold"]),
         ("set_bloom_knee", &["bloom_knee"]),
@@ -746,7 +746,7 @@ impl RenderSettings {
             "a per-material input: the consumer's render-side style of each material (SHADOW_AS_BRICK, SHADOW_ABSORB)",
         ),
         (
-            "set_material_colours",
+            "set_material_colors",
             "a per-material input: the consumer's colour row of each material (crate::colour); \
              the layers drawn are the colour field's",
         ),
@@ -845,14 +845,14 @@ impl RenderSettings {
             "look.cutaway" => flip(&mut s.look.cutaway),
             "look.tuning.face_mix" => s.look.tuning.face_mix = 0.5 - s.look.tuning.face_mix,
             "look.far_normal" => s.look.far_normal = s.look.far_normal.map(|v| v + 1.0),
-            "colour.speckle" => flip(&mut s.colour.speckle),
-            "colour.drift" => flip(&mut s.colour.drift),
-            "colour.drift_cell_m" => s.colour.drift_cell_m += 8.0,
-            "colour.drift_octave" => flip(&mut s.colour.drift_octave),
-            "colour.ao_ramp" => flip(&mut s.colour.ao_ramp),
-            "colour.grain" => flip(&mut s.colour.grain),
-            "colour.grain_px" => s.colour.grain_px = s.colour.grain_px.map(|v| v + 4.0),
-            "colour.grain_cells" => s.colour.grain_cells += 1,
+            "color.speckle" => flip(&mut s.color.speckle),
+            "color.drift" => flip(&mut s.color.drift),
+            "color.drift_cell_m" => s.color.drift_cell_m += 8.0,
+            "color.drift_octave" => flip(&mut s.color.drift_octave),
+            "color.ao_ramp" => flip(&mut s.color.ao_ramp),
+            "color.grain" => flip(&mut s.color.grain),
+            "color.grain_px" => s.color.grain_px = s.color.grain_px.map(|v| v + 4.0),
+            "color.grain_cells" => s.color.grain_cells += 1,
             "lod.r_full" => s.lod.r_full += 1,
             "lod.forced_level" => {
                 s.lod.forced_level = if s.lod.forced_level.is_some() {
@@ -885,7 +885,7 @@ impl RenderSettings {
             "metering" => {
                 s.metering = match s.metering {
                     Metering::Average => Metering::default(),
-                    Metering::CentreWeighted { .. } => Metering::Average,
+                    Metering::CenterWeighted { .. } => Metering::Average,
                 }
             }
             "field_split" => flip(&mut s.field_split),
@@ -966,7 +966,7 @@ impl RenderSettings {
                     Some([1280, 720])
                 }
             }
-            "mark_colours" => s.mark_colours.swap(0, 1),
+            "mark_colors" => s.mark_colors.swap(0, 1),
             "bloom_levels" => s.bloom_levels = if s.bloom_levels == 3 { 5 } else { 3 },
             "bloom_threshold" => s.bloom_threshold += 0.5,
             "bloom_knee" => s.bloom_knee /= 2.0,

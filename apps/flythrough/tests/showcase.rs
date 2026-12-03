@@ -355,7 +355,7 @@ fn every_shot_has_air_around_its_eye_and_a_long_centre_ray() {
         }
         let d = dir.map(|c| (c * FIXED_ONE as f64).round() as i64);
         let hit = world
-            .raycast(centre_of_voxel(s.eye), d, 1000 * FIXED_ONE)
+            .raycast(center_of_voxel(s.eye), d, 1000 * FIXED_ONE)
             .expect("in range")
             .expect("the ray meets rock inside the shell");
         println!(

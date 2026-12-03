@@ -29,7 +29,7 @@ impl From<[i64; 3]> for Fixed3 {
 }
 
 /// The fixed-point centre of voxel `v`.
-pub fn centre_of_voxel(v: impl Into<VoxelCoord>) -> Fixed3 {
+pub fn center_of_voxel(v: impl Into<VoxelCoord>) -> Fixed3 {
     let v = v.into();
     Fixed3(v.0.map(|c| i64::from(c) * FIXED_ONE + FIXED_HALF))
 }

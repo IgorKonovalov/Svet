@@ -518,7 +518,7 @@ fn reflection_hits_match_the_first_solid_run_of_the_ray() {
     for (w, listener, source) in &scenes {
         let hits = reflections(w, w.materials(), *listener, &reflection_directions());
         // The same rays, each walked to the range through every run.
-        let range = REFLECTION_RANGE_METRES / MPV;
+        let range = REFLECTION_RANGE_METERS / MPV;
         let walked = reflection_directions().map(|d| {
             let origin = Fixed3(listener.map(|c| (c * FIXED_ONE as f32).floor() as i64));
             let dir = d.map(|c| (c * FIXED_ONE as f32).round() as i64);

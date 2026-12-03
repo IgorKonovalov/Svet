@@ -1,0 +1,3 @@
+# One row a kept term: the term (a whole identifier or one word), then its reason.
+Neighbourhood  the seeded tree's whole-identifier row
+armour         the seeded tree's one-word row

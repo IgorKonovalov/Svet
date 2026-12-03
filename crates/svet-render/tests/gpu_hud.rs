@@ -313,7 +313,7 @@ fn a_backdrop_cell_dims_and_a_grey_row_reads() {
         cols: 4,
         rows: 2,
     };
-    hud.set_lines_over(&queue, "ab", &[HudColor::Grey], block);
+    hud.set_lines_over(&queue, "ab", &[HudColor::Gray], block);
     let a = FONT[usize::from(b'a' - 32)];
     for scale in [1u32, 3] {
         hud.set_scale(&queue, scale);

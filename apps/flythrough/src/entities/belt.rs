@@ -411,7 +411,7 @@ fn name_words(m: &Modes, out: &mut String) -> (HudColor, Option<usize>) {
         Some(Item::Structure(j)) => {
             let (grey, reason) = crate::structures::words::write_name(m, j, out);
             let c = if grey {
-                HudColor::Grey
+                HudColor::Gray
             } else {
                 HudColor::Yellow
             };
@@ -425,7 +425,7 @@ fn name_words(m: &Modes, out: &mut String) -> (HudColor, Option<usize>) {
             Some(e) => match e.error() {
                 Some(err) => {
                     let _ = write!(out, "{}: {err}", e.name);
-                    (HudColor::Grey, Some(e.name.len() + 2))
+                    (HudColor::Gray, Some(e.name.len() + 2))
                 }
                 None => {
                     out.push_str(&e.name);

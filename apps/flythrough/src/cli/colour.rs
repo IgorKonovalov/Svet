@@ -14,7 +14,7 @@ pub(crate) struct ColourArgs {
     /// `--colour-drift-cell M` (16 to 64), `--colour-drift-octave on|off`, `--colour-ramp
     /// on|off`, `--colour-grain on|off` (off in every profile), `--colour-grain-px LO,HI`,
     /// `--colour-grain-cells C`.
-    pub(crate) layers: svet_render::settings::ColourLayers,
+    pub(crate) layers: svet_render::settings::ColorLayers,
     /// `--colour-speckle A`: the speckle's amplitude on every preset row; none for each row's
     /// own pick.
     pub(crate) speckle_amount: Option<f32>,
@@ -33,13 +33,13 @@ impl Args {
         m.drift_amount = self.look.colour.drift_amount;
     }
 
-    /// The colour layers the flags turn on (`RenderSettings::colour`).
-    pub(crate) fn colour_layers(&self) -> svet_render::settings::ColourLayers {
+    /// The colour layers the flags turn on (`RenderSettings::color`).
+    pub(crate) fn colour_layers(&self) -> svet_render::settings::ColorLayers {
         self.look.colour.layers
     }
 
     /// Sets the colour layers' flags to `c`'s (a profile's seed; the profile cycle's step).
-    pub(crate) fn set_colour_layers(&mut self, c: svet_render::settings::ColourLayers) {
+    pub(crate) fn set_colour_layers(&mut self, c: svet_render::settings::ColorLayers) {
         self.look.colour.layers = c;
     }
 
@@ -48,10 +48,7 @@ impl Args {
     /// grey), and the run's own load reports it.
     pub(crate) fn colour_rows(
         &self,
-    ) -> Vec<(
-        svet_world::MaterialId,
-        svet_render::settings::MaterialColour,
-    )> {
+    ) -> Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)> {
         let table = crate::materials::load(self.materials.as_deref())
             .and_then(|(file, _)| crate::materials::selection(self).compose(&file))
             .unwrap_or_default();

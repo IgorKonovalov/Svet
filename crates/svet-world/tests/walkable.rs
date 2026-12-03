@@ -86,7 +86,7 @@ fn an_update_recomputes_only_the_cells_a_change_can_flip() {
     // One isolated changed cell: a sphere carved inside brick (5, 5, -1).
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([44, 44, -4]),
+            center_of_voxel([44, 44, -4]),
             2 * FIXED_ONE,
             Mode::Carve,
         ))

@@ -188,8 +188,8 @@ fn the_hdr_composite_carries_the_sky() {
     let cam = south();
     f.render(&device, &queue, &gpu, &cam, &LightSettings::at_eye());
     let fsr = f.fsr2().expect("FSR 2 runs");
-    let colour = svet_render::debug::read_float(&device, &queue, fsr.colour_in());
-    let cw = fsr.colour_in().width() as usize;
+    let colour = svet_render::debug::read_float(&device, &queue, fsr.color_in());
+    let cw = fsr.color_in().width() as usize;
     let px = colour[cw / 2];
     assert!(
         px[2] > px[1] && px[1] > px[0],

@@ -1,0 +1,4 @@
+# British terms kept in the identifiers check-spelling.mjs reads, one row a term: the term (a
+# whole identifier or one lower-cased word) first, then why it stays. An external crate's term
+# is kept as that crate spells it; a word the table matches by accident is kept with what it is.
+# The public identifiers keep none today.

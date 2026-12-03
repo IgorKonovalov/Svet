@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use svet_world::grow::{
     Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowSettings, Pipe, Skeleton, TipBlobs,
-    colonise, rasterise,
+    colonise, rasterize,
 };
 use svet_world::hash::mix64;
 use svet_world::plant::{Drape, Layer};
@@ -163,7 +163,7 @@ fn times(v: i64, scale: i64) -> i64 {
 /// colonisation's lengths and the pipe's tip `scale` times Plan 0116's.
 pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape {
     let disc = Disc {
-        centre: [0, 0, 0],
+        center: [0, 0, 0],
         radius,
         thickness: 1,
     };
@@ -199,7 +199,7 @@ pub fn species_skeleton(
     let s = variant_seed(seed, index, v);
     let env: Box<dyn Envelope> = match sp.crown {
         Crown::Ellipsoid { z, radii } => Box::new(Ellipsoid {
-            centre: [0, 0, z],
+            center: [0, 0, z],
             radii,
         }),
         Crown::Cone { z, radius, height } => Box::new(Cone {
@@ -239,7 +239,7 @@ fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
 /// Variant `v` of species row `index` ([`species_skeleton`]) for `seed`, as an item.
 pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
     let (skel, tips) = species_skeleton(seed, sp, index, v);
-    let g = rasterise(&skel, BARK, tips);
+    let g = rasterize(&skel, BARK, tips);
     let mut item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(FAR_RULE);
     if let Some(d) = sp.footing {
         item = item.with_footing(d);
@@ -259,7 +259,7 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
 /// column, so it lies on the ground there; it rests.
 pub fn grow_log(seed: u64, v: usize) -> Item {
     let skel = log_skeleton(seed, v);
-    let g = rasterise(&skel, BARK, None);
+    let g = rasterize(&skel, BARK, None);
     let lowest = lowest_z(&g.prefab);
     Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1)
         .resting()

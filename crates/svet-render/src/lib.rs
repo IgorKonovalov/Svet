@@ -85,7 +85,7 @@ pub mod internals {
         SUMMARY_AT, record_dig_visibility, record_key_visibility, record_sky_stale, record_tier,
         record_visibility, rgb9e5_unpack, tone_level, unpack_direction,
     };
-    pub use crate::colour::{COLOUR_WGSL, colour_probe_source};
+    pub use crate::colour::{COLOR_WGSL, color_probe_source};
     pub use crate::device::headless_limits;
     pub use crate::entities::alloc::RangeAlloc;
     pub use crate::entities::instances::EntityInstances;

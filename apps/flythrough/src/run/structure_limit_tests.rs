@@ -94,7 +94,7 @@ fn a_structure_over_the_edit_limit_is_refused_on_the_hud() {
     let reason = words.find(": ").map(|c| c + 2);
     let (row, colour, red) = name_row(&run, late, reason);
     assert_eq!(row, words);
-    assert_eq!(colour, HudColor::Grey);
+    assert_eq!(colour, HudColor::Gray);
     assert!(red, "the reason in red");
     run.modes.structure_scale = 1;
     assert_eq!(name_row(&run, late, None).0, "");

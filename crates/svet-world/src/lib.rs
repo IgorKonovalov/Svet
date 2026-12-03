@@ -14,7 +14,7 @@
 //! let mut table = MaterialTable::new();
 //! let rock = table.push(Material::named("rock"));
 //! let world = World::generate(ChunkExtent::new([-1, -1, -1], [1, 1, 1]), &UniformSource(rock), &table);
-//! let r = world.apply(&EditOp::sphere(centre_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
+//! let r = world.apply(&EditOp::sphere(center_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
 //! assert_eq!(r.changed_from, [(rock, 33)]);
 //! ```
 // A HashMap or HashSet iterates in a per-process random order; an iteration whose order
@@ -100,7 +100,7 @@ pub use edit::EditStages;
 #[doc(hidden)]
 pub use edit::{CapturedBrickEdit, PlanarWriter, RowWriter, WriterResult};
 pub use edit::{EditError, EditOp, EditResult, Mode};
-pub use fixed::{FIXED_ONE, Fixed3, centre_of_voxel};
+pub use fixed::{FIXED_ONE, Fixed3, center_of_voxel};
 pub use limits::{Field, WorldLimits};
 pub use log::{InputLog, LogFile, Op, OpLog, OpResult};
 pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};

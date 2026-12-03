@@ -65,7 +65,7 @@ pub enum HudColor {
     /// Red text.
     Red = 2,
     /// A row that is shown but does not act, such as an unavailable entry.
-    Grey = 3,
+    Gray = 3,
 }
 
 /// A box of cells, `cols` x `rows` from cell (`col`, `row`), whose cells carry the dim

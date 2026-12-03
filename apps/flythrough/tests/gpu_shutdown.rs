@@ -93,7 +93,7 @@ fn fly_and_dig(world: &World, streamer: &mut Streamer, spawn: VoxelCoord, steps:
         streamer.update(&[focus]);
         let ev = streamer.poll(world);
         assert!(ev.errors.is_empty(), "stream errors: {:?}", ev.errors);
-        let op = EditOp::sphere(centre_of_voxel(focus), 10 * FIXED_ONE, Mode::Carve);
+        let op = EditOp::sphere(center_of_voxel(focus), 10 * FIXED_ONE, Mode::Carve);
         if let Ok(r) = world.apply(&op) {
             carved += r
                 .changed_from

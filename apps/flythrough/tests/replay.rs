@@ -237,7 +237,7 @@ const CHAMBER: [i32; 3] = [608, 640, 352];
 /// - ticks 25 and 26: the same on the -x wall (entered at x = 568), the second dig;
 /// - ticks 27 to 31: 5 ticks.
 fn session_ticks() -> Vec<Vec<DigInput>> {
-    let k = centre_of_voxel(CHAMBER);
+    let k = center_of_voxel(CHAMBER);
     let up = [0, 0, FIXED_ONE];
     let west = [-FIXED_ONE, 0, 0];
     let fill = |dir| DigInput::Fill {

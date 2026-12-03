@@ -8,7 +8,7 @@ use flythrough::outdoor::*;
 use svet_world::hash::SplitMix64;
 use svet_world::{
     AIR, ChunkExtent, Face, VoxelCoord, WorldSource, decorate::Decoration, decorate::Halo,
-    decorate::Neighbourhood, layout::Chunk,
+    decorate::Neighborhood, layout::Chunk,
 };
 
 /// The mouth leads in and the chamber is roofed: the tunnel's axis from the surface at the
@@ -641,7 +641,7 @@ fn the_vines_are_the_same_in_any_chunk_order() {
 }
 
 /// Plan 0115 Phase 2: every strand the vines anchor over the 4 x 4 x 2 chunks around the
-/// mouth has its top voxel beside a voxel where [`Neighbourhood::lip`] holds (toward the top)
+/// mouth has its top voxel beside a voxel where [`Neighborhood::lip`] holds (toward the top)
 /// in the inner hills, and no strand voxel is solid there; and the vine voxels the source
 /// writes are exactly the anchored strands' voxels in the extent (the hills have no other
 /// leaf). The anchors are found from the hanging points' candidates: an anchor's top is air
@@ -684,7 +684,7 @@ fn every_vine_hangs_from_a_lip() {
                     if (0..3).any(|k| v[k] < a_lo[k] || v[k] >= hi[k]) {
                         continue;
                     }
-                    let n = Neighbourhood::new(&inner, reach, pass.seed(), VoxelCoord(v));
+                    let n = Neighborhood::new(&inner, reach, pass.seed(), VoxelCoord(v));
                     if let Some((id, _)) = pass.rule().anchors(&n, VoxelCoord(v)) {
                         anchors.insert(v, id);
                     }
@@ -729,7 +729,7 @@ fn every_vine_hangs_from_a_lip() {
         }
         let lipped = faces.iter().any(|&(d, face)| {
             let l = [0, 1, 2].map(|k| top[k] - d[k]);
-            Neighbourhood::new(&inner, 1, 0, VoxelCoord(l)).lip(face)
+            Neighborhood::new(&inner, 1, 0, VoxelCoord(l)).lip(face)
         });
         assert!(lipped, "the vine from {top:?} hangs from no lip");
         expected.extend(

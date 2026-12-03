@@ -21,7 +21,7 @@ impl Frame {
         RenderSettings {
             lighting: self.state.lighting,
             look: self.state.look,
-            colour: self.state.colour,
+            color: self.state.colour,
             lod: self.state.lod,
             lighting_resolution: self.resolution,
             scale,
@@ -37,7 +37,7 @@ impl Frame {
             bake_thread: self.light().bake_thread(),
             build: self.build,
             output_hint: self.output_hint,
-            mark_colours: self.mark_colours,
+            mark_colors: self.mark_colors,
             bloom_levels: self.up.bloom_knobs.levels,
             bloom_threshold: self.up.bloom_knobs.threshold,
             bloom_knee: self.up.bloom_knobs.knee,
@@ -85,8 +85,8 @@ impl Frame {
         if any("look.") {
             self.set_look(s.look);
         }
-        if any("colour.") {
-            self.set_colour(s.colour);
+        if any("color.") {
+            self.set_color(s.color);
         }
         if any("lod.") {
             self.set_lod(s.lod);
@@ -128,8 +128,8 @@ impl Frame {
         if any("missing_light") {
             self.light_mut().set_missing_light(queue, s.missing_light);
         }
-        if any("mark_colours") {
-            self.set_mark_colours(s.mark_colours);
+        if any("mark_colors") {
+            self.set_mark_colours(s.mark_colors);
         }
         if any("bloom_levels") {
             self.set_bloom_levels(device, s.bloom_levels);

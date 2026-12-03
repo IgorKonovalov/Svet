@@ -575,8 +575,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 3: one frame loop, `FrameInput`, readback, limits | dev | done | `3329a3c9` |
 | 4: the scale read from the mirror | dev | done | `3dfd00a9` |
 | 5: the deterministic crates' roots | dev | done | `9a8e4fa1` |
-| 6: the other crates' roots and the names | dev | done, one bar unmet | committed with this row |
-| 7: American spelling, the public identifiers | dev | not started | |
+| 6: the other crates' roots and the names | dev | done, one bar unmet | `a36517f6` |
+| 7: American spelling, the public identifiers | dev | done | committed with this row |
 | 8: American spelling, everything a machine matches | dev | not started | |
 | 9: the world's writers out of reach | dev | not started | |
 | 10: the guide, the CHANGELOG, the plans on old names | dev | not started | |
@@ -670,6 +670,15 @@ each. Empty is fine.)_
 - Phase 6: `BuildSettings::mirror_config` is gone for the `From`; `BuildSettings::default`
   still reads `GpuWorldConfig::default`, and a CPU test pins the round trip.
 - Phase 6: outside `Files touched`: the readings log's list.
+- Phase 7 (this commit): 39 public names renamed (the readings log's table), with private
+  items of the same name (svet-entity's `fn normalise`, `Frame`'s `set_colour` and
+  `mark_colours`); the settings paths `colour.*`, `mark_colours` and the setter names in
+  `RenderSettings::SETTERS` and `NOT_SETTINGS` follow their fields.
+- Phase 7: the scan reads a bare `pub` as public in every crate (only `svet-render` denies
+  `unreachable_pub`), so `PROBE_MOVE_METRES` (unexported) was renamed too. CI does not run
+  `check-spelling.mjs` (`ci.yml` is Phase 8's).
+- Phase 7: outside `Files touched`: `docs/consumer-guide.md` (the quote),
+  `docs/flythrough.md` (one `kelvin_color`), `scripts/fixtures/README.md`.
 
 ### Close triggers
 

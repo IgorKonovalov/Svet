@@ -32,16 +32,16 @@ fn the_banner_and_hud_name_the_colour_and_the_removal() {
     (colour.flip)(&mut m, 20.0);
     assert!(m.banner(20.0).unwrap().lines().any(|l| l == "colour red"));
     assert!(m.row(HudRow::Lights).ends_with("colour red"));
-    assert_eq!(m.lights.lights[2].light.colour, [1.0, 0.0, 0.0]);
-    assert_eq!(m.lights.lights[1].light.colour, [1.0; 3]);
+    assert_eq!(m.lights.lights[2].light.color, [1.0, 0.0, 0.0]);
+    assert_eq!(m.lights.lights[1].light.color, [1.0; 3]);
     m.lights
         .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();
     m.lights
         .fire(false, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();
-    assert_eq!(m.lights.lights[3].light.colour, [1.0, 0.0, 0.0]);
-    assert_eq!(m.lights.lights[4].light.colour, [1.0, 0.0, 0.0]);
+    assert_eq!(m.lights.lights[3].light.color, [1.0, 0.0, 0.0]);
+    assert_eq!(m.lights.lights[4].light.color, [1.0, 0.0, 0.0]);
     // `4` on the three: `run::keys` removes the newest and shows the count.
     assert_eq!(KEY_REMOVE, svet_app::KeyCode::Digit4);
     m.lights.lights.truncate(3);

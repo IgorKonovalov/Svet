@@ -894,7 +894,7 @@ impl Turned {
     }
 
     /// The turned prefab as its own copy ([`Prefab::rotated`]).
-    pub fn materialise(&self) -> Prefab {
+    pub fn materialize(&self) -> Prefab {
         self.prefab.rotated(self.rot)
     }
 }

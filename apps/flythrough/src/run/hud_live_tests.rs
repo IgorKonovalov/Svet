@@ -40,18 +40,18 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("build.light_chunk_cap", "the mirror's default"),
     ("build.light_sync_samples", "the mirror's default"),
     ("build.entity_pool_bytes", "the entity pool's default"),
-    ("mark_colours", "the library's colours"),
+    ("mark_colors", "the library's colours"),
 ];
 
 /// The rows a flag sets that the HUD and the banner do not name, and why. None is a key's or
 /// a menu entry's mode (those show theirs, ADR-0055's rule on toggles).
 const UNNAMED: &[(&str, &str)] = &[
     (
-        "colour.grain_cells",
+        "color.grain_cells",
         "--colour-grain-cells: named on the look row while the grain is on",
     ),
     (
-        "colour.grain_px",
+        "color.grain_px",
         "--colour-grain-px: named on the look row while the grain is on",
     ),
     (
@@ -184,7 +184,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     if s.build.field_surface {
         k.preset.normal_mode = svet_render::settings::NormalMode::Contour;
     }
-    a.set_colour_layers(s.colour);
+    a.set_colour_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
@@ -517,18 +517,18 @@ fn the_tester_banner_carries_the_live_frame_row() {
 fn the_profile_cycle_applies_the_colour_layers() {
     let mut run = run_of(sky_args());
     assert_eq!(run.args.profile, svet_render::Profile::Floor);
-    assert!(!run.live_settings().colour.ao_ramp);
+    assert!(!run.live_settings().color.ao_ramp);
     for _ in svet_render::Profile::ALL {
         run.cycle_profile();
         let p = run.args.profile;
-        let want = svet_render::RenderSettings::profile(p).colour.ao_ramp;
+        let want = svet_render::RenderSettings::profile(p).color.ao_ramp;
         assert_eq!(want, p == svet_render::Profile::Rich, "{p:?}");
-        assert_eq!(run.live_settings().colour.ao_ramp, want, "{p:?}");
+        assert_eq!(run.live_settings().color.ao_ramp, want, "{p:?}");
         assert_eq!(run.modes.colour.ao_ramp, want, "{p:?}");
-        assert!(!run.live_settings().colour.grain, "{p:?}");
+        assert!(!run.live_settings().color.grain, "{p:?}");
         assert!(!run.modes.colour.grain, "{p:?}");
         assert!(
-            !run.modes.profile.contains("colour."),
+            !run.modes.profile.contains("color."),
             "{p:?}: {}",
             run.modes.profile
         );
@@ -537,7 +537,7 @@ fn the_profile_cycle_applies_the_colour_layers() {
         assert!(!look.contains("grain"), "{p:?}: {look}");
     }
     assert_eq!(run.args.profile, svet_render::Profile::Floor);
-    assert!(!run.live_settings().colour.ao_ramp, "back at the floor");
+    assert!(!run.live_settings().color.ao_ramp, "back at the floor");
 }
 
 /// A ring of 240 frames fed by hand, 16 ms each but frame 200 at 30 ms: on `main` a `frame`

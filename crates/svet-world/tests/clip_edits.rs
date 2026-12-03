@@ -68,7 +68,7 @@ fn carved(world: &World, rule: MipRule, persist: PersistConfig) -> (Streamer, St
     assert_eq!(s.stats().resident_clip, [257; 3]);
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([32, 32, 32]),
+            center_of_voxel([32, 32, 32]),
             10 * FIXED_ONE,
             Mode::Carve,
         ))
@@ -248,7 +248,7 @@ fn the_newest_build_wins() {
     for z in [12, 20, 44, 52] {
         let r = world
             .apply(&EditOp::sphere(
-                centre_of_voxel([32, 32, z]),
+                center_of_voxel([32, 32, z]),
                 6 * FIXED_ONE,
                 Mode::Carve,
             ))

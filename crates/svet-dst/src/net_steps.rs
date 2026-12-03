@@ -17,7 +17,7 @@ use svet_net::sim::{Faults, SimEndpoint, SimNet};
 use svet_net::test_logic::{SeededLogic, op_bytes};
 use svet_net::{
     Channel, Client, ClientInput, Endpoint, Event, Host, Logic, Server, TickOutput, TickReport,
-    cells_in, mem_pair, wire::Message,
+    cells_in, mem_pair, message::Message,
 };
 use svet_world::wire::{Reader, decode_op};
 use svet_world::{EditOp, InputLog, LogFile, Mode, Op, OpLog, World};

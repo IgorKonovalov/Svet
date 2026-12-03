@@ -442,7 +442,7 @@ mod reading {
         for p in rest.parts.iter_mut().skip(1) {
             p.t = [0, 0, 512];
         }
-        let turn = |s: i16| Quat([16000, s, 0, 0]).normalised();
+        let turn = |s: i16| Quat([16000, s, 0, 0]).normalized();
         let tracks = (0..16u8)
             .map(|part| Track {
                 part,

@@ -1619,11 +1619,11 @@ fn lights_box_golden_holds_two_coloured_lights() {
         .set_resolution(&rig.device, svet_render::settings::LightingResolution::Half);
     rig.frame.set_lights(&[
         svet_render::Light {
-            colour: [1.0, 0.0, 0.0],
+            color: [1.0, 0.0, 0.0],
             ..svet_render::Light::point([54.0, 32.0, 22.0], 1200.0)
         },
         svet_render::Light {
-            colour: [0.0, 0.0, 1.0],
+            color: [0.0, 0.0, 1.0],
             ..svet_render::Light::point([74.0, 32.0, 22.0], 1200.0)
         },
     ]);

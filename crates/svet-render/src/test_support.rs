@@ -344,7 +344,7 @@ pub fn camera_looking_x(position: [f32; 3]) -> Camera {
 }
 
 /// A camera at the centre of `world`'s extent looking along +x ([`camera_looking_x`]).
-pub fn camera_at_centre(world: &World) -> Camera {
+pub fn camera_at_center(world: &World) -> Camera {
     let e = world.extent();
     let edge = svet_world::CHUNK_EDGE as f32;
     let size = e.size();
@@ -617,8 +617,8 @@ pub trait FrameSetters {
     fn set_look(&mut self, look: crate::settings::LookSettings);
     /// [`crate::RenderSettings::look`] as the frame holds it.
     fn look(&self) -> crate::settings::LookSettings;
-    /// [`crate::RenderSettings::colour`].
-    fn set_colour(&mut self, layers: crate::settings::ColourLayers);
+    /// [`crate::RenderSettings::color`].
+    fn set_color(&mut self, layers: crate::settings::ColorLayers);
     /// [`crate::RenderSettings::lod`].
     fn set_lod(&mut self, lod: crate::settings::LodSettings);
     /// [`crate::RenderSettings::lighting_resolution`]; a change replaces the targets.
@@ -662,8 +662,8 @@ impl FrameSetters for Frame {
     fn look(&self) -> crate::settings::LookSettings {
         self.settings().look
     }
-    fn set_colour(&mut self, layers: crate::settings::ColourLayers) {
-        Frame::set_colour(self, layers);
+    fn set_color(&mut self, layers: crate::settings::ColorLayers) {
+        Frame::set_color(self, layers);
     }
     fn set_lod(&mut self, lod: crate::settings::LodSettings) {
         Frame::set_lod(self, lod);

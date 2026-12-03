@@ -90,7 +90,7 @@ fn hidden_layers_and_nodes_are_not_placed() {
         &file,
         &map(),
         SceneOptions {
-            honour_hidden: false,
+            honor_hidden: false,
             ..SceneOptions::default()
         },
     )

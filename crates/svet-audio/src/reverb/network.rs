@@ -659,7 +659,7 @@ mod tests {
     /// ray range, so a longer range fails here instead of collapsing the tail.
     #[test]
     fn the_cap_covers_the_fans_bound() {
-        let bound = 1.5 * (4.0 / 3.0) * f64::from(crate::tuning::REFLECTION_RANGE_METRES)
+        let bound = 1.5 * (4.0 / 3.0) * f64::from(crate::tuning::REFLECTION_RANGE_METERS)
             / f64::from(SPEED_OF_SOUND)
             * f64::from(RATE);
         assert!(

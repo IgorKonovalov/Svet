@@ -65,7 +65,7 @@ pub(crate) const METER_TILE_BYTES: u64 = 16;
 pub enum Metering {
     /// Tile `i` weighs `1 + strength exp(-r_i^2 / (2 sigma^2))`, `r_i` its centre's distance
     /// from its view's centre in units of half the view's height.
-    CentreWeighted {
+    CenterWeighted {
         /// The centre's extra weight; 0 weighs every tile 1.
         strength: f32,
         /// The falloff's width, in half view heights.
@@ -78,7 +78,7 @@ pub enum Metering {
 impl Default for Metering {
     /// Centre-weighted, `strength` 3 and `sigma` 0.5.
     fn default() -> Self {
-        Self::CentreWeighted {
+        Self::CenterWeighted {
             strength: 3.0,
             sigma: 0.5,
         }
@@ -89,7 +89,7 @@ impl Metering {
     /// `strength` and `sigma`; `Average` is strength 0.
     pub fn params(self) -> (f32, f32) {
         match self {
-            Self::CentreWeighted { strength, sigma } => (strength, sigma),
+            Self::CenterWeighted { strength, sigma } => (strength, sigma),
             Self::Average => (0.0, 1.0),
         }
     }
@@ -104,7 +104,7 @@ impl Metering {
     /// The lower-case name the fly-through prints and parses.
     pub fn name(self) -> &'static str {
         match self {
-            Self::CentreWeighted { .. } => "centre",
+            Self::CenterWeighted { .. } => "centre",
             Self::Average => "average",
         }
     }

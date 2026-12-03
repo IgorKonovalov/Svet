@@ -193,11 +193,11 @@ fn the_belt_holds_a_structure() {
     assert!(w.set.get(id).is_some());
     assert!(w.placed.is_empty() && w.preview.is_none());
     w.refresh_displays();
-    let colour = svet_render::entities::MARK_COLOURS[0];
+    let colour = svet_render::entities::MARK_COLORS[0];
     assert!(
         w.marks()
             .iter()
-            .any(|(i, m)| *i == id && m.outline && m.colour == colour),
+            .any(|(i, m)| *i == id && m.outline && m.color == colour),
         "{:?}",
         w.marks()
     );
@@ -668,7 +668,7 @@ fn the_belt_names_a_structure() {
     frame_keys(&mut run, &pressed(KeyCode::Digit4));
     let (name, _, colours) = draw(&run);
     assert_eq!(name, "castle: building");
-    assert_eq!(colours[45 - BELT_ROWS], svet_render::hud::HudColor::Grey);
+    assert_eq!(colours[45 - BELT_ROWS], svet_render::hud::HudColor::Gray);
 }
 
 /// `Esc` on a structure's slot ends the mode and takes its frame out of the set; the run goes
@@ -935,11 +935,11 @@ fn the_ghost_is_a_coarse_copy_in_its_frame() {
     assert_eq!(f.corner, run.aim_corner([48, 32, 40]));
     let w = &mut run.modes.walkers;
     w.refresh_displays();
-    let colour = svet_render::entities::MARK_COLOURS[0];
+    let colour = svet_render::entities::MARK_COLORS[0];
     assert!(
         w.marks().iter().any(|(i, m)| *i == f.id
             && m.outline
-            && m.colour == colour
+            && m.color == colour
             && m.tint == crate::entities::placed::GHOST_TINT),
         "{:?}",
         w.marks()

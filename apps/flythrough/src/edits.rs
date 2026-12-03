@@ -290,7 +290,7 @@ impl Failure {
 
 /// The fixed-point centre of the voxel holding `p`.
 pub(crate) fn centre_fixed(p: Vec3) -> Fixed3 {
-    svet_world::centre_of_voxel(voxel_of(p))
+    svet_world::center_of_voxel(voxel_of(p))
 }
 
 /// The hit record's flag bit (word 3) for a hit: `hitrec.wgsl`'s `HIT_FOUND`.
@@ -868,7 +868,7 @@ mod tests {
             let source = CaveSource::new(1, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS));
             let world = Arc::new(World::generate(source.extent, &source, &cave_materials()));
             let mut net = native_net(&world);
-            let origin = svet_world::centre_of_voxel(source.spawn());
+            let origin = svet_world::center_of_voxel(source.spawn());
             let f = FIXED_ONE;
             for dir in [
                 [f, 0, 0],

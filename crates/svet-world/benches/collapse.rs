@@ -79,7 +79,7 @@ fn support(c: &mut Criterion) {
     let mut grid = CoarseGrid::build(&world);
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             10 * FIXED_ONE,
             Mode::Carve,
         ))

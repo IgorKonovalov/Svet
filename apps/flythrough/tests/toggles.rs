@@ -174,7 +174,7 @@ fn the_colour_row_names_its_layers() {
         let args = flythrough::cli::parse_args_from(flags.iter().map(|s| (*s).to_owned()))
             .expect("the colour flags parse");
         let mut m = start();
-        m.colour = args.render_settings().colour;
+        m.colour = args.render_settings().color;
         m
     };
     let floor = with(&[]);
@@ -219,8 +219,8 @@ fn the_colour_row_names_its_layers() {
 
 /// Two colour rows at the owner's picks: grass-like (speckle 0.05) and stone-like (0.1), the
 /// drift at the preset's amount with a hue turn.
-fn picked_rows() -> Vec<(u16, svet_render::settings::MaterialColour)> {
-    let row = |speckle: f32, hue: f32| svet_render::settings::MaterialColour {
+fn picked_rows() -> Vec<(u16, svet_render::settings::MaterialColor)> {
+    let row = |speckle: f32, hue: f32| svet_render::settings::MaterialColor {
         speckle,
         drift: [hue, flythrough::PRESET_DRIFT_AMOUNT],
         ..Default::default()
@@ -350,14 +350,14 @@ fn the_look_row_names_the_colour_amounts_and_the_grain_band() {
     .map(str::to_owned);
     let args = flythrough::cli::parse_args_from(argv).expect("the grain's flags parse");
     let mut g = start();
-    g.colour = args.render_settings().colour;
+    g.colour = args.render_settings().color;
     assert_eq!((grain.get)(&g), "grain 8@16-20px");
     assert!(row_of(&grid(&g), HudRow::Look).ends_with(", colour: grain 8@16-20px"));
     // Every layer on, the widest drift cell and the octave: the menu row's words fit an
     // entry's room (the key column, less the selection mark and a gap).
     let mut all = start();
     all.speckle = Some(0.15);
-    all.colour = svet_render::settings::ColourLayers {
+    all.colour = svet_render::settings::ColorLayers {
         speckle: true,
         drift: true,
         drift_cell_m: 64.0,
@@ -427,16 +427,16 @@ fn the_presets_hold_the_owners_picks() {
         flythrough::cli::parse_args_from(flags.iter().map(|s| (*s).to_owned()))
             .expect("the flags parse")
             .render_settings()
-            .colour
+            .color
     };
-    let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor).colour;
+    let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor).color;
     assert_eq!(layers(&[]), floor);
     assert!(floor.speckle && floor.drift && !floor.ao_ramp && !floor.grain);
     assert_eq!(floor.drift_cell_m, 48.0);
     let rich = layers(&["--profile", "rich"]);
     assert_eq!(
         rich,
-        svet_render::settings::ColourLayers {
+        svet_render::settings::ColorLayers {
             ao_ramp: true,
             ..floor
         }

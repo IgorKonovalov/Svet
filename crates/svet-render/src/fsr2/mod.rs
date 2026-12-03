@@ -206,7 +206,7 @@ impl Fsr2 {
     }
 
     /// The composite's linear colour FSR reads (rgba32float, render size).
-    pub fn colour_in(&self) -> &wgpu::Texture {
+    pub fn color_in(&self) -> &wgpu::Texture {
         &self.res.colour
     }
 

@@ -438,7 +438,7 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 pub fn colour_preset(
     mode: crate::cli::RunMode,
     table: &MaterialTable,
-) -> Vec<(MaterialId, svet_render::settings::MaterialColour)> {
+) -> Vec<(MaterialId, svet_render::settings::MaterialColor)> {
     use crate::cli::RunMode;
     let ids: Vec<MaterialId> = match mode {
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
@@ -463,7 +463,7 @@ pub fn colour_preset(
     ids.into_iter()
         .map(|m| {
             let a = table.get(m).map_or([0.5; 3], |r| r.albedo);
-            let row = svet_render::settings::MaterialColour {
+            let row = svet_render::settings::MaterialColor {
                 seed: 0x9E37 * u32::from(m) + 1,
                 speckle: if fine(m) { SPECKLE_FINE } else { SPECKLE_STONE },
                 drift: [drift_hue_turn(a), PRESET_DRIFT_AMOUNT],
@@ -749,12 +749,12 @@ mod tests {
     /// The world the tests size a mirror for by `name`: the golden cave with its carve
     /// (`tests/support`'s `carved_world`), the castle gate golden's world, the showcase hall.
     fn budget_world(name: &str) -> svet_world::World {
-        use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World, centre_of_voxel};
+        use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World, center_of_voxel};
         match name {
             "cave" => {
                 let source = cave::CaveSource::new(7, ChunkExtent::new([0, 0, 0], [6, 6, 6]));
                 let cave = World::generate(source.extent, &source, &cave_materials());
-                let o = centre_of_voxel(source.spawn());
+                let o = center_of_voxel(source.spawn());
                 let hit = cave
                     .raycast(o, [FIXED_ONE, 0, 0], 400 * FIXED_ONE)
                     .expect("the view ray is in range")

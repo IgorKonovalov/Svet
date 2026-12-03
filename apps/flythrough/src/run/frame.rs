@@ -938,7 +938,7 @@ impl Run {
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
         gfx.apply(|s| {
-            (s.lighting_resolution, s.look, s.colour) = (m.resolution, m.look, m.colour);
+            (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.colour);
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
         });
@@ -1118,7 +1118,7 @@ pub(super) fn set_sky_and_styles(
     } else {
         Vec::new()
     };
-    frame.set_material_colours(&gpu.device, &gpu.queue, &rows);
+    frame.set_material_colors(&gpu.device, &gpu.queue, &rows);
 }
 
 impl Run {

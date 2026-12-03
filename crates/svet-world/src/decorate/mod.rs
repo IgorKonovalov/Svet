@@ -5,7 +5,7 @@
 //! it asks the inner source for the box of voxels its rules read around the chunk
 //! ([`WorldSource::halo`]; [`DecoratedSource::inner_box`]), shaped per axis by what each rule
 //! declares ([`Decoration::READS`], [`Decoration::ANCHORS`], [`Decoration::TURNS`]; ADR-0100),
-//! then calls [`Decoration::decide`] for every voxel of the chunk with a [`Neighbourhood`]
+//! then calls [`Decoration::decide`] for every voxel of the chunk with a [`Neighborhood`]
 //! that reads the inner voxels within that box. The pass is pull-style: a chunk reads only the
 //! inner source's voxels, never the pass's output in another chunk, so a chunk's result is the
 //! same in any generation order and on any thread. [`order_check`] asserts that for a
@@ -239,13 +239,13 @@ pub struct PassCounts {
 /// further would see voxels that differ by which chunk is generating.
 ///
 /// On the far field's coarse grid ([`WorldSource::coarse_chunk`] of a [`DecoratedSource`]) the
-/// unit is one cell of `2^level` voxels: offsets, [`Neighbourhood::get`] and the helpers' answers
-/// count cells, each bound of the read box scales as [`Neighbourhood::cells`] does, and [`Neighbourhood::at`],
-/// [`Neighbourhood::hash`] and [`Neighbourhood::noise`] take the cell's minimum voxel. A rule
-/// that reads raw offsets scales its distances with [`Neighbourhood::cells`]; the helpers that
+/// unit is one cell of `2^level` voxels: offsets, [`Neighborhood::get`] and the helpers' answers
+/// count cells, each bound of the read box scales as [`Neighborhood::cells`] does, and [`Neighborhood::at`],
+/// [`Neighborhood::hash`] and [`Neighborhood::noise`] take the cell's minimum voxel. A rule
+/// that reads raw offsets scales its distances with [`Neighborhood::cells`]; the helpers that
 /// take a distance scale it themselves.
 #[derive(Clone, Copy, Debug)]
-pub struct Neighbourhood<'a> {
+pub struct Neighborhood<'a> {
     halo: &'a Halo,
     /// The read box's offsets, inclusive, in the halo's units.
     lo: [i32; 3],
@@ -259,7 +259,7 @@ pub struct Neighbourhood<'a> {
     centre: usize,
 }
 
-impl<'a> Neighbourhood<'a> {
+impl<'a> Neighborhood<'a> {
     /// The neighbourhood of `at` over `halo`, reading up to `reach` voxels away on each axis.
     /// Panics when the box of `at` grown by `reach` is not inside the halo.
     pub fn new(halo: &'a Halo, reach: u8, seed: u64, at: VoxelCoord) -> Self {
@@ -279,7 +279,7 @@ impl<'a> Neighbourhood<'a> {
         Self::within(halo, (lo, hi), seed, at.0, 0)
     }
 
-    /// [`Neighbourhood::reading`] for a caller that has placed `at`'s box `lo..=hi` inside the
+    /// [`Neighborhood::reading`] for a caller that has placed `at`'s box `lo..=hi` inside the
     /// halo, on the grid of `level` (0 is full detail).
     fn within(
         halo: &'a Halo,
@@ -346,7 +346,7 @@ impl<'a> Neighbourhood<'a> {
     }
 
     /// Whether the `max` voxels straight above (`+z` 1 to `max`) are all air; on the coarse
-    /// grid, the [`Neighbourhood::cells`] of `max` cells above.
+    /// grid, the [`Neighborhood::cells`] of `max` cells above.
     pub fn sky_above(&self, max: u8) -> bool {
         (1..=self.cells(max)).all(|k| self.get([0, 0, k]) == AIR)
     }
@@ -360,7 +360,7 @@ impl<'a> Neighbourhood<'a> {
 
     /// The distance down to the first voxel below that is not air, `1..=within`, or `None`
     /// when the `within` voxels below are all air. On the coarse grid both count cells, over
-    /// the [`Neighbourhood::cells`] of `within`.
+    /// the [`Neighborhood::cells`] of `within`.
     pub fn below_solid(&self, within: u8) -> Option<u8> {
         let within = coarse_reach(within, self.level);
         (1..=within).find(|&k| self.get([0, 0, -i32::from(k)]) != AIR)
@@ -413,7 +413,7 @@ pub trait Decoration: Sync {
     /// The offsets the rule reads around the decided voxel, inside the cube of
     /// [`Decoration::REACH`] (checked at compile time where the rule is used); the cube by
     /// default. A rule that reads up from a top declares the box it reads, and the pass reads
-    /// only that. On the coarse grid each bound scales as [`Neighbourhood::cells`] does.
+    /// only that. On the coarse grid each bound scales as [`Neighborhood::cells`] does.
     const READS: Reads = Reads::cube(Self::REACH);
 
     /// Whether [`Decoration::anchors`] can return a prefab. A pass whose rule does not anchor
@@ -442,7 +442,7 @@ pub trait Decoration: Sync {
     const PASS_THROUGH: bool = false;
 
     /// The material of voxel `v` (equal to `n.at()`) after the pass.
-    fn decide(&self, n: &Neighbourhood<'_>, v: VoxelCoord) -> MaterialId;
+    fn decide(&self, n: &Neighborhood<'_>, v: VoxelCoord) -> MaterialId;
 
     /// The prefab anchored at voxel `v` (equal to `n.at()`), if any: its id in the source's
     /// table ([`DecoratedSource::with_prefabs`]) and its rotation, one of
@@ -451,7 +451,7 @@ pub trait Decoration: Sync {
     /// the source has a table and the rule declares [`Decoration::ANCHORS`], under the same
     /// contract as [`Decoration::decide`]: a pure function, and `None` when every voxel of the
     /// read box is one material. An id missing from the table panics.
-    fn anchors(&self, _n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+    fn anchors(&self, _n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
         None
     }
 }
@@ -465,7 +465,7 @@ impl Decoration for NoPass {
     const ANCHORS: bool = false;
     const PASS_THROUGH: bool = true;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 }
@@ -564,8 +564,8 @@ impl Pass {
     }
 
     /// The neighbourhood of `v`, whose read box the caller has placed inside `read`.
-    fn at<'a>(&self, read: &'a Halo, v: [i32; 3]) -> Neighbourhood<'a> {
-        Neighbourhood::within(read, (self.lo, self.hi), self.seed, v, self.level)
+    fn at<'a>(&self, read: &'a Halo, v: [i32; 3]) -> Neighborhood<'a> {
+        Neighborhood::within(read, (self.lo, self.hi), self.seed, v, self.level)
     }
 
     /// Whether the read boxes of `[a, b)` are one material in `cells`, and which.
@@ -642,7 +642,7 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
     }
 
     /// This source with `rule` as a second pass over the first pass's output. The second
-    /// pass's [`Neighbourhood::hash`] is seeded by `mix64(seed)`, so the passes' hashes are
+    /// pass's [`Neighborhood::hash`] is seeded by `mix64(seed)`, so the passes' hashes are
     /// independent. A reach outside `1..=MAX_REACH`, or a read box outside the reach, fails to
     /// compile. Called before [`DecoratedSource::with_prefabs`], which checks the box both
     /// passes need; panics on a source that already has a table.
@@ -887,7 +887,7 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
     }
 
     /// The rules over the inner source's coarse cells ([`WorldSource::coarse_halo`]), a cell
-    /// the unit and each bound of a read box scaled as [`Neighbourhood::cells`] does; anchors
+    /// the unit and each bound of a read box scaled as [`Neighborhood::cells`] does; anchors
     /// are not run. A clip chunk whose halo the inner answers as one material is that material
     /// (the rule's contract), so is one whose decided cells are all one material, and an inner
     /// source without a coarse path has none here either.

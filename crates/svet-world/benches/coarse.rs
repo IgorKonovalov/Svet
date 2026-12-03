@@ -28,7 +28,7 @@ fn centres() -> Vec<Fixed3> {
             state = mix64(state);
             (state % 201) as i32 - 100
         });
-        let c = centre_of_voxel(v);
+        let c = center_of_voxel(v);
         if !out.contains(&c) {
             out.push(c);
         }

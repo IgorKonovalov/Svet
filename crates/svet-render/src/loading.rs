@@ -239,7 +239,7 @@ pub struct LoadingLayout {
     /// The bar's border width.
     pub border: f32,
     /// The cube's centre: half the width, at 45 % of the height.
-    pub cube_centre: [f32; 2],
+    pub cube_center: [f32; 2],
     /// The cube's bounding radius on screen: 9 % of the height, at least 16 px.
     pub cube_px: f32,
 }
@@ -251,7 +251,7 @@ pub fn loading_layout(size: [u32; 2]) -> LoadingLayout {
     LoadingLayout {
         bar,
         border,
-        cube_centre: [0.5 * w, (h * 0.45).round()],
+        cube_center: [0.5 * w, (h * 0.45).round()],
         cube_px: (h * 0.09).round().max(16.0),
     }
 }
@@ -371,7 +371,7 @@ impl LoadingScreen {
             alpha: view.alpha.clamp(0.0, 1.0),
             border: layout.border,
             cube_px: layout.cube_px,
-            cube_y: layout.cube_centre[1],
+            cube_y: layout.cube_center[1],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         {
@@ -461,7 +461,7 @@ mod tests {
         for size in [[1280, 720], [2048, 1124]] {
             let l = loading_layout(size);
             let [w, h] = [size[0] as f32, size[1] as f32];
-            assert_eq!(l.cube_centre[0], w / 2.0, "{size:?}");
+            assert_eq!(l.cube_center[0], w / 2.0, "{size:?}");
             assert_eq!(
                 l.bar[0] + l.bar[2],
                 w,
@@ -470,7 +470,7 @@ mod tests {
             );
             assert!(l.bar[0] > 0.0 && l.bar[3] < h, "{size:?}: {:?}", l.bar);
             assert!(
-                l.cube_centre[1] - l.cube_px > 0.0 && l.cube_centre[1] + l.cube_px < l.bar[1],
+                l.cube_center[1] - l.cube_px > 0.0 && l.cube_center[1] + l.cube_px < l.bar[1],
                 "the cube above the bar at {size:?}: {l:?}"
             );
         }

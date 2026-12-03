@@ -26,7 +26,7 @@ impl Logic for Probe {
     fn init(&mut self, host: &mut dyn Host, _seed: u64) {
         let mut out = self.0.lock().unwrap();
         let r = host.apply(Op::Edit(EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             10 * FIXED_ONE,
             Mode::Carve,
         )));
@@ -36,7 +36,7 @@ impl Logic for Probe {
         out.push(format!("{:?}", host.material_at(VoxelCoord([999, 0, 0]))));
         out.push(format!(
             "{:?}",
-            host.raycast(centre_of_voxel([0, 0, 0]), [256, 0, 0], 40 * 256)
+            host.raycast(center_of_voxel([0, 0, 0]), [256, 0, 0], 40 * 256)
         ));
         out.push(format!(
             "{:?}",
@@ -57,14 +57,14 @@ fn host_queries_answer_from_the_server_world() {
 
     let reference = solid3_world();
     let r = reference.apply(&EditOp::sphere(
-        centre_of_voxel([0, 0, 0]),
+        center_of_voxel([0, 0, 0]),
         10 * FIXED_ONE,
         Mode::Carve,
     ));
     assert_eq!(r.as_ref().unwrap().changed_from, [(3, 4169)]);
     let r = r.map(OpResult::Edit);
     let hit = reference
-        .raycast(centre_of_voxel([0, 0, 0]), [256, 0, 0], 40 * 256)
+        .raycast(center_of_voxel([0, 0, 0]), [256, 0, 0], 40 * 256)
         .unwrap();
     assert_eq!(hit.unwrap().voxel, VoxelCoord([11, 0, 0]));
     let want = vec![
@@ -222,9 +222,9 @@ fn seeded_logic_resimulates_from_its_seed_and_a_different_seed_differs() {
 #[test]
 fn a_refused_host_apply_is_announced_not_logged_and_returned_to_the_logic() {
     let (mut server, mut client) = session(Box::new(EchoLogic), 0);
-    let near = EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
-    let far = EditOp::sphere(centre_of_voxel([10000, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
-    let after = EditOp::sphere(centre_of_voxel([40, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
+    let near = EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
+    let far = EditOp::sphere(center_of_voxel([10000, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
+    let after = EditOp::sphere(center_of_voxel([40, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
     for op in [near, far, after] {
         client.send_input(op_bytes(op));
     }
@@ -279,13 +279,13 @@ fn a_refused_host_apply_is_announced_not_logged_and_returned_to_the_logic() {
 /// The submitted ops overlap that tick's inputs, so applying them after the logic's ops
 /// instead of before would leave a different world.
 fn submissions_at_tick_3() -> [EditOp; 5] {
-    let at = |v: [i32; 3]| centre_of_voxel(v);
+    let at = |v: [i32; 3]| center_of_voxel(v);
     [
-        EditOp::sphere(at([0, 0, 0]), 2 * METRE, Mode::Replace { from: 3, to: 5 }),
-        EditOp::sphere(at([20, 0, 0]), METRE, Mode::Carve),
-        EditOp::sphere(at([10000, 0, 0]), METRE, Mode::Carve),
-        EditOp::sphere(at([0, 0, 0]), 2 * METRE, Mode::Replace { from: 5, to: 2 }),
-        EditOp::sphere(at([-20, 0, 0]), METRE, Mode::Fill(1)),
+        EditOp::sphere(at([0, 0, 0]), 2 * METER, Mode::Replace { from: 3, to: 5 }),
+        EditOp::sphere(at([20, 0, 0]), METER, Mode::Carve),
+        EditOp::sphere(at([10000, 0, 0]), METER, Mode::Carve),
+        EditOp::sphere(at([0, 0, 0]), 2 * METER, Mode::Replace { from: 5, to: 2 }),
+        EditOp::sphere(at([-20, 0, 0]), METER, Mode::Fill(1)),
     ]
 }
 
@@ -294,7 +294,7 @@ fn submitted_ops_interleave_with_the_logic_and_resimulate_to_equal_bytes() {
     let (mut server, mut client) = session(Box::new(EchoLogic), 0);
     let mut carves = seeded_carves(0x1A7E, 100);
     // Tick 3's first input carves into what the submitted replaces made.
-    carves[30] = EditOp::sphere(centre_of_voxel([0, 0, 0]), METRE, Mode::Carve);
+    carves[30] = EditOp::sphere(center_of_voxel([0, 0, 0]), METER, Mode::Carve);
     let submitted = submissions_at_tick_3();
     let mut events = Vec::new();
     for tick in 0..10u64 {
@@ -419,8 +419,8 @@ impl Logic for InitThenEcho {
     fn init(&mut self, host: &mut dyn Host, _seed: u64) {
         for x in [-40, 40] {
             host.apply(Op::Edit(EditOp::sphere(
-                centre_of_voxel([x, 0, 0]),
-                METRE,
+                center_of_voxel([x, 0, 0]),
+                METER,
                 Mode::Carve,
             )))
             .unwrap();
@@ -439,8 +439,8 @@ fn submissions_at_tick_0_after_init_ops_and_a_refused_only_tick_resimulate() {
     let (mut server, client) = session(Box::new(InitThenEcho), 0);
     assert_eq!(server.submit(submissions_at_tick_3()[0]), 2);
     client.send_input(op_bytes(EditOp::sphere(
-        centre_of_voxel([0, 0, 0]),
-        METRE,
+        center_of_voxel([0, 0, 0]),
+        METER,
         Mode::Carve,
     )));
     server.tick();

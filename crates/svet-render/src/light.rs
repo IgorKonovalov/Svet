@@ -35,8 +35,8 @@ pub struct LightSettings {
     /// Linear rgb (Rec. 709 primaries) the lamp's light is multiplied by, at unit luminance
     /// (`0.2126 r + 0.7152 g + 0.0722 b = 1`) so `intensity` keeps its meaning and a
     /// luminance sum reads the same; white (`[1; 3]`) by default,
-    /// [`LightSettings::kelvin_colour`] for a filament's.
-    pub colour: [f32; 3],
+    /// [`LightSettings::kelvin_color`] for a filament's.
+    pub color: [f32; 3],
 }
 
 impl LightSettings {
@@ -53,11 +53,11 @@ impl LightSettings {
             masks: true,
             skips: true,
             turn: 0.0,
-            colour: [1.0; 3],
+            color: [1.0; 3],
         }
     }
 
-    /// The coldest and hottest temperatures [`LightSettings::kelvin_colour`] takes, in kelvin:
+    /// The coldest and hottest temperatures [`LightSettings::kelvin_color`] takes, in kelvin:
     /// the span its fits of the Planckian locus hold.
     pub const KELVIN_RANGE: std::ops::RangeInclusive<f32> = 1667.0..=25000.0;
 
@@ -66,7 +66,7 @@ impl LightSettings {
     /// = 1`): Kim et al.'s cubic fits of the Planckian locus give its CIE 1931 `xy`, at `Y = 1`
     /// that is `XYZ`, and the sRGB matrix takes it to linear rgb (a channel below 0 is clamped
     /// to 0 before the scale). A vacuum tungsten bulb is about 2400 K; 6500 K is about white.
-    pub fn kelvin_colour(kelvin: f32) -> [f32; 3] {
+    pub fn kelvin_color(kelvin: f32) -> [f32; 3] {
         let t = kelvin.clamp(*Self::KELVIN_RANGE.start(), *Self::KELVIN_RANGE.end()) as f64;
         let (t2, t3) = (t * t, t * t * t);
         let x = if t <= 4000.0 {
@@ -145,25 +145,25 @@ mod tests {
             1667.0, 2000.0, 2400.0, 2700.0, 3000.0, 4000.0, 6500.0, 10000.0, 25000.0,
         ];
         for k in ks {
-            let c = LightSettings::kelvin_colour(k);
+            let c = LightSettings::kelvin_color(k);
             assert!((luminance(c) - 1.0).abs() < 1e-5, "{k} K: {c:?}");
             assert!(c.iter().all(|v| v.is_finite() && *v >= 0.0), "{k} K: {c:?}");
         }
         let ratio = |k: f32| {
-            let c = LightSettings::kelvin_colour(k);
+            let c = LightSettings::kelvin_color(k);
             c[2] / c[0]
         };
         for w in ks.windows(2) {
             assert!(ratio(w[0]) < ratio(w[1]), "{} K vs {} K", w[0], w[1]);
         }
-        let bulb = LightSettings::kelvin_colour(2400.0);
+        let bulb = LightSettings::kelvin_color(2400.0);
         assert!(bulb[0] > bulb[1] && bulb[1] > bulb[2], "{bulb:?}");
-        let white = LightSettings::kelvin_colour(6500.0);
+        let white = LightSettings::kelvin_color(6500.0);
         assert!(white.iter().all(|v| (v - 1.0).abs() < 0.05), "{white:?}");
         assert_eq!(
-            LightSettings::kelvin_colour(100.0),
-            LightSettings::kelvin_colour(1667.0)
+            LightSettings::kelvin_color(100.0),
+            LightSettings::kelvin_color(1667.0)
         );
-        assert_eq!(LightSettings::default().colour, [1.0; 3]);
+        assert_eq!(LightSettings::default().color, [1.0; 3]);
     }
 }

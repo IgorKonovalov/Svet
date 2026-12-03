@@ -68,7 +68,7 @@ pub struct SceneOptions {
     /// Each `.vox` voxel becomes `scale³` world voxels; `1..=MAX_SCALE`.
     pub scale: u32,
     /// Leave out nodes whose `_hidden` is 1 and transforms on a hidden layer.
-    pub honour_hidden: bool,
+    pub honor_hidden: bool,
 }
 
 impl Default for SceneOptions {
@@ -76,7 +76,7 @@ impl Default for SceneOptions {
     fn default() -> Self {
         Self {
             scale: 1,
-            honour_hidden: true,
+            honor_hidden: true,
         }
     }
 }
@@ -181,7 +181,7 @@ impl VoxScene {
         if !(1..=MAX_SCALE).contains(&opts.scale) {
             return Err(SceneError::Scale(opts.scale));
         }
-        let found = walk(file, opts.honour_hidden)?;
+        let found = walk(file, opts.honor_hidden)?;
         let k = opts.scale;
         let mut prefabs: Vec<Arc<Prefab>> = Vec::new();
         let mut by_model: BTreeMap<(usize, bool), usize> = BTreeMap::new();
@@ -359,10 +359,10 @@ fn model_prefab(model: &VoxModel, map: &VoxMap, mirror: bool, k: u32) -> Result<
 }
 
 /// Every placement of `file`'s scene graph with its composed frame, depth first in child
-/// order as [`VoxFile::placements`], reflections allowed, leaving out (when `honour_hidden`)
+/// order as [`VoxFile::placements`], reflections allowed, leaving out (when `honor_hidden`)
 /// every node whose `_hidden` is 1 and every transform on a hidden layer. A placement's layer
 /// is that of the first transform on its path, from the root, with a layer id of 0 or more.
-fn walk(file: &VoxFile, honour_hidden: bool) -> Result<Vec<Found>, SceneError> {
+fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
     let mut out = Vec::new();
     if file.nodes.is_empty() {
         for model in 0..file.models.len() {
@@ -382,7 +382,7 @@ fn walk(file: &VoxFile, honour_hidden: bool) -> Result<Vec<Found>, SceneError> {
     let hidden_layer = |l: i32| file.layers.get(&l).is_some_and(|x| x.hidden);
     let mut stack = vec![(0u32, [0i32; 3], Frame::IDENTITY, None::<i32>)];
     while let Some((id, t, frame, layer)) = stack.pop() {
-        if honour_hidden && file.hidden.contains(&id) {
+        if honor_hidden && file.hidden.contains(&id) {
             continue;
         }
         match &file.nodes[&id] {
@@ -397,7 +397,7 @@ fn walk(file: &VoxFile, honour_hidden: bool) -> Result<Vec<Found>, SceneError> {
                 let mut layer = layer;
                 if layer.is_none() && file.layer_of(id) >= 0 {
                     let l = file.layer_of(id);
-                    if honour_hidden && hidden_layer(l) {
+                    if honor_hidden && hidden_layer(l) {
                         continue;
                     }
                     layer = Some(l);

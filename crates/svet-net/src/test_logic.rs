@@ -36,28 +36,28 @@ pub fn solid3_world() -> World {
 }
 
 /// One metre at 10 cm voxels, in fixed point.
-pub const METRE: i64 = 10 * FIXED_ONE;
+pub const METER: i64 = 10 * FIXED_ONE;
 
 /// `n` distinct voxel centres drawn from `seed`, each at least 1 m plus one voxel inside
 /// [`solid3_world`]'s faces, so a 1 m sphere around any of them stays resident.
-pub fn seeded_centres(seed: u64, n: usize) -> Vec<Fixed3> {
+pub fn seeded_centers(seed: u64, n: usize) -> Vec<Fixed3> {
     let mut rng = SplitMix64(seed);
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::with_capacity(n);
     while out.len() < n {
         let v = [0; 3].map(|_| rng.range(-117, 116) as i32);
         if seen.insert(v) {
-            out.push(centre_of_voxel(v));
+            out.push(center_of_voxel(v));
         }
     }
     out
 }
 
-/// A 1 m carve at each of `seeded_centres(seed, n)`.
+/// A 1 m carve at each of `seeded_centers(seed, n)`.
 pub fn seeded_carves(seed: u64, n: usize) -> Vec<EditOp> {
-    seeded_centres(seed, n)
+    seeded_centers(seed, n)
         .into_iter()
-        .map(|c| EditOp::sphere(c, METRE, Mode::Carve))
+        .map(|c| EditOp::sphere(c, METER, Mode::Carve))
         .collect()
 }
 
@@ -313,8 +313,8 @@ impl Logic for SeededLogic {
         for _ in inputs {
             let v = [0; 3].map(|_| interior_voxel(&mut self.state));
             let _ = host.apply(Op::Edit(EditOp::sphere(
-                centre_of_voxel(v),
-                METRE,
+                center_of_voxel(v),
+                METER,
                 Mode::Carve,
             )));
         }

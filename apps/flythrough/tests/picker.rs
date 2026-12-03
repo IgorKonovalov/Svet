@@ -178,7 +178,7 @@ fn an_entry_in_error_reads_its_reason_red() {
         .expect("the spider's row");
     let at = rows[r].find(&err[..err.len().min(20)]).expect("the reason");
     let cells = cell_colours(&text, &colours, &paint);
-    let (grey, red) = (HudColor::Grey as u32, HudColor::Red as u32);
+    let (grey, red) = (HudColor::Gray as u32, HudColor::Red as u32);
     for (c, ch) in rows[r].char_indices() {
         let want = if c >= at { red } else { grey };
         assert_eq!(cells[r][c], want, "cell {c} {ch:?} of {:?}", rows[r]);
@@ -249,13 +249,13 @@ const FIXTURE: [(&str, HudColor); 15] = [
     ),
     ("        clips walk idle* rear   slot 2", HudColor::Yellow),
     ("", HudColor::Yellow),
-    ("", HudColor::Grey),
+    ("", HudColor::Gray),
     (
         "        b          rig line 3: unknown statement `bogus`",
-        HudColor::Grey,
+        HudColor::Gray,
     ),
-    ("        no clip   slot 3", HudColor::Grey),
-    ("", HudColor::Grey),
+    ("        no clip   slot 3", HudColor::Gray),
+    ("", HudColor::Gray),
     ("", HudColor::White),
     (
         "Enter places it  1-9 into a slot  Esc closes  type to search",

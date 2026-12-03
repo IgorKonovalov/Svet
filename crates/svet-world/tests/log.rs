@@ -878,14 +878,14 @@ fn a_log_file_with_a_wrong_header_is_refused() {
 #[test]
 fn replay_applies_in_seq_order_and_matches_direct_apply() {
     let ops = [
-        EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve),
-        EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Fill(2)),
+        EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve),
+        EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Fill(2)),
         EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             10 * FIXED_ONE,
             Mode::Replace { from: 2, to: 5 },
         ),
-        EditOp::sphere(centre_of_voxel([10000, 0, 0]), FIXED_ONE, Mode::Carve),
+        EditOp::sphere(center_of_voxel([10000, 0, 0]), FIXED_ONE, Mode::Carve),
     ];
     let direct = solid3_world();
     let expected: Vec<_> = ops.iter().map(|op| direct.apply(op)).collect();

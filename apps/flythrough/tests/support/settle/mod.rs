@@ -341,7 +341,7 @@ fn read_composite(level: &VeinLevel, frame: &Frame) -> Vec<[f32; 3]> {
             let x = x.max(0.0);
             ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
         };
-        return svet_render::debug::read_float(device, queue, fsr.colour_in())
+        return svet_render::debug::read_float(device, queue, fsr.color_in())
             .into_iter()
             .map(|c| [c[0], c[1], c[2]].map(|v| aces(v).powf(1.0 / 2.2)))
             .collect();
@@ -1017,7 +1017,7 @@ fn dig(level: &mut VeinLevel, frame: &mut Frame, px: &Pixels, far: bool) -> ([i3
     let r = level
         .world
         .apply(&EditOp::sphere(
-            centre_of_voxel(v),
+            center_of_voxel(v),
             DIG_RADIUS * FIXED_ONE,
             Mode::Carve,
         ))

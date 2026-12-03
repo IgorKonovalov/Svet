@@ -302,7 +302,7 @@ impl Args {
         self.bake.tiers = s.bake.tiers;
         self.bake.drain = s.bake.drain;
         self.light_cap = s.light_cap;
-        self.set_colour_layers(s.colour);
+        self.set_colour_layers(s.color);
         self.look.bloom = BloomArgs::of(&s);
         self.output_hint = s.output_hint;
     }
@@ -398,7 +398,7 @@ impl Args {
         RenderSettings {
             lighting: self.start_lighting(),
             look: self.start_look(),
-            colour: self.colour_layers(),
+            color: self.colour_layers(),
             lod: svet_render::settings::LodSettings {
                 r_full: self.residency.r_full,
                 forced_level: None,
@@ -440,7 +440,7 @@ impl Args {
                 ..BuildSettings::default()
             },
             output_hint: self.render_fixed().or(self.output_hint),
-            mark_colours: svet_render::entities::MARK_COLOURS,
+            mark_colors: svet_render::entities::MARK_COLORS,
             bloom_levels: self.look.bloom.levels,
             bloom_threshold: self.look.bloom.threshold,
             bloom_knee: self.look.bloom.knee,

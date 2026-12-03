@@ -317,7 +317,7 @@ pub enum RadianceFrom {
     /// The kept brick's old record held other directions: their mean (`fill_directions`).
     Filled,
     /// The brick held no record: the mean of the records around it (or none).
-    Neighbours,
+    Neighbors,
 }
 
 /// One cell's held value of one direction with its parts, for a reading
@@ -377,7 +377,7 @@ fn radiance_source(own: Option<&[u32]>, f: usize) -> (RadianceFrom, Option<f32>)
         0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
     };
     let Some(r) = own else {
-        return (RadianceFrom::Neighbours, None);
+        return (RadianceFrom::Neighbors, None);
     };
     let mask = r[6] >> 16;
     if mask & 1 << f != 0 {

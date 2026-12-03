@@ -169,6 +169,40 @@ SemVer 0.x (any minor may break the API until 1.0).
   - **Features:** `svet-audio`'s `test-hooks` and `svet-net`'s `test-logic` are
     `test-support`, as `svet-render`'s is. `svet-world`'s `stream-oracle`, `bench-internals`
     and `edit-stages` keep their names.
+- **Changed (every consumer crate, Plan 0125 Phase 7, breaking): the public identifiers are
+  spelled American** (`color`, `center`, `meter`, `gray`, `neighbor`, `-ize`), as `std`,
+  `wgpu`, `winit` and `glam` spell theirs. Prose keeps its spelling; the flags, their values
+  and the private names are unchanged.
+  - **`svet-world`:** `centre_of_voxel` is `center_of_voxel`; `decorate::Neighbourhood` is
+    `decorate::Neighborhood`; `grow::rasterise`, `rasterise_tips` and `rasterise_dense` are
+    `grow::rasterize`, `rasterize_tips` and `rasterize_dense`; `prefab::Turned::materialise`
+    is `materialize`; `grow::Ellipsoid::centre` and `grow::Disc::centre` are `center`.
+  - **`svet-sim`:** `arc::normalise` is `arc::normalize`; `Sphere::centre` and
+    `SurfaceState::centre` are `center`. **`svet-entity`:** `Quat::normalised` is `normalized`.
+  - **`svet-net`:** the module `wire` is `message` (`svet_net::message::Message` and the
+    `MSG_*` tags), so no two consumer crates share a root name; `test_logic::METRE` is
+    `METER`, `test_logic::seeded_centres` is `seeded_centers`.
+  - **`svet-assets`:** `SceneOptions::honour_hidden` is `honor_hidden`.
+  - **`svet-audio`:** `tuning::REFLECTION_RANGE_METRES`, `REFLECTION_SKIN_METRES` and
+    `ROOM_MOVE_METRES` end in `_METERS`.
+  - **`svet-render`:** `settings::MaterialColour` is `MaterialColor` and
+    `settings::ColourLayers` is `ColorLayers`; `RenderSettings::colour` is `color`, and its
+    settings paths `colour.*` are `color.*` (`RenderSettings::FIELDS`, `RICH_FIELDS`, and the
+    profile differences the fly-through names); `RenderSettings::mark_colours` is `mark_colors`;
+    `Frame::set_material_colours` is `set_material_colors`; `LightSettings::colour`,
+    `Light::colour` and `entities::Mark::colour` are `color`; `LightSettings::kelvin_colour` is
+    `kelvin_color`; `entities::MARK_COLOURS` is `MARK_COLORS`;
+    `exposure::Metering::CentreWeighted` is `CenterWeighted`; `hud::HudColor::Grey` is `Gray`;
+    `settings::MissingLight::Neighbour` is `Neighbor` (its value stays `neighbour`);
+    `debug::RadianceFrom::Neighbours` is `Neighbors`; `loading::LoadingLayout::cube_centre` is
+    `cube_center`; `internals::COLOUR_WGSL`, `colour_probe_source` and `Fsr2::colour_in` are
+    `COLOR_WGSL`, `color_probe_source` and `color_in`; `test_support::camera_at_centre` is
+    `camera_at_center` and `FrameSetters::set_colour` is `set_color`.
+- **Added (scripts): `scripts/check-spelling.mjs --public`.** It fails on a public identifier
+  (a `pub` item, field, enum variant or trait item under `crates/*/src`) holding a British word
+  of its table, naming the file, the line and the American form; `scripts/spelling-allow.txt`
+  keeps a term with its reason, and `--self-test` asserts the seeded trees under
+  `scripts/fixtures/spelling/`.
 - **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
   fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
   and the names added and removed since a revision (`--against <rev>`); CI runs it and its

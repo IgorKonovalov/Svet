@@ -114,15 +114,12 @@ pub struct Modes {
     pub sky: bool,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
-    /// The colour layers drawn (`RenderSettings::colour`; the menu's `voxel colour` row).
-    pub colour: svet_render::settings::ColourLayers,
+    /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel colour` row).
+    pub colour: svet_render::settings::ColorLayers,
     /// The scene's colour rows at their picks (`crate::colour_preset`); the frame draws them
     /// with [`Modes::speckle`] and [`Modes::drift_amount`] applied (`crate::hud::drawn_rows`)
     /// while a layer is on.
-    pub colour_rows: Vec<(
-        svet_world::MaterialId,
-        svet_render::settings::MaterialColour,
-    )>,
+    pub colour_rows: Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)>,
     /// The speckle's amplitude on every one of [`Modes::colour_rows`], or none for each row's
     /// own pick (`--colour-speckle A`; the menu's `speckle amount` row).
     pub speckle: Option<f32>,
@@ -353,7 +350,7 @@ impl Modes {
             sky: false,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
-            colour: svet_render::settings::ColourLayers::default(),
+            colour: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             colour_rows: Vec::new(),
             speckle: None,

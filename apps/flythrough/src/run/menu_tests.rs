@@ -860,14 +860,14 @@ fn an_unavailable_entry_says_why() {
             .unwrap_or_else(|| panic!("{label} on its page: {rows:?}"));
         assert_eq!(
             colours[i],
-            svet_render::hud::HudColor::Grey,
+            svet_render::hud::HudColor::Gray,
             "{label}: {}",
             rows[i]
         );
         run.menu.close();
         select(&mut run, &e);
         let (row, colour) = selected_row(&mut run);
-        assert_eq!(colour, svet_render::hud::HudColor::Grey, "{label}: {row}");
+        assert_eq!(colour, svet_render::hud::HudColor::Gray, "{label}: {row}");
         assert!(
             row.starts_with(&format!("> {}  ", e.group.name()))
                 && row.contains(&format!("  {why}")),
@@ -896,7 +896,7 @@ fn an_unavailable_entry_says_why() {
         .position(|r| r.trim_start().starts_with("audio"))
         .unwrap();
     assert!(rows[i].ends_with("needs --audio"), "{}", rows[i]);
-    assert_eq!(colours[i], svet_render::hud::HudColor::Grey);
+    assert_eq!(colours[i], svet_render::hud::HudColor::Gray);
     let tree = crate::hud::menu::keys_text(
         &crate::cli::parse_args_from(vec!["--keys".to_owned()]).unwrap(),
     );

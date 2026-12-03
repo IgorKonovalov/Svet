@@ -77,7 +77,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             intensity,
             dir,
             cos_inner,
-            colour,
+            colour = color,
             cos_outer,
             flags,
             floor = _pad

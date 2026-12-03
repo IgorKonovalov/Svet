@@ -109,7 +109,7 @@ pub struct Frame {
     /// The sky, its uniform and LUTs ([`Frame::set_sky`]).
     sky: SkyState,
     /// [`Frame::set_mark_colours`].
-    mark_colours: [[f32; 3]; 2],
+    mark_colors: [[f32; 3]; 2],
     /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
     threads: crate::ThreadPlan,
 }
@@ -180,7 +180,7 @@ impl Frame {
             output_hint: None,
             restarts: 0,
             sky: SkyState::new(device),
-            mark_colours: crate::entities::MARK_COLOURS,
+            mark_colors: crate::entities::MARK_COLORS,
         }
     }
 
@@ -376,11 +376,11 @@ impl Frame {
     /// and its row, the ids not listed zero (the albedo as it is); a later row for an id
     /// replaces an earlier one. The rows follow the style words in the emission-scale buffer,
     /// which is re-created when the table outgrows it. Writes only when the rows change.
-    pub fn set_material_colours(
+    pub fn set_material_colors(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        rows: &[(u16, crate::colour::MaterialColour)],
+        rows: &[(u16, crate::colour::MaterialColor)],
     ) {
         let table = crate::colour::ColourTable::new(rows);
         if table == self.state.colours {
@@ -412,9 +412,9 @@ impl Frame {
         self.state.colours = table;
     }
 
-    /// The colour layers drawn from the next frame on (`RenderSettings::colour`): each draws
-    /// for the materials whose row ([`Frame::set_material_colours`]) gives it an amplitude.
-    pub(crate) fn set_colour(&mut self, layers: crate::colour::ColourLayers) {
+    /// The colour layers drawn from the next frame on (`RenderSettings::color`): each draws
+    /// for the materials whose row ([`Frame::set_material_colors`]) gives it an amplitude.
+    pub(crate) fn set_color(&mut self, layers: crate::colour::ColorLayers) {
         self.state.colour = layers;
     }
 
@@ -502,7 +502,7 @@ impl Frame {
     /// overwrites the target. For tests and tools that read the composite apart from the
     /// upscaled display; it costs one copy a frame and is not counted in
     /// [`Frame::frame_bytes`]. Under FSR 2 the composite writes FSR's linear input instead
-    /// ([`Fsr2::colour_in`]), and nothing is captured.
+    /// ([`Fsr2::color_in`]), and nothing is captured.
     pub fn set_composite_capture(&mut self, device: &wgpu::Device, on: bool) {
         self.composite_capture =
             on.then(|| composite_capture_texture(device, self.internal_size()));
@@ -589,7 +589,7 @@ impl Frame {
     /// The colours a consumer marks entities with ([`crate::Mark`], ADR-0074), the first
     /// and the second: settings the consumer reads, which the frame keeps and never applies.
     pub(crate) fn set_mark_colours(&mut self, colours: [[f32; 3]; 2]) {
-        self.mark_colours = colours;
+        self.mark_colors = colours;
     }
 
     /// Whether any part the last [`Frame::set_entities`] drew moved since the call before: its

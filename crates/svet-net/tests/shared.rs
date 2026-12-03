@@ -7,12 +7,12 @@ use svet_world::log::LogEntry;
 use svet_world::wire::WireError;
 
 use support::*;
-use svet_net::wire::*;
+use svet_net::message::*;
 use svet_net::*;
 use svet_world::*;
 
 fn origin_sphere(mode: Mode) -> EditOp {
-    EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, mode)
+    EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, mode)
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn one_tick_applies_submitted_ops_in_order_and_the_shared_client_sees_them() {
         server.submit(origin_sphere(Mode::Fill(2))),
         server.submit(origin_sphere(Mode::Replace { from: 2, to: 5 })),
         server.submit(EditOp::sphere(
-            centre_of_voxel([10000, 0, 0]),
+            center_of_voxel([10000, 0, 0]),
             10 * FIXED_ONE,
             Mode::Carve,
         )),

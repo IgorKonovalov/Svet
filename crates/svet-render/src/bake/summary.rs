@@ -11,7 +11,7 @@ pub enum MissingLight {
     /// 0, as before the summaries.
     Black,
     /// The chunk's own summary, then the mean of its six face neighbours' summaries.
-    Neighbour,
+    Neighbor,
     /// The chunk's own summary, then the level-1 and the level-2 parent records.
     Parent,
     /// Own, neighbours, level 1, level 2: the default.
@@ -21,7 +21,7 @@ pub enum MissingLight {
 
 named_enum!(MissingLight {
     Black => "black",
-    Neighbour => "neighbour",
+    Neighbor => "neighbour",
     Parent => "parent",
     Chain => "chain",
 });
@@ -31,14 +31,14 @@ impl MissingLight {
     pub fn bits(self) -> u32 {
         match self {
             Self::Black => 0,
-            Self::Neighbour => 1,
+            Self::Neighbor => 1,
             Self::Parent => 2,
             Self::Chain => 3,
         }
     }
 
     pub(super) fn neighbours(self) -> bool {
-        matches!(self, Self::Neighbour | Self::Chain)
+        matches!(self, Self::Neighbor | Self::Chain)
     }
 
     pub(super) fn parents(self) -> bool {
@@ -955,7 +955,7 @@ mod tests {
             .expect("B's parent");
         assert_eq!(bp[1], p1[1], "B under parent: level 1's");
         assert_eq!(
-            l.chain([1, 1, 0], MissingLight::Neighbour),
+            l.chain([1, 1, 0], MissingLight::Neighbor),
             None,
             "C under neighbour"
         );
@@ -965,7 +965,7 @@ mod tests {
             "B under black"
         );
         assert_eq!(
-            l.chain([0, 0, 0], MissingLight::Neighbour).map(|r| r[1]),
+            l.chain([0, 0, 0], MissingLight::Neighbor).map(|r| r[1]),
             Some(a1[1]),
             "a chunk with a block reads its own summary first"
         );
@@ -1111,7 +1111,7 @@ mod tests {
         assert!(hitrec.contains(&format!("const STORE_LANDED_AT: u32 = {LANDED_AT}u;")));
         assert!(wgsl.contains("(store[STORE_FLAGS] >> 2u) & 3u"));
         assert_eq!(FLAG_MISSING_SHIFT, 2);
-        assert_eq!(MissingLight::Neighbour.bits(), 1);
+        assert_eq!(MissingLight::Neighbor.bits(), 1);
         assert_eq!(MissingLight::Parent.bits(), 2);
         assert!(wgsl.contains("const MISSING_NEIGHBOUR: u32 = 1u;"));
         assert!(wgsl.contains("const MISSING_PARENT: u32 = 2u;"));

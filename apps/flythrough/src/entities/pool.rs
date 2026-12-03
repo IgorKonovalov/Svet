@@ -300,7 +300,7 @@ pub fn feed(
         },
         world.materials(),
     );
-    walkers.ghost_colour = Some(frame.settings().mark_colours[0]);
+    walkers.ghost_colour = Some(frame.settings().mark_colors[0]);
     walkers.refresh_displays();
     frame.entity_mirror_mut().set_marks(queue, walkers.marks());
     frame.set_entity_displays(

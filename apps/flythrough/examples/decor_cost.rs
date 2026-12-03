@@ -44,7 +44,7 @@
 //! `anchors` call can be read: the vines without and with their table; the canyon's moss
 //! alone, moss and stain, both without the table, and the whole overgrowth. It also times the
 //! calls the presence pre-test would skip: `decide` and `anchors` over the tiles whose grown
-//! box's cells hold no trigger (through `Neighbourhood::new`, which checks the reach once).
+//! box's cells hold no trigger (through `Neighborhood::new`, which checks the reach once).
 //!
 //! `bricks` (one thread, under the perf lock) times the hills' halo brick by brick over each
 //! scene's inner boxes, a one-brick halo at a time less its 64 column heights (timed apart),
@@ -71,7 +71,7 @@ use svet_world::hash::mix64;
 use svet_world::{
     AIR, BRICK_EDGE, ChunkCoord, MaterialId, StreamConfig, Streamer, VoxelCoord, World,
     WorldSource, decorate::DecoratedSource, decorate::Decoration, decorate::Halo,
-    decorate::Neighbourhood, decorate::PassCount, decorate::PassCounts, layout::Chunk,
+    decorate::Neighborhood, decorate::PassCount, decorate::PassCounts, layout::Chunk,
     lod::ClipCoord, lod::ClipFill, lod::MipRule, persist::PersistConfig,
 };
 
@@ -493,7 +493,7 @@ fn decide_reach<R: Decoration>(
                     let m = if uniform || (!skippable && out.is_none()) {
                         own
                     } else {
-                        rule.decide(&Neighbourhood::reading(masks.halo, R::READS, seed, v), v)
+                        rule.decide(&Neighborhood::reading(masks.halo, R::READS, seed, v), v)
                     };
                     acted |= m != own;
                     if let Some(o) = out.as_deref_mut() {
@@ -538,7 +538,7 @@ fn anchor_reach<R: Decoration>(
             for y in a[1]..b[1] {
                 for x in a[0]..b[0] {
                     let v = VoxelCoord([x, y, z]);
-                    let n = Neighbourhood::reading(masks.halo, R::READS, seed, v);
+                    let n = Neighborhood::reading(masks.halo, R::READS, seed, v);
                     if rule.anchors(&n, v).is_some() {
                         acted = true;
                         break 'tile;
@@ -1045,7 +1045,7 @@ fn time_calls<R: Decoration>(
                 for y in a[1]..b[1] {
                     for x in a[0]..b[0] {
                         let v = VoxelCoord([x, y, z]);
-                        let n = Neighbourhood::reading(halo, R::READS, seed, v);
+                        let n = Neighborhood::reading(halo, R::READS, seed, v);
                         sink += if anchors {
                             u64::from(rule.anchors(&n, v).is_some())
                         } else {

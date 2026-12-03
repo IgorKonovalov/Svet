@@ -6,7 +6,7 @@ use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     glam::Vec3,
-    settings::{ColourLayers, DRIFT_CELL_M, MaterialColour},
+    settings::{ColorLayers, DRIFT_CELL_M, MaterialColor},
     wgpu,
 };
 use svet_world::*;
@@ -26,7 +26,7 @@ fn probe(
     n: usize,
 ) -> Vec<f32> {
     use wgpu::util::DeviceExt;
-    let source = svet_render::internals::colour_probe_source(entry);
+    let source = svet_render::internals::color_probe_source(entry);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("colour probe"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -201,16 +201,16 @@ fn box_image(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     world: &World,
-    rows: &[Option<&[(u16, MaterialColour)]>],
+    rows: &[Option<&[(u16, MaterialColor)]>],
 ) -> Vec<Vec<u8>> {
     let mut gpu = GpuWorld::new(device, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     gpu.sync(world, queue, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     let mut frame = Frame::new(device, 160, 90);
-    frame.set_colour(ColourLayers {
+    frame.set_color(ColorLayers {
         speckle: true,
-        ..ColourLayers::default()
+        ..ColorLayers::default()
     });
     let camera = Camera {
         position: Vec3::new(20.5, 32.5, 32.5),
@@ -221,7 +221,7 @@ fn box_image(
     rows.iter()
         .map(|r| {
             if let Some(r) = r {
-                frame.set_material_colours(device, queue, r);
+                frame.set_material_colors(device, queue, r);
             }
             frame.render(device, queue, &gpu, &camera, &LightSettings::at_eye());
             svet_render::debug::read_rgba8(device, queue, frame.target())
@@ -243,10 +243,10 @@ fn a_zero_row_leaves_the_composite_unchanged() {
     let row = |speckle| {
         [(
             STONE,
-            MaterialColour {
+            MaterialColor {
                 seed: SEED,
                 speckle,
-                ..MaterialColour::default()
+                ..MaterialColor::default()
             },
         )]
     };
@@ -444,7 +444,7 @@ fn the_grain_fades_to_nothing_below_the_band() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let layers = ColourLayers::default();
+    let layers = ColorLayers::default();
     let [lo, hi] = layers.grain_band();
     assert_eq!(
         [lo, hi],

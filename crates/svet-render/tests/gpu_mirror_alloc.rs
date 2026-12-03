@@ -220,8 +220,8 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
     let target = brick_slot([0, 0, 1]);
     let r = world
         .apply(&EditOp::box_(
-            centre_of_voxel([64, 0, 8]),
-            centre_of_voxel([65, 1, 9]),
+            center_of_voxel([64, 0, 8]),
+            center_of_voxel([65, 1, 9]),
             Mode::Fill(1),
         ))
         .unwrap();
@@ -278,8 +278,8 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
 
     let r = world
         .apply(&EditOp::box_(
-            centre_of_voxel([5, 6, 70]),
-            centre_of_voxel([6, 7, 71]),
+            center_of_voxel([5, 6, 70]),
+            center_of_voxel([6, 7, 71]),
             Mode::Carve,
         ))
         .unwrap();
@@ -355,8 +355,8 @@ fn bricks_past_sixteen_materials_store_their_ids_beside_planar_neighbours() {
 fn fill_voxel(world: &World, v: [i32; 3], m: MaterialId) {
     let r = world
         .apply(&EditOp::box_(
-            centre_of_voxel(v),
-            centre_of_voxel(v.map(|c| c + 1)),
+            center_of_voxel(v),
+            center_of_voxel(v.map(|c| c + 1)),
             Mode::Fill(m),
         ))
         .unwrap();
@@ -439,8 +439,8 @@ fn a_brick_gaining_a_material_moves_to_the_next_bin_in_one_sync() {
     // the 3-unit page live.
     let r = world
         .apply(&EditOp::box_(
-            centre_of_voxel([0, 0, 4]),
-            centre_of_voxel([16, 8, 6]),
+            center_of_voxel([0, 0, 4]),
+            center_of_voxel([16, 8, 6]),
             Mode::Fill(2),
         ))
         .unwrap();

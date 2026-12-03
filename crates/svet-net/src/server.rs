@@ -33,7 +33,7 @@ use svet_world::{
 
 use crate::channel::Channel;
 use crate::logic::{ClientInput, Host, Logic, LogicError};
-use crate::wire::{Message, encode_applied, encode_refused};
+use crate::message::{Message, encode_applied, encode_refused};
 use crate::world_host::WorldHost;
 
 /// What one tick did.
@@ -488,7 +488,7 @@ mod tests {
     use crate::client::{Client, Event};
     use crate::logic::TickOutput;
     use crate::test_logic::{EchoLogic, seeded_carves, solid3_world};
-    use svet_world::{EditOp, Field, Mode, centre_of_voxel};
+    use svet_world::{EditOp, Field, Mode, center_of_voxel};
 
     /// A sphere whose radius is past the world's limits.
     fn out_of_range() -> Op {
@@ -577,7 +577,7 @@ mod tests {
     impl Logic for AskOutOfRange {
         fn init(&mut self, _: &mut dyn Host, _: u64) {}
         fn tick(&mut self, host: &mut dyn Host, _: u64, _: &[ClientInput]) -> TickOutput {
-            let o = centre_of_voxel([0, 0, 0]);
+            let o = center_of_voxel([0, 0, 0]);
             let ray = host.raycast(o, [256, 0, 0], (1 << 22) + 1);
             let count = host.count_in_box(VoxelCoord([0; 3]), VoxelCoord([1024, 0, 0]));
             *self.0.lock().unwrap() = Some((ray, count));
@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn refused_queries_read_as_no_hit_and_an_empty_count() {
         let world = Arc::new(solid3_world());
-        let o = centre_of_voxel([0, 0, 0]);
+        let o = center_of_voxel([0, 0, 0]);
         assert!(world.raycast(o, [256, 0, 0], 1 << 22).unwrap().is_some());
         assert!(world.raycast(o, [256, 0, 0], (1 << 22) + 1).is_err());
         let seen = Arc::new(Mutex::new(None));

@@ -238,7 +238,7 @@ impl Menu {
             }
             let in_error = matches!(row, Row::Item(i) if item_grey(m, *i));
             let colour = if unavailable.is_some() || in_error {
-                HudColor::Grey
+                HudColor::Gray
             } else if selected {
                 HudColor::Yellow
             } else {

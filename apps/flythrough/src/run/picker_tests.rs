@@ -524,7 +524,7 @@ fn a_spider_placed_on_a_wall_is_on_the_wall() {
     let st = *m.surface().expect("a surface body");
     assert!(st.attached);
     assert_eq!(st.normal, [-256, 0, 0]);
-    assert_eq!(st.centre.0, [hit[0] - 1536, hit[1], hit[2]]);
+    assert_eq!(st.center.0, [hit[0] - 1536, hit[1], hit[2]]);
     let up = m.now.root_q.rotate_vector([0, 0, 256]);
     assert!(
         (0..3).all(|k| (up[k] - [-256, 0, 0][k]).abs() <= 2),
@@ -625,7 +625,7 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
     frame_keys(&mut run, &wheel_down());
     let ghost = |run: &Run| run.modes.walkers.preview.as_ref().expect("a ghost").id;
     let mark = |colour| svet_render::Mark {
-        colour,
+        color: colour,
         outline: true,
         tint: 0.35,
     };
@@ -633,7 +633,7 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
     run.modes.walkers.refresh_displays();
     assert_eq!(
         run.modes.walkers.marks(),
-        [(g, mark(svet_render::entities::MARK_COLOURS[0]))]
+        [(g, mark(svet_render::entities::MARK_COLORS[0]))]
     );
     frame_keys(&mut run, &click(MouseButton::Left));
     let red = [1.0, 0.0, 0.0];

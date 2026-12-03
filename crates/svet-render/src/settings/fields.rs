@@ -3,8 +3,8 @@
 
 pub use crate::bake::summary::MissingLight;
 pub use crate::colour::{
-    ColourLayers, DRIFT_CELL_M, DRIFT_CELL_RANGE_M, DRIFT_OCTAVE_CELL_M, GRAIN_CELLS_RANGE,
-    MaterialColour,
+    ColorLayers, DRIFT_CELL_M, DRIFT_CELL_RANGE_M, DRIFT_OCTAVE_CELL_M, GRAIN_CELLS_RANGE,
+    MaterialColor,
 };
 pub use crate::frame::{
     DigEstimate, DigHold, HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights,

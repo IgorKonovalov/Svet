@@ -426,8 +426,8 @@ fn an_edited_chunk_ignores_its_image() {
         let r = arm
             .world
             .apply(&EditOp::box_(
-                centre_of_voxel([1, 1, 1]),
-                centre_of_voxel([20, 20, 20]),
+                center_of_voxel([1, 1, 1]),
+                center_of_voxel([20, 20, 20]),
                 Mode::Carve,
             ))
             .unwrap();

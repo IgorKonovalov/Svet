@@ -122,7 +122,7 @@ impl TestLights {
         self.colour = (self.colour + 1) % COLOURS.len();
         let (name, c) = self.picked();
         if let Some(l) = self.lights.last_mut() {
-            l.light.colour = c;
+            l.light.color = c;
         }
         name
     }
@@ -130,7 +130,7 @@ impl TestLights {
     /// A point light of the picked colour at `pos` of [`DROP_INTENSITY`].
     fn coloured(&self, pos: [f32; 3]) -> Light {
         Light {
-            colour: self.picked().1,
+            color: self.picked().1,
             ..Light::point(pos, DROP_INTENSITY)
         }
     }
@@ -402,18 +402,18 @@ mod tests {
         assert_eq!(l.picked().0, "white");
         l.drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
         assert_eq!(l.cycle_colour(), "warm");
-        assert_eq!(l.lights[0].light.colour, [1.0, 0.7, 0.4]);
+        assert_eq!(l.lights[0].light.color, [1.0, 0.7, 0.4]);
         assert_eq!(l.cycle_colour(), "red");
         l.fire(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
         l.drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
-        assert_eq!(l.lights[1].light.colour, [1.0, 0.0, 0.0]);
-        assert_eq!(l.lights[2].light.colour, [1.0, 0.0, 0.0]);
+        assert_eq!(l.lights[1].light.color, [1.0, 0.0, 0.0]);
+        assert_eq!(l.lights[2].light.color, [1.0, 0.0, 0.0]);
         // A light in flight takes a recolour too.
         l.fire(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
         assert_eq!(l.cycle_colour(), "green");
         assert!(l.lights[3].flight.is_some());
-        assert_eq!(l.lights[3].light.colour, [0.0, 1.0, 0.0]);
-        assert_eq!(l.lights[2].light.colour, [1.0, 0.0, 0.0]);
+        assert_eq!(l.lights[3].light.color, [0.0, 1.0, 0.0]);
+        assert_eq!(l.lights[2].light.color, [1.0, 0.0, 0.0]);
         assert_eq!(l.cycle_colour(), "blue");
         assert_eq!(l.cycle_colour(), "white");
         let mut row = String::new();

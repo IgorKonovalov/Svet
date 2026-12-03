@@ -16,7 +16,7 @@ pub const DEFAULT_LAMP_KELVIN: u32 = 3500;
 const LAMP_KELVINS: std::ops::RangeInclusive<u32> = 1700..=12000;
 
 /// The headlamp's colour: a black body's at a temperature
-/// (`svet_render::LightSettings::kelvin_colour`, unit luminance), or white.
+/// (`svet_render::LightSettings::kelvin_color`, unit luminance), or white.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LampColour {
     Kelvin(u32),
@@ -33,7 +33,7 @@ impl LampColour {
     /// Its linear rgb at unit luminance.
     pub fn rgb(self) -> [f32; 3] {
         match self {
-            Self::Kelvin(k) => svet_render::LightSettings::kelvin_colour(k as f32),
+            Self::Kelvin(k) => svet_render::LightSettings::kelvin_color(k as f32),
             Self::White => [1.0; 3],
         }
     }
@@ -73,7 +73,7 @@ impl Args {
     /// in `--lamp-kelvin`'s colour.
     pub(crate) fn headlamp(&self, world: &svet_world::World) -> svet_render::LightSettings {
         svet_render::LightSettings {
-            colour: self.light.lamp_colour.rgb(),
+            color: self.light.lamp_colour.rgb(),
             ..svet_render::LightSettings::headlamp_for(world)
         }
     }
@@ -165,13 +165,13 @@ mod tests {
         let d = parse_args_from(argv(&[])).unwrap();
         assert_eq!(d.light.lamp_colour, LampColour::Kelvin(3500));
         assert_eq!(
-            d.headlamp(&world).colour,
-            svet_render::LightSettings::kelvin_colour(3500.0)
+            d.headlamp(&world).color,
+            svet_render::LightSettings::kelvin_color(3500.0)
         );
         let k = parse_args_from(argv(&["--lamp-kelvin", "2000", "--lamp", "on"])).unwrap();
         assert_eq!(
-            k.headlamp(&world).colour,
-            svet_render::LightSettings::kelvin_colour(2000.0)
+            k.headlamp(&world).color,
+            svet_render::LightSettings::kelvin_color(2000.0)
         );
         let line = k.start_modes(0.0).line();
         assert!(line.contains("lamp on 2000 K,"), "{line}");

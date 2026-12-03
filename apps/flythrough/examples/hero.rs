@@ -497,7 +497,7 @@ fn carve(args: &Args, world: &World, camera: &Camera) -> Result<(), String> {
         let eye = VoxelCoord(camera.position.to_array().map(|v| v.floor() as i32));
         let (dir, _, _) = camera.basis();
         let dir = Fixed3([dir.x, dir.y, dir.z].map(|c| (c * FIXED_ONE as f32).round() as i64));
-        let o = centre_of_voxel(eye);
+        let o = center_of_voxel(eye);
         let hit = world
             .raycast(o, dir.0, 400 * FIXED_ONE)
             .map_err(|e| format!("the view ray is refused: {e}"))?

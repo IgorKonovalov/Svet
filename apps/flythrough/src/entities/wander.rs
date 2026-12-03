@@ -8,7 +8,7 @@
 
 use svet_sim::{
     Ahead, CharacterController, CharacterState, MoveInput, MoveResult, SurfaceInput,
-    arc::normalise, probe_ahead,
+    arc::normalize, probe_ahead,
 };
 use svet_world::{Fixed3, World};
 
@@ -175,7 +175,7 @@ impl Wander {
 pub fn turn_level(f: [i64; 3], h: [i32; 2]) -> [i64; 3] {
     let (c, s) = (i64::from(h[0]), i64::from(h[1]));
     let t = [f[0] * c - f[1] * s, f[0] * s + f[1] * c, 0];
-    match normalise(t) {
+    match normalize(t) {
         [0, 0, 0] => [0, -256, 0],
         n => n,
     }

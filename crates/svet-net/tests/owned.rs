@@ -64,7 +64,7 @@ fn an_owned_client_stays_in_step_over_100_seeded_carves() {
 #[test]
 fn a_result_that_differs_raises_desync_and_the_client_stops_applying() {
     let (mut server, mut client) = owned_session();
-    let fault = EditOp::sphere(centre_of_voxel([40, 40, 40]), 5 * FIXED_ONE, Mode::Carve);
+    let fault = EditOp::sphere(center_of_voxel([40, 40, 40]), 5 * FIXED_ONE, Mode::Carve);
     // 1 m carves whose spheres stay clear of the fault sphere (6 + 10 voxels and a margin).
     let carves: Vec<EditOp> = seeded_carves(0xFA17, 200)
         .into_iter()
@@ -153,7 +153,7 @@ fn an_op_the_owned_world_refuses_is_a_desync() {
     );
     let mut client = Client::owned(small, near);
     client.send_input(op_bytes(EditOp::sphere(
-        centre_of_voxel([100, 0, 0]),
+        center_of_voxel([100, 0, 0]),
         FIXED_ONE,
         Mode::Carve,
     )));

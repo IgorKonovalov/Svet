@@ -22,7 +22,7 @@ use crate::report::Plant;
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{
     AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, MaterialId, Mode, Prefab,
-    PrefabRegistry, Rot, World, centre_of_voxel,
+    PrefabRegistry, Rot, World, center_of_voxel,
 };
 
 /// The world's lowest chunk, inclusive.
@@ -264,13 +264,13 @@ impl Step {
         };
         let corner = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
         Some(match shape {
-            ShapeSpec::Sphere { c, r } => EditOp::sphere(centre_of_voxel(c), r, mode),
+            ShapeSpec::Sphere { c, r } => EditOp::sphere(center_of_voxel(c), r, mode),
             ShapeSpec::Box { min, max } => EditOp::box_(corner(min), corner(max), mode),
             ShapeSpec::Capsule { a, b, r } => {
-                EditOp::capsule(centre_of_voxel(a), centre_of_voxel(b), r, mode)
+                EditOp::capsule(center_of_voxel(a), center_of_voxel(b), r, mode)
             }
             ShapeSpec::Tool { o, dir, max_t, r } => {
-                EditOp::tool_along_ray(world, centre_of_voxel(o), dir, max_t, r, mode)
+                EditOp::tool_along_ray(world, center_of_voxel(o), dir, max_t, r, mode)
             }
         })
     }

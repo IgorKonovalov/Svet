@@ -97,7 +97,7 @@ fn the_course_hashes_to_the_pinned_constant() {
 
 fn feed_surface(h: &mut Fnv1a, s: &SurfaceState, r: &SurfaceResult) {
     for v in s
-        .centre
+        .center
         .0
         .iter()
         .chain(&s.normal)
@@ -161,7 +161,7 @@ fn the_surface_course_hashes_to_the_pinned_constant() {
         let mut one = Fnv1a::default();
         for t in 1..=600u32 {
             if t == 300 {
-                let under = [0, 1, 2].map(|k| st.centre.0[k] - st.normal[k]);
+                let under = [0, 1, 2].map(|k| st.center.0[k] - st.normal[k]);
                 world
                     .apply(&EditOp::sphere(Fixed3(under), 768, Mode::Carve))
                     .expect("the carve applies");
@@ -175,7 +175,7 @@ fn the_surface_course_hashes_to_the_pinned_constant() {
             feed_surface(&mut h, &st, &r);
             feed_surface(&mut one, &st, &r);
         }
-        per_fixture.push((name, one.finish(), st.centre.0, st.attached));
+        per_fixture.push((name, one.finish(), st.center.0, st.attached));
     }
     for p in &per_fixture {
         eprintln!("{p:?}");

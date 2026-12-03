@@ -580,7 +580,7 @@ fn a_missing_brick_reads_its_neighbour_then_its_parent() {
                 assert!(all_near([1, 0, 0], p1[top]), "parent: B reads the mean");
                 assert!(all_zero([4, 0, 0]), "parent: D reads 0");
             }
-            MissingLight::Neighbour => {
+            MissingLight::Neighbor => {
                 assert!(
                     all_near([1, 0, 0], a1[top]),
                     "neighbour: B reads A1's summary"

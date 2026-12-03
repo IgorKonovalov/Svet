@@ -8,8 +8,8 @@ mod support;
 use std::sync::Arc;
 
 use support::*;
+use svet_net::message::*;
 use svet_net::sim::{Fate, Faults, LinkId, SimNet};
-use svet_net::wire::*;
 use svet_net::*;
 use svet_world::*;
 

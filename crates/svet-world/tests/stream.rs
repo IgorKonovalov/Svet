@@ -192,7 +192,7 @@ fn a_carve_on_an_evicted_chunk_is_refused_and_changes_nothing() {
     assert!(ev.evicted.contains(&gone));
 
     let before = world_hash(&world);
-    let op = EditOp::sphere(centre_of_voxel([-96, 32, 32]), 4 * FIXED_ONE, Mode::Carve);
+    let op = EditOp::sphere(center_of_voxel([-96, 32, 32]), 4 * FIXED_ONE, Mode::Carve);
     assert_eq!(world.apply(&op), Err(EditError::NotResident(gone)));
     assert_eq!(world_hash(&world), before);
 }
@@ -219,7 +219,7 @@ fn apply_waits_for_the_store_write_lock() {
             barrier.wait();
             started_tx.send(()).unwrap();
             let r = world.apply(&EditOp::sphere(
-                centre_of_voxel([32, 32, 32]),
+                center_of_voxel([32, 32, 32]),
                 3 * FIXED_ONE,
                 Mode::Carve,
             ));
@@ -260,7 +260,7 @@ fn the_store_write_lock_never_sees_half_an_op() {
         std::thread::spawn(move || {
             world
                 .apply(&EditOp::sphere(
-                    centre_of_voxel([64, 32, 32]),
+                    center_of_voxel([64, 32, 32]),
                     4 * FIXED_ONE,
                     Mode::Carve,
                 ))
@@ -333,7 +333,7 @@ fn a_lod_ring_holds_26_mip_only_chunks_that_edits_and_queries_cannot_see() {
         assert_eq!(s.tier(c), Some(Tier::LodOnly));
         let v = c.min_voxel().0.map(|v| v + 5);
         assert_eq!(world.material_at(v), None, "{c:?}");
-        let op = EditOp::sphere(centre_of_voxel(v), 2 * FIXED_ONE, Mode::Carve);
+        let op = EditOp::sphere(center_of_voxel(v), 2 * FIXED_ONE, Mode::Carve);
         assert_eq!(world.apply(&op), Err(EditError::NotResident(c)));
         assert!(world.count_in_box(v, v).unwrap().is_empty());
     }
@@ -348,7 +348,7 @@ fn a_carved_chunk_demotes_to_its_mips_and_promotes_back_from_persistence() {
     let carved = ChunkCoord([1, 0, 0]);
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([96, 32, 32]),
+            center_of_voxel([96, 32, 32]),
             10 * FIXED_ONE,
             Mode::Carve,
         ))
@@ -458,7 +458,7 @@ fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
     assert!(edge.contains(&edited));
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([160, 32, 32]),
+            center_of_voxel([160, 32, 32]),
             10 * FIXED_ONE,
             Mode::Carve,
         ))

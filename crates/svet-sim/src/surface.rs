@@ -30,7 +30,7 @@
 
 use svet_world::{FIXED_ONE, Fixed3, VoxelCoord, World};
 
-use crate::arc::{DIR_ONE, cross, dot, length, normalise, project, rdiv, rotate, shortest_arc};
+use crate::arc::{DIR_ONE, cross, dot, length, normalize, project, rdiv, rotate, shortest_arc};
 use crate::body::{Contact, Sphere};
 use crate::controller::{MAX_CONTACTS, depenetration_offsets};
 use crate::sweep::{Sweep, sphere_overlaps, sweep_sphere};
@@ -80,7 +80,7 @@ impl Default for SurfaceSettings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceState {
     /// The sphere's centre, in fixed point.
-    pub centre: Fixed3,
+    pub center: Fixed3,
     /// The contact normal, solid toward air, length [`DIR_ONE`] (exact on an axis).
     pub normal: [i64; 3],
     /// The surface's normal smoothed at the body's scale, length [`DIR_ONE`]: the
@@ -102,9 +102,9 @@ impl SurfaceState {
     /// Attached at `centre` with `normal` and `forward` (both normalised here; the forward is
     /// projected onto the tangent plane), at rest.
     pub fn new(centre: Fixed3, normal: [i64; 3], forward: [i64; 3]) -> Self {
-        let normal = normalise(normal);
+        let normal = normalize(normal);
         Self {
-            centre,
+            center: centre,
             normal,
             smooth_normal: normal,
             forward: tangent(forward, normal),
@@ -178,7 +178,7 @@ impl SurfaceResult {
 /// `f` projected onto the plane of `n` and normalised; when that is zero (`f` along `n`), the
 /// projection of the axis direction of lowest index that gives a non-zero one.
 fn tangent(f: [i64; 3], n: [i64; 3]) -> [i64; 3] {
-    let t = normalise(project(f, n));
+    let t = normalize(project(f, n));
     if t != [0; 3] {
         return t;
     }
@@ -186,7 +186,7 @@ fn tangent(f: [i64; 3], n: [i64; 3]) -> [i64; 3] {
         .map(|k| {
             let mut e = [0; 3];
             e[k] = DIR_ONE;
-            normalise(project(e, n))
+            normalize(project(e, n))
         })
         .find(|t| *t != [0; 3])
         .unwrap_or([DIR_ONE, 0, 0])
@@ -244,7 +244,7 @@ impl SurfaceMover {
     /// The body centred at `centre`.
     pub fn sphere(&self, centre: [i64; 3]) -> Sphere {
         Sphere {
-            centre: Fixed3(centre),
+            center: Fixed3(centre),
             radius: self.params.radius,
         }
     }
@@ -265,7 +265,7 @@ impl SurfaceMover {
     /// Takes the contact normal `c` as the body's normal, carrying the forward across by the
     /// shortest arc from the old normal. Whether the normal changed.
     fn take_normal(state: &mut SurfaceState, c: [i64; 3]) -> bool {
-        let n = normalise(c);
+        let n = normalize(c);
         if n == state.normal || n == [0; 3] {
             return false;
         }
@@ -282,13 +282,13 @@ impl SurfaceMover {
         }
         let r = self.params.radius;
         let p = add(
-            state.centre.0,
+            state.center.0,
             along(state.normal.map(|v| -v), r - FIXED_ONE / 2),
         );
         let voxel = VoxelCoord(p.map(|v| v.div_euclid(FIXED_ONE) as i32));
         let half = (r / FIXED_ONE).max(1) as u32;
         match world.solid_gradient(voxel, half) {
-            Ok(g) if g != [0; 3] => normalise(g),
+            Ok(g) if g != [0; 3] => normalize(g),
             _ => state.normal,
         }
     }
@@ -302,7 +302,7 @@ impl SurfaceMover {
     ) -> SurfaceResult {
         let p = &self.params;
         let mut r = SurfaceResult::default();
-        let start = state.centre.0;
+        let start = state.center.0;
         let mut c = start;
         if sphere_overlaps(world, &self.sphere(c)) {
             let Some(off) = self.depenetrate(world, c) else {
@@ -339,7 +339,7 @@ impl SurfaceMover {
                 // Off the contact by [`SLIDE_LIFT`] where that overlaps nothing, so the next
                 // sweep's first advance, rounded off the line of its delta, cannot reach into
                 // a box the body grazes.
-                let lifted = add(c, along(normalise(hit.normal), SLIDE_LIFT));
+                let lifted = add(c, along(normalize(hit.normal), SLIDE_LIFT));
                 if !sphere_overlaps(world, &self.sphere(lifted)) {
                     c = lifted;
                 }
@@ -368,7 +368,7 @@ impl SurfaceMover {
             r.touch(&s);
             c = add(c, s.moved);
             if let Some(hit) = s.contact {
-                let n = normalise(hit.normal);
+                let n = normalize(hit.normal);
                 if n != [0; 3] {
                     state.forward = tangent(state.forward, n);
                     state.normal = n;
@@ -378,7 +378,7 @@ impl SurfaceMover {
                 state.vz = 0;
             }
         }
-        state.centre = Fixed3(c);
+        state.center = Fixed3(c);
         if state.attached {
             state.smooth_normal = self.smooth_normal(world, state);
         }

@@ -90,7 +90,7 @@ fn row_span_includes_the_sphere_boundary() {
     assert_eq!(sphere(785).row_span(0, 0, -10, 10), Some((-3, 3)));
     // Centred on a voxel, radius 3 voxels: the poles at +-3 are on the surface.
     let s = Shape::Sphere {
-        c: centre_of_voxel([0, 0, 0]),
+        c: center_of_voxel([0, 0, 0]),
         r: 3 * FIXED_ONE,
     };
     assert_eq!(s.row_span(0, 0, -10, 10), Some((-3, 3)));

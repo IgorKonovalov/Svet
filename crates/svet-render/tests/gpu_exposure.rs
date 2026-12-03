@@ -133,7 +133,7 @@ fn cpu_meter(tiles: &[[f32; 3]], metering: Metering) -> f64 {
     ws / wn
 }
 
-const CENTRE: Metering = Metering::CentreWeighted {
+const CENTRE: Metering = Metering::CenterWeighted {
     strength: 3.0,
     sigma: 0.5,
 };
