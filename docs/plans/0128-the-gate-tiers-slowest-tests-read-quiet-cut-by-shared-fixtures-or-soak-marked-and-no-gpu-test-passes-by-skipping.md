@@ -227,7 +227,7 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | 2: the quiet reading | dev | not started | |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
-| 5: the two soak tests' claims | dev | partial: exposure and source switch done; staircase arm removed, no bite; canopy bisected to 6e4cfba7, stopped | 1eac22c8; committed with this row |
+| 5: the two soak tests' claims | dev | partial: exposure, source switch and staircase done; canopy's poses searched, unmet, stopped | 1eac22c8, a1c9ad2f; committed with this row |
 | 6: the gate at the tip | dev | not started | |
 
 ### Notes
@@ -264,11 +264,28 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   change the history counts (readings log, Phase 5: off and on equal at every pose, speed and
   a two-material staircase); its "off" arm is removed (the phase's fallback) and the test
   fails with neither the stair rules off nor the still camera's own-pixel rule off.
+  Superseded under the amendment of 2026-12-03 (4504f765): the test reads the key ray's lift.
+- Phase 5 (amendment 4504f765): the staircase test sets `KeyFar::Ray` and the sun 60 degrees up
+  behind the staircase; under the default `KeyFar::Column` the store answers a face at the far
+  normal's full weight with no key ray, and the lift read equal off and on at every pose tried
+  (readings log). `far_run` takes the far source; the sky rays' lift is not read (`far_run`
+  casts no sky ray).
+- Phase 5, followup: `reading::a_thin_far_wall_does_not_leak` runs under the default far
+  source, where the lift acts on no key ray; its off and on arms compare nothing.
+- Phase 5: `ceiling.rs` gains `reading::the_w2_poses_in_the_forest`, the pose search.
 - Phase 5, unmet: `ceiling::the_shade_under_the_canopy_keeps_the_anchor` fails alone at load
   2.61 with the same numbers as at load ~30 (ceiling -3.6026 against c_a -4.3399); first
   failing commit `6e4cfba7` (Plan 0116 Phase 1, the classic trees moved onto a scatter
   layer); the test is unchanged, stopped for the architect. The quiet gate timed out (900 s)
   before that read.
+- Phase 5, unmet (amendment 4504f765): the canopy's poses are not re-derived and the test is
+  unchanged. By W2's criteria (no sky in view facing -x at pitch -30, the old eye height over
+  the ground) 252 eyes of the current forest qualify as the shade spot, the old pose among
+  them (floor 0.1020); their floor shares' median is 0.0941 and 62 of 252 reach `F_floor`
+  1/8, so the criteria do not pick a pose and the bar passes or fails by which one is taken
+  (readings log). Stopped for the architect.
+- Phase 5, observed: `check-test-clocks.mjs` exits 1 on `scripts/test-clocks-allow.txt:28`
+  (`gpu_shutdown.rs`'s bake-thread row, its site gone); not changed here.
 - Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
   `REQUIRE_SOFTWARE`).
 
