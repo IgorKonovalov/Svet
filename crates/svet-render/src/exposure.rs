@@ -212,11 +212,12 @@ pub(crate) const DEFAULT_SKY_ANCHOR_EV: f32 = 4.0;
 /// meters under 1/128 of sky, a deep tunnel 0).
 pub(crate) const DEFAULT_SKY_ANCHOR_SHARE: f32 = 1.0 / 256.0;
 
-/// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/8 of the
-/// floor's hemisphere is open sky (Plan 0097 Phase 1's reading: the forest floor at window W2's
-/// two poses 0.14 and 0.20, the deep noon tunnel's 0.012; the largest power of two between),
-/// kept at window 97 (the forest's deep shade "better" than with the view's share alone).
-pub(crate) const DEFAULT_SKY_ANCHOR_FLOOR: f32 = 1.0 / 8.0;
+/// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/16 of the
+/// floor's hemisphere is open sky (Plan 0097 Phase 1's rule, the largest power of two under the
+/// forest floor's shares at window W2's two poses and over the deep noon tunnel's 0.012, read on
+/// the forest Plan 0116 regrew: 0.10 and 0.17), picked at the window of Plan 0128 Phase 5 over
+/// 1/8.
+pub(crate) const DEFAULT_SKY_ANCHOR_FLOOR: f32 = 1.0 / 16.0;
 
 /// [`AutoExposure::sky_around_tau`]'s default in seconds (ADR-0081's guess; window 97 left
 /// it unanswered, and the canopy walk of Plan 0097 Phase 4 reads the eye's steps under it).
@@ -239,10 +240,11 @@ impl AutoExposure {
     pub const DEFAULT_EXPOSURE_RATE_EV_S: f32 = DEFAULT_EXPOSURE_RATE_EV_S;
     /// [`AutoExposure::sky_anchor_ev`]'s default, in EV over the sunlit ground's exposure.
     pub const DEFAULT_SKY_ANCHOR_EV: f32 = DEFAULT_SKY_ANCHOR_EV;
-    /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/8 of the
-    /// floor's hemisphere is open sky (Plan 0097 Phase 1's reading: the forest floor at window W2's
-    /// two poses 0.14 and 0.20, the deep noon tunnel's 0.012; the largest power of two between),
-    /// kept at window 97 (the forest's deep shade "better" than with the view's share alone).
+    /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/16 of the
+    /// floor's hemisphere is open sky (Plan 0097 Phase 1's rule, the largest power of two under
+    /// the forest floor's shares at window W2's two poses and over the deep noon tunnel's 0.012,
+    /// read on the forest Plan 0116 regrew: 0.10 and 0.17), picked at the window of Plan 0128
+    /// Phase 5 over 1/8.
     pub const DEFAULT_SKY_ANCHOR_FLOOR: f32 = DEFAULT_SKY_ANCHOR_FLOOR;
     /// [`AutoExposure::sky_anchor_lift`]'s default in EV (ADR-0081's amendment: the pupil's 2 to
     /// 8 mm, 16 times), kept at window 97c (the noon tunnel with the lamp on "looks great" at 4;

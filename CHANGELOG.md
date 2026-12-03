@@ -6,6 +6,11 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Changed (`svet-render`, Plan 0128 Phase 5):** `AutoExposure::sky_anchor_floor`'s default
+  (`AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR`) is 1/16, was 1/8 (the owner's pick at a window,
+  ADR-0081): a forest floor that sees 1/16 of its sky keeps the daylight ceiling in full. The
+  fly-through's `--sky-anchor-floor` default follows (`0.0625`). No golden moved.
+
 ## [0.93.0] - 2026-12-03
 
 Plan 0125 (a minor bump, breaking in 0.x; ADR-0105 accepted): the API surface after Plan 0071. Each consumer crate's root holds

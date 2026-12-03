@@ -249,7 +249,7 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | 2: the quiet reading | dev | not started | |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
-| 5: the two soak tests' claims | dev | partial: exposure, source switch and staircase done; canopy's poses searched, unmet; the window's floor flag and binary ready, the pick owed | 1eac22c8, a1c9ad2f, 20fff89b; committed with this row |
+| 5: the two soak tests' claims | dev | done: exposure, source switch, staircase; the canopy at the old poses under the floor's default 1/16 | 1eac22c8, a1c9ad2f, 20fff89b, 13a49ddc; committed with this row |
 | 6: the gate at the tip | dev | not started | |
 
 ### Notes
@@ -315,6 +315,12 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   Its site is unchanged, but rule 3 no longer reports it: Phase 1b's `mod support;` makes the
   file reach `tests/support/queue.rs`, which names `wait_bake_step`, so the file counts as
   waiting on steps though its test does not.
+- Phase 5 (amendment b53fc86f): no golden or pin moved under 1/16 (all 13 re-blessed files
+  byte-identical, none committed); three soak tests fail before and after alike, not this
+  change: `flicker::a_fresh_hole_holds_its_value_until_its_light_lands`,
+  `the_forest_after_a_turn`, `gpu_wobble::the_far_moves_no_worse_than_the_before` (readings log).
+- Phase 5 (amendment b53fc86f): the before arms ran in one lock hold of 27.3 min, over the
+  lane's 25 min line; the after arms in two holds.
 - Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
   `REQUIRE_SOFTWARE`).
 

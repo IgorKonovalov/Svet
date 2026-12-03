@@ -726,7 +726,7 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
                  floor under the eye, 0 to 1) at and over which the sky anchor holds in full, \
                  whatever is in view; the anchor holds by the larger of this and the view's \
                  share, so it releases only where both are low (a tunnel, a cave); off \
-                 anchors by the view alone [0.125]",
+                 anchors by the view alone [0.0625]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.sky_anchor_floor = Some(match v.text {
                     "off" => 0.0,

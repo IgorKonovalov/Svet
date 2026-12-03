@@ -265,8 +265,8 @@ mod ceiling {
         let (h, _) = read_with(&mut rig, &shade, sun, false, leaf, AutoExposure { sky_anchor_share: 0.0, ..on }, false);
         let c_a = h.ceiling;
         println!("on {}: c_a {c_a:+.3} EV, floor shade {fs:?}, floor 1 % sky {fk:?}", rig.adapter);
-        row("W2 shade, floor 1/8", 1.0 / 256.0, &s);
-        row("W2 1 % sky, floor 1/8", 1.0 / 256.0, &k);
+        row("W2 shade, floor default", 1.0 / 256.0, &s);
+        row("W2 1 % sky, floor default", 1.0 / 256.0, &k);
         row("W2 shade, floor off (the before)", 1.0 / 256.0, &b);
         row("W2 shade, floor off, lift off", 1.0 / 256.0, &u);
         println!("reading: the eyes apart {:+.3} EV, the before's {:+.3} EV", s.eye - k.eye, b.eye - k.eye);
@@ -934,7 +934,7 @@ mod ceiling {
         #[ignore = "reading"]
         fn the_anchor_by_the_floor() {
             let on = auto(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE);
-            let arms = [("floor off", AutoExposure { sky_anchor_floor: 0.0, ..on }), ("floor 1/8", on)];
+            let arms = [("floor off", AutoExposure { sky_anchor_floor: 0.0, ..on }), ("floor default", on)];
             let leaf = flythrough::LeafShadow::default();
             let go = |rig: &mut Rig, scene: &str, cam: &Camera, sky: svet_render::sky::Sky, lamp: bool| {
                 for (arm, a) in arms {
