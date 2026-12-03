@@ -37,7 +37,8 @@ fn showcase_rows() -> Vec<Material> {
 /// Plan 0083 Phase 2 done-when 1: the fly-through's `materials.txt` holds the cave's and the
 /// showcase's first rows row for row (id, name, every field) as its first seven, then the
 /// castle's, the rigs' wood, the outdoor hills', the showcase's base and other glowing rows
-/// and the outdoor hills' other leaves; `canonical` of the file parses back equal.
+/// and the outdoor hills' other leaves, then the cave ore's dim and beacon kinds; `canonical`
+/// of the file parses back equal.
 #[test]
 fn a_table_file_round_trips() {
     let file = MaterialFile::parse(&flythrough_file()).expect("parses");
@@ -97,6 +98,8 @@ fn a_table_file_round_trips() {
             "dry grass",
             "flower yellow",
             "flower violet",
+            "ore dim",
+            "ore beacon",
         ]
     );
     let glass = file.row("castle glass").unwrap().1;
