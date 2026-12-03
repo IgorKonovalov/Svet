@@ -1,7 +1,7 @@
 //! The mixer's block: every voice read, gained, delayed, filtered and spatialised, its taps
 //! summed into the direction buses, then the buses, the tail and the voices that ended.
 
-use super::spatialiser::{ListenerFrame, Placement};
+use super::spatializer::{ListenerFrame, Placement};
 use super::{Mixer, Retired, TAP_JUMP_FRAMES, TAP_SILENT, TAP_SLEW_FRAMES_PER_FRAME};
 use crate::reverb::flush;
 use crate::tuning::SPEED_OF_SOUND;
@@ -51,7 +51,7 @@ impl Mixer {
             let dry = &mut self.dry[..n];
             // The taps read the delay line until their longest delay has passed; the direct
             // path's FIR rings for its length. The buses ring out on their own.
-            let tail = v.tap_tail().max(self.spatialiser.ring_frames());
+            let tail = v.tap_tail().max(self.spatializer.ring_frames());
             v.read(dry, tail);
             v.since_acoustics = v.since_acoustics.saturating_add(n as u32);
             let delay_to = if self.mix.direct_delay {
@@ -97,7 +97,7 @@ impl Mixer {
                 pan: &mut v.pan,
                 started: v.started,
             };
-            self.spatialiser.render(at, dir, d, k, dry, out);
+            self.spatializer.render(at, dir, d, k, dry, out);
             v.started = true;
         }
         self.render_buses(&frame, out);
@@ -297,7 +297,7 @@ impl Mixer {
                 pan: &mut bus.pan,
                 started: bus.started,
             };
-            self.spatialiser
+            self.spatializer
                 .render(at, dir, 1.0, self.smooth_k, block, out);
             // Without an HRTF the history is empty, and the bus never rings.
             bus.ringing = bus.history.iter().any(|&x| x != 0.0);

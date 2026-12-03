@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::hrtf::Hrtf;
 use crate::{BLOCK, Listener, cross, dot, normalize_or};
 
-/// One source as the [`Spatialiser`] places it, borrowed from a voice or a bus.
+/// One source as the [`Spatializer`] places it, borrowed from a voice or a bus.
 pub(super) struct Placement<'a> {
     /// HRTF path: the last `taps - 1` inputs, oldest first.
     pub history: &'a mut [f32],
@@ -22,7 +22,7 @@ pub(super) struct Placement<'a> {
 /// Places voices and buses alike in the listener's frame: through the two FIRs of the
 /// measurement nearest to a direction, crossfading when that measurement changes, or, without
 /// an HRTF, by a constant-power pan. Holds the scratch the FIRs run in, sized once.
-pub(super) struct Spatialiser {
+pub(super) struct Spatializer {
     hrtf: Option<Arc<Hrtf>>,
     /// The FIR input of one source: its history, then this block.
     input: Vec<f32>,
@@ -30,7 +30,7 @@ pub(super) struct Spatialiser {
     wet: [[Vec<f32>; 2]; 2],
 }
 
-impl Spatialiser {
+impl Spatializer {
     pub fn new(hrtf: Option<Arc<Hrtf>>) -> Self {
         let taps = hrtf.as_ref().map_or(1, |h| h.taps());
         Self {
@@ -51,7 +51,7 @@ impl Spatialiser {
 
     /// Adds `block`, heard from unit direction `dir` in the listener's frame at `d` metres, to
     /// interleaved `out`, moving `at` on. On the HRTF path a changed nearest measurement
-    /// crossfades ([`spatialise`]); on the panning path the gains of [`pan_gains`] move through
+    /// crossfades ([`spatialize`]); on the panning path the gains of [`pan_gains`] move through
     /// the one-pole of step `k`.
     pub fn render(
         &mut self,
@@ -71,7 +71,7 @@ impl Spatialiser {
                 let from = *at.dir;
                 *at.dir = to;
                 let scratch = (&mut self.input, &mut self.wet);
-                spatialise(hrtf, at.history, block, from, to, scratch, out);
+                spatialize(hrtf, at.history, block, from, to, scratch, out);
             }
             None => {
                 let target = pan_gains(dir, d);
@@ -89,7 +89,7 @@ impl Spatialiser {
 /// differs from `to` the block is filtered with both and crossfaded from old to new along
 /// [`crossfade_weight`]. `scratch` is the mixer's FIR input buffer and its two pairs of ear
 /// outputs.
-fn spatialise(
+fn spatialize(
     hrtf: &Hrtf,
     history: &mut [f32],
     block: &[f32],

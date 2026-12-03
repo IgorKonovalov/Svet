@@ -291,7 +291,7 @@ impl<S: WorldSource> WorldSource for Chunked<S> {
 /// The sapling with a root drape grown in a disc of radius 12.
 fn rooted(seed: u64) -> Item {
     use crate::fixed::{FIXED_HALF, FIXED_ONE};
-    use crate::grow::{Disc, GrowSettings, Pipe, colonise};
+    use crate::grow::{Disc, GrowSettings, Pipe, colonize};
     let disc = Disc {
         center: [0, 0, 0],
         radius: 12,
@@ -306,7 +306,7 @@ fn rooted(seed: u64) -> Item {
         rounds: 60,
         tropism: [0, 0, 0],
     };
-    let mut s = colonise(seed, &disc, p);
+    let mut s = colonize(seed, &disc, p);
     s.radii(Pipe { tip: FIXED_HALF });
     sapling().with_drape(Drape {
         skeleton: s,

@@ -52,11 +52,11 @@ const FIXTURES = resolve(SEEDED, "spelling");
 /** Stems whose British `-ise`, `-ised`, `-isation` forms are `-ize`, `-ized`, `-ization`. */
 const ISE_STEMS = [
   "amort", "anonym", "author", "canonical", "capital", "categor", "central", "character",
-  "civil", "custom", "deserial", "digit", "discret", "emphas", "equal", "final", "general",
+  "civil", "colon", "custom", "deserial", "digit", "discret", "emphas", "equal", "final", "general",
   "global", "harmon", "homogen", "initial", "legal", "linear", "local", "material",
   "maxim", "memor", "minim", "mobil", "neutral", "normal", "optim", "organ", "parallel",
   "parameter", "personal", "polar", "priorit", "quant", "random", "raster", "real", "recogn",
-  "regular", "sanit", "serial", "special", "stabil", "standard", "summar", "symbol",
+  "regular", "sanit", "serial", "spatial", "special", "stabil", "standard", "summar", "symbol",
   "synchron", "synthes", "token", "util", "vector", "visual",
 ];
 const ISE_ENDS = "(e|es|ed|er|ers|ing|ation|ations|able)";
@@ -449,6 +449,7 @@ const EXPECTED = {
   "public-struct": ["crates/seeded/src/lib.rs:6 -> FooColour: colour -> color"],
   "public-field": ["crates/seeded/src/lib.rs:7 -> centre: centre -> center"],
   "public-variant": ["crates/seeded/src/lib.rs:8 -> Grey: grey -> gray"],
+  "public-fn": ["crates/seeded/src/lib.rs:6 -> colonise: colonise -> colonize"],
   allowed: [],
 };
 
@@ -457,6 +458,7 @@ const EXPECTED_WIDE = {
   "wide-local": ["crates/seeded/src/lib.rs:5 -> colour_sum: colour -> color"],
   "wide-wgsl": ["crates/seeded/src/shaders/seeded.wgsl:4 -> GREY_LEVEL: grey -> gray"],
   "wide-flag": ['apps/seeded/src/main.rs:6 -> "--colour-x": colour -> color'],
+  "wide-type": ["crates/seeded/src/lib.rs:5 -> Spatialiser: spatialiser -> spatializer"],
   "wide-prose": [],
   allowed: [],
 };

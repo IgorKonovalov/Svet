@@ -39,7 +39,7 @@ fn grown(
     p: GrowSettings,
     tips: Option<TipBlobs>,
 ) -> (Skeleton, Grown) {
-    let mut s = colonise(seed, env, p);
+    let mut s = colonize(seed, env, p);
     s.radii(PIPE);
     let g = rasterize(&s, WOOD, tips.map(|t| TipBlobs { seed, ..t }));
     (s, g)
@@ -231,7 +231,7 @@ fn growth_is_pure() {
         .id(),
     ];
     let drape = {
-        let mut s = colonise(
+        let mut s = colonize(
             5,
             &disc,
             GrowSettings {
@@ -307,7 +307,7 @@ fn growth_is_pure() {
 /// trunk inside the bounds, reported; and with every point killed.
 #[test]
 fn growth_ends() {
-    let capped = colonise(
+    let capped = colonize(
         1,
         &crown(),
         GrowSettings {
@@ -316,7 +316,7 @@ fn growth_ends() {
         },
     );
     assert_eq!((capped.end, capped.rounds), (GrowEnd::Capped, 3));
-    let full = colonise(1, &crown(), params());
+    let full = colonize(1, &crown(), params());
     assert!(full.rounds < params().rounds, "{} rounds", full.rounds);
     assert_ne!(full.end, GrowEnd::Capped);
     // A root inside a wide flat disc with a tiny influence radius: no point is in reach.
@@ -325,7 +325,7 @@ fn growth_ends() {
         radius: 60,
         thickness: 1,
     };
-    let stuck = colonise(
+    let stuck = colonize(
         1,
         &disc,
         GrowSettings {
@@ -343,7 +343,7 @@ fn growth_ends() {
         b: [6, 0, 0],
         radius: 0,
     };
-    let s = colonise(
+    let s = colonize(
         2,
         &thin,
         GrowSettings {
@@ -379,7 +379,7 @@ fn sparse_rasterize_equals_the_dense_one() {
             (&cone, Some(TIPS)),
             (&crown(), None),
         ] {
-            let mut s = colonise(seed, env, params());
+            let mut s = colonize(seed, env, params());
             s.radii(PIPE);
             let t = tips.map(|t| TipBlobs { seed, ..t });
             let sparse = rasterize(&s, WOOD, t);
@@ -393,7 +393,7 @@ fn sparse_rasterize_equals_the_dense_one() {
         radii: [60, 60, 48],
     };
     let three = 3 * FIXED_ONE;
-    let mut s = colonise(1, &big, params().scaled(three));
+    let mut s = colonize(1, &big, params().scaled(three));
     s.radii(Pipe {
         tip: 3 * FIXED_HALF,
     });
@@ -430,7 +430,7 @@ fn tiled_levels_are_the_cube_ones() {
         center: [0, 0, 100],
         radii: [70, 50, 40],
     };
-    let mut s = colonise(7, &big, params().scaled(5 * FIXED_HALF));
+    let mut s = colonize(7, &big, params().scaled(5 * FIXED_HALF));
     s.radii(Pipe { tip: FIXED_ONE });
     let g = rasterize(&s, WOOD, Some(TIPS.scaled(2 * FIXED_ONE)));
     assert!(g.prefab.size()[0] > 128, "{:?}", g.prefab.size());
@@ -556,7 +556,7 @@ fn mean_step_z(tropism: [i64; 3]) -> i64 {
     let mut sum = 0i64;
     let mut n = 0i64;
     for seed in 0..16u64 {
-        let s = colonise(
+        let s = colonize(
             seed,
             &crown(),
             GrowSettings {
@@ -591,7 +591,7 @@ fn tropism_bends_growth() {
 /// `r / root`, floored, at least one voxel.
 #[test]
 fn capped_radii_keep_their_ratios() {
-    let mut s = colonise(3, &crown(), params());
+    let mut s = colonize(3, &crown(), params());
     s.radii(PIPE);
     let before: Vec<i64> = s.nodes.iter().map(|n| n.radius).collect();
     let root = before[0];
@@ -604,7 +604,7 @@ fn capped_radii_keep_their_ratios() {
         assert_eq!(n.radius, want.max(FIXED_ONE));
     }
     // A cap over the root's radius leaves the skeleton as it was.
-    let mut t = colonise(3, &crown(), params());
+    let mut t = colonize(3, &crown(), params());
     t.radii(PIPE);
     let same = t.clone();
     t.cap_root(root * 2);
@@ -651,7 +651,7 @@ fn crowned(seed: u64) -> (Tips, Skeleton) {
                 step: 3 * FIXED_HALF,
                 ..params()
             };
-            let mut s = colonise(seed ^ (v << 8), &env, p);
+            let mut s = colonize(seed ^ (v << 8), &env, p);
             s.radii(PIPE);
             let radius = s.nodes[0].radius;
             let tips = TipBlobs {
@@ -678,7 +678,7 @@ fn crowned(seed: u64) -> (Tips, Skeleton) {
         step: 6 * FIXED_ONE,
         ..params()
     };
-    let mut s = colonise(seed, &env, p);
+    let mut s = colonize(seed, &env, p);
     s.radii_by(|i| tips.tip_radius(i, FIXED_HALF));
     (tips, s)
 }
@@ -704,7 +704,7 @@ mod reading {
         format!("{}.{:02}", us / 1000, us % 1000 / 10)
     }
 
-    /// Build time per variant (colonise, radii, rasterise; median of 16 seeds, one thread) and
+    /// Build time per variant (colonize, radii, rasterise; median of 16 seeds, one thread) and
     /// prefab bytes, per envelope.
     #[test]
     #[ignore = "reading"]
@@ -845,7 +845,7 @@ mod reading {
                             step: 3 * FIXED_HALF,
                             ..params()
                         };
-                        let mut s = colonise(seed ^ (v << 8), &env, p);
+                        let mut s = colonize(seed ^ (v << 8), &env, p);
                         s.radii(PIPE);
                         let radius = s.nodes[0].radius;
                         let tips = TipBlobs {
@@ -872,7 +872,7 @@ mod reading {
                     step: 6 * FIXED_ONE,
                     ..params()
                 };
-                let mut s = colonise(seed, &env, p);
+                let mut s = colonize(seed, &env, p);
                 s.radii_by(|i| tips.tip_radius(i, FIXED_HALF));
                 s.cap_root(25 * FIXED_ONE);
                 let Tips::Crowns(c) = &tips else {

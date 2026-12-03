@@ -1,7 +1,7 @@
 use super::*;
 use crate::coords::ChunkExtent;
 use crate::fixed::{FIXED_HALF, Fixed3};
-use crate::grow::{Disc, GrowEnd, GrowSettings, Node, Pipe, colonise};
+use crate::grow::{Disc, GrowEnd, GrowSettings, Node, Pipe, colonize};
 use crate::hash::{ValueNoise, hash3};
 use crate::plant::{Item, Plant, PlantedSource, Planting};
 use crate::source::FnSource;
@@ -63,7 +63,7 @@ pub(crate) fn roots(seed: u64) -> Drape {
         rounds: 100,
         tropism: [0, 0, 0],
     };
-    let mut s = colonise(seed, &disc, p);
+    let mut s = colonize(seed, &disc, p);
     s.radii(Pipe { tip: FIXED_HALF });
     Drape {
         skeleton: s,
