@@ -156,6 +156,21 @@ the mark) and **a fourth lavapipe thread** before the quiet reading (at three, o
 - **Done when:** each test fails with the mechanism it guards turned off (a bite run, recorded
   in the log) and passes with it on; both stay soak-marked.
 
+> **Amended 2026-12-03 (orchestrator): two more soak tests from Phase 1b's runs.**
+> - `gpu_outdoor`'s `a_source_switch_leaves_nothing_behind` and `..._in_60_frames` fail at
+>   `gpu_outdoor.rs:108`: the switch now lands on `ruins` (after `outdoor` in the source list
+>   since Plan 0114 Phase 1, 16b696bb) while the test expects `cave`. The claim is "a switch
+>   leaves nothing of the old source behind", not the list's order: the test names its target
+>   source explicitly (cave, as written) rather than stepping the list, so a new source cannot
+>   break it again. No scene changes.
+> - `ceiling::the_shade_under_the_canopy_keeps_the_anchor` failed once at `ceiling.rs:276`
+>   (ceiling -3.60 against c_a -4.34) at load ~30. Read it alone, quiet; if it passes alone,
+>   say what load does to it (frames stepped against a wall clock, or a settle count) and make
+>   it hold under load without loosening its margin; if it fails alone, it is a regression:
+>   bisect to the commit and stop for the architect.
+> - **Done when (added):** both source-switch tests and the ceiling test pass with lavapipe;
+>   the source-switch test fails with the old-source cleanup disabled (a bite run, logged).
+
 ### Phase 6: the gate at the tip
 - **Owner skill:** dev
 - **What:** the gate tier, quiet, at the tip; `docs/nfr/07-startup-and-build.md` gets the
