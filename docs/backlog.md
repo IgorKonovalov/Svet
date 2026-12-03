@@ -97,6 +97,15 @@ it on his word ("use what we have as images, merge and push") without his second
   0.888 (0), `castle` 0.701 (0.003), `hud` 0.635 (0.03); `dig` and `walkers` unjudged. The check
   does not split the bloom's share from what Plans 0112, 0115 and 0117 changed before it; the
   walks' near-total shares are more than a glow. All of them go in the re-shoot above.
+- **Stale after Plan 0122 (its re-close 2026-12-03, `fa24f407` with v0.90.0 merged; the
+  lineage of Plans 0113 to 0116 and 0121 with it):** `node scripts/shoot-images.mjs --check`
+  (RTX, one lock hold of 276 s, load1 3.8) read 0 of 9 judged entries within tolerance: `hall`
+  0.496 (0.003), `lamp-cave` 0.758 (0.005), `canopy` 0.782 (0.006), `skylight` 0.176 (0.006),
+  `spider-walk` 0.999 (0.01), `walker-walk` 0.999 (0.003), `chapel` 0.888 (0), `castle` 0.705
+  (0.003), `hud` 0.633 (0.03); `dig` and `walkers` unjudged. Against the Plan 0119 list only
+  `canopy` (0.083 to 0.782; a guess: the trees re-placed by the scatter, Plan 0116) and `lamp-cave`
+  moved much; the rest is bloom and the lamp's default. All of them go in the re-shoot above,
+  which follows this merge.
 - **The lamp chore (2026-12-02, chore-lamp):** the headlamp starts off and is a 2400 K bulb
   (`--lamp-kelvin`), so `canopy`, `skylight` and `castle` now render with the lamp off and `dig`
   and `lamp-cave` with a warm lamp; `--check` on its tip read the same 0 of 9 as above
@@ -1235,7 +1244,7 @@ parts dropped from the coarse copies).
 ### Biomes beyond the planting (owner, 2026-12-02)
 
 At Plan 0116's near window the owner called the grown trees "a good start for biomes".
-[Plan 0122](plans/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
+[Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
 takes the start: `svet_world::regions` (ADR-0101, proposed), and the fly-through's region
 kinds deciding the trees' densities, species mix and the ground's top row. **Left here:**
 - terrain shape per region (heights, cliffs, erosion; with the node-graph and noise entries
@@ -1754,6 +1763,38 @@ the key table; not dropped in favour of the inspector alone.
 
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
+
+### Plan 0122's leftovers (close review, 2026-12-02; re-close 2026-12-03)
+
+From [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
+(ADR-0101; readings in `docs/plans/logs/0122.md`).
+
+- **Two CPU tests soak-marked against `docs/nfr.md` section 7** (a CPU test over the 10 s line
+  stays in the gate, for the Windows arm): `planted::a_turn_is_a_view_of_its_prefab` and
+  `far_field_source::giant_far_copies_match_the_downsample`. Unmark them, or cut their scenes so
+  they fit; the owner's call if neither.
+- **The plan's CPU tests run over their stated times** in the re-close gate (clock-capped,
+  indicative): `a_giant_is_one_piece` 28.5 s, `giants_never_float_on_the_hills` 25.7 s,
+  `the_kinds_read_apart` 25.3 s, `the_biomes_are_the_same_in_any_order` 25.1 s,
+  `the_sizes_are_the_same_in_any_order` 24.1 s; alone they pass in 6 to 9 s, and the merge
+  check's quick tier timed three of them out at 30 s at a load of 15 to 27.
+  The entry "The gate tier's slowest tests" (Next up) takes them: share the grown items' build
+  across the tests (a fixture built once) before any mark.
+- **`--woods sizes` and `biomes` readings owed before either becomes a default:** the far-field
+  memory and the near census (`world_budget` has no `--woods` arm), the slow pan's hit pass,
+  the RADV iGPU, and the start-up: the grown items' build reads 3.4 to 4.6 s on 4 threads,
+  loaded, against section 7's 3 s line. The far switches with giants wait on Plan 0033's render
+  half, with Plan 0116's far half.
+- **The vines on the switched outdoor start:** with `--vines on` the switch reads 125 loading
+  frames (plain debug build, loaded), against 5 with the vines off and the test's 1 000-frame
+  backstop. Read it again with Plan 0124's wall-time bar for the vines' default (with "Plan
+  0121's leftovers").
+- **The `profiler` build's bimodal outdoor start** (5 or about 100 loading frames on main and
+  the tip alike; the fix pass's second reading): a hypothesised race between the main thread's
+  first steps and the workers, untested. Take a Tracy capture with worker scopes when the
+  loading screen is next open.
+- **The plan's Notes still read the switch test as failing** (written before the fix pass); the
+  close status line says it passes. History, kept as written.
 
 ### Plan 0121's leftovers (close review, 2026-12-03)
 

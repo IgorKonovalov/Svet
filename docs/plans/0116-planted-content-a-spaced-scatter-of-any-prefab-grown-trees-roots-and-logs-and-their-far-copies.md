@@ -1,6 +1,6 @@
 # 0116: Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, and their far copies
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
+> **Status:** in-progress (approved 2026-12-01, the owner, after the Fable second pass)
 > **Drafted on Opus 2026-11-28; the Fable second pass of 2026-12-01 rewrote it in place** (the
 > owner's roots, review notes and impostor question honoured; the ground read, the far rule
 > for the classic trees and the dependencies changed; the arithmetic redone).
@@ -254,6 +254,25 @@ flowchart LR
      64 chunks) for classic and grown, mixed bricks and mirror bytes at the default residency,
      all on the RTX host.
 
+### Amended 2026-12-02 (orchestrator, from Phase 1 and 4's readings; the owner reviews at Phase 7): the banner, and the logs' ground rule
+
+- **The banner (Phase 1 done-when 6): accepted as built.** Under the classic form the banner
+  keeps `trees NAME`, and stdout says `by scatter`. The grown form shows `grown NAME`. Adding
+  `scatter` to the banner would wrap the outdoor banner past its 9-row cap, and the placement
+  is not a toggle under test.
+- **The logs' ground rule changes.** "Density 0 where the ground under the footprint varies by
+  more than one voxel" leaves 3 of 2304 64-voxel cells on the hills, and no log at seed 1, so
+  the window would have nothing to judge.
+  - Logs now test flatness **along the log's own axis**: the ground under the log's axis line
+    varies by at most 2 voxels.
+  - The column fill under the log (Phase 3, `logs_never_float`) closes the gap across the axis.
+  - Phase 5's agent sets this rule and reads the logs per forest box at seed 1. The count goes
+    in the readings log. It is a reading, not a bar.
+  - At Phase 7 the owner judges how dense the logs are, and whether they sit on slopes.
+  - `logs_never_float` holds unchanged.
+- **The decoration cost reading** goes to Plan 0121, untuned in this plan: vines over bare hills
+  read 41x bare (162 ms against 3.9 ms, median of 64 surface chunks, loaded).
+
 ### Phase 5: Far copies
 - **Owner skill:** dev
 - **What:** far prefabs per item (built under the residency's `MipRule` at registration, or
@@ -278,6 +297,16 @@ flowchart LR
   4. Readings: coarse generation per clip chunk at each level, with and without plants, and
      the forest's `Full` bricks per surface clip chunk at each level against the arithmetic in
      Budgets.
+
+### Answered 2026-12-02 (owner, "the recommended option"): Phase 5 done-when 1's second clause is a share
+
+Done-when 1's second clause now reads: at each level, at most 1 % of the downsample's wood
+or leaf cells may lack a wood or leaf cell of `coarse_chunk` within one cell. The test prints
+the count per level. The lane's reading is 8 of 41 012 at level 1 (0.02 %) and 5 of 751 at
+level 3 (0.7 %). The misses are thin branches and tip blobs, which the half rule keeps or
+drops depending on where the grid cuts them. The first clause holds unchanged. Per-alignment
+copies and a conservative copy are not taken; the owner can ask for them at Phase 7 if the far
+trees read thin.
 
 ### Phase 6: Stillness and cost against the classic trees (exploration)
 - **Owner skill:** dev
@@ -321,6 +350,21 @@ flowchart LR
   roots, log density), and, if 0033's render half is in, judges the far trees at the switches
   and picks mips or cards (Phase 6b).
 - **Done when:** the picks are in the readings log.
+
+### Answered 2026-12-02 (owner, Phase 7's near window)
+
+The owner flew all four runs (`live/session1.log`, binary 36f7c5cd): classic dense, grown
+dense, grown sparse and grown at sunset. Verdict: "this is the right direction. Trees look
+interesting, but we need to work on models: make some of them taller, some really huge, give
+more variety. Maybe this could be a good start for biomes."
+
+- **The default form is `grown`.** Phase 8 sets it once the far half is judged.
+- **The species rows stay as built in this plan.** Taller trees, giant trees and more variety
+  go to a follow-up plan on tree models, which also starts biomes (the backlog's entry of
+  2026-12-02). This plan does not tune its rows toward that.
+- **No objection was raised** to log density, logs on slopes, roots, or shimmer near shrubs.
+  The rules as built stand.
+- **Phase 7's far half** (the far trees, mips or cards) still waits on Plan 0033's render half.
 
 ### Phase 8: The picks as defaults and tests
 - **Owner skill:** dev
@@ -413,16 +457,16 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0116.md`.
+> attempts and resume notes go to [`docs/plans/logs/0116.md`](logs/0116.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the scatter and `PlantedSource` | dev | not started | |
-| 2: the grower | dev | not started | |
-| 3: the drape laid on the ground | dev | not started | |
-| 4: the forms on the hills, consumer trees | dev | not started | |
-| 5: far copies | dev | not started | |
-| 6: stillness and cost | dev | not started | |
+| 1: the scatter and `PlantedSource` | dev | done; deviations: `Planting` gains `items()`; forest cell 32 and radius 30 (count 3831 against 3775); the banner keeps `trees sparse` (the placement word wraps it to 10 rows of 9), stdout names `by scatter`; the outdoor path's 41.4 s key moves to clear a re-placed tree | 6e4cfba7 |
+| 2: the grower | dev | done; deviations: `rasterise` returns `Grown { prefab, root }`; a step within half a step of a grown node is dropped and `GrowEnd::Stalled` ends such a run | 87bb562f |
+| 3: the drape laid on the ground | dev | done; deviations: `WorldSource::direct_column` beside `column`, the memo in `plant::ColumnReader`; the fill under a resting item searches 64 voxels under it, not the drape's window | 42f20d8e |
+| 4: the forms on the hills, consumer trees | dev | done (exploration); deviations: species in `trees/grown.rs`; the banner names the form as `grown NAME`; the logs' 1-voxel flatness rule plants almost no log on the hills (owner question); mirror bytes not read | committed with this row |
+| 5: far copies | dev | done; deviations: bar 1's second clause a 1 % share per level (owner, 2026-12-02; grown 8 of 41 073 at L1, 5 of 751 at L3; classic 0); copies reduced on an anchor-centred lattice per level; 0033's census retaken in its log | committed with this row |
+| 6: stillness and cost | dev | near half read on the RTX (loaded; the spawns' views differ, see the log); the RADV half and the far switch wait on Plan 0033's render half | committed with this row |
 | 7: the owner's window | human | not started | |
 | 8: the picks as defaults and tests | dev | not started | |
 

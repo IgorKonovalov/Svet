@@ -38,6 +38,7 @@ mod coords;
 pub mod decorate;
 mod edit;
 mod fixed;
+pub mod grow;
 pub mod hash;
 mod limits;
 mod log;
@@ -46,9 +47,12 @@ mod mips;
 #[doc(hidden)]
 pub mod packed;
 mod persist;
+pub mod plant;
 pub mod prefab;
 mod query;
 mod raycast;
+pub mod regions;
+pub mod scatter;
 mod shape;
 mod source;
 mod stamp;
@@ -93,15 +97,18 @@ pub use log::{
     OpResult,
 };
 pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};
-pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, majority};
+pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, cube_levels, majority};
 pub use packed::PackedStats;
 pub use persist::{
     PersistConfig, SPILL_VERSION, SpillError, SpillIo, StdIo, decode_spill, encode_spill, tmp_path,
     write_durable,
 };
-pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot};
+pub use plant::{FarCopy, Item, Plant, PlantedSource, Planting, Scattered};
+pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot, Turned};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
+pub use regions::{RegionSample, Regions};
+pub use scatter::{PlantSurface, Scatter, ScatterError, ScatterLayer};
 pub use shape::Shape;
 pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
 pub use store::{ChunkStore, StoreWriteGuard, World, WorldStats};

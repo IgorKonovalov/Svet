@@ -12,40 +12,51 @@
 //! tree stays as it was. The prefab's frame puts the axis column at `(rc, rc)` and the base at
 //! z = [`TRUNK_SINK`], so a quarter turn about z keeps the axis where it was.
 //!
-//! **The scatter** ([`ForestSource`]): the xy plane of [`tree_box`] is cut into cells of
-//! [`TREE_CELL`] voxels. Per cell a hash of the seed and the cell says whether a tree stands
-//! (`hash & 255 < keep`, [`TreeDensity::keep`]), which variant it is, which of four z
-//! rotations, and its axis's offset in the cell (`8 + bits mod 32` on each axis). No axis lies
-//! within [`MOUTH_CLEAR`] voxels of [`MOUTH`], within [`PATH_CLEAR`] of the xy segment from the
-//! `outside` spawn's column to the mouth, or within [`FOREST_CLEAR`] of [`FOREST`]. A tree's
-//! base is the surface height of its axis column. A chunk takes every placement whose box
-//! meets it, in cell order, a later placement winning where two overlap, as
-//! `svet_world::StampedSource` writes its placements; unlike it the placements share the
-//! rotated variants (64 prefabs, not one copy a placement).
+//! **The placement** ([`ForestSource`]): one layer of `svet_world`'s scatter (ADR-0091) over
+//! cells of [`TREE_CELL`] voxels, spaced [`TREE_RADIUS`] voxels apart, its density
+//! [`TreeDensity::density`] inside [`tree_box`] and none outside. No axis lies within
+//! [`MOUTH_CLEAR`] voxels of [`MOUTH`], within [`PATH_CLEAR`] of the xy segment from the
+//! `outside` spawn's column to the mouth, or within [`FOREST_CLEAR`] of [`FOREST`]. A survivor
+//! plants one of the variants by weight (all equal), in one of four z turns, its base the
+//! surface height of its axis column. A chunk is the hills' with every tree whose box meets it
+//! written over them by `svet_world::PlantedSource`, in its order (a later tree winning where
+//! two overlap); the list here ([`ForestSource::placements`]) is that order over the box.
 //!
-//! **The far field** (ADR-0028): under the canopy's envelope ([`FarCanopy::Envelope`], the
-//! default) every cell that meets a tree's box takes the envelope's material at its test
-//! voxel ([`FarTrees::Sampled`], the default), and no full chunk is generated; the
-//! [`FarTrees::Exact`] arm instead reduces it from that tree's chunks at full detail with the
-//! canopy solid. Under [`FarCanopy::Voxels`] the cells are always that reduction, with the
-//! canopy as the leaf fill keeps it.
+//! **The far field** (ADR-0028, ADR-0091): `svet_world::PlantedSource` writes each plant's far
+//! copy over the hills' coarse cells. A classic tree's copies are supplied: under
+//! [`FarCanopy::Envelope`] (the default) its envelope, the trunk as [`BARK`] and every voxel of
+//! the canopy's sphere as its leaf row, reduced under [`FAR_RULE`]; under [`FarCanopy::Voxels`]
+//! its own voxels as the leaf fill keeps them, built the same way. A grown plant's copies are
+//! built from its prefab.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use svet_world::hash::hash3;
+use svet_world::plant::{Layer, z_turn};
 use svet_world::{
-    BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkMips, ClipCoord, ClipFill,
-    Halo, MaterialId, MipRule, Prefab, Rot, VoxelCoord, WorldSource, brick_of_slot, brick_slot,
-    index_in_brick,
+    CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, FarCopy, Halo, Item, MaterialId, MipRule,
+    PlantSurface, PlantedSource, Prefab, Regions, Scattered, Turned, WorldSource,
 };
 
-use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
+use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource, Spawn};
 
-/// The scatter cell's edge in voxels.
-pub const TREE_CELL: i32 = 48;
+pub mod biomes;
+pub mod grown;
+pub mod species;
+pub mod woods;
+
+pub use woods::Woods;
+
+/// The scatter cell's edge in voxels, `2^TREE_CELL_LOG2`.
+pub const TREE_CELL_LOG2: u8 = 5;
+pub const TREE_CELL: i32 = 1 << TREE_CELL_LOG2;
+/// No two trees' axes closer than this, in voxels.
+pub const TREE_RADIUS: u16 = 30;
 /// The trees built per seed.
 pub const TREE_VARIANTS: usize = 16;
+/// [`TreeDensity::Sparse`]'s density.
+pub const SPARSE_DENSITY: u16 = 2816;
 /// `--leaf-fill` by default: a canopy voxel is kept when its hash's low byte is under this.
 pub const LEAF_FILL: u32 = 64;
 /// The trunk reaches this many voxels under the base, so no tree floats on a slope.
@@ -63,19 +74,18 @@ pub const FOREST_CLEAR: i64 = 10;
 /// The largest canopy radius a [`TreeShape`] draws.
 pub const MAX_CANOPY: i32 = 29;
 
-const CELL_SALT: u64 = 0x7EE5_0000_0000_0001;
 const VARIANT_SALT: u64 = 0x7EE5_0000_0000_0002;
 const LEAF_SALT: u64 = 0x7EE5_0000_0000_0003;
 
-/// `--trees`: how many scatter cells hold a tree.
+/// `--trees`: the scatter's density.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TreeDensity {
     /// Bare hills.
     None,
-    /// About 9 % of the cells; the outdoor source's default.
+    /// About a tenth of the forest's trees; the outdoor source's default.
     #[default]
     Sparse,
-    /// About 94 % of the cells.
+    /// About one tree per 48 x 48 voxels.
     Forest,
 }
 
@@ -99,12 +109,37 @@ impl TreeDensity {
         }
     }
 
-    /// A cell holds a tree when its hash's low byte is under this.
-    pub fn keep(self) -> u64 {
+    /// [`TreeDensity::source_words`] under `form` and `woods`: the grown form names itself in
+    /// place of `trees` (`outdoor, grown forest`), and a `--woods` other than `first` names
+    /// itself in place of `grown` (`outdoor, sizes forest`), so the banner's row keeps its
+    /// width.
+    pub fn source_words_in(self, form: TreeForm, woods: Woods) -> &'static str {
+        match (form, woods, self) {
+            (TreeForm::Grown, Woods::First, Self::Sparse) => "outdoor, grown sparse",
+            (TreeForm::Grown, Woods::First, Self::Forest) => "outdoor, grown forest",
+            (TreeForm::Grown, Woods::Sizes, Self::Sparse) => "outdoor, sizes sparse",
+            (TreeForm::Grown, Woods::Sizes, Self::Forest) => "outdoor, sizes forest",
+            (TreeForm::Grown, Woods::Biomes, Self::Sparse) => "outdoor, biomes sparse",
+            (TreeForm::Grown, Woods::Biomes, Self::Forest) => "outdoor, biomes forest",
+            _ => self.source_words(),
+        }
+    }
+
+    /// The grown form's densities (of 65535) of its three layers: trees, shrubs, logs.
+    pub fn grown_densities(self) -> [u16; 3] {
+        match self {
+            Self::None => [0; 3],
+            Self::Sparse => [SPARSE_DENSITY, 8192, 2048],
+            Self::Forest => [u16::MAX, 32768, 8192],
+        }
+    }
+
+    /// The scatter's density (of 65535) inside [`tree_box`].
+    pub fn density(self) -> u16 {
         match self {
             Self::None => 0,
-            Self::Sparse => 24,
-            Self::Forest => 240,
+            Self::Sparse => SPARSE_DENSITY,
+            Self::Forest => u16::MAX,
         }
     }
 
@@ -112,6 +147,28 @@ impl TreeDensity {
     pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|&d| d == self).unwrap_or(0);
         Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
+/// `--tree-form`: the trees' prefabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TreeForm {
+    /// A trunk and a hashed sphere of leaves per variant ([`build_tree`]), one layer.
+    #[default]
+    Classic,
+    /// Grown by space colonisation ([`grown`]): broadleaf, conifer and bare trees, shrubs and
+    /// logs in three layers, roots on the broadleaf and bare trees.
+    Grown,
+}
+
+impl TreeForm {
+    pub const ALL: [Self; 2] = [Self::Classic, Self::Grown];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Grown => "grown",
+        }
     }
 }
 
@@ -220,16 +277,19 @@ pub fn tree_box() -> [[i32; 2]; 2] {
     [[c[0] - h, c[1] - h], [c[0] + h, c[1] + h]]
 }
 
-/// A quarter turn about z, `k` times.
-fn z_turn(k: u64) -> Rot {
-    (0..k).fold(Rot::IDENTITY, |r, _| r.then(Rot::Z90))
-}
-
 /// Whether a tree's axis at column `a` is kept out: near [`MOUTH`], the path from the
 /// `outside` spawn to it, or [`FOREST`].
 pub fn axis_excluded(a: [i32; 2]) -> bool {
+    axis_excluded_by(a, 0)
+}
+
+/// [`axis_excluded`] with every clearance widened by `extra` voxels: a trunk `extra` voxels in
+/// radius keeps its whole foot out.
+pub fn axis_excluded_by(a: [i32; 2], extra: i64) -> bool {
     let d2 = |p: [i32; 2]| -> i64 { (0..2).map(|k| i64::from(a[k] - p[k]).pow(2)).sum() };
-    if d2(MOUTH) <= MOUTH_CLEAR * MOUTH_CLEAR || d2(FOREST) <= FOREST_CLEAR * FOREST_CLEAR {
+    let mouth = MOUTH_CLEAR + extra;
+    let forest = FOREST_CLEAR + extra;
+    if d2(MOUTH) <= mouth * mouth || d2(FOREST) <= forest * forest {
         return true;
     }
     // The segment from the outside spawn's column to the mouth, compared exactly.
@@ -241,7 +301,8 @@ pub fn axis_excluded(a: [i32; 2]) -> bool {
     let dd = d[0] * d[0] + d[1] * d[1];
     let wd = w[0] * d[0] + w[1] * d[1];
     let ww = w[0] * w[0] + w[1] * w[1];
-    let r2 = PATH_CLEAR * PATH_CLEAR;
+    let path = PATH_CLEAR + extra;
+    let r2 = path * path;
     if wd <= 0 {
         ww <= r2
     } else if wd >= dd {
@@ -262,8 +323,11 @@ pub struct Placement {
     pub base: i32,
     /// The variant's leaf row ([`leaf_row`]).
     pub leaf: MaterialId,
-    /// The rotated variant and its inclusive voxel box.
-    prefab: Arc<Prefab>,
+    /// A classic tree: its envelope is [`TreeShape`]'s. A grown plant's `shape` is its box's
+    /// (no trunk, the canopy radius half its width) and its envelope is its prefab.
+    pub classic: bool,
+    /// The rotated variant (a view of the stored prefab) and its inclusive voxel box.
+    prefab: Turned,
     lo: [i32; 3],
     hi: [i32; 3],
 }
@@ -274,48 +338,25 @@ impl Placement {
         [self.lo, self.hi]
     }
 
-    /// The tree's voxel at `l` in its box's frame, `None` where it writes nothing: the
-    /// prefab's, or under `envelope` its trunk as [`BARK`] and every voxel of its canopy's
-    /// sphere as its leaf row. The trunk and the sphere are round about the axis column, the
-    /// box's centre in xy, so the quarter turns leave the envelope as it is.
-    fn voxel(&self, l: [i32; 3], envelope: bool) -> Option<MaterialId> {
-        if !envelope {
-            self.prefab.get(l)
-        } else if self.shape.is_trunk(l) {
-            Some(BARK)
-        } else if self.shape.in_canopy(l) {
-            Some(self.leaf)
-        } else {
-            None
-        }
-    }
-
-    /// The envelope's material at world voxel `p` ([`Placement::voxel`] under `envelope`),
-    /// `None` outside the tree's box or where the envelope writes nothing.
-    fn envelope_at(&self, p: [i32; 3]) -> Option<MaterialId> {
-        if (0..3).any(|k| p[k] < self.lo[k] || p[k] > self.hi[k]) {
-            return None;
-        }
-        self.voxel([0, 1, 2].map(|k| p[k] - self.lo[k]), true)
-    }
-
-    /// Whether the voxel box `lo..lo + edge` (half-open) meets the tree's box.
-    fn meets(&self, lo: [i32; 3], edge: i32) -> bool {
-        (0..3).all(|k| self.lo[k] < lo[k] + edge && lo[k] <= self.hi[k])
+    /// The turned prefab's voxel at `l` in the box's frame, `None` where it writes nothing.
+    pub fn local(&self, l: [i32; 3]) -> Option<MaterialId> {
+        self.prefab.get(l)
     }
 }
 
-/// How the far field's coarse path ([`ForestSource`]'s `coarse_chunk`) reduces a tree: the
-/// residency's rule over the tree's full-detail voxels in both, the chunk's ground included,
-/// over a canopy that is either solid or the one the near world shows.
+/// The rule a tree's far copies are reduced under: the far field's residency's default.
+pub const FAR_RULE: MipRule = MipRule::Half;
+
+/// What a classic tree's far copies ([`svet_world::FarCopy`]) are reduced from, under
+/// [`FAR_RULE`]: a canopy that is either solid or the one the near world shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FarCanopy {
     /// Every voxel of the canopy's sphere is leaf: the canopy's envelope, as solid at every
-    /// clip level whatever the leaf fill.
+    /// clip level whatever the leaf fill. Supplied copies.
     #[default]
     Envelope,
-    /// The canopy's voxels as the leaf fill keeps them: the exact downsample of the near
-    /// world, under which a sparse canopy thins with each level.
+    /// The canopy's voxels as the leaf fill keeps them: copies built from the near prefab,
+    /// under which a sparse canopy thins with each level.
     Voxels,
 }
 
@@ -330,94 +371,291 @@ impl FarCanopy {
     }
 }
 
-/// How the coarse path finds the cells that meet a tree's box under [`FarCanopy::Envelope`].
-/// Under [`FarCanopy::Voxels`] it is always [`FarTrees::Exact`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FarTrees {
-    /// The residency's rule over the tree's full chunks, generated with their trees: the
-    /// exact downsample ([`svet_world::downsample_clip`]).
-    Exact,
-    /// The point sample, the default: a cell takes the envelope forest's material at its test
-    /// voxel (`lo + e / 2 - 1` on each axis, the hills' coarse path's) where a tree's envelope
-    /// writes it, the last placement winning, and keeps the hills' cell elsewhere. No full
-    /// chunk is generated.
-    #[default]
-    Sampled,
+/// The trees' [`PlantSurface`]: the hills' height at the column and the density inside
+/// [`tree_box`], no candidate outside it or where [`axis_excluded`].
+/// Under the grown form, layer 2 holds the logs, and a log lies only where the ground under its
+/// axis is flat: the hills' height at the anchor's column and the [`grown::LOG_LENGTH`] columns
+/// along the log's way (one of the four z turns, `+x` turned) vary by at most [`LOG_FLAT`]
+/// voxels. The log layer's density is 0 where no turn is flat, and [`PlantSurface::turn`] lays
+/// a survivor along the first flat turn from the picked one. The fill under a resting item
+/// closes the gap across the axis.
+#[derive(Clone, Copy, Debug)]
+pub struct ForestSurface {
+    base: OutdoorSource,
+    /// Per layer; a layer past the list has none.
+    densities: [u16; 5],
+    /// The layer holding logs, if any.
+    logs: Option<u8>,
+    /// Per layer, voxels the exclusions widen by (a big trunk's radius).
+    clear: [i64; 5],
+    /// Under `--woods biomes`: the region map (every column's densities and mix its kind's,
+    /// the forest box no bound) and the grove and edge spawns' columns, kept clear as the
+    /// forest spawn is.
+    biomes: Option<(Regions, [Option<[i32; 2]>; 2])>,
 }
 
-impl FarTrees {
-    pub const ALL: [Self; 2] = [Self::Exact, Self::Sampled];
+/// How far the ground under a log's axis may vary, in voxels.
+pub const LOG_FLAT: i32 = 2;
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Exact => "exact",
-            Self::Sampled => "sampled",
+impl ForestSurface {
+    /// One layer of `density`: the classic trees.
+    pub fn new(base: OutdoorSource, density: u16) -> Self {
+        Self {
+            base,
+            densities: [density, 0, 0, 0, 0],
+            logs: None,
+            clear: [0; 5],
+            biomes: None,
         }
     }
+
+    /// The grown form's three layers at `densities` (`--woods first`).
+    pub fn grown(base: OutdoorSource, densities: [u16; 3]) -> Self {
+        let [t, s, l] = densities;
+        Self::woods(base, [t, s, l, 0, 0], Woods::First)
+    }
+
+    /// The grown form's layers under `woods` at `densities`.
+    pub fn woods(base: OutdoorSource, densities: [u16; 5], woods: Woods) -> Self {
+        let biomes = (woods == Woods::Biomes).then(|| {
+            let spawns = [Spawn::Grove, Spawn::Edge].map(|s| base.region_spawn(s));
+            (biomes::regions(base.seed), spawns)
+        });
+        Self {
+            base,
+            densities,
+            logs: Some(woods.log_layer()),
+            clear: woods.clearances(),
+            biomes,
+        }
+    }
+
+    /// Whether the ground under a log anchored on column `xy` and turned `k` quarter turns
+    /// about z stays within [`LOG_FLAT`] voxels along its axis.
+    pub fn log_lies_flat(&self, xy: [i32; 2], k: u8) -> bool {
+        let d = z_turn(k).apply([1, 0, 0]);
+        let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+        for t in 0..=grown::LOG_LENGTH {
+            let h = self.base.height(xy[0] + t * d[0], xy[1] + t * d[1]);
+            lo = lo.min(h);
+            hi = hi.max(h);
+        }
+        hi - lo <= LOG_FLAT
+    }
 }
+
+impl PlantSurface for ForestSurface {
+    fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+        let extra = self.clear.get(usize::from(layer)).copied().unwrap_or(0);
+        let mut d = self.densities.get(usize::from(layer)).copied().unwrap_or(0);
+        match &self.biomes {
+            None => {
+                let [lo, hi] = tree_box();
+                if !(0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k])) {
+                    return None;
+                }
+            }
+            Some((map, spawns)) => {
+                let r = (FOREST_CLEAR + extra).pow(2);
+                let near = |p: [i32; 2]| -> bool {
+                    (0..2).map(|k| i64::from(xy[k] - p[k]).pow(2)).sum::<i64>() <= r
+                };
+                if spawns.iter().flatten().any(|&p| near(p)) {
+                    return None;
+                }
+                let kind = biomes::row(biomes::kind_at(map, xy));
+                let k = kind.densities.get(usize::from(layer)).copied().unwrap_or(0);
+                d = (u32::from(d) * u32::from(k) / 65535) as u16;
+            }
+        }
+        if axis_excluded_by(xy, extra) {
+            return None;
+        }
+        let h = self.base.height(xy[0], xy[1]);
+        if self.logs == Some(layer) && d > 0 && !(0..4).any(|k| self.log_lies_flat(xy, k)) {
+            d = 0;
+        }
+        Some((h, d))
+    }
+
+    /// Under `--woods biomes`, the column's region kind ([`biomes::kind_at`]), in
+    /// [`biomes::KINDS`]' order; else 0.
+    fn mix(&self, _layer: u8, xy: [i32; 2]) -> u8 {
+        self.biomes
+            .as_ref()
+            .map_or(0, |(map, _)| biomes::kind_at(map, xy) as u8)
+    }
+
+    fn turn(&self, layer: u8, at: [i32; 3], picked: u8) -> Option<u8> {
+        if self.logs != Some(layer) {
+            return Some(picked);
+        }
+        (0..4)
+            .map(|i| (picked + i) % 4)
+            .find(|&k| self.log_lies_flat([at[0], at[1]], k))
+    }
+}
+
+/// The classic variants as items: each anchored at its axis column's base voxel, its far
+/// copies under `canopy`.
+fn classic_items(seed: u64, leaf_fill: u32, canopy: FarCanopy) -> Vec<Item> {
+    (0..TREE_VARIANTS)
+        .map(|v| {
+            let shape = variant_shape(seed, v);
+            let leaf = leaf_row(seed, v);
+            let p = build_tree(shape, seed ^ v as u64, leaf_fill, leaf);
+            let [ax, ay] = shape.axis();
+            let anchor = [ax, ay, TRUNK_SINK];
+            let item = Item::new(Arc::new(p), anchor, 1);
+            match canopy {
+                FarCanopy::Voxels => item.with_far(FAR_RULE),
+                FarCanopy::Envelope => {
+                    let env = envelope(shape, item.prefab.size(), leaf);
+                    item.with_far_copies(FarCopy::build(&env, anchor, FAR_RULE))
+                }
+            }
+        })
+        .collect()
+}
+
+/// A classic tree's envelope in its prefab's frame (`size`): the trunk as [`BARK`] and every
+/// voxel of the canopy's sphere as `leaf`.
+pub fn envelope(shape: TreeShape, size: [u32; 3], leaf: MaterialId) -> Prefab {
+    Prefab::from_fn(size, |l| {
+        let l = l.map(|v| v as i32);
+        if shape.is_trunk(l) {
+            Some(BARK)
+        } else if shape.in_canopy(l) {
+            Some(leaf)
+        } else {
+            None
+        }
+    })
+}
+
+/// The forest's planted source: the hills with one scatter layer of the classic variants.
+pub type Planted = PlantedSource<OutdoorSource, Scattered<ForestSurface>>;
 
 /// [`OutdoorSource`] with the trees of a density stood on it.
 #[derive(Clone, Debug)]
 pub struct ForestSource {
     base: OutdoorSource,
+    planted: Planted,
     placements: Vec<Placement>,
     /// Per chunk a placement's box meets, the indices of every such placement, ascending.
     by_chunk: HashMap<ChunkCoord, Vec<u32>>,
-    far_canopy: FarCanopy,
-    far_trees: FarTrees,
+    /// The classic form's density, leaf fill and far canopy, or `None` under the grown form.
+    classic: Option<(TreeDensity, u32, FarCanopy)>,
 }
 
 impl ForestSource {
     /// `base`'s hills with the trees of `density` at `leaf_fill`, the variants and the
     /// scatter drawn from `base`'s seed.
+    /// The far copies are the envelope's ([`FarCanopy::Envelope`]).
     pub fn new(base: OutdoorSource, density: TreeDensity, leaf_fill: u32) -> Self {
+        Self::classic(base, density, leaf_fill, FarCanopy::Envelope)
+    }
+
+    fn classic(
+        base: OutdoorSource,
+        density: TreeDensity,
+        leaf_fill: u32,
+        canopy: FarCanopy,
+    ) -> Self {
         let seed = base.seed;
-        let turned: Vec<[Arc<Prefab>; 4]> = (0..TREE_VARIANTS)
-            .map(|v| {
-                let p = build_tree(
-                    variant_shape(seed, v),
-                    seed ^ v as u64,
-                    leaf_fill,
-                    leaf_row(seed, v),
-                );
-                [0, 1, 2, 3].map(|k| Arc::new(p.rotated(z_turn(k))))
-            })
-            .collect();
+        let layer = Layer {
+            cell_log2: TREE_CELL_LOG2,
+            radius: TREE_RADIUS,
+            cross: vec![],
+            items: classic_items(seed, leaf_fill, canopy),
+            mixes: Vec::new(),
+        };
+        let surface = ForestSurface::new(base, density.density());
+        let scattered =
+            Scattered::new(seed, vec![layer], surface).expect("one layer with no cross radius");
+        let mut s = Self::from_planted(base, PlantedSource::new(base, scattered), true);
+        s.classic = Some((density, leaf_fill, canopy));
+        s
+    }
+
+    /// `base`'s hills with the grown form's three layers at `density`, the variants built on
+    /// up to `threads` threads ([`grown::build`]; the result does not depend on the count),
+    /// `extra` joining the tree layer (a consumer's own trees, `.vox` or built). Every item's
+    /// far copies are built from its prefab under [`FAR_RULE`] (an extra item's here, on this
+    /// thread; the grown ones on the build's threads).
+    pub fn grown(
+        base: OutdoorSource,
+        density: TreeDensity,
+        threads: usize,
+        extra: Vec<Item>,
+    ) -> Self {
+        Self::woods(base, density, Woods::First, threads, extra)
+    }
+
+    /// [`ForestSource::grown`] with the layers of `woods` ([`woods`]); `extra` joins Plan
+    /// 0116's tree layer.
+    pub fn woods(
+        base: OutdoorSource,
+        density: TreeDensity,
+        woods: Woods,
+        threads: usize,
+        extra: Vec<Item>,
+    ) -> Self {
+        let seed = base.seed;
+        let base = if woods == Woods::Biomes {
+            base.with_regions(biomes::regions(seed))
+        } else {
+            base
+        };
+        let mut built = grown::build_classes(seed, threads, woods.has_classes());
+        if woods.has_classes() {
+            built.trees = grown::remap_small(seed, built.trees);
+        }
+        built
+            .trees
+            .extend(extra.into_iter().map(|i| i.with_far(FAR_RULE)));
+        let layers = woods.layers(built, grown::growth_items(seed));
+        let surface = ForestSurface::woods(base, woods.densities(density), woods);
+        let scattered =
+            Scattered::new(seed, layers, surface).expect("cross radii to earlier layers");
+        Self::from_planted(base, PlantedSource::new(base, scattered), false)
+    }
+
+    /// The source over `planted`, its plants over [`tree_box`] listed as placements.
+    fn from_planted(base: OutdoorSource, planted: Planted, classic: bool) -> Self {
+        let seed = base.seed;
         let [lo, hi] = tree_box();
-        let mut placements = Vec::new();
-        for cy in (lo[1]..hi[1]).step_by(TREE_CELL as usize) {
-            for cx in (lo[0]..hi[0]).step_by(TREE_CELL as usize) {
-                let h = hash3(seed ^ CELL_SALT, [cx, cy, 0]);
-                if h & 255 >= density.keep() {
-                    continue;
-                }
-                let variant = ((h >> 8) % TREE_VARIANTS as u64) as usize;
-                let axis = [
-                    cx + 8 + ((h >> 14) & 31) as i32,
-                    cy + 8 + ((h >> 19) & 31) as i32,
-                ];
-                if axis_excluded(axis) {
-                    continue;
-                }
-                let shape = variant_shape(seed, variant);
-                let prefab = Arc::clone(&turned[variant][((h >> 12) & 3) as usize]);
-                let ground = base.height(axis[0], axis[1]);
-                let r = shape.canopy_r;
-                let lo = [axis[0] - r, axis[1] - r, ground - TRUNK_SINK];
-                let s = prefab.size();
-                let hi = [0, 1, 2].map(|k| lo[k] + s[k] as i32 - 1);
-                placements.push(Placement {
+        let r = 64;
+        let placements: Vec<Placement> = planted
+            .plants([lo[0] - r, lo[1] - r], [hi[0] + r, hi[1] + r])
+            .into_iter()
+            .map(|plant| {
+                let variant = plant.item as usize;
+                let (prefab, lo, hi) = planted.placed(&plant);
+                let a = plant.at.0;
+                let s = prefab.size().map(|v| v as i32);
+                let shape = if classic {
+                    variant_shape(seed, variant)
+                } else {
+                    TreeShape {
+                        trunk_r: 0,
+                        height: s[2],
+                        canopy_r: s[0].max(s[1]) / 2,
+                    }
+                };
+                Placement {
                     variant,
                     shape,
-                    axis,
-                    base: ground,
+                    axis: [a[0], a[1]],
+                    base: a[2],
                     leaf: leaf_row(seed, variant),
+                    classic,
                     prefab,
                     lo,
                     hi,
-                });
-            }
-        }
+                }
+            })
+            .collect();
         let mut by_chunk: HashMap<ChunkCoord, Vec<u32>> = HashMap::new();
         for (i, p) in placements.iter().enumerate() {
             let [c0, c1] = [p.lo, p.hi].map(|v| v.map(|c| c.div_euclid(CHUNK_EDGE)));
@@ -434,39 +672,41 @@ impl ForestSource {
         }
         Self {
             base,
+            planted,
             placements,
             by_chunk,
-            far_canopy: FarCanopy::default(),
-            far_trees: FarTrees::default(),
+            classic: None,
         }
     }
 
-    /// This source with the coarse path's canopy rule `c`.
-    pub fn with_far_canopy(mut self, c: FarCanopy) -> Self {
-        self.far_canopy = c;
-        self
+    /// This source with the classic trees' far copies from `c` (the variants rebuilt); the grown
+    /// form keeps its own.
+    pub fn with_far_canopy(self, c: FarCanopy) -> Self {
+        match self.classic {
+            Some((density, fill, _)) => Self::classic(self.base, density, fill, c),
+            None => self,
+        }
     }
 
     pub fn far_canopy(&self) -> FarCanopy {
-        self.far_canopy
-    }
-
-    /// This source with the coarse path's tree arm `t` (read under [`FarCanopy::Envelope`]
-    /// only).
-    pub fn with_far_trees(mut self, t: FarTrees) -> Self {
-        self.far_trees = t;
-        self
-    }
-
-    pub fn far_trees(&self) -> FarTrees {
-        self.far_trees
+        self.classic.map_or(FarCanopy::Voxels, |c| c.2)
     }
 
     pub fn base(&self) -> &OutdoorSource {
         &self.base
     }
 
-    /// The trees, in cell order.
+    /// Whether the trees are the classic form's.
+    pub fn is_classic(&self) -> bool {
+        self.placements.first().is_none_or(|p| p.classic)
+    }
+
+    /// The planted source [`WorldSource::chunk`] delegates to.
+    pub fn planted(&self) -> &Planted {
+        &self.planted
+    }
+
+    /// The trees, in the order a chunk writes them.
     pub fn placements(&self) -> &[Placement] {
         &self.placements
     }
@@ -484,253 +724,25 @@ impl ForestSource {
     }
 }
 
-impl ForestSource {
-    /// Writes the trees whose boxes meet chunk `coord` over `out`, the hills' chunk there, in
-    /// placement order; under `envelope` each as [`Placement::voxel`]'s envelope.
-    fn stamp(&self, coord: ChunkCoord, out: &mut Chunk, envelope: bool) {
-        let Some(list) = self.by_chunk.get(&coord) else {
-            return;
-        };
-        let base = coord.min_voxel().0;
-        for slot in 0..CHUNK_BRICKS {
-            let s = brick_of_slot(slot);
-            let blo = [0, 1, 2].map(|k| base[k] + s[k] * BRICK_EDGE);
-            let bhi = blo.map(|v| v + BRICK_EDGE - 1);
-            let mut meets = list
-                .iter()
-                .map(|&i| &self.placements[i as usize])
-                .filter(|t| t.meets(blo, BRICK_EDGE));
-            let Some(first) = meets.next() else {
-                continue;
-            };
-            let mut brick = out.brick(slot).clone();
-            brick.modify(|v| {
-                for t in std::iter::once(first).chain(meets) {
-                    let a = [0, 1, 2].map(|k| t.lo[k].max(blo[k]));
-                    let b = [0, 1, 2].map(|k| t.hi[k].min(bhi[k]));
-                    for z in a[2]..=b[2] {
-                        for y in a[1]..=b[1] {
-                            for x in a[0]..=b[0] {
-                                let l = [x - t.lo[0], y - t.lo[1], z - t.lo[2]];
-                                if let Some(m) = t.voxel(l, envelope) {
-                                    v[index_in_brick([x - blo[0], y - blo[1], z - blo[2]])] = m;
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-            out.set_brick(slot, brick);
-        }
-    }
-}
-
-/// A step of [`ForestSource::coarse_chunk_marked`], reported to its `mark` as the step ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoarseStep {
-    /// The hills' coarse path over the whole clip chunk.
-    Hills,
-    /// One full chunk a tree's box meets generated with its trees.
-    Generate,
-    /// That full chunk's mips built.
-    Mips,
-    /// The cells meeting a tree's box copied from those mips.
-    Copy,
-    /// Under [`FarTrees::Sampled`], every cell meeting a tree's box point-sampled.
-    Sample,
-}
-
-impl CoarseStep {
-    pub const ALL: [Self; 5] = [
-        Self::Hills,
-        Self::Generate,
-        Self::Mips,
-        Self::Copy,
-        Self::Sample,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Hills => "hills",
-            Self::Generate => "generate",
-            Self::Mips => "mips",
-            Self::Copy => "copy",
-            Self::Sample => "sample",
-        }
-    }
-}
-
-impl ForestSource {
-    /// The coarse path ([`WorldSource::coarse_chunk`]), calling `mark` as each
-    /// [`CoarseStep`] ends, so a caller can time the steps (this source reads no clock).
-    pub fn coarse_chunk_marked(
-        &self,
-        at: ClipCoord,
-        rule: MipRule,
-        out: &mut Chunk,
-        mark: &mut dyn FnMut(CoarseStep),
-    ) -> ClipFill {
-        let fulls: Vec<ChunkCoord> = at
-            .full_chunks()
-            .coords()
-            .into_iter()
-            .filter(|c| self.by_chunk.contains_key(c))
-            .collect();
-        let hills = self.base.coarse_chunk(at, rule, out);
-        mark(CoarseStep::Hills);
-        if fulls.is_empty() {
-            return hills;
-        }
-        if let ClipFill::Uniform(m) = hills {
-            for slot in 0..CHUNK_BRICKS {
-                out.set_brick(slot, Brick::Uniform(m));
-            }
-        }
-        let envelope = self.far_canopy == FarCanopy::Envelope;
-        if envelope && self.far_trees == FarTrees::Sampled {
-            self.sample_trees(at, &fulls, out);
-            mark(CoarseStep::Sample);
-            return ClipFill::Cells;
-        }
-        let level = usize::from(at.level);
-        let ce = at.cell_edge();
-        // Mip-bricks along a full chunk's edge at this level, and the full chunk's first brick
-        // in the clip chunk's cells.
-        let e = 8 >> at.level;
-        let ext = at.full_chunks();
-        for full in fulls {
-            let mut chunk = Chunk::default();
-            self.base.chunk(full, &mut chunk);
-            self.stamp(full, &mut chunk, envelope);
-            mark(CoarseStep::Generate);
-            let mips = ChunkMips::build_with(&chunk, rule);
-            mark(CoarseStep::Mips);
-            let trees: Vec<&Placement> = self.by_chunk[&full]
-                .iter()
-                .map(|&i| &self.placements[i as usize])
-                .collect();
-            let fmin = full.min_voxel().0;
-            let sub = [0, 1, 2].map(|k| (full.0[k] - ext.min.0[k]) * e);
-            for i in 0..(e * e * e) {
-                let b = [i % e, i / e % e, i / (e * e)];
-                let blo = [0, 1, 2].map(|k| fmin[k] + b[k] * BRICK_EDGE * ce);
-                if !trees.iter().any(|t| t.meets(blo, BRICK_EDGE * ce)) {
-                    continue;
-                }
-                let slot = brick_slot([0, 1, 2].map(|k| sub[k] + b[k]));
-                let old = out.brick(slot).clone();
-                let brick = Brick::from_fn(|l| {
-                    let lo = [0, 1, 2].map(|k| blo[k] + l[k] * ce);
-                    if trees.iter().any(|t| t.meets(lo, ce)) {
-                        mips.cell(level, [0, 1, 2].map(|k| b[k] * BRICK_EDGE + l[k]))
-                    } else {
-                        old.get(index_in_brick(l))
-                    }
-                });
-                out.set_brick(slot, brick);
-            }
-            mark(CoarseStep::Copy);
-        }
-        ClipFill::Cells
-    }
-
-    /// [`FarTrees::Sampled`] over clip chunk `at`, whose hills' cells `out` holds brick by
-    /// brick: every cell whose test voxel a tree's envelope writes (a tree of the full chunks
-    /// `fulls`) takes that material, the last placement winning.
-    fn sample_trees(&self, at: ClipCoord, fulls: &[ChunkCoord], out: &mut Chunk) {
-        let lo = at.min_voxel().map(|v| v as i32);
-        let span = at.span() as i32;
-        let mut idx: Vec<u32> = fulls
-            .iter()
-            .flat_map(|c| self.by_chunk[c].iter().copied())
-            .collect();
-        idx.sort_unstable();
-        idx.dedup();
-        let trees: Vec<&Placement> = idx
-            .iter()
-            .map(|&i| &self.placements[i as usize])
-            .filter(|t| t.meets(lo, span))
-            .collect();
-        let ce = at.cell_edge();
-        for slot in 0..CHUNK_BRICKS {
-            let s = brick_of_slot(slot);
-            let blo = [0, 1, 2].map(|k| lo[k] + s[k] * BRICK_EDGE * ce);
-            let here: Vec<&Placement> = trees
-                .iter()
-                .copied()
-                .filter(|t| t.meets(blo, BRICK_EDGE * ce))
-                .collect();
-            if here.is_empty() {
-                continue;
-            }
-            let old = out.brick(slot).clone();
-            let brick = Brick::from_fn(|l| {
-                let test = [0, 1, 2].map(|k| blo[k] + l[k] * ce + ce / 2 - 1);
-                here.iter()
-                    .rev()
-                    .find_map(|t| t.envelope_at(test))
-                    .unwrap_or_else(|| old.get(index_in_brick(l)))
-            });
-            out.set_brick(slot, brick);
-        }
-    }
-}
-
 impl WorldSource for ForestSource {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        self.base.chunk(coord, out);
-        self.stamp(coord, out, false);
+        self.planted.chunk(coord, out);
     }
 
-    /// Direct: the hills' own halo, then every tree whose box meets the box written over it
-    /// in placement order, as [`WorldSource::chunk`] stamps them, so every voxel is the
-    /// chunk's. `coarse_halo` stays the default: a tree's coarse cells come from its full
-    /// chunks' mips ([`ForestSource`]'s `coarse_chunk`), which no column read gives.
+    /// Direct: the planted source's halo (the hills' own, then every tree whose box meets
+    /// it).
     fn halo(&self, out: &mut Halo) {
-        self.base.halo(out);
-        let lo = out.min().0;
-        let size = out.size();
-        let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
-        let (clo, chi) = (
-            lo.map(|c| c.div_euclid(CHUNK_EDGE)),
-            hi.map(|c| c.div_euclid(CHUNK_EDGE)),
-        );
-        let mut idx: Vec<u32> = Vec::new();
-        for cz in clo[2]..=chi[2] {
-            for cy in clo[1]..=chi[1] {
-                for cx in clo[0]..=chi[0] {
-                    let c = ChunkCoord([cx, cy, cz]);
-                    idx.extend(self.by_chunk.get(&c).into_iter().flatten());
-                }
-            }
-        }
-        idx.sort_unstable();
-        idx.dedup();
-        for i in idx {
-            let t = &self.placements[i as usize];
-            let a = [0, 1, 2].map(|k| t.lo[k].max(lo[k]));
-            let b = [0, 1, 2].map(|k| t.hi[k].min(hi[k]));
-            for z in a[2]..=b[2] {
-                for y in a[1]..=b[1] {
-                    for x in a[0]..=b[0] {
-                        let l = [x - t.lo[0], y - t.lo[1], z - t.lo[2]];
-                        if let Some(m) = t.voxel(l, false) {
-                            out.set(VoxelCoord([x, y, z]), m);
-                        }
-                    }
-                }
-            }
-        }
+        self.planted.halo(out);
     }
 
-    /// The hills' coarse path, then over every full chunk a tree's box meets: that chunk
-    /// generated with its trees (under [`FarCanopy::Envelope`] their envelopes), its mips
-    /// built under `rule`, and the cells that meet a tree's box written from them. A tree's
-    /// cells are so the chunk-by-chunk downsample of its world ([`svet_world::downsample_clip`]),
-    /// and a clip chunk a tree's box reaches is never one material. Under the envelope and
-    /// [`FarTrees::Sampled`], the cells are [`FarTrees::Sampled`]'s point sample instead.
+    /// The planted source's: the hills' coarse path, then every plant's far copy over it.
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
-        self.coarse_chunk_marked(at, rule, out, &mut |_| {})
+        self.planted.coarse_chunk(at, rule, out)
+    }
+
+    /// The planted source's, direct: the hills' coarse halo, then the far copies over it.
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.planted.coarse_halo(at, rule, out)
     }
 }
 
@@ -738,8 +750,35 @@ impl WorldSource for ForestSource {
 mod tests {
     use super::*;
 
-    /// The density cycles none, sparse, forest and back; a cell holds a tree under 24 or
-    /// 240 of 256.
+    /// `--tree-form grown` parses, and the banner's source names the form in place of `trees`;
+    /// an unknown form is refused.
+    #[test]
+    fn the_tree_form_parses_and_shows() {
+        use crate::cli::parse_args_from;
+        use crate::test_support::argv;
+        let a = [
+            "--source",
+            "outdoor",
+            "--trees",
+            "forest",
+            "--tree-form",
+            "grown",
+        ];
+        let g = parse_args_from(argv(&a)).expect("parses");
+        assert_eq!(g.outdoor.tree_form(), TreeForm::Grown);
+        let row = g
+            .start_modes(Default::default())
+            .banner(Default::default())
+            .expect("at the start");
+        assert!(
+            row.replace('\n', ", ")
+                .contains("source outdoor, grown forest,"),
+            "{row}"
+        );
+        assert!(parse_args_from(argv(&["--tree-form", "palm"])).is_err());
+    }
+
+    /// The density cycles none, sparse, forest and back.
     #[test]
     fn the_density_cycles_and_keeps() {
         let mut d = TreeDensity::None;
@@ -749,7 +788,10 @@ mod tests {
             seen.push(d.name());
         }
         assert_eq!(seen, ["sparse", "forest", "none"]);
-        assert_eq!(TreeDensity::ALL.map(TreeDensity::keep), [0, 24, 240]);
+        assert_eq!(
+            TreeDensity::ALL.map(TreeDensity::density),
+            [0, SPARSE_DENSITY, 65535]
+        );
     }
 
     /// Seed 1's variants take every leaf row, and a variant's tree is leaved in its own row

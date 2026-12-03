@@ -3,18 +3,16 @@
 //! `svet_world::downsample_clip` writes them): the hills' centre-sampled cells sit on the
 //! downsample's surface outside the sealed caverns, every coarse cell is the point sample of the
 //! full detail at its test voxel, each column's top cell is grass, the tunnel and the chamber
-//! are carved, the analytic rock bound changes no answer, and every cell of a tree's box is the downsample's, chunk by chunk, under both readings of the
-//! half rule and both canopy arms, or under the sampled tree arm the envelope's point sample.
+//! are carved, the analytic rock bound changes no answer, and the planted trees' far copies
+//! (ADR-0091) sit within a cell of the downsample, which they leave as it is outside their boxes.
 
 use std::collections::HashMap;
 
-use flythrough::outdoor::{
-    BARK, CAVE_DEPTH, CHAMBER_RADIUS, GRASS, LEAF_ROWS, OutdoorSource, TUNNEL_RADIUS,
-};
-use flythrough::trees::{FarCanopy, FarTrees, ForestSource, LEAF_FILL, Placement, TreeDensity};
+use flythrough::outdoor::{CAVE_DEPTH, CHAMBER_RADIUS, GRASS, OutdoorSource, TUNNEL_RADIUS};
+use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, TreeDensity};
 use svet_world::{
     AIR, Chunk, ChunkCoord, ChunkExtent, ChunkMips, ClipChunk, ClipCoord, ClipFill, MaterialId,
-    MipRule, WorldSource,
+    MipRule, PlantedSource, Planting, WorldSource, write_mips,
 };
 
 /// Worker threads for the generation: a few, since the quick tier runs tests side by side.
@@ -786,349 +784,255 @@ fn mips_of(
     full.iter().copied().zip(built).collect()
 }
 
-/// Bar 2 over one level-3 clip chunk of the forest at its default leaf fill (64 full chunks
-/// on an edge), in the clip column `[cx, cy]` at the z holding the most whole trees (at least
-/// 8): every cell that meets a tree's box equals the chunk-by-chunk downsample at levels 1 to
-/// 3, under each of `rules` against that rule's downsample: under [`FarCanopy::Voxels`] the
-/// downsample of the forest itself, under [`FarCanopy::Envelope`] that of the same forest at
-/// fill 256 (every voxel of each canopy's sphere kept, through the prefabs). Every clip chunk
-/// a tree's box meets is answered with cells. The reference mips are built only for the full
-/// chunks a tree's box meets, the only ones holding a compared cell.
-fn bar_2(cx: i32, cy: i32, rules: &[MipRule]) {
-    let forest = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
-    let solid = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, 256);
-    let span = 512;
-    let inside = |t: &Placement, cz: i32| {
-        let [lo, hi] = t.bounds();
-        let c = [cx, cy, cz];
-        (0..3).all(|k| lo[k] >= c[k] * span && hi[k] < (c[k] + 1) * span)
-    };
-    let cz = (0..3)
-        .max_by_key(|&cz| forest.placements().iter().filter(|t| inside(t, cz)).count())
-        .unwrap();
-    let whole = forest.placements().iter().filter(|t| inside(t, cz)).count();
-    assert!(
-        whole >= 8,
-        "{whole} whole trees in level-3 clip chunk z {cz}"
-    );
-    let top = ClipCoord::new(3, [cx, cy, cz]);
-    let full = top.full_chunks().coords();
-    let fmin = top.full_chunks().min.0;
-    // The trees whose boxes meet each full chunk.
-    let trees: HashMap<ChunkCoord, Vec<[[i32; 3]; 2]>> = full
+/// The hills with an exact coarse path: [`svet_world::downsample_clip`] of their full chunks
+/// (built on [`threads`]), so a planted source over it is read against the downsample alone.
+#[derive(Clone, Copy)]
+struct Exact<'a>(&'a OutdoorSource);
+
+impl WorldSource for Exact<'_> {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.0.chunk(coord, out);
+    }
+
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        self.0.column(xy, z, out);
+    }
+
+    fn direct_column(&self) -> bool {
+        self.0.direct_column()
+    }
+
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        *out = downsample(self.0, at, rule);
+        ClipFill::Cells
+    }
+}
+
+/// The downsample of `source`'s full chunks under clip chunk `at`.
+fn downsample(source: &(impl WorldSource + Sync), at: ClipCoord, rule: MipRule) -> Chunk {
+    let full = at.full_chunks().coords();
+    let mips = mips_of(source, &full, rule);
+    let mut out = Chunk::default();
+    for c in full {
+        write_mips(&mut out, at, c, &mips[&c]);
+    }
+    out
+}
+
+/// Every material a plant of `forest` writes: its items' prefabs' and drapes'.
+fn plant_materials(forest: &ForestSource) -> Vec<MaterialId> {
+    let mut ms = Vec::new();
+    for item in forest.planted().planting().items() {
+        let s = item.prefab.size().map(|v| v as i32);
+        for z in 0..s[2] {
+            for y in 0..s[1] {
+                for x in 0..s[0] {
+                    ms.extend(item.prefab.get([x, y, z]));
+                }
+            }
+        }
+        ms.extend(item.drape.as_ref().map(|d| d.material));
+        ms.sort_unstable();
+        ms.dedup();
+    }
+    ms.retain(|&m| m != AIR);
+    ms
+}
+
+/// Phase 5's bar over clip chunk `at` of `forest`: every cell outside the plants' boxes grown
+/// by one cell equals the downsample of the full detail under `Half`, and every plant cell of
+/// the downsample (a material [`plant_materials`] names) off the clip chunk's faces has a plant
+/// cell of the coarse path within one cell (26-neighbourhood). A plant's box is its turned
+/// prefab's, grown in x and y to its drape's reach and down by 64 voxels (the fill under a
+/// resting item). Returns the plant cells checked and the ones farther than a cell.
+fn far_copies_hold(forest: &ForestSource, at: ClipCoord) -> (usize, usize) {
+    let hills = forest.base();
+    let planted = PlantedSource::new(Exact(hills), forest.planted().planting().clone());
+    let got = coarse(&planted, at, MipRule::Half);
+    let want = ClipChunk::Cells(Box::new(downsample(forest, at, MipRule::Half)));
+    let plant = plant_materials(forest);
+    let e = at.cell_edge();
+    let lo = at.min_voxel().map(|v| v as i32);
+    let span = at.span() as i32;
+    let items = forest.planted().planting().items();
+    let boxes: Vec<[[i32; 3]; 2]> = forest
+        .planted()
+        .plants(
+            [lo[0] - 64, lo[1] - 64],
+            [lo[0] + span + 64, lo[1] + span + 64],
+        )
         .iter()
-        .map(|&c| {
-            let lo = c.min_voxel().0;
-            let boxes = forest
-                .placements()
-                .iter()
-                .map(Placement::bounds)
-                .filter(|[a, b]| (0..3).all(|k| a[k] < lo[k] + 64 && lo[k] <= b[k]))
-                .collect();
-            (c, boxes)
+        .map(|p| {
+            let (_, mut blo, mut bhi) = forest.planted().placed(p);
+            if let Some(d) = &items[p.item as usize].drape {
+                let r = d.reach();
+                for k in 0..2 {
+                    blo[k] = blo[k].min(p.at.0[k] - r);
+                    bhi[k] = bhi[k].max(p.at.0[k] + r);
+                }
+            }
+            blo[2] -= 64;
+            let cell = |v: i32| v.div_euclid(e);
+            [blo.map(|v| cell(v) - 1), bhi.map(|v| cell(v) + 1)]
         })
         .collect();
-    // The reference mips are built for these alone: no other full chunk holds a compared cell.
-    let treed: Vec<ChunkCoord> = full
-        .iter()
-        .copied()
-        .filter(|c| !trees[c].is_empty())
-        .collect();
-    let mut compared = [0usize; 3];
-    let mut leaf_cells = [[0usize; 3]; 2];
-    for &rule in rules {
-        for (a, canopy) in FarCanopy::ALL.into_iter().enumerate() {
-            let source = forest
-                .clone()
-                .with_far_canopy(canopy)
-                .with_far_trees(FarTrees::Exact);
-            let want = match canopy {
-                FarCanopy::Voxels => mips_of(&forest, &treed, rule),
-                FarCanopy::Envelope => mips_of(&solid, &treed, rule),
-            };
-            for level in 1..=3u8 {
-                let n = 1 << (3 - level);
-                let ats: Vec<ClipCoord> = ChunkExtent::new(
-                    [cx * n, cy * n, cz * n],
-                    [(cx + 1) * n, (cy + 1) * n, (cz + 1) * n],
-                )
-                .coords()
-                .into_iter()
-                .map(|c| ClipCoord::new(level, c))
-                .collect();
-                let got = par_map(&ats, |&at| coarse(&source, at, rule));
-                let ce = 1 << level;
-                let per = 64 >> level;
-                for (at, clip) in ats.iter().zip(&got) {
-                    let ext = at.full_chunks();
-                    for f in ext.coords() {
-                        let boxes = &trees[&f];
-                        if boxes.is_empty() {
-                            continue;
-                        }
-                        assert!(
-                            matches!(clip, ClipChunk::Cells(_)),
-                            "{at:?} meets a tree's box and is one material"
-                        );
-                        let lo = f.min_voxel().0;
-                        let sub = [0, 1, 2].map(|k| (f.0[k] - ext.min.0[k]) * per);
-                        for i in 0..per * per * per {
-                            let c = [i % per, i / per % per, i / (per * per)];
-                            let v = [0, 1, 2].map(|k| lo[k] + c[k] * ce);
-                            let meets = boxes
-                                .iter()
-                                .any(|[a, b]| (0..3).all(|k| a[k] < v[k] + ce && v[k] <= b[k]));
-                            if !meets {
-                                continue;
-                            }
-                            let g = clip.cell([0, 1, 2].map(|k| sub[k] + c[k]));
-                            let w = want[&f].cell(usize::from(level), c);
-                            assert_eq!(
-                                g,
-                                w,
-                                "{rule:?} {canopy:?} level {level} cell {c:?} of full chunk \
-                                 {f:?} ({:?} from the column's corner)",
-                                [0, 1, 2].map(|k| f.0[k] - fmin[k])
-                            );
-                            if rule == MipRule::Half && a == 0 {
-                                compared[usize::from(level) - 1] += 1;
-                            }
-                            if rule == MipRule::Half && LEAF_ROWS.contains(&g) {
-                                leaf_cells[a][usize::from(level) - 1] += 1;
-                            }
-                        }
-                    }
+    let base = at.chunk.0.map(|v| v * 64);
+    let (mut outside, mut checked, mut far) = (0usize, 0usize, Vec::new());
+    for z in 0..64 {
+        for y in 0..64 {
+            for x in 0..64 {
+                let l = [x, y, z];
+                let w = [0, 1, 2].map(|k| base[k] + l[k]);
+                let (g, d) = (got.cell(l), want.cell(l));
+                let inside = boxes
+                    .iter()
+                    .any(|[a, b]| (0..3).all(|k| a[k] <= w[k] && w[k] <= b[k]));
+                if !inside {
+                    outside += 1;
+                    assert_eq!(g, d, "{at:?} cell {w:?}: outside every plant's box");
+                    continue;
+                }
+                let face = l.iter().any(|&v| v == 0 || v == 63);
+                if face || !plant.contains(&d) {
+                    continue;
+                }
+                checked += 1;
+                let near = (-1..=1).any(|dz| {
+                    (-1..=1).any(|dy| {
+                        (-1..=1).any(|dx| plant.contains(&got.cell([x + dx, y + dy, z + dz])))
+                    })
+                });
+                if !near {
+                    far.push((w, d, g));
                 }
             }
         }
     }
     println!(
-        "level-3 clip chunk {:?}: {whole} whole trees, {} trees meeting it; cells in tree boxes \
-         at levels 1 to 3: {compared:?}; leaf cells under Half, envelope {:?}, voxels {:?}",
-        top.chunk,
-        forest
-            .placements()
-            .iter()
-            .filter(|t| {
-                let [a, b] = t.bounds();
-                let lo = fmin.map(|v| v * 64);
-                (0..3).all(|k| a[k] < lo[k] + span && lo[k] <= b[k])
-            })
-            .count(),
-        leaf_cells[0],
-        leaf_cells[1],
+        "{at:?}: {outside} cells outside the boxes equal the downsample; {checked} plant cells \
+         of the downsample, {} with no plant cell of the coarse path within a cell",
+        far.len()
     );
-    assert!(compared.iter().all(|&n| n > 0), "{compared:?}");
+    if !far.is_empty() {
+        println!(
+            "{at:?}: plant cells farther than a cell (cell, downsample, coarse): {:?}",
+            &far[..far.len().min(12)]
+        );
+    }
+    (checked, far.len())
 }
 
-/// The default tree arm is [`FarTrees::Sampled`] (owner, 2026-11-27); bar 2 names
-/// [`FarTrees::Exact`]. Under [`FarCanopy::Envelope`] and both rules, over the first 12
-/// level-1 clip chunks of bar 2's gate column that a tree's box meets, a default
-/// `ForestSource` answers exactly what [`FarTrees::Sampled`] answers, and
-/// [`FarTrees::Exact`] answers its own cells: every cell meeting a tree's box equals the
-/// downsample of the fill-256 forest's full chunk under the rule, and some such cell differs
-/// from the default's.
-#[test]
-fn the_default_forest_answers_the_sampled_arm() {
-    let forest = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
-    let solid = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, 256);
-    let sampled = forest.clone().with_far_trees(FarTrees::Sampled);
-    let exact = forest.clone().with_far_trees(FarTrees::Exact);
-    let boxes: Vec<[[i32; 3]; 2]> = forest.placements().iter().map(Placement::bounds).collect();
-    let meets = |lo: [i32; 3], e: i32| {
-        boxes
-            .iter()
-            .any(|[a, b]| (0..3).all(|k| a[k] < lo[k] + e && lo[k] <= b[k]))
-    };
-    // Level-1 clip chunks of the level-3 column [1, -3] (x [4, 8), y [-12, -8)), z over the
-    // column's three level-3 chunks.
-    let ats: Vec<ClipCoord> = ChunkExtent::new([4, -12, 0], [8, -8, 12])
-        .coords()
-        .into_iter()
-        .map(|c| ClipCoord::new(1, c))
-        .filter(|at| meets(at.min_voxel().map(|v| v as i32), at.span() as i32))
-        .take(12)
-        .collect();
-    assert_eq!(ats.len(), 12, "{ats:?}");
-    for rule in [MipRule::Half, MipRule::HalfVolume] {
-        let differs = par_map(&ats, |&at| {
-            let d = coarse(&forest, at, rule);
-            assert_eq!(
-                d,
-                coarse(&sampled, at, rule),
-                "{rule:?} {at:?}: the default"
-            );
-            let e = coarse(&exact, at, rule);
-            let fulls = at.full_chunks().coords();
-            let want = mips_of(&solid, &fulls, rule);
-            let ext = at.full_chunks();
-            let mut differs = 0usize;
-            for f in fulls {
-                let lo = f.min_voxel().0;
-                let sub = [0, 1, 2].map(|k| (f.0[k] - ext.min.0[k]) * 32);
-                for i in 0..32 * 32 * 32 {
-                    let c = [i % 32, i / 32 % 32, i / 1024];
-                    if !meets([0, 1, 2].map(|k| lo[k] + c[k] * 2), 2) {
-                        continue;
-                    }
-                    let cell = [0, 1, 2].map(|k| sub[k] + c[k]);
-                    assert_eq!(
-                        e.cell(cell),
-                        want[&f].cell(1, c),
-                        "{rule:?} {at:?} cell {c:?} of {f:?}: the exact arm"
-                    );
-                    differs += usize::from(e.cell(cell) != d.cell(cell));
-                }
+/// The level-1 clip chunks of [`far_copies_hold`]'s read: 2 x 2 in the gate column of bar 2's
+/// old form (voxels x `[640, 896)`, y `[-1152, -896)`), in z the surface's and the one over it;
+/// and the level-3 clip chunk over them, at the surface's z.
+fn far_bar_clips(hills: &OutdoorSource) -> Vec<ClipCoord> {
+    let z1 = hills.height(768, -1024).div_euclid(128);
+    let z3 = hills.height(768, -1024).div_euclid(512);
+    let mut ats = Vec::new();
+    for z in [z1, z1 + 1] {
+        for y in [-9, -8] {
+            for x in [5, 6] {
+                ats.push(ClipCoord::new(1, [x, y, z]));
             }
-            differs
-        });
-        let differs: usize = differs.iter().sum();
-        println!("{rule:?}: {differs} cells meeting a tree's box differ between the arms");
+        }
+    }
+    ats.push(ClipCoord::new(3, [1, -3, z3]));
+    ats
+}
+
+/// Plan 0116 Phase 5 bar 1: the hills with grown trees, over [`far_bar_clips`]: every cell
+/// outside the plants' boxes grown by a cell is the downsample's ([`far_copies_hold`] asserts
+/// it), and at each level at most 1 % of the downsample's plant cells lack a plant cell of the
+/// coarse path within a cell (the snap; the owner's share of 2026-12-02). A branch or tip blob
+/// thinner than a cell keeps a cell under the half rule or loses it depending on where the
+/// lattice cuts it, and the copy is reduced on its own lattice, not the world's, so a few
+/// such cells differ. The count per level is printed.
+#[test]
+fn far_copies_match_the_downsample() {
+    let hills = OutdoorSource::new(1);
+    let grown = ForestSource::grown(hills, TreeDensity::Forest, threads(), Vec::new());
+    let mut per_level = [(0usize, 0usize); 4];
+    for at in far_bar_clips(&hills) {
+        let (checked, far) = far_copies_hold(&grown, at);
+        let l = &mut per_level[at.level as usize];
+        l.0 += checked;
+        l.1 += far;
+    }
+    for level in [1, 3] {
+        let (checked, far) = per_level[level];
+        println!(
+            "level {level}: {far} of {checked} plant cells of the downsample farther than a cell"
+        );
         assert!(
-            differs > 0,
-            "{rule:?}: the exact arm answers the default's cells"
+            checked > 500,
+            "level {level}: {checked} plant cells checked"
+        );
+        assert!(
+            far * 100 <= checked,
+            "level {level}: {far} of {checked} plant cells farther than a cell, over 1 %"
         );
     }
 }
 
-/// Bar 2 (gate form): both rules' pairs over the level-3 clip chunk on the forest box's low-y
-/// edge (voxels x `[512, 1024)`, y `[-1536, -1024)`, the box from -1216)
-/// that holds the fewest trees it cuts among those with at least 8 whole.
-#[test]
-fn tree_cells_equal_the_downsample() {
-    bar_2(1, -3, &[MipRule::Half, MipRule::HalfVolume]);
-}
-
-/// Bar 2 (wide form): both rules' pairs over the level-3 clip column at voxels `[512, 1024)`
-/// in x and y, inside the forest's box and clear of the mouth.
+/// The same bar under `--woods sizes` over a block holding the giant nearest the forest spawn
+/// (anchored at `[-5, 1059]`, its base at 562): the 2 x 2 level-1 clip chunks about its trunk
+/// at the base's z and the one over it, and the level-3 clip chunk holding its base.
 #[test]
 #[ignore = "soak"]
-fn tree_cells_equal_the_downsample_wide() {
-    bar_2(1, 1, &[MipRule::Half, MipRule::HalfVolume]);
-}
-
-/// Brief 2c's bar 2 over bar 2's gate clip column (level-3 `[1, -3]`, at the z holding the most
-/// whole trees, as [`bar_2`] picks it), at levels 1 to 3 under [`FarTrees::Sampled`] and the
-/// envelope: every cell whose test voxel (`lo + e / 2 - 1` on each axis) is `bark` or a leaf
-/// row in the envelope forest's full detail holds that material, and every other cell equals
-/// the hills' coarse cell. The envelope forest's full detail is the forest at fill 256 read
-/// voxel by voxel ([`ForestSource::material`], through the prefabs, not the arm's own
-/// envelope test). Every clip chunk a tree's box meets is answered with cells, the
-/// `HalfVolume` answer equals the `Half` one (the arm reads no rule), and at every level some
-/// cells take `bark`, some a leaf row, and some cells meeting a tree's box keep the hills'.
-#[test]
-fn sampled_tree_cells_are_the_point_sample() {
-    let (cx, cy) = (1, -3);
-    let forest = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
-    assert_eq!(
-        forest.far_trees(),
-        FarTrees::Sampled,
-        "the default arm is the sampled one"
+fn giant_far_copies_match_the_downsample() {
+    use flythrough::trees::Woods;
+    let hills = OutdoorSource::new(1);
+    let sizes = ForestSource::woods(
+        hills,
+        TreeDensity::Forest,
+        Woods::Sizes,
+        threads(),
+        Vec::new(),
     );
-    assert_eq!(forest.far_canopy(), FarCanopy::Envelope);
-    let solid = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, 256);
-    let sampled = forest.clone().with_far_trees(FarTrees::Sampled);
-    let hills = forest.base();
-    let span = 512;
-    let inside = |t: &Placement, cz: i32| {
-        let [lo, hi] = t.bounds();
-        let c = [cx, cy, cz];
-        (0..3).all(|k| lo[k] >= c[k] * span && hi[k] < (c[k] + 1) * span)
-    };
-    let cz = (0..3)
-        .max_by_key(|&cz| forest.placements().iter().filter(|t| inside(t, cz)).count())
-        .unwrap();
-    let boxes: Vec<[[i32; 3]; 2]> = forest.placements().iter().map(Placement::bounds).collect();
-    let meets = |bs: &[[[i32; 3]; 2]], lo: [i32; 3], e: i32| {
-        bs.iter()
-            .any(|[a, b]| (0..3).all(|k| a[k] < lo[k] + e && lo[k] <= b[k]))
-    };
-    // Per level: cells taking bark, taking a leaf row, meeting a tree's box and keeping the
-    // hills' cell, and differing from the hills' cell.
-    let mut bark = [0usize; 3];
-    let mut leaf = [0usize; 3];
-    let mut kept = [0usize; 3];
-    let mut changed = [0usize; 3];
-    for level in 1..=3u8 {
-        let n = 1 << (3 - level);
-        let ats: Vec<ClipCoord> = ChunkExtent::new(
-            [cx * n, cy * n, cz * n],
-            [(cx + 1) * n, (cy + 1) * n, (cz + 1) * n],
-        )
-        .coords()
-        .into_iter()
-        .map(|c| ClipCoord::new(level, c))
-        .collect();
-        let ce = 1 << level;
-        let counts = par_map(&ats, |&at| {
-            let got = coarse(&sampled, at, MipRule::Half);
-            assert_eq!(
-                got,
-                coarse(&sampled, at, MipRule::HalfVolume),
-                "{at:?}: the sampled arm reads the rule"
-            );
-            let want = coarse(hills, at, MipRule::Half);
-            let lo = at.min_voxel().map(|v| v as i32);
-            // The boxes meeting this clip chunk: only inside one is the envelope forest's
-            // voxel not the hills'.
-            let near: Vec<[[i32; 3]; 2]> = boxes
-                .iter()
-                .copied()
-                .filter(|b| meets(std::slice::from_ref(b), lo, at.span() as i32))
-                .collect();
-            assert!(
-                near.is_empty() || matches!(got, ClipChunk::Cells(_)),
-                "{at:?} meets a tree's box and is one material"
-            );
-            let mut c = [0usize; 4];
-            for i in 0..64 * 64 * 64 {
-                let cell = [i % 64, i / 64 % 64, i / (64 * 64)];
-                let v = [0, 1, 2].map(|k| lo[k] + cell[k] * ce);
-                let test = v.map(|x| x + ce / 2 - 1);
-                let g = got.cell(cell);
-                let h = want.cell(cell);
-                let in_box = meets(&near, v, ce);
-                let m = if in_box { solid.material(test) } else { AIR };
-                if m == BARK || LEAF_ROWS.contains(&m) {
-                    assert_eq!(
-                        g, m,
-                        "level {level} cell at {v:?}: the envelope holds {m} at its test voxel"
-                    );
-                    c[usize::from(m != BARK)] += 1;
-                } else {
-                    assert_eq!(
-                        g, h,
-                        "level {level} cell at {v:?}: not the hills' cell, the envelope holds \
-                         {m} at its test voxel"
-                    );
-                    c[2] += usize::from(in_box);
-                }
-                c[3] += usize::from(g != h);
+    let g: [i32; 3] = [-5, 1059, 562];
+    let c1 = g.map(|v| v.div_euclid(128));
+    let mut ats = Vec::new();
+    for z in [c1[2], c1[2] + 1] {
+        for y in [c1[1] - 1, c1[1]] {
+            for x in [c1[0] - 1, c1[0]] {
+                ats.push(ClipCoord::new(1, [x, y, z]));
             }
-            c
-        });
-        let k = usize::from(level - 1);
-        for c in counts {
-            bark[k] += c[0];
-            leaf[k] += c[1];
-            kept[k] += c[2];
-            changed[k] += c[3];
         }
     }
-    println!(
-        "level-3 clip chunk [{cx}, {cy}, {cz}], levels 1 to 3: bark cells {bark:?}, leaf cells \
-         {leaf:?}, cells meeting a tree's box keeping the hills' {kept:?}, cells not the hills' \
-         {changed:?}"
-    );
-    for k in 0..3 {
+    ats.push(ClipCoord::new(3, g.map(|v| v.div_euclid(512))));
+    let mut per_level = [(0usize, 0usize); 4];
+    for at in ats {
+        let (checked, far) = far_copies_hold(&sizes, at);
+        let l = &mut per_level[at.level as usize];
+        l.0 += checked;
+        l.1 += far;
+    }
+    for level in [1, 3] {
+        let (checked, far) = per_level[level];
+        println!(
+            "level {level}: {far} of {checked} plant cells of the downsample farther than a cell"
+        );
         assert!(
-            bark[k] > 0 && leaf[k] > 0 && kept[k] > 0 && changed[k] > 0,
-            "level {}: a clause not read: bark {}, leaf {}, kept {}, changed {}",
-            k + 1,
-            bark[k],
-            leaf[k],
-            kept[k],
-            changed[k]
+            checked > 500,
+            "level {level}: {checked} plant cells checked"
+        );
+        assert!(
+            far * 100 <= checked,
+            "level {level}: {far} of {checked} plant cells farther than a cell, over 1 %"
         );
     }
+}
+
+/// The same bar over the classic trees' supplied envelope copies (fill 64 near, solid far).
+#[test]
+fn classic_far_copies_match_the_downsample() {
+    let hills = OutdoorSource::new(1);
+    let classic = ForestSource::new(hills, TreeDensity::Forest, LEAF_FILL);
+    assert_eq!(classic.far_canopy(), FarCanopy::Envelope);
+    let (checked, far) = far_bar_clips(&hills)
+        .into_iter()
+        .map(|at| far_copies_hold(&classic, at))
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    assert!(checked > 1000, "{checked} plant cells checked");
+    assert_eq!(far, 0, "plant cells of the downsample farther than a cell");
 }

@@ -44,7 +44,38 @@ pub const CASTLE_ROWS: [&str; 7] = [
     "castle torch",
 ];
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
-pub const OUTDOOR_ROWS: [&str; 6] = ["grass", "soil", "bark", "leaf", "leaf 2", "leaf 3"];
+pub const OUTDOOR_ROWS: [&str; 30] = [
+    "grass",
+    "soil",
+    "bark",
+    "leaf",
+    "leaf 2",
+    "leaf 3",
+    "tall broadleaf leaf 1",
+    "tall broadleaf leaf 2",
+    "tall broadleaf leaf 3",
+    "tall conifer leaf 1",
+    "tall conifer leaf 2",
+    "tall conifer leaf 3",
+    "columnar leaf 1",
+    "columnar leaf 2",
+    "columnar leaf 3",
+    "giant broadleaf leaf 1",
+    "giant broadleaf leaf 2",
+    "giant broadleaf leaf 3",
+    "giant conifer leaf 1",
+    "giant conifer leaf 2",
+    "giant conifer leaf 3",
+    "bark dark",
+    "bark pale",
+    "bark grey",
+    "bark red",
+    "needles",
+    "moss",
+    "dry grass",
+    "flower yellow",
+    "flower violet",
+];
 /// The thin and seam rigs' row after the cave's.
 pub const RIG_ROWS: [&str; 1] = ["rig wood"];
 

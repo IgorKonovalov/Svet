@@ -11,12 +11,17 @@
 //! by that id, and the server, the clients and a save's header resolve it there (ADR-0014).
 
 pub mod build;
+mod levels;
+
+use levels::{GROUND, level_cube, levels_tiled};
+pub use levels::{LEVEL_APRON, LEVEL_TILE};
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::hash::Fnv1a;
 use crate::material::{AIR, MaterialId};
+use crate::mips::MipRule;
 use crate::wire::{Reader, WireError};
 
 /// One of the 24 rotations of the cube: a signed permutation matrix with determinant +1.
@@ -243,7 +248,7 @@ impl Prefab {
     /// coordinate and the inclusive local voxel box inside the prefab it covers) may answer
     /// for every cell at once with `(material, written)`; otherwise `cell` is asked per voxel
     /// inside the box (`None` leaves the voxel unwritten).
-    fn build(
+    pub(crate) fn build(
         size: [u32; 3],
         mut hint: impl FnMut([u32; 3], [u32; 3], [u32; 3]) -> Option<(MaterialId, bool)>,
         mut cell: impl FnMut([u32; 3]) -> Option<MaterialId>,
@@ -311,6 +316,85 @@ impl Prefab {
     /// A prefab of `size` whose voxel at local `l` is `cell(l)`, `None` leaving it unwritten.
     pub fn from_fn(size: [u32; 3], cell: impl FnMut([u32; 3]) -> Option<MaterialId>) -> Self {
         Self::build(size, |_, _, _| None, cell)
+    }
+
+    /// The prefab's levels 1 to 3 under `rule` (ADR-0091's far copies): per level the cells as
+    /// a prefab (unwritten where the rule leaves air) trimmed to its written cells, and
+    /// `anchor`'s voxel in that prefab's voxel frame (cell `c` covers voxels `c * 2^level` on),
+    /// or `None` where the rule leaves the level empty.
+    ///
+    /// Each level is reduced on its own lattice, which puts local voxel `anchor` at the middle
+    /// of a cell in x and y (voxel `2^(level - 1)` of it) and on a cell's floor in z: a trunk
+    /// about the anchor's column falls in one column of cells rather than split over four.
+    ///
+    /// The prefab is reduced standing on ground, as the world's downsample reduces it: every
+    /// voxel it leaves unwritten at or under the anchor's z is a stand-in ground, every other one
+    /// air, and a cell the stand-in wins is left unwritten (the world's own ground shows there).
+    /// So a trunk's foot keeps its cells where the ground beside it makes them solid. The cells
+    /// are [`crate::cube_levels`]'s over a cube holding the box (the largest of its edges plus
+    /// the lattice's offset, rounded up to 8), so exposure is read inside that cube only.
+    ///
+    /// **Tile by tile.** The cube is reduced in tiles of [`LEVEL_TILE`] voxels, each read with
+    /// an apron of [`LEVEL_APRON`] voxels (what the half rule's exposure reads through three
+    /// levels), all three levels from one pass. A voxel of the apron outside the cube is a
+    /// sentinel solid: it never joins a cell inside the cube (the tiles and the cube are
+    /// aligned to 8) and hides its neighbour's face, as the cube's own boundary does. A tile
+    /// whose region holds no written brick of the prefab is skipped, and the cells kept go to
+    /// a [`crate::grow::SparseBricks`]. So the build holds one tile and the cells kept, not the
+    /// cube, and the copies equal [`Prefab::levels_cube`]'s byte for byte.
+    pub fn levels(&self, anchor: [i32; 3], rule: MipRule) -> [Option<(Prefab, [i32; 3])>; 3] {
+        levels_tiled(self, anchor, rule)
+    }
+
+    /// [`Prefab::levels`] through one dense cube per level (2 bytes a voxel of the cube): the
+    /// reference the tiled build equals.
+    pub fn levels_cube(&self, anchor: [i32; 3], rule: MipRule) -> [Option<(Prefab, [i32; 3])>; 3] {
+        [1u8, 2, 3].map(|n| self.level(anchor, rule, n))
+    }
+
+    /// Level `n` of [`Prefab::levels_cube`].
+    fn level(&self, anchor: [i32; 3], rule: MipRule, n: u8) -> Option<(Prefab, [i32; 3])> {
+        let (o, edge) = level_cube(self.size, anchor, n);
+        let idx = |c: [i32; 3], e: i32| (c[0] + e * (c[1] + e * c[2])) as usize;
+        let mut l0 = vec![AIR; (edge * edge * edge) as usize];
+        for z in 0..edge {
+            for y in 0..edge {
+                for x in 0..edge {
+                    let l = [x - o[0], y - o[1], z - o[2]];
+                    let m = match self.get(l) {
+                        Some(m) => m,
+                        None if l[2] <= anchor[2] => GROUND,
+                        None => AIR,
+                    };
+                    l0[idx([x, y, z], edge)] = m;
+                }
+            }
+        }
+        let [l1, l2, l3] = crate::mips::cube_levels(&l0, edge, rule);
+        let cells = [l1, l2, l3].into_iter().nth(usize::from(n - 1))?;
+        let c_edge = edge >> n;
+        let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+        for z in 0..c_edge {
+            for y in 0..c_edge {
+                for x in 0..c_edge {
+                    if !matches!(cells[idx([x, y, z], c_edge)], AIR | GROUND) {
+                        let c = [x, y, z];
+                        lo = [0, 1, 2].map(|k| lo[k].min(c[k]));
+                        hi = [0, 1, 2].map(|k| hi[k].max(c[k]));
+                    }
+                }
+            }
+        }
+        if lo[0] > hi[0] {
+            return None;
+        }
+        let size = [0, 1, 2].map(|k| (hi[k] - lo[k] + 1) as u32);
+        let p = Prefab::from_fn(size, |l| {
+            let c = [0, 1, 2].map(|k| l[k] as i32 + lo[k]);
+            Some(cells[idx(c, c_edge)]).filter(|&m| m != AIR && m != GROUND)
+        });
+        let origin = [0, 1, 2].map(|k| anchor[k] + o[k] - (lo[k] << n));
+        Some((p, origin))
     }
 
     /// A prefab of `size` whose every voxel is `material`, written: one word a brick, no voxel
@@ -740,6 +824,72 @@ impl Prefab {
                 w.then_some(m)
             },
         )
+    }
+}
+
+/// A prefab read through one of the 24 rotations without a copy: its voxels are
+/// [`Prefab::rotated`]'s, voxel for voxel, read from the one stored prefab.
+#[derive(Clone, Debug)]
+pub struct Turned {
+    pub prefab: Arc<Prefab>,
+    pub rot: Rot,
+}
+
+impl Turned {
+    pub fn new(prefab: Arc<Prefab>, rot: Rot) -> Self {
+        Self { prefab, rot }
+    }
+
+    /// The turned box's extent.
+    pub fn size(&self) -> [u32; 3] {
+        self.rot.apply_size(self.prefab.size)
+    }
+
+    /// The stored prefab's voxel that turned voxel `d` (inside the turned box) reads.
+    #[inline]
+    pub fn source(&self, d: [u32; 3]) -> [u32; 3] {
+        let mut s = [0u32; 3];
+        for (k, &dk) in d.iter().enumerate() {
+            let (a, neg) = self.rot.row(k);
+            let a = usize::from(a);
+            s[a] = if neg {
+                self.prefab.size[a] - 1 - dk
+            } else {
+                dk
+            };
+        }
+        s
+    }
+
+    /// The turned voxel stored voxel `s` lands on.
+    #[inline]
+    pub fn dest(&self, s: [u32; 3]) -> [u32; 3] {
+        [0, 1, 2].map(|k| {
+            let (a, neg) = self.rot.row(k);
+            let a = usize::from(a);
+            if neg {
+                self.prefab.size[a] - 1 - s[a]
+            } else {
+                s[a]
+            }
+        })
+    }
+
+    /// The material a stamp writes at turned voxel `l`: `None` outside the box and where the
+    /// mask is clear.
+    pub fn get(&self, l: [i32; 3]) -> Option<MaterialId> {
+        let size = self.size();
+        let mut d = [0u32; 3];
+        for k in 0..3 {
+            d[k] = u32::try_from(l[k]).ok().filter(|&c| c < size[k])?;
+        }
+        let (m, w) = self.prefab.cell(self.source(d));
+        w.then_some(m)
+    }
+
+    /// The turned prefab as its own copy ([`Prefab::rotated`]).
+    pub fn materialise(&self) -> Prefab {
+        self.prefab.rotated(self.rot)
     }
 }
 

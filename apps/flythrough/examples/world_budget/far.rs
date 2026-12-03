@@ -10,9 +10,8 @@
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
 //! `--trees none|sparse|forest` (default none), `--far-rule level|volume` (`MipRule::Half` or
 //! `HalfVolume`, default level), `--leaf-fill N` (default the trees' `LEAF_FILL`),
-//! `--far-canopy envelope|voxels` (default envelope), `--far-trees exact|sampled` (the tree
-//! cells' arm, `trees::FarTrees`; default sampled under the envelope, exact under voxels;
-//! sampled needs the envelope), `--spawn outside|inside|forest` (default
+//! `--far-canopy envelope|voxels` (default envelope: the classic trees' far copies from their
+//! envelope or their voxels, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
 //! half the logical cores, the streamer's default workers), `--flight SECONDS` (streams the
@@ -21,9 +20,8 @@
 //!
 //! Every coarse call is timed by the wall and by the calling thread's CPU time (`cpu_now`:
 //! the kernel's per-thread scheduler counter; under load the two part, the wall counting the
-//! time a ready thread waits for a core). With trees, a call's CPU time is split by
-//! `CoarseStep`: the hills' coarse path, the generation of the full chunks a tree's box meets,
-//! their mips and the cells' copy, or under the sampled arm the point sample.
+//! time a ready thread waits for a core). With trees, the forest's coarse path is the hills'
+//! with each tree's far copy written over it (ADR-0091).
 //!
 //! Per level, the clip chunks of the ball of radius `R + 1` (the hysteresis) around the level's
 //! clip chunk over the spawn are generated through the source's coarse path on `--threads`
@@ -66,9 +64,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flythrough::outdoor::{BARK, GRASS, OutdoorSource, SOIL, Spawn, is_leaf};
-use flythrough::trees::{
-    CoarseStep, FarCanopy, FarTrees, ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity,
-};
+use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity};
 use flythrough::{chunk_ram, now, outdoor_materials};
 use svet_render::internals::{BIN_COUNT, RECORD_BYTES};
 use svet_world::{
@@ -86,8 +82,6 @@ pub struct FarArgs {
     rule: MipRule,
     leaf_fill: u32,
     canopy: FarCanopy,
-    /// `--far-trees`, when given.
-    far_trees: Option<FarTrees>,
     spawn: Option<Spawn>,
     /// `--eye X,Y[,LIFT]`: the eye's column and its height over the surface there.
     eye: Option<[i32; 3]>,
@@ -95,9 +89,6 @@ pub struct FarArgs {
     /// `--flight SECONDS`: the streamed flight instead of the census.
     flight: Option<u32>,
 }
-
-/// The [`CoarseStep`]s a tree clip chunk's CPU time is split by.
-const STEPS: usize = CoarseStep::ALL.len();
 
 /// `--eye`'s default height over the surface: 30 m.
 const EYE_LIFT: i32 = 300;
@@ -111,7 +102,6 @@ impl Default for FarArgs {
             rule: MipRule::Half,
             leaf_fill: LEAF_FILL,
             canopy: FarCanopy::Envelope,
-            far_trees: None,
             spawn: None,
             eye: None,
             threads: (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
@@ -121,15 +111,6 @@ impl Default for FarArgs {
 }
 
 impl FarArgs {
-    /// The tree cells' arm: `--far-trees`, else the forest's default under the envelope and
-    /// the exact arm under voxels (the only one it reads).
-    pub fn far_trees(&self) -> FarTrees {
-        self.far_trees.unwrap_or(match self.canopy {
-            FarCanopy::Envelope => FarTrees::default(),
-            FarCanopy::Voxels => FarTrees::Exact,
-        })
-    }
-
     /// Reads flag `a` with value `v` when it is one of this arm's; false otherwise.
     pub fn parse(&mut self, a: &str, v: &str) -> bool {
         match a {
@@ -161,14 +142,6 @@ impl FarArgs {
                     .iter()
                     .find(|c| c.name() == v)
                     .unwrap_or_else(|| usage(v));
-            }
-            "--far-trees" => {
-                self.far_trees = Some(
-                    *FarTrees::ALL
-                        .iter()
-                        .find(|t| t.name() == v)
-                        .unwrap_or_else(|| usage(v)),
-                );
             }
             "--spawn" => {
                 self.spawn = Some(
@@ -226,10 +199,6 @@ struct Call {
     clip: ClipChunk,
     busy: f64,
     cpu: f64,
-    /// With trees, the call's CPU seconds by [`CoarseStep`] (in its `ALL` order) and the full
-    /// chunks it generated.
-    split: [f64; STEPS],
-    fulls: u32,
 }
 
 /// The offsets `d2 <= r^2` around a focus, in x-fastest order.
@@ -411,12 +380,7 @@ pub fn run(seed: u64, a: &FarArgs) {
         Source::Hills(hills)
     } else {
         let start = now();
-        if a.far_trees == Some(FarTrees::Sampled) && a.canopy != FarCanopy::Envelope {
-            usage("--far-trees sampled needs --far-canopy envelope");
-        }
-        let f = ForestSource::new(hills, a.trees, a.leaf_fill)
-            .with_far_canopy(a.canopy)
-            .with_far_trees(a.far_trees());
+        let f = ForestSource::new(hills, a.trees, a.leaf_fill).with_far_canopy(a.canopy);
         println!(
             "{:LABEL$}{} trees, built in {:.2} s",
             "forest:",
@@ -452,14 +416,13 @@ pub fn run(seed: u64, a: &FarArgs) {
     };
     println!(
         "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}, \
-         far canopy {}, far trees {}), rule {rule}, {} threads",
+         far canopy {}), rule {rule}, {} threads",
         "outdoor far field:",
         a.levels,
         a.r,
         a.trees.name(),
         a.leaf_fill,
         a.canopy.name(),
-        a.far_trees().name(),
         a.threads
     );
     println!(
@@ -548,10 +511,10 @@ fn fly(seed: u64, a: &FarArgs, source: Source, seconds: u32) {
         eye: [x, y, source.hills().height(x, y) + lift],
     };
     println!(
-        "{:LABEL$}seed {seed}, trees {} (far trees {}), rule {}",
+        "{:LABEL$}seed {seed}, trees {} (far canopy {}), rule {}",
         "outdoor flight:",
         a.trees.name(),
-        a.far_trees().name(),
+        a.canopy.name(),
         if a.rule == MipRule::HalfVolume {
             "volume"
         } else {
@@ -586,23 +549,9 @@ fn level_census(
     let (out, wall, thread_cpu) = pool(offs.len(), a.threads, |i| {
         let at = ClipCoord::new(level, [0, 1, 2].map(|k| focus[k] + offs[i][k]));
         let mut chunk = Chunk::default();
-        let mut split = [0f64; STEPS];
-        let mut fulls = 0;
         let start = now();
         let c0 = cpu();
-        let fill = match source.forest() {
-            Some(f) => {
-                let mut last = c0;
-                f.coarse_chunk_marked(at, a.rule, &mut chunk, &mut |step| {
-                    let c = cpu();
-                    let k = CoarseStep::ALL.iter().position(|s| *s == step).unwrap_or(0);
-                    split[k] += c - last;
-                    fulls += u32::from(step == CoarseStep::Generate);
-                    last = c;
-                })
-            }
-            None => src.coarse_chunk(at, a.rule, &mut chunk),
-        };
+        let fill = src.coarse_chunk(at, a.rule, &mut chunk);
         let cpu_s = cpu() - c0;
         let busy = (now() - start).as_secs_f64();
         let clip = match fill {
@@ -614,8 +563,6 @@ fn level_census(
             clip,
             busy,
             cpu: cpu_s,
-            split,
-            fulls,
         }
     });
     let r2 = a.r * a.r;
@@ -630,17 +577,13 @@ fn level_census(
     let mut n_by = [0u64; 3];
     let busy_all: f64 = out.iter().map(|c| c.busy).sum();
     let cpu_all: f64 = out.iter().map(|c| c.cpu).sum();
-    // `Cells` clip chunks (radius R + 1) a tree's box reaches: count, busy and CPU seconds,
-    // the CPU split by step and the full chunks generated.
+    // `Cells` clip chunks (radius R + 1) a tree's box reaches: count, busy and CPU seconds.
     let (mut tree_n, mut tree_busy, mut tree_cpu) = (0u64, 0f64, 0f64);
-    let (mut tree_split, mut tree_gen) = ([0f64; STEPS], 0u64);
     for (off, call) in offs.iter().zip(out) {
         let Call {
             clip,
             busy,
             cpu: cpu_s,
-            split,
-            fulls,
         } = call;
         let at = ClipCoord::new(level, [0, 1, 2].map(|k| focus[k] + off[k]));
         let kind = match &clip {
@@ -665,10 +608,6 @@ fn level_census(
             tree_n += 1;
             tree_busy += busy;
             tree_cpu += cpu_s;
-            tree_gen += u64::from(fulls);
-            for k in 0..STEPS {
-                tree_split[k] += split[k];
-            }
         }
         if d2(*off) > r2 {
             continue;
@@ -845,20 +784,11 @@ fn level_census(
         face_line.join(", ")
     );
     if tree_set.is_some() {
-        let n = tree_n.max(1) as f64;
-        let split = CoarseStep::ALL
-            .iter()
-            .zip(tree_split)
-            .map(|(s, v)| format!("{} {:.4}", s.name(), v / n))
-            .collect::<Vec<_>>()
-            .join(", ");
         println!(
             "{:LABEL$}{tree_n} cells clip chunks a tree reaches (R + 1), {tree_mean:.4} s wall, \
-             {tree_mean_cpu:.4} s CPU each ({split}; {:.1} full chunks generated each); a face \
-             wholly over the forest at 10 m/s keeps {forest_workers:.4} workers busy by wall, \
-             {forest_workers_cpu:.4} by CPU",
+             {tree_mean_cpu:.4} s CPU each; a face wholly over the forest at 10 m/s keeps \
+             {forest_workers:.4} workers busy by wall, {forest_workers_cpu:.4} by CPU",
             lbl("forest face"),
-            tree_gen as f64 / n,
         );
     }
     t.cells += cells;

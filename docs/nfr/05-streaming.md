@@ -129,3 +129,17 @@
   Phase 1's) = 102.8 ms; the bare mouth chunk 27.2 to 11.2 ms; the bricks of the mouth's inner
   boxes built voxel by voxel 42 905 to 16 083 (deterministic). Output bit-identical. The vined
   residency was not re-read after it. Plan 0121's readings log, Phase 5.
+
+## Planted content and the region kinds (Plan 0122)
+
+- **Chunk generation under `--woods biomes` (Plan 0122 Phase 8, 2026-12-02, the planted test
+  binary at Phase 8's tree, dev profile at opt-level 2, Ryzen 9 5900HS, one thread, exclusive
+  perf lock, start load 11.8: loaded, indicative):** `ForestSource` seed 1 at forest density,
+  the region looked up once per 8 x 8 column block in a region's core. Median of 64 surface
+  chunks, bare hills against biomes: grove core 5.336 against 7.670 ms (1.44x), conifer
+  stand core 5.613 against 6.629 (1.18x), glade core 4.067 against 4.601 (1.13x), a
+  grove-glade border 3.815 against 6.991 (1.83x); the plan's guess was at most 2x. With the
+  lookup per column (the same run, before the cut): 1.81x, 1.51x, 1.68x and 1.89x. Per clip
+  chunk at level 1 the grove reads 27.34 ms against 2.41 bare (the level-1 drapes), the glade
+  2.62 against 1.95. Every figure: [Plan 0122's readings log](../plans/logs/0122.md), Phase 8;
+  the `sizes` and `first` arms in its Phases 3 and 4.

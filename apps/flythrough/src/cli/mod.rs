@@ -923,7 +923,7 @@ impl Args {
     pub(crate) fn start_modes(&self, now_ms: f64) -> hud::Modes {
         let mut m = hud::Modes::new(self.start_lighting(), self.light.resolution, now_ms)
             .with_source(if self.mode.is_outdoor() {
-                Some(self.outdoor.trees().source_words())
+                Some(self.outdoor.source_words())
             } else {
                 self.mode.source_name()
             })

@@ -367,7 +367,65 @@ fn forest_vector() {
     });
 }
 
-const FOREST_HASH: u64 = 0x33fe_6694_e783_3288;
+/// Plan 0122 Phase 8 bar 1: `--woods biomes` at seed 1 with the region kinds' rows (their
+/// densities, species mixes, ground lists and family remaps): the hash of each of the 2 x 2 x 1
+/// near chunks over the ground at the `grove` and `edge` spawns, of the level-1 clip chunk
+/// holding each spawn's ground, and the first giant item's prefab id. The constants were
+/// blessed on Linux; a mismatch on either CI arm is a defect in an integer path.
+#[test]
+fn biomes_vector() {
+    use flythrough::outdoor::{OutdoorSource, Spawn};
+    use flythrough::trees::{FAR_RULE, ForestSource, TreeDensity, Woods};
+    use svet_world::Planting;
+    use svet_world::decorate::chunk_hash;
+    let hills = OutdoorSource::new(1);
+    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let mut got = Vec::new();
+    for spawn in [Spawn::Grove, Spawn::Edge] {
+        let [x, y] = hills.region_spawn(spawn).expect("the spawn's column");
+        let z = hills.height(x, y);
+        let c = [x, y, z - 16].map(|v| v.div_euclid(CHUNK_EDGE));
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let mut chunk = Chunk::default();
+            source.chunk(ChunkCoord([c[0] - 1 + dx, c[1] - 1 + dy, c[2]]), &mut chunk);
+            got.push(chunk_hash(&chunk));
+        }
+        let span = 2 * CHUNK_EDGE;
+        let at = ClipCoord::new(1, [x, y, z].map(|v| v.div_euclid(span)));
+        let mut clip = Chunk::default();
+        let fill = source.coarse_chunk(at, FAR_RULE, &mut clip);
+        assert_eq!(fill, ClipFill::Cells, "{spawn:?}'s level-1 clip chunk");
+        got.push(chunk_hash(&clip));
+    }
+    let giant = source
+        .planted()
+        .planting()
+        .items()
+        .iter()
+        .find(|i| i.prefab.size()[2] >= 350)
+        .expect("a giant in the table");
+    got.push(giant.prefab.id());
+    for h in &got {
+        println!("0x{h:016x}");
+    }
+    assert_eq!(got, BIOMES_VECTOR);
+}
+
+const BIOMES_VECTOR: [u64; 11] = [
+    0x4985_a64f_0400_5c7c,
+    0xaeff_a457_ce2b_45d7,
+    0x91eb_f1f0_7e38_7e34,
+    0x8479_db50_12b2_51ab,
+    0xa704_5020_c601_b487,
+    0x93f4_9382_8270_5e51,
+    0x7e59_491b_0d27_968c,
+    0xed00_37d0_06ff_2ff6,
+    0xed3a_a130_0615_aee8,
+    0x30db_8fd3_e95d_e429,
+    0xa42b_3a64_fb7d_8dac,
+];
+
+const FOREST_HASH: u64 = 0x271c_9b4b_e416_49df;
 const OUTDOOR_HASH: u64 = 0x24a2_3dc3_775c_b04d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
 const CASTLE_VOX_HASH: u64 = 0x35a8_89ee_81c4_17e9;

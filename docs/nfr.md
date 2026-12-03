@@ -113,7 +113,8 @@ of their own: the stream workers' shells map (about 50 MB at the Floor residency
 mirror's slot images under `--mirror-pack workers` (capped at 64 MiB, 103e6715), the voxels'
 colour rows (64 B a row up to the highest id set, 16 KiB for 256 materials; arithmetic, Plan
 0112), the decoration pass's
-mirror +13.5 % on the hills at the default residency (290.5 to 329.7 MiB, f3bd8fe3). Every reading is
+mirror +13.5 % on the hills at the default residency (290.5 to 329.7 MiB, f3bd8fe3), the grown item
+tables 3.1 MB under `--woods first` and 53.9 MB under `sizes` and `biomes` (73677f10). Every reading is
 in [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
@@ -178,6 +179,9 @@ No open miss.
   condition**; no source has a direct `halo` yet, and Plan 0114 owes `RuinsSource` one and the
   reading. Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
   chunk and residency to idle 85.5 against 2240 s (f3bd8fe3, loaded; Plan 0113 Phase 5).
+- Planted content under `--woods biomes` (Plan 0122): a near chunk within 2x the bare hills'
+  generation: **met, loaded**: 1.13x to 1.44x in a region's core, 1.83x on a border (Plan 0122
+  Phase 8, loaded).
 
 Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
 
@@ -210,6 +214,9 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   every cold start, 12.4 to 37.3 s (e6bba08b; `flythrough --headless --frames 8`, the `first
   frame after` line). The table, the in-view wait after the first frame and the cold starts:
   [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27).
+- **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
+  over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
+  default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).
 - **The loading screen** (ADR-0059): loading wall time with the screen on within 3 % of off:
   **missed on the streamed worlds**, +8 to +10 % RTX and +6.5 to +8.3 % RENOIR, the showcase met
   (559b48a4); the loading pass under 0.3 ms of GPU at 1920 x 1080: **met** 0.079 ms RTX

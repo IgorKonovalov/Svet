@@ -1,0 +1,312 @@
+//! A drape laid on the ground (ADR-0091): a flat skeleton per item that
+//! [`super::PlantedSource`] lays per plant on the ground it reads from the inner source's
+//! voxels, and the fill under a resting item.
+//!
+//! **The ground** of a column, for a plant based at `z0`, is its top non-air voxel within
+//! [`DRAPE_WINDOW`] voxels of `z0` (the window `z0 - DRAPE_WINDOW ..= z0 + DRAPE_WINDOW`),
+//! when the planting's `is_ground` accepts it. A column has no ground when its window holds no
+//! solid voxel, when its top one is refused (water), or when the window's top voxel is solid
+//! (the ground rises past the window).
+//!
+//! **Laying.** Each node's column is its skeleton position (x and y of the node's voxel, turned
+//! with the plant about the anchor) over the plant's column. The root's column is laid when it
+//! has ground. Each edge from a laid parent to a child walks the columns between them,
+//! 4-connected (one axis a step, the next crossing first, ties to x); a walk that meets a
+//! column with no ground ends there, and the child and every node under it are not laid. A
+//! laid column of thickness `t` (a walked column takes the child's: its radius in voxels,
+//! rounded, at least one) is filled from `g - sink` up to `g + t - 1`. Where two neighbouring
+//! columns of a walk have different ground, the higher is also filled down to the lower one's
+//! ground, so the drape hugs a step's face.
+//!
+//! **Resting and footing.** A resting item's columns (those its turned prefab writes), or a
+//! footing item's columns whose lowest voxel lies within its footing's depth over the anchor,
+//! are each filled from the ground (the top non-air voxel within [`REST_DEPTH`] under the
+//! item's lowest voxel there, when accepted) up to under that voxel, in its material, so
+//! nothing of it hangs over air; a column with no ground is left as it is.
+//!
+//! Every value is a function of the plant, the item and the inner source's voxels, so a
+//! drape or a fill is the same whichever chunk lays it.
+
+use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
+
+use crate::chunk::Chunk;
+use crate::coords::{ChunkCoord, VoxelCoord};
+use crate::fixed::FIXED_ONE;
+use crate::grow::Skeleton;
+use crate::material::{AIR, MaterialId};
+use crate::prefab::{Prefab, Rot, Turned};
+use crate::source::WorldSource;
+
+/// Voxels above and below a plant's base a drape's ground is searched in.
+pub const DRAPE_WINDOW: i32 = 32;
+
+/// A drape: a flat skeleton (node positions relative to the anchor voxel's centre, in fixed
+/// point; z is not read), laid in `material`, `sink` voxels into the ground.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drape {
+    pub skeleton: Skeleton,
+    pub material: MaterialId,
+    pub sink: i32,
+}
+
+impl Drape {
+    /// A node's voxel offset from the anchor in xy, before the plant's turn.
+    fn offset(&self, i: usize) -> [i32; 2] {
+        let p = self.skeleton.nodes[i].pos.0;
+        [0, 1].map(|k| p[k].div_euclid(FIXED_ONE) as i32)
+    }
+
+    /// The largest xy distance (per axis) from the anchor to a node's column.
+    pub fn reach(&self) -> i32 {
+        (0..self.skeleton.nodes.len())
+            .flat_map(|i| self.offset(i))
+            .map(i32::abs)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The thickest column's fill over the ground, in voxels.
+    pub fn max_thickness(&self) -> i32 {
+        (0..self.skeleton.nodes.len())
+            .map(|i| self.thickness(i))
+            .max()
+            .unwrap_or(1)
+    }
+
+    fn thickness(&self, i: usize) -> i32 {
+        ((self.skeleton.nodes[i].radius + FIXED_ONE / 2) / FIXED_ONE).max(1) as i32
+    }
+}
+
+/// Reads columns of a source: through [`WorldSource::column`] when the source answers it
+/// directly ([`WorldSource::direct_column`]), else from whole chunks generated once each for
+/// the reader's life.
+pub struct ColumnReader<'a, S> {
+    source: &'a S,
+    chunks: HashMap<ChunkCoord, Chunk>,
+}
+
+impl<'a, S: WorldSource> ColumnReader<'a, S> {
+    pub fn new(source: &'a S) -> Self {
+        Self {
+            source,
+            chunks: HashMap::new(),
+        }
+    }
+
+    /// The materials of column `xy` over `z`, lowest first, into `out` (`z.len()` long).
+    pub fn read(&mut self, xy: [i32; 2], z: Range<i32>, out: &mut [MaterialId]) {
+        if self.source.direct_column() {
+            self.source.column(xy, z, out);
+            return;
+        }
+        for (o, zz) in out.iter_mut().zip(z) {
+            let v = VoxelCoord([xy[0], xy[1], zz]);
+            let c = v.chunk();
+            let source = self.source;
+            let chunk = self.chunks.entry(c).or_insert_with(|| {
+                let mut chunk = Chunk::default();
+                source.chunk(c, &mut chunk);
+                chunk
+            });
+            *o = chunk.brick(v.brick_slot()).get(v.index_in_brick());
+        }
+    }
+}
+
+/// The ground of column `xy` for a plant based at `base` (module docs), `is_ground` the
+/// planting's.
+pub fn ground_of<S: WorldSource>(
+    reader: &mut ColumnReader<'_, S>,
+    is_ground: &dyn Fn(MaterialId) -> bool,
+    xy: [i32; 2],
+    base: i32,
+) -> Option<i32> {
+    let lo = base - DRAPE_WINDOW;
+    let n = (2 * DRAPE_WINDOW + 1) as usize;
+    let mut buf = [AIR; (2 * DRAPE_WINDOW + 1) as usize];
+    reader.read(xy, lo..lo + n as i32, &mut buf);
+    let top = buf.iter().rposition(|&m| m != AIR)?;
+    if top == n - 1 || !is_ground(buf[top]) {
+        return None;
+    }
+    Some(lo + top as i32)
+}
+
+/// A laid drape: per column, its ground and the fill's inclusive z range.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Laid {
+    pub columns: BTreeMap<[i32; 2], (i32, i32, i32)>,
+}
+
+impl Laid {
+    fn fill(&mut self, c: [i32; 2], g: i32, lo: i32, hi: i32) {
+        let e = self.columns.entry(c).or_insert((g, lo, hi));
+        e.1 = e.1.min(lo);
+        e.2 = e.2.max(hi);
+    }
+
+    /// Every filled voxel with `material`, appended to `out`.
+    pub fn voxels(&self, material: MaterialId, out: &mut Vec<([i32; 3], MaterialId)>) {
+        for (&[x, y], &(_, lo, hi)) in &self.columns {
+            out.extend((lo..=hi).map(|z| ([x, y, z], material)));
+        }
+    }
+}
+
+/// The columns from `a` to `b`, 4-connected, `a` excluded and `b` included: a step along the
+/// axis whose next cell boundary the straight line crosses first, ties to x.
+pub fn walk(a: [i32; 2], b: [i32; 2]) -> Vec<[i32; 2]> {
+    let n = [0, 1].map(|k| i64::from((b[k] - a[k]).abs()));
+    let s = [0, 1].map(|k| (b[k] - a[k]).signum());
+    let mut out = Vec::with_capacity((n[0] + n[1]) as usize);
+    let mut p = a;
+    let (mut i, mut j) = (0i64, 0i64);
+    while i < n[0] || j < n[1] {
+        // Crossing x's next boundary at (2i + 1) / (2 nx) of the way, y's at (2j + 1) / (2 ny).
+        let x_first = j >= n[1] || (i < n[0] && (2 * i + 1) * n[1] <= (2 * j + 1) * n[0]);
+        if x_first {
+            p[0] += s[0];
+            i += 1;
+        } else {
+            p[1] += s[1];
+            j += 1;
+        }
+        out.push(p);
+    }
+    out
+}
+
+/// Lays `drape` for a plant whose anchor is at `at`, turned by `rot` (module docs).
+pub fn lay<S: WorldSource>(
+    drape: &Drape,
+    at: VoxelCoord,
+    rot: Rot,
+    reader: &mut ColumnReader<'_, S>,
+    is_ground: &dyn Fn(MaterialId) -> bool,
+) -> Laid {
+    let nodes = &drape.skeleton.nodes;
+    let base = at.0[2];
+    let mut grounds: HashMap<[i32; 2], Option<i32>> = HashMap::new();
+    let mut ground = |c: [i32; 2], reader: &mut ColumnReader<'_, S>| -> Option<i32> {
+        *grounds
+            .entry(c)
+            .or_insert_with(|| ground_of(reader, is_ground, c, base))
+    };
+    let column = |i: usize| -> [i32; 2] {
+        let o = drape.offset(i);
+        let r = rot.apply([o[0], o[1], 0]);
+        [at.0[0] + r[0], at.0[1] + r[1]]
+    };
+    let sink = drape.sink;
+    let mut laid = Laid::default();
+    // Each node's laid column and ground, `None` when it is not laid.
+    let mut placed: Vec<Option<([i32; 2], i32)>> = vec![None; nodes.len()];
+    for i in 0..nodes.len() {
+        let c = column(i);
+        let t = drape.thickness(i);
+        let Some(parent) = nodes[i].parent else {
+            if let Some(g) = ground(c, reader) {
+                placed[i] = Some((c, g));
+                laid.fill(c, g, g - sink, g + t - 1);
+            }
+            continue;
+        };
+        let Some(mut prev) = placed[parent as usize] else {
+            continue;
+        };
+        let mut ok = true;
+        for step in walk(prev.0, c) {
+            let Some(g) = ground(step, reader) else {
+                ok = false;
+                break;
+            };
+            laid.fill(step, g, g - sink, g + t - 1);
+            if g < prev.1 {
+                laid.fill(prev.0, prev.1, g, prev.1);
+            } else if g > prev.1 {
+                laid.fill(step, g, prev.1, g);
+            }
+            prev = (step, g);
+        }
+        if ok {
+            placed[i] = Some(prev);
+        }
+    }
+    laid
+}
+
+/// How far under a resting item's lowest voxel in a column its ground is searched.
+pub const REST_DEPTH: i32 = 64;
+
+/// A column a fill writes under, in a prefab's frame: its xy, its lowest written voxel's z
+/// and that voxel's material.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FillColumn {
+    pub xy: [u32; 2],
+    pub z: u32,
+    pub material: MaterialId,
+}
+
+/// The columns of `prefab` whose lowest written voxel lies under local z `limit`, y then x
+/// ascending: every column for a resting item, the foot's for a footing.
+pub fn fill_columns(prefab: &Prefab, limit: i32) -> Vec<FillColumn> {
+    let s = prefab.size().map(|v| v as i32);
+    let top = s[2].min(limit.max(0));
+    let mut out = Vec::new();
+    for y in 0..s[1] {
+        for x in 0..s[0] {
+            if let Some((z, m)) = (0..top).find_map(|z| prefab.get([x, y, z]).map(|m| (z, m))) {
+                out.push(FillColumn {
+                    xy: [x as u32, y as u32],
+                    z: z as u32,
+                    material: m,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The fill under the columns `cols` (in `view`'s stored frame, a turn about z) of a prefab
+/// placed through `view` with its minimum corner at `lo` (module docs), appended to `out`:
+/// per column, the top non-air voxel within [`REST_DEPTH`] under its lowest voxel is the
+/// ground, when `is_ground` accepts it, and the voxels over it up to under the lowest one take
+/// that voxel's material. A column whose fill cannot meet `bounds` (an inclusive voxel box) is
+/// passed over without a read.
+pub fn fill<S: WorldSource>(
+    cols: &[FillColumn],
+    view: &Turned,
+    lo: [i32; 3],
+    bounds: [[i32; 3]; 2],
+    reader: &mut ColumnReader<'_, S>,
+    is_ground: &dyn Fn(MaterialId) -> bool,
+    out: &mut Vec<([i32; 3], MaterialId)>,
+) {
+    let [blo, bhi] = bounds;
+    let mut buf = [AIR; REST_DEPTH as usize];
+    for col in cols {
+        let d = view.dest([col.xy[0], col.xy[1], col.z]).map(|v| v as i32);
+        let c = [lo[0] + d[0], lo[1] + d[1]];
+        let bottom = lo[2] + d[2];
+        if (0..2).any(|k| c[k] < blo[k] || c[k] > bhi[k])
+            || bottom - REST_DEPTH > bhi[2]
+            || bottom <= blo[2]
+        {
+            continue;
+        }
+        reader.read(c, bottom - REST_DEPTH..bottom, &mut buf);
+        let Some(top) = buf.iter().rposition(|&v| v != AIR) else {
+            continue;
+        };
+        if !is_ground(buf[top]) {
+            continue;
+        }
+        let g = bottom - REST_DEPTH + top as i32;
+        out.extend((g + 1..bottom).map(|zz| ([c[0], c[1], zz], col.material)));
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

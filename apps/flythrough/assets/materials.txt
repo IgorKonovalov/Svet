@@ -6,7 +6,7 @@
 # the cave rock, ore, shell, rubble; the showcase takes showcase rock and showcase ore as its
 # rock and ore, then its seven glowing rows (crystal, amethyst, ember, jade, citrine, rose,
 # sapphire); `--castle` adds the seven castle rows; the outdoor hills add grass, soil, bark and
-# the three leaf rows; the thin and seam rigs add rig wood. `--emissive-ore off` clears the ore's emission. The file is read again once a second while the window is open: a change
+# the three leaf rows, then the species' leaf and bark rows; the thin and seam rigs add rig wood. `--emissive-ore off` clears the ore's emission. The file is read again once a second while the window is open: a change
 # of colour, roughness, opacity or emission shows; a row added, removed or renamed, or a row
 # whose class (translucent, emissive, opaque) changes, waits for a restart.
 
@@ -94,3 +94,58 @@ material leaf 2
   albedo 0.17 0.3 0.07
 material leaf 3
   albedo 0.09 0.22 0.11
+
+# The tall and giant species' palettes (--woods sizes): three leaf rows per species, then
+# their barks.
+material tall broadleaf leaf 1
+  albedo 0.1 0.24 0.07
+material tall broadleaf leaf 2
+  albedo 0.14 0.28 0.08
+material tall broadleaf leaf 3
+  albedo 0.08 0.2 0.06
+material tall conifer leaf 1
+  albedo 0.06 0.16 0.09
+material tall conifer leaf 2
+  albedo 0.07 0.19 0.11
+material tall conifer leaf 3
+  albedo 0.05 0.14 0.08
+material columnar leaf 1
+  albedo 0.2 0.32 0.08
+material columnar leaf 2
+  albedo 0.24 0.34 0.09
+material columnar leaf 3
+  albedo 0.17 0.29 0.07
+material giant broadleaf leaf 1
+  albedo 0.11 0.25 0.1
+material giant broadleaf leaf 2
+  albedo 0.13 0.22 0.06
+material giant broadleaf leaf 3
+  albedo 0.16 0.27 0.12
+material giant conifer leaf 1
+  albedo 0.07 0.17 0.07
+material giant conifer leaf 2
+  albedo 0.09 0.2 0.08
+material giant conifer leaf 3
+  albedo 0.06 0.15 0.06
+material bark dark
+  albedo 0.18 0.14 0.11
+material bark pale
+  albedo 0.62 0.6 0.55
+material bark grey
+  albedo 0.3 0.27 0.22
+material bark red
+  albedo 0.38 0.18 0.1
+
+# The region kinds' ground rows (--woods biomes): needle litter, moss, dry grass.
+material needles
+  albedo 0.27 0.18 0.1
+material moss
+  albedo 0.12 0.27 0.08
+material dry grass
+  albedo 0.36 0.34 0.16
+
+# The open ground's flowers (--woods biomes): one column in 64 each in a glade.
+material flower yellow
+  albedo 0.8 0.72 0.3
+material flower violet
+  albedo 0.7 0.62 0.78

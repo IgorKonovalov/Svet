@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use crate::daylight::{Clock, parse_sun, parse_time};
 use crate::outdoor::Spawn;
-use crate::trees::{LEAF_FILL, TreeDensity};
+use crate::trees::{LEAF_FILL, TreeDensity, TreeForm, Woods};
 
 /// The outdoor testbed's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -33,6 +33,10 @@ pub struct OutdoorArgs {
     pub(crate) vines: bool,
     /// `--leaf-fill N`: a canopy voxel is kept under this of 256; unset, [`LEAF_FILL`].
     pub(crate) leaf_fill: Option<u32>,
+    /// `--tree-form classic|grown`: the trees' prefabs.
+    pub(crate) tree_form: TreeForm,
+    /// `--woods first|sizes|biomes`: the grown form's layers.
+    pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
@@ -120,6 +124,20 @@ impl OutdoorArgs {
         self.trees
     }
 
+    pub fn tree_form(&self) -> TreeForm {
+        self.tree_form
+    }
+
+    pub fn woods(&self) -> Woods {
+        self.woods
+    }
+
+    /// The banner's source text: the trees' density under their form
+    /// ([`TreeDensity::source_words_in`]).
+    pub fn source_words(&self) -> &'static str {
+        self.trees.source_words_in(self.tree_form, self.woods)
+    }
+
     pub fn spawn(&self) -> Spawn {
         self.spawn
     }
@@ -200,35 +218,15 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     let mut flags = vec![
         Flag::value(
             &["--spawn"],
-            "outside|inside|forest",
+            "outside|inside|forest|grove|edge",
             "where --source outdoor starts: 30 m before the cave mouth facing it, 2 m up, \
-                 3 m inside the tunnel facing out, or 64 m north of the mouth facing north, \
-                 2 m up, 10 degrees down [outside]",
+                 3 m inside the tunnel facing out, 64 m north of the mouth facing north, \
+                 2 m up, 10 degrees down, the same in the core of the giant grove nearest the \
+                 forest spawn on the seed's region map, or on the border between a grove and \
+                 a glade nearest it [outside]",
             |p: &mut Parsing, v| {
                 let names = Spawn::ALL.map(|s| (s.name(), s));
-                p.args.outdoor.spawn = v.word(&names, "outside, inside or forest")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--trees"],
-            "none|sparse|forest",
-            "trees on the outdoor hills, about 9 % or 94 % of the 4.8 m cells of a 307 m \
-                 box; the menu's trees entry cycles them in process [sparse]",
-            |p: &mut Parsing, v| {
-                let names = TreeDensity::ALL.map(|d| (d.name(), d));
-                p.args.outdoor.trees = v.word(&names, "none, sparse or forest")?;
-                Ok(())
-            },
-        ),
-        vines_flag(),
-        Flag::value(
-            &["--leaf-fill"],
-            "N",
-            "the canopy voxels kept, of 256, 1 to 256 [64]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.leaf_fill =
-                    Some(v.parse_if(|n: &u32| (1..=256).contains(n), "1 to 256")?);
+                p.args.outdoor.spawn = v.word(&names, "outside, inside, forest, grove or edge")?;
                 Ok(())
             },
         ),
@@ -332,6 +330,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
             },
         ),
     ];
+    flags.extend(tree_flags());
     flags.extend(sky_light_flags());
     flags.extend(key_face_flags());
     flags.extend(ray_lever_flags());
@@ -384,6 +383,63 @@ fn vines_flag() -> Flag<Parsing> {
             Ok(())
         },
     )
+}
+
+/// `--trees`, `--vines`, `--tree-form`, `--woods` and `--leaf-fill`: the trees on the outdoor
+/// hills.
+fn tree_flags() -> Vec<Flag<Parsing>> {
+    vec![
+        Flag::value(
+            &["--trees"],
+            "none|sparse|forest",
+            "trees on the outdoor hills, a scatter of about 360 or 3800 trees at least 3 m \
+                 apart over a 307 m box; the menu's trees entry cycles them in process [sparse]",
+            |p: &mut Parsing, v| {
+                let names = TreeDensity::ALL.map(|d| (d.name(), d));
+                p.args.outdoor.trees = v.word(&names, "none, sparse or forest")?;
+                Ok(())
+            },
+        ),
+        vines_flag(),
+        Flag::value(
+            &["--tree-form"],
+            "classic|grown",
+            "the outdoor trees' prefabs: a trunk and a sphere of leaves, or grown by space \
+                 colonisation (broadleaf, conifer and bare trees with roots, shrubs and logs, \
+                 built at load); the banner's source reads `grown NAME` for the grown form \
+                 [classic]",
+            |p: &mut Parsing, v| {
+                let names = TreeForm::ALL.map(|f| (f.name(), f));
+                p.args.outdoor.tree_form = v.word(&names, "classic or grown")?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--woods"],
+            "first|sizes|biomes",
+            "the grown form's layers: first, its trees, shrubs and logs; sizes, one layer per \
+                 size class (giants of 38 to 58 m, tall trees of 13 to 24 m, the grown trees, \
+                 shrubs, logs), each kept off the larger ones; biomes, the sizes over the whole \
+                 hills by region (mixed wood, conifer stand, giant grove, glade, scrub; 307 m \
+                 regions), each with its own densities, species and ground; the banner's \
+                 source reads `sizes NAME` or `biomes NAME` [first]",
+            |p: &mut Parsing, v| {
+                let names = Woods::ALL.map(|w| (w.name(), w));
+                p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--leaf-fill"],
+            "N",
+            "the canopy voxels kept, of 256, 1 to 256 [64]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.leaf_fill =
+                    Some(v.parse_if(|n: &u32| (1..=256).contains(n), "1 to 256")?);
+                Ok(())
+            },
+        ),
+    ]
 }
 
 /// `--dig-hold`: what a dig shows until its re-bake lands (`Lighting::dig_hold`).

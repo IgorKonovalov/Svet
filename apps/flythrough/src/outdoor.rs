@@ -17,7 +17,8 @@ pub mod vines;
 use svet_world::hash::ValueNoise;
 use svet_world::{
     AIR, BRICK_EDGE, BRICK_VOXELS, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord,
-    ClipFill, Halo, MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot, index_in_brick,
+    ClipFill, Halo, MaterialId, MipRule, Regions, VoxelCoord, WorldSource, brick_of_slot,
+    index_in_brick,
 };
 
 use crate::brick_halo::{brick_cover, fill_from_bricks, fill_from_voxels};
@@ -40,9 +41,44 @@ pub const LEAF_3: MaterialId = 10;
 /// The leaf rows a tree variant picks from ([`crate::trees::leaf_row`]).
 pub const LEAF_ROWS: [MaterialId; 3] = [LEAF, LEAF_2, LEAF_3];
 
-/// Whether `m` is one of [`LEAF_ROWS`].
+/// The tall and giant species' palettes ([`crate::trees::species`]): three leaf rows each,
+/// appended after [`LEAF_3`] in this order, then their bark rows.
+pub const TALL_BROAD_LEAVES: [MaterialId; 3] = [11, 12, 13];
+pub const TALL_CONIFER_LEAVES: [MaterialId; 3] = [14, 15, 16];
+pub const COLUMNAR_LEAVES: [MaterialId; 3] = [17, 18, 19];
+pub const GIANT_BROAD_LEAVES: [MaterialId; 3] = [20, 21, 22];
+pub const GIANT_CONIFER_LEAVES: [MaterialId; 3] = [23, 24, 25];
+/// A dark bark (the tall conifer), a pale one (the columnar tree), a grey one (the giant
+/// broadleaf) and a red-brown one (the giant conifer).
+pub const BARK_DARK: MaterialId = 26;
+pub const BARK_PALE: MaterialId = 27;
+pub const BARK_GREY: MaterialId = 28;
+pub const BARK_RED: MaterialId = 29;
+/// The region kinds' ground rows (`--woods biomes`, [`crate::trees::biomes`]): needle litter,
+/// moss and dry grass, appended after the barks; a kind's ground takes the hills' top voxel
+/// in place of [`GRASS`].
+pub const NEEDLES: MaterialId = 30;
+pub const MOSS: MaterialId = 31;
+pub const DRY_GRASS: MaterialId = 32;
+/// The open ground's flowers, one column in 64 each in a glade ([`crate::trees::biomes`]).
+pub const FLOWER_YELLOW: MaterialId = 33;
+pub const FLOWER_VIOLET: MaterialId = 34;
+/// The species' palettes in [`crate::trees::species::ROWS`]'s order.
+pub const SPECIES_LEAVES: [[MaterialId; 3]; 5] = [
+    TALL_BROAD_LEAVES,
+    TALL_CONIFER_LEAVES,
+    COLUMNAR_LEAVES,
+    GIANT_BROAD_LEAVES,
+    GIANT_CONIFER_LEAVES,
+];
+/// Every leaf row: [`LEAF_ROWS`], then the species' palettes.
+pub const ALL_LEAF_ROWS: [MaterialId; 18] = [
+    LEAF, LEAF_2, LEAF_3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+];
+
+/// Whether `m` is one of [`ALL_LEAF_ROWS`].
 pub fn is_leaf(m: MaterialId) -> bool {
-    LEAF_ROWS.contains(&m)
+    ALL_LEAF_ROWS.contains(&m)
 }
 /// Soil voxels under the grass.
 pub const SOIL_DEPTH: i32 = 8;
@@ -86,16 +122,30 @@ pub enum Spawn {
     Inside,
     /// At [`FOREST`], facing north, pitched 10 degrees down.
     Forest,
+    /// In the core of the giant grove nearest [`FOREST`] on the seed's region map
+    /// ([`crate::trees::biomes::grove_column`]), facing north, pitched 10 degrees down.
+    Grove,
+    /// On the border between a giant grove and a glade nearest [`FOREST`]
+    /// ([`crate::trees::biomes::edge_column`]), facing north, pitched 10 degrees down.
+    Edge,
 }
 
 impl Spawn {
-    pub const ALL: [Self; 3] = [Self::Outside, Self::Inside, Self::Forest];
+    pub const ALL: [Self; 5] = [
+        Self::Outside,
+        Self::Inside,
+        Self::Forest,
+        Self::Grove,
+        Self::Edge,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Outside => "outside",
             Self::Inside => "inside",
             Self::Forest => "forest",
+            Self::Grove => "grove",
+            Self::Edge => "edge",
         }
     }
 }
@@ -108,6 +158,9 @@ pub struct OutdoorSource {
     /// The tunnel's axis, from over the mouth to the chamber's centre.
     mouth: [i64; 3],
     chamber: [i64; 3],
+    /// The region map whose kinds swap the top row ([`OutdoorSource::with_regions`]), or none:
+    /// every top voxel [`GRASS`].
+    regions: Option<Regions>,
 }
 
 impl OutdoorSource {
@@ -117,6 +170,7 @@ impl OutdoorSource {
             cave: CaveSource::unbounded(seed),
             mouth: [0; 3],
             chamber: [0; 3],
+            regions: None,
         };
         let [mx, my] = MOUTH;
         let cx = mx + CHAMBER_RUN;
@@ -176,6 +230,65 @@ impl OutdoorSource {
                 let eye = VoxelCoord([fx, fy, self.height(fx, fy) + FOREST_LIFT]);
                 (eye, [0, 10_000, -1_763])
             }
+            Spawn::Grove | Spawn::Edge => {
+                let [x, y] = self.region_spawn(spawn).unwrap_or(FOREST);
+                let eye = VoxelCoord([x, y, self.height(x, y) + FOREST_LIFT]);
+                (eye, [0, 10_000, -1_763])
+            }
+        }
+    }
+
+    /// The column of [`Spawn::Grove`] or [`Spawn::Edge`] on the seed's region map
+    /// ([`crate::trees::biomes::regions`]), or `None` for another spawn or when no such place
+    /// lies within its search ([`crate::trees::biomes::grove_column`], `edge_column`).
+    pub fn region_spawn(&self, spawn: Spawn) -> Option<[i32; 2]> {
+        let map = crate::trees::biomes::regions(self.seed);
+        match spawn {
+            Spawn::Grove => crate::trees::biomes::grove_column(&map, FOREST),
+            Spawn::Edge => crate::trees::biomes::edge_column(&map, FOREST),
+            _ => None,
+        }
+    }
+
+    /// This source with its top row swapped per region kind of `regions`
+    /// ([`crate::trees::biomes::ground_at`]).
+    pub fn with_regions(mut self, regions: Regions) -> Self {
+        self.regions = Some(regions);
+        self
+    }
+
+    /// The top voxel's row of column `xy`: [`GRASS`], or one of its region kind's ground rows
+    /// picked by the column's own hash ([`crate::trees::biomes::ground_at`]).
+    pub fn top(&self, xy: [i32; 2]) -> MaterialId {
+        self.top_in(&std::cell::OnceCell::new(), [xy[0], xy[1]], 1, xy)
+    }
+
+    /// [`OutdoorSource::top`] of column `xy` inside the square `[lo, lo + span)²`, whose
+    /// region kind `block` holds once looked up ([`crate::trees::biomes::block_kind`]): the
+    /// square's one kind when a region holds it clear of every band, else the column's own.
+    /// The same row as [`OutdoorSource::top`], at one lookup per square in a region's core.
+    fn top_in(
+        &self,
+        block: &std::cell::OnceCell<Option<crate::trees::biomes::Kind>>,
+        lo: [i32; 2],
+        span: i32,
+        xy: [i32; 2],
+    ) -> MaterialId {
+        use crate::trees::biomes::{block_kind, ground_at, kind_at};
+        match &self.regions {
+            None => GRASS,
+            Some(r) => {
+                let kind = block
+                    .get_or_init(|| {
+                        if span > 1 {
+                            block_kind(r, lo, span)
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| kind_at(r, xy));
+                ground_at(r, kind, xy)
+            }
         }
     }
 
@@ -219,11 +332,17 @@ impl OutdoorSource {
     /// The material of voxel `p` over a column of surface height `h` ([`OutdoorSource::height`]
     /// of its column): what [`OutdoorSource::material`] reads, with the height given.
     pub fn material_at(&self, p: [i32; 3], h: i32) -> MaterialId {
+        self.material_with(p, h, || self.top([p[0], p[1]]))
+    }
+
+    /// [`OutdoorSource::material_at`] with the top row read by `top`, called only for the
+    /// column's top voxel.
+    fn material_with(&self, p: [i32; 3], h: i32, top: impl FnOnce() -> MaterialId) -> MaterialId {
         let q = p.map(i64::from);
         if self.near_axis(q, TUNNEL_RADIUS) || self.in_chamber(q) || p[2] > h {
             AIR
         } else if p[2] == h {
-            GRASS
+            top()
         } else if p[2] >= h - SOIL_DEPTH {
             SOIL
         } else if p[2] < h - CAVE_DEPTH && !self.cavern_excluded(q) && self.cave.material(p) == AIR
@@ -352,6 +471,7 @@ impl OutdoorSource {
                 return Some(if m == AIR { AIR } else { ROCK });
             }
         }
+        let block = std::cell::OnceCell::new();
         for (i, out) in v.iter_mut().enumerate() {
             let l = [i & 7, (i >> 3) & 7, i >> 6].map(|c| c as i32);
             let p = [0, 1, 2].map(|k| b[k] + l[k]);
@@ -362,7 +482,9 @@ impl OutdoorSource {
                     ROCK
                 }
             } else {
-                self.material_at(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize])
+                self.material_with(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize], || {
+                    self.top_in(&block, [b[0], b[1]], BRICK_EDGE, [p[0], p[1]])
+                })
             };
         }
         None
@@ -497,12 +619,17 @@ impl OutdoorSource {
         } else if !carve && zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
             Brick::Uniform(ROCK)
         } else {
+            let block = std::cell::OnceCell::new();
+            let lo = [blo[0] as i32, blo[1] as i32];
+            let span = (be * e) as i32;
             Brick::from_fn(|l| {
                 let l = l.map(i64::from);
                 let m = coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e);
                 let test = [0, 1, 2].map(|k| (blo[k] + l[k] * e + e / 2 - 1) as i32);
                 if carve && m != AIR && self.carved(test) {
                     AIR
+                } else if m == GRASS {
+                    self.top_in(&block, lo, span, [test[0], test[1]])
                 } else {
                     m
                 }
@@ -574,6 +701,19 @@ impl WorldSource for OutdoorSource {
             Some(m) => ClipFill::Uniform(m),
             None => ClipFill::Cells,
         }
+    }
+
+    /// Direct: the column's surface height read once, then each voxel as
+    /// [`OutdoorSource::material_at`] gives it, so every voxel is the chunk's.
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        let h = self.height(xy[0], xy[1]);
+        for (o, zz) in out.iter_mut().zip(z) {
+            *o = self.material_at([xy[0], xy[1], zz], h);
+        }
+    }
+
+    fn direct_column(&self) -> bool {
+        true
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {

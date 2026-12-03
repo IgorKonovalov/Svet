@@ -386,14 +386,24 @@ fn the_presets_hold_the_owners_picks() {
             .map(|(m, r)| (m, r.speckle, r.drift, r.grain))
             .collect()
     };
+    let hills = rows(RunMode::Outdoor, flythrough::outdoor_materials());
     assert_eq!(
-        rows(RunMode::Outdoor, flythrough::outdoor_materials()),
+        hills[..3],
         [
             (outdoor::GRASS, 0.05, [-0.04, 0.5], 0.15),
             (outdoor::SOIL, 0.05, [0.04, 0.5], 0.15),
             (cave::ROCK, 0.1, [0.04, 0.5], 0.15),
         ]
     );
+    // The species' rows and the ground rows follow (Plan 0122): every leaf and ground fine,
+    // every bark stone.
+    let species: Vec<u16> = hills[3..].iter().map(|r| r.0).collect();
+    assert_eq!(species, (11..35).collect::<Vec<u16>>());
+    for (m, speckle, drift, grain) in &hills[3..] {
+        let fine = outdoor::is_leaf(*m) || *m >= outdoor::NEEDLES;
+        let want = if fine { 0.05 } else { 0.1 };
+        assert_eq!((*speckle, drift[1], *grain), (want, 0.5, 0.15), "row {m}");
+    }
     let cave_rows = rows(RunMode::Cave, flythrough::cave_materials());
     assert_eq!(
         cave_rows.iter().map(|r| r.0).collect::<Vec<_>>(),

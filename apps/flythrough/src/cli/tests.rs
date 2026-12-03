@@ -451,24 +451,28 @@ fn the_leaf_shadow_flag_parses() {
     assert!(r.start_modes(0.0).line().contains("leaf shadow brick"));
     assert!(parse_args_from(argv(&["--leaf-shadow", "solid"])).is_err());
     let styles = crate::outdoor_styles(crate::LeafShadow::Brick);
-    assert_eq!(styles.len(), usize::from(crate::outdoor::LEAF_3) + 1);
-    for m in crate::outdoor::LEAF_ROWS {
+    assert_eq!(
+        styles.len(),
+        usize::from(crate::outdoor::GIANT_CONIFER_LEAVES[2]) + 1
+    );
+    for m in crate::outdoor::ALL_LEAF_ROWS {
         assert_eq!(styles[usize::from(m)], svet_render::SHADOW_AS_BRICK);
     }
-    assert_eq!(styles.iter().filter(|&&w| w != 0).count(), 3);
+    let leaves = crate::outdoor::ALL_LEAF_ROWS.len();
+    assert_eq!(styles.iter().filter(|&&w| w != 0).count(), leaves);
     assert!(crate::outdoor_styles(crate::LeafShadow::Voxel).is_empty());
     // `absorb`: the leaf's word is SHADOW_ABSORB with sigma 0.15 a voxel (150 thousandths).
     let r = parse_args_from(argv(&["--source", "outdoor", "--leaf-shadow", "absorb"])).unwrap();
     assert_eq!(r.outdoor.leaf_shadow(), crate::LeafShadow::Absorb);
     assert!(r.start_modes(0.0).line().contains("leaf shadow absorb"));
     let styles = crate::outdoor_styles(crate::LeafShadow::Absorb);
-    for m in crate::outdoor::LEAF_ROWS {
+    for m in crate::outdoor::ALL_LEAF_ROWS {
         assert_eq!(
             styles[usize::from(m)],
             svet_render::SHADOW_ABSORB | (150 << svet_render::SHADOW_SIGMA_SHIFT)
         );
     }
-    assert_eq!(styles.iter().filter(|&&w| w != 0).count(), 3);
+    assert_eq!(styles.iter().filter(|&&w| w != 0).count(), leaves);
 }
 
 #[test]
@@ -1021,11 +1025,10 @@ fn help_lists_every_flag_the_parser_accepts() {
     assert!(parse_args_from(argv(&["-h"])).unwrap().help);
 }
 
-/// Without flags the fly-through starts in `crate::default_lighting()`, the base the examples
-/// that render its image share: every field but the exposure (auto, the eye's), the lamp
-/// (off), the lamp's bounce (on) and the key light's penumbra (`crate::DEFAULT_PENUMBRA`, the library's disc,
-/// ADR-0082) is that base's, so the store
-/// is read by the shading normal and the filters weigh the face normal.
+/// Without flags the fly-through starts in `crate::default_lighting()`, the base its rendering
+/// examples share: every field but the exposure (auto, the eye's), the lamp (off), its bounce
+/// (on) and the key light's penumbra (`crate::DEFAULT_PENUMBRA`, the library's disc, ADR-0082)
+/// is that base's, so the store reads the shading normal and the filters weigh the face normal.
 #[test]
 fn the_start_lighting_is_the_shared_default_lighting() {
     let d = parse_args_from(argv(&[])).unwrap();

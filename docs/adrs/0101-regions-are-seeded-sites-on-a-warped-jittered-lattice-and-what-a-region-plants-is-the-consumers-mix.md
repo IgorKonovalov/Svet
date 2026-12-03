@@ -1,8 +1,8 @@
 # ADR-0101: Regions are seeded sites on a warped jittered lattice, and what a region plants is the consumer's mix
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-03 (Plan 0122's close), with an Outcome
 > **Date:** 2026-12-02
-> **Related plan(s):** [Plan 0122](../plans/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
+> **Related plan(s):** [Plan 0122](../plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
 > (tree models with real variety and a first region map); extends
 > [ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (the scatter over item tables)
@@ -117,5 +117,18 @@ already rejected lists for planted content. A consumer that wants a painted area
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the
-body.)_
+Plan 0122's close, 2026-12-03 (readings in `docs/plans/logs/0122.md`). The site search, the
+bisector edge, the dithered blend and the `mix` hook hold as decided. Three details moved:
+
+- **The cell is in voxels, not a power of two.** `Regions::cell` is a `u32` edge, not
+  `cell_log2`, so the owner's lattice of 3072 voxels (307.2 m, Plan 0122's amendment) is
+  expressible. The warp keeps its noise cell as a power of two.
+- **Mix 0 is the items' own weights only when a layer lists no mixes.** A layer with
+  `Layer::mixes` picks under `mixes[k]` for the surface's `k` (the last for any `k` past the
+  list), so its mix 0 is its first listed vector. Every planting without mixes is unchanged
+  byte for byte, as decided (Plan 0116's pins hold).
+- **"Cheap" was the scatter's share, not the ground's.** A sample per scatter candidate stays
+  cheap, but a consumer that also reads the region for every column's top voxel paid 1.1 to
+  1.5 ms a chunk (Plan 0122 Phase 6). The consumer now looks a kind up once per square of
+  columns when the square lies clear of every band by the warp's slope bound, exactly
+  (`apps/flythrough`'s `block_kind`); the engine type is unchanged.

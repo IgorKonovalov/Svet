@@ -1,6 +1,6 @@
 # 0122: Tree models with real variety: size classes from shrub to giant, species with seeded ranges and their own colours, and a first region map
 
-> **Status:** approved 2026-12-02 (owner: "go 0122"; the owner questions answered the same day)
+> **Status:** done 2026-12-03, v0.91.0 (approved 2026-12-02, owner: "go 0122"). Close review (re-run after the fix pass): clean; four size classes to 35-60 m giants, five species, regions the owner judged distinct; `--woods first` stays the default, `sizes` and `biomes` are settings whose far memory, near census and 3 s start-up line are owed before either becomes a default; the switched outdoor start reads 5 loading frames again (the vines off by default, Plan 0121), so the Notes' failing `gpu_loading` line is history (backlog, "Plan 0122's leftovers")
 > **Guesses (each one the owner can overturn at the go):**
 > - **Size classes:** shrub 1 to 2 m, small 5 to 9 m (Plan 0116's rows as built), tall 12 to
 >   25 m, giant 35 to 55 m broadleaf and up to 60 m conifer. Giants grow only in giant groves.
@@ -16,14 +16,14 @@
 >   its Phase 8 stand untouched.
 > - **The lane** is stacked on `plan-0116` at 07ef8cba.
 > **Created:** 2026-12-02
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look's world lane
-> **Related ADRs:** [ADR-0101](../adrs/0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look's world lane
+> **Related ADRs:** [ADR-0101](../../adrs/0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md)
 > (proposed with this plan: the region map and the mix hook),
-> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (the scatter, the items, the far copies this extends),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the clip levels a giant must survive),
-> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (rule 1: a generation pass has no profile)
 > **Source:** the owner's verdict at Plan 0116's Phase 7 near window, 2026-12-02: "this is the
 > right direction. trees looks interesting, but we need to work on models, make some of them
@@ -494,23 +494,70 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0122.md`, which this section links once it
-> exists.
+> attempts and resume notes go to [`docs/plans/logs/0122.md`](../logs/0122.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: a tall tree and a giant, bounded build memory | dev | not started | |
-| 2: the grower's new shapes | dev | not started | |
-| 3: giants in the world | dev | not started | |
-| 4: the species and their variety | dev | not started | |
-| 5: regions and the mix | dev | not started | |
-| 6: readings for the window | dev | not started | |
-| 7: the owner's window | human | not started | |
-| 8: the picks as defaults and tests | dev | not started | |
+| 1: a tall tree and a giant, bounded build memory | dev | done; deviation: the far levels reduce one tiled pass each (logs/0122.md); readings queued under the lock | 29feee82 |
+| 2: the grower's new shapes | dev | done; Phase 1's readings and headless run in its log section | e64d86b2 |
+| 3: giants in the world | dev | done; bar 4's trunk read as connected cells (logs/0122.md) | 837212d8 |
+| 4: the species and their variety | dev | done; remap blit in `stamp.rs`, species stills moved to Phase 6 (logs/0122.md) | 73677f10 |
+| 5: regions and the mix | dev | done; `Regions::cell` in voxels, the edge spawn's search widened, headless runs in Phase 6 (logs/0122.md) | 895b7b22 |
+| 6: readings for the window | dev | done, partly: far memory, census, pan and RADV not taken (logs/0122.md); two tests soak-marked | 7f6319be |
+| 7: the owner's window | human | done 2026-12-02: the kinds not distinct; notes verbatim in logs/0122.md | |
+| 8a: regions that read as different places | dev | stopped: the cover and height bars miss at every density, `the_kinds_read_apart` landed as a reading (logs/0122.md) | f4f8fd94 |
+| 8b: the owner's re-look at the kinds | human | done 2026-12-02: distinct (d73b7cbe) | |
+| 8: the picks as defaults and tests | dev | done in two commits around the merge of main (7a19ed3c); deviations: `biomes_vector` in `apps/flythrough/tests/determinism.rs`, `--woods first` stays the default, the golden blessed after the merge and soak-marked (logs/0122.md) | de859df8, 68f04e13 |
+| close review fix pass: the start's cost resolved upstream (Plan 0121, --vines off) | dev | done: the merge of main at v0.90.0, the planted halo on the shaped box; the switch reads 5 (vines on 125) (logs/0122.md) | 5c321b89 |
 
 ### Notes
 
+- `biomes_vector` lives in `apps/flythrough/tests/determinism.rs` beside `forest_vector`, not in
+  `crates/svet-world/tests/plant_vectors.rs`: the kinds' rows are in `apps/`, which `svet-world`
+  cannot reach (de859df8).
+- `--woods biomes` is not the default: neither window picked it, so `first` stays the default and
+  `the_outdoor_path_flies_in_air` needed no clearance lever (de859df8).
+- `the_kinds_read_apart`'s 1.3x stand-over-mixed height bar is replaced by the 0.75x guard, per
+  8b's answer; the test runs in the gate at 6.47 s quiet (de859df8).
+- `planted_biomes.png` reads 14.4 s on lavapipe, so it is born `#[ignore = "soak"]` (68f04e13); it
+  was blessed after the merge of main, so bloom (on by default since Plan 0119) is in it.
+- The scatter's `sample` and `mix` still look the region up per column; only the top row reads it
+  per block (de859df8).
+- Not taken, as Phase 6 left them: the far-field memory and the near census under `biomes`
+  (`world_budget` has no `--woods` arm), the slow pan's hit pass, the RADV iGPU, the far switches
+  with giants (Plan 0033's render half). The grown items' build under `sizes` and `biomes` (3.4 to
+  4.6 s on 4 threads) misses §7's 3 s line on its own, loaded.
+- `gpu_loading::a_source_switch_shows_the_loading_frames_before_the_new_world` fails at the tip
+  near its 1 000-frame backstop (963 to 1 072 alone, loaded), as at Phase 6's tip; not re-read
+  against main.
+- The timing readings of Phase 8 are loaded: the quiet gate timed out at 900 s with other lanes
+  building.
+
 ### Close triggers
+
+- Tip: 68f04e13 (Phase 8 at de859df8, the merge of main 3e81fe47 at 7a19ed3c, the lock at
+  cb37841a, the golden at 68f04e13). Machine: Ryzen 9 5900HS with the RTX 3080 Laptop; GPU tests
+  on lavapipe.
+- `cargo nextest run --workspace --profile quick`: exit 0, 1420 run, 1420 passed, 51 skipped
+  (merged tree, loaded).
+- `node scripts/test-changed.mjs --profile gpu --since main` (exclusive perf lock): exit 100,
+  364 run, 363 passed, 1 failed (`gpu_loading::a_source_switch_shows_the_loading_frames_before_the_new_world`,
+  1 024 frames over 1 000), 243 skipped, 1 206.7 s, loaded. `--profile gate --sole --since main`:
+  exit 0, 2 run, 2 passed.
+- `cargo clippy --workspace --all-targets -- -D warnings` 0; `cargo fmt --all --check` 0;
+  `cargo deny check` 0; `check-doc-links`, `check-comment-hygiene`, `check-index-rows`,
+  `check-test-tiers`, `check-file-size`, `check-test-clocks`, `check-determinism` (0 floats),
+  `check-plan-size` 0.
+- `biomes_vector` pinned before the per-block lookup and unchanged after it; `regions_vector`,
+  `scatter_vector`, `the_first_woods_are_plan_0116s` pass.
+- Near chunk generation, biomes over bare (one thread, exclusive perf lock, loaded 11.8):
+  grove 1.44x, conifer stand 1.18x, glade 1.13x, edge 1.83x (per column before: 1.81x, 1.51x,
+  1.68x, 1.89x); the amendment's target under 2x.
+- `the_kinds_read_apart`: 6.47 s (8 threads, exclusive perf lock, load 1.66, CPU 46 C);
+  its figures equal 8a's.
+- `planted_biomes.png`: 14.4 s on lavapipe (load 4.9), SSIM 1.0000 at the bless; soak.
+- Stored grown tables: 3 110 444 B (`first`), 53 890 872 B (`sizes`, `biomes`) against the
+  192 MB cap (Phase 4, 73677f10, loaded).
 
 ## Followups
 
@@ -568,3 +615,281 @@ range, in metres, since the eye judges a region by how far it walks.
   with the reading and options. It does not shrink the regions back.
 - **Unevenly sized regions** (Minecraft's snow biomes run larger than its deserts) are not in
   this plan. A size weight per region kind goes to the backlog's "Biomes beyond the planting".
+
+### Amended 2026-12-02 (owner's standing rule: the recommended option): the region looked up per block
+
+The Phase 6 readings found the per-column region lookup for every column's top voxel the main
+generation cost under `--woods biomes` (1.1 to 1.5 ms a chunk; it about doubles every coarse
+level; most of the glade's excess). Phase 8 takes the cut: the region is looked up once per
+8 x 8 column block when the block lies wholly inside one region by a margin of the warp's and
+band's reach, and per column only in blocks near a border. Done when: `regions_vector` and the
+decorated hashes are unchanged (the cut is exact), and the grove's and glade's near ratios read
+again against bare (target under 2x, the plan's guess; a miss is disclosed, not a stop).
+
+### Phase 7 answered 2026-12-02 (owner)
+
+The owner flew the seven arms of the readings log's Phase 7 table on Linux, 18:29 to 18:45
+(`live/session2.sh`, his typed notes in `live/session2.log` as `== owner note` lines). His
+notes, verbatim, and what each settles:
+
+| run | the question | the owner's note | the pick |
+|---|---|---|---|
+| 1, `first` at `forest` | anything to compare against later? | "nope" | none: the reference only |
+| 2, `sizes` at `forest` | tall ones tall enough? giants rare enough or too rare? species to drop? | "yep" | **the defaults kept**: the size classes as built, every species kept, the giants' rarity (groves only) as built. "Yep" to a three-part question is read as yes to keeping all three. In chat after the window: "when it loads, it's stunning" |
+| 3, the giant from 50 m | height, crown, roots, bark, one piece? | "good, one piece" | the giant rows kept as built |
+| 4, `biomes` at `grove` | giants' density, ground colour, too dark under the crowns? | "good" | the grove's giant density, its moss ground and its shade kept |
+| 5, `biomes` at `edge` | border width right? kinds distinct? | "not distinct, difficult to say where is one biome where is another" | **the kinds are not distinct enough**. The width drew no complaint |
+| 6, `biomes` from high | region size? kinds distinct? palettes? | "size is fine, distinctiveness is not enough imho" | **the region size kept**: cell 3072, warp 384, band 288. The kinds are not distinct enough |
+| 7, the grove's spot without regions | does run 4 look better? | "no big difference" | the regions add no identity yet |
+
+After the window the owner added: "I really like the distinction between forest region and
+just plain hills. it was a nice scene". That is the contrast he saw at the forest spawn under
+`first` and `sizes`: Plan 0116's 307 m wood standing on open, bare, grassy hills. **That
+contrast is the model for "distinct"** in the amendment below.
+
+The PICKS line was left empty. The picks are therefore the rows above: the size classes, the
+species and the giants' rarity as built; the region lattice, warp and band as built; and the
+kinds' densities, mixes, ground rows and palettes **not** picked, because they do not read as
+different places. The amendment below makes them distinct, and the owner looks again before
+Phase 8 pins anything. Black trunks while the light bakes and the slow, coarse load seen
+mid-window go to a separate architect reading, not to this plan.
+
+### Amended 2026-12-02 (owner): regions that read as different places
+
+**Why the kinds look alike today** (read from `apps/flythrough/src/trees/biomes.rs`,
+`grown.rs`, `outdoor.rs` and `assets/materials.txt` at 895b7b22):
+- **The ground barely changes.** Mixed wood and glade both take `GRASS` (albedo 0.18, 0.32,
+  0.10). The grove's `MOSS` (0.12, 0.27, 0.08) is within 0.06 of grass on every channel and
+  nearly equal to `LEAF` (0.12, 0.26, 0.08). Only `NEEDLES` (0.27, 0.18, 0.10) and `DRY_GRASS`
+  (0.36, 0.34, 0.16) differ. The edge spawn's pair, grove and glade, is moss against grass.
+- **The leaves are one dark green.** All 18 leaf rows lie in r 0.05 to 0.24, g 0.14 to 0.34.
+  `remap_small` gives every small leaved tree three remaps to the three tall palettes, so
+  three in four small trees (`(pick >> 40) % 4` non-zero) wear a palette chosen
+  regardless of the kind or the tree's family. A small conifer in a conifer stand may wear the
+  columnar tree's yellow-green.
+- **The understory is the same everywhere.** Plan 0116's small trees grow in every wooded
+  kind (densities 24 000 to 65 535), and shrubs in every kind (12 000 to 65 535). The glade
+  keeps 20 000 of shrub density, 61 % of the mixed wood's 32 768. At eye height its 1 to 2 m
+  shrubs read as a wood.
+- **The species mix is shared.** The conifer stand still plants columnar tall trees (weight
+  1 of 5) and bare small trees (1 of 4). The grove plants tall broadleaves and conifers at
+  16 000 and small trees at 24 000 under its giants, so it reads as `sizes` everywhere (run 7).
+- The densities alone are not the gap. The glade's tall trees are already 1 500 / 20 000 =
+  7.5 % of the mixed wood's, and its small trees 3 000 / 65 535 = 4.6 %.
+
+**The model is forest against plain hills** (the owner's note after the window). The scene he
+liked is a wood standing on open, bare, grassy hills with a hard edge. So one kind, the glade,
+becomes **open ground that reads as the plain hills**: grass, a scattered tree or two, and
+nothing at eye height. It is common enough that forest regions stand against open ground on an
+ordinary walk. The forest kinds are then told apart by dominant species, density and ground.
+
+**The levers, biggest visual contrast first:**
+1. **Open ground, common.** The glade's ground is the plain hills' `GRASS`, and its trees are
+   few enough to count. Its site weight rises so that about a third of regions are open (the
+   arithmetic is below).
+2. **A dominant species per forest kind, exclusive where the kind's name says so.** The
+   conifer stand plants only conifers. The grove plants giants over a sparse understory. The
+   scrub plants shrubs and bare trees. The mixed wood keeps today's mix as the reference.
+3. **The grove's understory opens,** so its giants' trunks show and it no longer reads as
+   `sizes` everywhere (run 7).
+4. **Ground rows per kind, picked per column.** `KindRow::ground` becomes a short list of
+   `(row, weight of 64)`, picked by a hash of the column under its own salt (not the
+   blend's). Two new rows are appended at 33 and 34: `FLOWER_YELLOW` (albedo 0.80, 0.72,
+   0.30) and `FLOWER_VIOLET` (0.70, 0.62, 0.78), one column in 64 each in the glade. The scrub
+   takes `SOIL` patches. The conifer stand keeps `NEEDLES`, and the grove keeps `MOSS`, which
+   the owner called good.
+5. **Palettes by family.** `remap_small`'s remaps follow the tree's family: a small broadleaf
+   may wear the tall broadleaf's or the columnar tree's palette, and a small conifer the tall
+   conifer's or the giant conifer's. That holds under `sizes` and `biomes` alike. `first`
+   carries no remaps and is unchanged. No giant or tall palette changes (runs 2 to 4 were
+   "good").
+6. **The band stays 288**, and the lattice 3072 and the warp 384 (run 6). If 8b finds the
+   edge still blurred by the dither, the band is a lever the owner may name there.
+
+**The kinds after the amendment** (site weight of 16; densities of 65 535 per layer: giants,
+tall, small, shrubs, logs; the species weights in the rows' order; `*` marks a value changed
+from 895b7b22):
+
+| kind | site weight | densities | giants (broad, conifer) | tall (broad, conifer, columnar) | small (broad, conifer, bare) | ground rows (of 64) |
+|---|---|---|---|---|---|---|
+| mixed wood | `*`4 | 0, 20 000, 65 535, 32 768, 8 192 | 0, 0 | 3, 1, 1 | 3, 2, 1 | `GRASS` 64 |
+| conifer stand | `*`3 | 0, 65 535, `*`40 000, `*`4 096, 8 192 | 0, 0 | `*`0, 1, 0 | `*`0, 1, 0 | `NEEDLES` 64 |
+| giant grove | 2 | 65 535, `*`4 000, `*`8 000, `*`12 000, 16 384 | 1, 1 | 2, 1, 0 | `*`3, 1, 0 | `MOSS` 64 |
+| glade (open) | `*`5 | 0, `*`0, `*`300, `*`1 000, `*`256 | 0, 0 | (none planted) | 2, 0, 1 | `GRASS` `*`62, `FLOWER_YELLOW` 1, `FLOWER_VIOLET` 1 |
+| scrub | 2 | 0, 0, `*`4 000, 65 535, 2 048 | 0, 0 | 1, 0, 0 | `*`0, 0, 1 | `DRY_GRASS` `*`48, `SOIL` 16 |
+
+- **How often open ground is met.** The site shares are mixed wood 4/16 = 25 %, conifer stand
+  18.75 %, grove 12.5 % (unchanged, so the giants stay as rare as the owner picked), **glade
+  5/16 = 31.25 %** (from 3/16 = 18.75 %) and scrub 12.5 %. The forest kinds together are 9/16
+  = 56.25 %. The regions are close to a Voronoi tessellation of cell `a` = 307.2 m. A straight
+  walk crosses about `(4 / π) L / a` borders: the Poisson-Voronoi figure, `2 sqrt(λ)` of edge
+  per unit area times `2 / π` for a random line. That is 1.27 borders per 307 m and 4.14 per
+  km. Two neighbouring sites draw their kinds independently, so a border separates forest
+  from open with probability `2 × 0.3125 × 0.5625` = 0.352 (today `2 × 0.1875 × 0.6875` =
+  0.258). That gives:
+  - **per 307 m walk:** 1.27 × 0.352 = 0.45 forest-to-open borders; the chance of at least one
+    is `1 - e^-0.45` = 36 % (today 0.33 and 28 %);
+  - **per km:** 4.14 × 0.352 = 1.46 borders; at least one 77 % of the time (today 1.07 and
+    66 %).
+
+  Two glades side by side merge into wider open ground, as the plain hills are.
+- **A scattered tree or two,** worked as a guess: a layer has one candidate per cell, kept
+  with probability `density / 65 535`, and the spacing barely bites at these densities.
+  - **Small trees:** one candidate per 3.2 m × 3.2 m cell at 300 / 65 535 = 0.46 %, so one tree
+    per about 2 240 m², about one every 47 m. A 307 m region holds about 42 of them, and the
+    51.2 m core square below about 1.2.
+  - **Shrubs:** one candidate per 1.6 m cell at 1 000 / 65 535 = 1.5 %, so one per about
+    168 m².
+  - **Glade against the mixed wood:** small 300 / 65 535 = 0.46 %; shrubs 1 000 / 32 768 =
+    3.1 %; logs 256 / 8 192 = 3.1 %; tall none. At 5 to 10 % of the forest's densities the
+    glade would still read as a thin wood. The owner's plain-hills note asks for open ground.
+- **The grove's understory:** tall 4 000 / 16 000 = a quarter of today's, small 8 000 /
+  24 000 = a third, shrubs 12 000 / 32 768 = 37 %.
+- **The ground means** (linear albedo, weighted by the 64ths):
+  - **glade:** 62/64 × (0.18, 0.32, 0.10) + 1/64 × (0.80, 0.72, 0.30) + 1/64 × (0.70, 0.62,
+    0.78) = **(0.198, 0.331, 0.114)**, 0.025 from the plain hills' grass;
+  - **scrub:** 48/64 × (0.36, 0.34, 0.16) + 16/64 × (0.30, 0.22, 0.15) =
+    **(0.345, 0.310, 0.158)**.
+
+  A flower is one voxel. From 60 m on a 960-pixel frame with a 60-degree field of view, a
+  pixel spans about 60 × 2 tan 30° / 960 = 7 cm, so a 10 cm flower is a pixel's speckle.
+
+**What a kind should look like from above.** This is a guess, worked as the mean of the top
+voxel's albedo over a kind's core: canopy share × leaf mean + the rest × ground mean. The leaf
+means come from the rows: small (0.127, 0.260, 0.087), tall conifer (0.060, 0.163, 0.093),
+giants (0.103, 0.210, 0.082). The scrub's shrubs are on the small rows, and its bare trees on
+bark (0.25, 0.17, 0.11).
+
+| kind | canopy share guessed | top mean (r, g, b) |
+|---|---|---|
+| mixed wood | 70 % small-row leaves, 30 % grass | (0.138, 0.264, 0.090) |
+| conifer stand | 80 % conifer leaves, 20 % needles | (0.102, 0.166, 0.094) |
+| giant grove | 85 % giant leaves, 15 % moss | (0.106, 0.219, 0.082) |
+| glade (open) | 1 % leaves, 1 % shrubs, 98 % grass and flowers | (0.197, 0.330, 0.113) |
+| scrub | 45 % shrubs, 5 % bare, 50 % dry ground | (0.242, 0.281, 0.123) |
+
+- **Forest against open,** by Euclidean distance on the three channels: mixed wood to glade
+  0.091, grove to glade 0.147, conifer stand to glade 0.190. The open ground is the plain
+  hills' colour, and the forest kinds stand against it by canopy as much as by colour.
+- **The nearest pairs** are conifer stand to grove, 0.055 (0.004, 0.053, 0.012), mixed wood
+  to grove, 0.056 (0.032, 0.045, 0.008), and glade to scrub, 0.067. Every other pair is over
+  0.09. The grove is close to the other woods in colour because its leaves are greens of the
+  same value. Its identity from above is height, which the height bar reads.
+
+#### Phase 8a: Regions that read as different places (exploration)
+- **Owner skill:** dev
+- **What:**
+  - **First,** the owner's Phase 7 notes go into the readings log verbatim (Phase 7's
+    done-when), with this amendment named as the routing.
+  - **Then a "before" reading** at 895b7b22's rows: the done-when's three measures over each
+    kind's core, so the log shows today's gap.
+  - **Then the levers above,** in `apps/` only. Nothing under `crates/` names a kind or a row.
+    The table of kinds is applied. `KindRow::ground` becomes the weighted list picked by a
+    column hash under its own salt. `OutdoorSource::top` and the coarse top cell read the list
+    at the column they already read. `FLOWER_YELLOW` and `FLOWER_VIOLET` are added to the
+    material file, `OUTDOOR_ROWS`, the outdoor colour preset (fine) and `svet-assets`' file
+    test, as Phase 5 did. `remap_small` remaps by family.
+  - **The new site weights redraw every site's kind,** so the grove and edge spawns move. Both
+    are found again by their searches, and the log names their new columns and distances from
+    the forest spawn. `--spawn edge` keeps its pair, grove and glade, which is now forest
+    against open ground.
+  - **`biomes::core_column(map, kind, from)`,** generalised from `grove_column`: the core of
+    the nearest site of `kind`. The stills use it.
+  - **Tuning** stays inside these levers: densities, species weights, ground weights and the
+    two flower rows' albedo, and the site weights within the open share's bar. A bar that
+    still misses after them is a stop with the readings.
+    The bars are not edited.
+- **Files touched:** `apps/flythrough/src/trees/biomes.rs`, `trees/grown.rs` (the family
+  remaps), `apps/flythrough/src/outdoor.rs`, `apps/flythrough/assets/materials.txt`,
+  `apps/flythrough/src/materials.rs`, `apps/flythrough/src/scene.rs`, the reading tests that
+  name the outdoor rows (`cli/tests.rs`, `tests/toggles.rs`, `svet-assets`' file test),
+  `apps/flythrough/tests/planted.rs`, `docs/plans/logs/0122.md`.
+- **Done when:**
+  1. **`the_kinds_read_apart`** (CPU; under 10 s, or born `#[ignore = "soak"]` with the time
+     in the log). For each kind, the core square of 512 × 512 columns centred on
+     `core_column(kind, forest spawn)` is read from above. Each column's top solid voxel is
+     taken from the near chunks or from the level-1 clip chunks; the dev picks one and names
+     it in the log. Each column is then counted:
+     - **canopy:** the top voxel is a plant voxel 30 or more voxels (3 m) above the ground;
+     - **low:** a plant voxel under 30 voxels above the ground;
+     - **ground:** neither.
+     The column also yields its top row's albedo from the material table, and the canopy's
+     height above the ground.
+     - **Cover** (shares of the square's columns; a guess, read):
+
+       | kind | canopy | low |
+       |---|---|---|
+       | mixed wood | 55 to 90 % | any |
+       | conifer stand | 60 to 95 % | any |
+       | giant grove | 70 to 98 % | any |
+       | glade (open) | at most 3 % | at most 5 % |
+       | scrub | at most 10 % | 30 to 70 % |
+
+     - **Open reads as the plain hills:** the glade's mean top albedo lies within **0.04** of
+       `GRASS` (0.18, 0.32, 0.10) (worked guess 0.025). Each forest kind's (mixed wood,
+       conifer stand, grove) lies at least **0.07** from the glade's (worked 0.091, 0.190,
+       0.147).
+     - **Colour:** for every pair of kinds, the mean top albedo (r, g, b) differs by at least
+       **0.04** in Euclidean distance. The worked guess's nearest pair is 0.055.
+     - **Open is common:** over `regions_map`'s 4 km square at seed 1, the glade's share of the
+       columns lies in **25 to 35 %**. Its site share is 31.25 %. Over about 170 sites one
+       standard deviation is `sqrt(0.3125 × 0.6875 / 170)` = 3.6 points; Phase 5's map read the
+       glade 5.6 points under its 18.75 % weight. The lever is the site weight.
+     - **Height:** the giant grove's mean canopy height is at least **2x** the conifer
+       stand's. Giants of 35 to 55 m against tall trees of 12 to 25 m give a midpoint ratio of
+       45 / 18.5 = 2.4. The conifer stand's mean is at least **1.3x** the mixed wood's.
+  2. **A still per kind from 60 m up** (headless, release, `--source outdoor --trees forest
+     --tree-form grown --woods biomes --lamp off --render 960x540 --frames 300 --still-at
+     299`). The eye is 600 voxels above the ground at each kind's `core_column`, pitched 45
+     degrees down, so no sky is in the frame. Five stills go to `live/p8a/<kind>.png`, and a
+     sheet of the five goes to the log. **The mean sRGB of each still differs from every
+     other's by at least 8 levels** (Euclidean over the three 8-bit channels; a guess).
+     Each pair's figure is in the log beside its CPU distance.
+  3. The order test holds under `--woods biomes` across a border with the new ground lists.
+     `the_first_woods_are_plan_0116s`, `regions_vector` and `scatter_vector` are unchanged.
+     The quick tier of the changed crates, clippy, fmt and the doc gates pass.
+  4. **The per-block lookup stays exact.** The ground pick is a function of the column's kind
+     and the column's own hash, so Phase 8's region lookup per 8 x 8 block (the amendment
+     above) changes no voxel. The ground pick takes no other input that would break that.
+  5. The window's material for 8b: the edge spawn and a high pose. The high pose is 60 m up,
+     over a point within 300 m of at least three kinds' cores, read from `regions_map` at the
+     seed. The log names it as an `--eye`.
+
+#### Phase 8b: The owner's re-look at the kinds
+- **Owner skill:** human
+- **What:** three short windowed runs on Linux, `--woods biomes --lamp off`, from 8a's binary.
+  1. `--spawn edge`: does the grove stand against open ground the way Plan 0116's wood stood
+     on the plain hills? Can the owner tell where one ends and the other begins?
+  2. 8a's high pose: are forest and open ground told apart at a glance from 60 m up, and the
+     forest kinds from each other? Are the glade's flowers, the scrub's soil patches and the
+     needle ground right?
+  3. `--spawn grove`: is the open understory still the grove he called good in run 4?
+- **Done when:** the owner's notes are in the readings log, with one of three outcomes:
+  - **distinct:** Phase 8 pins 8a's rows;
+  - **closer:** a named lever and its value (a density, a weight or a row's albedo), applied
+    by `dev` as an 8a fix pass and looked at once more;
+  - **not distinct:** routed back to the architect.
+
+**Phase 8 now starts after 8b** and pins 8a's rows as the kinds' defaults with the region
+lattice of 3072, 384 and 288. Its region lookup per 8 x 8 block (the amendment above) stands
+unchanged. `biomes_vector` reads the ground lists and the family remaps.
+
+### Phase 8b answered 2026-12-02 (owner): distinct
+
+`live/session3.sh` at f4f8fd94, lamp off. The owner's notes: the edge "good", the high view
+"yes" (the kinds read as different patches), the grove "yes better"; in chat: "distinct enough
+... other than that all good". The verdict is **distinct**, so Phase 8a's table stands as built.
+
+- **The canopy bars of `the_kinds_read_apart` become readings** (the architect's option (c) of
+  the 8a stop): Phase 8 rewrites the three canopy floors, the mixed-against-glade and
+  mixed-against-grove colour margins and the conifer height ratio to the measured values of
+  f4f8fd94 less a margin of 20 % of each, as guards against a regression, not as targets; the
+  passing bars stay as written. The reading moves from `reading` into the gate once it reads
+  under 10 s quiet, else it is soak-marked.
+- **Phase 8 also owes:** the per-block region lookup (d88ba4e7), the three floats
+  `check-determinism` names in `crates/svet-world/src/regions/tests.rs` (lines 101 and 105),
+  the defaults and vectors, and the tip check.
+- **The owner's other finding** (run 2, the high pose): "it is so painfully long to wait for
+  land to arrive"; still in `live/session3-findings/5.png` (HUD: 17077 full + 7260 lod chunks,
+  the far distance empty). Not this plan's: the streamer's pace goes to Plan 0124 (its near
+  wait and footprint), the far distance to Plan 0033's render half.
