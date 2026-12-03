@@ -5,7 +5,7 @@
 use super::*;
 
 /// The temporal pass's accumulated irradiance (rgba16float: the emissive part in rgb; in a
-/// 1 at a fresh pixel, as [`Frame::irradiance`], else 0).
+/// 1 at a fresh pixel, as [`irradiance`], else 0).
 pub fn accumulated(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.accum[frame.cur]
 }
@@ -16,7 +16,7 @@ pub fn direct(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.direct
 }
 
-/// The temporal pass's accumulated direct part (rgba16float: as [`Frame::direct`]).
+/// The temporal pass's accumulated direct part (rgba16float: as [`direct`]).
 pub fn direct_accumulated(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.direct_accum[frame.cur]
 }
@@ -55,9 +55,9 @@ pub fn layers(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.layer
 }
 
-/// The lighting grid's hit positions the next or last encode writes: [`Frame::hit_positions`]
+/// The lighting grid's hit positions the next or last encode writes: [`hit_positions`]
 /// at the full tier, the half tier's downsampled hits otherwise; the pixels of
-/// [`Frame::irradiance`], [`Frame::accumulated`] and [`Frame::filtered`].
+/// [`irradiance`], [`accumulated`] and [`filtered`].
 pub fn light_hit_positions(frame: &Frame) -> &wgpu::Texture {
     frame.targets.lit_pos(frame.cur)
 }
@@ -105,7 +105,7 @@ pub fn bind_groups_built(frame: &Frame) -> u64 {
     frame.binds.built().0 + frame.exposure.binds_built().0
 }
 
-/// Texture views the frame's bind groups created so far ([`Frame::bind_groups_built`]).
+/// Texture views the frame's bind groups created so far ([`bind_groups_built`]).
 pub fn views_built(frame: &Frame) -> u64 {
     frame.binds.built().1 + frame.exposure.binds_built().1
 }
@@ -221,7 +221,7 @@ pub fn indirect_irradiance(frame: &Frame) -> &wgpu::Texture {
 
 /// Whether the last encode with history found the headlamp's light changed: the lamp's
 /// switch, its parameters or its shadow walk differ from the encode before. Such a frame
-/// sets [`LIGHTING_LIGHTS_CHANGED`], as a changed list does ([`Frame::lights_changed`]).
+/// sets [`LIGHTING_LIGHTS_CHANGED`], as a changed list does ([`lights_changed`]).
 pub fn lamp_changed(frame: &Frame) -> bool {
     frame
         .state
@@ -256,234 +256,4 @@ pub fn lights_over_cap(frame: &Frame) -> u32 {
         .cap
         .saturating_sub(usize::from(frame.state.lighting.lamp));
     frame.state.lights.given_len.saturating_sub(cap) as u32
-}
-
-impl Frame {
-    /// Moved to [`crate::debug::accumulated`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::accumulated`")]
-    pub fn accumulated(&self) -> &wgpu::Texture {
-        crate::debug::accumulated(self)
-    }
-
-    /// Moved to [`crate::debug::direct`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::direct`")]
-    pub fn direct(&self) -> &wgpu::Texture {
-        crate::debug::direct(self)
-    }
-
-    /// Moved to [`crate::debug::direct_accumulated`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::direct_accumulated`"
-    )]
-    pub fn direct_accumulated(&self) -> &wgpu::Texture {
-        crate::debug::direct_accumulated(self)
-    }
-
-    /// Moved to [`crate::debug::filtered`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::filtered`")]
-    pub fn filtered(&self) -> &wgpu::Texture {
-        crate::debug::filtered(self)
-    }
-
-    /// Moved to [`crate::debug::hit_positions`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::hit_positions`")]
-    pub fn hit_positions(&self) -> &wgpu::Texture {
-        crate::debug::hit_positions(self)
-    }
-
-    /// Moved to [`crate::debug::hit_records`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::hit_records`")]
-    pub fn hit_records(&self) -> &wgpu::Texture {
-        crate::debug::hit_records(self)
-    }
-
-    /// Moved to [`crate::debug::irradiance`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::irradiance`")]
-    pub fn irradiance(&self) -> &wgpu::Texture {
-        crate::debug::irradiance(self)
-    }
-
-    /// Moved to [`crate::debug::layers`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::layers`")]
-    pub fn layers(&self) -> &wgpu::Texture {
-        crate::debug::layers(self)
-    }
-
-    /// Moved to [`crate::debug::light_hit_positions`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::light_hit_positions`"
-    )]
-    pub fn light_hit_positions(&self) -> &wgpu::Texture {
-        crate::debug::light_hit_positions(self)
-    }
-
-    /// Moved to [`crate::debug::moments`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::moments`")]
-    pub fn moments(&self) -> &wgpu::Texture {
-        crate::debug::moments(self)
-    }
-
-    /// Moved to [`crate::debug::visibility_pair`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::visibility_pair`")]
-    pub fn visibility_pair(&self) -> &wgpu::Texture {
-        crate::debug::visibility_pair(self)
-    }
-
-    /// Moved to [`crate::debug::visibility_samples`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::visibility_samples`"
-    )]
-    pub fn visibility_samples(&self) -> &wgpu::Texture {
-        crate::debug::visibility_samples(self)
-    }
-
-    /// Moved to [`crate::debug::current_copy`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::current_copy`")]
-    pub fn current_copy(&self) -> usize {
-        crate::debug::current_copy(self)
-    }
-
-    /// Moved to [`crate::debug::composite_capture`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::composite_capture`")]
-    pub fn composite_capture(&self) -> Option<&wgpu::Texture> {
-        crate::debug::composite_capture(self)
-    }
-
-    /// Moved to [`crate::debug::atrous_dispatches`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::atrous_dispatches`")]
-    pub fn atrous_dispatches(&self) -> u32 {
-        crate::debug::atrous_dispatches(self)
-    }
-
-    /// Moved to [`crate::debug::bind_groups_built`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::bind_groups_built`")]
-    pub fn bind_groups_built(&self) -> u64 {
-        crate::debug::bind_groups_built(self)
-    }
-
-    /// Moved to [`crate::debug::views_built`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::views_built`")]
-    pub fn views_built(&self) -> u64 {
-        crate::debug::views_built(self)
-    }
-
-    /// Moved to [`crate::debug::gradient_strata`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::gradient_strata`")]
-    pub fn gradient_strata(&self) -> &wgpu::Texture {
-        crate::debug::gradient_strata(self)
-    }
-
-    /// Moved to [`crate::debug::history_restarts`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::history_restarts`")]
-    pub fn history_restarts(&self) -> u64 {
-        crate::debug::history_restarts(self)
-    }
-
-    /// Moved to [`crate::debug::last_encoded_flags`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::last_encoded_flags`"
-    )]
-    pub fn last_encoded_flags(&self) -> (u32, u32) {
-        crate::debug::last_encoded_flags(self)
-    }
-
-    /// Moved to [`crate::debug::pipeline_build_times`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::pipeline_build_times`"
-    )]
-    pub fn pipeline_build_times(&self) -> Vec<(&'static str, f64)> {
-        crate::debug::pipeline_build_times(self)
-    }
-
-    /// Moved to [`crate::debug::exposure_highlight`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::exposure_highlight`"
-    )]
-    pub fn exposure_highlight(&self) -> &wgpu::Buffer {
-        crate::debug::exposure_highlight(self)
-    }
-
-    /// Moved to [`crate::debug::exposure_state`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::exposure_state`")]
-    pub fn exposure_state(&self) -> &wgpu::Buffer {
-        crate::debug::exposure_state(self)
-    }
-
-    /// Moved to [`crate::debug::exposure_tiles`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::exposure_tiles`")]
-    pub fn exposure_tiles(&self) -> &wgpu::Buffer {
-        crate::debug::exposure_tiles(self)
-    }
-
-    /// Moved to [`crate::debug::sky_luts`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::sky_luts`")]
-    pub fn sky_luts(&self) -> Option<[&wgpu::Texture; 3]> {
-        crate::debug::sky_luts(self)
-    }
-
-    /// Moved to [`crate::debug::sky_irradiance`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::sky_irradiance`")]
-    pub fn sky_irradiance(&self) -> &wgpu::Buffer {
-        crate::debug::sky_irradiance(self)
-    }
-
-    /// Moved to [`crate::debug::probe_dispatches`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::probe_dispatches`")]
-    pub fn probe_dispatches(&self) -> u32 {
-        crate::debug::probe_dispatches(self)
-    }
-
-    /// Moved to [`crate::debug::traced_probe_rays`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::traced_probe_rays`")]
-    pub fn traced_probe_rays(&self) -> u64 {
-        crate::debug::traced_probe_rays(self)
-    }
-
-    /// Moved to [`crate::debug::probe_light_window`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::probe_light_window`"
-    )]
-    pub fn probe_light_window(&self) -> bool {
-        crate::debug::probe_light_window(self)
-    }
-
-    /// Moved to [`crate::debug::indirect_irradiance`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `svet_render::debug::indirect_irradiance`"
-    )]
-    pub fn indirect_irradiance(&self) -> &wgpu::Texture {
-        crate::debug::indirect_irradiance(self)
-    }
-
-    /// Moved to [`crate::debug::lamp_changed`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::lamp_changed`")]
-    pub fn lamp_changed(&self) -> bool {
-        crate::debug::lamp_changed(self)
-    }
-
-    /// Moved to [`crate::debug::sky_changed`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::sky_changed`")]
-    pub fn sky_changed(&self) -> bool {
-        crate::debug::sky_changed(self)
-    }
-
-    /// Moved to [`crate::debug::lights_changed`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::lights_changed`")]
-    pub fn lights_changed(&self) -> bool {
-        crate::debug::lights_changed(self)
-    }
-
-    /// Moved to [`crate::debug::lights_over_cap`].
-    #[deprecated(since = "0.92.0", note = "use `svet_render::debug::lights_over_cap`")]
-    pub fn lights_over_cap(&self) -> u32 {
-        crate::debug::lights_over_cap(self)
-    }
 }

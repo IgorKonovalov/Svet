@@ -168,27 +168,6 @@ pub use loading::{
     LoadingView, loading_bar_inner, loading_bar_rect, loading_layout,
 };
 pub use present::Presenter;
-/// Moved to [`debug::CrackShares`].
-#[deprecated(since = "0.92.0", note = "use `svet_render::debug::CrackShares`")]
-pub type CrackShares = debug::CrackShares;
-/// Renamed to [`GpuWorldConfig`].
-#[deprecated(since = "0.92.0", note = "renamed to `GpuWorldConfig`")]
-pub type MirrorConfig = GpuWorldConfig;
-/// Renamed to [`GpuWorldError`].
-#[deprecated(since = "0.92.0", note = "renamed to `GpuWorldError`")]
-pub type MirrorError = GpuWorldError;
-/// Renamed to [`LightSettings`].
-#[deprecated(since = "0.92.0", note = "renamed to `LightSettings`")]
-pub type LightParams = LightSettings;
-/// Renamed to [`LookSettings`].
-#[deprecated(since = "0.92.0", note = "renamed to `LookSettings`")]
-pub type LookParams = LookSettings;
-/// Renamed to [`LodSettings`].
-#[deprecated(since = "0.92.0", note = "renamed to `LodSettings`")]
-pub type LodParams = LodSettings;
-/// Renamed to [`HudColor`].
-#[deprecated(since = "0.92.0", note = "renamed to `HudColor`")]
-pub type HudColour = HudColor;
 pub use probes::{DEFAULT_H_MOVE, DEFAULT_PROBE_SPACING, ProbeVolume};
 pub use settings::{
     ApplyClass, BakeKnobs, BuildSettings, DEFAULT_FAR_NORMAL, Profile, RenderSettings,

@@ -480,7 +480,7 @@ impl ExposureState {
         }
     }
 
-    /// The state from its 32 bytes, as a blocking read of [`crate::Frame::exposure_state`]
+    /// The state from its 32 bytes, as a blocking read of [`crate::debug::exposure_state`]
     /// returns them.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         bytemuck::pod_read_unaligned(&bytes[..size_of::<Self>()])

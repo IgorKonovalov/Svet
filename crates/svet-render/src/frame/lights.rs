@@ -305,7 +305,7 @@ impl Frame {
     /// The consumer's lights for the next encodes, by the slot rule (ADR-0044): while
     /// [`Lighting::lamp`] is on the headlamp takes slot 0 and the first fifteen of `lights`
     /// slots 1 to 15; while it is off the first sixteen take slots 0 to 15. The rest are counted
-    /// ([`Frame::lights_over_cap`]) and not shaded. The list is uploaded by the encode, when it
+    /// ([`crate::debug::lights_over_cap`]) and not shaded. The list is uploaded by the encode, when it
     /// differs from the last.
     pub fn set_lights(&mut self, lights: &[Light]) {
         self.state.lights.given.clear();
@@ -318,7 +318,7 @@ impl Frame {
 
     /// Shades at most `cap` slots of the list, the headlamp's included, from the next encode:
     /// 1 to [`MAX_LIGHTS`] (clamped; [`MAX_LIGHTS`] by default). The lights past it are counted
-    /// ([`Frame::lights_over_cap`]) and not shaded.
+    /// ([`crate::debug::lights_over_cap`]) and not shaded.
     pub(crate) fn set_light_cap(&mut self, cap: u32) {
         self.state.lights.cap = (cap as usize).clamp(1, MAX_LIGHTS);
     }

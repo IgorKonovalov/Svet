@@ -1,0 +1,11 @@
+{
+  "pins": {
+    "svet-world": [
+      "EditResult", "FIXED_ONE", "Op", "Sphere", "World", "centre", "debug", "hash", "shape",
+      "voxel"
+    ],
+    "svet-app": ["Input", "input", "wgpu", "winit"],
+    "svet-audio": ["Input"]
+  },
+  "allowed": ["Input"]
+}

@@ -56,7 +56,7 @@ pub struct Params {
     /// [`SurfaceTuning::face_mix`].
     pub face_mix: f32,
     pub window_size: [i32; 3],
-    /// The window's highest column top ([`crate::GpuWorld::column_top_max`]); no pass reads it.
+    /// The window's highest column top ([`crate::debug::column_top_max`]); no pass reads it.
     pub column_top: i32,
     pub size: [u32; 2],
     /// [`Lighting::light_floor`]: a list light reaches `sqrt(intensity / light_floor)` voxels;
@@ -504,7 +504,7 @@ pub enum ViewMode {
     /// front to back over the opaque hit's albedo; black on a miss.
     Albedo,
     /// The field walk's leaks in the contour look, over the shaded image without its
-    /// translucent layers: the hit pass writes 1 into [`Frame::layers`]'s r for a ray that
+    /// translucent layers: the hit pass writes 1 into [`crate::debug::layers`]'s r for a ray that
     /// reached rock outside the field's band or missed its crossing (hit there as a cube), and
     /// the composite paints it red (see [`CrackShares`]). The voxel walk has no leak. Every
     /// pass of the shaded view runs.
@@ -545,7 +545,7 @@ pub struct CrackShares {
 }
 
 impl CrackShares {
-    /// From [`Frame::layers`] (`rgba16float`, the leak in r) and [`Frame::hit_records`]
+    /// From [`crate::debug::layers`] (`rgba16float`, the leak in r) and [`crate::debug::hit_records`]
     /// (`rgba16uint`, bit 0 of a's flags set on a hit) as [`crate::readback::read_rgba16f`]
     /// and [`crate::readback::read_rgba16u`] return them, one texel per pixel.
     pub fn from_layers(layers: &[[f32; 4]], records: &[[u16; 4]]) -> Self {
@@ -887,7 +887,7 @@ pub struct Lighting {
     /// and blend a noisier estimate.
     pub probe_rays: u32,
     /// The probe volume refreshes one probe in this many each frame outside a light-change
-    /// window ([`Frame::probe_light_window`]), rounded up to a power of two in 8 ..= 32
+    /// window ([`crate::debug::probe_light_window`]), rounded up to a power of two in 8 ..= 32
     /// (default 8): more slices cost less and lag longer.
     pub probe_slices: u32,
     /// A probe blends as a running mean over this many visits since its restart, 1 ..=

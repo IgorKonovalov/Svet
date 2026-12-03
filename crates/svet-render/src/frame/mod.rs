@@ -138,7 +138,7 @@ impl Frame {
     /// and the bake thread's listing pool started on `threads.listers` ([`Frame::threads`]).
     /// A consumer that picks its stream workers builds `threads` from that count
     /// ([`crate::ThreadPlan::here`]). Each pipeline is built once whatever the count;
-    /// [`Frame::pipeline_build_times`] reads their times.
+    /// [`crate::debug::pipeline_build_times`] reads their times.
     pub fn with_threads(
         device: &wgpu::Device,
         internal: [u32; 2],
@@ -322,19 +322,6 @@ impl Frame {
         let h = self.history();
         h.valid = false;
         h.encoded = false;
-    }
-
-    /// Renamed to [`Frame::render_once`] (it submits).
-    #[deprecated(since = "0.92.0", note = "renamed to `Frame::render_once`")]
-    pub fn step(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &GpuWorld,
-        camera: &Camera,
-        light: &LightSettings,
-    ) {
-        self.render_once(device, queue, world, camera, light);
     }
 
     /// Encodes and submits one frame of `camera` over `world` with history, after advancing
@@ -598,7 +585,7 @@ impl Frame {
 
     /// Whether any part the last [`Frame::set_entities`] drew moved since the call before: its
     /// transform differs, so its pixels and the pixels whose shadow rays cross its entity's box
-    /// are fresh ([`Frame::irradiance`]).
+    /// are fresh ([`crate::debug::irradiance`]).
     pub fn entities_moved(&self) -> bool {
         self.entities.entities_moved()
     }

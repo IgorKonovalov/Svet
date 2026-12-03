@@ -309,6 +309,24 @@ Expect **exit 1 and exactly two broken links**, both fragments, after the count 
 `backlog.md` also holds `## A heading in a fence` inside a fenced block; no link names it, and it
 is not a heading the gate collects.
 
+## `surface/`: for `check-surface.mjs`
+
+Three trees, each a root with its own `surface-pins.json` (the repository's pins live in the
+script); `node scripts/check-surface.mjs --self-test` asserts all three and a clean repository.
+
+| Tree | Command | Expected |
+|------|---------|----------|
+| `one-more/` | `node scripts/check-surface.mjs scripts/fixtures/surface/one-more` | exit 1, exactly `svet-sim: +Extra`: one name over the pin, named |
+| `shared/` | `node scripts/check-surface.mjs scripts/fixtures/surface/shared` | exit 1, exactly `shared root name Foo: svet-world, svet-entity`; the `glam` both re-export is exempt |
+| `clean/` | `node scripts/check-surface.mjs scripts/fixtures/surface/clean` | exit 0 |
+
+`clean/` is the silent half: its `svet-world` root holds every item the reader leaves out (a
+`#[cfg(doctest)]`, a `#[cfg(feature)]` and a `#[doc(hidden)]` item, `pub(crate)`, an inline
+module's indented body, a macro without `#[macro_export]`) and every form it reads (an `as`
+rename, a `self` leaf, a nested group, a `const fn`, an exported macro). A reader that counted an
+excluded item shows it as a `+` line; one that dropped a read form, as a `-` line. Its `Input`,
+shared by `svet-app` and `svet-audio`, is on the tree's allow-list, so it is silent too.
+
 ## `--self-test`: the counts are asserted, not printed
 
 ```

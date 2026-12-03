@@ -537,12 +537,6 @@ impl GpuWorld {
         })
     }
 
-    /// Units of the band slots held; moved to [`GpuWorld::band_bytes`].
-    #[deprecated(since = "0.92.0", note = "use `GpuWorld::band_bytes`, in bytes")]
-    pub fn band_units(&self) -> u64 {
-        self.band_bytes() / UNIT_BYTES
-    }
-
     /// Bytes of the band slots held (each slot's whole bin) and of the slots of uniform band
     /// bricks ([`CLASS_UNIFORM`]); 0 without the field.
     pub fn band_bytes(&self) -> u64 {

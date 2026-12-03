@@ -6,6 +6,24 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Removed (Plan 0125 Phase 1, breaking): Plan 0071's 102 `#[deprecated(since = "0.92.0")]`
+  items.** Use the new path each pointed at:
+  - `svet-render`: the root aliases `CrackShares` (`debug::CrackShares`), `MirrorConfig`
+    (`GpuWorldConfig`), `MirrorError` (`GpuWorldError`), `LightParams` (`LightSettings`),
+    `LookParams` (`LookSettings`), `LodParams` (`LodSettings`) and `HudColour` (`HudColor`);
+    `Frame::step` (`Frame::render_once`); `GpuWorld::band_units` (`GpuWorld::band_bytes`, in
+    bytes); the 39 `Frame` light-store forwarders (`frame.light().x(..)` or
+    `frame.light_mut().x(..)`); the 34 `Frame` and 15 `GpuWorld` reading methods
+    (`svet_render::debug::x(&frame, ..)` and `svet_render::debug::x(&gpu_world, ..)`).
+  - `svet-world`: `SupportParams` (`SupportSettings`), `WalkableParams` (`WalkableSettings`).
+  - `svet-sim`: `ControllerParams` (`ControllerSettings`), `SurfaceParams` (`SurfaceSettings`).
+  - `svet-audio`: `PlayParams` (`PlaySettings`).
+- **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
+  fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
+  and the names added and removed since a revision (`--against <rev>`); CI runs it and its
+  `--self-test`. `svet-render`'s `tests/surface.rs` keeps the method counts; the root count
+  moved to the script.
+
 ## [0.92.0] - 2026-12-03
 
 Plan 0071 (a minor bump, breaking in 0.x: methods moved and removed, types renamed with deprecated aliases kept one minor; ADR-0057 accepted with an Outcome). **The consumer's path:** `examples/one_frame.rs` as the render API's contract, `headless_device`, a world rig in `test_support`, `Frame` narrowed with the light handle and `debug`, the `internals` the testbed used made API, one name per thing, `Display` and `Error` on every `svet-world` error, `World::voxel_size`, `missing_docs` denied, and `docs/consumer-guide.md` with an example per crate. Also in this release: the headlamp at 3500 K and the README's images re-shot.

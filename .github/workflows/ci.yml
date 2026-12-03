@@ -210,6 +210,10 @@ jobs:
         run: node scripts/check-file-size.mjs
       - name: Plan size
         run: node scripts/check-plan-size.mjs
+      - name: Surface
+        run: node scripts/check-surface.mjs
+      - name: Surface self-test
+        run: node scripts/check-surface.mjs --self-test
 
   deny:
     runs-on: ubuntu-latest

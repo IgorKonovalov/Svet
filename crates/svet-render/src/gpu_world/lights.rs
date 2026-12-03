@@ -37,9 +37,9 @@ pub(super) struct LightMirror {
     /// [`GpuWorld::lights_ready_near`]'s answers.
     pub(super) changes: u64,
     pub(super) ready: std::sync::Mutex<ReadyCache>,
-    /// Every sync walks in full ([`GpuWorld::force_light_walks`]).
+    /// Every sync walks in full ([`crate::debug::force_light_walks`]).
     pub(super) force_walks: bool,
-    /// The write walks run so far ([`GpuWorld::light_walks`]).
+    /// The write walks run so far ([`crate::debug::light_walks`]).
     pub(super) walks: u64,
     /// The chunks whose light note may have changed ([`GpuWorld::take_light_changes`]): every
     /// site that changes a chunk's membership in `chunks`, its lists, its range's placement
