@@ -18,6 +18,8 @@
 > (a prefab is bricks), [ADR-0073](0073-deterministic-simulation-testing-is-an-in-tree-seeded-harness-at-the-seams-the-engine-has.md)
 > (the simulation harness) and [ADR-0094](0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
 > (the cellular step that settles the powder).
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `MemChannel` is `svet_net::mem_pair()`.
 
 ## Context
 
@@ -195,7 +197,7 @@ The log carries ops, not results (ADR-0007): a `Detach` is `21 + 12n` bytes plus
 like a drop of `n` cells; a `BodyStep` is 25 bytes a tick, ADR-0094's `Step` size; a `Settle`
 is 17. The `Applied` message carries the result: **a guess of 40 bytes a body a tick** (id,
 pose, velocities) plus the events, so 64 bodies at 60 Hz are about 150 KB/s on the channel;
-free on `MemChannel`, a figure for M9's transport, which may send thin clients the op alone and
+free on a `mem_pair()` channel, a figure for M9's transport, which may send thin clients the op alone and
 let them integrate. Replay re-runs the integrator from the log, which is why it is integer: the
 course of a slab detached over a slope that rolls, breaks and settles pins its world hash and
 its final poses on both CI arms (`docs/nfr.md` section 6). `svet-dst` gains a `Detach` step kind

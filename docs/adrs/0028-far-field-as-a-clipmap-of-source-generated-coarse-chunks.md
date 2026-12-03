@@ -49,6 +49,8 @@
 > full-detail radius)" (`docs/roadmap.md`, "Decisions from the founding interview", the
 > "Floor, profiles and scene scale" row), and settles ADR-0003's open Negative ("a `WorldSource` method that produces
 > mips directly is the far-field clipmap's job").
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `LodParams` is `LodSettings`.
 
 ## Context
 
@@ -202,7 +204,7 @@ full-detail hits.
 - **Coarse rules in one engine.** ADR-0003's LOD-only mips keep the conservative any-solid
   rule; the far field uses the half rule in one of its two readings. A source with no coarse path keeps the
   ring; with the far field on, the application sets the streamer's `r_lod` equal to `r_full`
-  (`Streamer::set_radii`, `BuildSettings::residency`; the renderer's `LodParams` lost its
+  (`Streamer::set_radii`, `BuildSettings::residency`; the renderer's `LodSettings` lost its
   `r_lod` in Plan 0032) and the ring is empty. Retiring the ring is a later decision, by
   measurement.
 - **The material rule is a heuristic.** Where the half rule turns a cell holding the exposed

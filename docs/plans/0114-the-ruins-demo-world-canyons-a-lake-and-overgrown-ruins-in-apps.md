@@ -34,6 +34,8 @@
 > merges"). The owner's call (question 1 below): merge that world half into main on its own,
 > or wait. Each later phase names the plan it waits for. It is the scene every target-look
 > window flies.
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `Neighbourhood` is `decorate::Neighborhood`.
 
 ## TL;DR
 
@@ -176,7 +178,7 @@ against the threading rules).
   *Amended 2026-12-01 (orchestrator, from Plan 0113's close review):* two more bars.
   (a) `the_rules_answer_every_far_level` (CPU): the decorated source's `coarse_chunk` runs at
   every level the far field uses, over the same extent, without a panic; a rule reads offsets
-  only within `Neighbourhood::cells(REACH)`, since the reach shrinks to one cell at level 4
+  only within `Neighborhood::cells(REACH)`, since the reach shrinks to one cell at level 4
   and up and a raw read past it panics on a stream worker. (b) `RuinsSource` implements
   `halo` and `coarse_halo` directly (the default generates 27 chunks a chunk); the pass-on
   generation time per chunk is at most 2.5x pass-off, read on the canyon.

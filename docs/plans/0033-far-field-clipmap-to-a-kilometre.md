@@ -53,6 +53,8 @@
 > the paths at each phase's start and the names in the tree win.
 > **Readings** go in `docs/plans/logs/0033.md`; the `nfr.md` §2 and §3 readings in
 > `docs/nfr/02-frame-budget.md` and `docs/nfr/03-memory.md`, §5's in `nfr.md`.
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `LodParams` is `LodSettings`, `MirrorConfig` is `GpuWorldConfig` (`MirrorWindow` for `Window`); the uniform `Params` is still the frame's private struct.
 
 > **Amended 2026-11-10 (test cost, owner).** Phases 1 to 8 are **exploration** (lane rules 2b):
 > the owner's window in Phase 9 is their gate. Each lands its CPU tests of data, determinism
@@ -84,8 +86,8 @@ they read `svet-*` through its map.
 | `mips.rs` `ChunkMips::build` (any-solid, majority material) | as named (`MIP_LEVELS` 3, `MIP_BRICKS [64, 8, 1]`, `majority`); built on the stream workers (`stream/workers.rs`), in `hash.rs` and in `world_budget` |
 | `World::{insert_clip, clip, ..}` beside the LOD mips | `store.rs`: `lods: RwLock<HashMap<ChunkCoord, Arc<ChunkMips>>>`, `lod`, `insert_lod`, `remove_lod`, `lod_coords`, `World::generate` |
 | `stream.rs`, `Residency`, `set_radii` | `crates/svet-world/src/stream/{mod,residency,workers}.rs`: `Residency { r_full, r_lod, hysteresis }`, `StreamConfig`, `Tier { Full, LodOnly }`, `set_radii(r_full, r_lod)`, `update`, `poll`, `chunks_in_ball`, `StreamStats`, `StreamEvents`; `ResidencyPlan` in `residency.rs` |
-| `r_lod` kept equal to `r_full` (Decision, Phases 3 and 8) | `LodParams` (`frame/settings.rs`) has `r_full` and `forced_level` only (Plan 0032 Phase 10 removed its `r_lod`); the ring's radius lives in `Residency::r_lod`, `BuildSettings::residency` (16, 24, 1 in `settings.rs`; Portable 12, 18) and the pressure rule's call `stream.streamer.set_radii(r_full, r.r_lod)` in `run/frame.rs` (`RadiusRule`, `streaming.rs`). "Keep `r_lod` equal to `r_full`" edits those three, not the renderer |
-| `gpu_world.rs` | `crates/svet-render/src/gpu_world/{mod,window,slot,format,alloc,stage}.rs`: one wrapped window (`WindowQueue`, `table_index` = `rem_euclid` per axis, `Window::{Fixed, Follow}`), `MirrorConfig { budget_bytes, record_chunks, .. }`, `ShardLayout` (ADR-0013), `GpuWorld::pressure()`, Plan 0028's `BINS`/`SLOT_BINS`/`BinAlloc`; entries `ABSENT` = `u32::MAX`, `MATERIAL_MASK` 0xFFFF, `EMPTY_BIT` 1<<29, `LOD_BIT` 1<<30, **bit 31 free** (the uniform-material entry), `RECORD_WORDS` 528 (2112 B, as the plan says) |
+| `r_lod` kept equal to `r_full` (Decision, Phases 3 and 8) | `LodSettings` (`frame/settings.rs`) has `r_full` and `forced_level` only (Plan 0032 Phase 10 removed its `r_lod`); the ring's radius lives in `Residency::r_lod`, `BuildSettings::residency` (16, 24, 1 in `settings.rs`; Portable 12, 18) and the pressure rule's call `stream.streamer.set_radii(r_full, r.r_lod)` in `run/frame.rs` (`RadiusRule`, `streaming.rs`). "Keep `r_lod` equal to `r_full`" edits those three, not the renderer |
+| `gpu_world.rs` | `crates/svet-render/src/gpu_world/{mod,window,slot,format,alloc,stage}.rs`: one wrapped window (`WindowQueue`, `table_index` = `rem_euclid` per axis, `MirrorWindow::{Fixed, Follow}`), `GpuWorldConfig { budget_bytes, record_chunks, .. }`, `ShardLayout` (ADR-0013), `GpuWorld::pressure()`, Plan 0028's `BINS`/`SLOT_BINS`/`BinAlloc`; entries `ABSENT` = `u32::MAX`, `MATERIAL_MASK` 0xFFFF, `EMPTY_BIT` 1<<29, `LOD_BIT` 1<<30, **bit 31 free** (the uniform-material entry), `RECORD_WORDS` 528 (2112 B, as the plan says) |
 | `marcher.rs` (`Params`, the levels) | `frame/settings.rs` (`Params`: `forced_level`, `lod1_r2`, `lod2_r2`, `cam_chunk_*`; five free pad words, not fifteen) and `frame/encode.rs` (packs them, **1193 of 1200 lines**). This plan's fifteen words (`clip_levels`, `clip_window`, `clip_min[3]`, `clip_switch`, `clip_band`, the bounds, `far_limit`, `clip_normals`) are a **uniform of their own** at group 0's next free binding (19; 5 and 6 are also unused), packed in a new `frame/far_field.rs`, not in `Params` or `encode.rs`. The level choice is `lod_level(chunk)` in `walk.wgsl`, applied where the entry has `LOD_BIT` |
 | `march.wgsl` | `walk.wgsl` (`march`, `descend`, `lookup`, `lod_level`, `absent_descent`, `far_normal_weight`, `surface_normal`), `hit.wgsl` (the primary ray, `translucent_march`, the split pixel's resume), `field_walk.wgsl`, `hitrec.wgsl` (`reads_store` = `found && axis >= 0 && !field`, `shadow_origin`), `common.wgsl` (`Params`, `blue_noise` at binding 12, `rand(px, dim)`) |
 | `light.wgsl`'s directional shadow ray | `sky_light.wgsl`: `key_sample` is the one place the directional sample's visibility is computed (`sky_shadowed` = `shadowed() \|\| entity_march`), `sky_ray_sample` the sky ray's, `SKY_RAY_VOXELS` 512; `shade.wgsl` (the light pass's entry) **re-casts the key ray in the steps view** (`key_ray_steps`), so Phase 6 changes both. `light.wgsl` is the list lights' `shadowed()` |
@@ -106,7 +108,7 @@ they read `svet-*` through its map.
 
 Plan 0032 Phase 10 (owner, 2026-11-17; ADR-0027's Outcome) made an absent chunk sky to a
 lighting ray and air to a primary ray, and removed `absent_ball_r2`, `ball_r2` and
-`LodParams::r_lod`. This plan's rule follows it, and ADR-0028 is revised the same day:
+`LodSettings::r_lod`. This plan's rule follows it, and ADR-0028 is revised the same day:
 
 - **An absent chunk sends the walk one level coarser at the same point**, as before: a level
   holds its whole ball, so a missing finer chunk shows the coarser cell and never a hole.
@@ -798,7 +800,7 @@ done-whens name the mode's word on the banner, not the key.
 - **Owner skill:** dev
 - **What:** the mirror's three wrapped level windows, moved when the focus's level-`k` chunk
   changes (entries leaving freed, entering written absent), uniform entries, clip records
-  reserved by `MirrorConfig::clip_records` per level, sync ordered near first, then ring, then
+  reserved by `GpuWorldConfig::clip_records` per level, sync ordered near first, then ring, then
   fallback clip chunks, under the existing partial-sync and deferral rules; `clip_switch`
   written at every sync from the streamer's live `r_full` and `r_clip`; the per-level bound of
   non-empty clip chunks (an AABB in voxels, refreshed at sync) through which a ray leaves
@@ -1054,7 +1056,7 @@ pub trait WorldSource {
 - **Hit flags:** two free bits hold the hit's level (0 near, 1 to 3 clip), read by
   `reads_store`, by the light pass for the shadow start and by the `levels` view. A debug mark
   for a fallback pixel (Phase 8) takes one more.
-- **Mirror:** clip records reserved apart (`MirrorConfig::clip_records`, per level, default
+- **Mirror:** clip records reserved apart (`GpuWorldConfig::clip_records`, per level, default
   4096: 3 x 4096 x 2112 B = 25 952 256 B), clip slots from the shared bins; pressure's record
   term reads near and clip records separately, the larger counting.
 - **Overlay:** `ChunkCoord -> Arc<ChunkMips>` built under the residency's rule, kept while the

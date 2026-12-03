@@ -46,6 +46,8 @@
 > were checked at 82ea836. The names of Plans 0032 to 0035 are contracts those plans state
 > ("Interfaces this plan relies on"), and the architect re-reads this plan against them at Plan
 > 0035's close, before this lane starts.
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `metres_per_voxel` is `GpuWorld::voxel_size()`.
 
 > **Amended 2026-11-10 (test cost, owner).** Phases 1 to 6 are **exploration** (lane rules 2b):
 > the owner's window in Phase 7 is their gate. Each lands its CPU tests of data, determinism
@@ -98,7 +100,7 @@ merged first they read `svet-*` through its map.
   binds the pools in every frame pass), and `walk.wgsl` and the bake's source are untouched.
   The "whichever is cheaper" clause is closed; Phase 6's snow run still names the pass that pays.
 - **The wind to Plan 0081 (its owed amendment, taken here):** Phase 1 passes `WeatherState.wind`
-  to `Frame::set_detail_wind(wind / metres_per_voxel)` whenever the state changes (0081's
+  to `Frame::set_detail_wind(wind / voxel_size)` (`GpuWorld::voxel_size()`, metres per voxel) whenever the state changes (0081's
   Interface: voxels a second along world x and y); the sway's response is the style's. A unit
   test asserts the conversion. **Snow on the layer** (a styled face's style swapped for a
   white `Cap` set at cover 1, named in 0081) is owner question 1.

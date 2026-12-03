@@ -37,6 +37,8 @@
 > **Exploration (lane rules 2b):** Phases 1 to 4 are exploration; the owner's window in Phase 5
 > is their gate. Each lands its CPU tests of data, determinism and API; every image judgement
 > is a reading in `docs/plans/logs/0081.md` until Phase 6 writes the tests against the picks.
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `metres_per_voxel` is `GpuWorld::voxel_size()`; `*_colour` identifiers are `*_color`.
 
 ## Amended 2026-11-17 (re-read)
 
@@ -372,11 +374,11 @@ may add to it and does not rename it without an architect amendment.
   `RenderSettings` field `surface_detail: SurfaceDetailSettings` (Data shapes). Setting an
   empty table restores every image byte for byte.
 - **WGSL.** `HIT_DETAIL`, a flag bit of the hit record, with the root-to-tip parameter `s` in
-  the record's free bits; `detail_colour(rec) -> vec3<f32>` and `detail_emission(rec)` in the
+  the record's free bits; `detail_color(rec) -> vec3<f32>` and `detail_emission(rec)` in the
   composite's source; `detail_normal(rec)` in the light pass's source. The style buffer and
   the wind sit in frame group 0 at the next free bindings.
 - **Plan 0036** passes `WeatherState.wind` (metres per second) to `set_detail_wind` scaled by
-  `1 / metres_per_voxel`; the sway's response is the style's, not the weather's.
+  `1 / voxel_size` (`GpuWorld::voxel_size()`); the sway's response is the style's, not the weather's.
 - **The testbed.** `--detail off|grass|meadow|cave`, a menu entry on Plan 0080's menu that
   cycles it and names the mode in the banner (`detail meadow`), and `--detail-wind X,Y`.
 
@@ -429,8 +431,8 @@ degrees, 5.2; at 60, 1.7.
     element (the face cell and axis, which the record's position and the face's material
     give). The direct term is multiplied by a root term `mix(ROOT_SHADE, 1, s)`, `ROOT_SHADE`
     0.4 as a start.
-  - **Coloured by the style.** The composite replaces the row's albedo with `mix(root_colour,
-    tip_colour, s)` and the row's emission with the style's emission where `HIT_DETAIL` is set.
+  - **Coloured by the style.** The composite replaces the row's albedo with `mix(root_color,
+    tip_color, s)` and the row's emission with the style's emission where `HIT_DETAIL` is set.
   - **The testbed.** `--detail off|grass` (default `off`, so Plan 0032's goldens hold), the
     `grass` preset binding a `Stalk` style to Plan 0032's `grass` row (4 per cell, height 1.5
     to 3 voxels, root width 0.15, bend 0.3, root colour darker than the row's albedo and tip
@@ -698,8 +700,8 @@ pub struct SurfaceDetail {
     pub gravity: f32,               // bend toward -z on side and bottom faces
     pub sway: f32,                  // wind response, 0 none
     pub normal_blend: f32,          // 0 element normal .. 1 face normal; default 0.5
-    pub root_colour: [f32; 3],
-    pub tip_colour: [f32; 3],
+    pub root_color: [f32; 3],
+    pub tip_color: [f32; 3],
     pub emission: [f32; 3],         // shown on the element, lights nothing
     pub far_shade: f32,             // the face albedo's factor where the layer has faded
     pub seed: u32,
