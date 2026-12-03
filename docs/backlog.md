@@ -703,11 +703,8 @@ went to Plans 0128 and 0130.
 
 From [Plan 0125](plans/done/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
 (readings in `docs/plans/logs/0125.md`).
-- **ADR-0105's rule, the types it did not name:** `PassTimer` (a root type built with the
-  pair) still takes a device in `read_ms`, `try_read_ms`, `read_all_ms`, `try_read_all_ms` and
-  `try_read_all_ms_aged` (`crates/svet-render/src/frame/timer.rs`); `debug::encoded_voxel_size`
-  and `test_support::sync_now` take the pair beside a holder. Add `PassTimer` to `surface.rs`'s
-  `HOLDERS` when the timer is next open.
+- ADR-0105's rule for `PassTimer` and the two debug helpers: taken by Plan 0130 Phase 2
+  (amended 2026-12-03, owner).
 - **The compile time before and after** the plan (its Budgets' reading, a reading only) was
   not taken: read `cargo build --workspace` at `03e6e53d` and at the merge when convenient.
 

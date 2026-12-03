@@ -83,6 +83,14 @@ is left with a note in the log and goes back to the backlog, not stretched here.
   every golden and `gpu_one_frame`'s hash unchanged except where the word 27 fix moves an
   entity golden, which is re-blessed on lavapipe with the before and after in the log.
 
+> **Amended 2026-12-03 (owner):** Phase 2 also takes ADR-0105's rule to the types it did not
+> name (Plan 0125's close review; backlog "Plan 0125's leftovers"). `PassTimer`'s five read
+> methods (`read_ms`, `try_read_ms`, `read_all_ms`, `try_read_all_ms`,
+> `try_read_all_ms_aged`, `frame/timer.rs`) drop their device; `debug::encoded_voxel_size` and
+> `test_support::sync_now` drop the pair where a holder beside them carries it. Done when:
+> `PassTimer` is in `surface.rs`'s `HOLDERS` and `no_method_takes_the_device_or_the_queue`
+> passes; the CHANGELOG notes the signature change.
+
 ### Phase 3: `svet-world` and `svet-assets`
 - **Owner skill:** dev
 - **What:**
