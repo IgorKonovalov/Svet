@@ -164,7 +164,7 @@ fn dig_session(kinds: OreKinds, table: &MaterialTable, name: &str) -> (PathBuf, 
 
 /// The three-kind session's world hash after [`dig_session`]. Blessed on Linux x86_64,
 /// asserted on every arm.
-const THREE_KIND_SESSION_HASH: u64 = 0xa34e_96de_93d1_01c3;
+const THREE_KIND_SESSION_HASH: u64 = 0x73b5_8039_9397_9483;
 
 /// The one-kind session's world hash after [`dig_session`]: the hash the same session read
 /// before the ore had kinds (read on `3560f27a`).

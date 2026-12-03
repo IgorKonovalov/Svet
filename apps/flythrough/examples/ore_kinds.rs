@@ -5,16 +5,18 @@
 //! `cargo run --release -p flythrough --example ore_kinds -- [--scene goldens|level|both]
 //! [--samples N]`. `goldens` is seed 7 over `[0, 6)^3` chunks (the goldens' cave), `level` the
 //! default level (seed 1 over `cave::LEVEL_CHUNKS`). Per scene it prints:
-//! - the veins (26-connected ore components) per kind under the peak rule, the veins holding
-//!   more than one kind, and the ore voxels;
-//! - the share of ore voxels in a vein holding two kinds or more, under the peak rule
-//!   (`OreKinds`), a smooth kind field (value noise at cell 64, its value as the draw) and a
-//!   kind per 64-voxel cell (the cell's hash as the draw), each at the default shares; and two
-//!   further peaks read beside them: the cell's highest lattice corner, and the lattice's local
-//!   maximum climbed to from it;
+//! - the veins (26-connected ore components) per kind under the climb (`OreKinds`), the veins
+//!   holding more than one kind, and the ore voxels;
+//! - the share of ore voxels in a vein holding two kinds or more, under the climb and under
+//!   the rules read before it: the cell's dominant corner (the peak rule), a smooth kind field
+//!   (value noise at cell 64, its value as the draw), a kind per 64-voxel cell (the cell's hash
+//!   as the draw) and the cell's highest lattice corner, each at the default shares;
 //! - the mean and 90th-percentile distance from an air voxel to the nearest beacon voxel at
 //!   beacon shares 2.5 % and 5 %, over `--samples` air voxels drawn from a fixed seed (20 000
 //!   by default).
+//!
+//! `--cost PASSES` prints only the generation cost instead: the goldens' chunks on one thread
+//! under one kind and under three, the best of `PASSES`, in nanoseconds per brick.
 //!
 //! Prints lines and asserts nothing.
 
@@ -105,6 +107,25 @@ fn generate(source: &CaveSource) -> Grid {
     Grid { n, cells }
 }
 
+/// The index of the corner of `p`'s cell whose weighted term in `noise`'s interpolation is
+/// the largest, ties to the lowest index; `corners` are the cell's lattice values. The peak
+/// rule the climb replaced, read as a before.
+fn peak_corner(noise: &ValueNoise, corners: &[i64; 8], p: [i32; 3]) -> usize {
+    let cell = 1i64 << noise.cell_log2;
+    let f = p.map(|v| i64::from(v) & (cell - 1));
+    let mut best = (0, i64::MIN);
+    for (i, &c) in corners.iter().enumerate() {
+        let mut w = 1i64;
+        for (k, &fk) in f.iter().enumerate() {
+            w *= if i >> k & 1 == 1 { fk } else { cell - fk };
+        }
+        if c * w > best.1 {
+            best = (i, c * w);
+        }
+    }
+    best.0
+}
+
 /// One scene's readings.
 fn read(name: &str, source: CaveSource, samples: usize) {
     let mut grid = generate(&source);
@@ -114,42 +135,22 @@ fn read(name: &str, source: CaveSource, samples: usize) {
     );
     let smooth = ValueNoise::new(source.seed ^ 0x5300_7400_0000_0126, 6);
     let on = source.ore_noise();
-    let mut climbed: HashMap<[i32; 3], [i32; 3]> = HashMap::new();
-    // The rules' draws for an ore voxel: the peak's hash, the smooth field, the cell's hash,
-    // and two readings beside them: the hash of the cell's highest corner, and the hash of the
-    // lattice's local maximum reached by climbing from that corner to its highest neighbour
-    // (26 around) while one is higher.
-    let mut draws = |p: [i32; 3]| -> [u16; RULES] {
+    // The rules' draws for an ore voxel: the climbed peak's hash (`OreKinds`), and the rules
+    // read before it: the dominant corner's hash (the peak rule), the smooth field, the
+    // cell's hash, and the cell's highest corner's hash.
+    let draws = |p: [i32; 3]| -> [u16; RULES] {
         let cell = on.cell_of(p);
         let corners = on.corners(cell);
+        let corner = |i: usize| [0, 1, 2].map(|k| cell[k] + (i >> k & 1) as i32);
         let top = (0..8)
             .max_by_key(|&i| (corners[i], -(i as i64)))
             .unwrap_or(0);
-        let top = [0, 1, 2].map(|k| cell[k] + (top >> k & 1) as i32);
-        let peak = *climbed.entry(top).or_insert_with(|| {
-            let mut at = top;
-            loop {
-                let mut best = (on.lattice(at), at);
-                for d in 0..27 {
-                    let o = [d % 3 - 1, d / 3 % 3 - 1, d / 9 - 1];
-                    let q = [0, 1, 2].map(|k| at[k] + o[k]);
-                    let v = on.lattice(q);
-                    if v > best.0 {
-                        best = (v, q);
-                    }
-                }
-                if best.1 == at {
-                    break at;
-                }
-                at = best.1;
-            }
-        });
         [
             kind_draw(source.seed, source.ore_peak(p)),
+            kind_draw(source.seed, corner(peak_corner(&on, &corners, p))),
             (smooth.sample(p) + 32768).clamp(0, 65535) as u16,
             kind_draw(source.seed ^ 0xC0A5_0000_0000_0126, p.map(|v| v >> 6)),
-            kind_draw(source.seed, top),
-            kind_draw(source.seed, peak),
+            kind_draw(source.seed, corner(top)),
         ]
     };
 
@@ -220,9 +221,9 @@ fn read(name: &str, source: CaveSource, samples: usize) {
         mixed_veins
     );
     println!(
-        "{name}: ore voxels in a mixed vein: peak rule {:.2} % ({}), smooth field at cell 64 \
-         {:.2} % ({}), kind per 64-voxel cell {:.2} % ({}); readings: the cell's highest \
-         corner {:.2} % ({}), the lattice's local maximum {:.2} % ({})",
+        "{name}: ore voxels in a mixed vein: climb {:.2} % ({}); before: peak rule {:.2} % \
+         ({}), smooth field at cell 64 {:.2} % ({}), kind per 64-voxel cell {:.2} % ({}), the \
+         cell's highest corner {:.2} % ({})",
         pct(in_mixed[0]),
         in_mixed[0],
         pct(in_mixed[1]),
@@ -324,19 +325,68 @@ fn nearest_distances(to: &[[i32; 3]], from: &[[i32; 3]], n: [i32; 3]) -> Option<
     Some(out)
 }
 
+/// The cost reading: `source`'s chunks generated on one thread under one kind and under three,
+/// the best of `reps` passes each, in nanoseconds per brick (every brick of the extent, the
+/// uniform ones taken from their corners included).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a reading timing generation; the cave itself reads no clock"
+)]
+fn print_brick_cost(name: &str, source: CaveSource, reps: usize) {
+    let three = OreKinds {
+        ids: [5, flythrough::cave::ORE, 6],
+        shares: OreKinds::THREE_SHARES,
+    };
+    let chunks = source.extent.max.0;
+    let bricks = chunks.iter().map(|&c| c as u64).product::<u64>() * CHUNK_BRICKS as u64;
+    let mut ch = Chunk::default();
+    let mut best = |s: CaveSource| -> f64 {
+        (0..reps)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                for z in 0..chunks[2] {
+                    for y in 0..chunks[1] {
+                        for x in 0..chunks[0] {
+                            s.chunk(ChunkCoord([x, y, z]), &mut ch);
+                        }
+                    }
+                }
+                std::hint::black_box(&ch);
+                t.elapsed().as_nanos() as f64 / bricks as f64
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    let one = best(source);
+    let kinds = best(source.with_ore_kinds(three));
+    println!(
+        "{name}: brick generation, one thread, best of {reps}: one kind {one:.0} ns/brick, \
+         three kinds {kinds:.0} ns/brick ({bricks} bricks)"
+    );
+}
+
 fn main() {
     let mut scene = "both".to_owned();
     let mut samples = 20_000usize;
+    let mut cost = 0usize;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match (a.as_str(), args.next()) {
             ("--scene", Some(v)) => scene = v,
             ("--samples", Some(v)) => samples = v.parse().expect("--samples takes a count"),
+            ("--cost", Some(v)) => cost = v.parse().expect("--cost takes a pass count"),
             _ => {
-                eprintln!("ore_kinds [--scene goldens|level|both] [--samples N]");
+                eprintln!("ore_kinds [--scene goldens|level|both] [--samples N] [--cost PASSES]");
                 std::process::exit(2);
             }
         }
+    }
+    if cost > 0 {
+        print_brick_cost(
+            "goldens",
+            CaveSource::new(7, ChunkExtent::new([0, 0, 0], [6, 6, 6])),
+            cost,
+        );
+        return;
     }
     if scene == "goldens" || scene == "both" {
         read(

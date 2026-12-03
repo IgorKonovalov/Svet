@@ -36,12 +36,12 @@ pub const ORE_KIND_ROWS: [&str; 2] = ["ore dim", "ore beacon"];
 const KIND_SALT: u64 = 0x6B1D_0B3A_C0DE_0126;
 
 /// The ore's kinds: which row an ore voxel takes, chosen once per vein. A vein is a blob of
-/// the ore noise around one high lattice value (value noise takes its extremes on the
-/// lattice); the voxel's peak is the corner of its ore-noise cell with the largest weighted
-/// term in [`ValueNoise::interpolate`]'s own integer weights (ties to the lowest corner
-/// index), and the peak's hash, `SplitMix64(seed ^ KIND_SALT ^ pack(peak))`'s low 16 bits,
-/// picks the kind: beacon below the beacon share, dim below the beacon and dim shares, else
-/// ore. The kinds relabel ore voxels only; which voxels are ore does not depend on them.
+/// the ore noise around a high lattice value (value noise takes its extremes on the lattice);
+/// the voxel's peak is the lattice's local maximum reached by [`climb`] from the highest corner
+/// of the voxel's ore-noise cell, and the peak's hash, `SplitMix64(seed ^ KIND_SALT ^
+/// pack(peak))`'s low 16 bits, picks the kind: beacon below the beacon share, dim below the
+/// beacon and dim shares, else ore. The kinds relabel ore voxels only; which voxels are ore
+/// does not depend on them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OreKinds {
     /// Dim, ore, beacon; all [`ORE`] in [`OreKinds::ONE`].
@@ -121,31 +121,54 @@ impl OreChoice {
     }
 }
 
+/// Lattice point `c` packed into 63 bits, 21 per axis (two's complement, masked): the kind
+/// draw's hash input and the climb's tie-break.
+fn pack(c: [i32; 3]) -> u64 {
+    c.iter().enumerate().fold(0u64, |a, (k, &v)| {
+        a | (u64::from(v as u32) & 0x1F_FFFF) << (21 * k)
+    })
+}
+
 /// The kind draw of the vein peaking at ore-noise lattice point `peak`, for the cave of
 /// `seed`: 16 bits, uniform.
 pub fn kind_draw(seed: u64, peak: [i32; 3]) -> u16 {
-    let pack = peak.iter().enumerate().fold(0u64, |a, (k, &c)| {
-        a | (u64::from(c as u32) & 0x1F_FFFF) << (21 * k)
-    });
-    (SplitMix64(seed ^ KIND_SALT ^ pack).next_u64() & 0xFFFF) as u16
+    (SplitMix64(seed ^ KIND_SALT ^ pack(peak)).next_u64() & 0xFFFF) as u16
 }
 
-/// The index of the corner of `p`'s cell whose weighted term in `noise`'s interpolation is
-/// the largest, ties to the lowest index; `corners` are the cell's lattice values.
-pub fn peak_corner(noise: &ValueNoise, corners: &[i64; 8], p: [i32; 3]) -> usize {
-    let cell = 1i64 << noise.cell_log2;
-    let f = p.map(|v| i64::from(v) & (cell - 1));
-    let mut best = (0, i64::MIN);
-    for (i, &c) in corners.iter().enumerate() {
-        let mut w = 1i64;
-        for (k, &fk) in f.iter().enumerate() {
-            w *= if i >> k & 1 == 1 { fk } else { cell - fk };
-        }
-        if c * w > best.1 {
-            best = (i, c * w);
+/// The order the climb ascends: the lattice value, ties to the lower packed coordinate. A
+/// strict total order over the points it compares, so every climb ends.
+fn climb_key(c: [i32; 3], v: i64) -> (i64, std::cmp::Reverse<u64>) {
+    (v, std::cmp::Reverse(pack(c)))
+}
+
+/// The lattice's local maximum of `noise` reached from `cell`'s highest corner (`corners` its
+/// lattice values) by steepest ascent: step to the highest of the 26 lattice neighbours while
+/// it is higher than the point, under [`climb_key`]. Depends on the cell alone, and reads
+/// lattice values only, so it is integer and order-free.
+pub fn climb(noise: &ValueNoise, cell: [i32; 3], corners: &[i64; 8]) -> [i32; 3] {
+    let mut at = corner_point(cell, 0);
+    let mut key = climb_key(at, corners[0]);
+    for (i, &v) in corners.iter().enumerate().skip(1) {
+        let c = corner_point(cell, i);
+        if climb_key(c, v) > key {
+            (at, key) = (c, climb_key(c, v));
         }
     }
-    best.0
+    loop {
+        let mut best = (key, at);
+        for d in 0..27 {
+            let o = [d % 3 - 1, d / 3 % 3 - 1, d / 9 - 1];
+            let q = [0, 1, 2].map(|k| at[k].wrapping_add(o[k]));
+            let k = climb_key(q, noise.lattice(q));
+            if k > best.0 {
+                best = (k, q);
+            }
+        }
+        if best.1 == at {
+            return at;
+        }
+        (key, at) = best;
+    }
 }
 
 /// The lattice point of corner `i` of `cell`.
@@ -225,12 +248,12 @@ impl CaveSource {
         self.kinds.version()
     }
 
-    /// The ore-noise lattice point voxel `p`'s vein peaks at (see [`OreKinds`]), whatever
-    /// `p`'s material.
+    /// The ore-noise lattice point voxel `p`'s vein peaks at, [`climb`]ed to from `p`'s cell
+    /// (see [`OreKinds`]), whatever `p`'s material.
     pub fn ore_peak(&self, p: [i32; 3]) -> [i32; 3] {
         let on = self.ore_noise();
         let cell = on.cell_of(p);
-        corner_point(cell, peak_corner(&on, &on.corners(cell), p))
+        climb(&on, cell, &on.corners(cell))
     }
 
     /// The ore row of the ore voxel `p`.
@@ -359,16 +382,10 @@ impl CaveSource {
             dd.corners(dd.cell_of(b)),
             on.corners(ocell),
         );
-        // The row each corner's vein takes, hashed once per brick; all the ore under one kind.
-        let kinds: [MaterialId; 8] = if self.kinds.is_one() {
-            [self.kinds.ids[1]; 8]
-        } else {
-            std::array::from_fn(|i| {
-                self.kinds
-                    .of_draw(kind_draw(self.seed, corner_point(ocell, i)))
-            })
-        };
+        // The ore cell is at least a brick and brick-aligned, so the whole brick climbs to one
+        // peak: its row is found at the brick's first ore voxel and kept for the rest.
         let one = self.kinds.is_one();
+        let mut kind = one.then_some(self.kinds.ids[1]);
         Brick::from_fn(|l| {
             let p = [0, 1, 2].map(|k| b[k] + l[k]);
             if self.in_shell(p) {
@@ -378,11 +395,10 @@ impl CaveSource {
             {
                 AIR
             } else if on.interpolate(&oc, p) > ORE_ABOVE {
-                if one {
-                    kinds[0]
-                } else {
-                    kinds[peak_corner(&on, &oc, p)]
-                }
+                *kind.get_or_insert_with(|| {
+                    self.kinds
+                        .of_draw(kind_draw(self.seed, climb(&on, ocell, &oc)))
+                })
             } else {
                 ROCK
             }
@@ -612,10 +628,16 @@ mod tests {
         shares: OreKinds::THREE_SHARES,
     };
 
+    /// Three kinds at a third each, so a small sample holds every kind's row.
+    const EVEN: OreKinds = OreKinds {
+        ids: [5, ORE, 6],
+        shares: [21845, 21845],
+    };
+
     /// The early-out never disagrees with evaluating every voxel, under one kind and three.
     #[test]
     fn corner_early_out_matches_per_voxel_evaluation() {
-        for kinds in [OreKinds::ONE, THREE] {
+        for kinds in [OreKinds::ONE, THREE, EVEN] {
             let c = cave(0x5EED_0001).with_ore_kinds(kinds);
             let mut uniform = 0;
             let mut seen = [false; 7];
@@ -635,8 +657,14 @@ mod tests {
             }
             // Most of the sample is uniform, so the early-out is doing work.
             assert!(uniform > 12 * 12 * 12 / 2, "{uniform}");
-            // The sample holds every kind's row, so both paths chose kinds.
-            for id in kinds.ids {
+            // The sample holds every kind's row, so both paths chose kinds; at the default
+            // shares its veins climb to no beacon peak, which `EVEN`'s sample holds.
+            let rows = if kinds == THREE {
+                &kinds.ids[..2]
+            } else {
+                &kinds.ids[..]
+            };
+            for &id in rows {
                 assert!(seen[usize::from(id)], "{kinds:?}: no voxel of {id}");
             }
         }
@@ -715,7 +743,7 @@ mod tests {
     #[test]
     fn the_kind_counts_are_seeded_and_pinned() {
         let seven = kind_counts(7);
-        assert_eq!(seven, [96, 281, 42]);
+        assert_eq!(seven, [129, 209, 81]);
         assert_ne!(kind_counts(8), seven);
     }
 
