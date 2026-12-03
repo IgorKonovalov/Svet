@@ -1126,7 +1126,7 @@ fn wrap_from(out: &mut String, from: usize) {
     }
 }
 
-/// The lamp's words in the mode line, written without an allocation: `on 2400 K` (its
+/// The lamp's words in the mode line, written without an allocation: `on 3500 K` (its
 /// colour) or `off`.
 struct LampWords(bool, crate::cli::LampColour);
 
