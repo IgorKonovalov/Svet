@@ -246,10 +246,10 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 |---|---|---|---|
 | 1: no GPU test passes by skipping | dev | done | 16102b15 |
 | 1b: the other spawning tests | dev | done | 12b41644 |
-| 2: the quiet reading | dev | not started | |
+| 2: the quiet reading | dev | done: gate 1030.6 s at load 1.94, 65 over 10 s; table of 28 in the readings log | committed with this row |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
-| 5: the two soak tests' claims | dev | done: exposure, source switch, staircase; the canopy at the old poses under the floor's default 1/16 | 1eac22c8, a1c9ad2f, 20fff89b, 13a49ddc; committed with this row |
+| 5: the two soak tests' claims | dev | done: exposure, source switch, staircase; the canopy at the old poses under the floor's default 1/16 | 1eac22c8, a1c9ad2f, 20fff89b, 13a49ddc, 7ca07ad6 |
 | 6: the gate at the tip | dev | not started | |
 
 ### Notes
@@ -321,6 +321,12 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   `the_forest_after_a_turn`, `gpu_wobble::the_far_moves_no_worse_than_the_before` (readings log).
 - Phase 5 (amendment b53fc86f): the before arms ran in one lock hold of 27.3 min, over the
   lane's 25 min line; the after arms in two holds.
+- Phase 2: the gate read 1030.6 s (1820 run, load 1.94 at the start, 3.07 at the end) against
+  Plan 0087's 849.9 s (1363 run); the alone runs are 28 tests (the top 25 hold three of the
+  plan's six CPU tests), read in two passes, one `quiet_wait` per pass; the CPU read 91C at
+  each pass's end.
+- Phase 2, observed: `gpu_shutdown`'s spawned children name no `--adapter` and run on the
+  RTX here (1.4 s alone, 34.6 s in the gate); not changed.
 - Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
   `REQUIRE_SOFTWARE`).
 
