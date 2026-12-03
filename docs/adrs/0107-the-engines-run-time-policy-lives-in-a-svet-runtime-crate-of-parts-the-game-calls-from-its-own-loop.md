@@ -32,6 +32,10 @@ the objects it reads by reference and returns what it decided, so a game that wa
 for one part keeps the others. The fly-through becomes the crate's first caller and keeps its
 printed lines, HUD rows and flags.
 
+**Owner's answer (2026-12-03, `docs/reviews/2026-12-03-backlog-review.md` Q4 (a)):** a new
+`svet-runtime` crate over `svet-world` and `svet-render`, not modules in `svet-render`
+(Alternative A). The ADR stays proposed until Plan 0129 lands.
+
 ## Consequences
 
 ### Positive

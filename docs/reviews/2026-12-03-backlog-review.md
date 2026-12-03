@@ -92,6 +92,24 @@ next tester archive); a test-net plan for the soak-only claims' gate forms that 
 
 ## Owner questions
 
+**Answered 2026-12-03 (owner):** Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a) then (b), Q6 (a)
+(done the same day), Q7 (a), each the recommendation. Where each landed:
+
+| Q | Answer | Where it lands |
+|---|---|---|
+| Q1 | (a) All four approved in the proposed slots | The plans' `Status:` lines; the plans index's roster and its "Approved 2026-12-03" sequence |
+| Q2 | (a) Both spike arms, arm B as exploration code in `svet-render` removed if arm A wins | Plan 0127, "Owner's answers 2026-12-03" |
+| Q3 | (a) If arm A wins, grass taller than a step through a passable class collision skips, its own ADR then | Plan 0127, the same section, its Phase 2 and Risks |
+| Q4 | (a) A new `svet-runtime` crate | ADR-0107's owner's answer (still proposed until Plan 0129 lands) |
+| Q5 | (a), then (b): the landing fade with its ADR next, then the hue-keeping tone map after Plan 0126's window | The plans index's sequence; the landing fade drafted the same day |
+| Q6 | (a) Done 2026-12-03: `plan-0081` tagged `archive/plan-0081` (local, `8e8198f4`) and deleted | Plan 0081's `Status:` and roster row; Plan 0127's pointer to its log |
+| Q7 | (a) The archive's rule stays | `docs/backlog.md`'s rules, unchanged |
+
+ADR-0106 (drafted in parallel): the owner accepts the reworked change feed's direction; its
+plan is drafted after Plan 0125 merges, and the ADR stays proposed until it lands.
+
+The questions as asked:
+
 1. **The four drafts: approve, and in the slots proposed?**
    (a) Approve all four in the slots of the plans index's "Proposed 2026-12-03". (b) Approve
    0128 and 0130 now, hold 0127 and 0129 for a read. (c) Rework.

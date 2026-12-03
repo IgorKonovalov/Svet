@@ -1,7 +1,8 @@
 # 0128: The gate tier's slowest tests: read quiet, cut by shared fixtures and smaller scenes or soak-marked, and no GPU test passes by skipping
 
-> **Status:** draft (2026-12-03, from the backlog review of the same day; the owner approves
-> later).
+> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> Plan 0125 merges, beside the write-capability work and Plan 0126). Drafted 2026-12-03 by the
+> backlog review.
 > **Created:** 2026-12-03, from the backlog's "The gate tier's slowest tests, cut or
 > soak-marked" (owner, 2026-12-02), "The gate tier's tests over the 10 s line, and its wall
 > time", "`replay::a_save_leaves_no_tmp_...` times out under load", "GPU tests skip as passes
