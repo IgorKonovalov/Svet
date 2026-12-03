@@ -7,11 +7,18 @@ type FarRun = (Vec<[u32; 4]>, Vec<f32>, Vec<[f32; 4]>);
 
 /// A far frame of `world` at `cam`: 320 x 180 under FSR 2 at 1.5 (480 x 270), half lighting,
 /// the store counters on, the key light alone (lamp off, no sky ray, filter on), manual
-/// exposure 1, the light history on (off by default, ADR-0082; the history test is its), `sky`,
-/// the stair rules hooked off with `no_stair`; `frames` frames, then per
+/// exposure 1, the light history on (off by default, ADR-0082; the history test is its), the
+/// key light's far source `key_far`, `sky`, the stair rules hooked off with `no_stair`; 16
+/// frames, then per
 /// frame of 64 more the history counters and, at the last, the direct accumulation's
 /// luminance and the lighting grid's hit positions.
-fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<FarRun> {
+fn far_run(
+    world: &World,
+    cam: &Camera,
+    sky_: Sky,
+    no_stair: bool,
+    key_far: svet_render::settings::KeyFar,
+) -> Option<FarRun> {
     let (device, queue) = device()?;
     let gpu = mirror(&device, &queue, world, None);
     let mut frame = Frame::with_sizes(&device, &queue, [320, 180], [480, 270]);
@@ -23,6 +30,7 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
         light_history: true,
+        key_far,
         ..Lighting::default()
     });
     frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
@@ -121,13 +129,22 @@ fn center() -> usize {
 
 /// Plan 0086 Phase 3 bar 1: a staircase of 64 one-voxel steps up along +x
 /// (rock under `z = FLOOR + clamp(x - 160, 0, 64)` over a 384 x 192 floor) seen from about
-/// 220 voxels (0.7 pixels a voxel at 320 wide, the far normal's full weight), FSR 2 at 1.5,
-/// a still camera, a zenith sun: the share of the history test's hits whose history reset per
-/// frame over 64 frames, by cause (printed): no frame resets 1 % of the tested hits. The stair
-/// rules hooked off read the same counts here and at every pose, speed and two-material
-/// staircase tried (a still camera's own-pixel tap skips the material and normal tests, and at
-/// the far normal's full weight the stored normals of a tread and its riser agree), so the
-/// test reads the default alone.
+/// 175 voxels on its -x side (0.7 pixels a voxel at 320 wide, the far normal's full weight),
+/// FSR 2 at 1.5, a still camera, the sun 60 degrees up on its +x side, the key light's
+/// per-pixel ray at every distance (`KeyFar::Ray`: under the default the store's estimate
+/// answers a face at the far normal's full weight and casts no ray to lift):
+/// - the key ray's lift (`set_ray_lift` in `sky_light.wgsl`, off a far hit along the shading
+///   normal, stepping out of its own voxel) keeps a stair smaller than a pixel from shading its
+///   own tread: the mean key luminance over the stair's pixels against the open floor's (x
+///   under 150) is the slope's, `n.L / z.L` with the far normal `(-1, 0, 1) / sqrt 2`, 0.2989,
+///   within 0.01 (0.2989 read); with the stair rules hooked off (`no_stair`, the lift with
+///   them) the riser above each tread shades it (lit along `1 / tan 60` = 0.42 of its depth)
+///   and the ratio is at least 0.05 under the slope's (0.1598 read);
+/// - with the lift, the share of the history test's hits whose history reset per frame over 64
+///   frames, by cause (printed): no frame resets 1 % of the tested hits. The stair rules'
+///   history test changes no count here (a still camera's own-pixel tap skips the material and
+///   normal tests, and at the far normal's full weight a tread's and its riser's stored normals
+///   agree), so the history bar reads the default alone.
 #[test]
 #[ignore = "soak"]
 fn a_far_staircase_keeps_its_history() {
@@ -147,27 +164,63 @@ fn a_far_staircase_keeps_its_history() {
         [40.0, 96.0, FLOOR as f32 + 120.0],
         [192.0, 96.0, FLOOR as f32 + 32.0],
     );
-    let s = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
-    {
-        let Some((counts, _, _)) = far_run(&world, &cam, s, false) else {
+    let (el, az) = (60f32, 90f32);
+    let s = sky(dir(el, az), dir(-el, az + 180.0), [[1.0; 3], [0.0; 3]]);
+    let (l, n) = (Vec3::from(dir(el, az)), Vec3::new(-1.0, 0.0, 1.0).normalize());
+    let slope = f64::from(n.dot(l) / l.z);
+    let mut ratio = [0.0f64; 2];
+    for (arm, no_stair) in [(0, false), (1, true)] {
+        let key_far = svet_render::settings::KeyFar::Ray;
+        let Some((counts, lum, hits)) = far_run(&world, &cam, s, no_stair, key_far) else {
             return;
         };
+        let mean = |sel: &dyn Fn(&[f32; 4]) -> bool| {
+            let v: Vec<f64> = lum
+                .iter()
+                .zip(&hits)
+                .filter(|(_, h)| h[3] < 1.0e30 && (24.0..168.0).contains(&h[1]) && sel(h))
+                .map(|(l, _)| f64::from(*l))
+                .collect();
+            (v.iter().sum::<f64>() / v.len().max(1) as f64, v.len())
+        };
+        let stair = mean(&|h| h[0] > 162.0 && h[0] < 222.0 && h[2] > FLOOR as f32 + 1.5);
+        let open = mean(&|h| h[0] < 150.0 && (h[2] - FLOOR as f32).abs() < 1e-2);
+        assert!(stair.1 > 0 && open.1 > 0 && open.0 > 0.0, "the stair and the floor are seen");
+        ratio[arm] = stair.0 / open.0;
         let t: [u64; 4] = std::array::from_fn(|k| counts.iter().map(|w| u64::from(w[k])).sum());
         let max = counts
             .iter()
             .map(|w| f64::from(w[1] + w[2] + w[3]) / f64::from(w[0].max(1)))
             .fold(0.0, f64::max);
         println!(
-            "far staircase: tested {} a frame, reset {:.4} (material {:.4} normal {:.4} other {:.4}), worst frame {max:.4}",
+            "far staircase, stair rules {}: stair {:.4} over {} px, open floor {:.4} over {} px, ratio {:.4} (slope {slope:.4}); tested {} a frame, reset {:.4} (material {:.4} normal {:.4} other {:.4}), worst frame {max:.4}",
+            if no_stair { "off" } else { "on" },
+            stair.0,
+            stair.1,
+            open.0,
+            open.1,
+            ratio[arm],
             t[0] / 64,
             (t[1] + t[2] + t[3]) as f64 / t[0].max(1) as f64,
             t[1] as f64 / t[0].max(1) as f64,
             t[2] as f64 / t[0].max(1) as f64,
             t[3] as f64 / t[0].max(1) as f64,
         );
-        assert!(t[0] > 0, "the staircase is tested");
-        assert!(max < 0.01, "the worst frame resets {max:.4} of the tested hits");
+        if !no_stair {
+            assert!(t[0] > 0, "the staircase is tested");
+            assert!(max < 0.01, "the worst frame resets {max:.4} of the tested hits");
+        }
     }
+    assert!(
+        (ratio[0] - slope).abs() <= 0.01,
+        "lifted: the stair reads {:.4} of the open floor against the slope's {slope:.4}",
+        ratio[0]
+    );
+    assert!(
+        ratio[1] <= slope - 0.05,
+        "unlifted: the stair reads {:.4} of the open floor, not under the slope's {slope:.4} by 0.05",
+        ratio[1]
+    );
 }
 
 /// Plan 0086 Phase 5 bar 1, promoted by Plan 0094 Phase 8 (its Phase 5 bar 7): a floor point at
