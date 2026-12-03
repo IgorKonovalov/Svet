@@ -31,7 +31,7 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ### The world's write capability and change feed (owner, 2026-12-03)
 
-Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight); its plan is owed after Plan 0125 merges, before the runtime-layer plan.
+Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is drafted after Plan 0125 merges, before the runtime-layer plan.
 
 ### The landing fade rewrites every fading block each step for 16 frames (2026-11-28)
 
@@ -122,22 +122,23 @@ videos' first camera path, or when the owner asks for a trailer.
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
-  (draft, 2026-12-03).
+  (approved, 2026-12-03).
 - **The gate tier's slowest tests; the gate's tests over the 10 s line; the replay save's
   timeout; GPU tests that skip as passes; the soak tier's two open readings; the test items of
   Plans 0071, 0097, 0112, 0121 and 0122's leftovers**:
   [Plan 0128](plans/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md)
-  (draft, 2026-12-03).
+  (approved, 2026-12-03).
 - **An engine runtime layer out of the testbed; the mirror pressure's record term; `RadiusRule`
   as an engine type (Plan 0044's leftovers); the fly-through's tick once a frame**:
   [Plan 0129](plans/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
-  with ADR-0107 (drafts, 2026-12-03).
+  (approved, 2026-12-03) with ADR-0107 (proposed; the `svet-runtime` crate is the owner's
+  answer).
 - **The Next up chores of 2026-12-02 (comment and manifest drift, the rustdoc warnings, a
   script's `target/`, the old hero example, `--adapter`, `restart for:`), the codebase review's
   small fixes, edit coalescing, the bake and strip examples, and the chore items of Plans 0071,
   0083, 0097, 0098, 0099, 0105 and 0119's leftovers**:
   [Plan 0130](plans/0130-the-loose-ends-after-plan-0125-examples-scripts-comments-small-fixes-and-the-tests-they-owe.md)
-  (draft, 2026-12-03).
+  (approved, 2026-12-03).
 - **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
   with the README's "castle under the sun":
   [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)

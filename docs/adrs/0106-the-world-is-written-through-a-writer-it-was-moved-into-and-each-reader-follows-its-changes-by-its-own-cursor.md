@@ -383,7 +383,9 @@ coalesce entries it was never given. Adopted as the reader half of rule 3, not a
 
 Answered 2026-12-03 (owner): Q1 (a), Q2 (a), Q4 (a), Q5 (a), written into the Decision and
 Consequences above. Q3 was reopened with a requirement and is answered by the change feed's
-five rules; the amended design awaits the owner's go with its plan.
+five rules. **The owner accepts the reworked change feed's direction (2026-12-03, the backlog
+review's answers):** its plan is drafted after Plan 0125 merges, and this ADR stays proposed
+until that plan lands.
 
 1. **The writer's receiver.** **Answered (a):** `&mut self`, so one writer at a time is in
    the type and matches the op log's single order. Not taken: (b) `&self` on the non-`Clone`

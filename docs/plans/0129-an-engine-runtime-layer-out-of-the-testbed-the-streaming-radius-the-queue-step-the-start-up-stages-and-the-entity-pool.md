@@ -1,7 +1,8 @@
 # 0129: An engine runtime layer out of the testbed: the streaming radius, the queue's step, the start-up stages and the entity pool in `svet-runtime`
 
-> **Status:** draft (2026-12-03, from the backlog review of the same day; the owner approves
-> later, with ADR-0107).
+> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> Plan 0124, once ADR-0106 is accepted; Q4 (a): ADR-0107's `svet-runtime` crate). Drafted
+> 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03, from the backlog's "An engine runtime layer out of the testbed"
 > (`docs/reviews/2026-12-02-codebase-health.md` section 2; owner, 2026-12-02: a plan of its own),
 > with "The mirror pressure's record term misleads", Plan 0044's leftover on `RadiusRule` as an

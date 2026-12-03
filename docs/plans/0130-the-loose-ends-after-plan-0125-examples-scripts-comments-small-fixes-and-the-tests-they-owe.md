@@ -1,7 +1,7 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** draft (2026-12-03, from the backlog review of the same day; the owner approves
-> later).
+> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
 > warnings, a script test's `target/`, the old hero example, `--adapter`'s silent fallback,

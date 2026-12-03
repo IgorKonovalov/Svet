@@ -1,8 +1,9 @@
 # 0127: Tall grass and flowers as voxels: a spike of 10 cm blades against 5 cm cosmetic voxels near the camera, then wind with a direction and noise, variety, and the rich leaf and strand forms
 
-> **Status:** draft (2026-12-03, from the backlog review of the same day; the owner approves
-> later). Phases 3 to 7 are provisional: the architect rewrites them, and writes the ADR the
-> pick needs, after the Phase 2 window.
+> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): on the look track where the
+> tall-grass plan stood; Q2 and Q3 answered, see "Owner's answers 2026-12-03" below). Drafted
+> 2026-12-03 by the backlog review. Phases 3 to 7 are provisional: the architect rewrites them,
+> and writes the ADR the pick needs, after the Phase 2 window.
 > **Created:** 2026-12-03, from the backlog's "Tall grass, wind and variety" and "Finer than 10
 > cm where it shows" (owner, 2026-11-29, 2026-12-01 and 2026-12-03), and Plan 0115's Phase 6
 > (the rich forms `Leaf` and `Hang`, moved here by the owner on 2026-12-01).
@@ -15,8 +16,9 @@
 > drawn blades are dropped). An ADR is owed at the Phase 2 verdict (see Decision).
 > **Replaces:** [Plan 0081](0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
 > dropped by the owner on 2026-12-03 (its drawn blades looked bad and were cut at every edge).
-> Its readings stay in `docs/plans/logs/0081.md` on the unmerged branch `plan-0081`
-> (`8e8198f4`); Phase 1 reads them first.
+> Its readings stay in `docs/plans/logs/0081.md` at the local tag `archive/plan-0081`
+> (`8e8198f4`; the branch was deleted 2026-12-03, backlog review Q6 (a)); Phase 1 reads them
+> first.
 > **Runs:** on the look track where the 2026-12-01 sequence names "the tall-grass plan": after
 > Plan 0115's Phases 3 to 5, which show what growth as voxels gives. Drafted on pre-0125 code
 > (main `77d4f7f4`); every identifier, flag and path below is in Plan 0125's post-merge form:
@@ -96,11 +98,24 @@ flowchart LR
     end
 ```
 
+## Owner's answers 2026-12-03
+
+From `docs/reviews/2026-12-03-backlog-review.md`'s questions; the plan is approved in its slot
+(Q1 (a)).
+
+- **Q2 (a): both spike arms are built** far enough to compare at one window. Arm B (5 cm
+  cosmetic voxels) is exploration code in `svet-render`, removed at Phase 3 if arm A (10 cm
+  blades) wins.
+- **Q3 (a): if arm A wins, grass may stand taller than a step.** It gets a passable material
+  class that collision and the walkable map skip, recorded in an ADR of its own (in
+  `svet-world`) written at that point, before Phase 3. Phase 1 builds arm A's columns at 2 to
+  6 voxels as drafted, so the window sees the tall form.
+
 ## Implementation phases
 
 ### Phase 1: the meadow two ways (exploration, the spike)
 - **Owner skill:** dev
-- **What:** read `docs/plans/logs/0081.md` on `plan-0081` first (its wind, density and stillness
+- **What:** read `docs/plans/logs/0081.md` at `archive/plan-0081` first (its wind, density and stillness
   readings). Then build both arms at one meadow, static (no wind yet):
   - **A meadow pose.** `--spawn meadow`: open ground on the hills with the grass row's top
     faces in view from 1 m to 40 m, at 15:00, lamp off.
@@ -142,8 +157,8 @@ flowchart LR
 - **Owner skill:** human
 - **What:** the owner flies the meadow under both arms (`--grass blades` and `--grass fine`,
   toggled live with the banner showing the arm), with the Phase 1 sheet beside him. He picks
-  the arm; for arm A, whether blades may stand taller than a step (the passable class) or stay
-  under it; for arm B, the ring's radius. He also says whether flowers and `Leaf`/`Hang` follow
+  the arm; for arm B, the ring's radius. For arm A the height is answered ahead ("Owner's
+  answers 2026-12-03", Q3): taller than a step, through a passable class. He also says whether flowers and `Leaf`/`Hang` follow
   the same pick.
 - **Done when:** the picks are in the readings log, quoted. The architect then rewrites Phases 3
   to 7 to the pick and writes the ADR the pick needs, before Phase 3 starts.
@@ -227,7 +242,7 @@ pub struct Wind {                              // settings::Wind, Phase 4
 ## Risks & open questions
 
 - **Collision (arm A):** world blades collide. A passable class touches `svet-world`'s queries,
-  `svet-sim`, the walkable map and audio: an ADR, and the owner's call at Phase 2.
+  `svet-sim`, the walkable map and audio: its own ADR if arm A wins (owner, Q3).
 - **Stillness:** one-voxel blades are sub-pixel at 30 m; under FSR 2's jitter they can sparkle
   as the tree crowns do (the backlog's "Sunlit tree crowns sparkle"). Phase 1 reads it at three
   distances before anything is picked.
