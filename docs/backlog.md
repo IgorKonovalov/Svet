@@ -26,7 +26,7 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ### The cave's ore at several brightnesses, a few veins as beacons (owner, 2026-12-03)
 
-Taken by [Plan 0126](plans/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md) (draft).
+Taken by [Plan 0126](plans/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md) (approved 2026-12-03, `three` the cave's default from Phase 1).
 
 ### The API surface reviewed after Plan 0071 (owner, 2026-12-03)
 

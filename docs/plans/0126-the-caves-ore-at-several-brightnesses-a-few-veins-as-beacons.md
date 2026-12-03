@@ -1,6 +1,7 @@
 # 0126: The cave's ore at several brightnesses, a few veins as beacons
 
-> **Status:** draft
+> **Status:** approved (2026-12-03, the owner's answers to Q1 to Q4; see Amended 2026-12-03
+> (owner)). Runs after Plan 0125 merges, beside the world-write ADR, before Plan 0124.
 > **Created:** 2026-12-03, from the backlog's "The cave's ore at several brightnesses, a few veins
 > as beacons" (owner, 2026-12-03).
 > **Milestone:** none; a look slice of the fly-through's cave (`apps/` only). No engine budget
@@ -31,8 +32,10 @@ reading comes first: how far a beacon lights through the baked store and its lig
 its bloom reads at distance, what it does to the eye's exposure, and what a beacon costs as an
 extra slot in the light list (ADR-0044), which is an arm, not an assumption. The owner picks the
 ratios, the rarity and the light-list arm at a window; the last phase writes the picks and their
-tests. The first thing anyone sees: `flythrough --source level --ore-kinds three --pose beacon`
-shows a dim vein, an ordinary one and a beacon in one view, and the banner reads `ore three`.
+tests. **`three` is the fly-through's cave default from Phase 1** (owner, Q1); `--ore-kinds one`
+stays as the before and as a setting. The first thing anyone sees: `flythrough --source level
+--pose beacon` shows a dim vein, an ordinary one and a beacon in one view, and the banner reads
+`ore three`.
 
 ## Context & problem
 
@@ -61,8 +64,11 @@ shows a dim vein, an ordinary one and a beacon in one view, and the banner reads
 
 ## Decision
 
-**Three ore rows and a kind per vein, in `apps/flythrough` only, behind a start flag
-`--ore-kinds one|three` whose `one` is byte-identical to today.** In detail:
+**Three ore rows and a kind per vein, in `apps/flythrough` only, chosen by a start flag
+`--ore-kinds one|three` whose default is `three` (owner, Q1) and whose `one` is byte-identical to
+today.** The generator's constructors (`CaveSource::new`, `unbounded`) keep `OreKinds::ONE`: the
+kinds' ids are positions in the composed table, which only the fly-through's setup knows, and the
+outdoor hills, the test fixtures and the examples build through those constructors. In detail:
 
 1. **Rows.** The material file gains `ore dim` and `ore beacon` (albedo as the ore's), appended
    after the cave scene's last row (after the castle's rows under `--castle`) only when the kinds
@@ -133,23 +139,35 @@ image tests; the CPU tests of data, determinism and the default's bytes stay wit
 Phase 4 writes the goldens and image bars against the owner's picks. GPU tests run per phase by
 binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
 
-### Phase 1: the kinds in the generator, behind a flag (walking skeleton)
+### Phase 1: the kinds in the generator, `three` the cave's default (walking skeleton)
 - **Owner skill:** dev
 - **What:**
   - `OreKinds { ids: [MaterialId; 3], shares: [u16; 2] }` (dim, ore, beacon ids; the dim and
     beacon shares out of 65536) on `CaveSource`, built by `CaveSource::with_ore_kinds`.
     `CaveSource::new` and `unbounded` keep `OreKinds::ONE` (all three ids `ORE`), so every
-    caller that does not opt in, the tests and the outdoor source's cave among them, is
-    unchanged.
+    caller that does not opt in, the test fixtures, the examples, the benches and the outdoor
+    source's cave among them, is unchanged. The fly-through's setup opts in: `level_world`,
+    `streamed_world` (the castle and `--vox` scenes ride on it) and the replay path build their
+    `CaveSource` with `with_ore_kinds`, the ids read from the composed table (`OreKinds::THREE`
+    is a constructor over the table, not a constant).
   - The rule of Decision 2 in `CaveSource::brick` (the cell's corners are already computed once
     per brick) and in `CaveSource::material`, which must agree voxel for voxel.
-  - `--ore-kinds one|three` (start flag, default `one`), the two rows in `materials.txt` at
+  - `--ore-kinds one|three` (start flag, **default `three`**, owner Q1), the two rows in `materials.txt` at
     provisional values (dim `0.56 0.315 0.1225`, 0.35 of the ore; beacon `8.0 4.5 1.75`, 5
     times), shares dim 40 % (26214) and beacon 5 % (3277); the cave's `color_preset` ids gain
-    the two rows; `--emissive-ore off` and the pulse cover them. The banner reads `ore one` or
-    `ore three`; `run.json` records the kinds and shares.
-  - A save made under `three` writes `CaveSource::VERSION` 2 and replays with the kinds and the
-    table rebuilt from it; a version-1 save replays as today.
+    the two rows; `--emissive-ore off` and the pulse cover them. The rows go after the scene's
+    composed rows (after the castle's under `--castle`) and before the rows a start appends at
+    runtime (a `--vox` palette, the rigs' rows), so `tests/materials.rs`'s "walker is last"
+    holds. The banner reads `ore one` or `ore three`; `run.json` records the kinds and shares.
+  - **The save's version.** The single `CaveSource::VERSION` becomes the source's own
+    `version()`: 1 for `OreKinds::ONE`, 2 for three kinds at this plan's shares and row order.
+    `--save` writes the version of the session's kinds, so a default session now writes 2. The
+    replay (`replay::replay_file` and setup's `--replay` path) accepts 1 and 2: a version-1 save
+    rebuilds the source with `ONE` and the table without the two rows, whatever `--ore-kinds`
+    says; a version-2 save rebuilds both with the kinds; any other version is refused as today.
+    Version 2 names the shares and emissions that main ships at the close: the lane merges once,
+    so no main build ever writes a version 2 at Phase 1's provisional values, and Phase 4
+    re-pins version 2's vector to the picks rather than taking a version 3.
   - An example `examples/ore_kinds.rs` prints the readings below.
 - **Files touched:** `apps/flythrough/src/{cave.rs,scene.rs,materials.rs,setup.rs,replay.rs,run/edit.rs,run/frame.rs,cli/flags.rs,cli/light.rs,toggles.rs}`, `apps/flythrough/src/hud/`,
   `apps/flythrough/assets/materials.txt`, `apps/flythrough/examples/ore_kinds.rs` (new),
@@ -170,8 +188,24 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
     2.5 % and 5 %. **Bar:** at most 5 % of ore voxels in a mixed vein under the peak rule (a
     guess at what reads as one piece; if missed, the log shows the fallbacks' figures and the
     lane stops for the architect).
-  - `flythrough --source level --ore-kinds three` shows three brightnesses and the banner's
-    `ore three`; `--ore-kinds one` shows today's cave.
+  - **The pins that move here** (the default runs through them), each updated in this phase
+    with the reason in the log: the cave's `color_preset` row list in `tests/toggles.rs`
+    (`[ROCK, ORE, SHELL]` gains the two kinds' ids when the default composes them); the
+    running-table length under `--castle` in `tests/materials.rs` (two rows more); the CLI's
+    default-parse tests under `src/cli/tests/` (`ore_kinds` defaults to three);
+    `a_save_of_another_cave_version_is_refused` (its "another version" becomes 3, the
+    refusal naming 1 and 2 as known). **The pins that stay**, because their worlds build
+    through `CaveSource::new` or `unbounded` with `ONE`: `OP_LOG_HASH`, `SESSION_HASH`,
+    `CASTLE_VOX_HASH`, `CASTLE_VOXEL_HASH`, `SHOWCASE_HASH`, `OUTDOOR_HASH`, `FOREST_HASH`, every
+    GPU golden, and `svet-render`'s `one_frame` hash (no cave). A pin that moves without being
+    on this list stops the lane for the architect.
+  - **A version-2 save replays.** A CPU test saves a short dig session on the level under the
+    default (`three`), replays it, and the voxel hash matches the live one; the same session
+    under `--ore-kinds one` writes version 1 and replays to the hash it had before this plan.
+    The three-kind session hash is pinned (read at the first run, recorded in the log). Under
+    2 s.
+  - `flythrough --source level` shows three brightnesses and the banner's `ore three`;
+    `--ore-kinds one` shows today's cave.
 
 ### Phase 2: the beacon through the light, the bloom, the eye and the light list (readings)
 - **Owner skill:** dev
@@ -227,25 +261,41 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
   - **Runs, per arm:** the level from `BEACON_FAR_POSE` gliding to `BEACON_POSE` with the lamp
     on, then off; the streamed cave (`--source cave`) from its spawn for a free minute.
   - **Arms:**
-    - **A, the before:** `--ore-kinds one`.
-    - **B:** `three`, dim 0.35, beacon 5 times, beacons 5 % of veins.
+    - **A, the before:** `--ore-kinds one` (today's cave; no longer the default since Phase 1).
+    - **B, the default as Phase 1 left it:** `three`, dim 0.35, beacon 5 times, beacons 5 % of
+      veins.
     - **C:** `three`, dim 0.25, beacon 8 times, beacons 2.5 % of veins.
     - **D:** C with `--beacon-lights 1`.
     - **E:** C with `--beacon-lights 2` (only if Phase 2's RENOIR reading kept the lighting
       line; else the runner drops it and says why).
-- **Done when:** the owner's picks are recorded in an amendment: the kinds default (`one` or
-  `three`), the dim and beacon ratios, the beacon share, `--beacon-lights` 0, 1 or 2, and any
-  note grepped from the live log (`== owner note`).
+- **Done when:** the owner's picks are recorded in an amendment: the dim and beacon ratios, the
+  beacon share, `--beacon-lights` 0, 1 or 2, and any note grepped from the live log (`== owner
+  note`). The kinds default is not a pick (`three`, Q1); if the owner reverses it at the window,
+  the amendment says so and Phase 4's moving goldens below stay at `ONE`.
 
 ### Phase 4: the picks as defaults, their goldens and bars
 - **Owner skill:** dev
 - **What:** the fly-through's defaults and `materials.txt` take the picks; `ORE_EMISSION` gains
   `ORE_DIM_EMISSION` and `ORE_BEACON_EMISSION` matching the file; `docs/flythrough.md` follows
-  `--help`. The test fixtures keep `OreKinds::ONE` unless the test is about the kinds, so no
-  existing golden moves.
+  `--help`. The test fixtures keep `OreKinds::ONE` unless the test is about the cave's ore,
+  which shows the default cave: those move to the picked kinds here, once, at the picked values
+  (not at Phase 1's provisional ones, so each is blessed once). The goldens that move:
+  `dark_cave.png` and `dark_cave_half.png` (`gpu_golden`, the carved seed-7 scene lit by its ore
+  alone; the half is held near the full) and `bloom_vein.png` (`gpu_bloom_golden`, the level's
+  vein at `VEIN_POSE`; `stillness::VeinLevel` gains a kinds argument so only this test's level
+  takes `three` and the settle and stillness rigs keep `ONE`). Each is re-blessed on lavapipe
+  (`SVET_BLESS`, the goldens' usual path) and looked at before the commit: the dev opens the old
+  and new PNG side by side, writes in the log what moved (which pixels took the dim or beacon
+  kind) and the bars' readings beside the old ones; the assertions in those tests about the ore
+  (light samples, bright pixels, the ore mask) are re-read against the kinds, not loosened. The
+  other cave goldens (`primary`, `headlamp`, `lod`, `cutaway_level`, `fsr2`, `translucent`,
+  `chapel`, `castle_gate`, the look and split goldens) stay at `ONE`: their subject is the carve,
+  the lamp, the walk or the structure, not the ore's brightness.
 - **Files touched:** `apps/flythrough/src/{scene.rs,cli/*.rs,setup.rs}`,
   `apps/flythrough/assets/materials.txt`, `apps/flythrough/tests/gpu_ore_golden.rs` (new),
   `apps/flythrough/tests/golden/ore_beacon.png` (new), `apps/flythrough/tests/support/*`,
+  `apps/flythrough/tests/{gpu_golden.rs,gpu_bloom_golden.rs}`,
+  `apps/flythrough/tests/golden/{dark_cave.png,dark_cave_half.png,bloom_vein.png}`,
   `docs/flythrough.md`.
 - **Done when:**
   - **The golden.** `gpu_ore_golden`: `ore_beacon.png`, the level at `BEACON_POSE` under the
@@ -257,8 +307,11 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
     the log reads the figures).
   - **The eye's bar.** The Phase 2 approach as a test: at most 2.0 EV of swing (soak if over
     10 s on lavapipe).
-  - **The goldens that stay.** Every existing golden and `gpu_one_frame`'s hash are
-    bit-identical (the fixtures build with `OreKinds::ONE`).
+  - **The goldens that move** (above): `dark_cave`, `dark_cave_half` and `bloom_vein` re-blessed
+    under the picks, looked at, with their bars passing against the kinds.
+  - **The goldens that stay.** Every other golden and `svet-render`'s `one_frame` hash are
+    bit-identical (their fixtures build with `OreKinds::ONE`); the Phase 1 list of staying
+    hashes still holds, plus version 2's session hash re-pinned to the picks.
   - If `--beacon-lights` was picked above 0: a CPU test that the scan returns the same peaks in
     the same order for the same camera chunk, and that a dug peak leaves the list.
 
@@ -275,8 +328,9 @@ pub struct OreKinds {
 }
 ```
 
-A save's header: `CaveSource::VERSION` 1 is one kind, 2 is three kinds at the shares and row
-order this plan writes; the replay rebuilds the source and the table from it.
+A save's header: the source's `version()`, 1 for one kind, 2 for three kinds at the shares and
+row order this plan closes with; the replay rebuilds the source and the table from it, whatever
+the session's `--ore-kinds` says. A default session writes 2 from Phase 1 on.
 
 ## Budgets
 
@@ -311,15 +365,26 @@ order this plan writes; the replay rebuilds the source and the table from it.
 
 - **The showcase's amber ore stays as it is.** `showcase ore` (`AMBER_EMISSION`, three times the
   ore) is placed by the showcase's builder, not the cave's noise, and the hall's bloom goldens
-  and bars are tuned to it (Plan 0119 Phase 4b). Owner question 4 asks.
+  and bars are tuned to it (Plan 0119 Phase 4b). Owner, Q4 (a): it stays.
 - **The outdoor hills' cave and the ruins** keep one kind (`CaveSource::unbounded` without the
   kinds call).
 - **No engine change:** no per-material light reach, no bake clamp change, no light-list size
   change.
-- **No README re-shoot.** If the default cave changes, the close lists the stale shots in the
-  backlog's "The README's images".
+- **The README's images are re-shot at this plan's close, not parked.** The default cave changes
+  in Phase 1 (owner, Q1), so every `docs/images/shots.json` entry on the cave source goes stale:
+  `lamp-cave` and `dig` (`--source cave`), `chapel` (`--source cave --vox`) and `castle`
+  (`--castle-shot`, on the streamed cave). `hall`, `walkers` and `hud` (the showcase, Q4) and
+  `canopy` and `skylight` (the outdoor hills, one kind) stay, and the close's
+  `shoot-images.mjs --check` shows it. The close review runs the re-shoot of the four entries
+  (`node scripts/shoot-images.mjs`, the release binaries, the entries' recorded flags unchanged),
+  re-reads each entry's tolerance as its note's procedure says, and the owner looks at the four
+  before the close commit. This is a recorded exception to the close ceremony's "don't re-shoot
+  in the close" (owner, 2026-12-03); nothing goes to the backlog's "The README's images" for it.
 
-## Owner questions
+## Owner questions (answered 2026-12-03)
+
+The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 (owner).
+
 
 1. **The kinds' default.** (a) **Recommended:** settle by the window; if the owner picks `three`,
    it is the fly-through's default. (b) `three` by default from Phase 1.
@@ -339,7 +404,7 @@ order this plan writes; the replay rebuilds the source and the table from it.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the kinds in the generator, behind a flag | dev | not started | |
+| 1: the kinds in the generator, `three` the cave's default | dev | not started | |
 | 2: the beacon through the light, the bloom, the eye and the light list | dev | not started | |
 | 3: the owner's window | human | not started | |
 | 4: the picks as defaults, their goldens and bars | dev | not started | |
@@ -349,3 +414,31 @@ order this plan writes; the replay rebuilds the source and the table from it.
 ### Close triggers
 
 ## Followups
+
+## Amended 2026-12-03 (owner)
+
+The owner answered the four questions and approved the plan on 2026-12-03. It runs after Plan
+0125 merges (0125 alone first), beside the world-write ADR, before Plan 0124 (the plans
+README's sequence "From 2026-12-03", step 4).
+
+| Q | Answer | Where it lands |
+|---|---|---|
+| Q1 | **(b)** `three` is the cave's default from Phase 1, over the recommended "the window decides". `--ore-kinds one` stays as the window's before (arm A) and as a setting (cheap modes stay settings). | Decision, Phase 1 (default, the constructors keep `ONE`, the save's version, the pins that move), Phase 3 (arms, done-when), Phase 4 (three goldens move), the close (four README images re-shot) |
+| Q2 | (a) A vein's kind from its peak point's hash, with the 5 % mixed-vein bar. | Decision 2, Phase 1 readings (unchanged) |
+| Q3 | (a) Beacon lights built as `--beacon-lights 0\|1\|2`, measured in Phase 2; the window decides any default. | Decision 3, Phase 2, Phase 3 arms D and E (unchanged) |
+| Q4 | (a) The showcase's amber stays as it is. | What this plan does NOT do |
+
+What Q1 moves, honestly:
+
+- **Phase 1.** The default lives in the fly-through's setup, not in `CaveSource::new` or
+  `unbounded`, which keep `ONE` (the kinds' ids are table positions only setup knows; the outdoor
+  hills, fixtures, examples and benches build through them). So in Phase 1 no GPU golden and none
+  of the world hashes (`OP_LOG_HASH`, `SESSION_HASH`, the castle, showcase, outdoor and forest
+  hashes) move; what moves is what reads the default: the cave's `color_preset` rows, the
+  `--castle` running-table length, the CLI's default parse and the refused-version test. A
+  default `--save` writes version 2, and the replay reads 1 and 2.
+- **Phase 4.** The cave goldens about the ore (`dark_cave`, `dark_cave_half`, `bloom_vein`) move
+  to the picked kinds once, at the picked values, re-blessed on lavapipe and looked at; the rest
+  stay at `ONE`.
+- **The close.** The README's `lamp-cave`, `dig`, `chapel` and `castle` are re-shot in the close
+  and shown to the owner, not parked in the backlog.
