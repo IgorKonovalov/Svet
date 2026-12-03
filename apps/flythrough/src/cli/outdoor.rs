@@ -324,6 +324,17 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
                 Ok(())
             },
         ),
+        Flag::value(
+            &["--switch-to"],
+            "cave|level|showcase|outdoor|ruins",
+            "the source every in-process switch (--switch-at, the menu's source entry) goes \
+                 to, instead of the next in --source's order (tests)",
+            |p: &mut Parsing, v| {
+                let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
+                p.args.switch_to = Some(v.word(&names, "cave, level, showcase, outdoor or ruins")?);
+                Ok(())
+            },
+        ),
         Flag::switch(
             &["--spawn-hash"],
             "print the voxel hash of the chunks within 2 of the spawn's chunk at the end, after \

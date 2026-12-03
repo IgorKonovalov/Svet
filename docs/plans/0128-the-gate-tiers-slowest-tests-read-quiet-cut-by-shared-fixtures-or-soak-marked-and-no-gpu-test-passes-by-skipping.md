@@ -207,11 +207,11 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: no GPU test passes by skipping | dev | done | 16102b15 |
-| 1b: the other spawning tests | dev | done | committed with this row |
+| 1b: the other spawning tests | dev | done | 12b41644 |
 | 2: the quiet reading | dev | not started | |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
-| 5: the two soak tests' claims | dev | not started | |
+| 5: the two soak tests' claims | dev | partial: exposure and source switch done; staircase unmet; canopy fails alone | committed with this row |
 | 6: the gate at the tip | dev | not started | |
 
 ### Notes
@@ -236,6 +236,19 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   the assertion names cave (the source list since 16b696bb). Not changed here.
 - Phase 1b, followup: `gpu_outdoor`'s `ceiling::the_shade_under_the_canopy_keeps_the_anchor`
   (soak, in-process, not touched) failed in the same run.
+- Phase 5 ran before Phases 2 to 4 (they wait for a quiet machine; the phases are
+  independent).
+- Phase 5: `gpu_exposure.rs` is `apps/flythrough/tests/gpu_exposure.rs`, not the plan's
+  `crates/svet-render/tests/`.
+- Phase 5: the source-switch tests name the cave through a new fly-through flag,
+  `--switch-to` (`apps/flythrough/src/cli/{mod,outdoor,parse}.rs`, `run/switch.rs` with a unit
+  test, `docs/flythrough.md`): files outside the phase's list.
+- Phase 5: `gpu_exposure.rs` gains `reading::vein_meter`.
+- Phase 5, unmet: `a_far_staircase_keeps_its_history` has no pose found where the stair rules
+  change the history counts (readings log, Phase 5: off and on equal at every pose, speed and
+  a two-material staircase); the test is unchanged and does not fail with them off.
+- Phase 5, unmet: `ceiling::the_shade_under_the_canopy_keeps_the_anchor` fails alone at load
+  2.61 with the same numbers as at load ~30 (ceiling -3.6026 against c_a -4.3399).
 - Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
   `REQUIRE_SOFTWARE`).
 

@@ -426,6 +426,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--exposure-highlight-pull EV\|off` | The most highlight protection pulls the auto exposure under the one it holds with the protection off, 0 to 16 EV: the eye is clamped under `max(cap, min(e, ceiling) 2^-K)`, so a view full of bright tiles (a lamp-lit wall, an ore vein close up) darkens it by at most `K` EV; `off` leaves the cap alone. Unset in the cave, `K` is 1.5, and the cave's ceiling is +2 EV unless `--exposure-max` sets it [1.5 for the cave, else off] |
 | `--sky on\|off` | A sky over the world [on for `--source outdoor` and `--source ruins`, else off] |
 | `--switch-at F,..` | Switch the source at these frames, as the menu's `source` entry does, and print the spawn's hash at the end |
+| `--switch-to cave\|level\|showcase\|outdoor\|ruins` | The source every in-process switch (`--switch-at`, the menu's `source` entry) goes to, instead of the next in `--source`'s order |
 | `--spawn-hash` | Print the voxel hash of the chunks within 2 of the spawn's chunk at the end, after the last frame waits for the stream's chunks in flight to arrive (a `mark:` line names the wait's ms and the chunks); the hash `--switch-at` implies does not wait |
 | `--level` | The bounded level (as `--source level`) |
 | `--thin-rig` | A bounded scene of thin features for the field look |

@@ -758,6 +758,9 @@ pub struct Args {
     pub(crate) argv: Vec<String>,
     /// `--switch-at`: frames at which the source switches, as the menu's `source` entry does.
     pub(crate) switch_at: Vec<u32>,
+    /// `--switch-to`: the source an in-process switch goes to; `None` steps to the next in
+    /// [`SOURCES`]' order.
+    pub(crate) switch_to: Option<RunMode>,
     /// `--spawn-hash`: print the hash of the chunks within 2 of the spawn's at the end.
     pub(crate) spawn_hash: bool,
     /// `--spawn-hash` given on the command line, set by the flag's parser alone: before the

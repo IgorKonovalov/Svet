@@ -84,8 +84,9 @@ fn last_line<'a>(out: &'a str, prefix: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no `{prefix}` line in:\n{out}"))
 }
 
-/// A run that starts on `--source outdoor` and switches at frame `at` (the outdoor source's
-/// next is the cave) ends, at frame `frames`, with the voxel hash of the chunks within 2 of
+/// A run that starts on `--source outdoor` and switches at frame `at` to the cave, named by
+/// `--switch-to` (not the list's next source, so a source added to the list leaves the claim
+/// alone), ends, at frame `frames`, with the voxel hash of the chunks within 2 of
 /// the cave's spawn chunk equal to a fresh `--source cave` run's, none of their voxels of the
 /// outdoor rows' ids, and the new server's op log empty at the switch.
 fn switch_leaves_nothing_behind(at: u32, frames: u32) {
@@ -96,7 +97,18 @@ fn switch_leaves_nothing_behind(at: u32, frames: u32) {
     let (frames, at) = (frames.to_string(), at.to_string());
     let common = ["--frames", frames.as_str(), "--spawn-hash"];
     let Some(switched) = run(
-        &[&common[..], &["--source", "outdoor", "--switch-at", &at]].concat(),
+        &[
+            &common[..],
+            &[
+                "--source",
+                "outdoor",
+                "--switch-at",
+                &at,
+                "--switch-to",
+                "cave",
+            ],
+        ]
+        .concat(),
         bound,
     ) else {
         return;
