@@ -187,6 +187,20 @@ the mark) and **a fourth lavapipe thread** before the quiet reading (at three, o
 > - **Done when (added):** the staircase test fails with the lift off and passes with it on;
 >   the canopy test passes at the new poses and fails with the anchor disabled (a bite run).
 
+> **Amended 2026-12-03 (owner): the canopy is the sky anchor's floor, judged at a window.**
+> Phase 5's search (20fff89b) found no single re-derived pose: 252 shade candidates, only 62
+> over `F_floor` = 1/8, and Plan 0097's own rule on the current forest gives 1/16, so deep forest
+> shade likely reads too bright again (W2's complaint). The owner judges 1/8 against 1/16 at
+> tonight's window. Before it: a fly-through flag `--sky-anchor-floor F` (the
+> `AutoExposure::sky_anchor_floor` value; default the current 1/8), named in the mode banner,
+> with a CPU parse-and-banner test and its `docs/flythrough.md` row; and the stills of the old
+> shade pose under both values. After the window: the pick becomes ADR-0081's default (an
+> Outcome note on the ADR by the architect at the close), and the canopy test holds at its
+> **old** poses under the picked value; if the owner keeps 1/8, the test moves to the nearest
+> candidate over 1/8 (`[364.5, 684.5, 571.4]`) with the thin margin stated in its doc. Also:
+> `check-test-clocks` fails on this branch (`scripts/test-clocks-allow.txt:28`, the bake-thread
+> row of `gpu_shutdown.rs`, lost its site in Phase 1b's edit): the row follows the site.
+
 ### Phase 6: the gate at the tip
 - **Owner skill:** dev
 - **What:** the gate tier, quiet, at the tip; `docs/nfr/07-startup-and-build.md` gets the
