@@ -430,7 +430,7 @@ node scripts/shoot-images.mjs
 - [Dust, fog and smoke in a coarse volume](docs/roadmap.md)
 - [Networking over QUIC, with late join from a seed and the log](docs/roadmap.md#m9-networking)
 - [Lua for client-side scripts](docs/roadmap.md)
-- [Sand, fire and flowing liquids at chunk scale](docs/backlog.md#chunk-scale-world-dynamics-a-cellular-material-step-and-an-event-scheduler)
+- [Sand, fire and flowing liquids at chunk scale](docs/adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
 - [Hundreds of creatures at once](docs/backlog.md#hundreds-or-thousands-of-entities)
 - [Levels and logic written as text, then compiled](docs/references/designer-authoring.md)
 - [Deterministic simulation testing](docs/references/deterministic-simulation-testing.md)

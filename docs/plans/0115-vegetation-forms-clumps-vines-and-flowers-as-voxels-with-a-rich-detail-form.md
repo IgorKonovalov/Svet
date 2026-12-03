@@ -163,7 +163,7 @@ own mips, Plan 0116 Phase 5. Nothing here adds a coarse path.
 The rich form (`Leaf` and `Hang` on the foliage and vine rows' faces, about 2 to 3 ms at Rich
 on the RTX, re-derived from Plan 0081's brief 3f' bar 5) belongs to the plan that puts the
 detail layer's element path on main: the backlog's "Tall grass, wind and variety" entry, which
-holds this phase's text. This plan closes at Phase 5 as the floor form.
+held this phase's text; drafted 2026-12-03 as Plan 0127 (Phase 5 there, in the form its spike picks). This plan closes at Phase 5 as the floor form.
 
 ### Amended 2026-12-01 (owner): the decoration pass's cost is fixed in the engine before Phase 3
 

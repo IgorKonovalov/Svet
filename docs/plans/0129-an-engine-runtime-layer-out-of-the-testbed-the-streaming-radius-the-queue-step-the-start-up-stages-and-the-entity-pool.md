@@ -1,0 +1,227 @@
+# 0129: An engine runtime layer out of the testbed: the streaming radius, the queue's step, the start-up stages and the entity pool in `svet-runtime`
+
+> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> Plan 0124, once ADR-0106 is accepted; Q4 (a): ADR-0107's `svet-runtime` crate). Drafted
+> 2026-12-03 by the backlog review.
+> **Created:** 2026-12-03, from the backlog's "An engine runtime layer out of the testbed"
+> (`docs/reviews/2026-12-02-codebase-health.md` section 2; owner, 2026-12-02: a plan of its own),
+> with "The mirror pressure's record term misleads", Plan 0044's leftover on `RadiusRule` as an
+> engine type, and the fixed-step tick of "Work off the render thread".
+> **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
+> consumer's needs, mapped").
+> **Related ADRs:** [ADR-0107](../adrs/0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md)
+> (proposed with this plan), ADR-0106 (the world's write capability and change feed, drafted in
+> parallel; this plan builds on it), [ADR-0059](../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md)
+> (start-up as steps), [ADR-0013](../adrs/0013-mirror-reserves-its-vram-budget-up-front.md) (the
+> mirror's pressure), [ADR-0089](../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
+> (the sync budget), ADR-0104 (the priority footprint, Plan 0124).
+> **Runs:** where the owner placed it (2026-12-02, 2026-12-03): after Plan 0124, before Plan
+> 0033's render half, and after ADR-0106 is accepted. Drafted on pre-0125 code (main
+> `77d4f7f4`); names follow Plan 0125's post-merge forms (`svet_render::bake::*`, American
+> identifiers, `world.voxel_size()`), and the streamer's handle follows ADR-0106 as accepted;
+> `dev` notes any name either left elsewhere.
+
+## TL;DR
+
+The policy the fly-through runs every frame (how far to stream for the mirror's pressure, how
+much of the light queue to step and when the view counts as drained, the start-up's stages and
+their progress, how a full entity pool recovers) moves into a new crate, `svet-runtime`, as
+parts a game calls from its own loop (ADR-0107). The fly-through becomes the first caller and
+keeps its flags, printed lines and HUD; every headless hash and golden stays bit-identical. The
+move fixes one fault on the way: the radius rule walks the streamed radius to its floor on
+lavapipe because it reacts to a pressure term a smaller radius cannot lower. The first thing
+seen: a unit test in `svet-runtime` where a mirror at 0.909 record pressure and 0.3 pool
+pressure keeps its radius, and `cargo run -p svet-runtime --example streamed` stepping a
+streamed world headless with the runtime's parts only.
+
+## Context & problem
+
+- **The code** (line counts on `77d4f7f4`): `apps/flythrough/src/streaming.rs` 531,
+  `run/queue.rs` 1 016 (with `run/queue/lines.rs` 231 and `dig_lines.rs` 121, which are the
+  testbed's prints), `run/loading.rs` 890 and `run/loading/pre_roll.rs` 311,
+  `entities/pool.rs` 314. Plan 0125 moved `svet-render`'s root to the consumer's names; it did
+  not move policy out of the app.
+- **The fault** (backlog, Plan 0109's Ruling 8): `GpuWorld::pressure` is the larger of the pool
+  term and the record term. On lavapipe the mirror reserves 63 550 records and the outdoor
+  defaults hold 57 777 (0.909); `RadiusRule` drops `r_full` a chunk after 30 frames over 0.9, the
+  record term does not fall (a demoted chunk keeps its record), and the radius walks from 16 to
+  6 in 300 frames. The HUD paints a bounded level's full reservation as pressure for the same
+  reason.
+- **The tick:** the fly-through ticks the server once a rendered frame, so a consumer who copies
+  the loop gets a tick rate that follows the frame rate.
+- **The guide** (`docs/consumer-guide.md`) shows a loop with none of this policy; a consumer
+  reading it gets a world that never lowers its radius and a start-up with no stages.
+
+## Decision
+
+ADR-0107: a `svet-runtime` crate over `svet-world` and `svet-render`, parts not a loop. Each
+part keeps the fly-through's behaviour byte for byte except the one fault fixed in Phase 1,
+which is disclosed. What stays in the app: flags, printed lines, HUD rows, the scenes, the
+keys, the reports. Rejected (in the ADR): modules in `svet-render`, an `Engine` object that owns
+the loop, and leaving the policy documented in the app.
+
+## Architecture diagram
+
+```mermaid
+flowchart LR
+    subgraph game[the game or apps/flythrough]
+      loop[its own frame loop]
+    end
+    subgraph runtime[svet-runtime]
+      st[streaming: RadiusRule, Deferrals]
+      li[light: QueueStep, Drain]
+      su[startup: Stages, Progress]
+      en[entities: PoolRecovery]
+      tk[tick: FixedStep]
+    end
+    subgraph world[svet-world]
+      streamer[streamer handle]
+    end
+    subgraph render[svet-render]
+      mirror[GpuWorld]
+      frame[Frame, live queue, PreRoll]
+    end
+    loop --> st & li & su & en & tk
+    st --> streamer
+    st -.reads.-> mirror
+    li --> frame
+    su --> frame
+    en --> frame
+```
+
+## Implementation phases
+
+### Phase 1: the crate and the streaming radius (walking skeleton)
+- **Owner skill:** dev
+- **What:** `crates/svet-runtime` (workspace member, exact pins, `cargo deny` clean) with
+  `streaming::{RadiusRule, Deferrals, PressureTerms}` moved from `apps/flythrough/src/streaming.rs`;
+  the fly-through calls them. The fix: the rule lowers `r_full` only for the pool term (the one
+  a smaller radius lowers) or when the record term is over its threshold and the reservation
+  does not cover the window at the smaller radius; the HUD's pressure row shows the two terms
+  apart on a bounded level.
+- **Files touched:** new `crates/svet-runtime/{Cargo.toml,src/lib.rs,src/streaming.rs}`,
+  `Cargo.toml` (members, `[workspace.dependencies]`), `apps/flythrough/Cargo.toml`,
+  `apps/flythrough/src/streaming.rs`, `apps/flythrough/src/hud/*` (the row),
+  `scripts/check-surface.mjs` (the new crate's pins), `scripts/check-determinism.mjs` (the
+  crate is not deterministic: listed as such), `CLAUDE.md`'s map (the new crate).
+- **Done when:**
+  - `a_record_term_a_smaller_radius_cannot_lower_keeps_the_radius` (CPU, under 1 s): terms
+    (pool 0.3, record 0.909) for 300 frames leave `r_full` where it started; terms (pool 0.95,
+    record 0.5) for 30 frames lower it by one, as today.
+  - The headless outdoor on lavapipe for 300 frames after full residency keeps `r_full` at its
+    start (`gpu_streaming` in `apps/flythrough/tests/`, a reading if it runs over 10 s; then a
+    soak mark and the CPU test is the gate's claim).
+  - `apps/flythrough/tests/determinism.rs`'s vectors and every flythrough golden unchanged.
+
+### Phase 2: the live queue's step and drain
+- **Owner skill:** dev
+- **What:** `light::{QueueStep, Drain}`: the per-frame step (`Run::step_bake_queue`'s decision:
+  how much to step, the pre-roll's sample and time limits, the drain's begin and end), returned
+  as a `StepOutcome` the app prints from. The prints (`print_queue_line`, `print_slice_line`,
+  `bake_lists_line`, the dig lines) stay in `apps/flythrough/src/run/queue/`.
+- **Files touched:** new `crates/svet-runtime/src/light.rs`, `apps/flythrough/src/run/queue.rs`,
+  `apps/flythrough/src/run/queue/*.rs`.
+- **Done when:** a CPU test drives `QueueStep` with a scripted sequence of `QueueStats` and
+  asserts the drain's begin and end frames against the fly-through's current rule (the frames
+  pinned from today's code before the move); the `queue fed:` and `drain` lines of a headless
+  cave run are byte-identical before and after (a log diff in the readings log).
+
+### Phase 3: the start-up stages
+- **Owner skill:** dev
+- **What:** `startup::{Stages, Stage, Progress}`: the stage order, their weights, the pre-roll's
+  limits (`PRE_ROLL_CAP_MS`, the coarse box) and the progress the loading frame shows; the
+  pipeline build on a worker stays a part (`startup::Build`) the game may skip. The scene title,
+  the flags and the banner stay in the app.
+- **Files touched:** new `crates/svet-runtime/src/startup.rs`, `apps/flythrough/src/run/loading.rs`,
+  `apps/flythrough/src/run/loading/pre_roll.rs`.
+- **Done when:** a CPU test steps `Stages` through a scripted level and a scripted streamed
+  start and asserts the stage sequence and the progress at each step; `gpu_loading`'s tests pass
+  unchanged (about 8 s each on lavapipe).
+
+### Phase 4: the entity pool's recovery
+- **Owner skill:** dev
+- **What:** `entities::{ModelPool, sync_models}` from `entities/pool.rs` (the free, retry and
+  reset path of a full or fragmented pool) over `svet-render`'s pool, with no `internals` path
+  in the trait (Plan 0125's surface rule).
+- **Files touched:** new `crates/svet-runtime/src/entities.rs`, `apps/flythrough/src/entities/pool.rs`.
+- **Done when:** the pool's existing CPU tests move with it and pass; `gpu_entities` passes
+  unchanged.
+
+### Phase 5: a fixed-step tick, the example and the guide
+- **Owner skill:** dev
+- **What:** `tick::FixedStep` (an accumulator of frame time that yields whole ticks at a set
+  rate, capped per frame); the fly-through ticks its server through it at 60 Hz (a disclosed
+  behaviour change: the tick no longer follows the frame rate). A compiled example,
+  `crates/svet-runtime/examples/streamed.rs`, steps a streamed world headless with the
+  runtime's parts only; `docs/consumer-guide.md` gains "The runtime's parts" with that loop.
+- **Files touched:** new `crates/svet-runtime/src/tick.rs`, `crates/svet-runtime/examples/streamed.rs`,
+  `apps/flythrough/src/run/mod.rs`, `docs/consumer-guide.md`, `scripts/check-guide-examples.mjs`
+  (if the guide quotes the example), `CHANGELOG.md`.
+- **Done when:** `FixedStep` at 60 Hz fed frames of 7, 16 and 40 ms yields 0 or 1, 1, and 2 or
+  3 ticks with the remainder carried (a CPU test of a pinned 100-frame sequence: 100 frames of
+  16 600 us give 99 ticks at a period of 16 666 us, the remainder carried exactly);
+  `gpu_runtime_example` runs the example on lavapipe and asserts the camera's chunk is resident
+  and lit at its end (under 10 s or a soak mark with a CPU twin); the replay and DST vectors
+  unchanged (the server's ticks are its own; only the fly-through's driving changes).
+
+## Data shapes
+
+```rust
+// illustrative
+pub struct PressureTerms { pub pool: f32, pub record: f32 }
+pub struct RadiusRule { /* thresholds, streaks, floor */ }
+impl RadiusRule {
+    pub fn step(&mut self, terms: PressureTerms, r_full: i32) -> RadiusChange; // Keep, Lower, Raise
+}
+pub struct FixedStep { rate_hz: u32, carry_us: u64, max_ticks: u32 }
+impl FixedStep { pub fn advance(&mut self, frame_us: u64) -> u32 }
+```
+
+## Budgets
+
+No figure moves by design: the streaming CPU line (`docs/nfr.md` section 2, 1.0 ms p50, over on
+record) and the start-up line (section 7, 3 s) are read before and after on the RTX, quiet, from
+the profiler dump's `streaming` and `loading` scopes, and must not rise by more than their
+run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs render after
+300 frames (more chunks resident), which no golden reads today (checked in Phase 1).
+
+## Risks & open questions
+
+- **ADR-0106 decides the streamer's handle.** If it keeps `&self` writers, `RadiusRule` drives
+  the streamer as today; if it brings a `WorldWriter`, the runtime holds it. Phase 1 waits for
+  its acceptance.
+- **Bit-identical behaviour across a move this wide:** each phase's log diff of a headless run
+  is the check; any changed line is a finding, not a tolerance.
+- **The fixed step changes the testbed's feel at low frame rates** (two or three ticks a frame
+  at 25 fps); the cap per frame bounds a spiral.
+- **Surface growth:** every public item of the new crate is pinned by `check-surface.mjs` from
+  Phase 1.
+
+## What this plan does NOT do
+
+- A job system or a shared worker pattern (the backlog's "Work off the render thread": not
+  before a second dedicated thread).
+- The tick, the logic and the movers on a thread of their own.
+- The bake thread's feed or the queue's order (the backlog's perf entries).
+- The seeded world generators in `apps/` (cave, outdoor, trees, castle): content, the
+  consumer's.
+
+## Implementation log
+
+> Written by `dev`. Readings and resume notes go to `docs/plans/logs/0129.md`.
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: the crate and the streaming radius | dev | not started | |
+| 2: the live queue's step and drain | dev | not started | |
+| 3: the start-up stages | dev | not started | |
+| 4: the entity pool's recovery | dev | not started | |
+| 5: a fixed-step tick, the example, the guide | dev | not started | |
+
+### Notes
+
+### Close triggers
+
+## Followups
+
+- ADR-0107 accepted at the close.
