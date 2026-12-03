@@ -1,5 +1,5 @@
 //! The surface ratchet (Plan 0071 Phase 0): the public methods of `Frame` and `GpuWorld` and
-//! the crate root's re-exports may shrink but not grow without a deliberate bump here.
+//! the crate root's public names may shrink but not grow without a deliberate bump here.
 //!
 //! The test reads the sources as text, on the CPU, with no device. It relies on rustfmt's
 //! layout (CI checks it): an inherent block opens on a column-0 `impl Frame {` line and closes
@@ -16,9 +16,9 @@ const FRAME_PUB_FNS: usize = 186;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
 const GPU_WORLD_PUB_FNS: usize = 81;
-/// Names the root of `src/lib.rs` re-exports with `pub use`. Lower it when you cut; raise it
-/// only with a reason in the commit.
-const ROOT_REEXPORTS: usize = 237;
+/// Public names at the root of `src/lib.rs`: the `pub use` re-exports and the `pub` items
+/// defined there. Lower it when you cut; raise it only with a reason in the commit.
+const ROOT_NAMES: usize = 260;
 
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
@@ -143,6 +143,36 @@ fn root_reexports(lib: &str) -> Vec<String> {
     names
 }
 
+/// The names of the `pub` items defined at the crate root: every column-0 `pub` fn, struct,
+/// enum, trait, type, const, static or mod (`pub use` and `pub(crate)` are not these).
+fn root_items(lib: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in lib.lines() {
+        let Some(mut rest) = line.strip_prefix("pub ") else {
+            continue;
+        };
+        for q in ["const ", "async ", "unsafe "] {
+            match rest.strip_prefix(q) {
+                Some(r) if r.starts_with("fn ") => rest = r,
+                _ => {}
+            }
+        }
+        let kinds = [
+            "fn ", "struct ", "enum ", "trait ", "type ", "const ", "static ", "mod ",
+        ];
+        let Some(body) = kinds.iter().find_map(|k| rest.strip_prefix(k)) else {
+            continue;
+        };
+        let name: String = body
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        assert!(!name.is_empty(), "src/lib.rs: no name after `{line}`");
+        names.push(name);
+    }
+    names
+}
+
 fn check_methods(ty: &str, dir: &str, expected: &[&str], pinned: usize) {
     let files = sources(&crate_root().join(dir));
     let per_file = pub_fns(&files, ty);
@@ -177,15 +207,25 @@ fn gpu_world_pub_fns_are_pinned() {
 }
 
 #[test]
-fn root_reexports_are_pinned() {
+fn root_names_are_pinned() {
     let path = crate_root().join("src/lib.rs");
     let lib = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let names = root_reexports(&lib);
-    assert!(!names.is_empty(), "src/lib.rs: no column-0 `pub use` found");
+    let reexports = root_reexports(&lib);
+    let items = root_items(&lib);
     assert!(
-        names.len() <= ROOT_REEXPORTS,
-        "src/lib.rs re-exports {} names at the root, over the pinned {ROOT_REEXPORTS}. Cut one, \
-         or raise the pin with a reason in the commit",
-        names.len()
+        !reexports.is_empty(),
+        "src/lib.rs: no column-0 `pub use` found"
+    );
+    assert!(
+        !items.is_empty(),
+        "src/lib.rs: no column-0 `pub` item found"
+    );
+    let total = reexports.len() + items.len();
+    assert!(
+        total <= ROOT_NAMES,
+        "src/lib.rs has {total} public names at the root ({} re-exported, {} defined: {items:?}), \
+         over the pinned {ROOT_NAMES}. Cut one, or raise the pin with a reason in the commit",
+        reexports.len(),
+        items.len()
     );
 }
