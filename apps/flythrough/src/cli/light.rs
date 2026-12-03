@@ -7,10 +7,9 @@ use super::{Args, LightingArgs};
 use crate::hud;
 use svet_render::{Lighting, LightingResolution};
 
-/// The headlamp's colour temperature without `--lamp-kelvin`: a vacuum tungsten bulb's, about
-/// 2400 K (the owner's ask of 2026-12-02, a guess to judge in a window among 2000, 2400 and
-/// 2700 K).
-pub const DEFAULT_LAMP_KELVIN: u32 = 2400;
+/// The headlamp's colour temperature without `--lamp-kelvin`: 3500 K, a warm white (the
+/// owner's pick of 2026-12-03 in a window over 2000 to 3500 K).
+pub const DEFAULT_LAMP_KELVIN: u32 = 3500;
 
 /// The temperatures `--lamp-kelvin` takes, in kelvin (within
 /// `svet_render::LightSettings::KELVIN_RANGE`).
@@ -40,7 +39,7 @@ impl LampColour {
     }
 }
 
-/// Its words in the mode line: `2400 K` or `white`.
+/// Its words in the mode line: `3500 K` or `white`.
 impl std::fmt::Display for LampColour {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -55,7 +54,7 @@ pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
     vec![Flag::value(
         &["--lamp-kelvin"],
         "K|white",
-        "the headlamp's colour temperature, 1700 to 12000 K, or white (2400)",
+        "the headlamp's colour temperature, 1700 to 12000 K, or white (3500)",
         |p: &mut Parsing, v| {
             p.args.light.lamp_colour = if v.text == "white" {
                 LampColour::White
@@ -152,16 +151,16 @@ mod tests {
     use crate::cli::parse_args_from;
     use crate::test_support::argv;
 
-    /// The lamp is a 2400 K bulb by default, `--lamp-kelvin K` picks another temperature and
+    /// The lamp is at 3500 K by default, `--lamp-kelvin K` picks another temperature and
     /// `white` the library's white; the run's headlamp takes the colour, and the mode line
     /// names it while the lamp is on. Outside 1700 to 12000 the flag is refused.
     #[test]
     fn the_lamp_kelvin_flag_colours_the_headlamp() {
         let d = parse_args_from(argv(&[])).unwrap();
-        assert_eq!(d.light.lamp_colour, LampColour::Kelvin(2400));
+        assert_eq!(d.light.lamp_colour, LampColour::Kelvin(3500));
         assert_eq!(
             d.headlamp().colour,
-            svet_render::LightSettings::kelvin_colour(2400.0)
+            svet_render::LightSettings::kelvin_colour(3500.0)
         );
         let k = parse_args_from(argv(&["--lamp-kelvin", "2000", "--lamp", "on"])).unwrap();
         assert_eq!(
