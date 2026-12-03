@@ -302,6 +302,17 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
   note`). The kinds default is not a pick (`three`, Q1); if the owner reverses it at the window,
   the amendment says so and Phase 4's moving goldens below stay at `ONE`.
 
+> **Amended 2026-12-03 (owner): the window's picks** (`live/session-ore.log`, 21:15-21:25, runs
+> 1-13; notes grepped from `== owner note`). "Beacons were nice ... the right direction"; A and B
+> "both rather good"; "beacons can be even more bright"; the share "5 % is maybe better"; the
+> arms read alike from 30 m ("difficult to judge, image is too similar"). Confirmed after the
+> window: **beacon lights 0** (glow and bloom are the lighthouse; the beacon scan's spike fix is
+> not owed, and `--beacon-lights` stays as a setting, off); **beacon share 5 %** (the shipped
+> `[26214, 3277]`); **dim 0.25 times** ore's emission (`0.4 0.225 0.0875`); **beacon 12 times**
+> (`19.2 10.8 4.2`, brighter than arm C's 8). The kinds default stays `three`. Phase 4 writes
+> these into `materials.txt` and re-reads Phase 2's reading 3 (the eye's swing, bar 2.0 EV) at
+> 12 times before the goldens; a swing over the bar stops for the architect.
+
 ### Phase 4: the picks as defaults, their goldens and bars
 - **Owner skill:** dev
 - **What:** the fly-through's defaults and `materials.txt` take the picks; `ORE_EMISSION` gains
