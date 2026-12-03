@@ -1,6 +1,6 @@
 # 0128: The gate tier's slowest tests: read quiet, cut by shared fixtures and smaller scenes or soak-marked, and no GPU test passes by skipping
 
-> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** in-progress (Phase 1 done 2026-12-03; approved by the owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plan 0125 merges, beside the write-capability work and Plan 0126). Drafted 2026-12-03 by the
 > backlog review.
 > **Created:** 2026-12-03, from the backlog's "The gate tier's slowest tests, cut or
@@ -173,11 +173,11 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to `docs/plans/logs/0128.md`.
+> Written by `dev`. Readings and resume notes go to [the readings log](logs/0128.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: no GPU test passes by skipping | dev | not started | |
+| 1: no GPU test passes by skipping | dev | done | committed with this row |
 | 2: the quiet reading | dev | not started | |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
@@ -185,6 +185,19 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | 6: the gate at the tip | dev | not started | |
 
 ### Notes
+
+- Phase 1: `test-changed.mjs` sets `SVET_REQUIRE_SOFTWARE_ADAPTER=1` for the soak and full
+  tiers too, not only gpu and gate (every tier that runs GPU tests).
+- Phase 1: `CLAUDE.md`'s gate command is not edited here: it lives in the local `.claude/`
+  repo, outside the lane's worktree; owed to the orchestrator.
+- Phase 1: `gpu_path` and `gpu_frame_waits` are soak-marked, so the gpu tier selects neither;
+  their done-when run is `cargo nextest run --run-ignored only` with the variable set, as the
+  script sets it. Their helper asks for lavapipe in the test's own process before the spawn;
+  the child-stderr "no adapter" skip in both is removed.
+- Phase 1, followup: five more spawning test files keep the child-stderr skip (readings log,
+  Phase 1); with lavapipe hidden their children fall back to another adapter.
+- Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
+  `REQUIRE_SOFTWARE`).
 
 ### Close triggers
 

@@ -3,9 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   binariesMapped, binariesNaming, buildCommand, changedItems, enclosingItems, gpuTargets, publicItems, readMetadata, readOwnFiles,
-  soleCommand, soleTests, withDependents,
+  REQUIRE_SOFTWARE, runEnv, soleCommand, soleTests, withDependents,
 } from "./test-changed.mjs";
 
 const metadata = readMetadata();
@@ -176,4 +178,42 @@ test("a_renderer_item_picks_the_gpu_binaries_that_name_it_on_top_of_the_named_on
   // one is named by its id.
   assert.ok(expr.includes("binary_id(=flythrough::gpu_queue)"), expr);
   assert.ok(pFlags(args).includes("flythrough") && pFlags(args).includes("svet-render"));
+});
+
+test("a_tier_with_gpu_tests_requires_the_software_adapter_unless_skips_are_allowed", () => {
+  const env = { PATH: "/bin", [REQUIRE_SOFTWARE]: "0" };
+  for (const profile of ["gpu", "gate", "soak", "full"]) {
+    const run = runEnv({ profile, env });
+    assert.equal(run.required, true, profile);
+    assert.equal(run.env[REQUIRE_SOFTWARE], "1", profile);
+    assert.equal(run.env.PATH, "/bin", profile);
+    const allowed = runEnv({ profile, allowSkip: true, env });
+    assert.equal(allowed.required, false, profile);
+    assert.equal(allowed.env[REQUIRE_SOFTWARE], "0", `${profile}: the caller's value stands`);
+  }
+  assert.equal(runEnv({ profile: "quick", env: {} }).env[REQUIRE_SOFTWARE], undefined);
+  assert.equal(runEnv({ profile: "gpu", clippy: true, env: {} }).env[REQUIRE_SOFTWARE], undefined);
+  assert.equal(env[REQUIRE_SOFTWARE], "0", "the caller's environment is not mutated");
+});
+
+// The script's own run line: the gpu tier's cargo command carries the variable, and with
+// `--allow-skip` it does not (a dry run; nothing builds).
+test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", () => {
+  const script = fileURLToPath(new URL("./test-changed.mjs", import.meta.url));
+  const env = { ...process.env };
+  delete env[REQUIRE_SOFTWARE];
+  const run = (...extra) => {
+    const out = spawnSync(process.execPath, [script, "--profile", "gpu", "--binaries", "gpu_one_frame", "--dry-run", ...extra], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stderr.split("\n").filter((l) => l.startsWith("test-changed: ") && l.includes("cargo nextest run"));
+  };
+  const required = run();
+  assert.ok(required.length > 0);
+  for (const l of required) assert.ok(l.startsWith(`test-changed: ${REQUIRE_SOFTWARE}=1 cargo nextest run`), l);
+  const allowed = run("--allow-skip");
+  assert.ok(allowed.length > 0);
+  for (const l of allowed) assert.ok(!l.includes(REQUIRE_SOFTWARE), l);
 });

@@ -81,6 +81,16 @@ pub fn software_device(pool_bytes: u64) -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::software_device(pool_bytes, wgpu::Features::empty())
 }
 
+/// Whether the machine has the software Vulkan adapter (lavapipe) a test that spawns the
+/// fly-through with `--adapter llvmpipe` needs, by the rule every device helper keeps: `false`
+/// with a printed skip when it has none, a panic naming the missing adapter under
+/// `SVET_REQUIRE_SOFTWARE_ADAPTER=1`. Asked in the test's own process, whose environment
+/// (`VK_ICD_FILENAMES` among it) the child inherits; the child alone cannot tell, since its
+/// `--adapter` falls back to the default adapter when no name matches.
+pub fn has_software_adapter() -> bool {
+    svet_render::test_support::software_adapter().is_some()
+}
+
 /// A device for a **reading-only** test, chosen by `SVET_TEST_ADAPTER` (lane rule 9c: iterate
 /// on the fast adapter, prove on lavapipe), with the chosen adapter's name for the readings'
 /// labels:
