@@ -49,6 +49,21 @@ impl std::fmt::Display for LampColor {
     }
 }
 
+/// `--ore-kinds one|three`, the cave's ore kinds (`crate::cave::OreChoice`).
+pub(super) fn ore_kinds_flag() -> Flag<Parsing> {
+    use crate::cave::OreChoice;
+    Flag::value(
+        &["--ore-kinds"],
+        "one|three",
+        "the cave's ore veins in one brightness, or dim, ore and rare beacons (default three)",
+        |p: &mut Parsing, v| {
+            let words = [("one", OreChoice::One), ("three", OreChoice::Three)];
+            p.args.light.ore_kinds = v.word(&words, "one or three")?;
+            Ok(())
+        },
+    )
+}
+
 /// The headlamp's colour row.
 pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
     vec![Flag::value(
@@ -101,6 +116,7 @@ impl LightingArgs {
             probe_rays: base.probe_rays,
             probe_slices: base.probe_slices,
             emissive_ore: true,
+            ore_kinds: crate::cave::OreChoice::default(),
             lamp_toggle: None,
             lights: 0,
             lights_bounce: false,

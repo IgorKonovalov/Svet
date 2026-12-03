@@ -794,6 +794,7 @@ fn light_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
+        super::light::ore_kinds_flag(),
         Flag::value(
             &["--lamp-toggle"],
             "N",

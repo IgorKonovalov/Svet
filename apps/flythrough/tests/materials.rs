@@ -17,10 +17,20 @@ fn edited(text: &str, from: &str, to: &str) -> String {
 fn a_field_change_reloads_and_a_shape_change_waits() {
     let (file, _) = load(None).expect("loads");
     let text = std::fs::read_to_string(flythrough::materials::DEFAULT_PATH).unwrap();
-    let selection = Selection::cave_and(&CASTLE_ROWS, &[], true, CrispRows::None);
+    // `--castle`'s default selection: the cave's rows, the castle's, then the ore's kinds'.
+    let extra: Vec<&'static str> = CASTLE_ROWS
+        .iter()
+        .chain(&flythrough::cave::ORE_KIND_ROWS)
+        .copied()
+        .collect();
+    let selection = Selection::cave_and(&extra, &[], true, CrispRows::None);
     // The running table: the castle scene's rows, then rows the start added after them.
     let mut running = selection.compose(&file).unwrap();
     running.push(svet_world::Material::named("walker"));
+    // Air, the cave's 4, the castle's 7, the kinds' 2 and the walker.
+    assert_eq!(running.len(), 15);
+    assert_eq!(running.get(12).unwrap().name, "ore dim");
+    assert_eq!(running.get(13).unwrap().name, "ore beacon");
 
     let r = reload(&file, &selection, &running, &text);
     let Reload::Rewrite { changed, .. } = &r else {

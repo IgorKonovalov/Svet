@@ -30,7 +30,7 @@
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
-//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--lamp on|off] [--lamp-toggle N]
+//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--lamp on|off] [--lamp-toggle N]
 //! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
 //! [--history edits|gradient] [--lighting full|half]
@@ -121,7 +121,8 @@
 //! `--translucent-layers` sets how many translucent voxels are composited in front of the opaque
 //! hit (default 4, 0 ignores them). `--emissive-ore off` keeps the ore dark (by default it
 //! glows, `flythrough::ORE_EMISSION`, and lights the cave through the light pass's emissive
-//! samples); the menu's `ore pulse` pulses its emission scale (the probe volume sees the ore at the pulse's
+//! samples); `--ore-kinds one` keeps the cave's ore in one row (by default its veins are dim,
+//! ore or beacon, `cave::OreKinds`); the menu's `ore pulse` pulses its emission scale (the probe volume sees the ore at the pulse's
 //! average); `--lamp on` turns the headlamp on (off by default); `--fade-reading` (headless) digs five times
 //! along the camera ray, lets the light settle with the lamp off and then on, switches it off
 //! and prints how the screen centre's light fades, by source (see [`FadeSample`]);
@@ -386,6 +387,9 @@ pub struct LightingArgs {
     pub probe_slices: u32,
     /// `--emissive-ore on|off`: the ore row emits `flythrough::ORE_EMISSION` (on by default).
     pub(crate) emissive_ore: bool,
+    /// `--ore-kinds one|three`: the cave's and the level's ore as one row or as dim, ore and
+    /// beacon veins (`crate::cave::OreKinds`); three by default.
+    pub(crate) ore_kinds: crate::cave::OreChoice,
     /// `--lamp-toggle N`: switch the lamp every `N` frames, as `F7` does, timing the probe
     /// passes inside and outside the light-change windows the switches open.
     pub(crate) lamp_toggle: Option<u32>,
@@ -932,6 +936,7 @@ impl Args {
             })
             .with_probe_spacing(self.light.probe_spacing);
         m.lamp_color = self.light.lamp_color;
+        m.ore = matches!(self.mode, RunMode::Cave | RunMode::Level).then_some(self.light.ore_kinds);
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;

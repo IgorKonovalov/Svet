@@ -91,7 +91,8 @@ pub struct Selection {
     pub names: Vec<&'static str>,
     /// Rows after `names` that `crisp` leaves alone (the showcase's).
     pub after_crisp: Vec<&'static str>,
-    /// `--emissive-ore`: off clears the ore row's emission.
+    /// `--emissive-ore`: off clears the ore rows' emission (the ore's and, when selected,
+    /// [`crate::cave::ORE_KIND_ROWS`]').
     pub emissive_ore: bool,
     /// `--crisp`'s rows.
     pub crisp: CrispRows,
@@ -130,7 +131,8 @@ impl Selection {
 
     /// The selected rows as a table: air, then each name's row in the selection's order. A
     /// name the file lacks is an error naming it. The first four rows take [`CAVE_ROWS`]'
-    /// names; `emissive_ore` off clears the emission of the row at the ore's id (the second).
+    /// names; `emissive_ore` off clears the emission of the row at the ore's id (the second)
+    /// and of the rows named [`crate::cave::ORE_KIND_ROWS`].
     pub fn compose(&self, file: &MaterialFile) -> Result<MaterialTable, String> {
         let row = |n: &str, slot: Option<usize>| {
             let (_, row) = file
@@ -140,7 +142,9 @@ impl Selection {
             if let Some(i) = slot {
                 row.name = CAVE_ROWS[i].to_owned();
             }
-            if slot == Some(1) && !self.emissive_ore {
+            let ore =
+                slot == Some(1) || (slot.is_none() && crate::cave::ORE_KIND_ROWS.contains(&n));
+            if ore && !self.emissive_ore {
                 row.emission = [0.0; 3];
             }
             Ok::<_, String>(row)
@@ -370,10 +374,19 @@ pub fn chunks_holding(
     out
 }
 
+/// Whether `args`' world takes the ore's three kinds: `--ore-kinds three` on the streamed
+/// cave (with the castle, the vault or a `--vox` scene) or the level, which a replay rides on.
+pub fn ore_kinds_apply(args: &crate::cli::Args) -> bool {
+    use crate::cli::RunMode;
+    args.light.ore_kinds == crate::cave::OreChoice::Three
+        && matches!(args.mode, RunMode::Cave | RunMode::Level)
+}
+
 /// The selection `args` names: the cave's rows, then the castle's under `--castle`, the rigs'
-/// wood under the thin and seam rigs; under the showcase its own base rows and then its
-/// glowing rows (after `--crisp`). Under the ruins the cave's rows alone: the ruins' own
-/// rows follow from their crate's file (`setup::materials`).
+/// wood under the thin and seam rigs, then the ore's kinds' rows ([`ore_kinds_apply`]); under
+/// the showcase its own base rows and then its glowing rows (after `--crisp`). Under the ruins
+/// the cave's rows alone: the ruins' own rows follow from their crate's file
+/// (`setup::materials`).
 pub fn selection(args: &crate::cli::Args) -> Selection {
     if args.mode.is_showcase() {
         return Selection::base_and(
@@ -393,7 +406,11 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
     } else {
         (&[], &[])
     };
-    Selection::cave_and(extra, after, args.light.emissive_ore, args.look.crisp)
+    let mut extra = extra.to_vec();
+    if ore_kinds_apply(args) {
+        extra.extend_from_slice(&crate::cave::ORE_KIND_ROWS);
+    }
+    Selection::cave_and(&extra, after, args.light.emissive_ore, args.look.crisp)
 }
 
 /// The watch `args` ask for: the file the world started from, when it is a file on disk. The

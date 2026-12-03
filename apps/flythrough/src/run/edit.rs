@@ -2,7 +2,7 @@
 //! save.
 
 use crate::app::ms_since;
-use crate::cave::{CaveSource, ROCK, vault};
+use crate::cave::{ROCK, vault};
 use crate::edits::{
     BenchSum, FILL_RADIUS, edit_record, removed_line, unsupported_line, wedged_terminal_line,
 };
@@ -334,7 +334,7 @@ impl Run {
         };
         let file = LogFile {
             seed: self.args.seed,
-            source_version: CaveSource::VERSION,
+            source_version: crate::setup::ore_kinds(&self.args, self.world.materials()).version(),
             extent: self.world.extent(),
             ops: net.server.ops().clone(),
             inputs: net.server.inputs().clone(),

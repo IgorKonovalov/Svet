@@ -112,6 +112,9 @@ pub struct Modes {
     pub source: Option<&'static str>,
     /// A sky is set: the line names the clock's time and cycle after the source.
     pub sky: bool,
+    /// The cave's ore kinds (`--ore-kinds`): the line names them after the source
+    /// (`ore three`), on the cave and the level.
+    pub ore: Option<crate::cave::OreChoice>,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel color` row).
@@ -348,6 +351,7 @@ impl Modes {
             pulse: false,
             source: None,
             sky: false,
+            ore: None,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
             color: svet_render::settings::ColorLayers::default(),
@@ -814,7 +818,8 @@ impl Modes {
     }
 
     /// The modes in words (`lighting half, ..., lamp bounce on at 64 rays 1/8, probes 16, ...,
-    /// exposure auto eye +1.53 EV`), after `source NAME, ` when the modes name a source.
+    /// exposure auto eye +1.53 EV`), after `source NAME, ` when the modes name a source and
+    /// `ore KINDS, ` when they name the ore's kinds.
     pub fn line(&self) -> String {
         let mut out = String::new();
         self.write_line(&mut out);
@@ -827,6 +832,9 @@ impl Modes {
         let on = |b: bool| if b { "on" } else { "off" };
         if let Some(s) = self.source {
             let _ = write!(out, "source {s}, ");
+        }
+        if let Some(o) = self.ore {
+            let _ = write!(out, "ore {}, ", o.name());
         }
         if self.sky {
             self.clock.write_words(out);

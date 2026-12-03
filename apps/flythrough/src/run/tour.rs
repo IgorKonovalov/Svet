@@ -46,6 +46,7 @@ impl Run {
             .gfx
             .as_ref()
             .map(|g| (g.frame.output_size(), g.frame.internal_size()));
+        let ore = crate::setup::ore_kinds(&self.args, self.world.materials());
         let mut r = RunReport {
             version: env!("CARGO_PKG_VERSION"),
             commit: crate::report::COMMIT,
@@ -57,6 +58,8 @@ impl Run {
             internal_scale: scale.name(),
             upscaler: self.modes.upscaler.mode.name(),
             lamp: self.args.light.lamp(),
+            ore_kinds: if ore.is_one() { "one" } else { "three" },
+            ore_shares: ore.shares,
             adapter: self.adapter.as_ref().map(|a| AdapterLine {
                 name: a.name.clone(),
                 vendor: a.vendor,

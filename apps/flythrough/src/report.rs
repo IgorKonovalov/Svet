@@ -103,6 +103,10 @@ pub struct RunReport {
     /// The headlamp at the run's start (`--lamp`; off in a benchmark), written `on` or `off`.
     /// A tour without `--tester` can switch it with `F7`; a benchmark cannot.
     pub lamp: bool,
+    /// The cave's ore kinds (`--ore-kinds`), `one` or `three`, and the dim and beacon shares of
+    /// veins out of 65536 (`[0, 0]` for one).
+    pub ore_kinds: &'static str,
+    pub ore_shares: [u16; 2],
     pub adapter: Option<AdapterLine>,
     /// The surface the run presented to; `None` before the device exists.
     pub surface: Option<SurfaceLine>,
@@ -501,6 +505,10 @@ impl RunReport {
         write_json_string(&mut o, self.upscaler);
         field(&mut o, "lamp");
         write_json_string(&mut o, if self.lamp { "on" } else { "off" });
+        field(&mut o, "ore_kinds");
+        write_json_string(&mut o, self.ore_kinds);
+        field(&mut o, "ore_shares");
+        let _ = write!(o, "[{}, {}]", self.ore_shares[0], self.ore_shares[1]);
         field(&mut o, "adapter");
         match &self.adapter {
             None => o.push_str("null"),

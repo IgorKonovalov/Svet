@@ -427,8 +427,9 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 /// owner's picks: on the showcase every row of [`showcase_materials`] after air, on the
 /// outdoor hills `outdoor::GRASS`, `outdoor::SOIL`, `cave::ROCK`, the species' rows
 /// ([`SPECIES_ROWS`]; their leaves fine, their barks stone) and the ground rows
-/// ([`GROUND_ROWS`], fine), in the cave `cave::ROCK`,
-/// `cave::ORE` and `cave::SHELL`; none on another source. Each row has a seed of its own, the
+/// ([`GROUND_ROWS`], fine), in the cave `cave::ROCK`, `cave::ORE` and `cave::SHELL`, then the
+/// ore's dim and beacon rows when `table` holds them (`cave::OreKinds::three`); none on
+/// another source. Each row has a seed of its own, the
 /// speckle at [`SPECKLE_FINE`] on the grass, the soil and the leaves and [`SPECKLE_STONE`] on
 /// the rest,
 /// the drift at [`PRESET_DRIFT_AMOUNT`] with the hue turn of [`drift_hue_turn`], an AO ramp
@@ -451,7 +452,13 @@ pub fn color_preset(
                 .chain(species)
                 .collect()
         }
-        RunMode::Cave => vec![cave::ROCK, cave::ORE, cave::SHELL],
+        RunMode::Cave => {
+            let mut ids = vec![cave::ROCK, cave::ORE, cave::SHELL];
+            if let Some(k) = cave::OreKinds::three(table) {
+                ids.extend([k.ids[0], k.ids[2]]);
+            }
+            ids
+        }
         _ => Vec::new(),
     };
     let fine = |m: MaterialId| {
@@ -516,6 +523,23 @@ pub fn castle_materials(table: &MaterialTable) -> MaterialTable {
     ];
     for (i, m) in (castle::STONE..=castle::TORCH).zip(rows) {
         assert_eq!(t.push(m), castle::material(i));
+    }
+    t
+}
+
+/// `table` with the ore's dim and beacon rows ([`cave::ORE_KIND_ROWS`]) appended, in the
+/// ore's albedo and, as `table`'s ore, without emission: the table a three-kind save replays
+/// with ([`crate::replay_file`]).
+pub fn with_ore_kind_rows(table: &MaterialTable) -> MaterialTable {
+    let mut t = table.clone();
+    let albedo = table
+        .get(cave::ORE)
+        .map_or([0.72, 0.45, 0.20], |m| m.albedo);
+    for name in cave::ORE_KIND_ROWS {
+        t.push(Material {
+            albedo,
+            ..Material::named(name)
+        });
     }
     t
 }
@@ -665,6 +689,17 @@ mod tests {
                 .expect("composes")
         };
         assert_eq!(compose(&[], &[], false), cave_materials());
+        assert_eq!(
+            compose(&cave::ORE_KIND_ROWS, &[], false),
+            with_ore_kind_rows(&cave_materials())
+        );
+        // The kinds' rows emit with the ore, and `--emissive-ore off` clears all three.
+        let lit = compose(&cave::ORE_KIND_ROWS, &[], true);
+        let kinds = cave::OreKinds::three(&lit).expect("the kinds' rows");
+        assert_eq!(kinds.ids, [5, cave::ORE, 6]);
+        for id in kinds.ids {
+            assert!(lit.get(id).is_some_and(|m| m.emission != [0.0; 3]), "{id}");
+        }
         assert_eq!(
             compose(&[], &[], true),
             with_emissive_ore(&cave_materials())
