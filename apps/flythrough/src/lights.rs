@@ -2,7 +2,8 @@
 //! the looked-at point, `2` carries the newest in front of the camera, `3` cycles the picked
 //! colour and recolours the newest, `6` fires one along the view ray, `4` removes the newest,
 //! `5` flips the newest's bounce flag;
-//! drops and shots take the picked colour; `--lights N` starts with a ring. The run hands
+//! drops and shots take the picked colour; `--lights N` starts with a ring; `--beacon-lights N`
+//! puts the `N` nearest beacon veins' lights (`crate::beacons`) ahead of them. The run hands
 //! [`TestLights::list`] to the frame every frame (`Frame::set_lights`). Not the mirror's light
 //! samples (`--light-radius`, the emissive voxels' candidates).
 
@@ -64,12 +65,14 @@ pub struct TestLight {
 }
 
 /// The testbed's lights, oldest first, whether the newest is carried, and the picked colour
-/// (an index into [`COLORS`]) that drops and shots take.
+/// (an index into [`COLORS`]) that drops and shots take; the beacon scan whose lights go
+/// first while `--beacon-lights` asks for them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TestLights {
     pub lights: Vec<TestLight>,
     pub carry: bool,
     pub color: usize,
+    pub beacons: Option<crate::beacons::Beacons>,
 }
 
 fn add(a: [f32; 3], b: [f32; 3], s: f32) -> [f32; 3] {
@@ -98,6 +101,7 @@ impl TestLights {
             lights,
             carry: false,
             color: 0,
+            beacons: None,
         }
     }
 
@@ -141,13 +145,18 @@ impl TestLights {
         MAX_LIGHTS - usize::from(lamp)
     }
 
+    /// The beacons' lights in the list now.
+    pub fn beacon_count(&self) -> usize {
+        self.beacons.as_ref().map_or(0, |b| b.list.len())
+    }
+
     /// The lights in flight.
     pub fn in_flight(&self) -> usize {
         self.lights.iter().filter(|l| l.flight.is_some()).count()
     }
 
     fn push(&mut self, lamp: bool, l: TestLight) -> Result<(), &'static str> {
-        if self.lights.len() >= Self::cap(lamp) {
+        if self.lights.len() + self.beacon_count() >= Self::cap(lamp) {
             return Err(FULL_LINE);
         }
         self.lights.push(l);
@@ -255,9 +264,16 @@ impl TestLights {
         }
     }
 
-    /// The lights as the frame takes them, oldest first.
+    /// The lights as the frame takes them: the beacons' nearest first, then the testbed's
+    /// oldest first.
     pub fn list(&self) -> Vec<Light> {
-        self.lights.iter().map(|l| l.light).collect()
+        let mut out = self
+            .beacons
+            .as_ref()
+            .map(crate::beacons::Beacons::lights)
+            .unwrap_or_default();
+        out.extend(self.lights.iter().map(|l| l.light));
+        out
     }
 
     /// The list lights the frame shades beside the headlamp under its light cap of `slots`
@@ -273,7 +289,8 @@ impl TestLights {
     /// `k` those past the cap, `name` the picked colour.
     pub fn write_row(&self, lamp: bool, slots: u32, out: &mut String) {
         let cap = Self::shaded_cap(lamp, slots);
-        let shaded = self.lights.len().min(cap) + usize::from(lamp);
+        let n = self.lights.len() + self.beacon_count();
+        let shaded = n.min(cap) + usize::from(lamp);
         let _ = write!(out, "lights {shaded}/{slots}");
         let b = self.bouncing();
         if b > 0 {
@@ -289,14 +306,15 @@ impl TestLights {
         let _ = write!(
             out,
             " over {} colour {}",
-            self.lights.len().saturating_sub(cap),
+            n.saturating_sub(cap),
             self.picked().0
         );
     }
 
     /// The banner's count, `lights <n>/<slots>`, as [`TestLights::write_row`] counts it.
     pub fn count_words(&self, lamp: bool, slots: u32) -> String {
-        let shaded = self.lights.len().min(Self::shaded_cap(lamp, slots)) + usize::from(lamp);
+        let n = self.lights.len() + self.beacon_count();
+        let shaded = n.min(Self::shaded_cap(lamp, slots)) + usize::from(lamp);
         format!("lights {shaded}/{slots}")
     }
 }

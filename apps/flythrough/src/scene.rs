@@ -55,10 +55,32 @@ pub const FAR_POSE: Pose = Pose {
     exposure: VEIN_EXPOSURE,
 };
 
+/// Out from the beacon vein nearest the level's spawn (under the default three ore kinds) that
+/// a straight line of air leaves for 30 m: 10 m from the beacon's light (peak `[46, 47, 17]`,
+/// the light just out of the vein's face at 733.5 751.5 272.5), looking back at it turned 10
+/// degrees aside so a dim and an ordinary vein share the view (`examples/ore_kinds.rs
+/// --beacon-pose`).
+pub const BEACON_POSE: Pose = Pose {
+    name: "beacon",
+    position: [749.8, 659.0, 306.7],
+    yaw_deg: 90.0,
+    pitch_deg: -20.0,
+    exposure: VEIN_EXPOSURE,
+};
+
+/// On [`BEACON_POSE`]'s line 30 m from the light, past the baked light's radius (the line's air
+/// ends 2 m farther), facing the light: `--glide 20` flies to `BEACON_POSE`'s point in 10 s.
+pub const BEACON_FAR_POSE: Pose = Pose {
+    name: "beacon-far",
+    position: [781.1, 481.7, 372.2],
+    yaw_deg: 100.0,
+    pitch_deg: -20.0,
+    exposure: VEIN_EXPOSURE,
+};
+
 /// The poses the rigs read, by name.
 pub const POSES: [Pose; 2] = [VEIN_POSE, PATCH_POSE];
 
-/// The poses `--pose` takes: the rigs' and [`FAR_POSE`].
 /// The start of the settle rig's flight to `VEIN_POSE` (`VEIN_FLIGHT` in its support), facing
 /// along it: 180 voxels to the vein pose, which `--glide 30` flies in 360 frames. Not a rig's pose.
 pub const VEIN_FLIGHT_POSE: Pose = Pose {
@@ -69,7 +91,15 @@ pub const VEIN_FLIGHT_POSE: Pose = Pose {
     exposure: VEIN_EXPOSURE,
 };
 
-pub const START_POSES: [Pose; 4] = [VEIN_POSE, PATCH_POSE, FAR_POSE, VEIN_FLIGHT_POSE];
+/// The poses `--pose` takes: the rigs', [`FAR_POSE`], the flight's and the beacon's two.
+pub const START_POSES: [Pose; 6] = [
+    VEIN_POSE,
+    PATCH_POSE,
+    FAR_POSE,
+    VEIN_FLIGHT_POSE,
+    BEACON_POSE,
+    BEACON_FAR_POSE,
+];
 
 impl Pose {
     /// The pose `--pose` names `name`, if any.
@@ -427,8 +457,9 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 /// owner's picks: on the showcase every row of [`showcase_materials`] after air, on the
 /// outdoor hills `outdoor::GRASS`, `outdoor::SOIL`, `cave::ROCK`, the species' rows
 /// ([`SPECIES_ROWS`]; their leaves fine, their barks stone) and the ground rows
-/// ([`GROUND_ROWS`], fine), in the cave `cave::ROCK`,
-/// `cave::ORE` and `cave::SHELL`; none on another source. Each row has a seed of its own, the
+/// ([`GROUND_ROWS`], fine), in the cave `cave::ROCK`, `cave::ORE` and `cave::SHELL`, then the
+/// ore's dim and beacon rows when `table` holds them (`cave::OreKinds::three`); none on
+/// another source. Each row has a seed of its own, the
 /// speckle at [`SPECKLE_FINE`] on the grass, the soil and the leaves and [`SPECKLE_STONE`] on
 /// the rest,
 /// the drift at [`PRESET_DRIFT_AMOUNT`] with the hue turn of [`drift_hue_turn`], an AO ramp
@@ -451,7 +482,13 @@ pub fn color_preset(
                 .chain(species)
                 .collect()
         }
-        RunMode::Cave => vec![cave::ROCK, cave::ORE, cave::SHELL],
+        RunMode::Cave => {
+            let mut ids = vec![cave::ROCK, cave::ORE, cave::SHELL];
+            if let Some(k) = cave::OreKinds::three(table) {
+                ids.extend([k.ids[0], k.ids[2]]);
+            }
+            ids
+        }
         _ => Vec::new(),
     };
     let fine = |m: MaterialId| {
@@ -520,17 +557,46 @@ pub fn castle_materials(table: &MaterialTable) -> MaterialTable {
     t
 }
 
+/// `table` with the ore's dim and beacon rows ([`cave::ORE_KIND_ROWS`]) appended, in the
+/// ore's albedo and, as `table`'s ore, without emission: the table a three-kind save replays
+/// with ([`crate::replay_file`]).
+pub fn with_ore_kind_rows(table: &MaterialTable) -> MaterialTable {
+    let mut t = table.clone();
+    let albedo = table
+        .get(cave::ORE)
+        .map_or([0.72, 0.45, 0.20], |m| m.albedo);
+    for name in cave::ORE_KIND_ROWS {
+        t.push(Material {
+            albedo,
+            ..Material::named(name)
+        });
+    }
+    t
+}
+
 /// The ore's emission under `--emissive-ore on`: an orange glow, radiance per channel.
 pub const ORE_EMISSION: [f32; 3] = [1.6, 0.9, 0.35];
 
-/// `table` with the ore row emitting [`ORE_EMISSION`]: the fly-through's table unless
-/// `--emissive-ore off`.
+/// The dim ore's emission (`ore dim`, `--ore-kinds three`): a quarter of [`ORE_EMISSION`].
+pub const ORE_DIM_EMISSION: [f32; 3] = [0.4, 0.225, 0.0875];
+
+/// The beacon ore's emission (`ore beacon`, `--ore-kinds three`): twelve times
+/// [`ORE_EMISSION`].
+pub const ORE_BEACON_EMISSION: [f32; 3] = [19.2, 10.8, 4.2];
+
+/// `table` with the ore row emitting [`ORE_EMISSION`] and, where `table` holds them, the rows
+/// named [`cave::ORE_KIND_ROWS`] emitting [`ORE_DIM_EMISSION`] and [`ORE_BEACON_EMISSION`]:
+/// the fly-through's table unless `--emissive-ore off`.
 pub fn with_emissive_ore(table: &MaterialTable) -> MaterialTable {
     let mut t = MaterialTable::new();
     for (id, row) in table.rows().iter().enumerate().skip(1) {
         let mut m = row.clone();
         if id == usize::from(cave::ORE) {
             m.emission = ORE_EMISSION;
+        } else if m.name == cave::ORE_KIND_ROWS[0] {
+            m.emission = ORE_DIM_EMISSION;
+        } else if m.name == cave::ORE_KIND_ROWS[1] {
+            m.emission = ORE_BEACON_EMISSION;
         }
         assert_eq!(usize::from(t.push(m)), id);
     }
@@ -665,6 +731,21 @@ mod tests {
                 .expect("composes")
         };
         assert_eq!(compose(&[], &[], false), cave_materials());
+        assert_eq!(
+            compose(&cave::ORE_KIND_ROWS, &[], false),
+            with_ore_kind_rows(&cave_materials())
+        );
+        // The kinds' rows emit with the ore, and `--emissive-ore off` clears all three.
+        let lit = compose(&cave::ORE_KIND_ROWS, &[], true);
+        let kinds = cave::OreKinds::three(&lit).expect("the kinds' rows");
+        assert_eq!(kinds.ids, [5, cave::ORE, 6]);
+        assert_eq!(
+            lit,
+            with_emissive_ore(&with_ore_kind_rows(&cave_materials()))
+        );
+        let emission = |id| lit.get(id).map(|m| m.emission);
+        assert_eq!(emission(kinds.ids[0]), Some(ORE_DIM_EMISSION));
+        assert_eq!(emission(kinds.ids[2]), Some(ORE_BEACON_EMISSION));
         assert_eq!(
             compose(&[], &[], true),
             with_emissive_ore(&cave_materials())

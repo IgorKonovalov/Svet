@@ -151,6 +151,7 @@ impl Flythrough {
         self.run = Some(Run {
             start: self.start,
             failure: self.failure.clone(),
+            pulse_ids: crate::run::pulse_ids(&world),
             world,
             net: Some(net),
             spawn: voxel_of(self.camera.position),

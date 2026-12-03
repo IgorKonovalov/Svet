@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use crate::brick_halo::fill_from_bricks;
-use svet_world::hash::ValueNoise;
+use svet_world::hash::{SplitMix64, ValueNoise};
 use svet_world::{
     AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkExtent, MaterialId, Prefab, Rot, StampedSource,
     VoxelCoord, WorldSource, decorate::Halo, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk,
@@ -27,10 +27,188 @@ pub const ROCK: MaterialId = 1;
 pub const ORE: MaterialId = 2;
 pub const SHELL: MaterialId = 3;
 
+/// The material file's rows of the dim and the beacon ore, appended to the cave scene's table
+/// when the ore has three kinds (`--ore-kinds three`).
+pub const ORE_KIND_ROWS: [&str; 2] = ["ore dim", "ore beacon"];
+
+/// Mixed into the seed before a vein's peak is hashed, so the kind draw is independent of the
+/// ore noise's own lattice values.
+const KIND_SALT: u64 = 0x6B1D_0B3A_C0DE_0126;
+
+/// The ore's kinds: which row an ore voxel takes, chosen once per vein. A vein is a blob of
+/// the ore noise around a high lattice value (value noise takes its extremes on the lattice);
+/// the voxel's peak is the lattice's local maximum reached by [`climb`] from the highest corner
+/// of the voxel's ore-noise cell, and the peak's hash, `SplitMix64(seed ^ KIND_SALT ^
+/// pack(peak))`'s low 16 bits, picks the kind: beacon below the beacon share, dim below the
+/// beacon and dim shares, else ore. The kinds relabel ore voxels only; which voxels are ore
+/// does not depend on them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OreKinds {
+    /// Dim, ore, beacon; all [`ORE`] in [`OreKinds::ONE`].
+    pub ids: [MaterialId; 3],
+    /// The dim and beacon shares of veins, out of 65536; the ore takes the rest.
+    pub shares: [u16; 2],
+}
+
+impl OreKinds {
+    /// One kind: every ore voxel is [`ORE`], as the cave has always generated.
+    pub const ONE: Self = Self {
+        ids: [ORE; 3],
+        shares: [0, 0],
+    };
+
+    /// The three kinds' shares: dim 40 % (26214) and beacon 5 % (3277) of veins.
+    pub const THREE_SHARES: [u16; 2] = [26214, 3277];
+
+    /// Three kinds at [`OreKinds::THREE_SHARES`], their ids the rows of `table` named
+    /// [`ORE_KIND_ROWS`] around [`ORE`]; `None` when `table` lacks either row.
+    pub fn three(table: &svet_world::MaterialTable) -> Option<Self> {
+        let id = |name: &str| {
+            (1..table.len())
+                .map(|i| i as MaterialId)
+                .find(|&i| table.get(i).is_some_and(|m| m.name == name))
+        };
+        Some(Self {
+            ids: [id(ORE_KIND_ROWS[0])?, ORE, id(ORE_KIND_ROWS[1])?],
+            shares: Self::THREE_SHARES,
+        })
+    }
+
+    /// These kinds with the beacon's share of veins at `beacon` out of 65536 (`--beacon-share`;
+    /// [`OreKinds::THREE_SHARES`]' 3277 is 5 %), the dim's share kept. One kind stays one.
+    pub fn with_beacon_share(self, beacon: u16) -> Self {
+        if self.is_one() {
+            return self;
+        }
+        Self {
+            shares: [self.shares[0], beacon],
+            ..self
+        }
+    }
+
+    /// Whether every kind is one row.
+    pub fn is_one(&self) -> bool {
+        self.ids.iter().all(|&i| i == self.ids[1])
+    }
+
+    /// The cave's generation version under these kinds, written into a save's header: 1 for
+    /// one kind, 2 for three kinds at [`OreKinds::THREE_SHARES`] (and the material file's row
+    /// order), 3 for three at another share (`--beacon-share`), which no replay rebuilds: the
+    /// header does not carry the share, so the replay refuses the save.
+    pub fn version(&self) -> u32 {
+        if self.is_one() {
+            1
+        } else if self.shares == Self::THREE_SHARES {
+            2
+        } else {
+            3
+        }
+    }
+
+    /// The row of a vein whose peak draws `draw`.
+    pub fn of_draw(&self, draw: u16) -> MaterialId {
+        let [dim, beacon] = self.shares.map(u32::from);
+        let d = u32::from(draw);
+        if d < beacon {
+            self.ids[2]
+        } else if d < beacon + dim {
+            self.ids[0]
+        } else {
+            self.ids[1]
+        }
+    }
+}
+
+/// `--ore-kinds one|three`: the cave's ore as one row, or as three kinds per vein
+/// ([`OreKinds`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OreChoice {
+    /// One row, [`ORE`]: the cave as it generated before the kinds.
+    One,
+    /// Dim, ore and beacon veins.
+    #[default]
+    Three,
+}
+
+impl OreChoice {
+    /// The flag's and the banner's word.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::One => "one",
+            Self::Three => "three",
+        }
+    }
+}
+
+/// Lattice point `c` packed into 63 bits, 21 per axis (two's complement, masked): the kind
+/// draw's hash input and the climb's tie-break.
+fn pack(c: [i32; 3]) -> u64 {
+    c.iter().enumerate().fold(0u64, |a, (k, &v)| {
+        a | (u64::from(v as u32) & 0x1F_FFFF) << (21 * k)
+    })
+}
+
+/// The kind draw of the vein peaking at ore-noise lattice point `peak`, for the cave of
+/// `seed`: 16 bits, uniform.
+pub fn kind_draw(seed: u64, peak: [i32; 3]) -> u16 {
+    (SplitMix64(seed ^ KIND_SALT ^ pack(peak)).next_u64() & 0xFFFF) as u16
+}
+
+/// The order the climb ascends: the lattice value, ties to the lower packed coordinate. A
+/// strict total order over the points it compares, so every climb ends.
+fn climb_key(c: [i32; 3], v: i64) -> (i64, std::cmp::Reverse<u64>) {
+    (v, std::cmp::Reverse(pack(c)))
+}
+
+/// The lattice's local maximum of `noise` reached from `cell`'s highest corner (`corners` its
+/// lattice values) by steepest ascent: step to the highest of the 26 lattice neighbours while
+/// it is higher than the point, under [`climb_key`]. Depends on the cell alone, and reads
+/// lattice values only, so it is integer and order-free.
+pub fn climb(noise: &ValueNoise, cell: [i32; 3], corners: &[i64; 8]) -> [i32; 3] {
+    let mut at = corner_point(cell, 0);
+    let mut key = climb_key(at, corners[0]);
+    for (i, &v) in corners.iter().enumerate().skip(1) {
+        let c = corner_point(cell, i);
+        if climb_key(c, v) > key {
+            (at, key) = (c, climb_key(c, v));
+        }
+    }
+    loop {
+        let mut best = (key, at);
+        for d in 0..27 {
+            let o = [d % 3 - 1, d / 3 % 3 - 1, d / 9 - 1];
+            let q = [0, 1, 2].map(|k| at[k].wrapping_add(o[k]));
+            let k = climb_key(q, noise.lattice(q));
+            if k > best.0 {
+                best = (k, q);
+            }
+        }
+        if best.1 == at {
+            return at;
+        }
+        (key, at) = best;
+    }
+}
+
+/// Whether lattice point `c` of `noise` is where a climb ends: no one of its 26 neighbours is
+/// above it under [`climb_key`]. Every vein's peak is one, and a peak's own cell climbs to it.
+pub fn is_peak(noise: &ValueNoise, c: [i32; 3]) -> bool {
+    let key = climb_key(c, noise.lattice(c));
+    (0..27).filter(|&d| d != 13).all(|d| {
+        let q = [0, 1, 2].map(|k| c[k].wrapping_add([d % 3, d / 3 % 3, d / 9][k] - 1));
+        climb_key(q, noise.lattice(q)) < key
+    })
+}
+
+/// The lattice point of corner `i` of `cell`.
+fn corner_point(cell: [i32; 3], i: usize) -> [i32; 3] {
+    [0, 1, 2].map(|k| cell[k].wrapping_add((i >> k & 1) as i32))
+}
+
 /// Density above which a voxel is air.
 const AIR_ABOVE: i64 = 6000;
 /// Ore-noise value above which rock is ore.
-const ORE_ABOVE: i64 = 28000;
+pub const ORE_ABOVE: i64 = 28000;
 /// The fine octave is divided by `1 << FINE_SHIFT` before it is added to the caverns.
 const FINE_SHIFT: u32 = 3;
 /// Rounding slack for the per-brick early-out.
@@ -62,6 +240,8 @@ pub struct CaveSource {
     pub extent: ChunkExtent,
     /// Whether the extent's faces carry the indestructible shell.
     pub bounded: bool,
+    /// The ore's kinds; [`OreKinds::ONE`] unless [`CaveSource::with_ore_kinds`] sets them.
+    pub kinds: OreKinds,
 }
 
 impl CaveSource {
@@ -71,6 +251,7 @@ impl CaveSource {
             seed,
             extent,
             bounded: true,
+            kinds: OreKinds::ONE,
         }
     }
 
@@ -80,7 +261,36 @@ impl CaveSource {
             seed,
             extent: ChunkExtent::new([0, 0, 0], [0, 0, 0]),
             bounded: false,
+            kinds: OreKinds::ONE,
         }
+    }
+
+    /// This cave with its ore in `kinds`.
+    pub fn with_ore_kinds(self, kinds: OreKinds) -> Self {
+        Self { kinds, ..self }
+    }
+
+    /// The cave's generation version, written into a save's header
+    /// ([`OreKinds::version`]). A save made under another version names other voxels and
+    /// does not replay.
+    pub fn version(&self) -> u32 {
+        self.kinds.version()
+    }
+
+    /// The ore-noise lattice point voxel `p`'s vein peaks at, [`climb`]ed to from `p`'s cell
+    /// (see [`OreKinds`]), whatever `p`'s material.
+    pub fn ore_peak(&self, p: [i32; 3]) -> [i32; 3] {
+        let on = self.ore_noise();
+        let cell = on.cell_of(p);
+        climb(&on, cell, &on.corners(cell))
+    }
+
+    /// The ore row of the ore voxel `p`.
+    fn ore_kind(&self, p: [i32; 3]) -> MaterialId {
+        if self.kinds.is_one() {
+            return self.kinds.ids[1];
+        }
+        self.kinds.of_draw(kind_draw(self.seed, self.ore_peak(p)))
     }
 
     /// The voxel where the spawn pocket is carved: the centre of the extent, or
@@ -123,7 +333,8 @@ impl CaveSource {
         )
     }
 
-    fn ore_noise(&self) -> ValueNoise {
+    /// The ore's value noise: rock above [`ORE_ABOVE`] is ore.
+    pub fn ore_noise(&self) -> ValueNoise {
         ValueNoise::new(self.seed ^ 0x0EE0_0EE0_0000_0002, 4)
     }
 
@@ -137,7 +348,7 @@ impl CaveSource {
         if self.density(p) > AIR_ABOVE {
             AIR
         } else if self.ore_noise().sample(p) > ORE_ABOVE {
-            ORE
+            self.ore_kind(p)
         } else {
             ROCK
         }
@@ -194,11 +405,16 @@ impl CaveSource {
         // corners per noise serves all 512 voxels.
         let (dn, dd) = self.density_noise();
         let on = self.ore_noise();
+        let ocell = on.cell_of(b);
         let (dc, ddc, oc) = (
             dn.corners(dn.cell_of(b)),
             dd.corners(dd.cell_of(b)),
-            on.corners(on.cell_of(b)),
+            on.corners(ocell),
         );
+        // The ore cell is at least a brick and brick-aligned, so the whole brick climbs to one
+        // peak: its row is found at the brick's first ore voxel and kept for the rest.
+        let one = self.kinds.is_one();
+        let mut kind = one.then_some(self.kinds.ids[1]);
         Brick::from_fn(|l| {
             let p = [0, 1, 2].map(|k| b[k] + l[k]);
             if self.in_shell(p) {
@@ -208,7 +424,10 @@ impl CaveSource {
             {
                 AIR
             } else if on.interpolate(&oc, p) > ORE_ABOVE {
-                ORE
+                *kind.get_or_insert_with(|| {
+                    self.kinds
+                        .of_draw(kind_draw(self.seed, climb(&on, ocell, &oc)))
+                })
             } else {
                 ROCK
             }
@@ -431,24 +650,154 @@ mod tests {
         CaveSource::new(seed, ChunkExtent::new([0, 0, 0], [4, 4, 4]))
     }
 
-    /// The early-out never disagrees with evaluating every voxel.
+    /// Three kinds with the dim at id 5 and the beacon at id 6, as the cave's table composes
+    /// them without the castle.
+    const THREE: OreKinds = OreKinds {
+        ids: [5, ORE, 6],
+        shares: OreKinds::THREE_SHARES,
+    };
+
+    /// Three kinds at a third each, so a small sample holds every kind's row.
+    const EVEN: OreKinds = OreKinds {
+        ids: [5, ORE, 6],
+        shares: [21845, 21845],
+    };
+
+    /// The early-out never disagrees with evaluating every voxel, under one kind and three.
     #[test]
     fn corner_early_out_matches_per_voxel_evaluation() {
-        let c = cave(0x5EED_0001);
-        let mut uniform = 0;
-        for bz in 0..12 {
-            for by in 0..12 {
-                for bx in 0..12 {
-                    let b = [bx, by, bz].map(|v| 8 + v * BRICK_EDGE);
-                    let fast = c.brick(b);
-                    let slow = Brick::from_fn(|l| c.material([0, 1, 2].map(|k| b[k] + l[k])));
-                    assert_eq!(fast, slow, "brick at {b:?}");
-                    uniform += i32::from(!fast.is_full());
+        for kinds in [OreKinds::ONE, THREE, EVEN] {
+            let c = cave(0x5EED_0001).with_ore_kinds(kinds);
+            let mut uniform = 0;
+            let mut seen = [false; 7];
+            for bz in 0..12 {
+                for by in 0..12 {
+                    for bx in 0..12 {
+                        let b = [bx, by, bz].map(|v| 8 + v * BRICK_EDGE);
+                        let fast = c.brick(b);
+                        let slow = Brick::from_fn(|l| c.material([0, 1, 2].map(|k| b[k] + l[k])));
+                        assert_eq!(fast, slow, "brick at {b:?}");
+                        uniform += i32::from(!fast.is_full());
+                        for i in 0..BRICK_EDGE * BRICK_EDGE * BRICK_EDGE {
+                            seen[usize::from(fast.get(i as usize))] = true;
+                        }
+                    }
+                }
+            }
+            // Most of the sample is uniform, so the early-out is doing work.
+            assert!(uniform > 12 * 12 * 12 / 2, "{uniform}");
+            // The sample holds every kind's row, so both paths chose kinds; at the default
+            // shares its veins climb to no beacon peak, which `EVEN`'s sample holds.
+            let rows = if kinds == THREE {
+                &kinds.ids[..2]
+            } else {
+                &kinds.ids[..]
+            };
+            for &id in rows {
+                assert!(seen[usize::from(id)], "{kinds:?}: no voxel of {id}");
+            }
+        }
+    }
+
+    /// Chunks `[0, 2)^3` of the bounded cave of `seed` over `[0, 2)^3`.
+    fn chunks_of(c: CaveSource) -> Vec<Chunk> {
+        let mut out = Vec::new();
+        for z in 0..2 {
+            for y in 0..2 {
+                for x in 0..2 {
+                    let mut ch = Chunk::default();
+                    c.chunk(ChunkCoord([x, y, z]), &mut ch);
+                    out.push(ch);
                 }
             }
         }
-        // Most of the sample is uniform, so the early-out is doing work.
-        assert!(uniform > 12 * 12 * 12 / 2, "{uniform}");
+        out
+    }
+
+    fn small(seed: u64) -> CaveSource {
+        CaveSource::new(seed, ChunkExtent::new([0, 0, 0], [2, 2, 2]))
+    }
+
+    /// Every voxel of `chunks`, chunk by chunk, brick slot by slot.
+    fn voxels(chunks: &[Chunk]) -> impl Iterator<Item = MaterialId> + '_ {
+        chunks.iter().flat_map(|ch| {
+            (0..CHUNK_BRICKS).flat_map(move |s| {
+                let b = ch.brick(s);
+                (0..BRICK_EDGE * BRICK_EDGE * BRICK_EDGE).map(move |i| b.get(i as usize))
+            })
+        })
+    }
+
+    /// `OreKinds::ONE` generates the cave's bytes as a source without a kinds call does.
+    #[test]
+    fn one_kind_is_the_cave_without_kinds() {
+        assert_eq!(small(7).kinds, OreKinds::ONE);
+        assert_eq!(
+            chunks_of(small(7).with_ore_kinds(OreKinds::ONE)),
+            chunks_of(small(7))
+        );
+        assert_eq!(small(7).version(), 1);
+        assert_eq!(small(7).with_ore_kinds(THREE).version(), 2);
+    }
+
+    /// Under three kinds, the dim and beacon voxels mapped back to the ore give the one-kind
+    /// cave's voxels exactly.
+    #[test]
+    fn the_kinds_only_relabel_the_ore() {
+        let one = chunks_of(small(7));
+        let three = chunks_of(small(7).with_ore_kinds(THREE));
+        let back = |m: MaterialId| if m == 5 || m == 6 { ORE } else { m };
+        let mut n = 0u64;
+        for (a, b) in voxels(&one).zip(voxels(&three)) {
+            assert_eq!(a, back(b));
+            n += 1;
+        }
+        assert_eq!(n, 128 * 128 * 128);
+    }
+
+    /// The voxels of dim, ore and beacon in `[0, 2)^3` chunks of `seed`'s cave under three
+    /// kinds.
+    fn kind_counts(seed: u64) -> [u64; 3] {
+        kind_counts_at(seed, THREE)
+    }
+
+    /// [`kind_counts`] under `kinds`.
+    fn kind_counts_at(seed: u64, kinds: OreKinds) -> [u64; 3] {
+        let mut n = [0u64; 3];
+        for m in voxels(&chunks_of(small(seed).with_ore_kinds(kinds))) {
+            if let Some(k) = kinds.ids.iter().position(|&i| i == m) {
+                n[k] += 1;
+            }
+        }
+        n
+    }
+
+    /// Seed 7's kinds over `[0, 2)^3` chunks, pinned: integer and seeded, so the same on every
+    /// platform; seed 8's differ.
+    #[test]
+    fn the_kind_counts_are_seeded_and_pinned() {
+        let seven = kind_counts(7);
+        assert_eq!(seven, [129, 209, 81]);
+        assert_ne!(kind_counts(8), seven);
+    }
+
+    /// The beacon's share at 1638 (`--beacon-share 2.5`) gives shares `[26214, 1638]`, at 3277
+    /// the default's; one kind stays one. Seeds 7's and 12's kinds at 2.5 over `[0, 2)^3` chunks, pinned: the ore voxels
+    /// are the default's, relabelled, no beacon voxel more, and the version is 3.
+    #[test]
+    fn the_beacon_share_moves_the_beacon_draw_only() {
+        assert_eq!(THREE.with_beacon_share(3277), THREE);
+        let half = THREE.with_beacon_share(1638);
+        assert_eq!(half.shares, [26214, 1638]);
+        assert_eq!(OreKinds::ONE.with_beacon_share(1638), OreKinds::ONE);
+        // Seed 7's 81 beacon voxels (one vein) fall out of the halved draw; seed 12's 58 stay.
+        for (seed, pinned) in [(7, [187, 232, 0]), (12, [101, 1018, 58])] {
+            let (n, five) = (kind_counts_at(seed, half), kind_counts(seed));
+            assert_eq!(n, pinned, "seed {seed}");
+            assert_eq!(n.iter().sum::<u64>(), five.iter().sum::<u64>());
+            assert!(n[2] <= five[2]);
+        }
+        assert_eq!(small(7).with_ore_kinds(half).version(), 3);
     }
 
     #[test]

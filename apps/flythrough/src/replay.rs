@@ -1,19 +1,16 @@
 //! The logic a session runs (native or a component) and the replay of a saved session's log
 //! file through it.
 
-use crate::cave::CaveSource;
+use crate::cave::{CaveSource, OreKinds};
 use crate::logic::DigLogic;
-use crate::scene::cave_materials;
+use crate::scene::{cave_materials, with_ore_kind_rows};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use svet_net::{Logic, Server};
 use svet_world::{ChunkExtent, LogFile, MaterialTable, OpLog, World, wire::WireError};
 
-impl CaveSource {
-    /// The cave's generation version, written into a save's header. A save made under
-    /// another version names other voxels and does not replay.
-    pub const VERSION: u32 = 1;
-}
+/// The cave versions a save replays from ([`CaveSource::version`]): one kind, and three.
+pub const KNOWN_VERSIONS: [u32; 2] = [1, 2];
 
 /// Where `scripts/build-guests.sh` places the logic component, relative to the workspace root.
 pub const DEFAULT_COMPONENT: &str = "target/guests/flythrough-logic.wasm";
@@ -92,11 +89,12 @@ pub enum Mode {
 pub enum ReplayError {
     Io(std::io::Error),
     Wire(WireError),
-    /// The save was written by another [`CaveSource::VERSION`].
+    /// The save was written by a cave version not in [`KNOWN_VERSIONS`].
     SourceVersion {
         file: u32,
-        ours: u32,
     },
+    /// A three-kind save replayed over a table without the kinds' rows.
+    KindRows,
     /// The save's extent is not the one the caller replays (the bounded level's, for the
     /// binary); checked before anything is generated.
     Extent {
@@ -109,9 +107,21 @@ impl std::fmt::Display for ReplayError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Wire(e) => write!(f, "{e}"),
-            Self::SourceVersion { file, ours } => {
-                write!(f, "saved with cave version {file}, this build is {ours}")
-            }
+            Self::SourceVersion { file: 3 } => write!(
+                f,
+                "saved with cave version 3: a save at a non-default --beacon-share, which does \
+                 not replay (this build replays {} and {})",
+                KNOWN_VERSIONS[0], KNOWN_VERSIONS[1]
+            ),
+            Self::SourceVersion { file } => write!(
+                f,
+                "saved with cave version {file}, this build reads {} and {}",
+                KNOWN_VERSIONS[0], KNOWN_VERSIONS[1]
+            ),
+            Self::KindRows => write!(
+                f,
+                "a three-kind save needs the table's ore dim and ore beacon rows"
+            ),
             Self::Extent { file } => write!(
                 f,
                 "saved over chunks {:?}..{:?}, not the level's extent",
@@ -124,8 +134,8 @@ impl std::fmt::Display for ReplayError {
 impl std::error::Error for ReplayError {}
 
 /// Reads the save at `path` and rebuilds its world (see [`replay_log`]) with
-/// [`cave_materials`], refusing a save whose extent is not `extent`. Returns the world and
-/// its voxel hash.
+/// [`cave_materials`], plus the ore's kinds' rows ([`with_ore_kind_rows`]) for a three-kind
+/// save, refusing a save whose extent is not `extent`. Returns the world and its voxel hash.
 pub fn replay_file(
     path: impl AsRef<std::path::Path>,
     mode: Mode,
@@ -143,7 +153,12 @@ pub fn replay_file_with(
     logic: Box<dyn Logic>,
 ) -> Result<(World, u64), ReplayError> {
     let file = read_log_file(path)?;
-    let (world, _) = replay_log_with(&file, mode, extent, &cave_materials(), logic)?;
+    let table = if file.source_version == 2 {
+        with_ore_kind_rows(&cave_materials())
+    } else {
+        cave_materials()
+    };
+    let (world, _) = replay_log_with(&file, mode, extent, &table, logic)?;
     let hash = world.voxel_hash();
     Ok((world, hash))
 }
@@ -162,7 +177,9 @@ pub fn read_log_file(path: impl AsRef<std::path::Path>) -> Result<LogFile, Repla
 }
 
 /// Rebuilds a save's world: the bounded cave of its seed over its extent, which must equal
-/// `extent` (so a corrupt header cannot ask for an unbounded world), generated with `table`,
+/// `extent` (so a corrupt header cannot ask for an unbounded world), its ore in one kind for a
+/// version-1 save and in three for a version-2 one (the ids from `table`'s rows,
+/// [`OreKinds::three`]), generated with `table`,
 /// then its op log replayed ([`Mode::Ops`]) or its input log re-simulated through
 /// a fresh [`DigLogic`] seeded with the save's seed ([`Mode::Inputs`]). Returns the world and
 /// the op log it was rebuilt from: the save's, or the one re-simulation produced.
@@ -201,13 +218,12 @@ pub fn replay_log_on(
     if file.extent != extent {
         return Err(ReplayError::Extent { file: file.extent });
     }
-    if file.source_version != CaveSource::VERSION {
-        return Err(ReplayError::SourceVersion {
-            file: file.source_version,
-            ours: CaveSource::VERSION,
-        });
-    }
-    let source = CaveSource::new(file.seed, file.extent);
+    let kinds = match file.source_version {
+        1 => OreKinds::ONE,
+        2 => OreKinds::three(table).ok_or(ReplayError::KindRows)?,
+        v => return Err(ReplayError::SourceVersion { file: v }),
+    };
+    let source = CaveSource::new(file.seed, file.extent).with_ore_kinds(kinds);
     let world = if vault {
         World::generate(file.extent, &source.with_vault(), table)
     } else {

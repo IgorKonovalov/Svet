@@ -55,6 +55,9 @@ pub(crate) struct Run {
     pub(crate) failure: Failure,
     /// The server's world, which the shared client, the mirror and the queries read.
     pub(crate) world: Arc<World>,
+    /// The rows the ore's pulse scales each frame: the world's ore kinds (`cave::OreKinds::three`
+    /// over its table, else the one ore row); the table is fixed once the world exists.
+    pub(crate) pulse_ids: [svet_world::MaterialId; 3],
     /// `None` only while dropping.
     pub(crate) net: Option<Net>,
     /// The voxel the camera starts in; the mirror uploads nearest it first.
@@ -357,6 +360,14 @@ pub(crate) fn teardown_stage(what: &str, f: impl FnOnce()) {
     let t = now();
     f();
     log::info!("teardown: {what} dropped in {:.1} ms", ms_since(t));
+}
+
+/// [`Run::pulse_ids`] of `world`: the dim, ore and beacon rows when its table holds the kinds'
+/// rows, else the ore row three times.
+pub(crate) fn pulse_ids(world: &World) -> [svet_world::MaterialId; 3] {
+    crate::cave::OreKinds::three(world.materials())
+        .unwrap_or(crate::cave::OreKinds::ONE)
+        .ids
 }
 
 impl Run {

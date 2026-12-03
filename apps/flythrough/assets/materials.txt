@@ -6,7 +6,10 @@
 # the cave rock, ore, shell, rubble; the showcase takes showcase rock and showcase ore as its
 # rock and ore, then its seven glowing rows (crystal, amethyst, ember, jade, citrine, rose,
 # sapphire); `--castle` adds the seven castle rows; the outdoor hills add grass, soil, bark and
-# the three leaf rows, then the species' leaf and bark rows; the thin and seam rigs add rig wood. `--emissive-ore off` clears the ore's emission. The file is read again once a second while the window is open: a change
+# the three leaf rows, then the species' leaf and bark rows; the thin and seam rigs add rig
+# wood; the cave and the level then add ore dim and ore beacon under `--ore-kinds three`.
+# `--emissive-ore off` clears the ores' emission. The file is read again once a second while
+# the window is open: a change
 # of colour, roughness, opacity or emission shows; a row added, removed or renamed, or a row
 # whose class (translucent, emissive, opaque) changes, waits for a restart.
 
@@ -149,3 +152,13 @@ material flower yellow
   albedo 0.8 0.72 0.3
 material flower violet
   albedo 0.7 0.62 0.78
+
+# The cave ore's other two kinds (--ore-kinds three, the default): a vein takes one of dim,
+# ore and beacon. Appended after the cave scene's rows (after the castle's under --castle);
+# `--emissive-ore off` clears all three, the ore pulse scales all three.
+material ore dim
+  albedo 0.72 0.45 0.2
+  emission 0.4 0.225 0.0875
+material ore beacon
+  albedo 0.72 0.45 0.2
+  emission 19.2 10.8 4.2

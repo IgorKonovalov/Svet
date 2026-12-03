@@ -70,20 +70,46 @@ pub fn vein_level() -> Option<VeinLevel> {
     })
 }
 
+/// [`vein_level`] under the fly-through's default ore kinds (`--ore-kinds three`): the table
+/// gains the `ore dim` and `ore beacon` rows at the material file's emission and each vein
+/// draws its kind.
+pub fn vein_level_three() -> Option<VeinLevel> {
+    vein_level_kinds_on(
+        |pool| software_device(pool).map(|(d, q)| (d, q, "llvmpipe (lavapipe)".to_owned())),
+        true,
+    )
+}
+
 /// [`vein_level`] on the device `device` makes for a pool of the given bytes (a reading test
 /// passes [`reading_device`]).
 pub fn vein_level_on(
     device: impl FnOnce(u64) -> Option<(wgpu::Device, wgpu::Queue, String)>,
 ) -> Option<VeinLevel> {
+    vein_level_kinds_on(device, false)
+}
+
+/// [`vein_level_on`] with one ore kind (`OreKinds::ONE`) or, when `three`, the three kinds.
+pub fn vein_level_kinds_on(
+    device: impl FnOnce(u64) -> Option<(wgpu::Device, wgpu::Queue, String)>,
+    three: bool,
+) -> Option<VeinLevel> {
+    let base = flythrough::cave_materials();
+    let table = flythrough::with_emissive_ore(&if three {
+        flythrough::with_ore_kind_rows(&base)
+    } else {
+        base
+    });
+    let kinds = if three {
+        flythrough::cave::OreKinds::three(&table).expect("the kinds' rows")
+    } else {
+        flythrough::cave::OreKinds::ONE
+    };
     let source = flythrough::cave::CaveSource::new(
         1,
         ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
-    );
-    let world = World::generate(
-        source.extent,
-        &source,
-        &flythrough::with_emissive_ore(&flythrough::cave_materials()),
-    );
+    )
+    .with_ore_kinds(kinds);
+    let world = World::generate(source.extent, &source, &table);
     let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {

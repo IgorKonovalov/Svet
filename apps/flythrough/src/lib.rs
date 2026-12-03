@@ -14,6 +14,7 @@ pub mod app;
 pub mod assets;
 mod audio;
 mod autopilot;
+pub mod beacons;
 mod brick_halo;
 pub mod castle;
 pub mod cave;

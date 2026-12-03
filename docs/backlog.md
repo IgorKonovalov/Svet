@@ -104,9 +104,6 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
-- **The cave's ore at several brightnesses, a few veins as beacons** (owner, 2026-12-03):
-  [Plan 0126](plans/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
-  (approved). It also takes the cave half of "Darker scenes, and light intensity varied by seed".
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -712,6 +709,23 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0126's leftovers (close review, 2026-12-03)
+
+From [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
+(readings in `docs/plans/logs/0126.md`, Phase 2's quiet retake of reading 6).
+- **RENOIR reads `three` slower than `one`**: on the cave's bench path at Floor, wall p50 +1.2
+  to 1.9 ms and cpu p50 +1 to 2 ms in two quiet pairs, light samples written +9 to 10 % and the
+  mirror sync's light placement +170 to 300 us, while no scope in the dumps' last 240 frames
+  moves more than 0.13 ms; the RTX reads +0.07 ms. The kinds relabel ore only, so the same
+  emitters were expected. No line breaks (RENOIR at Floor has no gate). **Pick up:** a
+  `profile-top.mjs --against` diff over the whole path, not the last 240 frames, and why the
+  samples written differ (the placement's order, or the run's own timing).
+- **The kinds' order on screen has thin margins**: `ore_beacon_golden_orders_the_kinds` (soak)
+  reads beacon/ore 1.157 and ore/dim 1.057 in display luma over 28, 15 and 47 pixels, and the
+  order failed (0.977) when the store was baked within 1 chunk. Tone mapping and bloom compress
+  the 12 : 1 : 0.25 radiance. **Pick up:** assert the order on the pre-tone-map radiance or on
+  more pixels, the next time a cave golden moves.
 
 ### Plan 0125's leftovers (close review, 2026-12-03)
 

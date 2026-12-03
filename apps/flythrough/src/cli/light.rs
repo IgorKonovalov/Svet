@@ -49,23 +49,90 @@ impl std::fmt::Display for LampColor {
     }
 }
 
-/// The headlamp's colour row.
-pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::value(
-        &["--lamp-kelvin"],
-        "K|white",
-        "the headlamp's colour temperature, 1700 to 12000 K, or white (3500)",
+/// `--ore-kinds one|three`, the cave's ore kinds (`crate::cave::OreChoice`).
+pub(super) fn ore_kinds_flag() -> Flag<Parsing> {
+    use crate::cave::OreChoice;
+    Flag::value(
+        &["--ore-kinds"],
+        "one|three",
+        "the cave's ore veins in one brightness, or dim, ore and rare beacons (default three)",
         |p: &mut Parsing, v| {
-            p.args.light.lamp_color = if v.text == "white" {
-                LampColor::White
-            } else {
-                LampColor::Kelvin(
-                    v.parse_if(|k: &u32| LAMP_KELVINS.contains(k), "1700 to 12000 or white")?,
-                )
-            };
+            let words = [("one", OreChoice::One), ("three", OreChoice::Three)];
+            p.args.light.ore_kinds = v.word(&words, "one or three")?;
             Ok(())
         },
-    )]
+    )
+}
+
+/// `--beacon-lights 0|1|2`, the beacon veins lit as list lights (`crate::beacons`).
+fn beacon_lights_flag() -> Flag<Parsing> {
+    Flag::value(
+        &["--beacon-lights"],
+        "0|1|2",
+        "the nearest beacon veins that also light the cave as list lights, after the headlamp's slot (0)",
+        |p: &mut Parsing, v| {
+            p.args.light.beacon_lights = v.parse_if(|n: &u8| *n <= 2, "0, 1 or 2")?;
+            Ok(())
+        },
+    )
+}
+
+/// `--beacon-light-intensity F` and `--beacon-share P`, the beacons' arms
+/// (`crate::beacons::INTENSITY`, [`beacon_share_draw`]).
+fn beacon_arm_flags() -> [Flag<Parsing>; 2] {
+    [
+        Flag::value(
+            &["--beacon-light-intensity"],
+            "F",
+            "each beacon list light's intensity, above 0 (18: the vein's baked term at 1 m)",
+            |p: &mut Parsing, v| {
+                p.args.light.beacon_intensity =
+                    v.parse_if(|f: &f32| f.is_finite() && *f > 0.0, "a number above 0")?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--beacon-share"],
+            "P",
+            "the percent of veins drawing the beacon kind under three kinds, 0 to 60 (5)",
+            |p: &mut Parsing, v| {
+                p.args.light.beacon_share =
+                    v.parse_if(|f: &f32| (0.0..=60.0).contains(f), "0 to 60")?;
+                Ok(())
+            },
+        ),
+    ]
+}
+
+/// `--beacon-share`'s percent as a share of the kind draw's 65536, rounded: 5 is 3277
+/// (`crate::cave::OreKinds::THREE_SHARES`), 2.5 is 1638.
+pub(crate) fn beacon_share_draw(percent: f32) -> u16 {
+    (f64::from(percent) / 100.0 * 65536.0).round() as u16
+}
+
+/// The headlamp's colour row, and the beacons' flags.
+pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
+    let [intensity, share] = beacon_arm_flags();
+    vec![
+        beacon_lights_flag(),
+        intensity,
+        share,
+        Flag::value(
+            &["--lamp-kelvin"],
+            "K|white",
+            "the headlamp's colour temperature, 1700 to 12000 K, or white (3500)",
+            |p: &mut Parsing, v| {
+                p.args.light.lamp_color = if v.text == "white" {
+                    LampColor::White
+                } else {
+                    LampColor::Kelvin(
+                        v.parse_if(|k: &u32| LAMP_KELVINS.contains(k), "1700 to 12000 or white")?,
+                    )
+                };
+                Ok(())
+            },
+        ),
+    ]
 }
 
 impl Args {
@@ -101,6 +168,10 @@ impl LightingArgs {
             probe_rays: base.probe_rays,
             probe_slices: base.probe_slices,
             emissive_ore: true,
+            ore_kinds: crate::cave::OreChoice::default(),
+            beacon_lights: 0,
+            beacon_intensity: crate::beacons::INTENSITY,
+            beacon_share: 5.0,
             lamp_toggle: None,
             lights: 0,
             lights_bounce: false,

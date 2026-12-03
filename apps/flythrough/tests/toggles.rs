@@ -404,10 +404,23 @@ fn the_presets_hold_the_owners_picks() {
         let want = if fine { 0.05 } else { 0.1 };
         assert_eq!((*speckle, drift[1], *grain), (want, 0.5, 0.15), "row {m}");
     }
-    let cave_rows = rows(RunMode::Cave, flythrough::cave_materials());
+    // The cave's default table holds the ore's dim and beacon rows (ids 5 and 6), which
+    // follow the rock, the ore and the shell.
+    let cave_rows = rows(
+        RunMode::Cave,
+        flythrough::with_ore_kind_rows(&flythrough::cave_materials()),
+    );
     assert_eq!(
         cave_rows.iter().map(|r| r.0).collect::<Vec<_>>(),
-        [cave::ROCK, cave::ORE, cave::SHELL]
+        [cave::ROCK, cave::ORE, cave::SHELL, 5, 6]
+    );
+    assert_eq!(
+        rows(RunMode::Cave, flythrough::cave_materials())
+            .iter()
+            .map(|r| r.0)
+            .collect::<Vec<_>>(),
+        [cave::ROCK, cave::ORE, cave::SHELL],
+        "one kind"
     );
     let hall = rows(RunMode::Showcase, flythrough::showcase_materials());
     assert!(!hall.is_empty());

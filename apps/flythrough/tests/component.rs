@@ -83,7 +83,7 @@ fn twenty_digs_replay_to_the_same_hash_natively_and_as_a_component() {
 
     let file = LogFile {
         seed: SEED,
-        source_version: CaveSource::VERSION,
+        source_version: CaveSource::new(SEED, extent()).version(),
         extent: extent(),
         ops: native.ops().clone(),
         inputs: native.inputs().clone(),

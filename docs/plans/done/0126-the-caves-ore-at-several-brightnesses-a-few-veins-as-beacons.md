@@ -1,18 +1,19 @@
 # 0126: The cave's ore at several brightnesses, a few veins as beacons
 
-> **Status:** approved (2026-12-03, the owner's answers to Q1 to Q4; see Amended 2026-12-03
-> (owner)). Runs after Plan 0125 merges, beside the world-write ADR, before Plan 0124.
+> **Status:** done, closed 2026-12-03 (v0.94.0): the three ore kinds ship as the cave's default at the
+> window's picks, the climb holds its 15 % bar, and the gate is green after one review fix pass
+> (approved 2026-12-03, the owner's answers to Q1 to Q4; see Amended 2026-12-03 (owner)).
 > **Created:** 2026-12-03, from the backlog's "The cave's ore at several brightnesses, a few veins
 > as beacons" (owner, 2026-12-03).
 > **Milestone:** none; a look slice of the fly-through's cave (`apps/` only). No engine budget
 > line moves; the frame and lighting lines are read to show that.
 > **Related ADRs:** none new (the decision is recorded here: see Decision).
-> [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)
+> [ADR-0044](../../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)
 > (the light list, the beacon-light arm),
-> [ADR-0045](../adrs/0045-the-per-face-table-stores-irradiance-at-unit-emission-and-the-read-applies-the-scale-now.md)
+> [ADR-0045](../../adrs/0045-the-per-face-table-stores-irradiance-at-unit-emission-and-the-read-applies-the-scale-now.md)
 > (the emission scale per row), ADR-0046 (the baked store and its light reach), ADR-0025 (the
 > near-emitter candidates by power), ADR-0065 (the material file),
-> [ADR-0096](../adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
+> [ADR-0096](../../adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
 > (bloom).
 > **Runs after Plan 0125 merges.** This plan is drafted on pre-0125 code (main `12039a4f`,
 > v0.92.0). Where it names an identifier, flag or path, it uses the post-0125 form: American
@@ -207,6 +208,22 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
   - `flythrough --source level` shows three brightnesses and the banner's `ore three`;
     `--ore-kinds one` shows today's cave.
 
+> **Amended 2026-12-03 (owner): the uphill climb replaces the peak rule, the bar is 15 %.**
+> Phase 1's readings (`logs/0126.md`) put the peak rule at 56.64 % / 61.50 % of ore in mixed
+> veins against the 5 % bar; the cell's highest corner read 44-47 %, the smooth field 12-24 %,
+> and a climb from that corner to the lattice's local maximum of the ore noise 8.29 % / 12.88 %.
+> The owner picked the climb. Decision 2's kind is now the hash of the **local maximum the
+> climb reaches** (steepest ascent over the 26 lattice neighbours from the cell's highest
+> corner, ties broken by the packed lattice coordinate so the climb is deterministic), with a
+> per-brick cache of the climbed corners so a brick reads past its cell's 8 corners once.
+> Integer or fixed-point lattice values only, as the generator's other paths. The **bar is at
+> most 15 %** of ore voxels in a mixed vein on both scenes (the residual splits are veins that
+> span two local maxima; the owner judges them at Phase 3's window). The beacon-light arm's
+> "beacon peak" (Phase 2, Decision 3) is the climbed local maximum. Everything else in this
+> phase stands; its re-pins (`the_kind_counts_are_seeded_and_pinned`,
+> `THREE_KIND_SESSION_HASH`) and the readings are taken again under the climb, and the
+> example's peak-rule and fallback rows stay as the before.
+
 ### Phase 2: the beacon through the light, the bloom, the eye and the light list (readings)
 - **Owner skill:** dev
 - **What:**
@@ -252,6 +269,19 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
      2, 10 and 25 m.
   - The `gpu_bloom_golden` vein test's ore mask (`r[2] == ORE`) covers all three kinds.
 
+> **Amended 2026-12-03 (owner): two flags so the window can tell the arms apart.** Phase 2's
+> readings (`logs/0126.md`) calibrated a beacon light to the vein's baked term at 1 m
+> (`INTENSITY = 18`), which reaches 1.3 m at the default light floor, so arms D and E would look
+> like C. Before the window: `--beacon-light-intensity F` (default 18, the calibrated value;
+> the window compares 18 against about 600, which reaches about 7.7 m) and `--beacon-share
+> P` (percent of veins drawing the beacon kind, default 5; arm C runs 2.5, i.e. shares
+> `[26214, 1638]`), each named in the mode banner. A CPU test per flag (parse, banner, and for
+> the share the pinned kind counts under 2.5). **Owed from Phase 2:** reading 6 retaken quiet on
+> both adapters, all arms (`live/bench.sh`), and the lavapipe gpu run Phase 2 stopped. **Owed
+> to Phase 4 if the window keeps beacon lights above 0:** the beacon scan's 16-29 ms spikes on
+> a chunk crossing (Phase 2, reading 6) leave the frame: the scan runs off the frame thread or
+> spreads over frames, with a bar of under 1 ms per frame at p99 on the RTX.
+
 ### Phase 3: the owner's window: ratios, rarity, beacon lights
 - **Owner skill:** human
 - **What:** the owner flies the arms below on Linux and picks. The orchestrator writes and
@@ -272,6 +302,17 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
   beacon share, `--beacon-lights` 0, 1 or 2, and any note grepped from the live log (`== owner
   note`). The kinds default is not a pick (`three`, Q1); if the owner reverses it at the window,
   the amendment says so and Phase 4's moving goldens below stay at `ONE`.
+
+> **Amended 2026-12-03 (owner): the window's picks** (`live/session-ore.log`, 21:15-21:25, runs
+> 1-13; notes grepped from `== owner note`). "Beacons were nice ... the right direction"; A and B
+> "both rather good"; "beacons can be even more bright"; the share "5 % is maybe better"; the
+> arms read alike from 30 m ("difficult to judge, image is too similar"). Confirmed after the
+> window: **beacon lights 0** (glow and bloom are the lighthouse; the beacon scan's spike fix is
+> not owed, and `--beacon-lights` stays as a setting, off); **beacon share 5 %** (the shipped
+> `[26214, 3277]`); **dim 0.25 times** ore's emission (`0.4 0.225 0.0875`); **beacon 12 times**
+> (`19.2 10.8 4.2`, brighter than arm C's 8). The kinds default stays `three`. Phase 4 writes
+> these into `materials.txt` and re-reads Phase 2's reading 3 (the eye's swing, bar 2.0 EV) at
+> 12 times before the goldens; a swing over the bar stops for the architect.
 
 ### Phase 4: the picks as defaults, their goldens and bars
 - **Owner skill:** dev
@@ -404,16 +445,76 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the kinds in the generator, `three` the cave's default | dev | not started | |
-| 2: the beacon through the light, the bloom, the eye and the light list | dev | not started | |
-| 3: the owner's window | human | not started | |
-| 4: the picks as defaults, their goldens and bars | dev | not started | |
+| 1: the kinds in the generator, `three` the cave's default | dev | done under the climb (amended 2026-12-03): mixed-vein ore 8.29 % / 12.87 % against 15 %; deviations in the [readings](../logs/0126.md) | wip d26a90af; d7e77abe |
+| 2: the beacon through the light, the bloom, the eye and the light list | dev | arm and poses done (exploration); readings 1 to 5 and 7 taken loaded on the RTX, reading 6 loaded, retaken quiet after the window at the picks (the readings log); far pose at 30 m, not 40; the amendment's `--beacon-light-intensity` and `--beacon-share` flags added; deviations in the [readings](../logs/0126.md) | 8cae3641; f29e5451 |
+| 3: the owner's window | human | done: the window 21:15-21:25 (`live/session-ore.log`, runs 1-13); the picks in the amendment "the window's picks" (beacon lights 0, share 5 %, dim 0.25x, beacon 12x) | f78e2a5e |
+| 4: the picks as defaults, their goldens and bars | dev | done: the picks in `materials.txt` and `scene.rs`; reading 3 at 12x 1.50 EV (RTX), the eye test 1.64 EV (lavapipe); `ore_beacon.png` new, `dark_cave`, `dark_cave_half`, `bloom_vein` re-blessed; deviations in the [readings](../logs/0126.md) | 2dd60192 |
 
 ### Notes
 
+- Deviation: `crates/svet-assets/tests/materials.rs`'s `a_table_file_round_trips` row list
+  gains `ore dim` and `ore beacon` (close commit). A pin Phase 1 moved that was not on its list
+  of moving pins; no phase gate ran it, because `test-changed.mjs` maps
+  `apps/flythrough/assets/` to flythrough and its dependents only (routed to Plan 0130 by the
+  orchestrator, 2026-12-03). Taken as option (a) on the orchestrator's call.
+- Reading 6 on RADV RENOIR: `three` reads 1.2 to 1.9 ms over `one` in wall p50 in two quiet
+  pairs, with light samples p50 +9 to 10 % and the mirror sync's light placement +170 to
+  300 us; the plan expected the same samples (readings log, Phase 2's quiet retake).
+- `beacons::INTENSITY` stays 18, calibrated to the vein's baked term at 5 times, not at the
+  picked 12; `--beacon-lights` is 0 by default.
+- Phase 4's other deviations: the readings log's Phase 4 section.
+- Review fix pass (2026-12-03, the fix commit after `cf06bffd`): major 1, `gpu_beacon.rs`'s
+  `line_metres` renamed `line_meters` (`check-spelling.mjs` exit 0, `--self-test` 0); minor 2,
+  `beacons::INTENSITY`'s comment names the 5-times calibration; minor 3, a version-3 save's
+  refusal names `--beacon-share`, version 4 keeps the generic text (`tests/replay.rs`); nit,
+  the pulse's rows cached on `Run` at its build (`run::pulse_ids`), not looked up per frame.
+  Gates: `test-changed.mjs --profile quick` 541 run, 541 passed, 38 skipped; `--clippy` 0;
+  fmt 0; `check-comment-hygiene.mjs` 0.
+
 ### Close triggers
 
+- Close review (2026-12-03, a fresh architect session) on `cf06bffd` (main merged in) and the
+  fix pass `04ac6c4f`: gate tier with `SVET_REQUIRE_SOFTWARE_ADAPTER=1` under the perf lock,
+  1830 run, 1830 passed (3 slow, none this plan's), 301 skipped, 1083.0 s (load 5 to 10, the
+  lock shared with Plan 0128's lane); `gpu_beacon` built after the fix pass and run under the
+  lock on lavapipe: 0 run, 5 skipped (every test a `reading`); clippy, fmt, deny, doctests and
+  every `scripts/check-*.mjs` exit 0 after the fix (check-spelling failed before it). The
+  README's images, `--check` before the re-shoot: `lamp-cave` 0.092 against 0.005, `chapel`
+  0.110 and `dig` 0.764 (both unjudged), `castle` 0.0028 against 0.003, `hall` and `canopy`
+  within theirs. Re-shot in the close (the plan's recorded exception, the entries' flags
+  unchanged, release binaries of `04ac6c4f`): `lamp-cave`, `chapel`, `dig`; `--check` after
+  it 0.000000, 0.000000 and 0.003817 (dig's worst frame 0.0175); the tolerances were not
+  re-read (one pair each, not the notes' render sets). `castle` stays.
+
+- Tip `cargo build` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0;
+  `cargo fmt --all --check` exit 0; `cargo deny check` exit 0.
+- `cargo nextest run --workspace --profile quick --no-fail-fast` on `2dd60192`: 1463 run,
+  1461 passed, 1 failed (`svet-assets::materials a_table_file_round_trips`, fixed in the close
+  commit: `cargo nextest run -p svet-assets --profile quick` 45 run, 45 passed), 1 timed out
+  (`flythrough::planted a_giant_is_one_piece` at 30.0 s under the workspace run; 7.6 s alone in
+  Phase 2), 51 skipped, 57.4 s.
+- `node scripts/test-changed.mjs --profile gpu --since main` (flythrough, svet-tester;
+  lavapipe; exclusive perf lock): 202 run, 202 passed, 210 skipped, 667.4 s; its sole test
+  `every_settings_row_changes_the_image_or_is_listed_inert` 1 passed, 16.7 s.
+- `cargo test --doc --workspace` exit 0 (15 doctest binaries, 0 failed).
+- check-file-size, check-comment-hygiene, check-test-clocks, check-test-tiers,
+  check-doc-links, check-determinism, check-index-rows, check-plan-size,
+  check-guide-examples, check-images: exit 0.
+- Budget readings (the readings log): reading 6 quiet, RTX 3080 Laptop and RADV RENOIR,
+  1920x1080, Floor profile, the cave bench path, tree `f78e2a5e` plus the picks: RTX wall p50
+  `one` 18.500, `three` 18.566 ms, `gpu:light` 0.096 both; RENOIR wall p50 `one` 49.103 and
+  48.975, `three` 51.012 and 50.219 ms, `gpu:light` 0.278 / 0.278 / 0.275 / 0.280. Reading 3
+  at 12 times (RTX): swing 0.00 EV lamp off, 1.50 lamp on; the lavapipe test 1.23 and 1.64 EV.
+
 ## Followups
+
+- **RENOIR's `three` cost** (reading 6's quiet retake): wall p50 +1.2 to 1.9 ms and cpu p50 +1 to
+  2 ms over `one`, light samples written +9 to 10 %, no dump scope moved; the plan's premise of
+  the same samples does not hold there. No line breaks (RENOIR at Floor has no gate). The
+  backlog's "Plan 0126's leftovers".
+- **The on-screen order's margins** (`ore_beacon_golden_orders_the_kinds`, soak): beacon/ore
+  1.157, ore/dim 1.057, and the order failed at a bake radius of 1. The backlog's "Plan 0126's
+  leftovers".
 
 ## Amended 2026-12-03 (owner)
 
