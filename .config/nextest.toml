@@ -118,3 +118,8 @@ inherits = "soak"
 [[profile.ci-soak.overrides]]
 filter = 'all()'
 test-group = '@global'
+
+# CPU load in a lane, ~5 s alone (owner 2026-12-03)
+[[profile.quick.overrides]]
+filter = "test(=run::structure_tests::the_castle_world_maps_the_structures) | test(=run::structure_tests::the_spider_builds_on_every_source_castle)"
+slow-timeout = { period = "30s", terminate-after = 3 }
