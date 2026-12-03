@@ -163,8 +163,12 @@ fn reading_device(
     let desc = wgpu::DeviceDescriptor {
         // The per-pass readings time the frame where the adapter can.
         required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
-        required_limits: svet_render::limits_for(&adapter, pool_bytes)
-            .expect("the frame's limits on the chosen adapter"),
+        required_limits: svet_render::GpuWorldConfig {
+            budget_bytes: pool_bytes,
+            ..Default::default()
+        }
+        .limits(&adapter)
+        .expect("the frame's limits on the chosen adapter"),
         ..Default::default()
     };
     let (device, queue) =

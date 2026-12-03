@@ -59,7 +59,7 @@ pub fn software_adapter() -> Option<wgpu::Adapter> {
 }
 
 /// A device on `adapter` with the frame's limits for a brick pool of `pool_bytes`
-/// ([`crate::limits_for`]) and the features of `features` the adapter has; the adapter's name
+/// ([`crate::GpuWorldConfig::limits`] of a config whose `budget_bytes` is `pool_bytes`) and the features of `features` the adapter has; the adapter's name
 /// and driver are printed. On a hardware adapter whose backend keeps a pipeline cache, every
 /// compute pipeline the renderer builds on the device goes through the file cache of
 /// [`pipeline_cache_file`] (opened here, written back when the calling thread ends or the next
@@ -97,7 +97,12 @@ pub fn device_on_uncached(
     );
     let desc = wgpu::DeviceDescriptor {
         required_features: adapter.features() & features,
-        required_limits: crate::limits_for(adapter, pool_bytes).expect("the frame's limits"),
+        required_limits: crate::GpuWorldConfig {
+            budget_bytes: pool_bytes,
+            ..Default::default()
+        }
+        .limits(adapter)
+        .expect("the frame's limits"),
         ..Default::default()
     };
     pollster::block_on(adapter.request_device(&desc)).expect("a device on the adapter")
@@ -706,6 +711,54 @@ impl FrameSetters for Frame {
             s.bloom_knee,
             s.bloom_strength,
         )
+    }
+}
+
+/// One frame drawn alone, with no history, for tests and reading tools that render a still
+/// or one setting's effect. A frame loop uses [`Frame::render_once`] or [`Frame::encode`] and
+/// [`Frame::advance`].
+pub trait FrameOnce {
+    /// Renders `camera` over `world` lit by `light` as one frame alone, with no history, and
+    /// submits the work; the frame loop's history is left as it was.
+    fn render(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &crate::GpuWorld,
+        camera: &crate::Camera,
+        light: &crate::LightSettings,
+    );
+    /// Renders the frame `input` describes over `world` alone, with no history, and submits
+    /// the work.
+    fn submit(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &crate::GpuWorld,
+        input: &crate::FrameInput,
+    );
+}
+
+impl FrameOnce for Frame {
+    fn render(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &crate::GpuWorld,
+        camera: &crate::Camera,
+        light: &crate::LightSettings,
+    ) {
+        let input = self.params(world, camera, light);
+        self.submit_alone(device, queue, world, &input);
+    }
+    fn submit(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &crate::GpuWorld,
+        input: &crate::FrameInput,
+    ) {
+        self.submit_alone(device, queue, world, input);
     }
 }
 

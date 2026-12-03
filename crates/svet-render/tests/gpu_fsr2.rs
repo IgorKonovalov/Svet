@@ -107,7 +107,7 @@ fn a_sideways_step_keeps_fsr2s_history() {
                 &rig.queue,
                 svet_render::debug::hit_records(&rig.frame),
             ),
-            rig.frame.params(&rig.gpu, camera, &light).views[0],
+            svet_render::debug::input_views(&rig.frame.params(&rig.gpu, camera, &light))[0],
         )
     };
     let (pos0, info0, view0) = read_hits(&rig, &camera);

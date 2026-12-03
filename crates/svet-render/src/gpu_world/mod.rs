@@ -434,6 +434,14 @@ pub struct GpuWorld {
     images: Images,
 }
 
+impl Default for GpuWorldConfig {
+    /// [`GpuWorldConfig::new`] of a one-chunk following window: the defaults with a window the
+    /// caller replaces. [`crate::headless_device`] sizes its limits for it.
+    fn default() -> Self {
+        Self::new(MirrorWindow::Follow { side: 1 })
+    }
+}
+
 impl GpuWorld {
     /// A mirror of a bounded world: the window is `extent`, fixed, with no sync budget.
     pub fn new(device: &wgpu::Device, extent: ChunkExtent) -> Self {

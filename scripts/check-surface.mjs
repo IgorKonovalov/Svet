@@ -83,16 +83,15 @@ const PINS = {
     "majority", "plant", "prefab", "regions", "scatter", "solid_mask", "surface_mask", "tmp_path",
     "wire", "write_durable", "write_mips", "write_uniform",
   ],
-  // 50
+  // 48
   "svet-render": [
     "BakeError", "BakeSettings", "Camera", "DeviceError", "DevicePreference", "DisplayPose",
-    "EntityLight", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "Frame", "GpuWorld",
-    "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook", "ImageHookStats", "Light",
-    "LightSettings", "LightStore", "LightStoreMut", "LimitsError", "MAX_LIGHTS", "Mark",
-    "MirrorBudget", "MirrorWindow", "ModelHandle", "Packing", "Params", "PassTimer", "Presenter",
-    "Profile", "RenderSettings", "SyncStats", "ThreadPlan", "View", "bake", "debug", "entities",
-    "exposure", "glam", "headless_device", "hud", "limits_for", "limits_within", "loading",
-    "settings", "sky", "threads", "wgpu",
+    "EntityLight", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "Frame", "FrameInput",
+    "GpuWorld", "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook", "ImageHookStats",
+    "Light", "LightSettings", "LightStore", "LightStoreMut", "LimitsError", "MAX_LIGHTS", "Mark",
+    "MirrorBudget", "MirrorWindow", "ModelHandle", "Packing", "PassTimer", "Presenter", "Profile",
+    "RenderSettings", "SyncStats", "ThreadPlan", "View", "bake", "debug", "entities", "exposure",
+    "glam", "headless_device", "hud", "loading", "settings", "sky", "threads", "wgpu",
   ],
   // 33
   "svet-sim": [

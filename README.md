@@ -95,12 +95,12 @@ A window on a small world, with the renderer and the shell:
 ```rust ignore
 impl App for Demo {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        let limits = svet_render::limits_for(adapter, 16 << 20).expect("a capable adapter");
+        let limits = mirror_config().limits(adapter).expect("a capable adapter");
         (wgpu::Features::empty(), limits)
     }
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());
-        let mut mirror = GpuWorld::new(dev, world.extent());
+        let mut mirror = GpuWorld::with_config(dev, mirror_config());
         let mut enc = dev.create_command_encoder(&Default::default());
         mirror.sync(world, queue, &mut enc).expect("the world fits");
         queue.submit([enc.finish()]);
@@ -141,7 +141,7 @@ encoded and read back.
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
 use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
-use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
+use svet_render::{Profile, RenderSettings, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
 type Error = Box<dyn std::error::Error>;
@@ -203,7 +203,7 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    Ok(debug::read_rgba8(device, queue, frame.target()))
+    Ok(frame.read_rgba8(device, queue))
 }
 
 fn main() -> Result<(), Error> {

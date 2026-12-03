@@ -1,5 +1,5 @@
-//! The frame's settings: the uniform block ([`Params`]) and its flag bits, the views and
-//! normal modes, the look, the LOD, the lighting and their enums.
+//! The frame's settings: the uniform block (`Params`, inside [`FrameInput`]) and its flag
+//! bits, the views and normal modes, the look, the LOD, the lighting and their enums.
 
 use super::*;
 
@@ -40,87 +40,86 @@ pub(crate) const MAX_VIEWS: usize = 2;
 /// The uniform block every frame shader reads, field for field.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-#[doc(hidden)]
-pub struct Params {
+pub(crate) struct Params {
     /// The views; `view_count` of them are in use.
-    pub views: [View; MAX_VIEWS],
-    pub view_count: u32,
+    pub(crate) views: [View; MAX_VIEWS],
+    pub(crate) view_count: u32,
     /// Translucent voxels composited in front of the opaque hit, nearest first; 0 ignores
     /// them.
-    pub translucent_layers: u32,
+    pub(crate) translucent_layers: u32,
     /// The frame's index, for per-frame random numbers.
-    pub frame: u32,
+    pub(crate) frame: u32,
     /// [`Lighting::flags`].
-    pub lighting: u32,
-    pub window_min: [i32; 3],
+    pub(crate) lighting: u32,
+    pub(crate) window_min: [i32; 3],
     /// [`SurfaceTuning::face_mix`].
-    pub face_mix: f32,
-    pub window_size: [i32; 3],
+    pub(crate) face_mix: f32,
+    pub(crate) window_size: [i32; 3],
     /// The window's highest column top ([`crate::debug::column_top_max`]); no pass reads it.
-    pub column_top: i32,
-    pub size: [u32; 2],
+    pub(crate) column_top: i32,
+    pub(crate) size: [u32; 2],
     /// [`Lighting::light_floor`]: a list light reaches `sqrt(intensity / light_floor)` voxels;
     /// the slot rule copies it into each list light's slot (the headlamp's slot takes 0).
-    pub light_floor: f32,
-    pub flags: u32,
+    pub(crate) light_floor: f32,
+    pub(crate) flags: u32,
     /// Pool units per shard: unit `u` is unit `u % n` of shard `u / n`.
-    pub units_per_shard: u32,
+    pub(crate) units_per_shard: u32,
     /// The mip level every LOD-only chunk is walked at, 1 to 3; 0 picks it by distance.
-    pub forced_level: u32,
+    pub(crate) forced_level: u32,
     /// A LOD-only chunk within this squared chunk distance of the first view's chunk is
     /// walked at level 1, within `lod2_r2` at level 2, and farther at level 3.
-    pub lod1_r2: i32,
-    pub lod2_r2: i32,
+    pub(crate) lod1_r2: i32,
+    pub(crate) lod2_r2: i32,
     /// The manual exposure ([`Exposure::Manual`]); 1.0 and unread in auto, where the exposure
     /// state's `current` is the frame's.
-    pub exposure: f32,
+    pub(crate) exposure: f32,
     /// The colour drift's cell in voxels (`ColourLayers::drift_cell_voxels`, `colour.wgsl`).
-    pub colour_cell: f32,
+    pub(crate) colour_cell: f32,
     /// Emissive candidates per pixel ([`Lighting::candidates`]).
-    pub candidates: u32,
+    pub(crate) candidates: u32,
     /// The slot of the light-sample buffer where the frame's candidate table starts.
-    pub light_table_base: u32,
+    pub(crate) light_table_base: u32,
     /// Bit 0: the previous frame's hit buffer and history are valid (set by
     /// [`Frame::encode`]).
-    pub history: u32,
+    pub(crate) history: u32,
     /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
     /// [`LIGHTING_LIGHTS_CHANGED`] for the headlamp's slot. The shaders read these words as
     /// padding.
-    pub lamp_pose: [f32; 3],
+    pub(crate) lamp_pose: [f32; 3],
     /// The previous frame's views, for reprojection (set by [`Frame::encode`]).
-    pub prev_views: [View; MAX_VIEWS],
+    pub(crate) prev_views: [View; MAX_VIEWS],
     /// The lighting grid's size, full-resolution pixels per lighting pixel on an edge, and
     /// this and last frame's sampled pixel of each 2 x 2 (x in bits 0..8, y in 8..16; the
     /// last set by [`Frame::encode`]).
-    pub light_size: [u32; 2],
-    pub light_scale: u32,
-    pub light_offset: u32,
-    pub prev_light_offset: u32,
+    pub(crate) light_size: [u32; 2],
+    pub(crate) light_scale: u32,
+    pub(crate) light_offset: u32,
+    pub(crate) prev_light_offset: u32,
     /// [`LIGHTING2_SKY_DOWN_SKIP`]: the light pass's second word of switches.
-    pub lighting2: u32,
+    pub(crate) lighting2: u32,
     /// The size of the frame's image: the output size with the upscaler, else `size`.
-    pub output_size: [u32; 2],
+    pub(crate) output_size: [u32; 2],
     /// [`Lighting::key_cap`]: the key ray's length in voxels, past which the face counts lit;
     /// 0 for no cap.
-    pub key_cap: f32,
+    pub(crate) key_cap: f32,
     /// [`LookSettings::far_normal`].
-    pub far_normal: [f32; 2],
+    pub(crate) far_normal: [f32; 2],
     /// [`Lighting::sky_bounce`] clamped to 0 ..= 1.
-    pub sky_bounce: f32,
+    pub(crate) sky_bounce: f32,
     /// 1: [`Fsr2Settings::dither`] while FSR 2 runs unbypassed.
-    pub dither: u32,
+    pub(crate) dither: u32,
     /// The chunk of `views[0]`'s origin, which the LOD walk measures its levels from;
     /// [`Frame::encode`] sets it from the views.
-    pub cam_chunk: [i32; 3],
+    pub(crate) cam_chunk: [i32; 3],
     /// The colour grain's fade band in output pixels a voxel and its cells a voxel
     /// (`ColourLayers::grain_band`, `ColourLayers::grain_cells`, `colour.wgsl`), then a word
     /// of padding.
-    pub grain: [f32; 4],
+    pub(crate) grain: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as
     /// padding; the lights uniform (`common.wgsl`'s `lights`) is what they shade.
-    pub lamp: Light,
+    pub(crate) lamp: Light,
 }
 
 const _: () = assert!(size_of::<Params>().is_multiple_of(16));

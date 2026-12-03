@@ -144,15 +144,18 @@ pub fn open_device(
     println!("rendering on {adapter_name}");
     let pool_bytes =
         flythrough::level_pool_units(world, field) * svet_render::internals::UNIT_BYTES;
-    let (device, queue) =
-        pollster::block_on(
-            adapter.request_device(&wgpu::DeviceDescriptor {
-                required_limits: svet_render::limits_for(&adapter, pool_bytes)
-                    .map_err(|e| format!("no device: {e}"))?,
+    let (device, queue) = pollster::block_on(
+        adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: svet_render::GpuWorldConfig {
+                budget_bytes: pool_bytes,
                 ..Default::default()
-            }),
-        )
-        .map_err(|e| format!("no device: {e}"))?;
+            }
+            .limits(&adapter)
+            .map_err(|e| format!("no device: {e}"))?,
+            ..Default::default()
+        }),
+    )
+    .map_err(|e| format!("no device: {e}"))?;
     Ok((device, queue, adapter_name))
 }
 

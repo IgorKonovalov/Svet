@@ -320,11 +320,9 @@ pub(super) fn fsr_split(rig: &mut Rig, cam0: Camera, arm: &Arm) {
                 svet_render::debug::hit_positions(&s.frame),
             );
             let mv = read_rg32f(rig, x.motion());
-            let jitter = s
-                .frame
-                .params(&rig.gpu, &c, &svet_render::LightSettings::headlamp())
-                .views[0]
-                .jitter;
+            let lamp = svet_render::LightSettings::headlamp();
+            let jitter =
+                svet_render::debug::input_views(&s.frame.params(&rig.gpu, &c, &lamp))[0].jitter;
             let rect = [0, 0, size[0], size[1]];
             motion.push(motion_error(
                 &hits,

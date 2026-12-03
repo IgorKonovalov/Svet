@@ -1,6 +1,6 @@
 //! The `one_frame` example as the render API's contract (ADR-0057), on the CPU: its consumer
 //! code stays short, the README quotes it byte for byte, and the crate doc quotes it whole as a
-//! doctest. `gpu_one_frame.rs` runs it.
+//! doctest. `gpu_one_frame.rs` runs it. Beside it, the one answer for the device limits.
 
 const EXAMPLE: &str = include_str!("../examples/one_frame.rs");
 const README: &str = include_str!("../../../README.md");
@@ -60,4 +60,57 @@ fn the_crate_doc_quotes_the_example() {
     let line =
         r#"#![doc = concat!("```no_run\n", include_str!("../examples/one_frame.rs"), "```")]"#;
     assert_eq!(LIB.lines().filter(|l| *l == line).count(), 1);
+}
+
+/// An adapter's offer: `storage_buffers` per stage, and `binding` bytes for a storage binding
+/// and a buffer; the rest `wgpu`'s defaults.
+fn offer(storage_buffers: u32, binding: u64) -> svet_render::wgpu::Limits {
+    svet_render::wgpu::Limits {
+        max_storage_buffers_per_shader_stage: storage_buffers,
+        max_storage_buffer_binding_size: binding,
+        max_buffer_size: binding,
+        ..Default::default()
+    }
+}
+
+/// One answer for the limits: the default mirror's are what `headless_device` asks for, and a
+/// mirror of a 16 MiB pool asks for its binding size (at least the light store's 256 MiB
+/// pool), capped at what the adapter offers.
+#[test]
+fn a_configs_limits_are_what_its_device_asks_for() {
+    use svet_render::GpuWorldConfig;
+    const MIB: u64 = 1 << 20;
+    for o in [offer(16, 4 << 30), offer(13, 1 << 30), offer(13, 128 * MIB)] {
+        let default = GpuWorldConfig::default()
+            .limits_within(&o)
+            .expect("13 buffers");
+        let headless = svet_render::internals::headless_limits(&o).expect("13 buffers");
+        assert_eq!(default, headless);
+        assert_eq!(
+            default.max_storage_buffer_binding_size,
+            o.max_storage_buffer_binding_size.min(3 << 30)
+        );
+    }
+    let config = |pool: u64| GpuWorldConfig {
+        budget_bytes: pool,
+        ..GpuWorldConfig::default()
+    };
+    let small = config(16 * MIB);
+    let at = |c: &GpuWorldConfig, o| c.limits_within(&o).expect("13 buffers");
+    let l = at(&small, offer(13, 1 << 30));
+    assert_eq!(l.max_storage_buffer_binding_size, 256 * MIB);
+    assert_eq!(l.max_buffer_size, 256 * MIB);
+    assert_eq!(l.max_storage_buffers_per_shader_stage, 13);
+    let l = at(&small, offer(13, 128 * MIB));
+    assert_eq!(l.max_storage_buffer_binding_size, 128 * MIB);
+    assert_eq!(l.max_buffer_size, 128 * MIB);
+    let l = at(&config(512 * MIB), offer(13, 1 << 30));
+    assert_eq!(l.max_storage_buffer_binding_size, 512 * MIB);
+    let e = small
+        .limits_within(&offer(8, 1 << 30))
+        .expect_err("8 buffers");
+    assert_eq!(
+        (e.limit, e.needed, e.offered),
+        ("max_storage_buffers_per_shader_stage", 13, 8)
+    );
 }

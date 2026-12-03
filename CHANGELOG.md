@@ -77,6 +77,20 @@ SemVer 0.x (any minor may break the API until 1.0).
     `GRADIENT_STRATUM`, `GRAIN_CELLS`, `GRAIN_PX`, `MARK_BUFFER_BYTES`, `MAX_EDITS`,
     `MAX_VIEWS`, `Marcher`, `STORAGE_BUFFERS_NEEDED`, `STORE_BINDING_BYTES`, `SkyAround`,
     `TILE_CELLS`, `chunk_nearest`, `jitter_at`.
+- **Changed (`svet-render`, Plan 0125 Phase 3, breaking): one frame loop and one answer for
+  limits.**
+  - **`Params` is `FrameInput`**, opaque: `Frame::params` and `Frame::params_for` return it and
+    `Frame::encode` takes it; its fields are not API. `debug::input_views` reads its views.
+  - **`Frame::render` and `Frame::submit`** (one frame alone, no history) are the
+    `test_support::FrameOnce` trait's, behind the `test-support` feature. A frame loop is
+    `Frame::render_once`, or `Frame::encode` then `Frame::advance`.
+  - **Added: `Frame::read_rgba8(device, queue)`**, the frame's image; `debug::read_rgba8`
+    reads any texture.
+  - **`limits_for(adapter, pool_bytes)` and `limits_within(offered, pool_bytes)` are gone:**
+    `GpuWorldConfig::limits(adapter)` and `GpuWorldConfig::limits_within(offered)` size the
+    limits for the config's `budget_bytes`. `GpuWorldConfig` implements `Default` (a one-chunk
+    following window), whose limits `headless_device` asks for. `LimitsError` stays at the
+    root.
 - **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
   fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
   and the names added and removed since a revision (`--against <rev>`); CI runs it and its

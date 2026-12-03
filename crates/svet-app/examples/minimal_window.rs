@@ -10,7 +10,8 @@
 //! which is why `Demo` is `pub(crate)`.
 
 use svet_app::{App, Flow, Gpu, Input, KeyCode, ShellConfig, wgpu};
-use svet_render::{Camera, Frame, GpuWorld, LightSettings, Presenter, glam::Vec3};
+use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
+use svet_render::{Presenter, glam::Vec3};
 use svet_render::{Profile, RenderSettings, sky::Body, sky::Sky};
 use svet_world::{AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, Mode, World};
 
@@ -24,13 +25,22 @@ const EYE: Camera = Camera {
 /// Toward the sun, high in the south-east.
 const SUN: [f32; 3] = [0.48, -0.29, 0.83];
 
+/// The world's size in chunks, from the origin.
+const CHUNKS: [i32; 3] = [2, 2, 1];
+
+/// The mirror's configuration: the world's chunks, fixed, with the default budgets. The device
+/// request asks for its limits.
+fn mirror_config() -> GpuWorldConfig {
+    GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0; 3], CHUNKS)))
+}
+
 /// A stone floor 8 voxels deep over 128 x 128 voxels with a wall on it, then three carves: a
 /// box and a sphere make the arch, a sphere the crater.
 fn world() -> World {
     let table = [Material::named("stone")].into_iter().collect();
     let wall = |v: [i32; 3]| (40..88).contains(&v[0]) && (60..68).contains(&v[1]) && v[2] < 40;
     let solid = FnSource(move |v: [i32; 3]| if v[2] < 8 || wall(v) { 1 } else { AIR });
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 1]), &solid, &table);
+    let world = World::generate(ChunkExtent::new([0; 3], CHUNKS), &solid, &table);
     let at = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
     for op in [
         EditOp::box_(at([54, 56, 8]), at([74, 72, 26]), Mode::Carve),
@@ -48,12 +58,12 @@ pub(crate) struct Demo(pub(crate) Option<(GpuWorld, Frame, Presenter)>);
 // readme:begin
 impl App for Demo {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        let limits = svet_render::limits_for(adapter, 16 << 20).expect("a capable adapter");
+        let limits = mirror_config().limits(adapter).expect("a capable adapter");
         (wgpu::Features::empty(), limits)
     }
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());
-        let mut mirror = GpuWorld::new(dev, world.extent());
+        let mut mirror = GpuWorld::with_config(dev, mirror_config());
         let mut enc = dev.create_command_encoder(&Default::default());
         mirror.sync(world, queue, &mut enc).expect("the world fits");
         queue.submit([enc.finish()]);

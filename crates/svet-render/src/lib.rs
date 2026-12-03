@@ -51,7 +51,7 @@ pub mod debug {
     pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
     pub use crate::frame::readings::*;
-    pub use crate::frame::{CrackShares, MarchTimer};
+    pub use crate::frame::{CrackShares, MarchTimer, input_views};
     pub use crate::fsr2::Fsr2Stage;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::gpu_world::readings::*;
@@ -86,6 +86,7 @@ pub mod internals {
         record_visibility, rgb9e5_unpack, tone_level, unpack_direction,
     };
     pub use crate::colour::{COLOUR_WGSL, colour_probe_source};
+    pub use crate::device::headless_limits;
     pub use crate::entities::alloc::RangeAlloc;
     pub use crate::entities::instances::EntityInstances;
     pub use crate::entities::pool::{PoolUpload, VolumePool};
@@ -155,10 +156,10 @@ pub mod internals {
 
 pub use bake::{BakeError, BakeSettings};
 pub use camera::{Camera, View};
-pub use device::{DeviceError, DevicePreference, headless_device};
+pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
-    EntityLight, FRAME_PASSES, Frame, Light, LightStore, LightStoreMut, MAX_LIGHTS, Params,
+    EntityLight, FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, MAX_LIGHTS,
     PassTimer,
 };
 pub use gpu_world::{
@@ -171,114 +172,3 @@ pub use present::Presenter;
 pub use settings::{Profile, RenderSettings};
 pub use threads::ThreadPlan;
 pub use {glam, wgpu};
-
-/// A limit the frame's shaders need past what the adapter offers.
-#[derive(Clone, Debug)]
-pub struct LimitsError {
-    /// The `wgpu::Limits` field.
-    pub limit: &'static str,
-    /// The limit the shaders need.
-    pub needed: u64,
-    /// The limit the adapter offers.
-    pub offered: u64,
-    /// The request with the limit at what the shaders need: a device request with it fails
-    /// in `wgpu` on the same limit.
-    pub requested: Box<wgpu::Limits>,
-}
-
-impl std::fmt::Display for LimitsError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "the adapter offers {} {}, the frame's shaders need {}",
-            self.offered, self.limit, self.needed
-        )
-    }
-}
-
-impl std::error::Error for LimitsError {}
-
-/// Storage buffers one shader stage of the frame binds at most: four pool shards
-/// (`gpu_world::MAX_SHARDS`), the seven other bindings (`OTHER_STORAGE_BUFFERS`) and the probe
-/// passes' two (`probes::PROBE_STORAGE_BUFFERS`).
-pub(crate) const STORAGE_BUFFERS_NEEDED: u32 =
-    gpu_world::MAX_SHARDS + gpu_world::OTHER_STORAGE_BUFFERS + probes::PROBE_STORAGE_BUFFERS;
-
-/// The bytes the store's pool binds by default ([`bake::DEFAULT_BAKE_POOL_BYTES`]): 256 MiB.
-pub(crate) const STORE_BINDING_BYTES: u64 = bake::DEFAULT_BAKE_POOL_BYTES;
-
-/// Limits to request from `adapter`: [`limits_within`] its offered limits.
-pub fn limits_for(adapter: &wgpu::Adapter, pool_bytes: u64) -> Result<wgpu::Limits, LimitsError> {
-    limits_within(&adapter.limits(), pool_bytes)
-}
-
-/// Limits to request from an adapter offering `offered`: the defaults, with the
-/// storage-binding and buffer-size limits raised toward what a brick pool of `pool_bytes`
-/// needs in one shard, and at least toward the store's pool at its default size (256 MiB),
-/// and the storage buffers per stage raised to what the frame's shaders bind, each capped at
-/// what is offered; a pool past the size cap spreads over the shards ([`ShardLayout`]).
-/// `Err` names the storage-buffer count when the offer is below what the shaders bind.
-pub fn limits_within(offered: &wgpu::Limits, pool_bytes: u64) -> Result<wgpu::Limits, LimitsError> {
-    let mut l = wgpu::Limits::default();
-    let needed = l
-        .max_storage_buffers_per_shader_stage
-        .max(STORAGE_BUFFERS_NEEDED);
-    let want = pool_bytes.max(STORE_BINDING_BYTES);
-    l.max_storage_buffer_binding_size = offered
-        .max_storage_buffer_binding_size
-        .min(want.max(l.max_storage_buffer_binding_size));
-    l.max_buffer_size = offered.max_buffer_size.min(want.max(l.max_buffer_size));
-    l.max_storage_buffers_per_shader_stage =
-        needed.min(offered.max_storage_buffers_per_shader_stage);
-    if offered.max_storage_buffers_per_shader_stage < STORAGE_BUFFERS_NEEDED {
-        return Err(LimitsError {
-            limit: "max_storage_buffers_per_shader_stage",
-            needed: u64::from(STORAGE_BUFFERS_NEEDED),
-            offered: u64::from(offered.max_storage_buffers_per_shader_stage),
-            requested: Box::new(wgpu::Limits {
-                max_storage_buffers_per_shader_stage: needed,
-                ..l
-            }),
-        });
-    }
-    Ok(l)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn offer(storage_buffers: u32, binding: u64) -> wgpu::Limits {
-        wgpu::Limits {
-            max_storage_buffers_per_shader_stage: storage_buffers,
-            max_storage_buffer_binding_size: binding,
-            max_buffer_size: binding,
-            ..wgpu::Limits::default()
-        }
-    }
-
-    #[test]
-    fn the_limits_are_capped_at_the_offer() {
-        let l = limits_within(&offer(16, 1 << 30), 4 << 30).expect("16 storage buffers");
-        assert_eq!(l.max_storage_buffers_per_shader_stage, 13);
-        assert_eq!(l.max_storage_buffer_binding_size, 1 << 30);
-        assert_eq!(l.max_buffer_size, 1 << 30);
-        let l = limits_within(&offer(13, 1 << 30), 16 << 20).expect("13 storage buffers");
-        assert_eq!(l.max_storage_buffers_per_shader_stage, 13);
-        assert_eq!(l.max_storage_buffer_binding_size, STORE_BINDING_BYTES);
-        let l = limits_within(&offer(13, 128 << 20), 16 << 20).expect("13 storage buffers");
-        assert_eq!(l.max_storage_buffer_binding_size, 128 << 20);
-    }
-
-    #[test]
-    fn an_offer_below_the_shaders_bindings_is_refused_by_name() {
-        let e = limits_within(&offer(8, 1 << 30), 16 << 20).expect_err("8 storage buffers");
-        assert_eq!(e.limit, "max_storage_buffers_per_shader_stage");
-        assert_eq!((e.needed, e.offered), (13, 8));
-        assert_eq!(e.requested.max_storage_buffers_per_shader_stage, 13);
-        assert_eq!(
-            e.to_string(),
-            "the adapter offers 8 max_storage_buffers_per_shader_stage, the frame's shaders need 13"
-        );
-    }
-}

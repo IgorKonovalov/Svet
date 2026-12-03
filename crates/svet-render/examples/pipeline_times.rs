@@ -67,10 +67,17 @@ fn main() {
     .expect("no adapter");
     let info = adapter.get_info();
     let compiler = std::env::var("WGPU_DX12_COMPILER").unwrap_or_else(|_| "auto".to_owned());
-    let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: svet_render::limits_for(&adapter, 16 << 20).expect("the frame's limits"),
-        ..Default::default()
-    }))
+    let (device, _queue) = pollster::block_on(
+        adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: svet_render::GpuWorldConfig {
+                budget_bytes: 16 << 20,
+                ..Default::default()
+            }
+            .limits(&adapter)
+            .expect("the frame's limits"),
+            ..Default::default()
+        }),
+    )
     .expect("no device");
 
     println!(

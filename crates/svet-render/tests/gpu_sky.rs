@@ -2,7 +2,7 @@
 //! miss through FSR 2's HDR variant. Lavapipe, like every render test.
 
 use std::f32::consts::{FRAC_PI_2, PI};
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use svet_render::sky::{Body, Sky, body_direction};
 use svet_render::{

@@ -1391,7 +1391,9 @@ fn fsr2_motion_follows_a_moving_part() {
     let camera = level_camera(86.0, 26.0);
     let view = svet_render::View::of_camera(&camera, [0, 0, 128, 72]);
     let light = svet_render::LightSettings::headlamp();
-    let jitter = |rig: &mut Rig| rig.frame.params(&rig.gpu, &camera, &light).views[0].jitter;
+    let jitter = |rig: &mut Rig| {
+        svet_render::debug::input_views(&rig.frame.params(&rig.gpu, &camera, &light))[0].jitter
+    };
 
     let cube = block([8; 3], red, 1);
     // Both parts run on the rig's frame, set up afresh for each: a new frame's pipelines cost

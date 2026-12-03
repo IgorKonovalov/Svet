@@ -1,7 +1,7 @@
 //! The translucent class: translucent voxels are air to the opaque walk and are composited by
 //! the bounded second walk, read back from one-pixel targets on closure worlds.
 
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     glam::Vec3,

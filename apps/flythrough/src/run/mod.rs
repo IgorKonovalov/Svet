@@ -142,14 +142,19 @@ pub(crate) struct Run {
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
-/// `pool_bytes`: the timestamp queries where offered, and [`svet_render::limits_for`]'s limits.
+/// `pool_bytes`: the timestamp queries where offered, and the limits of a mirror budgeted at
+/// `pool_bytes` ([`GpuWorldConfig::limits`]).
 pub(crate) fn device_request_for(
     adapter: &wgpu::Adapter,
     pool_bytes: u64,
 ) -> (wgpu::Features, wgpu::Limits) {
     // An adapter below the shaders' floor: name the limit, then request the floor, which the
     // device request refuses on the same limit and the shell reports as a setup error.
-    let limits = svet_render::limits_for(adapter, pool_bytes).unwrap_or_else(|e| {
+    let mirror = GpuWorldConfig {
+        budget_bytes: pool_bytes,
+        ..GpuWorldConfig::default()
+    };
+    let limits = mirror.limits(adapter).unwrap_or_else(|e| {
         eprintln!("flythrough: {e}");
         *e.requested
     });

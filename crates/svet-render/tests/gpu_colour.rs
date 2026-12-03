@@ -2,7 +2,7 @@
 //! functions probed headless, and the composite with and without a colour row, read back on
 //! the software adapter.
 
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     glam::Vec3,

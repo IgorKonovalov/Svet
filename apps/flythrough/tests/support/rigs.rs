@@ -4,7 +4,7 @@
 //! the settle rig's poses, mirrored with the field's band slots.
 
 use super::*;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, Presenter,
     settings::UpscalerKind, wgpu,
@@ -519,11 +519,10 @@ pub fn in_dilated(p: [f32; 3], (min, max): (VoxelCoord, VoxelCoord)) -> bool {
     (0..3).all(|k| p[k] >= (min.0[k] - 1) as f32 && p[k] <= (max.0[k] + 2) as f32)
 }
 
-/// The headlamp's unshadowed term of `params` at `p`, normal `n` (`light_term` in
-/// `common.wgsl` over slot 0): `intensity * cone * max(n.l, 0) / dist^2` times the window at
-/// the frame's light floor.
-pub fn lamp_term(params: &svet_render::Params, p: [f32; 3], n: [f32; 3]) -> f32 {
-    params.lamp.irradiance(params.light_floor, p, n) / std::f32::consts::PI
+/// The unshadowed term of `lamp` at `p`, normal `n` (`light_term` in `common.wgsl` over slot
+/// 0): `intensity * cone * max(n.l, 0) / dist^2` times the window at `light_floor`.
+pub fn lamp_term(lamp: &svet_render::Light, light_floor: f32, p: [f32; 3], n: [f32; 3]) -> f32 {
+    lamp.irradiance(light_floor, p, n) / std::f32::consts::PI
 }
 
 /// The cave's table plus a translucent red glass row (opacity 0.5), and the glass's id.
@@ -959,7 +958,7 @@ pub fn still_vein_flicker_with(
                 &queue,
                 svet_render::debug::hit_records(&frame),
             );
-            let j = frame.params(&gpu, &camera, &light).views[0].jitter;
+            let j = svet_render::debug::input_views(&frame.params(&gpu, &camera, &light))[0].jitter;
             for y in 0..output[1] {
                 for x in 0..output[0] {
                     let n = [(x, 0), (y, 1)].map(|(c, k)| {

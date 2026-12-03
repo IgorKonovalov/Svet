@@ -2,7 +2,7 @@
 //! one-pixel target, on closure worlds with axis-aligned rays from voxel centres so that
 //! every `t` of the walk is exact.
 
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     glam::Vec3,

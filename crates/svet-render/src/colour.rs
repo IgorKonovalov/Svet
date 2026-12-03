@@ -17,7 +17,7 @@
 //! The rows live in the frame's emission-scale buffer after its three blocks of
 //! `EMISSION_ROWS` words (the pixels' and the probes' emission scales, the style words), 16
 //! words a row ([`COLOUR_WORDS`]): no binding of their own, so the composite's storage
-//! buffers stay at [`crate::STORAGE_BUFFERS_NEEDED`]. The buffer grows to the highest set id
+//! buffers stay at `device::STORAGE_BUFFERS_NEEDED`. The buffer grows to the highest set id
 //! plus one row and is re-created when it grows; with no row set it holds none, and the
 //! composite reads every material's albedo as it is. A row of every amplitude 0 leaves the
 //! albedo as it is too.

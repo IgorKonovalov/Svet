@@ -1,8 +1,8 @@
 //! What a `Frame` holds and decides between encodes: the probe volume exists only once
-//! the lamp's bounce needs it, the lamp an encode compares is the one its `Params` carry, and
-//! the pass timers and the store's counters read back without waiting on the GPU.
+//! the lamp's bounce needs it, the lamp an encode compares is the one its `FrameInput`
+//! carries, and the pass timers and the store's counters read back without waiting on the GPU.
 
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{Camera, Frame, GpuWorld, LightSettings, glam::Vec3, settings::Lighting, wgpu};
 use svet_world::*;
 
@@ -95,8 +95,8 @@ fn the_probe_volume_is_built_on_the_first_encode_with_the_lamp_bounce() {
     assert_eq!(grown, frame.probes().bytes());
 }
 
-/// The lamp an encode compares against the last one's is the lamp of the `Params` it is
-/// given: building a second `Params` for another lamp in between changes nothing.
+/// The lamp an encode compares against the last one's is the lamp of the `FrameInput` it is
+/// given: building a second `FrameInput` for another lamp in between changes nothing.
 #[test]
 fn a_params_built_between_encodes_does_not_move_the_lamp_the_encode_compares() {
     let Some((device, queue)) = device() else {
@@ -109,7 +109,7 @@ fn a_params_built_between_encodes_does_not_move_the_lamp_the_encode_compares() {
         intensity: 2.0 * a.intensity,
         ..a
     };
-    let encode = |frame: &Frame, p: &svet_render::Params| {
+    let encode = |frame: &Frame, p: &svet_render::FrameInput| {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         frame.encode(&device, &queue, &mut enc, &gpu, p, None);
         queue.submit([enc.finish()]);

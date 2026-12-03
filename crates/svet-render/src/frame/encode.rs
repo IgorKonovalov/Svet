@@ -40,11 +40,41 @@ pub const FRAME_PASSES: [&str; 25] = [
     "exposure",
 ];
 
+/// What one frame draws: its views, lit by the headlamp of a [`LightSettings`] and read under
+/// the frame's settings, at the frame's index. Built by [`Frame::params`] or
+/// [`Frame::params_for`] and handed to [`Frame::encode`]; what it holds is the shaders'
+/// contract and not API.
+///
+/// ```compile_fail
+/// # fn read(frame: &svet_render::Frame, world: &svet_render::GpuWorld) {
+/// let camera = svet_render::Camera {
+///     position: svet_render::glam::Vec3::ZERO,
+///     yaw: 0.0,
+///     pitch: 0.0,
+///     vfov: 1.0,
+/// };
+/// let light = svet_render::LightSettings::at_eye();
+/// let views = frame.params(world, &camera, &light).view_count;
+/// # }
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct FrameInput {
+    /// The uniform block, as [`Frame::encode`] writes it before the history's fields.
+    pub(crate) uniform: Params,
+}
+
+/// The views `input` draws, each with the jitter the frame gives it (FSR 2's, or none): a
+/// reading for the tests that reproject a pixel.
+pub fn input_views(input: &FrameInput) -> &[View] {
+    &input.uniform.views[..input.uniform.view_count as usize]
+}
+
 /// Whether an encode reads and advances the frame's history ([`Frame::encode`]) or draws one
-/// frame alone ([`Frame::submit`]).
+/// frame alone (`FrameOnce::submit`, behind the `test-support` feature).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Keep {
     History,
+    #[cfg(feature = "test-support")]
     Alone,
 }
 
@@ -160,17 +190,30 @@ impl Frame {
         )
     }
 
-    /// The uniform block for `camera` over `world`, lit by `light`: one view filling the
+    /// The frame input for `camera` over `world`, lit by `light`: one view filling the
     /// target.
-    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightSettings) -> Params {
+    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightSettings) -> FrameInput {
         let rect = [0, 0, self.targets.width, self.targets.height];
         self.params_for(world, &[View::of_camera(camera, rect)], camera, light)
     }
 
-    /// The uniform block for `views` (at most [`MAX_VIEWS`]; a pixel outside every rectangle
-    /// takes the first) over `world`, lit by `light` placed relative to `camera`. Each view's
-    /// jitter is FSR 2's, and none without it. [`Frame::encode`] fills in the history fields.
+    /// The frame input for `views` (at most two; a pixel outside every rectangle takes the
+    /// first) over `world`, lit by `light` placed relative to `camera`. Each view's jitter is
+    /// FSR 2's, and none without it. [`Frame::encode`] fills in the history.
     pub fn params_for(
+        &self,
+        world: &GpuWorld,
+        views: &[View],
+        camera: &Camera,
+        light: &LightSettings,
+    ) -> FrameInput {
+        FrameInput {
+            uniform: self.uniform_for(world, views, camera, light),
+        }
+    }
+
+    /// The uniform block [`Frame::params_for`] wraps.
+    pub(crate) fn uniform_for(
         &self,
         world: &GpuWorld,
         views: &[View],
@@ -270,21 +313,26 @@ impl Frame {
         }
     }
 
-    /// Records the frame's passes over `world` into `encoder`, with history: the temporal
-    /// pass reads the previous frame's hit buffer and history unless they are invalid, and
-    /// takes the edit boxes collected since the last encode. With `timer` (of at least
-    /// `FRAME_PASSES.len()` passes) pass `i` writes its start and end into timestamps `2 i`
-    /// and `2 i + 1`; the caller resolves them.
+    /// Records the frame `input` describes over `world` into `encoder`, with history: the
+    /// temporal pass reads the previous frame's hit buffer and history unless they are
+    /// invalid, and takes the edit boxes collected since the last encode. With `timer` (of at
+    /// least `FRAME_PASSES.len()` passes) pass `i` writes its start and end into timestamps
+    /// `2 i` and `2 i + 1`; the caller resolves them.
+    ///
+    /// The explicit frame loop: build the input ([`Frame::params`]), `encode` it into the
+    /// caller's encoder, submit, then [`Frame::advance`] once the frame is done.
+    /// [`Frame::render_once`] is the same loop in one call.
     pub fn encode(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
-        params: &Params,
+        input: &FrameInput,
         timer: Option<&PassTimer>,
     ) {
         profiling::scope!("frame encode");
+        let params = &input.uniform;
         self.encode_with(device, queue, encoder, world, params, timer, Keep::History);
     }
 
@@ -1103,30 +1151,18 @@ impl Frame {
         u
     }
 
-    /// Renders `camera` over `world` lit by `light` as one frame alone, with no history,
-    /// and submits the work; the frame loop's history is left as it was.
-    pub fn render(
+    /// Encodes the frame `input` describes over `world` alone, with no history, and submits
+    /// the work; the frame loop's history is left as it was.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn submit_alone(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &GpuWorld,
-        camera: &Camera,
-        light: &LightSettings,
-    ) {
-        let params = self.params(world, camera, light);
-        self.submit(device, queue, world, &params);
-    }
-
-    /// Renders the frame `params` describes over `world` alone, with no history, and submits
-    /// the work.
-    pub fn submit(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &GpuWorld,
-        params: &Params,
+        input: &FrameInput,
     ) {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let params = &input.uniform;
         self.encode_with(device, queue, &mut enc, world, params, None, Keep::Alone);
         queue.submit([enc.finish()]);
     }

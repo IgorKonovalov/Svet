@@ -10,7 +10,7 @@ mod support;
 
 use flythrough::hud::{CEILING_MS, HudStats, RING};
 use support::*;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     GpuWorld, HudOverlay, LightSettings,
     hud::{HudBox, HudColor},

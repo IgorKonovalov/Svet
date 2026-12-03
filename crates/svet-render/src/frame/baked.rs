@@ -426,7 +426,7 @@ impl Frame {
             pitch: 0.0,
             vfov: 1.0,
         };
-        let mut params = self.params(gpu, &camera, &LightSettings::default());
+        let mut params = self.params(gpu, &camera, &LightSettings::default()).uniform;
         params.flags = FLAG_SHADOWS | FLAG_MASKS | FLAG_SKIPS;
         params.lighting = 0;
         params.history = 0;

@@ -5,7 +5,7 @@
 //! term of zero reads exactly zero. Lavapipe, like every render test.
 
 use std::f32::consts::FRAC_PI_2;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,

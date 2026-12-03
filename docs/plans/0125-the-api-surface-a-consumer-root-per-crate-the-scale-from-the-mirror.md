@@ -571,8 +571,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the surface script, 0.92's names gone | dev | done | `4d5bda35` |
-| 2: `svet-render`'s root is the consumer's | dev | done | committed with this row |
-| 3: one frame loop, `FrameInput`, readback, limits | dev | not started | |
+| 2: `svet-render`'s root is the consumer's | dev | done | `eeb4970b` |
+| 3: one frame loop, `FrameInput`, readback, limits | dev | done | committed with this row |
 | 4: the scale read from the mirror | dev | not started | |
 | 5: the deterministic crates' roots | dev | not started | |
 | 6: the other crates' roots and the names | dev | not started | |
@@ -604,27 +604,44 @@ each. Empty is fine.)_
   `apps/flythrough/tests/support/{settle/mod.rs,stillness.rs,aliasing.rs}`,
   `apps/flythrough/tests/gpu_bake.rs`, `crates/svet-render/tests/gpu_mirror_budget.rs` and
   `crates/svet-render/src/shaders/common.wgsl`.
-- Phase 2 (this commit): the root keeps 50 names, not Data shapes' list: also `ImageHook`,
+- Phase 2 (`eeb4970b`): the root keeps 50 names, not Data shapes' list: also `ImageHook`,
   `ImageHookStats` and `Packing` (the fly-through's packed stream setup), `Params` (until
   Phase 3) and `limits_within` (the tester's floor check; the apps' internals gate refused it
   in `internals`).
-- Phase 2 (this commit): `bake`, `settings`, `hud`, `loading`, `exposure`, `entities` and
+- Phase 2 (`eeb4970b`): `bake`, `settings`, `hud`, `loading`, `exposure`, `entities` and
   `threads` are the existing private modules made `pub`, so a root name defined in one of them
   has a second path there (`settings::RenderSettings`, `hud::HudOverlay`, `bake::BakeSettings`,
   `entities::EntityMirror`, `threads::ThreadPlan` and the like).
-- Phase 2 (this commit): the defaults a settings struct's `Default` gives became associated
+- Phase 2 (`eeb4970b`): the defaults a settings struct's `Default` gives became associated
   constants under their old names; `DEFAULT_APPLY_CAP` stayed a `bake::` constant, and
   `ImageHook::DEFAULT_IMAGE_CAP_BYTES` and `Budget::DEFAULT_BAKE_SLICE_MS` are associated
   constants of non-settings types.
-- Phase 2 (this commit): `MarchTimer`, `Fsr2Stage`, `BinStats`, `ProbeVolume` and
+- Phase 2 (`eeb4970b`): `MarchTimer`, `Fsr2Stage`, `BinStats`, `ProbeVolume` and
   `BELT_CHUNK_BYTES` went to `debug`; `Fsr2`, `Bloom`, `SyncClock`, `SyncPoint`,
   `ShardLayout` and the `COLUMN_*` constants to `internals`; `BakeProgress`, `FaceOutcome`,
   `LoadStage`, `LoadingLayout` and `SettingsChange` (R1's dead list) stay public in their
   modules, a public signature returning each.
-- Phase 2 (this commit): outside `Files touched`: `apps/tester/src/system.rs` and
+- Phase 2 (`eeb4970b`): outside `Files touched`: `apps/tester/src/system.rs` and
   `crates/svet-render/src/settings/fields.rs` (new: the field-type re-exports and the
   associated defaults, which kept `settings.rs` under the 1200-line cap). The Phase 1 stale
   `Frame::` reading comments are fixed, `common.wgsl`'s left as the shader text.
+- Phase 3 (this commit): `limits_for` and `limits_within` leave the root (Data shapes kept
+  `limits_for`); `GpuWorldConfig::limits_within(&self, offered)` is added beside `limits`
+  for the tester's offer check, `internals::headless_limits` for the CPU test, and
+  `debug::input_views` for the tests that read a frame's jitter. `GpuWorldConfig` gained
+  `Default` (a one-chunk following window); `BuildSettings::default` reads it.
+- Phase 3 (this commit): the CPU test's 16 MiB claim reads 256 MiB under a 1 GiB offer (the
+  light store's pool is the binding floor) and 128 MiB under a 128 MiB offer.
+- Phase 3 (this commit): `minimal_window.rs` builds its mirror with `GpuWorld::with_config`
+  of a fixed-window `GpuWorldConfig` (default budget) and asks for that config's limits, where
+  it asked for a 16 MiB pool's.
+- Phase 3 (this commit): `FrameInput` lives in `frame/encode.rs` and the config's limit
+  methods in `device.rs` (the 1200-line cap on `frame/settings.rs` and `gpu_world/mod.rs`).
+- Phase 3 (this commit): outside `Files touched`: `CHANGELOG.md`, `crates/svet-render/src/{colour.rs,frame/baked.rs,settings.rs}`,
+  `crates/svet-render/tests/surface.rs` (`FRAME_PUB_FNS` 59 to 58), `scripts/check-surface.mjs`
+  (pins), `crates/svet-render/examples/pipeline_times.rs`, `apps/tester/src/system.rs`.
+- Phase 3: the quick-profile timeout override for the two fly-through structure tests (asked
+  by the orchestrator) was not made: the agent's permission check refused the edit.
 
 ### Close triggers
 

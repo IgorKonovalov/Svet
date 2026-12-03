@@ -1175,8 +1175,7 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
     for _ in 0..600 {
         frame.render_once(device, queue, gpu, &camera, &light);
     }
-    let params = frame.params(gpu, &camera, &light);
-    let lamp = Vec3::from(params.lamp.pos);
+    let lamp = Vec3::from(svet_render::Light::headlamp(&camera, &light).pos);
     let irr = svet_render::debug::read_float(device, queue, svet_render::debug::direct(&frame));
     let (cx, cy) = (size[0] / 2, size[1] / 2);
     let mut d_sum = 0.0f64;

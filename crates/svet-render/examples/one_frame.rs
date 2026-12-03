@@ -11,7 +11,7 @@
 //! and pins its image.
 
 use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
-use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
+use svet_render::{Profile, RenderSettings, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
 type Error = Box<dyn std::error::Error>;
@@ -73,7 +73,7 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    Ok(debug::read_rgba8(device, queue, frame.target()))
+    Ok(frame.read_rgba8(device, queue))
 }
 
 fn main() -> Result<(), Error> {

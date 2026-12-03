@@ -6,7 +6,7 @@ mod support;
 use support::lights as lbox;
 use support::rigs::*;
 use support::*;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Frame, GpuWorld, Light, LightSettings, View,
     settings::{LookSettings, UpscalerKind},
@@ -78,7 +78,7 @@ fn motion_vectors_match_the_analytic_reprojection() {
     let (_, right, _) = camera.basis();
     stepped.position += right;
     frame.render_once(&device, &queue, &gpu, &stepped, &light);
-    let jitter = frame.params(&gpu, &stepped, &light).views[0].jitter;
+    let jitter = svet_render::debug::input_views(&frame.params(&gpu, &stepped, &light))[0].jitter;
     let fsr = frame.fsr2().expect("FSR mode");
     let motion = read_f32_texels(&device, &queue, fsr.motion());
     let pos = svet_render::debug::read_rgba32f(
@@ -357,7 +357,9 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
         );
         frame.set_lighting(lighting);
         frame.render_once(&device, &queue, &gpu, &camera, &light);
-        let params = frame.params(&gpu, &camera, &light);
+        // The frame's headlamp and light floor, as `Frame::params` puts them in its input.
+        let lamp = svet_render::Light::headlamp(&camera, &light);
+        let light_floor = frame.lighting().light_floor;
         let pos = svet_render::debug::read_rgba32f(
             &device,
             &queue,
@@ -375,7 +377,7 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
                 continue;
             }
             let p = [pos[i][0], pos[i][1], pos[i][2]];
-            let term = lamp_term(&params, p, octa16_normal(info[i][0], info[i][1]));
+            let term = lamp_term(&lamp, light_floor, p, octa16_normal(info[i][0], info[i][1]));
             if term > 0.0105 {
                 lit += 1;
                 wrong += usize::from(r[i] != byte(0.6));
@@ -633,7 +635,7 @@ fn a_carve_leaves_no_ghost_under_fsr2() {
         for f in [&mut kept, &mut reset] {
             f.render_once(&device, &queue, &gpu, &camera, &light);
         }
-        let j = kept.params(&gpu, &camera, &light).views[0].jitter;
+        let j = svet_render::debug::input_views(&kept.params(&gpu, &camera, &light))[0].jitter;
         let pos = svet_render::debug::read_rgba32f(
             &device,
             &queue,

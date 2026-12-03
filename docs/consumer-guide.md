@@ -149,7 +149,7 @@ frame to a window's surface. `headless_device` opens a device without a window.
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
 use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
-use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
+use svet_render::{Profile, RenderSettings, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
 type Error = Box<dyn std::error::Error>;
@@ -211,7 +211,7 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    Ok(debug::read_rgba8(device, queue, frame.target()))
+    Ok(frame.read_rgba8(device, queue))
 }
 
 fn main() -> Result<(), Error> {
@@ -237,8 +237,8 @@ What the game asks:
   `Frame::invalidate` with the result's `aabb` drops the frame's history there and hands the
   box to the light store, which re-bakes around it (`frame.light_mut().rebake_digs`, or the
   bake queue's own slices when it runs).
-- **Readbacks** (textures, pass timers, statistics) live in `svet_render::debug`, not on
-  `Frame`.
+- **Readbacks.** `Frame::read_rgba8` reads the frame's image; the others (any texture, pass
+  timers, statistics) live in `svet_render::debug`.
 
 ## Movement
 

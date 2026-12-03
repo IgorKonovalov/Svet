@@ -325,7 +325,9 @@ impl Frame {
     }
 
     /// Encodes and submits one frame of `camera` over `world` with history, after advancing
-    /// from the frame before: what a frame loop does, for tests and tools.
+    /// from the frame before: the simple frame loop, one call a frame. The explicit loop,
+    /// [`Frame::encode`] into the caller's encoder then [`Frame::advance`], records the frame
+    /// beside the caller's own work and takes a pass timer.
     pub fn render_once(
         &mut self,
         device: &wgpu::Device,
@@ -485,6 +487,13 @@ impl Frame {
     /// writes whole; the composite then writes linear radiance to its own target, not this one.
     pub fn target(&self) -> &wgpu::Texture {
         &self.targets.output
+    }
+
+    /// The pixels of [`Frame::target`] as the last submitted frame left them: `rgba8unorm`,
+    /// tightly packed, rows top to bottom. Waits for the device to finish the work queued so
+    /// far. [`crate::debug::read_rgba8`] reads any such texture.
+    pub fn read_rgba8(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+        crate::readback::read_rgba8(device, queue, &self.targets.output)
     }
 
     /// Turns the composite capture on or off: while on, every encode copies the composite's

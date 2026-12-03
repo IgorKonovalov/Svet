@@ -513,7 +513,12 @@ fn records_past_the_binding_fail_and_leave_the_mirror_untouched() {
     let Some(adapter) = svet_render::test_support::any_adapter() else {
         return;
     };
-    let mut required = svet_render::limits_for(&adapter, 16 << 20).expect("the frame's limits");
+    let mut required = svet_render::GpuWorldConfig {
+        budget_bytes: 16 << 20,
+        ..Default::default()
+    }
+    .limits(&adapter)
+    .expect("the frame's limits");
     required.max_storage_buffer_binding_size = 4 << 20;
     let desc = wgpu::DeviceDescriptor {
         required_limits: required,

@@ -152,7 +152,7 @@ impl Default for BuildSettings {
     /// A mirror of [`GpuWorldConfig::new`] with no field slots, the default entity pool, and a
     /// residency of 16 chunks full, 24 in mips, one of hysteresis.
     fn default() -> Self {
-        let m = GpuWorldConfig::new(MirrorWindow::Follow { side: 1 });
+        let m = GpuWorldConfig::default();
         Self {
             mirror_budget_bytes: m.budget_bytes,
             record_chunks: m.record_chunks,

@@ -41,7 +41,8 @@ pub enum Flow {
 /// The user side of the shell.
 pub trait App {
     /// Features and limits to request from `adapter`. The default asks for none beyond the
-    /// `wgpu` defaults.
+    /// `wgpu` defaults. An app that renders through `svet-render` asks for the limits of the
+    /// mirror it will build: `svet_render::GpuWorldConfig::limits(&config, adapter)`.
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
         let _ = adapter;
         (wgpu::Features::empty(), wgpu::Limits::default())

@@ -3,7 +3,7 @@
 //! is its wall's emission exactly. The lamp is off, indirect light off, the ACES tone map.
 
 use svet_render::exposure::ExposureState;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     exposure::{AutoExposure, Exposure, Metering},
