@@ -2324,6 +2324,13 @@ edges were the fault), entity parts at `detail` 2 or 4 (finer, but capped by
 world grid only for vegetation (a sub-voxel brick kind) is the big option: an ADR on storage and
 the mirror. At Archreon's scale 1 km^2 costs about 28 GB on the GPU; ours is 8x fewer voxels.
 **Pick up** at the tall-grass plan (Plan 0081's successor) and decide there by an owner window.
+**The owner's direction (2026-12-03):** Plan 0081 is dropped (its drawn blades looked bad); the
+finer grid is the option to weigh, and its cost is smaller than the full-world figure because
+(1) the fine voxels can be cosmetic: no collision, edits, acoustics or navigation, so a slimmer
+record and no world-side queries; (2) they exist only within a view distance near the camera, so
+the memory is a ring around the player, not 1 km^2. The plan's first step is a window spike: one
+meadow as 10 cm voxel blades and as 5 cm cosmetic fine voxels. Order unchanged: the plan stays
+behind Plan 0124 and the look track.
 
 ### Methods worth copying: stutter, timing, determinism, wind (Archreon, 2026-12-01)
 
