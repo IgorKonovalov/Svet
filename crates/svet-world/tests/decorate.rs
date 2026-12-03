@@ -183,8 +183,12 @@ fn decoration_is_the_same_in_any_chunk_order() {
     let tufted = DecoratedSource::new(FnSource(f), rule(), 42)
         .with_prefabs(table.clone())
         .unwrap();
-    assert_eq!(tufted.anchor_extent(), 5);
-    assert_eq!(tufted.halo_margin(), 2 + 5);
+    assert_eq!(tufted.anchor_extents(), [[5; 3], [0; 3]]);
+    // The anchor region reaches back 5 - 1 and the reach 2 more; forward only the reach.
+    assert_eq!(
+        tufted.inner_box(ChunkCoord([0, 0, 0])),
+        (VoxelCoord([-6; 3]), [64 + 6 + 2; 3])
+    );
 
     // The oracle: the whole extent and its halo in one array, decided voxel by voxel; then,
     // for the tufted source, each anchor from `-(e - 1)` on in ascending (z, y, x) stamps its
@@ -339,16 +343,22 @@ fn a_prefab_over_the_reach_is_refused() {
         })
     );
 
-    // 16 on every axis is in reach; with a reach of 16 the halo is the cap, 32.
+    // 16 on every axis is in reach; with a reach of 16 the box grows 15 + 16 = 31 on the
+    // minus side, under the cap of 32.
     let (cube, _) = table([16, 16, 16]);
     let wide = DecoratedSource::new(UniformSource(AIR), Wide, 0)
         .with_prefabs(cube.clone())
         .unwrap();
-    assert_eq!(wide.halo_margin(), 32);
+    assert_eq!(
+        wide.inner_box(ChunkCoord([0, 0, 0])),
+        (VoxelCoord([-31; 3]), [64 + 31 + 16; 3])
+    );
+    // A second pass of reach 6 that anchors too: its region (back 15) and reach (6), then
+    // the first pass's reach (16), 37 past the minus side.
     let over = DecoratedSource::new(UniformSource(AIR), Wide, 0)
         .then(StainBelowMoss)
         .with_prefabs(cube);
-    assert_eq!(over.err(), Some(DecorateError::HaloOverCap { halo: 38 }));
+    assert_eq!(over.err(), Some(DecorateError::HaloOverCap { halo: 37 }));
 }
 
 #[test]
@@ -360,8 +370,8 @@ fn the_default_halo_agrees_with_the_direct_one() {
     for c in ChunkExtent::new([0, 0, 0], [2, 2, 2]).coords() {
         let mut a = Halo::around(c, Mixed::REACH);
         let mut b = Halo::around(c, Mixed::REACH);
-        FnSource(f).halo(c, Mixed::REACH, &mut a);
-        DefaultHalo(FnSource(f)).halo(c, Mixed::REACH, &mut b);
+        FnSource(f).halo(&mut a);
+        DefaultHalo(FnSource(f)).halo(&mut b);
         assert!(a == b, "the halos of chunk {:?} differ", c.0);
         assert_eq!(
             chunk_hash(&generate(&direct, c)),
@@ -671,10 +681,7 @@ fn the_default_coarse_halo_reads_the_neighbours() {
     let s = PlaneBoxSource::new(3).with_box([120, 0, 0], [136, 16, 16], 5);
     let at = ClipCoord::new(1, [0, 0, 0]);
     let mut halo = Halo::around(at.chunk, 2);
-    assert_eq!(
-        s.coarse_halo(at, 2, MipRule::Half, &mut halo),
-        ClipFill::Cells
-    );
+    assert_eq!(s.coarse_halo(at, MipRule::Half, &mut halo), ClipFill::Cells);
     for (c, cells) in [([0, 0, 0], at), ([1, 0, 0], ClipCoord::new(1, [1, 0, 0]))] {
         let clip = coarse(&s, cells);
         for cell in [[60, 3, 3], [63, 7, 7], [0, 0, 0], [1, 5, 2], [10, 10, 10]] {
@@ -698,7 +705,135 @@ fn the_default_coarse_halo_reads_the_neighbours() {
     let mut deep = Halo::around(ChunkCoord([0, 0, -3]), 2);
     let under = ClipCoord::new(1, [0, 0, -3]);
     assert_eq!(
-        s.coarse_halo(under, 2, MipRule::Half, &mut deep),
+        s.coarse_halo(under, MipRule::Half, &mut deep),
         ClipFill::Uniform(3)
     );
+}
+
+/// Keeps every voxel and reads the box a vine's anchor reads: one voxel below and beside, up
+/// to 6 across and 16 up. Its anchors turn nothing. With `deep`, a stone voxel reads two below.
+struct Hanging {
+    deep: bool,
+}
+
+impl Decoration for Hanging {
+    const REACH: u8 = 16;
+    const READS: Reads = Reads::new([-1, -1, -1], [6, 6, 16]);
+    const TURNS: Turns = Turns::None;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        if self.deep && n.material() == STONE {
+            return n.get([0, 0, -2]);
+        }
+        n.material()
+    }
+}
+
+/// A prefab of one material filling `size`, in a table of its own.
+fn one_prefab(size: [u32; 3]) -> (PrefabRegistry, u64) {
+    let mut t = PrefabRegistry::new();
+    let id = t
+        .register(std::sync::Arc::new(Prefab::uniform(size, MOSS)))
+        .unwrap();
+    (t, id)
+}
+
+#[test]
+fn a_rule_reads_only_its_declared_box() {
+    let (table, _) = one_prefab([6, 6, 16]);
+    let s = DecoratedSource::new(UniformSource(AIR), Hanging { deep: false }, 0)
+        .with_prefabs(table)
+        .unwrap();
+    assert_eq!(s.anchor_extents(), [[6, 6, 16], [0; 3]]);
+    assert_eq!(
+        s.inner_box(ChunkCoord([0, 0, 0])),
+        (VoxelCoord([-6, -6, -16]), [76, 76, 96])
+    );
+    assert_eq!(s.second_input_box(ChunkCoord([0, 0, 0])), None);
+}
+
+/// Reads one voxel below and beside and up to 6 across and up, as moss over a top does; its
+/// anchors turn nothing.
+struct TopReader;
+
+impl Decoration for TopReader {
+    const REACH: u8 = 6;
+    const READS: Reads = Reads::new([-1, -1, -1], [6, 6, 6]);
+    const TURNS: Turns = Turns::None;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        n.material()
+    }
+}
+
+/// Reads its four sides and up to 10 above, as a stain does; anchors nothing.
+struct SideReader;
+
+impl Decoration for SideReader {
+    const REACH: u8 = 10;
+    const READS: Reads = Reads::new([-1, -1, 0], [1, 1, 10]);
+    const ANCHORS: bool = false;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        n.material()
+    }
+}
+
+#[test]
+fn a_second_pass_without_anchors_reads_only_its_box() {
+    let (table, _) = one_prefab([7, 7, 4]);
+    let s = DecoratedSource::new(UniformSource(AIR), TopReader, 0)
+        .then(SideReader)
+        .with_prefabs(table)
+        .unwrap();
+    assert_eq!(s.anchor_extents(), [[7, 7, 4], [0; 3]]);
+    assert_eq!(
+        s.inner_box(ChunkCoord([0, 0, 0])),
+        (VoxelCoord([-7, -7, -4]), [78, 78, 84])
+    );
+    assert_eq!(
+        s.second_input_box(ChunkCoord([0, 0, 0])),
+        Some((VoxelCoord([-1, -1, 0]), [66, 66, 74]))
+    );
+}
+
+/// Stone below `z = 4`, air above: a surface crossing chunk `(0, 0, 0)`.
+fn floor(v: [i32; 3]) -> MaterialId {
+    if v[2] < 4 { STONE } else { AIR }
+}
+
+#[test]
+#[should_panic(expected = "outside the read box")]
+fn a_read_past_the_box_panics() {
+    let s = DecoratedSource::new(FnSource(floor), Hanging { deep: true }, 0);
+    s.chunk(ChunkCoord([0, 0, 0]), &mut Chunk::default());
+}
+
+/// Anchors its prefab, a quarter turn about `z`, on every stone top, though it declares no
+/// turns.
+struct TurnsUndeclared {
+    id: u64,
+}
+
+impl Decoration for TurnsUndeclared {
+    const REACH: u8 = 1;
+    const TURNS: Turns = Turns::None;
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        n.material()
+    }
+
+    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+        (n.material() == STONE && n.exposed(Face::PosZ)).then_some((self.id, Rot::Z90))
+    }
+}
+
+#[test]
+#[should_panic(expected = "outside its rule's turns")]
+fn an_undeclared_turn_panics() {
+    let (table, id) = one_prefab([2, 2, 2]);
+    let s = DecoratedSource::new(FnSource(floor), TurnsUndeclared { id }, 0)
+        .with_prefabs(table)
+        .unwrap();
+    s.chunk(ChunkCoord([0, 0, 0]), &mut Chunk::default());
 }

@@ -28,6 +28,9 @@ pub struct OutdoorArgs {
     pub(crate) key_history: Option<u32>,
     /// `--trees none|sparse|forest`: the trees stood on the hills.
     pub(crate) trees: TreeDensity,
+    /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
+    /// (`outdoor::vines::vined`); off by default.
+    pub(crate) vines: bool,
     /// `--leaf-fill N`: a canopy voxel is kept under this of 256; unset, [`LEAF_FILL`].
     pub(crate) leaf_fill: Option<u32>,
     /// `--tree-form classic|grown`: the trees' prefabs.
@@ -137,6 +140,11 @@ impl OutdoorArgs {
 
     pub fn spawn(&self) -> Spawn {
         self.spawn
+    }
+
+    /// `--vines`: whether the outdoor hills stream through the vines' pass.
+    pub fn vines(&self) -> bool {
+        self.vines
     }
 
     pub fn leaf_shadow(&self) -> crate::LeafShadow {
@@ -362,8 +370,23 @@ pub(super) fn with_drain_flags(mut flags: Vec<Flag<Parsing>>) -> Vec<Flag<Parsin
     flags
 }
 
-/// `--dig-hold`: what a dig shows until its re-bake lands (`Lighting::dig_hold`).
-/// `--trees`, `--tree-form`, `--woods` and `--leaf-fill`: the trees on the outdoor hills.
+/// `--vines on|off`.
+fn vines_flag() -> Flag<Parsing> {
+    Flag::value(
+        &["--vines"],
+        "on|off",
+        "vines hung under the lips of the outdoor hills and their trees: the hills stream \
+             through the vines' decoration pass, a several-fold dearer chunk; the \
+             streaming line names vines on or off, the banner vines on [off]",
+        |p: &mut Parsing, v| {
+            p.args.outdoor.vines = v.on_off()?;
+            Ok(())
+        },
+    )
+}
+
+/// `--trees`, `--vines`, `--tree-form`, `--woods` and `--leaf-fill`: the trees on the outdoor
+/// hills.
 fn tree_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
@@ -377,6 +400,7 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
+        vines_flag(),
         Flag::value(
             &["--tree-form"],
             "classic|grown",
@@ -418,6 +442,7 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
+/// `--dig-hold`: what a dig shows until its re-bake lands (`Lighting::dig_hold`).
 fn dig_hold_flag() -> Flag<Parsing> {
     Flag::value(
         &["--dig-hold"],

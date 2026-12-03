@@ -731,8 +731,8 @@ impl WorldSource for ForestSource {
 
     /// Direct: the planted source's halo (the hills' own, then every tree whose box meets
     /// it).
-    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
-        self.planted.halo(coord, margin, out);
+    fn halo(&self, out: &mut Halo) {
+        self.planted.halo(out);
     }
 
     /// The planted source's: the hills' coarse path, then every plant's far copy over it.
@@ -741,8 +741,8 @@ impl WorldSource for ForestSource {
     }
 
     /// The planted source's, direct: the hills' coarse halo, then the far copies over it.
-    fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.planted.coarse_halo(at, margin, rule, out)
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.planted.coarse_halo(at, rule, out)
     }
 }
 

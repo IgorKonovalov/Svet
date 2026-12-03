@@ -797,16 +797,16 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
 
     /// Direct: the inner source's halo, then every plant whose footprint meets the box
     /// written over it as the chunks write them, so every voxel is the chunk's.
-    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
-        self.inner.halo(coord, margin, out);
+    fn halo(&self, out: &mut Halo) {
+        self.inner.halo(out);
         let mut reader = ColumnReader::new(&self.inner);
         self.plant_into(out, &mut reader);
     }
 
     /// Direct: the inner source's coarse halo, then the far copies written over it as
     /// [`PlantedSource`]'s `coarse_chunk` writes them, so every cell is the clip chunk's.
-    fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
-        let fill = self.inner.coarse_halo(at, margin, rule, out);
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        let fill = self.inner.coarse_halo(at, rule, out);
         if fill == ClipFill::Unsupported {
             return fill;
         }

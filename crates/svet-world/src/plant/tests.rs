@@ -202,7 +202,7 @@ fn the_halo_is_the_chunks() {
     let source = planted(u16::MAX);
     let coord = ChunkCoord([0, 0, 0]);
     let mut direct = Halo::around(coord, 6);
-    source.halo(coord, 6, &mut direct);
+    source.halo(&mut direct);
     let mut by_chunks = Halo::around(coord, 6);
     for c in ChunkExtent::new([-1, -1, -1], [2, 2, 2]).coords() {
         let mut chunk = Chunk::default();
@@ -210,6 +210,67 @@ fn the_halo_is_the_chunks() {
         by_chunks.copy_chunk(c, &chunk);
     }
     assert!(direct == by_chunks);
+}
+
+/// A decoration rule reading an uneven box: 3 voxels down and 1 up, 2 toward -x, none in y.
+struct Uneven;
+
+impl crate::decorate::Decoration for Uneven {
+    const REACH: u8 = 3;
+    const READS: crate::decorate::Reads = crate::decorate::Reads::new([-2, 0, -3], [0, 0, 1]);
+    const ANCHORS: bool = false;
+
+    fn decide(&self, n: &crate::decorate::Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        let m = n.material();
+        if m == AIR && n.get([-2, 0, -3]) == LEAF {
+            ROCK
+        } else {
+            m
+        }
+    }
+}
+
+/// Under a decoration pass the planted source answers the pass's shaped box
+/// ([`crate::decorate::DecoratedSource::inner_box`], not a cube) directly: the halo equals the
+/// chunks it meets copied over that box, and the chunk decorated from it is the decorated
+/// source's chunk.
+#[test]
+fn the_shaped_halo_is_the_chunks() {
+    let source = crate::decorate::DecoratedSource::new(planted(u16::MAX), Uneven, 3);
+    let mut leaves = 0;
+    for coord in [ChunkCoord([0, 0, 0]), ChunkCoord([1, -1, 0])] {
+        let (min, size) = source.inner_box(coord);
+        assert!(
+            size[0] != size[1] || size[1] != size[2],
+            "{size:?} is a cube"
+        );
+        let mut direct = Halo::with_box(min, size);
+        source.inner().halo(&mut direct);
+        let mut by_chunks = Halo::with_box(min, size);
+        let lo = min.chunk().0;
+        let hi = VoxelCoord([0, 1, 2].map(|k| min.0[k] + size[k] - 1))
+            .chunk()
+            .0;
+        for c in ChunkExtent::new(lo, [0, 1, 2].map(|k| hi[k] + 1)).coords() {
+            let mut chunk = Chunk::default();
+            source.inner().chunk(c, &mut chunk);
+            by_chunks.copy_chunk(c, &chunk);
+        }
+        assert!(direct == by_chunks, "chunk {coord:?}");
+        leaves += (0..size[2])
+            .flat_map(|z| (0..size[1]).flat_map(move |y| (0..size[0]).map(move |x| [x, y, z])))
+            .filter(|l| direct.get(VoxelCoord([0, 1, 2].map(|k| min.0[k] + l[k]))) == LEAF)
+            .count();
+        let mut from_halo = Chunk::default();
+        source.chunk_from_halo(coord, &direct, &mut from_halo);
+        let mut whole = Chunk::default();
+        source.chunk(coord, &mut whole);
+        assert!(from_halo == whole, "chunk {coord:?}");
+    }
+    assert!(
+        leaves > 100,
+        "{leaves} leaf voxels: the plants reach the boxes"
+    );
 }
 
 /// The material of world voxel `v` in `chunk` (which holds it).
@@ -308,7 +369,7 @@ fn planting_is_the_same_with_drapes() {
     assert!(roots > 500, "{roots} root voxels");
     let coord = ChunkCoord([0, 0, 0]);
     let mut halo = Halo::around(coord, 4);
-    direct.halo(coord, 4, &mut halo);
+    direct.halo(&mut halo);
     let mut by_chunks = Halo::around(coord, 4);
     for c in ChunkExtent::new([-1, -1, -1], [2, 2, 2]).coords() {
         let mut chunk = Chunk::default();

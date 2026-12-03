@@ -114,8 +114,8 @@ mod tests {
     fn same_halo<S: WorldSource>(s: &S, c: [i32; 3], margin: u8) -> Halo {
         let coord = ChunkCoord(c);
         let (mut direct, mut slow) = (Halo::around(coord, margin), Halo::around(coord, margin));
-        s.halo(coord, margin, &mut direct);
-        Default27(s).halo(coord, margin, &mut slow);
+        s.halo(&mut direct);
+        Default27(s).halo(&mut slow);
         assert!(
             direct == slow,
             "chunk {c:?}, margin {margin}: the halos differ"
@@ -131,8 +131,8 @@ mod tests {
             Halo::around(at.chunk, margin),
             Halo::around(at.chunk, margin),
         );
-        let fd = s.coarse_halo(at, margin, MipRule::Half, &mut direct);
-        let fs = Default27(s).coarse_halo(at, margin, MipRule::Half, &mut slow);
+        let fd = s.coarse_halo(at, MipRule::Half, &mut direct);
+        let fs = Default27(s).coarse_halo(at, MipRule::Half, &mut slow);
         assert!(
             direct == slow,
             "clip chunk {c:?} at level {level}: the cells differ"
@@ -251,7 +251,7 @@ mod tests {
         let at = ClipCoord::new(1, [0, 0, 0]);
         let mut h = Halo::around(at.chunk, 8);
         assert_eq!(
-            open.coarse_halo(at, 8, MipRule::Half, &mut h),
+            open.coarse_halo(at, MipRule::Half, &mut h),
             ClipFill::Unsupported
         );
     }

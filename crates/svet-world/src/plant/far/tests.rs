@@ -206,7 +206,7 @@ fn a_supplied_far_copy_is_written_as_given() {
         // The halo of the clip chunk holds the same cells.
         let mut halo = Halo::around(at.chunk, 4);
         assert_eq!(
-            source.coarse_halo(at, 4, MipRule::Half, &mut halo),
+            source.coarse_halo(at, MipRule::Half, &mut halo),
             ClipFill::Cells
         );
         for z in clo[2]..=chi[2] {

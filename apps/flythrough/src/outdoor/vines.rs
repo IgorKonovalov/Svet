@@ -26,7 +26,8 @@ use svet_world::hash::{hash3, mix64};
 use svet_world::prefab::build::{blob, sprinkle, strand};
 use svet_world::{
     AIR, Chunk, ChunkCoord, ClipCoord, ClipFill, DecoratedSource, Decoration, Halo, MaterialId,
-    MipRule, Neighbourhood, Prefab, PrefabRegistry, Rot, VoxelCoord, WorldSource,
+    MipRule, Neighbourhood, Prefab, PrefabRegistry, Present, Reads, Rot, Turns, VoxelCoord,
+    WorldSource,
 };
 
 use super::{GRASS, LEAF, LEAF_2, LEAF_3, SOIL};
@@ -71,6 +72,12 @@ pub fn vined<S: WorldSource>(inner: S, seed: u64) -> Vined<S> {
 }
 
 impl<S> Vined<S> {
+    /// These vines with the presence pre-test off ([`DecoratedSource::without_pretest`]): the
+    /// same chunks, for the tests of [`Vines`]' `skips`.
+    pub fn without_pretest(self) -> Self {
+        Vined(self.0.without_pretest())
+    }
+
     /// The decoration pass: its inner source, rule, prefab table and margin.
     pub fn pass(&self) -> &DecoratedSource<S, Vines> {
         &self.0
@@ -82,8 +89,8 @@ impl<S: WorldSource> WorldSource for Vined<S> {
         self.0.chunk(coord, out);
     }
 
-    fn halo(&self, coord: ChunkCoord, margin: u8, out: &mut Halo) {
-        self.0.halo(coord, margin, out);
+    fn halo(&self, out: &mut Halo) {
+        self.0.halo(out);
     }
 
     /// The inner source's: the vines decide no cell and anchor nothing on the coarse grid.
@@ -92,8 +99,8 @@ impl<S: WorldSource> WorldSource for Vined<S> {
     }
 
     /// The inner source's, as [`Vined`]'s `coarse_chunk`.
-    fn coarse_halo(&self, at: ClipCoord, margin: u8, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.0.inner().coarse_halo(at, margin, rule, out)
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.0.inner().coarse_halo(at, rule, out)
     }
 }
 
@@ -147,6 +154,12 @@ impl Vines {
         (Self { seed, strands }, table)
     }
 
+    /// The longest strand of drift `m`: the largest `h <= VINE_MAX` with `(h - 1) / VINE_DRIFT
+    /// == m`.
+    fn last_of_drift(m: i32) -> u32 {
+        ((m as u32 + 1) * u32::from(VINE_DRIFT)).min(VINE_MAX)
+    }
+
     /// The top of a strand of length `h` relative to its anchor: `(m, m, h - 1)`.
     pub fn top(h: u32) -> [i32; 3] {
         let m = ((h - 1) / u32::from(VINE_DRIFT)) as i32;
@@ -154,12 +167,10 @@ impl Vines {
     }
 
     /// The strand (its id) anchored at `n`'s voxel with its top at `t` (an offset), length
-    /// `h`, when `t` is a hanging point whose vine is that long and hangs (the module's doc).
+    /// `h`, when `t` is a hanging point whose vine is that long and hangs (the module's doc),
+    /// given that the column under `t` is a drop of `h`: `t` and the `h - 1` voxels under it
+    /// air, and the voxel under those solid unless `h` is [`VINE_MAX`].
     fn hang(&self, n: &Neighbourhood<'_>, h: u32, t: [i32; 3]) -> Option<u64> {
-        let at = |dz: i32| n.get([t[0], t[1], t[2] - dz]);
-        if at(0) != AIR || at(1) != AIR {
-            return None;
-        }
         let v = n.at().0;
         let world_t = [0, 1, 2].map(|k| v[k] + t[k]);
         let hash = hash3(self.seed ^ VINE_SALT, world_t);
@@ -174,14 +185,7 @@ impl Vines {
         if !lip {
             return None;
         }
-        let h = h as i32;
-        if (2..h).any(|k| at(k) != AIR) {
-            return None;
-        }
-        if h < VINE_MAX as i32 && at(h) == AIR {
-            return None;
-        }
-        let i = (h as u32 - VINE_MIN) as usize;
+        let i = (h - VINE_MIN) as usize;
         let k = ((hash >> 32) % VINE_VARIANTS as u64) as usize;
         let (id, cells) = &self.strands[i][k];
         cells.iter().all(|&c| n.get(c) == AIR).then_some(*id)
@@ -190,17 +194,55 @@ impl Vines {
 
 impl Decoration for Vines {
     const REACH: u8 = VINE_REACH;
+    /// One voxel under a strand's bottom and beside its top; across, the strand's box
+    /// (`2m + 1 <= 11` wide, its cells read to see they are air); up, the top (`h - 1`) and
+    /// the voxel over it.
+    const READS: Reads = Reads::new([-1, -1, -1], [10, 10, VINE_REACH as i8]);
+    const TURNS: Turns = Turns::None;
+
+    /// No vine hangs without air for its top and grass or soil for its lip.
+    fn skips(&self, present: Present) -> bool {
+        !present.has(AIR) || !(present.has(GRASS) || present.has(SOIL))
+    }
 
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 
     /// The strand whose minimum corner is `v`, trying each length's top offset
-    /// ([`Vines::top`]) from the shortest.
+    /// ([`Vines::top`]) from the shortest. The cheapest test runs first: lengths that share a
+    /// drift `m` share the column `(m, m)` over `v`, read once for the voxel under it and its
+    /// air run up, so a length whose column is no drop of it is passed over before the hash.
     fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
-        (VINE_MIN..=VINE_MAX)
-            .find_map(|h| self.hang(n, h, Self::top(h)))
-            .map(|id| (id, Rot::default()))
+        let mut column = None;
+        for h in VINE_MIN..=VINE_MAX {
+            let t = Self::top(h);
+            let m = t[0];
+            let (floor, run) = match column {
+                Some((cm, floor, run)) if cm == m => (floor, run),
+                _ => {
+                    let floor = n.get([m, m, -1]) != AIR;
+                    // The air run is read only where some length of this drift can use it.
+                    let last = Self::last_of_drift(m);
+                    let run = if floor || last == VINE_MAX {
+                        (0..last as i32)
+                            .take_while(|&z| n.get([m, m, z]) == AIR)
+                            .count() as u32
+                    } else {
+                        0
+                    };
+                    column = Some((m, floor, run));
+                    (floor, run)
+                }
+            };
+            if (h < VINE_MAX && !floor) || run < h {
+                continue;
+            }
+            if let Some(id) = self.hang(n, h, t) {
+                return Some((id, Rot::default()));
+            }
+        }
+        None
     }
 }
 

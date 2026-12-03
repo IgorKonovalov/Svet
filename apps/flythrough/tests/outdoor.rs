@@ -629,11 +629,9 @@ fn vines_around_the_mouth() -> (OutdoorSource, Vined<OutdoorSource>, ChunkExtent
 }
 
 /// Plan 0115 Phase 2: the vines decorate the same in any chunk order
-/// ([`svet_world::decorate::order_check`] ascending, descending and on 4 threads). Over the
-/// soak line: about 18 to 22 s here, each vined chunk about 0.23 s (the hills' halo at margin
-/// 32 is 7x their chunk).
+/// ([`svet_world::decorate::order_check`] ascending, descending and on 4 threads). About 6 s
+/// here, each vined chunk about 80 ms over the shaped halo (ADR-0100).
 #[test]
-#[ignore = "soak"]
 fn the_vines_are_the_same_in_any_chunk_order() {
     let (_, source, extent) = vines_around_the_mouth();
     if let Err(e) = svet_world::decorate::order_check(extent, &source, 4) {
@@ -652,7 +650,8 @@ fn the_vines_are_the_same_in_any_chunk_order() {
 fn every_vine_hangs_from_a_lip() {
     let (hills, source, extent) = vines_around_the_mouth();
     let pass = source.pass();
-    let margin = i32::from(pass.halo_margin());
+    // The oracle's own box: every anchor's reach of 16 around the extent and its anchors.
+    let margin = i32::from(Vines::REACH) + VINE_MAX as i32;
     let lo = extent.min.min_voxel().0;
     let hi = extent.max.min_voxel().0;
     let size = [0, 1, 2].map(|k| hi[k] - lo[k]);
@@ -660,7 +659,7 @@ fn every_vine_hangs_from_a_lip() {
         VoxelCoord(lo.map(|c| c - margin)),
         size.map(|s| s + 2 * margin),
     );
-    hills.halo(extent.min, pass.halo_margin(), &mut inner);
+    hills.halo(&mut inner);
     let reach = Vines::REACH;
     // Every anchor whose prefab could meet the extent: anchors in the extent grown by the
     // largest extent less one toward minus, each read within the reach.
@@ -779,4 +778,39 @@ fn every_vine_hangs_from_a_lip() {
         written.len()
     );
     assert_eq!(written, expected);
+}
+
+/// The vines' presence pre-test ([`Vines`]' `skips`) changes no voxel: over the 4 x 4 x 2
+/// chunks around the mouth, every chunk hashes the same with it and without it.
+#[test]
+fn the_pretest_changes_no_vine() {
+    let (_, source, extent) = vines_around_the_mouth();
+    let without = source.clone().without_pretest();
+    let coords = extent.coords();
+    let hashes = |s: &Vined<OutdoorSource>| {
+        let mut all = BTreeMap::new();
+        std::thread::scope(|sc| {
+            let workers: Vec<_> = coords
+                .chunks(coords.len().div_ceil(8))
+                .map(|run| {
+                    sc.spawn(move || {
+                        run.iter()
+                            .map(|&c| {
+                                let mut chunk = Chunk::default();
+                                s.chunk(c, &mut chunk);
+                                (c.0, svet_world::decorate::chunk_hash(&chunk))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            for w in workers {
+                all.extend(w.join().expect("a generating thread panicked"));
+            }
+        });
+        all
+    };
+    let (a, b) = (hashes(&source), hashes(&without));
+    assert_eq!(a.len(), 32);
+    assert_eq!(a, b);
 }

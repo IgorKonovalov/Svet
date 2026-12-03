@@ -338,7 +338,7 @@ impl WorldSource for HallSource {
     }
 
     /// Direct: each brick that meets the box built as [`WorldSource::chunk`] builds it.
-    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+    fn halo(&self, out: &mut Halo) {
         fill_from_bricks(out, |b| self.brick(b));
     }
 }
@@ -417,7 +417,7 @@ impl WorldSource for CaveSource {
     /// Direct: each brick that meets the box built as [`WorldSource::chunk`] builds it. The
     /// cave has no coarse path, so the default `coarse_halo` answers `Unsupported` on its
     /// first ask.
-    fn halo(&self, _coord: ChunkCoord, _margin: u8, out: &mut Halo) {
+    fn halo(&self, out: &mut Halo) {
         fill_from_bricks(out, |b| self.brick(b));
     }
 }

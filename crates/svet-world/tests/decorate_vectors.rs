@@ -59,6 +59,11 @@ impl Growth {
 impl Decoration for Growth {
     const REACH: u8 = 3;
 
+    /// Every rule here needs stone and air together.
+    fn skips(&self, present: Present) -> bool {
+        !(present.has(STONE) && present.has(AIR))
+    }
+
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if m == STONE {
@@ -92,6 +97,11 @@ struct Stain;
 impl Decoration for Stain {
     const REACH: u8 = 4;
 
+    /// A stain needs moss above, air beside, and stone or lichen under them.
+    fn skips(&self, present: Present) -> bool {
+        !(present.has(MOSS) && present.has(AIR) && (present.has(STONE) || present.has(LICHEN)))
+    }
+
     fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         let below_moss = (1..=n.cells(4)).any(|k| n.get([0, 0, k]) == MOSS);
@@ -111,7 +121,15 @@ fn tuft() -> Prefab {
     })
 }
 
-fn source() -> impl WorldSource {
+fn source()
+-> DecoratedSource<FnSource<impl Fn([i32; 3]) -> MaterialId + Sync + Copy>, Growth, Stain> {
+    source_then(Stain)
+}
+
+/// The vectors' terrain and [`Growth`] with its tufts, then `second`.
+fn source_then<R2: Decoration>(
+    second: R2,
+) -> DecoratedSource<FnSource<impl Fn([i32; 3]) -> MaterialId + Sync + Copy>, Growth, R2> {
     let margin = 3 + 4 + 4;
     let f = terrain(-64 - margin, 128 + 64 + margin);
     let mut table = PrefabRegistry::new();
@@ -121,7 +139,7 @@ fn source() -> impl WorldSource {
         tuft,
     };
     DecoratedSource::new(FnSource(f), growth, SEED)
-        .then(Stain)
+        .then(second)
         .with_prefabs(table)
         .unwrap()
 }
@@ -186,4 +204,117 @@ fn the_decorated_hashes_match_the_vector() {
     println!("chunks:\n{}clips:\n{}", show(&got_chunks), show(&got_clips));
     assert_eq!(got_chunks, CHUNKS);
     assert_eq!(got_clips, CLIPS);
+}
+
+/// [`DecoratedSource::chunk_from_halo`] over a halo the inner source built for
+/// [`DecoratedSource::inner_box`] is [`WorldSource::chunk`]'s chunk, and its count of changed
+/// voxels is the voxels whose material differs from the inner source's chunk.
+#[test]
+fn chunk_from_halo_is_chunk() {
+    let source = source();
+    let mut decided = [0u64; 2];
+    for (c, _) in CHUNKS {
+        let coord = ChunkCoord(c);
+        let (min, size) = source.inner_box(coord);
+        // Pass 2's anchor region (extent 4, back 3) grown by its reach 4, then pass 1's 3:
+        // 10 voxels on the minus side, 4 + 3 on the plus side.
+        assert_eq!(min.0, coord.min_voxel().0.map(|c| c - 10), "chunk {c:?}");
+        assert_eq!(size, [64 + 10 + 7; 3], "chunk {c:?}");
+        let mut halo = Halo::with_box(min, size);
+        source.inner().halo(&mut halo);
+        let mut from_halo = Chunk::default();
+        let counts = source.chunk_from_halo(coord, &halo, &mut from_halo);
+        let mut whole = Chunk::default();
+        source.chunk(coord, &mut whole);
+        assert_eq!(chunk_hash(&from_halo), chunk_hash(&whole), "chunk {c:?}");
+        let mut plain = Chunk::default();
+        source.inner().chunk(coord, &mut plain);
+        let differ: u64 = (0..CHUNK_BRICKS)
+            .map(|s| {
+                (0..BRICK_VOXELS)
+                    .filter(|&i| plain.brick(s).get(i) != whole.brick(s).get(i))
+                    .count() as u64
+            })
+            .sum();
+        assert_eq!(counts.changed, differ, "chunk {c:?}");
+        // Pass 2 decides whole bricks of the chunk; pass 1 the tiles of pass 2's input, whose
+        // edge tiles the box clips.
+        let [p1, p2] = counts.passes;
+        assert_eq!(p2.decides, p2.tiles_decided * BRICK_VOXELS as u64, "pass 2");
+        assert!(
+            p1.decides <= p1.tiles_decided * BRICK_VOXELS as u64,
+            "pass 1"
+        );
+        for (k, p) in counts.passes.iter().enumerate() {
+            decided[k] += p.decides;
+        }
+    }
+    assert!(
+        decided.iter().all(|&d| d > 0),
+        "both passes decide: {decided:?}"
+    );
+}
+
+const BLOOM: MaterialId = 7;
+
+/// Pass 2 for the pre-test: a sprout with air above blooms. It acts only where sprouts are,
+/// and says so ([`Decoration::skips`]); it anchors nothing.
+struct Bloom;
+
+impl Decoration for Bloom {
+    const REACH: u8 = 1;
+    const READS: Reads = Reads::new([0, 0, 0], [0, 0, 1]);
+    const ANCHORS: bool = false;
+
+    fn skips(&self, present: Present) -> bool {
+        !(present.has(SPROUT) && present.has(AIR))
+    }
+
+    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+        let m = n.material();
+        if m == SPROUT && n.get([0, 0, 1]) == AIR {
+            BLOOM
+        } else {
+            m
+        }
+    }
+}
+
+/// The presence pre-test ([`Decoration::skips`]) changes no voxel: over the vectors' terrain
+/// with [`Growth`] then [`Bloom`], both declaring `skips`, the 8 chunks hash the same with it
+/// and without it, and it skips tiles. (Over the vectors' two materials every mixed tile holds
+/// stone and air, so [`Growth`] never skips; [`Bloom`] skips where no sprout is.)
+#[test]
+fn a_pretest_changes_no_voxel() {
+    let with = source_then(Bloom);
+    let without = source_then(Bloom).without_pretest();
+    let mut skipped = [0u64; 2];
+    let mut decided = [0u64; 2];
+    for (c, _) in CHUNKS {
+        let coord = ChunkCoord(c);
+        let (min, size) = with.inner_box(coord);
+        let mut halo = Halo::with_box(min, size);
+        with.inner().halo(&mut halo);
+        let (mut a, mut b) = (Chunk::default(), Chunk::default());
+        let ka = with.chunk_from_halo(coord, &halo, &mut a);
+        let kb = without.chunk_from_halo(coord, &halo, &mut b);
+        assert_eq!(chunk_hash(&a), chunk_hash(&b), "chunk {c:?}");
+        assert_eq!(ka.changed, kb.changed, "chunk {c:?}");
+        for k in 0..2 {
+            assert_eq!(kb.passes[k].tiles_skipped, 0);
+            assert_eq!(kb.passes[k].anchor_tiles_skipped, 0);
+            skipped[k] += ka.passes[k].tiles_skipped + ka.passes[k].anchor_tiles_skipped;
+            decided[k] += kb.passes[k].tiles_decided;
+            assert_eq!(
+                ka.passes[k].tiles_skipped + ka.passes[k].tiles_decided,
+                kb.passes[k].tiles_decided,
+                "chunk {c:?}, pass {k}: a skipped tile is one the pass would decide"
+            );
+        }
+    }
+    println!("skipped {skipped:?} of decided {decided:?}");
+    assert!(
+        skipped[1] > 0,
+        "the pre-test skips pass 2's tiles: {skipped:?} of {decided:?}"
+    );
 }

@@ -768,7 +768,7 @@ a cheap query.
   positional voice as an audio source through M4's occlusion.
 - **ADRs expected:** transport; voice codec.
 
-### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0; Plan 0113 closed 2026-12-01, v0.86.0 on its lane; Plan 0112 closed 2026-12-01, v0.87.0; Plan 0119 closed 2026-12-02, v0.89.0)
+### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0; Plan 0113 closed 2026-12-01, v0.86.0 on its lane; Plan 0112 closed 2026-12-01, v0.87.0; Plan 0119 closed 2026-12-02, v0.89.0; Plan 0121 closed 2026-12-03, v0.90.0, landing Plan 0113 and Plans 0114 Phases 1 to 4 and 0115 Phases 1 and 2 on main)
 
 The open-sky half of the "Floor, profiles and scene scale" decision, as general engine
 mechanisms: the first consumer is underground, so nothing here is on its P0 list, and terrain
@@ -988,7 +988,9 @@ against the baked store: no probe or store term takes sun or sky light.
   (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28); costly
   ones last, each with both forms: Plan 0034's traced reflection on Rich and
   [Plan 0115](plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
-  (clumps, vines, flowers; sub-voxel leaves on Rich), then
+  (clumps, vines, flowers; sub-voxel leaves on Rich; Phases 1 and 2 on main with
+  [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md),
+  closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
   [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
   (planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs,
   their far copies; ADR-0091). `docs/plans/README.md` holds the order.

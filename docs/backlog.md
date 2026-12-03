@@ -792,6 +792,25 @@ and the sync packed its chunks on the main thread at about 2 ms each: 3 chunks a
 eviction rule for held images (the farthest, or those the sync's order will not reach), with a
 test that a capped pool still feeds the nearest chunks. With the next streaming plan.
 
+**The slow regime's CPU half, found 2026-12-02 (Plan 0121's quiet rerun):** every core's
+`scaling_max_freq` reads 3.30 GHz against `cpuinfo_max_freq` 4.68 GHz, with boost on,
+`amd-pstate-epp` at `performance`, the platform profile and `asusctl` at Performance, on AC, the
+chip cool (Tctl 44 to 55 C). CPU-bound readings run about 1.39x slower than before the reboot
+(Plan 0121's untouched `plain` arm: 1.364x to 1.399x). `nvidia-powerd` logs at boot "Client
+(presumably SBIOS) has requested to disable Dynamic Boost DC controller", which points at a
+firmware limit rather than a setting. Not changed by an agent (system config is the owner's);
+the readings taken since the morning reboot carry the factor until it is lifted.
+
+**A race in the start (Plan 0122's close fix pass, 2026-12-02, `docs/plans/logs/0122.md` on
+`plan-0122`, "Close review fix pass"):** the switched outdoor pre-roll has a fast and a slow
+mode, on main too. The fast one lights the camera's chunk in its first steps; the slow one misses
+that window, then every step syncs and re-scores the streamer's flood (17 077 chunks against about
+1 000) with no time budget: `write bricks` 7.2 s, `pack slot` 2.6 s at 4 849 calls a frame, the
+light queue's `open jobs` 5.5 s, and the camera's chunk lit at 51 s of steps. Read in the
+`profiler` build, which loses the race more often (a guess: its counting slows the main thread's
+first steps), so profiler dumps of the loading phase are not fair start-up evidence. Plan 0124
+(the reach streamed first) should read this race before it pins its order.
+
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
 Plan 0091 Phase 13's sampled Tracy capture (the level, 60 frames, `--profiler-tracy-sampling`)
@@ -1112,13 +1131,8 @@ From [Plan 0117](plans/done/0117-the-streamed-caves-main-thread-measured-then-cu
 
 ### LOD-only chunks pay the whole decoration pass (Plan 0121 Phase 1, 2026-12-02)
 
-During a vined residency the streamer requested 57 777 chunks through `chunk()`. Only 17 077
-of them were full-detail; the rest, about 70 %, were LOD-only, and each paid the whole
-decoration pass. Skipping the decoration for those chunks, or decorating them at the coarse
-level, would change the vined residency time far more than any per-chunk cut. It changes what
-a far chunk shows, so it is a design call and maybe an ADR. Readings are in
-`docs/plans/logs/0121.md` on `plan-0121`. **Pick up:** at Plan 0121's close, or with Plan
-0033's render half, by the owner's word.
+Routed to Plan 0124 by Plan 0115's amendment of 2026-12-03 (LOD-only chunks answered
+undecorated, a `WorldSource` LOD hook, ADR owed); readings in `docs/plans/logs/0121.md`.
 
 ### A horizon past 2 km: clip levels beyond the fourth, for mountain-scale relief (2026-12-02)
 
@@ -1741,6 +1755,24 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
 
+### Plan 0121's leftovers (close review, 2026-12-03)
+
+From [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md)
+(ADR-0100; readings in `docs/plans/logs/0121.md`).
+
+- **The overgrown canyon's residency to idle is unread** on the finished engine (306.6 s
+  before, 21.7 s plain). Its rig was `live/decor_ruins.rs`, untracked on Plan 0114's lane and
+  gone; `decor_cost residency` streams only the hills. **Owed by Plan 0114** before its close:
+  a committed `--scene canyon` arm of `decor_cost residency`, read once.
+- **The vined hills' residency after Phase 5** is unread (361.5 s before it, 83.8 s bare,
+  loaded). Read it with Plan 0124's wall-time bar for the vines' default.
+- **`the_vines_are_the_same_in_any_chunk_order` read 17.3 s in the close gate** (CPU, stays in
+  the gate by the owner's rule; 5.8 s alone); the gate entry "The gate tier's slowest tests"
+  takes it.
+- **The hills' rock-band early-out outside the carve's grown box** reads rock where
+  `OutdoorSource::material` can read a cavern in the band's lowest seven layers (Phase 5's
+  Notes). Kept for bit identity; fix it with the next re-pin of `outdoor_vector`.
+
 ### Plan 0119's leftovers (close review, 2026-12-02)
 
 From [Plan 0119](plans/done/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
@@ -2074,21 +2106,6 @@ the contract); the generator's inputs through the logic component (it would pull
 surface mover as a second walker in the net scenario; the soak batches' first weekly reading
 (estimated 15 to 25 min CPU and about 10 min lavapipe).
 
-### The decoration pass's own cost: a wide reach multiplies a cheap chunk (Plan 0114 Phase 4, 2026-12-01)
-
-Plan 0114's overgrowth reads 18.5x the plain canyon chunk (25 ms against 1.35 ms) and 307 s to
-idle against 22 s: its reaches (moss 6, stain 10, tufts 7) make a 23-voxel margin, a halo of
-5.08x the chunk's voxels, and the halo alone is 5.1x. Engine-side levers, not taken: run a
-later pass over only the margin it needs (a pass's halo shrinks by the passes after it), skip
-uniform bricks in the halo build as well as the rule run, share a chunk's halo with its
-neighbours' (a cache of generated columns), or a coarse pre-test per brick (no exposed face, no
-rule). Read the hills (2.56x at margin 8) and the canyon before and after.
-
-**Owner, 2026-12-01: fix it before Plan 0115 Phase 3.** Plan 0115 Phase 2's vines (reach 16,
-anchor 16, margin 32) read 10.7 to 11.2x the bare hills chunk, and the vined residency run did
-not reach idle in 20 minutes against 82.1 s bare. The owner picked the engine fix over shorter
-vines; a plan for this entry is owed when the lanes restart, and 0115 waits on it.
-
 ### Plan 0113's followups (close review, 2026-12-01)
 
 From [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)
@@ -2215,8 +2232,7 @@ surfaces by up to most of a metre from a texture; the journal finds the carved j
 draw than one faked in the shader. For us it is generation-time work: a joint pattern as a stamp
 rule in the decoration pass (ADR-0097) or in the castle's prefabs, and a displacement term in the
 hills and canyon sources. **Pick up** with Plan 0114's ruins or the next castle pass; it pays
-only once the decoration pass's cost is fixed (the entry "The decoration pass's own cost",
-on `plan-0114` until it merges; the owner picked that fix first on 2026-12-01).
+only once the decoration pass's cost is fixed (done by Plan 0121, closed 2026-12-03, ADR-0100).
 
 ### The atmosphere and the palette do most of the work (Archreon, 2026-12-01)
 
