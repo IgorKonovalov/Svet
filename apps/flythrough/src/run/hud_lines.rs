@@ -57,7 +57,7 @@ pub(crate) fn field_line(mirror: &GpuWorld) -> String {
     format!(
         "field band: {} band bricks, {} B of band slots, mirror {} B live, {} B allocated",
         mirror.band_bricks(),
-        mirror.band_units() * svet_render::internals::UNIT_BYTES,
+        mirror.band_bytes(),
         mirror.mirror_bytes(),
         mirror.allocated_bytes()
     )

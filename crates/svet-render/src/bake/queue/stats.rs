@@ -116,8 +116,9 @@ pub struct QueueStats {
     /// Full chunks the workers' verdicts hold sealed (no exposed face, no candidate); the
     /// shells behind them are read by [`BakeQueue::shells`], which takes the workers' lock.
     pub sealed: u64,
-    /// The candidates at the last opening by where they lie against the view ([`VIEW_SHELL`],
-    /// [`VIEW_IN`], [`VIEW_OUT`]): those with no block, and those with a coarse one.
+    /// The candidates at the last opening by where they lie against the view
+    /// ([`QueueStats::VIEW_SHELL`], [`QueueStats::VIEW_IN`], [`QueueStats::VIEW_OUT`]): those
+    /// with no block, and those with a coarse one.
     pub view_waiting: [[u64; 2]; 3],
     /// Of the candidates in the view cone beyond the shell at the last opening, those outside
     /// the frustum widened by the same margin ([`QueueView::frustum`]).
@@ -236,6 +237,15 @@ pub struct QueueStats {
     /// and pending jobs withdrawn above their new band's count, since the queue started.
     pub retiered: u64,
     pub withdrawn_band: u64,
+}
+
+impl QueueStats {
+    /// The index of [`QueueStats::view_waiting`] for the near shell.
+    pub const VIEW_SHELL: usize = crate::bake::VIEW_SHELL;
+    /// The index of [`QueueStats::view_waiting`] for the view cone beyond the near shell.
+    pub const VIEW_IN: usize = crate::bake::VIEW_IN;
+    /// The index of [`QueueStats::view_waiting`] for the chunks out of view.
+    pub const VIEW_OUT: usize = crate::bake::VIEW_OUT;
 }
 
 /// A chunk's band by its size on screen: where a voxel of its nearest point projects over the

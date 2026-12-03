@@ -214,6 +214,31 @@ pub struct QueueView {
     pub focal_px: Option<f32>,
 }
 
+impl QueueView {
+    /// The view of `camera` drawn at `size` output pixels: its eye and forward, the half-angles
+    /// of its field of view at the output's aspect ([`view_half_angle`], [`view_half_angles`])
+    /// and the output's focal length ([`Bands::focal_px`]). The rest is a bounded world's and
+    /// a first step's: nothing resident by list, the samples by the budget, no interval, the
+    /// default hold, no streamer radii. A streamed world sets those with struct update
+    /// syntax: `QueueView { resident, ..QueueView::from_camera(&camera, size) }`.
+    pub fn from_camera(camera: &crate::Camera, size: [u32; 2]) -> Self {
+        let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+        Self {
+            eye: camera.position.to_array(),
+            forward: camera.basis().0.to_array(),
+            resident: None,
+            samples: None,
+            interval_s: 0.0,
+            hold: None,
+            half_angle: view_half_angle(camera.vfov, aspect),
+            frustum: Some(view_half_angles(camera.vfov, aspect)),
+            full_radius: None,
+            lod_radius: None,
+            focal_px: Some(Bands::focal_px(size[1], camera.vfov)),
+        }
+    }
+}
+
 /// The live queue (ADR-0046's scheduler, Plan 0059 Phase 8 as re-read at Phase 7b): the brick
 /// level of every full chunk in the mirror, baked a slice a frame on the render thread. A chunk
 /// is opened in [`BakeQueue::order`] (ADR-0048's score of distance and angle to the view by

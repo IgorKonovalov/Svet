@@ -1068,6 +1068,9 @@ impl Lighting {
         self.probe_freeze.clamp(1, crate::probes::MAX_AGE)
     }
 
+    /// The most rays [`Lighting::probe_rays`] takes: 64, the default.
+    pub const MAX_PROBE_RAYS: u32 = crate::probes::RAYS_PER_PROBE;
+
     /// [`Lighting::probe_rays`] as the probe passes take it.
     pub fn rays(&self) -> u32 {
         self.probe_rays.clamp(1, crate::probes::RAYS_PER_PROBE)

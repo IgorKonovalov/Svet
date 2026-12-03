@@ -348,14 +348,14 @@ fn the_default_mirror_over_the_level_holds_no_band_slot() {
     let items = gpu.update_field(&mut enc);
     queue.submit([enc.finish()]);
     println!(
-        "default mirror: {} live bricks, {} band slots, {} band units, {items} field items",
+        "default mirror: {} live bricks, {} band slots, {} B of band slots, {items} field items",
         gpu.live_bricks(),
         gpu.band_bricks(),
-        gpu.band_units()
+        gpu.band_bytes()
     );
     assert!(!gpu.field_surface());
     assert_eq!(gpu.band_bricks(), 0);
-    assert_eq!(gpu.band_units(), 0);
+    assert_eq!(gpu.band_bytes(), 0);
     assert_eq!(gpu.live_bricks(), 383_608);
     assert_eq!(items, 0);
 }
@@ -516,14 +516,14 @@ fn band_census() {
     println!(
         "band slots at the spawn: {} band bricks, {} B of band slots; mirror {} B live, {} B allocated ({live} and {allocated} without them), grown {grown} B against the census's packed {} B ({:+.3} %)",
         gpu.band_bricks(),
-        gpu.band_units() * UNIT_BYTES,
+        gpu.band_bytes(),
         gpu.mirror_bytes(),
         gpu.allocated_bytes(),
         cs.packed_bytes,
         100.0 * (grown as f64 / cs.packed_bytes as f64 - 1.0)
     );
     assert_eq!(gpu.band_bricks(), cs.bricks());
-    assert_eq!(gpu.band_units() * UNIT_BYTES, grown);
+    assert_eq!(gpu.band_bytes(), grown);
     assert!(
         grown.abs_diff(cs.packed_bytes) * 100 <= cs.packed_bytes,
         "grown {grown} B against packed {} B",

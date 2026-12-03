@@ -75,6 +75,27 @@ SemVer 0.x (any minor may break the API until 1.0).
 - **Changed (`svet-render`, Plan 0071 Phase 3):** `Params` and `View::_pad`, `View::_pad2` are
   `#[doc(hidden)]` (GPU layout, not API). `RenderSettings::PROFILE_PICKS` and
   `RenderSettings::with_test_value` are behind the `test-support` feature.
+- **Added (`svet-render`, Plan 0071 Phase 4): the calls a consumer needed `internals` for.**
+  - `MirrorBudget::for_world(&world, field)`: the pool a bounded world's mirror needs (each
+    bin's bricks in whole pages, the field's band slots when `field`, and
+    `MirrorBudget::HEADROOM_BRICKS` of dig room), as `pool_units` and `pool_bytes`, and
+    `budget_bytes(record_chunks)` for `MirrorConfig::budget_bytes`. Replaces the fly-through's
+    `level_pool_units` arithmetic over `internals::{BINS, PAGE_UNITS, bin_of, slot_units, ...}`
+    and `internals::budget_for`.
+  - `QueueView::from_camera(&camera, output_size)`: the bake queue's view of a camera (eye,
+    forward, half-angles, focal length); a streamed world sets the rest with struct update
+    syntax. Replaces `internals::view_half_angle` and `view_half_angles` at the call site.
+  - `GpuWorld::band_bytes()`: the band slots' bytes. `GpuWorld::band_units` stays one minor as
+    a `#[deprecated(since = "0.92.0")]` forwarder.
+  - `QueueStats::{VIEW_SHELL, VIEW_IN, VIEW_OUT}`: the indices of `QueueStats::view_waiting`.
+  - `Lighting::MAX_PROBE_RAYS`: the most rays `Lighting::probe_rays` takes.
+- **Removed (`svet-render`, Plan 0071 Phase 4, breaking):** `internals::VIEW_SHELL`,
+  `VIEW_IN`, `VIEW_OUT` (now `QueueStats::VIEW_*`) and `internals::RAYS_PER_PROBE` (now
+  `Lighting::MAX_PROBE_RAYS`); `internals::BRICK_CELL` moved to `debug::BRICK_CELL`.
+- **Changed (`flythrough`, Plan 0071 Phase 4):** `level_pool_units` and `level_mirror_budget`
+  call `MirrorBudget::for_world`; `POOL_HEADROOM_BRICKS` is gone (`MirrorBudget::HEADROOM_BRICKS`).
+  The `ModelPool` impl over the pool's bookkeeping is test code only. The app's `src/` names no
+  `internals::` item outside its tests, which `svet-render`'s `surface` test asserts.
 
 ## [0.91.0] - 2026-12-03
 

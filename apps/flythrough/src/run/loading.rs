@@ -16,7 +16,7 @@ use crate::edits::{ball, voxel_of};
 use crate::now;
 use crate::run::hud_feed::HUD_SCALE;
 use crate::run::hud_lines::{band_census_line, field_line, field_pass_line};
-use crate::run::queue::{COARSE_PRE_ROLL_MS, PRE_ROLL_SAMPLES, queue_view_angles};
+use crate::run::queue::{COARSE_PRE_ROLL_MS, PRE_ROLL_SAMPLES};
 use crate::run::{
     ARMS_SET, ARMS_UNITS, BUILD_UNITS, ENTITY_SET, GfxPlan, Run, build_gfx, timed_prepare,
 };

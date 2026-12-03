@@ -40,7 +40,7 @@ pub(crate) const IRRADIANCE_TEXELS: u32 = 6;
 pub(crate) const VISIBILITY_TEXELS: u32 = 14;
 /// Rays each updated probe traces per update at most, and by default
 /// ([`crate::Lighting::probe_rays`]).
-pub const RAYS_PER_PROBE: u32 = 64;
+pub(crate) const RAYS_PER_PROBE: u32 = 64;
 /// The round robin: each frame updates the probes of one of this many slices, by default
 /// ([`crate::Lighting::probe_slices`]); the fewest slices allowed.
 pub const SLICES: u32 = 8;

@@ -105,6 +105,7 @@ use svet_world::{
 use crate::field::FieldBindings;
 
 mod alloc;
+mod budget;
 mod columns;
 mod emitters;
 mod fit;
@@ -117,6 +118,7 @@ mod stage;
 mod window;
 
 pub use self::alloc::*;
+pub use self::budget::MirrorBudget;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
@@ -502,9 +504,15 @@ impl GpuWorld {
         })
     }
 
-    /// Units of the band slots held (each slot's whole bin) and of the slots of uniform band
-    /// bricks ([`CLASS_UNIFORM`]); 0 without the field.
+    /// Units of the band slots held; moved to [`GpuWorld::band_bytes`].
+    #[deprecated(since = "0.92.0", note = "use `GpuWorld::band_bytes`, in bytes")]
     pub fn band_units(&self) -> u64 {
+        self.band_bytes() / UNIT_BYTES
+    }
+
+    /// Bytes of the band slots held (each slot's whole bin) and of the slots of uniform band
+    /// bricks ([`CLASS_UNIFORM`]); 0 without the field.
+    pub fn band_bytes(&self) -> u64 {
         let Some(b) = &self.field.band else {
             return 0;
         };
@@ -528,7 +536,7 @@ impl GpuWorld {
                 }
             }
         }
-        n
+        n * UNIT_BYTES
     }
 
     /// Band slots waiting for the field pass at the next `update_field`.

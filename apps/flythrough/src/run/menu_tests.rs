@@ -1078,7 +1078,7 @@ fn queue_tiers(args: &crate::cli::Args) -> String {
 fn the_light_row_names_the_queues_own_tiers() {
     use crate::test_support::argv;
     use svet_render::{Profile, RenderSettings};
-    let cell = svet_render::internals::BRICK_CELL;
+    let cell = svet_render::debug::BRICK_CELL;
     let words = |t: [u32; 3]| format!("{cell}/{},{},{}", t[0], t[1], t[2]);
     let parse = |a: &[&str]| crate::cli::parse_args_from(argv(a)).expect("the flags parse");
 

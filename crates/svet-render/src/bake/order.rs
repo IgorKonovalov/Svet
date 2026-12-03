@@ -484,11 +484,11 @@ pub(crate) fn queue_score(
 
 /// Where a chunk lies against the queue's view ([`QueueStats::view_waiting`]): the near shell,
 /// in the view cone beyond it, or out of view.
-pub const VIEW_SHELL: usize = 0;
+pub(crate) const VIEW_SHELL: usize = 0;
 
-pub const VIEW_IN: usize = 1;
+pub(crate) const VIEW_IN: usize = 1;
 
-pub const VIEW_OUT: usize = 2;
+pub(crate) const VIEW_OUT: usize = 2;
 
 /// Whether `offset` lies inside the frustum of half-angles `half` (horizontal, vertical, each
 /// widened by [`QUEUE_VIEW_MARGIN_DEG`]) about `forward`, its up the camera's with no roll.

@@ -59,7 +59,7 @@ pub(crate) fn queue_step_line(
     reach: svet_render::ReachMode,
 ) -> String {
     use std::fmt::Write as _;
-    use svet_render::{debug::Regime, debug::STEP_STAGES, debug::StepStages, internals::VIEW_IN};
+    use svet_render::{QueueStats, debug::Regime, debug::STEP_STAGES, debug::StepStages};
     let samples = st.total_samples - q.line_samples;
     let baked = st.baked - q.line_baked;
     let regime = Regime::of(samples, baked);
@@ -91,7 +91,7 @@ pub(crate) fn queue_step_line(
         }
     });
     let opened = steps.iter().filter(|s| s.opened).count();
-    let [blank, coarse] = st.view_waiting[VIEW_IN];
+    let [blank, coarse] = st.view_waiting[QueueStats::VIEW_IN];
     let mut line = format!(
         "bake queue step: at {at_s:.1} s, regime {} ({} samples a baked chunk, +{baked} chunks in {secs:.1} s, jobs {}, coarse {}), bake {bake_ms_per_s:.1} ms/s, opened {opened} of {} steps ({} since the start, {} starved), step p50 {:.3} ms (open {:.3}, not {:.3}), reach-bound {} near (waiting), {} mid/far (partial) of {} in view waiting, reach {} ({} partial, {} opened partial, {} re-queued); {}; stage means ms (render share):",
         regime.map_or("idle", Regime::name),

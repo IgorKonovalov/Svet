@@ -46,8 +46,8 @@ mod threads;
 /// tests that measure the renderer; the API it reads may change with what is measured.
 pub mod debug {
     pub use crate::bake::{
-        HeldBase, HeldPart, LightNotesProbe, LightSummaries, ParentTable, RadianceFrom, Regime,
-        STEP_STAGES, StepStages, StepTally, WRITE_KINDS,
+        BRICK_CELL, HeldBase, HeldPart, LightNotesProbe, LightSummaries, ParentTable, RadianceFrom,
+        Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS,
     };
     pub use crate::frame::CrackShares;
     pub use crate::frame::readings::*;
@@ -67,12 +67,11 @@ pub mod debug {
 #[doc(hidden)]
 pub mod internals {
     pub use crate::bake::{
-        BAKE_ROUND, BRICK_CELL, BRICK_WORDS, ChunkFaces, DIG_FADE, FADE, FacePrep, KEY_BAKE_RAYS,
-        KEY_SUN_AT, LANDED_AT, QUEUE_VIEW_MARGIN_DEG, SKY_BAKE_RAYS, STORE_COARSE_READS,
-        SUMMARY_AT, VIEW_IN, VIEW_OUT, VIEW_SHELL, angle_term, dig_ring, face_classes,
-        in_near_shell, list_world_chunk, record_dig_visibility, record_key_visibility,
-        record_sky_stale, record_tier, record_visibility, rgb9e5_unpack, tone_level,
-        unpack_direction, view_half_angle, view_half_angles,
+        BAKE_ROUND, BRICK_WORDS, ChunkFaces, DIG_FADE, FADE, FacePrep, KEY_BAKE_RAYS, KEY_SUN_AT,
+        LANDED_AT, QUEUE_VIEW_MARGIN_DEG, SKY_BAKE_RAYS, STORE_COARSE_READS, SUMMARY_AT,
+        angle_term, dig_ring, face_classes, in_near_shell, list_world_chunk, record_dig_visibility,
+        record_key_visibility, record_sky_stale, record_tier, record_visibility, rgb9e5_unpack,
+        tone_level, unpack_direction, view_half_angle, view_half_angles,
     };
     pub use crate::colour::colour_probe_source;
     pub use crate::entities::{EntityInstances, PoolUpload, RangeAlloc, VolumePool};
@@ -100,9 +99,7 @@ pub mod internals {
         budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_units,
         slots_per_page,
     };
-    pub use crate::probes::{
-        MAX_AGE, ProbeUniform, RAYS_PER_PROBE, SLICES, TestProbe, WINDOW_FRAMES,
-    };
+    pub use crate::probes::{MAX_AGE, ProbeUniform, SLICES, TestProbe, WINDOW_FRAMES};
 }
 
 pub use bake::ChunkWork;
@@ -157,8 +154,8 @@ pub use frame::{
 pub use fsr2::{Fsr2, Fsr2Settings, Fsr2Stage, UpscalerKind};
 pub use gpu_world::{
     BELT_CHUNK_BYTES, BinStats, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, DEFAULT_BUDGET_BYTES,
-    DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_RADIUS, DEFAULT_LIGHT_SAMPLES, GpuWorld, MirrorConfig,
-    MirrorError, ShardLayout, SyncClock, SyncPoint, SyncStats, Window,
+    DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_RADIUS, DEFAULT_LIGHT_SAMPLES, GpuWorld, MirrorBudget,
+    MirrorConfig, MirrorError, ShardLayout, SyncClock, SyncPoint, SyncStats, Window,
 };
 pub use gpu_world::{DEFAULT_IMAGE_CAP_BYTES, ImageHook, ImageHookStats, Packing};
 pub use hud::{

@@ -152,23 +152,16 @@ impl Run {
         mirror.set_focus(voxel_of(camera.position));
         let stream = self.stream.as_ref();
         let resident = stream.map(|s| svet_render::Residency::of_chunks(s.streamer.full_chunks()));
-        let (forward, _, _) = camera.basis();
-        let (half_angle, frustum, focal) = queue_view_angles(camera.vfov, frame.output_size());
         let view = svet_render::QueueView {
-            eye: camera.position.to_array(),
-            forward: forward.to_array(),
             resident,
             samples: Some(PRE_ROLL_SAMPLES),
-            interval_s: 0.0,
             hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
-            half_angle,
-            frustum: Some(frustum),
             full_radius: stream.map(|s| s.rule.r_full),
             lod_radius: stream.map(|s| {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)
             }),
-            focal_px: Some(focal),
+            ..svet_render::QueueView::from_camera(&camera, frame.output_size())
         };
         let state = p.pre.step(
             frame,

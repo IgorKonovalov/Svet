@@ -361,20 +361,6 @@ pub(crate) struct DigWatch {
     pub(crate) from: svet_render::QueueStats,
 }
 
-/// The camera the run starts at: the castle's shot, the showcase's shot, `--pose`'s still
-/// camera, or the spawn facing +x.
-/// The live queue's view angles for a camera of `vfov` drawn at `size` (output pixels): the
-/// cone's half-angle (the wider of the two) and the frustum's horizontal and vertical ones;
-/// and the output's focal length in pixels ([`svet_render::Bands::focal_px`]).
-pub(crate) fn queue_view_angles(vfov: f32, size: [u32; 2]) -> (f32, [f32; 2], f32) {
-    let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
-    (
-        svet_render::internals::view_half_angle(vfov, aspect),
-        svet_render::internals::view_half_angles(vfov, aspect),
-        svet_render::Bands::focal_px(size[1], vfov),
-    )
-}
-
 impl Run {
     /// One frame of the live queue, ahead of the encode: `enc` (the sync's copies) is submitted
     /// first so the bake reads this frame's mirror, and a new encoder returned. Prints a line a
@@ -400,28 +386,20 @@ impl Run {
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         };
-        let (forward, _, _) = self.fly.camera.basis();
         let stream = self.stream.as_ref();
         let resident = stream.map(|s| svet_render::Residency::of_chunks(s.streamer.full_chunks()));
-        let (half_angle, frustum, focal) =
-            queue_view_angles(self.fly.camera.vfov, gfx.frame.output_size());
         let t_step = ms_since(self.start);
         let dt = self.queue.step_ms.replace(t_step).map(|at| t_step - at);
         let view = svet_render::QueueView {
-            eye: self.fly.camera.position.to_array(),
-            forward: forward.to_array(),
             resident,
-            samples: None,
             interval_s: dt.unwrap_or(0.0) * 1e-3,
             hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
-            half_angle,
-            frustum: Some(frustum),
             full_radius: stream.map(|s| s.rule.r_full),
             lod_radius: stream.map(|s| {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)
             }),
-            focal_px: Some(focal),
+            ..svet_render::QueueView::from_camera(&self.fly.camera, gfx.frame.output_size())
         };
         let light = gfx.frame.light();
         let dug = light.bake_queue().is_some_and(|q| !q.digs_settled());

@@ -486,13 +486,13 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
     let _ = write!(
         out,
         "light: live queue, bricks {}/{near},{mid},{far}, ",
-        svet_render::internals::BRICK_CELL,
+        svet_render::debug::BRICK_CELL,
     );
     if args.bake.coarse > 0 {
         let _ = write!(
             out,
             "coarse {}/{} first, near {} at {near}",
-            svet_render::internals::BRICK_CELL,
+            svet_render::debug::BRICK_CELL,
             args.bake.coarse,
             args.bake.near,
         );

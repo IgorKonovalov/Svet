@@ -8,6 +8,10 @@
 //! on the first column-0 `}`, and its methods sit four spaces in, their attributes on the lines
 //! above. It reads `src/frame/` for `Frame` and the handles and `src/gpu_world/` for
 //! `GpuWorld`, subdirectories included.
+//!
+//! Beside the ratchet (Plan 0071 Phase 4): the apps reach no `svet_render::internals` item
+//! outside their test code, and the calls that replaced the ones they did answer as the apps'
+//! own arithmetic did.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -24,7 +28,7 @@ const LIGHT_HANDLE_PUB_FNS: usize = 39;
 const GPU_WORLD_PUB_FNS: usize = 55;
 /// Public names at the root of `src/lib.rs`: the `pub use` re-exports and the `pub` items
 /// defined there. Lower it when you cut; raise it only with a reason in the commit.
-const ROOT_NAMES: usize = 262;
+const ROOT_NAMES: usize = 263;
 
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
@@ -286,4 +290,230 @@ fn root_names_are_pinned() {
         reexports.len(),
         items.len()
     );
+}
+
+/// From `text` (a Rust source), the lines outside `#[cfg(test)]` items, with the names of the
+/// file modules a `#[cfg(test)] mod name;` declares. An item is skipped from its attribute to
+/// its closing brace (braces in strings, chars and comments not counted) or its `;`.
+fn non_test_lines(text: &str) -> (Vec<(usize, &str)>, Vec<String>) {
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut kept, mut test_mods) = (Vec::new(), Vec::new());
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].trim() != "#[cfg(test)]" {
+            kept.push((i + 1, lines[i]));
+            i += 1;
+            continue;
+        }
+        // Skip to the item's end: the `;` before any `{`, or the `{`'s matching `}`.
+        let (mut depth, mut opened) = (0i32, false);
+        let mut lex = Lexer::default();
+        'item: while i < lines.len() {
+            let line = lines[i];
+            let decl = line.trim_start();
+            if !opened
+                && let Some(name) = decl
+                    .strip_prefix("mod ")
+                    .or_else(|| decl.strip_prefix("pub(crate) mod "))
+                    .and_then(|r| r.strip_suffix(';'))
+            {
+                test_mods.push(name.to_owned());
+            }
+            i += 1;
+            for c in lex.code(line) {
+                match c {
+                    '{' => (depth, opened) = (depth + 1, true),
+                    '}' => depth -= 1,
+                    ';' if !opened => break 'item,
+                    _ => {}
+                }
+                if opened && depth == 0 {
+                    break 'item;
+                }
+            }
+        }
+    }
+    (kept, test_mods)
+}
+
+/// The code characters of a line, past string and char literals and comments, carried across
+/// lines (a block comment, a multi-line string).
+#[derive(Default)]
+struct Lexer {
+    in_block: u32,
+    in_str: bool,
+}
+
+impl Lexer {
+    fn code(&mut self, line: &str) -> Vec<char> {
+        let cs: Vec<char> = line.chars().collect();
+        let mut out = Vec::new();
+        let mut k = 0;
+        while k < cs.len() {
+            let (c, next) = (cs[k], cs.get(k + 1).copied());
+            if self.in_block > 0 {
+                match (c, next) {
+                    ('*', Some('/')) => (self.in_block, k) = (self.in_block - 1, k + 2),
+                    ('/', Some('*')) => (self.in_block, k) = (self.in_block + 1, k + 2),
+                    _ => k += 1,
+                }
+            } else if self.in_str {
+                match c {
+                    '\\' => k += 2,
+                    '"' => (self.in_str, k) = (false, k + 1),
+                    _ => k += 1,
+                }
+            } else {
+                match (c, next) {
+                    ('/', Some('/')) => break,
+                    ('/', Some('*')) => (self.in_block, k) = (1, k + 2),
+                    ('"', _) => (self.in_str, k) = (true, k + 1),
+                    // A char literal: `'x'` or `'\x'`; a lifetime has no closing quote.
+                    ('\'', Some('\\')) => {
+                        k += cs[k + 2..]
+                            .iter()
+                            .position(|&q| q == '\'')
+                            .map_or(1, |p| p + 3)
+                    }
+                    ('\'', Some(_)) if cs.get(k + 2) == Some(&'\'') => k += 3,
+                    _ => {
+                        out.push(c);
+                        k += 1;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Plan 0071 Phase 4: no line of an app's `src/` outside `#[cfg(test)]` code names
+/// `internals::`, comments included. A file a `#[cfg(test)] mod name;` declares is test code
+/// whole.
+#[test]
+fn the_apps_reach_no_internals_outside_their_tests() {
+    let apps = crate_root().join("../../apps");
+    let mut srcs = Vec::new();
+    for entry in fs::read_dir(&apps).unwrap_or_else(|e| panic!("read {}: {e}", apps.display())) {
+        let src = entry.expect("a directory entry").path().join("src");
+        if src.is_dir() {
+            srcs.push(src);
+        }
+    }
+    assert!(srcs.len() >= 2, "the apps' src/ directories: {srcs:?}");
+    let mut found = Vec::new();
+    let mut files = 0;
+    for src in srcs {
+        let mut stack = vec![src];
+        let mut texts = Vec::new();
+        while let Some(d) = stack.pop() {
+            for entry in fs::read_dir(&d).unwrap_or_else(|e| panic!("read {}: {e}", d.display())) {
+                let path = entry.expect("a directory entry").path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    let text = fs::read_to_string(&path)
+                        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+                    texts.push((path, text));
+                }
+            }
+        }
+        // A test module file `name.rs` sits beside its parent `parent.rs` in `parent/`, or
+        // beside `mod.rs`, `lib.rs` or `main.rs` in the same directory.
+        let mut test_files = std::collections::BTreeSet::new();
+        for (path, text) in &texts {
+            let dir = match path.file_stem().and_then(|s| s.to_str()) {
+                Some("mod" | "lib" | "main") => path.parent().expect("a parent").to_path_buf(),
+                _ => path.with_extension(""),
+            };
+            for name in non_test_lines(text).1 {
+                test_files.insert(dir.join(format!("{name}.rs")));
+                test_files.insert(dir.join(&name).join("mod.rs"));
+            }
+        }
+        for (path, text) in &texts {
+            if test_files.contains(path) {
+                continue;
+            }
+            files += 1;
+            for (n, line) in non_test_lines(text).0 {
+                if line.contains("internals::") {
+                    found.push(format!("{}:{n}: {}", path.display(), line.trim()));
+                }
+            }
+        }
+    }
+    assert!(files > 50, "read {files} app source files");
+    assert!(
+        found.is_empty(),
+        "internals:: outside test code:\n{}",
+        found.join("\n")
+    );
+}
+
+/// Plan 0071 Phase 4: `QueueView::from_camera` gives the view the fly-through built for its
+/// bake queue step (the camera's eye and forward, `view_half_angle` and `view_half_angles` at
+/// the output's aspect, `Bands::focal_px` of its height), for three poses; the half-angles'
+/// bits are the ones a run of the fly-through's own construction read at Phase 4's start
+/// commit (`1ed05353`).
+#[test]
+fn the_queue_view_from_a_camera_is_the_apps() {
+    use svet_render::internals::{view_half_angle, view_half_angles};
+    use svet_render::{Bands, Camera, QueueView, glam::Vec3};
+    let poses = [
+        (
+            1.2f32,
+            [1280u32, 720u32],
+            [10.0f32, 20.0, 30.0],
+            0.3f32,
+            -0.2f32,
+            0x3f61_f628u32,
+        ),
+        (
+            0.9,
+            [1920, 1080],
+            [-5.5, 300.25, 64.0],
+            2.5,
+            0.6,
+            0x3f35_a5c0,
+        ),
+        (1.5, [640, 900], [0.0, 0.0, 0.0], -1.0, 0.0, 0x3f40_0000),
+    ];
+    for (vfov, size, pos, yaw, pitch, half_bits) in poses {
+        let camera = Camera {
+            position: Vec3::from(pos),
+            yaw,
+            pitch,
+            vfov,
+        };
+        let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+        let old = QueueView {
+            eye: camera.position.to_array(),
+            forward: camera.basis().0.to_array(),
+            resident: None,
+            samples: None,
+            interval_s: 0.0,
+            hold: None,
+            half_angle: view_half_angle(camera.vfov, aspect),
+            frustum: Some(view_half_angles(camera.vfov, aspect)),
+            full_radius: None,
+            lod_radius: None,
+            focal_px: Some(Bands::focal_px(size[1], camera.vfov)),
+        };
+        let new = QueueView::from_camera(&camera, size);
+        assert_eq!(old.half_angle.to_bits(), half_bits, "{size:?}");
+        let fields = |v: &QueueView| {
+            (
+                v.eye.map(f32::to_bits),
+                v.forward.map(f32::to_bits),
+                v.half_angle.to_bits(),
+                v.frustum.map(|f| f.map(f32::to_bits)),
+                v.focal_px.map(f32::to_bits),
+                v.interval_s.to_bits(),
+                (v.samples, v.hold, v.full_radius, v.lod_radius),
+                v.resident.is_none(),
+            )
+        };
+        assert_eq!(fields(&new), fields(&old), "{size:?}");
+    }
 }

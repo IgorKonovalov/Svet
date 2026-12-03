@@ -97,7 +97,7 @@ fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm) -> Read {
     let eye = cam.position.to_array();
     let tan_h = (cam.vfov * 0.5).tan() * internal[0] as f32 / internal[1] as f32;
     let [lo, hi] = arm.far_normal;
-    let cell = svet_render::internals::BRICK_CELL as f32;
+    let cell = svet_render::debug::BRICK_CELL as f32;
     let mut held = std::collections::HashMap::<[i32; 3], u8>::new();
     let (mut block, mut brick, mut w, mut dist) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for h in &shot.hits {
