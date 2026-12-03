@@ -50,7 +50,8 @@ Every key and flag is in [the fly-through's guide](docs/flythrough.md).
 
 ## Use it as a library
 
-A game depends on the crates it needs. They are not on crates.io yet, so depend on the
+A game depends on the crates it needs; [the consumer guide](docs/consumer-guide.md) walks
+through each one with a compiled example. They are not on crates.io yet, so depend on the
 repository:
 
 ```toml

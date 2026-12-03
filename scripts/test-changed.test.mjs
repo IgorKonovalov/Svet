@@ -172,6 +172,8 @@ test("a_renderer_item_picks_the_gpu_binaries_that_name_it_on_top_of_the_named_on
   const args = buildCommand({ metadata, files, profile: "gpu", binaries: ["gpu_frame"], picked }).args;
   const expr = args[args.indexOf("-E") + 1];
   assert.ok(expr.startsWith("binary(=gpu_frame) | "), expr);
-  assert.ok(expr.includes("binary(=gpu_queue)"), expr);
+  // Two packages own a `gpu_queue` binary (`svet-render` and the fly-through), so the picked
+  // one is named by its id.
+  assert.ok(expr.includes("binary_id(=flythrough::gpu_queue)"), expr);
   assert.ok(pFlags(args).includes("flythrough") && pFlags(args).includes("svet-render"));
 });

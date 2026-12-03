@@ -143,6 +143,16 @@ jobs:
       - name: The one_frame example on lavapipe
         if: runner.os == 'Linux'
         run: cargo run -p svet-render --example one_frame
+      # The consumer guide's CPU examples (docs/consumer-guide.md): each asserts what it shows
+      # (an edit's counts, a walk's end, an occluded knock, a replayed session) and exits
+      # non-zero when that breaks. The gate step built their debug binaries.
+      - name: The consumer guide's examples
+        shell: bash
+        run: |
+          cargo run -p svet-world --example edit_and_query
+          cargo run -p svet-sim --example walk
+          cargo run -p svet-audio --example knock
+          cargo run -p svet-net --example solo_server
       # The fly-through's `wasm` feature (off in the workspace build) hosts its logic
       # component; its tests (`tests/component.rs`) need the feature and the built component.
       # Every other fly-through test ran in the workspace step, so only that binary runs here.
@@ -176,6 +186,8 @@ jobs:
         run: node --test "scripts/*.test.mjs"
       - name: Doc links
         run: node scripts/check-doc-links.mjs
+      - name: Guide examples
+        run: node scripts/check-guide-examples.mjs
       - name: Images
         run: node scripts/check-images.mjs
       - name: Images self-test
