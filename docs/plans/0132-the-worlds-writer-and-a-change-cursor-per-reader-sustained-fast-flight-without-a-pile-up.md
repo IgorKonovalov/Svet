@@ -1,6 +1,6 @@
 # 0132: The world's writer and a change cursor per reader: sustained fast flight without a pile-up
 
-> **Status:** drafted, awaiting the owner's approval.
+> **Status:** approved (owner, 2026-12-03: Q1 (a) Phases 1 to 4 beside 0124, Q2 (a) the window kept, Q3 (a) 4096 each, set by Phase 7's readings).
 > **Created:** 2026-12-03, from ADR-0106 (proposed; the owner accepted the reworked change
 > feed's direction on 2026-12-03 and asked for sustained fast flight: "if we want a fast
 > loading without lag ... I move fast, engine is adding more than can process and amount is
