@@ -6,7 +6,9 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
-Plan 0125 (breaking in 0.x): the API surface after Plan 0071. Each consumer crate's root holds
+## [0.93.0] - 2026-12-03
+
+Plan 0125 (a minor bump, breaking in 0.x; ADR-0105 accepted): the API surface after Plan 0071. Each consumer crate's root holds
 the names a game uses and the rest sit in public modules by job; one frame loop over an opaque
 `FrameInput`; the voxel scale read from the mirror; the world's chunk-store writers behind a
 feature; every identifier spelled American; Plan 0071's deprecated names gone.

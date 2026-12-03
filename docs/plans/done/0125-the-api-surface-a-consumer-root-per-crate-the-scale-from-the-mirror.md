@@ -1,6 +1,6 @@
 # 0125: The API surface after Plan 0071: a consumer's root per crate, one frame loop, the scale read from the mirror, the world's writers out of reach
 
-> **Status:** implemented, awaiting the close review (approved by the owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
+> **Status:** done, closed 2026-12-03, v0.93.0. Close review: clean; every phase landed as amended, the gate tier 1819 of 1819 on the merged tree, ADR-0105 accepted with an Outcome, minor findings to the backlog ("Plan 0125's leftovers"). (Approved by the owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
 > review's Q1 to Q7 are in "Amended 2026-12-03 (owner)" at the end of this file; the phases
 > below are already rewritten to them (American spelling in Phases 7 and 8, the held device in
 > Phase 11).**
@@ -9,9 +9,9 @@
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped"). No budget figure moves.
 > **Related ADRs:**
-> [ADR-0057](../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md)
+> [ADR-0057](../../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md)
 > (the render API's shape, which this plan keeps),
-> [ADR-0105](../adrs/0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md)
+> [ADR-0105](../../adrs/0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md)
 > (proposed; the render objects hold their device and queue, refining ADR-0057; Phase 11), and
 > ADR-0002 (per-chunk locked access, which R3 and R4 of the review question; the ADR on the
 > world's write capability is owed after this plan, Q6).
@@ -582,7 +582,7 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 10: the guide, the CHANGELOG, the plans on old names | dev | done | `43712c81` |
 | 11: the render objects hold their device and queue | dev | done | `017713bb` |
 
-Readings and gate counts: [logs/0125.md](logs/0125.md).
+Readings and gate counts: [logs/0125.md](../logs/0125.md).
 
 ### Notes
 
@@ -704,6 +704,50 @@ each. Empty is fine.)_
   16 passed, `-p svet-world` 5; gpu smoke 74 passed in 9 binaries; scripts 0 (readings log).
   Not run: the whole gpu tier, the gate tier, `--sole` (the close review's).
 - **Outstanding `human` phases:** none.
+
+## Close review (architect, 2026-12-03, a fresh session)
+
+Clean: no blocker, no major. Read: the plan with its amendments, the readings log, ADR-0105,
+`git diff 43712c81..017713bb` (Phase 11) whole, and each phase's done-when against the tree.
+
+- **Phase 11's mechanical edits hold.** A normalising pass over every changed hunk of the
+  Phase 11 diff (the pair's tokens dropped, whitespace folded) leaves 106 hunks that differ;
+  each read by hand is a dropped parameter, a held handle bound at a body's top, a helper's
+  lost `gpu` or `rig`, or a queue added after a device. Every `with_sizes`, `set_sizes`,
+  `set_entity_displays`, `record_passes`, `set_text` and `gpu_mirror_image` budget call keeps
+  its arguments in order; no reordered or mis-dropped argument is left. `Gfx` lost only its
+  unread `device` and `queue`.
+- **The tests defend their done-whens.** `surface.rs`'s pair scan reads the eight holders'
+  inherent impls and its seeded test names a multi-line and a one-line method; the
+  `FrameInput` `compile_fail` doctest fails on the private field (`Frame::params` returns
+  `FrameInput`, whose one field is `pub(crate)`); the `ChunkStore` one is `compile_fail` without `test-support` and a
+  plain doctest with it; `a_frame_reads_the_voxel_size_from_the_mirror_it_encodes` reads 0.05
+  back from the GPU for FSR 2 and the sky; the limits test pins the default against
+  `headless_limits` over three offers and a 16 MiB, 512 MiB and 8-buffer config;
+  `the_default_body_is_the_walk_examples` reads the example's literal from source.
+- **The gate tier, once, on the merged tree** (`972e1664`, main `e852596f` merged; dev
+  reference on lavapipe, exclusive perf lock, 16G cap, guests and the gate's binaries built
+  before the lock, `--status-level pass`, one lane): 1819 passed of 1819, 294 skipped, no
+  timeout, nextest 1063.9 s (1249 s with the build); load1 1.10 before the build and 2.75 at
+  the end, under the 19 min line. 59 tests over 10 s, none the plan's (its new GPU test 5.7 s,
+  `gpu_one_frame` 6.5 s, `gpu_minimal_window` 6.5 s; the CPU tests under 0.03 s): Plan 0128's.
+  Every golden and pinned hash held. Clippy (plain and with `flythrough/wasm,profiler`), fmt,
+  deny, `cargo test --workspace --doc` (16 passed, 3 ignored), `cargo test --doc -p
+  svet-world` (5 passed, both `compile_fail` ok), `cargo build -p svet-world` with no
+  features, `node --test scripts/*.test.mjs` and every `scripts/check-*.mjs` with its
+  `--self-test` exit 0; `check-surface.mjs` 0.04 s, `check-spelling.mjs` 2.3 s,
+  `--public` 0.3 s.
+- **The surface:** pins only fell from Phase 2 on (`svet-render` 260, 50, 48; `svet-world`
+  149, 71); `SHARED_ALLOWED` empty since `svet_net::message`; all 395 names
+  `--against 03e6e53d` reports removed are in the CHANGELOG's table; `flythrough --help`
+  names no British flag or value.
+- **Accepted as built** (the backlog's "Plan 0125's leftovers"): `one_frame.rs` names the
+  pair at its encoders and submits as well as its constructors, which ADR-0105 itself asks
+  for (the caller owns the encoder and the submit), so Phase 11's done-when was worded too
+  narrowly, not missed; `PassTimer`, a root object built with the pair, still takes a device
+  in its five reads (`frame/timer.rs`), outside the ADR's and the phase's named types;
+  `debug::encoded_voxel_size` and `test_support::sync_now` take the pair beside a holder;
+  the Budgets' compile-time reading before and after is not in the readings log.
 
 ## Followups
 

@@ -1,8 +1,8 @@
 # ADR-0105: The render objects hold the device and queue they were built with
 
-> **Status:** proposed
+> **Status:** accepted (Plan 0125's close, 2026-12-03), with an Outcome
 > **Date:** 2026-12-03
-> **Related plan(s):** [Plan 0125](../plans/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
+> **Related plan(s):** [Plan 0125](../plans/done/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
 > (its last phase). Refines ADR-0057; does not supersede it.
 
 ## Context
@@ -71,3 +71,22 @@ the drift ADR-0057 meant to stop.
 ### Alternative C: a context object (`Gpu { device, queue }`) passed to every call
 One argument instead of two. Rejected: it shortens the redundancy without removing it, and adds
 a type the consumer must build beside the `wgpu` pair it already has.
+
+## Outcome
+
+Plan 0125's close, 2026-12-03 (readings in `docs/plans/logs/0125.md`, Phase 11). The decision
+holds as written for the types it names. `GpuWorld`, `Frame`, `Presenter`, `HudOverlay`, the
+loading screen, `EntityMirror` and the light store's handles keep the device and queue they were
+built with; 44 public methods and 8 `test_support` trait methods dropped the pair, and
+`GpuWorld`'s `Option<wgpu::Queue>` is gone. `crates/svet-render/tests/surface.rs` holds it: no
+`pub fn` with a receiver on those eight types names `wgpu::Device` or `wgpu::Queue`. Every
+golden and pinned hash held.
+
+What the close found beside it:
+
+- The compiled example still names the pair where it creates an encoder and submits, as the
+  decision intends: the caller owns both.
+- `PassTimer`, a root type built with the pair, still takes a device in its reads; so do two
+  readings beside a holder (`debug::encoded_voxel_size`, `test_support::sync_now`). They follow
+  the rule when their area is next open (the backlog's "Plan 0125's leftovers"); the rule
+  is unchanged.
