@@ -268,6 +268,19 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
      2, 10 and 25 m.
   - The `gpu_bloom_golden` vein test's ore mask (`r[2] == ORE`) covers all three kinds.
 
+> **Amended 2026-12-03 (owner): two flags so the window can tell the arms apart.** Phase 2's
+> readings (`logs/0126.md`) calibrated a beacon light to the vein's baked term at 1 m
+> (`INTENSITY = 18`), which reaches 1.3 m at the default light floor, so arms D and E would look
+> like C. Before the window: `--beacon-light-intensity F` (default 18, the calibrated value;
+> the window compares 18 against about 600, which reaches about 7.7 m) and `--beacon-share
+> P` (percent of veins drawing the beacon kind, default 5; arm C runs 2.5, i.e. shares
+> `[26214, 1638]`), each named in the mode banner. A CPU test per flag (parse, banner, and for
+> the share the pinned kind counts under 2.5). **Owed from Phase 2:** reading 6 retaken quiet on
+> both adapters, all arms (`live/bench.sh`), and the lavapipe gpu run Phase 2 stopped. **Owed
+> to Phase 4 if the window keeps beacon lights above 0:** the beacon scan's 16-29 ms spikes on
+> a chunk crossing (Phase 2, reading 6) leave the frame: the scan runs off the frame thread or
+> spreads over frames, with a bar of under 1 ms per frame at p99 on the RTX.
+
 ### Phase 3: the owner's window: ratios, rarity, beacon lights
 - **Owner skill:** human
 - **What:** the owner flies the arms below on Linux and picks. The orchestrator writes and
