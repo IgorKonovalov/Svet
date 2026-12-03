@@ -1,7 +1,7 @@
 # 0126: The cave's ore at several brightnesses, a few veins as beacons
 
-> **Status:** in-progress (approved 2026-12-03, the owner's answers to Q1 to Q4; see Amended
-> 2026-12-03 (owner)). Runs after Plan 0125 merges, beside the world-write ADR, before Plan 0124.
+> **Status:** implemented, awaiting the close review (approved 2026-12-03, the owner's answers to
+> Q1 to Q4; see Amended 2026-12-03 (owner)). Runs after Plan 0125 merges, beside the world-write ADR, before Plan 0124.
 > **Created:** 2026-12-03, from the backlog's "The cave's ore at several brightnesses, a few veins
 > as beacons" (owner, 2026-12-03).
 > **Milestone:** none; a look slice of the fly-through's cave (`apps/` only). No engine budget
@@ -447,11 +447,43 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 | 1: the kinds in the generator, `three` the cave's default | dev | done under the climb (amended 2026-12-03): mixed-vein ore 8.29 % / 12.87 % against 15 %; deviations in the [readings](logs/0126.md) | wip d26a90af; d7e77abe |
 | 2: the beacon through the light, the bloom, the eye and the light list | dev | arm and poses done (exploration); readings 1 to 5 and 7 taken loaded on the RTX, reading 6 loaded, retaken quiet after the window at the picks (the readings log); far pose at 30 m, not 40; the amendment's `--beacon-light-intensity` and `--beacon-share` flags added; deviations in the [readings](logs/0126.md) | 8cae3641; f29e5451 |
 | 3: the owner's window | human | done: the window 21:15-21:25 (`live/session-ore.log`, runs 1-13); the picks in the amendment "the window's picks" (beacon lights 0, share 5 %, dim 0.25x, beacon 12x) | f78e2a5e |
-| 4: the picks as defaults, their goldens and bars | dev | done: the picks in `materials.txt` and `scene.rs`; reading 3 at 12x 1.50 EV (RTX), the eye test 1.64 EV (lavapipe); `ore_beacon.png` new, `dark_cave`, `dark_cave_half`, `bloom_vein` re-blessed; deviations in the [readings](logs/0126.md) | committed with this row |
+| 4: the picks as defaults, their goldens and bars | dev | done: the picks in `materials.txt` and `scene.rs`; reading 3 at 12x 1.50 EV (RTX), the eye test 1.64 EV (lavapipe); `ore_beacon.png` new, `dark_cave`, `dark_cave_half`, `bloom_vein` re-blessed; deviations in the [readings](logs/0126.md) | 2dd60192 |
 
 ### Notes
 
+- Deviation: `crates/svet-assets/tests/materials.rs`'s `a_table_file_round_trips` row list
+  gains `ore dim` and `ore beacon` (close commit). A pin Phase 1 moved that was not on its list
+  of moving pins; no phase gate ran it, because `test-changed.mjs` maps
+  `apps/flythrough/assets/` to flythrough and its dependents only (routed to Plan 0130 by the
+  orchestrator, 2026-12-03). Taken as option (a) on the orchestrator's call.
+- Reading 6 on RADV RENOIR: `three` reads 1.2 to 1.9 ms over `one` in wall p50 in two quiet
+  pairs, with light samples p50 +9 to 10 % and the mirror sync's light placement +170 to
+  300 us; the plan expected the same samples (readings log, Phase 2's quiet retake).
+- `beacons::INTENSITY` stays 18, calibrated to the vein's baked term at 5 times, not at the
+  picked 12; `--beacon-lights` is 0 by default.
+- Phase 4's other deviations: the readings log's Phase 4 section.
+
 ### Close triggers
+
+- Tip `cargo build` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0;
+  `cargo fmt --all --check` exit 0; `cargo deny check` exit 0.
+- `cargo nextest run --workspace --profile quick --no-fail-fast` on `2dd60192`: 1463 run,
+  1461 passed, 1 failed (`svet-assets::materials a_table_file_round_trips`, fixed in the close
+  commit: `cargo nextest run -p svet-assets --profile quick` 45 run, 45 passed), 1 timed out
+  (`flythrough::planted a_giant_is_one_piece` at 30.0 s under the workspace run; 7.6 s alone in
+  Phase 2), 51 skipped, 57.4 s.
+- `node scripts/test-changed.mjs --profile gpu --since main` (flythrough, svet-tester;
+  lavapipe; exclusive perf lock): 202 run, 202 passed, 210 skipped, 667.4 s; its sole test
+  `every_settings_row_changes_the_image_or_is_listed_inert` 1 passed, 16.7 s.
+- `cargo test --doc --workspace` exit 0 (15 doctest binaries, 0 failed).
+- check-file-size, check-comment-hygiene, check-test-clocks, check-test-tiers,
+  check-doc-links, check-determinism, check-index-rows, check-plan-size,
+  check-guide-examples, check-images: exit 0.
+- Budget readings (the readings log): reading 6 quiet, RTX 3080 Laptop and RADV RENOIR,
+  1920x1080, Floor profile, the cave bench path, tree `f78e2a5e` plus the picks: RTX wall p50
+  `one` 18.500, `three` 18.566 ms, `gpu:light` 0.096 both; RENOIR wall p50 `one` 49.103 and
+  48.975, `three` 51.012 and 50.219 ms, `gpu:light` 0.278 / 0.278 / 0.275 / 0.280. Reading 3
+  at 12 times (RTX): swing 0.00 EV lamp off, 1.50 lamp on; the lavapipe test 1.23 and 1.64 EV.
 
 ## Followups
 
