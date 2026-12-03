@@ -541,6 +541,7 @@ table's crate.
 | old | now |
 |---|---|
 | `svet_world::grow::GrowParams` | `svet_world::grow::GrowSettings` |
+| `svet_world::grow::colonise` | `colonize` |
 | `svet_world::grow::rasterise`, `rasterise_tips`, `rasterise_dense` | `rasterize`, `rasterize_tips`, `rasterize_dense` |
 | `svet_world::grow::Ellipsoid::centre`, `grow::Disc::centre` (fields) | `center` |
 | `svet_world::prefab::Turned::materialise` | `materialize` |
@@ -576,6 +577,7 @@ table's crate.
 | `svet_render::test_support::camera_at_centre`, `FrameSetters::set_colour` | `camera_at_center`, `set_color` |
 | `svet-render`'s `src/colour.rs`, `src/shaders/colour.wgsl`, `tests/gpu_colour.rs` | `color.rs`, `color.wgsl`, `gpu_color.rs` |
 | `flythrough`'s `src/cli/colour.rs`, `src/hud/colour.rs`, `tests/gpu_colour_golden.rs` | `color.rs`, `color.rs`, `gpu_color_golden.rs` |
+| `svet-audio`'s `src/mixer/spatialiser.rs` | `spatializer.rs` |
 | the goldens `colour_floor_hall.png`, `colour_rich_hall.png` | `color_floor_hall.png`, `color_rich_hall.png` (bytes unchanged) |
 
 ### The render objects hold their device and queue (ADR-0105)

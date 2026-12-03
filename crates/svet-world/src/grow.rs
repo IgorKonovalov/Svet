@@ -7,7 +7,7 @@
 //! normalisation an integer root ([`isqrt`]). The same seed and parameters give the same
 //! skeleton, and the same [`Prefab::id`], on every platform.
 //!
-//! **Colonisation** ([`colonise`]). [`GrowSettings::points`] attraction points are hashed inside
+//! **Colonisation** ([`colonize`]). [`GrowSettings::points`] attraction points are hashed inside
 //! the envelope's bounds and kept where [`Envelope::contains`] holds. The skeleton starts as
 //! one node at the root. Each round, every point pulls its nearest node within the influence
 //! radius (found through a uniform grid of the influence radius's cells, ties to the lower
@@ -265,7 +265,7 @@ impl GrowSettings {
     }
 }
 
-/// Why [`colonise`] stopped.
+/// Why [`colonize`] stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GrowEnd {
     /// Every attraction point was removed.
@@ -450,7 +450,7 @@ impl Grid {
 }
 
 /// Grows a skeleton inside `env` from `params.root` (module docs).
-pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowSettings) -> Skeleton {
+pub fn colonize(seed: u64, env: &dyn Envelope, params: GrowSettings) -> Skeleton {
     let mut points = attraction_points(seed, env, &params);
     let root = params.root.map(|v| i64::from(v) * FIXED_ONE + FIXED_HALF);
     let mut nodes = vec![Node {

@@ -109,7 +109,7 @@ ADR-0091. In brief:
   its position snapped to the level's cell, over the inner coarse answer. The drape is laid
   at level 1 only, on the inner source's coarse column: at levels 2 and 3 a drape is thinner
   than a cell and the mip rule drops it, as it drops any sub-cell feature.
-- **Grower.** `grow::colonise(seed, &dyn Envelope, GrowSettings) -> Skeleton`, in 1/256-voxel fixed
+- **Grower.** `grow::colonize(seed, &dyn Envelope, GrowSettings) -> Skeleton`, in 1/256-voxel fixed
   point (`fixed.rs`'s unit). Attraction points are hashed inside the envelope. Each round,
   every point pulls its nearest node within the influence radius, found through a uniform
   grid with ties to the lower node index; a node grows one step along the normalised sum of
@@ -187,7 +187,7 @@ flowchart LR
 
 ### Phase 2: The grower
 - **Owner skill:** dev
-- **What:** `grow.rs`: `Envelope` and its four shapes, `colonise`, `Skeleton::radii`,
+- **What:** `grow.rs`: `Envelope` and its four shapes, `colonize`, `Skeleton::radii`,
   `rasterize` with tip blobs, and the drape skeleton (a `Disc` colonisation from the base
   node, kept as a skeleton; Phase 3 lays it). The integer root in `svet-world`.
 - **Files touched:** new `crates/svet-world/src/grow.rs` (and `grow/tests.rs`),
@@ -204,7 +204,7 @@ flowchart LR
   4. `growth_is_pure` (CPU, under 1 s): equal seeds and params give equal prefab ids; a fixed
      vector of ids (one per envelope, plus a drape skeleton's hash) is asserted on both CI
      arms.
-  5. `growth_ends` (CPU): `colonise` stops by the round cap or when no point is in reach, and
+  5. `growth_ends` (CPU): `colonize` stops by the round cap or when no point is in reach, and
      a run that hits the cap is reported in the skeleton, not looped.
   6. A reading: build time per variant (median of 16 seeds per envelope, the RTX host, one
      thread) and prefab bytes.

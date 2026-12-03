@@ -329,8 +329,8 @@ shared by `svet-app` and `svet-audio`, is on the tree's allow-list, so it is sil
 
 ## `spelling/`: for `check-spelling.mjs` and its `--public`
 
-Eight trees, each a root holding one seeded source; `node scripts/check-spelling.mjs
---self-test` asserts the four `--public` trees, the four wide trees and `allowed/` with no flag,
+Ten trees, each a root holding one seeded source; `node scripts/check-spelling.mjs
+--self-test` asserts the five `--public` trees, the five wide trees and `allowed/` with no flag,
 and a clean repository under the wide check.
 
 | Tree | Command | Expected |
@@ -338,6 +338,7 @@ and a clean repository under the wide check.
 | `public-struct/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/public-struct` | exit 1, exactly `crates/seeded/src/lib.rs:6 -> FooColour: colour -> color` |
 | `public-field/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/public-field` | exit 1, exactly `crates/seeded/src/lib.rs:7 -> centre: centre -> center` |
 | `public-variant/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/public-variant` | exit 1, exactly `crates/seeded/src/lib.rs:8 -> Grey: grey -> gray` |
+| `public-fn/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/public-fn` | exit 1, exactly `crates/seeded/src/lib.rs:6 -> colonise: colonise -> colonize` |
 | `allowed/` | `node scripts/check-spelling.mjs --public scripts/fixtures/spelling/allowed` | exit 0: its `Neighbourhood` (a whole identifier) and `armour` (one word) are rows of the tree's own `spelling-allow.txt` |
 
 The silences sit beside each seed: a British word in a comment and in a string, a `pub(crate)`
@@ -351,6 +352,7 @@ The wide check (no flag) reads every identifier token and the machine-like strin
 | `wide-local/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-local` | exit 1, exactly `crates/seeded/src/lib.rs:5 -> colour_sum: colour -> color` |
 | `wide-wgsl/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-wgsl` | exit 1, exactly `crates/seeded/src/shaders/seeded.wgsl:4 -> GREY_LEVEL: grey -> gray` |
 | `wide-flag/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-flag` | exit 1, exactly `apps/seeded/src/main.rs:6 -> "--colour-x": colour -> color` |
+| `wide-type/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-type` | exit 1, exactly `crates/seeded/src/lib.rs:5 -> Spatialiser: spatialiser -> spatializer` |
 | `wide-prose/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-prose` | exit 0: `colour`, `centre` and `grey` only in comments, a rustdoc line and a sentence string |
 
 Each wide tree's silences are a comment, a block comment and a sentence string beside the seed.

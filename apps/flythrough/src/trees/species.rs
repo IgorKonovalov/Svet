@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use svet_world::grow::{
     Cluster, Crowns, Ellipsoid, Envelope, GrowSettings, Pipe, Revolved, Shell, Skeleton, TipBlobs,
-    Tips, Union, colonise, rasterize, rasterize_tips,
+    Tips, Union, colonize, rasterize, rasterize_tips,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
@@ -51,7 +51,7 @@ pub enum Class {
 /// The colonisation of a row's scaffold or its clusters (lengths in voxels, the step in fixed
 /// point).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Colonise {
+pub struct Colonize {
     pub points: u32,
     pub influence: u32,
     pub kill: u32,
@@ -59,7 +59,7 @@ pub struct Colonise {
     pub rounds: u32,
 }
 
-impl Colonise {
+impl Colonize {
     fn params(self, tropism: [i64; 3]) -> GrowSettings {
         GrowSettings {
             root: [0, 0, 0],
@@ -95,11 +95,11 @@ pub struct Row {
     pub tropism: (i32, i32),
     /// The trunk's largest radius at the root, in voxels.
     pub cap: (u32, u32),
-    pub scaffold: Colonise,
+    pub scaffold: Colonize,
     /// A cluster's crown: an ellipsoid of these radii over its root, its colonisation, and its
     /// tip blobs' radii.
     pub cluster: [u32; 3],
-    pub cluster_grow: Colonise,
+    pub cluster_grow: Colonize,
     pub blob: [u32; 3],
     /// Cluster variants grown per seed (each leaved in palette row `i % 3`).
     pub clusters: usize,
@@ -126,7 +126,7 @@ pub const TALL_BROADLEAF: Row = Row {
     lean: 8,
     tropism: (0, 160),
     cap: (5, 8),
-    scaffold: Colonise {
+    scaffold: Colonize {
         points: 500,
         influence: 24,
         kill: 8,
@@ -134,7 +134,7 @@ pub const TALL_BROADLEAF: Row = Row {
         rounds: 200,
     },
     cluster: [8, 8, 6],
-    cluster_grow: Colonise {
+    cluster_grow: Colonize {
         points: 150,
         influence: 6,
         kill: 2,
@@ -164,7 +164,7 @@ pub const TALL_CONIFER: Row = Row {
     lean: 4,
     tropism: (260, 420),
     cap: (4, 7),
-    scaffold: Colonise {
+    scaffold: Colonize {
         points: 1600,
         influence: 20,
         kill: 6,
@@ -172,7 +172,7 @@ pub const TALL_CONIFER: Row = Row {
         rounds: 200,
     },
     cluster: [7, 7, 3],
-    cluster_grow: Colonise {
+    cluster_grow: Colonize {
         points: 110,
         influence: 6,
         kill: 2,
@@ -202,7 +202,7 @@ pub const COLUMNAR: Row = Row {
     lean: 3,
     tropism: (200, 360),
     cap: (4, 6),
-    scaffold: Colonise {
+    scaffold: Colonize {
         points: 360,
         influence: 14,
         kill: 5,
@@ -210,7 +210,7 @@ pub const COLUMNAR: Row = Row {
         rounds: 200,
     },
     cluster: [5, 5, 5],
-    cluster_grow: Colonise {
+    cluster_grow: Colonize {
         points: 90,
         influence: 5,
         kill: 2,
@@ -240,7 +240,7 @@ pub const GIANT_BROADLEAF: Row = Row {
     lean: 6,
     tropism: (-60, 120),
     cap: (16, 25),
-    scaffold: Colonise {
+    scaffold: Colonize {
         points: 1500,
         influence: 36,
         kill: 12,
@@ -248,7 +248,7 @@ pub const GIANT_BROADLEAF: Row = Row {
         rounds: 300,
     },
     cluster: [8, 8, 6],
-    cluster_grow: Colonise {
+    cluster_grow: Colonize {
         points: 150,
         influence: 6,
         kill: 2,
@@ -279,7 +279,7 @@ pub const GIANT_CONIFER: Row = Row {
     lean: 3,
     tropism: (200, 360),
     cap: (14, 22),
-    scaffold: Colonise {
+    scaffold: Colonize {
         points: 3000,
         influence: 28,
         kill: 9,
@@ -287,7 +287,7 @@ pub const GIANT_CONIFER: Row = Row {
         rounds: 300,
     },
     cluster: [8, 8, 5],
-    cluster_grow: Colonise {
+    cluster_grow: Colonize {
         points: 110,
         influence: 6,
         kill: 2,
@@ -462,7 +462,7 @@ pub fn clusters(seed: u64, index: usize) -> Crowns {
                 center: [0, 0, rz as i32 + 1],
                 radii: [rx, ry, rz],
             };
-            let mut skel = colonise(s, &env, row.cluster_grow.params([0; 3]));
+            let mut skel = colonize(s, &env, row.cluster_grow.params([0; 3]));
             skel.radii(Pipe { tip: FIXED_HALF });
             let radius = skel.nodes[0].radius;
             let tips = TipBlobs {
@@ -486,7 +486,7 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: &Crowns) -> (Skeleton
     let row = &ROWS[index];
     let d = draw(seed, index, v);
     let env = envelope(row, &d);
-    let mut skel = colonise(d.seed, env.as_ref(), row.scaffold.params([0, 0, d.tropism]));
+    let mut skel = colonize(d.seed, env.as_ref(), row.scaffold.params([0, 0, d.tropism]));
     let mut c = crowns.clone();
     c.seed = d.seed;
     let tips = Tips::Crowns(c);

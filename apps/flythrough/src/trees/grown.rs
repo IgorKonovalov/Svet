@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use svet_world::grow::{
     Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowSettings, Pipe, Skeleton, TipBlobs,
-    colonise, rasterize,
+    colonize, rasterize,
 };
 use svet_world::hash::mix64;
 use svet_world::plant::{Drape, Layer};
@@ -177,7 +177,7 @@ pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape 
         tropism: [0, 0, 0],
     }
     .scaled(scale);
-    let mut s = colonise(seed, &disc, p);
+    let mut s = colonize(seed, &disc, p);
     s.radii(Pipe {
         tip: times(FIXED_HALF, scale),
     });
@@ -218,7 +218,7 @@ pub fn species_skeleton(
         tropism: [0, 0, 0],
     }
     .scaled(sp.scale);
-    let mut skel = colonise(s, env.as_ref(), params);
+    let mut skel = colonize(s, env.as_ref(), params);
     skel.radii(Pipe { tip: sp.pipe });
     let tips = sp.tips.map(|(radii, roughness)| {
         TipBlobs {
@@ -283,7 +283,7 @@ pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
         rounds: 100,
         tropism: [0, 0, 0],
     };
-    let mut skel = colonise(s, &env, params);
+    let mut skel = colonize(s, &env, params);
     skel.radii(Pipe { tip: FIXED_ONE });
     skel
 }

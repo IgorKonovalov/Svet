@@ -17,7 +17,7 @@
 //!    interpolation, and the gain follows the one-pole smoother. A slot whose target
 //!    moved more than [`TAP_JUMP_FRAMES`] (its ray now hits another wall) fades below
 //!    [`TAP_SILENT`] first, then takes the new delay and fades in;
-//! 4. spatialise. On the HRTF path the samples run through the two 128-tap FIRs of the measured
+//! 4. spatialize. On the HRTF path the samples run through the two 128-tap FIRs of the measured
 //!    direction nearest to the source (time-domain convolution over the voice's last `taps - 1`
 //!    inputs and this block). When the nearest direction changes between blocks, the block is
 //!    filtered with both the old and the new FIRs and crossfaded from old to new over the
@@ -84,10 +84,10 @@ use crate::voice::{
 use crate::{BLOCK, Listener, RATE};
 
 mod render;
-mod spatialiser;
+mod spatializer;
 
 use render::{Bus, lowpass_coefficient};
-use spatialiser::Spatialiser;
+use spatializer::Spatializer;
 
 /// Voices the mixer holds at once.
 pub const MAX_VOICES: usize = 64;
@@ -223,7 +223,7 @@ pub struct Mixer {
     /// headless use, where the caller is the game thread.
     recycler: Option<Recycler>,
     /// The HRTF or the pan every voice and bus is placed through, and its scratch.
-    spatialiser: Spatialiser,
+    spatializer: Spatializer,
     listener: Listener,
     meters_per_voxel: f32,
     /// One block of one voice's mono samples.
@@ -285,7 +285,7 @@ impl Mixer {
                 retired,
                 cleared: cleared_tx,
             }),
-            spatialiser: Spatialiser::new(hrtf),
+            spatializer: Spatializer::new(hrtf),
             listener: Listener::default(),
             meters_per_voxel,
             dry: vec![0.0; BLOCK],
@@ -342,9 +342,9 @@ impl Mixer {
         &self.listener
     }
 
-    /// The HRIR set the spatialiser uses; `None` when it pans without one.
+    /// The HRIR set the spatializer uses; `None` when it pans without one.
     pub fn hrtf(&self) -> Option<&Arc<Hrtf>> {
-        self.spatialiser.hrtf()
+        self.spatializer.hrtf()
     }
 
     /// Voices playing, finished ones excluded.
