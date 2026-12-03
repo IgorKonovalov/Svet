@@ -1,6 +1,6 @@
 # 0071: The consumer's path: a render example as the contract, a renderer tested without the testbed, one name per thing, every error an `Error`
 
-> **Status:** in-progress (approved by the owner, 2026-11-12: "all draft plans can be approved"; review question 3
+> **Status:** implemented, awaiting the close review (approved by the owner, 2026-11-12: "all draft plans can be approved"; review question 3
 > as recommended: after Plans 0045 and 0069, renames with deprecated re-exports for one minor).
 > **Amended 2026-12-02** (owner, from `docs/reviews/2026-12-02-codebase-health.md`): re-baselined
 > counts, a ratchet Phase 0, a light handle in Phase 3, a new Phase 4 for the `internals` the
@@ -481,19 +481,60 @@ CI run step is bounded at 30 s each.
 | 4: the `internals` a consumer needs become API | dev | done but two done-whens: `MirrorBudget::for_world` (root 263), `QueueView::from_camera` (takes the output size), `GpuWorld::band_bytes`, `QueueStats::VIEW_*`, `Lighting::MAX_PROBE_RAYS`, `debug::BRICK_CELL`; the budget test runs 4.5 s, not under 1 s (world builds 2.4 s), and the showcase's field row is pinned, not asserted; `ModelPool` stays as the test seam; [readings](logs/0071.md) | 93bc698c |
 | 5: one name per thing | dev | done; 12 renames across `svet-render`, `svet-world`, `svet-sim`, `svet-audio`, each a deprecated root alias (forwarder for `Frame::step` -> `render_once`); `Lighting` already a group; `Host`: `find_unsupported` takes cells, `Host::raycast` takes `[i64; 3]` and keeps `Option`; the ratchet skips deprecated root items (root 262); "upload" kept for a chunk's belt write; [readings](logs/0071.md) | 33a7438c |
 | 6: errors, docs, the scale | dev | done; `World::with_voxel_size` (a builder) and `LightSettings::headlamp_for`; the audio's `metres_per_voxel` arguments removed, not deprecated (a positional argument takes no `#[deprecated]`); the apps and the wit bindings allow `missing_docs`; `the_scale_is_read_not_assumed` is two CPU tests (audio, render; the lamp's reads the shaded `Light`, no lavapipe); `held.rs`'s tests to `held/tests.rs`; examples mounted by `#[path]`; [readings](logs/0071.md) | 6f12f027 |
-| 7: the consumer guide, and the first consumer compiles | dev | done; `docs/consumer-guide.md`, four examples (`edit_and_query`, `walk`, `knock`, `solo_server`), `scripts/check-guide-examples.mjs` and its test, a CI step running the four; "under 60 lines" read as Phase 1's consumer-line count (49 to 56; files 67 to 78); the first consumer has no code, its requirement rows are mapped in the guide; the CLAUDE.md row proposed in the log; `scripts/test-changed.test.mjs`'s stale `gpu_queue` assertion fixed (outside Files touched); [readings](logs/0071.md) | committed with this row |
+| 7: the consumer guide, and the first consumer compiles | dev | done; `docs/consumer-guide.md`, four examples (`edit_and_query`, `walk`, `knock`, `solo_server`), `scripts/check-guide-examples.mjs` and its test, a CI step running the four; "under 60 lines" read as Phase 1's consumer-line count (49 to 56; files 67 to 78); the first consumer has no code, its requirement rows are mapped in the guide; the CLAUDE.md row proposed in the log; `scripts/test-changed.test.mjs`'s stale `gpu_queue` assertion fixed (outside Files touched); [readings](logs/0071.md) | 0ab6a864 |
 
 ### Notes
 
-_(empty)_
+- Phase 1: `headless_device` returns `DeviceError`, not the data shapes' `LimitsError`, and
+  takes a `DevicePreference`; the line bar counts the code after the `use` block (abcf91b3).
+- Phase 2: two tests moved onto the world rig (queue score, FSR 2 history); the frame-wait test
+  runs the fly-through binary and stays (the orchestrator's amendment); `project`,
+  `octa16_normal`, `read_f32_texels` moved into `test_support`, outside Files touched
+  (084a6e53).
+- Phase 3: the handles' timers and store readbacks stay on `LightStore`, not `debug`; no
+  `Upscaler` type exists to re-export; the `set_*` kept for tests sit behind the `test-support`
+  traits `FrameSetters`/`LightSetters` (0abfd165, 3440d73b, bdea0bc6, f3562c9b).
+- Phase 4: the budget test runs 4.5 s, not under 1 s (its world builds take 2.4 s); the
+  showcase's field row is pinned, not asserted; `ModelPool` stays as the test seam (93bc698c).
+- Phase 5: `Host::raycast` takes `[i64; 3]` and keeps its `Option`; "upload" kept for a
+  chunk's belt write; the ratchet skips deprecated root items (33a7438c).
+- Phase 6: the audio's `metres_per_voxel` arguments are removed, not deprecated (a positional
+  argument cannot carry `#[deprecated]`); `the_scale_is_read_not_assumed` is two CPU tests, the
+  lamp's reading the shaded `Light`, not `Params` on lavapipe; the apps and the wit bindings
+  allow `missing_docs`; `held.rs`'s tests moved to `held/tests.rs` for the file cap (6f12f027).
+- Phase 7: "each under 60 lines" is read as Phase 1's consumer-line count (49 to 59; the files
+  67 to 87 lines); the first consumer has no code, so no engine item is used yet and its
+  requirement rows are mapped in the guide; the CLAUDE.md rows for the guide and its script
+  are proposed in the readings log, not written; `scripts/test-changed.test.mjs`'s stale
+  `gpu_queue` assertion (broken since Phase 2's second `gpu_queue` binary) fixed, outside
+  Files touched (0ab6a864).
+- Not widened: the fly-through still hard-codes `METRES_PER_VOXEL = 0.1` and calls
+  `LightSettings::headlamp()`; `fsr2.metres_per_voxel` does not read the `World`. The examples
+  write `one_frame.png` and `knock.wav` into the working directory; `.gitignore` names
+  neither.
+- Under load the quick tier timed a fly-through test out at 30 s twice (Phase 6
+  `run::structure_tests::the_spider_builds_on_every_source_castle`, 5.2 s alone; the tip
+  `planted::a_giant_is_one_piece`, 4.4 s alone); neither was chased.
+- `scripts/package-tester.test.mjs`'s `a_packed_archive_ships_the_assets_beside_the_binaries`
+  fails on main and on this branch alike (`plants/fir.vox` packed, not in its list).
+- The gate tier's wall against the start commit's (the Budgets section's 10 s line) is the
+  close review's reading: no gate tier ran here.
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** the surface ratchet; `one_frame` and `headless_device`; a world rig in
+  `test_support`; `Frame` narrowed (59 pub fns) with the light handle (`light()`,
+  `light_mut()`) and `debug`; the `internals` the fly-through used as API (`MirrorBudget`,
+  `QueueView::from_camera` and others); 12 renames with deprecated root aliases; `Display` and
+  `Error` on `SpillError` and `StreamError`; `missing_docs` denied workspace-wide;
+  `World::voxel_size`/`with_voxel_size` read by the lamp and the audio probes;
+  `docs/consumer-guide.md` with five quoted examples and `scripts/check-guide-examples.mjs`.
+- **Public API changed:** yes, breaking (0.x): every phase's row and `CHANGELOG.md`.
+- **Budget readings:** none; no `docs/nfr.md` figure moves.
+- **Gate at the tip:** see the readings log's "Tip check" (tip 0ab6a864 on the merge of main
+  04106415; quick 1451 of 1452, one load timeout passing alone; gpu 366 of 366, 1011 s; sole 2
+  of 2; clippy, fmt, deny, doctests and the doc and tier scripts 0).
+- **Outstanding `human` phases:** none.
 
 ## Followups
 
