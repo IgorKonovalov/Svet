@@ -6,6 +6,7 @@ use super::cave_table;
 use flythrough::cave::{ORE, ROCK};
 use std::collections::BTreeMap;
 use svet_render::LightingResolution;
+use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{BakeSettings, QueueStats};
 use svet_render::{Camera, Exposure, Frame, LightParams, Lighting, QueueView, wgpu};
 use svet_render::{GpuWorld, MirrorConfig, Window};

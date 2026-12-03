@@ -216,7 +216,7 @@ impl Frame {
 
 impl<'a> LightStore<'a> {
     /// Whether the live queue's sliced steps run on the bake thread ([`LightStoreMut::set_bake_thread`]).
-    pub fn bake_thread(self) -> bool {
+    pub(crate) fn bake_thread(self) -> bool {
         self.frame.baked.thread_on
     }
 
@@ -371,7 +371,7 @@ impl<'a> LightStoreMut<'a> {
     /// in lockstep either way. The thread starts at the next sliced step once the frame holds
     /// the world ([`LightStoreMut::share_bake_world`]); off stops and joins it, its books back here and
     /// its write lists applied.
-    pub fn set_bake_thread(&mut self, queue: &wgpu::Queue, on: bool) {
+    pub(crate) fn set_bake_thread(&mut self, queue: &wgpu::Queue, on: bool) {
         self.frame.baked.thread_on = on;
         if !on {
             self.frame.join_bake(Some(queue));

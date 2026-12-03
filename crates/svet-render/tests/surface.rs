@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
 /// the commit.
-const FRAME_PUB_FNS: usize = 124;
+const FRAME_PUB_FNS: usize = 97;
 /// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
 /// you cut; raise it only with a reason in the commit.
-const LIGHT_HANDLE_PUB_FNS: usize = 57;
+const LIGHT_HANDLE_PUB_FNS: usize = 44;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
 const GPU_WORLD_PUB_FNS: usize = 80;

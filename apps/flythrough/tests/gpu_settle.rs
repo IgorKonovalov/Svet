@@ -13,6 +13,7 @@ use support::settle::*;
 use support::stillness;
 use support::stillness::{VEIN_POSE, vein_level};
 use svet_render::glam::Vec3;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Exposure, Frame, LightParams, Lighting, RenderScale};
 
 /// Frames the window tests settle before their change.

@@ -1,6 +1,7 @@
 //! FSR 2's history on a world with no scene of the testbed's: a cavity carved in solid rock,
 //! rendered headless on the software adapter (`test_support::WorldRig`).
 
+use svet_render::test_support::FrameSetters;
 use svet_render::test_support::{WorldRig, octa16_normal, project, read_f32_texels};
 use svet_render::{Camera, LightParams, UpscalerKind};
 use svet_world::{

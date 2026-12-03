@@ -113,15 +113,18 @@ impl Run {
             s.images.set_packing(m.mirror_pack);
         }
         let Some(g) = self.gfx.as_mut() else { return };
-        if q.reach != b.reach {
-            g.frame.light_mut().set_bake_reach(q.reach);
-        }
-        if q.full_first != b.full_first {
-            g.frame.light_mut().set_bake_full_first(q.full_first);
-        }
-        if q.budget != b.budget {
-            g.frame.light_mut().set_bake_budget(q.budget);
-        }
+        // Only the knobs the menu changed: the frame may hold others the run set.
+        g.apply(|s| {
+            if q.reach != b.reach {
+                s.bake.reach = q.reach;
+            }
+            if q.full_first != b.full_first {
+                s.bake.full_first = q.full_first;
+            }
+            if q.budget != b.budget {
+                s.bake.budget = q.budget;
+            }
+        });
         if (q.order(), q.withdraw) != (b.order(), b.withdraw) {
             let (order, withdraw) = (q.order(), q.withdraw);
             g.frame.light_mut().set_bake_queue(move |queue| {

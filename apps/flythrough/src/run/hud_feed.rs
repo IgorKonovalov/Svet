@@ -561,7 +561,7 @@ impl Run {
             self.hud.store = Some(stats);
         }
         self.hud.live_probes = self.gfx.as_ref().and_then(|g| {
-            g.frame.lighting().lamp_bounce.then(|| {
+            g.frame.settings().lighting.lamp_bounce.then(|| {
                 let probes = g.frame.probes();
                 let states = probes.read_states(&gpu.device, &gpu.queue);
                 let origin = probes.origin_for(self.fly.camera.position.to_array());

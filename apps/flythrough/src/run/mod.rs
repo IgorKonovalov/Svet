@@ -23,8 +23,8 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu};
 use svet_render::{
     Camera, FRAME_PASSES, Frame, GpuWorld, HudOverlay, LightParams, Lighting, LightingResolution,
-    LoadingScreen, LodParams, MarchTimer, MirrorConfig, PassTimer, Presenter, UpscalerKind, Window,
-    wgpu,
+    LoadingScreen, LodParams, MarchTimer, MirrorConfig, PassTimer, Presenter, RenderScale,
+    UpscalerKind, Window, wgpu,
 };
 use svet_world::{MaterialTable, VoxelCoord, World};
 
@@ -159,6 +159,8 @@ pub(crate) struct GfxPlan {
     format: wgpu::TextureFormat,
     output: [u32; 2],
     internal: [u32; 2],
+    /// The scale `internal` is of `output`.
+    scale: RenderScale,
     kind: UpscalerKind,
     probe_spacing: u32,
     lighting: Lighting,
@@ -214,7 +216,7 @@ pub(crate) fn build_gfx(
     let mut frame = Frame::with_threads(device, plan.internal, plan.output, plan.threads);
     println!("{}", start_up_line(&frame, FRAME_SET, 0, ms_since(t)));
     built.fetch_add(FRAME_UNITS, Ordering::Relaxed);
-    set_plan(&mut frame, device, &plan);
+    set_plan(&mut frame, device, queue, &plan);
     let mut mirror = reserve_mirror(device, plan.mirror, plan.field);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
@@ -227,6 +229,8 @@ pub(crate) fn build_gfx(
         field_timer,
         hud: HudOverlay::new(device, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
+        device: device.clone(),
+        queue: queue.clone(),
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
     if entities {
@@ -294,12 +298,27 @@ pub(crate) fn timed_prepare(frame: &Frame, what: &str, build: impl FnOnce()) {
 
 /// `plan`'s settings on `frame`: the probe spacing, the upscaler (FSR 2's sharpening in its
 /// settings), the lighting and its resolution, and the LOD rule (the default on a level).
-fn set_plan(frame: &mut Frame, device: &wgpu::Device, plan: &GfxPlan) {
-    frame.set_probe_spacing(device, plan.probe_spacing);
-    frame.set_upscaler_kind(device, plan.kind);
-    frame.set_lighting(plan.lighting);
-    frame.set_resolution(device, plan.resolution);
-    frame.set_lod(plan.lod.unwrap_or_default());
+fn set_plan(frame: &mut Frame, device: &wgpu::Device, queue: &wgpu::Queue, plan: &GfxPlan) {
+    crate::setup::apply_to(frame, device, queue, |s| {
+        s.probe_spacing = plan.probe_spacing;
+        set_upscaler(s, plan.kind, plan.scale);
+        s.lighting = plan.lighting;
+        s.lighting_resolution = plan.resolution;
+        s.lod = plan.lod.unwrap_or_default();
+    });
+}
+
+/// `kind` and `scale` into `s`: the upscaler, FSR 2's settings when it runs, and the scale.
+pub(crate) fn set_upscaler(
+    s: &mut svet_render::RenderSettings,
+    kind: UpscalerKind,
+    scale: RenderScale,
+) {
+    s.upscaler = svet_render::UpscalerChoice::of(&kind);
+    if let UpscalerKind::Fsr2(f) = kind {
+        s.fsr2 = f;
+    }
+    s.scale = scale;
 }
 
 /// A mirror under `cfg`, with the field's band slots when `field`. Prints what it reserved
@@ -421,6 +440,7 @@ impl Run {
             format: gpu.surface_format,
             output,
             internal: scale.internal(output),
+            scale,
             kind,
             probe_spacing: self.args.light.probe_spacing,
             lighting: self.modes.lighting,

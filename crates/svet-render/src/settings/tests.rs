@@ -247,17 +247,20 @@ fn each_test_value_changes_its_field_alone() {
     assert!(base.with_test_value("no.such").is_none());
 }
 
-/// The `pub fn set_` names in the crate's source files, read at test time.
-fn setters_in_source() -> Vec<String> {
-    fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+/// The `set_` names declared with each of `heads` (`"pub fn set_"`) in the crate's source
+/// files, read at test time.
+fn setters_in_source(heads: &[&str]) -> Vec<String> {
+    fn walk(dir: &std::path::Path, heads: &[&str], out: &mut Vec<String>) {
         for e in std::fs::read_dir(dir).expect("a source dir") {
             let p = e.expect("an entry").path();
             if p.is_dir() {
-                walk(&p, out);
+                walk(&p, heads, out);
             } else if p.extension().is_some_and(|x| x == "rs") {
                 let text = std::fs::read_to_string(&p).expect("a source file");
-                for (i, _) in text.match_indices("pub fn set_") {
-                    let name: String = text[i + "pub fn ".len()..]
+                for (i, _) in heads.iter().flat_map(|h| text.match_indices(h)) {
+                    let after = &text[i..];
+                    let start = after.find("fn ").expect("a fn") + "fn ".len();
+                    let name: String = after[start..]
                         .chars()
                         .take_while(|c| c.is_alphanumeric() || *c == '_')
                         .collect();
@@ -272,6 +275,7 @@ fn setters_in_source() -> Vec<String> {
     let mut out = Vec::new();
     walk(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        heads,
         &mut out,
     );
     out.sort_unstable();
@@ -280,10 +284,12 @@ fn setters_in_source() -> Vec<String> {
 }
 
 /// Every `pub fn set_` of the crate is the setter of a field or listed as not a setting;
-/// every listed setter exists, and each field it names is a row of `FIELDS`.
+/// every listed setter exists (public, or crate-private behind `apply_settings`), and each
+/// field it names is a row of `FIELDS`.
 #[test]
 fn every_setter_is_a_setting_or_an_input() {
-    let found = setters_in_source();
+    let found = setters_in_source(&["pub fn set_"]);
+    let declared = setters_in_source(&["pub fn set_", "pub(crate) fn set_"]);
     assert!(
         found.len() > 30,
         "only {} setters found: {found:?}",
@@ -303,7 +309,7 @@ fn every_setter_is_a_setting_or_an_input() {
     }
     for n in &listed {
         assert!(
-            found.iter().any(|f| f == n),
+            declared.iter().any(|f| f == n),
             "{n} is listed but not in the source"
         );
     }

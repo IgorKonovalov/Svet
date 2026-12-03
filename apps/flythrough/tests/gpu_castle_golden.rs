@@ -4,6 +4,7 @@
 mod support;
 
 use flythrough::castle;
+use svet_render::test_support::FrameSetters;
 use svet_world::VoxelCoord;
 
 /// The gate golden's world: chunks x -1..4, y -4..5, z -1..4 around the spawn's view, built

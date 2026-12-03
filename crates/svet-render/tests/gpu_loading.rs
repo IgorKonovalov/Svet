@@ -2,6 +2,7 @@
 //! fraction, a second frame with new rows allocates nothing, and the frame matches its golden
 //! (`tests/golden/loading_screen.png`; `SVET_BLESS=1` rewrites it).
 
+use svet_render::test_support::LightSetters;
 use svet_render::{
     LoadingScreen, LoadingView, loading_bar_inner, loading_bar_rect, loading_layout, wgpu,
 };

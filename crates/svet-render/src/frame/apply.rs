@@ -59,6 +59,9 @@ impl Frame {
     ) -> SettingsChange {
         let s = &s.clamped();
         let old = self.settings();
+        if old == *s {
+            return SettingsChange::default();
+        }
         let changed = old.changed_fields(s);
         let mut out = SettingsChange::default();
         for &name in &changed {

@@ -3,6 +3,7 @@
 /// Readings, run by hand (`--run-ignored only -E 'test(=reading::<name>)'`), on the adapter
 /// `SVET_TEST_ADAPTER` names (unset: lavapipe). They print and assert nothing.
 mod reading {
+    use svet_render::test_support::{FrameSetters};
     use super::*;
     use svet_render::{FRAME_PASSES, GpuWorld, MirrorConfig, PassTimer, Window};
 

@@ -6,6 +6,7 @@
 //! and after a turn.
 
 use super::*;
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 /// The arms in the order rendered; `off` first, the base every leak is read against.
 const ARMS: [svet_render::KeyCover; 2] = [svet_render::KeyCover::Off, svet_render::KeyCover::Ray];

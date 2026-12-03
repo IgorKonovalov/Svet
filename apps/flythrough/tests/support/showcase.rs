@@ -3,6 +3,7 @@
 
 use super::*;
 use svet_render::internals::UNIT_BYTES;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Frame, GpuWorld, LightParams, MirrorConfig, Window, wgpu};
 use svet_world::*;
 

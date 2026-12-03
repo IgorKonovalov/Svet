@@ -26,6 +26,7 @@
 //! nothing.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Exposure, Frame, GpuWorld, LightParams, Lighting, MirrorConfig, Window};
 
 /// Frames with the lamp on before it switches off.

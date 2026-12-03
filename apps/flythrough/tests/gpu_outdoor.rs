@@ -11,6 +11,7 @@ mod support;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use svet_render::test_support::FrameSetters;
 
 /// The stdout of a headless run on lavapipe at 320 x 180 with the live queue's pre-roll at its
 /// smallest, the residency at 6 and 8 chunks (the spawn's block of 2 inside it) and `extra`
@@ -233,6 +234,7 @@ mod reading {
     use super::support;
     use support::stillness::{Pose, SIZE, outdoor_level_on, run_under_sky};
     use support::terms::*;
+    use svet_render::test_support::FrameSetters;
     use svet_render::{AutoExposure, Exposure, Frame, LightParams, Lighting};
 
     /// Plan 0032 Phase 7 bar 4: the stillness rig's statistics at `outdoor_noon`'s pose (the

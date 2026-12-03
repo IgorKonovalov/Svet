@@ -2,6 +2,7 @@
 // 1), included by `gpu_outdoor.rs` (kept apart for the file-size cap).
 
 mod still {
+    use svet_render::test_support::{FrameSetters, LightSetters};
     use super::support;
     use support::terms::Rig;
     use svet_render::{

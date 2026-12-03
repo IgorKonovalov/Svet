@@ -6,6 +6,7 @@
 mod support;
 
 use std::path::Path;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::entities::{self, library};

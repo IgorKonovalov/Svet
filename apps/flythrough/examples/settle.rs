@@ -22,6 +22,7 @@ use support::settle::*;
 use support::stillness::{Pose, VEIN_POSE, VeinLevel, vein_level_on};
 use support::{SyncNow, adapter_device, stillness};
 use svet_render::glam::Vec3;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Exposure, Frame, LightParams, Lighting};
 
 /// The flags as read; a list left unset takes each reading's own default.

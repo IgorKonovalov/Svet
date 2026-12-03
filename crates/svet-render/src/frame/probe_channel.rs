@@ -9,7 +9,7 @@ pub(super) struct ProbeChannel {
     /// [`Frame::probes`] or [`Frame::probes_mut`]), at `spacing`. The device builds the volume.
     pub(super) volume: std::sync::OnceLock<ProbeVolume>,
     pub(super) spacing: u32,
-    /// The probe volume's side, if fixed ([`Frame::set_probe_axis`]).
+    /// The probe volume's side, if fixed.
     pub(super) axis_fixed: Option<u32>,
     /// Whether the last encode ran the probe update (the lamp channel).
     pub(super) ran: std::sync::atomic::AtomicBool,
@@ -66,7 +66,8 @@ impl Frame {
 
     /// The probe volume (ADR-0023), built here if no encode with the lamp channel running, no
     /// [`Frame::probes_mut`] and no spacing change has built it yet, at
-    /// [`Frame::probe_axis`] probes a side. Until then the frame holds none of its buffers.
+    /// [`crate::RenderSettings::probe_axis`] probes a side (else the lamp's reach over the
+    /// spacing). Until then the frame holds none of its buffers.
     pub fn probes(&self) -> &ProbeVolume {
         self.probe
             .volume
@@ -76,7 +77,7 @@ impl Frame {
     /// The probe volume's side: the one [`Frame::set_probe_axis`] fixed, or the smallest power
     /// of two whose half covers [`Lighting::lamp_reach`] at the spacing
     /// ([`crate::probes::probes_per_axis`]).
-    pub fn probe_axis(&self) -> u32 {
+    pub(crate) fn probe_axis(&self) -> u32 {
         self.probe.axis_fixed.unwrap_or_else(|| {
             crate::probes::probes_per_axis(self.state.lighting.lamp_reach, self.probe.spacing)
         })
@@ -85,7 +86,7 @@ impl Frame {
     /// Fixes the probe volume's side at `axis` probes (a power of two in 4 ..= 32), or with
     /// `None` lets it follow the lamp's reach; a built volume of another side is rebuilt as
     /// [`Frame::set_probe_spacing`] does.
-    pub fn set_probe_axis(&mut self, axis: Option<u32>) {
+    pub(crate) fn set_probe_axis(&mut self, axis: Option<u32>) {
         self.probe.axis_fixed = axis;
         self.rebuild_probes();
     }
@@ -127,7 +128,7 @@ impl Frame {
     /// traced, when the spacing changes (its side follows, see [`Frame::probe_axis`]); the old
     /// volume's pinned origin and switches carry over, and it is dropped before the new one is
     /// built. A volume not yet built is built at the new spacing on first use.
-    pub fn set_probe_spacing(&mut self, _device: &wgpu::Device, spacing: u32) {
+    pub(crate) fn set_probe_spacing(&mut self, _device: &wgpu::Device, spacing: u32) {
         self.probe.spacing = spacing;
         self.rebuild_probes();
     }

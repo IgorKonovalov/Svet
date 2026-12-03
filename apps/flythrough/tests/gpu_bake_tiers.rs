@@ -10,6 +10,7 @@
 mod support;
 
 use support::queue::*;
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::LookParams;

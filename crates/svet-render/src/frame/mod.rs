@@ -120,7 +120,7 @@ impl Frame {
     }
 
     /// A frame for an image presented at `output` pixels that renders at `internal` pixels
-    /// under FSR 2 ([`Frame::set_upscaler_kind`]); without FSR 2 it renders at `output`. Its
+    /// under FSR 2; without FSR 2 it renders at `output`. Its
     /// start-up pipelines build on the calling thread, and it lists on this machine's default
     /// [`crate::ThreadPlan`]'s listers.
     pub fn with_sizes(device: &wgpu::Device, internal: [u32; 2], output: [u32; 2]) -> Self {
@@ -232,12 +232,8 @@ impl Frame {
 
     /// Sets how the exposure pass weights the meter's tiles under a manual exposure
     /// (centre-weighted by default); in auto, [`crate::AutoExposure::metering`] does.
-    pub fn set_metering(&mut self, metering: Metering) {
+    pub(crate) fn set_metering(&mut self, metering: Metering) {
         self.metering = metering;
-    }
-
-    pub fn metering(&self) -> Metering {
-        self.metering
     }
 
     /// The exposure state as last read back, without waiting: a non-blocking poll of
@@ -471,13 +467,8 @@ impl Frame {
 
     /// The colour layers drawn from the next frame on (`RenderSettings::colour`): each draws
     /// for the materials whose row ([`Frame::set_material_colours`]) gives it an amplitude.
-    pub fn set_colour(&mut self, layers: crate::colour::ColourLayers) {
+    pub(crate) fn set_colour(&mut self, layers: crate::colour::ColourLayers) {
         self.state.colour = layers;
-    }
-
-    /// The colour layers [`Frame::set_colour`] last set.
-    pub fn colour(&self) -> crate::colour::ColourLayers {
-        self.state.colour
     }
 
     /// Scales material `material`'s emission by `pixels` in the light the frame's pixels
@@ -514,25 +505,17 @@ impl Frame {
     }
 
     /// Sets how LOD-only chunks pick their mip level.
-    pub fn set_lod(&mut self, lod: LodParams) {
+    pub(crate) fn set_lod(&mut self, lod: LodParams) {
         self.state.lod = lod;
-    }
-
-    pub fn lod(&self) -> LodParams {
-        self.state.lod
     }
 
     /// Sets the surface look: normal mode and view. A change of view drops the
     /// upscaler's history (not the lighting's).
-    pub fn set_look(&mut self, look: LookParams) {
+    pub(crate) fn set_look(&mut self, look: LookParams) {
         if look.view != self.state.look.view {
             self.reset_upscaler_history();
         }
         self.state.look = look;
-    }
-
-    pub fn look(&self) -> LookParams {
-        self.state.look
     }
 
     /// Whether the field look walks split ([`FLAG_FIELD_SPLIT`], the default): the cube
@@ -540,20 +523,16 @@ impl Frame {
     /// walk goes on from there. Off, the field walk carries every ray from its origin. Either
     /// gives the same hit records; the split walks only when the world's table holds a crisp
     /// row ([`GpuWorld::crisp_rows`]), outside the cracks and steps views.
-    pub fn set_field_split(&mut self, on: bool) {
+    pub(crate) fn set_field_split(&mut self, on: bool) {
         self.state.field_split = on;
     }
 
     /// Sets the lighting knobs; a change of [`Lighting::bake_pool_bytes`] rebuilds an allocated
     /// store empty.
-    pub fn set_lighting(&mut self, lighting: Lighting) {
+    pub(crate) fn set_lighting(&mut self, lighting: Lighting) {
         self.state.lighting = lighting;
         self.fit_store(false);
         self.rebuild_probes();
-    }
-
-    pub fn lighting(&self) -> Lighting {
-        self.state.lighting
     }
 
     /// Bind groups the frame's passes created so far, FSR 2's and the exposure pass's
@@ -774,13 +753,8 @@ impl Frame {
 
     /// The colours a consumer marks entities with ([`crate::Mark`], ADR-0074), the first
     /// and the second: settings the consumer reads, which the frame keeps and never applies.
-    pub fn set_mark_colours(&mut self, colours: [[f32; 3]; 2]) {
+    pub(crate) fn set_mark_colours(&mut self, colours: [[f32; 3]; 2]) {
         self.mark_colours = colours;
-    }
-
-    /// [`Frame::set_mark_colours`]' colours, [`crate::MARK_COLOURS`] until set.
-    pub fn mark_colours(&self) -> [[f32; 3]; 2] {
-        self.mark_colours
     }
 
     /// Entities the last [`Frame::set_entities`] was given and did not draw.
@@ -841,14 +815,10 @@ impl Frame {
 
     /// Runs the lighting passes at `resolution`; the lighting targets are replaced and the
     /// history dropped when it changes.
-    pub fn set_resolution(&mut self, device: &wgpu::Device, resolution: LightingResolution) {
+    pub(crate) fn set_resolution(&mut self, device: &wgpu::Device, resolution: LightingResolution) {
         if resolution != self.resolution {
             self.resolution = resolution;
             self.set_sizes(device, self.up.requested, self.output);
         }
-    }
-
-    pub fn resolution(&self) -> LightingResolution {
-        self.resolution
     }
 }

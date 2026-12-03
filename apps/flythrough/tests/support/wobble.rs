@@ -6,6 +6,7 @@
 
 use super::defects::{grid_of, queue_step};
 use super::terms::Rig;
+use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{Camera, Frame};
 
 /// The frame's sizes: FSR 2 at 1.5.

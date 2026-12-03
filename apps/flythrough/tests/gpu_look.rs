@@ -6,6 +6,7 @@ mod support;
 
 use support::look::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 
 use svet_render::internals::PAGE_UNITS;
 use svet_render::{LightParams, LookParams, NormalMode, ViewMode};

@@ -23,6 +23,7 @@
 //! decide what is baked (coarse samples, near and full-first radii, tiers by size on screen) are
 //! the fly-through's; the budget before is restored at the settle's end.
 
+use svet_render::test_support::LightSetters;
 use svet_render::{Budget, Camera, Frame, QueueStats, wgpu};
 
 use super::terms::Rig;

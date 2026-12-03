@@ -3,6 +3,7 @@
 //! brick and face, the CPU's brick-level value of a face, ADR-0049's staircase and its frames.
 
 use std::collections::{BTreeMap, HashMap};
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::{

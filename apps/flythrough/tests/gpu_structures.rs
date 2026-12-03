@@ -7,6 +7,7 @@ mod support;
 
 use flythrough::cave::CaveSource;
 use flythrough::structures::{self, CHAPEL_GLASS, CHAPEL_LAMP};
+use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, LightParams, Lighting};
 use svet_world::{ChunkExtent, FIXED_ONE, Fixed3, MaterialId, MaterialTable, VoxelCoord, World};
 

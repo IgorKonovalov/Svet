@@ -3,6 +3,7 @@
 //! still frames and its printed row, the key ray's steps, a region's mean display level.
 
 use super::stillness::change_stats;
+use svet_render::test_support::FrameSetters;
 use svet_render::{AutoExposure, Exposure, Frame, LightParams, Lighting};
 
 /// A world mirrored whole for the term matrix: the device, the mirror and the adapter's

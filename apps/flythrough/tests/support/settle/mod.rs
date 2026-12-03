@@ -43,6 +43,7 @@
 //! worktree's `live/filmstrip/<tag>/`.
 
 use std::collections::HashMap;
+use svet_render::test_support::FrameSetters;
 
 use super::stillness::{FULL_LOG2, PATCH_POSE, Pose, SIZE, TILE, VEIN_POSE, VeinLevel, meter_log2};
 use super::*;

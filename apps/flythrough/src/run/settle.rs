@@ -67,11 +67,11 @@ impl Run {
     pub(crate) fn settle_step(&mut self, gpu: &Gpu, s: &mut Settle) -> bool {
         let began = *s.began.get_or_insert_with(|| {
             if let Some(gfx) = self.gfx.as_mut() {
-                gfx.frame
-                    .light_mut()
-                    .set_bake_budget(svet_render::Budget::PerFrame {
+                gfx.apply(|s| {
+                    s.bake.budget = svet_render::Budget::PerFrame {
                         ms: PRE_ROLL_DRAIN_MS,
-                    });
+                    }
+                });
             }
             self.queue.settling = true;
             now()
@@ -159,7 +159,8 @@ impl Run {
     /// The run's own bake budget back and the queue's lines on; `true` (the settle has ended).
     fn end_settle(&mut self) -> bool {
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.frame.light_mut().set_bake_budget(self.args.bake.budget);
+            let budget = self.args.bake.budget;
+            gfx.apply(|s| s.bake.budget = budget);
         }
         self.queue.settling = false;
         true

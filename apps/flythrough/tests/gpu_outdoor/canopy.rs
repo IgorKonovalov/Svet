@@ -3,6 +3,7 @@
 
 mod canopy {
     pub(super) mod reading {
+        use svet_render::test_support::{FrameSetters};
         use super::super::support;
         use support::terms::Rig;
         use svet_render::{Camera, Exposure, Frame, LightHooks, LightParams, Lighting};

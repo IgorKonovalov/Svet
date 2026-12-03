@@ -5,6 +5,7 @@
 
 use flythrough::cave::ROCK;
 use flythrough::cave_materials;
+use svet_render::test_support::FrameSetters;
 use svet_render::{
     Camera, Exposure, Frame, LightParams, Lighting, LightingResolution, UpscalerKind, wgpu,
 };

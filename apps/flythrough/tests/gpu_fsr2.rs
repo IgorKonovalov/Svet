@@ -6,6 +6,7 @@ mod support;
 use support::lights as lbox;
 use support::rigs::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Frame, GpuWorld, Light, LightParams, LookParams, UpscalerKind, View, wgpu};
 
 /// FSR 2 on the stripe wall at arm's length, a still camera at scale 1.5 for 32 frames,

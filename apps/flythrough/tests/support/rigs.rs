@@ -4,6 +4,7 @@
 //! the settle rig's poses, mirrored with the field's band slots.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{
     Frame, GpuWorld, LightParams, MirrorConfig, Presenter, UpscalerKind, Window, wgpu,
 };

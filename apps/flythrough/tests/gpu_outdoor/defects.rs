@@ -3,6 +3,7 @@
 
 mod defects {
     pub(super) mod reading {
+        use svet_render::test_support::{FrameSetters, LightSetters};
         use super::super::support;
 
         /// Plan 0086 Phase 16 reading 1 (defect 1, the window's 21.png): the hills at 17:00

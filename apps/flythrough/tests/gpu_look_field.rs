@@ -5,6 +5,7 @@ mod support;
 
 use support::look::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::thin_rig::{FEATURES, ThinRig};
 use flythrough::thin_rig::{SeamRig, Shape};

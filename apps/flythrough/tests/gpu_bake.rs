@@ -9,6 +9,7 @@
 mod support;
 
 use std::collections::{BTreeMap, HashMap};
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
 use support::bake::{
@@ -605,7 +606,7 @@ fn the_missing_light_golden() {
         return;
     };
     assert_eq!(
-        rig.frame.light().missing_light(),
+        rig.frame.settings().missing_light,
         svet_render::MissingLight::Chain,
         "the default missing light"
     );

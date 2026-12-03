@@ -552,11 +552,11 @@ impl Run {
             return;
         }
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.frame
-                .light_mut()
-                .set_bake_budget(svet_render::Budget::PerFrame {
+            gfx.apply(|s| {
+                s.bake.budget = svet_render::Budget::PerFrame {
                     ms: PRE_ROLL_DRAIN_MS,
-                });
+                }
+            });
         }
         self.queue.drain = Drain::Draining {
             from_ms: ms_since(self.start),
@@ -588,7 +588,8 @@ impl Run {
             return;
         }
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.frame.light_mut().set_bake_budget(self.args.bake.budget);
+            let budget = self.args.bake.budget;
+            gfx.apply(|s| s.bake.budget = budget);
         }
         self.queue.drain = Drain::Done {
             at_ms: t,

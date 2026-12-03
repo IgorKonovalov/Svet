@@ -7,6 +7,7 @@
 //! is printed; nothing is asserted.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Fsr2Stage, View, wgpu};
 
 /// The hold's frames whose stage code is read (+0 to +30).

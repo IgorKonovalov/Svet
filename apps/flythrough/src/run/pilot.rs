@@ -367,7 +367,7 @@ fn pilot_gpu_lines(p: &mut Autopilot, gfx: &Gfx) {
         gfx.frame.frame_bytes(),
         gfx.frame.target().width(),
         gfx.frame.target().height(),
-        gfx.frame.resolution().name()
+        gfx.frame.settings().lighting_resolution.name()
     );
     println!("autopilot: {}", probe_bytes_line(gfx.frame.probes()));
     if !p.field.items.is_empty() {

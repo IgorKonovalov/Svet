@@ -2,6 +2,7 @@
 //! nothing, a `Settle` field applies on the next frame and restarts the history once, a `Live`
 //! field keeps it, and a `Rebuild` field waits for the caller.
 
+use svet_render::test_support::FrameSetters;
 use svet_render::{
     ApplyClass, Camera, Frame, GpuWorld, LightParams, RenderScale, RenderSettings, UpscalerChoice,
     glam::Vec3, wgpu,

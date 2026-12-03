@@ -2,6 +2,7 @@
 //! runs over many seeds, and the wander, each reading the parts of the rig's frames.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 
 pub fn camera_at(position: [f32; 3], yaw_deg: f32, pitch_deg: f32) -> Camera {
     Camera {

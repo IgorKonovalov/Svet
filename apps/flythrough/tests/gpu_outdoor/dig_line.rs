@@ -3,6 +3,7 @@
 
 mod dig_line {
     pub(crate) mod reading {
+        use svet_render::test_support::{FrameSetters, LightSetters};
         use super::super::flicker::reading as fl;
         use super::super::support;
         use std::collections::{BTreeMap, BTreeSet};

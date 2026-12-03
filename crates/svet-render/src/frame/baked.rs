@@ -95,7 +95,7 @@ pub(super) struct BakeLink {
     /// The bake thread (ADR-0083), while it owns the queue's books, the store's copy and the
     /// shadow; `queue` is `None` and `store` a stand-in of the same capacity then.
     pub(super) thread: Option<crate::bake::ThreadLink>,
-    /// Whether the live queue's sliced steps run on the bake thread ([`LightStoreMut::set_bake_thread`]).
+    /// Whether the live queue's sliced steps run on the bake thread.
     pub(super) thread_on: bool,
     /// The world the bake thread lists from ([`LightStoreMut::share_bake_world`]).
     pub(super) world: Option<std::sync::Arc<svet_world::World>>,
@@ -509,7 +509,7 @@ impl<'a> LightStore<'a> {
 
     /// The live queue's knobs: the queue's while it runs, else the ones the next queue starts
     /// with.
-    pub fn bake_knobs(self) -> crate::settings::BakeKnobs {
+    pub(crate) fn bake_knobs(self) -> crate::settings::BakeKnobs {
         self.frame.baked.knobs
     }
 
@@ -606,7 +606,7 @@ impl<'a> LightStore<'a> {
     }
 
     /// What a cube face with no brick value reads.
-    pub fn missing_light(self) -> crate::bake::MissingLight {
+    pub(crate) fn missing_light(self) -> crate::bake::MissingLight {
         self.frame.baked.store.missing_light()
     }
 
@@ -763,7 +763,7 @@ impl<'a> LightStoreMut<'a> {
     /// Starts the live queue (ADR-0046's scheduler): the store emptied for `gpu`'s window, every
     /// block with brick records of `settings`' cell, filled by [`LightStoreMut::bake_queue_step`] a slice
     /// of `slice_ms` a frame (the knobs' budget from then on), with the frame's other queue
-    /// knobs ([`LightStore::bake_knobs`]); the first allocates the pool ([`Lighting::bake_pool_bytes`]).
+    /// knobs; the first allocates the pool ([`Lighting::bake_pool_bytes`]).
     pub fn start_bake_queue(
         &mut self,
         queue: &wgpu::Queue,
@@ -836,7 +836,7 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// The live queue's bake budget (ADR-0052).
-    pub fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
+    pub(crate) fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
         self.frame.baked.knobs.budget = budget;
         self.set_bake_queue(move |q| q.budget = budget);
     }
@@ -844,7 +844,7 @@ impl<'a> LightStoreMut<'a> {
     /// The live queue's coarse pass: `samples` a brick direction (0 none) for a chunk's first
     /// block beyond `near` chunks (Chebyshev) of the camera's; the full-first radius follows
     /// `near`.
-    pub fn set_bake_coarse(&mut self, samples: u32, near: i32) {
+    pub(crate) fn set_bake_coarse(&mut self, samples: u32, near: i32) {
         let k = &mut self.frame.baked.knobs;
         (k.coarse_samples, k.near, k.full_first) = (samples, near, Some(near));
         self.set_bake_queue(move |q| {
@@ -857,35 +857,35 @@ impl<'a> LightStoreMut<'a> {
     /// The live queue's full-first radius ([`crate::bake::BakeQueue::full_first`]): the chunks
     /// (Chebyshev) around the camera's within which a chunk with no block takes the full count
     /// directly; `None` gives every such chunk the coarse pass first.
-    pub fn set_bake_full_first(&mut self, radius: Option<i32>) {
+    pub(crate) fn set_bake_full_first(&mut self, radius: Option<i32>) {
         self.frame.baked.knobs.full_first = radius;
         self.set_bake_queue(move |q| q.full_first = radius);
     }
 
     /// The live queue's reach mode ([`crate::bake::BakeQueue::reach_mode`]): whether a chunk
     /// whose reach crosses the streamer's full radius bakes from the chunks resident full.
-    pub fn set_bake_reach(&mut self, mode: crate::bake::ReachMode) {
+    pub(crate) fn set_bake_reach(&mut self, mode: crate::bake::ReachMode) {
         self.frame.baked.knobs.reach = mode;
         self.set_bake_queue(move |q| q.set_reach_mode(mode));
     }
 
     /// The live queue's sample tiers a brick direction by band, near, mid and far (ADR-0080:
     /// a chunk's record at its band's count by its size on screen).
-    pub fn set_bake_tiers(&mut self, tiers: [u32; 3]) {
+    pub(crate) fn set_bake_tiers(&mut self, tiers: [u32; 3]) {
         self.frame.baked.knobs.tiers = tiers;
         self.set_bake_queue(move |q| q.tiers = tiers);
     }
 
     /// The live queue's slice's two values (ADR-0080 rule 3): the drain value while a chunk in
     /// view waits for its tier's record, the line's once none does; `None` is the budget alone.
-    pub fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
+    pub(crate) fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
         self.frame.baked.knobs.drain = drain;
         self.set_bake_queue(move |q| q.drain = drain);
     }
 
     /// The live queue's digs: the slice's growth while a dig's bricks wait, and whether a dig
     /// that touched lit bricks re-bakes the chunks within the light radius (ring 3).
-    pub fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
+    pub(crate) fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
         (
             self.frame.baked.knobs.edit_ms,
             self.frame.baked.knobs.dig_reach,
@@ -896,7 +896,7 @@ impl<'a> LightStoreMut<'a> {
     /// The live queue's ring-1 stretch ([`crate::bake::BakeQueue::ring1_stretch`]), clamped to
     /// [`crate::RING1_STRETCH_RANGE`]: a dig's ring 1 goes whole in a submit while its samples
     /// are within this many times the priced cap. It reaches the bake half in the next message.
-    pub fn set_bake_ring1_stretch(&mut self, stretch: f64) {
+    pub(crate) fn set_bake_ring1_stretch(&mut self, stretch: f64) {
         let r = crate::RING1_STRETCH_RANGE;
         let stretch = stretch.clamp(*r.start(), *r.end());
         self.frame.baked.knobs.ring1_stretch = stretch;
@@ -1033,7 +1033,11 @@ impl<'a> LightStoreMut<'a> {
 
     /// What a cube face with no brick value reads (ADR-0053); [`crate::bake::MissingLight::Chain`]
     /// by default.
-    pub fn set_missing_light(&mut self, queue: &wgpu::Queue, mode: crate::bake::MissingLight) {
+    pub(crate) fn set_missing_light(
+        &mut self,
+        queue: &wgpu::Queue,
+        mode: crate::bake::MissingLight,
+    ) {
         self.frame.join_bake(Some(queue));
         self.frame.baked.store.set_missing_light(mode);
         self.frame.baked.flush(queue);

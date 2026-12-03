@@ -14,6 +14,7 @@ mod support;
 
 use support::SyncNow;
 use support::queue::*;
+use svet_render::test_support::LightSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::BakeSettings;
@@ -814,7 +815,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
         q.frame.light_mut().bake_queue_mut().is_none(),
         "no direct write"
     );
-    let old = q.frame.light().bake_knobs().edit_ms;
+    let old = q.frame.settings().bake.edit_ms;
     q.frame.light_mut().set_bake_digs(old + 5.0, true);
     q.frame.light_mut().set_bake_thread(&q.queue, false);
     assert_eq!(

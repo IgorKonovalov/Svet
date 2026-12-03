@@ -7,6 +7,7 @@
 //! `mod reading` until the owner's window.
 
 use std::f32::consts::FRAC_PI_2;
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
 use svet_render::{

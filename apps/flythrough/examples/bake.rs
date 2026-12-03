@@ -16,6 +16,7 @@
 mod support;
 
 use std::collections::BTreeMap;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::cli::table::{Flag, Section, Table};

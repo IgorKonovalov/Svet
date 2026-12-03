@@ -6,6 +6,7 @@ use flythrough::cave::ROCK;
 use flythrough::cave_materials;
 use support::showcase::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{
     Camera, Frame, GpuWorld, LightParams, LodParams, MirrorConfig, ShadowWalk, Window, wgpu,
 };

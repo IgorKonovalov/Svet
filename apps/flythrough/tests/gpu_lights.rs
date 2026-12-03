@@ -4,6 +4,7 @@ mod support;
 
 use flythrough::cave_materials;
 use support::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{GpuWorld, MirrorConfig, Window};
 use svet_render::{internals::LIGHT_SAMPLE_BYTES, internals::LightSample};
 use svet_world::*;

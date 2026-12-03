@@ -21,6 +21,7 @@
 
 use super::*;
 use support::cover::{Columns, Records, Solid, disc_direction, octa16_decode};
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 #[path = "walked.rs"]
 mod walked;

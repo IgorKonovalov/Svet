@@ -1,6 +1,7 @@
 //! A world streamed in process around an eye, reached as by a jump, with the live bake queue
 //! and a frame stepped each frame (`streamed`): the readings of the first seconds after a jump.
 
+use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{Exposure, Frame, LightParams, Lighting};
 
 /// A streamed rig ([`streamed`]): the world's source, the eye the streamer follows, the

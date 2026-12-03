@@ -3,6 +3,7 @@
 //! look, and the PNG writer.
 
 use std::path::Path;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::{CaveSource, LEVEL_CHUNKS};
 use flythrough::outdoor::{OutdoorSource, Spawn};

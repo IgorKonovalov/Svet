@@ -5,6 +5,7 @@ mod support;
 
 use support::*;
 use svet_render::ExposureState;
+use svet_render::test_support::FrameSetters;
 use svet_render::{
     AutoExposure, Exposure, Frame, GpuWorld, LightParams, Lighting, MirrorConfig, Window, wgpu,
 };

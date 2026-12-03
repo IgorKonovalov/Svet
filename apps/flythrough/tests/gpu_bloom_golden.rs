@@ -7,6 +7,7 @@ mod support;
 
 use support::showcase::*;
 use support::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Profile, RenderSettings};
 
 /// The hall in `p`, or in `p` with the bloom off.

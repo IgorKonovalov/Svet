@@ -15,6 +15,7 @@
 
 use super::*;
 use support::defects::{SOURCE_NAMES, key_slot};
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 /// The fresh start's frames, the turn's, the most frames the hold and the drain may take, and
 /// the still's pairs.

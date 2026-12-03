@@ -7,6 +7,7 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::viewer::{Loaded, Viewer};

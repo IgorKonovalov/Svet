@@ -105,66 +105,6 @@ impl Frame {
         self.light_mut().set_bake_queue(set)
     }
 
-    /// Moved to [`LightStoreMut::set_bake_budget`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_budget`")]
-    pub fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
-        self.light_mut().set_bake_budget(budget)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_coarse`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_coarse`")]
-    pub fn set_bake_coarse(&mut self, samples: u32, near: i32) {
-        self.light_mut().set_bake_coarse(samples, near)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_full_first`], through [`Frame::light_mut`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `Frame::light_mut().set_bake_full_first`"
-    )]
-    pub fn set_bake_full_first(&mut self, radius: Option<i32>) {
-        self.light_mut().set_bake_full_first(radius)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_reach`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_reach`")]
-    pub fn set_bake_reach(&mut self, mode: crate::bake::ReachMode) {
-        self.light_mut().set_bake_reach(mode)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_tiers`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_tiers`")]
-    pub fn set_bake_tiers(&mut self, tiers: [u32; 3]) {
-        self.light_mut().set_bake_tiers(tiers)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_drain`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_drain`")]
-    pub fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
-        self.light_mut().set_bake_drain(drain)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_digs`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_digs`")]
-    pub fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
-        self.light_mut().set_bake_digs(edit_ms, reach_ring)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_ring1_stretch`], through [`Frame::light_mut`].
-    #[deprecated(
-        since = "0.92.0",
-        note = "use `Frame::light_mut().set_bake_ring1_stretch`"
-    )]
-    pub fn set_bake_ring1_stretch(&mut self, stretch: f64) {
-        self.light_mut().set_bake_ring1_stretch(stretch)
-    }
-
-    /// Moved to [`LightStore::bake_knobs`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().bake_knobs`")]
-    pub fn bake_knobs(&self) -> crate::settings::BakeKnobs {
-        self.light().bake_knobs()
-    }
-
     /// Moved to [`LightStore::bake_passed`], through [`Frame::light`].
     #[deprecated(since = "0.92.0", note = "use `Frame::light().bake_passed`")]
     pub fn bake_passed(&self, chunks: &[ChunkCoord]) -> bool {
@@ -271,18 +211,6 @@ impl Frame {
         self.light().try_store_stats(device)
     }
 
-    /// Moved to [`LightStoreMut::set_missing_light`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_missing_light`")]
-    pub fn set_missing_light(&mut self, queue: &wgpu::Queue, mode: crate::bake::MissingLight) {
-        self.light_mut().set_missing_light(queue, mode)
-    }
-
-    /// Moved to [`LightStore::missing_light`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().missing_light`")]
-    pub fn missing_light(&self) -> crate::bake::MissingLight {
-        self.light().missing_light()
-    }
-
     /// Moved to [`LightStore::store_blocking_reads`], through [`Frame::light`].
     #[deprecated(since = "0.92.0", note = "use `Frame::light().store_blocking_reads`")]
     pub fn store_blocking_reads(&self) -> u64 {
@@ -315,18 +243,6 @@ impl Frame {
         coord: ChunkCoord,
     ) -> Option<u32> {
         self.light().read_table_word(device, queue, coord)
-    }
-
-    /// Moved to [`LightStoreMut::set_bake_thread`], through [`Frame::light_mut`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_thread`")]
-    pub fn set_bake_thread(&mut self, queue: &wgpu::Queue, on: bool) {
-        self.light_mut().set_bake_thread(queue, on)
-    }
-
-    /// Moved to [`LightStore::bake_thread`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().bake_thread`")]
-    pub fn bake_thread(&self) -> bool {
-        self.light().bake_thread()
     }
 
     /// Moved to [`LightStoreMut::set_bake_depth`], through [`Frame::light_mut`].

@@ -10,6 +10,7 @@
 mod support;
 
 use std::collections::BTreeMap;
+use svet_render::test_support::LightSetters;
 
 use flythrough::cave::ROCK;
 use svet_world::{ChunkCoord, Mode};

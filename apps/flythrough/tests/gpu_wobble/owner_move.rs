@@ -17,6 +17,7 @@
 //! (from 20 m back along the view's heading, flown at the same speed to the pose, held 60).
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 
 /// The settle at the pose before the move, the window's pre-roll drain: the shared settle
 /// (`support::baked::settle`: a device wait every frame) for at least `SETTLE_T` frames, then

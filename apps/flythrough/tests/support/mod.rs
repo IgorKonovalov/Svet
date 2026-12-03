@@ -20,6 +20,7 @@ pub mod terms;
 pub mod wobble;
 
 use std::path::PathBuf;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::CaveSource;
 use flythrough::cave_materials;

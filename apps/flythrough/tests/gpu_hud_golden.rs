@@ -10,6 +10,7 @@ mod support;
 
 use flythrough::hud::{CEILING_MS, HudStats, RING};
 use support::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{GpuWorld, HudBox, HudColour, HudOverlay, LightParams, wgpu};
 
 /// Glyph cells are 8 pixels; the overlay is drawn at scale 1.

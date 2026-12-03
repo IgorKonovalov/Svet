@@ -21,6 +21,31 @@ SemVer 0.x (any minor may break the API until 1.0).
   - To `LightStoreMut` (`frame.light_mut().x(..)`): `bake_until`, `start_bake_queue`, `prepare_bake`, `bake_queue_mut`, `set_bake_queue`, `set_bake_budget`, `set_bake_coarse`, `set_bake_full_first`, `set_bake_reach`, `set_bake_tiers`, `set_bake_drain`, `set_bake_digs`, `set_bake_ring1_stretch`, `take_prepared`, `bake_queue_step`, `rebake_digs`, `set_count_store`, `set_light_hooks`, `set_missing_light`, `set_bake_thread`, `set_bake_depth`, `set_apply_cap`, `set_bake_slots`, `share_bake_world`.
 - **Changed (examples):** `one_frame` and `minimal_window` bake through `frame.light_mut()`; the
   README's two quotes follow them.
+- **Removed (`svet-render`, Plan 0071 Phase 3, breaking): settings go through `apply_settings`
+  only.** Each setter whose value is a `RenderSettings` field, and its getter, left the public
+  surface. Replacement: `let mut s = frame.settings();`, edit the field, then
+  `frame.apply_settings(&device, &queue, &s)` (and `frame.built_with(&s)` for
+  `lighting.bake_pool_bytes`). No deprecated forwarder is kept: these were never the consumer's
+  path.
+  - `Frame`: `set_lighting`/`lighting` (`s.lighting`), `set_look`/`look` (`s.look`),
+    `set_colour`/`colour` (`s.colour`), `set_lod`/`lod` (`s.lod`),
+    `set_resolution`/`resolution` (`s.lighting_resolution`), `set_upscaler_kind`/`upscaler_kind`
+    (`s.upscaler`, `s.fsr2`, `s.scale`), `set_light_cap`/`light_cap` (`s.light_cap`),
+    `set_metering`/`metering` (`s.metering`), `set_field_split` (`s.field_split`),
+    `set_probe_spacing` (`s.probe_spacing`), `set_probe_axis`/`probe_axis` (`s.probe_axis`),
+    `set_mark_colours`/`mark_colours` (`s.mark_colours`), `set_bloom_levels`,
+    `set_bloom_threshold`, `set_bloom_knee`, `set_bloom_strength` and `bloom_settings`
+    (`s.bloom_*`).
+  - `LightStoreMut` (and their `Frame::` forwarders, deprecated since 0.92.0, removed):
+    `set_bake_budget`, `set_bake_coarse`, `set_bake_full_first`, `set_bake_reach`,
+    `set_bake_tiers`, `set_bake_drain`, `set_bake_digs`, `set_bake_ring1_stretch` (`s.bake`),
+    `set_missing_light` (`s.missing_light`), `set_bake_thread` (`s.bake_thread`);
+    `LightStore`: `bake_knobs` (`s.bake`), `missing_light`, `bake_thread`.
+  - `apply_settings` returns at once when the settings equal the frame's, so a consumer may
+    apply its settings every frame.
+- **Added (`svet-render`, feature `test-support`, Plan 0071 Phase 3):** `test_support::FrameSetters`
+  and `test_support::LightSetters`, traits that keep the per-field setters above for tests and
+  reading tools that pin one setter's effect; each calls the setter `apply_settings` calls.
 
 ## [0.91.0] - 2026-12-03
 

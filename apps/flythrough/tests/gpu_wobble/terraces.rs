@@ -15,6 +15,7 @@
 //! slope) beside the spawn's.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 
 /// The settle's frames, the still's and the fly's, and the fly's speed in m/s.
 const SETTLE_T: usize = 600;

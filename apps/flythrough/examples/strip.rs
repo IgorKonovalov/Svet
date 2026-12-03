@@ -93,6 +93,7 @@ mod support;
 mod args;
 
 use std::path::{Path, PathBuf};
+use svet_render::test_support::FrameSetters;
 
 use args::{Args, LightMode, Reading};
 use flythrough::LookPreset;

@@ -12,6 +12,7 @@ use flythrough::outdoor::{BASE_Z, GRASS, OutdoorSource, SOIL, Spawn};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
 use support::{HEIGHT, SyncNow, WIDTH, assert_golden, fraction_differing, software_device};
 use svet_render::sky::{Body, Sky};
+use svet_render::test_support::FrameSetters;
 use svet_render::{
     AutoExposure, Camera, Exposure, Frame, GpuWorld, LightParams, Lighting, LightingResolution,
     MirrorConfig, Window, glam::Vec3, wgpu,

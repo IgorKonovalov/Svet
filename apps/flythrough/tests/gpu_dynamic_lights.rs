@@ -9,6 +9,7 @@ mod support;
 use flythrough::cave::ROCK;
 use support::bake::Rig;
 use support::lights::*;
+use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Light, Lighting};
 use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode};
 

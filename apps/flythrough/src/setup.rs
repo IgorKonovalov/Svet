@@ -36,6 +36,10 @@ pub(crate) struct Gfx {
     pub(crate) hud: HudOverlay,
     /// Times the HUD pass, with `TIMESTAMP_QUERY`.
     pub(crate) hud_timer: Option<PassTimer>,
+    /// The device and queue the frame was made on (clones of the run's): what
+    /// [`Gfx::apply`] hands [`Frame::apply_settings`].
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
 }
 
 /// The GPU side's values the HUD's rows read: the mirror's sizes, slots and pressure, its light
@@ -73,6 +77,11 @@ impl GfxSample {
 }
 
 impl Gfx {
+    /// Edits the frame's settings with `edit` and applies them ([`apply_to`]).
+    pub(crate) fn apply(&mut self, edit: impl FnOnce(&mut svet_render::RenderSettings)) {
+        apply_to(&mut self.frame, &self.device, &self.queue, edit);
+    }
+
     /// Reads that waited on the GPU so far: the three pass timers' and the store's counters'
     /// (the field pass's own timing at the initial fill and the bench is among them).
     pub(crate) fn blocking_reads(&self) -> u64 {
@@ -909,4 +918,18 @@ fn spawn_gen<T: Send + 'static>(
         f()
     })
     .expect("the generation thread starts")
+}
+
+/// Edits `frame`'s settings with `edit` and applies them: [`Frame::apply_settings`], then
+/// [`Frame::built_with`] for a changed store pool ([`svet_render::Lighting::bake_pool_bytes`]).
+pub(crate) fn apply_to(
+    frame: &mut Frame,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    edit: impl FnOnce(&mut svet_render::RenderSettings),
+) {
+    let mut s = frame.settings();
+    edit(&mut s);
+    frame.apply_settings(device, queue, &s);
+    frame.built_with(&s);
 }

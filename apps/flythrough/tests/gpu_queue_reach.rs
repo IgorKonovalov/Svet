@@ -13,6 +13,7 @@ mod support;
 
 use support::SyncNow;
 use support::queue::*;
+use svet_render::test_support::LightSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use std::collections::{BTreeMap, BTreeSet};

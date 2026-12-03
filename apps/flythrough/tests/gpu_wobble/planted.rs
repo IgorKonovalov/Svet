@@ -12,6 +12,7 @@
 //! The first and last pan frames go under `live/planted/<form>/`. Nothing is asserted.
 
 use super::*;
+use svet_render::test_support::FrameSetters;
 
 /// The still strip's frames, the pan's frames and its yaw a frame in degrees.
 const STILL: usize = 32;

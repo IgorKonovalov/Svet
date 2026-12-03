@@ -6,6 +6,7 @@
 mod support;
 
 use std::sync::Arc;
+use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::cave_materials;

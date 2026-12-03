@@ -2,6 +2,7 @@
 //! the lamp's bounce needs it, the lamp an encode compares is the one its `Params` carry, and
 //! the pass timers and the store's counters read back without waiting on the GPU.
 
+use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Frame, GpuWorld, LightParams, Lighting, glam::Vec3, wgpu};
 use svet_world::*;
 

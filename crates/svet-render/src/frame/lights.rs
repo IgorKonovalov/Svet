@@ -245,7 +245,7 @@ pub(super) struct LightsState {
     /// given.
     pub(super) given: Vec<Light>,
     pub(super) given_len: usize,
-    /// The slots shaded, the headlamp's included ([`Frame::set_light_cap`]).
+    /// The slots shaded, the headlamp's included.
     pub(super) cap: usize,
     /// `lights` (group 0, binding 14).
     pub(super) buffer: wgpu::Buffer,
@@ -319,17 +319,17 @@ impl Frame {
     /// Shades at most `cap` slots of the list, the headlamp's included, from the next encode:
     /// 1 to [`MAX_LIGHTS`] (clamped; [`MAX_LIGHTS`] by default). The lights past it are counted
     /// ([`Frame::lights_over_cap`]) and not shaded.
-    pub fn set_light_cap(&mut self, cap: u32) {
+    pub(crate) fn set_light_cap(&mut self, cap: u32) {
         self.state.lights.cap = (cap as usize).clamp(1, MAX_LIGHTS);
     }
 
-    /// The slots of the list shaded ([`Frame::set_light_cap`]).
-    pub fn light_cap(&self) -> u32 {
+    /// The slots of the list shaded.
+    pub(crate) fn light_cap(&self) -> u32 {
         self.state.lights.cap as u32
     }
 
     /// The lights of the last [`Frame::set_lights`] past the cap: past fifteen while the lamp
-    /// is on, past sixteen while it is off, under the default cap ([`Frame::set_light_cap`]).
+    /// is on, past sixteen while it is off, under the default cap.
     pub fn lights_over_cap(&self) -> u32 {
         let cap = self
             .state

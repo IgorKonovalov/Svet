@@ -6,6 +6,7 @@
 mod support;
 
 use support::aliasing::{self, Hits, Mask};
+use svet_render::test_support::FrameSetters;
 use svet_render::{Exposure, Frame, GpuWorld, Lighting, MirrorConfig, Window};
 
 /// 72 frames of 10 000 pixels (100 x 100) at 18 phases.

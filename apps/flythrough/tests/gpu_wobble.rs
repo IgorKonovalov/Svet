@@ -56,6 +56,7 @@ mod support;
 mod terraces;
 
 use std::path::{Path, PathBuf};
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use support::defects::{Stepper, grid_of};
 

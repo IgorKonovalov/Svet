@@ -3,6 +3,7 @@
 //! mirror synced, then `svet_render::LightStoreMut::bake_queue_step` with no sample count, so each step is sized by
 //! its slice and waits on nothing). This binary reads the order the score gives.
 
+use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::test_support::{WorldRig, camera_looking_x, software_device};
 use svet_render::{BakeSettings, Exposure, Frame, Lighting, LightingResolution, MirrorConfig};
 use svet_render::{QueueStats, Window, wgpu};

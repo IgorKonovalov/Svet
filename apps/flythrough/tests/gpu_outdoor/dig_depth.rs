@@ -3,6 +3,7 @@
 
 mod dig_depth {
     pub(crate) mod reading {
+        use svet_render::test_support::{FrameSetters, LightSetters};
         use super::super::dig_line::reading as dl;
         use super::super::flicker::reading as fl;
         use super::super::support;

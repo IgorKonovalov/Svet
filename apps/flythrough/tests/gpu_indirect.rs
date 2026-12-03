@@ -5,6 +5,7 @@ mod support;
 
 use support::*;
 use svet_render::GpuWorld;
+use svet_render::test_support::FrameSetters;
 use svet_render::{LightParams, Lighting, ToneMap};
 use svet_render::{internals::TestProbe, internals::WINDOW_FRAMES};
 use svet_world::*;

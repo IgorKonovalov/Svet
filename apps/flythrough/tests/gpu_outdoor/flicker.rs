@@ -176,6 +176,7 @@ mod flicker {
     const DIG_DRAIN: u32 = 0;
 
     pub(super) mod reading {
+        use svet_render::test_support::{FrameSetters, LightSetters};
         use super::super::support;
         use support::defects::{Shot, Stepper, dig_ahead, grid_of, queue_step};
         use support::terms::Rig;
