@@ -232,6 +232,14 @@ names, re-pins it at the reading, and states the count in the commit.
     rigs from one seed give equal mirror bytes and equal first-frame hit buffers.
   - `check-test-tiers.mjs` passes (the new files carry `gpu_`).
 
+### Amended 2026-12-03 (orchestrator, the owner's standing rule: the recommended option): Phase 2's frame-wait test stays
+
+The only frame-wait test, `a_shown_hud_and_the_queue_line_wait_on_the_gpu_nowhere`, spawns the
+fly-through and reads its stdout, so it cannot move with its assertions byte for byte. Phase 2's
+proof is the two tests that moved (the queue score and FSR 2's history) plus
+`world_rig_is_deterministic`; the frame-wait test stays in `apps/flythrough/tests`, and the
+done-when's "lose exactly those three" reads "those two". Phase 2 is done on that reading.
+
 ### Phase 3: `Frame` is what the example, the tests and the testbed call
 - **Owner skill:** dev
 - **What** (rewritten 2026-12-02). Four cuts, in this order. Each is its own commit, and
