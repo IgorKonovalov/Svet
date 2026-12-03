@@ -1,6 +1,6 @@
 # 0122: Tree models with real variety: size classes from shrub to giant, species with seeded ranges and their own colours, and a first region map
 
-> **Status:** implemented, awaiting the close review (approved 2026-12-02, owner: "go 0122"; the owner questions answered the same day)
+> **Status:** done 2026-12-03, v0.91.0 (approved 2026-12-02, owner: "go 0122"). Close review (re-run after the fix pass): clean; four size classes to 35-60 m giants, five species, regions the owner judged distinct; `--woods first` stays the default, `sizes` and `biomes` are settings whose far memory, near census and 3 s start-up line are owed before either becomes a default; the switched outdoor start reads 5 loading frames again (the vines off by default, Plan 0121), so the Notes' failing `gpu_loading` line is history (backlog, "Plan 0122's leftovers")
 > **Guesses (each one the owner can overturn at the go):**
 > - **Size classes:** shrub 1 to 2 m, small 5 to 9 m (Plan 0116's rows as built), tall 12 to
 >   25 m, giant 35 to 55 m broadleaf and up to 60 m conifer. Giants grow only in giant groves.
@@ -16,14 +16,14 @@
 >   its Phase 8 stand untouched.
 > - **The lane** is stacked on `plan-0116` at 07ef8cba.
 > **Created:** 2026-12-02
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look's world lane
-> **Related ADRs:** [ADR-0101](../adrs/0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look's world lane
+> **Related ADRs:** [ADR-0101](../../adrs/0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md)
 > (proposed with this plan: the region map and the mix hook),
-> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (the scatter, the items, the far copies this extends),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the clip levels a giant must survive),
-> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (rule 1: a generation pass has no profile)
 > **Source:** the owner's verdict at Plan 0116's Phase 7 near window, 2026-12-02: "this is the
 > right direction. trees looks interesting, but we need to work on models, make some of them
@@ -494,7 +494,7 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0122.md`](logs/0122.md).
+> attempts and resume notes go to [`docs/plans/logs/0122.md`](../logs/0122.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

@@ -85,7 +85,7 @@ game layer (fishing, bait, inventory, boats, a cabin) is the consumer's, and not
   the conifer spires dissolve into a strong haze, so the far field shows silhouettes and no
   detail.
 - **Ours today:**
-  - [Plan 0122](../plans/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
+  - [Plan 0122](../plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
     (approved 2026-12-02) plans:
     - giants of 35 to 55 m broadleaf and up to 60 m conifer (350 to 600 voxels), in groves only;
     - crowns as `Union`s of lobes in a `Shell`, a scaffold with whole small crowns at its tips
