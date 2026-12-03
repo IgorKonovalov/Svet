@@ -132,7 +132,7 @@ scale` 1 to 4 [1] and `snap` (`F`) ground or free [ground], shown on the HUD's `
 structure scale 1, snap ground` row), and the world and sky page:
 the time of day (a number, an hour a step, held between 00:00 and 23:59) and the day cycle
 (`--day-length`) and the sky rays (1 to 4) under a sky, the next world source (`--source`'s
-order: cave, level, showcase, outdoor, and back, rebuilt in process with that source's start
+order: cave, level, showcase, outdoor, ruins, and back, rebuilt in process with that source's start
 settings; the window, the frame, the clock and the menu stay; a source that refuses the run's
 other flags is passed over), and on the outdoor hills the next `--trees` (none, sparse, forest,
 and back), rebuilt in process as the source is. Under `--loading-screen on` a rebuild shows the
@@ -384,9 +384,10 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--source cave\|level\|showcase\|outdoor` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), or the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`). The banner's line starts `source NAME` |
+| `--source cave\|level\|showcase\|outdoor\|ruins` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`), or the streamed ruins demo world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky, started at its `lake` shot (refuses what the outdoor hills refuse; its rows come from the crate's own material file, which the window does not reload). The banner's line starts `source NAME` |
 | `--spawn outside\|inside\|forest` | Where `--source outdoor` starts: 30 m before the cave mouth facing it, 2 m up [default], 3 m inside the tunnel facing out, or 64 m north of the mouth facing north, 2 m up, 10 degrees down |
 | `--trees none\|sparse\|forest` | Trees on the outdoor hills: about 9 % or 94 % of the 48-voxel cells of a 3072-voxel box between the mouth and the forest spawn; the banner's source reads `outdoor, trees NAME` [sparse] |
+| `--vines on\|off` | Vines hung under the lips of the outdoor hills and their trees: the hills (and the forest) stream through the vines' decoration pass, a several-fold dearer chunk. The `streaming the outdoor hills` line names `vines on` or `vines off`; the banner names `vines on` [off] |
 | `--leaf-fill N` | The canopy voxels kept, of 256, 1 to 256 [64] |
 | `--leaf-shadow brick\|voxel\|absorb` | How a canopy shadows the sun and the sky: as its 8^3 bricks (a light's shadow ray stops where it enters a brick holding leaves, so no fleck shows through), voxel by voxel, or as a transmittance (the key light's ray and the sky rays pass the leaves, attenuated by `exp(-0.15 x)` over the path `x` in voxels through them); the banner reads `leaf shadow brick` or `leaf shadow absorb` with a sky set and names nothing for `voxel` [voxel] |
 | `--sun EL,AZ` | Fix the sun at this elevation and azimuth in degrees (clockwise from north, 180 south), the moon opposite; the menu's `time` and `day cycle` leave it, and the banner reads `sun EL/AZ fixed` in place of the time |
@@ -421,14 +422,14 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--exposure-rate EV/s` | The most the auto exposure moves toward its target a second, 0 to 64, `0` for no cap (ADR-0076 rule 5); a frame steps at most `EV/s` times its own time, and no further than a 15 fps frame's; the banner reads `exposure rate N EV/s` when not the default [3.75: 1/16 EV a frame at 60 Hz] |
 | `--exposure-highlight P\|off` | Highlight protection: the auto exposure is also capped so the level over which the brightest `100 - P` percent of the view lies (each hit pixel's brightest channel, the largest per 8 x 8 meter tile; sky pixels never set it) maps at or under 0.95 after the tone curve, smoothed at the eye's own rate; 50 to 100, `off` lets the bright tail clip. A view with no bright tail leaves the cap over the ceiling. The HUD's exposure row reads the cap as `hi +X EV`; the banner reads `exposure highlight P` or `exposure highlight off` when not the default [99] |
 | `--exposure-highlight-pull EV\|off` | The most highlight protection pulls the auto exposure under the one it holds with the protection off, 0 to 16 EV: the eye is clamped under `max(cap, min(e, ceiling) 2^-K)`, so a view full of bright tiles (a lamp-lit wall, an ore vein close up) darkens it by at most `K` EV; `off` leaves the cap alone. Unset in the cave, `K` is 1.5, and the cave's ceiling is +2 EV unless `--exposure-max` sets it [1.5 for the cave, else off] |
-| `--sky on\|off` | A sky over the world [on for `--source outdoor`, else off] |
+| `--sky on\|off` | A sky over the world [on for `--source outdoor` and `--source ruins`, else off] |
 | `--switch-at F,..` | Switch the source at these frames, as the menu's `source` entry does, and print the spawn's hash at the end |
 | `--spawn-hash` | Print the voxel hash of the chunks within 2 of the spawn's chunk at the end, after the last frame waits for the stream's chunks in flight to arrive (a `mark:` line names the wait's ms and the chunks); the hash `--switch-at` implies does not wait |
 | `--level` | The bounded level (as `--source level`) |
 | `--thin-rig` | A bounded scene of thin features for the field look |
 | `--seam-rig` | A bounded scene of seams for the field look |
 | `--room METRES` | A closed cube of air of that edge, 1 to 100 m |
-| `--shot hall\|chasm\|crystals` | With the showcase: the shot the camera starts at [hall] |
+| `--shot NAME` | The shot the camera starts at, on a source that has shots: the showcase's `hall\|chasm\|crystals` [hall], the ruins' `lake\|canyon\|overlook` [lake] (placed by the first lake site from the origin) |
 | `--pose vein\|patch` | With the level: the settle rig's still camera |
 | `--walk` | Start in walk mode (on a bounded world) |
 | `--glide V` | Move along the heading at `V` voxels a second |

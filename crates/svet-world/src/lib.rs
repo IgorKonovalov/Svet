@@ -35,6 +35,7 @@ mod clip;
 mod coarse;
 mod collapse;
 mod coords;
+pub mod decorate;
 mod edit;
 mod fixed;
 pub mod hash;
@@ -45,7 +46,7 @@ mod mips;
 #[doc(hidden)]
 pub mod packed;
 mod persist;
-mod prefab;
+pub mod prefab;
 mod query;
 mod raycast;
 mod shape;
@@ -73,6 +74,10 @@ pub use collapse::{DropResult, PileResult, RemoveResult};
 pub use coords::{
     BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, CHUNK_EDGE_BRICKS, ChunkCoord, ChunkExtent,
     VoxelCoord, brick_of_slot, brick_slot, brick_slot_of_local, index_in_brick,
+};
+pub use decorate::{
+    DecorateError, DecoratedSource, Decoration, Halo, Neighbourhood, NoPass, PassCount, PassCounts,
+    Present, Reads, Turns,
 };
 #[cfg(feature = "edit-stages")]
 #[doc(hidden)]

@@ -10,7 +10,7 @@ use crate::fly::CutawayMode;
 use crate::hud;
 use crate::path::{CameraPath, PathMode};
 use crate::setup::CrispRows;
-use crate::showcase::{SHOTS, Shot};
+
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
 use svet_render::{HistoryKill, LightingResolution, RenderScale, ShadowWalk, ViewMode};
@@ -31,11 +31,13 @@ pub(crate) struct Given {
     pub(crate) level: bool,
     pub(crate) showcase: bool,
     pub(crate) outdoor: bool,
+    pub(crate) ruins: bool,
     pub(crate) thin_rig: bool,
     pub(crate) seam_rig: bool,
     /// `--room`: the cube's edge in voxels.
     pub(crate) room: Option<i32>,
-    pub(crate) shot: bool,
+    /// `--shot NAME`, resolved once the source is known.
+    pub(crate) shot: Option<String>,
     pub(crate) exposure: bool,
     pub(crate) adaptation: bool,
     pub(crate) path_mode: bool,
@@ -564,13 +566,10 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--shot"],
             "NAME",
-            "the showcase shot the camera starts at",
+            "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
+             lake|canyon|overlook",
             |p: &mut Parsing, v| {
-                p.given.shot = true;
-                p.args.shot = Shot::named(v.text).ok_or_else(|| {
-                    let names: Vec<&str> = SHOTS.iter().map(|s| s.name).collect();
-                    v.takes(&names.join(", "))
-                })?;
+                p.given.shot = Some(v.text.to_owned());
                 Ok(())
             },
         ),

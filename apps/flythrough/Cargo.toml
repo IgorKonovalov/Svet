@@ -34,6 +34,8 @@ svet-sim.workspace = true
 svet-render.workspace = true
 svet-app.workspace = true
 flythrough-logic = { path = "logic" }
+# `--source ruins`: the demo world's source, rows and shots.
+ruins = { path = "../ruins" }
 svet-script-wasm = { workspace = true, features = ["host"], optional = true }
 svet-audio.workspace = true
 svet-assets.workspace = true

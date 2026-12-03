@@ -1,0 +1,214 @@
+//! The canyon's bars: generation in any order, the lake's flat fill, the exact terracing and
+//! the preview drawing what the source holds.
+
+use ruins::canyon::{Canyon, Columns, RISER, region_of};
+use ruins::{RuinsSource, materials, preview};
+use svet_world::hash::Fnv1a;
+use svet_world::{BRICK_VOXELS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, WorldSource};
+
+/// The 4 x 4 x 2 chunks around the first lake's centre at seed 1, the lake's level in the
+/// lower layer's top half.
+fn lake_extent(source: &RuinsSource) -> ChunkExtent {
+    let lake = source
+        .canyon
+        .first_lake()
+        .expect("seed 1 has a lake near the origin");
+    let c = [lake.centre[0], lake.centre[1], lake.level].map(|v| v.div_euclid(CHUNK_EDGE));
+    ChunkExtent::new([c[0] - 2, c[1] - 2, c[2]], [c[0] + 2, c[1] + 2, c[2] + 2])
+}
+
+/// FNV-1a over one chunk's voxels, bricks in slot order, x-fastest, little-endian `u16`.
+fn chunk_hash(source: &RuinsSource, c: ChunkCoord) -> u64 {
+    let mut chunk = Chunk::default();
+    source.chunk(c, &mut chunk);
+    let mut h = Fnv1a::default();
+    for b in chunk.bricks() {
+        for i in 0..BRICK_VOXELS {
+            h.write(&b.get(i).to_le_bytes());
+        }
+    }
+    h.finish()
+}
+
+/// The lower layer's chunks of the extent on a checkerboard (`x + y` even), ascending, and
+/// their hashes at seed 1: the layer the lake's surface and the hills' tops cross.
+const VECTOR: [([i32; 3], u64); 8] = [
+    ([20, 20, 8], 0xba3f634c4306f202),
+    ([20, 22, 8], 0xf9e350828eca3dc2),
+    ([21, 19, 8], 0x4c0b5d3dcb414f1a),
+    ([21, 21, 8], 0x080aaab91c39a325),
+    ([22, 20, 8], 0xed900c5ff941502d),
+    ([22, 22, 8], 0x080aaab91c39a325),
+    ([23, 19, 8], 0x00aac5a76bbfba65),
+    ([23, 21, 8], 0x080aaab91c39a325),
+];
+
+#[test]
+fn the_canyon_is_the_same_in_any_order() {
+    let source = RuinsSource::standalone(1);
+    let coords = lake_extent(&source).coords();
+    assert_eq!(coords.len(), 32);
+    let ascending: Vec<u64> = coords.iter().map(|&c| chunk_hash(&source, c)).collect();
+    let mut descending: Vec<u64> = coords
+        .iter()
+        .rev()
+        .map(|&c| chunk_hash(&source, c))
+        .collect();
+    descending.reverse();
+    assert_eq!(ascending, descending);
+    let threaded: Vec<u64> = std::thread::scope(|s| {
+        let runs: Vec<_> = coords
+            .chunks(coords.len() / 4)
+            .map(|run| {
+                let source = &source;
+                s.spawn(move || {
+                    run.iter()
+                        .rev()
+                        .map(|&c| chunk_hash(source, c))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        runs.into_iter()
+            .flat_map(|r| {
+                let mut v = r.join().expect("a worker");
+                v.reverse();
+                v
+            })
+            .collect()
+    });
+    assert_eq!(ascending, threaded);
+    let vector: Vec<([i32; 3], u64)> = coords
+        .iter()
+        .zip(&ascending)
+        .filter(|(c, _)| c.0[2] == coords[0].0[2] && (c.0[0] + c.0[1]) % 2 == 0)
+        .map(|(c, &h)| (c.0, h))
+        .collect();
+    for (c, h) in &vector {
+        println!("    ({c:?}, 0x{h:016x}),");
+    }
+    assert_eq!(vector, VECTOR);
+}
+
+#[test]
+fn the_lake_fills_to_its_level() {
+    let source = RuinsSource::standalone(1);
+    let rows = source.rows;
+    let lake = source.canyon.first_lake().expect("a lake");
+    let [cx, cy] = lake.centre;
+    let column = source.canyon.column(cx, cy);
+    assert!(column.ground < lake.level, "{column:?} {lake:?}");
+    for z in column.ground - 2..=column.ground {
+        assert_ne!(source.material([cx, cy, z]), rows.water);
+    }
+    for z in column.ground + 1..=lake.level {
+        assert_eq!(source.material([cx, cy, z]), rows.water, "z {z}");
+    }
+    assert_eq!(source.material([cx, cy, lake.level + 1]), svet_world::AIR);
+    // No water over the level anywhere in the extent, and water under it exists.
+    let mut wet = 0u64;
+    for c in lake_extent(&source).coords() {
+        let mut chunk = Chunk::default();
+        source.chunk(c, &mut chunk);
+        let base = c.min_voxel().0;
+        for (slot, b) in chunk.bricks().iter().enumerate() {
+            let bc = svet_world::brick_of_slot(slot);
+            for i in 0..BRICK_VOXELS {
+                if b.get(i) != rows.water {
+                    continue;
+                }
+                let z = base[2] + bc[2] * 8 + (i / 64) as i32;
+                assert!(z <= lake.level, "water at z {z} in chunk {:?}", c.0);
+                wet += 1;
+            }
+        }
+    }
+    assert!(wet > 0);
+}
+
+#[test]
+fn a_terrace_riser_is_at_least_the_minimum() {
+    let canyon = Canyon::new(1);
+    let lake = canyon.first_lake().expect("a lake");
+    // The 256 x 256 columns from the lake's centre toward +x and +y: the bowl, the shore,
+    // the berm and the hills past it.
+    let [x0, y0] = lake.centre;
+    let mut columns = Columns::new(&canyon);
+    let n = 256usize;
+    let ground: Vec<i32> = (0..(n + 1) * (n + 1))
+        .map(|k| {
+            let (i, j) = (k % (n + 1), k / (n + 1));
+            columns.column(x0 + i as i32, y0 + j as i32).ground
+        })
+        .collect();
+    let at = |i: usize, j: usize| ground[i + (n + 1) * j];
+    let (mut steps, mut flats) = (0u32, 0u32);
+    for j in 0..n {
+        for i in 0..n {
+            for d in [at(i + 1, j) - at(i, j), at(i, j + 1) - at(i, j)] {
+                assert!(d == 0 || d.abs() >= RISER, "a step of {d} at {i} {j}");
+                if d == 0 {
+                    flats += 1;
+                } else {
+                    steps += 1;
+                }
+            }
+        }
+    }
+    println!("terraces: {flats} flat pairs, {steps} risers");
+    assert!(steps > 0 && flats > 0);
+    assert_eq!(region_of(x0, y0), region_of(x0 + n as i32, y0 + n as i32));
+}
+
+/// Decodes a PNG into its pixels and channel count.
+fn decode(bytes: &[u8]) -> (Vec<u8>, usize, u32) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .expect("png info");
+    let mut buf = vec![0; reader.output_buffer_size().expect("png size")];
+    let info = reader.next_frame(&mut buf).expect("png frame");
+    buf.truncate(info.buffer_size());
+    let channels = match info.color_type {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::Rgb => 3,
+        other => panic!("{other:?}"),
+    };
+    (buf, channels, info.width)
+}
+
+#[test]
+fn the_preview_draws_the_source() {
+    let source = RuinsSource::standalone(1);
+    let table = materials();
+    let lake = source.canyon.first_lake().expect("a lake");
+    let [cx, cy] = lake.centre;
+    // 256 x 256 columns with the lake's centre at pixel (128, 127) (+y up).
+    let (w, h) = (256, 256);
+    let region = [cx - 128, cy - 128, w, h];
+    let p = preview::draw(&source, &table, region, lake.level);
+    let pngs = p.pngs();
+    let pixel = |name: &str, x: i32, y: i32| {
+        let (_, bytes) = pngs.iter().find(|(n, _)| *n == name).expect("drawn");
+        let (px, ch, width) = decode(bytes);
+        let (i, j) = ((x - region[0]) as usize, (region[1] + h - 1 - y) as usize);
+        let at = ch * (i + width as usize * j);
+        px[at..at + ch].to_vec()
+    };
+    assert_eq!(
+        pixel("height.png", cx, cy),
+        vec![preview::height_grey(lake.level)]
+    );
+    assert_eq!(
+        pixel("slice.png", cx, cy),
+        preview::row_colour(&table, source.rows.water).to_vec()
+    );
+    assert_eq!(pixel("slope.png", cx, cy), vec![0]);
+    // A cliff: the first column of the region with one riser to +x and none to +y.
+    let mut columns = Columns::new(&source.canyon);
+    let mut s = |x: i32, y: i32| columns.column(x, y).surface();
+    let cliff = (region[1]..region[1] + h)
+        .flat_map(|y| (region[0]..region[0] + w).map(move |x| (x, y)))
+        .find(|&(x, y)| (s(x + 1, y) - s(x, y)).abs() == RISER && s(x, y + 1) == s(x, y))
+        .expect("a riser in the region");
+    assert_eq!(pixel("slope.png", cliff.0, cliff.1), vec![RISER as u8]);
+}

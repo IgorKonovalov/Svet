@@ -1,7 +1,7 @@
 # 0115: Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands on their faces
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass; Phase 6 moved to Plan
-> 0081's successor)
+> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass; Phase 6
+> moved to Plan 0081's successor)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926`, the `plan-0081` branch's readings log and the review notes of 76e35989
 > (handled: `scatter` renamed `sprinkle`; the line against Plan 0116 drawn and Phase 2 cut to
@@ -165,6 +165,19 @@ on the RTX, re-derived from Plan 0081's brief 3f' bar 5) belongs to the plan tha
 detail layer's element path on main: the backlog's "Tall grass, wind and variety" entry, which
 holds this phase's text. This plan closes at Phase 5 as the floor form.
 
+### Amended 2026-12-01 (owner): the decoration pass's cost is fixed in the engine before Phase 3
+
+Phase 2 reads a vined chunk at 10.7 to 11.2x the bare chunk (231 to 235 ms against 21 ms,
+loaded): vines reach 16 and anchor 16, a 32-voxel margin, a hills halo of about 8x the chunk's
+voxels, and the halo alone is 7x. `order_check` around `MOUTH` reads 17.9 to 21.5 s against
+about 2 s (soak-marked), `every_vine_hangs_from_a_lip` 3.2 s against under 2 s, and the vined
+residency run did not reach idle in 20 minutes against 82.1 s bare
+([readings log](logs/0115.md), Phase 2). The owner picked the engine fix over shorter vines or
+accepting the reading: a plan on the decoration pass's own cost (`docs/backlog.md`, "The
+decoration pass's own cost") lands first. This plan resumes at Phase 3 after it merges, and
+its first step re-reads Phase 2's two time bars, the generation ratio and the vined residency
+to idle on that engine; `order_check` leaves the soak mark when it reads under 10 s.
+
 ## Budgets
 
 | profile | form | projection (a guess) | how the close measures it |
@@ -199,12 +212,12 @@ holds this phase's text. This plan closes at Phase 5 as the floor form.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0115.md`.
+> attempts and resume notes go to [`docs/plans/logs/0115.md`](logs/0115.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the shape builders | dev | not started | |
-| 2: vines under lips through the overgrowth pass | dev | not started | |
+| 1: the shape builders | dev | done; deviation: `prefab.rs` gains `pub mod build;` and `lib.rs` makes `prefab` public, for the `prefab::build` path | 02a9024d |
+| 2: vines under lips through the overgrowth pass | dev | done; deviations: `setup.rs` streams the hills and the forest through `vined`; vines use the `LEAF` row; lips of grass or soil only, the top lip of a face; `items()` holds the blob and sprinkle (no 0116 table yet); `order_check` test 18 to 22 s (plan about 2 s), marked soak; the lip test 3.2 s (bar under 2 s); the vined residency reading stopped at 20 min | committed with this row |
 | 3: the floor form's stillness | dev | not started | |
 | 4: the owner's window | human | not started | |
 | 5: the picks as tests, the cost per profile | dev | not started | |

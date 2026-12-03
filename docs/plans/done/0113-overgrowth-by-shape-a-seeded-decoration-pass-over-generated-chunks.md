@@ -1,6 +1,6 @@
 # 0113: Overgrowth by shape: a seeded decoration pass over generated chunks, rules the consumer supplies
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass)
+> **Status:** done (closed 2026-12-01: the pass, its helpers, anchors and coarse answer as planned, every named test asserting its claim; the generation projection unread under its own condition, a source with a direct `halo`, owed to Plan 0114)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926` and the `plan-0033` branch; this file is the result. Changed: the coarse
 > answer (new Phase 4, the backlog's "Vegetation and overgrowth in the far field", taken), the
@@ -9,21 +9,21 @@
 > this plan needs from Plan 0033 (nothing until Phase 4). The ADR for the pass's shape is
 > written at the owner's go, with the next free number then.
 > **Created:** 2026-11-28
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
-> **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look
+> **Related ADRs:** [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (rule 1: a generation pass has no profile),
-> [ADR-0066](../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
+> [ADR-0066](../../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
 > (the stamp's masked write, which anchored prefabs reuse),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the far field asks the source for coarse chunks: the coarse answer of Phase 4),
-> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (free-standing content is the scatter's, not an anchor's: the line drawn below). An ADR for
 > this pass's shape (the pull rule, the bounded halo; the three rejected alternatives in
 > Decision) is owed at the owner's go.
 > **Source:** the owner, 2026-11-28 (the target look: moss on tops and ledges, foliage spilling
 > over edges, damp staining down stone); the backlog's "The target look" entry, which named
 > this "a placement rule over the world's geometry, offered as a general generation pass whose
-> rules the game supplies"; [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md),
+> rules the game supplies"; [the terrain and vegetation reading](../../references/procedural-terrain-and-vegetation.md),
 > gap 1 (the far field must see overgrowth; the owner said yes 2026-11-28).
 > **Starts after:** nothing. Phases 1 to 3 build on main's `WorldSource::chunk` and need no
 > other plan; they run on the world lane beside the look track. **Phase 4 needs
@@ -211,6 +211,12 @@ both CI arms.
      and the `Half` downsample of the decorated full-detail chunks over the same footprint
      has the same 4096 moss cells (the moss voxels are the only exposed children of those
      cells, so the exposed majority is moss).
+     *Amended 2026-12-01 (orchestrator, architect's kind):* the slab top moves inside chunk
+     `z = 0`: stone below `z = 60`, so the moss voxels sit at `z = 59` and the moss cells at
+     cell `z = 29`, for both halves. At `z = 64` the moss lies on the face between two
+     full-detail chunks; the mips read exposure inside a chunk only, so no child counts as
+     exposed and the all-children tie goes to stone. That is a property of the mips, not of
+     this pass, and is parked in `docs/backlog.md` (mip exposure at a chunk face).
   2. `coarse_decoration_sits_within_a_cell_of_the_downsample` (about 5 s): on the Phase 1
      noise terrain over 4 x 4 x 2 chunks (one 2 x 2 x 1 region of level-1 clip chunks), every
      cell where the coarse pass and the `Half` downsample of the decorated full-detail chunks
@@ -294,7 +300,7 @@ the same counts per clip chunk.
 - No growth over time, no spreading simulation (the backlog's "Noita-style dynamics").
 - No profile: the world is the same under every profile.
 - No free-standing content through anchors: trees, clumps on open ground, logs and flower
-  patches are [Plan 0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s
+  patches are [Plan 0116](../0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s
   scatter.
 - No coarse answer for anchored prefabs (under a cell at level 3; Plan 0116's far copies are
   the path if a window misses them).
@@ -309,14 +315,92 @@ the same counts per clip chunk.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the wrapper, one pass, moss on an open top | dev | not started | |
-| 2: the helpers, the second pass and the skip | dev | not started | |
-| 3: anchors and small prefabs | dev | not started | |
-| 4: the coarse answer | dev | not started | |
-| 5: cross-platform vectors and the readings | dev | not started | |
+| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | 41796a33 |
+| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | c96006dc |
+| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | 80dc0301 |
+| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](../logs/0113.md) | f66f917f, fix f3bd8fe3 |
+| 5: cross-platform vectors and the readings | dev | done on Linux; the Windows arm is read at the merge's CI (Notes); readings in [the log](../logs/0113.md) | committed with this row |
 
 ### Notes
 
+- Phase 1: `Neighbourhood::hash(salt)` hashes the pass's seed, a salt and the voxel (the plan's
+  `hash(seed, v)` with the seed taken from the pass); `Neighbourhood` also offers `material()`
+  and `get(offset)`, a read past the reach panics. `exposed` means the face's neighbour is
+  `AIR`. `decorate::chunk_hash` and `Halo::with_box` are public (the tests' oracle and the
+  hand-built neighbourhoods of Phase 2 use them). `UniformSource` implements `halo` directly.
+  `DecoratedSource::coarse_chunk` answers `Unsupported` until Phase 4. A reach outside
+  `1..=16` is a compile error (`const` assert in `DecoratedSource::new`), not a
+  `DecorateError`. The ADR for the pass's shape is not yet written (owed at the go).
+- Phase 2: the second pass is `DecoratedSource::then(rule)`, a type parameter defaulting to
+  `NoPass` (a hidden `Decoration::PASS_THROUGH` const marks it); its `hash` is seeded by
+  `mix64(seed)`. `lip(face)`: the voxel is not air, the voxel across `face` and the one
+  below that are air. `below_solid(within)` returns the distance to the first non-air voxel
+  below (`Option<u8>`). The skip reads per-8³-cell materials of the halo, then the grown box
+  itself when the cells disagree. The reading ran on the canyon (Plan 0114 Phase 1 and 2,
+  on this lane's base), whose `RuinsSource` has no direct `halo`, so the default (27 chunk
+  generations) is in the figure; the plan's 2x projection at `H = 8` is not met by that path
+  (readings log). A per-voxel `FnSource(material)` wrapper of the canyon took 1.6 s a chunk
+  and was dropped from the reading. `lib.rs` re-exports `NoPass` (outside the phase's files).
+- Phase 3: the table is set by `DecoratedSource::with_prefabs(PrefabRegistry) ->
+  Result<_, DecorateError>`, which also returns `DecorateError::HaloOverCap` (`MAX_HALO` = 32);
+  `then` panics on a source that already has a table (call it before `with_prefabs`). The
+  rotated prefab's minimum corner sits at the anchor voxel. Both passes may anchor, each over
+  its own input; anchored prefabs are written after both passes (read by neither), pass 1's
+  before pass 2's, each in ascending `(z, y, x)`. Anchors are evaluated over the chunk grown
+  by `E - 1` toward `-` only (the prefab extends `+` from its anchor), with the uniform-tile
+  skip under the same contract as `decide` (stated on `anchors`). An anchored id missing from
+  the table panics. Rotated prefabs are cached per chunk call. `Cells` is built once per halo
+  and shared by the decide and anchor walks. No test anchors from pass 2. `lib.rs` re-exports
+  `DecorateError` (outside the phase's files); `prefab.rs` is unchanged.
+- Phase 4: **unmet:** done-when 1's second half. The `Half` downsample of the decorated slab
+  has 0 moss cells at cell `z = 31` (4096 stone): the moss voxels at `z = 63` lie on the face
+  between full chunks `z = 0` and `z = 1`, and the downsample reads exposure inside a chunk
+  only, so no child of those cells is exposed and the all-children majority ties 4 moss to 4
+  stone, going to the lower id (stone). Met in the Phase 4 fix after the amendment of
+  2026-12-01 (slab below `z = 60`, moss cells at cell `z = 29`): both halves asserted, the
+  reading `reading::the_downsampled_slab_top` removed.
+  Deviations: `Neighbourhood` gains `level()` and `cells(voxels)` (`max(1, voxels >> level)`,
+  0 stays 0); `sky_above` and `below_solid` scale their distance by it and count cells on the
+  coarse grid; a rule reading a raw offset past `cells(REACH)` panics on the coarse grid as
+  past the reach anywhere, so the tests' `Mixed` and `StainBelowMoss` read `n.cells(2)` and
+  `n.cells(6)` (unchanged at full detail). `at()` on the coarse grid is the cell's minimum
+  voxel and is the `v` passed to `decide`. The inner's `Uniform` passes through when its whole
+  `coarse_halo` is one material (not when only the centre clip chunk is), and a decorated clip
+  chunk whose cells come out all one material is answered `Uniform`. `coarse_halo` returns a
+  `ClipFill`; `FnSource`'s `coarse_chunk` stays `Unsupported` while its `coarse_halo` is
+  centre-sampled; `UniformSource` answers `coarse_halo` directly. An added test,
+  `the_default_coarse_halo_reads_the_neighbours`, covers the default on `PlaneBoxSource`.
+- Phase 5: **unconfirmed:** the vector test on Windows CI (not run; no mingw gcc on this box);
+  it passes on Linux. The readings ran on the hills (Plan 0114 not merged), with the default
+  `halo` and `coarse_halo` (the hills implement neither), in the dev profile at opt-level 2,
+  not release. `nfr.md` section 5 gains a bullet, not a table row (the section has no table).
+
 ### Close triggers
 
+- **Generation (`docs/nfr.md` section 5):** read on the hills through the trait's default halo
+  (27 chunk generations), 11.78 against 174.43 ms a chunk, 1.24 against 30.18 ms a level-1
+  clip chunk, residency to idle 85.5 against 2240.4 s (f3bd8fe3 plus Phase 5's tree, Ryzen 9
+  5900HS, loaded). The plan's 2x at `H = 8` assumed a direct `halo` (Risks); no source has one
+  yet, so the projection is unread under its condition, not met or missed. Phase 2's canyon
+  reading puts the rule's own work at about 2.5 ms a chunk over the default halo's 20.3.
+- **RAM and mirror (section 3):** read on the hills at the default residency: CPU bytes
+  +13.2 %, mirror bytes +13.5 % (290.5 to 329.7 MiB); `docs/nfr/03-memory.md`.
+- **Determinism:** the fixed vector is blessed on Linux; the Windows arm reads it at the merge's
+  CI run.
+
 ## Followups
+
+- **The coarse grid's reach is a trap for a rule written at full detail** (close review): a
+  raw `Neighbourhood::get` offset past `cells(REACH)` panics on the coarse grid only (at level
+  4 every reach is one cell), on a stream worker, and `Done::Panicked` resumes it on the main
+  thread; `order_check` runs full detail only, so a consumer's tests do not hit it. Owed before
+  Plan 0114 Phase 4's rules: either `order_check` gains a coarse arm over the far field's levels,
+  or 0114 Phase 4 gains a done-when that runs its rules' `coarse_chunk` at every level (an
+  architect amendment to 0114).
+- **The direct-halo reading** (close review): Plan 0114 owes `RuinsSource` a direct `halo`
+  (its Phase 1 note) and `coarse_halo` (its Phase 4); its Phase 4 readings are this plan's
+  generation projection read under its condition.
+- **Mip exposure at a chunk face:** `docs/backlog.md` (Phase 4's amendment).
+- **Process (close review):** Phase 5's decorated residency ran 37 min under the perf lock,
+  past the owner's 20-minute line, without a projection from its first arm (the inner arm's
+  85.5 s at the 15x per-chunk ratio projected about 21 min).

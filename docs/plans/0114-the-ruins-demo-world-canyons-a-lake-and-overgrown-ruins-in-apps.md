@@ -1,6 +1,6 @@
 # 0114: The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` where the target look is judged
 
-> **Status:** approved 2026-12-01 (the owner, after the Fable second pass). Owner question 5 of the
+> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass). Owner question 5 of the
 > 2026-11-28 batch (where the demo lives) is answered in ADR-0090's owner answers:
 > `apps/ruins`.
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
@@ -153,6 +153,12 @@ against the threading rules).
   Phase 2 pointed at this source: every cell where the coarse path and the `Half` downsample
   differ lies within one cell of a solid-air change of the downsample, at the lake, a cliff
   and a ruin; the test prints the share of exposed cells whose material differs.
+  *Amended 2026-12-01 (owner, option 1):* cells whose test column lies in a structure's
+  flattened margin (`FLAT_MARGIN`) are exempt from the level-1 bar, as Plan 0033's bar exempts
+  the caverns. The 2-voxel trench between a higher terrace and a ruin wall is a sub-cell
+  feature no centre-sampled rule can match (225 of 10,837 differing cells, all in it). The test
+  counts and prints the exempt cells, and every other cell still meets the bar. Phase 7's
+  window looks at the trench up close: feature or artifact.
 
 ### Phase 4: The overgrowth rules (after Plan 0113 Phase 3 merges)
 - **Owner skill:** dev
@@ -167,6 +173,13 @@ against the threading rules).
   extent at seed 1, the set of mossed tops equals the set of tops whose field sample is above
   the threshold (an oracle over the same field, exact, not a nominal share); readings of
   generation time and mirror bytes with the pass on and off (Plan 0113 Phase 5's).
+  *Amended 2026-12-01 (orchestrator, from Plan 0113's close review):* two more bars.
+  (a) `the_rules_answer_every_far_level` (CPU): the decorated source's `coarse_chunk` runs at
+  every level the far field uses, over the same extent, without a panic; a rule reads offsets
+  only within `Neighbourhood::cells(REACH)`, since the reach shrinks to one cell at level 4
+  and up and a raw read past it panics on a stream worker. (b) `RuinsSource` implements
+  `halo` and `coarse_halo` directly (the default generates 27 chunks a chunk); the pass-on
+  generation time per chunk is at most 2.5x pass-off, read on the canyon.
 
 ### Phase 5: The vegetation (after Plan 0115 Phase 2 and Plan 0116 Phase 1)
 - **Owner skill:** dev
@@ -199,6 +212,13 @@ against the threading rules).
 - **What:** the owner flies the ruins at Floor and at Rich and judges the content (scale,
   density of ruins and overgrowth, colours); the look features are each plan's own windows.
 - **Done when:** the picks (seeds, densities, the material colours) are in the readings log.
+- *Amended 2026-12-01 (owner):* Phase 4's bar (b) ratio is replaced by a recorded reading:
+  overgrown generation 18.5x plain a chunk (25 ms against 1.35 ms; the rules' reach makes a
+  23-voxel halo margin, 5.08x the chunk's voxels) and 307 s to idle against 22 s, at load. The
+  rules stay as designed until the owner sees them. This window adds one question: does the
+  world fill in fast enough around the camera with the overgrowth on? If the look holds and
+  the fill is slow, Phase 8 shortens the stain (3 to 6) and the tufts (margin about 17) and
+  re-reads; the decoration pass's own speed is a backlog item.
 
 ### Phase 8: The picks as defaults and vectors
 - **Owner skill:** dev
@@ -250,16 +270,74 @@ against the threading rules).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the canyon on paper, then the lake | dev | not started | |
-| 2: the ruins | dev | not started | |
-| 3: the far path | dev | not started | |
-| 4: the overgrowth rules | dev | not started | |
+| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
+| 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
+| 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
+| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md) | 5608f56b (wip), committed with this row |
 | 5: the vegetation | dev | not started | |
 | 6: the tester scene and the shots | dev | not started | |
 | 7: the owner's window | human | not started | |
 | 8: the picks as defaults and vectors | dev | not started | |
 
 ### Notes
+
+- Phase 1: the plan's Plan-0033 names are the tree's (`WorldSource::coarse_chunk`, `ClipCoord`,
+  `ClipFill`, `MipRule` on main since ca8842d0); Phase 1 uses none of them.
+- Phase 1: the direct `halo` is not implemented: `WorldSource::halo` does not exist yet (Plan
+  0113 adds it, after this plan's Phases 1 and 2). Owed when 0113 lands.
+- Phase 1: files outside `Files touched`, needed for `--source ruins`: `apps/flythrough/Cargo.toml`
+  (the `ruins` dependency), `src/setup.rs` (the world, the camera, the table), `src/materials.rs`
+  (no material watch under the ruins), `src/cli/flags.rs` (`--shot` resolved after the source),
+  `src/cli/outdoor.rs` (`SOURCES`, the `--source` row), `src/cli/tests.rs`, `src/run/loading.rs`,
+  `src/run/still.rs`, `src/run/switch.rs` (the switch test's list). `Cargo.lock` gains the crate.
+- Phase 1: the lake sites live in `canyon.rs` (a lake's disc and berm stay inside its own
+  256 m region, so a column reads its own region's site only); `sites.rs` waits for Phase 2.
+- Phase 1: the ruins' rows come from `apps/ruins/assets/materials.txt`, appended after the
+  cave's four rows in the fly-through and found by name (`ruins::Rows::from_table`); the
+  fly-through's material reload is off under the ruins. Water is the crate's own translucent
+  row: the testbed has no water row.
+- Phase 1: the preview takes `--z` (default: the first lake's level) beside the plan's flags.
+- Phase 1: `scripts/test-changed.mjs` selects the whole workspace on a root `Cargo.toml`
+  change; the quick tier ran as `-p ruins -p flythrough -p svet-tester` instead.
+- Phase 1: `scripts/check-determinism.mjs` reports one finding at the base, not this lane's:
+  `crates/svet-world/src/clip.rs:314` (an unmarked `thread::scope`).
+- Phase 2: a region's ruin site is a cluster of up to 8 structures around a jittered centre;
+  each structure's flattened rectangle stays inside its own region, so a column consults its
+  own region's site alone (not the 3 x 3 regions around it).
+- Phase 2: "at least two ruin sites" in a 4 x 4 x 4 chunk extent is read as two structures:
+  the 256 m lattice puts at most one site in 25.6 m. `no_ruin_voxel_floats` takes the first
+  4 x 4 chunk window (rings 0 to 4) holding two whole structures and cutting none, anchors the
+  bottom cell layer, and adds a voxel-level flood over each held structure beside the
+  brick-level `find_unsupported`.
+- Phase 2: the Phase 1 vector held unchanged (none of its 8 chunks meets a structure), so it
+  was not re-pinned; `the_ruins_vector_holds` (`tests/ruins.rs`) pins 8 chunks that meet a
+  structure.
+- Phase 2: files outside `Files touched`: `src/preview.rs` (draws the ruins: height is the
+  top non-air voxel, the slice includes the ruins' stone). `RuinsSource` gains a `ruins` flag
+  (on in `new`; off gives the bare canyon, used by the generation reading).
+- Phase 2: the ruins are the `stone` row; no ruin row was added to `assets/materials.txt`.
+- Phase 3: `coarse_chunk` and `coarse_halo` live in `src/lib.rs` (outside `Files touched`:
+  `RuinsSource`'s trait impl is there); `canyon.rs` gains `Column::coarse`, `ruins.rs`
+  `MAX_HEIGHT`. A second test, `the_coarse_halo_is_the_coarse_path`, checks the direct
+  halo against the trait default.
+- Phase 3: as first written, the bar failed at level 1 on 225 cells, all in a structure's
+  flattened margin (888f5a68, wip); the owner's exemption (3ee1a04c) is in the test, which
+  counts and prints the exempt cells.
+- Phase 4: **unmet:** amendment (b)'s bar, pass-on generation at most 2.5x pass-off per chunk
+  on the canyon: read 18.5x (24.6 to 26.6 against 1.3 to 1.4 ms, loaded); residency to idle
+  306.6 against 21.7 s.
+- Phase 4: Plan 0115's `blob` is not in this tree; the anchors place the crate's own tufts
+  (`overgrowth::tufts`: half ellipsoids of radius 1 to 3 in the foliage row).
+- Phase 4: the field's cell is 64 voxels (6.4 m), the power of two nearest the plan's 8 m
+  (`ValueNoise` cells are powers of two). The tufts sit with their footprint's minimum
+  corner over the anchoring top, unrotated.
+- Phase 4: files outside `Files touched`: `apps/ruins/src/lib.rs` (`RuinsSource::halo`, the
+  `overgrowth` module and its re-exports, `far_columns_at`), the workspace `Cargo.toml`
+  (`[profile.dev.package.ruins] opt-level = 2`: the decoration pass is monomorphised in the
+  crate naming the rules, about 0.25 s a decorated chunk unoptimized).
+- Phase 4: `coarse_halo` was already direct (Phase 3); this phase adds no coarse code. Added
+  tests beside the plan's: `the_direct_halo_is_the_default` and the order test's witness
+  counts.
 
 ### Close triggers
 

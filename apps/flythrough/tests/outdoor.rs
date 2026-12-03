@@ -1,11 +1,14 @@
 //! The outdoor source's geometry (Plan 0032 Phase 3), on its voxel function alone: no world,
 //! no adapter.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
+use flythrough::outdoor::vines::{VINE, VINE_MAX, VINE_MIN, Vined, Vines, vined};
 use flythrough::outdoor::*;
-use svet_world::AIR;
 use svet_world::hash::SplitMix64;
+use svet_world::{
+    AIR, Chunk, ChunkExtent, Decoration, Face, Halo, Neighbourhood, VoxelCoord, WorldSource,
+};
 
 /// The mouth leads in and the chamber is roofed: the tunnel's axis from the surface at the
 /// mouth to the chamber's centre is air; every column within 40 voxels of the chamber's centre
@@ -609,4 +612,205 @@ mod reading {
             );
         }
     }
+}
+
+/// The hills of seed 1 with their vines, and the 4 x 4 x 2 chunks around [`MOUTH`]: x and y
+/// from two chunks under the mouth's to one over, z the chunk of the mouth's surface and the
+/// one under it.
+fn vines_around_the_mouth() -> (OutdoorSource, Vined<OutdoorSource>, ChunkExtent) {
+    let hills = OutdoorSource::new(1);
+    let c = [MOUTH[0], MOUTH[1], hills.height(MOUTH[0], MOUTH[1])].map(|v| v.div_euclid(64));
+    let extent = ChunkExtent::new(
+        [c[0] - 2, c[1] - 2, c[2] - 1],
+        [c[0] + 2, c[1] + 2, c[2] + 1],
+    );
+    assert_eq!(extent.coords().len(), 32);
+    (hills, vined(hills, 1), extent)
+}
+
+/// Plan 0115 Phase 2: the vines decorate the same in any chunk order
+/// ([`svet_world::decorate::order_check`] ascending, descending and on 4 threads). About 6 s
+/// here, each vined chunk about 80 ms over the shaped halo (ADR-0100).
+#[test]
+fn the_vines_are_the_same_in_any_chunk_order() {
+    let (_, source, extent) = vines_around_the_mouth();
+    if let Err(e) = svet_world::decorate::order_check(extent, &source, 4) {
+        panic!("{e}");
+    }
+}
+
+/// Plan 0115 Phase 2: every strand the vines anchor over the 4 x 4 x 2 chunks around the
+/// mouth has its top voxel beside a voxel where [`Neighbourhood::lip`] holds (toward the top)
+/// in the inner hills, and no strand voxel is solid there; and the vine voxels the source
+/// writes are exactly the anchored strands' voxels in the extent (the hills have no other
+/// leaf). The anchors are found from the hanging points' candidates: an anchor's top is air
+/// with air under it and a solid voxel beside it, so each anchor `v` is `T - Vines::top(h)`
+/// for such a `T` and some length `h`.
+#[test]
+fn every_vine_hangs_from_a_lip() {
+    let (hills, source, extent) = vines_around_the_mouth();
+    let pass = source.pass();
+    // The oracle's own box: every anchor's reach of 16 around the extent and its anchors.
+    let margin = i32::from(Vines::REACH) + VINE_MAX as i32;
+    let lo = extent.min.min_voxel().0;
+    let hi = extent.max.min_voxel().0;
+    let size = [0, 1, 2].map(|k| hi[k] - lo[k]);
+    let mut inner = Halo::with_box(
+        VoxelCoord(lo.map(|c| c - margin)),
+        size.map(|s| s + 2 * margin),
+    );
+    hills.halo(&mut inner);
+    let reach = Vines::REACH;
+    // Every anchor whose prefab could meet the extent: anchors in the extent grown by the
+    // largest extent less one toward minus, each read within the reach.
+    let a_lo = lo.map(|c| c - i32::from(VINE_MAX as u8) + 1);
+    let mut anchors: BTreeMap<[i32; 3], u64> = BTreeMap::new();
+    let sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for z in a_lo[2] + 1..hi[2] + i32::from(VINE_MAX as u8) {
+        for y in a_lo[1]..hi[1] + 8 {
+            for x in a_lo[0]..hi[0] + 8 {
+                let t = [x, y, z];
+                let air = |p: [i32; 3]| inner.get(VoxelCoord(p)) == AIR;
+                if !air(t)
+                    || !air([x, y, z - 1])
+                    || sides.iter().all(|d| air([x - d[0], y - d[1], z]))
+                {
+                    continue;
+                }
+                for h in VINE_MIN..=VINE_MAX {
+                    let top = Vines::top(h);
+                    let v = [0, 1, 2].map(|k| t[k] - top[k]);
+                    if (0..3).any(|k| v[k] < a_lo[k] || v[k] >= hi[k]) {
+                        continue;
+                    }
+                    let n = Neighbourhood::new(&inner, reach, pass.seed(), VoxelCoord(v));
+                    if let Some((id, _)) = pass.rule().anchors(&n, VoxelCoord(v)) {
+                        anchors.insert(v, id);
+                    }
+                }
+            }
+        }
+    }
+    assert!(!anchors.is_empty(), "no vine around the mouth");
+    let faces = [
+        ([1, 0, 0], Face::PosX),
+        ([-1, 0, 0], Face::NegX),
+        ([0, 1, 0], Face::PosY),
+        ([0, -1, 0], Face::NegY),
+    ];
+    let mut expected = BTreeSet::new();
+    for (&v, &id) in &anchors {
+        let p = pass
+            .prefabs()
+            .get(id)
+            .expect("an anchored strand is in the table");
+        let s = p.size().map(|c| c as i32);
+        let mut cells = Vec::new();
+        for z in 0..s[2] {
+            for y in 0..s[1] {
+                for x in 0..s[0] {
+                    if p.get([x, y, z]).is_some() {
+                        cells.push([0, 1, 2].map(|k| v[k] + [x, y, z][k]));
+                    }
+                }
+            }
+        }
+        let top = *cells
+            .iter()
+            .max_by_key(|c| c[2])
+            .expect("a strand has voxels");
+        for c in &cells {
+            assert_eq!(
+                inner.get(VoxelCoord(*c)),
+                AIR,
+                "vine voxel {c:?} is solid in the hills"
+            );
+        }
+        let lipped = faces.iter().any(|&(d, face)| {
+            let l = [0, 1, 2].map(|k| top[k] - d[k]);
+            Neighbourhood::new(&inner, 1, 0, VoxelCoord(l)).lip(face)
+        });
+        assert!(lipped, "the vine from {top:?} hangs from no lip");
+        expected.extend(
+            cells
+                .into_iter()
+                .filter(|c| (0..3).all(|k| c[k] >= lo[k] && c[k] < hi[k])),
+        );
+    }
+    // The extent's chunks generated on 8 threads, each collecting its vine voxels.
+    let coords = extent.coords();
+    let mut written = BTreeSet::new();
+    std::thread::scope(|s| {
+        let workers: Vec<_> = coords
+            .chunks(coords.len().div_ceil(8))
+            .map(|run| {
+                let source = &source;
+                s.spawn(move || {
+                    let mut found = Vec::new();
+                    for &c in run {
+                        let mut chunk = Chunk::default();
+                        source.chunk(c, &mut chunk);
+                        let mut voxels = Halo::around(c, 0);
+                        voxels.copy_chunk(c, &chunk);
+                        let base = c.min_voxel().0;
+                        for z in 0..64 {
+                            for y in 0..64 {
+                                for x in 0..64 {
+                                    let p = [base[0] + x, base[1] + y, base[2] + z];
+                                    if voxels.get(VoxelCoord(p)) == VINE {
+                                        found.push(p);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    found
+                })
+            })
+            .collect();
+        for w in workers {
+            written.extend(w.join().expect("a generating thread panicked"));
+        }
+    });
+    println!(
+        "{} strands anchored, {} vine voxels in the extent",
+        anchors.len(),
+        written.len()
+    );
+    assert_eq!(written, expected);
+}
+
+/// The vines' presence pre-test ([`Vines`]' `skips`) changes no voxel: over the 4 x 4 x 2
+/// chunks around the mouth, every chunk hashes the same with it and without it.
+#[test]
+fn the_pretest_changes_no_vine() {
+    let (_, source, extent) = vines_around_the_mouth();
+    let without = source.clone().without_pretest();
+    let coords = extent.coords();
+    let hashes = |s: &Vined<OutdoorSource>| {
+        let mut all = BTreeMap::new();
+        std::thread::scope(|sc| {
+            let workers: Vec<_> = coords
+                .chunks(coords.len().div_ceil(8))
+                .map(|run| {
+                    sc.spawn(move || {
+                        run.iter()
+                            .map(|&c| {
+                                let mut chunk = Chunk::default();
+                                s.chunk(c, &mut chunk);
+                                (c.0, svet_world::decorate::chunk_hash(&chunk))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            for w in workers {
+                all.extend(w.join().expect("a generating thread panicked"));
+            }
+        });
+        all
+    };
+    let (a, b) = (hashes(&source), hashes(&without));
+    assert_eq!(a.len(), 32);
+    assert_eq!(a, b);
 }

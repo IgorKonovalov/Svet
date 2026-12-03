@@ -112,7 +112,8 @@ assumption (`roadmap.md`), and a prefab is stored as 8³ bricks (ADR-0066). Read
 of their own: the stream workers' shells map (about 50 MB at the Floor residency, 91003891), the
 mirror's slot images under `--mirror-pack workers` (capped at 64 MiB, 103e6715), the voxels'
 colour rows (64 B a row up to the highest id set, 16 KiB for 256 materials; arithmetic, Plan
-0112). Every reading is
+0112), the decoration pass's
+mirror +13.5 % on the hills at the default residency (290.5 to 329.7 MiB, f3bd8fe3). Every reading is
 in [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
@@ -172,6 +173,11 @@ No open miss.
 - The tester's outdoor bench: `update + poll + sync` p99 23.1 ms RTX, 17.5 RENOIR against §2's
   16.6 ms line (fa8394ea, loaded, before the outdoor light's rework): **a loaded miss**, a quiet
   re-read on the current tree owed.
+- The decoration pass (ADR-0097): a decorated chunk within **2x** the inner source's
+  generation at `H = 8`, for a source with a direct `halo`: **a guess, not read under its
+  condition**; no source has a direct `halo` yet, and Plan 0114 owes `RuinsSource` one and the
+  reading. Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
+  chunk and residency to idle 85.5 against 2240 s (f3bd8fe3, loaded; Plan 0113 Phase 5).
 
 Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
 

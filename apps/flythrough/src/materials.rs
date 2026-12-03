@@ -341,7 +341,8 @@ pub fn chunks_holding(
 
 /// The selection `args` names: the cave's rows, then the castle's under `--castle`, the rigs'
 /// wood under the thin and seam rigs; under the showcase its own base rows and then its
-/// glowing rows (after `--crisp`).
+/// glowing rows (after `--crisp`). Under the ruins the cave's rows alone: the ruins' own
+/// rows follow from their crate's file (`setup::materials`).
 pub fn selection(args: &crate::cli::Args) -> Selection {
     if args.mode.is_showcase() {
         return Selection::base_and(
@@ -364,8 +365,13 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
     Selection::cave_and(extra, after, args.light.emissive_ore, args.look.crisp)
 }
 
-/// The watch `args` ask for: the file the world started from, when it is a file on disk.
+/// The watch `args` ask for: the file the world started from, when it is a file on disk. The
+/// ruins' rows come from the `ruins` crate's built-in file, which no watch reads, so the ruins
+/// run without one.
 pub fn watch(args: &crate::cli::Args) -> Option<Watch> {
+    if args.mode.is_ruins() {
+        return None;
+    }
     let (file, path) = load(args.materials.as_deref()).ok()?;
     Some(Watch::new(path?, file, selection(args)))
 }

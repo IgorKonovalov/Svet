@@ -361,7 +361,8 @@ mod tests {
     use crate::test_support::argv;
 
     /// The switch cycles the sources in `--source`'s order and back, each starting with its
-    /// own banner text (`source NAME`), and the outdoor source names the clock.
+    /// own banner text (`source NAME`), and the sources under a sky (the outdoor hills, the
+    /// ruins) name the clock.
     #[test]
     fn the_switch_cycles_the_sources_and_the_banner_names_each() {
         let mut a = parse_args_from(argv(&[
@@ -373,7 +374,7 @@ mod tests {
         ]))
         .expect("parses");
         let mut seen = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..SOURCES.len() {
             a = switched_args(&a, 0).expect("every source parses beside these flags");
             let banner = a.start_modes(0.0).banner(0.0).expect("shows at the start");
             assert!(
@@ -385,7 +386,7 @@ mod tests {
             seen.push(row.split(',').next().unwrap_or("").to_owned());
             assert_eq!(
                 row.contains("time 12:00, day cycle off"),
-                a.mode.is_outdoor(),
+                a.mode.open_sky(),
                 "{row}"
             );
             assert!(a.headless && a.frames == Some(600));
@@ -396,6 +397,7 @@ mod tests {
                 "source level",
                 "source showcase",
                 "source outdoor",
+                "source ruins",
                 "source cave"
             ]
         );

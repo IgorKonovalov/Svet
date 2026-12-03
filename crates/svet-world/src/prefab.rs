@@ -10,6 +10,8 @@
 //! A [`PrefabRegistry`] maps a prefab's content id to the prefab: a stamp op names its prefab
 //! by that id, and the server, the clients and a save's header resolve it there (ADR-0014).
 
+pub mod build;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 

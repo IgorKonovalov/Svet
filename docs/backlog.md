@@ -502,10 +502,20 @@ approved 2026-12-01 (`plans/README.md`, "From 2026-12-01").
 
 ### Vegetation and overgrowth in the far field (2026-11-28)
 
-Taken 2026-12-01 by Plan 0113 (Phase 4: decoration rules on the coarse grid; the seam's on-screen
-check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far
+Taken 2026-12-01 by Plan 0113 (closed 2026-12-01: decoration rules on the coarse grid; the seam's
+on-screen check owed to Plan 0033's brief 7), Plan 0115 (strands vanish by the half rule; blobs ride the far
 copies) and [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
 Phase 5 (far prefabs from each item's mips or supplied; ADR-0091 rejects a density field).
+
+### Mip exposure at a chunk face: a surface on the face between two chunks downsamples to the material below (Plan 0113 Phase 4, 2026-12-01)
+
+The `Half` downsample reads exposure inside its own chunk, so a voxel whose air neighbour sits
+in the next chunk is not exposed; a cell whose exposed children all lie on that face falls back
+to the all-children majority (ties to the lower id). On terrain, a thin surface material (moss,
+snow, sand over stone) vanishes from the mips on every chunk-face layer, a band every 6.4 m of
+height at distance. Plan 0113's decorated slab at `z = 64` read 0 moss cells against 4096 on
+the coarse grid. Fix in the mips (read the neighbour chunk's face, or the coarse grid's
+exposure); measure the on-screen band first.
 
 ### FSR 2's accumulation past AMD's cap for still pixels
 
@@ -1121,13 +1131,8 @@ From [Plan 0117](plans/done/0117-the-streamed-caves-main-thread-measured-then-cu
 
 ### LOD-only chunks pay the whole decoration pass (Plan 0121 Phase 1, 2026-12-02)
 
-During a vined residency the streamer requested 57 777 chunks through `chunk()`. Only 17 077
-of them were full-detail; the rest, about 70 %, were LOD-only, and each paid the whole
-decoration pass. Skipping the decoration for those chunks, or decorating them at the coarse
-level, would change the vined residency time far more than any per-chunk cut. It changes what
-a far chunk shows, so it is a design call and maybe an ADR. Readings are in
-`docs/plans/logs/0121.md` on `plan-0121`. **Pick up:** at Plan 0121's close, or with Plan
-0033's render half, by the owner's word.
+Routed to Plan 0124 by Plan 0115's amendment of 2026-12-03 (LOD-only chunks answered
+undecorated, a `WorldSource` LOD hook, ADR owed); readings in `docs/plans/logs/0121.md`.
 
 ### A horizon past 2 km: clip levels beyond the fourth, for mountain-scale relief (2026-12-02)
 
@@ -1750,6 +1755,24 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a dev chore or a reading when its area is
 next open. An item leaves when it is done or a plan takes it.
 
+### Plan 0121's leftovers (close review, 2026-12-03)
+
+From [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md)
+(ADR-0100; readings in `docs/plans/logs/0121.md`).
+
+- **The overgrown canyon's residency to idle is unread** on the finished engine (306.6 s
+  before, 21.7 s plain). Its rig was `live/decor_ruins.rs`, untracked on Plan 0114's lane and
+  gone; `decor_cost residency` streams only the hills. **Owed by Plan 0114** before its close:
+  a committed `--scene canyon` arm of `decor_cost residency`, read once.
+- **The vined hills' residency after Phase 5** is unread (361.5 s before it, 83.8 s bare,
+  loaded). Read it with Plan 0124's wall-time bar for the vines' default.
+- **`the_vines_are_the_same_in_any_chunk_order` read 17.3 s in the close gate** (CPU, stays in
+  the gate by the owner's rule; 5.8 s alone); the gate entry "The gate tier's slowest tests"
+  takes it.
+- **The hills' rock-band early-out outside the carve's grown box** reads rock where
+  `OutdoorSource::material` can read a cavern in the band's lowest seven layers (Phase 5's
+  Notes). Kept for bit identity; fix it with the next re-pin of `outdoor_vector`.
+
 ### Plan 0119's leftovers (close review, 2026-12-02)
 
 From [Plan 0119](plans/done/0119-bloom-from-hdr-emission-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
@@ -2083,6 +2106,17 @@ the contract); the generator's inputs through the logic component (it would pull
 surface mover as a second walker in the net scenario; the soak batches' first weekly reading
 (estimated 15 to 25 min CPU and about 10 min lavapipe).
 
+### Plan 0113's followups (close review, 2026-12-01)
+
+From [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md)
+(ADR-0097). **Before Plan 0114 Phase 4's rules:** a rule's raw `Neighbourhood::get` past
+`cells(REACH)` panics on the coarse grid only (one cell at level 4 and up), on a stream worker
+whose panic resumes on the main thread, and `order_check` runs full detail only; give
+`order_check` a coarse arm over the far field's levels, or amend 0114 Phase 4 with a done-when
+that runs its rules' `coarse_chunk` at every level. **The direct-halo reading:** the 2x
+generation projection is unread until a source has a direct `halo` (Plan 0114 owes
+`RuinsSource` one); `docs/nfr.md` section 5.
+
 ## Ideas from another voxel engine
 
 Parked 2026-11-19: the owner pointed at another voxel engine, a C++ engine with meshed chunks, GL
@@ -2198,8 +2232,7 @@ surfaces by up to most of a metre from a texture; the journal finds the carved j
 draw than one faked in the shader. For us it is generation-time work: a joint pattern as a stamp
 rule in the decoration pass (ADR-0097) or in the castle's prefabs, and a displacement term in the
 hills and canyon sources. **Pick up** with Plan 0114's ruins or the next castle pass; it pays
-only once the decoration pass's cost is fixed (the entry "The decoration pass's own cost",
-on `plan-0114` until it merges; the owner picked that fix first on 2026-12-01).
+only once the decoration pass's cost is fixed (done by Plan 0121, closed 2026-12-03, ADR-0100).
 
 ### The atmosphere and the palette do most of the work (Archreon, 2026-12-01)
 

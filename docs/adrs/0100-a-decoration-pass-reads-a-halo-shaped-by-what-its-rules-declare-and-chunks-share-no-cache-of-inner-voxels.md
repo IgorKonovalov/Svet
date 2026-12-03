@@ -1,8 +1,8 @@
 # ADR-0100: A decoration pass reads a halo shaped by what its rules declare, and chunks share no cache of inner voxels
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-03 (Plan 0121 close), with an Outcome
 > **Date:** 2026-12-01
-> **Related plan(s):** [Plan 0121](../plans/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md)
+> **Related plan(s):** [Plan 0121](../plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md)
 > (the decoration pass's own cost); extends
 > [ADR-0097](0097-decoration-is-a-seeded-pull-pass-in-a-source-wrapper-over-a-haloed-neighbourhood-with-rules-the-consumer-supplies.md)
 
@@ -122,3 +122,22 @@ both bounded and loud.
 ## Outcome
 
 _(Added at acceptance if Plan 0121 falsifies something above.)_
+
+## Outcome (2026-12-03, Plan 0121's close)
+
+The decision held as written: the rules declare `READS`, `ANCHORS` and `TURNS`, the pass
+reads the union, no cache was added, and every pinned vector stayed bit-identical. Two figures
+in the Decision and the Negative consequences were wrong for the vines:
+
+- **The vines' box.** A strand of length 16 at drift 3 is 11 voxels across, not 6, so the vine
+  rule reads `[-1, -1, -1]..[10, 10, 16]` and its inner box is 85 x 85 x 96 voxels (2.65x the
+  chunk), not 76 x 76 x 96 (2.12x). The narrower declaration panicked at its first read
+  outside it, as this ADR intended. The canyon's boxes (78 x 78 x 84 and 66 x 66 x 74) held.
+- **The halo's floor on the hills.** The hills build their halo from whole bricks, so the cost
+  scales with the brick cover (12³ bricks for the vines' box, 0.42 of the cube's), not the
+  voxels. After Plan 0121 Phase 5's per-brick carve test in the testbed source, the mouth's
+  vined chunk reads 56.3 ms quiet (halo 34.6 ms) against 214.5 ms before the plan.
+
+Phase 1 read the alternative's hit rate (58 % at 8192 chunks, 11.2 inner chunks generated per
+decorated chunk), so the cache's rejection is checked, not assumed. Readings: Plan 0121's
+readings log and `docs/nfr/05-streaming.md`.

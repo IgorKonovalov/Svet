@@ -11,15 +11,19 @@
 //! `--autopilot`, `--room` or `--castle`. `--source outdoor` streams the outdoor hills
 //! (`flythrough::outdoor`) under a sky whose time of day the run's clock keeps
 //! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
-//! `--level`, `--castle`, `--vault`, `--room` or a rig. The menu's `source` entry switches it in process,
-//! through `cave`, `level`, `showcase` and `outdoor`, each with its own start settings. The
+//! `--level`, `--castle`, `--vault`, `--room` or a rig. `--source ruins` streams the ruins demo
+//! world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky,
+//! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`. The
+//! menu's `source` entry switches it in process,
+//! through `cave`, `level`, `showcase`, `outdoor` and `ruins`, each with its own start settings. The
 //! banner's line starts `source NAME` on every source.
-//! `--shot hall|chasm|crystals` (with the showcase) starts at that shot's pose and exposure
-//! instead of `hall`'s. `--pose vein|patch` (with `--level`) starts at the settle rig's still
+//! `--shot NAME` starts at a named shot of a source that has them: the showcase's
+//! `hall|chasm|crystals` (its pose and exposure instead of `hall`'s), the ruins'
+//! `lake|canyon|overlook` (`ruins::SHOT_NAMES`, placed by the first lake site). `--pose vein|patch` (with `--level`) starts at the settle rig's still
 //! camera of that name (`flythrough::VEIN_POSE`, `PATCH_POSE`) on auto exposure unless
 //! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
 //!
-//! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
+//! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
 //! [--castle-shot gate|nave|window|dungeon] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-budget MIB] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
 //! [--headless] [--look PRESET] [--face-mix K] [--far-normal LO,HI] [--band-census] [--view VIEW]
@@ -306,6 +310,7 @@ mod model;
 mod outdoor;
 mod parse;
 mod queue_flags;
+mod run_mode;
 pub(crate) mod settings;
 mod still;
 pub mod table;
@@ -317,74 +322,9 @@ pub use light::{DEFAULT_LAMP_KELVIN, LampColour};
 pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
+pub use run_mode::RunMode;
 pub use settings::settings_lines;
 pub(crate) use still::StillArgs;
-
-/// The world a run builds; the flags that pick one (`--source`, `--level`, `--room`,
-/// `--thin-rig`, `--seam-rig`) exclude each other.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunMode {
-    /// The streamed cave (the default), with the castle or the vault if asked.
-    Cave,
-    /// The bounded level.
-    Level,
-    /// The bounded showcase cavern.
-    Showcase,
-    /// The streamed outdoor hills (`flythrough::outdoor`).
-    Outdoor,
-    /// A closed cube of air of this edge in voxels inside 2 m of rock.
-    Room(i32),
-    /// The bounded thin-feature scene.
-    ThinRig,
-    /// The bounded seam scene.
-    SeamRig,
-}
-
-impl RunMode {
-    pub(crate) fn is_level(self) -> bool {
-        self == RunMode::Level
-    }
-
-    pub(crate) fn is_showcase(self) -> bool {
-        self == RunMode::Showcase
-    }
-
-    pub(crate) fn is_outdoor(self) -> bool {
-        self == RunMode::Outdoor
-    }
-
-    /// The world streams around the camera: the cave and the outdoor hills.
-    pub(crate) fn streams(self) -> bool {
-        matches!(self, RunMode::Cave | RunMode::Outdoor)
-    }
-
-    /// The `--source` value naming this world; `None` for a room or a rig.
-    pub fn source_name(self) -> Option<&'static str> {
-        match self {
-            RunMode::Cave => Some("cave"),
-            RunMode::Level => Some("level"),
-            RunMode::Showcase => Some("showcase"),
-            RunMode::Outdoor => Some("outdoor"),
-            RunMode::Room(_) | RunMode::ThinRig | RunMode::SeamRig => None,
-        }
-    }
-
-    pub(crate) fn is_thin_rig(self) -> bool {
-        self == RunMode::ThinRig
-    }
-
-    pub(crate) fn is_seam_rig(self) -> bool {
-        self == RunMode::SeamRig
-    }
-
-    /// The room's edge in voxels, for [`RunMode::Room`].
-    pub(crate) fn room(self) -> Option<i32> {
-        match self {
-            RunMode::Room(edge) => Some(edge),
-            _ => None,
-        }
-    }
-}
 
 /// The audio's flags.
 #[derive(Clone)]
@@ -683,6 +623,9 @@ pub struct Args {
     pub(crate) mode: RunMode,
     /// `--shot NAME`: the showcase shot the camera starts at, and its exposure.
     pub(crate) shot: Shot,
+    /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
+    /// (`ruins::SHOT_NAMES`).
+    pub(crate) ruins_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -932,9 +875,9 @@ impl Args {
         a
     }
 
-    /// A sky is set: `--sky`, else on for the outdoor source alone.
+    /// A sky is set: `--sky`, else on under an open sky (the outdoor hills and the ruins).
     pub(crate) fn sky_on(&self) -> bool {
-        self.outdoor.sky.unwrap_or(self.mode.is_outdoor())
+        self.outdoor.sky.unwrap_or(self.mode.open_sky())
     }
 
     /// The live queue's full-first radius: `--full-first`, else `--near`'s.
@@ -991,6 +934,7 @@ impl Args {
         m.leaf_shadow = self.outdoor.leaf_shadow;
         self.colour_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
+        m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.light_cap = self.light_cap;
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());

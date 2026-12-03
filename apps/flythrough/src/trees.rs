@@ -36,7 +36,8 @@ use std::sync::Arc;
 use svet_world::hash::hash3;
 use svet_world::{
     BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkMips, ClipCoord, ClipFill,
-    MaterialId, MipRule, Prefab, Rot, WorldSource, brick_of_slot, brick_slot, index_in_brick,
+    Halo, MaterialId, MipRule, Prefab, Rot, VoxelCoord, WorldSource, brick_of_slot, brick_slot,
+    index_in_brick,
 };
 
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource};
@@ -679,6 +680,47 @@ impl WorldSource for ForestSource {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.base.chunk(coord, out);
         self.stamp(coord, out, false);
+    }
+
+    /// Direct: the hills' own halo, then every tree whose box meets the box written over it
+    /// in placement order, as [`WorldSource::chunk`] stamps them, so every voxel is the
+    /// chunk's. `coarse_halo` stays the default: a tree's coarse cells come from its full
+    /// chunks' mips ([`ForestSource`]'s `coarse_chunk`), which no column read gives.
+    fn halo(&self, out: &mut Halo) {
+        self.base.halo(out);
+        let lo = out.min().0;
+        let size = out.size();
+        let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
+        let (clo, chi) = (
+            lo.map(|c| c.div_euclid(CHUNK_EDGE)),
+            hi.map(|c| c.div_euclid(CHUNK_EDGE)),
+        );
+        let mut idx: Vec<u32> = Vec::new();
+        for cz in clo[2]..=chi[2] {
+            for cy in clo[1]..=chi[1] {
+                for cx in clo[0]..=chi[0] {
+                    let c = ChunkCoord([cx, cy, cz]);
+                    idx.extend(self.by_chunk.get(&c).into_iter().flatten());
+                }
+            }
+        }
+        idx.sort_unstable();
+        idx.dedup();
+        for i in idx {
+            let t = &self.placements[i as usize];
+            let a = [0, 1, 2].map(|k| t.lo[k].max(lo[k]));
+            let b = [0, 1, 2].map(|k| t.hi[k].min(hi[k]));
+            for z in a[2]..=b[2] {
+                for y in a[1]..=b[1] {
+                    for x in a[0]..=b[0] {
+                        let l = [x - t.lo[0], y - t.lo[1], z - t.lo[2]];
+                        if let Some(m) = t.voxel(l, false) {
+                            out.set(VoxelCoord([x, y, z]), m);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The hills' coarse path, then over every full chunk a tree's box meets: that chunk

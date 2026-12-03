@@ -12,12 +12,15 @@
 //! [`TUNNEL_RADIUS`] from the surface at [`MOUTH`] to the chamber's centre, [`CHAMBER_RUN`]
 //! voxels along +x and [`CHAMBER_DEPTH`] under the surface there, a slope of about 1 in 4.
 
+pub mod vines;
+
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill,
-    MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, BRICK_VOXELS, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord,
+    ClipFill, Halo, MaterialId, MipRule, VoxelCoord, WorldSource, brick_of_slot, index_in_brick,
 };
 
+use crate::brick_halo::{brick_cover, fill_from_bricks, fill_from_voxels};
 use crate::cave::{CaveSource, ROCK};
 
 /// The surface's mean height in voxels.
@@ -254,56 +257,133 @@ impl OutdoorSource {
     }
 
     /// Whether the box `lo..=hi` may meet the tunnel's or the chamber's air, or the caverns'
-    /// exclusion: a test against their bounding boxes grown by the reach.
+    /// exclusion: a test against their bounding boxes grown by the reach. Outside it a brick
+    /// takes the coarse early-outs of [`OutdoorSource::brick_voxels`]; inside it, the per-brick
+    /// tests of [`OutdoorSource::brick_reach`] decide.
     fn near_carve(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
         let r = TUNNEL_CLEAR.max(CHAMBER_CLEAR) + 1;
         (0..3).all(|k| {
             let a = self.mouth[k].min(self.chamber[k]) - r;
             let b = self.mouth[k].max(self.chamber[k]) + r;
             i64::from(hi[k]) >= a && i64::from(lo[k]) <= b
-        }) || {
-            let c = self.chamber;
-            (0..2).all(|k| {
-                i64::from(hi[k]) >= c[k] - CHAMBER_CLEAR && i64::from(lo[k]) <= c[k] + CHAMBER_CLEAR
-            })
+        }) || self.near_column(lo, hi)
+    }
+
+    /// Whether the xy box of `lo..=hi` meets the square of half side [`CHAMBER_CLEAR`] around
+    /// the chamber's column, which holds the column's cavern exclusion.
+    fn near_column(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
+        let c = self.chamber;
+        (0..2).all(|k| {
+            i64::from(hi[k]) >= c[k] - CHAMBER_CLEAR && i64::from(lo[k]) <= c[k] + CHAMBER_CLEAR
+        })
+    }
+
+    /// What the brick with minimum voxel `b` may meet, tested from its centre `b + 4`: every
+    /// voxel lies within 4 sqrt 3 < [`BRICK_REACH`] of it in 3D and 4 sqrt 2 < [`COLUMN_REACH`]
+    /// in xy, so a centre farther than a radius plus that reach puts every voxel outside the
+    /// radius, and a centre nearer than the radius less it puts every voxel inside.
+    fn brick_reach(&self, b: [i32; 3]) -> BrickReach {
+        let hi = b.map(|v| v + BRICK_EDGE - 1);
+        let c = b.map(|v| i64::from(v) + i64::from(BRICK_EDGE / 2));
+        let chamber: i64 = (0..3).map(|k| (c[k] - self.chamber[k]).pow(2)).sum();
+        let carve = self.near_axis(c, TUNNEL_RADIUS + BRICK_REACH)
+            || chamber <= (CHAMBER_RADIUS + BRICK_REACH).pow(2);
+        let column = (0..2).map(|k| (c[k] - self.chamber[k]).pow(2)).sum::<i64>();
+        BrickReach {
+            carve,
+            clear: carve
+                || self.near_axis(c, TUNNEL_CLEAR + BRICK_REACH)
+                || self.near_column(b, hi),
+            excluded: self.near_axis(c, TUNNEL_CLEAR - BRICK_REACH)
+                || column <= (CHAMBER_CLEAR - COLUMN_REACH).pow(2),
         }
     }
 
     /// The brick with minimum voxel `b`, the surface heights of its columns in `heights`
     /// (x fastest).
     fn brick(&self, b: [i32; 3], heights: &[i32; 64]) -> Brick {
+        let mut v = [AIR; BRICK_VOXELS];
+        match self.brick_voxels(b, heights, &mut v) {
+            Some(m) => Brick::Uniform(m),
+            None => Brick::from_fn(|l| v[index_in_brick(l)]),
+        }
+    }
+
+    /// [`OutdoorSource::brick`] before its encoding: the one material when an early-out
+    /// proves the brick uniform, else `None` with its voxels written into `v` (brick order).
+    ///
+    /// A brick over every column is air. Outside [`OutdoorSource::near_carve`]'s grown box a
+    /// brick whose top voxel lies in the rock band of the lowest column is rock, and one under
+    /// every column's cave line is the cave's. Inside it, [`OutdoorSource::brick_reach`] decides
+    /// exactly: rock when no voxel can be carved, every voxel is under the soil, and none can
+    /// be a cavern (every voxel excluded, or none under any column's cave line); the cave's
+    /// when no voxel can be carved or excluded and every voxel is under the cave line; else
+    /// [`OutdoorSource::material_at`] per voxel.
+    fn brick_voxels(
+        &self,
+        b: [i32; 3],
+        heights: &[i32; 64],
+        v: &mut [MaterialId; BRICK_VOXELS],
+    ) -> Option<MaterialId> {
         let hi = b.map(|v| v + BRICK_EDGE - 1);
         let (min_h, max_h) = heights
             .iter()
             .fold((i32::MAX, i32::MIN), |(a, c), &h| (a.min(h), c.max(h)));
-        let near = self.near_carve(b, hi);
-        if !near && b[2] > max_h {
-            return Brick::Uniform(AIR);
+        if b[2] > max_h {
+            return Some(AIR);
         }
-        if !near && hi[2] < min_h - SOIL_DEPTH && hi[2] >= min_h - CAVE_DEPTH {
-            return Brick::Uniform(ROCK);
-        }
-        if !near && hi[2] < min_h - CAVE_DEPTH {
+        let under_soil = hi[2] < min_h - SOIL_DEPTH;
+        let deep = if self.near_carve(b, hi) {
+            let reach = self.brick_reach(b);
+            if !reach.carve && under_soil && (reach.excluded || b[2] >= max_h - CAVE_DEPTH) {
+                return Some(ROCK);
+            }
+            !reach.clear && hi[2] < min_h - CAVE_DEPTH
+        } else {
+            if under_soil && hi[2] >= min_h - CAVE_DEPTH {
+                return Some(ROCK);
+            }
+            hi[2] < min_h - CAVE_DEPTH
+        };
+        if deep {
             // The cave's own brick, its pocket and ore read as rock: deep under every column,
             // where only its caverns reach.
-            return match self.cave.brick(b) {
-                Brick::Uniform(m) => Brick::Uniform(if m == AIR { AIR } else { ROCK }),
-                _ => Brick::from_fn(|l| {
-                    let p = [0, 1, 2].map(|k| b[k] + l[k]);
-                    if self.cave.material(p) == AIR {
-                        AIR
-                    } else {
-                        ROCK
-                    }
-                }),
+            if let Brick::Uniform(m) = self.cave.brick(b) {
+                return Some(if m == AIR { AIR } else { ROCK });
+            }
+        }
+        for (i, out) in v.iter_mut().enumerate() {
+            let l = [i & 7, (i >> 3) & 7, i >> 6].map(|c| c as i32);
+            let p = [0, 1, 2].map(|k| b[k] + l[k]);
+            *out = if deep {
+                if self.cave.material(p) == AIR {
+                    AIR
+                } else {
+                    ROCK
+                }
+            } else {
+                self.material_at(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize])
             };
         }
-        Brick::from_fn(|l| {
-            let p = [0, 1, 2].map(|k| b[k] + l[k]);
-            self.material_at(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize])
-        })
+        None
     }
 }
+
+/// What a brick may meet of the carve ([`OutdoorSource::brick_reach`]).
+#[derive(Clone, Copy, Debug)]
+struct BrickReach {
+    /// Some voxel may lie in the tunnel's capsule or the chamber.
+    carve: bool,
+    /// Some voxel may be carved or lie in the caverns' exclusion.
+    clear: bool,
+    /// Every voxel lies in the caverns' exclusion.
+    excluded: bool,
+}
+
+/// A brick's voxels lie within this of its centre `b + 4` (4 sqrt 3 = 6.93 at most).
+const BRICK_REACH: i64 = 7;
+/// A brick's voxels lie within this of its centre in xy (4 sqrt 2 = 5.66 at most).
+const COLUMN_REACH: i64 = 6;
 
 /// The surface never rises more than this over [`BASE_Z`]: the octaves' amplitudes times the
 /// value noise's largest magnitude, 32768, shifted down by [`SHIFT`].
@@ -387,36 +467,47 @@ impl OutdoorSource {
             let col = |l: [i64; 2]| {
                 cols[(s[0] * be + l[0]) as usize + edge * (s[1] * be + l[1]) as usize]
             };
-            let zl0 = lo[2] + s[2] * be * e;
-            let (mut bmin, mut bmax) = (i64::MAX, i64::MIN);
-            for ly in 0..be {
-                for lx in 0..be {
-                    let h = col([lx, ly]);
-                    bmin = bmin.min(h);
-                    bmax = bmax.max(h);
-                }
-            }
-            let blo = [lo[0] + s[0] * be * e, lo[1] + s[1] * be * e, zl0];
-            let carve = self.meets_carve(blo, be * e);
-            let brick = if zl0 + e / 2 - 1 > bmax {
-                Brick::Uniform(AIR)
-            } else if !carve && zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
-                Brick::Uniform(ROCK)
-            } else {
-                Brick::from_fn(|l| {
-                    let l = l.map(i64::from);
-                    let m = coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e);
-                    let test = [0, 1, 2].map(|k| (blo[k] + l[k] * e + e / 2 - 1) as i32);
-                    if carve && m != AIR && self.carved(test) {
-                        AIR
-                    } else {
-                        m
-                    }
-                })
-            };
-            out.set_brick(slot, brick);
+            let blo = [0, 1, 2].map(|k| lo[k] + s[k] * be * e);
+            out.set_brick(slot, self.coarse_brick(blo, e, col));
         }
         ClipFill::Cells
+    }
+
+    /// The coarse brick of `8³` cells of `e` voxels whose minimum voxel is `blo`, `col(l)` the
+    /// surface height at the test column of its cell column `l`: air when its lowest cells'
+    /// test voxels are over every column, rock when its highest cells' lie more than
+    /// [`SOIL_DEPTH`] under every column and its box misses [`OutdoorSource::carve_bounds`],
+    /// else [`coarse_cell`] per cell, the carve's cells air. The clip chunk's own one-material
+    /// answers in [`OutdoorSource::coarse_scan`] and [`OutdoorSource::rock_bound`] imply this
+    /// brick's on every brick they cover, so a cell is the same read either way.
+    fn coarse_brick(&self, blo: [i64; 3], e: i64, col: impl Fn([i64; 2]) -> i64) -> Brick {
+        let be = i64::from(BRICK_EDGE);
+        let zl0 = blo[2];
+        let (mut bmin, mut bmax) = (i64::MAX, i64::MIN);
+        for ly in 0..be {
+            for lx in 0..be {
+                let h = col([lx, ly]);
+                bmin = bmin.min(h);
+                bmax = bmax.max(h);
+            }
+        }
+        let carve = self.meets_carve(blo, be * e);
+        if zl0 + e / 2 - 1 > bmax {
+            Brick::Uniform(AIR)
+        } else if !carve && zl0 + (be - 1) * e + e / 2 - 1 < bmin - i64::from(SOIL_DEPTH) {
+            Brick::Uniform(ROCK)
+        } else {
+            Brick::from_fn(|l| {
+                let l = l.map(i64::from);
+                let m = coarse_cell(col([l[0], l[1]]), zl0 + l[2] * e, e);
+                let test = [0, 1, 2].map(|k| (blo[k] + l[k] * e + e / 2 - 1) as i32);
+                if carve && m != AIR && self.carved(test) {
+                    AIR
+                } else {
+                    m
+                }
+            })
+        }
     }
 }
 
@@ -432,6 +523,57 @@ impl WorldSource for OutdoorSource {
             return ClipFill::Uniform(ROCK);
         }
         self.coarse_scan(at, out)
+    }
+
+    /// Direct: the surface heights of the box's columns read once, then each brick of the
+    /// world's 8³ lattice that meets the box built as [`WorldSource::chunk`] builds it, so
+    /// every voxel is the chunk's.
+    fn halo(&self, out: &mut Halo) {
+        let (lo, size) = brick_cover(out);
+        let w = size[0] as usize;
+        let mut cols = vec![0i32; w * size[1] as usize];
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                cols[x as usize + w * y as usize] = self.height(lo[0] + x, lo[1] + y);
+            }
+        }
+        fill_from_voxels(out, |b, v| {
+            let mut heights = [0i32; 64];
+            for ly in 0..BRICK_EDGE {
+                for lx in 0..BRICK_EDGE {
+                    let (x, y) = (b[0] - lo[0] + lx, b[1] - lo[1] + ly);
+                    heights[(lx + BRICK_EDGE * ly) as usize] = cols[x as usize + w * y as usize];
+                }
+            }
+            self.brick_voxels(b, &heights, v)
+        });
+    }
+
+    /// Direct: the heights at the box's cell columns read once, then each coarse brick of
+    /// the cell lattice that meets the box built as [`OutdoorSource::coarse_scan`] builds it
+    /// ([`OutdoorSource::coarse_brick`]), so every cell is [`WorldSource::coarse_chunk`]'s.
+    /// `Uniform` when every such brick is one material, the same one.
+    fn coarse_halo(&self, at: ClipCoord, _rule: MipRule, out: &mut Halo) -> ClipFill {
+        let e = i64::from(at.cell_edge());
+        let (lo, size) = brick_cover(out);
+        let w = size[0] as usize;
+        let mut cols = vec![0i64; w * size[1] as usize];
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                let v = [lo[0] + x, lo[1] + y].map(|c| i64::from(c) * e + e / 2 - 1);
+                cols[x as usize + w * y as usize] =
+                    i64::from(self.height(v[0] as i32, v[1] as i32));
+            }
+        }
+        let one = fill_from_bricks(out, |b| {
+            let off = [0, 1].map(|k| i64::from(b[k] - lo[k]));
+            let col = |l: [i64; 2]| cols[(off[0] + l[0]) as usize + w * (off[1] + l[1]) as usize];
+            self.coarse_brick(b.map(|c| i64::from(c) * e), e, col)
+        });
+        match one {
+            Some(m) => ClipFill::Uniform(m),
+            None => ClipFill::Cells,
+        }
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
@@ -454,6 +596,197 @@ impl WorldSource for OutdoorSource {
             }
             let b = [0, 1, 2].map(|k| base[k] + s[k] * BRICK_EDGE);
             out.set_brick(slot, self.brick(b, &heights));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    impl OutdoorSource {
+        /// [`OutdoorSource::brick_voxels`] with no per-brick test: every brick inside
+        /// [`OutdoorSource::near_carve`]'s grown box is built per voxel, the reference the
+        /// per-brick test must reproduce.
+        fn brick_voxels_grown_box(
+            &self,
+            b: [i32; 3],
+            heights: &[i32; 64],
+            v: &mut [MaterialId; BRICK_VOXELS],
+        ) -> Option<MaterialId> {
+            let hi = b.map(|v| v + BRICK_EDGE - 1);
+            let (min_h, max_h) = heights
+                .iter()
+                .fold((i32::MAX, i32::MIN), |(a, c), &h| (a.min(h), c.max(h)));
+            let near = self.near_carve(b, hi);
+            if !near && b[2] > max_h {
+                return Some(AIR);
+            }
+            if !near && hi[2] < min_h - SOIL_DEPTH && hi[2] >= min_h - CAVE_DEPTH {
+                return Some(ROCK);
+            }
+            let deep = !near && hi[2] < min_h - CAVE_DEPTH;
+            if deep && let Brick::Uniform(m) = self.cave.brick(b) {
+                return Some(if m == AIR { AIR } else { ROCK });
+            }
+            for (i, out) in v.iter_mut().enumerate() {
+                let l = [i & 7, (i >> 3) & 7, i >> 6].map(|c| c as i32);
+                let p = [0, 1, 2].map(|k| b[k] + l[k]);
+                *out = if deep {
+                    if self.cave.material(p) == AIR {
+                        AIR
+                    } else {
+                        ROCK
+                    }
+                } else {
+                    self.material_at(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize])
+                };
+            }
+            None
+        }
+
+        /// The surface heights of the columns of the brick with minimum voxel `b`.
+        fn brick_heights(&self, b: [i32; 3]) -> [i32; 64] {
+            std::array::from_fn(|i| {
+                let i = i as i32;
+                self.height(b[0] + i % BRICK_EDGE, b[1] + i / BRICK_EDGE)
+            })
+        }
+
+        /// [`WorldSource::chunk`] through [`OutdoorSource::brick_voxels_grown_box`].
+        fn chunk_grown_box(&self, coord: ChunkCoord, out: &mut Chunk) {
+            let base = coord.min_voxel().0;
+            for slot in 0..CHUNK_BRICKS {
+                let s = brick_of_slot(slot);
+                let b = [0, 1, 2].map(|k| base[k] + s[k] * BRICK_EDGE);
+                let mut v = [AIR; BRICK_VOXELS];
+                let brick = match self.brick_voxels_grown_box(b, &self.brick_heights(b), &mut v) {
+                    Some(m) => Brick::Uniform(m),
+                    None => Brick::from_fn(|l| v[index_in_brick(l)]),
+                };
+                out.set_brick(slot, brick);
+            }
+        }
+    }
+
+    /// The 4 x 4 x 2 chunks around [`MOUTH`] (the vines' order check's): x and y from two
+    /// chunks under the mouth's to one over, z the chunk of the mouth's surface and the one
+    /// under it.
+    fn mouth_chunks(s: &OutdoorSource) -> Vec<ChunkCoord> {
+        let c = [MOUTH[0], MOUTH[1], s.height(MOUTH[0], MOUTH[1])].map(|v| v.div_euclid(64));
+        let mut v = Vec::new();
+        for z in c[2] - 1..c[2] + 1 {
+            for y in c[1] - 2..c[1] + 2 {
+                for x in c[0] - 2..c[0] + 2 {
+                    v.push(ChunkCoord([x, y, z]));
+                }
+            }
+        }
+        v
+    }
+
+    /// The bricks of the vines' inner boxes around the 32 mouth chunks (each box's brick
+    /// cover, the union), ascending.
+    fn mouth_halo_bricks(s: &OutdoorSource) -> Vec<[i32; 3]> {
+        let source = crate::outdoor::vines::vined(*s, 1);
+        let mut set = std::collections::BTreeSet::new();
+        for c in mouth_chunks(s) {
+            let (min, size) = source.pass().inner_box(c);
+            let (lo, cover) = brick_cover(&Halo::with_box(min, size));
+            for bz in (0..cover[2]).step_by(BRICK_EDGE as usize) {
+                for by in (0..cover[1]).step_by(BRICK_EDGE as usize) {
+                    for bx in (0..cover[0]).step_by(BRICK_EDGE as usize) {
+                        set.insert([lo[2] + bz, lo[1] + by, lo[0] + bx]);
+                    }
+                }
+            }
+        }
+        set.into_iter().map(|[z, y, x]| [x, y, z]).collect()
+    }
+
+    /// Plan 0121 Phase 5: the per-brick carve test changes no chunk. The 32 chunks around the
+    /// mouth equal brick for brick the chunks the grown-box test alone gives, where every
+    /// brick inside the box is built per voxel; and so does every brick of the vines' inner
+    /// boxes around them (the halo's path), on 8 threads.
+    #[test]
+    fn the_carve_test_changes_no_chunk() {
+        let s = OutdoorSource::new(1);
+        let coords = mouth_chunks(&s);
+        assert_eq!(coords.len(), 32);
+        let bricks = mouth_halo_bricks(&s);
+        std::thread::scope(|scope| {
+            for run in coords.chunks(4) {
+                let s = &s;
+                scope.spawn(move || {
+                    for &c in run {
+                        let (mut new, mut old) = (Chunk::default(), Chunk::default());
+                        s.chunk(c, &mut new);
+                        s.chunk_grown_box(c, &mut old);
+                        assert!(new == old, "chunk {:?} differs", c.0);
+                    }
+                });
+            }
+            for run in bricks.chunks(bricks.len().div_ceil(8)) {
+                let s = &s;
+                scope.spawn(move || {
+                    let encode = |r: Option<MaterialId>, v: &[MaterialId; BRICK_VOXELS]| match r {
+                        Some(m) => Brick::Uniform(m),
+                        None => Brick::from_fn(|l| v[index_in_brick(l)]),
+                    };
+                    for &b in run {
+                        let h = s.brick_heights(b);
+                        let (mut vn, mut vo) = ([AIR; BRICK_VOXELS], [AIR; BRICK_VOXELS]);
+                        let new = encode(s.brick_voxels(b, &h, &mut vn), &vn);
+                        let old = encode(s.brick_voxels_grown_box(b, &h, &mut vo), &vo);
+                        assert!(new == old, "brick {b:?} differs");
+                    }
+                });
+            }
+        });
+    }
+
+    mod reading {
+        use super::*;
+
+        /// The bricks of the 32 mouth chunks' inner boxes under the vines (each box's brick
+        /// cover): how many the grown box and the per-brick test call near, and how many each
+        /// builds per voxel. Deterministic; run by hand with `--nocapture`.
+        #[test]
+        #[ignore = "reading"]
+        fn near_bricks_of_the_mouth() {
+            let s = OutdoorSource::new(1);
+            let source = crate::outdoor::vines::vined(s, 1);
+            let pass = source.pass();
+            let (mut bricks, mut boxed, mut clear, mut carve) = (0u64, 0u64, 0u64, 0u64);
+            let (mut old_built, mut new_built) = (0u64, 0u64);
+            for c in mouth_chunks(&s) {
+                let (min, size) = pass.inner_box(c);
+                let (lo, cover) = brick_cover(&Halo::with_box(min, size));
+                for bz in (0..cover[2]).step_by(BRICK_EDGE as usize) {
+                    for by in (0..cover[1]).step_by(BRICK_EDGE as usize) {
+                        for bx in (0..cover[0]).step_by(BRICK_EDGE as usize) {
+                            let b = [lo[0] + bx, lo[1] + by, lo[2] + bz];
+                            let hi = b.map(|v| v + BRICK_EDGE - 1);
+                            let h = s.brick_heights(b);
+                            bricks += 1;
+                            if s.near_carve(b, hi) {
+                                boxed += 1;
+                                let r = s.brick_reach(b);
+                                clear += u64::from(r.clear);
+                                carve += u64::from(r.carve);
+                            }
+                            let mut v = [AIR; BRICK_VOXELS];
+                            old_built +=
+                                u64::from(s.brick_voxels_grown_box(b, &h, &mut v).is_none());
+                            new_built += u64::from(s.brick_voxels(b, &h, &mut v).is_none());
+                        }
+                    }
+                }
+            }
+            println!(
+                "mouth inner boxes: {bricks} bricks; near: grown box {boxed}, per brick {clear} \
+                 (carve {carve}); built per voxel: grown box {old_built}, per brick {new_built}"
+            );
         }
     }
 }

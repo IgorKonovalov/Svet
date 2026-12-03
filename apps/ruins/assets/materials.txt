@@ -1,0 +1,23 @@
+# The ruins demo's material table, in the .rig line grammar (the fly-through's
+# `assets/materials.txt` documents it). The source names its rows by these names
+# (`ruins::Rows`), so their order is free; a scene appends them after its own rows.
+
+# The canyon's rock and the floors' and lake beds' sand.
+material stone
+  color #8a8178
+material sand
+  color #b9a37d
+
+# The overgrowth's rows: moss on open tops, stain under mossed lips, small foliage.
+material moss
+  color #4f6b2c
+material stain
+  color #4a4a3c
+material foliage
+  color #3d6a26
+
+# The lakes, translucent until a liquid row replaces it.
+material water
+  color #2f5f7a
+  flags translucent
+  opacity 0.5
