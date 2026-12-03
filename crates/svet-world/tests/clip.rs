@@ -1,7 +1,6 @@
 //! The far field's world half (ADR-0028): the two readings of the half rule against the
 //! any-solid rule, the exposed layer, the source's coarse path and the world's clip chunks.
 
-use std::sync::Arc;
 use svet_world::layout::Chunk;
 use svet_world::lod::{
     CLIP_LEVELS, ChunkMips, ClipCensus, ClipChunk, ClipCoord, ClipFill, MipRule, PlaneBoxSource,
@@ -291,48 +290,6 @@ fn the_coarse_path_answers() {
         Some(&ClipChunk::Uniform(4))
     );
     assert_eq!(w.clip(ClipCoord::new(2, [1, 1, 1])), None);
-}
-
-/// The world's clip chunks: inserted, listed level first in chunk order, removed; a clip
-/// chunk's place in the full-chunk grid.
-#[test]
-fn the_world_holds_clip_chunks() {
-    let w = World::new(&MaterialTable::new());
-    for (level, c) in [
-        (2, [0, 0, 0]),
-        (1, [3, 0, 0]),
-        (1, [-1, 5, 0]),
-        (3, [-2, 0, 0]),
-    ] {
-        w.insert_clip(ClipCoord::new(level, c), Arc::new(ClipChunk::Uniform(AIR)));
-    }
-    let got: Vec<_> = w
-        .clip_coords()
-        .iter()
-        .map(|a| (a.level, a.chunk.0))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            (1, [-1, 5, 0]),
-            (1, [3, 0, 0]),
-            (2, [0, 0, 0]),
-            (3, [-2, 0, 0])
-        ]
-    );
-    assert!(w.remove_clip(ClipCoord::new(1, [3, 0, 0])).is_some());
-    assert!(w.remove_clip(ClipCoord::new(1, [3, 0, 0])).is_none());
-    assert_eq!(w.clip_coords().len(), 3);
-    // Clip chunks are not full chunks: the store and the LOD mips do not see them.
-    assert!(w.store().is_empty());
-    assert!(w.lod_coords().is_empty());
-
-    let at = ClipCoord::of_chunk(3, ChunkCoord([-1, 8, 15]));
-    assert_eq!(at, ClipCoord::new(3, [-1, 1, 1]));
-    assert_eq!(at.span(), 512);
-    assert_eq!(at.cell_edge(), 8);
-    assert_eq!(at.min_voxel(), [-512, 512, 512]);
-    assert_eq!(at.full_chunks(), ChunkExtent::new([-8, 8, 8], [0, 16, 16]));
 }
 
 /// `generate_clip` gives the same clip chunks on 1 and 7 threads.

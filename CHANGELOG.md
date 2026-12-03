@@ -218,6 +218,14 @@ SemVer 0.x (any minor may break the API until 1.0).
     `tests/gpu_color.rs`; the fly-through's `src/cli/color.rs`, `src/hud/color.rs`,
     `tests/gpu_color_golden.rs` and the goldens `color_floor_hall.png` and
     `color_rich_hall.png` (their bytes unchanged).
+- **Changed (`svet-world`, Plan 0125 Phase 9, breaking): the chunk store's writers are the
+  crate's own.** `ChunkStore::{insert, remove, write_lock}`, `layout::StoreWriteGuard` and
+  `World::{insert_lod, remove_lod, insert_clip, remove_clip}` are public only under the new
+  feature `test-support`, for tests and tools that build a world by hand (enable it as a
+  dev-dependency feature). Without it the world is written by its ops and the streamer.
+  `ChunkStore::{mark_dirty, take_dirty}` stay public for `GpuWorld::sync` and are hidden from
+  the docs: the dirty set has one reader, the mirror. The consumer guide's "Who writes the
+  world" states the rule.
 - **Added (scripts): `node scripts/check-spelling.mjs` with no flag.** It reads every
   identifier token of the `.rs` and `.wgsl` files under `crates/` and `apps/` outside comments
   and strings, the string literals that are a whole flag, a dotted settings path or one word,

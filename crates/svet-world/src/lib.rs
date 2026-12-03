@@ -74,7 +74,9 @@ pub mod layout {
         BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, brick_of_slot, brick_slot,
         brick_slot_of_local, index_in_brick,
     };
-    pub use crate::store::{ChunkStore, StoreWriteGuard};
+    pub use crate::store::ChunkStore;
+    #[cfg(feature = "test-support")]
+    pub use crate::store::StoreWriteGuard;
 }
 
 /// The level of detail: a chunk's mips (ADR-0003) and the far field's clip chunks (ADR-0028).

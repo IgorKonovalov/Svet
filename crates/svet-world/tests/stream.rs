@@ -4,9 +4,7 @@
 mod support;
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::TryRecvError;
-use std::sync::{Arc, Barrier, Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use svet_world::layout::{Brick, Chunk};
 use svet_world::lod::ChunkMips;
 use svet_world::persist::PersistConfig;
@@ -195,104 +193,6 @@ fn a_carve_on_an_evicted_chunk_is_refused_and_changes_nothing() {
     let op = EditOp::sphere(center_of_voxel([-96, 32, 32]), 4 * FIXED_ONE, Mode::Carve);
     assert_eq!(world.apply(&op), Err(EditError::NotResident(gone)));
     assert_eq!(world_hash(&world), before);
-}
-
-/// `apply` takes the store map's read lock: while another thread holds the write lock, an
-/// op does not run. The holder evicts the op's chunk before releasing, so an op that checked
-/// residency without waiting would have succeeded; one that waited is refused.
-#[test]
-fn apply_waits_for_the_store_write_lock() {
-    let (world, mut s) = solid3_streamer(2);
-    s.update(&[VoxelCoord([0, 0, 0])]);
-    s.wait_idle(&world);
-    let world = Arc::new(world);
-    let target = ChunkCoord([0, 0, 0]);
-
-    let barrier = Arc::new(Barrier::new(2));
-    let (started_tx, started_rx) = mpsc::channel();
-    let (done_tx, done_rx) = mpsc::channel();
-    let mut guard = world.store().write_lock();
-    let editor = {
-        let world = world.clone();
-        let barrier = barrier.clone();
-        std::thread::spawn(move || {
-            barrier.wait();
-            started_tx.send(()).unwrap();
-            let r = world.apply(&EditOp::sphere(
-                center_of_voxel([32, 32, 32]),
-                3 * FIXED_ONE,
-                Mode::Carve,
-            ));
-            done_tx.send(r).unwrap();
-        })
-    };
-    barrier.wait();
-    started_rx.recv().unwrap();
-    // The editor is running and cannot finish while the guard lives.
-    for _ in 0..10_000 {
-        std::thread::yield_now();
-        assert_eq!(done_rx.try_recv(), Err(TryRecvError::Empty));
-    }
-    assert!(guard.remove(target).is_some());
-    drop(guard);
-
-    let r = done_rx.recv().unwrap();
-    editor.join().unwrap();
-    assert_eq!(r, Err(EditError::NotResident(target)));
-}
-
-/// `apply` keeps the map read lock until its last write: a thread that takes the store's
-/// write lock never sees an op half done. The main thread holds the op's second chunk, so the
-/// op stalls after writing its first; were the map lock released before the writes, the
-/// locker would get in there and find the first chunk carved while the op is still stalled.
-#[test]
-fn the_store_write_lock_never_sees_half_an_op() {
-    let (world, mut s) = solid3_streamer(2);
-    s.update(&[VoxelCoord([0, 0, 0])]);
-    s.wait_idle(&world);
-    let world = Arc::new(world);
-    let second = world.store().get(ChunkCoord([1, 0, 0])).unwrap();
-    let held = second.write().unwrap();
-    let released = Arc::new(AtomicBool::new(false));
-
-    let editor = {
-        let world = world.clone();
-        std::thread::spawn(move || {
-            world
-                .apply(&EditOp::sphere(
-                    center_of_voxel([64, 32, 32]),
-                    4 * FIXED_ONE,
-                    Mode::Carve,
-                ))
-                .unwrap()
-        })
-    };
-    for _ in 0..10_000 {
-        std::thread::yield_now();
-    }
-    let locker = {
-        let (world, released) = (world.clone(), released.clone());
-        std::thread::spawn(move || {
-            let map = world.store().write_lock();
-            let chunk = map.get(ChunkCoord([0, 0, 0])).unwrap();
-            let chunk = chunk.read().unwrap();
-            let v = VoxelCoord([62, 32, 32]);
-            let first = chunk.brick(v.brick_slot()).get(v.index_in_brick());
-            (first, released.load(Ordering::SeqCst))
-        })
-    };
-    for _ in 0..10_000 {
-        std::thread::yield_now();
-    }
-    released.store(true, Ordering::SeqCst);
-    drop(held);
-    let r = editor.join().unwrap();
-    assert_eq!(r.touched, [ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0])]);
-    let (first, was_released) = locker.join().unwrap();
-    assert!(
-        first == 3 || was_released,
-        "the locker saw the first chunk carved while the op was stalled on the second"
-    );
 }
 
 fn at_chunk(c: [i32; 3]) -> VoxelCoord {

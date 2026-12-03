@@ -144,6 +144,27 @@ What the game asks, in one line each:
 - **Seeds are explicit.** The engine owns no unseeded randomness. `svet_world::hash` has the
   integer hashes and `SplitMix64` the engine's own generation uses.
 
+### Who writes the world
+
+Two writers, and nobody else:
+
+- **The server, through ops.** Every change a game makes is an `Op` (or an `EditOp` through
+  `World::apply`) that the `Server` applies at its tick and logs, so the op log replays it.
+- **The streamer, through `poll`.** `Streamer::poll` inserts the chunks its workers built and
+  demotes and evicts the far ones; `wait_idle` blocks until its queue drains (tests, startup).
+
+The chunk store's writers (`ChunkStore::insert`, `remove` and `write_lock`, and
+`World::insert_lod`, `remove_lod`, `insert_clip` and `remove_clip`) are the crate's own. A test
+or a tool that builds a world by hand turns on `svet-world`'s `test-support` feature, as a
+dev-dependency.
+
+- **One `GpuWorld` per `World`.** The mirror learns what changed by draining the world's dirty
+  set on `GpuWorld::sync`; a second mirror over the same world would take chunks the first
+  never uploads.
+- **A shared client's world is the server's, to read.** `Client::shared` holds the server's
+  `Arc<World>`; a game reads it for queries and rendering, and changes it only by sending
+  input the logic turns into ops.
+
 ## Render
 
 The renderer is three objects and a settings struct (ADR-0057): `GpuWorld` is the world's copy

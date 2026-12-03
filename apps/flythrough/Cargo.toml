@@ -54,6 +54,8 @@ windows-sys.workspace = true
 
 [dev-dependencies]
 svet-render = { workspace = true, features = ["test-support"] }
+# The store's writers, for the tests and examples that build a world by hand.
+svet-world = { workspace = true, features = ["test-support"] }
 criterion.workspace = true
 pollster.workspace = true
 

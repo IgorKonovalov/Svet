@@ -577,8 +577,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 5: the deterministic crates' roots | dev | done | `9a8e4fa1` |
 | 6: the other crates' roots and the names | dev | done, one bar unmet | `a36517f6` |
 | 7: American spelling, the public identifiers | dev | done | `ad9856ee` |
-| 8: American spelling, everything a machine matches | dev | done | committed with this row |
-| 9: the world's writers out of reach | dev | not started | |
+| 8: American spelling, everything a machine matches | dev | done | `7f6943ff` |
+| 9: the world's writers out of reach | dev | done | committed with this row |
 | 10: the guide, the CHANGELOG, the plans on old names | dev | not started | |
 | 11: the render objects hold their device and queue | dev | not started | |
 
@@ -690,6 +690,13 @@ each. Empty is fine.)_
 - Phase 8, noticed: docs outside `docs/flythrough.md` and the CHANGELOG's released entries
   still name `--colour-*`, `gpu_colour*` and the old golden names (`docs/nfr/02-frame-budget.md`,
   closed plans and logs); Phase 10's list.
+- Phase 9 (this commit): the `compile_fail` doctest is that only without `test-support`
+  (`cargo test --doc -p svet-world`); a workspace doctest run (CI's) unifies the feature on
+  and compiles it as a plain doctest. So `svet-world`'s own dev-dependency leaves the feature
+  off, and its four writer-calling integration tests moved to `src/store/tests.rs`, bodies
+  unchanged (the readings log names them). `pilot.rs` untouched (its carve is `World::apply`).
+- Phase 9: outside `Files touched`: `crates/svet-world/tests/{census,clip,stream}.rs`,
+  `src/store/tests.rs` (new), `scripts/test-clocks-allow.txt`.
 
 ### Close triggers
 
