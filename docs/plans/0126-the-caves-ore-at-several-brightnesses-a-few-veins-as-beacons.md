@@ -207,6 +207,22 @@ binary (`node scripts/test-changed.mjs --profile gpu --binaries <names>`).
   - `flythrough --source level` shows three brightnesses and the banner's `ore three`;
     `--ore-kinds one` shows today's cave.
 
+> **Amended 2026-12-03 (owner): the uphill climb replaces the peak rule, the bar is 15 %.**
+> Phase 1's readings (`logs/0126.md`) put the peak rule at 56.64 % / 61.50 % of ore in mixed
+> veins against the 5 % bar; the cell's highest corner read 44-47 %, the smooth field 12-24 %,
+> and a climb from that corner to the lattice's local maximum of the ore noise 8.29 % / 12.88 %.
+> The owner picked the climb. Decision 2's kind is now the hash of the **local maximum the
+> climb reaches** (steepest ascent over the 26 lattice neighbours from the cell's highest
+> corner, ties broken by the packed lattice coordinate so the climb is deterministic), with a
+> per-brick cache of the climbed corners so a brick reads past its cell's 8 corners once.
+> Integer or fixed-point lattice values only, as the generator's other paths. The **bar is at
+> most 15 %** of ore voxels in a mixed vein on both scenes (the residual splits are veins that
+> span two local maxima; the owner judges them at Phase 3's window). The beacon-light arm's
+> "beacon peak" (Phase 2, Decision 3) is the climbed local maximum. Everything else in this
+> phase stands; its re-pins (`the_kind_counts_are_seeded_and_pinned`,
+> `THREE_KIND_SESSION_HASH`) and the readings are taken again under the climb, and the
+> example's peak-rule and fallback rows stay as the before.
+
 ### Phase 2: the beacon through the light, the bloom, the eye and the light list (readings)
 - **Owner skill:** dev
 - **What:**
