@@ -123,8 +123,11 @@ fn center() -> usize {
 /// (rock under `z = FLOOR + clamp(x - 160, 0, 64)` over a 384 x 192 floor) seen from about
 /// 220 voxels (0.7 pixels a voxel at 320 wide, the far normal's full weight), FSR 2 at 1.5,
 /// a still camera, a zenith sun: the share of the history test's hits whose history reset per
-/// frame over 64 frames, by cause, with the stair rules hooked off (printed: the rig before
-/// Phase 3) and on (the default): with them on, no frame resets 1 % of the tested hits.
+/// frame over 64 frames, by cause (printed): no frame resets 1 % of the tested hits. The stair
+/// rules hooked off read the same counts here and at every pose, speed and two-material
+/// staircase tried (a still camera's own-pixel tap skips the material and normal tests, and at
+/// the far normal's full weight the stored normals of a tread and its riser agree), so the
+/// test reads the default alone.
 #[test]
 #[ignore = "soak"]
 fn a_far_staircase_keeps_its_history() {
@@ -145,8 +148,8 @@ fn a_far_staircase_keeps_its_history() {
         [192.0, 96.0, FLOOR as f32 + 32.0],
     );
     let s = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
-    for no_stair in [true, false] {
-        let Some((counts, _, _)) = far_run(&world, &cam, s, no_stair) else {
+    {
+        let Some((counts, _, _)) = far_run(&world, &cam, s, false) else {
             return;
         };
         let t: [u64; 4] = std::array::from_fn(|k| counts.iter().map(|w| u64::from(w[k])).sum());
@@ -155,18 +158,15 @@ fn a_far_staircase_keeps_its_history() {
             .map(|w| f64::from(w[1] + w[2] + w[3]) / f64::from(w[0].max(1)))
             .fold(0.0, f64::max);
         println!(
-            "far staircase, stair rules {}: tested {} a frame, reset {:.4} (material {:.4} normal {:.4} other {:.4}), worst frame {max:.4}",
-            if no_stair { "off" } else { "on" },
+            "far staircase: tested {} a frame, reset {:.4} (material {:.4} normal {:.4} other {:.4}), worst frame {max:.4}",
             t[0] / 64,
             (t[1] + t[2] + t[3]) as f64 / t[0].max(1) as f64,
             t[1] as f64 / t[0].max(1) as f64,
             t[2] as f64 / t[0].max(1) as f64,
             t[3] as f64 / t[0].max(1) as f64,
         );
-        if !no_stair {
-            assert!(t[0] > 0, "the staircase is tested");
-            assert!(max < 0.01, "the worst frame resets {max:.4} of the tested hits");
-        }
+        assert!(t[0] > 0, "the staircase is tested");
+        assert!(max < 0.01, "the worst frame resets {max:.4} of the tested hits");
     }
 }
 

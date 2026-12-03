@@ -211,7 +211,7 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | 2: the quiet reading | dev | not started | |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
-| 5: the two soak tests' claims | dev | partial: exposure and source switch done; staircase unmet; canopy fails alone | committed with this row |
+| 5: the two soak tests' claims | dev | partial: exposure and source switch done; staircase arm removed, no bite; canopy bisected to 6e4cfba7, stopped | 1eac22c8; committed with this row |
 | 6: the gate at the tip | dev | not started | |
 
 ### Notes
@@ -246,9 +246,13 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 - Phase 5: `gpu_exposure.rs` gains `reading::vein_meter`.
 - Phase 5, unmet: `a_far_staircase_keeps_its_history` has no pose found where the stair rules
   change the history counts (readings log, Phase 5: off and on equal at every pose, speed and
-  a two-material staircase); the test is unchanged and does not fail with them off.
+  a two-material staircase); its "off" arm is removed (the phase's fallback) and the test
+  fails with neither the stair rules off nor the still camera's own-pixel rule off.
 - Phase 5, unmet: `ceiling::the_shade_under_the_canopy_keeps_the_anchor` fails alone at load
-  2.61 with the same numbers as at load ~30 (ceiling -3.6026 against c_a -4.3399).
+  2.61 with the same numbers as at load ~30 (ceiling -3.6026 against c_a -4.3399); first
+  failing commit `6e4cfba7` (Plan 0116 Phase 1, the classic trees moved onto a scatter
+  layer); the test is unchanged, stopped for the architect. The quiet gate timed out (900 s)
+  before that read.
 - Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
   `REQUIRE_SOFTWARE`).
 
