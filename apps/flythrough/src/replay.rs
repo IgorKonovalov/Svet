@@ -107,6 +107,12 @@ impl std::fmt::Display for ReplayError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Wire(e) => write!(f, "{e}"),
+            Self::SourceVersion { file: 3 } => write!(
+                f,
+                "saved with cave version 3: a save at a non-default --beacon-share, which does \
+                 not replay (this build replays {} and {})",
+                KNOWN_VERSIONS[0], KNOWN_VERSIONS[1]
+            ),
             Self::SourceVersion { file } => write!(
                 f,
                 "saved with cave version {file}, this build reads {} and {}",

@@ -462,6 +462,13 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 - `beacons::INTENSITY` stays 18, calibrated to the vein's baked term at 5 times, not at the
   picked 12; `--beacon-lights` is 0 by default.
 - Phase 4's other deviations: the readings log's Phase 4 section.
+- Review fix pass (2026-12-03, the fix commit after `cf06bffd`): major 1, `gpu_beacon.rs`'s
+  `line_metres` renamed `line_meters` (`check-spelling.mjs` exit 0, `--self-test` 0); minor 2,
+  `beacons::INTENSITY`'s comment names the 5-times calibration; minor 3, a version-3 save's
+  refusal names `--beacon-share`, version 4 keeps the generic text (`tests/replay.rs`); nit,
+  the pulse's rows cached on `Run` at its build (`run::pulse_ids`), not looked up per frame.
+  Gates: `test-changed.mjs --profile quick` 541 run, 541 passed, 38 skipped; `--clippy` 0;
+  fmt 0; `check-comment-hygiene.mjs` 0.
 
 ### Close triggers
 

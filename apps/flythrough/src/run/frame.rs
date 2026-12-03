@@ -962,9 +962,7 @@ impl Run {
         };
         // The probes see the pulse at its average, so it opens no light-change window; the
         // pixels' light keeps its full swing. The ore's dim and beacon rows pulse with it.
-        let kinds = crate::cave::OreKinds::three(self.world.materials())
-            .unwrap_or(crate::cave::OreKinds::ONE);
-        for id in kinds.ids {
+        for id in self.pulse_ids {
             gfx.frame.set_emission_scales(id, scale, ORE_PULSE_MEAN);
         }
         // The frame's preparation ends here; the encode starts.

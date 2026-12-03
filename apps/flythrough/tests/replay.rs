@@ -120,22 +120,28 @@ fn twenty_digs_rebuild_to_the_same_hash_from_ops_and_from_inputs() {
     assert_eq!(by_inputs, live);
 }
 
-/// A save of a cave version other than one kind (1) and three (2) is refused, the refusal
-/// naming the known versions.
+/// A save of a cave version other than one kind (1) and three (2) is refused: version 3 (a
+/// save at a non-default `--beacon-share`) by its cause, any other naming the known versions.
 #[test]
 fn a_save_of_another_cave_version_is_refused() {
     assert_eq!(flythrough::KNOWN_VERSIONS, [1, 2]);
-    let mut file = file_of(OpLog::new(), InputLog::new());
-    file.source_version = 3;
-    let path = write(&file, "version.log");
-    match replay_file(&path, Replay::Ops, extent()) {
-        Err(e @ ReplayError::SourceVersion { file: 3 }) => {
-            assert_eq!(
-                e.to_string(),
-                "saved with cave version 3, this build reads 1 and 2"
-            );
+    for (version, text) in [
+        (
+            3,
+            "saved with cave version 3: a save at a non-default --beacon-share, which does not \
+             replay (this build replays 1 and 2)",
+        ),
+        (4, "saved with cave version 4, this build reads 1 and 2"),
+    ] {
+        let mut file = file_of(OpLog::new(), InputLog::new());
+        file.source_version = version;
+        let path = write(&file, &format!("version-{version}.log"));
+        match replay_file(&path, Replay::Ops, extent()) {
+            Err(e @ ReplayError::SourceVersion { file }) if file == version => {
+                assert_eq!(e.to_string(), text);
+            }
+            r => panic!("{:?}", r.map(|(_, h)| h)),
         }
-        r => panic!("{:?}", r.map(|(_, h)| h)),
     }
 }
 

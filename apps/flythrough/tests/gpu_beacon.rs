@@ -287,7 +287,7 @@ mod reading {
     }
 
     /// The distances out of the light the line readings take, in metres: 1, then every 2 m.
-    fn line_metres() -> Vec<f32> {
+    fn line_meters() -> Vec<f32> {
         std::iter::once(1.0)
             .chain((1..=16).map(|i| i as f32 * 2.0))
             .collect()
@@ -307,7 +307,7 @@ mod reading {
         };
         let s = settings(None, false, false);
         let mut f1 = baked_frame(&mut one, &s, &[LINE_CHUNKS], false);
-        let base: Vec<_> = line_metres()
+        let base: Vec<_> = line_meters()
             .into_iter()
             .map(|m| floor_terms(&one, &mut f1, m))
             .collect();
@@ -320,7 +320,7 @@ mod reading {
         let at = |scale: f32, lights: &[Light], f: &mut Frame| -> Vec<(f64, f64, usize)> {
             f.set_emission_scales(beacon, scale, scale);
             f.set_lights(lights);
-            line_metres()
+            line_meters()
                 .into_iter()
                 .map(|m| floor_terms(&three, f, m))
                 .collect()
@@ -352,7 +352,7 @@ mod reading {
             "probe intensity {PROBE}; calibrated intensity {cal:.1}; constant {}",
             flythrough::beacons::INTENSITY
         );
-        for (i, m) in line_metres().into_iter().enumerate() {
+        for (i, m) in line_meters().into_iter().enumerate() {
             let own5 = five[i].0 - zero[i].0;
             let own8 = eight[i].0 - zero[i].0;
             println!(

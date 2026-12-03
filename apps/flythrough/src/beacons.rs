@@ -27,8 +27,9 @@ pub const AIR_SEARCH: i32 = 16;
 pub const SCAN_PEAKS: usize = 16;
 
 /// A beacon light's intensity (radiance on the axis at one voxel): set so the light's term
-/// at 1 m out from the vein equals the vein's baked term there at the beacon row's emission
-/// (`docs/plans/logs/0126.md`, Phase 2 reading 7's calibration).
+/// at 1 m out from the vein equals the vein's baked term there with the beacon row's emission
+/// at 5 times the ore's (`docs/plans/logs/0126.md`, Phase 2 reading 7's calibration); the
+/// shipped row's emission is higher, and this value was not rescaled to it.
 pub const INTENSITY: f32 = 18.0;
 
 /// The beacon row's colour at unit luminance: the ore's hue, `ORE_EMISSION` over its Rec. 709
