@@ -1,6 +1,6 @@
 # 0125: The API surface after Plan 0071: a consumer's root per crate, one frame loop, the scale read from the mirror, the world's writers out of reach
 
-> **Status:** in-progress (approved by the owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
+> **Status:** implemented, awaiting the close review (approved by the owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
 > review's Q1 to Q7 are in "Amended 2026-12-03 (owner)" at the end of this file; the phases
 > below are already rewritten to them (American spelling in Phases 7 and 8, the held device in
 > Phase 11).**
@@ -580,7 +580,7 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 8: American spelling, everything a machine matches | dev | done | `7f6943ff` |
 | 9: the world's writers out of reach | dev | done | `822a10c5` |
 | 10: the guide, the CHANGELOG, the plans on old names | dev | done | `43712c81` |
-| 11: the render objects hold their device and queue | dev | done | committed with this row |
+| 11: the render objects hold their device and queue | dev | done | `017713bb` |
 
 Readings and gate counts: [logs/0125.md](logs/0125.md).
 
@@ -689,20 +689,21 @@ each. Empty is fine.)_
 - Phase 10 (`43712c81`): the CHANGELOG's Unreleased is one Plan 0125 entry: the per-phase
   move lists became its three tables (Phase 2's `limits_within` row reads
   `GpuWorldConfig::limits_within`). `docs/backlog.md` (2 old names) left to the amend pass.
-- Phase 11 (this commit): `one_frame.rs` names `device` and `queue` at its two constructors and
+- Phase 11 (`017713bb`): `one_frame.rs` names `device` and `queue` at its two constructors and
   where it makes an encoder and submits (the caller's, ADR-0105). `Frame::join_bake` (private)
   keeps its `Option<&wgpu::Queue>`. Outside `Files touched`: `.github/workflows/ci.yml`
   (`cargo test --doc -p svet-world`, Phase 9's gap, the orchestrator's pick).
 
 ### Close triggers
 
-_(Facts for the architect. No recommendations, and no suggested version bump.)_
-
-- **What shipped:** feature / fix-only / docs-chore-only
-- **Public API changed:** types, traits, functions, shader interfaces, config (list them, or none)
-- **Budget readings:** each `nfr.md` figure touched, with its measured value, machine and commit
-- **Gate at the tip:** the commands run (build, nextest, doctests, clippy, fmt, deny), exit codes, test counts
-- **Outstanding `human` phases:** which, or none
+- **What shipped:** feature (the API surface; breaking in 0.x). **Public API changed:** the
+  root of every consumer crate, the renames and the held device; the CHANGELOG's four tables.
+- **Budget readings:** none moved; no `nfr.md` figure touched.
+- **Gate at the tip (Phase 11, RTX 3080 Laptop box, lavapipe):** build 0; quick 817 passed;
+  clippy `--workspace --all-targets` (flythrough `wasm,profiler`) 0; fmt 0; deny ok; doctests
+  16 passed, `-p svet-world` 5; gpu smoke 74 passed in 9 binaries; scripts 0 (readings log).
+  Not run: the whole gpu tier, the gate tier, `--sole` (the close review's).
+- **Outstanding `human` phases:** none.
 
 ## Followups
 
