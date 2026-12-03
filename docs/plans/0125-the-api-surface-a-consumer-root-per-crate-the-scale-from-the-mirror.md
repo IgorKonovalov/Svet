@@ -732,3 +732,13 @@ plan's close.
 README's images re-shot) merges into main before this plan starts. Then this plan alone, then
 the architect's amend pass over Phase 10's list, then the write-capability ADR (Q6), then
 Plan 0124 and the runtime-layer plan.
+
+## Amended 2026-12-03 (orchestrator, Phase 4's two bars; recommended options taken)
+
+- **Phase 4's frame test time:** `gpu_frame`'s `a_frame_reads_the_voxel_size_from_the_mirror_it_encodes`
+  reads 5.8 s alone on lavapipe, not the 3 s the phase asked for. The binary's other frame tests
+  read 5.2 to 5.7 s alone: the cost is building a frame and its pipelines, which the done-when
+  requires. The bar moves to that floor: no slower than the binary's other full-frame tests.
+- **The README window example's fence:** `crates/svet-app/tests/readme_example.rs`'s
+  `MAX_FENCE_LINES` goes from 30 to 31, the one line `headlamp_for(world)` costs at init. Using
+  `LightSettings::default()` instead would keep 30 lines but drop the scale read the phase is for.
