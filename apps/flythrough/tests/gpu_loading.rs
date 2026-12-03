@@ -1,7 +1,9 @@
 //! The loading screen (ADR-0059): start-up stepped from the frame loop behind loading frames
 //! bakes what the start-up run in one call bakes, and the loading frames are not world frames.
 //! Headless fly-through runs on the software adapter (`--adapter llvmpipe`), skipped where the
-//! machine has none.
+//! machine has none and failed there under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
+
+mod support;
 
 use std::process::{Child, Command, Stdio};
 
@@ -29,27 +31,17 @@ fn room_spawn(extra: &[&str]) -> Child {
         .expect("the fly-through starts")
 }
 
-/// [`room_spawn`]'s run's stdout and stderr once it exits; `None` with a printed skip without
-/// the adapter.
-fn room_wait(run: Child) -> Option<(String, String)> {
+/// [`room_spawn`]'s run's stdout and stderr once it exits.
+fn room_wait(run: Child) -> (String, String) {
     let out = run.wait_with_output().expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    if !out.status.success() && stderr.contains("no adapter") {
-        if std::env::var("SVET_REQUIRE_SOFTWARE_ADAPTER").as_deref() == Ok("1") {
-            panic!(
-                "SVET_REQUIRE_SOFTWARE_ADAPTER=1 but the fly-through found no adapter: {stderr}"
-            );
-        }
-        println!("skipped: no adapter ({})", stderr.trim());
-        return None;
-    }
     assert!(
         out.status.success(),
         "the fly-through failed: {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         out.status
     );
-    Some((stdout, stderr))
+    (stdout, stderr)
 }
 
 /// The `pre-roll:` line's steps, chunks baked and samples.
@@ -85,6 +77,9 @@ fn world_frames(stderr: &str) -> usize {
 /// frames on in the pre-roll's stages, none off, and exactly 3 world frames in both.
 #[test]
 fn a_sliced_pre_roll_bakes_what_an_unsliced_one_bakes() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let off_run = room_spawn(&["--loading-screen", "off", "--pre-roll-stepped"]);
     let on_run = room_spawn(&[
         "--loading-screen",
@@ -96,10 +91,8 @@ fn a_sliced_pre_roll_bakes_what_an_unsliced_one_bakes() {
     // Each run's pipes drained on its own thread, so neither blocks on a full pipe.
     let on_done = std::thread::spawn(move || room_wait(on_run));
     let off_done = room_wait(off_run);
-    let on_done = on_done.join().expect("the on run's reader");
-    let (Some((off_out, off_err)), Some((on_out, on_err))) = (off_done, on_done) else {
-        return;
-    };
+    let (on_out, on_err) = on_done.join().expect("the on run's reader");
+    let (off_out, off_err) = off_done;
     let off = pre_roll(&off_out);
     let on = pre_roll(&on_out);
     println!("pre-roll off {off:?}, on {on:?}");
@@ -145,6 +138,9 @@ fn loading_frames(stderr: &str) -> Vec<(String, f32)> {
 #[test]
 #[ignore = "soak"]
 fn the_streamed_load_reports_its_stages_in_order_and_ends_at_one() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
@@ -168,10 +164,6 @@ fn the_streamed_load_reports_its_stages_in_order_and_ends_at_one() {
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     let frames = loading_frames(&stderr);
     let mut order: Vec<&str> = Vec::new();
@@ -201,6 +193,9 @@ fn the_streamed_load_reports_its_stages_in_order_and_ends_at_one() {
 /// `frames`, `warmup_frames` and `warmup_s` of a headless showcase benchmark of `--frames
 /// 130` at 64 x 36 on lavapipe, its report written to a scratch folder, with `screen`.
 fn bench_counts(screen: &str) -> Option<(f64, f64, f64)> {
+    if !support::has_software_adapter() {
+        return None;
+    }
     let dir = std::env::temp_dir().join(format!(
         "svet-gpu-loading-{}-bench-{screen}",
         std::process::id()
@@ -233,10 +228,6 @@ fn bench_counts(screen: &str) -> Option<(f64, f64, f64)> {
         .output()
         .expect("the fly-through runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return None;
-    }
     assert!(out.status.success(), "stderr:\n{stderr}");
     let text = std::fs::read_to_string(dir.join("run.json")).expect("run.json");
     let num = |key: &str| {
@@ -292,6 +283,9 @@ const NEAR_FRAMES_AFTER_SWITCH: usize = 1000;
 /// default, ADR-0089) again before the switched run's first world frame.
 #[test]
 fn a_source_switch_shows_the_loading_frames_before_the_new_world() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
@@ -319,10 +313,6 @@ fn a_source_switch_shows_the_loading_frames_before_the_new_world() {
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     assert!(
         stdout

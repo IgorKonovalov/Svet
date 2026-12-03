@@ -1,6 +1,6 @@
 # 0128: The gate tier's slowest tests: read quiet, cut by shared fixtures and smaller scenes or soak-marked, and no GPU test passes by skipping
 
-> **Status:** in-progress (Phase 1 done 2026-12-03; approved by the owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** in-progress (Phases 1 and 1b done 2026-12-03; approved by the owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plan 0125 merges, beside the write-capability work and Plan 0126). Drafted 2026-12-03 by the
 > backlog review.
 > **Created:** 2026-12-03, from the backlog's "The gate tier's slowest tests, cut or
@@ -191,7 +191,8 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: no GPU test passes by skipping | dev | done | committed with this row |
+| 1: no GPU test passes by skipping | dev | done | 16102b15 |
+| 1b: the other spawning tests | dev | done | committed with this row |
 | 2: the quiet reading | dev | not started | |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
@@ -210,6 +211,16 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   the child-stderr "no adapter" skip in both is removed.
 - Phase 1, followup: five more spawning test files keep the child-stderr skip (readings log,
   Phase 1); with lavapipe hidden their children fall back to another adapter.
+- Phase 1b: the gpu runs used a `--features profiler` build for all five binaries (one build
+  for `gpu_profiler`, whose binary needs the feature), not `test-changed.mjs --profile gpu`'s
+  featureless build.
+- Phase 1b: `gpu_shutdown`'s spawned runs pass no `--adapter llvmpipe` (the child takes the
+  default adapter); the helper now asks for lavapipe before them all the same.
+- Phase 1b, followup: `gpu_outdoor`'s `a_source_switch_leaves_nothing_behind` and
+  `..._in_60_frames` (soak) fail with lavapipe present: the switch from outdoor goes to ruins,
+  the assertion names cave (the source list since 16b696bb). Not changed here.
+- Phase 1b, followup: `gpu_outdoor`'s `ceiling::the_shade_under_the_canopy_keeps_the_anchor`
+  (soak, in-process, not touched) failed in the same run.
 - Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
   `REQUIRE_SOFTWARE`).
 
