@@ -8,6 +8,7 @@ mod support;
 use std::sync::Arc;
 
 use support::*;
+use svet_net::message::*;
 use svet_net::sim::{Fate, Faults, LinkId, SimNet};
 use svet_net::*;
 use svet_world::*;
@@ -272,7 +273,7 @@ fn a_client_attached_after_seqs_were_used_starts_at_the_first_it_has_not_missed(
     server.tick();
     // Seq 0 applied and seq 1 its boundary; seq 2 is queued when the client attaches.
     server.submit(carves[1]);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
     server.tick();

@@ -19,10 +19,10 @@
 //! `outside` spawn's column to the mouth, or within [`FOREST_CLEAR`] of [`FOREST`]. A survivor
 //! plants one of the variants by weight (all equal), in one of four z turns, its base the
 //! surface height of its axis column. A chunk is the hills' with every tree whose box meets it
-//! written over them by `svet_world::PlantedSource`, in its order (a later tree winning where
+//! written over them by `svet_world::plant::PlantedSource`, in its order (a later tree winning where
 //! two overlap); the list here ([`ForestSource::placements`]) is that order over the box.
 //!
-//! **The far field** (ADR-0028, ADR-0091): `svet_world::PlantedSource` writes each plant's far
+//! **The far field** (ADR-0028, ADR-0091): `svet_world::plant::PlantedSource` writes each plant's far
 //! copy over the hills' coarse cells. A classic tree's copies are supplied: under
 //! [`FarCanopy::Envelope`] (the default) its envelope, the trunk as [`BARK`] and every voxel of
 //! the canopy's sphere as its leaf row, reduced under [`FAR_RULE`]; under [`FarCanopy::Voxels`]
@@ -35,8 +35,9 @@ use std::sync::Arc;
 use svet_world::hash::hash3;
 use svet_world::plant::{Layer, z_turn};
 use svet_world::{
-    CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, FarCopy, Halo, Item, MaterialId, MipRule,
-    PlantSurface, PlantedSource, Prefab, Regions, Scattered, Turned, WorldSource,
+    CHUNK_EDGE, ChunkCoord, MaterialId, Prefab, WorldSource, decorate::Halo, layout::Chunk,
+    lod::ClipCoord, lod::ClipFill, lod::MipRule, plant::FarCopy, plant::Item, plant::PlantedSource,
+    plant::Scattered, prefab::Turned, regions::Regions, scatter::PlantSurface,
 };
 
 use crate::outdoor::{BARK, FOREST, LEAF_ROWS, MOUTH, OUTSIDE_RUN, OutdoorSource, Spawn};
@@ -206,7 +207,7 @@ impl TreeShape {
     }
 
     /// The canopy's centre in the prefab's frame.
-    pub fn canopy_centre(self) -> [i32; 3] {
+    pub fn canopy_center(self) -> [i32; 3] {
         [self.canopy_r, self.canopy_r, TRUNK_SINK + self.height]
     }
 
@@ -219,7 +220,7 @@ impl TreeShape {
 
     /// Whether local voxel `l` lies in the canopy's sphere.
     pub fn in_canopy(self, l: [i32; 3]) -> bool {
-        let c = self.canopy_centre();
+        let c = self.canopy_center();
         let d: i64 = (0..3).map(|k| i64::from(l[k] - c[k]).pow(2)).sum();
         d <= i64::from(self.canopy_r).pow(2)
     }
@@ -347,7 +348,7 @@ impl Placement {
 /// The rule a tree's far copies are reduced under: the far field's residency's default.
 pub const FAR_RULE: MipRule = MipRule::Half;
 
-/// What a classic tree's far copies ([`svet_world::FarCopy`]) are reduced from, under
+/// What a classic tree's far copies ([`svet_world::plant::FarCopy`]) are reduced from, under
 /// [`FAR_RULE`]: a canopy that is either solid or the one the near world shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FarCanopy {

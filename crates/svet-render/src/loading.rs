@@ -114,9 +114,13 @@ impl LoadProgress {
     }
 }
 
-/// The loading frame's shader: one fullscreen pass for the background, the turning cube and
-/// the bar.
-pub const LOADING_WGSL: &str = include_str!("shaders/loading.wgsl");
+/// The GPU contract the white-box tests read (re-exported from `internals`).
+pub(crate) mod contract {
+    /// The loading frame's shader: one fullscreen pass for the background, the turning cube and
+    /// the bar.
+    pub const LOADING_WGSL: &str = include_str!("shaders/loading.wgsl");
+}
+pub(crate) use contract::*;
 
 /// What one loading frame shows. Time comes in as `seconds`, so a frame is a function of its
 /// inputs.
@@ -138,7 +142,7 @@ pub struct LoadingView<'a> {
 }
 
 /// The time constant the eased bar approaches its target with, in seconds.
-pub const BAR_EASE_S: f32 = 0.15;
+pub(crate) const BAR_EASE_S: f32 = 0.15;
 
 /// The bar's shown value: it approaches the target fraction with [`BAR_EASE_S`], never
 /// exceeds the target, never moves back, and snaps to 1 when loading ends.
@@ -197,6 +201,8 @@ pub struct LoadingScreen {
     pipeline: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
     params: wgpu::Buffer,
+    /// The queue the screen was built with (ADR-0105).
+    queue: wgpu::Queue,
     hud: HudOverlay,
     /// The rows' text, reused between frames.
     text: String,
@@ -235,7 +241,7 @@ pub struct LoadingLayout {
     /// The bar's border width.
     pub border: f32,
     /// The cube's centre: half the width, at 45 % of the height.
-    pub cube_centre: [f32; 2],
+    pub cube_center: [f32; 2],
     /// The cube's bounding radius on screen: 9 % of the height, at least 16 px.
     pub cube_px: f32,
 }
@@ -247,14 +253,20 @@ pub fn loading_layout(size: [u32; 2]) -> LoadingLayout {
     LoadingLayout {
         bar,
         border,
-        cube_centre: [0.5 * w, (h * 0.45).round()],
+        cube_center: [0.5 * w, (h * 0.45).round()],
         cube_px: (h * 0.09).round().max(16.0),
     }
 }
 
 impl LoadingScreen {
-    /// A loading frame for targets of `format`, its rows drawn at the overlay's `scale`.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, scale: u32) -> Self {
+    /// A loading frame for targets of `format`, its rows drawn at the overlay's `scale`. It
+    /// keeps clones of `device` and `queue` (ADR-0105).
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        scale: u32,
+    ) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("loading.wgsl"),
             source: wgpu::ShaderSource::Wgsl(LOADING_WGSL.into()),
@@ -320,7 +332,8 @@ impl LoadingScreen {
             pipeline,
             bind,
             params,
-            hud: HudOverlay::new(device, format, scale),
+            queue: queue.clone(),
+            hud: HudOverlay::new(device, queue, format, scale),
             text: String::with_capacity(256),
         }
     }
@@ -336,19 +349,17 @@ impl LoadingScreen {
     /// and the seconds.
     pub fn encode(
         &mut self,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         size: [u32; 2],
         view: &LoadingView<'_>,
     ) {
-        self.encode_timed(queue, encoder, target, size, view, None);
+        self.encode_timed(encoder, target, size, view, None);
     }
 
     /// [`Self::encode`], writing the loading pass's start and end timestamps when given.
     pub fn encode_timed(
         &mut self,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         size: [u32; 2],
@@ -367,9 +378,10 @@ impl LoadingScreen {
             alpha: view.alpha.clamp(0.0, 1.0),
             border: layout.border,
             cube_px: layout.cube_px,
-            cube_y: layout.cube_centre[1],
+            cube_y: layout.cube_center[1],
         };
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("loading"),
@@ -407,7 +419,8 @@ impl LoadingScreen {
             view.seconds
         );
         self.hud
-            .set_lines(queue, &self.text, &[HudColor::Yellow, HudColor::White]);
+            .set_lines(&self.text, &[HudColor::Yellow, HudColor::White]);
+
         self.hud.encode(encoder, target, size[0], size[1]);
     }
 }
@@ -453,11 +466,11 @@ mod tests {
     /// gave it on a 2560 x 1440 screen at scale 1.25), the cube's centre is half the width
     /// and the bar's rect is symmetric about it, both inside the target.
     #[test]
-    fn the_loading_layout_is_centred_at_two_sizes() {
+    fn the_loading_layout_is_centered_at_two_sizes() {
         for size in [[1280, 720], [2048, 1124]] {
             let l = loading_layout(size);
             let [w, h] = [size[0] as f32, size[1] as f32];
-            assert_eq!(l.cube_centre[0], w / 2.0, "{size:?}");
+            assert_eq!(l.cube_center[0], w / 2.0, "{size:?}");
             assert_eq!(
                 l.bar[0] + l.bar[2],
                 w,
@@ -466,7 +479,7 @@ mod tests {
             );
             assert!(l.bar[0] > 0.0 && l.bar[3] < h, "{size:?}: {:?}", l.bar);
             assert!(
-                l.cube_centre[1] - l.cube_px > 0.0 && l.cube_centre[1] + l.cube_px < l.bar[1],
+                l.cube_center[1] - l.cube_px > 0.0 && l.cube_center[1] + l.cube_px < l.bar[1],
                 "the cube above the bar at {size:?}: {l:?}"
             );
         }

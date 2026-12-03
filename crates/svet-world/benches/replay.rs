@@ -30,7 +30,7 @@ fn log_file() -> LogFile {
         });
         ops.push(
             tick,
-            EditOp::sphere(centre_of_voxel(v), 10 * FIXED_ONE, Mode::Carve),
+            EditOp::sphere(center_of_voxel(v), 10 * FIXED_ONE, Mode::Carve),
         );
     }
     LogFile {

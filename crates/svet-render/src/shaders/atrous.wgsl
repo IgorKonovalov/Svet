@@ -296,10 +296,10 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let px = vec2<i32>(gid.xy);
-    let centre = textureLoad(src_in, px, 0);
+    let center = textureLoad(src_in, px, 0);
     let rec = load_hit(px);
     if (!rec.found) {
-        textureStore(filter_out_atrous, px, centre);
+        textureStore(filter_out_atrous, px, center);
         return;
     }
     let mp = textureLoad(moments_pass_in, px, 0);
@@ -323,16 +323,16 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
     }
-    if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(centre.xyz == vec3<f32>(0.0))) {
-        textureStore(filter_out_atrous, px, min(vec4<f32>(centre.xyz + passed, centre.w), vec4<f32>(HDR_MAX)));
+    if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
+        textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
         return;
     }
     let sigma = SIGMA_LUM * sqrt(max(var_sum / var_w, 0.0)) + 1e-4;
-    let l = luminance(centre.xyz);
+    let l = luminance(center.xyz);
     // A cast pixel's filtered quantity holds the pair's sky term and a stored pixel's does not
     // (its sky passes around the filter), so the two kinds estimate different quantities: a tap
     // of the other kind weighs 0.
-    let centre_cast = filtered_cast(px);
+    let center_cast = filtered_cast(px);
     var w_sum = 0.0;
     var c_sum = vec3<f32>(0.0);
     var v_sum = 0.0;
@@ -346,7 +346,7 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
                 continue;
             }
             let other = load_hit(q);
-            if (!other.found || filtered_cast(q) != centre_cast) {
+            if (!other.found || filtered_cast(q) != center_cast) {
                 continue;
             }
             let tap = textureLoad(src_in, q, 0);

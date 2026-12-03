@@ -16,12 +16,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use svet_world::grow::{
-    Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowParams, Pipe, Skeleton, TipBlobs,
-    colonise, rasterise,
+    Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowSettings, Pipe, Skeleton, TipBlobs,
+    colonise, rasterize,
 };
 use svet_world::hash::mix64;
 use svet_world::plant::{Drape, Layer};
-use svet_world::{FIXED_HALF, FIXED_ONE, Item, MaterialId, Prefab};
+use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
 
 use super::species::{self, Class};
 use super::{FAR_RULE, leaf_row};
@@ -57,11 +57,11 @@ pub struct Species {
     pub weight: u16,
     /// The size against Plan 0116's rows in fixed point ([`FIXED_ONE`] is one): the
     /// colonisation's lengths, the tip blobs and the roots' parameters scale by it
-    /// ([`GrowParams::scaled`]); the crown above is given at its size.
+    /// ([`GrowSettings::scaled`]); the crown above is given at its size.
     pub scale: i64,
     /// The pipe model's tip radius (fixed point).
     pub pipe: i64,
-    /// The footing's depth ([`svet_world::Item::with_footing`]), or none.
+    /// The footing's depth ([`svet_world::plant::Item::with_footing`]), or none.
     pub footing: Option<u8>,
 }
 
@@ -163,11 +163,11 @@ fn times(v: i64, scale: i64) -> i64 {
 /// colonisation's lengths and the pipe's tip `scale` times Plan 0116's.
 pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape {
     let disc = Disc {
-        centre: [0, 0, 0],
+        center: [0, 0, 0],
         radius,
         thickness: 1,
     };
-    let p = GrowParams {
+    let p = GrowSettings {
         root: [0, 0, 0],
         points: 120,
         influence: 8,
@@ -199,7 +199,7 @@ pub fn species_skeleton(
     let s = variant_seed(seed, index, v);
     let env: Box<dyn Envelope> = match sp.crown {
         Crown::Ellipsoid { z, radii } => Box::new(Ellipsoid {
-            centre: [0, 0, z],
+            center: [0, 0, z],
             radii,
         }),
         Crown::Cone { z, radius, height } => Box::new(Cone {
@@ -208,7 +208,7 @@ pub fn species_skeleton(
             height,
         }),
     };
-    let params = GrowParams {
+    let params = GrowSettings {
         root: [0, 0, 0],
         points: sp.points,
         influence: sp.influence,
@@ -239,7 +239,7 @@ fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
 /// Variant `v` of species row `index` ([`species_skeleton`]) for `seed`, as an item.
 pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
     let (skel, tips) = species_skeleton(seed, sp, index, v);
-    let g = rasterise(&skel, BARK, tips);
+    let g = rasterize(&skel, BARK, tips);
     let mut item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(FAR_RULE);
     if let Some(d) = sp.footing {
         item = item.with_footing(d);
@@ -259,7 +259,7 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
 /// column, so it lies on the ground there; it rests.
 pub fn grow_log(seed: u64, v: usize) -> Item {
     let skel = log_skeleton(seed, v);
-    let g = rasterise(&skel, BARK, None);
+    let g = rasterize(&skel, BARK, None);
     let lowest = lowest_z(&g.prefab);
     Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1)
         .resting()
@@ -274,7 +274,7 @@ pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
         b: [LOG_LENGTH, 0, 0],
         radius: 2,
     };
-    let params = GrowParams {
+    let params = GrowSettings {
         root: [0, 0, 0],
         points: 120,
         influence: 6,
@@ -351,7 +351,7 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
         let workers: Vec<_> = (0..threads.clamp(1, jobs.len()))
             .map(|k| {
                 let (jobs, next, crowns) = (&jobs, &next, &crowns);
-                svet_render::spawn_scoped_named(s, format!("grow {k}"), move || {
+                svet_render::threads::spawn_scoped_named(s, format!("grow {k}"), move || {
                     let mut out = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);

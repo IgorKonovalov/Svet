@@ -3,7 +3,7 @@
 //! Per voice and block:
 //! 1. read the voice's mono samples;
 //! 2. scale them by the voice's gain times the distance gain `1 / max(d, 1 m)` times the
-//!    acoustic gain multiplier, through a one-pole smoother of [`crate::SMOOTHING_SECONDS`],
+//!    acoustic gain multiplier, through a one-pole smoother of [`crate::tuning::SMOOTHING_SECONDS`],
 //!    and low-pass them with a one-pole filter (`y += a (x - y)`, `a = 1 - exp(-2 pi fc / fs)`)
 //!    at the acoustic cutoff `fc`. The coefficient `a` moves through the same smoother every
 //!    sample; at [`OPEN_CUTOFF_HZ`] its target is 1, where the filter passes its input;
@@ -30,7 +30,7 @@
 //! [`MAX_DELAY_FRAMES`]) through the same fractional read, and every tap reads that much
 //! further back than its excess: the direct path and the echoes carry the Doppler of the
 //! listener's and the source's motion. The listener arrives once per game frame, so the delay
-//! moves toward `d / c` through the one-pole smoother of [`crate::SMOOTHING_SECONDS`], at
+//! moves toward `d / c` through the one-pole smoother of [`crate::tuning::SMOOTHING_SECONDS`], at
 //! most [`TAP_SLEW_FRAMES_PER_FRAME`] per frame. Switched off, the delay glides back to 0 the
 //! same way and the direct path then reads the voice's samples as before.
 //!
@@ -72,15 +72,16 @@ use crate::acoustics::{BlockClock, reflection_directions};
 use crate::command::Command;
 use crate::hrtf::Hrtf;
 use crate::reverb::{Reverb, ReverbSettings};
-#[cfg(feature = "test-hooks")]
+#[cfg(feature = "test-support")]
 use crate::reverb::{ReverbClears, ReverbLine, ReverbNetwork};
 use crate::room_curve::{ECHO_KNOTS, RoomCurve, curve_of};
-#[cfg(feature = "test-hooks")]
+use crate::tuning::SMOOTHING_SECONDS;
+#[cfg(feature = "test-support")]
 use crate::voice::Tap;
 use crate::voice::{
     MAX_DELAY_FRAMES, MAX_TAPS, PlaySettings, Source, TapState, Voice, VoiceBuffers, VoiceId,
 };
-use crate::{BLOCK, Listener, RATE, SMOOTHING_SECONDS};
+use crate::{BLOCK, Listener, RATE};
 
 mod render;
 mod spatialiser;
@@ -98,7 +99,7 @@ pub const MAX_VOICES: usize = 64;
 /// `mfp` the mean free path of the latest [`Command::SetRoom`] (no room before the first,
 /// which the curve reads as its last knot). The mixer recomputes it on [`Command::SetMix`] and
 /// on `SetRoom`, never per block, and moves the buses' input to it through the one-pole
-/// smoother of [`crate::SMOOTHING_SECONDS`], so a room change ramps the echoes.
+/// smoother of [`crate::tuning::SMOOTHING_SECONDS`], so a room change ramps the echoes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MixSettings {
     /// Amplitude trim of the early reflections, on top of `echo_by_room`.
@@ -144,7 +145,7 @@ impl MixSettings {
 }
 
 /// One tap slot as [`Mixer::tap_slots`] reads it.
-#[cfg(feature = "test-hooks")]
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TapSlot {
     /// Frames, fractional while gliding.
@@ -224,7 +225,7 @@ pub struct Mixer {
     /// The HRTF or the pan every voice and bus is placed through, and its scratch.
     spatialiser: Spatialiser,
     listener: Listener,
-    metres_per_voxel: f32,
+    meters_per_voxel: f32,
     /// One block of one voice's mono samples.
     dry: Vec<f32>,
     /// The direction buses: one per reflection direction, every voice's tap slot `i` summed
@@ -255,20 +256,20 @@ pub struct Mixer {
 }
 
 impl Mixer {
-    /// A binaural mixer over `hrtf` for a world of `metres_per_voxel`: the world's
-    /// [`svet_world::World::voxel_size`] (0.1 for 10 cm voxels). The mixer holds no world, so
-    /// the caller passes the number.
-    pub fn new(hrtf: Arc<Hrtf>, metres_per_voxel: f32) -> Self {
-        Self::build(Some(hrtf), metres_per_voxel)
+    /// A binaural mixer over `hrtf` for a world of `meters_per_voxel`: pass
+    /// `world.voxel_size()` ([`svet_world::World::voxel_size`]). The mixer runs on the device
+    /// callback and holds no world, so the caller passes the number.
+    pub fn new(hrtf: Arc<Hrtf>, meters_per_voxel: f32) -> Self {
+        Self::build(Some(hrtf), meters_per_voxel)
     }
 
     /// A mixer that pans with constant power instead of filtering through an HRTF;
-    /// `metres_per_voxel` as [`Mixer::new`]'s.
-    pub fn panning(metres_per_voxel: f32) -> Self {
-        Self::build(None, metres_per_voxel)
+    /// `meters_per_voxel` as [`Mixer::new`]'s: pass `world.voxel_size()`.
+    pub fn panning(meters_per_voxel: f32) -> Self {
+        Self::build(None, meters_per_voxel)
     }
 
-    fn build(hrtf: Option<Arc<Hrtf>>, metres_per_voxel: f32) -> Self {
+    fn build(hrtf: Option<Arc<Hrtf>>, meters_per_voxel: f32) -> Self {
         let taps = hrtf.as_ref().map_or(1, |h| h.taps());
         let (retire, retired) = std::sync::mpsc::sync_channel(MAX_VOICES);
         let (cleared_tx, cleared) = std::sync::mpsc::sync_channel(MAX_VOICES);
@@ -286,7 +287,7 @@ impl Mixer {
             }),
             spatialiser: Spatialiser::new(hrtf),
             listener: Listener::default(),
-            metres_per_voxel,
+            meters_per_voxel,
             dry: vec![0.0; BLOCK],
             buses: std::array::from_fn(|_| Bus::new(taps)),
             bus_dirs: reflection_directions(),
@@ -353,8 +354,8 @@ impl Mixer {
 
     /// The tap slots of voice `id` as played now, for tests: each slot's delay and gain and
     /// the target it moves toward. `None` when `id` is not playing.
-    #[cfg(feature = "test-hooks")]
-    pub fn tap_slots(&self, id: VoiceId) -> Option<[TapSlot; crate::MAX_TAPS]> {
+    #[cfg(feature = "test-support")]
+    pub fn tap_slots(&self, id: VoiceId) -> Option<[TapSlot; crate::tuning::MAX_TAPS]> {
         let v = self.voices.iter().find(|v| v.id == id)?;
         Some(std::array::from_fn(|i| TapSlot {
             delay: v.taps[i].delay,
@@ -365,34 +366,34 @@ impl Mixer {
 
     /// The smoothed state of voice `id`, for tests: its own gain, its send, its gain, its
     /// distance gain and its low-pass state, in that order. `None` when `id` is not playing.
-    #[cfg(feature = "test-hooks")]
+    #[cfg(feature = "test-support")]
     pub fn voice_smoothers(&self, id: VoiceId) -> Option<[f32; 5]> {
         let v = self.voices.iter().find(|v| v.id == id)?;
         Some([v.own_gain, v.send, v.gain, v.dist_gain, v.lowpass])
     }
 
     /// The fed tail network's lines, for tests: each line's current and target length.
-    #[cfg(feature = "test-hooks")]
-    pub fn reverb_lines(&self) -> [ReverbLine; crate::REVERB_LINES] {
+    #[cfg(feature = "test-support")]
+    pub fn reverb_lines(&self) -> [ReverbLine; crate::tuning::REVERB_LINES] {
         self.reverb.lines()
     }
 
     /// Both tail networks, for tests: lines, whether each holds signal, which is fed and
     /// their input weights.
-    #[cfg(feature = "test-hooks")]
+    #[cfg(feature = "test-support")]
     pub fn reverb_networks(&self) -> [ReverbNetwork; 2] {
         self.reverb.networks()
     }
 
     /// Moves the fed tail network's line `line` read point by `frames` at once, for tests that
     /// check a jump is caught; the line then glides back to its target.
-    #[cfg(feature = "test-hooks")]
+    #[cfg(feature = "test-support")]
     pub fn jump_reverb_line(&mut self, line: usize, frames: f32) {
         self.reverb.jump(line, frames);
     }
 
     /// How the tail's clears ran so far, for tests.
-    #[cfg(feature = "test-hooks")]
+    #[cfg(feature = "test-support")]
     pub fn reverb_clears(&self) -> ReverbClears {
         self.reverb.clears()
     }

@@ -6,7 +6,7 @@ use super::*;
 
 /// Cells the walk goes down past the eye's own: the eye's cell and this many under it are
 /// read (ADR-0081's `AROUND_REACH`, a guess).
-pub const AROUND_REACH: i32 = 8;
+pub(crate) const AROUND_REACH: i32 = 8;
 
 /// The `+z` face's index in face order (`-x, +x, -y, +y, -z, +z`).
 const FACE_UP: usize = 5;

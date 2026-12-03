@@ -461,9 +461,9 @@ mod reading {
             0,
             32,
         );
-        let e = svet_render::ExposureState::from_bytes(&st).current;
-        s.frame.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(e),
+        let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
+        s.frame.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(e),
             ..s.frame.lighting()
         });
         let dims = [arm.out[0] as usize, arm.out[1] as usize];

@@ -8,7 +8,7 @@
 //! ```
 
 use flythrough::{castle, now};
-use svet_world::{Chunk, ChunkCoord, WorldSource};
+use svet_world::{ChunkCoord, WorldSource, layout::Chunk};
 
 #[allow(
     clippy::disallowed_methods,

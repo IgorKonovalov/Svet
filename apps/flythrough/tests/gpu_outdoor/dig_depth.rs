@@ -82,7 +82,7 @@ mod dig_depth {
             check: HoleFrame,
             settled: HoleFrame,
             adapted: [f32; 2],
-            back: svet_render::ExposureState,
+            back: svet_render::exposure::ExposureState,
         }
 
         /// The eye's hold at a read dig's place: the frames stepped, whether the exposure stilled,
@@ -160,7 +160,7 @@ mod dig_depth {
             /// drain, edit growth, ring-1 stretch, the lamp's bounce on), the bake thread with
             /// `thread`; the queue drained (at most 30 000 frames) and 240 frames settled at
             /// `cam`.
-            fn new(about: Option<[i32; 3]>, cam: &Camera, thread: bool, radius: i64, estimate: svet_render::DigEstimate) -> Option<Self> {
+            fn new(about: Option<[i32; 3]>, cam: &Camera, thread: bool, radius: i64, estimate: svet_render::settings::DigEstimate) -> Option<Self> {
                 let rig = match about {
                     Some(a) => support::terms::forest_rig_about(a)?,
                     None => support::terms::forest_rig()?.0,
@@ -175,19 +175,19 @@ mod dig_depth {
                 let internal = [out[0] * 2 / 3, out[1] * 2 / 3];
                 let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [internal, out]);
                 f.light_mut().set_bake_budget(p.bake.budget);
-                f.light_mut().set_bake_coarse(svet_render::DEFAULT_COARSE_SAMPLES, svet_render::DEFAULT_NEAR);
+                f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
                 f.light_mut().set_bake_drain(p.bake.drain);
-                f.light_mut().set_bake_digs(svet_render::DEFAULT_BAKE_EDIT_MS, true);
-                f.light_mut().set_bake_ring1_stretch(svet_render::DEFAULT_RING1_STRETCH);
-                f.set_lighting(svet_render::Lighting {
+                f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
+                f.light_mut().set_bake_ring1_stretch(svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH);
+                f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     dig_estimate: estimate,
                     ..f.lighting()
                 });
                 if thread {
                     f.light_mut().share_bake_world(rig.world.clone());
-                    f.light_mut().set_bake_thread(&rig.queue, true);
+                    f.light_mut().set_bake_thread(true);
                     f.light_mut().set_bake_queue(|q| q.trace_digs = true);
                 } else {
                     f.light_mut().set_bake_queue(|q| q.trace_held = true);
@@ -232,10 +232,10 @@ mod dig_depth {
             }
 
             /// The exposure state buffer after the last frame.
-            fn state(&self) -> svet_render::ExposureState {
+            fn state(&self) -> svet_render::exposure::ExposureState {
                 use svet_render::debug::read_buffer;
                 let b = read_buffer(&self.rig.device, &self.rig.queue, svet_render::debug::exposure_state(&self.s.frame), 0, 32);
-                svet_render::ExposureState::from_bytes(&b)
+                svet_render::exposure::ExposureState::from_bytes(&b)
             }
 
             /// The exposure the last frame's passes used (the state buffer's `previous`).
@@ -246,8 +246,8 @@ mod dig_depth {
             /// Sets `Exposure::Manual(e)`, steps [`MANUAL_FRAMES`] frames at `cam` with the queue,
             /// and returns the last one read.
             fn manual_frame(&mut self, cam: &Camera, e: f32, label: &str) -> HoleFrame {
-                self.s.frame.set_lighting(svet_render::Lighting {
-                    exposure: svet_render::Exposure::Manual(e),
+                self.s.frame.set_lighting(svet_render::settings::Lighting {
+                    exposure: svet_render::exposure::Exposure::Manual(e),
                     ..self.s.frame.lighting()
                 });
                 for _ in 1..MANUAL_FRAMES {
@@ -297,7 +297,7 @@ mod dig_depth {
 
             /// The pool's ring-1 records of the box ([`dl::pool_ring`]).
             fn ring(&self, lo: [i64; 3], hi: [i64; 3]) -> dl::RingRecords {
-                dl::pool_ring(&self.s.frame, &self.rig, lo, hi)
+                dl::pool_ring(&self.s.frame, lo, hi)
             }
 
             /// A read dig along `dig_cam` seen from `cam` ([`DigRead`]), `depth` its floor's
@@ -668,7 +668,7 @@ mod dig_depth {
                 // (parts), their cells, the old record's luminance, the record's at D+0 and
                 // landed.
                 let total = r.parts.len() as f64;
-                for from in [RadianceFrom::OldRecord, RadianceFrom::Filled, RadianceFrom::Neighbours] {
+                for from in [RadianceFrom::OldRecord, RadianceFrom::Filled, RadianceFrom::Neighbors] {
                     let of: Vec<_> = r.parts.iter().filter(|(p, _)| p.radiance_from == from).collect();
                     if of.is_empty() {
                         continue;
@@ -985,7 +985,7 @@ mod dig_depth {
 
         /// [`dig_depth`]'s run of site `down` or `side` on the default adapter, lockstep, radius
         /// 5, under `estimate`: the reads' text (as the reading prints it) and their figures.
-        pub(crate) fn forest_site(site: &str, estimate: svet_render::DigEstimate) -> Option<(String, Vec<SiteRead>)> {
+        pub(crate) fn forest_site(site: &str, estimate: svet_render::settings::DigEstimate) -> Option<(String, Vec<SiteRead>)> {
             let (eye, h) = spawn_eye();
             let mut s = Session::new(None, &down(eye), false, 5, estimate)?;
             println!("dig depth: {site} drained and settled");
@@ -1032,7 +1032,7 @@ mod dig_depth {
             let (site, mode) = (part("down"), part("lock"));
             let radius: i64 = part("5").parse().expect("SVET_DIG's radius");
             let arm = part("surface");
-            let estimate = svet_render::DigEstimate::from_name(&arm).expect("SVET_DIG's arm: surface or depth");
+            let estimate = svet_render::settings::DigEstimate::from_name(&arm).expect("SVET_DIG's arm: surface or depth");
             let thread = match mode.as_str() {
                 "thread" => true,
                 "lock" => false,
@@ -1124,8 +1124,8 @@ mod dig_depth {
         /// Runs `site` under the default estimate, prints the reads and the figures, asserts
         /// [`misses`].
         fn site_holds(site: &str, ratchet: Option<f64>) {
-            assert_eq!(svet_render::DigEstimate::default(), svet_render::DigEstimate::Depth, "the default estimate");
-            let Some((text, reads)) = forest_site(site, svet_render::DigEstimate::default()) else {
+            assert_eq!(svet_render::settings::DigEstimate::default(), svet_render::settings::DigEstimate::Depth, "the default estimate");
+            let Some((text, reads)) = forest_site(site, svet_render::settings::DigEstimate::default()) else {
                 return;
             };
             println!("{text}");

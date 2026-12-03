@@ -2,12 +2,13 @@
 //! samples its four ores give, counted on the CPU by the mirror's rule.
 
 use std::collections::{BTreeMap, VecDeque};
+use svet_world::layout::{Brick, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, brick_of_slot, brick_slot};
 
 use flythrough::showcase::{
     AMBER, AMETHYST, CHASM_HALF, CHASM_X, CRYSTAL, CRYSTAL_FLOOR_X, CRYSTAL_HUES, EMBER,
     EMBER_TOP_Z, ORE_TOP_Z, SHOTS, SHOWCASE_CHUNKS, ShowcaseSource,
 };
-use svet_render::{DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_SAMPLES, internals::exposed_emitters};
+use svet_render::{GpuWorldConfig, internals::exposed_emitters};
 use svet_world::*;
 
 fn generate(seed: u64) -> (ShowcaseSource, World) {
@@ -116,21 +117,15 @@ fn census(source: &ShowcaseSource, world: &World) -> Census {
         let mut in_chunk = 0u64;
         for slot in 0..CHUNK_BRICKS {
             let b = brick_of_slot(slot);
-            let neighbour = |k: usize, dir: i32| {
+            let neighbor = |k: usize, dir: i32| {
                 let mut n = b;
                 n[k] += dir;
                 (0..CHUNK_EDGE_BRICKS)
                     .contains(&n[k])
                     .then(|| chunk.brick(brick_slot(n)))
             };
-            for s in exposed_emitters(
-                coord,
-                slot,
-                chunk.brick(slot),
-                &emissive,
-                &opaque,
-                neighbour,
-            ) {
+            for s in exposed_emitters(coord, slot, chunk.brick(slot), &emissive, &opaque, neighbor)
+            {
                 samples.push((s.material(), s.voxel));
                 in_chunk += 1;
             }
@@ -200,11 +195,14 @@ fn the_four_ores_light_the_hall_from_their_own_zones() {
         assert!(get(CRYSTAL) > get(ore), "crystal against ore {ore}");
     }
     assert!(
-        c.worst.0 <= u64::from(DEFAULT_LIGHT_CHUNK_CAP),
+        c.worst.0 <= u64::from(GpuWorldConfig::DEFAULT_LIGHT_CHUNK_CAP),
         "{:?}",
         c.worst
     );
-    assert!(total <= u64::from(DEFAULT_LIGHT_SAMPLES) / 4, "{total}");
+    assert!(
+        total <= u64::from(GpuWorldConfig::DEFAULT_LIGHT_SAMPLES) / 4,
+        "{total}"
+    );
 }
 
 /// No light sample of seed 1 is a ceiling face (its only non-opaque six-neighbour the one
@@ -310,7 +308,7 @@ fn about_half_the_hall_floor_is_dark() {
 /// (the yaw and pitch's, which `Shot::ray_milli` holds to a thousandth) meets rock no nearer
 /// than 10 m (100 voxels): no shot looks into a wall.
 #[test]
-fn every_shot_has_air_around_its_eye_and_a_long_centre_ray() {
+fn every_shot_has_air_around_its_eye_and_a_long_center_ray() {
     let (_, world) = generate(1);
     for s in SHOTS {
         let e = s.eye.0;
@@ -351,7 +349,7 @@ fn every_shot_has_air_around_its_eye_and_a_long_centre_ray() {
         }
         let d = dir.map(|c| (c * FIXED_ONE as f64).round() as i64);
         let hit = world
-            .raycast(centre_of_voxel(s.eye), d, 1000 * FIXED_ONE)
+            .raycast(center_of_voxel(s.eye), d, 1000 * FIXED_ONE)
             .expect("in range")
             .expect("the ray meets rock inside the shell");
         println!(

@@ -20,7 +20,7 @@ pub struct RoomCurve {
 }
 
 impl RoomCurve {
-    /// A curve through `knots`, `(mean free path in metres, dB)`. Refuses zero or more than
+    /// A curve through `knots`, `(mean free path in meters, dB)`. Refuses zero or more than
     /// [`ROOM_CURVE_POINTS`] knots, a non-finite value, a mean free path at or below 0, and mean
     /// free paths that do not strictly increase.
     pub fn new(knots: &[(f32, f32)]) -> Result<Self, AudioError> {

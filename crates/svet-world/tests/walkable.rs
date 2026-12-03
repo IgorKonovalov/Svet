@@ -4,6 +4,7 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{brick_of_slot, brick_slot};
 use svet_world::*;
 
 const PARAMS: WalkableSettings = WalkableSettings {
@@ -85,7 +86,7 @@ fn an_update_recomputes_only_the_cells_a_change_can_flip() {
     // One isolated changed cell: a sphere carved inside brick (5, 5, -1).
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([44, 44, -4]),
+            center_of_voxel([44, 44, -4]),
             2 * FIXED_ONE,
             Mode::Carve,
         ))
@@ -116,8 +117,8 @@ fn incremental_updates_equal_a_full_rebuild_on_seeded_sequences() {
             } else {
                 Mode::Fill(rng.range(1, 2) as MaterialId)
             };
-            let centre = Fixed3(c.map(|v| v * FIXED_ONE + rng.range(0, 255)));
-            let result = world.apply(&EditOp::sphere(centre, r, mode)).unwrap();
+            let center = Fixed3(c.map(|v| v * FIXED_ONE + rng.range(0, 255)));
+            let result = world.apply(&EditOp::sphere(center, r, mode)).unwrap();
             let changes = grid.update(&world, &result);
             flips += map.update(&grid, &changes).len();
             assert_eq!(

@@ -117,7 +117,7 @@
 //! starts in a view (`shaded`, `normals`, `hitmask`, `steps`, `cracks`, `albedo`; with
 //! `--frames`, `steps` prints the last frame's mean and p99 steps per ray on exit, and `cracks`
 //! its leaks' share); `F9` cycles the views in that order, the banner naming the view
-//! and the stats HUD adding the cracks view's shares row (`svet_render::ViewMode::Cracks`);
+//! and the stats HUD adding the cracks view's shares row (`svet_render::settings::ViewMode::Cracks`);
 //! `--translucent-layers` sets how many translucent voxels are composited in front of the opaque
 //! hit (default 4, 0 ignores them). `--emissive-ore off` keeps the ore dark (by default it
 //! glows, `flythrough::ORE_EMISSION`, and lights the cave through the light pass's emissive
@@ -143,7 +143,7 @@
 //! row and a `bake queue:` line a second on stdout; `--bake-slice MS` sets the slice (default
 //! 1.5), `--bake-budget frame:MS|second:MS,CAP` the budget as a slice a frame or milliseconds a
 //! second capped at a share of the frame (ADR-0052; the menu's `bake budget` cycles it);
-//! `--missing-light black|neighbour|parent|chain` what a cube face with no baked value reads
+//! `--missing-light black|neighbor|parent|chain` what a cube face with no baked value reads
 //! (ADR-0053: its chunk's summary, its face neighbours', its parent cells'; default `chain`; key
 //! the menu's `missing light` cycles it; the banner's queue row and the HUD's store row name it, and the `bake queue:`
 //! line prints the no-value, fallback and still-black shares); `--reach full|partial` whether a
@@ -265,7 +265,7 @@
 //! the trims' ranges to -12 to +30 dB for the echoes and -30 to +6 dB for the tail, the
 //! absolute levels of a balance picked before the curves.
 //!
-//! `--room METRES` runs in a closed cube of air of that edge inside 2 m of rock, spawned at its
+//! `--room METERS` runs in a closed cube of air of that edge inside 2 m of rock, spawned at its
 //! centre, and implies `--room-line`: a line `room: V .. S .. mfp .. alpha .. T60 .. energy ..`
 //! whenever the listener's room fan completes (the readings, `Enter`, and `--audio-debug` print it too). Without
 //! `--audio`, `--room-line` runs the room fan with no output device: its block clock never
@@ -295,14 +295,17 @@ use crate::setup::CrispRows;
 use crate::showcase::Shot;
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
-use svet_render::UpscalerKind;
+use svet_render::settings::UpscalerKind;
 use svet_render::{
-    AutoExposure, Exposure, HistoryKill, Lighting, LightingResolution, LookSettings, NormalMode,
-    RenderScale, ShadowWalk, ViewMode,
+    exposure::{AutoExposure, Exposure},
+    settings::{
+        HistoryKill, Lighting, LightingResolution, LookSettings, NormalMode, RenderScale,
+        ShadowWalk, ViewMode,
+    },
 };
-use svet_world::Residency;
+use svet_world::stream::Residency;
 
-mod colour;
+mod color;
 pub mod flags;
 mod light;
 mod loading;
@@ -318,7 +321,7 @@ pub mod table;
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
-pub use light::{DEFAULT_LAMP_KELVIN, LampColour};
+pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
@@ -355,11 +358,11 @@ pub struct LightingArgs {
     /// `--shadow-walk full|coarse`: the walk shadow rays take.
     pub shadow_walk: ShadowWalk,
     /// `--store-read face|normal`: how a cube face reads the store (ADR-0049; the menu's `store read`).
-    pub store_read: svet_render::StoreRead,
+    pub store_read: svet_render::settings::StoreRead,
     /// `--light-weights normal|face`: the normal the light's filters compare (the menu's `light weights`).
-    pub light_weights: svet_render::LightWeights,
+    pub light_weights: svet_render::settings::LightWeights,
     /// `--young-filter luma|edges`: the a-trous weights at a young pixel (the menu's `young filter`).
-    pub young_filter: svet_render::YoungFilter,
+    pub young_filter: svet_render::settings::YoungFilter,
     /// `--entity-light own|world`: where an entity's emissive light comes from (the menu's `entity light`).
     pub entity_light: svet_render::EntityLight,
     /// `--filter on|off`: the a-trous filter runs.
@@ -403,12 +406,12 @@ pub struct LightingArgs {
     /// `--adapt LIGHT,CONE,ROD,FLOOR`: the preset's time constants in seconds and its cone
     /// floor, replaced.
     pub(crate) adapt: Option<[f32; 4]>,
-    /// `--metering centre|average`: how the meter weights the frame (centre by default).
-    pub(crate) metering: svet_render::Metering,
+    /// `--metering center|average`: how the meter weights the frame (centre by default).
+    pub(crate) metering: svet_render::exposure::Metering,
     /// `--exposure-comp EV`: the auto exposure's compensation, or `None` for 0.
     pub(crate) exposure_comp: Option<f32>,
-    /// `--lamp-kelvin K|white`: the headlamp's colour ([`LampColour`]).
-    pub(crate) lamp_colour: LampColour,
+    /// `--lamp-kelvin K|white`: the headlamp's colour ([`LampColor`]).
+    pub(crate) lamp_color: LampColor,
 }
 
 /// The look's and the upscaler's flags.
@@ -441,8 +444,8 @@ pub struct LookArgs {
     pub(crate) dither: bool,
     /// `--upscaler off|fsr2`, when given.
     pub(crate) upscaler: Option<hud::UpscalerMode>,
-    /// The voxels' colour flags (`colour::ColourArgs`).
-    pub(crate) colour: colour::ColourArgs,
+    /// The voxels' colour flags (`color::ColorArgs`).
+    pub(crate) color: color::ColorArgs,
     /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
     pub(crate) bloom: settings::BloomArgs,
 }
@@ -455,34 +458,34 @@ pub struct BakeArgs {
     pub(crate) tiers: [u32; 3],
     /// `--bake-drain off|DRAIN,LINE`: the slice's drain and line values
     /// (`svet_render::LightStoreMut::set_bake_drain`); the profile's by default.
-    pub(crate) drain: Option<svet_render::Drain>,
+    pub(crate) drain: Option<svet_render::bake::Drain>,
     /// `--bake-budget frame:MS|second:MS,CAP` (or `--bake-slice MS`, `frame:MS`): the live
-    /// queue's bake budget (default `frame:` `svet_render::DEFAULT_BAKE_SLICE_MS`); key
+    /// queue's bake budget (default `frame:` `svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS`); key
     /// The menu's `bake budget` cycles it through `BUDGET_CYCLE`.
-    pub(crate) budget: svet_render::Budget,
+    pub(crate) budget: svet_render::bake::Budget,
     /// `--coarse N`: the live queue's coarse pass, `N` samples a brick direction (0 none;
-    /// default `svet_render::DEFAULT_COARSE_SAMPLES`).
+    /// default `svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES`).
     pub(crate) coarse: u32,
     /// `--near R`: the chunks within `R` (Chebyshev) of the camera's baked at the full count
-    /// before the first frame (default `svet_render::DEFAULT_NEAR`).
+    /// before the first frame (default `svet_render::settings::QueueSettings::DEFAULT_NEAR`).
     pub(crate) near: i32,
     /// `--full-first off|N`: the live queue's full-first radius after the pre-roll
-    /// (`svet_render::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
+    /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
     /// toggles it between `off` and `2`.
     pub(crate) full_first: Option<Option<i32>>,
-    /// `--missing-light black|neighbour|parent|chain`: what a cube face with no baked value
+    /// `--missing-light black|neighbor|parent|chain`: what a cube face with no baked value
     /// reads (ADR-0053); the menu's `missing light` cycles it.
-    pub(crate) missing_light: svet_render::MissingLight,
+    pub(crate) missing_light: svet_render::settings::MissingLight,
     /// `--reach full|partial`: whether a chunk whose reach crosses the streamer's full radius
-    /// bakes from the chunks resident full (`svet_render::ReachMode`); the menu's `reach` toggles it.
-    pub(crate) reach: svet_render::ReachMode,
+    /// bakes from the chunks resident full (`svet_render::bake::ReachMode`); the menu's `reach` toggles it.
+    pub(crate) reach: svet_render::bake::ReachMode,
     /// `--queue-order score|distance`: the live queue's order (ADR-0048's score by default, or
     /// the class and the distance first); the menu's `queue order` cycles score, score with the class as a tier,
     /// distance.
     pub(crate) queue_distance: bool,
     /// `--queue-weights A,R` or `A,tier`: the score's angle weight (the menu's `queue angle
     /// halved` and `doubled`) and its refine weight, or the class as the leading key (defaults
-    /// `svet_render::QUEUE_ANGLE_WEIGHT` and the class as the tier, ADR-0046's
+    /// `svet_render::bake::QUEUE_ANGLE_WEIGHT` and the class as the tier, ADR-0046's
     /// coarse-first rule; `QUEUE_REFINE_WEIGHT` is the refine weight `queue order` cycles to).
     pub(crate) queue_angle: f32,
     pub(crate) queue_refine: f32,
@@ -493,26 +496,26 @@ pub struct BakeArgs {
     /// `--queue-census`: the live queue reads its view census, the in-view ages and the angle
     /// weights at every opening (a reading; by default once a second, for the stdout line and
     /// the HUD's queue row, and no angle weights), and at its first live step the census of
-    /// its listing (`svet_render::BakeQueue::listing_census`, the `bake queue census:` line).
+    /// its listing (`svet_render::bake::BakeQueue::listing_census`, the `bake queue census:` line).
     pub(crate) queue_census: bool,
     /// `--queue-rule-reading`: the live queue counts the GPU jobs it opens for chunks its zero
     /// rule would answer at that opening, by what kept the rule from them
-    /// (`svet_render::RuleMissed`), on the `bake queue:` line and in `run.json`'s `queue`.
+    /// (`svet_render::bake::RuleMissed`), on the `bake queue:` line and in `run.json`'s `queue`.
     pub(crate) queue_rule_reading: bool,
     /// `--queue-rule-audit` (implies `--queue-rule-reading`): the live queue's rule writes no
     /// record; every candidate it holds for at an opening takes a job, and each such job's
     /// placed block is compared with the rule's zero record by case
-    /// (`svet_render::RuleAudit`), on the `bake queue:` line and in `run.json`'s `queue`.
+    /// (`svet_render::bake::RuleAudit`), on the `bake queue:` line and in `run.json`'s `queue`.
     pub(crate) queue_rule_audit: bool,
     /// `--edit-ms MS`: the live queue's slice grows by `MS` a frame while a dig's bricks wait
-    /// (default `svet_render::DEFAULT_BAKE_EDIT_MS`).
+    /// (default `svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS`).
     pub(crate) edit_ms: f64,
     /// `--dig-reach on|off`: whether a dig that touched lit bricks re-bakes the chunks within the
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
     /// `--bake-ring1-stretch X`: a dig's ring 1 goes whole in a submit while its samples are
     /// within `X` times the priced cap, 1.0 to 2.0 (`svet_render::LightStoreMut::set_bake_ring1_stretch`;
-    /// default `svet_render::DEFAULT_RING1_STRETCH`, 1.5; 1.0 is the cap alone).
+    /// default `svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`, 1.5; 1.0 is the cap alone).
     pub(crate) ring1_stretch: f64,
     /// `--bake-thread on|off`: whether the live queue's sliced steps run on the bake thread
     /// (`svet_render::LightStoreMut::set_bake_thread`, ADR-0083); `None` unset, which is on in a window
@@ -520,14 +523,14 @@ pub struct BakeArgs {
     /// it: every profile's is off, the mode a headless consumer and the tests start from.
     pub(crate) thread: Option<bool>,
     /// `--bake-depth N`: the submits the bake thread's steps hold unread at most, 1 to 8
-    /// (`svet_render::LightStoreMut::set_bake_depth`; default `svet_render::THREAD_DEPTH`); lockstep
+    /// (`svet_render::LightStoreMut::set_bake_depth`; default `svet_render::bake::THREAD_DEPTH`); lockstep
     /// holds two whatever it is.
     pub(crate) depth: usize,
     /// `--apply-mib N`: the MiB a frame applies of the bake thread's write lists at most, 1 to
-    /// 16 (`svet_render::LightStoreMut::set_apply_cap`; default `svet_render::DEFAULT_APPLY_CAP`).
+    /// 16 (`svet_render::LightStoreMut::set_apply_cap`; default `svet_render::bake::DEFAULT_APPLY_CAP`).
     pub(crate) apply_mib: usize,
     /// `--bake-slots N`: the live queue's table slots the bake thread's steps open jobs into,
-    /// 16 to 64 (`svet_render::LightStoreMut::set_bake_slots`; default `svet_render::THREAD_SLOTS`);
+    /// 16 to 64 (`svet_render::LightStoreMut::set_bake_slots`; default `svet_render::bake::THREAD_SLOTS`);
     /// lockstep keeps 16 whatever it is.
     pub(crate) slots: usize,
     /// `--read-missing`: while a dig's rings 1 and 2 wait, the store's no-value count is read back
@@ -736,11 +739,11 @@ pub struct Args {
     /// (`svet_render::Frame::set_light_cap`); the profile's by default.
     pub(crate) light_cap: u32,
     /// `--light-samples N`: the mirror's light-sample buffer in samples
-    /// (`svet_render::GpuWorldConfig::light_samples`); `svet_render::DEFAULT_LIGHT_SAMPLES` without.
+    /// (`svet_render::GpuWorldConfig::light_samples`); `svet_render::GpuWorldConfig::DEFAULT_LIGHT_SAMPLES` without.
     pub(crate) light_samples: Option<u32>,
-    /// `--light-hooks`: the light passes' reading hooks (`svet_render::LightHooks`); none
+    /// `--light-hooks`: the light passes' reading hooks (`svet_render::settings::LightHooks`); none
     /// without.
-    pub(crate) light_hooks: svet_render::LightHooks,
+    pub(crate) light_hooks: svet_render::settings::LightHooks,
     /// The output size of a headless run with no `--render`, and the window's first size:
     /// the `--profile`'s hint when one is given, else none (1280 x 720). The portable
     /// profile's renders in a window too ([`Args::fixed_output`]).
@@ -900,8 +903,8 @@ impl Args {
     }
 
     /// The live queue's order from `--queue-order` and `--queue-weights` (and their keys).
-    pub(crate) fn queue_order(&self) -> svet_render::QueueOrder {
-        use svet_render::{QueueOrder, Refine};
+    pub(crate) fn queue_order(&self) -> svet_render::bake::QueueOrder {
+        use svet_render::bake::{QueueOrder, Refine};
         if self.bake.queue_distance {
             QueueOrder::Distance
         } else {
@@ -928,11 +931,11 @@ impl Args {
                 self.mode.source_name()
             })
             .with_probe_spacing(self.light.probe_spacing);
-        m.lamp_colour = self.light.lamp_colour;
+        m.lamp_color = self.light.lamp_color;
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
-        self.colour_modes(&mut m);
+        self.color_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.light_cap = self.light_cap;
@@ -991,11 +994,11 @@ impl Args {
         match mode {
             hud::UpscalerMode::Off => (UpscalerKind::Off, RenderScale::One),
             hud::UpscalerMode::Fsr2 => (
-                UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+                UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                     sharpness: self.look.sharpen,
                     jitter_phases: self.look.jitter_phases,
                     dither: self.look.dither,
-                    ..svet_render::Fsr2Settings::default()
+                    ..svet_render::settings::Fsr2Settings::default()
                 }),
                 self.look.internal_scale,
             ),
@@ -1018,15 +1021,15 @@ impl Args {
             sky_rays: self
                 .outdoor
                 .sky_rays
-                .unwrap_or(svet_render::DEFAULT_SKY_RAYS),
+                .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_RAYS),
             sky_history: self
                 .outdoor
                 .sky_history
-                .unwrap_or(svet_render::DEFAULT_SKY_HISTORY),
+                .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_HISTORY),
             key_history: self
                 .outdoor
                 .key_history
-                .unwrap_or(svet_render::DEFAULT_KEY_HISTORY),
+                .unwrap_or(svet_render::settings::Lighting::DEFAULT_KEY_HISTORY),
             light_history: self
                 .outdoor
                 .light_history

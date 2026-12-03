@@ -10,7 +10,9 @@ use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::showcase::ShowcaseSource;
 use svet_render::sky::Sky;
 use svet_render::{
-    Camera, Frame, GpuWorld, GpuWorldConfig, Lighting, LightingResolution, RenderScale, wgpu,
+    Camera, Frame, GpuWorld, GpuWorldConfig,
+    settings::{Lighting, LightingResolution, RenderScale},
+    wgpu,
 };
 use svet_world::*;
 
@@ -60,7 +62,11 @@ pub fn build_world(
                 &rows(flythrough::outdoor_materials()),
             );
             let (eye, _) = source.spawn(Spawn::Outside);
-            (world, eye, svet_render::DEFAULT_LIGHT_RADIUS)
+            (
+                world,
+                eye,
+                svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS,
+            )
         }
         Source::Level => {
             let source = CaveSource::new(seed, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS));
@@ -69,7 +75,11 @@ pub fn build_world(
                 &source,
                 &rows(flythrough::with_emissive_ore(&flythrough::cave_materials())),
             );
-            (world, source.spawn(), svet_render::DEFAULT_LIGHT_RADIUS)
+            (
+                world,
+                source.spawn(),
+                svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS,
+            )
         }
     }
 }
@@ -134,15 +144,18 @@ pub fn open_device(
     println!("rendering on {adapter_name}");
     let pool_bytes =
         flythrough::level_pool_units(world, field) * svet_render::internals::UNIT_BYTES;
-    let (device, queue) =
-        pollster::block_on(
-            adapter.request_device(&wgpu::DeviceDescriptor {
-                required_limits: svet_render::limits_for(&adapter, pool_bytes)
-                    .map_err(|e| format!("no device: {e}"))?,
+    let (device, queue) = pollster::block_on(
+        adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: svet_render::GpuWorldConfig {
+                budget_bytes: pool_bytes,
                 ..Default::default()
-            }),
-        )
-        .map_err(|e| format!("no device: {e}"))?;
+            }
+            .limits(&adapter)
+            .map_err(|e| format!("no device: {e}"))?,
+            ..Default::default()
+        }),
+    )
+    .map_err(|e| format!("no device: {e}"))?;
     Ok((device, queue, adapter_name))
 }
 
@@ -161,12 +174,12 @@ pub fn fill_mirror(
     let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(world, chunks, field),
         light_radius,
-        ..GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = if field {
-        GpuWorld::with_field_surface(device, cfg)
+        GpuWorld::with_field_surface(device, queue, cfg)
     } else {
-        GpuWorld::with_config(device, cfg)
+        GpuWorld::with_config(device, queue, cfg)
     };
     // The light ranges around the eye take several syncs of the sample budget: sync until the
     // count stops changing.
@@ -176,7 +189,7 @@ pub fn fill_mirror(
     let mut last = None;
     while syncs < 256 {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.sync(world, queue, &mut enc)
+        gpu.sync(world, &mut enc)
             .map_err(|e| format!("mirror: {e:?}"))?;
         gpu.update_field(&mut enc);
         queue.submit([enc.finish()]);
@@ -224,36 +237,37 @@ impl FrameSetup {
         gpu: &mut GpuWorld,
         world: &World,
     ) -> Result<Frame, String> {
-        let mut frame =
-            Frame::with_sizes(device, self.internal_scale.internal(self.size), self.size);
-        frame.set_probe_spacing(device, self.probe_spacing);
+        let mut frame = Frame::with_sizes(
+            device,
+            queue,
+            self.internal_scale.internal(self.size),
+            self.size,
+        );
+        frame.set_probe_spacing(self.probe_spacing);
         if self.fsr2() {
-            frame.set_upscaler_kind(
-                device,
-                svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings {
                     sharpness: self.sharpen,
-                    ..svet_render::Fsr2Settings::default()
-                }),
-            );
+                    ..svet_render::settings::Fsr2Settings::default()
+                },
+            ));
         }
         frame.set_lighting(self.lighting);
-        frame.set_look(svet_render::LookSettings {
+        frame.set_look(svet_render::settings::LookSettings {
             normal_mode: self.look.normal_mode,
             tuning: self.look.tuning,
             far_normal: self.look.far_normal,
-            ..svet_render::LookSettings::default()
+            ..svet_render::settings::LookSettings::default()
         });
-        frame.set_resolution(device, self.resolution);
+        frame.set_resolution(self.resolution);
         frame.set_sky(self.sky);
         let r = frame
             .light_mut()
             .bake_until(
-                device,
-                queue,
                 gpu,
                 world,
                 world.extent(),
-                &svet_render::queue_settings(),
+                &svet_render::bake::queue_settings(),
                 &mut |_| {},
             )
             .map_err(|e| format!("bake: {e:?}"))?;

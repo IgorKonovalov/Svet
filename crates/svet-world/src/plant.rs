@@ -569,7 +569,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
                     // A turn off the vertical moves the lowest voxel of a column: the columns
                     // are read from the turned prefab itself.
                     let a = rotate_local(plant.rot, item.prefab.size(), item.anchor);
-                    let turned = p.materialise();
+                    let turned = p.materialize();
                     let limit = item.fill_limit(a[2]).unwrap_or(i32::MAX);
                     let own = drape::fill_columns(&turned, limit);
                     let view = Turned::new(Arc::new(turned), Rot::IDENTITY);

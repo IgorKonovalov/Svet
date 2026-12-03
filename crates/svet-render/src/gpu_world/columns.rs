@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use svet_world::{Brick, ChunkCoord};
+use svet_world::{ChunkCoord, layout::Brick};
 
 /// A map cell's edge in voxels.
 pub const COLUMN_CELL: i32 = 2;
@@ -304,7 +304,7 @@ impl super::GpuWorld {
         &mut self,
         coord: ChunkCoord,
         src: &super::window::Src,
-        chunk: Option<&svet_world::Chunk>,
+        chunk: Option<&svet_world::layout::Chunk>,
         sheet: Option<Option<Sheet>>,
     ) {
         if let (Some(sheet), Some(_ch)) = (sheet, chunk) {

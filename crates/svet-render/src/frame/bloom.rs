@@ -15,18 +15,18 @@ pub const BLOOM_WGSL: &str = include_str!("../shaders/bloom.wgsl");
 pub const MAX_BLOOM_LEVELS: u32 = 5;
 
 /// The exposed luminance the knee is centred on ([`crate::RenderSettings::bloom_threshold`]).
-pub const DEFAULT_BLOOM_THRESHOLD: f32 = 1.0;
+pub(crate) const DEFAULT_BLOOM_THRESHOLD: f32 = 1.0;
 
 /// The knee's half width ([`crate::RenderSettings::bloom_knee`]).
-pub const DEFAULT_BLOOM_KNEE: f32 = 0.5;
+pub(crate) const DEFAULT_BLOOM_KNEE: f32 = 0.5;
 
 /// The halo's share of the thresholded energy ([`crate::RenderSettings::bloom_strength`]).
-pub const DEFAULT_BLOOM_STRENGTH: f32 = 0.08;
+pub(crate) const DEFAULT_BLOOM_STRENGTH: f32 = 0.08;
 
 /// The bloom's frame passes, each its own slot of [`crate::FRAME_PASSES`] between FSR 2's
 /// accumulate and RCAS: the threshold (the knee and the first downsample), the further
 /// downsamples, and the upsamples with the add into the bloomed image.
-pub const BLOOM_PASSES: [&str; 3] = ["bloom threshold", "bloom down", "bloom up"];
+pub(crate) const BLOOM_PASSES: [&str; 3] = ["bloom threshold", "bloom down", "bloom up"];
 
 /// `BloomUniform` in bloom.wgsl, field for field.
 #[repr(C)]
@@ -304,9 +304,9 @@ impl Frame {
     /// The bloom's level count, 0 (off) to [`MAX_BLOOM_LEVELS`] (clamped), from the next frame
     /// on (`RenderSettings::bloom_levels`). The chain runs under FSR 2 alone and in the shaded
     /// view; its textures are made at the output size the first time it is on.
-    pub(crate) fn set_bloom_levels(&mut self, device: &wgpu::Device, levels: u32) {
+    pub(crate) fn set_bloom_levels(&mut self, levels: u32) {
         self.up.bloom_knobs.levels = levels.min(MAX_BLOOM_LEVELS);
-        self.sync_bloom(device);
+        self.sync_bloom();
     }
 
     /// The exposed luminance the bloom's knee is centred on (`RenderSettings::bloom_threshold`).
@@ -344,7 +344,8 @@ impl Frame {
 
     /// Makes the chain when FSR 2 runs and the level count is above 0, and fits its textures
     /// to the output size.
-    pub(super) fn sync_bloom(&mut self, device: &wgpu::Device) {
+    pub(super) fn sync_bloom(&mut self) {
+        let device = &self.device.clone();
         let size = self.output;
         if let Some(b) = self.up.bloom.as_mut() {
             b.resize(device, size);
@@ -356,11 +357,9 @@ impl Frame {
     /// The chain's bind groups this frame, `None` when it does not run: off, no FSR 2, or a
     /// view other than shaded (the views store display values). An empty record of the last
     /// frame's passes when it does not.
-    pub(super) fn bloom_frame(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> Option<BloomBinds> {
+    pub(super) fn bloom_frame(&self) -> Option<BloomBinds> {
+        let device = &self.device;
+        let queue = &self.queue;
         let bloom = self.up.bloom.as_ref()?;
         let knobs = &self.up.bloom_knobs;
         let on = knobs.levels > 0 && self.state.look.view == ViewMode::Shaded;

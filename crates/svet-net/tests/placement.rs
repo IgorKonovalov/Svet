@@ -2,6 +2,8 @@
 //! same world on a replay with another residency once every chunk has arrived.
 
 use std::sync::Arc;
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
 
 use svet_net::*;
 use svet_world::*;

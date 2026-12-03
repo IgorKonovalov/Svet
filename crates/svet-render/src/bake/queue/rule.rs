@@ -4,7 +4,7 @@
 //! every ray that ends under the column top is not sky, and no emitter reaches it, so the
 //! GPU's bake of it draws nothing; the record is the one such a bake writes.
 
-use super::list::neighbour;
+use super::list::neighbor;
 use super::*;
 use crate::gpu_world::COLUMN_NONE;
 
@@ -167,7 +167,7 @@ impl BakeQueue {
             Some(ch) => ch
                 .iter()
                 .filter(|n| full(n.0))
-                .flat_map(|n| (0..6).map(move |f| (neighbour(*n, f), f ^ 1)))
+                .flat_map(|n| (0..6).map(move |f| (neighbor(*n, f), f ^ 1)))
                 .filter(|(z, f)| self.zeroed_open.get(z).is_some_and(|m| m & 1 << f != 0))
                 .map(|(z, _)| z)
                 .collect(),
@@ -175,7 +175,7 @@ impl BakeQueue {
                 .zeroed_open
                 .iter()
                 .filter(|(z, m)| {
-                    (0..6).any(|f| *m & 1 << f != 0 && full(neighbour(ChunkCoord(**z), f)))
+                    (0..6).any(|f| *m & 1 << f != 0 && full(neighbor(ChunkCoord(**z), f)))
                 })
                 .map(|(z, _)| *z)
                 .collect(),

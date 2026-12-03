@@ -3,6 +3,7 @@
 use super::keys::key_turned;
 use super::open::is_reach_bound;
 use super::rule::{buried, relisted};
+use super::stats::chunk_nearest;
 use super::*;
 use crate::gpu_world::column_is_final;
 

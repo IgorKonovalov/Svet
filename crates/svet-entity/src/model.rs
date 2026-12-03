@@ -6,7 +6,7 @@ use std::sync::Arc;
 use svet_world::Prefab;
 use svet_world::hash::Fnv1a;
 
-use crate::quat::isqrt;
+use svet_world::fixed::isqrt;
 
 /// Parts a model holds at most.
 pub const MAX_PARTS: usize = 16;
@@ -39,6 +39,7 @@ pub struct Part {
 
 /// Why [`Model::new`] refused its parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ModelError {
     /// No parts at all.
     NoParts,

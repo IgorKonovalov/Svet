@@ -197,7 +197,7 @@ fn project_prev(v: View, p: vec3<f32>) -> vec2<f32> {
 // camera every pixel maps onto its own centre whatever the two jitters, so history is never
 // resampled across the moving sample lattice; with the jitter off it is `project_prev`. A
 // negative x when `p` lies behind the view.
-fn reproject_centred(v: View, j: vec2<f32>, p: vec3<f32>) -> vec2<f32> {
+fn reproject_centered(v: View, j: vec2<f32>, p: vec3<f32>) -> vec2<f32> {
     let q = project_prev(v, p);
     if (q.x < 0.0) {
         return q;

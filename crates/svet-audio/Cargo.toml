@@ -14,9 +14,10 @@ workspace = true
 # The mixer's and the tail's state views for tests: `TapSlot`, `Mixer::tap_slots`,
 # `Mixer::voice_smoothers`, `Mixer::reverb_lines`, `Mixer::reverb_networks`,
 # `Mixer::jump_reverb_line`, `Mixer::reverb_clears` and their `ReverbLine`, `ReverbNetwork` and
-# `ReverbClears`. Off by default; this crate's own tests and benches turn it on through the
+# `ReverbClears`; the probes' `taps`, `reflection_keep`, `reflection_directions` and
+# `room_directions`. Off by default; this crate's own tests and benches turn it on through the
 # dev-dependency below.
-test-hooks = []
+test-support = []
 
 [dependencies]
 cpal.workspace = true
@@ -24,7 +25,7 @@ svet-world.workspace = true
 
 [dev-dependencies]
 # This crate's tests and benches build it with its test hooks on.
-svet-audio = { workspace = true, features = ["test-hooks"] }
+svet-audio = { workspace = true, features = ["test-support"] }
 sofar.workspace = true
 criterion.workspace = true
 

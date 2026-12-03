@@ -7,13 +7,16 @@ use std::sync::Arc;
 use svet_entity::{EntityId, EntitySet, Model, Pose};
 
 use crate::viewer::{Loaded, Play, Viewer, placed};
-use svet_render::{MAX_ENTITIES, MAX_ENTITY_PARTS, ModelHandle};
+use svet_render::{
+    ModelHandle,
+    entities::{MAX_ENTITIES, MAX_ENTITY_PARTS},
+};
 use svet_world::MaterialTable;
 
 use super::library::{Library, Source};
 use super::mover::{Mover, Stance};
 use super::walker::{
-    EYE_LIGHT_AT, EYE_LIGHT_COLOUR, EYE_LIGHT_INTENSITY, FLOOR_SEARCH, RING_RADIUS, WALK_RADIUS,
+    EYE_LIGHT_AT, EYE_LIGHT_COLOR, EYE_LIGHT_INTENSITY, FLOOR_SEARCH, RING_RADIUS, WALK_RADIUS,
     WALK_SPEED, WALK_STRIDES, WALK_SWING, facing, model, pose, rows,
 };
 
@@ -122,8 +125,8 @@ pub struct Walkers {
     displays: Vec<(EntityId, ModelHandle, svet_render::DisplayPose)>,
     shown: usize,
     /// The ghost's mark colour, the frame's first mark colour as the last
-    /// [`super::feed`] read it; `None` before, [`svet_render::MARK_COLOURS`]' first.
-    pub ghost_colour: Option<[f32; 3]>,
+    /// [`super::feed`] read it; `None` before, [`svet_render::entities::MARK_COLORS`]' first.
+    pub ghost_color: Option<[f32; 3]>,
     /// The marks [`Walkers::refresh_displays`] last refreshed: the ghost's, when there is
     /// one, kept across frames.
     marks: Vec<(EntityId, svet_render::Mark)>,
@@ -461,13 +464,15 @@ impl Walkers {
         }
         self.shown = n;
         self.marks.clear();
-        let colour = self.ghost_colour.unwrap_or(svet_render::MARK_COLOURS[0]);
+        let color = self
+            .ghost_color
+            .unwrap_or(svet_render::entities::MARK_COLORS[0]);
         let ghosts = self.preview.as_ref().map(|p| p.id);
         for id in ghosts.into_iter().chain(self.frame.as_ref().map(|f| f.id)) {
             self.marks.push((
                 id,
                 svet_render::Mark {
-                    colour,
+                    color,
                     outline: true,
                     tint: GHOST_TINT,
                 },
@@ -500,7 +505,7 @@ impl Walkers {
                 let at = pose.part_point(model, 1, EYE_LIGHT_AT)?;
                 let mut l =
                     svet_render::Light::point(at.0.map(|v| v as f32 / 256.0), EYE_LIGHT_INTENSITY);
-                l.colour = EYE_LIGHT_COLOUR;
+                l.color = EYE_LIGHT_COLOR;
                 l.flags = svet_render::Light::ON | svet_render::Light::SHADOWS;
                 Some(l)
             })
@@ -540,15 +545,15 @@ impl Walkers {
         // The front at yaw y is (sin y, -cos y); anticlockwise about a centre at angle a from
         // it the motion is (-sin a, cos a), the front when a = y + pi.
         let a0 = p.yaw + std::f32::consts::PI;
-        let centre = [
+        let center = [
             p.feet[0] - WALK_RADIUS * a0.cos(),
             p.feet[1] - WALK_RADIUS * a0.sin(),
         ];
         let turned = t * WALK_SPEED / WALK_RADIUS;
         let a = a0 + turned;
         let feet = [
-            centre[0] + WALK_RADIUS * a.cos(),
-            centre[1] + WALK_RADIUS * a.sin(),
+            center[0] + WALK_RADIUS * a.cos(),
+            center[1] + WALK_RADIUS * a.sin(),
             p.feet[2],
         ];
         let yaw = p.yaw + turned;
@@ -697,33 +702,33 @@ impl Walkers {
         )
     }
 
-    /// The ring's points: `n` on a horizontal circle of [`RING_RADIUS`] around `centre`.
-    pub fn ring_points(n: u32, centre: [f32; 3]) -> Vec<[f32; 3]> {
+    /// The ring's points: `n` on a horizontal circle of [`RING_RADIUS`] around `center`.
+    pub fn ring_points(n: u32, center: [f32; 3]) -> Vec<[f32; 3]> {
         (0..n)
             .map(|i| {
                 let a = std::f32::consts::TAU * i as f32 / n as f32;
                 [
-                    centre[0] + RING_RADIUS * a.cos(),
-                    centre[1] + RING_RADIUS * a.sin(),
-                    centre[2],
+                    center[0] + RING_RADIUS * a.cos(),
+                    center[1] + RING_RADIUS * a.sin(),
+                    center[2],
                 ]
             })
             .collect()
     }
 
-    /// Places the pending ring of the selected entry around `centre`, each on the first floor
+    /// Places the pending ring of the selected entry around `center`, each on the first floor
     /// below its point (`floor_below` gives the drop in voxels), facing the centre.
     pub fn place_ring(
         &mut self,
         table: &MaterialTable,
-        centre: [f32; 3],
+        center: [f32; 3],
         floor_below: impl Fn([f32; 3], i64) -> Option<f32>,
     ) {
         let n = std::mem::take(&mut self.ring);
-        for p in Self::ring_points(n, centre) {
+        for p in Self::ring_points(n, center) {
             let drop = floor_below(p, FLOOR_SEARCH).unwrap_or(0.0);
             let feet = [p[0], p[1], p[2] - drop];
-            if let Err(e) = self.place_selected(table, feet, centre) {
+            if let Err(e) = self.place_selected(table, feet, center) {
                 println!("{e}");
                 return;
             }
@@ -769,7 +774,8 @@ mod tests {
             let feet = [(i % 8) as f32 * 20.0, (i / 8) as f32 * 20.0, 2.0];
             assert!(w.place(&table, feet, [0.0, -9.0, 2.0]));
         }
-        let mut pool = VolumePool::new(svet_render::DEFAULT_ENTITY_POOL_BYTES);
+        let mut pool =
+            VolumePool::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
         w.toggle_walk();
         let mut inst = EntityInstances::new();
@@ -800,7 +806,8 @@ mod tests {
         let mut w = Walkers::default();
         assert!(w.place(&table, [0.0; 3], [0.0, -9.0, 0.0]));
         (w.drawn, w.parts, w.over) = (1, 4, 0);
-        let mut pool = VolumePool::new(svet_render::DEFAULT_ENTITY_POOL_BYTES);
+        let mut pool =
+            VolumePool::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
         assert_eq!(pool.used_bytes(), 4156);
         let row = |w: &Walkers| {
@@ -820,8 +827,8 @@ mod tests {
     fn the_banner_names_the_walkers_after_the_key() {
         let table = with_walker(&MaterialTable::new());
         let mut m = crate::hud::Modes::new(
-            svet_render::Lighting::default(),
-            svet_render::LightingResolution::Half,
+            svet_render::settings::Lighting::default(),
+            svet_render::settings::LightingResolution::Half,
             0.0,
         );
         let mut rows = String::new();
@@ -855,8 +862,8 @@ mod tests {
     fn the_walk_key_names_its_mode_and_walks_the_circle() {
         let table = with_walker(&MaterialTable::new());
         let mut m = crate::hud::Modes::new(
-            svet_render::Lighting::default(),
-            svet_render::LightingResolution::Half,
+            svet_render::settings::Lighting::default(),
+            svet_render::settings::LightingResolution::Half,
             0.0,
         );
         assert!(m.walkers.place(&table, [50.0, 40.0, 2.0], [50.0, 0.0, 8.0]));
@@ -873,18 +880,18 @@ mod tests {
             "{rows}"
         );
         // Facing -y (yaw 0) the walker's left is +x: the circle's centre is 2 m that way.
-        let centre = [50.0 + WALK_RADIUS, 40.0];
+        let center = [50.0 + WALK_RADIUS, 40.0];
         let mut swings = Vec::new();
         for _ in 0..240 {
             m.walkers.step(1.0 / 60.0);
             let p = m.walkers.placed[0].clone();
             let (feet, yaw, swing) = Walkers::walk_pose(&p, m.walkers.clock);
-            let r = ((feet[0] - centre[0]).powi(2) + (feet[1] - centre[1]).powi(2)).sqrt();
+            let r = ((feet[0] - center[0]).powi(2) + (feet[1] - center[1]).powi(2)).sqrt();
             assert!((r - WALK_RADIUS).abs() < 1e-3, "radius {r}");
             assert_eq!(feet[2], 2.0);
             // Facing along the circle: the front is perpendicular to the radius.
             let front = [yaw.sin(), -yaw.cos()];
-            let along = (front[0] * (feet[0] - centre[0]) + front[1] * (feet[1] - centre[1])) / r;
+            let along = (front[0] * (feet[0] - center[0]) + front[1] * (feet[1] - center[1])) / r;
             assert!(along.abs() < 1e-3, "facing {along}");
             swings.push(swing);
             let (_, pose_now) = m.walkers.set.get(p.id).unwrap();
@@ -998,8 +1005,8 @@ mod tests {
     fn the_eye_light_key_names_its_mode() {
         let table = with_walker(&MaterialTable::new());
         let mut m = crate::hud::Modes::new(
-            svet_render::Lighting::default(),
-            svet_render::LightingResolution::Half,
+            svet_render::settings::Lighting::default(),
+            svet_render::settings::LightingResolution::Half,
             0.0,
         );
         // Facing -y: the eye at -y of the feet.
@@ -1008,8 +1015,8 @@ mod tests {
         assert_eq!(lights.len(), 1);
         let l = lights[0];
         assert_eq!(
-            (l.colour, l.intensity),
-            (EYE_LIGHT_COLOUR, EYE_LIGHT_INTENSITY)
+            (l.color, l.intensity),
+            (EYE_LIGHT_COLOR, EYE_LIGHT_INTENSITY)
         );
         assert_eq!(
             l.flags,

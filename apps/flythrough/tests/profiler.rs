@@ -14,7 +14,7 @@ use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord, 
 use flythrough::report::RunReport;
 use flythrough::report::json::{self, Value};
 use std::hint::black_box;
-use svet_render::HudColor;
+use svet_render::hud::HudColor;
 
 /// The fly-through's allocator under the feature: every allocation in this process is counted.
 #[global_allocator]
@@ -698,7 +698,7 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
 /// for the ring as the fly-through's HUD makes it, and the profiler page's model.
 struct OverlayBuffers {
     out: String,
-    colours: Vec<svet_render::HudColor>,
+    colors: Vec<svet_render::hud::HudColor>,
     strip: Vec<f32>,
     model: Page,
 }
@@ -707,7 +707,7 @@ impl Default for OverlayBuffers {
     fn default() -> Self {
         Self {
             out: String::new(),
-            colours: Vec::new(),
+            colors: Vec::new(),
             strip: Vec::with_capacity(flythrough::hud::RING),
             model: Page::default(),
         }
@@ -743,23 +743,23 @@ fn refresh(
     s.over = Some(flythrough::profiler::budget::window());
     s.allocs = alloc::last();
     match shows {
-        Shows::Stats => s.write_rows(&mut page.out, &mut page.colours),
+        Shows::Stats => s.write_rows(&mut page.out, &mut page.colors),
         Shows::Live => {
             page.out.clear();
-            page.colours.clear();
+            page.colors.clear();
             let from = ring.frames.len() - LIVE_FRAMES;
             page.model.read(
                 ring.frames[from..].iter(),
                 ring.threads.iter().map(String::as_str),
                 Shown::Live,
             );
-            page.model.write(&mut page.out, &mut page.colours);
+            page.model.write(&mut page.out, &mut page.colors);
         }
         Shows::Frozen => {
             page.out.clear();
-            page.colours.clear();
+            page.colors.clear();
             frozen.read_page(&mut page.model);
-            page.model.write(&mut page.out, &mut page.colours);
+            page.model.write(&mut page.out, &mut page.colors);
         }
     }
     let f = (shows == Shows::Frozen).then_some(frozen);
@@ -881,18 +881,18 @@ fn the_page_frozen_on_a_spike_reads_its_frame() {
     frozen.step(-39);
     let mut page = Page::default();
     frozen.read_page(&mut page);
-    let (mut out, mut colours) = (String::new(), Vec::new());
-    page.write(&mut out, &mut colours);
+    let (mut out, mut colors) = (String::new(), Vec::new());
+    page.write(&mut out, &mut colors);
     let rows: Vec<&str> = out.lines().collect();
     assert_eq!(rows.len(), 2, "{out}");
-    assert_eq!(colours.len(), 2);
+    assert_eq!(colors.len(), 2);
     assert_eq!(rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms");
-    assert_eq!(colours[0], HudColor::Red);
+    assert_eq!(colors[0], HudColor::Red);
     assert_eq!(
         rows[1],
         "profiler: frozen on frame 200, bar 85/124, Left/Right pick"
     );
-    assert_eq!(colours[1], HudColor::Yellow);
+    assert_eq!(colors[1], HudColor::Yellow);
     assert_eq!(page.glance_ms(0), Some(30.0));
     let mut armed = frozen.clone();
     armed.step(10);
@@ -924,15 +924,15 @@ fn the_live_page_reads_the_mean_of_the_last_60_frames() {
             ring.threads.iter().map(String::as_str),
             shown,
         );
-        let (mut out, mut colours) = (String::new(), Vec::new());
-        page.write(&mut out, &mut colours);
+        let (mut out, mut colors) = (String::new(), Vec::new());
+        page.write(&mut out, &mut colors);
         let rows: Vec<&str> = out.lines().collect();
         assert_eq!(
             rows,
             ["frame 16.23  main 16.23  bake 3.00  gpu - ms", state],
             "{out}"
         );
-        assert_eq!(colours[0], HudColor::White);
+        assert_eq!(colors[0], HudColor::White);
     }
 }
 

@@ -2,13 +2,13 @@
 //! arm on the wobble rig's forest: the settle, eight still frames whose render-size hits are
 //! compared phase to phase, a 60-degree turn over 40 frames whose last 10 have their motion
 //! vectors checked against the hits' exact reprojection, then a hold of 120 frames whose first
-//! 31 read the accumulate pass's stage code (`svet_render::Fsr2Stage`) per display pixel. The
+//! 31 read the accumulate pass's stage code (`svet_render::debug::Fsr2Stage`) per display pixel. The
 //! still's changed far hits are split by distance band and by leaf or other material. Each row
 //! is printed; nothing is asserted.
 
 use super::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Fsr2Stage, View, wgpu};
+use svet_render::{View, debug::Fsr2Stage, wgpu};
 
 /// The hold's frames whose stage code is read (+0 to +30).
 const STAGED: usize = 31;
@@ -171,7 +171,7 @@ fn print_flip_split(name: &str, sum: &[[(usize, usize); 2]; 3]) {
 }
 
 /// The motion vectors' error against the exact reprojection, in display pixels, over the far
-/// render pixels: the input pass's motion (UV) against `reproject_centred` of each hit through
+/// render pixels: the input pass's motion (UV) against `reproject_centered` of each hit through
 /// `prev` in f64, less the pixel's centre, over the hits the previous view holds. Returns
 /// (median, p99, max).
 fn motion_error(
@@ -320,11 +320,9 @@ pub(super) fn fsr_split(rig: &mut Rig, cam0: Camera, arm: &Arm) {
                 svet_render::debug::hit_positions(&s.frame),
             );
             let mv = read_rg32f(rig, x.motion());
-            let jitter = s
-                .frame
-                .params(&rig.gpu, &c, &svet_render::LightSettings::headlamp())
-                .views[0]
-                .jitter;
+            let lamp = svet_render::LightSettings::default();
+            let jitter =
+                svet_render::debug::input_views(&s.frame.params(&rig.gpu, &c, &lamp))[0].jitter;
             let rect = [0, 0, size[0], size[1]];
             motion.push(motion_error(
                 &hits,
@@ -416,11 +414,11 @@ fn term_sums(rig: &mut Rig, cam0: Camera, arm: &Arm, exposure: Option<f32>) -> (
     support::baked::settle(rig, &mut s.frame, &cam0, 0, "fsr settle");
     let e = s
         .frame
-        .exposure_readout(&rig.device)
+        .exposure_readout()
         .map(|r| r.exposure)
         .expect("a read-back");
-    s.frame.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(exposure.unwrap_or(e)),
+    s.frame.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(exposure.unwrap_or(e)),
         ..s.frame.lighting()
     });
     QUEUE_ON.with(|q| q.set(false));

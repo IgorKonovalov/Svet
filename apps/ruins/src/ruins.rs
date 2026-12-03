@@ -2,7 +2,7 @@
 //! rule of its hashed parameters (box, modulus and circle tests), never a stored shape.
 //!
 //! A block or a tower is a hollow box of walls [`Structure::wall`] voxels thick, in storeys of
-//! [`STOREY`] voxels; a wall run is one solid wall with a row of arches. Every wall is cut into
+//! [`STORY`] voxels; a wall run is one solid wall with a row of arches. Every wall is cut into
 //! bays of [`Structure::bay`] voxels along its length. A full bay holds one opening in its
 //! middle (a window, or on the ground storey of a block sometimes an arched door; an arch in a
 //! wall run), at least one pier column on either side, and, on a block's upper storeys, a
@@ -22,10 +22,10 @@
 use svet_world::hash::hash3;
 
 /// A storey's height in voxels (4 m).
-pub const STOREY: i32 = 40;
+pub const STORY: i32 = 40;
 /// The tallest intact height a structure is drawn with, in voxels: a tower's six storeys. The
 /// far field's air bound stands on it.
-pub const MAX_HEIGHT: i32 = 6 * STOREY;
+pub const MAX_HEIGHT: i32 = 6 * STORY;
 /// The flattened border around a structure's footprint, in voxels: its ledges stand over it.
 pub const FLAT_MARGIN: i32 = 2;
 /// The collapse's salt.
@@ -124,7 +124,7 @@ impl Structure {
         if !inside {
             // A ledge: one column out from a side (not a corner), on a storey line above the
             // ground storey, standing when the wall voxel inside it does.
-            let ledge_line = h >= STOREY && h % STOREY == 0;
+            let ledge_line = h >= STORY && h % STORY == 0;
             let out_u = u == -1 || u == sx;
             let out_v = v == -1 || v == sy;
             let beside = (out_u && v >= 0 && v < sy) || (out_v && u >= 0 && u < sx);
@@ -173,12 +173,12 @@ impl Structure {
                 !arch(du, w, h, 0, spring)
             }
             Kind::Block | Kind::Tower => {
-                let (k, hz) = (h / STOREY, h % STOREY);
+                let (k, hz) = (h / STORY, h % STORY);
                 let door = self.kind == Kind::Block && k == 0 && bay_hash & 3 == 0;
                 if door {
-                    return !arch(du, w, hz, 0, STOREY / 2);
+                    return !arch(du, w, hz, 0, STORY / 2);
                 }
-                let (sill, head) = (STOREY / 4, STOREY * 3 / 4);
+                let (sill, head) = (STORY / 4, STORY * 3 / 4);
                 let window = hz >= sill && hz < head;
                 let recess = depth == 0 && k >= 1 && hz >= 2 && hz < sill - 1;
                 !(window || recess)

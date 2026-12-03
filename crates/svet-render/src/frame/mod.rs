@@ -10,12 +10,12 @@ use crate::exposure::{
 use crate::fsr2::{Fsr2, UpscalerKind};
 use crate::gpu_util::*;
 use crate::gpu_world::GpuWorld;
-use crate::light::LightSettings;
-use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};
-use crate::{
+use crate::internals::{
     ATROUS_WGSL, COMPOSITE_WGSL, GRADIENT_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL,
     PROBE_GATHER_WGSL, PROBE_UPDATE_WGSL, TEMPORAL_WGSL,
 };
+use crate::light::LightSettings;
+use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};
 use svet_world::ChunkCoord;
 
 mod apply;
@@ -47,7 +47,7 @@ pub(crate) use self::dispatch::*;
 pub use self::encode::*;
 pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
-pub use self::marcher::*;
+pub(crate) use self::marcher::*;
 pub(crate) use self::pipelines::*;
 use self::probe_channel::*;
 use self::readback_ring::*;
@@ -69,6 +69,7 @@ pub use self::upscale::*;
 /// with no history.
 pub struct Frame {
     device: wgpu::Device,
+    queue: wgpu::Queue,
     pipes: Pipelines,
     /// The passes' bind groups, built again only when what they bind changes.
     binds: BindCache,
@@ -108,28 +109,34 @@ pub struct Frame {
     restarts: u64,
     /// The sky, its uniform and LUTs ([`Frame::set_sky`]).
     sky: SkyState,
-    /// [`Frame::set_mark_colours`].
-    mark_colours: [[f32; 3]; 2],
+    /// [`Frame::set_mark_colors`].
+    mark_colors: [[f32; 3]; 2],
     /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
     threads: crate::ThreadPlan,
 }
 
 impl Frame {
-    /// A frame drawing into a `width` × `height` target, presented at that size.
-    pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
-        Self::with_sizes(device, [width, height], [width, height])
+    /// A frame drawing into a `width` × `height` target, presented at that size. It keeps
+    /// clones of `device` and `queue`, which every later call uses (ADR-0105).
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32) -> Self {
+        Self::with_sizes(device, queue, [width, height], [width, height])
     }
 
     /// A frame for an image presented at `output` pixels that renders at `internal` pixels
     /// under FSR 2; without FSR 2 it renders at `output`. Its
     /// start-up pipelines build on the calling thread, and it lists on this machine's default
     /// [`crate::ThreadPlan`]'s listers.
-    pub fn with_sizes(device: &wgpu::Device, internal: [u32; 2], output: [u32; 2]) -> Self {
+    pub fn with_sizes(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        internal: [u32; 2],
+        output: [u32; 2],
+    ) -> Self {
         let threads = crate::ThreadPlan {
             pipelines: 1,
             ..crate::ThreadPlan::here(None)
         };
-        Self::with_threads(device, internal, output, threads)
+        Self::with_threads(device, queue, internal, output, threads)
     }
 
     /// [`Frame::with_sizes`] on `threads`: its start-up pipelines (the frame's own here, then
@@ -138,9 +145,10 @@ impl Frame {
     /// and the bake thread's listing pool started on `threads.listers` ([`Frame::threads`]).
     /// A consumer that picks its stream workers builds `threads` from that count
     /// ([`crate::ThreadPlan::here`]). Each pipeline is built once whatever the count;
-    /// [`Frame::pipeline_build_times`] reads their times.
+    /// [`crate::debug::pipeline_build_times`] reads their times.
     pub fn with_threads(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         internal: [u32; 2],
         output: [u32; 2],
         threads: crate::ThreadPlan,
@@ -165,6 +173,7 @@ impl Frame {
             resolution: LightingResolution::default(),
             output,
             device: device.clone(),
+            queue: queue.clone(),
             exposure: ExposurePass::new(device),
             metering: Metering::default(),
             dt: 1.0 / 60.0,
@@ -173,6 +182,7 @@ impl Frame {
             composite_capture: None,
             entities: crate::entities::EntityMirror::new(
                 device,
+                queue,
                 crate::entities::DEFAULT_ENTITY_POOL_BYTES,
             ),
             scale: RenderScale::One,
@@ -180,7 +190,7 @@ impl Frame {
             output_hint: None,
             restarts: 0,
             sky: SkyState::new(device),
-            mark_colours: crate::entities::MARK_COLOURS,
+            mark_colors: crate::entities::MARK_COLORS,
         }
     }
 
@@ -219,11 +229,11 @@ impl Frame {
     /// next frame, whose passes use the exposure the frames before left. The lamp channel's
     /// probes are the caller's (a frame with the channel off restarts them).
     #[cfg(feature = "test-support")]
-    pub fn restart_as_new(&mut self, queue: &wgpu::Queue) {
+    pub fn restart_as_new(&mut self) {
         self.restarts += 1;
         *self.history() = History::default();
         self.state.frame = 0;
-        self.exposure.restore_initial(queue);
+        self.exposure.restore_initial(&self.queue);
         self.around
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -233,20 +243,22 @@ impl Frame {
     }
 
     /// Sets how the exposure pass weights the meter's tiles under a manual exposure
-    /// (centre-weighted by default); in auto, [`crate::AutoExposure::metering`] does.
+    /// (centre-weighted by default); in auto, [`crate::exposure::AutoExposure::metering`] does.
     pub(crate) fn set_metering(&mut self, metering: Metering) {
         self.metering = metering;
     }
 
-    /// The exposure state as last read back, without waiting: a non-blocking poll of
-    /// `device`, then the newest of the read-back ring's slots that has finished mapping
+    /// The exposure state as last read back, without waiting: a non-blocking poll of the
+    /// frame's device, then the newest of the read-back ring's slots that has finished mapping
     /// (two or three frames late), else the last one read; `None` until the first. Each
     /// encode's commands must be submitted before the next encode or this call.
-    pub fn exposure_readout(&self, device: &wgpu::Device) -> Option<ExposureReadout> {
-        self.exposure.readout(device).map(|r| ExposureReadout {
-            sky_floor: self.sky_floor(),
-            ..r
-        })
+    pub fn exposure_readout(&self) -> Option<ExposureReadout> {
+        self.exposure
+            .readout(&self.device)
+            .map(|r| ExposureReadout {
+                sky_floor: self.sky_floor(),
+                ..r
+            })
     }
 
     /// The sky share over the camera's floor the last encode fed the exposure pass, smoothed
@@ -324,48 +336,32 @@ impl Frame {
         h.encoded = false;
     }
 
-    /// Renamed to [`Frame::render_once`] (it submits).
-    #[deprecated(since = "0.92.0", note = "renamed to `Frame::render_once`")]
-    pub fn step(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &GpuWorld,
-        camera: &Camera,
-        light: &LightSettings,
-    ) {
-        self.render_once(device, queue, world, camera, light);
-    }
-
     /// Encodes and submits one frame of `camera` over `world` with history, after advancing
-    /// from the frame before: what a frame loop does, for tests and tools.
-    pub fn render_once(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &GpuWorld,
-        camera: &Camera,
-        light: &LightSettings,
-    ) {
+    /// from the frame before: the simple frame loop, one call a frame. The explicit loop,
+    /// [`Frame::encode`] into the caller's encoder then [`Frame::advance`], records the frame
+    /// beside the caller's own work and takes a pass timer.
+    pub fn render_once(&mut self, world: &GpuWorld, camera: &Camera, light: &LightSettings) {
         self.advance();
         let params = self.params(world, camera, light);
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.encode(device, queue, &mut enc, world, &params, None);
-        queue.submit([enc.finish()]);
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        self.encode(&mut enc, world, &params, None);
+        self.queue.submit([enc.finish()]);
     }
 
     /// Scales material `material`'s emission by `scale` from the next frame on, in the
     /// pixels' light (and the probe rows, see [`Frame::set_emission_scales`]): a visual knob that leaves the world untouched
     /// (an authoritative change is a `Replace` op).
-    pub fn set_emission_scale(&mut self, queue: &wgpu::Queue, material: u16, scale: f32) {
-        self.set_emission_scales(queue, material, scale, scale);
+    pub fn set_emission_scale(&mut self, material: u16, scale: f32) {
+        self.set_emission_scales(material, scale, scale);
     }
 
     /// The render-side style word of each material id (`styles[m]` for material `m`, 0 for the
     /// ids past its end; bits: [`SHADOW_AS_BRICK`], [`SHADOW_ABSORB`] with its sigma), from the
     /// next frame on: how the renderer treats the material, leaving the world untouched. Writes
     /// only when the words change.
-    pub fn set_material_styles(&mut self, queue: &wgpu::Queue, styles: &[u32]) {
+    pub fn set_material_styles(&mut self, styles: &[u32]) {
         let len = styles.iter().rposition(|&w| w != 0).map_or(0, |i| i + 1);
         let styles = &styles[..len.min(EMISSION_ROWS)];
         if styles == self.state.styles.as_slice() {
@@ -375,7 +371,7 @@ impl Frame {
         let words: Vec<f32> = (0..rows)
             .map(|i| styles.get(i).map_or(0.0, |&w| w as f32))
             .collect();
-        queue.write_buffer(
+        self.queue.write_buffer(
             &self.state.emission_scale,
             (2 * EMISSION_ROWS * 4) as u64,
             bytemuck::cast_slice(&words),
@@ -383,50 +379,45 @@ impl Frame {
         self.state.styles = styles.to_vec();
     }
 
-    /// The colour rows (`crate::colour`, ADR-0090) from the next frame on: each a material id
+    /// The colour rows (`crate::color`, ADR-0090) from the next frame on: each a material id
     /// and its row, the ids not listed zero (the albedo as it is); a later row for an id
     /// replaces an earlier one. The rows follow the style words in the emission-scale buffer,
     /// which is re-created when the table outgrows it. Writes only when the rows change.
-    pub fn set_material_colours(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        rows: &[(u16, crate::colour::MaterialColour)],
-    ) {
-        let table = crate::colour::ColourTable::new(rows);
-        if table == self.state.colours {
+    pub fn set_material_colors(&mut self, rows: &[(u16, crate::color::MaterialColor)]) {
+        let table = crate::color::ColorTable::new(rows);
+        if table == self.state.colors {
             return;
         }
         let base = (3 * EMISSION_ROWS * 4) as u64;
-        if table.len() > self.state.colour_capacity {
+        if table.len() > self.state.color_capacity {
             let mut words = self.state.emission_cpu.clone();
             words.extend(
                 (0..EMISSION_ROWS).map(|i| self.state.styles.get(i).map_or(0.0, |&w| w as f32)),
             );
             words.extend(table.words(table.len()));
             self.state.emission_scale = wgpu::util::DeviceExt::create_buffer_init(
-                device,
+                &self.device,
                 &wgpu::util::BufferInitDescriptor {
                     label: Some("emission scale"),
                     contents: bytemuck::cast_slice(&words),
                     usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 },
             );
-            self.state.colour_capacity = table.len();
+            self.state.color_capacity = table.len();
         } else {
-            queue.write_buffer(
+            self.queue.write_buffer(
                 &self.state.emission_scale,
                 base,
-                bytemuck::cast_slice(&table.words(self.state.colour_capacity)),
+                bytemuck::cast_slice(&table.words(self.state.color_capacity)),
             );
         }
-        self.state.colours = table;
+        self.state.colors = table;
     }
 
-    /// The colour layers drawn from the next frame on (`RenderSettings::colour`): each draws
-    /// for the materials whose row ([`Frame::set_material_colours`]) gives it an amplitude.
-    pub(crate) fn set_colour(&mut self, layers: crate::colour::ColourLayers) {
-        self.state.colour = layers;
+    /// The colour layers drawn from the next frame on (`RenderSettings::color`): each draws
+    /// for the materials whose row ([`Frame::set_material_colors`]) gives it an amplitude.
+    pub(crate) fn set_color(&mut self, layers: crate::color::ColorLayers) {
+        self.state.color = layers;
     }
 
     /// Scales material `material`'s emission by `pixels` in the light the frame's pixels
@@ -434,13 +425,7 @@ impl Frame {
     /// sample. An emitter that varies over time passes its current scale and its time
     /// average. The probe rows are kept for a per-source bounce channel; the lamp channel
     /// (ADR-0043) reads none of them, so `probes` changes nothing a frame shows.
-    pub fn set_emission_scales(
-        &mut self,
-        queue: &wgpu::Queue,
-        material: u16,
-        pixels: f32,
-        probes: f32,
-    ) {
+    pub fn set_emission_scales(&mut self, material: u16, pixels: f32, probes: f32) {
         let i = usize::from(material);
         for (row, scale) in [(i, pixels), (EMISSION_ROWS + i, probes)] {
             if self.state.emission_cpu[row] != scale {
@@ -448,7 +433,7 @@ impl Frame {
                 if row == i {
                     self.state.emission_changed_at = Some(self.state.frame);
                 }
-                queue.write_buffer(
+                self.queue.write_buffer(
                     &self.state.emission_scale,
                     row as u64 * 4,
                     bytemuck::bytes_of(&scale),
@@ -500,16 +485,23 @@ impl Frame {
         &self.targets.output
     }
 
+    /// The pixels of [`Frame::target`] as the last submitted frame left them: `rgba8unorm`,
+    /// tightly packed, rows top to bottom. Waits for the device to finish the work queued so
+    /// far. [`crate::debug::read_rgba8`] reads any such texture.
+    pub fn read_rgba8(&self) -> Vec<u8> {
+        crate::readback::read_rgba8(&self.device, &self.queue, &self.targets.output)
+    }
+
     /// Turns the composite capture on or off: while on, every encode copies the composite's
     /// image (rgba8unorm, display-encoded, at the internal size) into
     /// [`Frame::composite_capture`] right after the composite pass, before the upscaler
     /// overwrites the target. For tests and tools that read the composite apart from the
     /// upscaled display; it costs one copy a frame and is not counted in
     /// [`Frame::frame_bytes`]. Under FSR 2 the composite writes FSR's linear input instead
-    /// ([`Fsr2::colour_in`]), and nothing is captured.
-    pub fn set_composite_capture(&mut self, device: &wgpu::Device, on: bool) {
+    /// ([`Fsr2::color_in`]), and nothing is captured.
+    pub fn set_composite_capture(&mut self, on: bool) {
         self.composite_capture =
-            on.then(|| composite_capture_texture(device, self.internal_size()));
+            on.then(|| composite_capture_texture(&self.device, self.internal_size()));
     }
 
     /// The entity mirror the frame draws (ADR-0050): its pool takes models
@@ -528,8 +520,8 @@ impl Frame {
     /// a part builds none: a driver may take seconds over the entity walk. Call it once,
     /// during start-up, after creating the frame; without it each is built on the first frame
     /// that uses it.
-    pub fn prepare_entities(&self, device: &wgpu::Device) {
-        self.pipes.prepare_entities(device);
+    pub fn prepare_entities(&self) {
+        self.pipes.prepare_entities(&self.device);
     }
 
     /// The threads the frame's start-up pipelines are created on, its plan's clamped to 1 to 8
@@ -547,8 +539,8 @@ impl Frame {
     /// [`Frame::light_arms`] picks), with entities and without, unless they are built: a
     /// caller that knows an arm is picked at start builds them here, ahead of the first frame
     /// that draws with them, which otherwise builds them itself.
-    pub fn prepare_light_arms(&self, device: &wgpu::Device) {
-        self.pipes.prepare_light_arms(device);
+    pub fn prepare_light_arms(&self) {
+        self.pipes.prepare_light_arms(&self.device);
     }
 
     /// Replaces the entity mirror (a pool of another size); the next frames draw no entity
@@ -566,11 +558,10 @@ impl Frame {
     /// list last changed ([`crate::EntityMirror::walks_entities`] is true until then).
     pub fn set_entities(
         &mut self,
-        queue: &wgpu::Queue,
         set: &svet_entity::EntitySet,
         list: &[(svet_entity::EntityId, crate::ModelHandle)],
     ) {
-        self.entities.set_entities(queue, set, list);
+        self.entities.set_entities(set, list);
     }
 
     /// [`Frame::set_entities`] with each entity's parts placed by a [`crate::DisplayPose`]
@@ -578,7 +569,6 @@ impl Frame {
     /// ([`crate::EntityMirror::set_entity_displays`]), under the same call rules.
     pub fn set_entity_displays<'a>(
         &mut self,
-        queue: &wgpu::Queue,
         list: impl IntoIterator<
             Item = (
                 svet_entity::EntityId,
@@ -587,18 +577,18 @@ impl Frame {
             ),
         >,
     ) {
-        self.entities.set_entity_displays(queue, list);
+        self.entities.set_entity_displays(list);
     }
 
     /// The colours a consumer marks entities with ([`crate::Mark`], ADR-0074), the first
     /// and the second: settings the consumer reads, which the frame keeps and never applies.
-    pub(crate) fn set_mark_colours(&mut self, colours: [[f32; 3]; 2]) {
-        self.mark_colours = colours;
+    pub(crate) fn set_mark_colors(&mut self, colors: [[f32; 3]; 2]) {
+        self.mark_colors = colors;
     }
 
     /// Whether any part the last [`Frame::set_entities`] drew moved since the call before: its
     /// transform differs, so its pixels and the pixels whose shadow rays cross its entity's box
-    /// are fresh ([`Frame::irradiance`]).
+    /// are fresh ([`crate::debug::irradiance`]).
     pub fn entities_moved(&self) -> bool {
         self.entities.entities_moved()
     }
@@ -623,14 +613,15 @@ impl Frame {
 
     /// Replaces the targets with ones of `width` × `height`, presented at that size, and
     /// drops the history; the pipelines are kept.
-    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        self.set_sizes(device, [width, height], [width, height]);
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.set_sizes([width, height], [width, height]);
     }
 
     /// Replaces the targets with ones for an image presented at `output` pixels and drops
     /// the history; the pipelines are kept. Under FSR 2 the frame renders at `internal`
     /// pixels; without it at `output`, and `internal` is kept for FSR 2.
-    pub fn set_sizes(&mut self, device: &wgpu::Device, internal: [u32; 2], output: [u32; 2]) {
+    pub fn set_sizes(&mut self, internal: [u32; 2], output: [u32; 2]) {
+        let device = &self.device.clone();
         self.output = output;
         self.up.requested = internal;
         let fsr = self.up.fsr.is_some();
@@ -639,7 +630,7 @@ impl Frame {
         if let Some(f) = self.up.fsr.as_mut() {
             f.resize(device, internal, output);
         }
-        self.sync_bloom(device);
+        self.sync_bloom();
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }
@@ -649,10 +640,10 @@ impl Frame {
 
     /// Runs the lighting passes at `resolution`; the lighting targets are replaced and the
     /// history dropped when it changes.
-    pub(crate) fn set_resolution(&mut self, device: &wgpu::Device, resolution: LightingResolution) {
+    pub(crate) fn set_resolution(&mut self, resolution: LightingResolution) {
         if resolution != self.resolution {
             self.resolution = resolution;
-            self.set_sizes(device, self.up.requested, self.output);
+            self.set_sizes(self.up.requested, self.output);
         }
     }
 }

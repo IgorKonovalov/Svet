@@ -8,11 +8,11 @@ use super::*;
 pub(super) const LOOP_SLOTS: usize = OPEN_JOBS - QUEUE_RESERVE;
 
 /// The live queue's reserve of slots, the last of [`OPEN_JOBS`]: the most its loop opens into
-/// ([`crate::THREAD_SLOTS`] and the `--bake-slots` reading take at most this many).
+/// ([`crate::bake::THREAD_SLOTS`] and the `--bake-slots` reading take at most this many).
 pub(crate) const QUEUE_RESERVE: usize = 64;
 
 /// Slots the live queue's open jobs take in lockstep and the pre-roll, the last 16 of
-/// [`OPEN_JOBS`]; the bake thread's steps take [`crate::THREAD_SLOTS`] of the reserve
+/// [`OPEN_JOBS`]; the bake thread's steps take [`crate::bake::THREAD_SLOTS`] of the reserve
 /// ([`JobLoop::set_rows`]).
 pub(crate) const QUEUE_SLOTS: usize = 16;
 
@@ -20,7 +20,7 @@ pub(crate) const QUEUE_SLOTS: usize = 16;
 // counts lie inside its reserve.
 const _: () = assert!(LOOP_SLOTS + QUEUE_RESERVE <= OPEN_JOBS);
 const _: () = assert!(LOOP_SLOTS == 192);
-const _: () = assert!(QUEUE_SLOTS <= QUEUE_RESERVE && crate::THREAD_SLOTS <= QUEUE_RESERVE);
+const _: () = assert!(QUEUE_SLOTS <= QUEUE_RESERVE && crate::bake::THREAD_SLOTS <= QUEUE_RESERVE);
 
 /// The last `n` slots of [`OPEN_JOBS`], `n` clamped to the queue's slots by mode
 /// ([`QUEUE_SLOTS`] to [`QUEUE_RESERVE`]).
@@ -655,7 +655,7 @@ impl JobLoop {
                     report.sky_rays += u64::from(samples.min(s.sky_n.saturating_sub(words[4])));
                     report.key_rays += u64::from(samples.min(s.key_n.saturating_sub(words[4])));
                     s.add(words, samples);
-                    if settings.snapshots.contains(&s.n) {
+                    if settings.probe().snapshots.contains(&s.n) {
                         let (a, b) = (s.mean(s.sum), s.mean(s.clamped));
                         s.snapshots.push((s.n, a, b));
                     }
@@ -867,7 +867,12 @@ impl JobCtx<'_, '_> {
                 let wanted = in_subset
                     && !record_kept
                     && (!key_only || self.run.key.is_some())
-                    && self.settings.filter.as_ref().is_none_or(|f| f(voxel, face));
+                    && self
+                        .settings
+                        .probe()
+                        .filter
+                        .as_ref()
+                        .is_none_or(|f| f(voxel, face));
                 let key_n = if self.run.key.is_some() {
                     KEY_BAKE_RAYS.div_ceil(drawn[d].max(1)).min(n)
                 } else {
@@ -981,7 +986,7 @@ impl JobCtx<'_, '_> {
         // The sun its key words were baked under: a ring job's kept bricks may be older.
         block[KEY_SUN_AT as usize] = self.run.key.map_or(0, |(d, _)| pack_direction(d));
         report.faces += job.states.iter().filter(|s| s.n > 0).count() as u64;
-        if self.settings.keep_faces {
+        if self.settings.probe().keep_faces {
             report
                 .outcomes
                 .extend(job.states.iter().filter(|s| s.n > 0).map(|s| FaceOutcome {

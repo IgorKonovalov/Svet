@@ -20,7 +20,8 @@ pub mod terms;
 pub mod wobble;
 
 use std::path::PathBuf;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
+use svet_world::lod::ChunkMips;
 
 use flythrough::cave::CaveSource;
 use flythrough::cave_materials;
@@ -145,7 +146,7 @@ pub fn scene_world() -> World {
 /// The carve the golden shows: radius 10 voxels, centred where the camera's view ray (+x from
 /// the spawn voxel's centre) enters the first rock.
 pub fn scene_carve(world: &World) -> EditOp {
-    let o = centre_of_voxel(scene_source().spawn());
+    let o = center_of_voxel(scene_source().spawn());
     let hit = world
         .raycast(o, [FIXED_ONE, 0, 0], 400 * FIXED_ONE)
         .expect("the view ray is in range")
@@ -294,7 +295,10 @@ pub fn assert_golden_ssim(name: &str, rgba: &[u8], floor: f64) {
 
 use flythrough::cave::ROCK;
 use svet_render::glam::Vec3;
-use svet_render::{Frame, GpuWorld, GpuWorldConfig, LightSettings, LodSettings, LookSettings};
+use svet_render::{
+    Frame, GpuWorld, GpuWorldConfig, LightSettings,
+    settings::{LodSettings, LookSettings},
+};
 
 /// Rows 0 (air) and 1..=5, plain, row 3 with the cave's rock albedo: the solid material-3
 /// world of the cavity scene.
@@ -316,7 +320,7 @@ pub fn look_table() -> MaterialTable {
 }
 
 /// The cavity's centre and radius in voxels: the centre of voxel `[0, 0, 0]`.
-pub const CAVITY_CENTRE: [f32; 3] = [0.5, 0.5, 0.5];
+pub const CAVITY_CENTER: [f32; 3] = [0.5, 0.5, 0.5];
 pub const CAVITY_RADIUS: i64 = 40;
 
 /// Solid material 3 over chunks `[-2, 2)^3`, carved by a radius-40 sphere centred on voxel
@@ -333,7 +337,7 @@ pub fn cavity_world_with(table: MaterialTable) -> World {
     );
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             CAVITY_RADIUS * FIXED_ONE,
             Mode::Carve,
         ))
@@ -345,7 +349,7 @@ pub fn cavity_world_with(table: MaterialTable) -> World {
 /// At the cavity's centre looking +x.
 pub fn cavity_camera() -> Camera {
     Camera {
-        position: CAVITY_CENTRE.into(),
+        position: CAVITY_CENTER.into(),
         yaw: 0.0,
         pitch: 0.0,
         vfov: 70f32.to_radians(),
@@ -353,7 +357,7 @@ pub fn cavity_camera() -> Camera {
 }
 
 /// The pillar sphere's centre and radius in voxels: the centre of voxel `[96, 64, 64]`.
-pub const PILLAR_CENTRE: [f32; 3] = [96.5, 64.5, 64.5];
+pub const PILLAR_CENTER: [f32; 3] = [96.5, 64.5, 64.5];
 pub const PILLAR_RADIUS: f32 = 20.0;
 
 /// Air over chunks `[0, 2)^3` under `table`, with a rock sphere of radius 20 filled at the
@@ -366,7 +370,7 @@ pub fn pillar_world_with(table: MaterialTable) -> World {
     );
     world
         .apply(&EditOp::sphere(
-            centre_of_voxel([96, 64, 64]),
+            center_of_voxel([96, 64, 64]),
             20 * FIXED_ONE,
             Mode::Fill(ROCK),
         ))
@@ -457,7 +461,7 @@ pub fn cavity_normal_error(rgba: &[u8], camera: &Camera) -> f64 {
 /// Pixels where a `view = HitMask` render disagrees with the pillar's analytic disc: the
 /// pixel's centre ray meets the sphere of radius `PILLAR_RADIUS` or not.
 pub fn pillar_silhouette_error(rgba: &[u8], camera: &Camera) -> usize {
-    let c = Vec3::from(PILLAR_CENTRE);
+    let c = Vec3::from(PILLAR_CENTER);
     let o = camera.position;
     rgba.chunks(4)
         .enumerate()
@@ -533,14 +537,15 @@ impl LookRig {
         world: &World,
         cfg: Option<GpuWorldConfig>,
     ) -> Self {
-        let cfg =
-            cfg.unwrap_or_else(|| GpuWorldConfig::new(svet_render::Window::Fixed(world.extent())));
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let cfg = cfg.unwrap_or_else(|| {
+            GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
+        });
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
-        let mut frame = Frame::new(&device, WIDTH, HEIGHT);
+        let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         // The walk and the look at full resolution: lighting at half would blur them.
-        frame.set_resolution(&device, svet_render::LightingResolution::Full);
+        frame.set_resolution(svet_render::settings::LightingResolution::Full);
         Self {
             device,
             queue,
@@ -557,30 +562,27 @@ impl LookRig {
         look: LookSettings,
     ) -> Vec<u8> {
         self.frame.set_look(look);
-        self.frame
-            .render(&self.device, &self.queue, &self.gpu, camera, light);
+        self.frame.render(&self.gpu, camera, light);
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }
 }
 
-/// Bakes `frame`'s store (ADR-0046) over the chunks within `radius` (Chebyshev) of voxel `centre`'s
+/// Bakes `frame`'s store (ADR-0046) over the chunks within `radius` (Chebyshev) of voxel `center`'s
 /// chunk, clipped to `world`, at `samples` a brick direction and rounds of 64: the emissive light
 /// a cube face reads. `gpu` mirrors `world` already; faces outside the extent read none. The
 /// report.
 #[allow(clippy::too_many_arguments, reason = "the rig's parts, borrowed apart")]
 pub fn bake_around(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
     gpu: &mut GpuWorld,
     frame: &mut Frame,
     world: &World,
-    centre: [i32; 3],
+    center: [i32; 3],
     radius: i32,
     samples: u32,
-) -> svet_render::BakeReport {
+) -> svet_render::bake::BakeReport {
     let w = world.extent();
     let size = w.size();
-    let c = centre.map(|v| v.div_euclid(64));
+    let c = center.map(|v| v.div_euclid(64));
     let lo = [0, 1, 2].map(|k| (c[k] - radius).max(w.min.0[k]));
     let hi = [0, 1, 2].map(|k| (c[k] + radius + 1).min(w.min.0[k] + size[k]).max(lo[k]));
     let settings = svet_render::BakeSettings {
@@ -590,15 +592,7 @@ pub fn bake_around(
     };
     frame
         .light_mut()
-        .bake_until(
-            device,
-            queue,
-            gpu,
-            world,
-            ChunkExtent::new(lo, hi),
-            &settings,
-            &mut |_| {},
-        )
+        .bake_until(gpu, world, ChunkExtent::new(lo, hi), &settings, &mut |_| {})
         .expect("the extent fits the pool")
 }
 
@@ -607,17 +601,15 @@ impl LookRig {
     pub fn bake_around(
         &mut self,
         world: &World,
-        centre: [i32; 3],
+        center: [i32; 3],
         radius: i32,
         samples: u32,
-    ) -> svet_render::BakeReport {
+    ) -> svet_render::bake::BakeReport {
         bake_around(
-            &self.device,
-            &self.queue,
             &mut self.gpu,
             &mut self.frame,
             world,
-            centre,
+            center,
             radius,
             samples,
         )
@@ -635,14 +627,14 @@ pub fn camera_looking_x(position: [f32; 3]) -> Camera {
 }
 
 /// The RGB bytes of the centre pixel `(WIDTH / 2, HEIGHT / 2)` of a `WIDTH` x `HEIGHT` image.
-pub fn centre_pixel(rgba: &[u8]) -> [u8; 3] {
+pub fn center_pixel(rgba: &[u8]) -> [u8; 3] {
     let i = ((HEIGHT / 2) * WIDTH + WIDTH / 2) as usize * 4;
     [rgba[i], rgba[i + 1], rgba[i + 2]]
 }
 
 // ---- The field surface and the sharpness scenes (tests/gpu_look.rs, tests/sharpness.rs) ----
 
-use svet_render::LightingResolution;
+use svet_render::settings::LightingResolution;
 use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
 
 /// Pool bytes a mirror with the field's band slots needs for `world`'s bricks, with a page of
@@ -661,9 +653,9 @@ pub fn field_mirror_rig_on(
 ) -> LookRig {
     let cfg = GpuWorldConfig {
         max_shard_units,
-        ..GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_field_surface(&device, cfg);
+    let mut gpu = GpuWorld::with_field_surface(&device, &queue, cfg);
     gpu.sync_now(world, &device, &queue)
         .expect("mirror fits the adapter");
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -674,9 +666,9 @@ pub fn field_mirror_rig_on(
         gpu.band_bricks(),
         "every band slot is filled"
     );
-    let mut frame = Frame::new(&device, WIDTH, HEIGHT);
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     // The walk and the look at full resolution: lighting at half would blur them.
-    frame.set_resolution(&device, LightingResolution::Full);
+    frame.set_resolution(LightingResolution::Full);
     LookRig {
         device,
         queue,

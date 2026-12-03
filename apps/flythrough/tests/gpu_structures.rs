@@ -8,7 +8,7 @@ mod support;
 use flythrough::cave::CaveSource;
 use flythrough::structures::{self, CHAPEL_GLASS, CHAPEL_LAMP};
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, LightSettings, Lighting};
+use svet_render::{Camera, LightSettings, settings::Lighting};
 use svet_world::{ChunkExtent, FIXED_ONE, Fixed3, MaterialId, MaterialTable, VoxelCoord, World};
 
 /// The chapel's nave: 40 x 16 voxels in plan, its door in the east wall.
@@ -133,13 +133,8 @@ fn chapel_golden() {
     }
     rig.bake_around(&world, eye, 2, 64);
     for _ in 0..FRAMES {
-        rig.frame.render_once(
-            &rig.device,
-            &rig.queue,
-            &rig.gpu,
-            &camera,
-            &LightSettings::headlamp(),
-        );
+        rig.frame
+            .render_once(&rig.gpu, &camera, &LightSettings::default());
     }
     let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
 

@@ -18,7 +18,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use svet_assets::{Node, Slot, Unmapped, VoxFile, VoxMap, VoxModel};
+use svet_assets::{Slot, Unmapped, VoxFile, VoxMap, VoxModel, vox::Node};
 use svet_world::{MaterialId, Prefab, Rot, StampedSource, VoxelCoord};
 
 use crate::cave::HallSource;
@@ -53,7 +53,7 @@ pub const fn material(i: u8) -> MaterialId {
 
 /// The palette written into the `.vox`: index 1 to 8 as the castle's colours, the rest
 /// MagicaVoxel's default.
-const PALETTE_COLOURS: [[u8; 4]; 8] = [
+const PALETTE_COLORS: [[u8; 4]; 8] = [
     [140, 135, 128, 255], // stone
     [92, 89, 86, 255],    // trim
     [51, 56, 69, 255],    // slate
@@ -155,7 +155,7 @@ fn d2(a: i32, b: i32) -> i64 {
 
 /// A two-centred pointed arch standing on `h = 0` over the `2 * half` voxels `d` in
 /// `-half..half` across its span: true inside the opening. Each side is an arc of radius `2 *
-/// half` centred on the springing line at the opposite jamb, so the apex rises `half * sqrt(3)`
+/// half` centered on the springing line at the opposite jamb, so the apex rises `half * sqrt(3)`
 /// above the springing line, which sits that far below `height`. Evaluated at voxel centres in
 /// doubled coordinates, so the opening is symmetric about the span's centre line.
 fn pointed_arch(d: i32, h: i32, half: i32, height: i32) -> bool {
@@ -443,8 +443,8 @@ fn keep() -> Vec<Part> {
             [270, wall, 60],
             [490, wall + NAVE_WALL, 140],
             move |u, v, w| {
-                let centre = NAVE_LO[0] + BAY / 2 + BAY * (u - NAVE_LO[0]).div_euclid(BAY);
-                let d = u - centre;
+                let center = NAVE_LO[0] + BAY / 2 + BAY * (u - NAVE_LO[0]).div_euclid(BAY);
+                let d = u - center;
                 if !pointed_arch(d, w - 60, 10, 80) {
                     return None;
                 }
@@ -795,7 +795,7 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads.clamp(1, tiles.len().max(1)))
             .map(|k| {
-                svet_render::spawn_scoped_named(s, format!("castle build {k}"), || {
+                svet_render::threads::spawn_scoped_named(s, format!("castle build {k}"), || {
                     let mut out = Vec::new();
                     loop {
                         let k = next.fetch_add(1, Ordering::Relaxed);
@@ -853,8 +853,8 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
             },
         );
     }
-    let mut palette = svet_assets::DEFAULT_PALETTE;
-    palette[1..=8].copy_from_slice(&PALETTE_COLOURS);
+    let mut palette = svet_assets::vox::DEFAULT_PALETTE;
+    palette[1..=8].copy_from_slice(&PALETTE_COLORS);
     VoxFile {
         version: 200,
         models,

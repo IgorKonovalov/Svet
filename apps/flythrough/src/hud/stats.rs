@@ -4,8 +4,8 @@ use std::fmt::{self, Write as _};
 
 use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
-use svet_render::HudColor;
-use svet_world::{BRICK_VOXELS, Chunk, MaterialId, WorldStats};
+use svet_render::hud::HudColor;
+use svet_world::{MaterialId, WorldStats, layout::BRICK_VOXELS, layout::Chunk};
 
 pub mod profiler_page;
 mod ticker;
@@ -410,15 +410,20 @@ pub struct HudStats {
 }
 
 /// The live queue's row: the chunks in view (the view cone and the near shell) still waiting
-/// for their light ([`svet_render::QueueStats::in_view`]), and of them those with a coarse
+/// for their light ([`svet_render::bake::QueueStats::in_view`]), and of them those with a coarse
 /// block, the seconds their need takes at `rate` samples a second
-/// ([`svet_render::InViewWaiting::drain_s`]), the jobs withdrawn since the start, the queue
+/// ([`svet_render::bake::InViewWaiting::drain_s`]), the jobs withdrawn since the start, the queue
 /// step's CPU p50 over the last second with the p50s of its `render` share (its `wgpu` calls,
 /// which stay on the render thread) and the `movable` rest (`step`: the three, ms), then `mode`
 /// (the order and the withdrawal in words) after a semicolon when it is not empty: `in view:
 /// 12 waiting (5 coarse), drain 4.0 s, withdrawn 3, step 1.25 ms (render 0.40, movable 0.85);
 /// order distance; withdraw on`.
-pub fn queue_row(st: &svet_render::QueueStats, rate: f64, step: [f64; 3], mode: &str) -> String {
+pub fn queue_row(
+    st: &svet_render::bake::QueueStats,
+    rate: f64,
+    step: [f64; 3],
+    mode: &str,
+) -> String {
     let mut row = String::new();
     write_queue_row(&mut row, st, rate, step);
     if !mode.is_empty() {
@@ -431,7 +436,12 @@ pub fn queue_row(st: &svet_render::QueueStats, rate: f64, step: [f64; 3], mode: 
 /// Appends [`queue_row`]'s text before its mode to `out`:
 /// `in view: 12 waiting (5 coarse), drain 4.0 s, withdrawn 3, step 1.25 ms (render 0.40,
 /// movable 0.85)`, then `, key 40` while blocks wait for or run a key-only re-bake (ADR-0079).
-pub fn write_queue_row(out: &mut String, st: &svet_render::QueueStats, rate: f64, step: [f64; 3]) {
+pub fn write_queue_row(
+    out: &mut String,
+    st: &svet_render::bake::QueueStats,
+    rate: f64,
+    step: [f64; 3],
+) {
     let [_, coarse] = st.in_view.by_class();
     let _ = write!(
         out,
@@ -558,7 +568,7 @@ pub struct LightingRow {
     pub light_samples: u64,
     pub live_probes: Option<u32>,
     /// The store's counts at the last sample.
-    pub store: Option<svet_render::StoreStats>,
+    pub store: Option<svet_render::bake::StoreStats>,
     /// The light queue's state in words (the fly-through's queue note), after the store's counts.
     pub store_note: String,
     /// The missing-light mode's name (ADR-0053), after the missing count with the pixels that
@@ -682,31 +692,31 @@ impl HudStats {
         }
     }
 
-    /// Writes the rows into `out`, one per line, and each row's colour into `colours`: yellow
+    /// Writes the rows into `out`, one per line, and each row's colour into `colors`: yellow
     /// for a time row above its `nfr.md` line, red for a frame over the window longer than two
     /// 60 Hz frames. Both are cleared first.
-    pub fn write_rows(&self, out: &mut String, colours: &mut Vec<HudColor>) {
+    pub fn write_rows(&self, out: &mut String, colors: &mut Vec<HudColor>) {
         out.clear();
-        colours.clear();
+        colors.clear();
         // `fmt::Write` for `String` never fails.
-        let _ = self.rows(out, colours);
+        let _ = self.rows(out, colors);
     }
 
-    fn rows(&self, out: &mut String, colours: &mut Vec<HudColor>) -> fmt::Result {
+    fn rows(&self, out: &mut String, colors: &mut Vec<HudColor>) -> fmt::Result {
         let mut row = |out: &mut String, c: HudColor, args: fmt::Arguments<'_>| {
-            colours.push(c);
+            colors.push(c);
             out.write_fmt(args)?;
             out.write_char('\n')
         };
         let f = self.frame_ms;
-        let frame_colour = if f.max > 2.0 * FRAME_LINE_MS {
+        let frame_color = if f.max > 2.0 * FRAME_LINE_MS {
             HudColor::Red
         } else {
             over(f.p99, FRAME_LINE_MS)
         };
         row(
             out,
-            frame_colour,
+            frame_color,
             format_args!(
                 "fps {:.1}  frame mean {:.2} p50 {:.2} p99 {:.2} max {:.2} ms ({RING} frames)",
                 self.fps, f.mean, f.p50, f.p99, f.max
@@ -718,12 +728,12 @@ impl HudStats {
             format_args!("cpu {:.3} ms", self.cpu_ms),
         )?;
         if let Some(o) = self.over {
-            let colour = if o.0.iter().any(|c| c.over > 0) {
+            let color = if o.0.iter().any(|c| c.over > 0) {
                 HudColor::Yellow
             } else {
                 HudColor::White
             };
-            row(out, colour, format_args!("{o}"))?;
+            row(out, color, format_args!("{o}"))?;
         }
         if let Some(a) = self.allocs {
             row(out, HudColor::White, format_args!("{a}"))?;
@@ -841,11 +851,11 @@ impl HudStats {
             ),
         )?;
         if let Some(p) = self.pressure {
-            let colour = over(p.pressure, PRESSURE_HIGH);
+            let color = over(p.pressure, PRESSURE_HIGH);
             match p.r_full {
                 Some([r, max]) => row(
                     out,
-                    colour,
+                    color,
                     format_args!(
                         "mirror pressure {:.3} of {} B, r_full {r} of {max}",
                         p.pressure, p.budget_bytes
@@ -853,7 +863,7 @@ impl HudStats {
                 )?,
                 None => row(
                     out,
-                    colour,
+                    color,
                     format_args!("mirror pressure {:.3} of {} B", p.pressure, p.budget_bytes),
                 )?,
             }
@@ -934,7 +944,7 @@ fn lighting_rows(
         b.group_ms(l.passes.iter().map(|&(n, v)| (n, f64::from(v))))
             .unwrap_or(0.0) as f32
     };
-    let colour = if ms(Budget::Lighting) > LIGHTING_LINE_MS || ms(Budget::Denoise) > DENOISE_LINE_MS
+    let color = if ms(Budget::Lighting) > LIGHTING_LINE_MS || ms(Budget::Denoise) > DENOISE_LINE_MS
     {
         HudColor::Yellow
     } else {
@@ -946,7 +956,7 @@ fn lighting_rows(
         write!(out, " {name} {v:.2}")?;
     }
     out.write_str(" ms")?;
-    row(out, colour, format_args!(""))?;
+    row(out, color, format_args!(""))?;
     // Written piece by piece into the rows' buffer: nothing allocated.
     write!(out, "lights {} samples", l.light_samples)?;
     if let Some(p) = l.live_probes {
@@ -975,7 +985,7 @@ fn lighting_rows(
     row(out, HudColor::White, format_args!("; {}", l.modes))?;
     if let Some(z) = l.sizes {
         let ([iw, ih], [ow, oh]) = (z.internal, z.output);
-        let colour = if z.upscaling {
+        let color = if z.upscaling {
             // Yellow when the composite and FSR 2's passes exceed the upscale line. FSR 2's
             // passes read as one total.
             let fsr: f32 = l
@@ -991,8 +1001,8 @@ fn lighting_rows(
             HudColor::White
         };
         match z.window {
-            Some([ww, wh]) => row(out, colour, format_args!(", window {ww}x{wh}"))?,
-            None => row(out, colour, format_args!(""))?,
+            Some([ww, wh]) => row(out, color, format_args!(", window {ww}x{wh}"))?,
+            None => row(out, color, format_args!(""))?,
         }
     }
     Ok(())

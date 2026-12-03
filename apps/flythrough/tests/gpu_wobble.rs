@@ -113,11 +113,11 @@ struct Arm {
     hold: usize,
     key_history: u32,
     sky_history: u32,
-    key_far: svet_render::KeyFar,
-    key_far_mix: svet_render::KeyFarMix,
+    key_far: svet_render::settings::KeyFar,
+    key_far_mix: svet_render::settings::KeyFarMix,
     /// The queue's budget a frame through the drain, in ms (`pre=MS`); `None` the default.
     pre_ms: Option<f64>,
-    penumbra: svet_render::Penumbra,
+    penumbra: svet_render::settings::Penumbra,
     leaves_absorb: bool,
     /// The turn's frames (`turnf=N`, 40 by default): 240 is a slow pan.
     turn_frames: usize,
@@ -141,7 +141,7 @@ struct Arm {
     far_light_wide: bool,
     light_history_far: bool,
     /// Plan 0100 Phase 6's arm: the source under cover (`keycover=off|ray`).
-    key_cover: svet_render::KeyCover,
+    key_cover: svet_render::settings::KeyCover,
     /// Plan 0100 Phase 3's arms, read by `coarse::reading` alone: the coarse pass's samples a
     /// brick direction (`coarse=N`, the fly-through's by default), the full-first radius
     /// (`ff=N|none`, the fly-through's by default) and the baked sky term read by the face's
@@ -224,8 +224,8 @@ impl Arm {
             far_light_wide: false,
             light_history_far: false,
             key_cover: flythrough::default_lighting().key_cover,
-            coarse: svet_render::DEFAULT_COARSE_SAMPLES,
-            full_first: Some(svet_render::DEFAULT_NEAR),
+            coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
+            full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             sky_face: false,
             out: OUT,
         };
@@ -266,17 +266,17 @@ impl Arm {
                 "hold" => a.hold = v.parse().unwrap(),
                 "kh" => a.key_history = v.parse().unwrap(),
                 "sh" => a.sky_history = v.parse().unwrap(),
-                "ray" => a.key_far = svet_render::KeyFar::Ray,
-                "column" => a.key_far = svet_render::KeyFar::Column,
-                "step" => a.key_far_mix = svet_render::KeyFarMix::Step,
+                "ray" => a.key_far = svet_render::settings::KeyFar::Ray,
+                "column" => a.key_far = svet_render::settings::KeyFar::Column,
+                "step" => a.key_far_mix = svet_render::settings::KeyFarMix::Step,
                 "pre" => a.pre_ms = Some(v.parse().unwrap()),
-                "approach" => a.penumbra = svet_render::Penumbra::Approach,
-                "disc" => a.penumbra = svet_render::Penumbra::Disc,
+                "approach" => a.penumbra = svet_render::settings::Penumbra::Approach,
+                "disc" => a.penumbra = svet_render::settings::Penumbra::Disc,
                 "absorb" => a.leaves_absorb = true,
                 "turnf" => a.turn_frames = v.parse().unwrap(),
                 "nohist" => a.light_history = false,
                 "hist" => a.light_history = true,
-                "baked" => a.key_far = svet_render::KeyFar::Baked,
+                "baked" => a.key_far = svet_render::settings::KeyFar::Baked,
                 "scale" => a.scale = v.parse().unwrap(),
                 "farn" => {
                     let (lo, hi) = v.split_once('/').expect("farn=LO/HI");
@@ -285,9 +285,9 @@ impl Arm {
                 "native" => a.upscaler = "off",
                 "calm" => {
                     a.light_history = false;
-                    a.key_far = svet_render::KeyFar::Column;
-                    a.key_far_mix = svet_render::KeyFarMix::Step;
-                    a.penumbra = svet_render::Penumbra::Disc;
+                    a.key_far = svet_render::settings::KeyFar::Column;
+                    a.key_far_mix = svet_render::settings::KeyFarMix::Step;
+                    a.penumbra = svet_render::settings::Penumbra::Disc;
                     a.far_normal = [4.0, 8.0];
                 }
                 "lfade" => a.landing_fade = true,
@@ -297,7 +297,8 @@ impl Arm {
                 "hfar" => a.light_history_far = true,
                 "fly" => a.fly = v.parse().unwrap(),
                 "keycover" => {
-                    a.key_cover = svet_render::KeyCover::from_name(v).expect("keycover=NAME")
+                    a.key_cover =
+                        svet_render::settings::KeyCover::from_name(v).expect("keycover=NAME")
                 }
                 "coarse" => a.coarse = v.parse().unwrap(),
                 "ff" => a.full_first = (v != "none").then(|| v.parse().unwrap()),
@@ -347,30 +348,29 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     } else {
         arm.out.map(|n| (n as f32 / arm.scale).round() as u32)
     };
-    let mut f = Frame::with_sizes(&rig.device, internal, arm.out);
+    let mut f = Frame::with_sizes(&rig.device, &rig.queue, internal, arm.out);
     match arm.upscaler {
-        "fsr2" => f.set_upscaler_kind(
-            &rig.device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+        "fsr2" => f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+            svet_render::settings::Fsr2Settings {
                 sharpness: arm.sharpen,
                 jitter_phases: arm.jitter_phases,
                 dither: arm.dither,
                 ..Default::default()
-            }),
-        ),
-        _ => f.set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off),
+            },
+        )),
+        _ => f.set_upscaler_kind(svet_render::settings::UpscalerKind::Off),
     }
     f.light_mut().set_count_store(true);
-    f.set_look(svet_render::LookSettings {
+    f.set_look(svet_render::settings::LookSettings {
         far_normal: arm.far_normal,
         view: if arm.albedo {
-            svet_render::ViewMode::Albedo
+            svet_render::settings::ViewMode::Albedo
         } else if arm.normals {
-            svet_render::ViewMode::Normals
+            svet_render::settings::ViewMode::Normals
         } else {
-            svet_render::ViewMode::Shaded
+            svet_render::settings::ViewMode::Shaded
         },
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     });
     let leaf = if arm.leaves_brick {
         flythrough::LeafShadow::Brick
@@ -379,8 +379,8 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     } else {
         flythrough::LeafShadow::Voxel
     };
-    f.set_material_styles(&rig.queue, &flythrough::outdoor_styles(leaf));
-    f.set_lighting(svet_render::Lighting {
+    f.set_material_styles(&flythrough::outdoor_styles(leaf));
+    f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: arm.filter,
         sky_rays: arm.sky_rays,
@@ -396,37 +396,38 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         light_history_far: arm.light_history_far,
         key_cover: arm.key_cover,
         sky_normal: if arm.sky_face {
-            svet_render::SkyNormal::Face
+            svet_render::settings::SkyNormal::Face
         } else {
             flythrough::default_lighting().sky_normal
         },
         store_read: if arm.store_read_face {
-            svet_render::StoreRead::Face
+            svet_render::settings::StoreRead::Face
         } else {
             flythrough::default_lighting().store_read
         },
         light_weights: if arm.weights_normal {
-            svet_render::LightWeights::Normal
+            svet_render::settings::LightWeights::Normal
         } else {
             flythrough::default_lighting().light_weights
         },
-        exposure: svet_render::Exposure::Auto(svet_render::AutoExposure {
+        exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
             max: flythrough::cli::OUTDOOR_MAX,
-            ..svet_render::AutoExposure::default()
+            ..svet_render::exposure::AutoExposure::default()
         }),
         ..flythrough::default_lighting()
     });
     if arm.lighting_full {
-        f.set_resolution(&rig.device, svet_render::LightingResolution::Full);
+        f.set_resolution(svet_render::settings::LightingResolution::Full);
     }
-    f.light_mut().set_light_hooks(svet_render::LightHooks {
-        any_history: arm.any_history,
-        key_off: arm.key_off,
-        no_stair: arm.no_stair,
-        key_no_jitter: arm.key_no_jitter,
-        ..Default::default()
-    });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            any_history: arm.any_history,
+            key_off: arm.key_off,
+            no_stair: arm.no_stair,
+            key_no_jitter: arm.key_no_jitter,
+            ..Default::default()
+        });
     let sky = flythrough::daylight::Clock {
         fixed_sun: Some(arm.sun),
         ..Default::default()
@@ -435,10 +436,9 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
     f.light_mut().start_bake_queue(
-        &rig.queue,
         &rig.gpu,
-        svet_render::queue_settings(),
-        svet_render::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     support::baked::fly_through_knobs(&mut f);
     f
@@ -546,12 +546,12 @@ fn write_map(dir: &Path, name: &str, map: &[f64], scale: f64, out: [u32; 2]) {
     support::write_png(&dir.join(name), &px, out[0], out[1]);
 }
 
-fn moved(cam: &Camera, metres: f32) -> Camera {
+fn moved(cam: &Camera, meters: f32) -> Camera {
     let f = cam.basis().0;
     let h = (f.x * f.x + f.y * f.y).sqrt().max(1e-6);
     let mut c = *cam;
-    c.position.x += f.x / h * metres / VOXEL_M;
-    c.position.y += f.y / h * metres / VOXEL_M;
+    c.position.x += f.x / h * meters / VOXEL_M;
+    c.position.y += f.y / h * meters / VOXEL_M;
     c
 }
 
@@ -576,8 +576,8 @@ fn pop_line(
     name: &str,
     k: usize,
     c: &[(f64, f64); 5],
-    a: &svet_render::QueueStats,
-    b: &svet_render::QueueStats,
+    a: &svet_render::bake::QueueStats,
+    b: &svet_render::bake::QueueStats,
 ) {
     if c[1].0 > POP_PRINT {
         println!(
@@ -787,7 +787,7 @@ struct Segment {
     /// Per frame: the far's key sources ([`far_sources`]).
     sources: Vec<[f64; 4]>,
     /// Per frame after its queue step: the live queue's counters (the default's with no queue).
-    queue: Vec<svet_render::QueueStats>,
+    queue: Vec<svet_render::bake::QueueStats>,
     /// The display's size.
     out: [u32; 2],
 }
@@ -1010,7 +1010,7 @@ fn depth(f: &Frame) -> String {
     })
 }
 
-fn summarise(seg: &Segment, cls_note: &str) {
+fn summarize(seg: &Segment, cls_note: &str) {
     let m = seg.pairs.len();
     if m == 0 {
         return;
@@ -1198,8 +1198,8 @@ mod reading {
         };
         let f = frame_for(rig, &arm);
         let a = match f.lighting().exposure {
-            svet_render::Exposure::Auto(a) => a,
-            svet_render::Exposure::Manual(_) => panic!("the rig's exposure is auto"),
+            svet_render::exposure::Exposure::Auto(a) => a,
+            svet_render::exposure::Exposure::Manual(_) => panic!("the rig's exposure is auto"),
         };
         let mut s = Stepper::new(rig, f);
         for _ in 0..SETTLE {
@@ -1219,20 +1219,23 @@ mod reading {
             queue_step(rig, &mut s.frame, cam);
             let shot = s.step(rig, cam);
             let f = &s.frame;
-            let st = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
-                &rig.device,
-                &rig.queue,
-                svet_render::debug::exposure_state(f),
-                0,
-                32,
-            ));
-            let hi = svet_render::ExposureHighlight::from_bytes(&svet_render::debug::read_buffer(
-                &rig.device,
-                &rig.queue,
-                svet_render::debug::exposure_highlight(f),
-                0,
-                16,
-            ));
+            let st =
+                svet_render::exposure::ExposureState::from_bytes(&svet_render::debug::read_buffer(
+                    &rig.device,
+                    &rig.queue,
+                    svet_render::debug::exposure_state(f),
+                    0,
+                    32,
+                ));
+            let hi = svet_render::exposure::ExposureHighlight::from_bytes(
+                &svet_render::debug::read_buffer(
+                    &rig.device,
+                    &rig.queue,
+                    svet_render::debug::exposure_highlight(f),
+                    0,
+                    16,
+                ),
+            );
             let b = svet_render::debug::read_buffer(
                 &rig.device,
                 &rig.queue,
@@ -1244,7 +1247,7 @@ mod reading {
                 .chunks_exact(4)
                 .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect();
-            let ground = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
+            let ground = svet_render::exposure::ground_irradiance([up[0], up[1], up[2]], up[3]);
             let floor = f.sky_floor();
             let gw = svet_render::debug::light_hit_positions(f).width() as usize;
             let cls = classes(&shot.hits, &shot.source, gw, cam.position.to_array());
@@ -1415,7 +1418,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         if let Some(ms) = arm.pre_ms {
             s.frame
                 .light_mut()
-                .set_bake_budget(svet_render::Budget::PerFrame { ms });
+                .set_bake_budget(svet_render::bake::Budget::PerFrame { ms });
         }
         let t = std::time::Instant::now();
         let mut n = 0;
@@ -1427,7 +1430,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         let drained = s.frame.light().bake_queue().is_some_and(|q| q.empty());
         s.frame
             .light_mut()
-            .set_bake_budget(svet_render::Budget::default());
+            .set_bake_budget(svet_render::bake::Budget::default());
         println!(
             "  queue drained {drained} after {n} frames ({:.1} s)",
             t.elapsed().as_secs_f64()
@@ -1508,7 +1511,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
             10,
             Some(stop_last),
         );
-        summarise(&turn, "classes per frame, the camera turning");
+        summarize(&turn, "classes per frame, the camera turning");
         let hold = run_segment(
             rig,
             &mut s,
@@ -1519,7 +1522,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
             0,
             Some(turn.last.clone()),
         );
-        summarise(&hold, "classes per frame");
+        summarize(&hold, "classes per frame");
         {
             let shot = support::defects::read(rig, &s.frame, None);
             let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
@@ -1537,7 +1540,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                 arm.out[0],
                 arm.out[1],
             );
-            let e = s.frame.exposure_readout(&rig.device).map(|r| r.exposure);
+            let e = s.frame.exposure_readout().map(|r| r.exposure);
             println!(
                 "  exposure at the end {e:?}; store missing {} black {}",
                 shot.missing, shot.black
@@ -1562,14 +1565,19 @@ fn to_the_stop(
     dir: &Path,
     census: String,
 ) -> (StopRead, Camera, f64, Vec<u8>) {
-    if arm.pin_exposure && matches!(s.frame.lighting().exposure, svet_render::Exposure::Auto(_)) {
+    if arm.pin_exposure
+        && matches!(
+            s.frame.lighting().exposure,
+            svet_render::exposure::Exposure::Auto(_)
+        )
+    {
         let e = s
             .frame
-            .exposure_readout(&rig.device)
+            .exposure_readout()
             .map(|r| r.exposure)
             .expect("a read-back");
-        s.frame.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(e),
+        s.frame.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(e),
             ..s.frame.lighting()
         });
     }
@@ -1590,7 +1598,7 @@ fn to_the_stop(
         32,
         None,
     );
-    summarise(&still, "classes per frame");
+    summarize(&still, "classes per frame");
     {
         let shot = support::defects::read(rig, &s.frame, None);
         let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
@@ -1630,7 +1638,7 @@ fn to_the_stop(
         30,
         Some(still.last.clone()),
     );
-    summarise(&fly, "classes per frame, the camera moving");
+    summarize(&fly, "classes per frame, the camera moving");
     // The stop: 180 frames held at the fly's end.
     let stop = run_segment(
         rig,
@@ -1642,7 +1650,7 @@ fn to_the_stop(
         0,
         Some(fly.last.clone()),
     );
-    summarise(&stop, "classes per frame");
+    summarize(&stop, "classes per frame");
     let stop_read;
     {
         let shot = support::defects::read(rig, &s.frame, None);

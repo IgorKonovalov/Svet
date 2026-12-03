@@ -19,7 +19,7 @@ use svet_script_wasm::{WasmConfig, WasmLogic, WorkRates};
 use svet_world::hash::mix64;
 use svet_world::{
     CellCoord, ChunkExtent, CoarseGrid, EditError, EditOp, Field, Fixed3, Hit, MaterialId, Mode,
-    Op, OpResult, PrefabRegistry, Region, UniformSource, VoxelCoord, World, centre_of_voxel,
+    Op, OpResult, PrefabRegistry, Region, UniformSource, VoxelCoord, World, center_of_voxel,
 };
 
 #[test]
@@ -57,7 +57,7 @@ fn session(name: &str, config: &WasmConfig, seed: u64) -> (Server, Client) {
     let logic = WasmLogic::load(&guest(name), config).expect("the component loads");
     let world = Arc::new(solid3_world());
     let mut server = Server::new(world.clone(), Box::new(logic), seed);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     (server, Client::shared(world, near))
 }
@@ -775,7 +775,7 @@ fn a_count_one_voxel_wider_than_the_fuel_traps_before_the_host_counts() {
 #[test]
 fn rays_are_charged_by_their_steps() {
     let world = World::new(&test_table());
-    let o = centre_of_voxel([0, 0, 0]);
+    let o = center_of_voxel([0, 0, 0]);
     let (dir, max) = ([256, 0, 0], 1i64 << 22);
     let (hit, s) = world.raycast_with_stats(o, dir, max).unwrap();
     assert_eq!(hit, None);
@@ -926,7 +926,8 @@ fn a_loop_of_large_undecodable_applies_runs_out_of_fuel() {
 fn unsupported_is_charged_by_its_cells_and_its_flood() {
     let world = slab_world();
     let grid = CoarseGrid::build(&world);
-    let mut host = WorldHost::new(&world).with_support(&grid, &DEFAULT_SUPPORT, &[]);
+    let mut host =
+        WorldHost::new(&world).with_support(&grid, &svet_world::SupportSettings::DEFAULT, &[]);
     let cells = slab_cells(2, 5);
     let (regions, s) = host.unsupported_with_steps(&cells);
     assert!(regions.is_empty(), "{regions:?}");

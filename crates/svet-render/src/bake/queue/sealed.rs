@@ -268,6 +268,6 @@ mod tests {
     fn rock_masks() -> crate::bake::faces::ChunkMasks {
         let mut classes = vec![0u8; 1 << 16];
         classes[1] = 1;
-        crate::bake::faces::ChunkMasks::of(&svet_world::Chunk::uniform(1), &classes)
+        crate::bake::faces::ChunkMasks::of(&svet_world::layout::Chunk::uniform(1), &classes)
     }
 }

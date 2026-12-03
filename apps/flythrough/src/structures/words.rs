@@ -25,7 +25,7 @@ pub fn refusal(m: &Modes, j: usize) -> Option<String> {
 }
 
 /// Whether structure `j` is drawn grey: in error, or the castle before its build.
-pub fn grey(m: &Modes, j: usize) -> bool {
+pub fn gray(m: &Modes, j: usize) -> bool {
     m.structures
         .entries
         .get(j)
@@ -39,7 +39,7 @@ pub fn reason_at(m: &Modes, j: usize) -> Option<usize> {
 }
 
 /// `<x> x <y> x <z> m` for a box `size` voxels across (a voxel is 10 cm).
-pub fn metres(size: [u32; 3], out: &mut String) {
+pub fn meters(size: [u32; 3], out: &mut String) {
     let m = size.map(|v| v as f32 / 10.0);
     let _ = write!(out, "{:.1} x {:.1} x {:.1} m", m[0], m[1], m[2]);
 }
@@ -58,7 +58,7 @@ pub fn write_item(m: &Modes, j: usize, text: &mut String, width: usize) {
         }
         (None, Some(s)) => {
             let _ = write!(row, "{:<10} {:>2} placements  ", e.name, s.placements.len());
-            metres(s.size(), &mut row);
+            meters(s.size(), &mut row);
         }
         (None, None) => {
             let _ = write!(row, "{}: {BUILDING}", e.name);
@@ -101,7 +101,7 @@ pub fn write_name(m: &Modes, j: usize, out: &mut String) -> (bool, Option<usize>
     match e.size(scale, m.walkers.belt.quarters()) {
         Some(size) => {
             let _ = write!(out, "{}  ", e.name);
-            metres(size, out);
+            meters(size, out);
             if scale > 1 {
                 let _ = write!(out, "  x{scale}");
             }

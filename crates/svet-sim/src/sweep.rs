@@ -3,7 +3,8 @@
 
 use svet_world::{FIXED_ONE, Fixed3, QueryStats, World};
 
-use crate::body::{Body, Contact, Key, Shape, SolidBox, Sphere, collect, isqrt};
+use crate::body::{Body, Contact, Key, Shape, SolidBox, Sphere, collect};
+use svet_world::fixed::isqrt;
 
 /// The sweep stops after this many advances, whatever is left of the delta.
 pub const MAX_SWEEP_ITERATIONS: u32 = 64;

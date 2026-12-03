@@ -188,7 +188,8 @@ impl Run {
                     ops.push(Some(event));
                     continue;
                 }
-                Event::Desync { .. } | Event::Lost { .. } => continue,
+                // `Desync`, `Lost` and what a later `Event` adds: no op, no logic line.
+                _ => continue,
             };
             for line in String::from_utf8_lossy(&bytes).lines() {
                 let DigEvent::Op { index, verb } = DigEvent::decode(line) else {
@@ -308,7 +309,7 @@ impl Run {
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let synced = gfx.mirror.sync(&self.world, &gpu.queue, &mut enc);
+        let synced = gfx.mirror.sync(&self.world, &mut enc);
         let sync_ms = ms_since(t);
         gpu.queue.submit([enc.finish()]);
         match synced {

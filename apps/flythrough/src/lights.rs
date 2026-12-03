@@ -41,7 +41,7 @@ pub const FULL_LINE: &str =
     "lights: the list is full (Plan 0058: 16 slots, the headlamp's among them while it is on)";
 
 /// The colours `3` cycles through, in order, with their names: white first.
-pub const COLOURS: [(&str, [f32; 3]); 5] = [
+pub const COLORS: [(&str, [f32; 3]); 5] = [
     ("white", [1.0, 1.0, 1.0]),
     ("warm", [1.0, 0.7, 0.4]),
     ("red", [1.0, 0.0, 0.0]),
@@ -64,12 +64,12 @@ pub struct TestLight {
 }
 
 /// The testbed's lights, oldest first, whether the newest is carried, and the picked colour
-/// (an index into [`COLOURS`]) that drops and shots take.
+/// (an index into [`COLORS`]) that drops and shots take.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TestLights {
     pub lights: Vec<TestLight>,
     pub carry: bool,
-    pub colour: usize,
+    pub color: usize,
 }
 
 fn add(a: [f32; 3], b: [f32; 3], s: f32) -> [f32; 3] {
@@ -78,15 +78,15 @@ fn add(a: [f32; 3], b: [f32; 3], s: f32) -> [f32; 3] {
 
 impl TestLights {
     /// `n` white lights of [`RING_INTENSITY`] on a horizontal ring of [`RING_RADIUS`] around
-    /// `centre` (the spawn's eye).
-    pub fn ring(n: u32, centre: [f32; 3]) -> Self {
+    /// `center` (the spawn's eye).
+    pub fn ring(n: u32, center: [f32; 3]) -> Self {
         let lights = (0..n)
             .map(|i| {
                 let a = std::f32::consts::TAU * i as f32 / n as f32;
                 let pos = [
-                    centre[0] + RING_RADIUS * a.cos(),
-                    centre[1] + RING_RADIUS * a.sin(),
-                    centre[2],
+                    center[0] + RING_RADIUS * a.cos(),
+                    center[1] + RING_RADIUS * a.sin(),
+                    center[2],
                 ];
                 TestLight {
                     light: Light::point(pos, RING_INTENSITY),
@@ -97,7 +97,7 @@ impl TestLights {
         Self {
             lights,
             carry: false,
-            colour: 0,
+            color: 0,
         }
     }
 
@@ -113,24 +113,24 @@ impl TestLights {
 
     /// The picked colour's name and value.
     pub fn picked(&self) -> (&'static str, [f32; 3]) {
-        COLOURS[self.colour % COLOURS.len()]
+        COLORS[self.color % COLORS.len()]
     }
 
-    /// `3`: the next colour of [`COLOURS`] is picked, and the newest light (in flight or
+    /// `3`: the next colour of [`COLORS`] is picked, and the newest light (in flight or
     /// still) takes it. Returns its name.
-    pub fn cycle_colour(&mut self) -> &'static str {
-        self.colour = (self.colour + 1) % COLOURS.len();
+    pub fn cycle_color(&mut self) -> &'static str {
+        self.color = (self.color + 1) % COLORS.len();
         let (name, c) = self.picked();
         if let Some(l) = self.lights.last_mut() {
-            l.light.colour = c;
+            l.light.color = c;
         }
         name
     }
 
     /// A point light of the picked colour at `pos` of [`DROP_INTENSITY`].
-    fn coloured(&self, pos: [f32; 3]) -> Light {
+    fn colored(&self, pos: [f32; 3]) -> Light {
         Light {
-            colour: self.picked().1,
+            color: self.picked().1,
             ..Light::point(pos, DROP_INTENSITY)
         }
     }
@@ -168,7 +168,7 @@ impl TestLights {
             Some((t, n)) => add(add(eye, fwd, t), n, SURFACE_GAP),
             None => add(eye, fwd, MISS_DROP),
         };
-        let light = self.coloured(pos);
+        let light = self.colored(pos);
         self.push(
             lamp,
             TestLight {
@@ -190,7 +190,7 @@ impl TestLights {
         hit_t: Option<f32>,
     ) -> Result<(), &'static str> {
         let left = hit_t.map_or(SHOT_RANGE, |t| (t - SURFACE_GAP).max(0.0));
-        let light = self.coloured(eye);
+        let light = self.colored(eye);
         self.push(
             lamp,
             TestLight {
@@ -397,25 +397,25 @@ mod tests {
     }
 
     #[test]
-    fn a_shot_takes_the_picked_colour() {
+    fn a_shot_takes_the_picked_color() {
         let mut l = TestLights::default();
         assert_eq!(l.picked().0, "white");
         l.drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
-        assert_eq!(l.cycle_colour(), "warm");
-        assert_eq!(l.lights[0].light.colour, [1.0, 0.7, 0.4]);
-        assert_eq!(l.cycle_colour(), "red");
+        assert_eq!(l.cycle_color(), "warm");
+        assert_eq!(l.lights[0].light.color, [1.0, 0.7, 0.4]);
+        assert_eq!(l.cycle_color(), "red");
         l.fire(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
         l.drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
-        assert_eq!(l.lights[1].light.colour, [1.0, 0.0, 0.0]);
-        assert_eq!(l.lights[2].light.colour, [1.0, 0.0, 0.0]);
+        assert_eq!(l.lights[1].light.color, [1.0, 0.0, 0.0]);
+        assert_eq!(l.lights[2].light.color, [1.0, 0.0, 0.0]);
         // A light in flight takes a recolour too.
         l.fire(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
-        assert_eq!(l.cycle_colour(), "green");
+        assert_eq!(l.cycle_color(), "green");
         assert!(l.lights[3].flight.is_some());
-        assert_eq!(l.lights[3].light.colour, [0.0, 1.0, 0.0]);
-        assert_eq!(l.lights[2].light.colour, [1.0, 0.0, 0.0]);
-        assert_eq!(l.cycle_colour(), "blue");
-        assert_eq!(l.cycle_colour(), "white");
+        assert_eq!(l.lights[3].light.color, [0.0, 1.0, 0.0]);
+        assert_eq!(l.lights[2].light.color, [1.0, 0.0, 0.0]);
+        assert_eq!(l.cycle_color(), "blue");
+        assert_eq!(l.cycle_color(), "white");
         let mut row = String::new();
         l.write_row(false, MAX_LIGHTS as u32, &mut row);
         assert_eq!(row, "lights 4/16 fly 2 over 0 colour white");

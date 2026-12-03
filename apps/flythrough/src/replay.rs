@@ -7,7 +7,7 @@ use crate::scene::cave_materials;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use svet_net::{Logic, Server};
-use svet_world::{ChunkExtent, LogFile, MaterialTable, OpLog, WireError, World};
+use svet_world::{ChunkExtent, LogFile, MaterialTable, OpLog, World, wire::WireError};
 
 impl CaveSource {
     /// The cave's generation version, written into a save's header. A save made under
@@ -149,10 +149,10 @@ pub fn replay_file_with(
 }
 
 /// Writes `file` to `path` as `--save` does: to `<path>.tmp`, synced, then renamed over
-/// `path` ([`svet_world::write_durable`]), so a power cut leaves the old save or the whole new
+/// `path` ([`svet_world::persist::write_durable`]), so a power cut leaves the old save or the whole new
 /// one.
 pub fn write_log_file(path: &Path, file: &LogFile) -> std::io::Result<()> {
-    svet_world::write_durable(path, &file.encode())
+    svet_world::persist::write_durable(path, &file.encode())
 }
 
 /// Reads and decodes the save at `path`.

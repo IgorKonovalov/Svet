@@ -348,7 +348,7 @@ pub(crate) fn blit_into(
 }
 
 /// [`blit_into`] of `turned` read through its turn: the same voxels as its materialised copy
-/// ([`Turned::materialise`]) written by [`blit_into`], with no copy made.
+/// ([`Turned::materialize`]) written by [`blit_into`], with no copy made.
 pub(crate) fn blit_turned_into(
     chunk: &mut Chunk,
     coord: ChunkCoord,

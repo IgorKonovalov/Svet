@@ -3,6 +3,7 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, index_in_brick};
 use svet_world::*;
 
 fn all_cells(g: &CoarseGrid) -> Vec<(ChunkCoord, usize, CoarseCell)> {
@@ -16,7 +17,7 @@ fn all_cells(g: &CoarseGrid) -> Vec<(ChunkCoord, usize, CoarseCell)> {
 }
 
 fn radius10_carve() -> EditOp {
-    EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve)
+    EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve)
 }
 
 #[test]

@@ -7,13 +7,13 @@ const LEAF: MaterialId = 3;
 
 fn crown() -> Ellipsoid {
     Ellipsoid {
-        centre: [0, 0, 44],
+        center: [0, 0, 44],
         radii: [20, 20, 16],
     }
 }
 
-fn params() -> GrowParams {
-    GrowParams {
+fn params() -> GrowSettings {
+    GrowSettings {
         root: [0, 0, 0],
         points: 600,
         influence: 14,
@@ -36,12 +36,12 @@ const PIPE: Pipe = Pipe { tip: FIXED_HALF };
 fn grown(
     seed: u64,
     env: &dyn Envelope,
-    p: GrowParams,
+    p: GrowSettings,
     tips: Option<TipBlobs>,
 ) -> (Skeleton, Grown) {
     let mut s = colonise(seed, env, p);
     s.radii(PIPE);
-    let g = rasterise(&s, WOOD, tips.map(|t| TipBlobs { seed, ..t }));
+    let g = rasterize(&s, WOOD, tips.map(|t| TipBlobs { seed, ..t }));
     (s, g)
 }
 
@@ -200,7 +200,7 @@ fn growth_is_pure() {
         height: 50,
     };
     let disc = Disc {
-        centre: [0, 0, 0],
+        center: [0, 0, 0],
         radius: 30,
         thickness: 1,
     };
@@ -219,7 +219,7 @@ fn growth_is_pure() {
         grown(
             5,
             &capsule,
-            GrowParams {
+            GrowSettings {
                 influence: 8,
                 kill: 2,
                 ..params()
@@ -234,7 +234,7 @@ fn growth_is_pure() {
         let mut s = colonise(
             5,
             &disc,
-            GrowParams {
+            GrowSettings {
                 points: 200,
                 influence: 10,
                 kill: 3,
@@ -264,11 +264,11 @@ fn growth_is_pure() {
     };
     let union = Union(vec![
         Box::new(Ellipsoid {
-            centre: [-8, 0, 44],
+            center: [-8, 0, 44],
             radii: [14, 12, 12],
         }),
         Box::new(Ellipsoid {
-            centre: [9, 3, 48],
+            center: [9, 3, 48],
             radii: [12, 12, 10],
         }),
     ]);
@@ -276,7 +276,7 @@ fn growth_is_pure() {
         outer: crown(),
         core: 160,
     };
-    let up = GrowParams {
+    let up = GrowSettings {
         tropism: [0, 0, FIXED_ONE / 2],
         ..params()
     };
@@ -288,7 +288,7 @@ fn growth_is_pure() {
         grown(5, &crown(), up, Some(TIPS)).1.prefab.id(),
         {
             let (tips, s) = crowned(5);
-            rasterise_tips(&s, WOOD, &tips).prefab.id() ^ scaffold.hash()
+            rasterize_tips(&s, WOOD, &tips).prefab.id() ^ scaffold.hash()
         },
     ];
     assert_eq!(
@@ -310,7 +310,7 @@ fn growth_ends() {
     let capped = colonise(
         1,
         &crown(),
-        GrowParams {
+        GrowSettings {
             rounds: 3,
             ..params()
         },
@@ -321,14 +321,14 @@ fn growth_ends() {
     assert_ne!(full.end, GrowEnd::Capped);
     // A root inside a wide flat disc with a tiny influence radius: no point is in reach.
     let disc = Disc {
-        centre: [0, 0, 0],
+        center: [0, 0, 0],
         radius: 60,
         thickness: 1,
     };
     let stuck = colonise(
         1,
         &disc,
-        GrowParams {
+        GrowSettings {
             points: 50,
             influence: 2,
             ..params()
@@ -346,7 +346,7 @@ fn growth_ends() {
     let s = colonise(
         2,
         &thin,
-        GrowParams {
+        GrowSettings {
             points: 400,
             influence: 20,
             kill: 1,
@@ -367,7 +367,7 @@ fn isqrt_is_the_floor_root() {
 /// The sparse build equals the dense one for grown skeletons of every envelope, with and
 /// without tips, and scaled up threefold (a box of about 8 M voxels).
 #[test]
-fn sparse_rasterise_equals_the_dense_one() {
+fn sparse_rasterize_equals_the_dense_one() {
     let cone = Cone {
         base: [0, 0, 16],
         radius: 14,
@@ -382,14 +382,14 @@ fn sparse_rasterise_equals_the_dense_one() {
             let mut s = colonise(seed, env, params());
             s.radii(PIPE);
             let t = tips.map(|t| TipBlobs { seed, ..t });
-            let sparse = rasterise(&s, WOOD, t);
-            let dense = rasterise_dense(&s, WOOD, t);
+            let sparse = rasterize(&s, WOOD, t);
+            let dense = rasterize_dense(&s, WOOD, t);
             assert_eq!(sparse, dense, "seed {seed}");
             assert_eq!(sparse.prefab.id(), dense.prefab.id());
         }
     }
     let big = Ellipsoid {
-        centre: [0, 0, 132],
+        center: [0, 0, 132],
         radii: [60, 60, 48],
     };
     let three = 3 * FIXED_ONE;
@@ -398,8 +398,8 @@ fn sparse_rasterise_equals_the_dense_one() {
         tip: 3 * FIXED_HALF,
     });
     let t = Some(TIPS.scaled(three));
-    let sparse = rasterise(&s, WOOD, t);
-    assert_eq!(sparse, rasterise_dense(&s, WOOD, t));
+    let sparse = rasterize(&s, WOOD, t);
+    assert_eq!(sparse, rasterize_dense(&s, WOOD, t));
     assert!(sparse.prefab.size()[2] > 150, "{:?}", sparse.prefab.size());
 }
 
@@ -427,12 +427,12 @@ fn tiled_levels_are_the_cube_ones() {
         prefabs.push((g.prefab, g.root));
     }
     let big = Ellipsoid {
-        centre: [0, 0, 100],
+        center: [0, 0, 100],
         radii: [70, 50, 40],
     };
     let mut s = colonise(7, &big, params().scaled(5 * FIXED_HALF));
     s.radii(Pipe { tip: FIXED_ONE });
-    let g = rasterise(&s, WOOD, Some(TIPS.scaled(2 * FIXED_ONE)));
+    let g = rasterize(&s, WOOD, Some(TIPS.scaled(2 * FIXED_ONE)));
     assert!(g.prefab.size()[0] > 128, "{:?}", g.prefab.size());
     prefabs.push((g.prefab, g.root));
     for (i, (p, root)) in prefabs.iter().enumerate() {
@@ -468,7 +468,7 @@ fn a_revolved_envelope_is_its_profile() {
     for z in lo[2] - 1..=hi[2] + 1 {
         for y in lo[1] - 1..=hi[1] + 1 {
             for x in lo[0] - 1..=hi[0] + 1 {
-                let p = centre_of([x, y, z]);
+                let p = center_of([x, y, z]);
                 // Brute force in voxel units times 2 (centres sit on half voxels): height
                 // dz = z - base, the table read at dz * 5 / 37.
                 let dz = i128::from(z - r.base[2]);
@@ -493,7 +493,7 @@ fn a_revolved_envelope_is_its_profile() {
     assert!(inside > 1000, "{inside}");
 }
 
-fn centre_of(v: [i32; 3]) -> Fixed3 {
+fn center_of(v: [i32; 3]) -> Fixed3 {
     Fixed3(v.map(|c| i64::from(c) * FIXED_ONE + FIXED_HALF))
 }
 
@@ -502,11 +502,11 @@ fn centre_of(v: [i32; 3]) -> Fixed3 {
 #[test]
 fn a_union_is_any_of_its_parts() {
     let a = Ellipsoid {
-        centre: [0, 0, 20],
+        center: [0, 0, 20],
         radii: [10, 6, 8],
     };
     let b = Ellipsoid {
-        centre: [9, 4, 26],
+        center: [9, 4, 26],
         radii: [7, 7, 5],
     };
     let u = Union(vec![Box::new(a), Box::new(b)]);
@@ -515,7 +515,7 @@ fn a_union_is_any_of_its_parts() {
     for z in lo[2]..=hi[2] {
         for y in lo[1]..=hi[1] {
             for x in lo[0]..=hi[0] {
-                let p = centre_of([x, y, z]);
+                let p = center_of([x, y, z]);
                 assert_eq!(u.contains(p), a.contains(p) || b.contains(p));
             }
         }
@@ -527,11 +527,11 @@ fn a_union_is_any_of_its_parts() {
 #[test]
 fn a_shell_is_the_envelope_less_its_core() {
     let outer = Ellipsoid {
-        centre: [2, -3, 40],
+        center: [2, -3, 40],
         radii: [32, 24, 20],
     };
     let core = Ellipsoid {
-        centre: outer.centre,
+        center: outer.center,
         radii: [16, 12, 10],
     };
     let s = Shell { outer, core: 128 };
@@ -540,7 +540,7 @@ fn a_shell_is_the_envelope_less_its_core() {
     for z in lo[2]..=hi[2] {
         for y in lo[1]..=hi[1] {
             for x in lo[0]..=hi[0] {
-                let p = centre_of([x, y, z]);
+                let p = center_of([x, y, z]);
                 let want = outer.contains(p) && !core.contains(p);
                 assert_eq!(s.contains(p), want, "{x} {y} {z}");
                 n[usize::from(want)] += 1;
@@ -548,7 +548,7 @@ fn a_shell_is_the_envelope_less_its_core() {
         }
     }
     assert!(n[1] > 10_000, "{n:?}");
-    assert!(Shell { outer, core: 0 }.contains(centre_of(outer.centre)));
+    assert!(Shell { outer, core: 0 }.contains(center_of(outer.center)));
 }
 
 /// The mean vertical component of a skeleton's step directions, in 1/256, over 16 seeds.
@@ -559,7 +559,7 @@ fn mean_step_z(tropism: [i64; 3]) -> i64 {
         let s = colonise(
             seed,
             &crown(),
-            GrowParams {
+            GrowSettings {
                 tropism,
                 ..params()
             },
@@ -630,7 +630,7 @@ fn crowns_sit_on_their_tips() {
             assert_eq!(kids[st.node as usize], 0);
             assert_eq!(scaffold.nodes[st.node as usize].radius, c.radius(st.node));
         }
-        let g = rasterise_tips(&scaffold, WOOD, &tips);
+        let g = rasterize_tips(&scaffold, WOOD, &tips);
         assert!(one_piece(&g.prefab).0, "seed {seed}");
     }
 }
@@ -641,10 +641,10 @@ fn crowned(seed: u64) -> (Tips, Skeleton) {
     let clusters = (0..2u64)
         .map(|v| {
             let env = Ellipsoid {
-                centre: [0, 0, 6],
+                center: [0, 0, 6],
                 radii: [7, 7, 5],
             };
-            let p = GrowParams {
+            let p = GrowSettings {
                 points: 150,
                 influence: 6,
                 kill: 2,
@@ -661,17 +661,17 @@ fn crowned(seed: u64) -> (Tips, Skeleton) {
                 material: LEAF,
             };
             Cluster {
-                grown: rasterise(&s, WOOD, Some(tips)),
+                grown: rasterize(&s, WOOD, Some(tips)),
                 radius,
             }
         })
         .collect();
     let tips = Tips::Crowns(Crowns::new(seed, clusters));
     let env = Ellipsoid {
-        centre: [0, 0, 90],
+        center: [0, 0, 90],
         radii: [50, 50, 36],
     };
-    let p = GrowParams {
+    let p = GrowSettings {
         points: 400,
         influence: 30,
         kill: 10,
@@ -720,17 +720,17 @@ mod reading {
             radius: 3,
         };
         let disc = Disc {
-            centre: [0, 0, 0],
+            center: [0, 0, 0],
             radius: 30,
             thickness: 1,
         };
-        let rows: [(&str, &dyn Envelope, GrowParams, Option<TipBlobs>); 4] = [
+        let rows: [(&str, &dyn Envelope, GrowSettings, Option<TipBlobs>); 4] = [
             ("ellipsoid", &crown(), params(), Some(TIPS)),
             ("cone", &cone, params(), Some(TIPS)),
             (
                 "capsule",
                 &capsule,
-                GrowParams {
+                GrowSettings {
                     influence: 8,
                     kill: 2,
                     ..params()
@@ -740,7 +740,7 @@ mod reading {
             (
                 "disc",
                 &disc,
-                GrowParams {
+                GrowSettings {
                     points: 200,
                     influence: 10,
                     kill: 3,
@@ -788,11 +788,11 @@ mod reading {
         };
         let union = Union(vec![
             Box::new(Ellipsoid {
-                centre: [-8, 0, 44],
+                center: [-8, 0, 44],
                 radii: [14, 12, 12],
             }),
             Box::new(Ellipsoid {
-                centre: [9, 3, 48],
+                center: [9, 3, 48],
                 radii: [12, 12, 10],
             }),
         ]);
@@ -800,11 +800,11 @@ mod reading {
             outer: crown(),
             core: 160,
         };
-        let up = GrowParams {
+        let up = GrowSettings {
             tropism: [0, 0, FIXED_ONE / 2],
             ..params()
         };
-        let rows: [(&str, &dyn Envelope, GrowParams); 5] = [
+        let rows: [(&str, &dyn Envelope, GrowSettings); 5] = [
             ("ellipsoid", &crown(), params()),
             ("revolved", &revolved, params()),
             ("union", &union, params()),
@@ -835,10 +835,10 @@ mod reading {
                 let clusters: Vec<Cluster> = (0..4u64)
                     .map(|v| {
                         let env = Ellipsoid {
-                            centre: [0, 0, 7],
+                            center: [0, 0, 7],
                             radii: [8, 8, 6],
                         };
-                        let p = GrowParams {
+                        let p = GrowSettings {
                             points: 150,
                             influence: 6,
                             kill: 2,
@@ -855,17 +855,17 @@ mod reading {
                             material: LEAF,
                         };
                         Cluster {
-                            grown: rasterise(&s, WOOD, Some(tips)),
+                            grown: rasterize(&s, WOOD, Some(tips)),
                             radius,
                         }
                     })
                     .collect();
                 let tips = Tips::Crowns(Crowns::new(seed, clusters));
                 let env = Ellipsoid {
-                    centre: [0, 0, 336],
+                    center: [0, 0, 336],
                     radii: [132, 132, 96],
                 };
-                let p = GrowParams {
+                let p = GrowSettings {
                     points: 1500,
                     influence: 36,
                     kill: 12,
@@ -879,7 +879,7 @@ mod reading {
                     unreachable!()
                 };
                 let n = c.stamps(&s).len();
-                let g = rasterise_tips(&s, WOOD, &tips);
+                let g = rasterize_tips(&s, WOOD, &tips);
                 let size = g.prefab.size();
                 (g, s.nodes.len(), n, size)
             });

@@ -32,12 +32,22 @@ use crate::gpu_util::{Io, compute_pipeline, io_layout};
 
 mod around;
 mod highlight;
-pub use around::SkyAround;
+pub(crate) use around::SkyAround;
 pub(crate) use highlight::TAIL_BINS;
 pub use highlight::{ExposureHighlight, HIGHLIGHT_WHITE, white_exposed};
 
-/// The exposure pass, compiled after the prelude ([`exposure_source`]).
-pub const EXPOSURE_WGSL: &str = include_str!("shaders/exposure.wgsl");
+/// The GPU contract the white-box tests read (re-exported from `internals`).
+pub(crate) mod contract {
+    /// The exposure pass, compiled after the prelude ([`super::exposure_source`]).
+    pub const EXPOSURE_WGSL: &str = include_str!("shaders/exposure.wgsl");
+    /// The log2 luminance a pixel adds to its tile is clamped to `[-METER_LOG2_LIMIT,
+    /// METER_LOG2_LIMIT]`.
+    pub const METER_LOG2_LIMIT: f32 = 16.0;
+    /// `ExposureState::flags` bit: the last pass metered nothing (another view than the shaded
+    /// one) and held the adapted and metered levels.
+    pub const STATE_HELD: u32 = 1;
+}
+pub(crate) use contract::*;
 
 /// The exposure pass's composed source: the prelude, then [`EXPOSURE_WGSL`].
 pub(crate) fn exposure_source() -> String {
@@ -49,16 +59,13 @@ pub(crate) const METER_TILE: u32 = 8;
 /// Bytes of one meter tile: the log2 sum, the count, the sky count and the brightest
 /// channel's log2, as `f32`.
 pub(crate) const METER_TILE_BYTES: u64 = 16;
-/// The log2 luminance a pixel adds to its tile is clamped to `[-METER_LOG2_LIMIT,
-/// METER_LOG2_LIMIT]`.
-pub const METER_LOG2_LIMIT: f32 = 16.0;
 
 /// How the exposure pass weights the meter's tiles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Metering {
     /// Tile `i` weighs `1 + strength exp(-r_i^2 / (2 sigma^2))`, `r_i` its centre's distance
     /// from its view's centre in units of half the view's height.
-    CentreWeighted {
+    CenterWeighted {
         /// The centre's extra weight; 0 weighs every tile 1.
         strength: f32,
         /// The falloff's width, in half view heights.
@@ -71,7 +78,7 @@ pub enum Metering {
 impl Default for Metering {
     /// Centre-weighted, `strength` 3 and `sigma` 0.5.
     fn default() -> Self {
-        Self::CentreWeighted {
+        Self::CenterWeighted {
             strength: 3.0,
             sigma: 0.5,
         }
@@ -82,7 +89,7 @@ impl Metering {
     /// `strength` and `sigma`; `Average` is strength 0.
     pub fn params(self) -> (f32, f32) {
         match self {
-            Self::CentreWeighted { strength, sigma } => (strength, sigma),
+            Self::CenterWeighted { strength, sigma } => (strength, sigma),
             Self::Average => (0.0, 1.0),
         }
     }
@@ -97,7 +104,7 @@ impl Metering {
     /// The lower-case name the fly-through prints and parses.
     pub fn name(self) -> &'static str {
         match self {
-            Self::CentreWeighted { .. } => "centre",
+            Self::CenterWeighted { .. } => "center",
             Self::Average => "average",
         }
     }
@@ -192,36 +199,60 @@ pub struct AutoExposure {
 
 /// [`AutoExposure::rate_ev_s`]'s default: 1/16 EV a frame at 60 Hz, a step that moves a pixel
 /// at 180 of 255 by about 8 levels; a 6 EV change takes about 1.6 s.
-pub const DEFAULT_EXPOSURE_RATE_EV_S: f32 = 3.75;
+pub(crate) const DEFAULT_EXPOSURE_RATE_EV_S: f32 = 3.75;
 
 /// The longest frame step the rate cap pays for, in seconds (a 15 fps frame).
 pub(crate) const MAX_RATE_DT: f32 = 1.0 / 15.0;
 
 /// [`AutoExposure::sky_anchor_ev`]'s default, in EV over the sunlit ground's exposure.
-pub const DEFAULT_SKY_ANCHOR_EV: f32 = 4.0;
+pub(crate) const DEFAULT_SKY_ANCHOR_EV: f32 = 4.0;
 
 /// [`AutoExposure::sky_anchor_share`]'s default: the anchor holds in full while 1/256 of the
 /// metered view is sky (Plan 0094 Phase 7b bar 1's reading: a forest floor under the canopy
 /// meters under 1/128 of sky, a deep tunnel 0).
-pub const DEFAULT_SKY_ANCHOR_SHARE: f32 = 1.0 / 256.0;
+pub(crate) const DEFAULT_SKY_ANCHOR_SHARE: f32 = 1.0 / 256.0;
 
 /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/8 of the
 /// floor's hemisphere is open sky (Plan 0097 Phase 1's reading: the forest floor at window W2's
 /// two poses 0.14 and 0.20, the deep noon tunnel's 0.012; the largest power of two between),
 /// kept at window 97 (the forest's deep shade "better" than with the view's share alone).
-pub const DEFAULT_SKY_ANCHOR_FLOOR: f32 = 1.0 / 8.0;
+pub(crate) const DEFAULT_SKY_ANCHOR_FLOOR: f32 = 1.0 / 8.0;
 
 /// [`AutoExposure::sky_around_tau`]'s default in seconds (ADR-0081's guess; window 97 left
 /// it unanswered, and the canopy walk of Plan 0097 Phase 4 reads the eye's steps under it).
-pub const DEFAULT_SKY_AROUND_TAU: f32 = 1.0;
+pub(crate) const DEFAULT_SKY_AROUND_TAU: f32 = 1.0;
 
 /// [`AutoExposure::sky_anchor_lift`]'s default in EV (ADR-0081's amendment: the pupil's 2 to
 /// 8 mm, 16 times), kept at window 97c (the noon tunnel with the lamp on "looks great" at 4;
 /// 2 and 6 not needed).
-pub const DEFAULT_SKY_ANCHOR_LIFT: f32 = 4.0;
+pub(crate) const DEFAULT_SKY_ANCHOR_LIFT: f32 = 4.0;
 
 /// [`AutoExposure::highlight_percentile`]'s default (Plan 0097 Phase 3a's tunnel reading).
-pub const DEFAULT_EXPOSURE_HIGHLIGHT: f32 = 99.0;
+pub(crate) const DEFAULT_EXPOSURE_HIGHLIGHT: f32 = 99.0;
+
+/// The defaults its `Default` gives, by name.
+impl AutoExposure {
+    /// [`AutoExposure::highlight_percentile`]'s default (Plan 0097 Phase 3a's tunnel reading).
+    pub const DEFAULT_EXPOSURE_HIGHLIGHT: f32 = DEFAULT_EXPOSURE_HIGHLIGHT;
+    /// [`AutoExposure::rate_ev_s`]'s default: 1/16 EV a frame at 60 Hz, a step that moves a pixel
+    /// at 180 of 255 by about 8 levels; a 6 EV change takes about 1.6 s.
+    pub const DEFAULT_EXPOSURE_RATE_EV_S: f32 = DEFAULT_EXPOSURE_RATE_EV_S;
+    /// [`AutoExposure::sky_anchor_ev`]'s default, in EV over the sunlit ground's exposure.
+    pub const DEFAULT_SKY_ANCHOR_EV: f32 = DEFAULT_SKY_ANCHOR_EV;
+    /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/8 of the
+    /// floor's hemisphere is open sky (Plan 0097 Phase 1's reading: the forest floor at window W2's
+    /// two poses 0.14 and 0.20, the deep noon tunnel's 0.012; the largest power of two between),
+    /// kept at window 97 (the forest's deep shade "better" than with the view's share alone).
+    pub const DEFAULT_SKY_ANCHOR_FLOOR: f32 = DEFAULT_SKY_ANCHOR_FLOOR;
+    /// [`AutoExposure::sky_anchor_lift`]'s default in EV (ADR-0081's amendment: the pupil's 2 to
+    /// 8 mm, 16 times), kept at window 97c (the noon tunnel with the lamp on "looks great" at 4;
+    /// 2 and 6 not needed).
+    pub const DEFAULT_SKY_ANCHOR_LIFT: f32 = DEFAULT_SKY_ANCHOR_LIFT;
+    /// [`AutoExposure::sky_anchor_share`]'s default: the anchor holds in full while 1/256 of the
+    /// metered view is sky (Plan 0094 Phase 7b bar 1's reading: a forest floor under the canopy
+    /// meters under 1/128 of sky, a deep tunnel 0).
+    pub const DEFAULT_SKY_ANCHOR_SHARE: f32 = DEFAULT_SKY_ANCHOR_SHARE;
+}
 
 impl Default for AutoExposure {
     fn default() -> Self {
@@ -465,10 +496,6 @@ pub struct ExposureState {
     pub sky: f32,
 }
 
-/// `ExposureState::flags` bit: the last pass metered nothing (another view than the shaded
-/// one) and held the adapted and metered levels.
-pub const STATE_HELD: u32 = 1;
-
 impl ExposureState {
     /// The state as the frame starts: exposure 1.0, nothing metered.
     pub fn initial() -> Self {
@@ -480,7 +507,7 @@ impl ExposureState {
         }
     }
 
-    /// The state from its 32 bytes, as a blocking read of [`crate::Frame::exposure_state`]
+    /// The state from its 32 bytes, as a blocking read of [`crate::debug::exposure_state`]
     /// returns them.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         bytemuck::pod_read_unaligned(&bytes[..size_of::<Self>()])

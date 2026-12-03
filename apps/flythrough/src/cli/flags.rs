@@ -4,7 +4,7 @@
 
 use super::table::{Flag, Section, Table, Val};
 use super::{Args, LightingArgs};
-use crate::audio::{METRES_PER_VOXEL, Mix};
+use crate::audio::Mix;
 use crate::castle;
 use crate::fly::CutawayMode;
 use crate::hud;
@@ -13,7 +13,7 @@ use crate::setup::CrispRows;
 
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
-use svet_render::{HistoryKill, LightingResolution, RenderScale, ShadowWalk, ViewMode};
+use svet_render::settings::{HistoryKill, LightingResolution, RenderScale, ShadowWalk, ViewMode};
 
 /// What the rows write: the arguments, and the flags as given that [`super::parse::settle`]
 /// resolves against each other once every flag is read.
@@ -133,8 +133,10 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             "face|normal",
             "how a cube face reads the store (ADR-0049)",
             move |t, v| {
-                part(t).store_read =
-                    v.named(svet_render::StoreRead::from_name, "face or normal")?;
+                part(t).store_read = v.named(
+                    svet_render::settings::StoreRead::from_name,
+                    "face or normal",
+                )?;
                 Ok(())
             },
         ),
@@ -143,8 +145,10 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             "normal|face",
             "the normal the light's filters compare",
             move |t, v| {
-                part(t).light_weights =
-                    v.named(svet_render::LightWeights::from_name, "normal or face")?;
+                part(t).light_weights = v.named(
+                    svet_render::settings::LightWeights::from_name,
+                    "normal or face",
+                )?;
                 Ok(())
             },
         ),
@@ -220,7 +224,7 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             "rays each updated probe traces, 1 to 64",
             move |t, v| {
                 part(t).probe_rays = v.parse_if(
-                    |n: &u32| (1..=svet_render::Lighting::MAX_PROBE_RAYS).contains(n),
+                    |n: &u32| (1..=svet_render::settings::Lighting::MAX_PROBE_RAYS).contains(n),
                     "1 to 64 rays",
                 )?;
                 Ok(())
@@ -250,8 +254,10 @@ fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec
             "luma|edges",
             "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (Delete)",
             move |t, v| {
-                part(t).young_filter =
-                    v.named(svet_render::YoungFilter::from_name, "luma or edges")?;
+                part(t).young_filter = v.named(
+                    svet_render::settings::YoungFilter::from_name,
+                    "luma or edges",
+                )?;
                 Ok(())
             },
         ),
@@ -551,14 +557,14 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--room"],
-            "METRES",
+            "METERS",
             "a closed cube of air of that edge, 1 to 100 m",
             |p: &mut Parsing, v| {
                 let m: f32 = v.text.parse().map_err(|_| v.takes("an edge in metres"))?;
                 if !(1.0..=100.0).contains(&m) {
                     return Err(v.takes("1 to 100 metres"));
                 }
-                p.given.room = Some((m / METRES_PER_VOXEL).round() as i32);
+                p.given.room = Some((m / svet_world::World::DEFAULT_VOXEL_SIZE).round() as i32);
                 p.args.audio.room_line = true;
                 Ok(())
             },
@@ -882,15 +888,15 @@ fn light_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--metering"],
-            "centre|average",
+            "center|average",
             "how the meter weights the frame",
             |p: &mut Parsing, v| {
                 p.args.light.metering = v.word(
                     &[
-                        ("centre", svet_render::Metering::default()),
-                        ("average", svet_render::Metering::Average),
+                        ("center", svet_render::exposure::Metering::default()),
+                        ("average", svet_render::exposure::Metering::Average),
                     ],
-                    "centre or average",
+                    "center or average",
                 )?;
                 Ok(())
             },
@@ -909,7 +915,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             "the queue's slice a frame, 0.1 to 100 ms",
             |p: &mut Parsing, v| {
                 let ms = v.parse_if(|ms: &f64| (0.1..=100.0).contains(ms), "0.1 to 100 ms")?;
-                p.args.bake.budget = svet_render::Budget::PerFrame { ms };
+                p.args.bake.budget = svet_render::bake::Budget::PerFrame { ms };
                 Ok(())
             },
         ),
@@ -918,7 +924,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             "frame:MS|second:MS,CAP",
             "the queue's budget (ADR-0052)",
             |p: &mut Parsing, v| {
-                p.args.bake.budget = svet_render::Budget::parse(v.text)?;
+                p.args.bake.budget = v.parse::<svet_render::bake::Budget>()?;
                 Ok(())
             },
         ),
@@ -928,7 +934,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             "the coarse pass's samples a brick direction, 0 to 4096",
             |p: &mut Parsing, v| {
                 p.args.bake.coarse = v.parse_if(
-                    |n: &u32| *n <= svet_render::QUEUE_BRICK_SAMPLES,
+                    |n: &u32| *n <= svet_render::bake::QUEUE_BRICK_SAMPLES,
                     "0 to 4096 samples",
                 )?;
                 Ok(())
@@ -957,10 +963,10 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--missing-light"],
-            "black|neighbour|parent|chain",
+            "black|neighbor|parent|chain",
             "what a face with no baked value reads (ADR-0053)",
             |p: &mut Parsing, v| {
-                p.args.bake.missing_light = svet_render::MissingLight::parse(v.text)?;
+                p.args.bake.missing_light = v.parse::<svet_render::settings::MissingLight>()?;
                 Ok(())
             },
         ),
@@ -969,7 +975,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             "full|partial",
             "whether a near-band chunk waits for its whole light reach (mid and far: partial)",
             |p: &mut Parsing, v| {
-                p.args.bake.reach = svet_render::ReachMode::parse(v.text)?;
+                p.args.bake.reach = v.parse::<svet_render::bake::ReachMode>()?;
                 Ok(())
             },
         ),
@@ -995,7 +1001,7 @@ fn bake_tail_flags() -> Vec<Flag<Parsing>> {
             "a dig's ring 1 goes whole in a submit within X times the priced cap, 1.0 to 2.0",
             |p: &mut Parsing, v| {
                 p.args.bake.ring1_stretch = v.parse_if(
-                    |x: &f64| svet_render::RING1_STRETCH_RANGE.contains(x),
+                    |x: &f64| svet_render::bake::RING1_STRETCH_RANGE.contains(x),
                     "1.0 to 2.0",
                 )?;
                 Ok(())
@@ -1148,7 +1154,7 @@ pub(crate) fn table() -> Table<Parsing> {
             title: "Look",
             flags: look_flags()
                 .into_iter()
-                .chain(super::colour::colour_flags())
+                .chain(super::color::color_flags())
                 .collect(),
         },
         Section {

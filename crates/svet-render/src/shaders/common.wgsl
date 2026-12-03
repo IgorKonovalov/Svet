@@ -44,7 +44,7 @@
 //  11  storage  emission_scale [material]f32, the frame's emission scale in the light the
 //                              pixels sample, then EMISSION_ROWS more in the light the probe
 //                              rays sample (`emission_base`), then EMISSION_ROWS style words,
-//                              then the colour rows (colour.wgsl), 16 words a material id up
+//                              then the colour rows (color.wgsl), 16 words a material id up
 //                              to the highest set
 //  12  texture  blue_noise     128 x 128 r8unorm blue noise (void and cluster)
 //  13  uniform  exposure_state the exposure state the last frame's exposure pass wrote
@@ -92,8 +92,8 @@ struct Params {
     lod1_r2: i32,
     lod2_r2: i32,
     exposure: f32,
-    // The colour drift's cell in voxels (colour.wgsl).
-    colour_cell: f32,
+    // The colour drift's cell in voxels (color.wgsl).
+    color_cell: f32,
     candidates: u32,
     // The slot of light_samples where the frame's candidate table starts (light.wgsl).
     light_table_base: u32,
@@ -127,12 +127,12 @@ struct Params {
     cam_chunk_x: i32,
     cam_chunk_y: i32,
     cam_chunk_z: i32,
-    // The colour grain's fade band in output pixels a voxel and its cells a voxel
-    // (colour.wgsl).
+    // The colour grain's fade band in output pixels a voxel and its cells a voxel, then the
+    // colour drift's second octave's cell in voxels (color.wgsl).
     grain_lo: f32,
     grain_hi: f32,
     grain_cells: f32,
-    _pad_grain: f32,
+    drift_octave_cell: f32,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };
@@ -147,7 +147,7 @@ struct Light {
     intensity: f32,
     dir: vec3<f32>,
     cos_inner: f32,
-    colour: vec3<f32>,
+    color: vec3<f32>,
     cos_outer: f32,
     flags: u32,
     // The slot's light floor (`Lighting::light_floor`; 0 for the headlamp's slot): it reaches
@@ -214,7 +214,7 @@ struct ExposureState {
 const BIG: f32 = 3.0e38;
 
 // Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
-// FLAG_COLOUR_SPECKLE, FLAG_COLOUR_DRIFT, FLAG_COLOUR_RAMP and FLAG_COLOUR_GRAIN (colour.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
+// FLAG_COLOR_SPECKLE, FLAG_COLOR_DRIFT, FLAG_COLOR_RAMP and FLAG_COLOR_GRAIN (color.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
 // field brick and hands the ray to `field_resume`, `split_pixel`), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;
@@ -334,7 +334,7 @@ fn light_term(li: Light, p: vec3<f32>, n: vec3<f32>) -> f32 {
 }
 
 // The weight a light's colour gives its term in a luminance sum: exactly 1 for white.
-fn colour_weight(c: vec3<f32>) -> f32 {
+fn color_weight(c: vec3<f32>) -> f32 {
     return select(luminance(c), 1.0, all(c == vec3<f32>(1.0)));
 }
 
@@ -348,7 +348,7 @@ fn lights_term(old: bool, p: vec3<f32>, n: vec3<f32>) -> f32 {
         if (old) {
             li = lights.old[i];
         }
-        sum += light_term(li, p, n) * colour_weight(li.colour);
+        sum += light_term(li, p, n) * color_weight(li.color);
     }
     return sum;
 }
@@ -360,7 +360,7 @@ fn lights_on_glass(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     for (var i = 0u; i < lights.count; i++) {
         let li = lights.l[i];
         let l = normalize(li.pos - p);
-        sum += PI * light_at(li, p) * max(dot(n, l), 0.0) * li.colour;
+        sum += PI * light_at(li, p) * max(dot(n, l), 0.0) * li.color;
     }
     return sum;
 }

@@ -6,9 +6,9 @@ use super::*;
 /// frame's CPU and GPU, under the cpu row, for both modes; without a mode it is hidden.
 #[test]
 fn a_shown_hud_names_the_pace() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert!(!out.contains("pace "), "{out}");
     for (pace, want) in [
         ("free", "pace free  wall 16.50 / cpu 4.12 / gpu 1.75 ms"),
@@ -18,15 +18,15 @@ fn a_shown_hud_names_the_pace() {
         ),
     ] {
         s.pace = Some(pace);
-        s.write_rows(&mut out, &mut colours);
+        s.write_rows(&mut out, &mut colors);
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[1], "cpu 4.125 ms", "{out}");
         assert_eq!(lines[2], want, "{out}");
-        assert_eq!(colours[2], HudColor::White);
-        assert_eq!(lines.len(), colours.len());
+        assert_eq!(colors[2], HudColor::White);
+        assert_eq!(lines.len(), colors.len());
     }
     s.march_ms = None;
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert!(
         out.lines()
             .any(|l| l == "pace compositor  wall 16.50 / cpu 4.12 / gpu n/a ms"),
@@ -182,12 +182,12 @@ fn a_row_over_its_line_is_yellow_and_one_per_line() {
         upload_ms: 2.0,
         ..HudStats::default()
     };
-    let (mut out, mut colours) = (String::new(), Vec::new());
-    stats.write_rows(&mut out, &mut colours);
-    assert_eq!(out.lines().count(), colours.len());
-    assert_eq!(colours[0], HudColor::Yellow, "frame p99 over 16.67 ms");
-    assert_eq!(colours[2], HudColor::White, "march under 3 ms");
-    assert_eq!(colours[3], HudColor::Yellow, "upload over 1 ms");
+    let (mut out, mut colors) = (String::new(), Vec::new());
+    stats.write_rows(&mut out, &mut colors);
+    assert_eq!(out.lines().count(), colors.len());
+    assert_eq!(colors[0], HudColor::Yellow, "frame p99 over 16.67 ms");
+    assert_eq!(colors[2], HudColor::White, "march under 3 ms");
+    assert_eq!(colors[3], HudColor::Yellow, "upload over 1 ms");
     assert!(out.lines().any(|l| l == "cpu bytes 0 (estimate)"));
     assert_eq!(stats.to_string(), out.trim_end());
     let spike = HudStats {
@@ -197,8 +197,8 @@ fn a_row_over_its_line_is_yellow_and_one_per_line() {
         },
         ..HudStats::default()
     };
-    spike.write_rows(&mut out, &mut colours);
-    assert_eq!(colours[0], HudColor::Red, "a frame over 33.3 ms");
+    spike.write_rows(&mut out, &mut colors);
+    assert_eq!(colors[0], HudColor::Red, "a frame over 33.3 ms");
 }
 
 /// The steps row appears only with a steps sample, before the format row, and reads the
@@ -300,37 +300,37 @@ fn the_camera_row_closes_on_the_eye() {
 /// with the full radius while streaming.
 #[test]
 fn a_pressure_reading_adds_its_row() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.pressure = Some(Pressure {
         pressure: 0.921_875,
         budget_bytes: 3 << 30,
         r_full: Some([15, 16]),
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 13);
     assert_eq!(
         lines[5],
         "mirror pressure 0.922 of 3221225472 B, r_full 15 of 16"
     );
-    assert_eq!(colours[5], HudColor::Yellow);
+    assert_eq!(colors[5], HudColor::Yellow);
     s.pressure = Some(Pressure {
         pressure: 0.25,
         budget_bytes: 1 << 20,
         r_full: None,
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[5], "mirror pressure 0.250 of 1048576 B");
-    assert_eq!(colours[5], HudColor::White);
+    assert_eq!(colors[5], HudColor::White);
 }
 
 /// The golden's fixture: twelve rows, the frame and upload rows yellow, the rest white.
 #[test]
 fn fixed_stats_format_to_their_rows() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
-    HudStats::fixed().write_rows(&mut out, &mut colours);
+    let (mut out, mut colors) = (String::new(), Vec::new());
+    HudStats::fixed().write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 12);
     assert_eq!(
@@ -344,11 +344,11 @@ fn fixed_stats_format_to_their_rows() {
         "mirror 268435456 B live, gpu pool 245760 live / 16384 free slots"
     );
     assert_eq!(lines[9], "carved: rock 4169 (2 chunks, 0.25 ms)");
-    let yellow: Vec<usize> = (0..colours.len())
-        .filter(|&i| colours[i] != HudColor::White)
+    let yellow: Vec<usize> = (0..colors.len())
+        .filter(|&i| colors[i] != HudColor::White)
         .collect();
     assert_eq!(yellow, [0, 3]);
-    assert!(colours.iter().all(|&c| c != HudColor::Red));
+    assert!(colors.iter().all(|&c| c != HudColor::Red));
 }
 
 /// The queue row counts the chunks in view still waiting from the queue's in-view census, of
@@ -356,7 +356,7 @@ fn fixed_stats_format_to_their_rows() {
 /// needing 6.0e7 samples at 1.5e7 a second drain in 4.0 s; nothing drawn reads `n/a`.
 #[test]
 fn the_queue_row_counts_the_view() {
-    let mut st = svet_render::QueueStats::default();
+    let mut st = svet_render::bake::QueueStats::default();
     st.in_view.chunks = [[3, 1], [2, 2], [2, 2]];
     st.in_view.samples = 60_000_000;
     assert_eq!(
@@ -367,36 +367,36 @@ fn the_queue_row_counts_the_view() {
         queue_row(&st, 0.0, [1.254, 0.404, 0.85], ""),
         "in view: 12 waiting (5 coarse), drain n/a, withdrawn 0, step 1.25 ms (render 0.40, movable 0.85)"
     );
-    let keyed = svet_render::QueueStats { keys: 40, ..st };
+    let keyed = svet_render::bake::QueueStats { keys: 40, ..st };
     assert_eq!(
         queue_row(&keyed, 1.5e7, [1.254, 0.404, 0.85], ""),
         "in view: 12 waiting (5 coarse), drain 4.0 s, withdrawn 0, step 1.25 ms (render 0.40, movable 0.85), key 40"
     );
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert!(!out.contains("in view:"), "{out}");
     s.queue = Some(queue_row(&st, 1.5e7, [1.254, 0.404, 0.85], ""));
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert!(
         out.lines()
             .any(|l| l == "in view: 12 waiting (5 coarse), drain 4.0 s, withdrawn 0, step 1.25 ms (render 0.40, movable 0.85)"),
         "{out}"
     );
-    assert_eq!(out.lines().count(), colours.len());
+    assert_eq!(out.lines().count(), colors.len());
 }
 
 /// The lighting row shows the store's chunks, megabytes and missing pixels under the store,
 /// and the missing-light mode with its fallback and still-black pixels.
 #[test]
 fn the_store_row_reads_its_counts() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.lighting = Some(LightingRow {
         passes: vec![("light", 0.5)],
         light_samples: 7,
         live_probes: None,
-        store: Some(svet_render::StoreStats {
+        store: Some(svet_render::bake::StoreStats {
             chunks: 12,
             bytes: 3_400_000,
             missing: 56,
@@ -412,7 +412,7 @@ fn the_store_row_reads_its_counts() {
         modes: "light baked".to_owned(),
         sizes: None,
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert!(
         out.contains(
             "store 12 3.4 MB missing 56 (light chain: fallback 40 black 16), queue depth 4, coarse 2, jobs 9, slice 1.25 ms; light baked"
@@ -426,7 +426,7 @@ fn the_store_row_reads_its_counts() {
 /// one, then the light samples, the live probes and the modes.
 #[test]
 fn the_lighting_rows_follow_the_march_row() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.lighting = Some(LightingRow {
         passes: vec![
@@ -439,7 +439,7 @@ fn the_lighting_rows_follow_the_march_row() {
         ],
         light_samples: 18_522,
         live_probes: Some(9_876),
-        store: Some(svet_render::StoreStats {
+        store: Some(svet_render::bake::StoreStats {
             chunks: 806,
             bytes: 15_400_000,
             missing: 3,
@@ -451,7 +451,7 @@ fn the_lighting_rows_follow_the_march_row() {
         modes: "lighting full".to_owned(),
         sizes: None,
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 14);
     assert_eq!(
@@ -462,25 +462,25 @@ fn the_lighting_rows_follow_the_march_row() {
         lines[4],
         "lights 18522 samples, 9876 probes live, store 806 15.4 MB missing 3 brick level 59724; lighting full"
     );
-    assert_eq!(colours[3], HudColor::White);
+    assert_eq!(colors[3], HudColor::White);
     s.lighting.as_mut().unwrap().passes[5].1 = 1.25;
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(
-        colours[3],
+        colors[3],
         HudColor::Yellow,
         "light, temporal, probes and gather over 6.0 ms"
     );
     s.lighting.as_mut().unwrap().passes[5].1 = 0.5;
     s.lighting.as_mut().unwrap().live_probes = None;
     s.lighting.as_mut().unwrap().store = None;
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(
         out.lines().nth(4),
         Some("lights 18522 samples; lighting full")
     );
     s.lighting.as_mut().unwrap().passes[1].1 = 6.0;
-    s.write_rows(&mut out, &mut colours);
-    assert_eq!(colours[3], HudColor::Yellow, "light + temporal over 6.0 ms");
+    s.write_rows(&mut out, &mut colors);
+    assert_eq!(colors[3], HudColor::Yellow, "light + temporal over 6.0 ms");
 }
 
 /// The exposure row follows the march row's block (here, with no lighting rows, the march
@@ -488,7 +488,7 @@ fn the_lighting_rows_follow_the_march_row() {
 /// settled exposure too.
 #[test]
 fn the_exposure_row_names_the_mode_and_the_scene() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.exposure = Some(ExposureRow {
         mode: "manual".to_owned(),
@@ -501,10 +501,10 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
         lift: None,
         highlight: None,
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[3], "exposure manual +0.00 EV  scene -7.9 EV");
-    assert_eq!(colours[3], HudColor::White);
+    assert_eq!(colors[3], HudColor::White);
     s.exposure = Some(ExposureRow {
         mode: "auto eye".to_owned(),
         ev: 2.411,
@@ -516,7 +516,7 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
         lift: None,
         highlight: None,
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(
         out.lines().nth(3),
         Some("exposure auto eye +2.41 EV  scene n/a  settles +5.53 EV  ceiling +2.00 EV")
@@ -524,7 +524,7 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
     if let Some(e) = s.exposure.as_mut() {
         e.highlight = Some(0.8);
     }
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(
         out.lines().nth(3),
         Some(
@@ -538,7 +538,7 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
 /// line.
 #[test]
 fn the_upscale_row_sums_fsr2s_passes() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.lighting = Some(LightingRow {
         passes: vec![
@@ -560,14 +560,14 @@ fn the_upscale_row_sums_fsr2s_passes() {
             upscaling: true,
         }),
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[5], "fsr2 0.55 ms, 1280x720 to 1920x1080");
-    assert_eq!(colours[5], HudColor::White);
+    assert_eq!(colors[5], HudColor::White);
     assert!(!out.contains("fsr2 input"), "{out}");
     s.lighting.as_mut().unwrap().passes[2].1 = 1.4;
-    s.write_rows(&mut out, &mut colours);
-    assert_eq!(colours[5], HudColor::Yellow, "0.2 + 1.55 over 1.5 ms");
+    s.write_rows(&mut out, &mut colors);
+    assert_eq!(colors[5], HudColor::Yellow, "0.2 + 1.55 over 1.5 ms");
 }
 
 /// In a window the size row reads the internal, the output and the window's size, so a
@@ -575,7 +575,7 @@ fn the_upscale_row_sums_fsr2s_passes() {
 /// upscaler it reads the output and the window.
 #[test]
 fn the_size_row_reads_the_window_beside_the_internal_and_output_sizes() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.lighting = Some(LightingRow {
         passes: vec![("composite", 0.2), ("fsr2 accumulate", 0.4)],
@@ -592,33 +592,33 @@ fn the_size_row_reads_the_window_beside_the_internal_and_output_sizes() {
             upscaling: true,
         }),
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(
         out.lines().nth(5),
         Some("fsr2 0.40 ms, 853x480 to 1280x720, window 2530x1378")
     );
     let z = s.lighting.as_mut().unwrap().sizes.as_mut().unwrap();
     (z.internal, z.upscaling) = ([1280, 720], false);
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(out.lines().nth(5), Some("frame 1280x720, window 2530x1378"));
-    assert_eq!(colours[5], HudColor::White);
+    assert_eq!(colors[5], HudColor::White);
 }
 
 /// A pad row sits before the format row, and a run without a pad source shows none.
 #[test]
 fn the_pad_row_shows_before_the_format_row() {
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.pad = Some(PadRow {
         name: "PS5 Controller".to_owned(),
         power: Some(PadPower::Charging(5)),
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 13);
     assert_eq!(lines[11], "pad PS5 Controller, charging 5%");
     assert_eq!(lines[12], "format 6 us");
-    assert_eq!(colours[11], HudColor::White);
+    assert_eq!(colors[11], HudColor::White);
 }
 
 #[test]
@@ -731,26 +731,26 @@ fn the_over_row_counts_the_budget_scopes_overruns() {
             },
         ])
     };
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert!(!out.contains("over:"), "{out}");
     s.over = Some(counts(3, 12));
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "cpu 4.125 ms");
     assert_eq!(
         lines[2],
         "over: frame 3/240  mirror sync 12/240  light queue: step 0/240"
     );
-    assert_eq!(colours[2], HudColor::Yellow);
+    assert_eq!(colors[2], HudColor::Yellow);
     s.over = Some(counts(0, 0));
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(
         out.lines().nth(2),
         Some("over: frame 0/240  mirror sync 0/240  light queue: step 0/240")
     );
-    assert_eq!(colours[2], HudColor::White);
+    assert_eq!(colors[2], HudColor::White);
 }
 
 /// The allocation row sits under the cpu row (with no budget row) and reads the last frame's
@@ -758,15 +758,15 @@ fn the_over_row_counts_the_budget_scopes_overruns() {
 #[test]
 fn the_allocs_row_reads_the_last_frames_count() {
     use crate::profiler::alloc::Allocs;
-    let (mut out, mut colours) = (String::new(), Vec::new());
+    let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert!(!out.contains("allocs/frame"), "{out}");
     s.allocs = Some(Allocs {
         count: 3,
         bytes: 192,
     });
-    s.write_rows(&mut out, &mut colours);
+    s.write_rows(&mut out, &mut colors);
     assert_eq!(out.lines().nth(2), Some("allocs/frame 3 (192 B)"));
-    assert_eq!(colours[2], HudColor::White);
+    assert_eq!(colors[2], HudColor::White);
 }

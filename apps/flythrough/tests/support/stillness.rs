@@ -5,9 +5,9 @@
 //! A run renders `LAMP_ON` frames with the lamp on and then `LAMP_OFF` with it off, under a
 //! manual exposure pinned per pose. Off frames are numbered from 1, the first frame the lamp
 //! is off. From off frame `WINDOW.0` to `WINDOW.1` it reads, per frame, the exposure meter's
-//! 8 x 8 tiles (`Frame::exposure_tiles`: the sum of the clamped log2 luminance of the shaded
+//! 8 x 8 tiles (`debug::exposure_tiles`: the sum of the clamped log2 luminance of the shaded
 //! radiance and the pixel count), the display image, and on the lighting grid the emissive
-//! accumulation (`Frame::accumulated`, rgb), reduced to the same tiles: the mean over the tile's
+//! accumulation (`debug::accumulated`, rgb), reduced to the same tiles: the mean over the tile's
 //! lighting pixels of `clamp(log2(max(Y / exposure, 2^-16)), -16, 16)`, the meter's own
 //! transform of the absolute value.
 //!
@@ -27,7 +27,10 @@
 
 use super::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting, Window};
+use svet_render::{
+    Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, exposure::Exposure,
+    settings::Lighting,
+};
 
 /// Frames with the lamp on before it switches off.
 pub const LAMP_ON: usize = 120;
@@ -85,9 +88,9 @@ pub fn vein_level_on(
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(source.spawn());
     for _ in 0..4 {
         gpu.sync_now(&world, &device, &queue)
@@ -121,9 +124,9 @@ pub fn outdoor_level_on(
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(eye);
     // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
     while gpu
@@ -299,7 +302,7 @@ fn stats(tiles: &[Tiles], full: &[Vec<bool>], images: Option<&[Vec<u8>]>) -> Sta
 /// One run at `pose` with `lighting` (indirect light on and the pose's manual exposure
 /// imposed), `size` internal pixels, the lamp switched off after `LAMP_ON` frames.
 pub fn run(level: &mut VeinLevel, pose: &Pose, lighting: Lighting, size: [u32; 2]) -> Reading {
-    run_inner(level, pose, lighting, size, None, None, &|_, _| {})
+    run_inner(level, pose, lighting, size, None, None, &|_| {})
 }
 
 /// `run` with `setup` applied to the frame once it is made (an upscaler, a post pass).
@@ -308,7 +311,7 @@ pub fn run_with(
     pose: &Pose,
     lighting: Lighting,
     size: [u32; 2],
-    setup: &dyn Fn(&wgpu::Device, &mut Frame),
+    setup: &dyn Fn(&mut Frame),
 ) -> Reading {
     run_inner(level, pose, lighting, size, None, None, setup)
 }
@@ -325,7 +328,7 @@ pub fn run_under_sky(
         lamp: false,
         ..lighting
     };
-    run_inner(level, pose, dark, size, None, Some(sky), &|_, _| {})
+    run_inner(level, pose, dark, size, None, Some(sky), &|_| {})
 }
 
 /// `run` that halves every emissive material's emission just before off frame `off`.
@@ -336,7 +339,7 @@ pub fn run_halved_at(
     size: [u32; 2],
     off: usize,
 ) -> Reading {
-    run_inner(level, pose, lighting, size, Some(off), None, &|_, _| {})
+    run_inner(level, pose, lighting, size, Some(off), None, &|_| {})
 }
 
 fn run_inner(
@@ -346,7 +349,7 @@ fn run_inner(
     size: [u32; 2],
     halve_at: Option<usize>,
     sky: Option<svet_render::sky::Sky>,
-    setup: &dyn Fn(&wgpu::Device, &mut Frame),
+    setup: &dyn Fn(&mut Frame),
 ) -> Reading {
     let (device, queue) = (&level.device, &level.queue);
     let lit = Lighting {
@@ -354,16 +357,14 @@ fn run_inner(
         exposure: Exposure::Manual(pose.exposure),
         ..lighting
     };
-    let mut frame = Frame::new(device, size[0], size[1]);
-    setup(device, &mut frame);
+    let mut frame = Frame::new(device, queue, size[0], size[1]);
+    setup(&mut frame);
     frame.set_lighting(lit);
     frame.set_sky(sky);
     frame.set_dt(1.0 / 60.0);
     let camera = pose.camera();
     // The store the cube faces read: the chunks around the camera's.
     super::bake_around(
-        device,
-        queue,
         &mut level.gpu,
         &mut frame,
         &level.world,
@@ -371,7 +372,7 @@ fn run_inner(
         STILL_BAKE.0,
         STILL_BAKE.1,
     );
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let [tw, th] = size.map(|n| n.div_ceil(TILE));
     let tiles_n = (tw * th) as usize;
     let mut composite: Vec<Tiles> = Vec::new();
@@ -385,11 +386,11 @@ fn run_inner(
         if halve_at.is_some_and(|off| i + 1 == LAMP_ON + off) {
             for (m, row) in level.world.materials().rows().iter().enumerate() {
                 if row.emission != [0.0; 3] {
-                    frame.set_emission_scale(queue, m as u16, 0.5);
+                    frame.set_emission_scale(m as u16, 0.5);
                 }
             }
         }
-        frame.render_once(device, queue, &level.gpu, &camera, &light);
+        frame.render_once(&level.gpu, &camera, &light);
         if i < LAMP_ON {
             continue;
         }

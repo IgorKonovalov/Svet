@@ -336,7 +336,7 @@ fn border_rig() -> (Rig, Chunk) {
 /// before), with 0 jobs, still zeroed, the four flags clear. [`D`], ruled with its six neighbours
 /// held, is not listed again by `N`'s arrival (`N` is not one of them).
 #[test]
-fn a_ruled_chunk_lists_its_border_faces_when_the_neighbour_arrives() {
+fn a_ruled_chunk_lists_its_border_faces_when_the_neighbor_arrives() {
     let (mut rig, n) = border_rig();
     rig.until("C and D ruled", |r| r.queue.stats.zeroed == 2);
     settle(&mut rig, "C's and D's zero records");

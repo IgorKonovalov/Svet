@@ -9,9 +9,9 @@
 //! `scripts/check-guide-examples.mjs` holds the quote equal to it.
 
 use std::sync::Arc;
-use svet_net::{Client, ClientInput, Event, Host, Logic, MemChannel, Server, TickOutput};
+use svet_net::{Client, ClientInput, Event, Host, Logic, Server, TickOutput, mem_pair};
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Material, MaterialTable, Mode, Op, OpResult};
-use svet_world::{PrefabRegistry, UniformSource, World, centre_of_voxel};
+use svet_world::{PrefabRegistry, UniformSource, World, center_of_voxel};
 
 /// The game's server logic: each input is a voxel as three bytes, dug out as a ball. A pure
 /// function of its seed and its inputs, so a replay gives the same world.
@@ -23,7 +23,7 @@ impl Logic for Dig {
     fn tick(&mut self, host: &mut dyn Host, _tick: u64, inputs: &[ClientInput]) -> TickOutput {
         let mut removed = 0u32;
         for input in inputs {
-            let at = centre_of_voxel([0, 1, 2].map(|k| i32::from(input.bytes[k])));
+            let at = center_of_voxel([0, 1, 2].map(|k| i32::from(input.bytes[k])));
             let ball = EditOp::sphere(at, 3 * FIXED_ONE, Mode::Carve);
             if let Ok(OpResult::Edit(r)) = host.apply(Op::Edit(ball)) {
                 removed += r.changed_from.iter().map(|&(_, n)| n).sum::<u32>();
@@ -42,7 +42,7 @@ fn main() {
     let extent = ChunkExtent::new([0; 3], [1; 3]);
     let new_world = || World::generate(extent, &UniformSource(rock), &table);
     let mut server = Server::new(Arc::new(new_world()), Box::new(Dig), 7);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     // In solo the client shares the server's world; a remote one would own a copy.
     let mut client = Client::shared(server.world().clone(), near);

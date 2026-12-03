@@ -9,7 +9,7 @@
 // Bindings, group 1:
 //   0  texture_2d<f32>   depth_in               our input pass's device depth
 //   1  texture_2d<f32>   motion_in              our input pass's motion vectors (UV)
-//   2  texture_2d<f32>   colour_in              the composite's linear colour
+//   2  texture_2d<f32>   color_in              the composite's linear colour
 //   3  texture_2d<f32>   reactive_in            our input pass's masks: reactive (x),
 //                                               transparency and composition (y), edit (z)
 //   4  texture_2d<f32>   exposure_in            rg32float 1x1
@@ -26,7 +26,7 @@
 
 @group(1) @binding(0) var depth_in: texture_2d<f32>;
 @group(1) @binding(1) var motion_in: texture_2d<f32>;
-@group(1) @binding(2) var colour_in: texture_2d<f32>;
+@group(1) @binding(2) var color_in: texture_2d<f32>;
 @group(1) @binding(3) var reactive_in: texture_2d<f32>;
 @group(1) @binding(4) var exposure_in: texture_2d<f32>;
 @group(1) @binding(5) var dilated_depth_in: texture_2d<f32>;
@@ -59,12 +59,12 @@ fn compute_depth_clip(uv_sample: vec2<f32>, current_depth_sample: f32) -> f32 {
                 if (depth_diff > 0.0) {
                     // Inverted depth: the plane is the farther of the two.
                     let plane_depth = min(prev_depth_sample, current_depth_sample);
-                    let centre = get_view_space_position(vec2<i32>(render_size_f() * 0.5), render_size(), plane_depth);
+                    let center = get_view_space_position(vec2<i32>(render_size_f() * 0.5), render_size(), plane_depth);
                     let corner = get_view_space_position(vec2<i32>(0), render_size(), plane_depth);
                     let half_viewport_width = length(render_size_f());
                     let depth_threshold = max(current_depth_view_space, prev_nearest_depth_view_space);
                     let k_sep = 1.37e-05;
-                    let k_fov = length(corner) / length(centre);
+                    let k_fov = length(corner) / length(center);
                     let required_depth_separation = k_sep * k_fov * half_viewport_width * depth_threshold;
                     let resolution_factor = saturate(length(render_size_f()) / length(vec2<f32>(1920.0, 1080.0)));
                     let power = mix(1.0, 3.0, resolution_factor);
@@ -149,9 +149,9 @@ fn pre_process_reactive_masks(px: vec2<i32>, motion_divergence: f32) -> vec2<f32
         }
     }
     if (masks_sum > 0.0) {
-        let reference = load_clamped(colour_in, px).xyz;
+        let reference = load_clamped(color_in, px).xyz;
         for (var i = 0; i < 9; i++) {
-            let c = load_clamped(colour_in, clamp_load(px, vec2<i32>(i % 3 - 1, i / 3 - 1), render_size())).xyz;
+            let c = load_clamped(color_in, clamp_load(px, vec2<i32>(i % 3 - 1, i / 3 - 1), render_size())).xyz;
             let max_len_sq = max(dot(reference, reference), dot(c, c));
             let similarity = dot(reference, c) / max_len_sq;
             // A higher power for dissimilar samples.
@@ -171,7 +171,7 @@ fn pre_process_reactive_masks(px: vec2<i32>, motion_divergence: f32) -> vec2<f32
 // the dark channels that followed the light's falloff, drawn as rings round a coloured light.
 fn compute_prepared_input_color(px: vec2<i32>) -> vec3<f32> {
     // Linear input assumed.
-    let rgb = max(vec3<f32>(0.0), load_clamped(colour_in, px).rgb);
+    let rgb = max(vec3<f32>(0.0), load_clamped(color_in, px).rgb);
     return prepare_rgb(rgb, exposure_of(exposure_in), cb.pre_exposure);
 }
 

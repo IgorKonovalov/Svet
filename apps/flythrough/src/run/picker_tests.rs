@@ -163,11 +163,11 @@ fn the_wheel_and_the_digits_enter_the_mode() {
     let w = &run.modes.walkers;
     assert_eq!((w.belt.selected, w.belt.entry()), (2, None));
     assert!(w.preview.is_none() && w.set.is_empty());
-    let (mut text, mut colours) = (String::new(), Vec::new());
+    let (mut text, mut colors) = (String::new(), Vec::new());
     let now = w.belt.changed_at.expect("a change");
     belt::append_belt(
         &mut text,
-        &mut colours,
+        &mut colors,
         (80, 45),
         &run.modes,
         now,
@@ -240,7 +240,13 @@ fn the_wheel_and_the_digits_enter_the_mode() {
 /// The chooser's overlay at 1280 x 720 (80 x 45 cells at the menu's scale 2): the rows
 /// `Run::place_menu` writes with the belt `Run::chooser_belt` appends under them, the menu's
 /// backdrop box and the belt's.
-fn chooser_overlay(run: &mut Run) -> (Vec<String>, svet_render::HudBox, svet_render::HudBox) {
+fn chooser_overlay(
+    run: &mut Run,
+) -> (
+    Vec<String>,
+    svet_render::hud::HudBox,
+    svet_render::hud::HudBox,
+) {
     run.write_menu();
     let menu = run.place_menu([1280, 720]);
     let belt = run
@@ -270,7 +276,7 @@ fn assert_belt_under(run: &mut Run, slot: usize) {
     );
     assert_eq!(
         belt,
-        svet_render::HudBox {
+        svet_render::hud::HudBox {
             col: 3,
             row: first as u32 + 1,
             cols: 74,
@@ -500,7 +506,7 @@ fn the_ghost_stands_by_the_rule() {
 /// Plan 0079 Phase 4 done-when 4: the camera 12 m from a flat `-x` wall face (beyond the
 /// spider's `near` of about 10.4 m), aiming square at it, in placement mode at the spider's
 /// slot (showcase table): the ghost's mover is a surface body attached with normal `(-256, 0,
-/// 0)`, its centre at the hit moved 6 voxels (1536) along `-x`, its turn taking `+z` to `-x`
+/// 0)`, its center at the hit moved 6 voxels (1536) along `-x`, its turn taking `+z` to `-x`
 /// within 2 per component; the left click leaves that `Placed` with the same state, and the
 /// next tick with the wander off keeps it attached with nothing moved. At the same aim the
 /// walker's ghost stands on the floor below the hit moved back by half its footprint, a
@@ -518,7 +524,7 @@ fn a_spider_placed_on_a_wall_is_on_the_wall() {
     let st = *m.surface().expect("a surface body");
     assert!(st.attached);
     assert_eq!(st.normal, [-256, 0, 0]);
-    assert_eq!(st.centre.0, [hit[0] - 1536, hit[1], hit[2]]);
+    assert_eq!(st.center.0, [hit[0] - 1536, hit[1], hit[2]]);
     let up = m.now.root_q.rotate_vector([0, 0, 256]);
     assert!(
         (0..3).all(|k| (up[k] - [-256, 0, 0][k]).abs() <= 2),
@@ -618,8 +624,8 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
     look(&mut run, [0.0, 0.0, 9.0], -40.0);
     frame_keys(&mut run, &wheel_down());
     let ghost = |run: &Run| run.modes.walkers.preview.as_ref().expect("a ghost").id;
-    let mark = |colour| svet_render::Mark {
-        colour,
+    let mark = |color| svet_render::Mark {
+        color,
         outline: true,
         tint: 0.35,
     };
@@ -627,11 +633,11 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
     run.modes.walkers.refresh_displays();
     assert_eq!(
         run.modes.walkers.marks(),
-        [(g, mark(svet_render::MARK_COLOURS[0]))]
+        [(g, mark(svet_render::entities::MARK_COLORS[0]))]
     );
     frame_keys(&mut run, &click(MouseButton::Left));
     let red = [1.0, 0.0, 0.0];
-    run.modes.walkers.ghost_colour = Some(red);
+    run.modes.walkers.ghost_color = Some(red);
     run.modes.walkers.refresh_displays();
     let next = ghost(&run);
     assert_ne!(next, g);
@@ -642,18 +648,18 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
     assert_eq!(run.modes.walkers.marks(), []);
 }
 
-/// The cell words of `text` (one row a line, white) with `colours` per row and `paint`
-/// laid over them, as the overlay writes them: rows of `svet_render::HUD_GRID_COLS` words.
+/// The cell words of `text` (one row a line, white) with `colors` per row and `paint`
+/// laid over them, as the overlay writes them: rows of `svet_render::hud::GRID_COLS` words.
 fn cell_words(
     text: &str,
-    colours: &[svet_render::HudColor],
-    paint: svet_render::HudPaint<'_>,
+    colors: &[svet_render::hud::HudColor],
+    paint: svet_render::hud::HudPaint<'_>,
 ) -> Vec<u32> {
-    let cols = svet_render::HUD_GRID_COLS as usize;
+    let cols = svet_render::hud::GRID_COLS as usize;
     let mut cells = vec![0u32; text.split('\n').count().max(45) * cols];
     for (r, line) in text.split('\n').enumerate() {
         for (c, b) in line.bytes().enumerate().take(cols) {
-            cells[r * cols + c] = u32::from(b) | (colours[r] as u32) << 8;
+            cells[r * cols + c] = u32::from(b) | (colors[r] as u32) << 8;
         }
     }
     paint.apply(&mut cells);
@@ -677,22 +683,22 @@ fn the_belt_draws_its_slots() {
     let at = w.belt.changed_at.expect("a change");
     let draw = |now: f64| {
         let mut text = String::from("row a\nrow b");
-        let mut colours = vec![svet_render::HudColor::White; 2];
+        let mut colors = vec![svet_render::hud::HudColor::White; 2];
         let mut paint = belt::Paint::default();
         let b = belt::append_belt(
             &mut text,
-            &mut colours,
+            &mut colors,
             (80, 45),
             &run.modes,
             now,
             crate::hud::BANNER_MS,
             &mut paint,
         );
-        (text, colours, b, paint)
+        (text, colors, b, paint)
     };
-    let (text, colours, b, paint) = draw(at + crate::hud::BANNER_MS - 1.0);
+    let (text, colors, b, paint) = draw(at + crate::hud::BANNER_MS - 1.0);
     let rows: Vec<&str> = text.split('\n').collect();
-    assert_eq!((rows.len(), colours.len()), (45, 45));
+    assert_eq!((rows.len(), colors.len()), (45, 45));
     assert_eq!(&rows[..3], ["row a", "row b", ""]);
     let belt = &rows[45 - BELT_ROWS..];
     let pad = |n: usize| " ".repeat(n);
@@ -712,29 +718,29 @@ fn the_belt_draws_its_slots() {
     assert_eq!(belt[4], format!("{}|      |", pad(4)));
     assert_eq!(belt[5], belt[4]);
     assert_eq!(belt[6], belt[1]);
-    use svet_render::HudColor::{White, Yellow};
+    use svet_render::hud::HudColor::{White, Yellow};
     assert_eq!(
-        &colours[45 - BELT_ROWS..],
+        &colors[45 - BELT_ROWS..],
         [Yellow, White, White, White, White, White, White]
     );
     assert!(paint.tiles.is_empty(), "no icon has arrived");
-    let cells = cell_words(&text, &colours, paint.with(&[b]));
-    let cols = svet_render::HUD_GRID_COLS as usize;
+    let cells = cell_words(&text, &colors, paint.with(&[b]));
+    let cols = svet_render::hud::GRID_COLS as usize;
     let mut framed = 0;
     for (r, line) in rows.iter().enumerate().skip(45 - BELT_ROWS + 1) {
         for c in 0..80 {
             let byte = line.as_bytes().get(c).copied().unwrap_or(b' ');
-            let colour = (cells[r * cols + c] >> 8) & 0xff;
+            let color = (cells[r * cols + c] >> 8) & 0xff;
             let frame = matches!(byte, b'+' | b'-' | b'|');
             framed += usize::from(frame);
             let want = if frame { Yellow } else { White } as u32;
-            assert_eq!(colour, want, "cell ({c}, {r}) {:?}", byte as char);
+            assert_eq!(color, want, "cell ({c}, {r}) {:?}", byte as char);
         }
     }
     assert_eq!(framed, 2 * 8 + 2 * 4, "the selected slot's frame");
     assert_eq!(
         b,
-        svet_render::HudBox {
+        svet_render::hud::HudBox {
             col: 3,
             row: 39,
             cols: 74,
@@ -744,13 +750,13 @@ fn the_belt_draws_its_slots() {
     let (text, _, _, _) = draw(at + crate::hud::BANNER_MS + 1.0);
     assert_eq!(text.split('\n').nth(45 - BELT_ROWS), Some(""));
 
-    let (text, colours) = (run.hud.text.clone(), run.hud.colours.clone());
+    let (text, colors) = (run.hud.text.clone(), run.hud.colors.clone());
     assert!(run.belt_rows([1280, 720], false).is_some());
     frame_keys(&mut run, &pressed(KeyCode::Escape));
     run.hud.text = text.clone();
-    run.hud.colours = colours.clone();
+    run.hud.colors = colors.clone();
     assert_eq!(run.belt_rows([1280, 720], false), None);
-    assert_eq!((&run.hud.text, &run.hud.colours), (&text, &colours));
+    assert_eq!((&run.hud.text, &run.hud.colors), (&text, &colors));
     assert_eq!(run.hud.visible, stats);
 }
 
@@ -784,18 +790,18 @@ fn the_icon_arrives_after_the_words() {
         .entry()
         .expect("slot 1 holds the walker");
     let belt_of = |run: &Run| {
-        let (mut text, mut colours) = (String::new(), Vec::new());
+        let (mut text, mut colors) = (String::new(), Vec::new());
         let mut paint = belt::Paint::default();
         let b = belt::append_belt(
             &mut text,
-            &mut colours,
+            &mut colors,
             (80, 45),
             &run.modes,
             0.0,
             crate::hud::BANNER_MS,
             &mut paint,
         );
-        (text, colours, b, paint)
+        (text, colors, b, paint)
     };
     let (text, _, _, paint) = belt_of(&run);
     assert!(!run.modes.walkers.icons.ready(wi));
@@ -804,20 +810,20 @@ fn the_icon_arrives_after_the_words() {
 
     run.modes.walkers.icons.wait();
     assert!(run.modes.walkers.icons.ready(wi));
-    let (text, colours, b, paint) = belt_of(&run);
-    let tile = svet_render::HudTile {
+    let (text, colors, b, paint) = belt_of(&run);
+    let tile = svet_render::hud::HudTile {
         col: 4 + 2,
         row: (45 - BELT_ROWS + 2) as u32,
         index: wi as u32,
     };
     assert_eq!(paint.tiles, [tile]);
     assert!(!text.split('\n').nth(45 - 4).unwrap().contains("walker"));
-    let cells = cell_words(&text, &colours, paint.with(&[b]));
-    let cols = svet_render::HUD_GRID_COLS as usize;
+    let cells = cell_words(&text, &colors, paint.with(&[b]));
+    let cols = svet_render::hud::GRID_COLS as usize;
     for r in 0..45 {
         for c in 0..80 {
             let inside = (6..10).contains(&c) && (40..44).contains(&r);
-            let bit = cells[r * cols + c] & svet_render::TILE_BIT != 0;
+            let bit = cells[r * cols + c] & svet_render::hud::TILE_BIT != 0;
             assert_eq!(bit, inside, "cell ({c}, {r})");
         }
     }
@@ -1081,7 +1087,7 @@ mod reading {
             .map(|_| {
                 frame_keys(&mut run, &Input::default());
                 run.hud.text.clear();
-                run.hud.colours.clear();
+                run.hud.colors.clear();
                 let t = crate::now();
                 run.belt_rows([1280, 720], false).expect("in the mode");
                 ((crate::now() - t).as_secs_f64() * 1e6) as u32

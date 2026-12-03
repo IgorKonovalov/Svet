@@ -720,22 +720,22 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
-    colour!("voxel colour", hud::colour_words, |m| {
-        m.colour = hud::next_colour(m.colour)
+    color!("voxel color", hud::color_words, |m| {
+        m.color = hud::next_color(m.color)
     }),
-    colour!("speckle amount", hud::speckle_words, hud::step_speckle),
-    colour!(
+    color!("speckle amount", hud::speckle_words, hud::step_speckle),
+    color!(
         "drift amount",
         hud::drift_amount_words,
         hud::step_drift_amount
     ),
-    colour!(
+    color!(
         "drift octave",
-        |m| hud::octave_words(m.colour),
+        |m| hud::octave_words(m.color),
         hud::step_octave
     ),
-    colour!("voxel grain", |m| hud::grain_words(m.colour), |m| {
-        m.colour.grain = !m.colour.grain
+    color!("voxel grain", |m| hud::grain_words(m.color), |m| {
+        m.color.grain = !m.color.grain
     }),
     // The bloom's level count (ADR-0096): off, 3 (the floor form), 5 (the rich one).
     Toggle {
@@ -880,7 +880,7 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| {
             m.queue.full_first = match m.queue.full_first {
                 Some(_) => None,
-                None => Some(svet_render::DEFAULT_NEAR),
+                None => Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             };
         },
     },
@@ -920,14 +920,14 @@ pub static TOGGLES: &[Toggle] = &[
     },
     Toggle {
         press: Press::Menu,
-        name: "colour",
+        name: "color",
         group: Group::Lights,
         needs: None,
         number: None,
         row: HudRow::Lights,
         get: lights_words,
         flip: |m, now| {
-            let name = m.lights.cycle_colour();
+            let name = m.lights.cycle_color();
             m.show_lights(format!("colour {name}"), now);
         },
     },
@@ -971,7 +971,7 @@ pub static TOGGLES: &[Toggle] = &[
         "penumbra",
         |m| format!("penumbra {}", m.lighting.penumbra.name()),
         |m| {
-            use svet_render::Penumbra;
+            use svet_render::settings::Penumbra;
             m.lighting.penumbra = match m.lighting.penumbra {
                 Penumbra::Approach => Penumbra::Disc,
                 Penumbra::Disc => Penumbra::Approach,
@@ -982,7 +982,7 @@ pub static TOGGLES: &[Toggle] = &[
         "sky normal",
         |m| format!("sky normal {}", m.lighting.sky_normal.name()),
         |m| {
-            use svet_render::SkyNormal;
+            use svet_render::settings::SkyNormal;
             m.lighting.sky_normal = match m.lighting.sky_normal {
                 SkyNormal::Smoothed => SkyNormal::Face,
                 SkyNormal::Face => SkyNormal::Smoothed,
@@ -1101,16 +1101,16 @@ pub static TOGGLES: &[Toggle] = &[
         needs: Some(Needs::Sky),
         number: Some(Number {
             step: |m, d| {
-                let max = svet_render::MAX_SKY_RAYS as i64;
+                let max = svet_render::settings::MAX_SKY_RAYS as i64;
                 m.lighting.sky_rays =
                     (i64::from(m.lighting.sky_rays) + i64::from(d)).clamp(1, max) as u32;
             },
-            range: |_, _| format!("1..{}", svet_render::MAX_SKY_RAYS),
+            range: |_, _| format!("1..{}", svet_render::settings::MAX_SKY_RAYS),
         }),
         row: HudRow::Lighting,
         get: |m| format!("sky rays {}", m.lighting.sky_rays),
         flip: |m, _| {
-            m.lighting.sky_rays = m.lighting.sky_rays % svet_render::MAX_SKY_RAYS + 1;
+            m.lighting.sky_rays = m.lighting.sky_rays % svet_render::settings::MAX_SKY_RAYS + 1;
         },
     },
     Toggle {
@@ -1177,5 +1177,5 @@ pub static TOGGLES: &[Toggle] = &[
 /// The `structures` group's snap toggle's name: its key's press says its row in the notice.
 pub const SNAP: &str = "snap";
 
-/// A structure's largest scale (`svet_assets::MAX_SCALE`).
-const MAX_SCALE: i32 = svet_assets::MAX_SCALE as i32;
+/// A structure's largest scale (`svet_assets::vox::MAX_SCALE`).
+const MAX_SCALE: i32 = svet_assets::vox::MAX_SCALE as i32;

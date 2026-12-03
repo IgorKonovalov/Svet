@@ -332,7 +332,7 @@ impl Prefab {
     /// voxel it leaves unwritten at or under the anchor's z is a stand-in ground, every other one
     /// air, and a cell the stand-in wins is left unwritten (the world's own ground shows there).
     /// So a trunk's foot keeps its cells where the ground beside it makes them solid. The cells
-    /// are [`crate::cube_levels`]'s over a cube holding the box (the largest of its edges plus
+    /// are [`crate::lod::cube_levels`]'s over a cube holding the box (the largest of its edges plus
     /// the lattice's offset, rounded up to 8), so exposure is read inside that cube only.
     ///
     /// **Tile by tile.** The cube is reduced in tiles of [`LEVEL_TILE`] voxels, each read with
@@ -894,7 +894,7 @@ impl Turned {
     }
 
     /// The turned prefab as its own copy ([`Prefab::rotated`]).
-    pub fn materialise(&self) -> Prefab {
+    pub fn materialize(&self) -> Prefab {
         self.prefab.rotated(self.rot)
     }
 }

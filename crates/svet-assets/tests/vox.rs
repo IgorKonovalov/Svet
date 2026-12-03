@@ -3,6 +3,7 @@
 mod support;
 
 use support::*;
+use svet_assets::vox::*;
 use svet_assets::*;
 use svet_world::{AIR, Prefab, Rot, VoxelCoord};
 
@@ -321,7 +322,7 @@ fn the_scene_graph_composes_translations_and_rotations() {
 }
 
 #[test]
-fn min_corner_moves_from_the_models_centre() {
+fn min_corner_moves_from_the_models_center() {
     let p = Placement {
         model: 0,
         translation: [8, 8, 8],
@@ -375,7 +376,7 @@ fn a_broken_scene_graph_is_refused() {
 }
 
 #[test]
-fn the_map_lists_every_unset_index_and_honours_air_and_skip() {
+fn the_map_lists_every_unset_index_and_honors_air_and_skip() {
     let model = two_voxel_model();
     let mut map = VoxMap::new();
     map.set(1, Slot::Material(4));

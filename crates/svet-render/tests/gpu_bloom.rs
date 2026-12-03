@@ -5,11 +5,14 @@
 //! term of zero reads exactly zero. Lavapipe, like every render test.
 
 use std::f32::consts::FRAC_PI_2;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use svet_render::{
-    Camera, Exposure, Frame, Fsr2Settings, GpuWorld, LightSettings, Lighting, UpscalerKind,
-    glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, LightSettings,
+    exposure::Exposure,
+    glam::Vec3,
+    settings::{Fsr2Settings, Lighting, UpscalerKind},
+    wgpu,
 };
 use svet_world::*;
 
@@ -36,9 +39,9 @@ fn mirror(
         &FnSource(voxel),
         &table,
     );
-    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, queue, &mut enc).expect("sync");
+    gpu.sync(&world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     gpu
 }
@@ -60,16 +63,22 @@ const LARGE: [u32; 2] = [512, 512];
 
 /// A frame of `size` with FSR 2 bypassed, a manual exposure of 1, no lamp, the bloom at
 /// `levels`, threshold 1, knee 0.5, strength 1 and the Karis average `karis`.
-fn bloom_frame(device: &wgpu::Device, size: [u32; 2], levels: u32, karis: bool) -> Frame {
-    let mut frame = Frame::new(device, size[0], size[1]);
+fn bloom_frame(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: [u32; 2],
+    levels: u32,
+    karis: bool,
+) -> Frame {
+    let mut frame = Frame::new(device, queue, size[0], size[1]);
     frame.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Manual(1.0),
         ..Lighting::default()
     });
-    frame.set_upscaler_kind(device, UpscalerKind::Fsr2(Fsr2Settings::default()));
+    frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
     frame.fsr2_mut().expect("FSR 2 runs").set_bypass(true);
-    frame.set_bloom_levels(device, levels);
+    frame.set_bloom_levels(levels);
     frame.set_bloom_threshold(1.0);
     frame.set_bloom_knee(0.5);
     frame.set_bloom_strength(1.0);
@@ -125,7 +134,7 @@ fn term(
     pixels: &[[f32; 4]],
 ) -> Vec<f32> {
     frame.set_tone_input(Some(input_texture(device, queue, size, pixels)));
-    frame.render(device, queue, gpu, &camera(), &LightSettings::at_eye());
+    frame.render(gpu, &camera(), &LightSettings::at_eye());
     let bloom = frame.bloom().expect("the chain is made");
     let want: &[&str] = if frame.bloom_settings().0 > 1 {
         &["bloom threshold", "bloom down", "bloom up"]
@@ -174,8 +183,8 @@ fn the_knee_is_soft_and_exact() {
         return;
     };
     let gpu = wall(&device, &queue);
-    let mut frame = bloom_frame(&device, SMALL, 3, true);
-    let centre = (SMALL[1] / 2 * SMALL[0] + SMALL[0] / 2) as usize;
+    let mut frame = bloom_frame(&device, &queue, SMALL, 3, true);
+    let center = (SMALL[1] / 2 * SMALL[0] + SMALL[0] / 2) as usize;
     let below = term(
         &device,
         &queue,
@@ -194,9 +203,9 @@ fn the_knee_is_soft_and_exact() {
         &uniform(SMALL, 2.0),
     );
     assert!(
-        (above[centre] - 1.0).abs() <= 1.0 / 256.0,
+        (above[center] - 1.0).abs() <= 1.0 / 256.0,
         "the centre at 2.0: {}",
-        above[centre]
+        above[center]
     );
     let knee = term(
         &device,
@@ -207,9 +216,9 @@ fn the_knee_is_soft_and_exact() {
         &uniform(SMALL, 0.75),
     );
     assert!(
-        knee[centre] > 0.0 && knee[centre] < 0.25,
+        knee[center] > 0.0 && knee[center] < 0.25,
         "the centre at 0.75: {}",
-        knee[centre]
+        knee[center]
     );
 }
 
@@ -218,7 +227,7 @@ fn the_knee_is_soft_and_exact() {
 fn reach(levels: u32) -> Option<(i32, f32, f32)> {
     let (device, queue) = device()?;
     let gpu = wall(&device, &queue);
-    let mut frame = bloom_frame(&device, LARGE, levels, false);
+    let mut frame = bloom_frame(&device, &queue, LARGE, levels, false);
     let (px, b) = patch(LARGE, 100.0);
     let t = term(&device, &queue, &gpu, &mut frame, LARGE, &px);
     let w = LARGE[0] as i32;
@@ -285,7 +294,7 @@ fn the_chain_keeps_the_energy() {
     let (px, _) = patch(LARGE, 100.0);
     let want = 256.0 * 99.0;
     for levels in [3, 5] {
-        let mut frame = bloom_frame(&device, LARGE, levels, false);
+        let mut frame = bloom_frame(&device, &queue, LARGE, levels, false);
         let t = term(&device, &queue, &gpu, &mut frame, LARGE, &px);
         let sum: f64 = t.iter().map(|&v| f64::from(v)).sum();
         println!("reading: {levels} levels, the term's sum {sum:.1} against {want}");
@@ -308,7 +317,7 @@ fn a_lone_pixel_cannot_flash() {
     let mut px = uniform(SMALL, 0.0);
     px[(SMALL[1] / 2 * SMALL[0] + SMALL[0] / 2) as usize] = [10_000.0, 10_000.0, 10_000.0, 1.0];
     let peak = |karis: bool| {
-        let mut frame = bloom_frame(&device, SMALL, 3, karis);
+        let mut frame = bloom_frame(&device, &queue, SMALL, 3, karis);
         let t = term(&device, &queue, &gpu, &mut frame, SMALL, &px);
         t.iter().copied().fold(0.0f32, f32::max)
     };
@@ -327,7 +336,7 @@ fn the_sky_passes_nothing() {
         return;
     };
     let gpu = mirror(&device, &queue, |_| AIR);
-    let mut frame = bloom_frame(&device, SMALL, 3, true);
+    let mut frame = bloom_frame(&device, &queue, SMALL, 3, true);
     let t = term(
         &device,
         &queue,
@@ -352,16 +361,16 @@ fn off_is_byte_for_byte_off() {
     let (px, _) = patch(SMALL, 100.0);
     let draw = |frame: &mut Frame| {
         frame.set_tone_input(Some(input_texture(&device, &queue, SMALL, &px)));
-        frame.render(&device, &queue, &gpu, &camera(), &LightSettings::at_eye());
+        frame.render(&gpu, &camera(), &LightSettings::at_eye());
         svet_render::debug::read_rgba8(&device, &queue, frame.target())
     };
-    let mut never = bloom_frame(&device, SMALL, 0, true);
+    let mut never = bloom_frame(&device, &queue, SMALL, 0, true);
     let plain = draw(&mut never);
     assert!(never.bloom().is_none(), "the chain is made only when on");
-    let mut frame = bloom_frame(&device, SMALL, 3, true);
+    let mut frame = bloom_frame(&device, &queue, SMALL, 3, true);
     let bloomed = draw(&mut frame);
     assert_ne!(bloomed, plain, "the patch blooms at 3 levels");
-    frame.set_bloom_levels(&device, 0);
+    frame.set_bloom_levels(0);
     let off = draw(&mut frame);
     assert_eq!(
         frame.bloom().expect("made once").dispatched(),

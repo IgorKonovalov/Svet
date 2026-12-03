@@ -13,7 +13,7 @@
 //! Every cell, radius and density here is a first guess the owner's window picks among.
 
 use svet_world::plant::Layer;
-use svet_world::{Item, ScatterLayer};
+use svet_world::{plant::Item, scatter::ScatterLayer};
 
 use super::TreeDensity;
 use super::grown::Built;

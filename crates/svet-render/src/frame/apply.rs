@@ -21,7 +21,7 @@ impl Frame {
         RenderSettings {
             lighting: self.state.lighting,
             look: self.state.look,
-            colour: self.state.colour,
+            color: self.state.color,
             lod: self.state.lod,
             lighting_resolution: self.resolution,
             scale,
@@ -37,7 +37,7 @@ impl Frame {
             bake_thread: self.light().bake_thread(),
             build: self.build,
             output_hint: self.output_hint,
-            mark_colours: self.mark_colours,
+            mark_colors: self.mark_colors,
             bloom_levels: self.up.bloom_knobs.levels,
             bloom_threshold: self.up.bloom_knobs.threshold,
             bloom_knee: self.up.bloom_knobs.knee,
@@ -51,12 +51,7 @@ impl Frame {
     /// upscaler and the scale together replaces the targets once. The `Rebuild` fields are
     /// left as they are: the caller recreates what they need and then calls
     /// [`Frame::built_with`].
-    pub fn apply_settings(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        s: &RenderSettings,
-    ) -> SettingsChange {
+    pub fn apply_settings(&mut self, s: &RenderSettings) -> SettingsChange {
         let s = &s.clamped();
         let old = self.settings();
         if old == *s {
@@ -85,19 +80,19 @@ impl Frame {
         if any("look.") {
             self.set_look(s.look);
         }
-        if any("colour.") {
-            self.set_colour(s.colour);
+        if any("color.") {
+            self.set_color(s.color);
         }
         if any("lod.") {
             self.set_lod(s.lod);
         }
         if any("lighting_resolution") {
-            self.set_resolution(device, s.lighting_resolution);
+            self.set_resolution(s.lighting_resolution);
         }
         if any("fsr2.") {
             self.up.fsr2 = s.fsr2;
             if self.up.kind.is_fsr2() && !any("upscaler") {
-                self.set_upscaler_kind(device, UpscalerKind::Fsr2(s.fsr2));
+                self.set_upscaler_kind(UpscalerKind::Fsr2(s.fsr2));
             }
         }
         if any("upscaler") || any("scale") {
@@ -105,9 +100,9 @@ impl Frame {
             self.up.requested = s.scale.internal(self.output);
             if any("upscaler") {
                 // A change of upscaler replaces the targets at the requested size.
-                self.set_upscaler_kind(device, s.upscaler.kind(s.fsr2));
+                self.set_upscaler_kind(s.upscaler.kind(s.fsr2));
             } else {
-                self.set_sizes(device, self.up.requested, self.output);
+                self.set_sizes(self.up.requested, self.output);
             }
         }
         if any("light_cap") {
@@ -120,19 +115,19 @@ impl Frame {
             self.set_field_split(s.field_split);
         }
         if any("probe_spacing") {
-            self.set_probe_spacing(device, s.probe_spacing);
+            self.set_probe_spacing(s.probe_spacing);
         }
         if any("probe_axis") {
             self.set_probe_axis(s.probe_axis);
         }
         if any("missing_light") {
-            self.light_mut().set_missing_light(queue, s.missing_light);
+            self.light_mut().set_missing_light(s.missing_light);
         }
-        if any("mark_colours") {
-            self.set_mark_colours(s.mark_colours);
+        if any("mark_colors") {
+            self.set_mark_colors(s.mark_colors);
         }
         if any("bloom_levels") {
-            self.set_bloom_levels(device, s.bloom_levels);
+            self.set_bloom_levels(s.bloom_levels);
         }
         if any("bloom_threshold") {
             self.set_bloom_threshold(s.bloom_threshold);
@@ -155,7 +150,7 @@ impl Frame {
             self.light_mut().set_bake_drain(b.drain);
         }
         if any("bake_thread") {
-            self.light_mut().set_bake_thread(queue, s.bake_thread);
+            self.light_mut().set_bake_thread(s.bake_thread);
         }
         out
     }

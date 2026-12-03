@@ -5,8 +5,8 @@ use std::error::Error;
 
 use svet_world::decorate::{Order, OrderMismatch};
 use svet_world::{
-    ChunkCoord, DecorateError, EditError, PrefabCollision, ScatterError, SpillError, StreamError,
-    WireError,
+    ChunkCoord, EditError, StreamError, decorate::DecorateError, persist::SpillError,
+    prefab::PrefabCollision, scatter::ScatterError, wire::WireError,
 };
 
 /// Takes any error and returns its message, which must say something.

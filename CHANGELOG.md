@@ -6,6 +6,612 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-03
+
+Plan 0125 (a minor bump, breaking in 0.x; ADR-0105 accepted): the API surface after Plan 0071. Each consumer crate's root holds
+the names a game uses and the rest sit in public modules by job; one frame loop over an opaque
+`FrameInput`; the voxel scale read from the mirror; the world's chunk-store writers behind a
+feature; every identifier spelled American; Plan 0071's deprecated names gone.
+
+**The rule on breaks (owner, 2026-12-03):** no compatibility aliases until a consumer pins a
+release. Instead this entry lists every old and new path: the root names that moved or went
+(the tables below, from `node scripts/check-surface.mjs --against 03e6e53d`, the 0.92.0 tree,
+checked by hand for the renames), the other renamed and removed paths, and the fly-through's
+renamed flags and values.
+
+**The spelling rule (owner, 2026-12-03):** American in everything a program matches or a person
+types: every identifier, public or private, in Rust and WGSL; file names; flags and their
+values; toggle names; settings paths; the keys the testbed writes into its reports. As `std`,
+`wgpu`, `winit` and `glam` spell theirs (`color`, `center`, `meter`, `gray`, `neighbor`,
+`-ize`). Everything a person only reads keeps its spelling: comments, rustdoc prose, HUD and
+log sentences, `docs/` and this changelog's prose; a backticked name inside it follows the code.
+`node scripts/check-spelling.mjs` (in CI) holds the rule.
+
+- **Removed (Plan 0125 Phase 1): Plan 0071's 102 `#[deprecated(since = "0.92.0")]` items.**
+  The root aliases are rows of the tables below. Also gone: `Frame::step`
+  (`Frame::render_once`); `GpuWorld::band_units` (`GpuWorld::band_bytes`, in bytes); the 39
+  `Frame` light-store forwarders (`frame.light().x(..)` or `frame.light_mut().x(..)`); the 34
+  `Frame` and 15 `GpuWorld` reading methods (`svet_render::debug::x(&frame, ..)` and
+  `svet_render::debug::x(&gpu_world, ..)`).
+- **Changed (`svet-render`, Phase 2): the root holds the consumer's set (48 names, from 267).**
+  The rest moved into the public modules `settings` (`RenderSettings`' field types), `bake`,
+  `hud`, `loading`, `exposure`, `entities`, `threads` and `debug`, and the hidden `internals`
+  (no semver promise: the `*_WGSL` sources, the record flags, the column constants). A
+  settings struct's defaults are its associated constants, under their old names. The names
+  nothing outside the crate used are no longer public. Every one is a row below.
+- **Changed (`svet-render`, Phase 3): one frame loop and one answer for limits.**
+  - **`Params` is `FrameInput`**, opaque: `Frame::params` and `Frame::params_for` return it and
+    `Frame::encode` takes it; its fields are not API. `debug::input_views` reads its views.
+  - **`Frame::render` and `Frame::submit`** (one frame alone, no history) are the
+    `test_support::FrameOnce` trait's, behind the `test-support` feature. A frame loop is
+    `Frame::render_once`, or `Frame::encode` then `Frame::advance`.
+  - **Added: `Frame::read_rgba8(device, queue)`**, the frame's image; `debug::read_rgba8`
+    reads any texture.
+  - **`limits_for(adapter, pool_bytes)` and `limits_within(offered, pool_bytes)` are gone:**
+    `GpuWorldConfig::limits(adapter)` and `GpuWorldConfig::limits_within(offered)` size the
+    limits for the config's `budget_bytes`. `GpuWorldConfig` implements `Default` (a one-chunk
+    following window), whose limits `headless_device` asks for. `LimitsError` stays at the
+    root.
+- **Changed (`svet-render`, `svet-audio`, Phase 4): the scale is read from the mirror.**
+  - **Added: `GpuWorld::voxel_size()`**, the `World::voxel_size()` its last `sync` read; a
+    frame reads it for FSR 2's view-to-metres factor, the sky's metres per voxel and the
+    colour drift's cells. **Added: `World::DEFAULT_VOXEL_SIZE`** (0.1).
+  - **Removed:** `Sky::metres_per_voxel`, `Fsr2Settings::metres_per_voxel` and the
+    `fsr2.metres_per_voxel` settings row: nothing to set. `LightSettings::headlamp()` is
+    `LightSettings::headlamp_for(&world)`, or `LightSettings::default()` for a world of the
+    default voxel size.
+  - **`ColorLayers::drift_cell_voxels(voxel_size)`** takes the voxel size.
+  - `Mixer::new` and `Mixer::panning` keep their `meters_per_voxel`: pass `world.voxel_size()`.
+- **Changed (`svet-world`, `svet-sim`, `svet-net`, Phase 5): the deterministic crates' roots.**
+  `svet-world`'s root holds 71 names, from 151; the rest are at one module path each:
+  `layout`, `lod`, `persist`, `log`, `stream` and `fixed` (with the one `isqrt`, from
+  `grow::isqrt`, `svet_sim::isqrt` and `svet-entity`'s copy), and the existing `decorate`,
+  `plant`, `scatter`, `regions`, `prefab`, `packed` and `wire`. **Added:**
+  `Fixed3::voxels([i64; 3])`, `Fixed3::to_voxels_f32()`. **Defaults:**
+  `SupportSettings::DEFAULT` and `Default` replace `svet_net::DEFAULT_SUPPORT`;
+  `WalkableSettings`, `svet_sim::ControllerSettings` and `svet_sim::SurfaceSettings`
+  implement `Default`. `svet_sim::arc` holds the arc helpers.
+- **Changed (`svet-audio`, `svet-assets`, `svet-net`, `svet-render`, Phase 6): the other
+  crates' roots and names.** No two consumer crates share a root name. `svet-audio`'s tuning
+  constants are in `tuning` (`RATE` and `BLOCK` stay at the root); `svet-assets`' root keeps
+  the entry points and the rest is in `vox`, `rig` and `voxtext`; `svet-net`'s message tags
+  are in `message`, and `MemChannel` is gone for `mem_pair()`.
+  - **`svet-render`:** `BakeSettings`' `reversed`, `keep_faces`, `snapshots` and `filter` are
+    `BakeSettings::probe`, a `bake::BakeProbe`, behind the `test-support` feature.
+    `Budget::parse`, `Drain::parse`, `MissingLight::parse` and `ReachMode::parse` are
+    `FromStr`, with `bake::ParseSettingError`; `Drain`'s no longer reads `off` (a caller's
+    `None`).
+  - **`#[non_exhaustive]`** on every public error enum (`AudioError`, `BakeError`,
+    `ClipError`, `DecorateError`, `DeviceError`, `EditError`, `EntityUploadError`,
+    `GpuWorldError`, `LogicError`, `ModelError`, `PoseError`, `PreRollError`, `ScatterError`,
+    `SceneError`, `ShellError`, `SpillError`, `StreamError`, `VoxError`, `WireError`) and on
+    `svet_net::Event`: a `match` outside the crate takes a `_` arm.
+  - **Features:** `svet-audio`'s `test-hooks` and `svet-net`'s `test-logic` are
+    `test-support`, as `svet-render`'s is. `svet-world`'s `stream-oracle`, `bench-internals`
+    and `edit-stages` keep their names.
+- **Changed (every consumer crate, Phase 7): the public identifiers are spelled American.**
+  About 40 names, each a row below; `svet_net::wire` is `svet_net::message`.
+- **Changed (Phase 8, breaking for scripts and readers): every other identifier, file name,
+  flag and value a machine matches is spelled American.** Private and WGSL names follow the
+  public ones (`FLAG_COLOR_*`, `MISSING_NEIGHBOR`, the WGSL `Light` member `color`); the
+  renamed files and flags are rows below. The HUD's and the banner's sentences keep their
+  spelling.
+- **Changed (`svet-world`, Phase 9): the chunk store's writers are the crate's own.**
+  `ChunkStore::{insert, remove, write_lock}`, `layout::StoreWriteGuard` and
+  `World::{insert_lod, remove_lod, insert_clip, remove_clip}` are public only under the new
+  feature `test-support`, for tests and tools that build a world by hand (enable it as a
+  dev-dependency feature). Without it the world is written by its ops and the streamer.
+  `ChunkStore::{mark_dirty, take_dirty}` stay public for `GpuWorld::sync` and are hidden from
+  the docs: the dirty set has one reader, the mirror. The consumer guide's "Who writes the
+  world" states the rule.
+- **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
+  fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
+  and the names added and removed since a revision (`--against <rev>`); CI runs it and its
+  `--self-test`. `svet-render`'s `tests/surface.rs` keeps the method counts; the root count
+  moved to the script.
+- **Added (scripts): `scripts/check-spelling.mjs`.** With no flag it reads every identifier
+  token of the `.rs` and `.wgsl` files under `crates/` and `apps/` outside comments and
+  strings, the string literals that are a whole flag, a dotted settings path or one word, and
+  the file names there; `--public` reads only the public identifiers. Each finding names the
+  file, the line and the American form; `scripts/spelling-allow.txt` keeps a term with its
+  reason, and `--self-test` asserts the seeded trees under `scripts/fixtures/spelling/`. CI
+  runs it.
+
+### The root names that moved or went
+
+"not public" is a name nothing outside its crate used, now crate-private; "(hidden)" is
+`svet_render::internals`, outside the semver promise. A path without a crate prefix is in the
+table's crate.
+
+| `svet_world::` root name | now |
+|---|---|
+| `Brick` | `layout::Brick` |
+| `brick_of_slot` | `layout::brick_of_slot` |
+| `brick_slot` | `layout::brick_slot` |
+| `brick_slot_of_local` | `layout::brick_slot_of_local` |
+| `BRICK_VOXELS` | `layout::BRICK_VOXELS` |
+| `BrickCensus` | `layout::BrickCensus` |
+| `centre_of_voxel` | `center_of_voxel` |
+| `Chunk` | `layout::Chunk` |
+| `CHUNK_BRICKS` | `layout::CHUNK_BRICKS` |
+| `CHUNK_EDGE_BRICKS` | `layout::CHUNK_EDGE_BRICKS` |
+| `ChunkMips` | `lod::ChunkMips` |
+| `ChunkPrep` | `stream::ChunkPrep` |
+| `chunks_entering` | `stream::chunks_entering` |
+| `chunks_in_ball` | `stream::chunks_in_ball` |
+| `ChunkStore` | `layout::ChunkStore` |
+| `CLIP_LEVELS` | `lod::CLIP_LEVELS` |
+| `ClipCensus` | `lod::ClipCensus` |
+| `ClipChunk` | `lod::ClipChunk` |
+| `ClipCoord` | `lod::ClipCoord` |
+| `ClipFill` | `lod::ClipFill` |
+| `ClipResidency` | `lod::ClipResidency` |
+| `cube_levels` | `lod::cube_levels` |
+| `decode_spill` | `persist::decode_spill` |
+| `DecoratedSource` | `decorate::DecoratedSource` |
+| `DecorateError` | `decorate::DecorateError` |
+| `Decoration` | `decorate::Decoration` |
+| `downsample_clip` | `lod::downsample_clip` |
+| `encode_spill` | `persist::encode_spill` |
+| `EVICT_PER_POLL` | `stream::EVICT_PER_POLL` |
+| `FarCopy` | `plant::FarCopy` |
+| `FIXED_HALF` | `fixed::FIXED_HALF` |
+| `Halo` | `decorate::Halo` |
+| `index_in_brick` | `layout::index_in_brick` |
+| `InputEntry` | `log::InputEntry` |
+| `Item` | `plant::Item` |
+| `LOG_FORMAT` | `log::LOG_FORMAT` |
+| `LOG_HEADER_BYTES` | `log::LOG_HEADER_BYTES` |
+| `LOG_MAGIC` | `log::LOG_MAGIC` |
+| `LogEntry` | `log::LogEntry` |
+| `majority` | `lod::majority` |
+| `MIP_BRICKS` | `lod::MIP_BRICKS` |
+| `MIP_LEVELS` | `lod::MIP_LEVELS` |
+| `MipRule` | `lod::MipRule` |
+| `Neighbourhood` | `decorate::Neighborhood` |
+| `NoPass` | `decorate::NoPass` |
+| `PackedStats` | `packed::PackedStats` |
+| `PassCount` | `decorate::PassCount` |
+| `PassCounts` | `decorate::PassCounts` |
+| `PersistConfig` | `persist::PersistConfig` |
+| `PlaneBoxSource` | `lod::PlaneBoxSource` |
+| `Plant` | `plant::Plant` |
+| `PlantedSource` | `plant::PlantedSource` |
+| `Planting` | `plant::Planting` |
+| `PlantSurface` | `scatter::PlantSurface` |
+| `PREFAB_BRICK_EDGE` | `prefab::PREFAB_BRICK_EDGE` |
+| `PrefabCollision` | `prefab::PrefabCollision` |
+| `Prepared` | `stream::Prepared` |
+| `Present` | `decorate::Present` |
+| `Reads` | `decorate::Reads` |
+| `Regions` | `regions::Regions` |
+| `RegionSample` | `regions::RegionSample` |
+| `Residency` | `stream::Residency` |
+| `Scatter` | `scatter::Scatter` |
+| `Scattered` | `plant::Scattered` |
+| `ScatterError` | `scatter::ScatterError` |
+| `ScatterLayer` | `scatter::ScatterLayer` |
+| `solid_mask` | `layout::solid_mask` |
+| `SPILL_VERSION` | `persist::SPILL_VERSION` |
+| `SpillError` | `persist::SpillError` |
+| `SpillIo` | `persist::SpillIo` |
+| `StdIo` | `persist::StdIo` |
+| `StoreWriteGuard` | `layout::StoreWriteGuard` (feature `test-support`) |
+| `StreamStats` | `stream::StreamStats` |
+| `SupportParams` | `SupportSettings` |
+| `surface_mask` | `layout::surface_mask` |
+| `Tier` | `stream::Tier` |
+| `tmp_path` | `persist::tmp_path` |
+| `Turned` | `prefab::Turned` |
+| `Turns` | `decorate::Turns` |
+| `UpdateCounts` | `stream::UpdateCounts` |
+| `UpdateKind` | `stream::UpdateKind` |
+| `WalkableParams` | `WalkableSettings` |
+| `WireError` | `wire::WireError` |
+| `WorldCensus` | `layout::WorldCensus` |
+| `write_durable` | `persist::write_durable` |
+| `write_mips` | `lod::write_mips` |
+| `write_uniform` | `lod::write_uniform` |
+
+| `svet_render::` root name | now |
+|---|---|
+| `ApplyClass` | `settings::ApplyClass` |
+| `AROUND_REACH` | not public |
+| `AroundSource` | `bake::AroundSource` |
+| `ATROUS_ITERATIONS` | not public |
+| `ATROUS_WGSL` | `internals::ATROUS_WGSL` |
+| `AuditDiffer` | `bake::AuditDiffer` |
+| `AutoExposure` | `exposure::AutoExposure` |
+| `BACKDROP_ALPHA` | `hud::BACKDROP_ALPHA` |
+| `BakeKnobs` | `settings::QueueSettings` |
+| `BakeProgress` | `bake::BakeProgress` |
+| `BakeQueue` | `bake::BakeQueue` |
+| `BakeReport` | `bake::BakeReport` |
+| `BakeRoundTrip` | `bake::BakeRoundTrip` |
+| `Band` | `bake::Band` |
+| `Bands` | `bake::Bands` |
+| `BAR_EASE_S` | not public |
+| `BELT_CHUNK_BYTES` | `debug::BELT_CHUNK_BYTES` |
+| `BinStats` | `debug::BinStats` |
+| `Bloom` | `internals::Bloom` |
+| `BLOOM_PASSES` | not public |
+| `BLOOM_WGSL` | `internals::BLOOM_WGSL` |
+| `Budget` | `bake::Budget` |
+| `BuildSettings` | `settings::BuildSettings` |
+| `chunk_nearest` | not public |
+| `ChunkWork` | `bake::ChunkWork` |
+| `COLOUR_METRES_PER_VOXEL` | gone: `GpuWorld::voxel_size()` |
+| `COLOUR_WGSL` | `internals::COLOR_WGSL` (hidden) |
+| `COLOUR_WORDS` | not public |
+| `ColourLayers` | `settings::ColorLayers` |
+| `ColourTable` | not public |
+| `COLUMN_CELL` | `internals::COLUMN_CELL` |
+| `COLUMN_CELLS` | `internals::COLUMN_CELLS` |
+| `COLUMN_NONE` | `internals::COLUMN_NONE` |
+| `COMPOSITE_WGSL` | `internals::COMPOSITE_WGSL` |
+| `CrackShares` | `debug::CrackShares` |
+| `CycleLine` | `bake::CycleLine` |
+| `DEFAULT_APPLY_CAP` | `bake::DEFAULT_APPLY_CAP` |
+| `DEFAULT_BAKE_EDIT_MS` | `settings::QueueSettings::DEFAULT_BAKE_EDIT_MS` |
+| `DEFAULT_BAKE_SLICE_MS` | `bake::Budget::DEFAULT_BAKE_SLICE_MS` |
+| `DEFAULT_BLOOM_KNEE` | `RenderSettings::DEFAULT_BLOOM_KNEE` |
+| `DEFAULT_BLOOM_STRENGTH` | `RenderSettings::DEFAULT_BLOOM_STRENGTH` |
+| `DEFAULT_BLOOM_THRESHOLD` | `RenderSettings::DEFAULT_BLOOM_THRESHOLD` |
+| `DEFAULT_BUDGET_BYTES` | `GpuWorldConfig::DEFAULT_BUDGET_BYTES` |
+| `DEFAULT_COARSE_SAMPLES` | `settings::QueueSettings::DEFAULT_COARSE_SAMPLES` |
+| `DEFAULT_DRAIN` | `settings::QueueSettings::DEFAULT_DRAIN` |
+| `DEFAULT_ENTITY_POOL_BYTES` | `settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES` |
+| `DEFAULT_EXPOSURE_HIGHLIGHT` | `exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT` |
+| `DEFAULT_EXPOSURE_RATE_EV_S` | `exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S` |
+| `DEFAULT_FAR_NORMAL` | `settings::LookSettings::DEFAULT_FAR_NORMAL` |
+| `DEFAULT_H_MOVE` | `settings::Lighting::DEFAULT_H_MOVE` |
+| `DEFAULT_IMAGE_CAP_BYTES` | `ImageHook::DEFAULT_IMAGE_CAP_BYTES` |
+| `DEFAULT_KEY_HISTORY` | `settings::Lighting::DEFAULT_KEY_HISTORY` |
+| `DEFAULT_KEY_STEP` | not public |
+| `DEFAULT_LIGHT_CHUNK_CAP` | `GpuWorldConfig::DEFAULT_LIGHT_CHUNK_CAP` |
+| `DEFAULT_LIGHT_FLOOR` | not public |
+| `DEFAULT_LIGHT_RADIUS` | `GpuWorldConfig::DEFAULT_LIGHT_RADIUS` |
+| `DEFAULT_LIGHT_SAMPLES` | `GpuWorldConfig::DEFAULT_LIGHT_SAMPLES` |
+| `DEFAULT_NEAR` | `settings::QueueSettings::DEFAULT_NEAR` |
+| `DEFAULT_PROBE_FREEZE` | `settings::Lighting::DEFAULT_PROBE_FREEZE` |
+| `DEFAULT_PROBE_SPACING` | `RenderSettings::DEFAULT_PROBE_SPACING` |
+| `DEFAULT_RING1_STRETCH` | `settings::QueueSettings::DEFAULT_RING1_STRETCH` |
+| `DEFAULT_SKY_ANCHOR_EV` | `exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV` |
+| `DEFAULT_SKY_ANCHOR_FLOOR` | `exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR` |
+| `DEFAULT_SKY_ANCHOR_LIFT` | `exposure::AutoExposure::DEFAULT_SKY_ANCHOR_LIFT` |
+| `DEFAULT_SKY_ANCHOR_SHARE` | `exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE` |
+| `DEFAULT_SKY_AROUND_TAU` | not public |
+| `DEFAULT_SKY_HISTORY` | `settings::Lighting::DEFAULT_SKY_HISTORY` |
+| `DEFAULT_SKY_RAYS` | `settings::Lighting::DEFAULT_SKY_RAYS` |
+| `DEFAULT_TIERS` | `settings::QueueSettings::DEFAULT_TIERS` |
+| `DigEstimate` | `settings::DigEstimate` |
+| `DigHold` | `settings::DigHold` |
+| `DigReport` | `bake::DigReport` |
+| `DigTrace` | `bake::DigTrace` |
+| `DigTraceJob` | `bake::DigTraceJob` |
+| `Drain` | `bake::Drain` |
+| `DRIFT_CELL_M` | `settings::DRIFT_CELL_M` |
+| `DRIFT_CELL_RANGE_M` | `settings::DRIFT_CELL_RANGE_M` |
+| `DRIFT_OCTAVE_CELL_M` | `settings::DRIFT_OCTAVE_CELL_M` |
+| `EasedBar` | `loading::EasedBar` |
+| `Exposure` | `exposure::Exposure` |
+| `EXPOSURE_WGSL` | `internals::EXPOSURE_WGSL` |
+| `ExposureHighlight` | `exposure::ExposureHighlight` |
+| `ExposureReadout` | `exposure::ExposureReadout` |
+| `ExposureState` | `exposure::ExposureState` |
+| `FaceOutcome` | `bake::FaceOutcome` |
+| `FIELD_WGSL` | `internals::FIELD_WGSL` |
+| `finality_blockers` | `bake::finality_blockers` |
+| `FreedBytes` | `entities::FreedBytes` |
+| `Fsr2` | `internals::Fsr2` |
+| `Fsr2Settings` | `settings::Fsr2Settings` |
+| `Fsr2Stage` | `debug::Fsr2Stage` |
+| `GRADIENT_STRATUM` | not public |
+| `GRADIENT_WGSL` | `internals::GRADIENT_WGSL` |
+| `GRAIN_CELLS` | not public |
+| `GRAIN_CELLS_RANGE` | `settings::GRAIN_CELLS_RANGE` |
+| `GRAIN_PX` | not public |
+| `ground_irradiance` | `exposure::ground_irradiance` |
+| `HIGHLIGHT_WHITE` | `exposure::HIGHLIGHT_WHITE` |
+| `HistoryKill` | `settings::HistoryKill` |
+| `HUD_GRID_COLS` | `hud::GRID_COLS` |
+| `HudBox` | `hud::HudBox` |
+| `HudColor` | `hud::HudColor` |
+| `HudColour` | `hud::HudColor` |
+| `HudPaint` | `hud::HudPaint` |
+| `HudTile` | `hud::HudTile` |
+| `in_view_census` | `bake::in_view_census` |
+| `InViewWaiting` | `bake::InViewWaiting` |
+| `jitter_at` | not public |
+| `KEY_HORIZON_WGSL` | `internals::KEY_HORIZON_WGSL` |
+| `KeyCover` | `settings::KeyCover` |
+| `KeyFar` | `settings::KeyFar` |
+| `KeyFarMix` | `settings::KeyFarMix` |
+| `LANDED_BARE` | `internals::LANDED_BARE` |
+| `LANDED_FALLBACK` | `internals::LANDED_FALLBACK` |
+| `LANDED_REFADED` | `internals::LANDED_REFADED` |
+| `LANDED_UNFADED` | `internals::LANDED_UNFADED` |
+| `LANDING_DIRECTIONS` | `internals::LANDING_DIRECTIONS` |
+| `LANDING_KEY` | `internals::LANDING_KEY` |
+| `LANDING_KEY_FLAG` | `internals::LANDING_KEY_FLAG` |
+| `LANDING_RECORDS` | `internals::LANDING_RECORDS` |
+| `LANDING_TAIL` | `internals::LANDING_TAIL` |
+| `LANDING_VIS` | `internals::LANDING_VIS` |
+| `LANDING_VIS_FLAG` | `internals::LANDING_VIS_FLAG` |
+| `LIGHT_WGSL` | `internals::LIGHT_WGSL` |
+| `LightHooks` | `settings::LightHooks` |
+| `Lighting` | `settings::Lighting` |
+| `LightingResolution` | `settings::LightingResolution` |
+| `LightParams` | `LightSettings` |
+| `LightWeights` | `settings::LightWeights` |
+| `limits_for` | `GpuWorldConfig::limits(&adapter)` |
+| `limits_within` | `GpuWorldConfig::limits_within(offered)` |
+| `ListingCensus` | `bake::ListingCensus` |
+| `ListsApplied` | `bake::ListsApplied` |
+| `loading_bar_inner` | `loading::loading_bar_inner` |
+| `loading_bar_rect` | `loading::loading_bar_rect` |
+| `loading_layout` | `loading::loading_layout` |
+| `LOADING_WGSL` | `internals::LOADING_WGSL` |
+| `LoadingLayout` | `loading::LoadingLayout` |
+| `LoadingScreen` | `loading::LoadingScreen` |
+| `LoadingView` | `loading::LoadingView` |
+| `LoadProgress` | `loading::LoadProgress` |
+| `LoadStage` | `loading::LoadStage` |
+| `LodParams` | `settings::LodSettings` |
+| `LodSettings` | `settings::LodSettings` |
+| `logical_cpus` | `threads::logical_cpus` |
+| `LookParams` | `settings::LookSettings` |
+| `LookSettings` | `settings::LookSettings` |
+| `MARCH_WGSL` | `internals::MARCH_WGSL` |
+| `Marcher` | not public |
+| `MarchTimer` | `debug::MarchTimer` |
+| `MARK_BUFFER_BYTES` | not public |
+| `MARK_COLOURS` | `entities::MARK_COLORS` |
+| `MaterialColour` | `settings::MaterialColor` |
+| `MAX_BLOOM_LEVELS` | `settings::MAX_BLOOM_LEVELS` |
+| `MAX_EDITS` | not public |
+| `MAX_ENTITIES` | `entities::MAX_ENTITIES` |
+| `MAX_ENTITY_PARTS` | `entities::MAX_ENTITY_PARTS` |
+| `MAX_SKY_HISTORY` | `settings::MAX_SKY_HISTORY` |
+| `MAX_SKY_RAYS` | `settings::MAX_SKY_RAYS` |
+| `MAX_TILES` | `hud::MAX_TILES` |
+| `MAX_VIEWS` | not public |
+| `Metering` | `exposure::Metering` |
+| `MirrorConfig` | `GpuWorldConfig` |
+| `MirrorError` | `GpuWorldError` |
+| `MissingLight` | `settings::MissingLight` |
+| `NormalMode` | `settings::NormalMode` |
+| `PAIR_WGSL` | `internals::PAIR_WGSL` |
+| `Params` | `FrameInput` (opaque) |
+| `Penumbra` | `settings::Penumbra` |
+| `PreRoll` | `bake::PreRoll` |
+| `PreRollConfig` | `bake::PreRollConfig` |
+| `PreRollError` | `bake::PreRollError` |
+| `PreRollState` | `bake::PreRollState` |
+| `PreRollSummary` | `bake::PreRollSummary` |
+| `PROBE_GATHER_WGSL` | `internals::PROBE_GATHER_WGSL` |
+| `PROBE_UPDATE_WGSL` | `internals::PROBE_UPDATE_WGSL` |
+| `ProbeVolume` | `debug::ProbeVolume` |
+| `QUEUE_ANGLE_WEIGHT` | `bake::QUEUE_ANGLE_WEIGHT` |
+| `QUEUE_BRICK_SAMPLES` | `bake::QUEUE_BRICK_SAMPLES` |
+| `QUEUE_REFINE_WEIGHT` | `bake::QUEUE_REFINE_WEIGHT` |
+| `queue_settings` | `bake::queue_settings` |
+| `QueueFed` | `bake::QueueFed` |
+| `QueueOrder` | `bake::QueueOrder` |
+| `QueueRead` | `bake::QueueRead` |
+| `QueueStats` | `bake::QueueStats` |
+| `QueueView` | `bake::QueueView` |
+| `reach_crosses` | `bake::reach_crosses` |
+| `ReachMode` | `bake::ReachMode` |
+| `Refine` | `bake::Refine` |
+| `RenderScale` | `settings::RenderScale` |
+| `Residency` | `bake::ResidentFn` |
+| `RING1_STRETCH_RANGE` | `bake::RING1_STRETCH_RANGE` |
+| `RuleAudit` | `bake::RuleAudit` |
+| `RuleHashes` | `bake::RuleHashes` |
+| `RuleMissed` | `bake::RuleMissed` |
+| `SettingsChange` | `settings::SettingsChange` |
+| `SHADOW_ABSORB` | `settings::SHADOW_ABSORB` |
+| `shadow_absorb` | `settings::shadow_absorb` |
+| `SHADOW_AS_BRICK` | `settings::SHADOW_AS_BRICK` |
+| `SHADOW_SIGMA_SHIFT` | `settings::SHADOW_SIGMA_SHIFT` |
+| `ShadowWalk` | `settings::ShadowWalk` |
+| `ShardLayout` | `internals::ShardLayout` |
+| `sky_over_floor` | `bake::sky_over_floor` |
+| `SkyAround` | not public |
+| `SkyNormal` | `settings::SkyNormal` |
+| `spawn_named` | `threads::spawn_named` |
+| `spawn_scoped_named` | `threads::spawn_scoped_named` |
+| `STORAGE_BUFFERS_NEEDED` | not public |
+| `Store` | `bake::Store` |
+| `STORE_BINDING_BYTES` | not public |
+| `StoreRead` | `settings::StoreRead` |
+| `StoreStats` | `bake::StoreStats` |
+| `SurfaceTuning` | `settings::SurfaceTuning` |
+| `SyncClock` | `internals::SyncClock` |
+| `SyncPoint` | `internals::SyncPoint` |
+| `TEMPORAL_WGSL` | `internals::TEMPORAL_WGSL` |
+| `THREAD_DEPTH` | `bake::THREAD_DEPTH` |
+| `THREAD_SLOTS` | `bake::THREAD_SLOTS` |
+| `TILE_BIT` | `hud::TILE_BIT` |
+| `TILE_CELLS` | not public |
+| `TILE_PX` | `hud::TILE_PX` |
+| `ToneMap` | `settings::ToneMap` |
+| `UpscalerChoice` | `settings::UpscalerChoice` |
+| `UpscalerKind` | `settings::UpscalerKind` |
+| `ViewMode` | `settings::ViewMode` |
+| `white_exposed` | `exposure::white_exposed` |
+| `Window` | `MirrorWindow` |
+| `YoungFilter` | `settings::YoungFilter` |
+
+| `svet_sim::` root name | now |
+|---|---|
+| `ControllerParams` | `ControllerSettings` |
+| `DIR_ONE` | `arc::DIR_ONE` |
+| `isqrt` | `svet_world::fixed::isqrt` |
+| `normalise` | `arc::normalize` |
+| `rotate` | `arc::rotate` |
+| `shortest_arc` | `arc::shortest_arc` |
+| `SurfaceParams` | `SurfaceSettings` |
+
+| `svet_assets::` root name | now |
+|---|---|
+| `Axis` | `rig::Axis` |
+| `axis_rotation` | `rig::axis_rotation` |
+| `decode_frame` | `vox::decode_frame` |
+| `decode_rotation` | `vox::decode_rotation` |
+| `DEFAULT_PALETTE` | `vox::DEFAULT_PALETTE` |
+| `DEFAULT_RATE` | `rig::DEFAULT_RATE` |
+| `DEFAULT_ROUGH` | `vox::DEFAULT_ROUGH` |
+| `encode_rotation` | `vox::encode_rotation` |
+| `key_rotation` | `rig::key_rotation` |
+| `Line` | `rig::Line` |
+| `MAX_DEGREES` | `rig::MAX_DEGREES` |
+| `MAX_MODEL_EDGE` | `vox::MAX_MODEL_EDGE` |
+| `MAX_PLACEMENTS` | `vox::MAX_PLACEMENTS` |
+| `MAX_SCALE` | `vox::MAX_SCALE` |
+| `MAX_TRANSLATION` | `vox::MAX_TRANSLATION` |
+| `Node` | `vox::Node` |
+| `Placement` | `vox::Placement` |
+| `RigBody` | `rig::RigBody` |
+| `RigBodyLine` | `rig::RigBodyLine` |
+| `RigClip` | `rig::RigClip` |
+| `RigKey` | `rig::RigKey` |
+| `RigMaterial` | `rig::RigMaterial` |
+| `RigModel` | `rig::RigModel` |
+| `RigPart` | `rig::RigPart` |
+| `TextColor` | `voxtext::TextColor` |
+| `TextModel` | `voxtext::TextModel` |
+| `VoxLayer` | `vox::VoxLayer` |
+| `VoxMaterial` | `vox::VoxMaterial` |
+| `VoxMaterialKind` | `vox::VoxMaterialKind` |
+| `VoxSource` | `rig::VoxSource` |
+
+| `svet_audio::` root name | now |
+|---|---|
+| `COMMAND_CAPACITY` | `tuning::COMMAND_CAPACITY` |
+| `Input` | `Microphone` |
+| `MAX_DELAY_FRAMES` | `tuning::MAX_DELAY_FRAMES` |
+| `MAX_T60_SECONDS` | `tuning::MAX_T60_SECONDS` |
+| `MAX_TAPS` | `tuning::MAX_TAPS` |
+| `MAX_VOICES` | `tuning::MAX_VOICES` |
+| `OPEN_CUTOFF_HZ` | `tuning::OPEN_CUTOFF_HZ` |
+| `PlayParams` | `PlaySettings` |
+| `reflection_directions` | not public (feature `test-support`) |
+| `reflection_keep` | not public (feature `test-support`) |
+| `REFLECTION_RANGE_METRES` | `tuning::REFLECTION_RANGE_METERS` |
+| `REFLECTION_RAYS` | `tuning::REFLECTION_RAYS` |
+| `REFLECTION_SKIN_METRES` | `tuning::REFLECTION_SKIN_METERS` |
+| `REVERB_DELAY_SLEW_FRAMES_PER_FRAME` | `tuning::REVERB_DELAY_SLEW_FRAMES_PER_FRAME` |
+| `REVERB_LINES` | `tuning::REVERB_LINES` |
+| `REVERB_MAX_DELAY_FRAMES` | `tuning::REVERB_MAX_DELAY_FRAMES` |
+| `REVERB_MAX_PREDELAY_FRAMES` | `tuning::REVERB_MAX_PREDELAY_FRAMES` |
+| `REVERB_MIN_DELAY_FRAMES` | `tuning::REVERB_MIN_DELAY_FRAMES` |
+| `ROOM_COS_FLOOR` | `tuning::ROOM_COS_FLOOR` |
+| `ROOM_CURVE_POINTS` | `tuning::ROOM_CURVE_POINTS` |
+| `room_directions` | not public (feature `test-support`) |
+| `ROOM_INTERVAL_SECONDS` | `tuning::ROOM_INTERVAL_SECONDS` |
+| `ROOM_MOVE_METRES` | `tuning::ROOM_MOVE_METERS` |
+| `ROOM_RAYS` | `tuning::ROOM_RAYS` |
+| `ROOM_RAYS_PER_UPDATE` | `tuning::ROOM_RAYS_PER_UPDATE` |
+| `SMOOTHING_SECONDS` | `tuning::SMOOTHING_SECONDS` |
+| `SPEED_OF_SOUND` | `tuning::SPEED_OF_SOUND` |
+| `Stream` | `VoiceStream` |
+| `STREAM_CAPACITY_FRAMES` | `tuning::STREAM_CAPACITY_FRAMES` |
+| `TAIL_HANDOVER_RATIO` | `tuning::TAIL_HANDOVER_RATIO` |
+| `TAP_JUMP_FRAMES` | `tuning::TAP_JUMP_FRAMES` |
+| `TAP_SILENT` | `tuning::TAP_SILENT` |
+| `TAP_SLEW_FRAMES_PER_FRAME` | `tuning::TAP_SLEW_FRAMES_PER_FRAME` |
+| `taps` | not public (feature `test-support`) |
+
+| `svet_net::` root name | now |
+|---|---|
+| `DEFAULT_SUPPORT` | `svet_world::SupportSettings::DEFAULT` |
+| `MemChannel` | gone: `mem_pair()` |
+| `Message` | `message::Message` |
+| `MSG_APPLIED` | `message::MSG_APPLIED` |
+| `MSG_BOUNDARY` | `message::MSG_BOUNDARY` |
+| `MSG_EVENT` | `message::MSG_EVENT` |
+| `MSG_INPUT` | `message::MSG_INPUT` |
+| `MSG_REFUSED` | `message::MSG_REFUSED` |
+| `MSG_START` | `message::MSG_START` |
+
+### The other paths renamed or removed
+
+| old | now |
+|---|---|
+| `svet_world::grow::GrowParams` | `svet_world::grow::GrowSettings` |
+| `svet_world::grow::rasterise`, `rasterise_tips`, `rasterise_dense` | `rasterize`, `rasterize_tips`, `rasterize_dense` |
+| `svet_world::grow::Ellipsoid::centre`, `grow::Disc::centre` (fields) | `center` |
+| `svet_world::prefab::Turned::materialise` | `materialize` |
+| `svet_world::WalkableMap::params` | `WalkableMap::settings` |
+| `svet_world::layout::ChunkStore::{insert, remove, write_lock}`, `World::{insert_lod, remove_lod, insert_clip, remove_clip}` | the same, under the feature `test-support` |
+| `svet_world::layout::ChunkStore::{mark_dirty, take_dirty}` | the same, `#[doc(hidden)]` (the mirror's) |
+| `svet_sim::Sphere::centre`, `svet_sim::SurfaceState::centre` (fields) | `center` |
+| `svet_entity::Quat::normalised` | `normalized` |
+| `svet_net::MemChannel::pair()` | `svet_net::mem_pair()` |
+| `svet_net::test_logic::METRE`, `seeded_centres` | `METER`, `seeded_centers` |
+| `svet_net` feature `test-logic`, `svet_audio` feature `test-hooks` | `test-support` |
+| `svet_assets::SceneOptions::honour_hidden` | `honor_hidden` |
+| `svet_render::settings::BakeKnobs` (Phase 2's path) | `settings::QueueSettings` |
+| `svet_render::Frame::step` | `Frame::render_once` |
+| `svet_render::Frame::render`, `Frame::submit` | `test_support::FrameOnce` (feature `test-support`) |
+| `svet_render::Frame::set_material_colours` | `set_material_colors` |
+| `svet_render::GpuWorld::band_units` | `GpuWorld::band_bytes` (bytes) |
+| `svet_render::Sky::metres_per_voxel`, `Fsr2Settings::metres_per_voxel` | gone: `GpuWorld::voxel_size()` |
+| `svet_render::LightSettings::headlamp()` | `LightSettings::headlamp_for(&world)` |
+| `svet_render::LightSettings::colour`, `Light::colour`, `entities::Mark::colour` | `color` |
+| `svet_render::LightSettings::kelvin_colour` | `kelvin_color` |
+| `svet_render::RenderSettings::colour`, `mark_colours` | `color`, `mark_colors` |
+| the settings paths `colour.*` (`RenderSettings::FIELDS`, `RICH_FIELDS`, the profiles) | `color.*` |
+| `svet_render::settings::BuildSettings::mirror_config(window)` | `GpuWorldConfig { window, ..GpuWorldConfig::from(&build) }` |
+| `svet_render::bake::{Budget, Drain, ReachMode}::parse`, `settings::MissingLight::parse` | `FromStr` (`bake::ParseSettingError`) |
+| `svet_render::BakeSettings::{reversed, keep_faces, snapshots, filter}` | `BakeSettings::probe`, a `bake::BakeProbe` (feature `test-support`) |
+| `svet_render::exposure::Metering::CentreWeighted` | `CenterWeighted` |
+| `svet_render::hud::HudColor::Grey` | `Gray` |
+| `svet_render::settings::MissingLight::Neighbour` | `Neighbor` |
+| `svet_render::debug::RadianceFrom::Neighbours` | `Neighbors` |
+| `svet_render::loading::LoadingLayout::cube_centre` | `cube_center` |
+| `svet_render::internals::colour_probe_source`, `internals::Fsr2::colour_in` | `color_probe_source`, `color_in` |
+| `svet_render::test_support::camera_at_centre`, `FrameSetters::set_colour` | `camera_at_center`, `set_color` |
+| `svet-render`'s `src/colour.rs`, `src/shaders/colour.wgsl`, `tests/gpu_colour.rs` | `color.rs`, `color.wgsl`, `gpu_color.rs` |
+| `flythrough`'s `src/cli/colour.rs`, `src/hud/colour.rs`, `tests/gpu_colour_golden.rs` | `color.rs`, `color.rs`, `gpu_color_golden.rs` |
+| the goldens `colour_floor_hall.png`, `colour_rich_hall.png` | `color_floor_hall.png`, `color_rich_hall.png` (bytes unchanged) |
+
+### The render objects hold their device and queue (ADR-0105)
+
+The constructors take the device and, where the object writes, the queue, and keep clones; no
+method of these types takes either again. `encode` keeps the caller's `CommandEncoder`. The free
+functions (`headless_device`, `debug::read_rgba8`, `limits_for`) are unchanged.
+
+| old | now |
+|---|---|
+| `GpuWorld::new(device, extent)`, `with_config(device, cfg)`, `with_field_surface(device, cfg)` | `(device, queue, ..)` |
+| `GpuWorld::sync(world, queue, encoder)`, `rewrite_materials(table, queue)` | `sync(world, encoder)`, `rewrite_materials(table)` |
+| `Frame::new(device, ..)`, `with_sizes(device, ..)`, `with_threads(device, ..)` | `(device, queue, ..)` |
+| `Frame::encode(&self, device, queue, encoder, ..)` | `Frame::encode(&self, encoder, ..)` |
+| `Frame::{render_once, apply_settings, read_rgba8, exposure_readout, set_emission_scale, set_emission_scales, set_material_styles, set_material_colors, set_composite_capture, prepare_entities, prepare_light_arms, set_entities, set_entity_displays, resize, set_sizes, restart_as_new}(device?, queue?, ..)` | the same without `device` and `queue` |
+| `LightStore::{read_history_rejections, read_store_stats, try_store_stats, read_store_block}(device?, queue?, ..)` | the same without them |
+| `LightStoreMut::{bake_until, start_bake_queue, prepare_bake, bake_queue_step, rebake_digs}(device?, queue?, ..)` | the same without them |
+| `Presenter::encode(device, encoder, source, target)` | `Presenter::encode(encoder, source, target)` |
+| `HudOverlay::new(device, format, scale)` | `HudOverlay::new(device, queue, format, scale)` |
+| `HudOverlay::{set_scale, set_pick, set_text, set_lines, set_lines_over, set_lines_painted, set_tile, set_rows, set_samples}(queue, ..)` | the same without `queue` |
+| `LoadingScreen::new(device, format, scale)`; `encode(queue, ..)`, `encode_timed(queue, ..)` | `new(device, queue, format, scale)`; `encode(..)`, `encode_timed(..)` |
+| `EntityMirror::new(device, pool_bytes)`; `set_marks`, `upload_model`, `set_entities`, `set_entity_displays` `(queue, ..)` | `new(device, queue, pool_bytes)`; the four without `queue` |
+| `test_support::FrameSetters::{set_resolution, set_upscaler_kind, set_probe_spacing, set_bloom_levels}(device, ..)`, `FrameOnce::{render, submit}(device, queue, ..)`, `LightSetters::{set_missing_light, set_bake_thread}(queue, ..)` | the same without them |
+
+### The fly-through's flags and values
+
+| old | now |
+|---|---|
+| `--colour-speckle`, `--colour-drift`, `--colour-drift-cell`, `--colour-drift-octave`, `--colour-drift-amount` | `--color-speckle`, `--color-drift`, `--color-drift-cell`, `--color-drift-octave`, `--color-drift-amount` |
+| `--colour-ramp`, `--colour-grain`, `--colour-grain-px`, `--colour-grain-cells` | `--color-ramp`, `--color-grain`, `--color-grain-px`, `--color-grain-cells` |
+| `--metering centre` | `--metering center` |
+| `--missing-light neighbour` (and the bake summary's name for it) | `--missing-light neighbor` |
+| `--room METRES` (the value's name) | `--room METERS` |
+| the menu toggles `colour`, `voxel colour` | `color`, `voxel color` |
+| the setter `set_mark_colours` (a settings name) | `set_mark_colors` |
+
 ## [0.92.0] - 2026-12-03
 
 Plan 0071 (a minor bump, breaking in 0.x: methods moved and removed, types renamed with deprecated aliases kept one minor; ADR-0057 accepted with an Outcome). **The consumer's path:** `examples/one_frame.rs` as the render API's contract, `headless_device`, a world rig in `test_support`, `Frame` narrowed with the light handle and `debug`, the `internals` the testbed used made API, one name per thing, `Display` and `Error` on every `svet-world` error, `World::voxel_size`, `missing_docs` denied, and `docs/consumer-guide.md` with an example per crate. Also in this release: the headlamp at 3500 K and the README's images re-shot.

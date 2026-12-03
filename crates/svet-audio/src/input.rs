@@ -2,7 +2,7 @@
 //! [`StreamWriter`], to be played as a streamed voice ([`crate::Command::PlayStream`]).
 //!
 //! The callback pushes without blocking; frames that do not fit the ring are dropped and counted
-//! ([`Input::dropped_frames`]). Nothing here is exercised headlessly: opening a device is the
+//! ([`Microphone::dropped_frames`]). Nothing here is exercised headlessly: opening a device is the
 //! fly-through's job, as it is for [`crate::Output`].
 
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use crate::stream::{StreamMonitor, StreamWriter};
 use crate::{AudioError, RATE};
 
 /// An open input stream feeding a [`StreamWriter`].
-pub struct Input {
+pub struct Microphone {
     _stream: cpal::Stream,
     device: String,
     period: Arc<AtomicU32>,
@@ -26,10 +26,10 @@ pub struct Input {
 /// The largest buffer the callback deinterleaves at once; a longer one is taken in pieces.
 const CHUNK: usize = 1024;
 
-impl Input {
+impl Microphone {
     /// Opens the host's default input device at 48 kHz `f32` (mono, or the first channel of a
     /// wider format) and starts writing it into `writer`.
-    pub fn open(mut writer: StreamWriter) -> Result<Input, AudioError> {
+    pub fn open(mut writer: StreamWriter) -> Result<Microphone, AudioError> {
         let host = cpal::default_host();
         let device = host
             .default_input_device()
@@ -86,7 +86,7 @@ impl Input {
         stream
             .play()
             .map_err(|e| AudioError::Stream(e.to_string()))?;
-        Ok(Input {
+        Ok(Microphone {
             _stream: stream,
             device: format!("{name}, 48000 Hz, {channels} ch, f32"),
             period,

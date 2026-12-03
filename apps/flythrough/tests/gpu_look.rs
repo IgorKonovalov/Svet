@@ -9,7 +9,10 @@ use support::*;
 use svet_render::test_support::FrameSetters;
 
 use svet_render::internals::PAGE_UNITS;
-use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
+use svet_render::{
+    LightSettings,
+    settings::{LookSettings, NormalMode, ViewMode},
+};
 use svet_world::World;
 
 #[test]
@@ -29,7 +32,7 @@ fn face_normals_baseline() {
 
 /// The decoded `view = Normals` value at the image centre of the occluder scene, whose
 /// centre ray meets the slab's -x face.
-fn occluder_centre_normal(mode: NormalMode) -> Option<[f32; 3]> {
+fn occluder_center_normal(mode: NormalMode) -> Option<[f32; 3]> {
     let world = occluder_world();
     let mut rig = LookRig::new(&world, None)?;
     let img = rig.render(
@@ -45,7 +48,7 @@ fn occluder_centre_normal(mode: NormalMode) -> Option<[f32; 3]> {
 
 #[test]
 fn a_wall_facing_minus_x_reads_minus_x_in_face_mode() {
-    let Some(n) = occluder_centre_normal(NormalMode::Face) else {
+    let Some(n) = occluder_center_normal(NormalMode::Face) else {
         return;
     };
     for (k, want) in [-1.0f32, 0.0, 0.0].into_iter().enumerate() {
@@ -69,7 +72,7 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
         view: ViewMode::Shaded,
         translucent_layers: 4,
         cutaway: false,
-        tuning: svet_render::SurfaceTuning::default(),
+        tuning: svet_render::settings::SurfaceTuning::default(),
         far_normal: [0.0; 2],
     };
     assert_eq!(default, LookSettings::default());
@@ -79,7 +82,7 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
     };
     for (name, light) in [
         ("primary.png", LightSettings::at_eye()),
-        ("headlamp.png", LightSettings::headlamp()),
+        ("headlamp.png", LightSettings::default()),
     ] {
         let img = rig.render(&scene_camera(), &light, default);
         let golden = read_png(&golden_path(name)).0;
@@ -116,7 +119,7 @@ fn smoothed_normals_cut_the_normal_error_and_move_no_hit() {
 #[test]
 fn smoothing_does_not_bend_a_flat_wall() {
     for mode in [NormalMode::Trilinear8, NormalMode::Gradient27] {
-        let Some(n) = occluder_centre_normal(mode) else {
+        let Some(n) = occluder_center_normal(mode) else {
             return;
         };
         for (k, want) in [-1.0f32, 0.0, 0.0].into_iter().enumerate() {
@@ -134,7 +137,7 @@ fn smoothing_does_not_bend_a_flat_wall() {
 fn cave_render(look: LookSettings) -> Option<Vec<u8>> {
     let world = carved_world();
     let mut rig = LookRig::new(&world, None)?;
-    Some(rig.render(&scene_camera(), &LightSettings::headlamp(), look))
+    Some(rig.render(&scene_camera(), &LightSettings::default(), look))
 }
 
 #[test]
@@ -224,7 +227,7 @@ fn band_slots_leave_the_face_goldens_byte_for_byte() {
             &carved,
             &[
                 ("primary.png", LightSettings::at_eye()),
-                ("headlamp.png", LightSettings::headlamp()),
+                ("headlamp.png", LightSettings::default()),
             ],
             false,
         ),
@@ -268,7 +271,7 @@ fn contour_golden() {
     };
     let img = rig.render(
         &scene_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look(NormalMode::Contour, ViewMode::Shaded),
     );
     assert_golden("look_contour.png", &img);
@@ -294,13 +297,13 @@ fn contour_dark_specks_with_and_without_shadows() {
     };
     let off = LightSettings {
         shadows: false,
-        ..LightSettings::headlamp()
+        ..LightSettings::default()
     };
     if std::env::var("SVET_BLESS").as_deref() != Ok("1") {
         // The golden is drawn at the default walk.
         let on_img = rig.render(
             &scene_camera(),
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
             look(NormalMode::Contour, ViewMode::Shaded),
         );
         let golden = read_png(&golden_path("look_contour.png")).0;
@@ -312,8 +315,8 @@ fn contour_dark_specks_with_and_without_shadows() {
     }
     // The full walk: the claim is the shadow ray's origin, and the coarse walk's own darkening
     // of grazing rays (any 2^3 block with rock is solid) confounds it.
-    rig.frame.set_lighting(svet_render::Lighting {
-        shadow_walk: svet_render::ShadowWalk::Full,
+    rig.frame.set_lighting(svet_render::settings::Lighting {
+        shadow_walk: svet_render::settings::ShadowWalk::Full,
         ..rig.frame.lighting()
     });
     let mut only_with = Vec::new();
@@ -321,7 +324,7 @@ fn contour_dark_specks_with_and_without_shadows() {
         let render = |rig: &mut LookRig, light: &LightSettings| {
             rig.render(&scene_camera(), light, look(mode, ViewMode::Shaded))
         };
-        let on_img = render(&mut rig, &LightSettings::headlamp());
+        let on_img = render(&mut rig, &LightSettings::default());
         let off_img = render(&mut rig, &off);
         let on = dark_specks(&on_img);
         let off = dark_specks(&off_img);
@@ -378,7 +381,7 @@ fn the_far_normal_is_face_up_close_and_gradient27_far() {
         return;
     };
     let camera = |d: f32| svet_render::Camera {
-        position: [PILLAR_CENTRE[0] - d, PILLAR_CENTRE[1], PILLAR_CENTRE[2]].into(),
+        position: [PILLAR_CENTER[0] - d, PILLAR_CENTER[1], PILLAR_CENTER[2]].into(),
         ..pillar_camera()
     };
     let far = LookSettings {

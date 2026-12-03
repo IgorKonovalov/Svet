@@ -4,7 +4,8 @@
 use flythrough::castle::{self, GLASS, IRON, ORIGIN, STONE, TORCH, TRIM};
 use flythrough::cave::{HallSource, ROCK};
 use svet_world::{
-    AIR, BRICK_VOXELS, Chunk, ChunkCoord, MaterialId, StampedSource, VoxelCoord, WorldSource,
+    AIR, ChunkCoord, MaterialId, StampedSource, VoxelCoord, WorldSource, layout::BRICK_VOXELS,
+    layout::Chunk,
 };
 
 /// The castle's source the way `--castle` builds it: generated, encoded, parsed, mapped.
@@ -234,8 +235,8 @@ fn the_castle_loads_through_the_scene() {
     let mut table = base.clone();
     flythrough::structures::add_library_rows(dir, None, &mut table);
     let mut m = flythrough::hud::Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     m.structures = flythrough::structures::Library::load(dir, &table, &base);
@@ -243,5 +244,5 @@ fn the_castle_loads_through_the_scene() {
     let mut row = String::new();
     flythrough::structures::words::write_item(&m, j, &mut row, 60);
     assert_eq!(row, "castle: building");
-    assert!(flythrough::structures::words::grey(&m, j));
+    assert!(flythrough::structures::words::gray(&m, j));
 }

@@ -5,7 +5,10 @@
 mod support;
 
 use support::*;
-use svet_render::{LightSettings, LookSettings, ViewMode};
+use svet_render::{
+    LightSettings,
+    settings::{LookSettings, ViewMode},
+};
 
 /// A face-normal look in `view`, cutaway as given.
 fn look(view: ViewMode, cutaway: bool) -> LookSettings {
@@ -31,14 +34,14 @@ fn assert_near(got: [u8; 3], want: [u8; 3], tolerance: u8, what: &str) {
 }
 
 /// The centre pixel of the `normals` and `hitmask` views of `camera` over `rig`.
-fn centre(rig: &mut LookRig, position: [f32; 3], cutaway: bool) -> ([u8; 3], [u8; 3]) {
+fn center(rig: &mut LookRig, position: [f32; 3], cutaway: bool) -> ([u8; 3], [u8; 3]) {
     let cam = camera_looking_x(position);
-    let n = centre_pixel(&rig.render(
+    let n = center_pixel(&rig.render(
         &cam,
         &LightSettings::at_eye(),
         look(ViewMode::Normals, cutaway),
     ));
-    let m = centre_pixel(&rig.render(
+    let m = center_pixel(&rig.render(
         &cam,
         &LightSettings::at_eye(),
         look(ViewMode::HitMask, cutaway),
@@ -57,11 +60,11 @@ fn a_camera_in_rock_or_outside_sees_the_cavity_far_wall() {
         return;
     };
     for position in [[-100.0, 0.5, 0.5], [-200.0, 0.5, 0.5]] {
-        let (n, m) = centre(&mut rig, position, true);
+        let (n, m) = center(&mut rig, position, true);
         assert_near(n, FAR_WALL, 2, "normals");
         assert_eq!(m, WHITE, "hitmask");
     }
-    let (_, m) = centre(&mut rig, [-200.0, 60.5, 0.5], true);
+    let (_, m) = center(&mut rig, [-200.0, 60.5, 0.5], true);
     assert_eq!(m, BLACK, "a ray through rock only misses");
 }
 
@@ -77,8 +80,8 @@ fn without_cutaway_the_outside_camera_meets_the_hull() {
         return;
     };
     let position = [-200.0, 0.5, 0.5];
-    let (on_n, on_m) = centre(&mut rig, position, true);
-    let (off_n, off_m) = centre(&mut rig, position, false);
+    let (on_n, on_m) = center(&mut rig, position, true);
+    let (off_n, off_m) = center(&mut rig, position, false);
     assert!(
         off_n.iter().zip(FAR_WALL).all(|(a, b)| a.abs_diff(b) <= 2) || off_n == BLACK,
         "normals {off_n:?}"

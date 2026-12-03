@@ -7,8 +7,8 @@
 //! "wood"), the trunk and floor of rock.
 
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, Chunk, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord,
-    WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource, layout::Brick,
+    layout::CHUNK_BRICKS, layout::Chunk, layout::brick_of_slot,
 };
 
 use crate::cave::ROCK;

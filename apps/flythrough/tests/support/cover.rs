@@ -56,7 +56,7 @@ impl Solid {
             let chunk = chunk.read().expect("the chunk's lock");
             for slot in 0..512usize {
                 let brick = chunk.brick(slot);
-                let b = svet_world::brick_of_slot(slot);
+                let b = svet_world::layout::brick_of_slot(slot);
                 let uniform = (!brick.is_full()).then(|| brick.get(0));
                 if uniform.is_some_and(|m| !opaque(m)) {
                     continue;

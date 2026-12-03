@@ -48,7 +48,7 @@ pub(crate) const TILE_POS_SHIFT: u32 = 23;
 /// A tile's side in pixels.
 pub const TILE_PX: u32 = 64;
 /// A tile's side in cells.
-pub const TILE_CELLS: u32 = 4;
+pub(crate) const TILE_CELLS: u32 = 4;
 /// The tiles the atlas holds: 32 of 64 x 64 RGBA8, 512 KiB.
 pub const MAX_TILES: u32 = 32;
 /// Bytes of the tile atlas.
@@ -65,7 +65,7 @@ pub enum HudColor {
     /// Red text.
     Red = 2,
     /// A row that is shown but does not act, such as an unavailable entry.
-    Grey = 3,
+    Gray = 3,
 }
 
 /// A box of cells, `cols` x `rows` from cell (`col`, `row`), whose cells carry the dim
@@ -143,8 +143,8 @@ impl HudPaint<'_> {
         for b in self.backdrops {
             each(b, &mut |c, _, _| *c |= BACKDROP_BIT);
         }
-        for (b, colour) in self.spans {
-            let code = (*colour as u32) << 8;
+        for (b, color) in self.spans {
+            let code = (*color as u32) << 8;
             each(b, &mut |c, _, _| *c = (*c & !0xff00) | code);
         }
         for t in self.tiles.iter().filter(|t| t.index < MAX_TILES) {
@@ -185,6 +185,8 @@ pub struct HudOverlay {
     cells: wgpu::Buffer,
     samples: wgpu::Buffer,
     atlas: wgpu::Buffer,
+    /// The queue the overlay was built with (ADR-0105), which every write goes through.
+    queue: wgpu::Queue,
     /// Target pixels per glyph pixel along each axis: a cell covers `8 scale` x `8 scale`.
     scale: u32,
     /// The strip's samples and ceiling as the last `set_samples` gave them, kept so a
@@ -204,7 +206,12 @@ pub struct HudOverlay {
 impl HudOverlay {
     /// An overlay for targets of `format`, each glyph pixel drawn as `scale` x `scale` target
     /// pixels. `scale` is at least 1.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, scale: u32) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        scale: u32,
+    ) -> Self {
         let scale = scale.max(1);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("hud.wgsl"),
@@ -321,6 +328,7 @@ impl HudOverlay {
             ],
         });
         Self {
+            queue: queue.clone(),
             pipeline,
             bind,
             params,
@@ -346,13 +354,14 @@ impl HudOverlay {
     /// Draws each glyph pixel as `scale` x `scale` target pixels (at least 1) from the next
     /// draw on: the cells and the strip grow or shrink about the top-left, and the strip's
     /// samples and ceiling stay. Writes the uniform block only when the scale changes.
-    pub fn set_scale(&mut self, queue: &wgpu::Queue, scale: u32) {
+    pub fn set_scale(&mut self, scale: u32) {
         let scale = scale.max(1);
         if scale == self.scale {
             return;
         }
         self.scale = scale;
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
     }
 
     /// The uniform block for the current scale, sample count, ceiling and pick.
@@ -379,9 +388,10 @@ impl HudOverlay {
     /// Picks sample `pick` of the strip (its index in the last [`Self::set_samples`]'
     /// slice after the cut to [`MAX_SAMPLES`]), or none: the picked sample's bar draws yellow
     /// and the strip's height above it grey, a cursor over the bars. Writes the uniform block.
-    pub fn set_pick(&mut self, queue: &wgpu::Queue, pick: Option<usize>) {
+    pub fn set_pick(&mut self, pick: Option<usize>) {
         self.pick = pick.map_or(NO_LINE, |p| p.min(MAX_SAMPLES) as u32);
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
     }
 
     /// The CPU allocations the overlay has made: each time its staging copy of the rows grew.
@@ -391,90 +401,73 @@ impl HudOverlay {
     }
 
     /// Replaces the text with `rows`, all white, from the top-left cell.
-    pub fn set_text(&mut self, queue: &wgpu::Queue, rows: &[&[u8]]) {
+    pub fn set_text(&mut self, rows: &[&[u8]]) {
         self.write_rows(
-            queue,
             rows.iter().map(|&r| (r, HudColor::White)),
             HudPaint::default(),
         );
     }
 
-    /// Replaces the text with the lines of `text`, line `i` in `colours[i]` (white past the
-    /// end of `colours`), as [`Self::set_rows`] does, without a slice of rows to build.
-    pub fn set_lines(&mut self, queue: &wgpu::Queue, text: &str, colours: &[HudColor]) {
-        let colour = |i| colours.get(i).copied().unwrap_or_default();
+    /// Replaces the text with the lines of `text`, line `i` in `colors[i]` (white past the
+    /// end of `colors`), as [`Self::set_rows`] does, without a slice of rows to build.
+    pub fn set_lines(&mut self, text: &str, colors: &[HudColor]) {
+        let color = |i| colors.get(i).copied().unwrap_or_default();
         let rows = text
             .lines()
             .enumerate()
-            .map(|(i, l)| (l.as_bytes(), colour(i)));
-        self.write_rows(
-            queue,
-            Counted(text.lines().count(), rows),
-            HudPaint::default(),
-        );
+            .map(|(i, l)| (l.as_bytes(), color(i)));
+        self.write_rows(Counted(text.lines().count(), rows), HudPaint::default());
     }
 
     /// [`Self::set_lines`] with the cells of `backdrop` dimmed under the text: each pixel of
     /// a box cell that no glyph covers is black at alpha [`BACKDROP_ALPHA`] over the target
     /// (a glyph's shadow inside the box stays the shadow).
-    pub fn set_lines_over(
-        &mut self,
-        queue: &wgpu::Queue,
-        text: &str,
-        colours: &[HudColor],
-        backdrop: HudBox,
-    ) {
-        let colour = |i| colours.get(i).copied().unwrap_or_default();
+    pub fn set_lines_over(&mut self, text: &str, colors: &[HudColor], backdrop: HudBox) {
+        let color = |i| colors.get(i).copied().unwrap_or_default();
         let rows = text
             .lines()
             .enumerate()
-            .map(|(i, l)| (l.as_bytes(), colour(i)));
+            .map(|(i, l)| (l.as_bytes(), color(i)));
         let paint = HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             ..HudPaint::default()
         };
-        self.write_rows(queue, Counted(text.lines().count(), rows), paint);
+        self.write_rows(Counted(text.lines().count(), rows), paint);
     }
 
     /// [`Self::set_lines`] with `paint` laid over the rows: its backdrop, its spans' colours
     /// and its tiles ([`HudPaint::apply`]).
-    pub fn set_lines_painted(
-        &mut self,
-        queue: &wgpu::Queue,
-        text: &str,
-        colours: &[HudColor],
-        paint: HudPaint<'_>,
-    ) {
-        let colour = |i| colours.get(i).copied().unwrap_or_default();
+    pub fn set_lines_painted(&mut self, text: &str, colors: &[HudColor], paint: HudPaint<'_>) {
+        let color = |i| colors.get(i).copied().unwrap_or_default();
         let rows = text
             .lines()
             .enumerate()
-            .map(|(i, l)| (l.as_bytes(), colour(i)));
-        self.write_rows(queue, Counted(text.lines().count(), rows), paint);
+            .map(|(i, l)| (l.as_bytes(), color(i)));
+        self.write_rows(Counted(text.lines().count(), rows), paint);
     }
 
     /// Writes tile `index` of the atlas from `rgba`, [`TILE_PX`] x [`TILE_PX`] RGBA8 pixels
     /// row-major from the top-left; a pixel whose alpha is under 128 is not drawn (the
     /// backdrop or the target shows). An index past [`MAX_TILES`] or a slice of another
     /// length writes nothing.
-    pub fn set_tile(&mut self, queue: &wgpu::Queue, index: u32, rgba: &[u8]) {
+    pub fn set_tile(&mut self, index: u32, rgba: &[u8]) {
         let len = (TILE_PX * TILE_PX * 4) as usize;
         if index >= MAX_TILES || rgba.len() != len {
             return;
         }
-        queue.write_buffer(&self.atlas, u64::from(index) * len as u64, rgba);
+        self.queue
+            .write_buffer(&self.atlas, u64::from(index) * len as u64, rgba);
     }
 
     /// Replaces the text with `rows`, each in its colour, from the top-left cell. A row past
     /// [`GRID_ROWS`] or a byte past [`GRID_COLS`] is dropped; a byte outside 32 to 126 draws
     /// as `?`.
-    pub fn set_rows(&mut self, queue: &wgpu::Queue, rows: &[(&[u8], HudColor)]) {
-        self.write_rows(queue, rows.iter().copied(), HudPaint::default());
+    pub fn set_rows(&mut self, rows: &[(&[u8], HudColor)]) {
+        self.write_rows(rows.iter().copied(), HudPaint::default());
     }
 
     fn write_rows<'a>(
         &mut self,
-        queue: &wgpu::Queue,
         rows: impl ExactSizeIterator<Item = (&'a [u8], HudColor)>,
         paint: HudPaint<'_>,
     ) {
@@ -485,14 +478,15 @@ impl HudOverlay {
         self.staging.clear();
         self.staging.resize((written * GRID_COLS) as usize, 0);
         self.allocations += u32::from(self.staging.capacity() != capacity);
-        for (cells, (bytes, colour)) in self.staging.chunks_mut(GRID_COLS as usize).zip(rows) {
+        for (cells, (bytes, color)) in self.staging.chunks_mut(GRID_COLS as usize).zip(rows) {
             for (cell, &b) in cells.iter_mut().zip(bytes) {
-                *cell = u32::from(printable(b)) | (colour as u32) << 8;
+                *cell = u32::from(printable(b)) | (color as u32) << 8;
             }
         }
         paint.apply(&mut self.staging[..(n * GRID_COLS) as usize]);
         if written > 0 {
-            queue.write_buffer(&self.cells, 0, bytemuck::cast_slice(&self.staging));
+            self.queue
+                .write_buffer(&self.cells, 0, bytemuck::cast_slice(&self.staging));
         }
         self.rows = n;
     }
@@ -502,15 +496,17 @@ impl HudOverlay {
     /// when `ceiling_ms` is above [`LINE_MS`] a one-pixel red line marks that height, and a second
     /// marks [`GUIDE_MS`] on the strip's top row when the ceiling rounds to it. An empty
     /// slice or a `ceiling_ms` that is not above zero hides the strip.
-    pub fn set_samples(&mut self, queue: &wgpu::Queue, samples: &[f32], ceiling_ms: f32) {
+    pub fn set_samples(&mut self, samples: &[f32], ceiling_ms: f32) {
         let samples = &samples[samples.len().saturating_sub(MAX_SAMPLES)..];
         let shown = ceiling_ms > 0.0 && ceiling_ms.is_finite();
         self.sample_count = if shown { samples.len() as u32 } else { 0 };
         self.ceiling_ms = if shown { ceiling_ms } else { 0.0 };
         if !samples.is_empty() {
-            queue.write_buffer(&self.samples, 0, bytemuck::cast_slice(samples));
+            self.queue
+                .write_buffer(&self.samples, 0, bytemuck::cast_slice(samples));
         }
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
     }
 
     /// Records the overlay onto `view`, a `width` x `height` target, into `encoder`; what the
@@ -621,7 +617,7 @@ mod tests {
     /// white, their bytes kept; a span reaching past the grid's columns is clipped; the
     /// backdrop bit under a span survives; a tile's block carries its bits.
     #[test]
-    fn a_span_colours_its_cells() {
+    fn a_span_colors_its_cells() {
         let mut cells = vec![0u32; 2 * GRID_COLS as usize];
         for c in cells.iter_mut().take(10) {
             *c = u32::from(b'a');
@@ -647,13 +643,13 @@ mod tests {
             tiles: &tiles,
         }
         .apply(&mut cells);
-        let colour = |w: u32| (w >> 8) & 0xff;
+        let color = |w: u32| (w >> 8) & 0xff;
         let second = &cells[GRID_COLS as usize..];
         let yellow: Vec<usize> = (0..GRID_COLS as usize)
-            .filter(|&i| colour(second[i]) == HudColor::Yellow as u32)
+            .filter(|&i| color(second[i]) == HudColor::Yellow as u32)
             .collect();
         assert_eq!(yellow, [4, 5, 6]);
-        assert!((0..GRID_COLS as usize).all(|i| yellow.contains(&i) || colour(second[i]) == 0));
+        assert!((0..GRID_COLS as usize).all(|i| yellow.contains(&i) || color(second[i]) == 0));
         assert_eq!(
             second[4] & BACKDROP_BIT,
             BACKDROP_BIT,
@@ -661,7 +657,7 @@ mod tests {
         );
         assert_eq!(second[6] & BACKDROP_BIT, 0);
         let red: Vec<usize> = (0..GRID_COLS as usize)
-            .filter(|&i| colour(cells[i]) == HudColor::Red as u32)
+            .filter(|&i| color(cells[i]) == HudColor::Red as u32)
             .collect();
         assert_eq!(red, [GRID_COLS as usize - 2, GRID_COLS as usize - 1]);
         assert_eq!(

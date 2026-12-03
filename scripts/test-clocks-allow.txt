@@ -38,5 +38,5 @@ crates/svet-render/tests/gpu_frame.rs | timed_device | TIMESTAMP_QUERY | the fra
 crates/svet-audio/tests/stream.rs | streamed | yield_now | the writer waits for ring space and the mixer for the frames it needs; the gap's writer waits for resume
 crates/svet-world/tests/persist.rs | no_ok_edit_is_lost_to_a_racing_eviction | yield_now | waits for the editor's op count to reach half and then the whole round; the bounds on ok ops (>= 250, < 2000) hold by the rounds' order
 crates/svet-world/tests/stream.rs | settle | yield_now | polls until no job is queued or running, with no give-up; the bound asserted per poll is a residency count
-crates/svet-world/tests/stream.rs | apply_waits_for_the_store_write_lock | yield_now | 10 000 yields while the write lock is held: the op cannot finish at any pace, a descheduled editor only weakens the check
-crates/svet-world/tests/stream.rs | the_store_write_lock_never_sees_half_an_op | yield_now | yields to let the editor and the locker reach their locks; `first == 3 || was_released` holds at any pace
+crates/svet-world/src/store/tests.rs | apply_waits_for_the_store_write_lock | yield_now | 10 000 yields while the write lock is held: the op cannot finish at any pace, a descheduled editor only weakens the check
+crates/svet-world/src/store/tests.rs | the_store_write_lock_never_sees_half_an_op | yield_now | yields to let the editor and the locker reach their locks; `first == 3 || was_released` holds at any pace

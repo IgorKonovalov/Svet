@@ -3,7 +3,7 @@
 //! last [`super::STRIP_MS`], [`super::write_ticker`], against the 16.6 ms line, which is the
 //! frame's budget line). Two rows:
 //! - at a glance: `frame  main  bake  gpu` in ms, each against the budget table's line
-//!   ([`glance_colour`]); the row takes its worst figure's colour;
+//!   ([`glance_color`]); the row takes its worst figure's colour;
 //! - the state: `live, mean of the last 60 frames`, armed to freeze on the next frame over the
 //!   frame's line, or the frozen frame picked.
 //!
@@ -16,7 +16,7 @@
 
 use crate::profiler::{FrameRecord, budget, gpu};
 use std::fmt::Write as _;
-use svet_render::HudColor;
+use svet_render::hud::HudColor;
 
 /// The frames the live page's mean reads.
 pub const LIVE_FRAMES: usize = 60;
@@ -28,7 +28,7 @@ pub const BAKE_THREAD: &str = "svet bake";
 
 /// The colour of `ms` against `line_ms`: white at or under the line, yellow up to 1.5 times
 /// it, red above.
-pub fn glance_colour(ms: f64, line_ms: f64) -> HudColor {
+pub fn glance_color(ms: f64, line_ms: f64) -> HudColor {
     if ms <= line_ms {
         HudColor::White
     } else if ms <= 1.5 * line_ms {
@@ -174,9 +174,9 @@ impl Page {
         (n > 0).then(|| sum / f64::from(n))
     }
 
-    /// Writes the page's two rows to `out`, a colour per row to `colours`: the glance, then
+    /// Writes the page's two rows to `out`, a colour per row to `colors`: the glance, then
     /// the state.
-    pub fn write(&self, out: &mut String, colours: &mut Vec<HudColor>) {
+    pub fn write(&self, out: &mut String, colors: &mut Vec<HudColor>) {
         let mut worst = HudColor::White;
         for (k, label) in GLANCE.iter().enumerate() {
             if k > 0 {
@@ -185,7 +185,7 @@ impl Page {
             match self.glance_ms(k) {
                 Some(ms) => {
                     let _ = write!(out, "{label} {ms:.2}");
-                    worst = worse(worst, glance_colour(ms, glance_line(k)));
+                    worst = worse(worst, glance_color(ms, glance_line(k)));
                 }
                 None => {
                     let _ = write!(out, "{label} -");
@@ -193,7 +193,7 @@ impl Page {
             }
         }
         out.push_str(" ms\n");
-        colours.push(worst);
+        colors.push(worst);
         let key = crate::profiler::freeze::KEY_NAME;
         match self.shown {
             Shown::Live => {
@@ -218,7 +218,7 @@ impl Page {
                 );
             }
         }
-        colours.push(HudColor::Yellow);
+        colors.push(HudColor::Yellow);
     }
 }
 
@@ -234,9 +234,9 @@ fn worse(a: HudColor, b: HudColor) -> HudColor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Page, Shown, glance_colour};
+    use super::{Page, Shown, glance_color};
     use crate::profiler::{Category, FrameRecord, ScopeRecord, gpu};
-    use svet_render::HudColor;
+    use svet_render::hud::HudColor;
 
     fn frame(scopes: Vec<ScopeRecord>, gpu_ms: Option<[f64; gpu::PASSES]>) -> FrameRecord {
         FrameRecord {
@@ -291,9 +291,9 @@ mod tests {
 
     /// White at or under the line, yellow up to 1.5 times it, red above.
     #[test]
-    fn the_glance_colours_against_the_line() {
-        assert_eq!(glance_colour(16.0, 16.0), HudColor::White);
-        assert_eq!(glance_colour(24.0, 16.0), HudColor::Yellow);
-        assert_eq!(glance_colour(24.1, 16.0), HudColor::Red);
+    fn the_glance_colors_against_the_line() {
+        assert_eq!(glance_color(16.0, 16.0), HudColor::White);
+        assert_eq!(glance_color(24.0, 16.0), HudColor::Yellow);
+        assert_eq!(glance_color(24.1, 16.0), HudColor::Red);
     }
 }

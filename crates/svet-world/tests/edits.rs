@@ -3,10 +3,11 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS};
 use svet_world::*;
 
 fn sphere10(mode: Mode) -> EditOp {
-    EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, mode)
+    EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, mode)
 }
 
 #[test]
@@ -105,7 +106,7 @@ fn a_brick_carved_to_air_collapses() {
 }
 
 #[test]
-fn box_carve_counts_the_centres_in_the_half_open_box() {
+fn box_carve_counts_the_centers_in_the_half_open_box() {
     let world = solid3_world();
     let r = world
         .apply(&EditOp::box_(
@@ -123,8 +124,8 @@ fn capsule_carve_reports_exact_counts() {
     let world = solid3_world();
     let r = world
         .apply(&EditOp::capsule(
-            centre_of_voxel([0, 0, 0]),
-            centre_of_voxel([10, 0, 0]),
+            center_of_voxel([0, 0, 0]),
+            center_of_voxel([10, 0, 0]),
             3 * FIXED_ONE,
             Mode::Carve,
         ))
@@ -192,7 +193,7 @@ fn fill_writes_only_air() {
     // A larger fill reaches the rock and the filled cube, and writes only the remaining air.
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             12 * FIXED_ONE,
             Mode::Fill(1),
         ))
@@ -210,7 +211,7 @@ fn an_op_reaching_a_non_resident_chunk_changes_nothing() {
     let before = world_hash(&world);
     let stats = world.stats();
 
-    let op = EditOp::sphere(centre_of_voxel([127, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
+    let op = EditOp::sphere(center_of_voxel([127, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
     assert_eq!(
         world.apply(&op),
         Err(EditError::NotResident(ChunkCoord([2, -1, -1])))
@@ -221,12 +222,12 @@ fn an_op_reaching_a_non_resident_chunk_changes_nothing() {
 }
 
 #[test]
-fn a_shape_whose_bounds_but_no_centre_reach_a_missing_chunk_succeeds() {
+fn a_shape_whose_bounds_but_no_center_reach_a_missing_chunk_succeeds() {
     // The sphere's bounding box reaches x = 128 (chunk 2), but only its pole voxel [128, 0, 0]
     // would lie there; at radius 10 voxels minus one fixed unit that pole falls outside.
     let world = solid3_world();
     let op = EditOp::sphere(
-        centre_of_voxel([118, 0, 0]),
+        center_of_voxel([118, 0, 0]),
         10 * FIXED_ONE - 1,
         Mode::Carve,
     );
@@ -236,7 +237,7 @@ fn a_shape_whose_bounds_but_no_centre_reach_a_missing_chunk_succeeds() {
 
 /// Every shape and mode, with one op that fails on a non-resident chunk.
 fn mixed_ops() -> Vec<EditOp> {
-    let c = centre_of_voxel;
+    let c = center_of_voxel;
     vec![
         EditOp::sphere(c([3, -5, 7]), 9 * FIXED_ONE + 40, Mode::Carve),
         EditOp::box_(
@@ -295,7 +296,7 @@ fn results_do_not_depend_on_generation_thread_count() {
 #[test]
 fn tool_along_ray_carves_a_capsule_to_the_hit_face() {
     let world = carved_world();
-    let origin = centre_of_voxel([0, 0, 0]);
+    let origin = center_of_voxel([0, 0, 0]);
     let op = EditOp::tool_along_ray(
         &world,
         origin,
@@ -321,7 +322,7 @@ fn tool_along_ray_carves_a_capsule_to_the_hit_face() {
 #[test]
 fn tool_along_ray_without_a_hit_ends_at_max_t() {
     let world = carved_world();
-    let origin = centre_of_voxel([0, 0, 0]);
+    let origin = center_of_voxel([0, 0, 0]);
     let op = EditOp::tool_along_ray(
         &world,
         origin,
@@ -811,7 +812,7 @@ fn worst_ops() -> Vec<EditOp> {
         }
     }
     out.into_iter()
-        .map(|v| EditOp::sphere(centre_of_voxel(v), 10 * FIXED_ONE, Mode::Carve))
+        .map(|v| EditOp::sphere(center_of_voxel(v), 10 * FIXED_ONE, Mode::Carve))
         .collect()
 }
 
@@ -855,7 +856,7 @@ fn long_diagonal() -> (World, EditOp) {
         &UniformSource(3),
         &test_table(),
     );
-    let a = centre_of_voxel([4, 4, 4]);
+    let a = center_of_voxel([4, 4, 4]);
     let b = Fixed3(a.0.map(|v| v + 577 * FIXED_ONE));
     (world, EditOp::capsule(a, b, 2 * FIXED_ONE, Mode::Carve))
 }

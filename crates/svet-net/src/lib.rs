@@ -18,10 +18,10 @@
 //! let extent = ChunkExtent::new([-1, -1, -1], [1, 1, 1]);
 //! let world = Arc::new(World::generate(extent, &UniformSource(rock), &table));
 //! let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
-//! let (near, far) = MemChannel::pair();
+//! let (near, far) = mem_pair();
 //! server.attach(far);
 //! let mut client = Client::shared(world, near);
-//! server.submit(EditOp::sphere(centre_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve));
+//! server.submit(EditOp::sphere(center_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve));
 //! server.tick();
 //! let events = client.poll();
 //! assert!(matches!(&events[..], [Event::Applied { seq: 0, result: OpResult::Edit(r), .. }] if r.changed_from == [(rock, 33)]));
@@ -33,19 +33,16 @@
 mod channel;
 mod client;
 mod logic;
-mod message;
+pub mod message;
 mod server;
 #[cfg(feature = "sim")]
 pub mod sim;
-#[cfg(feature = "test-logic")]
+#[cfg(feature = "test-support")]
 pub mod test_logic;
 mod world_host;
 
-pub use channel::{Channel, Endpoint, MemChannel};
+pub use channel::{Channel, Endpoint, mem_pair};
 pub use client::{Client, ClientWorld, Event};
 pub use logic::{ClientInput, Host, Logic, LogicError, NoLogic, TickOutput, cells_in};
-pub use message::{
-    MSG_APPLIED, MSG_BOUNDARY, MSG_EVENT, MSG_INPUT, MSG_REFUSED, MSG_START, Message,
-};
-pub use server::{DEFAULT_SUPPORT, Server, TickReport, max_changed_cells};
+pub use server::{Server, TickReport, max_changed_cells};
 pub use world_host::WorldHost;

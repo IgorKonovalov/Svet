@@ -21,7 +21,7 @@
 //!
 //! **The class mask.** A display pixel takes the internal pixel under it
 //! (`floor((x + 0.5) internal / display)` on each axis) and that pixel's 3 x 3 neighbours in the
-//! hit buffer (`Frame::hit_positions`, `Frame::hit_records`). A hit's face is its entry axis
+//! hit buffer (`debug::hit_positions`, `debug::hit_records`). A hit's face is its entry axis
 //! (record flags bits 3..5, less 1), the plane `round(p[axis])` and the floor of the other two
 //! coordinates; a hit with no entry face keys by `floor(p)` on all three. Against each
 //! neighbour: the same face is nothing; the same axis and plane is a **seam**; positions within
@@ -263,7 +263,7 @@ impl Class {
     }
 
     /// The mask image's colour.
-    pub fn colour(self) -> [u8; 4] {
+    pub fn color(self) -> [u8; 4] {
         match self {
             Self::Miss => [0, 0, 0, 255],
             Self::Interior => [60, 60, 60, 255],
@@ -347,13 +347,13 @@ impl Hits<'_> {
         let Some((cp, ci)) = self.at(x, y) else {
             return Class::Miss;
         };
-        let centre_hit = is_hit(ci);
-        let mut class = if centre_hit {
+        let center_hit = is_hit(ci);
+        let mut class = if center_hit {
             Class::Interior
         } else {
             Class::Miss
         };
-        if centre_hit && emits(ci[2]) {
+        if center_hit && emits(ci[2]) {
             return Class::Emitter;
         }
         let cf = face(cp, ci);
@@ -369,7 +369,7 @@ impl Hits<'_> {
                 if n_hit && emits(ni[2]) {
                     return Class::Emitter;
                 }
-                let c = match (centre_hit, n_hit) {
+                let c = match (center_hit, n_hit) {
                     (false, false) => Class::Miss,
                     (true, false) | (false, true) => Class::Silhouette,
                     (true, true) => {
@@ -493,7 +493,7 @@ impl Mask {
     }
 
     pub fn image(&self) -> Vec<u8> {
-        self.class.iter().flat_map(|c| c.colour()).collect()
+        self.class.iter().flat_map(|c| c.color()).collect()
     }
 }
 
@@ -773,8 +773,8 @@ pub fn eye_lamp(intensity: f32) -> svet_render::LightSettings {
 /// `E`'s lighting over `base`: the lamp on, no indirect gather and no emissive candidates, so
 /// the light pass draws no emissive sample (the hall's eye chunk holds emitters, so the mirror's
 /// `light_radius` 0 alone leaves it samples). Emitters still glow, from the composite.
-pub fn eye_lighting(base: svet_render::Lighting) -> svet_render::Lighting {
-    svet_render::Lighting {
+pub fn eye_lighting(base: svet_render::settings::Lighting) -> svet_render::settings::Lighting {
+    svet_render::settings::Lighting {
         lamp: true,
         lamp_bounce: false,
         candidates: 0,
@@ -1059,7 +1059,7 @@ pub fn changes(dirs: &[Option<u8>], display: [u32; 2]) -> Vec<bool> {
 
 /// The direction map's image: one colour a direction, misses black.
 pub fn direction_image(dirs: &[Option<u8>]) -> Vec<u8> {
-    const COLOURS: [[u8; 4]; 6] = [
+    const COLORS: [[u8; 4]; 6] = [
         [200, 60, 60, 255],
         [255, 150, 150, 255],
         [60, 160, 60, 255],
@@ -1068,7 +1068,7 @@ pub fn direction_image(dirs: &[Option<u8>]) -> Vec<u8> {
         [150, 150, 255, 255],
     ];
     dirs.iter()
-        .flat_map(|d| d.map_or([0, 0, 0, 255], |d| COLOURS[usize::from(d)]))
+        .flat_map(|d| d.map_or([0, 0, 0, 255], |d| COLORS[usize::from(d)]))
         .collect()
 }
 

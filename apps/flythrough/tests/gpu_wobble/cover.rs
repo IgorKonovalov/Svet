@@ -128,7 +128,7 @@ pub(super) fn face_normal(face: u8) -> [f32; 3] {
 }
 
 /// The store's blocks of every chunk within 8 voxels of a face of `px`.
-fn records(rig: &Rig, f: &Frame, px: &[PixelFace]) -> Records {
+fn records(f: &Frame, px: &[PixelFace]) -> Records {
     let mut want = std::collections::BTreeSet::new();
     for (v, ..) in px.iter().flatten() {
         for dz in [-8, 0, 8] {
@@ -141,10 +141,7 @@ fn records(rig: &Rig, f: &Frame, px: &[PixelFace]) -> Records {
     }
     let mut r = Records::default();
     for c in want {
-        if let Some(b) =
-            f.light()
-                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
-        {
+        if let Some(b) = f.light().read_store_block(svet_world::ChunkCoord(c)) {
             r.blocks.insert(c, b);
         }
     }
@@ -161,10 +158,7 @@ fn census(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> [usize; 3] {
     }
     let mut r = Records::default();
     for &c in &chunks {
-        if let Some(b) =
-            f.light()
-                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
-        {
+        if let Some(b) = f.light().read_store_block(svet_world::ChunkCoord(c)) {
             r.blocks.insert(c, b);
         }
     }
@@ -216,8 +210,8 @@ fn face_rows(
         .collect();
     let row = |&(v, face): &([i32; 3], u8)| {
         let nf = face_normal(face);
-        let centre = [0, 1, 2].map(|k| v[k] as f32 + 0.5 + 0.5 * nf[k]);
-        let o = [0, 1, 2].map(|k| centre[k] + 0.01 * nf[k]);
+        let center = [0, 1, 2].map(|k| v[k] as f32 + 0.5 + 0.5 * nf[k]);
+        let o = [0, 1, 2].map(|k| center[k] + 0.01 * nf[k]);
         let lit = dirs
             .iter()
             .filter(|d| solid.trace(o, **d, false, tan_r).is_some())
@@ -233,9 +227,9 @@ fn face_rows(
                 .trace(o, l, true, tan_r)
                 .unwrap_or(0.0)
                 .clamp(0.0, 1.0),
-            horizon: cols.horizon(centre, nf, l, radius),
-            exact: cols.horizon_exact(centre, nf, l, radius),
-            under_top: cols.under_own_top(centre, nf),
+            horizon: cols.horizon(center, nf, l, radius),
+            exact: cols.horizon_exact(center, nf, l, radius),
+            under_top: cols.under_own_top(center, nf),
             own: rec.key_cell(v.map(|x| x >> 3), face),
         }
     };
@@ -330,14 +324,15 @@ mod reading {
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
         f.light_mut().set_bake_coarse(
-            svet_render::DEFAULT_COARSE_SAMPLES,
-            svet_render::DEFAULT_NEAR,
+            svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
+            svet_render::settings::QueueSettings::DEFAULT_NEAR,
         );
         f.light_mut()
-            .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+            .set_bake_full_first(Some(svet_render::settings::QueueSettings::DEFAULT_NEAR));
         f.light_mut()
-            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+            .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let eye = cam.position.to_array();
         let mut out = format!(
@@ -401,9 +396,9 @@ mod reading {
             0,
             32,
         );
-        let e = svet_render::ExposureState::from_bytes(&st).current;
-        s.frame.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(e),
+        let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
+        s.frame.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(e),
             ..s.frame.lighting()
         });
         for _ in 0..svet_render::internals::FADE as usize + 8 {
@@ -416,7 +411,7 @@ mod reading {
             svet_render::debug::visibility_pair(&s.frame),
         );
         let px = pixel_faces(rig, &s.frame, eye, l);
-        let rec = records(rig, &s.frame, &px);
+        let rec = records(&s.frame, &px);
         let ext = rig.world.extent();
         let cols = Columns {
             map: svet_render::debug::read_r32i(&rig.device, &rig.queue, rig.gpu.column_map()),
@@ -432,7 +427,7 @@ mod reading {
         );
         s.frame
             .light_mut()
-            .set_light_hooks(svet_render::LightHooks {
+            .set_light_hooks(svet_render::settings::LightHooks {
                 key_off: true,
                 ..Default::default()
             });

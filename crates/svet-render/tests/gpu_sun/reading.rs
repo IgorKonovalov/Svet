@@ -17,7 +17,7 @@ mod reading {
         brick: [i32; 3],
     ) -> ([f32; 4], [f32; 4]) {
         let mut gpu = mirror(device, queue, world, None);
-        let mut f = frame(device, SIZE, ShadowWalk::Coarse);
+        let mut f = frame(device, queue, SIZE, ShadowWalk::Coarse);
         f.set_lighting(Lighting {
             sky_rays: 1,
             ..f.lighting()
@@ -29,15 +29,16 @@ mod reading {
         let settings = svet_render::BakeSettings {
             round: 64,
             brick_samples: 256,
-            filter: Some(std::sync::Arc::new(move |v: [i32; 3], _| {
+            probe: svet_render::bake::BakeProbe {
+ filter: Some(std::sync::Arc::new(move |v: [i32; 3], _| {
                 (0..3).all(|k| (v[k].div_euclid(8) - brick[k]).abs() <= 2)
             })),
+ ..Default::default()
+ },
             ..svet_render::BakeSettings::default()
         };
         let report = f
             .light_mut().bake_until(
-                device,
-                queue,
                 &mut gpu,
                 world,
                 world.extent(),
@@ -50,7 +51,7 @@ mod reading {
             report.faces, report.sky_rays
         );
         for _ in 0..4 {
-            f.render_once(device, queue, &gpu, cam, &LightSettings::headlamp());
+            f.render_once(&gpu, cam, &LightSettings::default());
         }
         let at = |t: &wgpu::Texture| {
             let d = svet_render::debug::read_rgba16f(device, queue, t);
@@ -153,9 +154,9 @@ mod reading {
                 sky(dir(-30.0, 0.0), dir(90.0, 0.0), [[1.0; 3], [1e-3; 3]]),
             ),
         ] {
-            let mut f = frame(&device, SIZE, ShadowWalk::Coarse);
+            let mut f = frame(&device, &queue, SIZE, ShadowWalk::Coarse);
             f.set_sky(Some(s));
-            let got = centre_direct(&device, &queue, &mut f, &gpu, &cam, 16);
+            let got = center_direct(&device, &queue, &mut f, &gpu, &cam, 16);
             println!("coarse, {name}: {got:?}");
         }
     }
@@ -182,7 +183,7 @@ mod reading {
             vfov: 60f32.to_radians(),
         };
         let run = |rays, fsr, exposure| {
-            let mut f = still_frame(&device, fsr);
+            let mut f = still_frame(&device, &queue, fsr);
             still_change(&device, &queue, &gpu, &cam, &mut f, rays, exposure, 64)
         };
         for fsr in [false, true] {
@@ -247,7 +248,7 @@ mod reading {
         };
         let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 2]), &FnSource(f), &table);
         let gpu = mirror(&device, &queue, &world, None);
-        let mut frame = super::frame(&device, [256, 256], ShadowWalk::Coarse);
+        let mut frame = super::frame(&device, &queue, [256, 256], ShadowWalk::Coarse);
         frame.set_sky(Some(sky(
             dir(90.0, 0.0),
             dir(-90.0, 0.0),
@@ -256,7 +257,7 @@ mod reading {
         if style != 0 {
             let mut styles = vec![0; usize::from(LEAF) + 1];
             styles[usize::from(LEAF)] = style;
-            frame.set_material_styles(&queue, &styles);
+            frame.set_material_styles(&styles);
         }
         // tan(hfov / 2) = 32 / 40: 64 voxels across 256 pixels at the floor.
         let cam = Camera {
@@ -267,7 +268,7 @@ mod reading {
         };
         let mut sum: Vec<f64> = Vec::new();
         for _ in 0..16 {
-            frame.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+            frame.render_once(&gpu, &cam, &LightSettings::default());
             let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&frame));
             sum.resize(d.len(), 0.0);
             for (s, p) in sum.iter_mut().zip(&d) {
@@ -322,21 +323,21 @@ mod reading {
             return;
         };
         let open_v = open.iter().map(|p| f64::from(p.0)).sum::<f64>() / open.len() as f64;
-        let px = canopy_floor(true, svet_render::shadow_absorb(SIGMA)).expect("the adapter");
+        let px = canopy_floor(true, svet_render::settings::shadow_absorb(SIGMA)).expect("the adapter");
         let sigma = f64::from(SIGMA);
         let near = |v: [i32; 2]| (v[0] - CANOPY[0]).abs() <= 2 && (v[1] - CANOPY[1]).abs() <= 2;
-        let centre: Vec<(f64, i32)> = px
+        let center: Vec<(f64, i32)> = px
             .iter()
             .filter(|p| near(p.1))
             .map(|p| (f64::from(p.0) / open_v, canopy_depth(p.1)))
             .collect();
-        let n = centre.len().max(1) as f64;
-        let ratio = centre.iter().map(|c| c.0).sum::<f64>() / n;
-        let x = centre.iter().map(|c| f64::from(c.1)).sum::<f64>() / n;
-        let per_column = centre.iter().map(|c| (-sigma * f64::from(c.1)).exp()).sum::<f64>() / n;
+        let n = center.len().max(1) as f64;
+        let ratio = center.iter().map(|c| c.0).sum::<f64>() / n;
+        let x = center.iter().map(|c| f64::from(c.1)).sum::<f64>() / n;
+        let per_column = center.iter().map(|c| (-sigma * f64::from(c.1)).exp()).sum::<f64>() / n;
         println!(
             "reading: absorb, sigma {SIGMA}: centre {} px, mean ratio {ratio:.4}, mean depth {x:.3}, exp(-sigma x) {:.4}, mean of exp(-sigma x) per column {per_column:.4}",
-            centre.len(),
+            center.len(),
             (-sigma * x).exp()
         );
         let bricks = canopy_bricks();
@@ -405,7 +406,7 @@ mod reading {
             open.len()
         );
         for styled in [true, false] {
-            let style = if styled { svet_render::SHADOW_AS_BRICK } else { 0 };
+            let style = if styled { svet_render::settings::SHADOW_AS_BRICK } else { 0 };
             let px = canopy_floor(true, style).expect("the adapter");
             let ins: Vec<f64> = px
                 .iter()
@@ -516,7 +517,7 @@ mod reading {
             [120.0, 80.0, FLOOR as f32 + 60.0],
             [120.0, 128.0, FLOOR as f32],
         );
-        let hooks = svet_render::LightHooks {
+        let hooks = svet_render::settings::LightHooks {
             sky_ray_always: true,
             ..Default::default()
         };
@@ -593,10 +594,9 @@ mod reading {
             pitch: -FRAC_PI_2 + 1e-4,
             vfov: 2.0 * 2f32.atan(),
         };
-        let mut f = Frame::with_sizes(&device, [128, 128], [192, 192]);
+        let mut f = Frame::with_sizes(&device, &queue, [128, 128], [192, 192]);
         f.set_upscaler_kind(
-            &device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
         );
         f.set_lighting(Lighting {
             lamp: radius_deg.is_none(),
@@ -609,9 +609,9 @@ mod reading {
             s.sun.angular_radius = r.to_radians();
             s
         }));
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for _ in 0..64 {
-            f.render_once(&device, &queue, &gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
         }
         // The band's display pixels: 6 a voxel about the centre (x 40, y 32).
         let band: Vec<usize> = (0..192usize * 192)
@@ -630,7 +630,7 @@ mod reading {
             / band.len() as f64;
         let mut changes = Vec::new();
         for _ in 0..64 {
-            f.render_once(&device, &queue, &gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
             let now = read(&f);
             for &i in &band {
                 let d = (0..3)
@@ -681,7 +681,7 @@ mod reading {
     /// 36..46 (the lighting hits with y in 30..34), the accumulated direct part over the open
     /// floor's (x 46..50), with `penumbra`; the disc's as a mean over 64 frames, the approach's
     /// at frame 1, and the approach's largest change of a bin from frame 1 to frame 2.
-    fn edge_profile(radius_deg: f32, penumbra: svet_render::Penumbra) -> Option<(Vec<f64>, f64)> {
+    fn edge_profile(radius_deg: f32, penumbra: svet_render::settings::Penumbra) -> Option<(Vec<f64>, f64)> {
         let (device, queue) = device()?;
         let slab = |p: [i32; 3]| {
             p[2] == FLOOR + 20 && (24..40).contains(&p[0]) && (24..40).contains(&p[1])
@@ -694,7 +694,7 @@ mod reading {
             pitch: -FRAC_PI_2 + 1e-4,
             vfov: 2.0 * 2f32.atan(),
         };
-        let mut f = frame(&device, [128, 128], ShadowWalk::Coarse);
+        let mut f = frame(&device, &queue, [128, 128], ShadowWalk::Coarse);
         f.set_lighting(Lighting {
             penumbra,
             ..f.lighting()
@@ -703,15 +703,15 @@ mod reading {
         s.sun.angular_radius = radius_deg.to_radians();
         f.set_sky(Some(s));
         const BINS: usize = 40;
-        let frames = if penumbra == svet_render::Penumbra::Disc {
+        let frames = if penumbra == svet_render::settings::Penumbra::Disc {
             64
         } else {
             2
         };
         let mut runs = Vec::new();
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for _ in 0..frames {
-            f.render_once(&device, &queue, &gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
             let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f));
             let h = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&f));
             let (mut sum, mut n) = ([0.0f64; BINS], [0u32; BINS]);
@@ -740,7 +740,7 @@ mod reading {
         let mean: Vec<f64> = (0..BINS)
             .map(|i| runs.iter().map(|r| r[i]).sum::<f64>() / runs.len() as f64)
             .collect();
-        if penumbra == svet_render::Penumbra::Disc {
+        if penumbra == svet_render::settings::Penumbra::Disc {
             return Some((mean, 0.0));
         }
         let change = (0..BINS)
@@ -766,7 +766,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn approach_penumbra_against_the_disc() {
-        use svet_render::Penumbra;
+        use svet_render::settings::Penumbra;
         for r in [5.0, 3.0] {
             let Some((disc, _)) = edge_profile(r, Penumbra::Disc) else {
                 return;
@@ -850,13 +850,13 @@ mod reading {
             [128.0, 64.0, FLOOR as f32 + 32.0],
         );
         for (normal, bounce) in [
-            (svet_render::SkyNormal::Face, 0.0),
-            (svet_render::SkyNormal::Smoothed, 0.0),
-            (svet_render::SkyNormal::Face, 0.3),
-            (svet_render::SkyNormal::Smoothed, 0.3),
+            (svet_render::settings::SkyNormal::Face, 0.0),
+            (svet_render::settings::SkyNormal::Smoothed, 0.0),
+            (svet_render::settings::SkyNormal::Face, 0.3),
+            (svet_render::settings::SkyNormal::Smoothed, 0.3),
         ] {
             let mut gpu = mirror(&device, &queue, &world, None);
-            let mut f = frame(&device, [320, 180], ShadowWalk::Full);
+            let mut f = frame(&device, &queue, [320, 180], ShadowWalk::Full);
             f.set_lighting(Lighting {
                 sky_rays: 1,
                 sky_normal: normal,
@@ -868,8 +868,6 @@ mod reading {
                 ..Sky::uniform(1.0)
             }));
             f.light_mut().bake_until(
-                &device,
-                &queue,
                 &mut gpu,
                 &world,
                 world.extent(),
@@ -878,7 +876,7 @@ mod reading {
             )
             .expect("the store fits");
             for _ in 0..4 {
-                f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+                f.render_once(&gpu, &cam, &LightSettings::default());
             }
             let acc = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::accumulated(&f));
             let hits = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&f));
@@ -1004,12 +1002,11 @@ mod reading {
         let (device, queue) = device()?;
         let world = floor_world([3, 3, 1], |_| false);
         let mut gpu = mirror(&device, &queue, &world, None);
-        let mut f = dig_frame(&device);
+        let mut f = dig_frame(&device, &queue);
         f.light_mut().start_bake_queue(
-            &queue,
             &gpu,
-            svet_render::queue_settings(),
-            svet_render::DEFAULT_BAKE_SLICE_MS,
+            svet_render::bake::queue_settings(),
+            svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
         );
         f.light_mut().set_bake_coarse(8, 2);
         let cam = dig_camera();
@@ -1020,13 +1017,13 @@ mod reading {
                 let r = world.apply(op).expect("the dig is resident");
                 let (a, b) = r.aabb.expect("the dig changed voxels");
                 let mut enc = device.create_command_encoder(&Default::default());
-                gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+                gpu.sync(&world, &mut enc).expect("the mirror fits");
                 queue.submit([enc.finish()]);
                 f.invalidate(a.0, b.0);
                 at_dig = f.light().bake_queue().expect("the queue runs").stats().digs_baked;
             }
-            dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
-            f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+            dig_queue_step(&mut f, &mut gpu, &world, &cam);
+            f.render_once(&gpu, &cam, &LightSettings::default());
             if i >= DIG_AT
                 && landed.is_none()
                 && f.light().bake_queue().expect("the queue runs").stats().digs_baked > at_dig
@@ -1054,15 +1051,15 @@ mod reading {
     fn the_dug_floors_baked_visibility_against_its_aperture() {
         let cell = svet_render::BakeSettings::default().cell as i32;
         let fx = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
-        let centre = [(DIG_LO[0] + DIG_HI[0]) / 2, (DIG_LO[1] + DIG_HI[1]) / 2];
+        let center = [(DIG_LO[0] + DIG_HI[0]) / 2, (DIG_LO[1] + DIG_HI[1]) / 2];
         for (name, op) in [
             ("box 10 voxels", EditOp::box_(fx(DIG_LO), fx(DIG_HI), Mode::Carve)),
             (
                 "sphere r 5 voxels",
                 EditOp::sphere(
                     Fixed3([
-                        i64::from(centre[0]) * FIXED_ONE + FIXED_ONE / 2,
-                        i64::from(centre[1]) * FIXED_ONE + FIXED_ONE / 2,
+                        i64::from(center[0]) * FIXED_ONE + FIXED_ONE / 2,
+                        i64::from(center[1]) * FIXED_ONE + FIXED_ONE / 2,
                         i64::from(FLOOR) * FIXED_ONE,
                     ]),
                     5 * FIXED_ONE,
@@ -1070,7 +1067,7 @@ mod reading {
                 ),
             ),
         ] {
-            let Some((world, v, rec, landed)) = dug_floor_record(&op, centre) else {
+            let Some((world, v, rec, landed)) = dug_floor_record(&op, center) else {
                 return;
             };
             let faces = cell_up_faces(&world, v, cell, false);

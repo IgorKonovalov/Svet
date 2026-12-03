@@ -3,13 +3,16 @@
 mod support;
 
 use std::sync::Arc;
+use svet_world::log::LogEntry;
+use svet_world::wire::WireError;
 
 use support::*;
+use svet_net::message::*;
 use svet_net::*;
 use svet_world::*;
 
 fn origin_sphere(mode: Mode) -> EditOp {
-    EditOp::sphere(centre_of_voxel([0, 0, 0]), 10 * FIXED_ONE, mode)
+    EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, mode)
 }
 
 #[test]
@@ -78,7 +81,7 @@ fn every_message_tag_round_trips() {
 fn one_tick_applies_submitted_ops_in_order_and_the_shared_client_sees_them() {
     let world = Arc::new(solid3_world());
     let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     assert_eq!(server.attach(far), 0);
     let mut client = Client::shared(world, near);
 
@@ -87,7 +90,7 @@ fn one_tick_applies_submitted_ops_in_order_and_the_shared_client_sees_them() {
         server.submit(origin_sphere(Mode::Fill(2))),
         server.submit(origin_sphere(Mode::Replace { from: 2, to: 5 })),
         server.submit(EditOp::sphere(
-            centre_of_voxel([10000, 0, 0]),
+            center_of_voxel([10000, 0, 0]),
             10 * FIXED_ONE,
             Mode::Carve,
         )),

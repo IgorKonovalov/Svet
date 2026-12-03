@@ -4,6 +4,8 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk};
+use svet_world::lod::{ChunkMips, majority};
 use svet_world::*;
 
 /// An air chunk with the given voxels set.
@@ -101,7 +103,7 @@ fn the_carved_sphere_leaves_410_32_and_0_air_cells() {
     );
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([32, 32, 32]),
+            center_of_voxel([32, 32, 32]),
             10 * FIXED_ONE,
             Mode::Carve,
         ))

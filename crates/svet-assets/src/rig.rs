@@ -7,7 +7,7 @@
 //! vox walker.vox                       # the .vox file, relative to the rig
 //! rate 30                              # ticks per second, for viewers (default 30)
 //! material 9 glow_amber                # palette index -> a material name
-//! part torso node torso pivot 4 3 0 detail 2         # z is up: the torso's bottom centre
+//! part torso node torso pivot 4 3 0 detail 2         # z is up: the torso's bottom center
 //! part head  node head  parent torso at 0 0 12  pivot 3 3 0 detail 2
 //! part leg_l model 2    parent torso at -2 0 0  pivot 1.5 1.5 8 detail 2
 //! body ground radius 4 height 26 step 4  # optional: what moves the model

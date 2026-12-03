@@ -2,7 +2,7 @@
 
 > **Status:** proposed
 > **Date:** 2026-12-03
-> **Related plan(s):** none yet. The plan follows [Plan 0125](../plans/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
+> **Related plan(s):** none yet. The plan follows [Plan 0125](../plans/done/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
 > (whose Phase 9 is the interim) and comes before the runtime-layer plan (`docs/backlog.md`,
 > "An engine runtime layer out of the testbed"). Refines [ADR-0002](0002-brick-map-layout-and-per-chunk-locked-access.md)
 > (the access model) and [ADR-0007](0007-server-op-log-byte-channel-shared-and-owned-clients.md)

@@ -5,7 +5,9 @@
 mod support;
 
 use support::*;
+use svet_sim::arc::shortest_arc;
 use svet_sim::*;
+use svet_world::fixed::isqrt;
 use svet_world::*;
 
 fn mover() -> SurfaceMover {
@@ -77,7 +79,7 @@ fn a_crawler_rounds_the_cube() {
     assert!(
         steps
             .iter()
-            .all(|s| s.s.centre.0[1] == 6144 && s.s.attached)
+            .all(|s| s.s.center.0[1] == 6144 && s.s.attached)
     );
     eprintln!("convex ticks {:?}", ticks_of(&steps, SurfaceEvent::Convex));
 }
@@ -97,7 +99,7 @@ fn a_crawler_climbs_the_wall_it_runs_into() {
     assert_eq!(at(37).normal, [-256, 0, 0]);
     assert_eq!(at(37).forward, [0, 0, 256]);
     // The event tick slides the rest of its move up the wall: 100 moving ticks, 37 to 136.
-    assert_eq!(at(37 + 99).centre, Fixed3([4864, 2560, 6656]));
+    assert_eq!(at(37 + 99).center, Fixed3([4864, 2560, 6656]));
     let runs = normal_runs(&steps);
     let top = runs
         .iter()
@@ -106,8 +108,8 @@ fn a_crawler_climbs_the_wall_it_runs_into() {
     assert!(runs[top + 1..].iter().any(|(n, _, _)| *n == [256, 0, 0]));
     let end = at(600);
     assert_eq!(end.normal, [0, 0, 256]);
-    assert_eq!(end.centre.0[2], 256);
-    assert!(end.centre.0[0] > 22 * 256 + 256 && end.attached);
+    assert_eq!(end.center.0[2], 256);
+    assert!(end.center.0[0] > 22 * 256 + 256 && end.attached);
 }
 
 /// A crawler under the cube follows its ceiling up one voxel when the bottom layer is dug,
@@ -119,7 +121,7 @@ fn a_crawler_falls_when_its_ceiling_is_dug_away() {
     let mut st = SurfaceState::new(Fixed3([6144, 6144, 3840]), [0, 0, -256], [256, 0, 0]);
     carve(&world, [16, 16, 16], [32, 32, 17]);
     let one = run_surface(&world, &m, &mut st, 1, crawl(0));
-    assert_eq!(st.centre, Fixed3([6144, 6144, 4096]));
+    assert_eq!(st.center, Fixed3([6144, 6144, 4096]));
     assert!(st.attached && st.normal == [0, 0, -256]);
     assert_eq!(one[0].r.event, None);
     carve(&world, [16, 16, 17], [32, 32, 32]);
@@ -127,12 +129,12 @@ fn a_crawler_falls_when_its_ceiling_is_dug_away() {
     assert_eq!(steps[0].r.event, Some(SurfaceEvent::Detached));
     // Falling ticks count from the detach, which falls too: after `k` the body has dropped
     // `8 k (k + 1)`; 21 drop 3696 and 22 reach the floor's 3840.
-    assert_eq!(steps[20].s.centre.0[2], 4096 - 3696);
+    assert_eq!(steps[20].s.center.0[2], 4096 - 3696);
     assert_eq!(steps[21].r.event, Some(SurfaceEvent::Landed(352)));
     let landed = &steps[21].s;
     assert!(landed.attached && landed.normal == [0, 0, 256]);
-    assert_eq!(landed.centre, Fixed3([6144, 6144, 256]));
-    assert!(steps[22..].iter().all(|s| s.s.centre == landed.centre));
+    assert_eq!(landed.center, Fixed3([6144, 6144, 256]));
+    assert!(steps[22..].iter().all(|s| s.s.center == landed.center));
 }
 
 /// A body started inside solid is lifted by the first free candidate, or stays embedded.
@@ -144,13 +146,13 @@ fn a_crawler_never_overlaps_solid() {
     let mut st = SurfaceState::new(Fixed3([6144, 6144, 8320]), [0, 0, 256], [256, 0, 0]);
     let r = m.tick(&world, &mut st, &SurfaceInput::default());
     assert_eq!(r.lifted, Fixed3([0, 0, 256]));
-    assert!(!r.embedded && !sphere_overlaps(&world, &m.sphere(st.centre.0)));
+    assert!(!r.embedded && !sphere_overlaps(&world, &m.sphere(st.center.0)));
     // At the cube's centre no candidate within two radii is free.
     let mut st = SurfaceState::new(Fixed3([6144, 6144, 6144]), [0, 0, 256], [256, 0, 0]);
     let r = m.tick(&world, &mut st, &crawl(64)(1));
     assert!(r.embedded);
     assert_eq!(r.moved, Fixed3::default());
-    assert_eq!(st.centre, Fixed3([6144, 6144, 6144]));
+    assert_eq!(st.center, Fixed3([6144, 6144, 6144]));
 }
 
 #[test]
@@ -303,8 +305,8 @@ fn a_crawler_on_a_stepped_ramp_keeps_moving() {
             "heading {f:?}: still at a tick"
         );
         for (k, second) in steps.chunks(60).enumerate() {
-            let a = second[0].s.centre.0;
-            let b = second[59].s.centre.0;
+            let a = second[0].s.center.0;
+            let b = second[59].s.center.0;
             let d = isqrt((0..3).map(|i| ((b[i] - a[i]) as i128).pow(2) as u128).sum()) as i64;
             assert!(d >= 10 * 256, "heading {f:?}: second {k} covered {d} units");
             assert!(second.iter().all(|s| s.s.attached), "heading {f:?}: let go");

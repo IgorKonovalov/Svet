@@ -13,7 +13,7 @@ use flythrough::entities::{self, library};
 use flythrough::{showcase_materials, walker};
 use support::bake::rig_on;
 use svet_render::glam::Vec3;
-use svet_render::{Camera, ViewMode};
+use svet_render::{Camera, settings::ViewMode};
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, World};
 
 const W: u32 = 192;
@@ -205,7 +205,7 @@ fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 
         None
     );
     let mut frame = |marks: &[(svet_entity::EntityId, svet_render::Mark)]| {
-        rig.frame.entity_mirror_mut().set_marks(&rig.queue, marks);
+        rig.frame.entity_mirror_mut().set_marks(marks);
         rig.step(&camera);
         let rec = svet_render::debug::read_rgba16u(
             &rig.device,
@@ -232,7 +232,7 @@ fn slot_at(rec: &[[u16; 4]], i: usize) -> Option<u16> {
 }
 
 /// Pixel `i`'s four neighbours inside the image.
-fn neighbours(i: usize) -> impl Iterator<Item = usize> {
+fn neighbors(i: usize) -> impl Iterator<Item = usize> {
     let (x, y, w, h) = (i % W as usize, i / W as usize, W as usize, H as usize);
     [
         (x > 0).then(|| i - 1),
@@ -251,7 +251,7 @@ fn near(a: [u8; 3], b: [f32; 3], tol: f32) -> bool {
 
 /// The mark colour as the marks buffer quantizes it, in 0..1.
 fn blue() -> [f32; 3] {
-    svet_render::MARK_COLOURS[0].map(|v| (v * 255.0).round() / 255.0)
+    svet_render::entities::MARK_COLORS[0].map(|v| (v * 255.0).round() / 255.0)
 }
 
 fn mixed(c: [u8; 3], to: [f32; 3], t: f32) -> [f32; 3] {
@@ -259,7 +259,7 @@ fn mixed(c: [u8; 3], to: [f32; 3], t: f32) -> [f32; 3] {
 }
 
 const BLUE_MARK: svet_render::Mark = svet_render::Mark {
-    colour: svet_render::MARK_COLOURS[0],
+    color: svet_render::entities::MARK_COLORS[0],
     outline: true,
     tint: 0.35,
 };
@@ -304,9 +304,9 @@ fn a_marked_instance_has_its_outline_and_tint() {
         checked += 1;
     }
     println!("{checked} mirrored pixels compared unmarked");
-    let inner = |e: usize, i: usize| on(e, i) && neighbours(i).all(|j| on(e, j));
+    let inner = |e: usize, i: usize| on(e, i) && neighbors(i).all(|j| on(e, j));
     // The centre pixel of each: its inner pixel nearest the mean of its pixels.
-    let centre = |e: usize| {
+    let center = |e: usize| {
         let all: Vec<usize> = px.iter().copied().filter(|&i| on(e, i)).collect();
         let xy = |i: usize| [(i % W as usize) as f32, (i / W as usize) as f32];
         let n = all.len() as f32;
@@ -324,7 +324,7 @@ fn a_marked_instance_has_its_outline_and_tint() {
             .min_by(|&a, &b| d(a).total_cmp(&d(b)))
             .expect("an inner pixel")
     };
-    let (cl, cr) = (centre(0), centre(1));
+    let (cl, cr) = (center(0), center(1));
     let want = mixed(plain.rgb[cl], blue(), 0.35);
     assert!(
         near(marked.rgb[cl], want, 2.0),
@@ -350,7 +350,7 @@ fn a_marked_instance_has_its_outline_and_tint() {
             Some(e) => e,
             None => continue,
         };
-        if !neighbours(i).any(|j| !on(e, j)) {
+        if !neighbors(i).any(|j| !on(e, j)) {
             continue;
         }
         if e == 0 {
@@ -372,7 +372,7 @@ fn a_marked_instance_has_its_outline_and_tint() {
         .iter()
         .copied()
         .find(|&i| {
-            inner(0, i) && neighbours(i).any(|j| slot_at(&plain.rec, j) != slot_at(&plain.rec, i))
+            inner(0, i) && neighbors(i).any(|j| slot_at(&plain.rec, j) != slot_at(&plain.rec, i))
         })
         .expect("the walker's parts meet inside its silhouette");
     let want = mixed(plain.rgb[boundary], blue(), 0.35);
@@ -405,7 +405,7 @@ fn marks_hold_two_touching_instances_apart() {
     let mut shared = 0;
     for i in 0..plain.rec.len() {
         let Some(e) = owner(i) else { continue };
-        if neighbours(i).any(|j| owner(j) == Some(1 - e)) {
+        if neighbors(i).any(|j| owner(j) == Some(1 - e)) {
             assert!(
                 near(marked.rgb[i], blue(), 2.0),
                 "shared edge pixel {i} of walker {e}: {:?}",
@@ -423,7 +423,8 @@ fn marks_hold_two_touching_instances_apart() {
 mod reading {
     use super::*;
     use svet_render::{
-        FRAME_PASSES, Fsr2Settings, GpuWorld, GpuWorldConfig, PassTimer, UpscalerKind, Window,
+        FRAME_PASSES, GpuWorld, GpuWorldConfig, MirrorWindow, PassTimer,
+        settings::{Fsr2Settings, UpscalerKind},
     };
 
     /// Plan 0077 Phase 6's reading (ADR-0074): the composite pass's GPU time at 1920 x 1080
@@ -451,14 +452,14 @@ mod reading {
         };
         let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         for _ in 0..2 {
             support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("fits");
         }
-        let mut frame = svet_render::Frame::with_sizes(&device, [1280, 720], [1920, 1080]);
-        frame.set_upscaler_kind(&device, UpscalerKind::Fsr2(Fsr2Settings::default()));
+        let mut frame = svet_render::Frame::with_sizes(&device, &queue, [1280, 720], [1920, 1080]);
+        frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
         frame.set_lighting(support::lights::box_lighting());
         frame.set_dt(1.0 / 60.0);
         let Some(timer) = PassTimer::with_passes(&device, &queue, FRAME_PASSES.len() as u32) else {
@@ -498,11 +499,11 @@ mod reading {
             let mut ms = Vec::new();
             for k in 0..80 {
                 entities::feed(&mut w, &world, eye, &mut frame, &queue);
-                frame.entity_mirror_mut().set_marks(&queue, &marks);
+                frame.entity_mirror_mut().set_marks(&marks);
                 frame.advance();
                 let params = frame.params(&gpu, &camera, &svet_render::LightSettings::default());
                 let mut enc = device.create_command_encoder(&Default::default());
-                frame.encode(&device, &queue, &mut enc, &gpu, &params, Some(&timer));
+                frame.encode(&mut enc, &gpu, &params, Some(&timer));
                 timer.resolve(&mut enc);
                 queue.submit([enc.finish()]);
                 let t = timer.read_all_ms(&device)[slot];

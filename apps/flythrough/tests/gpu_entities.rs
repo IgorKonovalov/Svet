@@ -14,7 +14,7 @@ use flythrough::walker;
 use support::bake::{Rig, rig_on};
 use svet_entity::{EntityId, EntitySet, Model, Part, Pose, Quat};
 use svet_render::glam::Vec3;
-use svet_render::{Camera, EntityMirror, EntityUploadError, ModelHandle, ViewMode};
+use svet_render::{Camera, EntityMirror, EntityUploadError, ModelHandle, settings::ViewMode};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialId, MaterialTable, Mode, Prefab,
     UniformSource, World,
@@ -101,14 +101,14 @@ fn draw(
         let h = rig
             .frame
             .entity_mirror_mut()
-            .upload_model(&rig.queue, model, rig.world.materials())
+            .upload_model(model, rig.world.materials())
             .expect("the pool has room");
         let id = set
             .insert(model.clone(), pose.clone())
             .expect("the pose fits");
         list.push((id, h));
     }
-    rig.frame.set_entities(&rig.queue, &set, &list);
+    rig.frame.set_entities(&set, &list);
     (set, list)
 }
 
@@ -193,10 +193,10 @@ fn an_entity_hides_the_wall_behind_it() {
         &rig.queue,
         svet_render::debug::hit_positions(&rig.frame),
     );
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
-    near("centre", rgb(&img, centre), unorm(RED));
-    let t = pos[centre][3];
-    println!("centre: t {t}, hit {:?}", &pos[centre][..3]);
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    near("center", rgb(&img, center), unorm(RED));
+    let t = pos[center][3];
+    println!("centre: t {t}, hit {:?}", &pos[center][..3]);
     assert!((t - 20.0).abs() <= 0.01, "the centre's hit distance {t}");
     let side = pixel_of(&camera, [106.0, 20.0, 26.0]);
     let rock = cave_materials().get(ROCK).expect("rock").albedo;
@@ -223,7 +223,7 @@ fn the_first_frame_with_an_entity_builds_no_pipeline() {
         return;
     };
     let made = svet_render::debug::compute_pipelines_created();
-    rig.frame.prepare_entities(&rig.device);
+    rig.frame.prepare_entities();
     let prepared = svet_render::debug::compute_pipelines_created();
     assert_eq!(
         prepared - made,
@@ -254,11 +254,11 @@ fn the_first_frame_with_an_entity_builds_no_pipeline() {
         &rig.queue,
         svet_render::debug::hit_records(&rig.frame),
     );
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
     assert!(
-        entity_hit(0)(&rec[centre]),
+        entity_hit(0)(&rec[center]),
         "the centre pixel's record {:?}",
-        rec[centre]
+        rec[center]
     );
 }
 
@@ -291,11 +291,11 @@ fn a_world_voxel_in_front_hides_the_entity() {
         &rig.queue,
         svet_render::debug::hit_records(&rig.frame),
     );
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
     let rock = cave_materials().get(ROCK).expect("rock").albedo;
-    near("centre, behind the slab", rgb(&img, centre), unorm(rock));
+    near("centre, behind the slab", rgb(&img, center), unorm(rock));
     assert_eq!(
-        instance_at(&rec, centre),
+        instance_at(&rec, center),
         None,
         "the slab's hit is the world's"
     );
@@ -428,8 +428,8 @@ fn the_caps_count_what_they_drop() {
         ("four-part", parts(4), 129, 64, 256, 65),
         ("sixteen-part", parts(16), 40, 32, 512, 8),
     ] {
-        let mut mirror = EntityMirror::new(&device, 1 << 20);
-        let h = mirror.upload_model(&queue, &model, &t).expect("room");
+        let mut mirror = EntityMirror::new(&device, &queue, 1 << 20);
+        let h = mirror.upload_model(&model, &t).expect("room");
         let mut set = EntitySet::new();
         let list: Vec<_> = (0..count)
             .map(|i| {
@@ -440,7 +440,7 @@ fn the_caps_count_what_they_drop() {
                 (set.insert(model.clone(), pose).expect("fits"), h)
             })
             .collect();
-        mirror.set_entities(&queue, &set, &list);
+        mirror.set_entities(&set, &list);
         let got = (
             mirror.entities_drawn(),
             mirror.parts_drawn(),
@@ -449,9 +449,9 @@ fn the_caps_count_what_they_drop() {
         println!("{name}: {count} given, drawn, parts, over {got:?}");
         assert_eq!(got, (drawn, drawn_parts, over), "{name}");
     }
-    let mut small = EntityMirror::new(&device, 4096);
+    let mut small = EntityMirror::new(&device, &queue, 4096);
     let cube = block([16; 3], red, 1);
-    let err = small.upload_model(&queue, &cube, &t).expect_err("too big");
+    let err = small.upload_model(&cube, &t).expect_err("too big");
     assert_eq!(
         err,
         EntityUploadError::PoolFull {
@@ -502,7 +502,7 @@ fn assert_golden_sized(name: &str, rgba: &[u8]) {
 
 // ---- Phase 3: light, shadow and emission ----
 
-use svet_render::{Light, LightingResolution};
+use svet_render::{Light, settings::LightingResolution};
 
 /// ADR-0044's term apart from the renderer: `PI * intensity * max(n . l, 0) / d^2` times the
 /// window `(1 - (d / r)^4)^2`, `r = sqrt(intensity / floor)`, at `p` with normal `n`.
@@ -665,7 +665,7 @@ fn an_entity_face_is_lit_by_its_own_normal() {
     rig.frame.set_lights(&[light]);
     let s = slab(red, [8, 8, 2]);
     // The camera placed so that pixel (96, 54)'s ray passes through the top face's centre.
-    let centre = [64.0, 32.0, 4.0];
+    let center = [64.0, 32.0, 4.0];
     let mut camera = Camera {
         position: [0.0; 3].into(),
         yaw: 0.0,
@@ -673,7 +673,7 @@ fn an_entity_face_is_lit_by_its_own_normal() {
         vfov: 1.2,
     };
     let px = 54 * W as usize + 96;
-    camera.position = Vec3::from(centre) - pixel_dir(&camera, px) * 28.0;
+    camera.position = Vec3::from(center) - pixel_dir(&camera, px) * 28.0;
     let (sn, cn) = std::f32::consts::FRAC_PI_4.sin_cos();
     for (name, q, n, want) in [
         ("level", Quat::IDENTITY, [0.0, 0.0, 1.0], 9.40),
@@ -795,7 +795,7 @@ fn an_entity_emitter_shows_as_a_world_emitter_does() {
 fn the_probes_and_the_bake_see_no_entity() {
     let run = |with: bool| {
         let (mut rig, red) = rig()?;
-        rig.frame.set_lighting(svet_render::Lighting {
+        rig.frame.set_lighting(svet_render::settings::Lighting {
             lamp_bounce: true,
             ..support::lights::box_lighting()
         });
@@ -855,8 +855,7 @@ fn walker_shadow_golden() {
     let Some((mut rig, _)) = rig() else {
         return;
     };
-    rig.frame
-        .set_resolution(&rig.device, LightingResolution::Half);
+    rig.frame.set_resolution(LightingResolution::Half);
     rig.frame
         .set_lights(&[Light::point([112.0, 32.0, 22.0], 1200.0)]);
     let camera = Camera {
@@ -883,8 +882,7 @@ fn walker_walk_golden() {
     let Some((mut rig, _)) = rig() else {
         return;
     };
-    rig.frame
-        .set_resolution(&rig.device, LightingResolution::Half);
+    rig.frame.set_resolution(LightingResolution::Half);
     rig.frame
         .set_lights(&[Light::point([112.0, 32.0, 22.0], 1200.0)]);
     let camera = Camera {
@@ -942,7 +940,7 @@ fn walker_walk_golden() {
 #[test]
 fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
     assert_eq!(
-        svet_render::Lighting::default().entity_light,
+        svet_render::settings::Lighting::default().entity_light,
         svet_render::EntityLight::World
     );
     let (mut t, red) = table();
@@ -1024,7 +1022,7 @@ fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
         assert!(rig.accum() == first, "frame {n} against frame 1");
     }
 
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         entity_light: svet_render::EntityLight::Own,
         ..rig.frame.lighting()
     });
@@ -1073,7 +1071,7 @@ fn motion_camera() -> Camera {
 
 /// The moving part's centre on move frame `k` (0 the still start): an 8-voxel cube 6 voxels
 /// above the floor (heights 8 to 16), from x 52 along +x, 4 voxels a frame.
-fn part_centre(k: usize) -> [f32; 3] {
+fn part_center(k: usize) -> [f32; 3] {
     [52.0 + 4.0 * k as f32, 32.0, 12.0]
 }
 
@@ -1144,7 +1142,7 @@ fn place(
 ) -> (EntitySet, EntityId, ModelHandle) {
     let h = frame
         .entity_mirror_mut()
-        .upload_model(&rig.queue, model, rig.world.materials())
+        .upload_model(model, rig.world.materials())
         .expect("the pool has room");
     let mut set = EntitySet::new();
     let id = set.insert(model.clone(), pose).expect("the pose fits");
@@ -1176,31 +1174,31 @@ fn a_moving_entity_leaves_no_ghost_and_no_stale_shadow() {
     let cube = block([8; 3], red, 1);
     let mut frame = std::mem::replace(
         &mut rig.frame,
-        support::bake::new_frame(&rig.device, [W, H]),
+        support::bake::new_frame(&rig.device, &rig.queue, [W, H]),
     );
     let (mut set, id, h) = place(
         &rig,
         &mut frame,
         &cube,
-        posed(&cube, part_centre(0), Quat::IDENTITY),
+        posed(&cube, part_center(0), Quat::IDENTITY),
     );
     rig.frame = frame;
     for _ in 0..32 {
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         rig.step(&camera);
     }
     let mut prev_hits = hits(&rig);
     let (mut a_count, mut b_count) = (0usize, 0usize);
     let (mut a_worst, mut b_worst) = (0f32, 0f32);
     for k in 1..=16 {
-        set.set_pose(id, posed(&cube, part_centre(k), Quat::IDENTITY))
+        set.set_pose(id, posed(&cube, part_center(k), Quat::IDENTITY))
             .expect("the pose fits");
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         rig.step(&camera);
         assert!(rig.frame.entities_moved(), "move frame {k}");
         let now_hits = hits(&rig);
         let e = direct_acc(&rig.device, &rig.queue, &rig.frame);
-        let (was, now) = (part_centre(k - 1), part_centre(k));
+        let (was, now) = (part_center(k - 1), part_center(k));
         let mut was_entity = vec![false; (W * H) as usize];
         for h in &prev_hits {
             was_entity[h.0] = h.2[3] & 32 != 0;
@@ -1269,25 +1267,25 @@ fn a_still_entity_marks_nothing_fresh() {
     let cube = block([8; 3], red, 1);
     let mut frame = std::mem::replace(
         &mut rig.frame,
-        support::bake::new_frame(&rig.device, [W, H]),
+        support::bake::new_frame(&rig.device, &rig.queue, [W, H]),
     );
     let (mut set, id, h) = place(
         &rig,
         &mut frame,
         &cube,
-        posed(&cube, part_centre(0), Quat::IDENTITY),
+        posed(&cube, part_center(0), Quat::IDENTITY),
     );
     rig.frame = frame;
     for f in 0..32 {
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         rig.step(&camera);
         assert!(!rig.frame.entities_moved(), "still frame {f}");
         let n = fresh(&rig).iter().filter(|&&b| b).count();
         assert_eq!(n, 0, "still frame {f}: {n} fresh pixels");
     }
-    set.set_pose(id, posed(&cube, part_centre(1), Quat::IDENTITY))
+    set.set_pose(id, posed(&cube, part_center(1), Quat::IDENTITY))
         .expect("the pose fits");
-    rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+    rig.frame.set_entities(&set, &[(id, h)]);
     rig.step(&camera);
     assert!(rig.frame.entities_moved());
     let marks = fresh(&rig);
@@ -1299,15 +1297,15 @@ fn a_still_entity_marks_nothing_fresh() {
     let shadowed: Vec<[f32; 3]> = floor
         .iter()
         .filter(|(_, p)| {
-            floor_shadowed(*p, &light, part_centre(0), -0.5)
-                || floor_shadowed(*p, &light, part_centre(1), -0.5)
+            floor_shadowed(*p, &light, part_center(0), -0.5)
+                || floor_shadowed(*p, &light, part_center(1), -0.5)
         })
         .map(|h| h.1)
         .collect();
     let mut inside = 0;
     for &(i, p) in &floor {
-        if floor_shadowed(p, &light, part_centre(0), -0.5)
-            || floor_shadowed(p, &light, part_centre(1), -0.5)
+        if floor_shadowed(p, &light, part_center(0), -0.5)
+            || floor_shadowed(p, &light, part_center(1), -0.5)
         {
             inside += 1;
             assert!(marks[i], "the shadowed floor at {p:?} is not fresh");
@@ -1390,8 +1388,10 @@ fn fsr2_motion_follows_a_moving_part() {
     };
     let camera = level_camera(86.0, 26.0);
     let view = svet_render::View::of_camera(&camera, [0, 0, 128, 72]);
-    let light = svet_render::LightSettings::headlamp();
-    let jitter = |rig: &mut Rig| rig.frame.params(&rig.gpu, &camera, &light).views[0].jitter;
+    let light = svet_render::LightSettings::default();
+    let jitter = |rig: &mut Rig| {
+        svet_render::debug::input_views(&rig.frame.params(&rig.gpu, &camera, &light))[0].jitter
+    };
 
     let cube = block([8; 3], red, 1);
     // Both parts run on the rig's frame, set up afresh for each: a new frame's pipelines cost
@@ -1403,12 +1403,12 @@ fn fsr2_motion_follows_a_moving_part() {
         posed(&cube, [110.0, 32.0, 26.0], Quat::IDENTITY),
     );
     for _ in 0..3 {
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         support::lights::step(&mut rig, &camera);
     }
     set.set_pose(id, posed(&cube, [110.0, 28.0, 26.0], Quat::IDENTITY))
         .expect("the pose fits");
-    rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+    rig.frame.set_entities(&set, &[(id, h)]);
     support::lights::step(&mut rig, &camera);
     let j = jitter(&mut rig);
     let all = motion_and_want(&rig, &rig.frame, &view, j, |_, p, r| {
@@ -1429,7 +1429,7 @@ fn fsr2_motion_follows_a_moving_part() {
         svet_render::debug::hit_records(&rig.frame),
     );
     let face = [106.0, 28.0, 26.0];
-    let (centre, _) = all
+    let (center, _) = all
         .iter()
         .filter(|m| rec[m.0][3] & 32 != 0)
         .map(|m| {
@@ -1439,11 +1439,11 @@ fn fsr2_motion_follows_a_moving_part() {
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .expect("the part shows");
     let err = (0..2)
-        .map(|k| (centre.1[k] - centre.2[k]).abs())
+        .map(|k| (center.1[k] - center.2[k]).abs())
         .fold(0.0, f64::max);
     println!(
         "the cube's centre: motion {:?} against {:?} internal pixels",
-        centre.1, centre.2
+        center.1, center.2
     );
     assert!(err <= 0.1, "off by {err} internal pixels");
     let world: Vec<_> = all.iter().filter(|m| rec[m.0][3] & 32 == 0).collect();
@@ -1460,7 +1460,7 @@ fn fsr2_motion_follows_a_moving_part() {
     for k in 0..4 {
         set.set_pose(id, posed(&bar, c, walker::turn(0, step * k as f32)))
             .expect("the pose fits");
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         support::lights::step(&mut rig, &camera);
     }
     let j = jitter(&mut rig);
@@ -1523,13 +1523,17 @@ fn luma_around(rig: &Rig, frame: &svet_render::Frame, at: [usize; 2]) -> f64 {
 /// afresh as a new one does; only its pipelines (and FSR 2's, once made) are kept, which is
 /// what a new frame costs on lavapipe (a few seconds each). The tests that reset run on the
 /// rig's own frame, so they make no frame beyond it.
-fn reset_frame(rig: &mut Rig, internal: [u32; 2], kind: Option<svet_render::UpscalerKind>) {
-    let (device, f) = (&rig.device, &mut rig.frame);
-    f.set_entities(&rig.queue, &EntitySet::new(), &[]);
+fn reset_frame(
+    rig: &mut Rig,
+    internal: [u32; 2],
+    kind: Option<svet_render::settings::UpscalerKind>,
+) {
+    let f = &mut rig.frame;
+    f.set_entities(&EntitySet::new(), &[]);
     f.set_lights(&[]);
-    f.set_upscaler_kind(device, kind.unwrap_or(svet_render::UpscalerKind::Off));
-    f.set_resolution(device, LightingResolution::Full);
-    f.set_sizes(device, internal, [W, H]);
+    f.set_upscaler_kind(kind.unwrap_or(svet_render::settings::UpscalerKind::Off));
+    f.set_resolution(LightingResolution::Full);
+    f.set_sizes(internal, [W, H]);
     f.set_lighting(support::lights::box_lighting());
     f.set_dt(1.0 / 60.0);
     f.reset_exposure();
@@ -1537,7 +1541,7 @@ fn reset_frame(rig: &mut Rig, internal: [u32; 2], kind: Option<svet_render::Upsc
 
 /// The rig's frame set up for the trail ([`reset_frame`]): FSR 2 at 1.5 (`kind`), or with
 /// none the frame at the output size.
-fn trail_frame(rig: &mut Rig, kind: Option<svet_render::UpscalerKind>) {
+fn trail_frame(rig: &mut Rig, kind: Option<svet_render::settings::UpscalerKind>) {
     let internal = if kind.is_some() { [128, 72] } else { [W, H] };
     reset_frame(rig, internal, kind);
 }
@@ -1547,7 +1551,7 @@ fn place_on(rig: &mut Rig, model: &Arc<Model>, pose: Pose) -> (EntitySet, Entity
     let h = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&rig.queue, model, rig.world.materials())
+        .upload_model(model, rig.world.materials())
         .expect("the pool has room");
     let mut set = EntitySet::new();
     let id = set.insert(model.clone(), pose).expect("the pose fits");
@@ -1565,7 +1569,7 @@ fn place_on(rig: &mut Rig, model: &Arc<Model>, pose: Pose) -> (EntitySet, Entity
 fn trail_after_move(
     rig: &mut Rig,
     red: MaterialId,
-    kind: Option<svet_render::UpscalerKind>,
+    kind: Option<svet_render::settings::UpscalerKind>,
     at: [usize; 2],
     moves: usize,
     clear: usize,
@@ -1576,10 +1580,10 @@ fn trail_after_move(
         trail_frame(rig, kind);
         rig.frame.set_lights(&[motion_light()]);
         let placed =
-            with.then(|| place_on(rig, &cube, posed(&cube, part_centre(0), Quat::IDENTITY)));
+            with.then(|| place_on(rig, &cube, posed(&cube, part_center(0), Quat::IDENTITY)));
         for _ in 0..32 {
             if let Some((set, id, h)) = &placed {
-                rig.frame.set_entities(&rig.queue, set, &[(*id, *h)]);
+                rig.frame.set_entities(set, &[(*id, *h)]);
             }
             support::lights::step(rig, &camera);
         }
@@ -1590,10 +1594,10 @@ fn trail_after_move(
     let (mut set, id, h) = placed.expect("placed");
     let mut series = Vec::new();
     for k in 1..=moves + 16 {
-        let c = part_centre(k.min(moves));
+        let c = part_center(k.min(moves));
         set.set_pose(id, posed(&cube, c, Quat::IDENTITY))
             .expect("the pose fits");
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         support::lights::step(rig, &camera);
         if k >= clear {
             series.push((luma_around(rig, &rig.frame, at) - reference).abs());
@@ -1613,7 +1617,7 @@ fn trail_after_move(
 /// the ray from the camera through (52, 32, 12) meets the floor at x 30.8, which the part's
 /// shadow leaves at move frame 2 and the part itself at move frame 4.
 fn trail_pixel() -> ([usize; 2], usize) {
-    let i = pixel_of(&motion_camera(), part_centre(0));
+    let i = pixel_of(&motion_camera(), part_center(0));
     ([i % W as usize, i / W as usize], 4)
 }
 
@@ -1677,7 +1681,7 @@ fn history_does_not_cross_between_instances() {
     let cube = block([8; 3], red, 1);
     let mut frame = std::mem::replace(
         &mut rig.frame,
-        support::bake::new_frame(&rig.device, [W, H]),
+        support::bake::new_frame(&rig.device, &rig.queue, [W, H]),
     );
     frame.set_lights(&[light]);
     let at = |k: i32| {
@@ -1689,7 +1693,7 @@ fn history_does_not_cross_between_instances() {
     let (lo, hi) = at(0);
     let h = frame
         .entity_mirror_mut()
-        .upload_model(&rig.queue, &cube, rig.world.materials())
+        .upload_model(&cube, rig.world.materials())
         .expect("room");
     let mut set = EntitySet::new();
     let a = set
@@ -1706,7 +1710,7 @@ fn history_does_not_cross_between_instances() {
             .expect("fits");
         set.set_pose(b, posed(&cube, hi, Quat::IDENTITY))
             .expect("fits");
-        rig.frame.set_entities(&rig.queue, &set, &[(a, h), (b, h)]);
+        rig.frame.set_entities(&set, &[(a, h), (b, h)]);
         rig.step(&camera);
         let e = direct(&rig);
         let acc = direct_acc(&rig.device, &rig.queue, &rig.frame);
@@ -1741,13 +1745,13 @@ fn history_does_not_cross_between_instances() {
 /// holds it: a frame whose mirror is swapped for one with no pool reads exactly the pool less.
 #[test]
 fn entity_bytes_are_in_the_inventory() {
-    let Some((device, _queue)) = support::software_device(64 << 20) else {
+    let Some((device, queue)) = support::software_device(64 << 20) else {
         return;
     };
-    let mut frame = svet_render::Frame::with_sizes(&device, [W, H], [W, H]);
+    let mut frame = svet_render::Frame::with_sizes(&device, &queue, [W, H], [W, H]);
     assert_eq!(frame.entity_mirror().bytes(), 8_458_240);
     let with = frame.frame_bytes();
-    frame.set_entity_mirror(EntityMirror::new(&device, 0));
+    frame.set_entity_mirror(EntityMirror::new(&device, &queue, 0));
     assert_eq!(frame.entity_mirror().bytes(), 4096 + 65_536);
     let without = frame.frame_bytes();
     println!(

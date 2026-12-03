@@ -17,7 +17,7 @@ pub(super) fn halton(mut i: u32, b: u32) -> f32 {
 /// The sub-pixel jitter of frame `frame` in a sequence of `phases`, in internal pixels:
 /// elements `1 ..= phases` of the Halton (2, 3) sequence by `frame % phases`, centred on zero,
 /// each component in `(-0.5, 0.5)`. FSR 2 takes its own count (`fsr2::jitter_phases`).
-pub fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
+pub(crate) fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
     let i = frame % phases.max(1) + 1;
     [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
 }
@@ -67,7 +67,7 @@ pub fn composite_hdr_source() -> String {
 
 /// [`composite_hdr_source`] composed as the composite is: the prelude, `common.wgsl`,
 /// `mirror.wgsl`, `walk.wgsl` (the colour ramp's `solid_at`), `hitrec.wgsl`, the sky's modules
-/// and `colour.wgsl` first.
+/// and `color.wgsl` first.
 pub(crate) fn composite_hdr_compose() -> String {
     compose(&[
         COMMON_WGSL,
@@ -76,7 +76,7 @@ pub(crate) fn composite_hdr_compose() -> String {
         HITREC_WGSL,
         SKY_ATMOSPHERE_WGSL,
         SKY_WGSL,
-        crate::colour::COLOUR_WGSL,
+        crate::color::COLOR_WGSL,
         &composite_hdr_source(),
     ])
 }
@@ -129,7 +129,8 @@ impl Frame {
     /// [`Frame::set_sizes`] asked for is kept for FSR 2), and `Fsr2` runs FSR 2 at that
     /// internal size with its own jitter sequence. A change of upscaler replaces the targets
     /// and drops the history; a change of FSR's settings alone keeps them.
-    pub(crate) fn set_upscaler_kind(&mut self, device: &wgpu::Device, kind: UpscalerKind) {
+    pub(crate) fn set_upscaler_kind(&mut self, kind: UpscalerKind) {
+        let device = &self.device.clone();
         let was_fsr = self.up.fsr.is_some();
         match kind {
             UpscalerKind::Off => self.up.fsr = None,
@@ -156,7 +157,7 @@ impl Frame {
             || was_fsr != self.up.fsr.is_some();
         self.up.kind = kind;
         if changed {
-            self.set_sizes(device, self.up.requested, self.output);
+            self.set_sizes(self.up.requested, self.output);
         }
     }
 
@@ -191,7 +192,7 @@ pub(super) struct UpscaleState {
     /// that stores linear radiance (`HDR_TARGET` in composite.wgsl), built with it.
     pub(super) kind: UpscalerKind,
     /// FSR 2's settings as last selected, kept while no upscaler runs.
-    pub(super) fsr2: crate::Fsr2Settings,
+    pub(super) fsr2: crate::settings::Fsr2Settings,
     pub(super) fsr: Option<Fsr2>,
     pub(super) composite_hdr: Option<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     /// The bloom's settings, kept while no upscaler runs, and its chain once made
@@ -219,7 +220,7 @@ impl UpscaleState {
             ),
             requested,
             kind: UpscalerKind::Off,
-            fsr2: crate::Fsr2Settings::default(),
+            fsr2: crate::settings::Fsr2Settings::default(),
             fsr: None,
             composite_hdr: None,
             bloom_knobs: BloomKnobs::default(),
@@ -239,7 +240,7 @@ mod tests {
     /// The jitter's first sixteen phases are distinct points of `(-0.5, 0.5)^2` that repeat
     /// with period 16 and average to within 1/16 of zero on each axis (-0.029 and -0.037).
     #[test]
-    fn the_jitter_cycles_sixteen_distinct_centred_offsets() {
+    fn the_jitter_cycles_sixteen_distinct_centered_offsets() {
         let phases: Vec<[f32; 2]> = (0..TEST_PHASES)
             .map(|f| jitter_at(f, TEST_PHASES))
             .collect();

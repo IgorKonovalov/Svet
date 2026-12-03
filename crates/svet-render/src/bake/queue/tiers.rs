@@ -8,7 +8,7 @@ use super::*;
 use crate::bake::record::{TIER_FAR, TIER_MID};
 
 /// The live queue's sample tiers a brick direction, near, mid and far ([`BakeQueue::tiers`]).
-pub const DEFAULT_TIERS: [u32; 3] = [QUEUE_BRICK_SAMPLES, 1024, DEFAULT_COARSE_SAMPLES];
+pub(crate) const DEFAULT_TIERS: [u32; 3] = [QUEUE_BRICK_SAMPLES, 1024, DEFAULT_COARSE_SAMPLES];
 
 impl BakeQueue {
     /// Chunk `c`'s band at the last step's bands, near without them.

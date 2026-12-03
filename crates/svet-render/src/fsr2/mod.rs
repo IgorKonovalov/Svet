@@ -173,7 +173,7 @@ impl Fsr2 {
     /// accumulate pass's output, or bypassed the composite's colour.
     pub(crate) fn tone_input(&self, cur: usize) -> &wgpu::Texture {
         if self.bypass {
-            &self.res.colour
+            &self.res.color
         } else {
             &self.res.upscaled[cur]
         }
@@ -185,8 +185,8 @@ impl Fsr2 {
     }
 
     /// The internal colour the composite writes in FSR mode.
-    pub(crate) fn colour(&self) -> &wgpu::Texture {
-        &self.res.colour
+    pub(crate) fn color(&self) -> &wgpu::Texture {
+        &self.res.color
     }
 
     /// The input pass's device depth (r32float, render size).
@@ -206,8 +206,8 @@ impl Fsr2 {
     }
 
     /// The composite's linear colour FSR reads (rgba32float, render size).
-    pub fn colour_in(&self) -> &wgpu::Texture {
-        &self.res.colour
+    pub fn color_in(&self) -> &wgpu::Texture {
+        &self.res.color
     }
 
     /// The exposure texel FSR reads (rg32float 1 x 1, x).
@@ -323,13 +323,13 @@ mod tests {
     /// bloom's slots between the accumulate pass and RCAS.
     #[test]
     fn fsrs_passes_close_the_frame_passes() {
-        let bloom = crate::BLOOM_PASSES.len();
+        let bloom = crate::frame::BLOOM_PASSES.len();
         let n = crate::FRAME_PASSES.len() - 1 - FSR2_PASSES.len() - bloom;
         let acc = FSR2_PASSES.len() - 2;
         assert_eq!(crate::FRAME_PASSES[n..n + acc], FSR2_PASSES[..acc]);
         assert_eq!(
             crate::FRAME_PASSES[n + acc..n + acc + bloom],
-            crate::BLOOM_PASSES
+            crate::frame::BLOOM_PASSES
         );
         assert_eq!(
             crate::FRAME_PASSES[n + acc + bloom..n + acc + bloom + 2],

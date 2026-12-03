@@ -13,10 +13,8 @@ pub(super) struct OutputBinds<'a> {
 impl Frame {
     /// The filter's bind groups: whether it runs, the variance pass's and each a-trous
     /// iteration's.
-    pub(super) fn filter_binds(
-        &self,
-        device: &wgpu::Device,
-    ) -> (bool, wgpu::BindGroup, Vec<wgpu::BindGroup>) {
+    pub(super) fn filter_binds(&self) -> (bool, wgpu::BindGroup, Vec<wgpu::BindGroup>) {
+        let device = &self.device;
         let t = &self.targets;
         let c = self.cur;
         let filtering = self.state.lighting.filter && self.state.look.view.shades();
@@ -61,7 +59,8 @@ impl Frame {
 
     /// The bind groups of the composite (and its pipeline, FSR 2's variant in FSR mode) and
     /// the gradient.
-    pub(super) fn output_binds(&self, device: &wgpu::Device, filtering: bool) -> OutputBinds<'_> {
+    pub(super) fn output_binds(&self, filtering: bool) -> OutputBinds<'_> {
+        let device = &self.device;
         let t = &self.targets;
         let (c, q) = (self.cur, self.cur ^ 1);
         let lit = if filtering {
@@ -70,7 +69,7 @@ impl Frame {
             &t.accum[c]
         };
         // In FSR mode the composite writes FSR's colour input at the internal size.
-        let composite_out = self.up.fsr.as_ref().map_or(&t.output, Fsr2::colour);
+        let composite_out = self.up.fsr.as_ref().map_or(&t.output, Fsr2::color);
         // FSR 2's composite stores linear radiance (`composite_hdr`).
         let (composite_layout, composite) = self
             .up

@@ -81,7 +81,7 @@ impl FarCopy {
     /// view equals.
     pub fn turned_copy(&self, level: u8, rot: Rot) -> FarCopy {
         let t = self.turned(level, rot);
-        FarCopy::new(Arc::new(t.view().materialise()), t.origin)
+        FarCopy::new(Arc::new(t.view().materialize()), t.origin)
     }
 
     /// The world cell (level `level`) of the copy's cell `[0, 0, 0]` for a plant anchored at

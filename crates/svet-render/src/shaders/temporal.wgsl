@@ -124,7 +124,7 @@
 // A hit is reprojected from where it was in the frame before (`prev_world`: a moved entity
 // part's voxel through the part's transform of the frame before, any other hit where it is)
 // through the previous frame's view of the same index to a fractional pixel as if both
-// frames' rays went through their pixels' centres (`reproject_centred`: a still camera maps
+// frames' rays went through their pixels' centres (`reproject_centered`: a still camera maps
 // each pixel onto itself whatever the jitter); each of its four bilinear taps is accepted when
 // that pixel hit the same thing (both the world, or both the same entity instance:
 // `same_thing`), with the same material, a normal within HISTORY_COS of this one, and a
@@ -488,7 +488,7 @@ fn store_brick_value(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
 }
 
 // The flags word's missing-light mode, bits 2 and 3 (`bake::MissingLight::bits`): 0 black.
-const MISSING_NEIGHBOUR: u32 = 1u;
+const MISSING_NEIGHBOR: u32 = 1u;
 const MISSING_PARENT: u32 = 2u;
 
 fn store_mode() -> u32 {
@@ -536,7 +536,7 @@ fn store_parent(head: StoreHead, c: vec3<i32>, level: u32, face: u32) -> vec4<f3
 // The missing-light chain (ADR-0053) for face `face` of voxel `v`, which has no brick value:
 // the first source holding the direction, nearest first, under the flags word's mode: the
 // chunk's own summary; the mean of its six face neighbours' summaries that hold it (not under
-// `parent`); the level-1 then level-2 parent record (not under `neighbour`). 0 in a for none,
+// `parent`); the level-1 then level-2 parent record (not under `neighbor`). 0 in a for none,
 // and at once under `black`. One value a chunk and direction, never per voxel.
 fn store_fallback(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
     let mode = store_mode();
@@ -569,7 +569,7 @@ fn store_fallback(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
             return vec4<f32>(sum / n, 1.0);
         }
     }
-    if (mode != MISSING_NEIGHBOUR) {
+    if (mode != MISSING_NEIGHBOR) {
         let p1 = store_parent(head, c, 1u, face);
         if (p1.w > 0.0) {
             return p1;
@@ -931,7 +931,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // A world hit at a still camera tests its own pixel's previous hit without the
         // material and normal tests (`history_agrees`).
         let still = !rec.entity && view_still(params.prev_views[vi], params.views[vi]);
-        let full = reproject_centred(params.prev_views[vi], params.views[vi].jitter, pp);
+        let full = reproject_centered(params.prev_views[vi], params.views[vi].jitter, pp);
         let q = select(prev_light_grid(full), full, full.x < 0.0) - 0.5;
         let base = vec2<i32>(floor(q));
         let f = q - floor(q);

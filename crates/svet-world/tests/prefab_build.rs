@@ -65,7 +65,7 @@ fn a_blob_is_one_solid_piece() {
     let volume = 4826usize;
     for seed in 0..64u64 {
         let p = blob(seed, [12, 12, 8], 64, MAT);
-        let centre = p.size().map(|s| (s / 2) as i32);
+        let center = p.size().map(|s| (s / 2) as i32);
         let solid = written(&p);
         assert!(connected(&solid), "seed {seed}: the blob is in pieces");
         let s = p.size().map(|v| v as i32);
@@ -73,7 +73,7 @@ fn a_blob_is_one_solid_piece() {
             for y in 0..s[1] {
                 for x in 0..s[0] {
                     let l = [x, y, z];
-                    let d = [0, 1, 2].map(|k| l[k] - centre[k]);
+                    let d = [0, 1, 2].map(|k| l[k] - center[k]);
                     if in_ellipsoid(d, [9, 9, 6]) {
                         assert!(solid.contains(&l), "seed {seed}: {d:?} inside is air");
                     }

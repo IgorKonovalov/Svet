@@ -1,7 +1,9 @@
 //! Early reflections: the fixed direction set, the tap a wall gives, and what the mixer renders
 //! from it.
 
+use svet_audio::tuning::*;
 use svet_audio::*;
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 const MPV: f32 = 0.1;
@@ -25,7 +27,7 @@ fn world(solid: impl Fn([i32; 3]) -> bool + Sync) -> World {
     )
 }
 
-fn centre(v: [i32; 3]) -> [f32; 3] {
+fn center(v: [i32; 3]) -> [f32; 3] {
     v.map(|c| c as f32 + 0.5)
 }
 
@@ -41,7 +43,7 @@ fn impulse_response(world: &World) -> (Vec<f32>, AcousticTargets) {
     let mut mixer = Mixer::new(Hrtf::sadie2_d2(), MPV);
     mixer.set_mix(MixSettings::flat());
     let listener = Listener {
-        position: centre(LISTENER),
+        position: center(LISTENER),
         ..Listener::default()
     };
     mixer.apply(Command::SetListener(listener));
@@ -51,7 +53,7 @@ fn impulse_response(world: &World) -> (Vec<f32>, AcousticTargets) {
     mixer.apply(Command::Play(
         id,
         Sound::new(impulse),
-        PlaySettings::at(centre(SOURCE)),
+        PlaySettings::at(center(SOURCE)),
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
     let mut targets = None;
@@ -59,7 +61,7 @@ fn impulse_response(world: &World) -> (Vec<f32>, AcousticTargets) {
         world,
         world.materials(),
         &listener,
-        &[(id, centre(SOURCE))],
+        &[(id, center(SOURCE))],
         &mut |cmd| {
             if let Command::SetAcoustics(_, t) = &cmd {
                 targets = Some(*t);
@@ -106,7 +108,7 @@ fn the_x_ray_hits_the_face_and_gives_the_1160_sample_tap() {
     let hits = reflections(
         &walled,
         walled.materials(),
-        centre(LISTENER),
+        center(LISTENER),
         &reflection_directions(),
     );
     // The +x ray enters the wall exactly at its face.
@@ -114,7 +116,7 @@ fn the_x_ray_hits_the_face_and_gives_the_1160_sample_tap() {
     assert_eq!(hit.point, [50.0, 128.5, 128.5]);
     assert!((hit.keep - KEEP).abs() < 1e-6, "keep {}", hit.keep);
     assert!((reflection_keep(0.3) - 0.7f32.powf(0.2)).abs() < 1e-7);
-    let taps = taps(&hits, centre(LISTENER), centre(SOURCE), MPV, 1.0);
+    let taps = taps(&hits, center(LISTENER), center(SOURCE), MPV, 1.0);
     // A slot sounds exactly when its ray hits; the -x ray, pointing away from the wall, hits
     // nothing.
     for (t, h) in taps.iter().zip(&hits) {
@@ -194,7 +196,7 @@ fn occluded_targets(world: &World) -> AcousticTargets {
     let mut acoustics = Acoustics::new(mixer.clock());
     assert!(acoustics.reflections_on());
     let listener = Listener {
-        position: centre(OCC_LISTENER),
+        position: center(OCC_LISTENER),
         ..Listener::default()
     };
     let mut targets = None;
@@ -202,7 +204,7 @@ fn occluded_targets(world: &World) -> AcousticTargets {
         world,
         world.materials(),
         &listener,
-        &[(VoiceId(7), centre(OCC_SOURCE))],
+        &[(VoiceId(7), center(OCC_SOURCE))],
         &mut |cmd| {
             if let Command::SetAcoustics(_, t) = cmd {
                 targets = Some(t);
@@ -221,7 +223,7 @@ fn occluded_render(world: &World, freq: f32, on: bool) -> f32 {
     let mut mixer = Mixer::new(Hrtf::sadie2_d2(), MPV);
     mixer.set_mix(MixSettings::flat());
     let listener = Listener {
-        position: centre(OCC_LISTENER),
+        position: center(OCC_LISTENER),
         ..Listener::default()
     };
     mixer.apply(Command::SetListener(listener));
@@ -232,7 +234,7 @@ fn occluded_render(world: &World, freq: f32, on: bool) -> f32 {
     mixer.apply(Command::Play(
         id,
         Sound::new(tone),
-        PlaySettings::at(centre(OCC_SOURCE)),
+        PlaySettings::at(center(OCC_SOURCE)),
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
     acoustics.set_reflections(on);
@@ -240,7 +242,7 @@ fn occluded_render(world: &World, freq: f32, on: bool) -> f32 {
         world,
         world.materials(),
         &listener,
-        &[(id, centre(OCC_SOURCE))],
+        &[(id, center(OCC_SOURCE))],
         &mut |cmd| mixer.apply(cmd),
     );
     let mut out = vec![0.0; 2 * LEN];
@@ -267,7 +269,7 @@ fn every_tap_carries_the_source_occlusion_multiplier() {
         let d = [0, 1, 2].map(|k| f64::from(a[k]) - f64::from(b[k]));
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() * f64::from(MPV)
     };
-    let (l, s) = (centre(OCC_LISTENER), centre(OCC_SOURCE));
+    let (l, s) = (center(OCC_LISTENER), center(OCC_SOURCE));
     for ((x0, x1), multiplier) in [((100, 150), 0.08404), ((100, 105), 0.4183)] {
         let walled = world(wall(x0, x1));
         let sent = occluded_targets(&walled);
@@ -349,10 +351,10 @@ fn with_reflections_off_no_taps_are_sent() {
         &walled,
         walled.materials(),
         &Listener {
-            position: centre(OCC_LISTENER),
+            position: center(OCC_LISTENER),
             ..Listener::default()
         },
-        &[(VoiceId(7), centre(OCC_SOURCE))],
+        &[(VoiceId(7), center(OCC_SOURCE))],
         &mut |cmd| sent.push(cmd),
     );
     assert_eq!(sent.len(), 1);
@@ -501,13 +503,13 @@ fn reflection_hits_match_the_first_solid_run_of_the_ray() {
     let scenes = [
         (
             world(wall(120, 130)),
-            centre(OCC_LISTENER),
-            centre(OCC_SOURCE),
+            center(OCC_LISTENER),
+            center(OCC_SOURCE),
         ),
         (
             world(wall(60, 70)),
-            centre(OCC_LISTENER),
-            centre(OCC_SOURCE),
+            center(OCC_LISTENER),
+            center(OCC_SOURCE),
         ),
         (boxed(), [40.3, 77.7, 150.2], [90.0, 128.0, 60.5]),
         (boxed(), [180.6, 30.1, 200.9], [130.5, 200.5, 128.5]),
@@ -516,7 +518,7 @@ fn reflection_hits_match_the_first_solid_run_of_the_ray() {
     for (w, listener, source) in &scenes {
         let hits = reflections(w, w.materials(), *listener, &reflection_directions());
         // The same rays, each walked to the range through every run.
-        let range = REFLECTION_RANGE_METRES / MPV;
+        let range = REFLECTION_RANGE_METERS / MPV;
         let walked = reflection_directions().map(|d| {
             let origin = Fixed3(listener.map(|c| (c * FIXED_ONE as f32).floor() as i64));
             let dir = d.map(|c| (c * FIXED_ONE as f32).round() as i64);
@@ -586,7 +588,7 @@ impl WorldSource for ShellCube {
 }
 
 /// The 100 m cube, voxels `[0, 1000)³`, in a 2 m shell of `W`.
-fn hundred_metre_cube() -> World {
+fn hundred_meter_cube() -> World {
     let mut t = MaterialTable::new();
     let mut w = Material::named("wall");
     w.acoustic = [0.3, 0.5, 0.0];
@@ -604,7 +606,7 @@ fn hundred_metre_cube() -> World {
 #[test]
 fn a_100_m_cube_returns_the_voice_from_its_walls_after_13_994_frames() {
     const LEN: usize = 16_000;
-    let cube = hundred_metre_cube();
+    let cube = hundred_meter_cube();
     let mut mixer = Mixer::new(Hrtf::sadie2_d2(), MPV);
     mixer.set_mix(MixSettings::flat());
     let at = [500.0, 500.0, 500.0];

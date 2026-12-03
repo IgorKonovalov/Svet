@@ -12,9 +12,6 @@ use svet_audio::{
 use svet_world::MaterialTable;
 use svet_world::hash::SplitMix64;
 
-/// Metres per voxel, for the audio mixer's distances.
-pub(crate) const METRES_PER_VOXEL: f32 = 0.1;
-
 /// The knock: 50 ms of seeded noise under an exponential decay of 10 ms time constant.
 pub(crate) const KNOCK_SEED: u64 = 0x0006_0001;
 
@@ -261,7 +258,7 @@ pub(crate) const MIC_VOICE: VoiceId = VoiceId(u32::MAX);
 
 /// `--mic`: the input stream and whether its period has been printed.
 pub(crate) struct Mic {
-    pub(crate) input: svet_audio::Input,
+    pub(crate) input: svet_audio::Microphone,
     pub(crate) period_printed: bool,
     pub(crate) stream_errors: u64,
 }
@@ -423,6 +420,7 @@ impl Audio {
         mic: bool,
         room_line: bool,
         mix: Mix,
+        voxel_size: f32,
     ) -> Option<Self> {
         let t = now();
         let hrtf = match std::env::var_os(HRIR_ENV) {
@@ -453,7 +451,7 @@ impl Audio {
             hrtf.len(),
             hrtf.taps()
         );
-        let mut mixer = Mixer::new(hrtf, METRES_PER_VOXEL);
+        let mut mixer = Mixer::new(hrtf, voxel_size);
         mixer.set_mix(mix.settings());
         let acoustics = Acoustics::new(mixer.clock());
         match Output::open(mixer) {
@@ -500,8 +498,8 @@ impl Audio {
 /// off; prints the device, or why it could not.
 pub(crate) fn open_mic(output: &Output) -> Option<Mic> {
     println!("mic: wear headphones: from speakers the microphone hears the tail and feeds it back");
-    let (writer, reader) = svet_audio::Stream::new();
-    match svet_audio::Input::open(writer) {
+    let (writer, reader) = svet_audio::VoiceStream::new();
+    match svet_audio::Microphone::open(writer) {
         Ok(input) => {
             println!("mic: {}", input.device());
             let params = PlaySettings {

@@ -215,7 +215,7 @@ pub struct QueueStats {
     /// Provisional chunks re-queued for their catch-up since the queue started.
     pub provisional_requeued: u64,
     /// Key-only re-bakes (ADR-0079) waiting or in a job, now: blocks whose key visibilities
-    /// were baked under a key light turned past [`crate::Lighting::key_step`] since.
+    /// were baked under a key light turned past [`crate::settings::Lighting::key_step`] since.
     pub keys: u64,
     /// Key-only re-bakes landed since the queue started.
     pub keys_baked: u64,
@@ -350,7 +350,7 @@ impl Bands {
 }
 
 /// The distance in voxels from `eye` to the nearest point of chunk `c`'s box (0 inside it).
-pub fn chunk_nearest(c: [i32; 3], eye: [f32; 3]) -> f32 {
+pub(crate) fn chunk_nearest(c: [i32; 3], eye: [f32; 3]) -> f32 {
     (0..3)
         .map(|k| {
             let lo = (c[k] * 64) as f32;
@@ -717,7 +717,7 @@ pub const LANDED_BARE: usize = 3;
 
 /// [`QueueStats::landing_cells`]: the six direction values (faded).
 pub const LANDING_DIRECTIONS: usize = 0;
-/// The sky visibilities, both baked alike (faded under [`crate::Lighting::landing_fade`]).
+/// The sky visibilities, both baked alike (faded under [`crate::settings::Lighting::landing_fade`]).
 pub const LANDING_VIS: usize = 1;
 /// The sky visibilities' flags (baked, stale) changed: not faded.
 pub const LANDING_VIS_FLAG: usize = 2;

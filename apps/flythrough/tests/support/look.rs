@@ -2,7 +2,10 @@
 //! `gpu_look` binaries take.
 
 use super::*;
-use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
+use svet_render::{
+    LightSettings,
+    settings::{LookSettings, NormalMode, ViewMode},
+};
 
 pub fn look(normal_mode: NormalMode, view: ViewMode) -> LookSettings {
     LookSettings {

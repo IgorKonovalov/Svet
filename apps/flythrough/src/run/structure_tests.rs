@@ -193,11 +193,11 @@ fn the_belt_holds_a_structure() {
     assert!(w.set.get(id).is_some());
     assert!(w.placed.is_empty() && w.preview.is_none());
     w.refresh_displays();
-    let colour = svet_render::MARK_COLOURS[0];
+    let color = svet_render::entities::MARK_COLORS[0];
     assert!(
         w.marks()
             .iter()
-            .any(|(i, m)| *i == id && m.outline && m.colour == colour),
+            .any(|(i, m)| *i == id && m.outline && m.color == color),
         "{:?}",
         w.marks()
     );
@@ -350,10 +350,10 @@ fn a_structure_stands_by_the_box_rule() {
 /// The belt's digits row drawn for a 100-cell-wide window, and whether a yellow span covers
 /// `free` on it.
 fn belt_digits(run: &Run) -> (String, bool) {
-    let (mut text, mut colours, mut paint) = (String::new(), Vec::new(), belt::Paint::default());
+    let (mut text, mut colors, mut paint) = (String::new(), Vec::new(), belt::Paint::default());
     belt::append_belt(
         &mut text,
-        &mut colours,
+        &mut colors,
         (100, 45),
         &run.modes,
         0.0,
@@ -364,7 +364,9 @@ fn belt_digits(run: &Run) -> (String, bool) {
     let line = text.lines().nth(row).unwrap_or("").to_owned();
     let yellow = line.find("free").is_some_and(|c| {
         paint.spans.iter().any(|(b, col)| {
-            *col == svet_render::HudColor::Yellow && b.row as usize == row && b.col as usize == c
+            *col == svet_render::hud::HudColor::Yellow
+                && b.row as usize == row
+                && b.col as usize == c
         })
     });
     (line, yellow)
@@ -607,11 +609,11 @@ fn the_belt_names_a_structure() {
     let mut run = structure_run();
     look(&mut run, EYE, -40.0);
     let draw = |run: &Run| {
-        let (mut text, mut colours) = (String::new(), Vec::new());
+        let (mut text, mut colors) = (String::new(), Vec::new());
         let at = run.modes.walkers.belt.changed_at.expect("a change");
         belt::append_belt(
             &mut text,
-            &mut colours,
+            &mut colors,
             (80, 45),
             &run.modes,
             at,
@@ -622,7 +624,7 @@ fn the_belt_names_a_structure() {
         (
             rows[45 - BELT_ROWS].trim().to_owned(),
             rows[45 - BELT_ROWS + 3].clone(),
-            colours,
+            colors,
         )
     };
     enter_slot(&mut run, 2);
@@ -664,9 +666,9 @@ fn the_belt_names_a_structure() {
     run.modes.structure_scale = 2;
     assert_eq!(draw(&run).0, "chapel  9.6 x 6.4 x 8.0 m  x2");
     frame_keys(&mut run, &pressed(KeyCode::Digit4));
-    let (name, _, colours) = draw(&run);
+    let (name, _, colors) = draw(&run);
     assert_eq!(name, "castle: building");
-    assert_eq!(colours[45 - BELT_ROWS], svet_render::HudColor::Grey);
+    assert_eq!(colors[45 - BELT_ROWS], svet_render::hud::HudColor::Gray);
 }
 
 /// `Esc` on a structure's slot ends the mode and takes its frame out of the set; the run goes
@@ -933,11 +935,11 @@ fn the_ghost_is_a_coarse_copy_in_its_frame() {
     assert_eq!(f.corner, run.aim_corner([48, 32, 40]));
     let w = &mut run.modes.walkers;
     w.refresh_displays();
-    let colour = svet_render::MARK_COLOURS[0];
+    let color = svet_render::entities::MARK_COLORS[0];
     assert!(
         w.marks().iter().any(|(i, m)| *i == f.id
             && m.outline
-            && m.colour == colour
+            && m.color == color
             && m.tint == crate::entities::placed::GHOST_TINT),
         "{:?}",
         w.marks()

@@ -1,8 +1,13 @@
 //! The decoration pass: rules over a halo of inner voxels, pull-style, the same in any chunk
 //! order.
 
+use svet_world::decorate::{
+    DecorateError, DecoratedSource, Decoration, Halo, Neighborhood, Reads, Turns,
+};
 use svet_world::decorate::{chunk_hash, order_check};
 use svet_world::hash::ValueNoise;
+use svet_world::layout::{BRICK_VOXELS, CHUNK_BRICKS, Chunk, brick_of_slot, index_in_brick};
+use svet_world::lod::{ClipChunk, ClipCoord, ClipFill, MipRule, PlaneBoxSource, downsample_clip};
 use svet_world::*;
 
 const STONE: MaterialId = 1;
@@ -16,7 +21,7 @@ struct MossTop;
 impl Decoration for MossTop {
     const REACH: u8 = 1;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if m == STONE && n.exposed(Face::PosZ) {
             MOSS
@@ -34,7 +39,7 @@ struct Mixed;
 impl Decoration for Mixed {
     const REACH: u8 = 2;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if m != STONE {
             return m;
@@ -149,11 +154,11 @@ struct MixedTufts {
 impl Decoration for MixedTufts {
     const REACH: u8 = Mixed::REACH;
 
-    fn decide(&self, n: &Neighbourhood<'_>, v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, v: VoxelCoord) -> MaterialId {
         Mixed.decide(n, v)
     }
 
-    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+    fn anchors(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
         let top = n.material() == STONE && n.exposed(Face::PosZ);
         (top && n.hash(11).is_multiple_of(97))
             .then(|| (self.tuft, Rot::from_index((n.hash(12) % 24) as u8).unwrap()))
@@ -198,7 +203,7 @@ fn decoration_is_the_same_in_any_chunk_order() {
     all.fill_with(f);
     let mut decided = Halo::with_box(VoxelCoord([0; 3]), [256, 256, 128]);
     decided.fill_with(|v| {
-        let n = Neighbourhood::new(&all, MixedTufts::REACH, 42, VoxelCoord(v));
+        let n = Neighborhood::new(&all, MixedTufts::REACH, 42, VoxelCoord(v));
         rule().decide(&n, VoxelCoord(v))
     });
     let mut stamped = decided.clone();
@@ -206,7 +211,7 @@ fn decoration_is_the_same_in_any_chunk_order() {
     for z in -(e - 1)..128 {
         for y in -(e - 1)..256 {
             for x in -(e - 1)..256 {
-                let n = Neighbourhood::new(&all, MixedTufts::REACH, 42, VoxelCoord([x, y, z]));
+                let n = Neighborhood::new(&all, MixedTufts::REACH, 42, VoxelCoord([x, y, z]));
                 let Some((id, rot)) = rule().anchors(&n, VoxelCoord([x, y, z])) else {
                     continue;
                 };
@@ -262,11 +267,11 @@ struct AtMarker {
 impl Decoration for AtMarker {
     const REACH: u8 = 1;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 
-    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+    fn anchors(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
         (n.material() == MARKER).then_some((self.prefab, Rot::IDENTITY))
     }
 }
@@ -319,7 +324,7 @@ struct Wide;
 impl Decoration for Wide {
     const REACH: u8 = 16;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 }
@@ -397,9 +402,9 @@ fn ledge_box() -> Halo {
 }
 
 #[test]
-fn the_helpers_read_the_neighbourhood() {
+fn the_helpers_read_the_neighborhood() {
     let h = ledge_box();
-    let at = |v: [i32; 3]| Neighbourhood::new(&h, 6, 3, VoxelCoord(v));
+    let at = |v: [i32; 3]| Neighborhood::new(&h, 6, 3, VoxelCoord(v));
 
     // The ledge's last stone voxel toward +x, and one voxel back.
     assert!(at([10, 10, 5]).lip(Face::PosX));
@@ -431,7 +436,7 @@ fn the_helpers_read_the_neighbourhood() {
     assert_ne!(at([7, 8, 9]).hash(1), at([7, 8, 10]).hash(1));
     assert_ne!(
         at([7, 8, 9]).hash(1),
-        Neighbourhood::new(&h, 6, 4, VoxelCoord([7, 8, 9])).hash(1),
+        Neighborhood::new(&h, 6, 4, VoxelCoord([7, 8, 9])).hash(1),
         "the seed moves the hash"
     );
 }
@@ -445,7 +450,7 @@ struct StainBelowMoss;
 impl Decoration for StainBelowMoss {
     const REACH: u8 = 6;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         let below_moss = (1..=n.cells(6)).any(|k| n.get([0, 0, k]) == MOSS);
         if m == STONE && n.exposed(Face::PosX) && below_moss {
@@ -494,14 +499,14 @@ struct Counting(std::sync::atomic::AtomicU64);
 impl Decoration for Counting {
     const REACH: u8 = 8;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         n.material()
     }
 }
 
 #[test]
-fn a_uniform_neighbourhood_is_never_visited() {
+fn a_uniform_neighborhood_is_never_visited() {
     // Stone over chunks [0, 2)³ but one air brick, voxels [56, 64)³: the last brick of chunk
     // (0, 0, 0), at the corner it shares with the seven others. A brick's box grown by the
     // reach of 8 meets the pocket exactly when the brick is the pocket or one of its 26
@@ -675,7 +680,7 @@ fn the_coarse_answer_is_the_same_in_any_order() {
 }
 
 #[test]
-fn the_default_coarse_halo_reads_the_neighbours() {
+fn the_default_coarse_halo_reads_the_neighbors() {
     // PlaneBoxSource keeps the default: ground 3 below z = 0, a box of 5 straddling the faces
     // of the level-1 clip chunk at the origin, which spans voxels [0, 128).
     let s = PlaneBoxSource::new(3).with_box([120, 0, 0], [136, 16, 16], 5);
@@ -721,7 +726,7 @@ impl Decoration for Hanging {
     const READS: Reads = Reads::new([-1, -1, -1], [6, 6, 16]);
     const TURNS: Turns = Turns::None;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         if self.deep && n.material() == STONE {
             return n.get([0, 0, -2]);
         }
@@ -761,7 +766,7 @@ impl Decoration for TopReader {
     const READS: Reads = Reads::new([-1, -1, -1], [6, 6, 6]);
     const TURNS: Turns = Turns::None;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 }
@@ -774,7 +779,7 @@ impl Decoration for SideReader {
     const READS: Reads = Reads::new([-1, -1, 0], [1, 1, 10]);
     const ANCHORS: bool = false;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 }
@@ -819,11 +824,11 @@ impl Decoration for TurnsUndeclared {
     const REACH: u8 = 1;
     const TURNS: Turns = Turns::None;
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
     }
 
-    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+    fn anchors(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
         (n.material() == STONE && n.exposed(Face::PosZ)).then_some((self.id, Rot::Z90))
     }
 }

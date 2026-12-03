@@ -16,7 +16,7 @@ use support::bake::{Rig, rig_on};
 use svet_assets::{VoxText, encode};
 use svet_entity::{Model, Part, Pose};
 use svet_render::glam::Vec3;
-use svet_render::{Camera, EntityMirror, ViewMode};
+use svet_render::{Camera, EntityMirror, settings::ViewMode};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialId, MaterialTable, Mode, Prefab,
     UniformSource, World,
@@ -223,8 +223,8 @@ fn twenty_reloads_hold_the_pool_at_one_model() {
         .find(|m| m.name == walker::BODY_ROW)
         .expect("the body row")
         .albedo;
-    let centre = pixel_of(&camera, [106.0, 32.0, 11.0]);
-    near("the torso", rgb(&img, centre), unorm(body));
+    let center = pixel_of(&camera, [106.0, 32.0, 11.0]);
+    near("the torso", rgb(&img, center), unorm(body));
 }
 
 /// Plan 0078 Phase 2 done-when 4: a pool of 13 984 B (the walker twice and a 16-voxel cube
@@ -240,13 +240,13 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
     };
     let t = rig.world.materials().clone();
     let (body, eye) = walker::rows(&t).expect("the walker's rows");
-    let mut mirror = EntityMirror::new(&rig.device, 13_984);
+    let mut mirror = EntityMirror::new(&rig.device, &rig.queue, 13_984);
     // The walker with its rows swapped: the built-in walker's shape, none of its prefabs.
     let filler = mirror
-        .upload_model(&rig.queue, &walker::model(eye, body), &t)
+        .upload_model(&walker::model(eye, body), &t)
         .expect("room");
     let old = mirror
-        .upload_model(&rig.queue, &block([1; 3], red, 1), &t)
+        .upload_model(&block([1; 3], red, 1), &t)
         .expect("room");
     rig.frame.set_entity_mirror(mirror);
 
@@ -322,7 +322,7 @@ fn place(
     let h = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&rig.queue, model, rig.world.materials())
+        .upload_model(model, rig.world.materials())
         .expect("the pool has room");
     (set.insert(model.clone(), pose).expect("fits"), h)
 }
@@ -406,7 +406,7 @@ fn a_reused_pool_slot_shows_the_new_model_and_the_old_frame_the_old() {
         .pool()
         .part_words(h)
         .expect("live");
-    rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+    rig.frame.set_entities(&set, &[(id, h)]);
     rig.step(&camera);
     rig.step(&camera);
     let (one, two) = (readback_buffer(&rig), readback_buffer(&rig));
@@ -415,7 +415,7 @@ fn a_reused_pool_slot_shows_the_new_model_and_the_old_frame_the_old() {
     let g = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&rig.queue, &gcube, &t)
+        .upload_model(&gcube, &t)
         .expect("room");
     assert_eq!(
         rig.frame.entity_mirror().pool().part_words(g),
@@ -424,14 +424,14 @@ fn a_reused_pool_slot_shows_the_new_model_and_the_old_frame_the_old() {
     );
     set.replace(id, gcube.clone(), posed(&gcube, [110.0, 32.0, 26.0]))
         .expect("fits");
-    rig.frame.set_entities(&rig.queue, &set, &[(id, g)]);
+    rig.frame.set_entities(&set, &[(id, g)]);
     rig.step(&camera);
     copy_target(&rig, &two);
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
-    near("frame 1", rgb(&read_buffer(&rig, &one), centre), unorm(RED));
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    near("frame 1", rgb(&read_buffer(&rig, &one), center), unorm(RED));
     near(
         "frame 2",
-        rgb(&read_buffer(&rig, &two), centre),
+        rgb(&read_buffer(&rig, &two), center),
         unorm(green_rgb),
     );
 }
@@ -507,7 +507,7 @@ fn history_does_not_cross_a_reused_instance_slot() {
     let mut set = EntitySet::new();
     let (ia, ha) = place(&mut rig, &mut set, &a, posed(&a, top));
     for _ in 0..8 {
-        rig.frame.set_entities(&rig.queue, &set, &[(ia, ha)]);
+        rig.frame.set_entities(&set, &[(ia, ha)]);
         rig.step(&camera);
     }
     let lit = direct_acc_at(&rig, px);
@@ -518,7 +518,7 @@ fn history_does_not_cross_a_reused_instance_slot() {
     let mut pose = posed(&b, top);
     pose.parts[1].t = [0, 0, 12 * 256];
     let (ib, hb) = place(&mut rig, &mut set, &b, pose);
-    rig.frame.set_entities(&rig.queue, &set, &[(ib, hb)]);
+    rig.frame.set_entities(&set, &[(ib, hb)]);
     rig.step(&camera);
     let dark = direct_acc_at(&rig, px);
     let after = instance_field(&rig, px).expect("B at the pixel");
@@ -554,7 +554,7 @@ fn a_removed_entity_takes_its_shadow_with_it() {
     let mut set = EntitySet::new();
     let (id, h) = place(&mut rig, &mut set, &s, posed(&s, [64.0, 32.0, 11.0]));
     for _ in 0..8 {
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         rig.step(&camera);
     }
     let pos = svet_render::debug::read_rgba32f(
@@ -577,7 +577,7 @@ fn a_removed_entity_takes_its_shadow_with_it() {
     let shadowed = direct_acc_at(&rig, under);
     println!("under the slab at {p:?}: {shadowed}");
     assert_eq!(shadowed, 0.0);
-    rig.frame.set_entities(&rig.queue, &set, &[]);
+    rig.frame.set_entities(&set, &[]);
     rig.step(&camera);
     let m = rig.frame.entity_mirror();
     assert_eq!(m.parts_drawn(), 0);
@@ -590,7 +590,7 @@ fn a_removed_entity_takes_its_shadow_with_it() {
     let want = std::f32::consts::PI * light.intensity * (l[2] / d2.sqrt()) / d2 * window;
     println!("the first frame without it: {lit} against {want}");
     assert!((lit / want - 1.0).abs() <= 0.02, "{lit} against {want}");
-    rig.frame.set_entities(&rig.queue, &set, &[]);
+    rig.frame.set_entities(&set, &[]);
     rig.step(&camera);
     assert_eq!(rig.frame.entity_mirror().instances().leaves().count(), 0);
 }
@@ -629,11 +629,11 @@ fn a_reload_keeps_the_picture_steady() {
     let mut set = EntitySet::new();
     let (id, h) = place(&mut rig, &mut set, &walker_model, pose.clone());
     for _ in 0..24 {
-        rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+        rig.frame.set_entities(&set, &[(id, h)]);
         rig.step(&camera);
     }
     let settled = rig.display();
-    rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
+    rig.frame.set_entities(&set, &[(id, h)]);
     rig.step(&camera);
     let n = rig.display();
     let still = differing(&settled, &n, 1).len();
@@ -643,11 +643,11 @@ fn a_reload_keeps_the_picture_steady() {
     let h2 = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&rig.queue, &same, &t)
+        .upload_model(&same, &t)
         .expect("room");
     assert_ne!(h2, h);
     set.replace(id, same.clone(), pose.clone()).expect("fits");
-    rig.frame.set_entities(&rig.queue, &set, &[(id, h2)]);
+    rig.frame.set_entities(&set, &[(id, h2)]);
     rig.step(&camera);
     let n1 = rig.display();
     let moved = differing(&n, &n1, 1);
@@ -667,10 +667,10 @@ fn a_reload_keeps_the_picture_steady() {
     let h3 = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&rig.queue, &red_torso, &t)
+        .upload_model(&red_torso, &t)
         .expect("room");
     set.replace(id, red_torso, pose).expect("fits");
-    rig.frame.set_entities(&rig.queue, &set, &[(id, h3)]);
+    rig.frame.set_entities(&set, &[(id, h3)]);
     rig.step(&camera);
     let n2 = rig.display();
     let rec = svet_render::debug::read_rgba16u(

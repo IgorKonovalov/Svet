@@ -31,6 +31,8 @@ log.workspace = true
 # The `one_frame` example writes its image as a PNG.
 png.workspace = true
 svet-render = { workspace = true, features = ["test-support"] }
+# The store's writers, for the tests and examples that build a world by hand.
+svet-world = { workspace = true, features = ["test-support"] }
 # The seeded schedule the mirror oracle drives; it links no GPU API.
 svet-dst.workspace = true
 criterion.workspace = true

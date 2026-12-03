@@ -5,26 +5,23 @@
 // direction, no coarse pass, the world mirrored whole, stepped with the device waited on.
 
 /// The live queue started on `f` over `gpu`, at 64 samples a brick direction, no coarse pass.
-fn start_key_queue(queue: &wgpu::Queue, f: &mut Frame, gpu: &GpuWorld) {
+fn start_key_queue(f: &mut Frame, gpu: &GpuWorld) {
     let settings = svet_render::BakeSettings {
         brick_samples: 64,
         round: 64,
         ..Default::default()
     };
-    f.light_mut().start_bake_queue(queue, gpu, settings, 1.0e9);
+    f.light_mut().start_bake_queue(gpu, settings, 1.0e9);
     f.light_mut().set_bake_coarse(0, 0);
 }
 
 /// One step of the queue ([`dig_queue_step`] from `cam`), the device waited on: its stats.
-fn key_step(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+fn key_step(device: &wgpu::Device,
     f: &mut Frame,
     gpu: &mut GpuWorld,
     world: &World,
-    cam: &Camera,
-) -> svet_render::QueueStats {
-    dig_queue_step(device, queue, f, gpu, world, cam);
+    cam: &Camera) -> svet_render::bake::QueueStats {
+    dig_queue_step(f, gpu, world, cam);
     device
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("device poll");
@@ -33,17 +30,14 @@ fn key_step(
 
 /// Steps the queue until every chunk of `world` holds a block and nothing is pending or
 /// fading, 400 steps at most: the steps taken.
-fn bake_to_rest(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+fn bake_to_rest(device: &wgpu::Device,
     f: &mut Frame,
     gpu: &mut GpuWorld,
     world: &World,
-    cam: &Camera,
-) -> usize {
+    cam: &Camera) -> usize {
     let chunks = world_chunks(world);
     for i in 0..400 {
-        let st = key_step(device, queue, f, gpu, world, cam);
+        let st = key_step(device, f, gpu, world, cam);
         let all = chunks.iter().all(|c| f.light().store().block_words(*c).is_some());
         if all && st.jobs == 0 && st.depth == 0 && st.fading == 0 && st.keys == 0 {
             return i + 1;
@@ -92,25 +86,25 @@ fn a_fixed_sun_queues_no_key_job_and_a_turn_past_the_step_queues_every_block() {
     };
     let world = floor_world([2, 2, 1], |_| false);
     let mut gpu = mirror(&device, &queue, &world, None);
-    let mut f = frame(&device, SIZE, ShadowWalk::Full);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
     f.set_sky(Some(west_sky(40.0)));
-    start_key_queue(&queue, &mut f, &gpu);
+    start_key_queue(&mut f, &gpu);
     let cam = camera([64.0, 64.0]);
-    bake_to_rest(&device, &queue, &mut f, &mut gpu, &world, &cam);
+    bake_to_rest(&device, &mut f, &mut gpu, &world, &cam);
     let blocks = world_chunks(&world)
         .into_iter()
         .filter(|c| f.light().store().block_words(*c).is_some())
         .count() as u64;
     assert_eq!(blocks, 4);
     for i in 0..600 {
-        let st = key_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+        let st = key_step(&device, &mut f, &mut gpu, &world, &cam);
         assert_eq!((st.keys, st.keys_baked), (0, 0), "a fixed sun at step {i}");
     }
     f.set_sky(Some(west_sky(41.0)));
-    let st = key_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+    let st = key_step(&device, &mut f, &mut gpu, &world, &cam);
     assert_eq!(st.keys, 0, "a 1-degree turn");
     f.set_sky(Some(west_sky(44.0)));
-    let st = key_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+    let st = key_step(&device, &mut f, &mut gpu, &world, &cam);
     assert_eq!(st.keys, blocks, "a 4-degree turn");
 }
 
@@ -139,18 +133,18 @@ fn a_turn_past_the_step_rebakes_the_key_words_alone() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let mut gpu = mirror(&device, &queue, &slab, None);
-    let mut f = frame(&device, SIZE, ShadowWalk::Full);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
     f.set_sky(Some(west_sky(40.0)));
-    start_key_queue(&queue, &mut f, &gpu);
+    start_key_queue(&mut f, &gpu);
     let cam = camera([32.0, 32.0]);
-    bake_to_rest(&device, &queue, &mut f, &mut gpu, &slab, &cam);
+    bake_to_rest(&device, &mut f, &mut gpu, &slab, &cam);
     let c = ChunkCoord([0, 0, 0]);
     let before = f.light().store().block_words(c).expect("the block").to_vec();
     let level_before = edge_level(&f);
     f.set_sky(Some(west_sky(36.0)));
     let mut landed = None;
     for i in 0..200 {
-        let st = key_step(&device, &queue, &mut f, &mut gpu, &slab, &cam);
+        let st = key_step(&device, &mut f, &mut gpu, &slab, &cam);
         if st.keys_baked >= 1 && st.keys == 0 {
             landed = Some(i);
             break;
@@ -187,14 +181,14 @@ fn a_turn_past_the_step_rebakes_the_key_words_alone() {
 
 /// The far rig's frame ([`far_frame`]'s settings) at 64 x 64, the sun at elevation `el` in the
 /// west.
-fn small_far_frame(device: &wgpu::Device, el: f32) -> Frame {
-    let mut f = frame(device, [64, 64], ShadowWalk::Full);
-    f.set_look(svet_render::LookSettings {
+fn small_far_frame(device: &wgpu::Device, queue: &wgpu::Queue, el: f32) -> Frame {
+    let mut f = frame(device, queue, [64, 64], ShadowWalk::Full);
+    f.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });
     f.set_lighting(Lighting {
-        key_far: svet_render::KeyFar::Baked,
+        key_far: svet_render::settings::KeyFar::Baked,
         ..f.lighting()
     });
     f.set_sky(Some(far_sky(el)));
@@ -223,13 +217,13 @@ fn a_key_rebakes_landing_at_the_far_is_one_fade() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let mut gpu = mirror(&device, &queue, &slab, None);
-    let mut f = small_far_frame(&device, 40.0);
-    start_key_queue(&queue, &mut f, &gpu);
+    let mut f = small_far_frame(&device, &queue, 40.0);
+    start_key_queue(&mut f, &gpu);
     let cam = far_camera();
-    bake_to_rest(&device, &queue, &mut f, &mut gpu, &slab, &cam);
+    bake_to_rest(&device, &mut f, &mut gpu, &slab, &cam);
     let mut shots = Vec::new();
     for _ in 0..2 {
-        key_step(&device, &queue, &mut f, &mut gpu, &slab, &cam);
+        key_step(&device, &mut f, &mut gpu, &slab, &cam);
         shots.push(far_floor(&device, &queue, &mut f, &gpu));
     }
     let last = shots.pop().expect("two frames");
@@ -247,7 +241,7 @@ fn a_key_rebakes_landing_at_the_far_is_one_fade() {
         if k < 4 {
             f.set_sky(Some(far_sky(39.0 - k as f32)));
         }
-        let st = key_step(&device, &queue, &mut f, &mut gpu, &slab, &cam);
+        let st = key_step(&device, &mut f, &mut gpu, &slab, &cam);
         if st.keys_baked >= 1 && landed_at.is_none() {
             landed_at = Some(k);
         }
@@ -324,11 +318,11 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
     };
     let world = floor_world([1, 1, 1], |_| false);
     let mut gpu = mirror(&device, &queue, &world, None);
-    let mut f = frame(&device, SIZE, ShadowWalk::Full);
+    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
     f.set_sky(Some(west_sky(40.0)));
-    start_key_queue(&queue, &mut f, &gpu);
+    start_key_queue(&mut f, &gpu);
     let cam = camera([32.0, 32.0]);
-    bake_to_rest(&device, &queue, &mut f, &mut gpu, &world, &cam);
+    bake_to_rest(&device, &mut f, &mut gpu, &world, &cam);
     let c = ChunkCoord([0, 0, 0]);
     let floor_record = |f: &Frame| {
         let w = svet_render::internals::BRICK_WORDS;
@@ -339,7 +333,7 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
     };
     assert_eq!(brick_key(&f, [4, 4, 1], UP), Some(255));
     f.set_sky(Some(west_sky(41.0)));
-    let st = key_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+    let st = key_step(&device, &mut f, &mut gpu, &world, &cam);
     assert_eq!(st.keys, 0, "a 1-degree turn");
     let lo = [28, 28, 4].map(|v: i64| v * FIXED_ONE);
     let hi = [36, 36, 8].map(|v: i64| v * FIXED_ONE);
@@ -348,10 +342,10 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
         .expect("the dig is resident");
     let (a, b) = r.aabb.expect("the dig changed voxels");
     let mut enc = device.create_command_encoder(&Default::default());
-    gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+    gpu.sync(&world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
     f.invalidate(a.0, b.0);
-    key_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+    key_step(&device, &mut f, &mut gpu, &world, &cam);
     let rec = floor_record(&f);
     assert!(
         !svet_render::internals::record_sky_stale(&rec),
@@ -369,7 +363,7 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
     );
     let mut landed = false;
     for _ in 0..200 {
-        let st = key_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
+        let st = key_step(&device, &mut f, &mut gpu, &world, &cam);
         if st.digs == 0 && st.jobs == 0 {
             landed = true;
             break;

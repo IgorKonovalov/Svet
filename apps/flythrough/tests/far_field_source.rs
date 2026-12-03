@@ -1,6 +1,6 @@
 //! The outdoor and forest sources' far-field coarse path (ADR-0028) against the exact
 //! downsample of their full-detail generation (each full chunk's mips in place, as
-//! `svet_world::downsample_clip` writes them): the hills' centre-sampled cells sit on the
+//! `svet_world::lod::downsample_clip` writes them): the hills' centre-sampled cells sit on the
 //! downsample's surface outside the sealed caverns, every coarse cell is the point sample of the
 //! full detail at its test voxel, each column's top cell is grass, the tunnel and the chamber
 //! are carved, the analytic rock bound changes no answer, and the planted trees' far copies
@@ -11,8 +11,9 @@ use std::collections::HashMap;
 use flythrough::outdoor::{CAVE_DEPTH, CHAMBER_RADIUS, GRASS, OutdoorSource, TUNNEL_RADIUS};
 use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, TreeDensity};
 use svet_world::{
-    AIR, Chunk, ChunkCoord, ChunkExtent, ChunkMips, ClipChunk, ClipCoord, ClipFill, MaterialId,
-    MipRule, PlantedSource, Planting, WorldSource, write_mips,
+    AIR, ChunkCoord, ChunkExtent, MaterialId, WorldSource, layout::Chunk, lod::ChunkMips,
+    lod::ClipChunk, lod::ClipCoord, lod::ClipFill, lod::MipRule, lod::write_mips,
+    plant::PlantedSource, plant::Planting,
 };
 
 /// Worker threads for the generation: a few, since the quick tier runs tests side by side.
@@ -83,7 +84,7 @@ impl Grid {
     }
 
     /// The downsample: each full chunk's level-`level` mips in place, as
-    /// `svet_world::downsample_clip` writes them.
+    /// `svet_world::lod::downsample_clip` writes them.
     fn of_mips(full: ChunkExtent, level: u8, mips: &HashMap<ChunkCoord, ChunkMips>) -> Self {
         let mut grid = Self::new(full, level);
         let per = 64 >> level;
@@ -784,7 +785,7 @@ fn mips_of(
     full.iter().copied().zip(built).collect()
 }
 
-/// The hills with an exact coarse path: [`svet_world::downsample_clip`] of their full chunks
+/// The hills with an exact coarse path: [`svet_world::lod::downsample_clip`] of their full chunks
 /// (built on [`threads`]), so a planted source over it is read against the downsample alone.
 #[derive(Clone, Copy)]
 struct Exact<'a>(&'a OutdoorSource);

@@ -4,6 +4,7 @@
 //! of direct, early and tail energies in closed cubes, flat and at the defaults.
 
 use support::{CAVE, ShellCube, db_power};
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::*;
 
@@ -243,9 +244,9 @@ fn ear_energy(out: &[f32], ear: usize) -> f64 {
 
 /// One row of the balance table: direct, early and tail energy in dB, whole and over the
 /// first 80 ms after the direct sound.
-fn table_row(metres: i32, direct: &[f32], echoes: &[f32], tail: &[f32]) -> String {
+fn table_row(meters: i32, direct: &[f32], echoes: &[f32], tail: &[f32]) -> String {
     format!(
-        "| {metres} m | {:+.1} | {:+.1} | {:+.1} | {:+.1} | {:+.1} | {:+.1} |",
+        "| {meters} m | {:+.1} | {:+.1} | {:+.1} | {:+.1} | {:+.1} | {:+.1} |",
         db_power(total(direct)),
         db_power(total(echoes)),
         db_power(total(tail)),
@@ -270,12 +271,12 @@ fn the_room_curves_reach_the_output_and_the_balance_tables() {
     let (mut flat_rows, mut default_rows) = (Vec::new(), Vec::new());
     let mut tails = Vec::new();
     let mut curves = Vec::new();
-    for metres in [4, 12, 36, 100] {
-        let edge = metres * 10;
+    for meters in [4, 12, 36, 100] {
+        let edge = meters * 10;
         let world = cube(edge);
         let (room, lines) = fan_room(&world, edge);
         let mfp = room.mean_free_path_m;
-        let seconds = match metres {
+        let seconds = match meters {
             4 => 1.5,
             12 => 3.5,
             _ => 9.0,
@@ -286,13 +287,13 @@ fn the_room_curves_reach_the_output_and_the_balance_tables() {
         let direct_d = impulse(&world, edge, defaults, DIRECT, 0.1);
         let echoes_d = impulse(&world, edge, defaults, ECHOES, 0.6);
         let tail_d = impulse(&world, edge, defaults, TAIL, seconds);
-        flat_rows.push(table_row(metres, &direct, &echoes, &tail));
-        default_rows.push(table_row(metres, &direct_d, &echoes_d, &tail_d));
+        flat_rows.push(table_row(meters, &direct, &echoes, &tail));
+        default_rows.push(table_row(meters, &direct_d, &echoes_d, &tail_d));
         assert!(total(&direct) > 0.0 && total(&echoes) > 0.0 && total(&tail) > 0.0);
         let (want, got) = (db_power(f64::from(room.energy)), db_power(total(&tail)));
         let (left, right) = (ear_energy(&tail, 0), ear_energy(&tail, 1));
         tails.push(format!(
-            "{metres} m: tail {got:+.2} dB against the room's {want:+.2} dB ({:+.2}); left \
+            "{meters} m: tail {got:+.2} dB against the room's {want:+.2} dB ({:+.2}); left \
              {:+.2} dB, right {:+.2} dB, left - right {:+.2} dB; lines {:?}",
             got - want,
             db_power(left),
@@ -302,11 +303,11 @@ fn the_room_curves_reach_the_output_and_the_balance_tables() {
         ));
         assert!(
             right > 0.0 && left > 0.0,
-            "{metres} m: an ear's tail is silent"
+            "{meters} m: an ear's tail is silent"
         );
         assert!(
             (got - want).abs() <= 1.0,
-            "{metres} m: tail {got:+.2} dB against {want:+.2} dB"
+            "{meters} m: tail {got:+.2} dB against {want:+.2} dB"
         );
 
         let echo_db = f64::from(defaults.echo_by_room.db_at(mfp));
@@ -314,22 +315,22 @@ fn the_room_curves_reach_the_output_and_the_balance_tables() {
         let e = total(&echoes_d) / total(&echoes);
         let t = total(&tail_d) / total(&tail);
         curves.push(format!(
-            "{metres} m (mfp {mfp:.3} m): echoes {:+.2} dB over flat (curve {echo_db:+.2}), tail \
+            "{meters} m (mfp {mfp:.3} m): echoes {:+.2} dB over flat (curve {echo_db:+.2}), tail \
              {:+.2} dB (curve {tail_db:+.2})",
             db_power(e),
             db_power(t)
         ));
         assert!(
             (e / 10f64.powf(echo_db / 10.0) - 1.0).abs() <= 0.01,
-            "{metres} m: echoes x{e} against the curve's {echo_db} dB"
+            "{meters} m: echoes x{e} against the curve's {echo_db} dB"
         );
         assert!(
             (t / 10f64.powf(tail_db / 10.0) - 1.0).abs() <= 0.01,
-            "{metres} m: tail x{t} against the curve's {tail_db} dB"
+            "{meters} m: tail x{t} against the curve's {tail_db} dB"
         );
         assert_eq!(
             direct, direct_d,
-            "{metres} m: the curves changed the direct path"
+            "{meters} m: the curves changed the direct path"
         );
     }
     println!("{}", tails.join("\n"));

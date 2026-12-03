@@ -123,7 +123,7 @@ impl Crowns {
     }
 }
 
-/// What [`super::rasterise_tips`] puts at a skeleton's tips.
+/// What [`super::rasterize_tips`] puts at a skeleton's tips.
 #[derive(Clone, Debug, Default)]
 pub enum Tips {
     /// Nothing at the tips.

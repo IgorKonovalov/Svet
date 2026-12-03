@@ -4,10 +4,13 @@
 mod support;
 
 use support::*;
-use svet_render::ExposureState;
+use svet_render::exposure::ExposureState;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    AutoExposure, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting, Window, wgpu,
+    Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::{AutoExposure, Exposure},
+    settings::Lighting,
+    wgpu,
 };
 use svet_world::*;
 
@@ -41,9 +44,9 @@ fn level() -> Option<Level> {
     let (device, queue) = software_device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(source.spawn());
     for _ in 0..4 {
         gpu.sync_now(&world, &device, &queue)
@@ -79,16 +82,16 @@ fn lamp_off_states(
         exposure,
         ..Lighting::default()
     };
-    let mut frame = Frame::new(&level.device, 128, 72);
+    let mut frame = Frame::new(&level.device, &level.queue, 128, 72);
     frame.set_lighting(lit);
     frame.set_dt(1.0 / 60.0);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut states = Vec::with_capacity(LAMP_ON + LAMP_OFF);
     for i in 0..LAMP_ON + LAMP_OFF {
         if i == LAMP_ON {
             frame.set_lighting(Lighting { lamp: false, ..lit });
         }
-        frame.render_once(&level.device, &level.queue, &level.gpu, camera, &light);
+        frame.render_once(&level.gpu, camera, &light);
         states.push(ExposureState::from_bytes(&svet_render::debug::read_buffer(
             &level.device,
             &level.queue,

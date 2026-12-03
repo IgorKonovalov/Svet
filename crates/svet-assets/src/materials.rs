@@ -86,7 +86,7 @@ fn floats<const N: usize>(
     Ok(out)
 }
 
-fn colour(line: usize, toks: &[&str]) -> Result<[f32; 3], MaterialFileError> {
+fn color(line: usize, toks: &[&str]) -> Result<[f32; 3], MaterialFileError> {
     let bad = || err(line, "`color` takes #rrggbb: 6 hex digits");
     let [tok] = toks else { return Err(bad()) };
     let hex = tok.strip_prefix('#').ok_or_else(bad)?;
@@ -141,7 +141,7 @@ impl MaterialFile {
                 return Err(err(line, format!("`{kw}` before any `material`")));
             };
             match kw {
-                "color" => m.albedo = colour(line, args)?,
+                "color" => m.albedo = color(line, args)?,
                 "albedo" => m.albedo = floats(line, kw, args)?,
                 "roughness" => [m.roughness] = floats(line, kw, args)?,
                 "emission" => m.emission = floats(line, kw, args)?,

@@ -13,8 +13,8 @@ use support::queue::*;
 use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
-use svet_render::LookSettings;
 use svet_render::internals::FADE;
+use svet_render::settings::LookSettings;
 use svet_world::{AIR, ChunkCoord, World};
 
 /// The test tiers a brick direction: near, mid, far.
@@ -162,7 +162,7 @@ fn partial_rig(wall: bool, lod_wall: bool) -> Option<Q> {
     q.full_radius = Some(0);
     q.frame
         .light_mut()
-        .set_bake_reach(svet_render::ReachMode::Partial);
+        .set_bake_reach(svet_render::bake::ReachMode::Partial);
     Some(q)
 }
 
@@ -244,9 +244,10 @@ fn dig_samples(near: u32) -> Option<(u64, Vec<u8>)> {
     q.frame
         .light_mut()
         .set_bake_tiers([near, TIERS[1], TIERS[2]]);
-    q.frame
-        .light_mut()
-        .set_bake_digs(svet_render::DEFAULT_BAKE_EDIT_MS, false);
+    q.frame.light_mut().set_bake_digs(
+        svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS,
+        false,
+    );
     q.settle();
     assert_eq!(tiers_of(&q.target([8, 0, 0])?), vec![2], "baked far first");
     let before = q.q().stats().total_samples;

@@ -749,7 +749,7 @@ impl Run {
         let extent = w.extent_of(entry, table);
         let body = entry.and_then(|i| w.library.entries.get(i)?.viewer()?.body);
         let kind = match body {
-            Some(svet_assets::RigBody::Surface { .. }) => belt::Stand::Surface,
+            Some(svet_assets::rig::RigBody::Surface { .. }) => belt::Stand::Surface,
             _ => belt::Stand::Floor,
         };
         let (point, up, eye) = self.aim_feet(extent, kind);
@@ -860,7 +860,7 @@ impl Run {
             net.server.submit(op.clone());
         }
         let mut words = format!("placed {name} ");
-        crate::structures::words::metres(size, &mut words);
+        crate::structures::words::meters(size, &mut words);
         self.structure_placed = Some((words, v.ops.len()));
         self.sync_ghost();
     }
@@ -895,7 +895,7 @@ impl Run {
         };
         let words = match w.pick_at(i) {
             Pick::Refused(why) => why,
-            _ if w.placed.len() >= svet_render::MAX_ENTITIES => full_words(),
+            _ if w.placed.len() >= svet_render::entities::MAX_ENTITIES => full_words(),
             _ => match w.place_preview() {
                 Some(_) => {
                     w.newest.push(true);

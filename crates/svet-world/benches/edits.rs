@@ -20,6 +20,7 @@
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use svet_world::hash::mix64;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 mod support;
@@ -74,7 +75,7 @@ fn seeded_voxels(seed: u64) -> Vec<[i32; 3]> {
 fn sphere_ops() -> Vec<EditOp> {
     seeded_voxels(0x5EED_0004)
         .into_iter()
-        .map(|v| EditOp::sphere(centre_of_voxel(v), 10 * FIXED_ONE, Mode::Carve))
+        .map(|v| EditOp::sphere(center_of_voxel(v), 10 * FIXED_ONE, Mode::Carve))
         .collect()
 }
 
@@ -96,7 +97,7 @@ fn tool_ops() -> Vec<EditOp> {
             };
             let len = (d.iter().map(|c| c * c).sum::<i64>()).isqrt().max(1);
             let half = d.map(|c| c * 15 * FIXED_ONE / len);
-            let c = centre_of_voxel(v).0;
+            let c = center_of_voxel(v).0;
             EditOp::capsule(
                 Fixed3([0, 1, 2].map(|k| c[k] - half[k])),
                 Fixed3([0, 1, 2].map(|k| c[k] + half[k])),
@@ -111,7 +112,7 @@ fn tool_ops() -> Vec<EditOp> {
 /// diagonals through the middle of the solid world, whose bounds cross 253 of its 256 voxels
 /// on every axis.
 fn long_tool_ops() -> Vec<EditOp> {
-    let c = centre_of_voxel([0, 0, 0]).0;
+    let c = center_of_voxel([0, 0, 0]).0;
     (0..8)
         .map(|i| {
             let d = [1, 2, 4].map(|b| if i & b == 0 { 1 } else { -1 });

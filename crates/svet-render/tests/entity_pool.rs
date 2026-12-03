@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use svet_entity::{EntitySet, Model, Part, Pose};
 use svet_render::internals::{EntityInstances, RangeAlloc, VolumePool};
-use svet_render::{DEFAULT_ENTITY_POOL_BYTES, EntityMirror, EntityUploadError, FreedBytes};
+use svet_render::{EntityMirror, EntityUploadError, entities::FreedBytes, settings::BuildSettings};
 use svet_world::{Material, MaterialId, MaterialTable, Prefab};
 
 /// The walker's part sizes in model voxels and their volume bytes (Plan 0062's log).
@@ -88,7 +88,7 @@ fn a_freed_model_returns_its_bytes_and_a_shared_volume_stays() {
     let leg = block(LEG, m, None);
     let a = model(&[block(TORSO, m, None), block(HEAD, m, None), leg.clone()]);
     let b = model(&[leg, block([16; 3], m, None)]);
-    let mut pool = VolumePool::new(DEFAULT_ENTITY_POOL_BYTES);
+    let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
     let ha = pool.upload(&a, &t).expect("room").handle;
     let hb = pool.upload(&b, &t).expect("room").handle;
     assert_eq!(pool.used_bytes(), 9828);
@@ -99,7 +99,7 @@ fn a_freed_model_returns_its_bytes_and_a_shared_volume_stays() {
     assert_eq!(pool.used_bytes(), 6816);
     assert_eq!(pool.free_model(hb), Ok(FreedBytes(LEG_BYTES + CUBE_BYTES)));
     assert_eq!(pool.used_bytes(), 0);
-    let words = (DEFAULT_ENTITY_POOL_BYTES / 4) as u32;
+    let words = (BuildSettings::DEFAULT_ENTITY_POOL_BYTES / 4) as u32;
     assert_eq!(
         pool.free_list().ranges().collect::<Vec<_>>(),
         vec![(0, words)]
@@ -113,7 +113,7 @@ fn a_freed_model_returns_its_bytes_and_a_shared_volume_stays() {
 fn reload_n_times_keeps_the_pool_bounded() {
     let (t, m, o) = table();
     let torso_voxels = (TORSO[0] * TORSO[1] * TORSO[2]) as usize;
-    let mut pool = VolumePool::new(DEFAULT_ENTITY_POOL_BYTES);
+    let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
     let mut live = pool.upload(&walker(m, None), &t).expect("room").handle;
     assert_eq!(pool.used_bytes(), WALKER_BYTES);
     for c in 0..1000usize {
@@ -136,7 +136,7 @@ fn reload_n_times_keeps_the_pool_bounded() {
 fn a_stale_handle_is_refused_and_a_reused_index_differs() {
     let (t, m, _) = table();
     let w = walker(m, None);
-    let mut pool = VolumePool::new(DEFAULT_ENTITY_POOL_BYTES);
+    let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
     let old = pool.upload(&w, &t).expect("room").handle;
     let mut set = EntitySet::new();
     let id = set.insert(w.clone(), Pose::rest(&w)).expect("fits");
@@ -190,7 +190,7 @@ const SIZES: [u32; 6] = [
 /// The starts a fresh default-sized allocator gives a seeded sequence of 10 000 calls: an
 /// alloc of a drawn size (two calls in three), or a free of a drawn live range; `None` for a refusal.
 fn run(seed: u64) -> Vec<Option<u32>> {
-    let mut a = RangeAlloc::new((DEFAULT_ENTITY_POOL_BYTES / 4) as u32);
+    let mut a = RangeAlloc::new((BuildSettings::DEFAULT_ENTITY_POOL_BYTES / 4) as u32);
     let mut r = Mix(seed);
     let mut live: Vec<(u32, u32)> = Vec::new();
     let mut out = Vec::with_capacity(10_000);
@@ -269,7 +269,7 @@ fn a_fragmented_pool_names_its_largest_hole() {
 #[test]
 fn clear_frees_everything_and_every_handle() {
     let (t, m, o) = table();
-    let mut pool = VolumePool::new(DEFAULT_ENTITY_POOL_BYTES);
+    let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
     let handles: Vec<_> = (0..5)
         .map(|i| {
             let w = walker(m, Some((i, o)));
@@ -279,7 +279,10 @@ fn clear_frees_everything_and_every_handle() {
     assert_eq!(pool.used_bytes(), WALKER_BYTES + 4 * TORSO_BYTES);
     pool.clear();
     assert_eq!(pool.used_bytes(), 0);
-    assert_eq!(pool.largest_free_bytes(), DEFAULT_ENTITY_POOL_BYTES);
+    assert_eq!(
+        pool.largest_free_bytes(),
+        BuildSettings::DEFAULT_ENTITY_POOL_BYTES
+    );
     for h in handles {
         assert_eq!(pool.free_model(h), Err(EntityUploadError::UnknownModel));
         assert_eq!(pool.part_words(h), None);
@@ -302,7 +305,7 @@ mod reading {
     #[test]
     #[ignore]
     fn the_waste_of_a_seeded_sequence() {
-        let total = (DEFAULT_ENTITY_POOL_BYTES / 4) as u32;
+        let total = (BuildSettings::DEFAULT_ENTITY_POOL_BYTES / 4) as u32;
         let mut a = RangeAlloc::new(total);
         let mut r = Mix(0x0078_0004);
         let mut live: Vec<(u32, u32)> = Vec::new();

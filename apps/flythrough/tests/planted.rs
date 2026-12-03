@@ -1,15 +1,15 @@
 //! The outdoor hills' planted content (ADR-0091): the classic trees placed by the scatter
-//! through `svet_world::PlantedSource` come out the same in any chunk order.
+//! through `svet_world::plant::PlantedSource` come out the same in any chunk order.
 
 use std::collections::HashMap;
 
 use flythrough::outdoor::{BARK, FOREST, LEAF, OutdoorSource};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity, Woods};
-use svet_world::Planting;
 use svet_world::decorate::chunk_hash;
+use svet_world::plant::Planting;
 use svet_world::plant::z_turn;
 use svet_world::{
-    AIR, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource,
+    AIR, CHUNK_EDGE, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource, layout::Chunk,
 };
 
 /// The 4 x 4 x 2 chunks over the forest spawn's ground: the lower layer holds the ground, the
@@ -123,7 +123,7 @@ fn planting_is_the_same_in_any_chunk_order() {
 /// index 1 and three tiers of discs in index 2, 15 x 15 x 32, written for this repo by a
 /// script, Plan 0116's readings log) as an item: index 1 bark, 2 leaf, the rest unwritten;
 /// anchored at the trunk's base.
-fn fir() -> svet_world::Item {
+fn fir() -> svet_world::plant::Item {
     use svet_assets::{Slot, VoxFile, VoxMap};
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -138,7 +138,7 @@ fn fir() -> svet_world::Item {
     let prefab = map
         .to_prefab(&file.models[0])
         .expect("every index is mapped");
-    svet_world::Item::new(std::sync::Arc::new(prefab), [7, 7, 0], 8)
+    svet_world::plant::Item::new(std::sync::Arc::new(prefab), [7, 7, 0], 8)
 }
 
 /// The fixture `.vox` tree loads to a prefab, joins the grown form's tree layer, is planted in
@@ -171,7 +171,7 @@ fn a_vox_tree_plants_like_a_grown_one() {
 #[test]
 fn a_consumer_prefab_has_far_copies() {
     use flythrough::trees::FAR_RULE;
-    use svet_world::{ClipCoord, ClipFill, FarCopy, Rot};
+    use svet_world::{Rot, lod::ClipCoord, lod::ClipFill, plant::FarCopy};
     let source = ForestSource::grown(OutdoorSource::new(1), TreeDensity::Forest, 4, vec![fir()]);
     let items = source.planted().planting().items();
     let fi = (0..items.len())
@@ -196,7 +196,7 @@ fn a_consumer_prefab_has_far_copies() {
     let at = ClipCoord::of_chunk(2, plant.at.chunk());
     let mut out = Chunk::default();
     assert_eq!(
-        source.coarse_chunk(at, svet_world::MipRule::Half, &mut out),
+        source.coarse_chunk(at, svet_world::lod::MipRule::Half, &mut out),
         ClipFill::Cells
     );
     let others: Vec<[[i32; 3]; 2]> = plants
@@ -237,8 +237,8 @@ fn a_consumer_prefab_has_far_copies() {
 /// The cell `l` (local to its clip chunk) of `chunk`.
 fn at_cell(chunk: &Chunk, l: [i32; 3]) -> MaterialId {
     chunk
-        .brick(svet_world::brick_slot(l.map(|v| v / 8)))
-        .get(svet_world::index_in_brick(l.map(|v| v % 8)))
+        .brick(svet_world::layout::brick_slot(l.map(|v| v / 8)))
+        .get(svet_world::layout::index_in_brick(l.map(|v| v % 8)))
 }
 
 /// The grown form with its three layers (trees, shrubs, logs) is the same in any chunk order
@@ -249,7 +249,7 @@ fn the_grown_layers_are_the_same_in_any_order() {
     let items = source.planted().planting().items();
     let ext = forest_block(&source);
     same_in_any_order(&source, &ext.coords());
-    let n = |f: &dyn Fn(&svet_world::Item) -> bool| {
+    let n = |f: &dyn Fn(&svet_world::plant::Item) -> bool| {
         source
             .placements()
             .iter()
@@ -374,13 +374,13 @@ fn the_first_woods_are_plan_0116s() {
 /// The grown items' skeletons, rasterised sparse and dense, give equal prefabs: Plan 0116's
 /// 26 items at seed 1 (16 trees, 6 shrubs, 4 logs).
 #[test]
-fn sparse_rasterise_is_the_dense_one() {
+fn sparse_rasterize_is_the_dense_one() {
     use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
-    use svet_world::grow::{rasterise, rasterise_dense};
+    use svet_world::grow::{rasterize, rasterize_dense};
     let mut n = 0;
     let mut check = |skel: &svet_world::grow::Skeleton, tips| {
-        let sparse = rasterise(skel, BARK, tips);
-        let dense = rasterise_dense(skel, BARK, tips);
+        let sparse = rasterize(skel, BARK, tips);
+        let dense = rasterize_dense(skel, BARK, tips);
         assert_eq!(sparse.prefab.id(), dense.prefab.id());
         assert_eq!(sparse.root, dense.root);
         n += 1;
@@ -460,7 +460,7 @@ fn one_piece(p: &svet_world::Prefab) -> bool {
 }
 
 /// The top written voxel's height over the anchor.
-fn top_over_anchor(item: &svet_world::Item) -> i32 {
+fn top_over_anchor(item: &svet_world::plant::Item) -> i32 {
     let s = item.prefab.size().map(|v| v as i32);
     let top = (0..s[2])
         .rev()
@@ -517,7 +517,7 @@ fn a_tall_tree_is_one_piece() {
 #[test]
 fn the_classes_keep_their_spacing() {
     use svet_world::scatter::ScatterMemo;
-    use svet_world::{Scatter, scatter::Candidate};
+    use svet_world::{scatter::Candidate, scatter::Scatter};
     let geometry = Woods::Sizes.geometry();
     let surface = |_: u8, _: [i32; 2]| Some((0, u16::MAX));
     let scatter = Scatter::new(1, geometry.clone(), surface).expect("the sizes' layers");
@@ -633,25 +633,25 @@ fn the_biomes_are_the_same_in_any_order() {
 }
 
 /// A planting of the given plants of the given items, listed whatever box asks.
-struct Listed(Vec<svet_world::Item>, Vec<svet_world::Plant>);
+struct Listed(Vec<svet_world::plant::Item>, Vec<svet_world::plant::Plant>);
 
 impl Planting for Listed {
-    fn items(&self) -> &[svet_world::Item] {
+    fn items(&self) -> &[svet_world::plant::Item] {
         &self.0
     }
 
-    fn plants_near(&self, _: [i32; 2], _: [i32; 2], out: &mut Vec<svet_world::Plant>) {
+    fn plants_near(&self, _: [i32; 2], _: [i32; 2], out: &mut Vec<svet_world::plant::Plant>) {
         out.extend_from_slice(&self.1);
     }
 }
 
 /// `item` turned by `rot` as a stored copy: the prefab materialised, the anchor turned, the far
-/// copies materialised ([`svet_world::FarCopy::turned_copy`]), the rest and the footing kept;
+/// copies materialised ([`svet_world::plant::FarCopy::turned_copy`]), the rest and the footing kept;
 /// no drape.
-fn turned_copy(item: &svet_world::Item, rot: svet_world::Rot) -> svet_world::Item {
+fn turned_copy(item: &svet_world::plant::Item, rot: svet_world::Rot) -> svet_world::plant::Item {
     use svet_world::Rot;
     let (view, anchor) = item.turned(rot);
-    let mut copy = svet_world::Item::new(std::sync::Arc::new(view.materialise()), anchor, 1)
+    let mut copy = svet_world::plant::Item::new(std::sync::Arc::new(view.materialize()), anchor, 1)
         .with_far_copies([1u8, 2, 3].map(|l| {
             item.far_copy(l, Rot::IDENTITY)
                 .map(|c| c.turned_copy(l, rot))
@@ -674,10 +674,10 @@ fn turned_copy(item: &svet_world::Item, rot: svet_world::Rot) -> svet_world::Ite
 fn a_turn_is_a_view_of_its_prefab() {
     use flythrough::trees::FAR_RULE;
     use svet_world::plant::z_turn;
-    use svet_world::{ClipCoord, PlantedSource, Rot};
+    use svet_world::{Rot, lod::ClipCoord, plant::PlantedSource};
     let hills = OutdoorSource::new(1);
     let b = flythrough::trees::grown::build_classes(1, 4, true);
-    let items: Vec<svet_world::Item> = [b.trees, b.shrubs, b.logs, b.tall]
+    let items: Vec<svet_world::plant::Item> = [b.trees, b.shrubs, b.logs, b.tall]
         .into_iter()
         .flatten()
         .chain(b.giants.into_iter().take(2))
@@ -696,7 +696,7 @@ fn a_turn_is_a_view_of_its_prefab() {
                 hills,
                 Listed(
                     vec![item.clone()],
-                    vec![svet_world::Plant {
+                    vec![svet_world::plant::Plant {
                         item: 0,
                         at,
                         rot,
@@ -708,7 +708,7 @@ fn a_turn_is_a_view_of_its_prefab() {
                 hills,
                 Listed(
                     vec![turned_copy(item, rot)],
-                    vec![svet_world::Plant {
+                    vec![svet_world::plant::Plant {
                         item: 0,
                         at,
                         rot: Rot::IDENTITY,
@@ -716,7 +716,7 @@ fn a_turn_is_a_view_of_its_prefab() {
                     }],
                 ),
             );
-            let (_, lo, hi) = view.placed(&svet_world::Plant {
+            let (_, lo, hi) = view.placed(&svet_world::plant::Plant {
                 item: 0,
                 at,
                 rot,
@@ -770,7 +770,7 @@ fn a_turn_is_a_view_of_its_prefab() {
 
 /// The plants of `source` whose items carry a footing, inside the 4096-voxel square about the
 /// forest spawn.
-fn footed_plants(source: &ForestSource) -> Vec<svet_world::Plant> {
+fn footed_plants(source: &ForestSource) -> Vec<svet_world::plant::Plant> {
     let items = source.planted().planting().items();
     let [fx, fy] = FOREST;
     source
@@ -924,7 +924,7 @@ struct FromAbove {
 /// plant voxel lies over the surface or is not one of the hills' own rows.
 fn from_above(source: &ForestSource, table: &svet_world::MaterialTable, c: [i32; 2]) -> FromAbove {
     use flythrough::outdoor::{GRASS, NEEDLES, SOIL};
-    use svet_world::Brick;
+    use svet_world::layout::Brick;
     const HALF: i32 = 256;
     const CANOPY: i32 = 30;
     let hills = *source.base();
@@ -973,12 +973,13 @@ fn from_above(source: &ForestSource, table: &svet_world::MaterialTable, c: [i32;
                     }
                     let mut z = CHUNK_EDGE - 1;
                     while z >= 0 {
-                        let b = chunk.brick(svet_world::brick_slot([lx / 8, ly / 8, z / 8]));
+                        let b =
+                            chunk.brick(svet_world::layout::brick_slot([lx / 8, ly / 8, z / 8]));
                         if *b == Brick::Uniform(AIR) {
                             z -= z % 8 + 1;
                             continue;
                         }
-                        let m = b.get(svet_world::index_in_brick([lx % 8, ly % 8, z % 8]));
+                        let m = b.get(svet_world::layout::index_in_brick([lx % 8, ly % 8, z % 8]));
                         if m != AIR {
                             *f = Some((cz * CHUNK_EDGE + z, m));
                             left -= 1;
@@ -1258,7 +1259,9 @@ mod reading {
     };
     use svet_world::hash::hash3;
     use svet_world::scatter::ScatterMemo;
-    use svet_world::{Chunk, ChunkCoord, Scatter, ScatterLayer, WorldSource};
+    use svet_world::{
+        ChunkCoord, WorldSource, layout::Chunk, scatter::Scatter, scatter::ScatterLayer,
+    };
 
     /// The old placement's tree count over `tree_box`: one candidate per 48-voxel cell, kept
     /// when its hash's low byte is under `keep`, its axis at `8 + bits mod 32` in the cell.
@@ -1414,7 +1417,8 @@ mod reading {
             );
         }
         let (trees, shrubs, logs) = flythrough::trees::grown::build(1, 4);
-        let bytes = |v: &[svet_world::Item]| v.iter().map(|i| i.prefab.bytes()).sum::<usize>();
+        let bytes =
+            |v: &[svet_world::plant::Item]| v.iter().map(|i| i.prefab.bytes()).sum::<usize>();
         println!(
             "items: {} trees {} B, {} shrubs {} B, {} logs {} B",
             trees.len(),
@@ -1498,7 +1502,7 @@ mod reading {
                         n += chunk
                             .bricks()
                             .iter()
-                            .filter(|b| !matches!(b, svet_world::Brick::Uniform(_)))
+                            .filter(|b| !matches!(b, svet_world::layout::Brick::Uniform(_)))
                             .count();
                     }
                 }
@@ -1524,7 +1528,7 @@ mod reading {
         reason = "a timing reading run by hand under the perf lock"
     )]
     fn far_cost() {
-        use svet_world::{ClipCoord, MipRule};
+        use svet_world::{lod::ClipCoord, lod::MipRule};
         let hills = OutdoorSource::new(1);
         let classic = ForestSource::new(hills, TreeDensity::Forest, LEAF_FILL);
         let grown = ForestSource::grown(hills, TreeDensity::Forest, 4, Vec::new());
@@ -1553,11 +1557,11 @@ mod reading {
                         let t = Instant::now();
                         let fill = s.coarse_chunk(at, MipRule::Half, &mut out);
                         ms.push(t.elapsed().as_secs_f64() * 1e3);
-                        if fill == svet_world::ClipFill::Cells {
+                        if fill == svet_world::lod::ClipFill::Cells {
                             full += out
                                 .bricks()
                                 .iter()
-                                .filter(|b| !matches!(b, svet_world::Brick::Uniform(_)))
+                                .filter(|b| !matches!(b, svet_world::layout::Brick::Uniform(_)))
                                 .count();
                         }
                     }
@@ -1586,7 +1590,7 @@ mod reading {
         let [lo, hi] = tree_box();
         for density in [TreeDensity::Sparse, TreeDensity::Forest] {
             let source = ForestSource::grown(hills, density, 4, Vec::new());
-            let items = svet_world::Planting::items(source.planted().planting());
+            let items = svet_world::plant::Planting::items(source.planted().planting());
             let mut turns = [0usize; 4];
             for p in source.planted().plants(lo, hi) {
                 let inside = (0..2).all(|k| (lo[k]..hi[k]).contains(&p.at.0[k]));
@@ -1626,7 +1630,7 @@ mod reading {
     /// The stored bytes of `items`: the base prefabs, the other z turns' prefabs and the far
     /// copies (every level and turn), each stored prefab counted once (a turn read as a view
     /// of its base stores nothing).
-    fn stored(items: &[svet_world::Item]) -> [usize; 3] {
+    fn stored(items: &[svet_world::plant::Item]) -> [usize; 3] {
         use std::collections::HashSet;
         use svet_world::plant::z_turn;
         let mut out = [0usize; 3];
@@ -1666,7 +1670,7 @@ mod reading {
     fn class_builds() {
         use flythrough::trees::grown::{SHRUB, TREES, grow_species};
         use flythrough::trees::species::{ROWS, clusters, grow};
-        type Build = Box<dyn Fn(u64) -> svet_world::Item>;
+        type Build = Box<dyn Fn(u64) -> svet_world::plant::Item>;
         let mut classes: Vec<(String, Build)> = vec![
             ("shrub".into(), Box::new(|s| grow_species(s, &SHRUB, 3, 0))),
             (
@@ -1708,7 +1712,7 @@ mod reading {
         }
         for (name, classes) in [("first", false), ("sizes", true)] {
             let b = flythrough::trees::grown::build_classes(1, 4, classes);
-            let all: Vec<svet_world::Item> = [b.trees, b.shrubs, b.logs, b.tall, b.giants]
+            let all: Vec<svet_world::plant::Item> = [b.trees, b.shrubs, b.logs, b.tall, b.giants]
                 .into_iter()
                 .flatten()
                 .collect();
@@ -1727,7 +1731,7 @@ mod reading {
     #[ignore = "reading"]
     fn giant_poses() {
         use flythrough::trees::Woods;
-        use svet_world::Planting;
+        use svet_world::plant::Planting;
         let source = ForestSource::woods(
             OutdoorSource::new(1),
             TreeDensity::Forest,
@@ -1768,7 +1772,7 @@ mod reading {
     )]
     fn giant_costs() {
         use flythrough::trees::{FAR_RULE, Woods};
-        use svet_world::ClipCoord;
+        use svet_world::lod::ClipCoord;
         let hills = OutdoorSource::new(1);
         let first = ForestSource::woods(hills, TreeDensity::Forest, Woods::First, 4, Vec::new());
         let sizes = ForestSource::woods(hills, TreeDensity::Forest, Woods::Sizes, 4, Vec::new());
@@ -1851,7 +1855,7 @@ mod reading {
         use flythrough::outdoor::Spawn;
         use flythrough::trees::biomes::Kind;
         use flythrough::trees::{FAR_RULE, Woods};
-        use svet_world::ClipCoord;
+        use svet_world::lod::ClipCoord;
         let hills = OutdoorSource::new(1);
         let start = Instant::now();
         let biomes = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());

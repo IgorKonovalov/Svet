@@ -7,6 +7,7 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{CHUNK_BRICKS, brick_slot};
 use svet_world::*;
 
 const FLOOR: ([i32; 3], [i32; 3]) = ([0, 0, 0], [64, 64, 8]);

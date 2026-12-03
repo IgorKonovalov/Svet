@@ -41,7 +41,8 @@ pub enum Flow {
 /// The user side of the shell.
 pub trait App {
     /// Features and limits to request from `adapter`. The default asks for none beyond the
-    /// `wgpu` defaults.
+    /// `wgpu` defaults. An app that renders through `svet-render` asks for the limits of the
+    /// mirror it will build: `svet_render::GpuWorldConfig::limits(&config, adapter)`.
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
         let _ = adapter;
         (wgpu::Features::empty(), wgpu::Limits::default())
@@ -226,6 +227,7 @@ fn granted_present_mode(
 
 /// Why [`run`] could not start or keep the window.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ShellError {
     /// `winit`'s event loop failed to build or run.
     EventLoop(winit::error::EventLoopError),
@@ -980,7 +982,7 @@ mod tests {
 
     /// `Srgb` is asked for whenever the format offers it; otherwise the backend picks.
     #[test]
-    fn the_colour_space_is_srgb_when_offered() {
+    fn the_color_space_is_srgb_when_offered() {
         use wgpu::SurfaceColorSpaces as S;
         assert_eq!(
             surface_color_space(S::SRGB | S::EXTENDED_SRGB_LINEAR),

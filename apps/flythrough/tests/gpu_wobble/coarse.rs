@@ -65,7 +65,11 @@ const BINS: [&str; 5] = [
 
 /// The live queue stepped as the fly-through's: the view's half angles and focal length, so the
 /// tiers by size on screen apply, after a device wait ([`support::baked::queue_step`]).
-pub(super) fn step_queue(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> svet_render::QueueStats {
+pub(super) fn step_queue(
+    rig: &mut Rig,
+    f: &mut Frame,
+    cam: &Camera,
+) -> svet_render::bake::QueueStats {
     support::baked::queue_step(rig, f, cam)
 }
 
@@ -357,12 +361,15 @@ mod reading {
         };
         let rig = &mut rig;
         let mut f = frame_for(rig, &arm);
-        f.light_mut()
-            .set_bake_coarse(arm.coarse, svet_render::DEFAULT_NEAR);
+        f.light_mut().set_bake_coarse(
+            arm.coarse,
+            svet_render::settings::QueueSettings::DEFAULT_NEAR,
+        );
         f.light_mut().set_bake_full_first(arm.full_first);
-        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
         f.light_mut()
-            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+            .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let mut out = format!(
             "coarse {} on {}: coarse {} full-first {:?}, eye {:?}\n",
@@ -419,9 +426,9 @@ mod reading {
             0,
             32,
         );
-        let e = svet_render::ExposureState::from_bytes(&st).current;
-        s.frame.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(e),
+        let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
+        s.frame.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(e),
             ..s.frame.lighting()
         });
         let held = still(rig, &mut s, &cam1, &arm, &format!("{}-held", arm.name));

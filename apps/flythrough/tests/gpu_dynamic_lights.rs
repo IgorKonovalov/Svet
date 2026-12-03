@@ -11,7 +11,7 @@ use support::bake::Rig;
 use support::lights::*;
 use svet_render::debug;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Light, Lighting};
+use svet_render::{Camera, Light, settings::Lighting};
 use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode};
 
 /// The slot rule at sixteen (owner, 2026-11-14): with the lamp on, sixteen given keep fifteen
@@ -223,7 +223,7 @@ fn a_light_beyond_its_reach_casts_no_shadow_ray() {
     };
     let camera = box_camera();
     let mut look = rig.frame.look();
-    look.view = svet_render::ViewMode::Steps;
+    look.view = svet_render::settings::ViewMode::Steps;
     rig.frame.set_look(look);
     let light = Light::point([10.0, 32.0, 49.0], 1200.0);
     rig.frame.set_lights(&[light]);
@@ -292,12 +292,12 @@ fn a_changed_light_takes_this_frames_sample() {
 }
 
 /// Phase 1 done-when 11's flight on the box, straight down over the floor from x 42 to 121: a
-/// light of 1200 and `colour` at (50, 32, 22) held still for 32 frames, then moved 4 voxels a
+/// light of 1200 and `color` at (50, 32, 22) held still for 32 frames, then moved 4 voxels a
 /// frame along +x for 16 frames. Each flight frame, `check` gets the frame's index, the light
 /// and the accumulated direct rgb with its hit under the start position and under the light.
 fn fly(
     rig: &mut Rig,
-    colour: [f32; 3],
+    color: [f32; 3],
     mut check: impl FnMut(&Rig, usize, &Light, ([f32; 3], [f32; 3]), ([f32; 3], [f32; 3])),
 ) {
     let camera = Camera {
@@ -307,7 +307,7 @@ fn fly(
         vfov: 1.4,
     };
     let mut light = Light {
-        colour,
+        color,
         ..Light::point([50.0, 32.0, 22.0], 1200.0)
     };
     let start = light.pos;
@@ -368,7 +368,7 @@ fn a_light_in_flight_leaves_no_trail_in_the_direct_part() {
 /// at the pixel under the light reads `(E, 0, 0)`, `E` that frame's term within 2 % and green
 /// and blue exactly 0, and on the last frame the start pixel reads `(0.185, 0, 0)` within 2 %.
 #[test]
-fn a_coloured_light_in_flight_lights_its_channel_only() {
+fn a_colored_light_in_flight_lights_its_channel_only() {
     let Some(mut rig) = box_rig() else {
         return;
     };
@@ -400,7 +400,7 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
         return;
     };
     rig.frame
-        .set_resolution(&rig.device, svet_render::LightingResolution::Half);
+        .set_resolution(svet_render::settings::LightingResolution::Half);
     let camera = box_camera();
     let floor = rig.frame.lighting().light_floor;
     let light = Light::point([64.0, 32.0, 22.0], 1200.0);
@@ -448,7 +448,7 @@ fn the_gradient_mode_holds_still_under_a_still_list() {
         return;
     };
     rig.frame.set_lighting(Lighting {
-        history: svet_render::HistoryKill::Gradient,
+        history: svet_render::settings::HistoryKill::Gradient,
         light_history: true,
         ..rig.frame.lighting()
     });
@@ -486,17 +486,17 @@ fn the_gradient_mode_holds_still_under_a_still_list() {
 /// floor pixel under the red one reads direct `(9.40, 0, 3.30)` and the one under the blue one
 /// `(3.30, 0, 9.40)`, each light's term at the pixel's hit within 2 % per channel and green 0.
 #[test]
-fn two_coloured_lights_sum_per_channel() {
+fn two_colored_lights_sum_per_channel() {
     let Some(mut rig) = box_rig() else {
         return;
     };
     let floor = rig.frame.lighting().light_floor;
     let red = Light {
-        colour: [1.0, 0.0, 0.0],
+        color: [1.0, 0.0, 0.0],
         ..Light::point([54.0, 32.0, 22.0], 1200.0)
     };
     let blue = Light {
-        colour: [0.0, 0.0, 1.0],
+        color: [0.0, 0.0, 1.0],
         ..Light::point([74.0, 32.0, 22.0], 1200.0)
     };
     rig.frame.set_lights(&[red, blue]);
@@ -691,27 +691,33 @@ fn a_light_beside_steps_shadows_as_the_exact_ray_does() {
 /// (`SURFACE_GAP` 2 off it), lamp off, the identity tone map, manual exposure 16 (auto's +4 EV
 /// limit, where the level settled), no light floor, half lighting resolution, and a dim white
 /// light of 30 at (60, 32, 26) in every frame (the level's baked light: the wall's other
-/// channels small but not zero). The final image after 32 still frames with `colour` (none:
+/// channels small but not zero). The final image after 32 still frames with `color` (none:
 /// the dim light alone), native at 192 x 108 or FSR 2 at 1.5 from 128 x 72.
-fn ring_rig_image(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> Vec<u8> {
-    let f = ring_rig_frame(rig, native, colour);
+fn ring_rig_image(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> Vec<u8> {
+    let f = ring_rig_frame(rig, native, color);
     debug::read_rgba8(&rig.device, &rig.queue, f.target())
 }
 
 /// [`ring_rig_image`]'s frame after its 32 still frames.
-fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_render::Frame {
-    use svet_render::{Exposure, LightingResolution, ToneMap, UpscalerKind};
+fn ring_rig_frame(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> svet_render::Frame {
+    use svet_render::{
+        exposure::Exposure,
+        settings::{LightingResolution, ToneMap, UpscalerKind},
+    };
     let mut f = if native {
-        box_frame(&rig.device, [192, 108], [192, 108], None)
+        box_frame(&rig.device, &rig.queue, [192, 108], [192, 108], None)
     } else {
         box_frame(
             &rig.device,
+            &rig.queue,
             [128, 72],
             [192, 108],
-            Some(UpscalerKind::Fsr2(svet_render::Fsr2Settings::default())),
+            Some(UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings::default(),
+            )),
         )
     };
-    f.set_resolution(&rig.device, LightingResolution::Half);
+    f.set_resolution(LightingResolution::Half);
     f.set_lighting(Lighting {
         tone_map: ToneMap::Identity,
         exposure: Exposure::Manual(16.0),
@@ -719,9 +725,9 @@ fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_ren
         ..f.lighting()
     });
     let mut lights = vec![Light::point([60.0, 32.0, 26.0], 30.0)];
-    if let Some(c) = colour {
+    if let Some(c) = color {
         lights.push(Light {
-            colour: c,
+            color: c,
             ..Light::point([124.0, 32.0, 26.0], 600.0)
         });
     }
@@ -742,12 +748,12 @@ fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_ren
 /// `k`): (1) the other two channels equal the no-light frame's within 2/255 at every pixel (no
 /// pink in red, no magenta in blue); (2) its own channel equals the white frame's within 2/255
 /// at 99.9 % of pixels or more at native, within 4/255 at 99.5 % or more under FSR 2.
-fn no_rings(rig: &Rig, native: bool, name: &str, colour: [f32; 3], k: usize) -> Vec<String> {
+fn no_rings(rig: &Rig, native: bool, name: &str, color: [f32; 3], k: usize) -> Vec<String> {
     // The three images are independent, each on its own thread (`support::joined`).
     let (none, white, c) = std::thread::scope(|s| {
         let none = s.spawn(|| ring_rig_image(rig, native, None));
         let white = s.spawn(|| ring_rig_image(rig, native, Some([1.0; 3])));
-        let c = s.spawn(|| ring_rig_image(rig, native, Some(colour)));
+        let c = s.spawn(|| ring_rig_image(rig, native, Some(color)));
         (
             support::joined(none),
             support::joined(white),
@@ -857,9 +863,10 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
     let run = |rig: &mut Rig, pulse: bool| {
         rig.frame = box_frame(
             &rig.device,
+            &rig.queue,
             [128, 72],
             [192, 108],
-            Some(svet_render::UpscalerKind::Fsr2(Default::default())),
+            Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
         );
         rig.bake(&test_counts(256));
         rig.frame
@@ -870,7 +877,7 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
             } else {
                 1.0
             };
-            rig.frame.set_emission_scale(&rig.queue, ORE, s);
+            rig.frame.set_emission_scale(ORE, s);
             step(rig, &camera);
         }
     };
@@ -946,7 +953,7 @@ mod reading {
     #[ignore]
     fn reading_the_hall_at_64_against_512_frames() {
         use flythrough::showcase::{SHOTS, ShowcaseSource};
-        use svet_render::{GpuWorld, GpuWorldConfig, Window};
+        use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
         let table = flythrough::showcase_materials();
         let source = ShowcaseSource::new(1);
         let world = svet_world::World::generate(source.extent(), &source, &table);
@@ -958,9 +965,9 @@ mod reading {
         let cfg = GpuWorldConfig {
             budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
             light_radius: 19,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         let shot = SHOTS[0];
         gpu.set_focus(shot.eye);
         for _ in 0..64 {
@@ -989,23 +996,23 @@ mod reading {
                 let mut frame = if fsr {
                     let mut f = svet_render::Frame::with_sizes(
                         &device,
-                        svet_render::RenderScale::OneHalf.internal(output),
+                        &queue,
+                        svet_render::settings::RenderScale::OneHalf.internal(output),
                         output,
                     );
-                    f.set_upscaler_kind(
-                        &device,
-                        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+                    f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                        svet_render::settings::Fsr2Settings {
                             sharpness: 0.5,
-                            ..svet_render::Fsr2Settings::default()
-                        }),
-                    );
+                            ..svet_render::settings::Fsr2Settings::default()
+                        },
+                    ));
                     f
                 } else {
-                    svet_render::Frame::with_sizes(&device, output, output)
+                    svet_render::Frame::with_sizes(&device, &queue, output, output)
                 };
                 frame.set_lighting(Lighting {
                     lamp: false,
-                    exposure: svet_render::Exposure::Manual(8.0),
+                    exposure: svet_render::exposure::Exposure::Manual(8.0),
                     store_read: flythrough::DEFAULT_STORE_READ,
                     light_weights: flythrough::DEFAULT_LIGHT_WEIGHTS,
                     ..Lighting::default()
@@ -1013,13 +1020,7 @@ mod reading {
                 frame.set_lights(lights);
                 let mut at64 = Vec::new();
                 for f in 1..=512 {
-                    frame.render_once(
-                        &device,
-                        &queue,
-                        &gpu,
-                        &camera,
-                        &svet_render::LightSettings::headlamp(),
-                    );
+                    frame.render_once(&gpu, &camera, &svet_render::LightSettings::default());
                     if f == 64 {
                         at64 = debug::read_rgba8(&device, &queue, frame.target());
                     }
@@ -1063,7 +1064,11 @@ mod reading {
     #[ignore]
     #[allow(clippy::too_many_lines, reason = "a reading's arms in one place")]
     fn reading_near_a_light_clamps_spread_and_shadows() {
-        use svet_render::{AutoExposure, Exposure, ShadowWalk, debug::read_rgba8};
+        use svet_render::{
+            debug::read_rgba8,
+            exposure::{AutoExposure, Exposure},
+            settings::ShadowWalk,
+        };
         let Some(mut rig) = box_rig() else {
             return;
         };
@@ -1214,7 +1219,7 @@ mod reading {
                         .count();
                     let ex = rig
                         .frame
-                        .exposure_readout(&rig.device)
+                        .exposure_readout()
                         .map_or(f32::NAN, |r| r.exposure);
                     let hits = hits_of(&rig, &rig.frame);
                     let (mut near, mut spread_sum, mut spread_max, mut grainy) =
@@ -1263,7 +1268,7 @@ mod reading {
     fn reading_the_vein_bounce_and_pulse() {
         use debug::{read_float, read_rgba8};
         use support::stillness::{VEIN_POSE, vein_level};
-        use svet_render::{Exposure, Frame};
+        use svet_render::{Frame, exposure::Exposure};
         let Some(mut level) = vein_level() else {
             return;
         };
@@ -1282,7 +1287,7 @@ mod reading {
         let at: [f32; 3] = std::array::from_fn(|k| eye[k] + f[k] * (t - 2.0));
         println!("the light at {at:?}, {t:.1} voxels ahead");
         let make = |level: &mut support::stillness::VeinLevel| {
-            let mut frame = Frame::new(&level.device, 192, 108);
+            let mut frame = Frame::new(&level.device, &level.queue, 192, 108);
             frame.set_lighting(Lighting {
                 lamp: false,
                 lamp_bounce: true,
@@ -1291,8 +1296,6 @@ mod reading {
             });
             frame.set_dt(1.0 / 60.0);
             support::bake_around(
-                &level.device,
-                &level.queue,
                 &mut level.gpu,
                 &mut frame,
                 &level.world,
@@ -1318,13 +1321,7 @@ mod reading {
             let mut frame = make(&mut level);
             frame.set_lights(&[light(bounce)]);
             for _ in 0..240 {
-                frame.render_once(
-                    &level.device,
-                    &level.queue,
-                    &level.gpu,
-                    &camera,
-                    &svet_render::LightSettings::headlamp(),
-                );
+                frame.render_once(&level.gpu, &camera, &svet_render::LightSettings::default());
             }
             let ex = VEIN_POSE.exposure;
             let direct = rd(&level, debug::filtered(&frame));
@@ -1399,15 +1396,9 @@ mod reading {
                     1.0
                 };
                 for &m in &ores {
-                    frame.set_emission_scale(&level.queue, m, s);
+                    frame.set_emission_scale(m, s);
                 }
-                frame.render_once(
-                    &level.device,
-                    &level.queue,
-                    &level.gpu,
-                    &camera,
-                    &svet_render::LightSettings::headlamp(),
-                );
+                frame.render_once(&level.gpu, &camera, &svet_render::LightSettings::default());
             }
             stages.push([
                 rd(&level, debug::direct_accumulated(&frame)),
@@ -1476,13 +1467,14 @@ mod reading {
                 return;
             };
             rig.frame = if native {
-                box_frame(&rig.device, [192, 108], [192, 108], None)
+                box_frame(&rig.device, &rig.queue, [192, 108], [192, 108], None)
             } else {
                 box_frame(
                     &rig.device,
+                    &rig.queue,
                     [128, 72],
                     [192, 108],
-                    Some(svet_render::UpscalerKind::Fsr2(Default::default())),
+                    Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
                 )
             };
             rig.bake(&test_counts(256));
@@ -1498,7 +1490,7 @@ mod reading {
                     } else {
                         1.0
                     };
-                    rig.frame.set_emission_scale(&rig.queue, ORE, s);
+                    rig.frame.set_emission_scale(ORE, s);
                     step(&mut rig, &camera);
                     changed += usize::from(debug::lights_changed(&rig.frame));
                 }
@@ -1677,8 +1669,9 @@ mod reading {
     #[ignore]
     fn reading_a_saturated_light_near_a_wall_per_stage() {
         use svet_render::{
-            AutoExposure, Exposure, LightingResolution, ToneMap, UpscalerKind,
             debug::{read_float, read_rgba8},
+            exposure::{AutoExposure, Exposure},
+            settings::{LightingResolution, ToneMap, UpscalerKind},
         };
         let Some(rig) = box_rig() else {
             return;
@@ -1690,11 +1683,11 @@ mod reading {
             vfov: 1.2,
         };
         let at = [124.0, 32.0, 26.0];
-        let make = |colour: [f32; 3]| Light {
-            colour,
+        let make = |color: [f32; 3]| Light {
+            color,
             ..Light::point(at, 600.0)
         };
-        let fsr = || UpscalerKind::Fsr2(svet_render::Fsr2Settings::default());
+        let fsr = || UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default());
         // `SVET_WIDE=1` widens the rig toward the window: manual exposure 16 (auto's +4 EV
         // limit, where the level settled), no light floor, and a dim white light of 30 at
         // (60, 32, 26) in every frame, so the wall's other channels are small but not zero
@@ -1708,11 +1701,11 @@ mod reading {
             }
             let lights = &lights[..];
             let mut f = if native {
-                box_frame(&rig.device, [192, 108], [192, 108], None)
+                box_frame(&rig.device, &rig.queue, [192, 108], [192, 108], None)
             } else {
-                box_frame(&rig.device, [128, 72], [192, 108], Some(fsr()))
+                box_frame(&rig.device, &rig.queue, [128, 72], [192, 108], Some(fsr()))
             };
-            f.set_resolution(&rig.device, res);
+            f.set_resolution(res);
             f.set_lighting(Lighting {
                 tone_map: ToneMap::Identity,
                 exposure,
@@ -1741,9 +1734,7 @@ mod reading {
                     Exposure::Auto(AutoExposure::instant()),
                     &[make([1.0; 3])],
                 );
-                let settled = auto
-                    .exposure_readout(&rig.device)
-                    .map_or(1.0, |r| r.exposure);
+                let settled = auto.exposure_readout().map_or(1.0, |r| r.exposure);
                 let exposures = if wide { vec![16.0] } else { vec![1.0, settled] };
                 for ex in exposures {
                     println!(
@@ -1754,17 +1745,17 @@ mod reading {
                     let none = run(native, res, Exposure::Manual(ex), &[]);
                     let w_target = read_rgba8(&rig.device, &rig.queue, white.target());
                     let n_target = read_rgba8(&rig.device, &rig.queue, none.target());
-                    for (cname, colour, k) in
+                    for (cname, color, k) in
                         [("red", [1.0, 0.0, 0.0], 0), ("blue", [0.0, 0.0, 1.0], 2)]
                     {
-                        let c = run(native, res, Exposure::Manual(ex), &[make(colour)]);
+                        let c = run(native, res, Exposure::Manual(ex), &[make(color)]);
                         println!(" {cname}:");
                         let rd = |f: &svet_render::Frame, t: &str| -> Vec<[f32; 4]> {
                             let tex = match t {
                                 "direct" => debug::direct(f),
                                 "direct_acc" => debug::direct_accumulated(f),
                                 "filtered" => debug::filtered(f),
-                                "colour_in" => f.fsr2().unwrap().colour_in(),
+                                "color_in" => f.fsr2().unwrap().color_in(),
                                 "prepared" => f.fsr2().unwrap().prepared(),
                                 "upscaled0" => f.fsr2().unwrap().upscaled(0),
                                 _ => f.fsr2().unwrap().upscaled(1),
@@ -1773,7 +1764,7 @@ mod reading {
                         };
                         let mut names = vec!["direct", "direct_acc", "filtered"];
                         if !native {
-                            names.extend(["colour_in", "upscaled0", "upscaled1"]);
+                            names.extend(["color_in", "upscaled0", "upscaled1"]);
                         }
                         for t in names {
                             stage_line(t, &rd(&c, t), &rd(&white, t), k);
@@ -1818,7 +1809,7 @@ mod reading {
     #[test]
     #[ignore]
     fn reading_a_shadow_edge_after_a_disocclusion() {
-        use svet_render::{GpuWorld, GpuWorldConfig, Window, YoungFilter};
+        use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, settings::YoungFilter};
         let pillar = ([104i64, 26, 2], [108i64, 38, 30]);
         let world = light_box();
         support::bake::fill(&world, [74, 2, 2], [76, 62, 14], ROCK);
@@ -1827,10 +1818,10 @@ mod reading {
         };
         let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
-        let gpu = GpuWorld::with_config(&device, cfg);
-        let frame = box_frame(&device, [192, 108], [192, 108], None);
+        let gpu = GpuWorld::with_config(&device, &queue, cfg);
+        let frame = box_frame(&device, &queue, [192, 108], [192, 108], None);
         let mut rig = Rig {
             device,
             queue,
@@ -1861,7 +1852,7 @@ mod reading {
             } else {
                 [192, 108]
             };
-            rig.frame = box_frame(&rig.device, internal, [192, 108], kind);
+            rig.frame = box_frame(&rig.device, &rig.queue, internal, [192, 108], kind);
             rig.frame.set_lighting(Lighting {
                 young_filter: young,
                 ..box_lighting()

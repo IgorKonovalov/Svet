@@ -14,7 +14,7 @@
 //! let mut table = MaterialTable::new();
 //! let rock = table.push(Material::named("rock"));
 //! let world = World::generate(ChunkExtent::new([-1, -1, -1], [1, 1, 1]), &UniformSource(rock), &table);
-//! let r = world.apply(&EditOp::sphere(centre_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
+//! let r = world.apply(&EditOp::sphere(center_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
 //! assert_eq!(r.changed_from, [(rock, 33)]);
 //! ```
 // A HashMap or HashSet iterates in a per-process random order; an iteration whose order
@@ -37,16 +37,16 @@ mod collapse;
 mod coords;
 pub mod decorate;
 mod edit;
-mod fixed;
+pub mod fixed;
 pub mod grow;
 pub mod hash;
 mod limits;
-mod log;
+pub mod log;
 mod material;
 mod mips;
 #[doc(hidden)]
 pub mod packed;
-mod persist;
+pub mod persist;
 pub mod plant;
 pub mod prefab;
 mod query;
@@ -57,32 +57,44 @@ mod shape;
 mod source;
 mod stamp;
 mod store;
-mod stream;
+pub mod stream;
 mod support;
 mod tally;
 mod walkable;
 pub mod wire;
 
-pub use brick::Brick;
+/// The storage layout (ADR-0002): bricks and chunks, the chunk store and its write guard, the
+/// slot and in-brick index functions, and the brick census. For tools, sources and tests that
+/// build or read chunks directly.
+pub mod layout {
+    pub use crate::brick::Brick;
+    pub use crate::census::{BrickCensus, WorldCensus, solid_mask, surface_mask};
+    pub use crate::chunk::Chunk;
+    pub use crate::coords::{
+        BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, brick_of_slot, brick_slot,
+        brick_slot_of_local, index_in_brick,
+    };
+    pub use crate::store::ChunkStore;
+    #[cfg(feature = "test-support")]
+    pub use crate::store::StoreWriteGuard;
+}
+
+/// The level of detail: a chunk's mips (ADR-0003) and the far field's clip chunks (ADR-0028).
+pub mod lod {
+    pub use crate::census::ClipCensus;
+    pub use crate::clip::{
+        CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource,
+        downsample_clip, write_mips, write_uniform,
+    };
+    pub use crate::mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, cube_levels, majority};
+}
+
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub use brick::RawBrick;
-pub use census::{BrickCensus, ClipCensus, WorldCensus, solid_mask, surface_mask};
-pub use chunk::Chunk;
-pub use clip::{
-    CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource, downsample_clip,
-    write_mips, write_uniform,
-};
 pub use coarse::{CellChange, CellCoord, CoarseCell, CoarseGrid};
 pub use collapse::{DropResult, PileResult, RemoveResult};
-pub use coords::{
-    BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, CHUNK_EDGE_BRICKS, ChunkCoord, ChunkExtent,
-    VoxelCoord, brick_of_slot, brick_slot, brick_slot_of_local, index_in_brick,
-};
-pub use decorate::{
-    DecorateError, DecoratedSource, Decoration, Halo, Neighbourhood, NoPass, PassCount, PassCounts,
-    Present, Reads, Turns,
-};
+pub use coords::{BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkExtent, VoxelCoord};
 #[cfg(feature = "edit-stages")]
 #[doc(hidden)]
 pub use edit::EditStages;
@@ -90,62 +102,21 @@ pub use edit::EditStages;
 #[doc(hidden)]
 pub use edit::{CapturedBrickEdit, PlanarWriter, RowWriter, WriterResult};
 pub use edit::{EditError, EditOp, EditResult, Mode};
-pub use fixed::{FIXED_HALF, FIXED_ONE, Fixed3, centre_of_voxel};
+pub use fixed::{FIXED_ONE, Fixed3, center_of_voxel};
 pub use limits::{Field, WorldLimits};
-pub use log::{
-    InputEntry, InputLog, LOG_FORMAT, LOG_HEADER_BYTES, LOG_MAGIC, LogEntry, LogFile, Op, OpLog,
-    OpResult,
-};
+pub use log::{InputLog, LogFile, Op, OpLog, OpResult};
 pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};
-pub use mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, cube_levels, majority};
-pub use packed::PackedStats;
-pub use persist::{
-    PersistConfig, SPILL_VERSION, SpillError, SpillIo, StdIo, decode_spill, encode_spill, tmp_path,
-    write_durable,
-};
-pub use plant::{FarCopy, Item, Plant, PlantedSource, Planting, Scattered};
-pub use prefab::{PREFAB_BRICK_EDGE, Prefab, PrefabCollision, PrefabRegistry, Rot, Turned};
+pub use prefab::{Prefab, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
-pub use regions::{RegionSample, Regions};
-pub use scatter::{PlantSurface, Scatter, ScatterError, ScatterLayer};
 pub use shape::Shape;
 pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
-pub use store::{ChunkStore, StoreWriteGuard, World, WorldStats};
-pub use stream::{
-    ChunkPrep, EVICT_PER_POLL, Prepared, Residency, StreamConfig, StreamError, StreamEvents,
-    StreamStats, Streamer, Tier, UpdateCounts, UpdateKind, chunks_entering, chunks_in_ball,
-};
+pub use store::{World, WorldStats};
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub use stream::{ShiftBench, ShiftRun};
+pub use stream::{StreamConfig, StreamError, StreamEvents, Streamer};
 pub use support::{
     Anchors, Region, SupportSettings, find_unsupported, find_unsupported_with_stats,
 };
 pub use walkable::{WalkableMap, WalkableSettings, WalkableStats};
-/// Renamed to [`SupportSettings`].
-#[deprecated(since = "0.92.0", note = "renamed to `SupportSettings`")]
-pub type SupportParams = SupportSettings;
-/// Renamed to [`WalkableSettings`].
-#[deprecated(since = "0.92.0", note = "renamed to `WalkableSettings`")]
-pub type WalkableParams = WalkableSettings;
-pub use wire::WireError;
-
-#[cfg(test)]
-mod old_names {
-    /// Plan 0071 Phase 5's renames: each old name still resolves, for one minor, to the new
-    /// one through a deprecated alias. Each old name is used once here.
-    #[test]
-    #[allow(deprecated)]
-    fn the_old_names_are_the_new_ones() {
-        use std::any::TypeId;
-        assert_eq!(
-            TypeId::of::<super::SupportParams>(),
-            TypeId::of::<super::SupportSettings>()
-        );
-        assert_eq!(
-            TypeId::of::<super::WalkableParams>(),
-            TypeId::of::<super::WalkableSettings>()
-        );
-    }
-}

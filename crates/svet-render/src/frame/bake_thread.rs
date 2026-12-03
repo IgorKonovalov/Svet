@@ -133,13 +133,13 @@ impl Frame {
     )]
     pub(super) fn thread_frame(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         gpu: &GpuWorld,
         params: Params,
         world_bind: &wgpu::BindGroup,
         msg: FrameMessage,
     ) -> Result<QueueStats, BakeError> {
+        let device = &self.device.clone();
+        let queue = &self.queue.clone();
         let b = &mut self.baked;
         let link = b.thread.as_mut().expect("the bake thread runs");
         let start = msg.start;
@@ -221,8 +221,8 @@ impl<'a> LightStore<'a> {
     }
 
     /// The bake thread's submits on the render side since the frame was made (a reading,
-    /// [`crate::BakeRoundTrip`]).
-    pub fn bake_round_trip(self) -> crate::BakeRoundTrip {
+    /// [`crate::bake::BakeRoundTrip`]).
+    pub fn bake_round_trip(self) -> crate::bake::BakeRoundTrip {
         let mut r = self.frame.baked.round_trip.clone();
         r.peak_buffers = r.peak_buffers.max(self.frame.baked.issuer.peak_buffers);
         r
@@ -247,7 +247,7 @@ impl<'a> LightStore<'a> {
     /// `queue.write_buffer` calls they were applied in, their bytes, the lists and the whole
     /// ones), and the lists waiting after the last frame's apply (a reading; a frame's share of
     /// the sums is the difference across its step).
-    pub fn bake_lists_applied(self) -> crate::ListsApplied {
+    pub fn bake_lists_applied(self) -> crate::bake::ListsApplied {
         self.frame.baked.lists.applied
     }
 
@@ -358,7 +358,8 @@ impl<'a> LightStoreMut<'a> {
     /// in lockstep either way. The thread starts at the next sliced step once the frame holds
     /// the world ([`LightStoreMut::share_bake_world`]); off stops and joins it, its books back here and
     /// its write lists applied.
-    pub(crate) fn set_bake_thread(&mut self, queue: &wgpu::Queue, on: bool) {
+    pub(crate) fn set_bake_thread(&mut self, on: bool) {
+        let queue = &self.frame.queue.clone();
         self.frame.baked.thread_on = on;
         if !on {
             self.frame.join_bake(Some(queue));
@@ -366,14 +367,14 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// The submits the bake thread's steps hold unread at most, at least 1 (a reading's knob;
-    /// [`crate::THREAD_DEPTH`] by default). Lockstep, the pre-roll and the one-shot bakes hold
+    /// [`crate::bake::THREAD_DEPTH`] by default). Lockstep, the pre-roll and the one-shot bakes hold
     /// two whatever it is. It takes hold at the thread's next start.
     pub fn set_bake_depth(&mut self, depth: usize) {
         self.frame.baked.thread_depth = depth.max(1);
     }
 
     /// The bytes a frame applies of the bake thread's write lists at most, at least 1
-    /// ([`crate::DEFAULT_APPLY_CAP`] by default). The lists the thread makes stay at most
+    /// ([`crate::bake::DEFAULT_APPLY_CAP`] by default). The lists the thread makes stay at most
     /// 1 MiB, several a frame; a list over the cap at the front applies alone in its frame, and
     /// an edit's list with every list made before it whatever the cap. It takes hold at once.
     pub fn set_apply_cap(&mut self, bytes: usize) {
@@ -384,7 +385,7 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// The live queue's table slots the bake thread's steps open jobs into, 16 to 64 (a
-    /// reading's knob; [`crate::THREAD_SLOTS`] by default). Lockstep and the pre-roll keep the
+    /// reading's knob; [`crate::bake::THREAD_SLOTS`] by default). Lockstep and the pre-roll keep the
     /// last 16 whatever it is; at the thread's stop the loop returns to them, a job open in a
     /// slot outside keeping it until it closes. It takes hold at the thread's next start.
     pub fn set_bake_slots(&mut self, slots: usize) {

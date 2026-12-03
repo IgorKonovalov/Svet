@@ -10,7 +10,7 @@ use super::page::{ITEM_LINES, Menu, PageId, Row};
 use crate::entities::belt::Item;
 use crate::hud::Modes;
 use std::fmt::Write as _;
-use svet_render::{HudBox, HudColor};
+use svet_render::hud::{HudBox, HudColor};
 
 /// The widest row, in cells.
 pub const MENU_COLS: usize = 80;
@@ -62,21 +62,21 @@ impl Panel {
 }
 
 /// Writes `page` (the menu's rows from [`Menu::write`], at the top-left) into `text` and
-/// `colours`, which it clears, moved to `panel`'s cell, with `readout` on the window's top
+/// `colors`, which it clears, moved to `panel`'s cell, with `readout` on the window's top
 /// row ending at its last whole column (white; on the title row when the panel starts at row
 /// 0, the title cut to leave two cells before it). Gives the backdrop's box: the panel's
 /// [`MENU_COLS`] columns plus one on each side, from the title row through one row below the
 /// page's last, cut to the window's whole cells.
 pub fn place(
     page: &str,
-    page_colours: &[HudColor],
+    page_colors: &[HudColor],
     panel: Panel,
     readout: &str,
     text: &mut String,
-    colours: &mut Vec<HudColor>,
+    colors: &mut Vec<HudColor>,
 ) -> HudBox {
     text.clear();
-    colours.clear();
+    colors.clear();
     let readout_at = panel.cols.saturating_sub(readout.len());
     let mut n = 0;
     if panel.row > 0 {
@@ -84,12 +84,12 @@ pub fn place(
             pad_to(text, 0, readout_at);
             text.push_str(readout);
         }
-        colours.push(HudColor::White);
+        colors.push(HudColor::White);
         n = 1;
     }
     for _ in n..panel.row {
         text.push('\n');
-        colours.push(HudColor::White);
+        colors.push(HudColor::White);
     }
     for (i, line) in page.lines().enumerate() {
         if panel.row + i > 0 {
@@ -108,7 +108,7 @@ pub fn place(
             pad_to(text, start, readout_at);
             text.push_str(readout);
         }
-        colours.push(page_colours.get(i).copied().unwrap_or_default());
+        colors.push(page_colors.get(i).copied().unwrap_or_default());
     }
     let used = page.lines().count();
     let col = panel.col.saturating_sub(1);
@@ -145,12 +145,12 @@ fn pad_to(out: &mut String, start: usize, col: usize) {
 }
 
 impl Menu {
-    /// Writes the open menu at `m` and `v` into `text` and `colours`, which it clears: the
+    /// Writes the open menu at `m` and `v` into `text` and `colors`, which it clears: the
     /// title (`menu`, `menu  >  lighting`, the filter as `search: lam`, the selection as
     /// `n/m` when the rows do not fit), the rows with the selected one yellow, a blank row and
     /// the footer. Writes nothing while closed.
-    pub fn write(&self, m: &Modes, v: &RunView, text: &mut String, colours: &mut Vec<HudColor>) {
-        self.write_with(m, v, None, text, colours, &mut Default::default());
+    pub fn write(&self, m: &Modes, v: &RunView, text: &mut String, colors: &mut Vec<HudColor>) {
+        self.write_with(m, v, None, text, colors, &mut Default::default());
     }
 
     /// [`Menu::write`] with `notice` (the last action's line, yellow) in the row above the
@@ -170,11 +170,11 @@ impl Menu {
         v: &RunView,
         notice: Option<&str>,
         text: &mut String,
-        colours: &mut Vec<HudColor>,
+        colors: &mut Vec<HudColor>,
         paint: &mut crate::entities::belt::Paint,
     ) {
         text.clear();
-        colours.clear();
+        colors.clear();
         paint.clear();
         let Some(page) = self.page() else { return };
         let rows = self.rows(m, v);
@@ -221,10 +221,10 @@ impl Menu {
             let _ = write!(text, "  {}/{n}", sel + 1);
         }
         cut_row(text, start);
-        colours.push(HudColor::White);
+        colors.push(HudColor::White);
         if searching && rows.is_empty() {
             text.push_str("\n  no match");
-            colours.push(HudColor::White);
+            colors.push(HudColor::White);
         }
         let mut pick = 0;
         for (i, row) in rows.iter().enumerate() {
@@ -236,9 +236,9 @@ impl Menu {
             if line_of[i] < top || line_of[i] + height(row) > top + LIST_ROWS {
                 continue;
             }
-            let in_error = matches!(row, Row::Item(i) if item_grey(m, *i));
-            let colour = if unavailable.is_some() || in_error {
-                HudColor::Grey
+            let in_error = matches!(row, Row::Item(i) if item_gray(m, *i));
+            let color = if unavailable.is_some() || in_error {
+                HudColor::Gray
             } else if selected {
                 HudColor::Yellow
             } else {
@@ -248,12 +248,12 @@ impl Menu {
             if let Row::Item(i) = row {
                 // The entry's block: its tile over all four lines from the third cell, the
                 // words on the second line (the cursor's) and the clips on the third.
-                colours.push(colour);
+                colors.push(color);
                 let tile = crate::entities::belt::tile_of(m, *i);
                 if m.walkers.icons.ready(tile) {
-                    paint.tiles.push(svet_render::HudTile {
+                    paint.tiles.push(svet_render::hud::HudTile {
                         col: 2,
-                        row: (colours.len() - 1) as u32,
+                        row: (colors.len() - 1) as u32,
                         index: tile as u32,
                     });
                 }
@@ -278,16 +278,16 @@ impl Menu {
                 text.push_str(why);
             }
             cut_row(text, start);
-            colours.push(colour);
+            colors.push(color);
             if let Row::Item(i) = row
                 && let Some(at) = item_reason_at(m, *i)
             {
                 let col = ITEM_TEXT_COL + at;
                 let len = text.len() - start;
                 if len > col {
-                    let cell = svet_render::HudBox {
+                    let cell = svet_render::hud::HudBox {
                         col: col as u32,
-                        row: (colours.len() - 1) as u32,
+                        row: (colors.len() - 1) as u32,
                         cols: (len - col) as u32,
                         rows: 1,
                     };
@@ -295,7 +295,7 @@ impl Menu {
                 }
             }
             if let Row::Item(i) = row {
-                write_item_tail(m, *i, colour, text, colours);
+                write_item_tail(m, *i, color, text, colors);
             }
         }
         text.push('\n');
@@ -303,9 +303,9 @@ impl Menu {
             let start = text.len();
             text.push_str(line);
             cut_row(text, start);
-            colours.push(HudColor::Yellow);
+            colors.push(HudColor::Yellow);
         } else {
-            colours.push(HudColor::White);
+            colors.push(HudColor::White);
         }
         text.push('\n');
         let start = text.len();
@@ -315,7 +315,7 @@ impl Menu {
             text.push_str(footer(page, searching));
         }
         cut_row(text, start);
-        colours.push(HudColor::White);
+        colors.push(HudColor::White);
     }
 }
 
@@ -426,13 +426,13 @@ fn footer(page: PageId, searching: bool) -> &'static str {
 }
 
 /// A chooser entry's lines after its words: its second row (an entity's clips, a structure's
-/// rows) and the blank lines to [`ITEM_LINES`], in `colour`.
+/// rows) and the blank lines to [`ITEM_LINES`], in `color`.
 fn write_item_tail(
     m: &Modes,
     item: Item,
-    colour: HudColor,
+    color: HudColor,
     text: &mut String,
-    colours: &mut Vec<HudColor>,
+    colors: &mut Vec<HudColor>,
 ) {
     text.push('\n');
     let start = text.len();
@@ -442,18 +442,18 @@ fn write_item_tail(
         Item::Structure(j) => crate::structures::words::write_item_rows(m, j, text),
     }
     cut_row(text, start);
-    colours.push(colour);
+    colors.push(color);
     for _ in 3..ITEM_LINES {
         text.push('\n');
-        colours.push(colour);
+        colors.push(color);
     }
 }
 
 /// Whether a chooser's `item` is drawn grey: in error, or a structure not built yet.
-fn item_grey(m: &Modes, item: Item) -> bool {
+fn item_gray(m: &Modes, item: Item) -> bool {
     match item {
         Item::Entity(i) => crate::entities::picker::item_error(m, i).is_some(),
-        Item::Structure(j) => crate::structures::words::grey(m, j),
+        Item::Structure(j) => crate::structures::words::gray(m, j),
     }
 }
 

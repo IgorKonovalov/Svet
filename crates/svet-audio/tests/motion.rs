@@ -8,6 +8,7 @@
 //! coming and 436.20 Hz going. The head's interaural delay changes by at most
 //! `(0.0875 m / 343 m/s) x 2 x (v / 1 m)`, which moves an ear's frequency by at most 0.67 Hz.
 
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::*;
 

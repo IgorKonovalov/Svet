@@ -68,7 +68,7 @@ pub(super) struct ClipPlan {
     /// Level `k` at index `k - 1`.
     levels: Vec<Level>,
     shells: HashMap<ShellKey, Arc<Vec<[i32; 3]>>>,
-    /// A coarse call answered [`crate::ClipFill::Unsupported`]: no clip job is queued again.
+    /// A coarse call answered [`crate::lod::ClipFill::Unsupported`]: no clip job is queued again.
     pub(super) unsupported: bool,
     #[cfg(any(test, feature = "stream-oracle"))]
     pub(super) oracle_checks: (u64, u64),

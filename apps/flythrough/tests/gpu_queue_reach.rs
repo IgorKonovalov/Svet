@@ -17,8 +17,8 @@ use svet_render::test_support::LightSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use std::collections::{BTreeMap, BTreeSet};
-use svet_render::Window;
-use svet_render::{BakeSettings, QueueStats};
+use svet_render::MirrorWindow;
+use svet_render::{BakeSettings, bake::QueueStats};
 use svet_world::{AIR, ChunkCoord, Mode, World};
 
 /// The record words of `block` that hold a direction's value: each surface brick's six
@@ -168,7 +168,7 @@ fn a_fade_moves_a_record_by_its_share_a_frame() {
 /// block's value. Under `black` that step shows the block itself.
 #[test]
 fn a_first_block_fades_from_its_fallback() {
-    use svet_render::{MissingLight, debug::LightSummaries};
+    use svet_render::{debug::LightSummaries, settings::MissingLight};
     for mode in [MissingLight::Chain, MissingLight::Black] {
         let world = world_of([2, 1, 1], AIR);
         fill(&world, [16, 12, 16], [28, 16, 28], ROCK);
@@ -186,7 +186,7 @@ fn a_first_block_fades_from_its_fallback() {
         ) else {
             return;
         };
-        q.frame.light_mut().set_missing_light(&q.queue, mode);
+        q.frame.light_mut().set_missing_light(mode);
         let mut landed = false;
         for _ in 0..MAX_STEPS {
             let before = q.target([0, 0, 0]);
@@ -331,7 +331,7 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
         fill(&world, [134, 92, 92], [138, 100, 100], ORE);
         world
     };
-    let (centre, lod) = (ChunkCoord([1, 1, 1]), ChunkCoord([2, 1, 1]));
+    let (center, lod) = (ChunkCoord([1, 1, 1]), ChunkCoord([2, 1, 1]));
     let world = scene();
     support::make_lod(&world, |c| c == lod);
     let Some(mut q) = rig(
@@ -346,29 +346,29 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     q.resident = Some(but_lod);
     q.full_radius = Some(0);
     assert!(q.gpu.is_lod(lod), "the neighbour is LOD-only");
-    assert!(q.gpu.is_mirrored(centre) && !q.gpu.is_lod(centre));
+    assert!(q.gpu.is_mirrored(center) && !q.gpu.is_lod(center));
     for _ in 0..50 {
         q.step();
     }
     assert_eq!(
-        q.frame.light().store().block(centre),
+        q.frame.light().store().block(center),
         None,
         "under full the centre waits for its reach"
     );
     assert_eq!(q.q().stats().partial_opened, 0);
     q.frame
         .light_mut()
-        .set_bake_reach(svet_render::ReachMode::Partial);
+        .set_bake_reach(svet_render::bake::ReachMode::Partial);
     let n = q.settle();
     println!("partial: settled in {n} steps, {:?}", q.q().stats());
     assert!(
-        q.frame.light().store().block(centre).is_some(),
+        q.frame.light().store().block(center).is_some(),
         "under partial the centre bakes"
     );
     assert!(
-        q.q().tracks(centre).contains(&"partial"),
+        q.q().tracks(center).contains(&"partial"),
         "flagged partial: {:?}",
-        q.q().tracks(centre)
+        q.q().tracks(center)
     );
     let requeued = q.q().stats().partial_requeued;
     // The neighbour arrives full.
@@ -394,18 +394,18 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     let n = q.settle();
     println!("re-queued: settled in {n} steps, {:?}", q.q().stats());
     assert!(
-        !q.q().tracks(centre).contains(&"partial"),
+        !q.q().tracks(center).contains(&"partial"),
         "its reach is whole: {:?}",
-        q.q().tracks(centre)
+        q.q().tracks(center)
     );
     let got = q.blocks();
     let fresh = q.fresh();
     assert_eq!(
-        got.get(&centre.0),
-        fresh.get(&centre.0),
+        got.get(&center.0),
+        fresh.get(&center.0),
         "against a one-shot bake of the whole rig"
     );
-    let block = &got[&centre.0];
+    let block = &got[&center.0];
     let lit = value_words(block).filter(|&w| block[w] != 0).count();
     assert!(lit > 0, "the centre's wall is lit by the ore");
 }
@@ -425,7 +425,7 @@ fn an_evicted_chunk_frees_its_block_and_its_bookkeeping() {
     let Some(mut q) = rig(
         world,
         &Setup {
-            window: Some(Window::Follow { side: 3 }),
+            window: Some(MirrorWindow::Follow { side: 3 }),
             ..Setup::at([96.5, 32.5, 32.5])
         },
     ) else {
@@ -508,7 +508,7 @@ fn far_end(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> BTreeMap<([i32; 3], usize),
     let mut out = BTreeMap::new();
     for (&c, block) in blocks {
         for (slot, &d) in block[..512].iter().enumerate() {
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             if d == 0 || c[0] * 8 + b[0] < 9 {
                 continue;
             }
@@ -640,7 +640,7 @@ fn pool_world() -> World {
 fn a_full_pool_keeps_the_queue_alive() {
     let eye = [168.5, 28.5, 56.5];
     let setup = Setup {
-        window: Some(Window::Follow { side: 3 }),
+        window: Some(MirrorWindow::Follow { side: 3 }),
         coarse: COARSE,
         near: 0,
         ..Setup::at(eye)

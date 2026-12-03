@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use flythrough::path::{PathMode, Scene};
 use flythrough::report::json::{self, Value};
 use svet_app::{App, Flow, Gpu, Input, KeyCode, Pacing, ShellConfig, wgpu};
-use svet_render::{HudColor, HudOverlay};
+use svet_render::{HudOverlay, hud::HudColor};
 use svet_tester::menu::{Command, Menu};
 use svet_tester::run::{
     Outcome, Output, Profile, ReportDir, RunSpec, child_command, fly_args, flythrough_beside,
@@ -278,7 +278,7 @@ struct Launcher {
     /// `--auto`: the jobs it sent; it quits once they are done.
     auto: Option<u32>,
     text: String,
-    colours: Vec<HudColor>,
+    colors: Vec<HudColor>,
 }
 
 const MENU_KEYS: [KeyCode; 16] = [
@@ -333,25 +333,25 @@ impl Launcher {
 
     fn write_text(&mut self) {
         self.text.clear();
-        self.colours.clear();
+        self.colors.clear();
         self.text.push_str(&format!(
             "svet-tester {}: arrows and Enter, or a number\n\n",
             env!("CARGO_PKG_VERSION")
         ));
-        self.colours.extend([HudColor::White, HudColor::White]);
-        self.menu.write(&mut self.text, &mut self.colours);
+        self.colors.extend([HudColor::White, HudColor::White]);
+        self.menu.write(&mut self.text, &mut self.colors);
         let s = lock(&self.status);
         self.text.push('\n');
-        self.colours.push(HudColor::White);
+        self.colors.push(HudColor::White);
         if let Some(b) = &s.busy {
             self.text.push_str(b);
             self.text.push('\n');
-            self.colours.push(HudColor::Yellow);
+            self.colors.push(HudColor::Yellow);
         }
         for l in &s.lines {
             self.text.push_str(l);
             self.text.push('\n');
-            self.colours
+            self.colors
                 .push(if l.contains("failed") || l.starts_with("  ") {
                     HudColor::Red
                 } else {
@@ -384,7 +384,12 @@ impl App for Launcher {
         );
         println!("svet-tester: window on {adapter}");
         lock(&self.status).window_adapter = Some(adapter);
-        self.hud = Some(HudOverlay::new(&gpu.device, gpu.surface_format, TEXT_SCALE));
+        self.hud = Some(HudOverlay::new(
+            &gpu.device,
+            &gpu.queue,
+            gpu.surface_format,
+            TEXT_SCALE,
+        ));
         if self.auto.is_some() {
             let _ = self.jobs.send(Job::RunAll(Output::Hd720, Profile::Floor));
             let _ = self.jobs.send(Job::Save);
@@ -433,7 +438,7 @@ impl App for Launcher {
             });
         }
         if let Some(hud) = self.hud.as_mut() {
-            hud.set_lines(&gpu.queue, &self.text, &self.colours);
+            hud.set_lines(&self.text, &self.colors);
             hud.encode(&mut enc, surface, gpu.size[0], gpu.size[1]);
         }
         gpu.queue.submit([enc.finish()]);
@@ -459,7 +464,7 @@ fn launcher(auto: bool) {
         hud: None,
         auto: auto.then_some(2),
         text: String::new(),
-        colours: Vec::new(),
+        colors: Vec::new(),
     };
     // The launcher draws a menu: the low-power adapter, vsync and ten frames a second keep it
     // off the GPU and the cores the runs measure.

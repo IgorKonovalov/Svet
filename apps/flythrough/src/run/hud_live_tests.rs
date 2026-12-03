@@ -30,7 +30,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),
     ("fsr2.reactive_light", "FSR 2's default"),
-    ("fsr2.metres_per_voxel", "FSR 2's default"),
     ("field_split", "on in the fly-through"),
     (
         "probe_axis",
@@ -41,19 +40,19 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("build.light_chunk_cap", "the mirror's default"),
     ("build.light_sync_samples", "the mirror's default"),
     ("build.entity_pool_bytes", "the entity pool's default"),
-    ("mark_colours", "the library's colours"),
+    ("mark_colors", "the library's colours"),
 ];
 
 /// The rows a flag sets that the HUD and the banner do not name, and why. None is a key's or
 /// a menu entry's mode (those show theirs, ADR-0055's rule on toggles).
 const UNNAMED: &[(&str, &str)] = &[
     (
-        "colour.grain_cells",
-        "--colour-grain-cells: named on the look row while the grain is on",
+        "color.grain_cells",
+        "--color-grain-cells: named on the look row while the grain is on",
     ),
     (
-        "colour.grain_px",
-        "--colour-grain-px: named on the look row while the grain is on",
+        "color.grain_px",
+        "--color-grain-px: named on the look row while the grain is on",
     ),
     (
         "lighting.light_floor",
@@ -123,8 +122,8 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     let base = a.start_lighting();
     let g = &mut a.light;
     g.exposure = match l.exposure {
-        svet_render::Exposure::Manual(e) => Some(e),
-        svet_render::Exposure::Auto(_) => None,
+        svet_render::exposure::Exposure::Manual(e) => Some(e),
+        svet_render::exposure::Exposure::Auto(_) => None,
     };
     g.lamp = Some(l.lamp);
     g.lamp_bounce = l.lamp_bounce;
@@ -161,17 +160,17 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.key_cap = l.key_cap;
     o.sky_down_skip = l.sky_down_skip;
     o.key_cover = l.key_cover;
-    if let svet_render::Exposure::Auto(auto) = l.exposure
+    if let svet_render::exposure::Exposure::Auto(auto) = l.exposure
         && base.exposure != l.exposure
     {
         a.outdoor.exposure_rate = Some(auto.rate_ev_s);
     }
     let k = &mut a.look;
     k.upscaler = Some(match s.upscaler {
-        svet_render::UpscalerChoice::Off => UpscalerMode::Off,
-        svet_render::UpscalerChoice::Fsr2 => UpscalerMode::Fsr2,
+        svet_render::settings::UpscalerChoice::Off => UpscalerMode::Off,
+        svet_render::settings::UpscalerChoice::Fsr2 => UpscalerMode::Fsr2,
     });
-    if s.upscaler == svet_render::UpscalerChoice::Fsr2 {
+    if s.upscaler == svet_render::settings::UpscalerChoice::Fsr2 {
         k.internal_scale = s.scale;
     }
     k.sharpen = s.fsr2.sharpness;
@@ -183,9 +182,9 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.preset.far_normal = s.look.far_normal;
     k.view = s.look.view;
     if s.build.field_surface {
-        k.preset.normal_mode = svet_render::NormalMode::Contour;
+        k.preset.normal_mode = svet_render::settings::NormalMode::Contour;
     }
-    a.set_colour_layers(s.colour);
+    a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
@@ -416,7 +415,10 @@ fn the_stretch_is_named_on_the_row_when_not_one() {
         v.extend_from_slice(extra);
         crate::cli::parse_args_from(argv(&v)).expect("parses")
     };
-    assert_eq!(svet_render::DEFAULT_RING1_STRETCH, 1.5);
+    assert_eq!(
+        svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
+        1.5
+    );
     for (extra, stretch) in [
         (&["--bake-ring1-stretch", "1.0"][..], 1.0),
         (&[][..], 1.5),
@@ -508,25 +510,25 @@ fn the_tester_banner_carries_the_live_frame_row() {
 }
 
 /// `F4` (the menu's `profile` entry) into the rich profile turns the colour's AO ramp on and
-/// out of it turns it off, from the next frame (`colour.ao_ramp` is `Live`), and leaves the
+/// out of it turns it off, from the next frame (`color.ao_ramp` is `Live`), and leaves the
 /// grain off in every profile: the run's settings, the look row (`+ ramp`, never `grain`) and
 /// the profile row follow, and the profile row never lists a colour field under `restart for:`.
 #[test]
-fn the_profile_cycle_applies_the_colour_layers() {
+fn the_profile_cycle_applies_the_color_layers() {
     let mut run = run_of(sky_args());
     assert_eq!(run.args.profile, svet_render::Profile::Floor);
-    assert!(!run.live_settings().colour.ao_ramp);
+    assert!(!run.live_settings().color.ao_ramp);
     for _ in svet_render::Profile::ALL {
         run.cycle_profile();
         let p = run.args.profile;
-        let want = svet_render::RenderSettings::profile(p).colour.ao_ramp;
+        let want = svet_render::RenderSettings::profile(p).color.ao_ramp;
         assert_eq!(want, p == svet_render::Profile::Rich, "{p:?}");
-        assert_eq!(run.live_settings().colour.ao_ramp, want, "{p:?}");
-        assert_eq!(run.modes.colour.ao_ramp, want, "{p:?}");
-        assert!(!run.live_settings().colour.grain, "{p:?}");
-        assert!(!run.modes.colour.grain, "{p:?}");
+        assert_eq!(run.live_settings().color.ao_ramp, want, "{p:?}");
+        assert_eq!(run.modes.color.ao_ramp, want, "{p:?}");
+        assert!(!run.live_settings().color.grain, "{p:?}");
+        assert!(!run.modes.color.grain, "{p:?}");
         assert!(
-            !run.modes.profile.contains("colour."),
+            !run.modes.profile.contains("color."),
             "{p:?}: {}",
             run.modes.profile
         );
@@ -535,7 +537,7 @@ fn the_profile_cycle_applies_the_colour_layers() {
         assert!(!look.contains("grain"), "{p:?}: {look}");
     }
     assert_eq!(run.args.profile, svet_render::Profile::Floor);
-    assert!(!run.live_settings().colour.ao_ramp, "back at the floor");
+    assert!(!run.live_settings().color.ao_ramp, "back at the floor");
 }
 
 /// A ring of 240 frames fed by hand, 16 ms each but frame 200 at 30 ms: on `main` a `frame`
@@ -614,7 +616,7 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
         rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms",
         "{text}"
     );
-    assert_eq!(run.hud.colours[0], svet_render::HudColor::Red);
+    assert_eq!(run.hud.colors[0], svet_render::hud::HudColor::Red);
     assert_eq!(
         rows[1], "profiler: frozen on frame 200, bar 85/124, Left/Right pick",
         "{text}"

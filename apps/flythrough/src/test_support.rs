@@ -106,7 +106,7 @@ pub(crate) fn bare_run(world: World) -> Run {
     let net = native_net(&world);
     let args = parse_args_from(argv(&["--level"])).expect("--level parses");
     let mut modes = args.start_modes(0.0);
-    let light = args.headlamp();
+    let light = args.headlamp(&world);
     modes.upscaler = hud::UpscalerBanner::new(hud::UpscalerMode::Off, "1");
     let camera = Camera {
         position: Vec3::splat(0.5),

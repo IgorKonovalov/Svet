@@ -25,17 +25,15 @@ Everything in `svet-world` and `svet-sim` is in voxels: coordinates are integers
 and distances are fixed point, `FIXED_ONE` (256) units a voxel. Metres appear only where the
 engine meets the senses, and the conversion is one number the world carries:
 
-- `World::voxel_size()` is the voxel's edge in metres, 0.1 by default. Set another with
-  `World::with_voxel_size(metres)` on the built world, right after `World::generate` or
-  `World::new`. No edit, query, hash, log or spill reads it, so it never changes a result.
-- The renderer's headlamp: `LightSettings::headlamp_for(&world)` places the lamp and scales its
-  intensity for the world's size; `LightSettings::headlamp()` is the same lamp at 0.1 m.
-- The audio probes read it from the world they are given: `occlusion`, `reflections` and
-  `Acoustics::update` take no scale argument. `Mixer::new`, `Mixer::panning` and `taps` have no
-  world in reach and still take `metres_per_voxel`: pass `world.voxel_size()`.
-- Three renderer inputs do not read the world yet and assume 0.1 m: `Sky::metres_per_voxel`
-  (the sky given to `Frame::set_sky`) and `RenderSettings`' `fsr2.metres_per_voxel` (set both
-  to `world.voxel_size()`), and the colour layers' `COLOUR_METRES_PER_VOXEL`, a constant.
+- **The one number:** `World::voxel_size()`, the voxel's edge in metres,
+  `World::DEFAULT_VOXEL_SIZE` (0.1) unless `World::with_voxel_size(meters)` sets another on the
+  built world, right after `World::generate` or `World::new`. No edit, query, hash, log or
+  spill reads it, so it never changes a result. Everything else reads it from the world:
+  `GpuWorld::sync` records it and a frame reads it from the mirror it draws, and the
+  headlamp, `LightSettings::headlamp_for(&world)`, and the audio probes read the world they
+  are given.
+- **The mixer's argument:** `Mixer::new` and `Mixer::panning` run on the audio device and hold
+  no world, so they take `meters_per_voxel`: pass `world.voxel_size()`.
 
 ## World and edits
 
@@ -73,12 +71,11 @@ fn main() {
     });
     let world = World::generate(ChunkExtent::new([0; 3], [1; 3]), &source, &table);
     let mut grid = CoarseGrid::build(&world);
-    let at = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
 
     // A ball 16 voxels in radius reaches the shell, which stays: the result counts each
     // material removed and names the box it touched.
     let dug = world.apply(&EditOp::sphere(
-        at([32, 32, 24]),
+        Fixed3::voxels([32, 32, 24]),
         16 * FIXED_ONE,
         Mode::Carve,
     ));
@@ -91,11 +88,15 @@ fn main() {
     assert_eq!(cells.len(), 48);
 
     // A fill and a replace are ops too, with results of the same shape.
-    let wall = EditOp::box_(at([20, 20, 24]), at([44, 22, 32]), Mode::Fill(rock));
+    let wall = EditOp::box_(
+        Fixed3::voxels([20, 20, 24]),
+        Fixed3::voxels([44, 22, 32]),
+        Mode::Fill(rock),
+    );
     assert_eq!(world.apply(&wall).unwrap().changed_from, [(AIR, 340)]);
     let glint = EditOp::box_(
-        at([0; 3]),
-        at([64; 3]),
+        Fixed3::voxels([0; 3]),
+        Fixed3::voxels([64; 3]),
         Mode::Replace {
             from: ore,
             to: rock,
@@ -108,7 +109,11 @@ fn main() {
     assert_eq!(counts, [(AIR, 22408), (rock, 10360)]);
     assert_eq!(world.material_at([32, 32, 4]), Some(shell));
     let hit = world
-        .raycast(at([32, 32, 60]), [0, 0, -FIXED_ONE], 64 * FIXED_ONE)
+        .raycast(
+            Fixed3::voxels([32, 32, 60]),
+            [0, 0, -FIXED_ONE],
+            64 * FIXED_ONE,
+        )
         .unwrap();
     assert_eq!(hit.map(|h| h.voxel.0), Some([32, 32, 7]));
     println!(
@@ -139,17 +144,41 @@ What the game asks, in one line each:
 - **Seeds are explicit.** The engine owns no unseeded randomness. `svet_world::hash` has the
   integer hashes and `SplitMix64` the engine's own generation uses.
 
+### Who writes the world
+
+Two writers, and nobody else:
+
+- **The server, through ops.** Every change a game makes is an `Op` (or an `EditOp` through
+  `World::apply`) that the `Server` applies at its tick and logs, so the op log replays it.
+- **The streamer, through `poll`.** `Streamer::poll` inserts the chunks its workers built and
+  demotes and evicts the far ones; `wait_idle` blocks until its queue drains (tests, startup).
+
+The chunk store's writers (`ChunkStore::insert`, `remove` and `write_lock`, and
+`World::insert_lod`, `remove_lod`, `insert_clip` and `remove_clip`) are the crate's own. A test
+or a tool that builds a world by hand turns on `svet-world`'s `test-support` feature, as a
+dev-dependency.
+
+- **One `GpuWorld` per `World`.** The mirror learns what changed by draining the world's dirty
+  set on `GpuWorld::sync`; a second mirror over the same world would take chunks the first
+  never uploads.
+- **A shared client's world is the server's, to read.** `Client::shared` holds the server's
+  `Arc<World>`; a game reads it for queries and rendering, and changes it only by sending
+  input the logic turns into ops.
+
 ## Render
 
 The renderer is three objects and a settings struct (ADR-0057): `GpuWorld` is the world's copy
 on the GPU, filled by `sync`; `Frame` renders it, configured by `RenderSettings` through
 `apply_settings`, its baked light reached through `Frame::light_mut()`; `Presenter` copies a
-frame to a window's surface. `headless_device` opens a device without a window.
+frame to a window's surface. `headless_device` opens a device without a window. Each object
+takes the device and queue once, at construction, and keeps them (ADR-0105): no method takes
+either again, and `encode` takes only the caller's `CommandEncoder`, which the caller submits.
+
 
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
 use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
-use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
+use svet_render::{Profile, RenderSettings, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
 type Error = Box<dyn std::error::Error>;
@@ -186,15 +215,15 @@ fn speckle(seed: u64, [x, y, z]: [i32; 3]) -> bool {
 /// speckles the walls. `Err` when the mirror or the light store cannot hold the world.
 pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<Vec<u8>, Error> {
     let world = world(seed);
-    let mut mirror = GpuWorld::new(device, world.extent());
+    let mut mirror = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&Default::default());
-    mirror.sync(&world, queue, &mut enc)?;
+    mirror.sync(&world, &mut enc)?;
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, SIZE[0], SIZE[1]);
-    frame.apply_settings(device, queue, &RenderSettings::profile(Profile::Floor));
+    let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
+    frame.apply_settings(&RenderSettings::profile(Profile::Floor));
     let (all, bake) = (world.extent(), BakeSettings::default());
     let mut light = frame.light_mut();
-    light.bake_until(device, queue, &mut mirror, &world, all, &bake, &mut |_| {})?;
+    light.bake_until(&mut mirror, &world, all, &bake, &mut |_| {})?;
     let eye = Camera {
         position: Vec3::new(100.0, 100.0, 140.0),
         yaw: 0.78,
@@ -207,11 +236,11 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
     for _ in 0..8 {
         let params = frame.params(&mirror, &eye, &lamp_off);
         let mut enc = device.create_command_encoder(&Default::default());
-        frame.encode(device, queue, &mut enc, &mirror, &params, None);
+        frame.encode(&mut enc, &mirror, &params, None);
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    Ok(debug::read_rgba8(device, queue, frame.target()))
+    Ok(frame.read_rgba8())
 }
 
 fn main() -> Result<(), Error> {
@@ -231,14 +260,14 @@ What the game asks:
   [window example](../README.md#use-it-as-a-library) (`minimal_window`) is the same path with a
   `Presenter`.
 - **Emission at runtime.** A visual change is a render-side scale,
-  `Frame::set_emission_scale(queue, material, scale)`, which leaves the world untouched; an
+  `Frame::set_emission_scale(material, scale)`, which leaves the world untouched; an
   authoritative change is a `Mode::Replace` op from one material to a brighter one.
 - **After an edit.** `GpuWorld::sync` uploads the chunks the edit dirtied, and
   `Frame::invalidate` with the result's `aabb` drops the frame's history there and hands the
   box to the light store, which re-bakes around it (`frame.light_mut().rebake_digs`, or the
   bake queue's own slices when it runs).
-- **Readbacks** (textures, pass timers, statistics) live in `svet_render::debug`, not on
-  `Frame`.
+- **Readbacks.** `Frame::read_rgba8` reads the frame's image; the others (any texture, pass
+  timers, statistics) live in `svet_render::debug`.
 
 ## Movement
 
@@ -261,7 +290,8 @@ fn main() {
     });
     let world = World::generate(ChunkExtent::new([-1; 3], [2; 3]), &source, &table);
 
-    // A body 1.8 m tall and 0.6 m wide at 0.1 m a voxel; speeds are per tick.
+    // A body 1.8 m tall and 0.6 m wide at 0.1 m a voxel (`ControllerSettings::default()`);
+    // speeds are per tick.
     let controller = CharacterController::new(ControllerSettings {
         radius: 3 * FIXED_ONE,
         height: 18 * FIXED_ONE,
@@ -273,7 +303,7 @@ fn main() {
         jump_speed: 160,
         ground_probe: 2,
     });
-    let mut state = CharacterState::new(Fixed3([10 * FIXED_ONE, 10 * FIXED_ONE, 0]));
+    let mut state = CharacterState::new(Fixed3::voxels([10, 10, 0]));
 
     // Walk +x half a voxel a tick: the step lifts the body, the wall blocks it.
     let walk = MoveInput {
@@ -285,10 +315,7 @@ fn main() {
         let r = controller.tick(&world, &mut state, &walk);
         (stepped, blocked) = (stepped + r.stepped as u32, blocked + r.blocked as u32);
     }
-    assert_eq!(
-        state.foot.0,
-        [47 * FIXED_ONE, 10 * FIXED_ONE, 3 * FIXED_ONE]
-    );
+    assert_eq!(state.foot, Fixed3::voxels([47, 10, 3]));
     assert!(state.grounded && stepped == 1 && blocked > 0);
 
     // A jump: off the ground, then back down on the same step.
@@ -304,7 +331,7 @@ fn main() {
     {
         airborne += 1;
     }
-    assert_eq!(state.foot.0[2], 3 * FIXED_ONE);
+    assert_eq!(state.foot, Fixed3::voxels([47, 10, 3]));
     println!("stepped {stepped}, blocked {blocked} ticks, {airborne} ticks in the air");
 }
 ```
@@ -403,16 +430,16 @@ fn wav(stereo: &[f32]) -> Vec<u8> {
 ## Server, client and logic
 
 Even solo, the game runs a `Server` that owns the world and its op log, and a `Client` that
-reads it over a `Channel` (`MemChannel` in one process). The game's rules live in a `Logic`:
+reads it over a `Channel` (the pair `mem_pair()` returns, in one process). The game's rules live in a `Logic`:
 each tick it gets the clients' input bytes and asks the `Host` for ops. A logic that is a pure
 function of its seed and inputs replays: the op log and the input log rebuild the session.
 
 <!-- quoted from crates/svet-net/examples/solo_server.rs, from its first use line -->
 ```rust
 use std::sync::Arc;
-use svet_net::{Client, ClientInput, Event, Host, Logic, MemChannel, Server, TickOutput};
+use svet_net::{Client, ClientInput, Event, Host, Logic, Server, TickOutput, mem_pair};
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Material, MaterialTable, Mode, Op, OpResult};
-use svet_world::{PrefabRegistry, UniformSource, World, centre_of_voxel};
+use svet_world::{PrefabRegistry, UniformSource, World, center_of_voxel};
 
 /// The game's server logic: each input is a voxel as three bytes, dug out as a ball. A pure
 /// function of its seed and its inputs, so a replay gives the same world.
@@ -424,7 +451,7 @@ impl Logic for Dig {
     fn tick(&mut self, host: &mut dyn Host, _tick: u64, inputs: &[ClientInput]) -> TickOutput {
         let mut removed = 0u32;
         for input in inputs {
-            let at = centre_of_voxel([0, 1, 2].map(|k| i32::from(input.bytes[k])));
+            let at = center_of_voxel([0, 1, 2].map(|k| i32::from(input.bytes[k])));
             let ball = EditOp::sphere(at, 3 * FIXED_ONE, Mode::Carve);
             if let Ok(OpResult::Edit(r)) = host.apply(Op::Edit(ball)) {
                 removed += r.changed_from.iter().map(|&(_, n)| n).sum::<u32>();
@@ -443,7 +470,7 @@ fn main() {
     let extent = ChunkExtent::new([0; 3], [1; 3]);
     let new_world = || World::generate(extent, &UniformSource(rock), &table);
     let mut server = Server::new(Arc::new(new_world()), Box::new(Dig), 7);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     // In solo the client shares the server's world; a remote one would own a copy.
     let mut client = Client::shared(server.world().clone(), near);
@@ -499,13 +526,13 @@ mapped", maps to these items:
 | Coarse grid updated after edits | `CoarseGrid::build`, `CoarseGrid::update` |
 | HRTF playback, occlusion, reflections, reverb | `Mixer`, `Output`, `occlusion`, `Acoustics` |
 | Seeded, pure generation | `WorldSource`, `svet_world::hash` |
-| Server/client split in process, ops as compact deterministic records | `Server`, `Client`, `MemChannel`, `Logic`, `Op`, `OpLog`, `World::replay` |
+| Server/client split in process, ops as compact deterministic records | `Server`, `Client`, `mem_pair`, `Logic`, `Op`, `OpLog`, `World::replay` |
 | Prefabs stamped with rotation | `Prefab`, `Rot`, `World::stamp`, `StampedSource` |
 | Additive edits | `Mode::Fill` |
 | Region change notifications, walkable space | `CellChange`, `WalkableMap` |
 | Collapse | `find_unsupported`, `Op::Drop`, `Op::Remove`, `Op::Pile` |
 | Background generation of the next level | `Streamer` |
-| Dynamic entities lit with the world | `svet-entity`, `svet-render`'s entity models ([entities](entities.md)) |
+| Dynamic entities lit with the world | `svet-entity`, `svet-render`'s `EntityMirror` ([entities](entities.md)); no compiled example renders an entity yet, so `docs/entities.md` is the walk-through |
 | `.vox` import | `svet-assets`: `VoxScene`, `VoxMap`, `MaterialFile` |
 
 Not in the engine yet: volumetrics (dust, fog) and debris (M8), and the listen server,

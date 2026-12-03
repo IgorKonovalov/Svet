@@ -4,8 +4,8 @@
 use std::sync::{PoisonError, RwLock};
 
 use svet_world::{
-    AIR, Brick, CHUNK_EDGE_BRICKS, Chunk, ChunkCoord, MaterialFlags, World, brick_of_slot,
-    brick_slot,
+    AIR, ChunkCoord, MaterialFlags, World, layout::Brick, layout::CHUNK_EDGE_BRICKS, layout::Chunk,
+    layout::brick_of_slot, layout::brick_slot,
 };
 
 use super::*;

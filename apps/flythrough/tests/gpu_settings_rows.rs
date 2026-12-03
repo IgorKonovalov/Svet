@@ -108,7 +108,6 @@ const INERT: &[(&str, Why)] = &[
         "fsr2.reactive_light",
         Why::Absent("a light that changes between frames"),
     ),
-    ("fsr2.metres_per_voxel", Why::Absent("motion")),
     (
         "fsr2.jitter_phases",
         Why::Absent("frames past the first 16 phases, which both sequences share"),
@@ -171,37 +170,37 @@ const INERT: &[(&str, Why)] = &[
         "output_hint",
         Why::Rebuild("a size the consumer reads; the engine never applies it"),
     ),
-    ("mark_colours", Why::Absent("a marked entity")),
+    ("mark_colors", Why::Absent("a marked entity")),
     (
-        "colour.speckle",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        "color.speckle",
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
-        "colour.drift",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        "color.drift",
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
-        "colour.drift_cell_m",
+        "color.drift_cell_m",
         Why::Absent("a colour row and the drift on"),
     ),
     (
-        "colour.drift_octave",
+        "color.drift_octave",
         Why::Absent("a colour row and the drift on"),
     ),
     (
-        "colour.ao_ramp",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        "color.ao_ramp",
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
-        "colour.grain",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        "color.grain",
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
-        "colour.grain_px",
+        "color.grain_px",
         Why::Absent("a colour row and the grain on"),
     ),
     (
-        "colour.grain_cells",
+        "color.grain_cells",
         Why::Absent("a colour row and the grain on"),
     ),
 ];
@@ -277,9 +276,9 @@ fn fixture() -> Option<Fixture> {
     let (device, queue) = support::software_device(256 << 20)?;
     let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 128 << 20,
-        ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(svet_world::VoxelCoord([10, 32, 14]));
     while gpu
         .sync_now(&world, &device, &queue)
@@ -341,19 +340,14 @@ fn lights() -> Vec<Light> {
 /// baked over the first chunk alone (the shelter), so both a baked and an unbaked face are in
 /// view, and a dig into the baked floor after it.
 fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
-    let mut f = Frame::new(&fx.device, OUT[0], OUT[1]);
-    f.apply_settings(&fx.device, &fx.queue, s);
-    f.set_material_styles(
-        &fx.queue,
-        &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
-    );
+    let mut f = Frame::new(&fx.device, &fx.queue, OUT[0], OUT[1]);
+    f.apply_settings(s);
+    f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::Voxel));
     f.set_sky(Some(sky()));
     f.set_lights(&lights());
     f.set_dt(1.0 / 60.0);
     f.light_mut()
         .bake_until(
-            &fx.device,
-            &fx.queue,
             &mut fx.gpu,
             &fx.world,
             ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -388,24 +382,12 @@ fn render(fx: &Fixture, f: &mut Frame, s: &RenderSettings) -> Vec<u8> {
     let mut other = s.clone();
     other.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 };
     other.lighting.lamp_bounce = false;
-    f.apply_settings(&fx.device, &fx.queue, &other);
-    f.render_once(
-        &fx.device,
-        &fx.queue,
-        &fx.gpu,
-        &fx.camera,
-        &LightSettings::headlamp(),
-    );
-    f.apply_settings(&fx.device, &fx.queue, s);
-    f.restart_as_new(&fx.queue);
+    f.apply_settings(&other);
+    f.render_once(&fx.gpu, &fx.camera, &LightSettings::default());
+    f.apply_settings(s);
+    f.restart_as_new();
     for _ in 0..FRAMES {
-        f.render_once(
-            &fx.device,
-            &fx.queue,
-            &fx.gpu,
-            &fx.camera,
-            &LightSettings::headlamp(),
-        );
+        f.render_once(&fx.gpu, &fx.camera, &LightSettings::default());
     }
     svet_render::debug::read_rgba8(&fx.device, &fx.queue, f.target())
 }

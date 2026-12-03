@@ -18,8 +18,9 @@ use std::time::Duration;
 
 use flythrough::now;
 use svet_world::{
-    CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, ClipResidency, MipRule, PersistConfig,
-    Residency, StreamConfig, Streamer, VoxelCoord, World, WorldSource,
+    CHUNK_EDGE, ChunkCoord, StreamConfig, Streamer, VoxelCoord, World, WorldSource, layout::Chunk,
+    lod::ClipCoord, lod::ClipFill, lod::ClipResidency, lod::MipRule, persist::PersistConfig,
+    stream::Residency,
 };
 
 use super::LABEL;

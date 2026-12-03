@@ -5,6 +5,8 @@
 //! bits on every platform. A product is renormalised with an integer square root, so a chain of
 //! products stays a unit quaternion to within one Q14 step per component.
 
+use svet_world::fixed::isqrt;
+
 /// The Q14 fixed-point one.
 pub const Q14_ONE: i32 = 1 << 14;
 
@@ -27,8 +29,8 @@ impl Quat {
     pub const IDENTITY: Self = Self([Q14_ONE as i16, 0, 0, 0]);
 
     /// The same rotation scaled to unit length in Q14 (a zero quaternion becomes the identity).
-    pub fn normalised(self) -> Self {
-        normalise(self.0.map(i128::from))
+    pub fn normalized(self) -> Self {
+        normalize(self.0.map(i128::from))
     }
 
     /// The rotation matrix in Q14. Each entry divides by the squared length, so a quaternion
@@ -121,7 +123,7 @@ impl Quat {
             ]
         };
         let q = if q[0] < 0 { q.map(|c| -c) } else { q };
-        Some(normalise(q))
+        Some(normalize(q))
     }
 
     /// The rotation taking direction `a` to direction `b`: `w = |a||b| + a . b`,
@@ -158,7 +160,7 @@ impl Quat {
         } else {
             [w, xyz[0], xyz[1], xyz[2]]
         };
-        normalise(q)
+        normalize(q)
     }
 }
 
@@ -217,7 +219,7 @@ impl std::ops::Mul for Quat {
             aw * by - ax * bz + ay * bw + az * bx,
             aw * bz + ax * by - ay * bx + az * bw,
         ];
-        normalise(p.map(i128::from))
+        normalize(p.map(i128::from))
     }
 }
 
@@ -236,11 +238,11 @@ pub(crate) fn nlerp(a: Quat, b: Quat, num: i64, den: i64) -> Quat {
     if dot < 0 {
         b = b.map(|c| -c);
     }
-    normalise([0, 1, 2, 3].map(|k| i128::from(a[k] * (den - num) + b[k] * num)))
+    normalize([0, 1, 2, 3].map(|k| i128::from(a[k] * (den - num) + b[k] * num)))
 }
 
 /// Scales a quaternion given at any fixed-point scale to unit length in Q14.
-fn normalise(q: [i128; 4]) -> Quat {
+fn normalize(q: [i128; 4]) -> Quat {
     // Bring the components under 2^60 so their squares sum inside `i128`.
     let mut q = q;
     while q.iter().any(|c| c.unsigned_abs() >= 1 << 60) {
@@ -275,22 +277,6 @@ pub(crate) fn div_round(n: i128, d: i128) -> i128 {
     debug_assert!(d > 0);
     let q = (2 * n.abs() + d) / (2 * d);
     if n < 0 { -q } else { q }
-}
-
-/// The integer square root, rounded down.
-pub(crate) fn isqrt(n: u128) -> u128 {
-    if n < 2 {
-        return n;
-    }
-    // Newton's iteration from an over-estimate converges down to floor(sqrt(n)).
-    let mut x = 1u128 << (128 - n.leading_zeros()).div_ceil(2);
-    loop {
-        let y = (x + n / x) / 2;
-        if y >= x {
-            return x;
-        }
-        x = y;
-    }
 }
 
 #[cfg(test)]

@@ -119,7 +119,7 @@ fn write_hit(h: &mut Fnv1a, hit: Option<EntityHit>) {
 fn assert_near_the_voxel(set: &EntitySet, o: Fixed3, dir: [i64; 3], e: EntityHit) {
     let (model, pose) = set.get(e.entity).unwrap();
     let part = &model.parts()[usize::from(e.part)];
-    let centre = pose
+    let center = pose
         .part_point(
             model,
             usize::from(e.part),
@@ -128,7 +128,7 @@ fn assert_near_the_voxel(set: &EntitySet, o: Fixed3, dir: [i64; 3], e: EntityHit
         .unwrap();
     let at = [0, 1, 2].map(|k| o.0[k] as f64 + dir[k] as f64 * e.t as f64 / 256.0);
     let dist = (0..3)
-        .map(|k| (at[k] - centre.0[k] as f64).powi(2))
+        .map(|k| (at[k] - center.0[k] as f64).powi(2))
         .sum::<f64>()
         .sqrt();
     let len = dir.iter().map(|&d| (d as f64).powi(2)).sum::<f64>().sqrt();

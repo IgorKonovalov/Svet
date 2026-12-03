@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use svet_entity::{EntityId, Model, Pose};
-use svet_render::MAX_ENTITIES;
+use svet_render::entities::MAX_ENTITIES;
 use svet_world::MaterialTable;
 
 use super::library::{BUILTIN_NAME, Source, cut, extent, model_of};

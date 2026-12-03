@@ -4,8 +4,9 @@
 use super::spatialiser::{ListenerFrame, Placement};
 use super::{Mixer, Retired, TAP_JUMP_FRAMES, TAP_SILENT, TAP_SLEW_FRAMES_PER_FRAME};
 use crate::reverb::flush;
+use crate::tuning::SPEED_OF_SOUND;
 use crate::voice::{MAX_DELAY_FRAMES, OPEN_CUTOFF_HZ, Tap, TapState, Voice};
-use crate::{BLOCK, RATE, SPEED_OF_SOUND, length, normalize_or, sub};
+use crate::{BLOCK, RATE, length, normalize_or, sub};
 
 /// How near its target a one-pole smoother settles on it, at a block edge. Left alone, a
 /// smoother heading for 0 decays geometrically into subnormal floats within seconds and stays
@@ -43,7 +44,7 @@ impl Mixer {
         let frame = ListenerFrame::new(&self.listener);
         for v in &mut self.voices {
             let rel = frame.local(sub(v.params.position, self.listener.position));
-            let d = length(rel) * self.metres_per_voxel;
+            let d = length(rel) * self.meters_per_voxel;
             let dist_gain = v.acoustic.gain / d.max(1.0);
             let target_gain = v.params.gain * dist_gain;
             let dir = normalize_or(rel, [1.0, 0.0, 0.0]);
@@ -370,7 +371,7 @@ fn for_each_delayed(
 /// between the two ring samples around it. While the target is more than [`TAP_JUMP_FRAMES`]
 /// away the delay holds and the gain heads for 0; a gain below [`TAP_SILENT`] takes a new
 /// delay at once. A silent target holds the delay where it is, so a lost hit fades out at its
-/// last delay. The gain follows the one-pole smoother of [`crate::SMOOTHING_SECONDS`] at block
+/// last delay. The gain follows the one-pole smoother of [`crate::tuning::SMOOTHING_SECONDS`] at block
 /// edges (`decay` is the smoother's factor over the block) and moves linearly between them;
 /// within [`SETTLE_WITHIN`] of its target it settles on it. A settled slot reads whole-frame samples with
 /// a constant gain.

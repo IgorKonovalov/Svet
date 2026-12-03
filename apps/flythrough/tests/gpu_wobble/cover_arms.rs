@@ -9,7 +9,10 @@ use super::*;
 use svet_render::test_support::{FrameSetters, LightSetters};
 
 /// The arms in the order rendered; `off` first, the base every leak is read against.
-const ARMS: [svet_render::KeyCover; 2] = [svet_render::KeyCover::Off, svet_render::KeyCover::Ray];
+const ARMS: [svet_render::settings::KeyCover; 2] = [
+    svet_render::settings::KeyCover::Off,
+    svet_render::settings::KeyCover::Ray,
+];
 
 /// Frame pairs the still camera's change is read over, and the frames the turn holds away.
 const PAIRS: usize = 32;
@@ -129,21 +132,22 @@ mod reading {
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
         f.light_mut().set_bake_coarse(
-            svet_render::DEFAULT_COARSE_SAMPLES,
-            svet_render::DEFAULT_NEAR,
+            svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
+            svet_render::settings::QueueSettings::DEFAULT_NEAR,
         );
         f.light_mut()
-            .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+            .set_bake_full_first(Some(svet_render::settings::QueueSettings::DEFAULT_NEAR));
         f.light_mut()
-            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+            .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
         let set_cover = |f: &mut Frame, key_cover| {
-            f.set_lighting(svet_render::Lighting {
+            f.set_lighting(svet_render::settings::Lighting {
                 key_cover,
                 ..f.lighting()
             })
         };
-        set_cover(&mut f, svet_render::KeyCover::Off);
+        set_cover(&mut f, svet_render::settings::KeyCover::Off);
         let mut s = Stepper::new(rig, f);
         let eye = cam.position.to_array();
         let mut out = format!(
@@ -182,9 +186,9 @@ mod reading {
             0,
             32,
         );
-        let e = svet_render::ExposureState::from_bytes(&st).current;
-        s.frame.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(e),
+        let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
+        s.frame.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(e),
             ..s.frame.lighting()
         });
         let settle = svet_render::internals::FADE as usize + 8;
@@ -210,7 +214,7 @@ mod reading {
         }
         // The faces and the reference.
         let px = pixel_faces(rig, &s.frame, eye, l);
-        let rec = records(rig, &s.frame, &px);
+        let rec = records(&s.frame, &px);
         let ext = rig.world.extent();
         let cols = support::cover::Columns {
             map: svet_render::debug::read_r32i(&rig.device, &rig.queue, rig.gpu.column_map()),
@@ -301,9 +305,9 @@ mod reading {
         // Steady at a still camera, and present after a turn: the patch's edge class.
         let mut turned = cam;
         turned.yaw += std::f32::consts::FRAC_PI_2;
-        let hist = svet_render::Lighting {
+        let hist = svet_render::settings::Lighting {
             light_history: true,
-            key_cover: svet_render::KeyCover::Off,
+            key_cover: svet_render::settings::KeyCover::Off,
             ..s.frame.lighting()
         };
         out.push_str("the patch's edge class (display px within 3 of the arm's light over off): moved over 4 levels a pair at a still camera (mean of 32 pairs), and the first frame back after a 90 degree turn against the settled frame\n");
@@ -314,14 +318,14 @@ mod reading {
                 ("light history on", Some(hist)),
                 (
                     "off",
-                    Some(svet_render::Lighting {
-                        key_cover: svet_render::KeyCover::Off,
+                    Some(svet_render::settings::Lighting {
+                        key_cover: svet_render::settings::KeyCover::Off,
                         ..s.frame.lighting()
                     }),
                 ),
             ] {
                 let keep = s.frame.lighting();
-                let lit = lighting.unwrap_or(svet_render::Lighting {
+                let lit = lighting.unwrap_or(svet_render::settings::Lighting {
                     key_cover: *arm_name,
                     ..keep
                 });

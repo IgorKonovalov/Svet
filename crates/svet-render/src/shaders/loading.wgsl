@@ -70,7 +70,7 @@ fn rotate(a: vec3<f32>, t: f32) -> mat3x3<f32> {
 
 // One layer of the cube under a pixel: its colour and coverage and the depth it enters at.
 struct Layer {
-    colour: vec3<f32>,
+    color: vec3<f32>,
     cover: f32,
     t: f32,
 };
@@ -126,10 +126,10 @@ fn cube(o: vec3<f32>, d: vec3<f32>, px: f32, light: vec3<f32>, bg: vec3<f32>) ->
     }
     var out = bg;
     if (far.cover > 0.0) {
-        out = mix(out, far.colour, far.cover);
+        out = mix(out, far.color, far.cover);
     }
     if (near.cover > 0.0) {
-        out = mix(out, near.colour, near.cover);
+        out = mix(out, near.color, near.cover);
     }
     return out;
 }
@@ -158,8 +158,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var col = mix(BG_TOP, BG_BOTTOM, p.y / max(h, 1.0));
     // The cube: a pinhole eye at `EYE` voxels, its view scaled so the block's bound spans
     // `cube_px` pixels.
-    let centre = vec2<f32>(0.5 * params.size.x, params.cube_y);
-    let q = (p - centre) / params.cube_px * (BOUND / EYE);
+    let center = vec2<f32>(0.5 * params.size.x, params.cube_y);
+    let q = (p - center) / params.cube_px * (BOUND / EYE);
     if (dot(q, q) < (BOUND / EYE) * (BOUND / EYE) * 1.6) {
         let spin = rotate(normalize(vec3<f32>(0.35, 1.0, 0.2)), 6.2831853 * params.seconds / TURN_S);
         let tilt = rotate(vec3<f32>(1.0, 0.0, 0.0), 0.45);

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use svet_assets::vox::*;
 use svet_assets::*;
 use svet_world::{
     AIR, ChunkExtent, Material, MaterialTable, Rot, UniformSource, VoxelCoord, World,
@@ -89,7 +90,7 @@ fn hidden_layers_and_nodes_are_not_placed() {
         &file,
         &map(),
         SceneOptions {
-            honour_hidden: false,
+            honor_hidden: false,
             ..SceneOptions::default()
         },
     )

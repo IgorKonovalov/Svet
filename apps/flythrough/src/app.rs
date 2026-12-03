@@ -23,7 +23,11 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 use svet_app::{App, Flow, Gpu, Input, ShellTimes};
 use svet_net::Logic;
-use svet_render::{Camera, LoadingScreen, LoadingView, wgpu};
+use svet_render::{
+    Camera,
+    loading::{LoadingScreen, LoadingView},
+    wgpu,
+};
 use svet_world::World;
 
 #[allow(
@@ -143,6 +147,7 @@ impl Flythrough {
         } else {
             None
         };
+        let light = self.args.headlamp(&world);
         self.run = Some(Run {
             start: self.start,
             failure: self.failure.clone(),
@@ -151,7 +156,7 @@ impl Flythrough {
             spawn: voxel_of(self.camera.position),
             args: self.args.clone(),
             fly: Fly::new(self.camera),
-            light: self.args.headlamp(),
+            light,
             modes: self
                 .args
                 .start_modes(0.0)
@@ -268,7 +273,7 @@ impl App for Flythrough {
         if !self.args.loading.screen_on(self.args.headless) || self.failure.is_some() {
             return false;
         }
-        let mut screen = LoadingScreen::new(&gpu.device, gpu.surface_format, HUD_SCALE);
+        let mut screen = LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE);
         let title = format!("loading {}", scene_title(&self.args));
         draw_view(
             gpu,

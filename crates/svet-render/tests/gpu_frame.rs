@@ -1,9 +1,10 @@
 //! What a `Frame` holds and decides between encodes: the probe volume exists only once
-//! the lamp's bounce needs it, the lamp an encode compares is the one its `Params` carry, and
-//! the pass timers and the store's counters read back without waiting on the GPU.
+//! the lamp's bounce needs it, the lamp an encode compares is the one its `FrameInput`
+//! carries, and the pass timers and the store's counters read back without waiting on the GPU.
 
-use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Frame, GpuWorld, LightSettings, Lighting, glam::Vec3, wgpu};
+use svet_render::test_support::{FrameOnce, FrameSetters};
+use svet_render::{Camera, Frame, GpuWorld, LightSettings, glam::Vec3, settings::Lighting, wgpu};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -17,6 +18,20 @@ fn timed_device() -> Option<(wgpu::Device, wgpu::Queue)> {
 
 /// One chunk, rock below z = 32 and air above, mirrored.
 fn mirrored(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
+    mirror_of(device, queue, &floor())
+}
+
+/// `world` mirrored, synced once.
+fn mirror_of(device: &wgpu::Device, queue: &wgpu::Queue, world: &World) -> GpuWorld {
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    gpu
+}
+
+/// One chunk, rock below z = 32 and air above.
+fn floor() -> World {
     struct Floor;
     impl WorldSource for Floor {
         fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
@@ -38,12 +53,7 @@ fn mirrored(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
     }
     let mut t = MaterialTable::new();
     t.push(Material::named("rock"));
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &Floor, &t);
-    let mut gpu = GpuWorld::new(device, world.extent());
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, queue, &mut enc).expect("sync");
-    queue.submit([enc.finish()]);
-    gpu
+    World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &Floor, &t)
 }
 
 fn camera() -> Camera {
@@ -66,13 +76,13 @@ fn the_probe_volume_is_built_on_the_first_encode_with_the_lamp_bounce() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let mut frame = Frame::new(&device, 64, 64);
+    let mut frame = Frame::new(&device, &queue, 64, 64);
     assert!(
         !frame.lighting().lamp_bounce,
         "the lamp's bounce is off by default"
     );
     let before = frame.frame_bytes();
-    frame.render_once(&device, &queue, &gpu, &camera(), &LightSettings::headlamp());
+    frame.render_once(&gpu, &camera(), &LightSettings::default());
     assert_eq!(
         frame.frame_bytes(),
         before,
@@ -82,7 +92,7 @@ fn the_probe_volume_is_built_on_the_first_encode_with_the_lamp_bounce() {
         lamp_bounce: true,
         ..frame.lighting()
     });
-    frame.render_once(&device, &queue, &gpu, &camera(), &LightSettings::headlamp());
+    frame.render_once(&gpu, &camera(), &LightSettings::default());
     let uniform = size_of::<svet_render::internals::ProbeUniform>() as u64;
     assert_eq!(uniform, 48);
     let grown = frame.frame_bytes() - before;
@@ -95,26 +105,26 @@ fn the_probe_volume_is_built_on_the_first_encode_with_the_lamp_bounce() {
     assert_eq!(grown, frame.probes().bytes());
 }
 
-/// The lamp an encode compares against the last one's is the lamp of the `Params` it is
-/// given: building a second `Params` for another lamp in between changes nothing.
+/// The lamp an encode compares against the last one's is the lamp of the `FrameInput` it is
+/// given: building a second `FrameInput` for another lamp in between changes nothing.
 #[test]
 fn a_params_built_between_encodes_does_not_move_the_lamp_the_encode_compares() {
     let Some((device, queue)) = device() else {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let mut frame = Frame::new(&device, 16, 16);
-    let a = LightSettings::headlamp();
+    let mut frame = Frame::new(&device, &queue, 16, 16);
+    let a = LightSettings::default();
     let b = LightSettings {
         intensity: 2.0 * a.intensity,
         ..a
     };
-    let encode = |frame: &Frame, p: &svet_render::Params| {
+    let encode = |frame: &Frame, p: &svet_render::FrameInput| {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        frame.encode(&device, &queue, &mut enc, &gpu, p, None);
+        frame.encode(&mut enc, &gpu, p, None);
         queue.submit([enc.finish()]);
     };
-    frame.render_once(&device, &queue, &gpu, &camera(), &a);
+    frame.render_once(&gpu, &camera(), &a);
     frame.advance();
     let p = frame.params(&gpu, &camera(), &a);
     let _other = frame.params(&gpu, &camera(), &b);
@@ -162,9 +172,9 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let mut frame = Frame::new(&device, 16, 16);
+    let mut frame = Frame::new(&device, &queue, 16, 16);
     frame.light_mut().set_count_store(true);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut sets = Vec::new();
     let mut ones = Vec::new();
     let mut stores = Vec::new();
@@ -172,7 +182,7 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
         frame.advance();
         let p = frame.params(&gpu, &camera(), &light);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        frame.encode(&device, &queue, &mut enc, &gpu, &p, Some(&timer));
+        frame.encode(&mut enc, &gpu, &p, Some(&timer));
         timer.resolve(&mut enc);
         {
             // An empty compute pass timed as the one-pass timer's pass 0.
@@ -186,7 +196,7 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
         queue.submit([enc.finish()]);
         sets.push(timer.try_read_all_ms(&device));
         ones.push(one.try_read_ms(&device));
-        stores.push(frame.light().try_store_stats(&device));
+        stores.push(frame.light().try_store_stats());
         // The test's wait between frames, outside the frame's calls: the reads above never
         // wait, and the next frame's reads find this frame's work done.
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
@@ -223,11 +233,11 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
     let waited = timer.read_all_ms(&device);
     assert_eq!(waited.len(), passes as usize);
     assert_eq!(timer.blocking_reads(), 1, "a read that waits counts once");
-    let blocking = frame.light().read_store_stats(&device, &queue);
+    let blocking = frame.light().read_store_stats();
     assert_eq!(frame.light().store_blocking_reads(), 1);
     let (latest, age) = frame
         .light()
-        .try_store_stats(&device)
+        .try_store_stats()
         .expect("the store's counts were read back");
     assert_eq!(age, 0, "the GPU is idle: the last copy is in");
     assert_eq!(latest, blocking);
@@ -256,7 +266,7 @@ fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
         (
             "gradient",
             Lighting {
-                history: svet_render::HistoryKill::Gradient,
+                history: svet_render::settings::HistoryKill::Gradient,
                 ..base
             },
         ),
@@ -294,22 +304,22 @@ fn a_frame_after_the_second_builds_no_bind_group() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let mut frame = Frame::with_sizes(&device, [48, 32], [64, 48]);
+    let mut frame = Frame::with_sizes(&device, &queue, [48, 32], [64, 48]);
     let base = frame.lighting();
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for kind in [
-        svet_render::UpscalerKind::Off,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+        svet_render::settings::UpscalerKind::Off,
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     ] {
-        frame.set_upscaler_kind(&device, kind);
+        frame.set_upscaler_kind(kind);
         for (mode, lighting) in lighting_modes(base) {
             frame.set_lighting(lighting);
             for _ in 0..2 {
-                frame.render_once(&device, &queue, &gpu, &camera(), &light);
+                frame.render_once(&gpu, &camera(), &light);
             }
             let warm = built(&frame);
             for _ in 0..2 {
-                frame.render_once(&device, &queue, &gpu, &camera(), &light);
+                frame.render_once(&gpu, &camera(), &light);
             }
             let after = built(&frame);
             println!(
@@ -336,12 +346,12 @@ fn a_resize_builds_both_parities_once() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let light = LightSettings::headlamp();
-    let mut frame = Frame::new(&device, 32, 32);
+    let light = LightSettings::default();
+    let mut frame = Frame::new(&device, &queue, 32, 32);
     let steps = |frame: &mut Frame, n: usize| {
         let before = built(frame);
         for _ in 0..n {
-            frame.render_once(&device, &queue, &gpu, &camera(), &light);
+            frame.render_once(&gpu, &camera(), &light);
         }
         let after = built(frame);
         (after.0 - before.0, after.1 - before.1)
@@ -350,7 +360,7 @@ fn a_resize_builds_both_parities_once() {
     println!("a new frame's first two encodes: {first:?} (groups, views)");
     assert!(first.0 > 0 && first.1 > 0, "{first:?}");
     assert_eq!(steps(&mut frame, 2), (0, 0), "frames 3 and 4");
-    frame.resize(&device, 48, 40);
+    frame.resize(48, 40);
     assert_eq!(
         steps(&mut frame, 2),
         first,
@@ -374,11 +384,11 @@ fn a_new_frame_builds_thirteen_pipelines_and_no_upscale_or_sharpen_pass() {
             "{pass} is a frame pass"
         );
     }
-    let Some((device, _queue)) = device() else {
+    let Some((device, queue)) = device() else {
         return;
     };
     let made = svet_render::debug::compute_pipelines_created();
-    let _frame = Frame::new(&device, 64, 48);
+    let _frame = Frame::new(&device, &queue, 64, 48);
     let built = svet_render::debug::compute_pipelines_created() - made;
     println!("Frame::new built {built} compute pipelines");
     assert_eq!(built, 13);
@@ -397,7 +407,7 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let build = |threads: usize| {
         let made = svet_render::debug::compute_pipelines_created();
         // A consumer's plan: 12 stream workers on 16 logical CPUs leave the listers 2.
@@ -405,7 +415,7 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
             pipelines: threads,
             ..svet_render::ThreadPlan::for_logical(16, Some(12))
         };
-        let mut frame = Frame::with_threads(&device, [64, 48], [64, 48], plan);
+        let mut frame = Frame::with_threads(&device, &queue, [64, 48], [64, 48], plan);
         let created = svet_render::debug::compute_pipelines_created() - made;
         assert_eq!(frame.build_threads(), threads);
         assert_eq!(frame.threads(), plan);
@@ -433,7 +443,7 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
         let before = labels.len();
         labels.dedup();
         assert_eq!(labels.len(), before, "{threads} threads: a label twice");
-        frame.render_once(&device, &queue, &gpu, &camera(), &light);
+        frame.render_once(&gpu, &camera(), &light);
         let image = svet_render::debug::read_rgba8(&device, &queue, frame.target());
         (labels, image)
     };
@@ -454,27 +464,35 @@ fn off_renders_at_the_output_size() {
         return;
     };
     let output = [64, 36];
-    let mut frame = Frame::new(&device, output[0], output[1]);
+    let mut frame = Frame::new(&device, &queue, output[0], output[1]);
     let mut s = frame.settings();
-    s.upscaler = svet_render::UpscalerChoice::Off;
-    s.scale = svet_render::RenderScale::OneHalf;
-    let change = frame.apply_settings(&device, &queue, &s);
+    s.upscaler = svet_render::settings::UpscalerChoice::Off;
+    s.scale = svet_render::settings::RenderScale::OneHalf;
+    let change = frame.apply_settings(&s);
     assert!(change.is_empty(), "{change:?}");
-    assert_eq!(frame.settings().scale, svet_render::RenderScale::One);
+    assert_eq!(
+        frame.settings().scale,
+        svet_render::settings::RenderScale::One
+    );
     assert_eq!(frame.internal_size(), output);
     assert!(!frame.upscaling());
-    s.upscaler = svet_render::UpscalerChoice::Fsr2;
-    frame.apply_settings(&device, &queue, &s);
-    assert_eq!(frame.settings().scale, svet_render::RenderScale::OneHalf);
+    s.upscaler = svet_render::settings::UpscalerChoice::Fsr2;
+    frame.apply_settings(&s);
+    assert_eq!(
+        frame.settings().scale,
+        svet_render::settings::RenderScale::OneHalf
+    );
     assert_eq!(frame.internal_size(), [43, 24]);
     assert!(frame.upscaling());
-    let mut sized = Frame::with_sizes(&device, [43, 24], output);
+    let mut sized = Frame::with_sizes(&device, &queue, [43, 24], output);
     assert_eq!(sized.internal_size(), output);
-    assert_eq!(sized.settings().scale, svet_render::RenderScale::One);
-    sized.set_upscaler_kind(
-        &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+    assert_eq!(
+        sized.settings().scale,
+        svet_render::settings::RenderScale::One
     );
+    sized.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
     assert_eq!(sized.internal_size(), [43, 24]);
 }
 
@@ -520,7 +538,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let Some((device, queue)) = software() else {
         return;
     };
-    let mut frame = Frame::new(&device, 1280, 720);
+    let mut frame = Frame::new(&device, &queue, 1280, 720);
     let before = frame.frame_bytes();
     let lighting = 640u64 * 360;
     let base = 130_267_216 - 2 * 8 * lighting - 2 * 16 * lighting + 3 * 8 * lighting;
@@ -539,17 +557,18 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     );
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         svet_render::GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
         },
     );
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+    gpu.sync(&world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
     frame
         .light_mut()
-        .start_bake_queue(&queue, &gpu, svet_render::queue_settings(), 1.0);
+        .start_bake_queue(&gpu, svet_render::bake::queue_settings(), 1.0);
     let after = frame.frame_bytes();
     println!("frame_bytes with the store: {after} B");
     assert_eq!(after, base + pool);
@@ -560,10 +579,10 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
 /// (`frame_bytes_hold_the_direct_pair`).
 #[test]
 fn frame_bytes_hold_the_visibility_pair() {
-    let Some((device, _queue)) = software() else {
+    let Some((device, queue)) = software() else {
         return;
     };
-    let frame = Frame::new(&device, 1280, 720);
+    let frame = Frame::new(&device, &queue, 1280, 720);
     let lit = 640u64 * 360;
     let pair = 2 * 8 * lit;
     let samples = 4 * lit;
@@ -605,10 +624,10 @@ fn with_direct_inventory(w: u32, h: u32) -> u64 {
 /// them (and without the visibility pair, `VIS_PAIR`).
 #[test]
 fn frame_bytes_hold_the_direct_pair() {
-    let Some((device, _queue)) = software() else {
+    let Some((device, queue)) = software() else {
         return;
     };
-    let frame = Frame::new(&device, 1280, 720);
+    let frame = Frame::new(&device, &queue, 1280, 720);
     let px = 1280u64 * 720;
     let lit = 640u64 * 360;
     // The inventory at the half tier: the hit buffers twice and the layers, transmittance; the
@@ -645,14 +664,13 @@ fn at_scale_one_and_a_half_under_fsr2_the_hit_pass_runs_on_256_by_144() {
     };
     let gpu = mirrored(&device, &queue);
     let output = [384, 216];
-    let internal = svet_render::RenderScale::OneHalf.internal(output);
+    let internal = svet_render::settings::RenderScale::OneHalf.internal(output);
     assert_eq!(internal, [256, 144]);
-    let mut frame = Frame::with_sizes(&device, internal, output);
-    frame.set_upscaler_kind(
-        &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
-    );
-    frame.render(&device, &queue, &gpu, &camera(), &LightSettings::headlamp());
+    let mut frame = Frame::with_sizes(&device, &queue, internal, output);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
+    frame.render(&gpu, &camera(), &LightSettings::default());
     let hits = svet_render::debug::hit_positions(&frame);
     assert_eq!([hits.width(), hits.height()], internal, "hit pass size");
     assert_eq!(frame.internal_size(), internal);
@@ -663,6 +681,37 @@ fn at_scale_one_and_a_half_under_fsr2_the_hit_pass_runs_on_256_by_144() {
         output,
         "the frame's image"
     );
+}
+
+/// The scale is read from the mirror: a one-chunk world of 5 cm voxels, synced, reads 0.05
+/// from `GpuWorld::voxel_size` (the default 0.1 before its sync), and a frame encoded over it
+/// under FSR 2 with a sky writes 0.05 as FSR 2's view-to-metres factor and as the sky's metres
+/// per voxel, read back from the GPU.
+#[test]
+fn a_frame_reads_the_voxel_size_from_the_mirror_it_encodes() {
+    let Some((device, queue)) = software() else {
+        return;
+    };
+    let world = floor().with_voxel_size(0.05);
+    assert_eq!(
+        GpuWorld::new(&device, &queue, world.extent()).voxel_size(),
+        World::DEFAULT_VOXEL_SIZE,
+        "before the first sync"
+    );
+    let gpu = mirror_of(&device, &queue, &world);
+    assert_eq!(gpu.voxel_size(), 0.05);
+    let mut frame = Frame::with_sizes(&device, &queue, [64, 36], [96, 54]);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
+    let sun = svet_render::sky::Body::sun([0.3, 0.2, 0.9]);
+    let moon = svet_render::sky::Body::moon([-0.3, -0.2, -0.9]);
+    frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));
+    let lamp = LightSettings::headlamp_for(&world);
+    frame.render_once(&gpu, &camera(), &lamp);
+    let (fsr, sky) = svet_render::debug::encoded_voxel_size(&frame, &device, &queue);
+    assert_eq!(fsr, Some(0.05), "FSR 2's view-to-metres factor");
+    assert_eq!(sky, 0.05, "the sky's metres per voxel");
 }
 
 /// The test devices' pipeline cache skips a software adapter: no cache file is named for it,
@@ -727,11 +776,11 @@ fn the_pipeline_cache_pays_on_a_hardware_adapter() {
         return;
     };
     let build = || {
-        let (device, _q) = device_on(&adapter, 16 << 20, wgpu::Features::empty());
+        let (device, queue) = device_on(&adapter, 16 << 20, wgpu::Features::empty());
         assert_eq!(open_pipeline_cache_file().as_ref(), Some(&file));
         let t = std::time::Instant::now();
-        let f = Frame::with_sizes(&device, [853, 480], [1280, 720]);
-        f.prepare_entities(&device);
+        let f = Frame::with_sizes(&device, &queue, [853, 480], [1280, 720]);
+        f.prepare_entities();
         let ms = t.elapsed().as_secs_f64() * 1e3;
         write_back_pipeline_cache();
         ms
@@ -761,16 +810,16 @@ fn the_pipeline_cache_pays_on_a_hardware_adapter() {
 /// centre under the headlamp the same hit positions and hit records, with something hit.
 #[test]
 fn world_rig_is_deterministic() {
-    use svet_render::test_support::{WorldRig, camera_at_centre, seeded_world};
+    use svet_render::test_support::{WorldRig, camera_at_center, seeded_world};
     let one = || {
         let world = seeded_world(7, [2, 2, 1]);
-        let camera = camera_at_centre(&world);
+        let camera = camera_at_center(&world);
         let cfg = svet_render::GpuWorldConfig {
             budget_bytes: 16 << 20,
-            ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
         };
         let mut rig = WorldRig::with_config(world, cfg, [64, 36], [64, 36], camera)?;
-        rig.step(&LightSettings::headlamp());
+        rig.step(&LightSettings::default());
         let positions = svet_render::debug::read_rgba32f(
             &rig.device,
             &rig.queue,
@@ -832,7 +881,7 @@ mod reading {
                 continue;
             }
             let build = |data: Option<&[u8]>| {
-                let (device, _q) =
+                let (device, queue) =
                     device_on_uncached(&adapter, 16 << 20, wgpu::Features::PIPELINE_CACHE);
                 // SAFETY: the data is this process's own `get_data` from the same adapter, or none;
                 // `fallback` takes an empty cache for data the driver refuses.
@@ -845,8 +894,8 @@ mod reading {
                 };
                 svet_render::debug::set_pipeline_cache(Some(cache));
                 let t = std::time::Instant::now();
-                let f = Frame::with_sizes(&device, [853, 480], [1280, 720]);
-                f.prepare_entities(&device);
+                let f = Frame::with_sizes(&device, &queue, [853, 480], [1280, 720]);
+                f.prepare_entities();
                 let ms = t.elapsed().as_secs_f64() * 1e3;
                 let out = svet_render::debug::pipeline_cache_data();
                 svet_render::debug::set_pipeline_cache(None);
@@ -886,19 +935,18 @@ mod reading {
             return;
         };
         let gpu = mirrored(&device, &queue);
-        let mut frame = Frame::with_sizes(&device, [853, 480], [1280, 720]);
-        frame.set_upscaler_kind(
-            &device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
-        );
-        let light = LightSettings::headlamp();
+        let mut frame = Frame::with_sizes(&device, &queue, [853, 480], [1280, 720]);
+        frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+            svet_render::settings::Fsr2Settings::default(),
+        ));
+        let light = LightSettings::default();
         let mut ms = Vec::new();
         for i in 0..320 {
             frame.advance();
             let params = frame.params(&gpu, &camera(), &light);
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             let t = std::time::Instant::now();
-            frame.encode(&device, &queue, &mut enc, &gpu, &params, None);
+            frame.encode(&mut enc, &gpu, &params, None);
             let dt = t.elapsed().as_secs_f64() * 1e3;
             queue.submit([enc.finish()]);
             device

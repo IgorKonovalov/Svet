@@ -6,6 +6,7 @@ use std::f32::consts::SQRT_2;
 use std::sync::Arc;
 
 use support::{tail_rms, tone};
+use svet_audio::tuning::*;
 use svet_audio::*;
 
 mod support;
@@ -95,13 +96,13 @@ fn distance_gain_in_front() {
 }
 
 #[test]
-fn the_panner_at_centre_gives_each_channel_half_the_power() {
-    let centre = 0.5 / SQRT_2 * (1.0 / SQRT_2);
+fn the_panner_at_center_gives_each_channel_half_the_power() {
+    let center = 0.5 / SQRT_2 * (1.0 / SQRT_2);
     for (c, rms) in render_at(flat(Mixer::panning(MPV)), [10.0, 0.0, 0.0])
         .iter()
         .enumerate()
     {
-        assert_within(*rms, centre, 0.01, &format!("panned 1 m, channel {c}"));
+        assert_within(*rms, center, 0.01, &format!("panned 1 m, channel {c}"));
     }
 }
 
@@ -260,7 +261,7 @@ fn smoothers_heading_for_zero_settle_on_exact_zeros() {
             ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
-    let (mut writer, reader) = Stream::new();
+    let (mut writer, reader) = VoiceStream::new();
     let quarter = tone(440.0, 0.5, RATE as usize / 4);
     let mut pushed = 0;
     while pushed < quarter.len() {

@@ -10,7 +10,8 @@
 //! which is why `Demo` is `pub(crate)`.
 
 use svet_app::{App, Flow, Gpu, Input, KeyCode, ShellConfig, wgpu};
-use svet_render::{Camera, Frame, GpuWorld, LightSettings, Presenter, glam::Vec3};
+use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
+use svet_render::{Presenter, glam::Vec3};
 use svet_render::{Profile, RenderSettings, sky::Body, sky::Sky};
 use svet_world::{AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, Mode, World};
 
@@ -24,54 +25,68 @@ const EYE: Camera = Camera {
 /// Toward the sun, high in the south-east.
 const SUN: [f32; 3] = [0.48, -0.29, 0.83];
 
+/// The world's size in chunks, from the origin.
+const CHUNKS: [i32; 3] = [2, 2, 1];
+
+/// The mirror's configuration: the world's chunks, fixed, with the default budgets. The device
+/// request asks for its limits.
+fn mirror_config() -> GpuWorldConfig {
+    GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0; 3], CHUNKS)))
+}
+
 /// A stone floor 8 voxels deep over 128 x 128 voxels with a wall on it, then three carves: a
 /// box and a sphere make the arch, a sphere the crater.
 fn world() -> World {
     let table = [Material::named("stone")].into_iter().collect();
     let wall = |v: [i32; 3]| (40..88).contains(&v[0]) && (60..68).contains(&v[1]) && v[2] < 40;
     let solid = FnSource(move |v: [i32; 3]| if v[2] < 8 || wall(v) { 1 } else { AIR });
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 1]), &solid, &table);
-    let at = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
+    let world = World::generate(ChunkExtent::new([0; 3], CHUNKS), &solid, &table);
     for op in [
-        EditOp::box_(at([54, 56, 8]), at([74, 72, 26]), Mode::Carve),
-        EditOp::sphere(at([64, 64, 26]), 10 * FIXED_ONE, Mode::Carve),
-        EditOp::sphere(at([36, 30, 8]), 8 * FIXED_ONE, Mode::Carve),
+        EditOp::box_(
+            Fixed3::voxels([54, 56, 8]),
+            Fixed3::voxels([74, 72, 26]),
+            Mode::Carve,
+        ),
+        EditOp::sphere(Fixed3::voxels([64, 64, 26]), 10 * FIXED_ONE, Mode::Carve),
+        EditOp::sphere(Fixed3::voxels([36, 30, 8]), 8 * FIXED_ONE, Mode::Carve),
     ] {
         world.apply(&op).expect("the shape lies in resident chunks");
     }
     world
 }
 
-/// The mirror of the world on the GPU, the frame that ray-marches it and the blit to the window.
-pub(crate) struct Demo(pub(crate) Option<(GpuWorld, Frame, Presenter)>);
+/// The mirror of the world on the GPU, the frame that ray-marches it, the blit to the window
+/// and the headlamp at the world's scale.
+pub(crate) struct Demo(pub(crate) Option<(GpuWorld, Frame, Presenter, LightSettings)>);
 
 // readme:begin
 impl App for Demo {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        let limits = svet_render::limits_for(adapter, 16 << 20).expect("a capable adapter");
+        let limits = mirror_config().limits(adapter).expect("a capable adapter");
         (wgpu::Features::empty(), limits)
     }
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());
-        let mut mirror = GpuWorld::new(dev, world.extent());
+        let lamp = LightSettings::headlamp_for(world);
+        let mut mirror = GpuWorld::with_config(dev, queue, mirror_config());
         let mut enc = dev.create_command_encoder(&Default::default());
-        mirror.sync(world, queue, &mut enc).expect("the world fits");
+        mirror.sync(world, &mut enc).expect("the world fits");
         queue.submit([enc.finish()]);
-        let mut frame = Frame::new(dev, gpu.size[0], gpu.size[1]);
-        frame.apply_settings(dev, queue, &RenderSettings::profile(Profile::Floor));
+        let mut frame = Frame::new(dev, queue, gpu.size[0], gpu.size[1]);
+        frame.apply_settings(&RenderSettings::profile(Profile::Floor));
         frame.set_sky(Some(Sky::new(Body::sun(SUN), Body::moon([0.0, 0.0, -1.0]))));
         let (all, bake, mut light) = (world.extent(), Default::default(), frame.light_mut());
-        let baked = light.bake_until(dev, queue, &mut mirror, world, all, &bake, &mut |_| {});
+        let baked = light.bake_until(&mut mirror, world, all, &bake, &mut |_| {});
         baked.expect("the light store holds the world");
-        self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format)));
+        self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format), lamp));
     }
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) -> Flow {
-        let (mirror, frame, presenter) = self.0.as_mut().expect("init ran");
-        let (lamp, quit) = (LightSettings::headlamp(), input.pressed(KeyCode::Escape));
+        let (mirror, frame, presenter, lamp) = self.0.as_mut().expect("init ran");
+        let quit = input.pressed(KeyCode::Escape);
         frame.set_dt(dt);
-        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, &lamp);
+        frame.render_once(mirror, &EYE, lamp);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        presenter.encode(&gpu.device, &mut enc, frame.target(), out);
+        presenter.encode(&mut enc, frame.target(), out);
         gpu.queue.submit([enc.finish()]);
         if quit { Flow::Exit } else { Flow::Continue }
     }

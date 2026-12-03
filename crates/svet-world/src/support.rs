@@ -39,6 +39,24 @@ pub struct SupportSettings {
     pub boundary_anchors: bool,
 }
 
+impl SupportSettings {
+    /// [`SupportSettings::default`] as a constant: a cell is load-bearing at 64 solid voxels
+    /// (an eighth of its brick), a flood gives up past 4 096 cells, and the cells on the world
+    /// extent's faces are anchors.
+    pub const DEFAULT: Self = Self {
+        solid_min: 64,
+        max_region: 4096,
+        boundary_anchors: true,
+    };
+}
+
+impl Default for SupportSettings {
+    /// [`SupportSettings::DEFAULT`].
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// Cells the caller declares anchored, on top of the anchors every query knows (an
 /// `INDESTRUCTIBLE` dominant material, the extent's faces when asked, a chunk inside the extent
 /// (or anywhere, in an unbounded world) that the grid or the world lacks).
@@ -103,7 +121,7 @@ pub(crate) type CellSet = HashSet<CellKey, BuildHasherDefault<CellHasher>>;
 pub(crate) type CellMap<V> = HashMap<CellKey, V, BuildHasherDefault<CellHasher>>;
 
 /// The six neighbours of `c` in flood order: -x, +x, -y, +y, -z, +z.
-fn neighbours(c: CellCoord) -> [CellCoord; 6] {
+fn neighbors(c: CellCoord) -> [CellCoord; 6] {
     let [x, y, z] = c.0;
     [
         [x - 1, y, z],
@@ -240,7 +258,7 @@ pub fn find_unsupported_with_stats(
     let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
     for &c in changed {
         candidates.push(c);
-        candidates.extend(neighbours(c));
+        candidates.extend(neighbors(c));
     }
     candidates.sort_unstable();
     candidates.dedup();
@@ -274,7 +292,7 @@ pub fn find_unsupported_with_stats(
                 supported = true;
                 break;
             }
-            for n in neighbours(c) {
+            for n in neighbors(c) {
                 let key = CellKey(n);
                 if flood.contains(&key) {
                     continue;

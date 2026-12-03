@@ -138,7 +138,7 @@ pub(crate) fn compose(
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    presenter.encode(&gpu.device, &mut enc, output, &view);
+    presenter.encode(&mut enc, output, &view);
     hud.encode_timed(&mut enc, &view, w, h, None);
     gpu.queue.submit([enc.finish()]);
     tex

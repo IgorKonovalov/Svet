@@ -11,7 +11,7 @@ pub enum MissingLight {
     /// 0, as before the summaries.
     Black,
     /// The chunk's own summary, then the mean of its six face neighbours' summaries.
-    Neighbour,
+    Neighbor,
     /// The chunk's own summary, then the level-1 and the level-2 parent records.
     Parent,
     /// Own, neighbours, level 1, level 2: the default.
@@ -21,7 +21,7 @@ pub enum MissingLight {
 
 named_enum!(MissingLight {
     Black => "black",
-    Neighbour => "neighbour",
+    Neighbor => "neighbor",
     Parent => "parent",
     Chain => "chain",
 });
@@ -31,25 +31,29 @@ impl MissingLight {
     pub fn bits(self) -> u32 {
         match self {
             Self::Black => 0,
-            Self::Neighbour => 1,
+            Self::Neighbor => 1,
             Self::Parent => 2,
             Self::Chain => 3,
         }
     }
 
-    /// The mode named `s`.
-    pub fn parse(s: &str) -> Result<Self, String> {
-        Self::ALL.into_iter().find(|m| m.name() == s).ok_or(format!(
-            "the missing light is black, neighbour, parent or chain, not {s}"
-        ))
-    }
-
-    pub(super) fn neighbours(self) -> bool {
-        matches!(self, Self::Neighbour | Self::Chain)
+    pub(super) fn neighbors(self) -> bool {
+        matches!(self, Self::Neighbor | Self::Chain)
     }
 
     pub(super) fn parents(self) -> bool {
         matches!(self, Self::Parent | Self::Chain)
+    }
+}
+
+impl std::str::FromStr for MissingLight {
+    type Err = ParseSettingError;
+
+    /// The mode named `s`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_name(s).ok_or_else(|| {
+            ParseSettingError::new("missing light", s, "black, neighbor, parent or chain")
+        })
     }
 }
 
@@ -81,13 +85,12 @@ named_enum!(ReachMode {
     Partial => "partial",
 });
 
-impl ReachMode {
+impl std::str::FromStr for ReachMode {
+    type Err = ParseSettingError;
+
     /// The mode named `s`.
-    pub fn parse(s: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|m| m.name() == s)
-            .ok_or(format!("the reach is full or partial, not {s}"))
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_name(s).ok_or_else(|| ParseSettingError::new("reach", s, "full or partial"))
     }
 }
 
@@ -407,7 +410,7 @@ impl LightSummaries {
             return None;
         }
         let own = self.summaries.get(&c);
-        let neighbours: Vec<&[u32; BRICK_WORDS]> = if mode.neighbours() {
+        let neighbors: Vec<&[u32; BRICK_WORDS]> = if mode.neighbors() {
             (0..6)
                 .filter_map(|f| {
                     let mut n = c;
@@ -418,7 +421,7 @@ impl LightSummaries {
         } else {
             Vec::new()
         };
-        let near = mean_record(neighbours.iter().copied());
+        let near = mean_record(neighbors.iter().copied());
         let parents = [1, 2].map(|l| {
             mode.parents()
                 .then(|| self.levels[l - 1].get(&parent_of(c, l)))
@@ -952,7 +955,7 @@ mod tests {
             .expect("B's parent");
         assert_eq!(bp[1], p1[1], "B under parent: level 1's");
         assert_eq!(
-            l.chain([1, 1, 0], MissingLight::Neighbour),
+            l.chain([1, 1, 0], MissingLight::Neighbor),
             None,
             "C under neighbour"
         );
@@ -962,7 +965,7 @@ mod tests {
             "B under black"
         );
         assert_eq!(
-            l.chain([0, 0, 0], MissingLight::Neighbour).map(|r| r[1]),
+            l.chain([0, 0, 0], MissingLight::Neighbor).map(|r| r[1]),
             Some(a1[1]),
             "a chunk with a block reads its own summary first"
         );
@@ -1108,9 +1111,9 @@ mod tests {
         assert!(hitrec.contains(&format!("const STORE_LANDED_AT: u32 = {LANDED_AT}u;")));
         assert!(wgsl.contains("(store[STORE_FLAGS] >> 2u) & 3u"));
         assert_eq!(FLAG_MISSING_SHIFT, 2);
-        assert_eq!(MissingLight::Neighbour.bits(), 1);
+        assert_eq!(MissingLight::Neighbor.bits(), 1);
         assert_eq!(MissingLight::Parent.bits(), 2);
-        assert!(wgsl.contains("const MISSING_NEIGHBOUR: u32 = 1u;"));
+        assert!(wgsl.contains("const MISSING_NEIGHBOR: u32 = 1u;"));
         assert!(wgsl.contains("const MISSING_PARENT: u32 = 2u;"));
     }
 }

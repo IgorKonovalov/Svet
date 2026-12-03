@@ -9,12 +9,13 @@
 //! while the wander is off its playback's clip plays by time. A mover keeps its last two
 //! poses, so the frame draws between ticks.
 
-use svet_assets::RigBody;
+use svet_assets::rig::RigBody;
 use svet_entity::{Clip, Pose, Quat, blend, sample};
 use svet_sim::{
     CharacterController, CharacterState, ControllerSettings, MoveInput, SurfaceEvent, SurfaceMover,
-    SurfaceSettings, SurfaceState, isqrt, normalise,
+    SurfaceSettings, SurfaceState, arc::normalize,
 };
+use svet_world::fixed::isqrt;
 use svet_world::{Fixed3, World};
 
 use super::wander::{SURFACE_SPEED, Wander};
@@ -140,7 +141,7 @@ impl Mover {
             } => {
                 let mut state = CharacterState::new(Fixed3(p));
                 state.grounded = true;
-                let level = normalise([f[0], f[1], 0]);
+                let level = normalize([f[0], f[1], 0]);
                 MoverBody::Ground {
                     ctl: CharacterController::new(ground_params(radius, height, step)),
                     state,
@@ -148,12 +149,12 @@ impl Mover {
                 }
             }
             RigBody::Surface { radius, reach } => {
-                let n = normalise(fixed(up));
+                let n = normalize(fixed(up));
                 let n = if n == [0; 3] { [0, 0, 256] } else { n };
-                let centre = [0, 1, 2].map(|k| p[k] + n[k] * radius / 256);
+                let center = [0, 1, 2].map(|k| p[k] + n[k] * radius / 256);
                 MoverBody::Surface {
                     mover: SurfaceMover::new(surface_params(radius, reach)),
-                    state: SurfaceState::new(Fixed3(centre), n, f),
+                    state: SurfaceState::new(Fixed3(center), n, f),
                 }
             }
         };
@@ -182,7 +183,7 @@ impl Mover {
                 Quat::from_frame(*forward, [0, 0, 256]).unwrap_or(Quat::IDENTITY),
             ),
             MoverBody::Surface { mover, state } => {
-                let (c, n, r) = (state.centre.0, state.normal, mover.params.radius);
+                let (c, n, r) = (state.center.0, state.normal, mover.params.radius);
                 let len = (isqrt((0..3).map(|k| (n[k] * n[k]) as u128).sum()) as i64).max(1);
                 let root = Fixed3([0, 1, 2].map(|k| c[k] - n[k] * r / len));
                 let q = Quat::from_frame(state.forward, state.smooth_normal)

@@ -79,8 +79,8 @@ pub fn blob(seed: u64, radii: [u32; 3], roughness: u8, material: MaterialId) -> 
             }
         }
     }
-    let centre = half.map(|h| h as u32);
-    let solid = grid.reached_from(&[centre], true);
+    let center = half.map(|h| h as u32);
+    let solid = grid.reached_from(&[center], true);
     // Air reached from the box's boundary stays air; every other voxel is solid.
     let boundary: Vec<[u32; 3]> = grid
         .cells()

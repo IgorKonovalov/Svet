@@ -4,7 +4,8 @@
 
 use svet_render::test_support::LightSetters;
 use svet_render::{
-    LoadingScreen, LoadingView, loading_bar_inner, loading_bar_rect, loading_layout, wgpu,
+    loading::{LoadingScreen, LoadingView, loading_bar_inner, loading_bar_rect, loading_layout},
+    wgpu,
 };
 
 /// A device on the software Vulkan adapter, or `None` with a printed skip when the machine has
@@ -75,7 +76,7 @@ fn draw(
 ) -> Vec<u8> {
     let target = tex.create_view(&wgpu::TextureViewDescriptor::default());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    screen.encode(queue, &mut enc, &target, [tex.width(), tex.height()], v);
+    screen.encode(&mut enc, &target, [tex.width(), tex.height()], v);
     queue.submit([enc.finish()]);
     svet_render::debug::read_rgba8(device, queue, tex)
 }
@@ -90,7 +91,7 @@ fn the_bar_fills_to_its_fraction() {
     };
     let size = [1280, 720];
     let tex = target(&device, size);
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
     let img = draw(&device, &queue, &mut screen, &tex, &view(0.5, "lighting"));
     let inner = loading_bar_inner(size);
     let (outer, _) = loading_bar_rect(size);
@@ -136,11 +137,11 @@ fn the_bar_fills_to_its_fraction() {
 /// extent is centred on half the width to within a tenth of its radius (its silhouette under
 /// the pinhole eye is not exactly symmetric).
 #[test]
-fn the_first_and_a_stage_frame_are_one_centred_picture() {
+fn the_first_and_a_stage_frame_are_one_centered_picture() {
     let Some((device, queue)) = software_device() else {
         return;
     };
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
     for size in [[640, 360], [1024, 562]] {
         let tex = target(&device, size);
         let frame = |screen: &mut LoadingScreen, stage: &str, detail: &str| {
@@ -158,7 +159,7 @@ fn the_first_and_a_stage_frame_are_one_centred_picture() {
         let stage = frame(&mut screen, "lighting the near chunks", "31 / 49 chunks");
         let l = loading_layout(size);
         let w = size[0] as usize;
-        let top = (l.cube_centre[1] - l.cube_px).floor() as usize;
+        let top = (l.cube_center[1] - l.cube_px).floor() as usize;
         let row = w * 4;
         let differing = first[top * row..]
             .iter()
@@ -168,7 +169,7 @@ fn the_first_and_a_stage_frame_are_one_centred_picture() {
         assert_eq!(differing, 0, "{size:?}: bytes differ below row {top}");
         // The cube: pixels in its band that differ from the background at the row's left edge
         // (the background varies with the row only).
-        let bottom = (l.cube_centre[1] + l.cube_px).ceil() as usize;
+        let bottom = (l.cube_center[1] + l.cube_px).ceil() as usize;
         let (mut x0, mut x1) = (usize::MAX, 0);
         for y in top..bottom {
             let bg = &first[y * row..y * row + 3];
@@ -205,7 +206,7 @@ fn the_loading_frame_allocates_nothing_after_the_first() {
     };
     let size = [320, 180];
     let tex = target(&device, size);
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
     draw(
         &device,
         &queue,
@@ -234,7 +235,7 @@ fn loading_screen_golden() {
     };
     let size = [1280, 720];
     let tex = target(&device, size);
-    let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+    let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
     let img = draw(
         &device,
         &queue,
@@ -278,7 +279,7 @@ fn pre_roll_rig(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> (svet_world::World, svet_render::GpuWorld, svet_render::Frame) {
-    use svet_render::{Frame, GpuWorld, GpuWorldConfig, Window, sky::Sky};
+    use svet_render::{Frame, GpuWorld, GpuWorldConfig, MirrorWindow, sky::Sky};
     use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
     let table: MaterialTable = [Material::named("rock")].into_iter().collect();
     let extent = ChunkExtent::new([0, 0, 0], [6, 6, 2]);
@@ -289,15 +290,16 @@ fn pre_roll_rig(
     );
     let mut gpu = GpuWorld::with_config(
         device,
+        queue,
         GpuWorldConfig {
             light_radius: 1,
-            ..GpuWorldConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, queue, &mut enc).expect("the mirror fits");
+    gpu.sync(&world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, 64, 36);
+    let mut frame = Frame::new(device, queue, 64, 36);
     frame.set_sky(Some(Sky {
         altitude_zero_z: 16.0,
         ..Sky::uniform(1.0)
@@ -307,9 +309,7 @@ fn pre_roll_rig(
         round: 64,
         ..Default::default()
     };
-    frame
-        .light_mut()
-        .start_bake_queue(queue, &gpu, settings, 1.0e9);
+    frame.light_mut().start_bake_queue(&gpu, settings, 1.0e9);
     frame.light_mut().set_bake_coarse(16, 1);
     (world, gpu, frame)
 }
@@ -320,8 +320,8 @@ fn pre_roll_rig(
 /// (the first state past `Near`), the full chunks mirrored then, and the end's summary.
 fn boxed_at_zero(
     near: Vec<svet_world::ChunkCoord>,
-) -> Option<(u32, usize, svet_render::PreRollSummary)> {
-    use svet_render::{PreRoll, PreRollConfig, PreRollState, QueueView};
+) -> Option<(u32, usize, svet_render::bake::PreRollSummary)> {
+    use svet_render::bake::{PreRoll, PreRollConfig, PreRollState, QueueView};
     let (device, queue) = svet_render::test_support::any_device(32 << 20, wgpu::Features::empty())?;
     let (world, mut gpu, mut frame) = pre_roll_rig(&device, &queue);
     let mut pre = PreRoll::new(PreRollConfig {
@@ -451,13 +451,13 @@ mod reading {
         let size = [1920, 1080];
         let tex = target(&device, size);
         let tv = tex.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut screen = LoadingScreen::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
+        let mut screen = LoadingScreen::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
         let mut ms = Vec::new();
         for i in 0..200 {
             let mut v = view(i as f32 / 200.0, "lighting the near chunks");
             v.seconds = i as f32 / 60.0;
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            screen.encode_timed(&queue, &mut enc, &tv, size, &v, Some(timer.render_writes()));
+            screen.encode_timed(&mut enc, &tv, size, &v, Some(timer.render_writes()));
             timer.resolve(&mut enc);
             queue.submit([enc.finish()]);
             let t = timer.read_ms(&device);

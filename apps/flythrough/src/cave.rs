@@ -18,8 +18,9 @@ use std::sync::Arc;
 use crate::brick_halo::fill_from_bricks;
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, Halo,
-    MaterialId, Prefab, Rot, StampedSource, VoxelCoord, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkExtent, MaterialId, Prefab, Rot, StampedSource,
+    VoxelCoord, WorldSource, decorate::Halo, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk,
+    layout::brick_of_slot,
 };
 
 pub const ROCK: MaterialId = 1;
@@ -570,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn a_room_is_a_closed_cube_of_air_in_two_metres_of_rock() {
+    fn a_room_is_a_closed_cube_of_air_in_two_meters_of_rock() {
         let r = RoomSource::new(120);
         // 120 + 40 voxels fit in 3 chunks.
         assert_eq!(r.extent, ChunkExtent::new([0, 0, 0], [3, 3, 3]));

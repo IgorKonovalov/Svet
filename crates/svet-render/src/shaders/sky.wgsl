@@ -56,7 +56,7 @@ fn sky_pair_term(e: array<vec4<f32>, 6>, pair_x: f32, vis_a: f32, n: vec3<f32>) 
 
 // World position `p` in voxels to metres above the planet's surface.
 fn sky_altitude(p: vec3<f32>) -> f32 {
-    return (p.z - sky.altitude_zero_z) * sky.metres_per_voxel + sky.base_altitude_m;
+    return (p.z - sky.altitude_zero_z) * sky.voxel_size + sky.base_altitude_m;
 }
 
 // The transmittance from altitude `alt_m` metres along zenith cosine `mu` to space.

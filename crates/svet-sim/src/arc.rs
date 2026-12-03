@@ -5,7 +5,7 @@
 //! crate's only dependency stays `svet-world`; a committed vector of direction pairs hashes to
 //! one constant in a test of each crate, so the copies cannot drift.
 
-use crate::body::isqrt;
+use svet_world::fixed::isqrt;
 
 /// The fixed length directions are normalised to.
 pub const DIR_ONE: i64 = 256;
@@ -51,7 +51,7 @@ pub(crate) fn length(v: [i64; 3]) -> i64 {
 /// direction. The length is taken at 256 times the scale (the floor of the root of
 /// `|v|² 2^16`), so a short vector such as a small gradient normalises to within a unit.
 /// Zero for zero.
-pub fn normalise(v: [i64; 3]) -> [i64; 3] {
+pub fn normalize(v: [i64; 3]) -> [i64; 3] {
     let v = reduce(v);
     let len = isqrt((dot(v, v) << 16) as u128) as i128;
     if len == 0 {
@@ -112,11 +112,11 @@ pub fn shortest_arc(a: [i64; 3], b: [i64; 3]) -> [i16; 4] {
     } else {
         [w, xyz[0], xyz[1], xyz[2]]
     };
-    normalise_q(q)
+    normalize_q(q)
 }
 
 /// `q` scaled to length 16384, components rounded to nearest.
-fn normalise_q(q: [i128; 4]) -> [i16; 4] {
+fn normalize_q(q: [i128; 4]) -> [i16; 4] {
     // Bring the components under 2^60 so their squares sum inside `i128`.
     let mut q = q;
     while q.iter().any(|c| c.unsigned_abs() >= 1 << 60) {
@@ -160,9 +160,9 @@ mod tests {
     }
 
     #[test]
-    fn normalise_and_project_are_exact_on_axes() {
-        assert_eq!(normalise([0, 0, 3]), [0, 0, 256]);
-        assert_eq!(normalise([-7, 0, 0]), [-256, 0, 0]);
+    fn normalize_and_project_are_exact_on_axes() {
+        assert_eq!(normalize([0, 0, 3]), [0, 0, 256]);
+        assert_eq!(normalize([-7, 0, 0]), [-256, 0, 0]);
         assert_eq!(project([256, 0, 256], [0, 0, 256]), [256, 0, 0]);
     }
 }

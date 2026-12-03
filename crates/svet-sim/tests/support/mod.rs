@@ -159,9 +159,9 @@ pub fn run_surface(
     for t in 1..=ticks {
         let r = mover.tick(world, state, &input(t));
         assert!(
-            !sphere_overlaps(world, &mover.sphere(state.centre.0)),
+            !sphere_overlaps(world, &mover.sphere(state.center.0)),
             "tick {t}: overlapping at {:?}",
-            state.centre
+            state.center
         );
         out.push(SurfaceStep { r, s: *state });
     }

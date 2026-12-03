@@ -8,7 +8,7 @@ pub(super) struct Resources {
     pub(super) display: [u32; 2],
     /// The composite's linear colour at the render size (rgba32float: the tone pass of the
     /// composite's own arithmetic reproduces its rgba8 bytes only from f32 radiance).
-    pub(super) colour: wgpu::Texture,
+    pub(super) color: wgpu::Texture,
     /// Our input pass's depth (r32float), motion vectors (rg32float) and masks (rgba8unorm:
     /// reactive, transparency and composition, the edit flag).
     pub(super) depth: wgpu::Texture,
@@ -111,7 +111,7 @@ impl Resources {
         Self {
             render,
             display,
-            colour: texture(device, "fsr2 colour", Rgba32Float, render),
+            color: texture(device, "fsr2 colour", Rgba32Float, render),
             depth: texture(device, "fsr2 depth", R32Float, render),
             motion: texture(device, "fsr2 motion", Rg32Float, render),
             reactive: texture(device, "fsr2 reactive", Rgba8Unorm, render),
@@ -145,7 +145,7 @@ impl Resources {
 
     pub(super) fn bytes(&self) -> u64 {
         let singles = [
-            &self.colour,
+            &self.color,
             &self.depth,
             &self.motion,
             &self.reactive,

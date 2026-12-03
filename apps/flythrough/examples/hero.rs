@@ -48,7 +48,10 @@ use flythrough::cli::{
 };
 use flythrough::showcase::{SHOTS, Shot};
 use svet_render::{
-    AutoExposure, Camera, Exposure, GpuWorld, LightSettings, Lighting, RenderScale, wgpu,
+    Camera, GpuWorld, LightSettings,
+    exposure::{AutoExposure, Exposure},
+    settings::{Lighting, RenderScale},
+    wgpu,
 };
 use svet_world::*;
 
@@ -466,7 +469,7 @@ impl Args {
                     .map(|s| single(self.out_dir.join(format!("hero-{}.png", s.name)), s))
                     .collect();
                 let mut fine = single(self.out_dir.join("hero-hall-spacing16.png"), &SHOTS[0]);
-                fine.probe_spacing = svet_render::DEFAULT_PROBE_SPACING;
+                fine.probe_spacing = svet_render::RenderSettings::DEFAULT_PROBE_SPACING;
                 v.push(fine);
                 v
             }
@@ -494,15 +497,15 @@ fn carve(args: &Args, world: &World, camera: &Camera) -> Result<(), String> {
         let eye = VoxelCoord(camera.position.to_array().map(|v| v.floor() as i32));
         let (dir, _, _) = camera.basis();
         let dir = Fixed3([dir.x, dir.y, dir.z].map(|c| (c * FIXED_ONE as f32).round() as i64));
-        let o = centre_of_voxel(eye);
+        let o = center_of_voxel(eye);
         let hit = world
             .raycast(o, dir.0, 400 * FIXED_ONE)
             .map_err(|e| format!("the view ray is refused: {e}"))?
             .ok_or("the view ray meets no rock within 40 m")?;
         let t = hit.t + args.carve * FIXED_ONE / 2;
-        let centre = Fixed3([0, 1, 2].map(|k| o.0[k] + dir.0[k] * t / FIXED_ONE));
+        let center = Fixed3([0, 1, 2].map(|k| o.0[k] + dir.0[k] * t / FIXED_ONE));
         let r = world
-            .apply(&EditOp::sphere(centre, args.carve * FIXED_ONE, Mode::Carve))
+            .apply(&EditOp::sphere(center, args.carve * FIXED_ONE, Mode::Carve))
             .map_err(|e| format!("carve: {e:?}"))?;
         let removed: u64 = r.changed_from.iter().map(|&(_, n)| u64::from(n)).sum();
         println!("carved {removed} voxels");
@@ -537,13 +540,7 @@ fn render_still(
     }
     .frame(device, queue, gpu, world)?;
     for _ in 0..frames {
-        frame.render_once(
-            device,
-            queue,
-            gpu,
-            &still.camera,
-            &LightSettings::headlamp(),
-        );
+        frame.render_once(gpu, &still.camera, &LightSettings::default());
     }
     let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
     write_png(&still.path, &rgba, [w, h])?;
@@ -568,7 +565,7 @@ fn main() -> Result<(), String> {
     let light_radius = args.light.radius.unwrap_or(light_radius);
     let stills = args.stills(level_spawn);
     carve(&args, &world, &stills[0].camera)?;
-    let field = args.look.normal_mode == svet_render::NormalMode::Contour;
+    let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
     let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
     let mut gpu = still::fill_mirror(
         &world,
@@ -619,8 +616,14 @@ mod tests {
         );
         assert_eq!(fly.store_read, flythrough::DEFAULT_STORE_READ);
         assert_eq!(fly.light_weights, flythrough::DEFAULT_LIGHT_WEIGHTS);
-        assert_eq!(d.lighting().store_read, svet_render::StoreRead::Normal);
-        assert_eq!(d.lighting().light_weights, svet_render::LightWeights::Face);
+        assert_eq!(
+            d.lighting().store_read,
+            svet_render::settings::StoreRead::Normal
+        );
+        assert_eq!(
+            d.lighting().light_weights,
+            svet_render::settings::LightWeights::Face
+        );
         assert_eq!(d.look, flythrough::LookPreset::DEFAULT);
         assert_eq!(d.internal_scale, flythrough::cli::DEFAULT_SCALE);
         assert_eq!(d.sharpen, flythrough::cli::DEFAULT_SHARPEN);

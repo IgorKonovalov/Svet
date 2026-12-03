@@ -26,24 +26,15 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_world::{
-    BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, LogEntry, MaterialId, Op,
-    OpLog, OpResult, Prefab, PrefabCollision, PrefabRegistry, Region, SupportSettings, VoxelCoord,
-    World,
+    BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, MaterialId, Op, OpLog,
+    OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World, log::LogEntry,
+    prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
 use crate::logic::{ClientInput, Host, Logic, LogicError};
 use crate::message::{Message, encode_applied, encode_refused};
 use crate::world_host::WorldHost;
-
-/// The support parameters a server starts with: a cell is load-bearing at 64 solid voxels
-/// (an eighth of its brick), a flood gives up past 4 096 cells, and the cells on the world
-/// extent's faces are anchors.
-pub const DEFAULT_SUPPORT: SupportSettings = SupportSettings {
-    solid_min: 64,
-    max_region: 4096,
-    boundary_anchors: true,
-};
 
 /// What one tick did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -92,7 +83,7 @@ struct Support {
 impl Default for Support {
     fn default() -> Self {
         Self {
-            params: DEFAULT_SUPPORT,
+            params: SupportSettings::DEFAULT,
             anchors: Vec::new(),
         }
     }
@@ -268,7 +259,7 @@ impl Server {
 
     /// Sets what the support query ([`Host::unsupported`]) holds as anchored: `params`, and
     /// `anchors` on top of the anchors every query knows. Until called, the query runs with
-    /// [`DEFAULT_SUPPORT`] and no explicit anchors.
+    /// [`SupportSettings::default`] and no explicit anchors.
     pub fn set_support(&mut self, params: SupportSettings, anchors: &[CellCoord]) {
         let mut anchors = anchors.to_vec();
         anchors.sort_unstable();
@@ -493,11 +484,11 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channel::MemChannel;
+    use crate::channel::mem_pair;
     use crate::client::{Client, Event};
     use crate::logic::TickOutput;
     use crate::test_logic::{EchoLogic, seeded_carves, solid3_world};
-    use svet_world::{EditOp, Field, Mode, centre_of_voxel};
+    use svet_world::{EditOp, Field, Mode, center_of_voxel};
 
     /// A sphere whose radius is past the world's limits.
     fn out_of_range() -> Op {
@@ -512,7 +503,7 @@ mod tests {
     fn an_out_of_range_op_is_refused_on_the_server_and_an_owned_client() {
         let carves = seeded_carves(0x0019, 2);
         let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
-        let (near, far) = MemChannel::pair();
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::owned(solid3_world(), near);
         server.submit(carves[0]);
@@ -586,7 +577,7 @@ mod tests {
     impl Logic for AskOutOfRange {
         fn init(&mut self, _: &mut dyn Host, _: u64) {}
         fn tick(&mut self, host: &mut dyn Host, _: u64, _: &[ClientInput]) -> TickOutput {
-            let o = centre_of_voxel([0, 0, 0]);
+            let o = center_of_voxel([0, 0, 0]);
             let ray = host.raycast(o, [256, 0, 0], (1 << 22) + 1);
             let count = host.count_in_box(VoxelCoord([0; 3]), VoxelCoord([1024, 0, 0]));
             *self.0.lock().unwrap() = Some((ray, count));
@@ -599,7 +590,7 @@ mod tests {
     #[test]
     fn refused_queries_read_as_no_hit_and_an_empty_count() {
         let world = Arc::new(solid3_world());
-        let o = centre_of_voxel([0, 0, 0]);
+        let o = center_of_voxel([0, 0, 0]);
         assert!(world.raycast(o, [256, 0, 0], 1 << 22).unwrap().is_some());
         assert!(world.raycast(o, [256, 0, 0], (1 << 22) + 1).is_err());
         let seen = Arc::new(Mutex::new(None));
@@ -616,7 +607,7 @@ mod tests {
             .map(|i| CellCoord([i % 16 - 8, (i / 16) % 16 - 8, i / 256 - 8]))
             .collect();
         let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
-        let (near, far) = MemChannel::pair();
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::owned(solid3_world(), near);
         server.submit(Op::Drop {
@@ -693,7 +684,7 @@ mod tests {
         let carves = seeded_carves(0x0052, 1);
         let world = Arc::new(solid3_world());
         let mut server = Server::new(world.clone(), Box::new(EchoLogic), 0);
-        let (near, far) = MemChannel::pair();
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::shared(world, near);
         server.submit(carves[0]);
@@ -717,7 +708,7 @@ mod tests {
             })
             .expect("the carve applied");
 
-        let pairs: Vec<_> = (0..4).map(|_| MemChannel::pair()).collect();
+        let pairs: Vec<_> = (0..4).map(|_| mem_pair()).collect();
         let (ours, theirs): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
         let ours: Vec<Box<dyn Channel + Send + Sync>> = ours
             .into_iter()

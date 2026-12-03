@@ -4,10 +4,17 @@
 mod support;
 
 use support::*;
+use svet_world::lod::ChunkMips;
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use svet_render::{COLUMN_NONE, GpuWorld, GpuWorldConfig, SyncPoint, Window, wgpu};
+use svet_render::{
+    GpuWorld, GpuWorldConfig, MirrorWindow,
+    internals::{COLUMN_NONE, SyncPoint},
+    wgpu,
+};
 use svet_render::{
     internals::ABSENT, internals::BINS, internals::FULL_BIT, internals::PAGE_BYTES,
     internals::PAGE_UNITS, internals::PLACEHOLDER_BYTES, internals::RECORD_BYTES,
@@ -57,7 +64,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
             persist: PersistConfig::default(),
         },
     );
-    let mut gpu = GpuWorld::with_config(&device, small(Window::Follow { side: 7 }));
+    let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
     // 343 records, then whole pages of what is left past the placeholders: 253 pages on one
     // shard (lavapipe's 2 097 152 units), the other three shards one-unit placeholders.
     assert_eq!(gpu.reserved_records(), 343);
@@ -176,7 +183,7 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
             persist: PersistConfig::default(),
         },
     );
-    let mut gpu = GpuWorld::with_config(&device, small(Window::Follow { side: 7 }));
+    let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
     let step = |s: &mut Streamer, gpu: &mut GpuWorld, focus: VoxelCoord| {
         s.update(&[focus]);
         let ev = s.wait_idle(&world);
@@ -257,9 +264,10 @@ fn a_demotion_that_empties_pages_fits_a_full_pool() {
     let pages = pages_taken(&device, &queue, &world, true);
     let mut gpu = GpuWorld::with_field_surface(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(u64::from(pages), 12),
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -305,9 +313,10 @@ fn a_plain_demotion_fits_a_full_pool() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(4, 12),
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -354,9 +363,10 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(4, 10),
-            ..GpuWorldConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -366,8 +376,8 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
 
     let r = world
         .apply(&EditOp::box_(
-            centre_of_voxel([0, 0, 8]),
-            centre_of_voxel([16, 8, 10]),
+            center_of_voxel([0, 0, 8]),
+            center_of_voxel([16, 8, 10]),
             Mode::Fill(1),
         ))
         .unwrap();
@@ -410,9 +420,10 @@ fn a_demotion_behind_a_deferred_chunk_still_uploads() {
     }
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: pages_budget(2, 12),
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
@@ -458,7 +469,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
 
     // The unbudgeted order's last chunk, from an unedited mirror.
     let probe_world = fresh();
-    let mut probe = GpuWorld::with_config(&device, small(Window::Fixed(extent)));
+    let mut probe = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
     probe.sync_now(&probe_world, &device, &queue).unwrap();
     let last = *probe_world
         .store()
@@ -470,8 +481,8 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         let v = last.min_voxel().0;
         let r = w
             .apply(&EditOp::box_(
-                centre_of_voxel([v[0] + 1, v[1] + 1, v[2] + 3]),
-                centre_of_voxel([v[0] + 4, v[1] + 4, v[2] + 5]),
+                center_of_voxel([v[0] + 1, v[1] + 1, v[2] + 3]),
+                center_of_voxel([v[0] + 4, v[1] + 4, v[2] + 5]),
                 Mode::Fill(1),
             ))
             .unwrap();
@@ -480,15 +491,16 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
 
     let mut whole_world = fresh();
     edit(&mut whole_world);
-    let mut whole = GpuWorld::with_config(&device, small(Window::Fixed(extent)));
+    let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
     whole.sync_now(&whole_world, &device, &queue).unwrap();
 
     let mut split_world = fresh();
     let mut split = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             sync_budget_time: Some(8 * step),
-            ..small(Window::Fixed(extent))
+            ..small(MirrorWindow::Fixed(extent))
         },
     );
     split.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
@@ -553,7 +565,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
             persist: PersistConfig::default(),
         },
     );
-    let mut gpu = GpuWorld::with_config(&device, small(Window::Follow { side: 7 }));
+    let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
     let columns = |w: ChunkExtent| {
         (w.min.0[1]..w.max.0[1]).flat_map(move |y| (w.min.0[0]..w.max.0[0]).map(move |x| [x, y]))
     };

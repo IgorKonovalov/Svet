@@ -9,7 +9,7 @@ use crate::logic::{parse_region_line, parse_wedged_line};
 use crate::now;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
-use svet_net::{Client, DEFAULT_SUPPORT, Logic, LogicError, MemChannel, Server};
+use svet_net::{Client, Logic, LogicError, Server, mem_pair};
 use svet_render::glam::Vec3;
 use svet_world::{
     CellChange, ChunkCoord, CoarseGrid, EditResult, FIXED_ONE, Fixed3, MaterialId, MaterialTable,
@@ -69,7 +69,10 @@ pub(crate) fn edit_record(
 /// line. The count is the queue's at the step that read the box, so with the bake thread on it
 /// is known only once that step's books are taken, a frame or more after the edit's line
 /// (`carved: ...`), which therefore cannot carry it; the frame never waits for it.
-pub fn digs_whole_text(from: &svet_render::QueueStats, st: &svet_render::QueueStats) -> String {
+pub fn digs_whole_text(
+    from: &svet_render::bake::QueueStats,
+    st: &svet_render::bake::QueueStats,
+) -> String {
     format!("digs whole {}", st.digs_whole - from.digs_whole)
 }
 
@@ -209,7 +212,7 @@ pub(crate) struct Net {
 
 impl Net {
     /// The server on `world` with `logic`, the vault registered on it and on the client (the
-    /// prefab `P` stamps, ADR-0014) and [`DEFAULT_SUPPORT`] set (the support query whose
+    /// prefab `P` stamps, ADR-0014) and `SupportSettings::default()` set (the support query whose
     /// threshold the logic's drops yield below), and the shared client.
     pub(crate) fn new(world: &Arc<World>, logic: Box<dyn Logic>, seed: u64) -> Self {
         let vault = Arc::new(vault());
@@ -218,8 +221,8 @@ impl Net {
             .register(vault.clone())
             .expect("an empty registry takes the vault");
         let mut server = Server::with_prefabs(world.clone(), prefabs, logic, seed);
-        server.set_support(DEFAULT_SUPPORT, &[]);
-        let (near, far) = MemChannel::pair();
+        server.set_support(svet_world::SupportSettings::default(), &[]);
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::shared(world.clone(), near);
         client
@@ -286,8 +289,8 @@ impl Failure {
 }
 
 /// The fixed-point centre of the voxel holding `p`.
-pub(crate) fn centre_fixed(p: Vec3) -> Fixed3 {
-    svet_world::centre_of_voxel(voxel_of(p))
+pub(crate) fn center_fixed(p: Vec3) -> Fixed3 {
+    svet_world::center_of_voxel(voxel_of(p))
 }
 
 /// The hit record's flag bit (word 3) for a hit: `hitrec.wgsl`'s `HIT_FOUND`.
@@ -341,7 +344,7 @@ mod tests {
     use crate::cave::SHELL;
     use svet_world::{
         ChunkCoord, ChunkExtent, CoarseGrid, EditOp, EditResult, FIXED_ONE, Fixed3, MaterialId,
-        Mode, OpResult, PersistConfig, StreamConfig, Streamer, WalkableMap, World,
+        Mode, OpResult, StreamConfig, Streamer, WalkableMap, World, persist::PersistConfig,
     };
 
     use crate::percentile;
@@ -466,8 +469,8 @@ mod tests {
             dir: [FIXED_ONE, 0, 0],
             prefab: vault().id(),
         };
-        let centre = Fixed3([FIXED_ONE / 2; 3]);
-        let (lines, events) = net_tick(&mut net, &[stamp(centre)]);
+        let center = Fixed3([FIXED_ONE / 2; 3]);
+        let (lines, events) = net_tick(&mut net, &[stamp(center)]);
         assert_eq!(lines, ["op 0 stamped"]);
         let [OpResult::Edit(r)] = &applied(&events)[..] else {
             panic!("{events:?}");
@@ -487,7 +490,7 @@ mod tests {
             "stamped: rock 4096 (1 chunks, 0.50 ms)"
         );
         assert!(
-            matches!(&net.server.ops().entries()[0], svet_world::LogEntry::Op { op: svet_world::Op::Stamp { prefab, .. }, .. } if *prefab == vault().id())
+            matches!(&net.server.ops().entries()[0], svet_world::log::LogEntry::Op { op: svet_world::Op::Stamp { prefab, .. }, .. } if *prefab == vault().id())
         );
 
         // From inside rock at x = 51 the ray hits that voxel, and a vault there would reach
@@ -865,7 +868,7 @@ mod tests {
             let source = CaveSource::new(1, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS));
             let world = Arc::new(World::generate(source.extent, &source, &cave_materials()));
             let mut net = native_net(&world);
-            let origin = svet_world::centre_of_voxel(source.spawn());
+            let origin = svet_world::center_of_voxel(source.spawn());
             let f = FIXED_ONE;
             for dir in [
                 [f, 0, 0],

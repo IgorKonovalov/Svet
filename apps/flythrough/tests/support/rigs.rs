@@ -4,10 +4,12 @@
 //! the settle rig's poses, mirrored with the field's band slots.
 
 use super::*;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    Frame, GpuWorld, GpuWorldConfig, LightSettings, Presenter, UpscalerKind, Window, wgpu,
+    Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, Presenter,
+    settings::UpscalerKind, wgpu,
 };
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 #[allow(
@@ -45,9 +47,9 @@ pub fn level_rig(
     let (device, queue) = software_device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(VoxelCoord(
         camera.position.to_array().map(|c| c.floor() as i32),
     ));
@@ -61,8 +63,13 @@ pub fn level_rig(
 /// A frame for an `output` image that renders at `internal` pixels under FSR 2 (at `output`
 /// until FSR 2 is set), at the Plan 0024 defaults (lamp on, filter on, half-resolution
 /// lighting, coarse shadow walk, reuse).
-pub fn frame_of(device: &wgpu::Device, internal: [u32; 2], output: [u32; 2]) -> Frame {
-    Frame::with_sizes(device, internal, output)
+pub fn frame_of(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    internal: [u32; 2],
+    output: [u32; 2],
+) -> Frame {
+    Frame::with_sizes(device, queue, internal, output)
 }
 
 /// The presenter's bilinear blit of `source` onto a fresh `rgba8unorm` texture of `size`.
@@ -90,7 +97,7 @@ pub fn blit_texture(
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let presenter = Presenter::new(device, format);
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    presenter.encode(device, &mut enc, source, &view);
+    presenter.encode(&mut enc, source, &view);
     queue.submit([enc.finish()]);
     svet_render::debug::read_rgba8(device, queue, &target)
 }
@@ -283,7 +290,7 @@ pub fn sharpness(img: &[u8], camera: &svet_render::Camera, dist: f32) -> Sharpne
                     k as f32,
                     camera.position.z + z * up_t,
                 );
-                let lamp = LightSettings::headlamp();
+                let lamp = LightSettings::default();
                 let (fwd, _, up) = camera.basis();
                 let at = camera.position + right * lamp.offset_right - up * lamp.offset_down;
                 if (p - at).normalize().dot(fwd) < lamp.inner.cos() {
@@ -333,8 +340,11 @@ pub fn stripe_rig() -> Option<StripeRig> {
     let world = stripe_world();
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
-    let mut gpu =
-        GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+    );
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
     Some(StripeRig { device, queue, gpu })
@@ -396,16 +406,16 @@ pub fn stripe_image_at(
         Image::U15 => (INTERNAL, OUTPUT),
     };
     let (device, queue) = (&rig.device, &rig.queue);
-    let mut f = frame_of(device, internal, output);
-    f.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(stripe_exposure(shot.dist)),
-        ..svet_render::Lighting::default()
+    let mut f = frame_of(device, queue, internal, output);
+    f.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(shot.dist)),
+        ..svet_render::settings::Lighting::default()
     });
     if matches!(image, Image::U1 | Image::U15) {
         assert!(shot.kind.is_fsr2(), "U1 and U15 run FSR 2");
-        f.set_upscaler_kind(device, shot.kind);
+        f.set_upscaler_kind(shot.kind);
     }
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut camera = stripe_camera(shot.dist, shot.phase);
     let (_, right, _) = camera.basis();
     let step = right * (pan_px / px_per_voxel(shot.dist));
@@ -413,7 +423,7 @@ pub fn stripe_image_at(
         if i >= SETTLE {
             camera.position += step;
         }
-        f.render_once(device, queue, &rig.gpu, &camera, &light);
+        f.render_once(&rig.gpu, &camera, &light);
     }
     let img = svet_render::debug::read_rgba8(device, queue, f.target());
     let images = match image {
@@ -479,7 +489,7 @@ pub fn at_least(a: f64, b: f64) -> bool {
 
 /// FSR 2 at its default settings.
 pub fn fsr2_kind() -> UpscalerKind {
-    UpscalerKind::Fsr2(svet_render::Fsr2Settings::default())
+    UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default())
 }
 
 /// A radius-6 carve where the view axis of `camera` (looking +x) meets rock, applied to
@@ -516,11 +526,10 @@ pub fn in_dilated(p: [f32; 3], (min, max): (VoxelCoord, VoxelCoord)) -> bool {
     (0..3).all(|k| p[k] >= (min.0[k] - 1) as f32 && p[k] <= (max.0[k] + 2) as f32)
 }
 
-/// The headlamp's unshadowed term of `params` at `p`, normal `n` (`light_term` in
-/// `common.wgsl` over slot 0): `intensity * cone * max(n.l, 0) / dist^2` times the window at
-/// the frame's light floor.
-pub fn lamp_term(params: &svet_render::Params, p: [f32; 3], n: [f32; 3]) -> f32 {
-    params.lamp.irradiance(params.light_floor, p, n) / std::f32::consts::PI
+/// The unshadowed term of `lamp` at `p`, normal `n` (`light_term` in `common.wgsl` over slot
+/// 0): `intensity * cone * max(n.l, 0) / dist^2` times the window at `light_floor`.
+pub fn lamp_term(lamp: &svet_render::Light, light_floor: f32, p: [f32; 3], n: [f32; 3]) -> f32 {
+    lamp.irradiance(light_floor, p, n) / std::f32::consts::PI
 }
 
 /// The cave's table plus a translucent red glass row (opacity 0.5), and the glass's id.
@@ -563,8 +572,8 @@ pub fn translucent_camera() -> svet_render::Camera {
 
 /// `tone.wgsl`'s arithmetic on the CPU (the shaded view) on pre-exposed colour `c`: ACES unless
 /// the identity tone map, the 2.2 encode, rounded to a byte.
-pub fn tone_bytes(c: [f32; 4], lighting: &svet_render::Lighting) -> [u8; 3] {
-    let identity = lighting.tone_map == svet_render::ToneMap::Identity;
+pub fn tone_bytes(c: [f32; 4], lighting: &svet_render::settings::Lighting) -> [u8; 3] {
+    let identity = lighting.tone_map == svet_render::settings::ToneMap::Identity;
     [0, 1, 2].map(|k| {
         let x = c[k];
         let m = if identity {
@@ -578,8 +587,8 @@ pub fn tone_bytes(c: [f32; 4], lighting: &svet_render::Lighting) -> [u8; 3] {
 }
 
 /// Puts `frame` under `kind`: FSR 2, or none.
-pub fn set_kind(device: &wgpu::Device, frame: &mut Frame, kind: UpscalerKind) {
-    frame.set_upscaler_kind(device, kind);
+pub fn set_kind(frame: &mut Frame, kind: UpscalerKind) {
+    frame.set_upscaler_kind(kind);
 }
 
 // ---- Light changes under a still camera: the headlamp's sweep and step, and flicker ----
@@ -610,18 +619,24 @@ impl Pipe {
     }
 
     /// The pipeline's frame under `kind` (Plan 0024's frame runs none), the lamp on or off.
-    pub fn frame(self, device: &wgpu::Device, kind: UpscalerKind, lamp: bool) -> Frame {
+    pub fn frame(
+        self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kind: UpscalerKind,
+        lamp: bool,
+    ) -> Frame {
         let mut f = match self {
-            Pipe::Reference => frame_of(device, OUTPUT, OUTPUT),
-            Pipe::U1 => frame_of(device, OUTPUT, OUTPUT),
-            Pipe::U15 => frame_of(device, INTERNAL, OUTPUT),
+            Pipe::Reference => frame_of(device, queue, OUTPUT, OUTPUT),
+            Pipe::U1 => frame_of(device, queue, OUTPUT, OUTPUT),
+            Pipe::U15 => frame_of(device, queue, INTERNAL, OUTPUT),
         };
         if self != Pipe::Reference {
-            set_kind(device, &mut f, kind);
+            set_kind(&mut f, kind);
         }
-        f.set_lighting(svet_render::Lighting {
+        f.set_lighting(svet_render::settings::Lighting {
             lamp,
-            ..svet_render::Lighting::default()
+            ..svet_render::settings::Lighting::default()
         });
         f
     }
@@ -692,11 +707,11 @@ pub fn lamp_reading(
     kind: UpscalerKind,
     full: bool,
 ) -> LampReading {
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let settled = |lamp: bool, frames: u32| {
-        let mut f = pipe.frame(device, kind, lamp);
+        let mut f = pipe.frame(device, queue, kind, lamp);
         for _ in 0..frames {
-            f.render_once(device, queue, gpu, camera, &light);
+            f.render_once(gpu, camera, &light);
         }
         f
     };
@@ -710,7 +725,7 @@ pub fn lamp_reading(
     let mut swept = light;
     for i in 0..32 {
         swept.turn += SWEEP_RATE;
-        f.render_once(device, queue, gpu, camera, &swept);
+        f.render_once(gpu, camera, &swept);
         if i >= 16 {
             let lit = lumas(&svet_render::debug::read_rgba8(device, queue, f.target()));
             let (c, contribution) = lamp_centroid(&lit, &off);
@@ -726,13 +741,13 @@ pub fn lamp_reading(
         &lumas(&svet_render::debug::read_rgba8(device, queue, f.target())),
         &off,
     );
-    f.set_lighting(svet_render::Lighting {
+    f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         ..f.lighting()
     });
     let series: Vec<f64> = (0..40)
         .map(|_| {
-            f.render_once(device, queue, gpu, camera, &light);
+            f.render_once(gpu, camera, &light);
             luma_mad(
                 &lumas(&svet_render::debug::read_rgba8(device, queue, f.target())),
                 &off,
@@ -745,16 +760,16 @@ pub fn lamp_reading(
     }
     let ore = flythrough::cave::ORE;
     let mut dim = settled(false, 0);
-    dim.set_emission_scale(queue, ore, 0.25);
+    dim.set_emission_scale(ore, 0.25);
     for _ in 0..64 {
-        dim.render_once(device, queue, gpu, camera, &light);
+        dim.render_once(gpu, camera, &light);
     }
     let target = lumas(&svet_render::debug::read_rgba8(device, queue, dim.target()));
     let mut f = settled(false, 64);
-    f.set_emission_scale(queue, ore, 0.25);
+    f.set_emission_scale(ore, 0.25);
     let series: Vec<f64> = (0..64)
         .map(|_| {
-            f.render_once(device, queue, gpu, camera, &light);
+            f.render_once(gpu, camera, &light);
             luma_mad(
                 &lumas(&svet_render::debug::read_rgba8(device, queue, f.target())),
                 &target,
@@ -767,7 +782,7 @@ pub fn lamp_reading(
     let n = (OUTPUT[0] * OUTPUT[1]) as usize;
     let (mut lo, mut hi) = (vec![f64::MAX; n], vec![f64::MIN; n]);
     for _ in 0..pipe.phases(kind) {
-        f.render_once(device, queue, gpu, camera, &light);
+        f.render_once(gpu, camera, &light);
         for (i, v) in lumas(&svet_render::debug::read_rgba8(device, queue, f.target()))
             .into_iter()
             .enumerate()
@@ -788,22 +803,22 @@ pub fn ideal_centroids(
     gpu: &GpuWorld,
     camera: &svet_render::Camera,
 ) -> Vec<f64> {
-    let light = LightSettings::headlamp();
-    let off_frame = Pipe::Reference.frame(device, UpscalerKind::Off, false);
-    off_frame.render(device, queue, gpu, camera, &light);
+    let light = LightSettings::default();
+    let off_frame = Pipe::Reference.frame(device, queue, UpscalerKind::Off, false);
+    off_frame.render(gpu, camera, &light);
     let off = lumas(&svet_render::debug::read_rgba8(
         device,
         queue,
         off_frame.target(),
     ));
-    let on = Pipe::Reference.frame(device, UpscalerKind::Off, true);
+    let on = Pipe::Reference.frame(device, queue, UpscalerKind::Off, true);
     (16..32)
         .map(|i| {
             let swept = LightSettings {
                 turn: SWEEP_RATE * (i + 1) as f32,
                 ..light
             };
-            on.render(device, queue, gpu, camera, &swept);
+            on.render(gpu, camera, &swept);
             lamp_centroid(
                 &lumas(&svet_render::debug::read_rgba8(device, queue, on.target())),
                 &off,
@@ -894,14 +909,14 @@ pub fn lamp_readings(kind: UpscalerKind, label: &str, full: bool) -> Option<Vec<
 /// (output pixels whose nearest internal sample hit) and the 31 consecutive pairs of the
 /// largest channel difference, and the share of (pixel, pair) values above 4/255.
 pub fn still_vein_flicker(kind: UpscalerKind) -> Option<(f64, f64)> {
-    still_vein_flicker_with(kind, |_, _, _| {}).map(|(m, o, _)| (m, o))
+    still_vein_flicker_with(kind, |_| {}).map(|(m, o, _)| (m, o))
 }
 
 /// [`still_vein_flicker`] with `setup` run on the frame before its first step; also returns
 /// the last frame read back.
 pub fn still_vein_flicker_with(
     kind: UpscalerKind,
-    setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, &mut Frame),
+    setup: impl FnOnce(&mut Frame),
 ) -> Option<(f64, f64, Vec<u8>)> {
     assert!(kind.is_fsr2(), "the still vein renders at 1.5 under FSR 2");
     let source = scene_source();
@@ -912,37 +927,40 @@ pub fn still_vein_flicker_with(
     );
     world.apply(&scene_carve(&world)).unwrap();
     let output = [WIDTH, HEIGHT];
-    let internal = svet_render::RenderScale::OneHalf.internal(output);
+    let internal = svet_render::settings::RenderScale::OneHalf.internal(output);
     assert_eq!(internal, [213, 120]);
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
-    let mut gpu =
-        GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+    );
     gpu.set_focus(VoxelCoord([264, 120, 376]));
     for _ in 0..4 {
         gpu.sync_now(&world, &device, &queue).unwrap();
     }
-    let mut frame = frame_of(&device, internal, output);
-    set_kind(&device, &mut frame, kind);
-    frame.set_lighting(svet_render::Lighting {
+    let mut frame = frame_of(&device, &queue, internal, output);
+    set_kind(&mut frame, kind);
+    frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
-    setup(&device, &queue, &mut frame);
+    setup(&mut frame);
     let camera = svet_render::Camera {
         position: [264.5, 120.5, 376.5].into(),
         yaw: 15f32.to_radians(),
         pitch: 0.0,
         vfov: 70f32.to_radians(),
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..64 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
     }
     let mut frames = Vec::new();
     let mut hits = Vec::new();
     for _ in 0..32 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,
@@ -954,12 +972,12 @@ pub fn still_vein_flicker_with(
                 &queue,
                 svet_render::debug::hit_records(&frame),
             );
-            let j = frame.params(&gpu, &camera, &light).views[0].jitter;
+            let j = svet_render::debug::input_views(&frame.params(&gpu, &camera, &light))[0].jitter;
             for y in 0..output[1] {
                 for x in 0..output[0] {
                     let n = [(x, 0), (y, 1)].map(|(c, k)| {
-                        let centre = (c as f32 + 0.5) * internal[k] as f32 / output[k] as f32;
-                        ((centre - j[k]).floor() as i32).clamp(0, internal[k] as i32 - 1) as usize
+                        let center = (c as f32 + 0.5) * internal[k] as f32 / output[k] as f32;
+                        ((center - j[k]).floor() as i32).clamp(0, internal[k] as i32 - 1) as usize
                     });
                     hits.push(rec[n[1] * internal[0] as usize + n[0]][3] & 1 == 1);
                 }
@@ -1013,7 +1031,7 @@ impl WorldSource for HalfSpaces {
 }
 
 /// The crack scenes' box centre, in voxels.
-pub const CRACK_CENTRE: [f32; 3] = [64.0, 64.0, 64.0];
+pub const CRACK_CENTER: [f32; 3] = [64.0, 64.0, 64.0];
 
 /// `HalfSpaces` over chunks `[0, 2)^3` under `table`.
 pub fn half_space_world(spaces: Vec<([i64; 3], i64)>, table: &MaterialTable) -> World {
@@ -1021,20 +1039,20 @@ pub fn half_space_world(spaces: Vec<([i64; 3], i64)>, table: &MaterialTable) -> 
     World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 2]), &source, table)
 }
 
-/// Rock below the plane through [`CRACK_CENTRE`] with normal `normalize(1, 2, 3)`: neighbouring
+/// Rock below the plane through [`CRACK_CENTER`] with normal `normalize(1, 2, 3)`: neighbouring
 /// surface voxels see different 27-neighbourhoods, so their planes' offsets disagree.
 pub fn tilted_slab_world(table: &MaterialTable) -> World {
     // a . (2 v + 1 - 128) <= 0 with a = (1, 2, 3).
     half_space_world(vec![([1, 2, 3], 128 * 6)], table)
 }
 
-/// Rock below the plane `x + z = 128` through [`CRACK_CENTRE`], normal `normalize(1, 0, 1)`: a
+/// Rock below the plane `x + z = 128` through [`CRACK_CENTER`], normal `normalize(1, 0, 1)`: a
 /// 45-degree staircase whose surface voxels all see the same 27-neighbourhood.
 pub fn axis_slab_world(table: &MaterialTable) -> World {
     half_space_world(vec![([1, 0, 1], 256)], table)
 }
 
-/// Rock below the plane `x + y + z = 192` through [`CRACK_CENTRE`], normal
+/// Rock below the plane `x + y + z = 192` through [`CRACK_CENTER`], normal
 /// `normalize(1, 1, 1)`: its surface voxels (those with `x + y + z = 191`) all see the same
 /// 27-neighbourhood, and the attribute's 6-bit octahedral code holds that normal exactly
 /// (`(1/3, 1/3)` is code 42 of 63 on each axis), so every surface voxel's plane is the same
@@ -1050,8 +1068,8 @@ pub fn diagonal_slab_world(table: &MaterialTable) -> World {
 pub fn diagonal_slab_camera() -> svet_render::Camera {
     let n = Vec3::new(1.0, 1.0, 1.0).normalize();
     let t = Vec3::new(1.0, -1.0, 0.0).normalize();
-    let p = Vec3::from(CRACK_CENTRE) + 30.0 * n + 5.0 * t;
-    camera_toward(p.to_array(), CRACK_CENTRE)
+    let p = Vec3::from(CRACK_CENTER) + 30.0 * n + 5.0 * t;
+    camera_toward(p.to_array(), CRACK_CENTER)
 }
 
 /// A flat floor, rock at `z < 64`.
@@ -1092,12 +1110,12 @@ pub fn camera_toward(position: [f32; 3], target: [f32; 3]) -> svet_render::Camer
     }
 }
 
-/// 30 voxels out from [`CRACK_CENTRE`] along the slab's normal `n` and 20 along `t`, looking
+/// 30 voxels out from [`CRACK_CENTER`] along the slab's normal `n` and 20 along `t`, looking
 /// at the centre: an oblique view of the slab's surface.
 pub fn slab_camera(n: [f32; 3], t: [f32; 3]) -> svet_render::Camera {
     let (n, t) = (Vec3::from(n).normalize(), Vec3::from(t).normalize());
-    let p = Vec3::from(CRACK_CENTRE) + 30.0 * n + 20.0 * t;
-    camera_toward(p.to_array(), CRACK_CENTRE)
+    let p = Vec3::from(CRACK_CENTER) + 30.0 * n + 20.0 * t;
+    camera_toward(p.to_array(), CRACK_CENTER)
 }
 
 /// The tilted slab from its air side, obliquely.
@@ -1131,17 +1149,17 @@ pub fn field_rig_on(
 ) -> LookRig {
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_field_surface(&device, cfg);
-    gpu.set_focus(VoxelCoord(CRACK_CENTRE.map(|c| c as i32)));
+    let mut gpu = GpuWorld::with_field_surface(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord(CRACK_CENTER.map(|c| c as i32)));
     for _ in 0..4 {
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
     }
     drain_field(&device, &queue, &mut gpu);
-    let mut frame = Frame::new(&device, size[0], size[1]);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
+    let mut frame = Frame::new(&device, &queue, size[0], size[1]);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     LookRig {
         device,
         queue,
@@ -1201,12 +1219,12 @@ pub fn pose_rig_with(
 ) -> LookRig {
     let cfg = GpuWorldConfig {
         budget_bytes: 1 << 30,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = if field {
-        GpuWorld::with_field_surface(&device, cfg)
+        GpuWorld::with_field_surface(&device, &queue, cfg)
     } else {
-        GpuWorld::with_config(&device, cfg)
+        GpuWorld::with_config(&device, &queue, cfg)
     };
     gpu.set_focus(VoxelCoord(pose.position.map(|c| c.floor() as i32)));
     for _ in 0..4 {
@@ -1214,7 +1232,7 @@ pub fn pose_rig_with(
             .expect("mirror fits the adapter");
     }
     drain_field(&device, &queue, &mut gpu);
-    let frame = Frame::new(&device, POSE_SIZE[0], POSE_SIZE[1]);
+    let frame = Frame::new(&device, &queue, POSE_SIZE[0], POSE_SIZE[1]);
     LookRig {
         device,
         queue,

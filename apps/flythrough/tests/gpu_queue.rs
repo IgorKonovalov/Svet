@@ -160,14 +160,14 @@ fn the_queue_runs_near_first_and_within_its_samples() {
 
 /// The three orders the blank-chunk tests run under: the score at angle weight 4 and refine
 /// weight 2, the score with the class as a tier, and the distance.
-fn three_orders() -> [svet_render::QueueOrder; 3] {
+fn three_orders() -> [svet_render::bake::QueueOrder; 3] {
     [
         score(4.0),
-        svet_render::QueueOrder::Score {
+        svet_render::bake::QueueOrder::Score {
             angle: 4.0,
-            refine: svet_render::Refine::Tier,
+            refine: svet_render::bake::Refine::Tier,
         },
-        svet_render::QueueOrder::Distance,
+        svet_render::bake::QueueOrder::Distance,
     ]
 }
 
@@ -241,7 +241,7 @@ fn a_chunk_an_edit_fills_is_a_dig_under_the_score() {
 }
 
 /// The rig and the claims of `a_chunk_an_edit_fills_is_a_dig_in_every_order` under `order`.
-fn edit_fills_is_a_dig(order: svet_render::QueueOrder) {
+fn edit_fills_is_a_dig(order: svet_render::bake::QueueOrder) {
     {
         let Some(mut q) = rig(
             row_without(&[0, 1, 2], &[4, 5]),
@@ -806,7 +806,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     let (world, eye) = pillars();
     let mut q = rig(world, &Setup::at(eye)).expect("the device opened once");
     q.frame.light_mut().share_bake_world(q.world.clone());
-    q.frame.light_mut().set_bake_thread(&q.queue, true);
+    q.frame.light_mut().set_bake_thread(true);
     // (12)'s frame half: the thread starts at the first sliced step; a knob set while it runs
     // waits in the message until a step reads it.
     q.step();
@@ -817,7 +817,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     );
     let old = q.frame.settings().bake.edit_ms;
     q.frame.light_mut().set_bake_digs(old + 5.0, true);
-    q.frame.light_mut().set_bake_thread(&q.queue, false);
+    q.frame.light_mut().set_bake_thread(false);
     assert_eq!(
         q.frame
             .light_mut()
@@ -838,7 +838,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
         "the next step reads the knob set"
     );
     q.frame.light_mut().set_bake_digs(old, true);
-    q.frame.light_mut().set_bake_thread(&q.queue, true);
+    q.frame.light_mut().set_bake_thread(true);
     let mut quiet = 0;
     let mut frames = 0;
     for n in 0..THREAD_FRAMES {
@@ -860,7 +860,7 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
     }
     println!("threaded drain: {frames} frames");
     assert!(quiet >= 8, "the threaded queue drains: {:?}", q.q().stats());
-    q.frame.light_mut().set_bake_thread(&q.queue, false);
+    q.frame.light_mut().set_bake_thread(false);
     assert!(!q.frame.light().bake_thread_running(), "off joins");
     assert!(
         q.q().empty(),
@@ -911,7 +911,7 @@ fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
     ) else {
         return;
     };
-    let drain = svet_render::Drain {
+    let drain = svet_render::bake::Drain {
         drain_ms: 0.2,
         line_ms: 0.1,
     };
@@ -1179,7 +1179,7 @@ fn dig_reads(thread: bool, mut frame: impl FnMut(&mut Q, u32)) -> Option<Vec<Dig
     let zero = ChunkCoord([0, 0, 0]);
     if thread {
         q.frame.light_mut().share_bake_world(q.world.clone());
-        q.frame.light_mut().set_bake_thread(&q.queue, true);
+        q.frame.light_mut().set_bake_thread(true);
     }
     q.samples = Some(1 << 20);
     for n in 0.. {

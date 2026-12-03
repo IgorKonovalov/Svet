@@ -23,6 +23,20 @@ use crate::mips::ChunkMips;
 use crate::packed::PackedStats;
 use crate::source::WorldSource;
 
+/// Emits one item `pub` under the feature `test-support` and `pub(crate)` without it: the
+/// store's writers, which only the streamer and the edit ops call, and which tests that build a
+/// world by hand reach through the feature.
+macro_rules! test_support_pub {
+    ($(#[$m:meta])* $kw:ident $($rest:tt)*) => {
+        #[cfg(feature = "test-support")]
+        $(#[$m])*
+        pub $kw $($rest)*
+        #[cfg(not(feature = "test-support"))]
+        $(#[$m])*
+        pub(crate) $kw $($rest)*
+    };
+}
+
 /// Read guard that survives a poisoned lock. A chunk is structurally valid at every point an
 /// edit can panic (bricks are replaced whole), so a panic elsewhere does not make it unsafe
 /// to read.
@@ -41,6 +55,21 @@ pub(crate) fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 /// then visits only those chunks. Inserting a chunk and an edit that changes one add it;
 /// removing a chunk drops it. Code that changes a resident chunk's bricks by hand calls
 /// [`ChunkStore::mark_dirty`].
+///
+/// The store's writers are the crate's own: only the edit ops and the streamer write a world.
+/// Without the feature `test-support`, a caller cannot insert a chunk. The block below is a
+/// `compile_fail` test in a build without the feature (`cargo test --doc -p svet-world`), and
+/// a test that the same lines compile in one where another package's dev-dependency turns the
+/// feature on (a workspace-wide doctest run).
+///
+#[cfg_attr(not(feature = "test-support"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-support", doc = "```")]
+/// use svet_world::{AIR, ChunkCoord, World, layout::Chunk};
+///
+/// fn write(world: &World) {
+///     world.store().insert(ChunkCoord([0, 0, 0]), Chunk::uniform(AIR));
+/// }
+/// ```
 #[derive(Default, Debug)]
 pub struct ChunkStore {
     pub(crate) chunks: RwLock<ChunkMap>,
@@ -57,32 +86,50 @@ impl ChunkStore {
         Self::default()
     }
 
-    /// Inserts or replaces the chunk at `coord`, and marks it dirty.
-    pub fn insert(&self, coord: ChunkCoord, chunk: Chunk) {
-        self.write_lock()
-            .insert(coord, Arc::new(RwLock::new(chunk)));
+    test_support_pub! {
+        /// Inserts or replaces the chunk at `coord`, and marks it dirty.
+        fn insert(&self, coord: ChunkCoord, chunk: Chunk) {
+            self.write_lock()
+                .insert(coord, Arc::new(RwLock::new(chunk)));
+        }
     }
 
-    /// Removes the chunk at `coord` and hands it back.
-    pub fn remove(&self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
-        self.write_lock().remove(coord)
+    test_support_pub! {
+        /// Removes the chunk at `coord` and hands it back.
+        #[cfg_attr(
+            not(feature = "test-support"),
+            expect(dead_code, reason = "the streamer removes through `write_lock`; tests call it")
+        )]
+        fn remove(&self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
+            self.write_lock().remove(coord)
+        }
     }
 
-    /// The map's write lock, for a batch of inserts and removals under one acquisition. While
-    /// the guard lives, edits wait (they hold the read lock for their whole run).
-    pub fn write_lock(&self) -> StoreWriteGuard<'_> {
-        StoreWriteGuard {
-            map: write(&self.chunks),
-            dirty: &self.dirty,
+    test_support_pub! {
+        /// The map's write lock, for a batch of inserts and removals under one acquisition. While
+        /// the guard lives, edits wait (they hold the read lock for their whole run).
+        fn write_lock(&self) -> StoreWriteGuard<'_> {
+            StoreWriteGuard {
+                map: write(&self.chunks),
+                dirty: &self.dirty,
+            }
         }
     }
 
     /// Adds `coord` to the dirty-chunk set.
+    ///
+    /// The set has one reader, the GPU mirror (`GpuWorld::sync` drains it); a second drain
+    /// takes chunks the mirror would then never upload. Public for the mirror only.
+    #[doc(hidden)]
     pub fn mark_dirty(&self, coord: ChunkCoord) {
         lock(&self.dirty).insert(coord);
     }
 
     /// Empties the dirty-chunk set and returns its coordinates, ascending.
+    ///
+    /// The set's one reader is the GPU mirror (`GpuWorld::sync`): what this returns is gone for
+    /// every other caller. Public for the mirror only.
+    #[doc(hidden)]
     pub fn take_dirty(&self) -> Vec<ChunkCoord> {
         let mut v: Vec<_> = lock(&self.dirty).drain().collect();
         v.sort_unstable();
@@ -193,10 +240,12 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The store map under its write lock; see [`ChunkStore::write_lock`].
-pub struct StoreWriteGuard<'a> {
-    map: RwLockWriteGuard<'a, HashMap<ChunkCoord, Arc<RwLock<Chunk>>>>,
-    dirty: &'a Mutex<HashSet<ChunkCoord>>,
+test_support_pub! {
+    /// The store map under its write lock; see [`ChunkStore::write_lock`].
+    struct StoreWriteGuard<'a> {
+        map: RwLockWriteGuard<'a, HashMap<ChunkCoord, Arc<RwLock<Chunk>>>>,
+        dirty: &'a Mutex<HashSet<ChunkCoord>>,
+    }
 }
 
 impl StoreWriteGuard<'_> {
@@ -213,11 +262,25 @@ impl StoreWriteGuard<'_> {
     }
 
     /// Whether the map holds chunk `coord`.
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(
+            dead_code,
+            reason = "no writer in this crate reads through the guard; tests do"
+        )
+    )]
     pub fn contains(&self, coord: ChunkCoord) -> bool {
         self.map.contains_key(&coord)
     }
 
     /// The chunk at `coord`, if the map holds it.
+    #[cfg_attr(
+        not(any(test, feature = "test-support")),
+        expect(
+            dead_code,
+            reason = "no writer in this crate reads through the guard; tests do"
+        )
+    )]
     pub fn get(&self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
         self.map.get(&coord).cloned()
     }
@@ -403,17 +466,21 @@ impl World {
         read(&self.lods).get(&c).cloned()
     }
 
-    /// Makes `c` LOD-only with `mips`, and marks it in the dirty-chunk set so the mirror
-    /// uploads it. The streamer calls it; tests call it to build LOD scenes. A full chunk at
-    /// `c` should be removed from the store first: the mirror prefers the full chunk.
-    pub fn insert_lod(&self, c: ChunkCoord, mips: Arc<ChunkMips>) {
-        write(&self.lods).insert(c, mips);
-        self.store.mark_dirty(c);
+    test_support_pub! {
+        /// Makes `c` LOD-only with `mips`, and marks it in the dirty-chunk set so the mirror
+        /// uploads it. The streamer calls it; tests call it to build LOD scenes. A full chunk at
+        /// `c` should be removed from the store first: the mirror prefers the full chunk.
+        fn insert_lod(&self, c: ChunkCoord, mips: Arc<ChunkMips>) {
+            write(&self.lods).insert(c, mips);
+            self.store.mark_dirty(c);
+        }
     }
 
-    /// Drops `c`'s mips.
-    pub fn remove_lod(&self, c: ChunkCoord) -> Option<Arc<ChunkMips>> {
-        write(&self.lods).remove(&c)
+    test_support_pub! {
+        /// Drops `c`'s mips.
+        fn remove_lod(&self, c: ChunkCoord) -> Option<Arc<ChunkMips>> {
+            write(&self.lods).remove(&c)
+        }
     }
 
     /// LOD-only chunks, ascending.
@@ -428,14 +495,18 @@ impl World {
         read(&self.clips).get(&at).cloned()
     }
 
-    /// Makes `chunk` the resident clip chunk at `at`, replacing any there.
-    pub fn insert_clip(&self, at: ClipCoord, chunk: Arc<ClipChunk>) {
-        write(&self.clips).insert(at, chunk);
+    test_support_pub! {
+        /// Makes `chunk` the resident clip chunk at `at`, replacing any there.
+        fn insert_clip(&self, at: ClipCoord, chunk: Arc<ClipChunk>) {
+            write(&self.clips).insert(at, chunk);
+        }
     }
 
-    /// Drops the clip chunk at `at`.
-    pub fn remove_clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
-        write(&self.clips).remove(&at)
+    test_support_pub! {
+        /// Drops the clip chunk at `at`.
+        fn remove_clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
+            write(&self.clips).remove(&at)
+        }
     }
 
     /// Resident clip chunks, ascending (level first, then chunk).
@@ -473,3 +544,6 @@ impl World {
         Some(chunk.brick(v.brick_slot()).get(v.index_in_brick()))
     }
 }
+
+#[cfg(test)]
+mod tests;

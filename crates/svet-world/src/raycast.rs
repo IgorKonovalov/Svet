@@ -342,7 +342,7 @@ pub(crate) fn point_at(origin: Fixed3, dir: [i64; 3], num: i128, den: i128) -> F
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixed::centre_of_voxel;
+    use crate::fixed::center_of_voxel;
     use crate::material::MaterialTable;
 
     /// A walk reads a chunk once per run of steps inside it: a ray through three resident
@@ -363,7 +363,7 @@ mod tests {
             READER_LOOKUPS.with(std::cell::Cell::get) - before
         };
         // From voxel 5 to voxel 150 along +x: chunks 0, 1 and 2.
-        let o = centre_of_voxel([5, 7, 3]);
+        let o = center_of_voxel([5, 7, 3]);
         let max_t = (150 - 5) * 256;
         let n = lookups(&|| {
             let (hit, steps) = world.raycast_with_stats(o, [256, 0, 0], max_t).unwrap();
@@ -385,7 +385,7 @@ mod tests {
     fn the_longest_ray_through_an_empty_world_is_bounded_in_steps() {
         let world = World::new(&MaterialTable::new());
         let max = 1 << 22;
-        let o = centre_of_voxel([5, -7, 3]);
+        let o = center_of_voxel([5, -7, 3]);
         for dir in [[256, 0, 0], [0, -256, 0], [0, 0, 256]] {
             let (hit, steps) = world.raycast_with_stats(o, dir, max).unwrap();
             assert_eq!(hit, None);

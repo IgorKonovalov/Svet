@@ -120,14 +120,14 @@ fn key_cover_near(rec: HitRecord, ns: vec3<f32>, v: View) -> f32 {
     if (h >= 1.0) {
         return h;
     }
-    let centre = vec3<f32>(store_voxel(rec.p, ns)) + 0.5 + 0.5 * ns;
+    let center = vec3<f32>(store_voxel(rec.p, ns)) + 0.5 + 0.5 * ns;
     let lift = ray_lift;
     ray_lift = vec3<f32>(0.0);
     let approach = (params.lighting & LIGHTING_PENUMBRA_APPROACH) != 0u;
     approach_on = approach;
     approach_tan = max(tan(sky.key_radius), 1.0e-4);
     approach_min = 1.0;
-    let hit = sky_shadowed(centre + ns * KEY_COVER_OFFSET, sky.key_dir, key_ray_len());
+    let hit = sky_shadowed(center + ns * KEY_COVER_OFFSET, sky.key_dir, key_ray_len());
     approach_on = false;
     ray_lift = lift;
     let r = select(select(1.0, clamp(approach_min, 0.0, 1.0), approach) * exp(-absorb_tau), 0.0, hit);

@@ -28,8 +28,11 @@ use support::bake::{
 use support::rigs::tone_bytes;
 use support::{SyncNow, cave_table};
 use svet_render::{
-    BakeSettings, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
-    LightingResolution, Window, internals::UNIT_BYTES, wgpu,
+    BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::Exposure,
+    internals::UNIT_BYTES,
+    settings::{Lighting, LightingResolution},
+    wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World};
 
@@ -305,15 +308,15 @@ fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: if scene == Scene::Showcase { 19 } else { 4 },
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
     for _ in 0..8 {
         gpu.sync_now(&world, &device, &queue)
             .expect("the mirror fits the adapter");
     }
-    let mut frame = Frame::new(&device, 16, 16);
+    let mut frame = Frame::new(&device, &queue, 16, 16);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -421,20 +424,20 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: if view.scene == Scene::Showcase { 19 } else { 4 },
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
-    let (_, centre_eye, radius) = file_of(view);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    let (_, center_eye, radius) = file_of(view);
     gpu.set_focus(svet_world::VoxelCoord(view.eye.map(|v| v as i32)));
     for _ in 0..8 {
         gpu.sync_now(&world, &device, &queue)
             .expect("the mirror fits the adapter");
     }
-    let mut frame = Frame::new(&device, size[0], size[1]);
-    frame.set_resolution(&device, LightingResolution::Full);
+    let mut frame = Frame::new(&device, &queue, size[0], size[1]);
+    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(reference_lighting(false));
     frame.set_dt(1.0 / 60.0);
-    let piece = piece_of(world.extent(), centre_eye, radius);
+    let piece = piece_of(world.extent(), center_eye, radius);
     (
         ReadRig {
             device,
@@ -489,14 +492,7 @@ fn timed_step(rig: &mut ReadRig, timer: &svet_render::PassTimer, c: &Camera) -> 
     let mut enc = rig
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    rig.frame.encode(
-        &rig.device,
-        &rig.queue,
-        &mut enc,
-        &rig.gpu,
-        &params,
-        Some(timer),
-    );
+    rig.frame.encode(&mut enc, &rig.gpu, &params, Some(timer));
     timer.resolve(&mut enc);
     rig.queue.submit([enc.finish()]);
     timer.read_all_ms(&rig.device)
@@ -520,29 +516,21 @@ fn pass_line(sum: &[f64], frames: usize) -> String {
 /// Bakes the brick store within 12 chunks of a view's centre (`file_of`'s eye), the default
 /// brick level (8/4096), 512 a face's round: the milliseconds it took.
 fn brick_bake(rig: &mut ReadRig, view: &ReadView) -> f64 {
-    let (_, centre_eye, _) = file_of(view);
-    let centre = centre_eye.map(|v| (v / 64.0).floor() as i32);
+    let (_, center_eye, _) = file_of(view);
+    let center = center_eye.map(|v| (v / 64.0).floor() as i32);
     let settings = BakeSettings {
         round: 512,
         ..BakeSettings::default()
     };
     let world = rig.world.extent();
     let size = world.size();
-    let lo = [0, 1, 2].map(|k| (centre[k] - 12).max(world.min.0[k]));
-    let hi = [0, 1, 2].map(|k| (centre[k] + 13).min(world.min.0[k] + size[k]));
+    let lo = [0, 1, 2].map(|k| (center[k] - 12).max(world.min.0[k]));
+    let hi = [0, 1, 2].map(|k| (center[k] + 13).min(world.min.0[k] + size[k]));
     let extent = ChunkExtent::new(lo, [0, 1, 2].map(|k| hi[k].max(lo[k])));
     let t = std::time::Instant::now();
     rig.frame
         .light_mut()
-        .bake_until(
-            &rig.device,
-            &rig.queue,
-            &mut rig.gpu,
-            &rig.world,
-            extent,
-            &settings,
-            &mut |_| {},
-        )
+        .bake_until(&mut rig.gpu, &rig.world, extent, &settings, &mut |_| {})
         .expect("the extent fits the pool");
     t.elapsed().as_secs_f64() * 1e3
 }
@@ -570,12 +558,10 @@ fn adapter_records(args: &Args) {
         .frame
         .light_mut()
         .bake_until(
-            &rig.device,
-            &rig.queue,
             &mut rig.gpu,
             &rig.world,
             piece,
-            &svet_render::queue_settings(),
+            &svet_render::bake::queue_settings(),
             &mut |_| {},
         )
         .expect("the piece fits the pool");
@@ -589,7 +575,7 @@ fn adapter_records(args: &Args) {
     r.samples as f64,
     t.elapsed().as_secs_f64() * 1e3
 ));
-    let blocks = frame_blocks(&rig.device, &rig.queue, &rig.frame, piece);
+    let blocks = frame_blocks(&rig.frame, piece);
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../live/bake-count");
     let file = |n: &str| format!("{dir}/adapter-{}.bin", n.to_lowercase());
     let mut bytes = Vec::new();
@@ -694,13 +680,8 @@ fn glass_readings(args: &Args) {
     let placed: u32 = r.changed_from.iter().map(|(_, n)| n).sum();
     let bake_ms = brick_bake(&mut rig, &view);
     for _ in 0..64 {
-        rig.frame.render_once(
-            &rig.device,
-            &rig.queue,
-            &rig.gpu,
-            &camera,
-            &LightSettings::default(),
-        );
+        rig.frame
+            .render_once(&rig.gpu, &camera, &LightSettings::default());
     }
     let lighting = rig.frame.lighting();
     let level = |c: [f32; 3]| {
@@ -764,7 +745,7 @@ fn glass_readings(args: &Args) {
 }
 
 /// The live queue's dig against a fresh bake (Plan 0059 Phase 8e): at the far pose, a radius-1
-/// piece baked at the queue's settings ([`svet_render::queue_settings`], 8/4096), one 5-voxel carve at
+/// piece baked at the queue's settings ([`svet_render::bake::queue_settings`], 8/4096), one 5-voxel carve at
 /// the view's centre, its ring re-baked to each arm's settings in turn (the same box each time,
 /// so each arm re-bakes the same bricks from the same edited world), then a fresh bake of the
 /// edited world at the queue's settings. For each arm, every ring brick's six direction values
@@ -778,9 +759,8 @@ fn queue_dig_readings(args: &Args) {
     let eye = pose.position;
     let size = [192, 108];
     let mut rig = read_rig(Scene::Level, eye, &args.adapter);
-    rig.frame = Frame::new(&rig.device, size[0], size[1]);
-    rig.frame
-        .set_resolution(&rig.device, LightingResolution::Full);
+    rig.frame = Frame::new(&rig.device, &rig.queue, size[0], size[1]);
+    rig.frame.set_resolution(LightingResolution::Full);
     rig.frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -788,22 +768,20 @@ fn queue_dig_readings(args: &Args) {
         ..Lighting::default()
     });
     let world_extent = rig.world.extent();
-    let centre = eye.map(|v| (v / 64.0).floor() as i32);
-    let piece = ChunkExtent::new(centre.map(|v| v - 1), centre.map(|v| v + 2));
+    let center = eye.map(|v| (v / 64.0).floor() as i32);
+    let piece = ChunkExtent::new(center.map(|v| v - 1), center.map(|v| v + 2));
     let piece = {
         let s = world_extent.size();
         let lo = [0, 1, 2].map(|k| piece.min.0[k].max(world_extent.min.0[k]));
         let hi = [0, 1, 2].map(|k| (piece.min.0[k] + 3).min(world_extent.min.0[k] + s[k]));
         ChunkExtent::new(lo, hi)
     };
-    let queue_settings = svet_render::queue_settings();
+    let queue_settings = svet_render::bake::queue_settings();
     let t = std::time::Instant::now();
     let r = rig
         .frame
         .light_mut()
         .bake_until(
-            &rig.device,
-            &rig.queue,
             &mut rig.gpu,
             &rig.world,
             piece,
@@ -812,7 +790,7 @@ fn queue_dig_readings(args: &Args) {
         )
         .expect("the piece fits the pool");
     log.line(&format!(
-    "queue dig, adapter {}, far pose chunk {centre:?}, piece {:?}..{:?}: the piece at 8/4096 in {:.0} ms, {} chunks, {} faces, {:.3e} samples",
+    "queue dig, adapter {}, far pose chunk {center:?}, piece {:?}..{:?}: the piece at 8/4096 in {:.0} ms, {} chunks, {} faces, {:.3e} samples",
     rig.adapter,
     piece.min.0,
     [0, 1, 2].map(|k| piece.min.0[k] + piece.size()[k]),
@@ -821,15 +799,10 @@ fn queue_dig_readings(args: &Args) {
     r.faces,
     r.samples as f64
 ));
-    let before = frame_blocks(&rig.device, &rig.queue, &rig.frame, piece);
+    let before = frame_blocks(&rig.frame, piece);
     let camera = pose.camera();
-    rig.frame.render_once(
-        &rig.device,
-        &rig.queue,
-        &rig.gpu,
-        &camera,
-        &LightSettings::default(),
-    );
+    rig.frame
+        .render_once(&rig.gpu, &camera, &LightSettings::default());
     // The hit in the view's central half nearest 30 voxels whose carve (radius 5, plus the
     // ring's voxel) lies inside the piece: the view's centre can hit past the level's edge.
     let pos = svet_render::debug::read_float(
@@ -888,14 +861,7 @@ fn queue_dig_readings(args: &Args) {
         let r = rig
             .frame
             .light_mut()
-            .rebake_digs(
-                &rig.device,
-                &rig.queue,
-                &mut rig.gpu,
-                &rig.world,
-                settings,
-                &mut |_| {},
-            )
+            .rebake_digs(&mut rig.gpu, &rig.world, settings, &mut |_| {})
             .expect("a box waits")
             .expect("the ring fits");
         let ms = t.elapsed().as_secs_f64() * 1e3;
@@ -903,7 +869,7 @@ fn queue_dig_readings(args: &Args) {
             "queue dig, {name}: {} bricks, {} chunks, {} faces, {:.3e} samples, {ms:.0} ms",
             r.bricks, r.bake.chunks, r.bake.faces, r.bake.samples as f64
         ));
-        after.push(frame_blocks(&rig.device, &rig.queue, &rig.frame, piece));
+        after.push(frame_blocks(&rig.frame, piece));
     }
     let fresh = fresh_piece(&rig, eye, piece, &queue_settings);
     compare_ring(&mut log, "before the dig", &before, &fresh, &ring, dug);
@@ -923,15 +889,15 @@ fn fresh_piece(
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: 4,
-        ..GpuWorldConfig::new(Window::Fixed(rig.world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(rig.world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&rig.device, cfg);
+    let mut gpu = GpuWorld::with_config(&rig.device, &rig.queue, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
     for _ in 0..8 {
         gpu.sync_now(&rig.world, &rig.device, &rig.queue)
             .expect("the mirror fits");
     }
-    let mut fresh_frame = Frame::new(&rig.device, 16, 16);
+    let mut fresh_frame = Frame::new(&rig.device, &rig.queue, 16, 16);
     fresh_frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -940,17 +906,9 @@ fn fresh_piece(
     });
     fresh_frame
         .light_mut()
-        .bake_until(
-            &rig.device,
-            &rig.queue,
-            &mut gpu,
-            &rig.world,
-            piece,
-            settings,
-            &mut |_| {},
-        )
+        .bake_until(&mut gpu, &rig.world, piece, settings, &mut |_| {})
         .expect("the piece fits the pool");
-    frame_blocks(&rig.device, &rig.queue, &fresh_frame, piece)
+    frame_blocks(&fresh_frame, piece)
 }
 
 /// The ring's direction values in `got` against `fresh`, split into the bricks the dug box
@@ -1073,12 +1031,12 @@ fn resolution_readings(args: &Args) {
         };
         let light = LightSettings::default();
         let fsr = || {
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                 sharpness: 0.5,
-                ..svet_render::Fsr2Settings::default()
+                ..svet_render::settings::Fsr2Settings::default()
             })
         };
-        let settings: [(&str, Option<svet_render::UpscalerKind>, [f32; 2]); 3] = [
+        let settings: [(&str, Option<svet_render::settings::UpscalerKind>, [f32; 2]); 3] = [
             ("native, no upscaler, far normal 1..2", None, [1.0, 2.0]),
             ("fsr2 at 1.5, far normal 1..2", Some(fsr()), [1.0, 2.0]),
             ("fsr2 at 1.5, far normal 2..6", Some(fsr()), [2.0, 6.0]),
@@ -1088,26 +1046,24 @@ fn resolution_readings(args: &Args) {
             match kind {
                 None => {
                     rig.frame
-                        .set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off);
-                    rig.frame.set_sizes(&rig.device, NATIVE, NATIVE);
+                        .set_upscaler_kind(svet_render::settings::UpscalerKind::Off);
+                    rig.frame.set_sizes(NATIVE, NATIVE);
                 }
                 Some(k) => {
-                    rig.frame.set_upscaler_kind(&rig.device, k);
+                    rig.frame.set_upscaler_kind(k);
                     rig.frame.set_sizes(
-                        &rig.device,
-                        svet_render::RenderScale::OneHalf.internal(NATIVE),
+                        svet_render::settings::RenderScale::OneHalf.internal(NATIVE),
                         NATIVE,
                     );
                 }
             }
-            rig.frame.set_look(svet_render::LookSettings {
+            rig.frame.set_look(svet_render::settings::LookSettings {
                 far_normal: far,
                 ..rig.frame.look()
             });
             rig.frame.reset_history();
             for _ in 0..128 {
-                rig.frame
-                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                rig.frame.render_once(&rig.gpu, &still, &light);
             }
             let img = luma(&svet_render::debug::read_rgba8(
                 &rig.device,
@@ -1153,30 +1109,22 @@ fn resolution_readings(args: &Args) {
             };
             let mut floor = Vec::new();
             for _ in 0..64 {
-                rig.frame
-                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                rig.frame.render_once(&rig.gpu, &still, &light);
                 floor.push(dots(&rig));
             }
             for _ in 0..64 {
-                rig.frame
-                    .render_once(&rig.device, &rig.queue, &rig.gpu, &yawed(-90.0), &light);
+                rig.frame.render_once(&rig.gpu, &yawed(-90.0), &light);
             }
             for i in 1..=10 {
-                rig.frame.render_once(
-                    &rig.device,
-                    &rig.queue,
-                    &rig.gpu,
-                    &yawed(-90.0 + 9.0 * i as f32),
-                    &light,
-                );
+                rig.frame
+                    .render_once(&rig.gpu, &yawed(-90.0 + 9.0 * i as f32), &light);
             }
             let mean = floor.iter().sum::<f64>() / floor.len() as f64;
             let sd =
                 (floor.iter().map(|f| (f - mean).powi(2)).sum::<f64>() / floor.len() as f64).sqrt();
             let mut excess = 0.0;
             for _ in 0..YAW_DOT_FRAMES {
-                rig.frame
-                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                rig.frame.render_once(&rig.gpu, &still, &light);
                 excess += dots(&rig) - mean;
             }
             log.line(&format!(
@@ -1222,24 +1170,23 @@ fn rest_readings(args: &Args) {
             for fsr in [false, true] {
                 rig.frame.set_lighting(reference_lighting(false));
                 if fsr {
-                    rig.frame.set_upscaler_kind(
-                        &rig.device,
-                        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
-                            sharpness: 0.5,
-                            ..svet_render::Fsr2Settings::default()
-                        }),
-                    );
+                    rig.frame
+                        .set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                            svet_render::settings::Fsr2Settings {
+                                sharpness: 0.5,
+                                ..svet_render::settings::Fsr2Settings::default()
+                            },
+                        ));
                     rig.frame.set_sizes(
-                        &rig.device,
-                        svet_render::RenderScale::OneHalf.internal(size),
+                        svet_render::settings::RenderScale::OneHalf.internal(size),
                         size,
                     );
                 } else {
                     rig.frame
-                        .set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off);
-                    rig.frame.set_sizes(&rig.device, size, size);
+                        .set_upscaler_kind(svet_render::settings::UpscalerKind::Off);
+                    rig.frame.set_sizes(size, size);
                 }
-                rig.frame.set_look(svet_render::LookSettings {
+                rig.frame.set_look(svet_render::settings::LookSettings {
                     far_normal: [1.0, 2.0],
                     ..rig.frame.look()
                 });
@@ -1249,15 +1196,13 @@ fn rest_readings(args: &Args) {
                 };
                 let mut at512 = Vec::new();
                 for f in 1..=1024 {
-                    rig.frame
-                        .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                    rig.frame.render_once(&rig.gpu, &still, &light);
                     if f == 512 {
                         at512 = read(&rig);
                     }
                 }
                 let at1024 = read(&rig);
-                rig.frame
-                    .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                rig.frame.render_once(&rig.gpu, &still, &light);
                 let at1025 = read(&rig);
                 let change = |a: &[u8], b: &[u8]| {
                     let mut sum = 0u64;
@@ -1330,16 +1275,16 @@ fn pass_readings(args: &Args) {
             svet_render::FRAME_PASSES.len() as u32,
         )
         .expect("timestamps on the adapter");
-        let internal = svet_render::RenderScale::OneHalf.internal(NATIVE);
-        rig.frame.set_upscaler_kind(
-            &rig.device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
-                sharpness: 0.5,
-                ..svet_render::Fsr2Settings::default()
-            }),
-        );
-        rig.frame.set_sizes(&rig.device, internal, NATIVE);
-        rig.frame.set_look(svet_render::LookSettings {
+        let internal = svet_render::settings::RenderScale::OneHalf.internal(NATIVE);
+        rig.frame
+            .set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings {
+                    sharpness: 0.5,
+                    ..svet_render::settings::Fsr2Settings::default()
+                },
+            ));
+        rig.frame.set_sizes(internal, NATIVE);
+        rig.frame.set_look(svet_render::settings::LookSettings {
             far_normal: far,
             ..rig.frame.look()
         });
@@ -1363,14 +1308,13 @@ fn pass_readings(args: &Args) {
         };
         let light = LightSettings::default();
         for tier in [LightingResolution::Half, LightingResolution::Full] {
-            rig.frame.set_resolution(&rig.device, tier);
+            rig.frame.set_resolution(tier);
             for lamp in [false, true] {
                 rig.frame.set_lighting(reference_lighting(lamp));
                 for walking in [false, true] {
                     rig.frame.reset_history();
                     for _ in 0..128 {
-                        rig.frame
-                            .render_once(&rig.device, &rig.queue, &rig.gpu, &still, &light);
+                        rig.frame.render_once(&rig.gpu, &still, &light);
                     }
                     let mut sum = vec![0.0; svet_render::FRAME_PASSES.len()];
                     for f in 0..FRAMES {
@@ -1455,10 +1399,10 @@ fn staircase_read(args: &Args) {
 
 /// `arm` of the staircase reading: (store read, far normal, look, weights, resolution).
 fn arm(
-    read: svet_render::StoreRead,
+    read: svet_render::settings::StoreRead,
     far_normal: [f32; 2],
-    mode: svet_render::NormalMode,
-    weights: svet_render::LightWeights,
+    mode: svet_render::settings::NormalMode,
+    weights: svet_render::settings::LightWeights,
     resolution: LightingResolution,
 ) -> StairArm {
     StairArm {
@@ -1473,7 +1417,7 @@ fn arm(
 /// Done-when 1 / 1b of the staircase reading at `size`: the far `camera`'s rock risers and
 /// treads past `line`, read on against ADR-0049's mix and read off against their face's value.
 fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line: f32) {
-    use svet_render::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     let cells = rig.cells();
     let eye = camera.position.to_array();
     let full = LightingResolution::Full;
@@ -1577,7 +1521,7 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
 /// `t <= 64` with the read on and off, the far camera with the far normal off, the smooth
 /// looks' stored parts, and the face weights against the normal's.
 fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2], size: [u32; 2]) {
-    use svet_render::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     let full = LightingResolution::Full;
     let off = rig_frame(
         rig,

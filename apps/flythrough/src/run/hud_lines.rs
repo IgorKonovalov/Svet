@@ -6,10 +6,15 @@ use crate::now;
 use crate::run::hud_feed::SAMPLES;
 use crate::{LookPreset, percentile};
 use svet_render::debug::StepHistogram;
-use svet_render::{BELT_CHUNK_BYTES, FRAME_PASSES, GpuWorld, HudColor, LookSettings, ShadowWalk};
+use svet_render::{
+    FRAME_PASSES, GpuWorld,
+    debug::BELT_CHUNK_BYTES,
+    hud::HudColor,
+    settings::{LookSettings, ShadowWalk},
+};
 
 /// The probe volume's bytes inside `Frame::frame_bytes`, by part.
-pub(crate) fn probe_bytes_line(p: &svet_render::ProbeVolume) -> String {
+pub(crate) fn probe_bytes_line(p: &svet_render::debug::ProbeVolume) -> String {
     format!(
         "probe volume {} B in frame_bytes (atlases {} B, state {} B, update list, rays and uniform {} B), spacing {} voxels",
         p.bytes(),
@@ -221,7 +226,7 @@ pub(crate) fn look_line(look: &LookSettings, preset: &LookPreset) -> String {
 }
 
 /// A banner row's colour: red for the model viewer's error row, yellow otherwise.
-pub(crate) fn banner_colour(line: &str) -> HudColor {
+pub(crate) fn banner_color(line: &str) -> HudColor {
     if crate::viewer::is_error_row(line) {
         HudColor::Red
     } else {
@@ -229,8 +234,8 @@ pub(crate) fn banner_colour(line: &str) -> HudColor {
     }
 }
 
-/// Each of `banner`'s rows' colours into `colours`, cleared first ([`banner_colour`]).
-pub(crate) fn banner_colours(banner: &str, colours: &mut Vec<HudColor>) {
-    colours.clear();
-    colours.extend(banner.lines().map(banner_colour));
+/// Each of `banner`'s rows' colours into `colors`, cleared first ([`banner_color`]).
+pub(crate) fn banner_colors(banner: &str, colors: &mut Vec<HudColor>) {
+    colors.clear();
+    colors.extend(banner.lines().map(banner_color));
 }

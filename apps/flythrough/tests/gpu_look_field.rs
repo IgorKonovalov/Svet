@@ -5,7 +5,7 @@ mod support;
 
 use support::look::*;
 use support::*;
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use flythrough::thin_rig::{FEATURES, ThinRig};
 use flythrough::thin_rig::{SeamRig, Shape};
@@ -15,9 +15,12 @@ use support::rigs::{
     field_rig_on, floor_camera, floor_world, pose_level, pose_rig_on, pose_rig_with,
     tilted_slab_camera, tilted_slab_world, wall_camera, wall_world,
 };
-use svet_render::Exposure;
 use svet_render::debug::CrackShares;
-use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
+use svet_render::exposure::Exposure;
+use svet_render::{
+    LightSettings,
+    settings::{LookSettings, NormalMode, ViewMode},
+};
 use svet_world::World;
 
 /// Frames a crack reading renders in each view before it reads the last: the lamp's term is
@@ -63,8 +66,7 @@ fn crack_reading(
     let mut run = |view: ViewMode| {
         rig.frame.set_look(LookSettings { view, ..look });
         for _ in 0..CRACK_FRAMES {
-            rig.frame
-                .render(&rig.device, &rig.queue, &rig.gpu, camera, light);
+            rig.frame.render(&rig.gpu, camera, light);
         }
         svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target())
     };
@@ -258,8 +260,7 @@ fn box_reading(
         ..look
     });
     for _ in 0..CRACK_FRAMES {
-        rig.frame
-            .render(&rig.device, &rig.queue, &rig.gpu, camera, light);
+        rig.frame.render(&rig.gpu, camera, light);
     }
     let normals = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
     let positions = svet_render::debug::read_rgba32f(
@@ -352,7 +353,7 @@ fn pose_box_reading(
     lamp: bool,
 ) -> BoxReading {
     let mut rig = pose_rig_on(device.clone(), queue.clone(), level, pose);
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         exposure: Exposure::Manual(pose.exposure),
         lamp_bounce: false,
         lamp,
@@ -363,7 +364,7 @@ fn pose_box_reading(
         &mut rig,
         level,
         &pose.camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         None,
     )
@@ -409,7 +410,7 @@ fn field_crack_reading(
     let r = crack_reading(
         &mut rig,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         Some(analytic_window(world)),
     );
@@ -490,7 +491,9 @@ fn a_carve_gives_the_exposed_air_brick_a_band_slot() {
         internals::CLASS_MASK, internals::CLASS_SHIFT, internals::CLASS_UNIFORM,
         internals::FULL_BIT,
     };
-    use svet_world::{Brick, ChunkCoord, EditOp, FIXED_ONE, Fixed3, Mode, brick_slot};
+    use svet_world::{
+        ChunkCoord, EditOp, FIXED_ONE, Fixed3, Mode, layout::Brick, layout::brick_slot,
+    };
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
@@ -527,7 +530,7 @@ fn a_carve_gives_the_exposed_air_brick_a_band_slot() {
         pitch: -0.2,
         vfov: 70f32.to_radians(),
     };
-    let r = crack_reading(&mut rig, &camera, &LightSettings::headlamp(), look, None);
+    let r = crack_reading(&mut rig, &camera, &LightSettings::default(), look, None);
     let [w, h] = r.size;
     println!(
         "carve: {} hits of {} pixels, {} leaks",
@@ -586,7 +589,7 @@ fn scene_box_reading(
         &mut rig,
         world,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         Some(analytic_window(world)),
     )
@@ -700,7 +703,7 @@ fn thin_reading(
     let crack = crack_reading(
         &mut rig,
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         None,
     );
@@ -904,7 +907,7 @@ fn thin_records(
     };
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
     );
     (
@@ -1013,19 +1016,18 @@ fn only_a_split_frame_allocates_the_split_list() {
     let wood = thin_rig_world(svet_world::MaterialFlags::CRISP);
     let mut gpu = svet_render::GpuWorld::with_config(
         &device,
-        svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(wood.extent())),
+        &queue,
+        svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(wood.extent())),
     );
     gpu.sync_now(&wood, &device, &queue)
         .expect("mirror fits the adapter");
     assert!(!gpu.field_surface(), "a mirror without band slots");
-    let frame = svet_render::Frame::new(&device, 1280, 720);
+    let frame = svet_render::Frame::new(&device, &queue, 1280, 720);
     let before = frame.frame_bytes();
     frame.render(
-        &device,
-        &queue,
         &gpu,
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
     );
     let default = frame.frame_bytes();
     println!(
@@ -1047,13 +1049,13 @@ fn only_a_split_frame_allocates_the_split_list() {
     let unsplit = rig.frame.frame_bytes();
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         field,
     );
     let split = rig.frame.frame_bytes();
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         field,
     );
     let list = 16 + 16 * u64::from(THIN_SIZE[0]) * u64::from(THIN_SIZE[1]);
@@ -1120,7 +1122,7 @@ fn the_default_look_reads_the_same_hit_records_with_and_without_band_slots() {
             view: ViewMode::HitMask,
             ..look
         };
-        let _ = rig.render(&camera, &LightSettings::headlamp(), look);
+        let _ = rig.render(&camera, &LightSettings::default(), look);
         (
             svet_render::debug::read_rgba32f(
                 &rig.device,
@@ -1313,7 +1315,7 @@ fn seam_reading(
     let crack = crack_reading(
         &mut rig,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         field_look(ViewMode::Shaded),
         None,
     );
@@ -1509,11 +1511,11 @@ fn a_smooth_surface_meets_a_crisp_cube_without_a_gap() {
 
     // The inlay: a flat rock wall, face y = 100, the wood 8 x 8 and 3 deep flush in it.
     let wall_y = WALL_Y[0] as f32;
-    let centre = [32.0f32, wall_y, 88.0];
+    let center = [32.0f32, wall_y, 88.0];
     let inlay_box = [[26.0, wall_y - 0.5, 82.0], [38.0, wall_y + 0.5, 94.0]];
     for (name, cam) in [
-        seam_view("inlay head-on", [32.0, 70.0, 88.0], centre),
-        seam_view("inlay 45", [32.0 - 21.2, wall_y - 21.2, 88.0], centre),
+        seam_view("inlay head-on", [32.0, 70.0, 88.0], center),
+        seam_view("inlay 45", [32.0 - 21.2, wall_y - 21.2, 88.0], center),
     ] {
         let r = seam_reading(&device, &queue, &seam, &cam);
         check_box(name, &r, &cam, inlay_box, true, &mut failures);

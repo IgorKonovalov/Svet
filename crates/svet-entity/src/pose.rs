@@ -32,6 +32,7 @@ pub struct Pose {
 
 /// Why a pose does not fit a model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PoseError {
     /// The pose holds `got` part poses for a model of `expected` parts.
     PartCount {
@@ -140,7 +141,7 @@ impl Pose {
         frames.clear();
         let root = PartFrame {
             pivot: self.root.0,
-            q: self.root_q.normalised(),
+            q: self.root_q.normalized(),
             m: self.root_q.matrix(),
         };
         for (part, pp) in model.parts().iter().zip(&self.parts) {
@@ -274,7 +275,7 @@ mod tests {
         }
 
         fn quat(&mut self) -> Quat {
-            Quat([0; 4].map(|_| self.within(16384) as i16)).normalised()
+            Quat([0; 4].map(|_| self.within(16384) as i16)).normalized()
         }
     }
 
@@ -298,7 +299,7 @@ mod tests {
         }
         let mut f = PartFrame {
             pivot: pose.root.0,
-            q: pose.root_q.normalised(),
+            q: pose.root_q.normalized(),
             m: pose.root_q.matrix(),
         };
         for &k in chain.iter().rev() {

@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use svet_net::Message;
+use svet_net::message::Message;
 use svet_net::sim::Faults;
 use svet_world::{OpLog, PrefabRegistry, World};
 

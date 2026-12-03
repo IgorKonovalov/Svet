@@ -310,7 +310,7 @@ impl Rig {
                 .into_iter()
                 .filter(|&c| !self.mirror.chunk_note(c).lod)
                 .collect();
-            Residency::of_chunks(Arc::new(full))
+            ResidentFn::of_chunks(Arc::new(full))
         });
         let view = QueueView {
             eye: self.view.eye,

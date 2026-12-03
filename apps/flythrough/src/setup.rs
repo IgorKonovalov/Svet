@@ -3,7 +3,7 @@
 
 use crate::LogicChoice;
 use crate::app::{Flythrough, Pending, ms_since};
-use crate::audio::{Audio, METRES_PER_VOXEL, RoomProbe};
+use crate::audio::{Audio, RoomProbe};
 use crate::castle;
 use crate::cave::{CaveSource, LEVEL_CHUNKS, RoomSource, VAULT_EDGE};
 use crate::cli::Args;
@@ -20,9 +20,11 @@ use std::sync::Arc;
 use std::time::Instant;
 use svet_app::{Gpu, ShellConfig};
 use svet_net::Logic;
-use svet_render::{Camera, Frame, GpuWorld, HudOverlay, MarchTimer, PassTimer, Presenter, wgpu};
+use svet_render::{
+    Camera, Frame, GpuWorld, HudOverlay, PassTimer, Presenter, debug::MarchTimer, wgpu,
+};
 use svet_world::{
-    ChunkExtent, MaterialTable, PersistConfig, StreamConfig, Streamer, VoxelCoord, World,
+    ChunkExtent, MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
 };
 
 pub(crate) struct Gfx {
@@ -36,10 +38,6 @@ pub(crate) struct Gfx {
     pub(crate) hud: HudOverlay,
     /// Times the HUD pass, with `TIMESTAMP_QUERY`.
     pub(crate) hud_timer: Option<PassTimer>,
-    /// The device and queue the frame was made on (clones of the run's): what
-    /// [`Gfx::apply`] hands [`Frame::apply_settings`].
-    pub(crate) device: wgpu::Device,
-    pub(crate) queue: wgpu::Queue,
 }
 
 /// The GPU side's values the HUD's rows read: the mirror's sizes, slots and pressure, its light
@@ -79,7 +77,7 @@ impl GfxSample {
 impl Gfx {
     /// Edits the frame's settings with `edit` and applies them ([`apply_to`]).
     pub(crate) fn apply(&mut self, edit: impl FnOnce(&mut svet_render::RenderSettings)) {
-        apply_to(&mut self.frame, &self.device, &self.queue, edit);
+        apply_to(&mut self.frame, edit);
     }
 
     /// Reads that waited on the GPU so far: the three pass timers' and the store's counters'
@@ -424,12 +422,12 @@ pub(crate) fn ruins_camera(args: &Args) -> Camera {
         return eye_camera(eye);
     }
     let source = ruins::RuinsSource::standalone(args.seed);
-    let centre = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
     match source.shot(args.ruins_shot) {
-        Some(s) => crate::camera_looking_at(centre(s.eye), centre(s.target)),
+        Some(s) => crate::camera_looking_at(center(s.eye), center(s.target)),
         None => {
             let g = source.canyon.column(0, 0).surface();
-            crate::camera_looking_at(centre([0, 0, g + 40]), centre([100, 0, g]))
+            crate::camera_looking_at(center([0, 0, g + 40]), center([100, 0, g]))
         }
     }
 }
@@ -593,7 +591,7 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
         let table = world_table(args, &materials(args));
         println!(
             "room: a closed {:.1} m cube of air in 2 m of rock, {:?} chunks",
-            edge as f32 * METRES_PER_VOXEL,
+            edge as f32 * World::DEFAULT_VOXEL_SIZE,
             source.extent.max.0
         );
         let generation = spawn_gen(move || Ok(World::generate(source.extent, &source, &table)));
@@ -833,7 +831,7 @@ fn start_streaming(
     spawn: VoxelCoord,
     pack: svet_render::Packing,
 ) -> Streamed {
-    let work = svet_render::ChunkWork::new(world.materials());
+    let work = svet_render::bake::ChunkWork::new(world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
     streamer.set_prep(Some(Arc::new(work)));
@@ -873,6 +871,9 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
             args.audio.mic,
             args.audio.room_line,
             args.audio.mix,
+            // The mixer holds no world; every world the fly-through builds has the default
+            // voxel size.
+            World::DEFAULT_VOXEL_SIZE,
         )
     } else {
         None
@@ -913,7 +914,7 @@ fn spawn_gen<T: Send + 'static>(
 ) -> std::thread::JoinHandle<T> {
     static SPAWNED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = SPAWNED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    svet_render::spawn_named(format!("gen {n}"), move || {
+    svet_render::threads::spawn_named(format!("gen {n}"), move || {
         profiling::scope!("stream: generate chunks");
         f()
     })
@@ -921,15 +922,10 @@ fn spawn_gen<T: Send + 'static>(
 }
 
 /// Edits `frame`'s settings with `edit` and applies them: [`Frame::apply_settings`], then
-/// [`Frame::built_with`] for a changed store pool ([`svet_render::Lighting::bake_pool_bytes`]).
-pub(crate) fn apply_to(
-    frame: &mut Frame,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    edit: impl FnOnce(&mut svet_render::RenderSettings),
-) {
+/// [`Frame::built_with`] for a changed store pool ([`svet_render::settings::Lighting::bake_pool_bytes`]).
+pub(crate) fn apply_to(frame: &mut Frame, edit: impl FnOnce(&mut svet_render::RenderSettings)) {
     let mut s = frame.settings();
     edit(&mut s);
-    frame.apply_settings(device, queue, &s);
+    frame.apply_settings(&s);
     frame.built_with(&s);
 }

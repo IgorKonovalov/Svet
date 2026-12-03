@@ -206,7 +206,7 @@ impl BakeQueue {
                 .chunks(per)
                 .enumerate()
                 .map(|(k, part)| {
-                    crate::spawn_scoped_named(scope, format!("bake digs {k}"), move || {
+                    crate::threads::spawn_scoped_named(scope, format!("bake digs {k}"), move || {
                         part.iter()
                             .map(|(c, near)| {
                                 let faces = self.list(run.world, ChunkCoord(*c), classes).0;
@@ -554,7 +554,7 @@ impl BakeQueue {
     /// [`DigEstimate::Depth`]. Under [`DigEstimate::Surface`] its faces read no record until
     /// its job lands.
     pub(in crate::bake) fn holds_whole(&self) -> bool {
-        self.dig_store_hold && self.dig_estimate == crate::DigEstimate::Depth
+        self.dig_store_hold && self.dig_estimate == crate::settings::DigEstimate::Depth
     }
 
     /// A brick record's words under the settings' cell.

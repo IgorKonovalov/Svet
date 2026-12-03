@@ -107,8 +107,6 @@ videos' first camera path, or when the owner asks for a trailer.
 - **The cave's ore at several brightnesses, a few veins as beacons** (owner, 2026-12-03):
   [Plan 0126](plans/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
   (approved). It also takes the cave half of "Darker scenes, and light intensity varied by seed".
-- **The API surface reviewed after Plan 0071, the voxel scale and the deprecated names**: Plan
-  0125 (approved).
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -700,6 +698,18 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0125's leftovers (close review, 2026-12-03)
+
+From [Plan 0125](plans/done/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
+(readings in `docs/plans/logs/0125.md`).
+- **ADR-0105's rule, the types it did not name:** `PassTimer` (a root type built with the
+  pair) still takes a device in `read_ms`, `try_read_ms`, `read_all_ms`, `try_read_all_ms` and
+  `try_read_all_ms_aged` (`crates/svet-render/src/frame/timer.rs`); `debug::encoded_voxel_size`
+  and `test_support::sync_now` take the pair beside a holder. Add `PassTimer` to `surface.rs`'s
+  `HOLDERS` when the timer is next open.
+- **The compile time before and after** the plan (its Budgets' reading, a reading only) was
+  not taken: read `cargo build --workspace` at `03e6e53d` and at the merge when convenient.
 
 ### Plan 0122's leftovers (close review, 2026-12-02; re-close 2026-12-03)
 

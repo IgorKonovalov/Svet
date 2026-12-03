@@ -7,7 +7,7 @@ mod rules;
 use rules::{F, T_FADE, T_RETURN, T_STILL, TraceClass, trace_class, trace_classes};
 
 /// A grey rgba8 shot of `n` pixels at `v`.
-fn grey(n: usize, v: u8) -> Vec<u8> {
+fn gray(n: usize, v: u8) -> Vec<u8> {
     (0..n).flat_map(|_| [v, v, v, 255]).collect()
 }
 
@@ -84,7 +84,7 @@ fn a_still_pixel_is_a_fade() {
 
 #[test]
 fn rule_1_counts_the_pixels_over_t_still_inside_the_region() {
-    let a = grey(4, 100);
+    let a = gray(4, 100);
     let mut b = a.clone();
     b[0] = 100 + T_STILL + 1; // pixel 0, red channel
     b[4 + 1] = 100 + T_STILL; // pixel 1, on the line
@@ -96,7 +96,7 @@ fn rule_1_counts_the_pixels_over_t_still_inside_the_region() {
 
 #[test]
 fn rule_2_counts_a_return_frame_nine_levels_off() {
-    let settled = grey(3, 50);
+    let settled = gray(3, 50);
     let mut returned = settled.clone();
     returned[0] = 50 + 9;
     returned[4] = 50 + T_RETURN;
@@ -105,7 +105,7 @@ fn rule_2_counts_a_return_frame_nine_levels_off() {
 
 #[test]
 fn rule_4_counts_a_pixel_outside_the_region_moving_five() {
-    let s0 = grey(3, 70);
+    let s0 = gray(3, 70);
     let mut s1 = s0.clone();
     s1[0] = 75; // pixel 0 outside, moves 5
     s1[4] = 90; // pixel 1 inside, moves 20: the event's own
@@ -121,7 +121,7 @@ fn rule_3_over_a_region_counts_each_class() {
     let len = rules::MEAN_FRAMES + F + 16;
     let shots: Vec<Vec<u8>> = (0..len)
         .map(|k| {
-            let mut s = grey(n, 100);
+            let mut s = gray(n, 100);
             // Pixel 1 flashes on the event's frame; pixel 2 steps to 160 at once (a fade
             // of one frame is inside the band: its trace reaches new at frame 0).
             if k == rules::MEAN_FRAMES {

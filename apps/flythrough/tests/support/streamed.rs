@@ -3,7 +3,7 @@
 
 use svet_render::debug;
 use svet_render::test_support::{FrameSetters, LightSetters};
-use svet_render::{Exposure, Frame, LightSettings, Lighting};
+use svet_render::{Frame, LightSettings, exposure::Exposure, settings::Lighting};
 
 /// A streamed rig ([`streamed`]): the world's source, the eye the streamer follows, the
 /// camera, the sky, the material styles, the full radius, the sky rays and the frames read.
@@ -30,13 +30,13 @@ pub struct Streamed {
 /// default 3 GiB budget with the fly-through's record count and window, the column wait on or
 /// off (`Lighting::column_wait`), and at the end the unbaked chunks within the full radius,
 /// each with the chunks that hold its reach's columns from final
-/// ([`svet_render::finality_blockers`]) and why.
+/// ([`svet_render::bake::finality_blockers`]) and why.
 #[derive(Clone, Copy, Debug)]
 pub struct Hold {
     pub r_lod: i32,
     pub wait: bool,
     /// The live queue's reach mode (`--reach`; the fly-through's default `Full`).
-    pub reach: svet_render::ReachMode,
+    pub reach: svet_render::bake::ReachMode,
 }
 
 /// What [`streamed`] read at a frame: the hit pixels' mean luminance of the accumulated
@@ -50,7 +50,7 @@ pub struct StreamedRead {
     pub missing: u32,
     pub black: u32,
     /// Under a [`Hold`]: the full chunks mirrored within the full radius whose reach does not
-    /// cross it by the queue's test ([`svet_render::reach_crosses`]), not faceless and holding
+    /// cross it by the queue's test ([`svet_render::bake::reach_crosses`]), not faceless and holding
     /// no block; 0 without a hold.
     pub unbaked_inner: u32,
     /// The chunks the lighting pixels hit that hold no block.
@@ -78,8 +78,8 @@ pub fn streamed_with(
     mut each: impl FnMut(u32, &svet_render::wgpu::Device, &svet_render::wgpu::Queue, &mut Frame),
 ) -> Vec<StreamedRead> {
     use super::SyncNow;
-    use svet_render::{GpuWorld, GpuWorldConfig, QueueView, Window};
-    use svet_world::{PersistConfig, Residency, StreamConfig, Streamer, World};
+    use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, bake::QueueView};
+    use svet_world::{StreamConfig, Streamer, World, persist::PersistConfig, stream::Residency};
     let mut out = Vec::new();
     let r = s.r;
     let residency = Residency {
@@ -89,9 +89,9 @@ pub fn streamed_with(
         clip: None,
     };
     let side = 2 * (residency.r_lod + residency.hysteresis) + 1;
-    let budget = s
-        .hold
-        .map_or(1u64 << 30, |_| svet_render::DEFAULT_BUDGET_BYTES);
+    let budget = s.hold.map_or(1u64 << 30, |_| {
+        svet_render::GpuWorldConfig::DEFAULT_BUDGET_BYTES
+    });
     let Some((device, queue, adapter)) = super::reading_device(budget) else {
         return out;
     };
@@ -108,10 +108,11 @@ pub fn streamed_with(
     );
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: budget,
             record_chunks: s.hold.map(|_| flythrough::stream_record_chunks(residency)),
-            ..GpuWorldConfig::new(Window::Follow { side })
+            ..GpuWorldConfig::new(MirrorWindow::Follow { side })
         },
     );
     streamer.set_radii(1, 1);
@@ -135,12 +136,14 @@ pub fn streamed_with(
         gpu.apply_events(&events);
         gpu.set_focus(eye);
         let mut enc = device.create_command_encoder(&Default::default());
-        gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
+        gpu.sync(&world, &mut enc).expect("the mirror fits");
         queue.submit([enc.finish()]);
         let view = QueueView {
             eye: camera.position.to_array(),
             forward: camera.basis().0.to_array(),
-            resident: Some(svet_render::Residency::of_chunks(streamer.full_chunks())),
+            resident: Some(svet_render::bake::ResidentFn::of_chunks(
+                streamer.full_chunks(),
+            )),
             samples: None,
             interval_s: 1.0 / 60.0,
             hold: Some(residency.r_full + gpu.light_radius() + 1),
@@ -155,10 +158,10 @@ pub fn streamed_with(
         };
         let st = frame
             .light_mut()
-            .bake_queue_step(&device, &queue, &mut gpu, &world, &view)
+            .bake_queue_step(&mut gpu, &world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
-        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::headlamp());
+        frame.render_once(&gpu, &camera, &LightSettings::default());
         if s.stepped {
             device
                 .poll(svet_render::wgpu::PollType::wait_indefinitely())
@@ -176,7 +179,7 @@ pub fn streamed_with(
         let acc = debug::read_rgba16f(&device, &queue, debug::accumulated(&frame));
         let dir = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&frame));
         let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&frame));
-        let ss = frame.light().read_store_stats(&device, &queue);
+        let ss = frame.light().read_store_stats();
         let (mut n, mut a, mut d, mut cast, mut open) = (0usize, 0.0f64, 0.0f64, 0usize, 0.0f64);
         for i in 0..hits.len() {
             if hits[i][3] < 1.0e30 {
@@ -232,8 +235,8 @@ fn streamed_frame(
     s: &Streamed,
     r_full: i32,
 ) -> Frame {
-    let mut frame = Frame::new(device, 320, 180);
-    frame.set_lod(svet_render::LodSettings {
+    let mut frame = Frame::new(device, queue, 320, 180);
+    frame.set_lod(svet_render::settings::LodSettings {
         r_full,
         forced_level: None,
     });
@@ -246,15 +249,14 @@ fn streamed_frame(
     });
     frame.set_sky(Some(s.sky));
     if !s.styles.is_empty() {
-        frame.set_material_styles(queue, &s.styles);
+        frame.set_material_styles(&s.styles);
     }
     frame.light_mut().set_count_store(true);
     frame.set_dt(1.0 / 60.0);
     frame.light_mut().start_bake_queue(
-        queue,
         gpu,
-        svet_render::queue_settings(),
-        svet_render::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     frame.light_mut().set_bake_coarse(8, 2);
     if let Some(h) = s.hold {
@@ -281,7 +283,7 @@ fn unbaked(
         .filter(|c| {
             let d2: i64 = (0..3).map(|k| i64::from(c.0[k] - e[k]).pow(2)).sum();
             d2 <= i64::from(r_full).pow(2)
-                && !svet_render::reach_crosses(*c, e, lr, r_full)
+                && !svet_render::bake::reach_crosses(*c, e, lr, r_full)
                 && no_block(*c)
                 && !q.tracks(*c).contains(&"faceless")
         })
@@ -299,7 +301,7 @@ fn unbaked(
 struct DynSource(std::sync::Arc<dyn svet_world::WorldSource + Send + Sync>);
 
 impl svet_world::WorldSource for DynSource {
-    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::Chunk) {
+    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
         self.0.chunk(coord, out);
     }
 }
@@ -311,7 +313,7 @@ impl svet_world::WorldSource for DynSource {
 fn held_report(
     gpu: &svet_render::GpuWorld,
     frame: &svet_render::Frame,
-    view: &svet_render::QueueView,
+    view: &svet_render::bake::QueueView,
     eye: svet_world::VoxelCoord,
     r_full: i32,
 ) {
@@ -340,7 +342,7 @@ fn held_report(
     );
     let mut blockers = std::collections::BTreeMap::<[i32; 3], (bool, usize)>::new();
     for (c, tracks) in &unbaked {
-        let b = svet_render::finality_blockers(gpu, *c, lr, view);
+        let b = svet_render::bake::finality_blockers(gpu, *c, lr, view);
         println!(
             "reading: held: unbaked {:?} tracks {:?}: {} blockers",
             c.0,
@@ -369,8 +371,8 @@ fn held_hits(
     queue: &svet_render::wgpu::Queue,
     gpu: &svet_render::GpuWorld,
     frame: &svet_render::Frame,
-    view: &svet_render::QueueView,
-    tier: &dyn Fn(svet_world::ChunkCoord) -> Option<svet_world::Tier>,
+    view: &svet_render::bake::QueueView,
+    tier: &dyn Fn(svet_world::ChunkCoord) -> Option<svet_world::stream::Tier>,
 ) {
     let hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
     let mut by = std::collections::BTreeMap::<[i32; 3], usize>::new();
@@ -419,7 +421,7 @@ fn held_hits(
         );
     }
     // The fly-through's `--dump-black` lines on the same read-back.
-    let black = frame.light().read_store_stats(device, queue).still_black;
+    let black = frame.light().read_store_stats().still_black;
     for l in flythrough::black_dump_lines(gpu, frame, &hits, view, 0, black) {
         println!("reading: {l}");
     }
@@ -428,7 +430,7 @@ fn held_hits(
     println!("reading: held hits: {} chunks hit with no block", by.len());
     for (c, n) in by {
         let cc = svet_world::ChunkCoord(c);
-        let b = svet_render::finality_blockers(gpu, cc, gpu.light_radius(), view);
+        let b = svet_render::bake::finality_blockers(gpu, cc, gpu.light_radius(), view);
         println!(
             "reading: held hit chunk {c:?}: {n} px, tracks {:?}, in a job {}, tier {:?}, mirrored {} lod {} pending {}, {} blockers {:?}",
             q.tracks(cc),

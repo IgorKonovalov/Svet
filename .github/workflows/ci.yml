@@ -163,6 +163,9 @@ jobs:
       # calls; its exporter's test (`tests/profiler.rs`, CPU only) needs the feature.
       - run: cargo nextest run -p flythrough --features profiler --profile ci -E 'binary(profiler)'
       - run: cargo test --workspace --doc
+      # `svet-world` alone, without the `test-support` that the workspace run unifies on: its
+      # `compile_fail` doctest (a chunk-store insert outside the feature, E0624) holds only so.
+      - run: cargo test --doc -p svet-world
       # One clippy pass over every target: the fly-through's `wasm` and `profiler` features on
       # are the superset of its default set (the component host and its test, the collector and
       # its test), so a single check build covers both; the default set is still compiled by the
@@ -210,6 +213,14 @@ jobs:
         run: node scripts/check-file-size.mjs
       - name: Plan size
         run: node scripts/check-plan-size.mjs
+      - name: Surface
+        run: node scripts/check-surface.mjs
+      - name: Surface self-test
+        run: node scripts/check-surface.mjs --self-test
+      - name: Spelling
+        run: node scripts/check-spelling.mjs
+      - name: Spelling self-test
+        run: node scripts/check-spelling.mjs --self-test
 
   deny:
     runs-on: ubuntu-latest

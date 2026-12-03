@@ -41,15 +41,15 @@
 //! the next; nothing in flight sees a mix, so no free waits for a frame. A path that maps this
 //! buffer for writing, or writes it from a frame's own commands, breaks the rule.
 
-mod alloc;
+pub(crate) mod alloc;
 mod display;
-mod instances;
-mod pool;
+pub(crate) mod instances;
+pub(crate) mod pool;
 
-pub use alloc::RangeAlloc;
 pub use display::DisplayPose;
-pub use instances::EntityInstances;
-pub use pool::{FreedBytes, ModelHandle, PoolUpload, VolumePool};
+pub(crate) use instances::EntityInstances;
+pub(crate) use pool::VolumePool;
+pub use pool::{FreedBytes, ModelHandle};
 
 use svet_entity::{EntityId, EntitySet, Model};
 use svet_world::{AIR, MaterialTable, Prefab};
@@ -59,7 +59,7 @@ pub const MAX_ENTITIES: usize = 64;
 /// Parts (instances) drawn at most, over every entity.
 pub const MAX_ENTITY_PARTS: usize = 512;
 /// The pool's bytes by default.
-pub const DEFAULT_ENTITY_POOL_BYTES: u64 = 8 << 20;
+pub(crate) const DEFAULT_ENTITY_POOL_BYTES: u64 = 8 << 20;
 
 /// Tree nodes the buffer holds room for: `2 * MAX_ENTITIES - 1` nodes and the header.
 pub(crate) const ENTITY_NODES: usize = 2 * MAX_ENTITIES;
@@ -86,25 +86,25 @@ pub(crate) const INSTANCE_MOVED: u32 = 1;
 pub(crate) const PALETTE: usize = 256;
 
 /// The marks buffer's bytes: two words per instance slot.
-pub const MARK_BUFFER_BYTES: u64 = (MAX_ENTITY_PARTS * 2 * 4) as u64;
+pub(crate) const MARK_BUFFER_BYTES: u64 = (MAX_ENTITY_PARTS * 2 * 4) as u64;
 /// The colours a consumer reaches for first (ADR-0074): a blue, then an orange, the pair the
-/// colour-blind guidance names. The render settings' default `mark_colours`.
-pub const MARK_COLOURS: [[f32; 3]; 2] = [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]];
+/// colour-blind guidance names. The render settings' default `mark_colors`.
+pub const MARK_COLORS: [[f32; 3]; 2] = [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]];
 /// A slot's owner word: its run's first slot in the low 9 bits, then these.
 pub(crate) const MARK_LIVE: u32 = 1 << 9;
 pub(crate) const MARK_OUTLINE: u32 = 1 << 10;
 pub(crate) const MARK_TINT_SHIFT: u32 = 11;
 
-/// How an entity is marked on screen (ADR-0074): its shaded colour mixed toward `colour` by
-/// `tint` (0 to 1), and with `outline` a one-pixel line of `colour` where the entity's
+/// How an entity is marked on screen (ADR-0074): its shaded colour mixed toward `color` by
+/// `tint` (0 to 1), and with `outline` a one-pixel line of `color` where the entity's
 /// silhouette meets the world or another entity. The renderer gives a mark no meaning.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     /// The mark's colour, RGB, each channel 0 to 1.
-    pub colour: [f32; 3],
-    /// Whether a one-pixel line of `colour` traces the entity's silhouette.
+    pub color: [f32; 3],
+    /// Whether a one-pixel line of `color` traces the entity's silhouette.
     pub outline: bool,
-    /// How far the shaded colour mixes toward `colour`, 0 to 1.
+    /// How far the shaded colour mixes toward `color`, 0 to 1.
     pub tint: f32,
 }
 
@@ -118,7 +118,7 @@ impl Mark {
         let mut w = [u32::from(owner) | MARK_LIVE, 0];
         if let Some(m) = mark {
             w[0] |= (u32::from(m.outline) * MARK_OUTLINE) | (q(m.tint) << MARK_TINT_SHIFT);
-            w[1] = q(m.colour[0]) | q(m.colour[1]) << 8 | q(m.colour[2]) << 16;
+            w[1] = q(m.color[0]) | q(m.color[1]) << 8 | q(m.color[2]) << 16;
         }
         w
     }
@@ -127,6 +127,7 @@ impl Mark {
 /// Why [`EntityMirror::upload_model`] refused a model, or [`EntityMirror::free_model`] a
 /// handle. Nothing is written on a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EntityUploadError {
     /// The model's new volumes need `needed` bytes in one range; the pool holds `free` bytes
     /// over all its holes, `largest` in its largest. `largest < needed <= free` is a
@@ -188,13 +189,16 @@ impl std::error::Error for EntityUploadError {}
 pub struct EntityMirror {
     buffer: wgpu::Buffer,
     marks: wgpu::Buffer,
+    /// The queue the mirror was built with (ADR-0105), which every write goes through.
+    queue: wgpu::Queue,
     pool: VolumePool,
     instances: EntityInstances,
 }
 
 impl EntityMirror {
-    /// An empty mirror whose pool holds `pool_bytes` (rounded down to whole words).
-    pub fn new(device: &wgpu::Device, pool_bytes: u64) -> Self {
+    /// An empty mirror whose pool holds `pool_bytes` (rounded down to whole words). It keeps a
+    /// clone of `queue` (ADR-0105).
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, pool_bytes: u64) -> Self {
         let pool_words = (pool_bytes / 4) as usize;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("entities"),
@@ -211,6 +215,7 @@ impl EntityMirror {
         Self {
             buffer,
             marks,
+            queue: queue.clone(),
             pool: VolumePool::new(pool_bytes),
             instances: EntityInstances::new(),
         }
@@ -236,13 +241,13 @@ impl EntityMirror {
     /// rewrites each live slot's mark from this list, so an entity's mark follows its slots
     /// and an entity not listed is drawn unmarked. Written at once from the runs of the last
     /// write, and again by the next.
-    pub fn set_marks(&mut self, queue: &wgpu::Queue, marks: &[(EntityId, Mark)]) {
+    pub fn set_marks(&mut self, marks: &[(EntityId, Mark)]) {
         self.instances.set_marks(marks);
-        self.upload_marks(queue);
+        self.upload_marks();
     }
 
-    fn upload_marks(&self, queue: &wgpu::Queue) {
-        queue.write_buffer(
+    fn upload_marks(&self) {
+        self.queue.write_buffer(
             &self.marks,
             0,
             bytemuck::cast_slice(self.instances.mark_words()),
@@ -288,13 +293,12 @@ impl EntityMirror {
     /// [`EntityMirror::free_model`] once nothing draws it.
     pub fn upload_model(
         &mut self,
-        queue: &wgpu::Queue,
         model: &Model,
         table: &MaterialTable,
     ) -> Result<ModelHandle, EntityUploadError> {
         let up = self.pool.upload(model, table)?;
         for (word, words) in &up.writes {
-            queue.write_buffer(
+            self.queue.write_buffer(
                 &self.buffer,
                 u64::from(*word) * 4,
                 bytemuck::cast_slice(words),
@@ -321,14 +325,9 @@ impl EntityMirror {
     /// generation. An entity left out of `list` leaves a ghost leaf (its last box, marking the
     /// pixels its shadow left fresh) until the next call, so a caller makes one more call
     /// after the list last changed; [`EntityMirror::walks_entities`] is true until then.
-    pub fn set_entities(
-        &mut self,
-        queue: &wgpu::Queue,
-        set: &EntitySet,
-        list: &[(EntityId, ModelHandle)],
-    ) {
+    pub fn set_entities(&mut self, set: &EntitySet, list: &[(EntityId, ModelHandle)]) {
         self.instances.set_entities(&self.pool, set, list);
-        self.upload_instances(queue);
+        self.upload_instances();
     }
 
     /// [`EntityMirror::set_entities`] with each entity's parts placed by a [`DisplayPose`]
@@ -338,26 +337,25 @@ impl EntityMirror {
     /// call rules of [`EntityMirror::set_entities`] hold.
     pub fn set_entity_displays<'a>(
         &mut self,
-        queue: &wgpu::Queue,
         list: impl IntoIterator<Item = (EntityId, ModelHandle, &'a DisplayPose)>,
     ) {
         self.instances.write(
             &self.pool,
             list.into_iter().map(|(id, h, d)| (id, h, Some(d))),
         );
-        self.upload_instances(queue);
+        self.upload_instances();
     }
 
-    fn upload_instances(&self, queue: &wgpu::Queue) {
-        self.upload_marks(queue);
-        queue.write_buffer(
+    fn upload_instances(&self) {
+        self.upload_marks();
+        self.queue.write_buffer(
             &self.buffer,
             0,
             bytemuck::cast_slice(self.instances.tree_words()),
         );
         let inst = self.instances.instance_words();
         if !inst.is_empty() {
-            queue.write_buffer(
+            self.queue.write_buffer(
                 &self.buffer,
                 (INSTANCE_WORD * 4) as u64,
                 bytemuck::cast_slice(inst),

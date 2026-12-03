@@ -1,7 +1,7 @@
 use super::*;
 use crate::coords::ChunkExtent;
 use crate::fixed::{FIXED_HALF, Fixed3};
-use crate::grow::{Disc, GrowEnd, GrowParams, Node, Pipe, colonise};
+use crate::grow::{Disc, GrowEnd, GrowSettings, Node, Pipe, colonise};
 use crate::hash::{ValueNoise, hash3};
 use crate::plant::{Item, Plant, PlantedSource, Planting};
 use crate::source::FnSource;
@@ -29,7 +29,7 @@ pub(crate) fn grounds() -> Vec<(&'static str, Ground)> {
                 if d2 >= 1600 {
                     0
                 } else {
-                    (crate::grow::isqrt((1600 - d2) as u128) as i32) - 20
+                    (crate::fixed::isqrt((1600 - d2) as u128) as i32) - 20
                 }
             }),
         ),
@@ -50,11 +50,11 @@ fn solid<'a>(
 /// A root drape grown in a flat disc of radius 24 from the anchor, for `seed`.
 pub(crate) fn roots(seed: u64) -> Drape {
     let disc = Disc {
-        centre: [0, 0, 0],
+        center: [0, 0, 0],
         radius: 24,
         thickness: 1,
     };
-    let p = GrowParams {
+    let p = GrowSettings {
         root: [0, 0, 0],
         points: 160,
         influence: 10,

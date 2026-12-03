@@ -34,8 +34,8 @@ pub use scenario::{Act, Scenario, ShapeSpec, Step, WorldSpec};
 pub use shrink::{Shrunk, shrink};
 pub use world_steps::Start;
 
-use svet_net::test_logic::SplitMix64;
 use svet_world::hash::Fnv1a;
+use svet_world::hash::SplitMix64;
 
 use world_steps::Arm;
 

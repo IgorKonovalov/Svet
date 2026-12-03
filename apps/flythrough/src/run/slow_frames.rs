@@ -16,7 +16,7 @@ use crate::run::Run;
 use std::time::Instant;
 use svet_app::{Gpu, ShellTimes};
 use svet_render::{SyncStats, wgpu};
-use svet_world::{UpdateCounts, UpdateKind};
+use svet_world::{stream::UpdateCounts, stream::UpdateKind};
 
 /// A frame is slow when its wall time is over this, in ms: two frames at 60 Hz.
 pub(crate) const SLOW_MS: f64 = 33.3;
@@ -516,7 +516,8 @@ impl Run {
             .gfx
             .as_ref()
             .map_or(0, |g| g.frame.light().bake_render_laps().len());
-        let sums = |a: svet_render::ListsApplied| [a.writes, a.calls, a.bytes, a.lists, a.whole];
+        let sums =
+            |a: svet_render::bake::ListsApplied| [a.writes, a.calls, a.bytes, a.lists, a.whole];
         let applied_before = self
             .gfx
             .as_ref()

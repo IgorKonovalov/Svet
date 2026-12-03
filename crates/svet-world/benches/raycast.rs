@@ -19,7 +19,7 @@ fn point(state: &mut u64, span: u64) -> [i32; 3] {
 
 fn sphere(world: &World, v: [i32; 3], r: i64, mode: Mode) {
     world
-        .apply(&EditOp::sphere(centre_of_voxel(v), r * FIXED_ONE, mode))
+        .apply(&EditOp::sphere(center_of_voxel(v), r * FIXED_ONE, mode))
         .expect("inside the generated extent");
 }
 
@@ -74,7 +74,7 @@ fn directions() -> Vec<[i64; 3]> {
 
 fn rays(c: &mut Criterion) {
     let world = cave_world();
-    let origins = ORIGINS.map(centre_of_voxel);
+    let origins = ORIGINS.map(center_of_voxel);
     let dirs = directions();
     let max_t = 200 * FIXED_ONE;
     let mut group = c.benchmark_group("raycast");

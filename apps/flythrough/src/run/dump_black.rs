@@ -7,13 +7,16 @@ use svet_world::ChunkCoord;
 
 /// Which record a lighting pixel's hit reads in the store: `None` where its voxel's brick has a
 /// record, else whether its chunk holds a block (the brick then lacks a record).
-fn hit_without_record(store: &svet_render::Store, hit: [f32; 4]) -> Option<(ChunkCoord, bool)> {
+fn hit_without_record(
+    store: &svet_render::bake::Store,
+    hit: [f32; 4],
+) -> Option<(ChunkCoord, bool)> {
     let v = [0, 1, 2].map(|k| hit[k].floor() as i32);
     let c = ChunkCoord(v.map(|x| x.div_euclid(64)));
     let Some(words) = store.block_words(c) else {
         return Some((c, false));
     };
-    let slot = svet_world::brick_slot(v.map(|x| x.rem_euclid(64) / 8));
+    let slot = svet_world::layout::brick_slot(v.map(|x| x.rem_euclid(64) / 8));
     (words.get(slot).is_none_or(|&d| d == 0)).then_some((c, true))
 }
 
@@ -22,14 +25,14 @@ fn hit_without_record(store: &svet_render::Store, hit: [f32; 4]) -> Option<(Chun
 /// `missing`, of which the chain leaves `black` unlit), grouped by the chunk they hit, nearest
 /// the eye (`view.eye`) first, each with the chunk's distance in chunks, whether it holds a
 /// block, its queue tracks, the mirror's state, whether its reach crosses the full radius by
-/// the queue's test ([`svet_render::reach_crosses`]) and
-/// the chunks that hold its columns from final ([`svet_render::finality_blockers`]). A header
+/// the queue's test ([`svet_render::bake::reach_crosses`]) and
+/// the chunks that hold its columns from final ([`svet_render::bake::finality_blockers`]). A header
 /// line first.
 pub fn black_dump_lines(
     mirror: &GpuWorld,
     frame: &svet_render::Frame,
     hits: &[[f32; 4]],
-    view: &svet_render::QueueView,
+    view: &svet_render::bake::QueueView,
     at_frame: u32,
     black: u32,
 ) -> Vec<String> {
@@ -68,9 +71,9 @@ pub fn black_dump_lines(
     let q = frame.light().bake_queue();
     for (d, c, n, block) in rows {
         let cc = ChunkCoord(c);
-        let blockers = svet_render::finality_blockers(mirror, cc, lr, view);
+        let blockers = svet_render::bake::finality_blockers(mirror, cc, lr, view);
         let crosses = view.full_radius.map_or("no streamer".to_owned(), |r| {
-            svet_render::reach_crosses(cc, e, lr, r).to_string()
+            svet_render::bake::reach_crosses(cc, e, lr, r).to_string()
         });
         out.push(format!(
             "dump black: chunk {} {} {}: {n} px, {d:.1} chunks out, block {}, tracks {:?}, mirrored {} lod {} pending {}, reach crosses the full radius (the queue's test) {crosses}, {} blockers {:?}",
@@ -110,10 +113,11 @@ impl Run {
             svet_render::debug::light_hit_positions(&gfx.frame),
         );
         let stream = self.stream.as_ref();
-        let view = svet_render::QueueView {
+        let view = svet_render::bake::QueueView {
             eye: self.fly.camera.position.to_array(),
             forward: self.fly.camera.basis().0.to_array(),
-            resident: stream.map(|s| svet_render::Residency::of_chunks(s.streamer.full_chunks())),
+            resident: stream
+                .map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks())),
             samples: None,
             interval_s: 0.0,
             hold: None,

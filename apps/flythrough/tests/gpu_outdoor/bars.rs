@@ -28,7 +28,7 @@ fn the_sky_ray_runs_only_where_stale() {
         let mut q = rig(world, &Setup::at(eye))?;
         q.camera.pitch = -60f32.to_radians();
         q.frame.light_mut().set_count_store(true);
-        q.frame.set_lighting(svet_render::Lighting {
+        q.frame.set_lighting(svet_render::settings::Lighting {
             sky_rays: rays,
             ..q.frame.lighting()
         });
@@ -84,8 +84,8 @@ fn the_sky_ray_runs_only_where_stale() {
         let mut word_at = Vec::new();
         let mut quiet = 0;
         for f in 1..=240 {
-            let (n, centre, word, pair) = cast(&mut q);
-            row.push((n, centre));
+            let (n, center, word, pair) = cast(&mut q);
+            row.push((n, center));
             word_at.push(word);
             words.push(format!(
                 "{f}:{}:pair {:.3}/{:.3}/{}",
@@ -239,7 +239,7 @@ fn a_still_camera_keeps_its_history() {
         &rig,
         &cam,
         &mut r,
-        svet_render::LightHooks::default(),
+        svet_render::settings::LightHooks::default(),
         base.sky_history,
         base.key_history,
         64,

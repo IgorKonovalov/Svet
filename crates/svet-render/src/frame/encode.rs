@@ -40,11 +40,41 @@ pub const FRAME_PASSES: [&str; 25] = [
     "exposure",
 ];
 
+/// What one frame draws: its views, lit by the headlamp of a [`LightSettings`] and read under
+/// the frame's settings, at the frame's index. Built by [`Frame::params`] or
+/// [`Frame::params_for`] and handed to [`Frame::encode`]; what it holds is the shaders'
+/// contract and not API.
+///
+/// ```compile_fail
+/// # fn read(frame: &svet_render::Frame, world: &svet_render::GpuWorld) {
+/// let camera = svet_render::Camera {
+///     position: svet_render::glam::Vec3::ZERO,
+///     yaw: 0.0,
+///     pitch: 0.0,
+///     vfov: 1.0,
+/// };
+/// let light = svet_render::LightSettings::at_eye();
+/// let views = frame.params(world, &camera, &light).view_count;
+/// # }
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct FrameInput {
+    /// The uniform block, as [`Frame::encode`] writes it before the history's fields.
+    pub(crate) uniform: Params,
+}
+
+/// The views `input` draws, each with the jitter the frame gives it (FSR 2's, or none): a
+/// reading for the tests that reproject a pixel.
+pub fn input_views(input: &FrameInput) -> &[View] {
+    &input.uniform.views[..input.uniform.view_count as usize]
+}
+
 /// Whether an encode reads and advances the frame's history ([`Frame::encode`]) or draws one
-/// frame alone ([`Frame::submit`]).
+/// frame alone (`FrameOnce::submit`, behind the `test-support` feature).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Keep {
     History,
+    #[cfg(feature = "test-support")]
     Alone,
 }
 
@@ -68,6 +98,8 @@ struct Uniforms<'a> {
 /// walk and its list.
 struct Binds<'a> {
     world_bind: wgpu::BindGroup,
+    /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
+    voxel_size: f32,
     field: bool,
     split: bool,
     split_list: &'a wgpu::Buffer,
@@ -109,7 +141,8 @@ fn frame_pass<'a>(
 impl Frame {
     /// The temporal pass's pipeline: with [`LightStoreMut::set_count_store`] on, the one whose
     /// `COUNT_STORE` is true, built on its first use.
-    pub(super) fn temporal_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+    pub(super) fn temporal_pipeline(&self) -> &wgpu::ComputePipeline {
+        let device = &self.device;
         let pass = if self.baked.count_store {
             P_TEMPORAL_COUNTING
         } else {
@@ -123,7 +156,8 @@ impl Frame {
     /// true, otherwise while the entity tree holds no leaf (no part drawn and no ghost of one
     /// that left) the one whose `ENTITIES` is false, which walks no entity; each of those two
     /// in its variant with the default-off arms compiled in while [`Frame::light_arms`] holds.
-    pub(super) fn light_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+    pub(super) fn light_pipeline(&self) -> &wgpu::ComputePipeline {
+        let device = &self.device;
         let arms = self.light_arms();
         let pass = if self.state.look.view == ViewMode::Steps {
             P_LIGHT_STEPS
@@ -145,12 +179,8 @@ impl Frame {
 
     /// The hit pass's pipeline `which`, in the steps view (`count`) its counting variant, and
     /// while no entity part is drawn the one whose `ENTITIES` is false.
-    pub(super) fn hit_pipeline(
-        &self,
-        device: &wgpu::Device,
-        which: HitPipe,
-        count: bool,
-    ) -> &wgpu::ComputePipeline {
+    pub(super) fn hit_pipeline(&self, which: HitPipe, count: bool) -> &wgpu::ComputePipeline {
+        let device = &self.device;
         self.pipes.hit.get(
             device,
             &self.pipes.world_layout,
@@ -160,17 +190,30 @@ impl Frame {
         )
     }
 
-    /// The uniform block for `camera` over `world`, lit by `light`: one view filling the
+    /// The frame input for `camera` over `world`, lit by `light`: one view filling the
     /// target.
-    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightSettings) -> Params {
+    pub fn params(&self, world: &GpuWorld, camera: &Camera, light: &LightSettings) -> FrameInput {
         let rect = [0, 0, self.targets.width, self.targets.height];
         self.params_for(world, &[View::of_camera(camera, rect)], camera, light)
     }
 
-    /// The uniform block for `views` (at most [`MAX_VIEWS`]; a pixel outside every rectangle
-    /// takes the first) over `world`, lit by `light` placed relative to `camera`. Each view's
-    /// jitter is FSR 2's, and none without it. [`Frame::encode`] fills in the history fields.
+    /// The frame input for `views` (at most two; a pixel outside every rectangle takes the
+    /// first) over `world`, lit by `light` placed relative to `camera`. Each view's jitter is
+    /// FSR 2's, and none without it. [`Frame::encode`] fills in the history.
     pub fn params_for(
+        &self,
+        world: &GpuWorld,
+        views: &[View],
+        camera: &Camera,
+        light: &LightSettings,
+    ) -> FrameInput {
+        FrameInput {
+            uniform: self.uniform_for(world, views, camera, light),
+        }
+    }
+
+    /// The uniform block [`Frame::params_for`] wraps.
+    pub(crate) fn uniform_for(
         &self,
         world: &GpuWorld,
         views: &[View],
@@ -222,16 +265,20 @@ impl Frame {
                 | if light.masks { FLAG_MASKS } else { 0 }
                 | if light.skips { FLAG_SKIPS } else { 0 }
                 | self.state.look.flags()
-                | self.state.colour.flags(),
+                | self.state.color.flags(),
             units_per_shard: world.shard_layout().units_per_shard,
             forced_level: self.state.lod.forced_level.unwrap_or(0),
             lod1_r2: (2 * self.state.lod.r_full).pow(2),
             lod2_r2: (4 * self.state.lod.r_full).pow(2),
             exposure: self.state.lighting.manual_exposure(),
-            colour_cell: self.state.colour.drift_cell_voxels(),
+            color_cell: self.state.color.drift_cell_voxels(world.voxel_size()),
             grain: {
-                let [lo, hi] = self.state.colour.grain_band();
-                [lo, hi, self.state.colour.grain_cells() as f32, 0.0]
+                let [lo, hi] = self.state.color.grain_band();
+                let octave = self
+                    .state
+                    .color
+                    .drift_octave_cell_voxels(world.voxel_size());
+                [lo, hi, self.state.color.grain_cells() as f32, octave]
             },
             dither: u32::from(fsr.is_some_and(|f| f.dither)),
             output_size: if self.upscaling() {
@@ -270,32 +317,29 @@ impl Frame {
         }
     }
 
-    /// Records the frame's passes over `world` into `encoder`, with history: the temporal
-    /// pass reads the previous frame's hit buffer and history unless they are invalid, and
-    /// takes the edit boxes collected since the last encode. With `timer` (of at least
-    /// `FRAME_PASSES.len()` passes) pass `i` writes its start and end into timestamps `2 i`
-    /// and `2 i + 1`; the caller resolves them.
+    /// Records the frame `input` describes over `world` into `encoder`, with history: the
+    /// temporal pass reads the previous frame's hit buffer and history unless they are
+    /// invalid, and takes the edit boxes collected since the last encode. With `timer` (of at
+    /// least `FRAME_PASSES.len()` passes) pass `i` writes its start and end into timestamps
+    /// `2 i` and `2 i + 1`; the caller resolves them.
+    ///
+    /// The explicit frame loop: build the input ([`Frame::params`]), `encode` it into the
+    /// caller's encoder, submit, then [`Frame::advance`] once the frame is done.
+    /// [`Frame::render_once`] is the same loop in one call.
     pub fn encode(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
-        params: &Params,
+        input: &FrameInput,
         timer: Option<&PassTimer>,
     ) {
         profiling::scope!("frame encode");
-        self.encode_with(device, queue, encoder, world, params, timer, Keep::History);
+        let params = &input.uniform;
+        self.encode_with(encoder, world, params, timer, Keep::History);
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "encode's arguments plus whether the frame keeps history"
-    )]
     pub(super) fn encode_with(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
         params: &Params,
@@ -303,7 +347,7 @@ impl Frame {
         keep: Keep,
     ) {
         self.binds.tick();
-        let uni = self.write_uniforms(queue, world, params, keep);
+        let uni = self.write_uniforms(world, params, keep);
         for (slot, v) in self
             .state
             .last_flags
@@ -312,20 +356,15 @@ impl Frame {
         {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
-        let binds = self.bind_groups(device, encoder, world);
-        self.record(device, queue, encoder, &uni, &binds, timer);
+        let binds = self.bind_groups(encoder, world);
+        self.record(encoder, &uni, &binds, timer);
     }
 
     /// The encode's uniform stage: the frame's parameters with the history's fields (with
     /// [`Keep::History`]), the probe channel's state, and the edit boxes, the upscaler's
     /// tuning, the light table and the blue noise written.
-    fn write_uniforms(
-        &self,
-        queue: &wgpu::Queue,
-        world: &GpuWorld,
-        params: &Params,
-        keep: Keep,
-    ) -> Uniforms<'_> {
+    fn write_uniforms(&self, world: &GpuWorld, params: &Params, keep: Keep) -> Uniforms<'_> {
+        let queue = &self.queue;
         let mut p = *params;
         let now = self
             .state
@@ -521,14 +560,10 @@ impl Frame {
 
     /// The encode's bind groups of the hit, light and temporal passes, of the filter and of
     /// the output passes, with the walk the hit pass takes. Clears the store's counters.
-    fn bind_groups(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        world: &GpuWorld,
-    ) -> Binds<'_> {
+    fn bind_groups(&self, encoder: &mut wgpu::CommandEncoder, world: &GpuWorld) -> Binds<'_> {
+        let device = &self.device;
         let t = &self.targets;
-        let world_bind = self.world_bind(device, world);
+        let world_bind = self.world_bind(world);
         // The cutaway and a mirror without band slots walk the voxels.
         let field = self.state.look.normal_mode == NormalMode::Contour
             && !self.state.look.cutaway
@@ -616,10 +651,11 @@ impl Frame {
         );
         // The filter runs in the shaded and cracks views unless switched off; the variance pass
         // writes `filter[0]` and the iterations ping-pong, ending in `filter[n % 2]`.
-        let (filtering, variance_bind, atrous_binds) = self.filter_binds(device);
-        let out = self.output_binds(device, filtering);
+        let (filtering, variance_bind, atrous_binds) = self.filter_binds();
+        let out = self.output_binds(filtering);
         Binds {
             world_bind,
+            voxel_size: world.voxel_size(),
             field,
             split,
             split_list,
@@ -639,21 +675,21 @@ impl Frame {
     /// parameters written, each pass recorded in [`FRAME_PASSES`] order, and the exposure.
     fn record(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         uni: &Uniforms<'_>,
         binds: &Binds<'_>,
         timer: Option<&PassTimer>,
     ) {
+        let device = &self.device;
+        let queue = &self.queue;
         let t = &self.targets;
         let c = self.cur;
         let mut p = uni.p;
         let world = &binds.world_bind;
         let full = [t.width.div_ceil(WORKGROUP), t.height.div_ceil(WORKGROUP)];
         let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
-        let bloom_binds = self.bloom_frame(device, queue);
-        let fsr_binds = self.fsr_frame(device, queue, encoder, &p, bloom_binds.is_some());
+        let bloom_binds = self.bloom_frame();
+        let fsr_binds = self.fsr_frame(encoder, &p, bloom_binds.is_some(), binds.voxel_size);
         let counting = self.state.look.view == ViewMode::Steps;
         let hit_pipe = if binds.split {
             p.flags |= FLAG_FIELD_SPLIT;
@@ -663,7 +699,7 @@ impl Frame {
         } else {
             HitPipe::Plain
         };
-        let hit_pipeline = self.hit_pipeline(device, hit_pipe, counting);
+        let hit_pipeline = self.hit_pipeline(hit_pipe, counting);
         let resume_bind = binds.split.then(|| {
             encoder.clear_buffer(&t.split_args, 0, None);
             encoder.clear_buffer(binds.split_list, 0, Some(16));
@@ -684,7 +720,7 @@ impl Frame {
                 indirect: Some((&t.split_args, 0)),
                 ..frame_pass(
                     world,
-                    self.hit_pipeline(device, HitPipe::Resume, counting),
+                    self.hit_pipeline(HitPipe::Resume, counting),
                     b,
                     1,
                     [0, 0],
@@ -700,12 +736,11 @@ impl Frame {
                 lw,
             ));
         }
-        let [gradient, atrous] = self.filter_dispatches(device, binds, &p);
+        let [gradient, atrous] = self.filter_dispatches(binds, &p);
         p.lighting &= !LIGHTING_INDIRECT;
         let mut gather = Dispatches::default();
         let mut probes = Dispatches::default();
-        let (probe_bind, gather_bind, updates) =
-            self.probe_binds(device, queue, encoder, uni, &mut p);
+        let (probe_bind, gather_bind, updates) = self.probe_binds(encoder, uni, &mut p);
         if let (Some(b), Some(g)) = (&probe_bind, &gather_bind) {
             gather.push(Dispatch {
                 pipeline: self.pipes.pipeline(device, P_GATHER),
@@ -749,7 +784,7 @@ impl Frame {
             device,
             queue,
             &self.binds,
-            p.views[0].origin[2],
+            [p.views[0].origin[2], binds.voxel_size],
             &self.state,
         );
         let sky = self.sky.dispatches(device, sky_groups.as_ref());
@@ -760,14 +795,14 @@ impl Frame {
                 gradient,
                 Dispatches::one(frame_pass(
                     world,
-                    self.light_pipeline(device),
+                    self.light_pipeline(),
                     &binds.light_bind,
                     2,
                     lw,
                 )),
                 Dispatches::one(frame_pass(
                     world,
-                    self.temporal_pipeline(device),
+                    self.temporal_pipeline(),
                     &binds.temporal_bind,
                     2,
                     lw,
@@ -786,19 +821,20 @@ impl Frame {
             .chain(fsr_head)
             .chain(bloom)
             .chain([rcas, tone]);
-        self.record_passes(device, queue, encoder, passes, &p, timer);
+        self.record_passes(encoder, passes, &p, timer);
     }
 
-    /// FSR 2's bind groups for the frame `p`, its inputs prepared and its exposure copied in;
-    /// `None` outside FSR mode.
+    /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
+    /// inputs prepared and its exposure copied in; `None` outside FSR mode.
     fn fsr_frame(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         p: &Params,
         bloom: bool,
+        voxel_size: f32,
     ) -> Option<(&Fsr2, crate::fsr2::Fsr2Binds)> {
+        let device = &self.device;
+        let queue = &self.queue;
         let t = &self.targets;
         let c = self.cur;
         let fsr_binds = self.up.fsr.as_ref().map(|f| {
@@ -821,6 +857,7 @@ impl Frame {
                         dt: self.dt,
                         binds: &self.binds,
                         bloomed: self.bloom().filter(|_| bloom).map(Bloom::output),
+                        voxel_size,
                     },
                 ),
             )
@@ -838,12 +875,8 @@ impl Frame {
 
     /// The gradient pass's dispatch (in a shaded view for the gradient mode's lambda) and the
     /// filter's (the variance pass and the a-trous iterations), each empty when it does not run.
-    fn filter_dispatches<'a>(
-        &'a self,
-        device: &wgpu::Device,
-        binds: &'a Binds<'_>,
-        p: &Params,
-    ) -> [Dispatches<'a>; 2] {
+    fn filter_dispatches<'a>(&'a self, binds: &'a Binds<'_>, p: &Params) -> [Dispatches<'a>; 2] {
+        let device = &self.device;
         let t = &self.targets;
         let world = &binds.world_bind;
         let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
@@ -894,13 +927,13 @@ impl Frame {
     /// timer), the composite's capture after the composite, and the exposure pass last.
     fn record_passes<'a>(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
         timer: Option<&PassTimer>,
     ) {
+        let device = &self.device;
+        let queue = &self.queue;
         let t = &self.targets;
         for (i, dispatches) in passes.enumerate() {
             // An empty slot is still recorded under a timer, so every timestamp pair is written.
@@ -946,12 +979,12 @@ impl Frame {
     /// with the update list and the probe uniform written, and the update list's length.
     fn probe_binds(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         uni: &Uniforms<'_>,
         p: &mut Params,
     ) -> (Option<wgpu::BindGroup>, Option<wgpu::BindGroup>, u32) {
+        let device = &self.device;
+        let queue = &self.queue;
         let t = &self.targets;
         let c = self.cur;
         let Uniforms {
@@ -1013,7 +1046,7 @@ impl Frame {
                 u64::from(updates) * u64::from(self.state.lighting.rays()),
                 std::sync::atomic::Ordering::Relaxed,
             );
-            self.write_probe_uniform(queue, volume, p, updates);
+            self.write_probe_uniform(volume, p, updates);
             self.binds.io(
                 device,
                 &self.pipes.probe_layout,
@@ -1103,32 +1136,16 @@ impl Frame {
         u
     }
 
-    /// Renders `camera` over `world` lit by `light` as one frame alone, with no history,
-    /// and submits the work; the frame loop's history is left as it was.
-    pub fn render(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &GpuWorld,
-        camera: &Camera,
-        light: &LightSettings,
-    ) {
-        let params = self.params(world, camera, light);
-        self.submit(device, queue, world, &params);
-    }
-
-    /// Renders the frame `params` describes over `world` alone, with no history, and submits
-    /// the work.
-    pub fn submit(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &GpuWorld,
-        params: &Params,
-    ) {
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.encode_with(device, queue, &mut enc, world, params, None, Keep::Alone);
-        queue.submit([enc.finish()]);
+    /// Encodes the frame `input` describes over `world` alone, with no history, and submits
+    /// the work; the frame loop's history is left as it was.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn submit_alone(&self, world: &GpuWorld, input: &FrameInput) {
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let params = &input.uniform;
+        self.encode_with(&mut enc, world, params, None, Keep::Alone);
+        self.queue.submit([enc.finish()]);
     }
 }
 

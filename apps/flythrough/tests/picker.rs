@@ -11,7 +11,10 @@ use flythrough::hud::menu::{
 };
 use flythrough::walker;
 use svet_app::{Input, KeyCode};
-use svet_render::{HudColor, Lighting, LightingResolution};
+use svet_render::{
+    hud::HudColor,
+    settings::{Lighting, LightingResolution},
+};
 
 /// A library of `a` (the committed walker), `b` (the walker broken on line 3) and `spider`
 /// (the committed spider) under the target's scratch directory (`picker-rows-<tag>`, one per
@@ -75,22 +78,22 @@ fn the_picker_draws_its_rows() {
     m.walkers.icons.wait();
     let mut menu = Menu::default();
     menu.open_entities(1);
-    let (mut text, mut colours) = (String::new(), Vec::new());
+    let (mut text, mut colors) = (String::new(), Vec::new());
     let mut paint = entities::belt::Paint::default();
     menu.write_with(
         &m,
         &RunView::default(),
         None,
         &mut text,
-        &mut colours,
+        &mut colors,
         &mut paint,
     );
     let rows: Vec<&str> = text.lines().collect();
     assert!(rows.len() <= MENU_ROWS && rows.iter().all(|r| r.len() <= MENU_COLS));
     let want: Vec<(&str, HudColor)> = FIXTURE.to_vec();
-    let have: Vec<(&str, HudColor)> = rows.iter().copied().zip(colours.iter().copied()).collect();
+    let have: Vec<(&str, HudColor)> = rows.iter().copied().zip(colors.iter().copied()).collect();
     assert_eq!(have, want, "{text}");
-    let tile = |row, index| svet_render::HudTile { col: 2, row, index };
+    let tile = |row, index| svet_render::hud::HudTile { col: 2, row, index };
     assert_eq!(
         paint.tiles,
         [tile(1, 0), tile(5, 2)],
@@ -99,7 +102,7 @@ fn the_picker_draws_its_rows() {
     // `b`'s reason, after its name padded to ten cells, is a red span over the rest of its
     // grey words row (Phase 9 (6)).
     let b = rows[10];
-    let reason = svet_render::HudBox {
+    let reason = svet_render::hud::HudBox {
         col: 19,
         row: 10,
         cols: (b.len() - 19) as u32,
@@ -115,16 +118,16 @@ fn the_picker_draws_its_rows() {
     assert!(rows[6].starts_with("> "), "the cursor on spider's words");
 }
 
-/// The colour code of each cell of `text`'s rows (`colours` per row) with `paint` laid over
+/// The colour code of each cell of `text`'s rows (`colors` per row) with `paint` laid over
 /// them, as the overlay writes the cell words; a cell past its row's end reads its row's
 /// colour only when a span reaches it.
-fn cell_colours(text: &str, colours: &[HudColor], paint: &entities::belt::Paint) -> Vec<Vec<u32>> {
-    let cols = svet_render::HUD_GRID_COLS as usize;
+fn cell_colors(text: &str, colors: &[HudColor], paint: &entities::belt::Paint) -> Vec<Vec<u32>> {
+    let cols = svet_render::hud::GRID_COLS as usize;
     let rows = text.split('\n').count();
     let mut cells = vec![0u32; rows.max(45) * cols];
     for (r, line) in text.split('\n').enumerate() {
         for (c, b) in line.bytes().enumerate().take(cols) {
-            cells[r * cols + c] = u32::from(b) | (colours[r] as u32) << 8;
+            cells[r * cols + c] = u32::from(b) | (colors[r] as u32) << 8;
         }
     }
     paint.with(&[]).apply(&mut cells);
@@ -158,14 +161,14 @@ fn an_entry_in_error_reads_its_reason_red() {
     m.walkers.belt.fill(&order, &[]);
     let mut menu = Menu::default();
     menu.open_entities(0);
-    let (mut text, mut colours) = (String::new(), Vec::new());
+    let (mut text, mut colors) = (String::new(), Vec::new());
     let mut paint = entities::belt::Paint::default();
     menu.write_with(
         &m,
         &RunView::default(),
         None,
         &mut text,
-        &mut colours,
+        &mut colors,
         &mut paint,
     );
     let rows: Vec<&str> = text.split('\n').collect();
@@ -174,10 +177,10 @@ fn an_entry_in_error_reads_its_reason_red() {
         .position(|l| l.trim_start().starts_with("spider "))
         .expect("the spider's row");
     let at = rows[r].find(&err[..err.len().min(20)]).expect("the reason");
-    let cells = cell_colours(&text, &colours, &paint);
-    let (grey, red) = (HudColor::Grey as u32, HudColor::Red as u32);
+    let cells = cell_colors(&text, &colors, &paint);
+    let (gray, red) = (HudColor::Gray as u32, HudColor::Red as u32);
     for (c, ch) in rows[r].char_indices() {
-        let want = if c >= at { red } else { grey };
+        let want = if c >= at { red } else { gray };
         assert_eq!(cells[r][c], want, "cell {c} {ch:?} of {:?}", rows[r]);
     }
     assert!(
@@ -198,11 +201,11 @@ fn an_entry_in_error_reads_its_reason_red() {
         .slot_of(Item::Entity(spider))
         .expect("a slot");
     m.walkers.belt.select(slot, 0.0);
-    let (mut text, mut colours) = (String::new(), Vec::new());
+    let (mut text, mut colors) = (String::new(), Vec::new());
     let mut paint = entities::belt::Paint::default();
     entities::belt::append_belt(
         &mut text,
-        &mut colours,
+        &mut colors,
         (80, 45),
         &m,
         0.0,
@@ -216,14 +219,14 @@ fn an_entry_in_error_reads_its_reason_red() {
         .find(&err[..err.len().min(20)])
         .expect("the reason");
     let start = name_row.len() - name_row.trim_start().len();
-    let cells = cell_colours(&text, &colours, &paint);
+    let cells = cell_colors(&text, &colors, &paint);
     for (c, &cell) in cells[first]
         .iter()
         .enumerate()
         .take(name_row.len())
         .skip(start)
     {
-        let want = if c >= at { red } else { grey };
+        let want = if c >= at { red } else { gray };
         assert_eq!(cell, want, "belt cell {c} of {name_row:?}");
     }
 }
@@ -246,13 +249,13 @@ const FIXTURE: [(&str, HudColor); 15] = [
     ),
     ("        clips walk idle* rear   slot 2", HudColor::Yellow),
     ("", HudColor::Yellow),
-    ("", HudColor::Grey),
+    ("", HudColor::Gray),
     (
         "        b          rig line 3: unknown statement `bogus`",
-        HudColor::Grey,
+        HudColor::Gray,
     ),
-    ("        no clip   slot 3", HudColor::Grey),
-    ("", HudColor::Grey),
+    ("        no clip   slot 3", HudColor::Gray),
+    ("", HudColor::Gray),
     ("", HudColor::White),
     (
         "Enter places it  1-9 into a slot  Esc closes  type to search",

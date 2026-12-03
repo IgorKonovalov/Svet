@@ -13,7 +13,7 @@ use svet_world::Rot;
 use crate::vox::{Node, VoxFile, VoxMaterialKind};
 
 /// A rotation as a transform frame's `_r` byte, the inverse of
-/// [`crate::decode_rotation`]: bits 0 to 1 hold the index of row 1's non-zero entry, bits 2
+/// [`crate::vox::decode_rotation`]: bits 0 to 1 hold the index of row 1's non-zero entry, bits 2
 /// to 3 that of row 2, and bits 4, 5 and 6 the signs of rows 1, 2 and 3 (set is negative).
 /// [`Rot::IDENTITY`] is 4.
 pub fn encode_rotation(rot: Rot) -> u8 {
@@ -59,7 +59,7 @@ fn dict(out: &mut Vec<u8>, pairs: &[(&str, String)]) {
 
 /// The file as `.vox` bytes, which [`VoxFile::parse`] reads back to an equal file when the
 /// file holds what the parser can produce: `palette[0]` is `[0, 0, 0, 0]`, every model edge
-/// is at most [`crate::MAX_MODEL_EDGE`], node ids and model ids fit in an `i32`, and
+/// is at most [`crate::vox::MAX_MODEL_EDGE`], node ids and model ids fit in an `i32`, and
 /// `imap_present` is false (no `IMAP` is written). A node with an entry in `names` writes it
 /// as its `_name` attribute (a name for an id with no node is not written), a node in `hidden`
 /// writes `_hidden 1`, and no other node attribute is written. A transform writes `_t` only when its

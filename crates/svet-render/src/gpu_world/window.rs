@@ -164,7 +164,7 @@ impl StageClock {
 
 /// What a chosen chunk is uploaded from.
 pub(super) enum Src {
-    Full(std::sync::Arc<std::sync::RwLock<svet_world::Chunk>>),
+    Full(std::sync::Arc<std::sync::RwLock<svet_world::layout::Chunk>>),
     Lod(std::sync::Arc<ChunkMips>),
 }
 
@@ -350,8 +350,8 @@ impl GpuWorld {
             }
         }
         let new_min = match self.cfg.window {
-            Window::Fixed(e) => e.min.0,
-            Window::Follow { side } => self.window.focus.0.map(|v| v - side.max(1) / 2),
+            MirrorWindow::Fixed(e) => e.min.0,
+            MirrorWindow::Follow { side } => self.window.focus.0.map(|v| v - side.max(1) / 2),
         };
         if !self.window.initialized {
             self.window.initialized = true;

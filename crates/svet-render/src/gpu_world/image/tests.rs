@@ -1,5 +1,5 @@
 use super::*;
-use svet_world::{Chunk, Material, MaterialFlags as RowFlags};
+use svet_world::{Material, MaterialFlags as RowFlags, layout::Chunk};
 
 /// Materials 1 to 24 by `(id - 1) mod 4`: emissive opaque, opaque, translucent, emissive
 /// translucent; 0 is air.
@@ -149,7 +149,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         let mut lists = Vec::new();
         for slot in 0..CHUNK_BRICKS {
             let b = brick_of_slot(slot);
-            let neighbour = |k: usize, dir: i32| {
+            let neighbor = |k: usize, dir: i32| {
                 let mut n = b;
                 n[k] += dir;
                 (0..CHUNK_EDGE_BRICKS)
@@ -162,7 +162,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                 chunk.brick(slot),
                 &flags.emissive,
                 &flags.opaque,
-                neighbour,
+                neighbor,
             );
             if let Some(found) = found.filter(|f| !f.is_empty()) {
                 for s in &found {
@@ -288,7 +288,7 @@ fn the_hook_makes_no_image_past_the_cap() {
 /// switch reads unwanted, which is what the mirror drops it by (`take_images`, `prune_images`).
 #[test]
 fn the_chunk_work_packs_on_the_workers_by_default_and_its_hook_is_the_one_switch() {
-    use svet_world::ChunkPrep as _;
+    use svet_world::stream::ChunkPrep as _;
     let table = table();
     let mut next = {
         let mut z = 0x1201_0002_u64;
@@ -302,14 +302,14 @@ fn the_chunk_work_packs_on_the_workers_by_default_and_its_hook_is_the_one_switch
         chunk.set_brick(slot, brick(&mut next));
     }
     let c = ChunkCoord([0, 0, 0]);
-    let image_of = |p: svet_world::Prepared| {
+    let image_of = |p: svet_world::stream::Prepared| {
         let p =
             p.0.downcast::<crate::bake::ChunkPrepared>()
                 .unwrap_or_else(|_| panic!("ChunkWork hands back a ChunkPrepared"));
         p.image.lock().expect("unpoisoned").take()
     };
 
-    let work = crate::ChunkWork::new(&table);
+    let work = crate::bake::ChunkWork::new(&table);
     assert_eq!(work.images().packing(), Packing::Workers);
     let made = image_of(work.prepare(c, &chunk)).expect("the default packs on the workers");
     let mut flags = MaterialFlags::new();
@@ -345,7 +345,7 @@ fn sheet_by_voxels(chunk: &Chunk, opaque: impl Fn(MaterialId) -> bool) -> Option
             for z in 0..64 {
                 let b = (x / 8) + 8 * ((y / 8) + 8 * (z / 8));
                 let l = [x % 8, y % 8, z % 8].map(|v| v as i32);
-                let m = chunk.brick(b).get(svet_world::index_in_brick(l));
+                let m = chunk.brick(b).get(svet_world::layout::index_in_brick(l));
                 if opaque(m) {
                     any = true;
                     let k = x / 2 + 32 * (y / 2);

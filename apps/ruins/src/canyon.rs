@@ -137,7 +137,7 @@ impl Rows {
 /// A lake site: its centre column, its radius and its level (the top water voxel's z).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lake {
-    pub centre: [i32; 2],
+    pub center: [i32; 2],
     pub radius: i32,
     pub level: i32,
 }
@@ -248,7 +248,7 @@ impl Canyon {
         }
         let span = (REGION - 2 * MARGIN) as u64;
         let jitter = |bits: u64| MARGIN + ((bits & 0xffff) % span) as i32;
-        let centre = [
+        let center = [
             r[0] * REGION + jitter(h >> 8),
             r[1] * REGION + jitter(h >> 24),
         ];
@@ -257,13 +257,13 @@ impl Canyon {
         let rim = RIM
             .iter()
             .map(|d| {
-                let p = [0, 1].map(|k| centre[k] + (d[k] * i64::from(radius) / 1024) as i32);
+                let p = [0, 1].map(|k| center[k] + (d[k] * i64::from(radius) / 1024) as i32);
                 self.raw(p[0], p[1]).0
             })
             .min()
             .unwrap_or(i64::from(BASE_Z));
         Some(Lake {
-            centre,
+            center,
             radius,
             level: terrace(rim),
         })
@@ -275,7 +275,7 @@ impl Canyon {
         let mut level = None;
         if let Some(l) = lake {
             let d2 = (0..2)
-                .map(|k| i64::from([x, y][k] - l.centre[k]).pow(2))
+                .map(|k| i64::from([x, y][k] - l.center[k]).pow(2))
                 .sum::<i64>();
             let r2 = i64::from(l.radius).pow(2);
             let lv = i64::from(l.level);

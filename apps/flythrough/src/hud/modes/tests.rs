@@ -9,35 +9,39 @@ use crate::toggles::Press;
 /// `3` names the picked colour in the banner and the `lights` row, and the newest light
 /// takes it; `4` removes the newest and the banner names the count.
 #[test]
-fn the_banner_and_hud_name_the_colour_and_the_removal() {
+fn the_banner_and_hud_name_the_color_and_the_removal() {
     use crate::toggles::{KEY_REMOVE, TOGGLES};
-    let lamp_off = svet_render::Lighting {
+    let lamp_off = svet_render::settings::Lighting {
         lamp: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     };
-    let mut m = Modes::new(lamp_off, svet_render::LightingResolution::Half, 0.0);
+    let mut m = Modes::new(
+        lamp_off,
+        svet_render::settings::LightingResolution::Half,
+        0.0,
+    );
     for _ in 0..3 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
             .unwrap();
     }
-    let colour = TOGGLES.iter().find(|t| t.name == "colour").unwrap();
-    assert_eq!(colour.press, Press::Menu);
-    (colour.flip)(&mut m, 10.0);
+    let color = TOGGLES.iter().find(|t| t.name == "color").unwrap();
+    assert_eq!(color.press, Press::Menu);
+    (color.flip)(&mut m, 10.0);
     assert!(m.banner(10.0).unwrap().lines().any(|l| l == "colour warm"));
-    (colour.flip)(&mut m, 20.0);
+    (color.flip)(&mut m, 20.0);
     assert!(m.banner(20.0).unwrap().lines().any(|l| l == "colour red"));
     assert!(m.row(HudRow::Lights).ends_with("colour red"));
-    assert_eq!(m.lights.lights[2].light.colour, [1.0, 0.0, 0.0]);
-    assert_eq!(m.lights.lights[1].light.colour, [1.0; 3]);
+    assert_eq!(m.lights.lights[2].light.color, [1.0, 0.0, 0.0]);
+    assert_eq!(m.lights.lights[1].light.color, [1.0; 3]);
     m.lights
         .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();
     m.lights
         .fire(false, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();
-    assert_eq!(m.lights.lights[3].light.colour, [1.0, 0.0, 0.0]);
-    assert_eq!(m.lights.lights[4].light.colour, [1.0, 0.0, 0.0]);
+    assert_eq!(m.lights.lights[3].light.color, [1.0, 0.0, 0.0]);
+    assert_eq!(m.lights.lights[4].light.color, [1.0, 0.0, 0.0]);
     // `4` on the three: `run::keys` removes the newest and shows the count.
     assert_eq!(KEY_REMOVE, svet_app::KeyCode::Digit4);
     m.lights.lights.truncate(3);
@@ -51,11 +55,15 @@ fn the_banner_and_hud_name_the_colour_and_the_removal() {
 #[test]
 fn the_banner_and_hud_name_the_bounce_flag() {
     use crate::toggles::TOGGLES;
-    let lamp_off = svet_render::Lighting {
+    let lamp_off = svet_render::settings::Lighting {
         lamp: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     };
-    let mut m = Modes::new(lamp_off, svet_render::LightingResolution::Half, 0.0);
+    let mut m = Modes::new(
+        lamp_off,
+        svet_render::settings::LightingResolution::Half,
+        0.0,
+    );
     for _ in 0..2 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
@@ -84,8 +92,8 @@ fn the_banner_and_hud_name_the_bounce_flag() {
 fn f4_steps_the_filters_iterations() {
     use crate::toggles::TOGGLES;
     let mut m = Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::Half,
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::Half,
         0.0,
     );
     let f4 = TOGGLES
@@ -109,11 +117,11 @@ fn f4_steps_the_filters_iterations() {
 fn the_banner_and_hud_name_the_lights() {
     use crate::lights::{FULL_LINE, TestLights};
     use crate::toggles::TOGGLES;
-    let lamp_off = svet_render::Lighting {
+    let lamp_off = svet_render::settings::Lighting {
         lamp: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     };
-    let half = svet_render::LightingResolution::Half;
+    let half = svet_render::settings::LightingResolution::Half;
     let mut m = Modes::new(lamp_off, half, 0.0);
     for _ in 0..3 {
         m.lights
@@ -230,8 +238,8 @@ fn wrapping_in_place_matches_the_row_by_row_wrap() {
 #[test]
 fn the_banner_names_each_change_and_fades_after_three_seconds() {
     let mut m = Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let start = m.banner(0.0).expect("the banner shows at the start");
@@ -275,14 +283,16 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
     // `Q` from the default auto eye: auto symmetric, then manual holding the read-back's
     // exposure, then auto eye again, each with its EV.
     let mut q = Modes::new(
-        svet_render::Lighting {
-            exposure: svet_render::Exposure::Auto(svet_render::AutoExposure::eye()),
-            ..svet_render::Lighting::default()
+        svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Auto(
+                svet_render::exposure::AutoExposure::eye(),
+            ),
+            ..svet_render::settings::Lighting::default()
         },
-        svet_render::LightingResolution::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
-    q.set_readout(Some(svet_render::ExposureReadout {
+    q.set_readout(Some(svet_render::exposure::ExposureReadout {
         exposure: 11.52,
         adapted_log2: -6.0,
         metered_log2: -6.0,
@@ -328,8 +338,8 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
 fn the_banner_names_each_look_preset() {
     use crate::LookPreset;
     let mut m = Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let lighting = m.banner(0.0).expect("the banner shows at the start");
@@ -378,10 +388,10 @@ fn the_banner_names_each_look_preset() {
 /// for `BANNER_MS`; the shaded view adds nothing.
 #[test]
 fn the_banner_names_the_view() {
-    use svet_render::ViewMode;
+    use svet_render::settings::ViewMode;
     let mut m = Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let lighting = m.banner(0.0).expect("the banner shows at the start");
@@ -414,17 +424,17 @@ fn the_banner_names_the_view() {
 /// the model's `max`.
 #[test]
 fn the_banner_and_row_name_the_sky_anchor() {
-    let auto = svet_render::AutoExposure {
+    let auto = svet_render::exposure::AutoExposure {
         max: 4.0,
         sky_anchor_ev: Some(4.0),
-        ..svet_render::AutoExposure::eye()
+        ..svet_render::exposure::AutoExposure::eye()
     };
     let mut m = Modes::new(
-        svet_render::Lighting {
-            exposure: svet_render::Exposure::Auto(auto),
-            ..svet_render::Lighting::default()
+        svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Auto(auto),
+            ..svet_render::settings::Lighting::default()
         },
-        svet_render::LightingResolution::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     m.set_auto(Adaptation::Eye, auto);
@@ -433,7 +443,7 @@ fn the_banner_and_row_name_the_sky_anchor() {
     let mut two = m.clone();
     two.set_auto(
         Adaptation::Eye,
-        svet_render::AutoExposure {
+        svet_render::exposure::AutoExposure {
             sky_anchor_ev: Some(2.0),
             ..auto
         },
@@ -447,7 +457,7 @@ fn the_banner_and_row_name_the_sky_anchor() {
         let mut f = m.clone();
         f.set_auto(
             Adaptation::Eye,
-            svet_render::AutoExposure {
+            svet_render::exposure::AutoExposure {
                 sky_anchor_floor: floor,
                 ..auto
             },
@@ -462,13 +472,13 @@ fn the_banner_and_row_name_the_sky_anchor() {
         let mut f = m.clone();
         f.set_auto(
             Adaptation::Eye,
-            svet_render::AutoExposure {
+            svet_render::exposure::AutoExposure {
                 sky_anchor_lift: lift,
                 ..auto
             },
         );
         assert!(f.line().contains(word), "{}", f.line());
-        f.set_readout(Some(svet_render::ExposureReadout {
+        f.set_readout(Some(svet_render::exposure::ExposureReadout {
             exposure: 0.01,
             adapted_log2: 0.0,
             metered_log2: 0.0,
@@ -489,7 +499,7 @@ fn the_banner_and_row_name_the_sky_anchor() {
         );
     }
     assert_eq!(m.exposure_row().ceiling, Some((2.0, Some(4.0))));
-    m.set_readout(Some(svet_render::ExposureReadout {
+    m.set_readout(Some(svet_render::exposure::ExposureReadout {
         exposure: 0.01,
         adapted_log2: 0.0,
         metered_log2: 0.0,
@@ -508,7 +518,7 @@ fn the_banner_and_row_name_the_sky_anchor() {
         "exposure auto eye -6.64 EV  scene +0.0 EV  settles -4.00 EV  ceiling -4.00 EV (anchor 4, \
          lift 4, sky 23 %, floor 12 %)"
     );
-    m.set_readout(Some(svet_render::ExposureReadout {
+    m.set_readout(Some(svet_render::exposure::ExposureReadout {
         exposure: 0.01,
         adapted_log2: 0.0,
         metered_log2: 0.0,
@@ -527,7 +537,7 @@ fn the_banner_and_row_name_the_sky_anchor() {
         m.exposure_row()
     );
     m.press(ModeKey::Exposure, 0.0);
-    let svet_render::Exposure::Auto(sym) = m.lighting.exposure else {
+    let svet_render::exposure::Exposure::Auto(sym) = m.lighting.exposure else {
         panic!("Q from auto eye is auto symmetric");
     };
     assert_eq!((sym.sky_anchor_ev, sym.max), (Some(4.0), 4.0));
@@ -555,11 +565,11 @@ fn the_banner_and_row_name_the_sky_anchor() {
 fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     use crate::toggles::TOGGLES;
     let mut m = Modes::new(
-        svet_render::Lighting {
+        svet_render::settings::Lighting {
             penumbra: crate::DEFAULT_PENUMBRA,
-            ..svet_render::Lighting::default()
+            ..svet_render::settings::Lighting::default()
         },
-        svet_render::LightingResolution::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     m.sky = true;

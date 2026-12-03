@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use svet_world::{EditError, Op, OpResult, Prefab, PrefabCollision, PrefabRegistry, World};
+use svet_world::{EditError, Op, OpResult, Prefab, PrefabRegistry, World, prefab::PrefabCollision};
 
 use crate::channel::Channel;
 use crate::message::Message;
@@ -35,6 +35,7 @@ pub enum ClientWorld {
 
 /// What a client learns from one message.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Event {
     /// The server applied this op; `result` is the server's.
     Applied {

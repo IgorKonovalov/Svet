@@ -22,7 +22,7 @@ mod tiers;
 
 pub(crate) use self::books::{Books, SnapshotReach};
 pub(crate) use self::box_signal::{BoxSender, BoxSignal};
-pub use self::message::Residency;
+pub use self::message::ResidentFn;
 pub(crate) use self::message::{Arrival, FrameMessage, Inbox, StepSettings};
 pub use self::open::in_view_census;
 use self::reach::{Blocked, BlockedMarks, Blocker, reach_of};
@@ -36,9 +36,9 @@ pub use self::stats::{
     BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting, LANDED_BARE,
     LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED, LANDING_DIRECTIONS, LANDING_KEY,
     LANDING_KEY_FLAG, LANDING_RECORDS, LANDING_TAIL, LANDING_VIS, LANDING_VIS_FLAG, ListingCensus,
-    QueueFed, QueueStats, RuleMissed, chunk_nearest,
+    QueueFed, QueueStats, RuleMissed,
 };
-pub use self::tiers::DEFAULT_TIERS;
+pub(crate) use self::tiers::DEFAULT_TIERS;
 use crate::gpu_world::column_unfinal_at;
 
 /// Frames a re-baked block's values move over, from what it showed to its new values.
@@ -58,11 +58,11 @@ pub(super) const QUEUE_CHECKS: usize = 16;
 pub(super) const QUEUE_CHECKS_UNSLICED: usize = 64;
 
 /// A brick direction's samples in the live queue's coarse pass by default (`--coarse`).
-pub const DEFAULT_COARSE_SAMPLES: u32 = 256;
+pub(crate) const DEFAULT_COARSE_SAMPLES: u32 = 256;
 
 /// Chunks (Chebyshev) around the camera's whose first pass is the full count, not the coarse one
 /// (`--near`).
-pub const DEFAULT_NEAR: i32 = 2;
+pub(crate) const DEFAULT_NEAR: i32 = 2;
 
 /// Frames at most before a candidate whose reach or lights were not ready is checked again; it
 /// is checked at the first opening after what refused it changes ([`BlockedMarks`]).
@@ -185,7 +185,7 @@ pub struct QueueView {
     pub forward: [f32; 3],
     /// Which chunks are resident full (a streamed world), owned; `None` for a bounded world,
     /// whose mirror holds every chunk it has and whose absent chunks are empty.
-    pub resident: Option<Residency>,
+    pub resident: Option<ResidentFn>,
     /// Samples this step draws at most; `None` sizes it by [`BakeQueue::budget`].
     pub samples: Option<u64>,
     /// The last frame's interval in seconds, which a per-second budget sizes the slice by
@@ -296,7 +296,7 @@ pub struct BakeQueue {
     /// Chunks (Chebyshev) around the camera's within which a chunk with no block takes the full
     /// count directly; beyond it, or everywhere when `None`, its first pass is the coarse pass
     /// and a chunk refines as class 1. A change of
-    /// [`crate::BakeKnobs::near`] sets it to `Some(near)`.
+    /// [`crate::settings::QueueSettings::near`] sets it to `Some(near)`.
     pub full_first: Option<i32>,
     /// Milliseconds a frame the slice grows by while a dig's bricks wait.
     pub edit_ms: f64,
@@ -480,22 +480,22 @@ pub struct BakeQueue {
     /// The step's verdicts of [`GpuWorld::column_final`] by chunk column, emptied each step: the
     /// lowest chunk that holds the column from final, `None` when final.
     pub(super) columns_final: std::collections::HashMap<[i32; 2], Option<ChunkCoord>>,
-    /// [`crate::Lighting::column_wait`], set by the frame each step.
+    /// [`crate::settings::Lighting::column_wait`], set by the frame each step.
     pub column_wait: bool,
-    /// [`crate::Lighting::key_step`] in degrees, set by the frame each step: a block re-bakes
+    /// [`crate::settings::Lighting::key_step`] in degrees, set by the frame each step: a block re-bakes
     /// its key visibilities alone once the key light has turned past it and its disc's radius
     /// from the light they were baked under ([`BakeQueue::mark_keys`]).
     pub key_step: f32,
-    /// [`crate::Lighting::landing_fade`], set by the frame each step: a landing block's sky
+    /// [`crate::settings::Lighting::landing_fade`], set by the frame each step: a landing block's sky
     /// visibilities fade with its direction values ([`fade_mix`]).
     pub landing_fade: bool,
-    /// `crate::DigHold::On`, set by the frame each step: a dig's touched bricks take held
+    /// `crate::settings::DigHold::On`, set by the frame each step: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
-    /// [`crate::Lighting::dig_estimate`], set by the frame each step: the held records'
+    /// [`crate::settings::Lighting::dig_estimate`], set by the frame each step: the held records'
     /// estimate (`bake::held`).
-    pub dig_estimate: crate::DigEstimate,
-    /// [`crate::Lighting::source_fade`] and the frame, set by the frame each step: `None` off
+    pub dig_estimate: crate::settings::DigEstimate,
+    /// [`crate::settings::Lighting::source_fade`] and the frame, set by the frame each step: `None` off
     /// (every block's [`LANDED_AT`] word 0); else the word a chunk's first block writes there,
     /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
     /// later landing of the chunk keeps its block's word.
@@ -756,7 +756,7 @@ impl BakeQueue {
             key_step: crate::frame::DEFAULT_KEY_STEP,
             landing_fade: false,
             dig_store_hold: true,
-            dig_estimate: crate::DigEstimate::default(),
+            dig_estimate: crate::settings::DigEstimate::default(),
             trace_held: false,
             held_trace: Vec::new(),
             landed_word: None,

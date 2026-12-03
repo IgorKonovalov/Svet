@@ -95,30 +95,31 @@ A window on a small world, with the renderer and the shell:
 ```rust ignore
 impl App for Demo {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        let limits = svet_render::limits_for(adapter, 16 << 20).expect("a capable adapter");
+        let limits = mirror_config().limits(adapter).expect("a capable adapter");
         (wgpu::Features::empty(), limits)
     }
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());
-        let mut mirror = GpuWorld::new(dev, world.extent());
+        let lamp = LightSettings::headlamp_for(world);
+        let mut mirror = GpuWorld::with_config(dev, queue, mirror_config());
         let mut enc = dev.create_command_encoder(&Default::default());
-        mirror.sync(world, queue, &mut enc).expect("the world fits");
+        mirror.sync(world, &mut enc).expect("the world fits");
         queue.submit([enc.finish()]);
-        let mut frame = Frame::new(dev, gpu.size[0], gpu.size[1]);
-        frame.apply_settings(dev, queue, &RenderSettings::profile(Profile::Floor));
+        let mut frame = Frame::new(dev, queue, gpu.size[0], gpu.size[1]);
+        frame.apply_settings(&RenderSettings::profile(Profile::Floor));
         frame.set_sky(Some(Sky::new(Body::sun(SUN), Body::moon([0.0, 0.0, -1.0]))));
         let (all, bake, mut light) = (world.extent(), Default::default(), frame.light_mut());
-        let baked = light.bake_until(dev, queue, &mut mirror, world, all, &bake, &mut |_| {});
+        let baked = light.bake_until(&mut mirror, world, all, &bake, &mut |_| {});
         baked.expect("the light store holds the world");
-        self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format)));
+        self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format), lamp));
     }
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) -> Flow {
-        let (mirror, frame, presenter) = self.0.as_mut().expect("init ran");
-        let (lamp, quit) = (LightSettings::headlamp(), input.pressed(KeyCode::Escape));
+        let (mirror, frame, presenter, lamp) = self.0.as_mut().expect("init ran");
+        let quit = input.pressed(KeyCode::Escape);
         frame.set_dt(dt);
-        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, &lamp);
+        frame.render_once(mirror, &EYE, lamp);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        presenter.encode(&gpu.device, &mut enc, frame.target(), out);
+        presenter.encode(&mut enc, frame.target(), out);
         gpu.queue.submit([enc.finish()]);
         if quit { Flow::Exit } else { Flow::Continue }
     }
@@ -141,7 +142,7 @@ encoded and read back.
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
 use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightSettings, wgpu};
-use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
+use svet_render::{Profile, RenderSettings, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
 type Error = Box<dyn std::error::Error>;
@@ -178,15 +179,15 @@ fn speckle(seed: u64, [x, y, z]: [i32; 3]) -> bool {
 /// speckles the walls. `Err` when the mirror or the light store cannot hold the world.
 pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<Vec<u8>, Error> {
     let world = world(seed);
-    let mut mirror = GpuWorld::new(device, world.extent());
+    let mut mirror = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&Default::default());
-    mirror.sync(&world, queue, &mut enc)?;
+    mirror.sync(&world, &mut enc)?;
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, SIZE[0], SIZE[1]);
-    frame.apply_settings(device, queue, &RenderSettings::profile(Profile::Floor));
+    let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
+    frame.apply_settings(&RenderSettings::profile(Profile::Floor));
     let (all, bake) = (world.extent(), BakeSettings::default());
     let mut light = frame.light_mut();
-    light.bake_until(device, queue, &mut mirror, &world, all, &bake, &mut |_| {})?;
+    light.bake_until(&mut mirror, &world, all, &bake, &mut |_| {})?;
     let eye = Camera {
         position: Vec3::new(100.0, 100.0, 140.0),
         yaw: 0.78,
@@ -199,11 +200,11 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
     for _ in 0..8 {
         let params = frame.params(&mirror, &eye, &lamp_off);
         let mut enc = device.create_command_encoder(&Default::default());
-        frame.encode(device, queue, &mut enc, &mirror, &params, None);
+        frame.encode(&mut enc, &mirror, &params, None);
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    Ok(debug::read_rgba8(device, queue, frame.target()))
+    Ok(frame.read_rgba8())
 }
 
 fn main() -> Result<(), Error> {

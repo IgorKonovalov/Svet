@@ -95,7 +95,7 @@ pub(super) fn scan_masks<'a>(
     p: &Packed,
     emissive: &[bool],
     opaque: &[bool],
-    neighbour: impl Fn(usize, i32) -> Option<&'a Brick>,
+    neighbor: impl Fn(usize, i32) -> Option<&'a Brick>,
 ) -> Vec<LightSample> {
     let em = mask_of(
         p,
@@ -113,7 +113,7 @@ pub(super) fn scan_masks<'a>(
             (2, _) => 0..1,
             _ => 0..8,
         };
-        opaque_of(neighbour(k, dir), opaque, layers)
+        opaque_of(neighbor(k, dir), opaque, layers)
     };
     // side[2 k]: the voxel toward -k is opaque; side[2 k + 1]: toward +k.
     let mut side = [[0u64; 8]; 6];
@@ -160,14 +160,14 @@ pub(super) fn scan_voxels<'a>(
     p: &Packed,
     emissive: &[bool],
     opaque: &[bool],
-    neighbour: impl Fn(usize, i32) -> Option<&'a Brick>,
+    neighbor: impl Fn(usize, i32) -> Option<&'a Brick>,
 ) -> Vec<LightSample> {
-    let mut v = [AIR; svet_world::BRICK_VOXELS];
+    let mut v = [AIR; svet_world::layout::BRICK_VOXELS];
     p.decode(&mut v);
     let b = brick_of_slot(slot);
     let base = [0, 1, 2].map(|k| coord.0[k] * CHUNK_EDGE_BRICKS * BRICK_EDGE + b[k] * BRICK_EDGE);
     let e = BRICK_EDGE as usize;
-    let beside = [0, 1, 2].map(|k| [neighbour(k, -1), neighbour(k, 1)]);
+    let beside = [0, 1, 2].map(|k| [neighbor(k, -1), neighbor(k, 1)]);
     let across = |l: [usize; 3], k: usize, dir: usize| match beside[k][dir] {
         None => true,
         Some(b) => {
@@ -273,11 +273,11 @@ mod tests {
                     }
                 })
                 .collect();
-            let neighbour = |k: usize, dir: i32| beside[2 * k + usize::from(dir > 0)].as_ref();
+            let neighbor = |k: usize, dir: i32| beside[2 * k + usize::from(dir > 0)].as_ref();
             let coord = ChunkCoord([0, 1, 2].map(|_| next(64) as i32 - 32));
             let slot = next(CHUNK_BRICKS as u64) as usize;
-            let want = scan_voxels(coord, slot, &p, &emissive, &opaque, neighbour);
-            let got = scan_masks(coord, slot, &p, &emissive, &opaque, neighbour);
+            let want = scan_voxels(coord, slot, &p, &emissive, &opaque, neighbor);
+            let got = scan_masks(coord, slot, &p, &emissive, &opaque, neighbor);
             assert_eq!(got, want, "brick {checked}: {n} materials, {:?}", p.class());
             samples += want.len();
             checked += 1;

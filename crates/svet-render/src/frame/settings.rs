@@ -1,5 +1,5 @@
-//! The frame's settings: the uniform block ([`Params`]) and its flag bits, the views and
-//! normal modes, the look, the LOD, the lighting and their enums.
+//! The frame's settings: the uniform block (`Params`, inside [`FrameInput`]) and its flag
+//! bits, the views and normal modes, the look, the LOD, the lighting and their enums.
 
 use super::*;
 
@@ -35,92 +35,92 @@ pub use self::sky_light::*;
 pub(crate) const WORKGROUP: u32 = 8;
 
 /// Views a frame holds at most; the shaders' `MAX_VIEWS` (the prelude, `frame/compose.rs`).
-pub const MAX_VIEWS: usize = 2;
+pub(crate) const MAX_VIEWS: usize = 2;
 
 /// The uniform block every frame shader reads, field for field.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-#[doc(hidden)]
-pub struct Params {
+pub(crate) struct Params {
     /// The views; `view_count` of them are in use.
-    pub views: [View; MAX_VIEWS],
-    pub view_count: u32,
+    pub(crate) views: [View; MAX_VIEWS],
+    pub(crate) view_count: u32,
     /// Translucent voxels composited in front of the opaque hit, nearest first; 0 ignores
     /// them.
-    pub translucent_layers: u32,
+    pub(crate) translucent_layers: u32,
     /// The frame's index, for per-frame random numbers.
-    pub frame: u32,
+    pub(crate) frame: u32,
     /// [`Lighting::flags`].
-    pub lighting: u32,
-    pub window_min: [i32; 3],
+    pub(crate) lighting: u32,
+    pub(crate) window_min: [i32; 3],
     /// [`SurfaceTuning::face_mix`].
-    pub face_mix: f32,
-    pub window_size: [i32; 3],
-    /// The window's highest column top ([`crate::GpuWorld::column_top_max`]); no pass reads it.
-    pub column_top: i32,
-    pub size: [u32; 2],
+    pub(crate) face_mix: f32,
+    pub(crate) window_size: [i32; 3],
+    /// The window's highest column top ([`crate::debug::column_top_max`]); no pass reads it.
+    pub(crate) column_top: i32,
+    pub(crate) size: [u32; 2],
     /// [`Lighting::light_floor`]: a list light reaches `sqrt(intensity / light_floor)` voxels;
     /// the slot rule copies it into each list light's slot (the headlamp's slot takes 0).
-    pub light_floor: f32,
-    pub flags: u32,
+    pub(crate) light_floor: f32,
+    pub(crate) flags: u32,
     /// Pool units per shard: unit `u` is unit `u % n` of shard `u / n`.
-    pub units_per_shard: u32,
+    pub(crate) units_per_shard: u32,
     /// The mip level every LOD-only chunk is walked at, 1 to 3; 0 picks it by distance.
-    pub forced_level: u32,
+    pub(crate) forced_level: u32,
     /// A LOD-only chunk within this squared chunk distance of the first view's chunk is
     /// walked at level 1, within `lod2_r2` at level 2, and farther at level 3.
-    pub lod1_r2: i32,
-    pub lod2_r2: i32,
+    pub(crate) lod1_r2: i32,
+    pub(crate) lod2_r2: i32,
     /// The manual exposure ([`Exposure::Manual`]); 1.0 and unread in auto, where the exposure
     /// state's `current` is the frame's.
-    pub exposure: f32,
-    /// The colour drift's cell in voxels (`ColourLayers::drift_cell_voxels`, `colour.wgsl`).
-    pub colour_cell: f32,
+    pub(crate) exposure: f32,
+    /// The colour drift's cell in voxels at the mirror's voxel size
+    /// (`ColorLayers::drift_cell_voxels`, `color.wgsl`).
+    pub(crate) color_cell: f32,
     /// Emissive candidates per pixel ([`Lighting::candidates`]).
-    pub candidates: u32,
+    pub(crate) candidates: u32,
     /// The slot of the light-sample buffer where the frame's candidate table starts.
-    pub light_table_base: u32,
+    pub(crate) light_table_base: u32,
     /// Bit 0: the previous frame's hit buffer and history are valid (set by
     /// [`Frame::encode`]).
-    pub history: u32,
+    pub(crate) history: u32,
     /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
     /// [`LIGHTING_LIGHTS_CHANGED`] for the headlamp's slot. The shaders read these words as
     /// padding.
-    pub lamp_pose: [f32; 3],
+    pub(crate) lamp_pose: [f32; 3],
     /// The previous frame's views, for reprojection (set by [`Frame::encode`]).
-    pub prev_views: [View; MAX_VIEWS],
+    pub(crate) prev_views: [View; MAX_VIEWS],
     /// The lighting grid's size, full-resolution pixels per lighting pixel on an edge, and
     /// this and last frame's sampled pixel of each 2 x 2 (x in bits 0..8, y in 8..16; the
     /// last set by [`Frame::encode`]).
-    pub light_size: [u32; 2],
-    pub light_scale: u32,
-    pub light_offset: u32,
-    pub prev_light_offset: u32,
+    pub(crate) light_size: [u32; 2],
+    pub(crate) light_scale: u32,
+    pub(crate) light_offset: u32,
+    pub(crate) prev_light_offset: u32,
     /// [`LIGHTING2_SKY_DOWN_SKIP`]: the light pass's second word of switches.
-    pub lighting2: u32,
+    pub(crate) lighting2: u32,
     /// The size of the frame's image: the output size with the upscaler, else `size`.
-    pub output_size: [u32; 2],
+    pub(crate) output_size: [u32; 2],
     /// [`Lighting::key_cap`]: the key ray's length in voxels, past which the face counts lit;
     /// 0 for no cap.
-    pub key_cap: f32,
+    pub(crate) key_cap: f32,
     /// [`LookSettings::far_normal`].
-    pub far_normal: [f32; 2],
+    pub(crate) far_normal: [f32; 2],
     /// [`Lighting::sky_bounce`] clamped to 0 ..= 1.
-    pub sky_bounce: f32,
+    pub(crate) sky_bounce: f32,
     /// 1: [`Fsr2Settings::dither`] while FSR 2 runs unbypassed.
-    pub dither: u32,
+    pub(crate) dither: u32,
     /// The chunk of `views[0]`'s origin, which the LOD walk measures its levels from;
     /// [`Frame::encode`] sets it from the views.
-    pub cam_chunk: [i32; 3],
+    pub(crate) cam_chunk: [i32; 3],
     /// The colour grain's fade band in output pixels a voxel and its cells a voxel
-    /// (`ColourLayers::grain_band`, `ColourLayers::grain_cells`, `colour.wgsl`), then a word
-    /// of padding.
-    pub grain: [f32; 4],
+    /// (`ColorLayers::grain_band`, `ColorLayers::grain_cells`, `color.wgsl`), then the
+    /// colour drift's second octave's cell in voxels at the mirror's voxel size.
+    pub(crate) grain: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as
     /// padding; the lights uniform (`common.wgsl`'s `lights`) is what they shade.
-    pub lamp: Light,
+    pub(crate) lamp: Light,
 }
 
 const _: () = assert!(size_of::<Params>().is_multiple_of(16));
@@ -143,7 +143,7 @@ pub(crate) const LIGHTING_GRADIENT: u32 = 1 << 3;
 
 /// [`Lighting::probe_freeze`] by default: where a running mean's noise, `1 / n`, roughly
 /// equals hysteresis 0.97's steady noise, `0.03 / 1.97`.
-pub const DEFAULT_PROBE_FREEZE: u32 = 64;
+pub(crate) const DEFAULT_PROBE_FREEZE: u32 = 64;
 
 /// Frames after an emission-scale change (the frame of the change too) during which the
 /// emissive part blends at no less
@@ -413,22 +413,22 @@ pub(crate) const FLAG_SKIPS: u32 = 1 << 9;
 /// (`LookSettings::cutaway`).
 pub(crate) const FLAG_CUTAWAY: u32 = 1 << 10;
 
-/// `Params::flags` bit: the colour's layer 1, the speckle (`ColourLayers::speckle`,
-/// `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_SPECKLE: u32 = 1 << 11;
+/// `Params::flags` bit: the colour's layer 1, the speckle (`ColorLayers::speckle`,
+/// `color.wgsl`).
+pub(crate) const FLAG_COLOR_SPECKLE: u32 = 1 << 11;
 
-/// `Params::flags` bit: the colour's layer 2, the drift (`ColourLayers::drift`, `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_DRIFT: u32 = 1 << 12;
+/// `Params::flags` bit: the colour's layer 2, the drift (`ColorLayers::drift`, `color.wgsl`).
+pub(crate) const FLAG_COLOR_DRIFT: u32 = 1 << 12;
 
-/// `Params::flags` bit: layer 2's arm, the AO ramp (`ColourLayers::ao_ramp`, `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_RAMP: u32 = 1 << 13;
+/// `Params::flags` bit: layer 2's arm, the AO ramp (`ColorLayers::ao_ramp`, `color.wgsl`).
+pub(crate) const FLAG_COLOR_RAMP: u32 = 1 << 13;
 
-/// `Params::flags` bit: the colour's layer 3, the grain (`ColourLayers::grain`, `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_GRAIN: u32 = 1 << 14;
+/// `Params::flags` bit: the colour's layer 3, the grain (`ColorLayers::grain`, `color.wgsl`).
+pub(crate) const FLAG_COLOR_GRAIN: u32 = 1 << 14;
 
-/// `Params::flags` bit: the drift's second octave (`ColourLayers::drift_octave`,
-/// `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_DRIFT_OCTAVE: u32 = 1 << 15;
+/// `Params::flags` bit: the drift's second octave (`ColorLayers::drift_octave`,
+/// `color.wgsl`).
+pub(crate) const FLAG_COLOR_DRIFT_OCTAVE: u32 = 1 << 15;
 
 /// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
 /// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit
@@ -504,7 +504,7 @@ pub enum ViewMode {
     /// front to back over the opaque hit's albedo; black on a miss.
     Albedo,
     /// The field walk's leaks in the contour look, over the shaded image without its
-    /// translucent layers: the hit pass writes 1 into [`Frame::layers`]'s r for a ray that
+    /// translucent layers: the hit pass writes 1 into [`crate::debug::layers`]'s r for a ray that
     /// reached rock outside the field's band or missed its crossing (hit there as a cube), and
     /// the composite paints it red (see [`CrackShares`]). The voxel walk has no leak. Every
     /// pass of the shaded view runs.
@@ -545,7 +545,7 @@ pub struct CrackShares {
 }
 
 impl CrackShares {
-    /// From [`Frame::layers`] (`rgba16float`, the leak in r) and [`Frame::hit_records`]
+    /// From [`crate::debug::layers`] (`rgba16float`, the leak in r) and [`crate::debug::hit_records`]
     /// (`rgba16uint`, bit 0 of a's flags set on a hit) as [`crate::readback::read_rgba16f`]
     /// and [`crate::readback::read_rgba16u`] return them, one texel per pixel.
     pub fn from_layers(layers: &[[f32; 4]], records: &[[u16; 4]]) -> Self {
@@ -887,7 +887,7 @@ pub struct Lighting {
     /// and blend a noisier estimate.
     pub probe_rays: u32,
     /// The probe volume refreshes one probe in this many each frame outside a light-change
-    /// window ([`Frame::probe_light_window`]), rounded up to a power of two in 8 ..= 32
+    /// window ([`crate::debug::probe_light_window`]), rounded up to a power of two in 8 ..= 32
     /// (default 8): more slices cost less and lag longer.
     pub probe_slices: u32,
     /// A probe blends as a running mean over this many visits since its restart, 1 ..=
@@ -985,7 +985,7 @@ pub struct Lighting {
     pub sky_down_skip: bool,
     /// The live queue's column wait (ADR-0070's amendment of the second window; default off): on,
     /// a chunk bakes only once every column over its reach's footprint is final (holds every
-    /// chunk the streamer will hold, [`crate::QueueView::lod_radius`]); off, once no chunk of
+    /// chunk the streamer will hold, [`crate::bake::QueueView::lod_radius`]); off, once no chunk of
     /// those columns is pending upload, a block baked under a column not yet final marked
     /// provisional and baked again once when the columns turn final.
     pub column_wait: bool,
@@ -1000,21 +1000,21 @@ pub struct Lighting {
 
 /// [`Lighting::key_step`] by default, in degrees (Plan 0095 Phase 8, a guess: 10 s of the
 /// default day).
-pub const DEFAULT_KEY_STEP: f32 = 3.0;
+pub(crate) const DEFAULT_KEY_STEP: f32 = 3.0;
 
 /// [`Lighting::sky_history`]' largest value: the pair's age is a half, exact to 2048.
 pub const MAX_SKY_HISTORY: u32 = 1024;
 /// [`Lighting::sky_history`] by default (Plan 0086's readings log, Phase 1: the rim's relative
 /// spread at the hit rates read there).
-pub const DEFAULT_SKY_HISTORY: u32 = 64;
+pub(crate) const DEFAULT_SKY_HISTORY: u32 = 64;
 /// [`Lighting::key_history`] by default (Plan 0086 Phase 24b: the canopy's residual at rest is
 /// the key light's disc sample variance).
-pub const DEFAULT_KEY_HISTORY: u32 = 256;
+pub(crate) const DEFAULT_KEY_HISTORY: u32 = 256;
 
 /// [`Lighting::sky_rays`]' largest value.
 pub const MAX_SKY_RAYS: u32 = 4;
 /// [`Lighting::sky_rays`] by default.
-pub const DEFAULT_SKY_RAYS: u32 = 1;
+pub(crate) const DEFAULT_SKY_RAYS: u32 = 1;
 
 impl Default for Lighting {
     fn default() -> Self {
@@ -1181,17 +1181,17 @@ impl Lighting {
 }
 
 /// [`Lighting::light_floor`] by default (ADR-0044): a list light of 600 reaches 77.5 voxels.
-pub const DEFAULT_LIGHT_FLOOR: f32 = 0.1;
+pub(crate) const DEFAULT_LIGHT_FLOOR: f32 = 0.1;
 
 /// The most a-trous iterations a frame runs ([`Lighting::atrous_iterations`]), at strides 1,
 /// 2, 4, 8: the step buffers and bind groups are built for this many.
-pub const ATROUS_ITERATIONS: usize = 4;
+pub(crate) const ATROUS_ITERATIONS: usize = 4;
 
 /// Edit boxes one frame takes; one more flushes all history.
-pub const MAX_EDITS: usize = 64;
+pub(crate) const MAX_EDITS: usize = 64;
 
 /// The gradient pass's stratum edge in pixels; `STRATUM` in `gradient.wgsl`.
-pub const GRADIENT_STRATUM: u32 = 3;
+pub(crate) const GRADIENT_STRATUM: u32 = 3;
 
 #[cfg(test)]
 mod tests;

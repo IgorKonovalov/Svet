@@ -1,6 +1,6 @@
 use super::*;
 use crate::bake::faces::{CLASS_TRANSLUCENT, list_faces_by};
-use svet_world::{AIR, Brick, Chunk, MaterialId};
+use svet_world::{AIR, MaterialId, layout::Brick, layout::Chunk};
 
 const ROCK: MaterialId = 1;
 const GLASS: MaterialId = 3;
@@ -130,7 +130,7 @@ fn shell_of(c: &Chunk) -> Shell {
 /// neighbour arrives with a hole on the touching layer, and an edit's forget clears the
 /// verdicts near it at a later point of the order.
 #[test]
-fn a_neighbours_arrival_seals_or_opens_a_chunk_in_order() {
+fn a_neighbors_arrival_seals_or_opens_a_chunk_in_order() {
     let mut s = Shells::default();
     let c = [5, 5, 5];
     let v = s.admit(c, shell_of(&rock()));

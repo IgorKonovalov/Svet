@@ -166,7 +166,7 @@ where
             picked: AtomicU64::new(0),
         });
         let sh = shared.clone();
-        let handle = crate::spawn_named("svet bake", move || {
+        let handle = crate::threads::spawn_named("svet bake", move || {
             // Wakes a render thread waiting on an entry when the thread ends, by its stop or
             // by a panic (dropped as the panic unwinds).
             let _ended = Ended(&*sh);

@@ -7,8 +7,10 @@ use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::{
-    BakeSettings, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
-    LightingResolution, Window, wgpu,
+    BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::Exposure,
+    settings::{Lighting, LightingResolution},
+    wgpu,
 };
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, UniformSource,
@@ -49,18 +51,18 @@ pub fn air_world(size: [i32; 3], table: &MaterialTable) -> World {
 /// probes off, exposure 8).
 pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
     let (device, queue) = super::software_device(64 << 20)?;
-    let base = GpuWorldConfig::new(Window::Fixed(world.extent()));
+    let base = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: light_radius.unwrap_or(base.light_radius),
         ..base
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     for _ in 0..2 {
         gpu.sync_now(&world, &device, &queue)
             .expect("the mirror fits");
     }
-    let frame = new_frame(&device, size);
+    let frame = new_frame(&device, &queue, size);
     Some(Rig {
         device,
         queue,
@@ -71,9 +73,9 @@ pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option
     })
 }
 
-pub fn new_frame(device: &wgpu::Device, size: [u32; 2]) -> Frame {
-    let mut frame = Frame::new(device, size[0], size[1]);
-    frame.set_resolution(device, LightingResolution::Full);
+pub fn new_frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) -> Frame {
+    let mut frame = Frame::new(device, queue, size[0], size[1]);
+    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -86,25 +88,17 @@ pub fn new_frame(device: &wgpu::Device, size: [u32; 2]) -> Frame {
 }
 
 impl Rig {
-    pub fn bake(&mut self, settings: &BakeSettings) -> svet_render::BakeReport {
+    pub fn bake(&mut self, settings: &BakeSettings) -> svet_render::bake::BakeReport {
         let extent = self.world.extent();
         self.frame
             .light_mut()
-            .bake_until(
-                &self.device,
-                &self.queue,
-                &mut self.gpu,
-                &self.world,
-                extent,
-                settings,
-                &mut |_| {},
-            )
+            .bake_until(&mut self.gpu, &self.world, extent, settings, &mut |_| {})
             .expect("the box fits the pool")
     }
 
     /// Every chunk's block, for a comparison of the cells.
     pub fn blocks(&self) -> BTreeMap<[i32; 3], Vec<u32>> {
-        frame_blocks(&self.device, &self.queue, &self.frame, self.world.extent())
+        frame_blocks(&self.frame, self.world.extent())
     }
 
     /// Every held direction of the store's brick records by brick and face ([`cells_of`]).
@@ -118,7 +112,7 @@ impl Rig {
         &mut self,
         op: &EditOp,
         settings: &BakeSettings,
-    ) -> (svet_render::DigReport, [[i32; 3]; 2]) {
+    ) -> (svet_render::bake::DigReport, [[i32; 3]; 2]) {
         let r = self.world.apply(op).expect("the dig is resident");
         let (min, max) = r.aabb.expect("the dig changed voxels");
         self.gpu
@@ -128,14 +122,7 @@ impl Rig {
         let report = self
             .frame
             .light_mut()
-            .rebake_digs(
-                &self.device,
-                &self.queue,
-                &mut self.gpu,
-                &self.world,
-                settings,
-                &mut |_| {},
-            )
+            .rebake_digs(&mut self.gpu, &self.world, settings, &mut |_| {})
             .expect("a box waits")
             .expect("the ring fits");
         (report, [min.0, max.0])
@@ -149,32 +136,19 @@ impl Rig {
         settings: &BakeSettings,
     ) -> HashMap<([i32; 3], u8), [u32; 2]> {
         let (_, frame) = self.fresh_bake(piece, settings);
-        cells_of(&frame_blocks(
-            &self.device,
-            &self.queue,
-            &frame,
-            self.world.extent(),
-        ))
+        cells_of(&frame_blocks(&frame, self.world.extent()))
     }
 
     pub fn fresh_bake(&self, piece: ChunkExtent, settings: &BakeSettings) -> (GpuWorld, Frame) {
-        let mut gpu = GpuWorld::with_config(&self.device, self.cfg);
+        let mut gpu = GpuWorld::with_config(&self.device, &self.queue, self.cfg);
         for _ in 0..2 {
             gpu.sync_now(&self.world, &self.device, &self.queue)
                 .expect("the mirror fits");
         }
-        let mut frame = new_frame(&self.device, [16, 16]);
+        let mut frame = new_frame(&self.device, &self.queue, [16, 16]);
         frame
             .light_mut()
-            .bake_until(
-                &self.device,
-                &self.queue,
-                &mut gpu,
-                &self.world,
-                piece,
-                settings,
-                &mut |_| {},
-            )
+            .bake_until(&mut gpu, &self.world, piece, settings, &mut |_| {})
             .expect("the box fits the pool");
         (gpu, frame)
     }
@@ -189,19 +163,14 @@ impl Rig {
 }
 
 /// `frame`'s block of every chunk of `extent` that has one.
-pub fn frame_blocks(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    frame: &Frame,
-    e: ChunkExtent,
-) -> BTreeMap<[i32; 3], Vec<u32>> {
+pub fn frame_blocks(frame: &Frame, e: ChunkExtent) -> BTreeMap<[i32; 3], Vec<u32>> {
     let s = e.size();
     let mut out = BTreeMap::new();
     for z in 0..s[2] {
         for y in 0..s[1] {
             for x in 0..s[0] {
                 let c = [e.min.0[0] + x, e.min.0[1] + y, e.min.0[2] + z];
-                if let Some(b) = frame.light().read_store_block(device, queue, ChunkCoord(c)) {
+                if let Some(b) = frame.light().read_store_block(ChunkCoord(c)) {
                     out.insert(c, b);
                 }
             }
@@ -223,7 +192,7 @@ pub fn cells_of(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> HashMap<([i32; 3], u8)
             }
             let rec = &block
                 [(dir >> 11) as usize - svet_render::internals::BRICK_WORDS..(dir >> 11) as usize];
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             let g = [0, 1, 2].map(|k| c[k] * 8 + b[k]);
             for f in 0..6u8 {
                 if rec[6] >> (16 + f) & 1 != 0 {
@@ -252,7 +221,7 @@ pub fn sky_cells_of(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> (SkyCells, Vec<[u3
             }
             let rec = &block[(dir >> 11) as usize - w..(dir >> 11) as usize];
             raw.push([rec[7], rec[8]]);
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             let g = [0, 1, 2].map(|k| c[k] * 8 + b[k]);
             for f in 0..6u8 {
                 if rec[6] >> (16 + f) & 1 != 0 {
@@ -308,13 +277,8 @@ pub fn brick_value(
 
 impl Rig {
     pub fn step(&mut self, camera: &Camera) {
-        self.frame.render_once(
-            &self.device,
-            &self.queue,
-            &self.gpu,
-            camera,
-            &LightSettings::default(),
-        );
+        self.frame
+            .render_once(&self.gpu, camera, &LightSettings::default());
     }
 
     pub fn display(&self) -> Vec<u8> {
@@ -409,15 +373,15 @@ pub struct StairFrame {
 }
 
 pub struct StairArm {
-    pub read: svet_render::StoreRead,
-    pub weights: svet_render::LightWeights,
+    pub read: svet_render::settings::StoreRead,
+    pub weights: svet_render::settings::LightWeights,
     pub far_normal: [f32; 2],
-    pub mode: svet_render::NormalMode,
+    pub mode: svet_render::settings::NormalMode,
     pub resolution: LightingResolution,
 }
 
 pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame {
-    rig.frame.set_resolution(&rig.device, arm.resolution);
+    rig.frame.set_resolution(arm.resolution);
     rig.frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -427,10 +391,10 @@ pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame
         light_weights: arm.weights,
         ..Lighting::default()
     });
-    rig.frame.set_look(svet_render::LookSettings {
+    rig.frame.set_look(svet_render::settings::LookSettings {
         normal_mode: arm.mode,
         far_normal: arm.far_normal,
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     });
     // Two frames: the first after a setting change carries no history to differ by.
     rig.step(camera);

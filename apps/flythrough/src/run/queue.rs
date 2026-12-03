@@ -57,7 +57,7 @@ pub(crate) enum Drain {
 /// pending and no coarse block waiting for its refinement. The chunks still without a block are
 /// those it cannot take (their reach crosses the streamer's full radius, or they are not
 /// resident full).
-pub(crate) fn drain_idle(st: &svet_render::QueueStats) -> bool {
+pub(crate) fn drain_idle(st: &svet_render::bake::QueueStats) -> bool {
     st.jobs == 0 && st.coarse == 0
 }
 
@@ -66,7 +66,7 @@ pub(crate) fn drain_idle(st: &svet_render::QueueStats) -> bool {
 pub(crate) fn write_drain_banner(
     out: &mut String,
     drain: Drain,
-    stats: Option<&svet_render::QueueStats>,
+    stats: Option<&svet_render::bake::QueueStats>,
     secs: f64,
     now_ms: f64,
 ) {
@@ -112,7 +112,7 @@ pub(crate) fn write_drain_banner(
 pub(crate) struct QueueRun {
     /// `--pre-roll-drain`'s state.
     pub(crate) drain: Drain,
-    pub(crate) prepared: Vec<(ChunkCoord, svet_world::Prepared)>,
+    pub(crate) prepared: Vec<(ChunkCoord, svet_world::stream::Prepared)>,
     /// Ms since the start at the last line, and the chunks baked and samples then.
     pub(crate) line_ms: f64,
     pub(crate) line_frame: u32,
@@ -127,7 +127,7 @@ pub(crate) struct QueueRun {
     /// The jobs open at each draw since the last line (`QueueStats::open_at_draw`).
     pub(crate) open_at_draw: Vec<f64>,
     pub(crate) emptied: bool,
-    pub(crate) stats: Option<svet_render::QueueStats>,
+    pub(crate) stats: Option<svet_render::bake::QueueStats>,
     pub(crate) failed: bool,
     /// Ms since the start at the last step, and the dig being watched.
     pub(crate) step_ms: Option<f64>,
@@ -138,12 +138,12 @@ pub(crate) struct QueueRun {
     /// The steps' stages since the last line, and over the run by the regime of their second
     /// (the `frames:` summary's `queue step` lines).
     pub(crate) line_stages: Vec<svet_render::debug::StepStages>,
-    /// The queue's candidates scored at the last step line ([`svet_render::QueueStats::visited_total`]).
+    /// The queue's candidates scored at the last step line ([`svet_render::bake::QueueStats::visited_total`]).
     pub(crate) line_visited: u64,
     pub(crate) tally: svet_render::debug::StepTally,
     /// The jobs and the openings at the last line, and the last line's step p50 (the HUD's).
     pub(crate) line_openings: u64,
-    /// [`svet_render::QueueStats::starved_openings`] at the last line.
+    /// [`svet_render::bake::QueueStats::starved_openings`] at the last line.
     pub(crate) line_starved: u64,
     pub(crate) line_step_p50: f64,
     /// The last line's `render` and `movable` p50s (the HUD's).
@@ -153,9 +153,9 @@ pub(crate) struct QueueRun {
     pub(crate) line_passed: u64,
     /// The samples a second over the last line's second: the in-view drain's rate.
     pub(crate) line_rate: f64,
-    /// [`svet_render::QueueStats::class_samples`] and `class_ms` at the last line.
+    /// [`svet_render::bake::QueueStats::class_samples`] and `class_ms` at the last line.
     pub(crate) line_class: ([u64; 2], [f64; 2]),
-    /// [`svet_render::QueueStats::mirror_changes`] at the last line.
+    /// [`svet_render::bake::QueueStats::mirror_changes`] at the last line.
     pub(crate) line_changes: u64,
     /// Whether the next step prints `--queue-census`'s listing census (set once at the hand-
     /// over to the live queue).
@@ -169,15 +169,15 @@ pub(crate) struct QueueRun {
     /// While chunks in view wait for their tier: the samples the frames' steps planned over
     /// the caps granted (the `frames: queue fed` line), and the bake thread's cycles by their
     /// parts beside the frames' wall (the `frames: bake thread cycle` line).
-    pub(crate) fed: svet_render::QueueFed,
-    pub(crate) cycles: svet_render::CycleLine,
+    pub(crate) fed: svet_render::bake::QueueFed,
+    pub(crate) cycles: svet_render::bake::CycleLine,
     /// While `--settled-start` steps the queue before frame 0 (`run::settle`): the frame
     /// counter stands at 0, so the per-60-frames line is not printed.
     pub(crate) settling: bool,
     /// Under `--queue-rule-reading`: the newest request for the rule hashes (made when the
     /// queue is first empty) and the newest hashes read (`QueueDrain::rule_hashes`).
     pub(crate) hash_asked: u64,
-    pub(crate) rule_hashes: Option<std::sync::Arc<svet_render::RuleHashes>>,
+    pub(crate) rule_hashes: Option<std::sync::Arc<svet_render::bake::RuleHashes>>,
     /// The queue's openings when the pre-roll ended, until the `first frame light:` line is
     /// printed: the first stats past them carry the census the pre-roll's end asked for.
     pub(crate) first_light: Option<u64>,
@@ -208,7 +208,7 @@ pub(crate) struct DigFrame {
 
 impl DigFrame {
     /// The edit's frame `frame` just stepped, its stats `st`, `waiting` its state.
-    fn of(frame: &svet_render::Frame, st: &svet_render::QueueStats, waiting: bool) -> Self {
+    fn of(frame: &svet_render::Frame, st: &svet_render::bake::QueueStats, waiting: bool) -> Self {
         let thread = frame.light().bake_thread_running();
         let (wait, submits) = frame.light().bake_frame_issue();
         let (apply_ms, over) = frame.light().bake_frame_apply();
@@ -235,7 +235,7 @@ impl DigFrame {
 impl QueueRun {
     /// A step's figures the per-second lines and the teardown read: the slice drawn, the
     /// projection and the jobs open at the draw, the stages.
-    fn note_step(&mut self, st: &svet_render::QueueStats) {
+    fn note_step(&mut self, st: &svet_render::bake::QueueStats) {
         if st.samples > 0 {
             self.slices.push(st.ms);
         }
@@ -296,9 +296,9 @@ impl QueueRun {
 
 /// The share of `frame`'s lighting pixels that read no value from the store, its counters
 /// read back blocking.
-fn missing_share(frame: &svet_render::Frame, gpu: &Gpu) -> f64 {
+fn missing_share(frame: &svet_render::Frame) -> f64 {
     let light = frame.light();
-    let missing = light.read_store_stats(&gpu.device, &gpu.queue).missing;
+    let missing = light.read_store_stats().missing;
     f64::from(missing) / f64::from(light.light_pixels().max(1))
 }
 
@@ -307,7 +307,7 @@ fn missing_share(frame: &svet_render::Frame, gpu: &Gpu) -> f64 {
 fn print_listing_census(
     gfx: &mut crate::run::Gfx,
     world: &svet_world::World,
-    view: &svet_render::QueueView,
+    view: &svet_render::bake::QueueView,
     q: &mut QueueRun,
 ) {
     if !std::mem::take(&mut q.listing_due) {
@@ -332,14 +332,14 @@ fn print_listing_census(
 
 impl QueueRun {
     /// The in-view drain of `st` at the last line's rate.
-    pub(crate) fn drain_of(&self, st: &svet_render::QueueStats) -> crate::report::QueueDrain {
+    pub(crate) fn drain_of(&self, st: &svet_render::bake::QueueStats) -> crate::report::QueueDrain {
         crate::report::QueueDrain {
             depth: st.depth,
             waiting: st.in_view,
             samples_per_s: self.line_rate,
-            rule_missed: (st.rule_missed != svet_render::RuleMissed::default())
+            rule_missed: (st.rule_missed != svet_render::bake::RuleMissed::default())
                 .then_some(st.rule_missed),
-            rule_audit: (st.rule_audit != svet_render::RuleAudit::default())
+            rule_audit: (st.rule_audit != svet_render::bake::RuleAudit::default())
                 .then_some(st.rule_audit),
             rule_hashes: self.rule_hashes.clone(),
         }
@@ -358,7 +358,7 @@ pub(crate) struct DigWatch {
     /// rings 1 and 2 are baked (`--read-missing` only).
     pub(crate) missing_max: f64,
     pub(crate) rings_ms: Option<(f64, u32)>,
-    pub(crate) from: svet_render::QueueStats,
+    pub(crate) from: svet_render::bake::QueueStats,
 }
 
 impl Run {
@@ -387,10 +387,11 @@ impl Run {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         };
         let stream = self.stream.as_ref();
-        let resident = stream.map(|s| svet_render::Residency::of_chunks(s.streamer.full_chunks()));
+        let resident =
+            stream.map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks()));
         let t_step = ms_since(self.start);
         let dt = self.queue.step_ms.replace(t_step).map(|at| t_step - at);
-        let view = svet_render::QueueView {
+        let view = svet_render::bake::QueueView {
             resident,
             interval_s: dt.unwrap_or(0.0) * 1e-3,
             hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
@@ -399,7 +400,7 @@ impl Run {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)
             }),
-            ..svet_render::QueueView::from_camera(&self.fly.camera, gfx.frame.output_size())
+            ..svet_render::bake::QueueView::from_camera(&self.fly.camera, gfx.frame.output_size())
         };
         let light = gfx.frame.light();
         let dug = light.bake_queue().is_some_and(|q| !q.digs_settled());
@@ -430,8 +431,7 @@ impl Run {
         let waiting_before = self.queue.stats.is_some_and(|s| s.draining);
         let t_cpu = now();
         let mut light = gfx.frame.light_mut();
-        let stepped =
-            light.bake_queue_step(&gpu.device, &gpu.queue, &mut gfx.mirror, &self.world, &view);
+        let stepped = light.bake_queue_step(&mut gfx.mirror, &self.world, &view);
         // A box waits until the books of the step that read it are taken (the stats predate it).
         let light = gfx.frame.light();
         let box_answered = !light.bake_queue().is_some_and(|q| q.boxes_waiting());
@@ -468,7 +468,7 @@ impl Run {
                     if w.rings_ms.is_none() && self.args.bake.read_missing {
                         // The store's counters, read back blocking: the wait it adds to each
                         // frame is in the frames this line reads.
-                        w.missing_max = w.missing_max.max(missing_share(&gfx.frame, gpu));
+                        w.missing_max = w.missing_max.max(missing_share(&gfx.frame));
                     }
                     if w.rings_ms.is_none() && st.digs == 0 && box_answered {
                         w.rings_ms = Some((t_step - w.start_ms, w.frames));
@@ -531,7 +531,7 @@ impl Run {
         }
         if let Some(gfx) = self.gfx.as_mut() {
             gfx.apply(|s| {
-                s.bake.budget = svet_render::Budget::PerFrame {
+                s.bake.budget = svet_render::bake::Budget::PerFrame {
                     ms: PRE_ROLL_DRAIN_MS,
                 }
             });
@@ -610,7 +610,7 @@ impl Run {
         let moments =
             svet_render::debug::read_rgba16f(d, q, svet_render::debug::moments(&gfx.frame));
         let eye = self.fly.camera.position.to_array();
-        let far_voxels = DRAIN_FAR_M / crate::audio::METRES_PER_VOXEL;
+        let far_voxels = DRAIN_FAR_M / self.world.voxel_size();
         let (mut far, mut far_baked) = (0usize, 0usize);
         for (h, m) in hits.iter().zip(&moments) {
             if !h[3].is_finite() || h[3] > 1.0e30 {
@@ -653,11 +653,10 @@ impl Run {
             // The store's counters without waiting: the newest copy finished on the GPU, its
             // age in frames on the line.
             let light = gfx.frame.light();
-            let (store_stats, store_age) = light
-                .try_store_stats(&gpu.device)
-                .map_or((svet_render::StoreStats::default(), None), |(s, age)| {
-                    (s, Some(age))
-                });
+            let (store_stats, store_age) = light.try_store_stats().map_or(
+                (svet_render::bake::StoreStats::default(), None),
+                |(s, age)| (s, Some(age)),
+            );
             // The workers' shells under their lock, once a line.
             let (shells, shell_bytes) = light.bake_queue().map_or((0, 0), |q| q.shells());
             let pixels = light.light_pixels().max(1);
@@ -747,10 +746,10 @@ impl Run {
             // The next second's line and the HUD's row read the next opening's census: asked
             // through the frame's message, so the bake thread's queue takes it too.
             let mut light = gfx.frame.light_mut();
-            light.set_bake_queue(svet_render::BakeQueue::request_census);
+            light.set_bake_queue(svet_render::bake::BakeQueue::request_census);
             let needs = light
                 .bake_queue_mut()
-                .map(svet_render::BakeQueue::take_angle_needs)
+                .map(svet_render::bake::BakeQueue::take_angle_needs)
                 .unwrap_or_default();
             let (first, full) = gfx
                 .frame
@@ -798,7 +797,7 @@ impl Run {
 
     /// The queue's first emptiness: its line, and under `--queue-rule-reading` the request for
     /// the rule hashes; then the hashes answering the newest request, once.
-    fn note_empty(&mut self, st: &svet_render::QueueStats) {
+    fn note_empty(&mut self, st: &svet_render::bake::QueueStats) {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
@@ -870,7 +869,7 @@ impl Run {
 /// open at the draws since the last line (p50 and max).
 fn print_slice_line(
     t: f64,
-    st: &svet_render::QueueStats,
+    st: &svet_render::bake::QueueStats,
     p50: f64,
     projected: f64,
     open_at_draw: [f64; 2],
@@ -908,8 +907,8 @@ fn print_slice_line(
 /// carried (summed a frame), the units over the maker's cap sent whole (count, largest), and the
 /// fades' show bytes a step (`st`, the queue's last counters). `None` when no frame applied.
 pub(crate) fn bake_lists_line(
-    a: &svet_render::ListsApplied,
-    st: Option<&svet_render::QueueStats>,
+    a: &svet_render::bake::ListsApplied,
+    st: Option<&svet_render::bake::QueueStats>,
 ) -> Option<String> {
     if a.frames == 0 {
         return None;
@@ -943,7 +942,7 @@ pub(crate) fn bake_lists_line(
 /// line): the submits issued, their round trip in frames from the issue to the message that
 /// carried the read-back (p50 / p99 / max), the frames that carried a submit past them, and the
 /// issuer's peak readback buffers. `None` when no submit was issued on the thread.
-pub(crate) fn round_trip_line(r: &svet_render::BakeRoundTrip) -> Option<String> {
+pub(crate) fn round_trip_line(r: &svet_render::bake::BakeRoundTrip) -> Option<String> {
     if r.issued == 0 {
         return None;
     }

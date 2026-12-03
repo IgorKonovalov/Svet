@@ -5,8 +5,12 @@
 
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::test_support::{WorldRig, camera_looking_x, software_device};
-use svet_render::{BakeSettings, Exposure, Frame, GpuWorldConfig, Lighting, LightingResolution};
-use svet_render::{QueueStats, Window, wgpu};
+use svet_render::{
+    BakeSettings, Frame, GpuWorldConfig,
+    exposure::Exposure,
+    settings::{Lighting, LightingResolution},
+};
+use svet_render::{MirrorWindow, bake::QueueStats, wgpu};
 use svet_world::{
     AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialFlags, MaterialId,
     MaterialTable, Mode, UniformSource, VoxelCoord, World,
@@ -79,7 +83,7 @@ struct Setup {
     near: i32,
     slice_ms: f64,
     /// The queue's order; `None` keeps its default.
-    order: Option<svet_render::QueueOrder>,
+    order: Option<svet_render::bake::QueueOrder>,
 }
 
 impl Setup {
@@ -88,7 +92,7 @@ impl Setup {
             eye,
             pool_bytes: 16 << 20,
             coarse: 0,
-            near: svet_render::DEFAULT_NEAR,
+            near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
             slice_ms: 1.5,
             order: None,
         }
@@ -96,10 +100,10 @@ impl Setup {
 }
 
 /// The score at angle weight `angle` and refine weight 2.
-fn score(angle: f32) -> svet_render::QueueOrder {
-    svet_render::QueueOrder::Score {
+fn score(angle: f32) -> svet_render::bake::QueueOrder {
+    svet_render::bake::QueueOrder::Score {
         angle,
-        refine: svet_render::Refine::Weight(2.0),
+        refine: svet_render::bake::Refine::Weight(2.0),
     }
 }
 
@@ -111,7 +115,7 @@ impl Q {
         self.0.queue_step(&view)
     }
 
-    fn q(&self) -> svet_render::QueueRead<'_> {
+    fn q(&self) -> svet_render::bake::QueueRead<'_> {
         self.0
             .frame
             .light()
@@ -130,10 +134,10 @@ fn rig(world: World, setup: &Setup) -> Option<Q> {
         budget_bytes: 64 << 20,
         light_radius: 2,
         sync_budget_bytes: u64::MAX,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut frame = Frame::new(&device, 32, 18);
-    frame.set_resolution(&device, LightingResolution::Full);
+    let mut frame = Frame::new(&device, &queue, 32, 18);
+    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -160,7 +164,7 @@ fn rig(world: World, setup: &Setup) -> Option<Q> {
     };
     rig.frame
         .light_mut()
-        .start_bake_queue(&rig.queue, &rig.gpu, counts, setup.slice_ms);
+        .start_bake_queue(&rig.gpu, counts, setup.slice_ms);
     rig.frame
         .light_mut()
         .set_bake_coarse(setup.coarse, setup.near);
@@ -206,7 +210,7 @@ fn the_score_blends_distance_and_the_view() {
         (score(4.0), [2, 3, 4, 5, 1, 0]),
         (score(1.0), [2, 3, 1, 4, 5, 0]),
         (score(0.0), [2, 3, 1, 4, 0, 5]),
-        (svet_render::QueueOrder::Distance, [2, 3, 1, 4, 0, 5]),
+        (svet_render::bake::QueueOrder::Distance, [2, 3, 1, 4, 0, 5]),
     ] {
         let Some(mut q) = rig(
             row(&[0, 1, 2, 3, 4, 5]),

@@ -7,16 +7,15 @@ mod support;
 use flythrough::cave::{CaveSource, LEVEL_CHUNKS};
 use flythrough::cave_materials;
 use support::SyncNow;
-use svet_render::{
-    BELT_CHUNK_BYTES, internals::ABSENT, internals::BELT_KEEP_CHUNKS, internals::BINS,
-    internals::BITS_WORDS, internals::CLASS_MASK, internals::CLASS_SHIFT, internals::EMPTY_BIT,
-    internals::ENTRY_WORD, internals::FULL_BIT, internals::HEADER_TRANSLUCENT_WORD,
-    internals::LOD_BIT, internals::PAGE_BYTES, internals::PAGE_UNITS, internals::PLACEHOLDER_BYTES,
-    internals::RECORD_BYTES, internals::RECORD_MASK, internals::RECORD_WORDS,
-    internals::UNIT_BYTES, internals::UNIT_MASK, internals::UNIT_WORDS, internals::payload_units,
+use svet_render::debug::BELT_CHUNK_BYTES;
+use svet_render::internals::{
+    ABSENT, BELT_KEEP_CHUNKS, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT, EMPTY_BIT, ENTRY_WORD,
+    FULL_BIT, HEADER_TRANSLUCENT_WORD, LOD_BIT, PAGE_BYTES, PAGE_UNITS, PLACEHOLDER_BYTES,
+    RECORD_BYTES, RECORD_MASK, RECORD_WORDS, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, payload_units,
 };
-use svet_render::{GpuWorld, GpuWorldConfig, Window, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, wgpu};
 use svet_world::hash::SplitMix64;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot, brick_slot};
 use svet_world::*;
 
 fn level() -> (World, CaveSource) {
@@ -34,7 +33,7 @@ const LEVEL_BUDGET: u64 = 256 << 20;
 fn level_config(world: &World) -> GpuWorldConfig {
     GpuWorldConfig {
         budget_bytes: LEVEL_BUDGET,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     }
 }
 
@@ -50,7 +49,7 @@ fn the_first_sync_issues_at_most_three_writes_per_chunk() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut gpu = GpuWorld::with_config(&device, level_config(&world));
+    let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
     println!(
@@ -111,13 +110,14 @@ fn every_budgeted_sync_writes_at_most_the_budget_plus_one_chunk() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
-            window: Window::Fixed(world.extent()),
+            window: MirrorWindow::Fixed(world.extent()),
             sync_budget_bytes: BUDGET,
             max_shard_units: None,
             budget_bytes: LEVEL_BUDGET,
             record_chunks: None,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -178,7 +178,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut whole = GpuWorld::with_config(&device, level_config(&world));
+    let mut whole = GpuWorld::with_config(&device, &queue, level_config(&world));
     whole.set_focus(source.spawn());
     whole.sync_now(&world, &device, &queue).unwrap();
     let expected = mirror_bytes(&device, &queue, &whole);
@@ -188,6 +188,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     let (world, _) = level();
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             sync_budget_bytes: BUDGET,
             ..level_config(&world)
@@ -256,6 +257,7 @@ fn the_level_spreads_over_capped_shards() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             max_shard_units: Some(64 * PAGE_UNITS),
             ..level_config(&world)
@@ -336,9 +338,10 @@ fn the_default_mirror_over_the_level_holds_no_band_slot() {
     let chunks = world.extent().len() as u64;
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -369,7 +372,7 @@ fn the_level_s_brick_bits_and_empty_bits_match_its_bricks() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut gpu = GpuWorld::with_config(&device, level_config(&world));
+    let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
     gpu.sync_now(&world, &device, &queue).unwrap();
     let words = |b: &wgpu::Buffer| -> Vec<u32> {
@@ -414,7 +417,7 @@ fn the_level_s_opaque_masks_are_its_solid_bits() {
     let Some((device, queue)) = device(&world) else {
         return;
     };
-    let mut gpu = GpuWorld::with_config(&device, level_config(&world));
+    let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
     gpu.sync_now(&world, &device, &queue).unwrap();
     let bins = gpu.bin_stats();
@@ -492,9 +495,10 @@ fn band_census() {
     };
     let mut gpu = GpuWorld::with_config(
         &device,
+        &queue,
         GpuWorldConfig {
             budget_bytes: 1 << 30,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
@@ -546,11 +550,11 @@ fn brute_thin(around: &[Option<&Chunk>; 27]) -> u64 {
                 .solid_bits()
         })
     };
-    let centre = around[13].expect("the centre chunk");
+    let center = around[13].expect("the centre chunk");
     let mut n = 0u64;
     let mut occ = [false; 1000];
     for slot in 0..CHUNK_BRICKS {
-        let bits = centre.brick(slot).solid_bits();
+        let bits = center.brick(slot).solid_bits();
         if bits == [0; 8] {
             continue;
         }
@@ -627,13 +631,13 @@ mod reading {
                 .map(|a| a.as_ref().map(|a| a.read().unwrap()))
                 .collect();
             let around: [Option<&Chunk>; 27] = std::array::from_fn(|k| guards[k].as_deref());
-            let Some(centre) = around[13] else { continue };
+            let Some(center) = around[13] else { continue };
             brute += brute_thin(&around);
             for slot in 0..CHUNK_BRICKS {
                 let Some((counts, _)) = flythrough::brick_counts(&around, slot) else {
                     continue;
                 };
-                let solid = centre.brick(slot).solid_bits();
+                let solid = center.brick(slot).solid_bits();
                 let b = brick_of_slot(slot);
                 for (i, &k) in counts.iter().enumerate() {
                     if (solid[i / 64] >> (i % 64)) & 1 == 0 || k == 0 || k >= 27 {

@@ -12,10 +12,13 @@ use flythrough::outdoor::{BASE_Z, GRASS, OutdoorSource, SOIL, Spawn};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
 use support::{HEIGHT, SyncNow, WIDTH, assert_golden, fraction_differing, software_device};
 use svet_render::sky::{Body, Sky};
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    AutoExposure, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
-    LightingResolution, Window, glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::{AutoExposure, Exposure},
+    glam::Vec3,
+    settings::{Lighting, LightingResolution},
+    wgpu,
 };
 use svet_world::*;
 
@@ -58,11 +61,14 @@ impl Empty {
             &flythrough::outdoor_materials(),
         );
         let (device, queue) = software_device(64 << 20)?;
-        let mut gpu =
-            GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+        );
         gpu.sync_now(&world, &device, &queue)
             .expect("the mirror fits");
-        let frame = Frame::new(&device, WIDTH, HEIGHT);
+        let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         Some(Self {
             device,
             queue,
@@ -87,20 +93,15 @@ impl Empty {
         self.frame.set_dt(1.0 / 60.0);
         let up = facing([32.0, 32.0, 32.0], 0.0, 89.9);
         for _ in 0..8 {
-            self.frame.render_once(
-                &self.device,
-                &self.queue,
-                &self.gpu,
-                &up,
-                &LightSettings::headlamp(),
-            );
+            self.frame
+                .render_once(&self.gpu, &up, &LightSettings::default());
         }
         // The device waited before the read: every slot the frames copied has mapped, so the
         // readout is the newest of them on every run, not the one a non-blocking poll found.
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
         let e = self
             .frame
-            .exposure_readout(&self.device)
+            .exposure_readout()
             .expect("the exposure read back")
             .exposure;
         two_digits(e)
@@ -115,13 +116,8 @@ impl Empty {
             exposure: Exposure::Manual(exposure),
             ..flythrough::default_lighting()
         });
-        self.frame.render(
-            &self.device,
-            &self.queue,
-            &self.gpu,
-            camera,
-            &LightSettings::headlamp(),
-        );
+        self.frame
+            .render(&self.gpu, camera, &LightSettings::default());
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }
 }
@@ -217,9 +213,9 @@ impl Hills {
         let (device, queue) = software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
-        let mut gpu = GpuWorld::with_config(&device, cfg);
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.set_focus(eye);
         // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
         while gpu
@@ -248,8 +244,8 @@ impl Hills {
     /// A frame at the picks: the default lighting at the half tier, the outdoor auto
     /// exposure with instant adaptation, `lighting` applied over it, the sky of `clock`.
     fn frame(&mut self, clock: Clock, lighting: impl Fn(Lighting) -> Lighting) -> Frame {
-        let mut frame = Frame::new(&self.device, WIDTH, HEIGHT);
-        frame.set_resolution(&self.device, LightingResolution::Half);
+        let mut frame = Frame::new(&self.device, &self.queue, WIDTH, HEIGHT);
+        frame.set_resolution(LightingResolution::Half);
         frame.set_lighting(lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
@@ -265,24 +261,9 @@ impl Hills {
 
     /// The store baked around the eye (one chunk), then `frames` frames of `camera`.
     fn settle(&mut self, frame: &mut Frame, camera: &Camera, frames: u32) {
-        support::bake_around(
-            &self.device,
-            &self.queue,
-            &mut self.gpu,
-            frame,
-            &self.world,
-            self.eye.0,
-            1,
-            64,
-        );
+        support::bake_around(&mut self.gpu, frame, &self.world, self.eye.0, 1, 64);
         for _ in 0..frames {
-            frame.render_once(
-                &self.device,
-                &self.queue,
-                &self.gpu,
-                camera,
-                &LightSettings::headlamp(),
-            );
+            frame.render_once(&self.gpu, camera, &LightSettings::default());
         }
     }
 
@@ -299,7 +280,7 @@ impl Hills {
             0,
             32,
         );
-        let st = svet_render::ExposureState::from_bytes(&st);
+        let st = svet_render::exposure::ExposureState::from_bytes(&st);
         println!(
             "reading: at {:.0} min metered {:+.3}, ceiling {:+.3} EV, eye {:+.3} EV",
             clock.minutes,
@@ -421,7 +402,7 @@ fn outdoor_forest_sunset_golden() {
     // readout is the newest of them on every run, not the one a non-blocking poll found.
     let _ = bare.device.poll(wgpu::PollType::wait_indefinitely());
     let exposure = frame
-        .exposure_readout(&bare.device)
+        .exposure_readout()
         .expect("the exposure read back")
         .exposure;
     let ground_luma = |h: &mut Hills| {
@@ -478,13 +459,7 @@ fn outdoor_forest_afternoon_golden() {
         ..l
     });
     for _ in 0..64 {
-        frame.render_once(
-            &forest.device,
-            &forest.queue,
-            &forest.gpu,
-            &camera,
-            &LightSettings::headlamp(),
-        );
+        frame.render_once(&forest.gpu, &camera, &LightSettings::default());
     }
     let img = svet_render::debug::read_rgba8(&forest.device, &forest.queue, frame.target());
     support::assert_golden_ssim("outdoor_forest_afternoon.png", &img, 0.98);
@@ -517,13 +492,7 @@ fn planted_biomes_golden() {
         ..l
     });
     for _ in 0..64 {
-        frame.render_once(
-            &grove.device,
-            &grove.queue,
-            &grove.gpu,
-            &camera,
-            &LightSettings::headlamp(),
-        );
+        frame.render_once(&grove.gpu, &camera, &LightSettings::default());
     }
     let img = svet_render::debug::read_rgba8(&grove.device, &grove.queue, frame.target());
     support::assert_golden_ssim("planted_biomes.png", &img, 0.98);

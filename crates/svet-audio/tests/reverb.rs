@@ -2,6 +2,7 @@
 //! measures, a room that changes under a hum (gliding lines, and two networks handing over
 //! without moving a line that holds signal), and no allocation while it runs.
 
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::*;
 

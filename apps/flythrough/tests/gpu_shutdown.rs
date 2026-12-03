@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+use svet_world::layout::Chunk;
+use svet_world::persist::PersistConfig;
 
 use flythrough::cave::CaveSource;
 use flythrough::{RESIDENCY, cave_materials};
@@ -91,7 +93,7 @@ fn fly_and_dig(world: &World, streamer: &mut Streamer, spawn: VoxelCoord, steps:
         streamer.update(&[focus]);
         let ev = streamer.poll(world);
         assert!(ev.errors.is_empty(), "stream errors: {:?}", ev.errors);
-        let op = EditOp::sphere(centre_of_voxel(focus), 10 * FIXED_ONE, Mode::Carve);
+        let op = EditOp::sphere(center_of_voxel(focus), 10 * FIXED_ONE, Mode::Carve);
         if let Ok(r) = world.apply(&op) {
             carved += r
                 .changed_from

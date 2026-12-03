@@ -7,7 +7,9 @@ mod support;
 
 use support::aliasing::{self, Hits, Mask};
 use svet_render::test_support::FrameSetters;
-use svet_render::{Exposure, Frame, GpuWorld, GpuWorldConfig, Lighting, Window};
+use svet_render::{
+    Frame, GpuWorld, GpuWorldConfig, MirrorWindow, exposure::Exposure, settings::Lighting,
+};
 
 /// 72 frames of 10 000 pixels (100 x 100) at 18 phases.
 const FOLD_SIDE: usize = 100;
@@ -108,11 +110,11 @@ const MISS: ([f32; 4], [u16; 4]) = ([0.0, 0.0, 0.0, 3e38], [0, 0, 0, 0]);
 /// The class of the centre of a 3 x 3 grid whose centre is a hit on the z = 10 plane at
 /// (5.5, 7.5) and whose right neighbour is `right`; the other neighbours share the centre's
 /// face.
-fn centre_class(right: ([f32; 4], [u16; 4])) -> (aliasing::Class, Mask) {
-    let centre = hit([5.5, 7.5, 10.0], 2, 3);
+fn center_class(right: ([f32; 4], [u16; 4])) -> (aliasing::Class, Mask) {
+    let center = hit([5.5, 7.5, 10.0], 2, 3);
     let near = hit([5.2, 7.2, 10.0], 2, 3);
     let mut grid = vec![near; 9];
-    grid[4] = centre;
+    grid[4] = center;
     grid[5] = right;
     let pos: Vec<[f32; 4]> = grid.iter().map(|g| g.0).collect();
     let info: Vec<[u16; 4]> = grid.iter().map(|g| g.1).collect();
@@ -138,7 +140,7 @@ fn the_class_mask_names_each_class() {
         ("emitter", hit([6.2, 7.5, 10.0], 2, 9), Class::Emitter),
     ];
     for (name, right, want) in cases {
-        let (got, mask) = centre_class(right);
+        let (got, mask) = center_class(right);
         assert_eq!(got, want, "{name}");
         assert_eq!(
             mask.class[4], want,
@@ -154,9 +156,9 @@ fn the_class_mask_names_each_class() {
     };
     assert_eq!(all_miss.class(1, 1, &|_| false), Class::Miss);
     // Inside a cycle the pixel was interior, then a silhouette: it takes the silhouette.
-    let (_, mut cycle) = centre_class(cases[0].1);
-    let (_, edge) = centre_class(cases[3].1);
-    let (_, back) = centre_class(cases[0].1);
+    let (_, mut cycle) = center_class(cases[0].1);
+    let (_, edge) = center_class(cases[3].1);
+    let (_, back) = center_class(cases[0].1);
     cycle.merge(&edge);
     cycle.merge(&back);
     assert_eq!(cycle.class[4], Class::Silhouette);
@@ -273,11 +275,11 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
     };
     let cfg = GpuWorldConfig {
         light_radius: 0,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
-    let mut frame = Frame::new(&device, 192, 108);
+    let mut frame = Frame::new(&device, &queue, 192, 108);
     frame.set_lighting(aliasing::eye_lighting(Lighting {
         exposure: Exposure::Manual(1.0),
         ..Lighting::default()
@@ -287,7 +289,7 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
     let camera = support::cavity_camera();
     let mut frames = Vec::new();
     for _ in 0..=128 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,
@@ -313,19 +315,19 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
 }
 
 #[test]
-fn the_pan_moves_the_centre_band_one_pixel() {
+fn the_pan_moves_the_center_band_one_pixel() {
     let world = support::pillar_world();
     let Some((device, queue)) = support::software_device(64 << 20) else {
         return;
     };
     let cfg = GpuWorldConfig {
         light_radius: 0,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
     let (w, h) = (support::WIDTH, support::HEIGHT);
-    let mut frame = Frame::new(&device, w, h);
+    let mut frame = Frame::new(&device, &queue, w, h);
     frame.set_lighting(aliasing::eye_lighting(Lighting {
         exposure: Exposure::Manual(1.0),
         ..Lighting::default()
@@ -339,7 +341,7 @@ fn the_pan_moves_the_centre_band_one_pixel() {
     let cols = aliasing::band(w);
     let mut frames = Vec::new();
     for _ in 0..8 {
-        frame.render_once(&device, &queue, &gpu, &camera, &light);
+        frame.render_once(&gpu, &camera, &light);
         frames.push(svet_render::debug::read_rgba8(
             &device,
             &queue,

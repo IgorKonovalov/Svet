@@ -37,9 +37,9 @@ pub(super) struct LightMirror {
     /// [`GpuWorld::lights_ready_near`]'s answers.
     pub(super) changes: u64,
     pub(super) ready: std::sync::Mutex<ReadyCache>,
-    /// Every sync walks in full ([`GpuWorld::force_light_walks`]).
+    /// Every sync walks in full ([`crate::debug::force_light_walks`]).
     pub(super) force_walks: bool,
-    /// The write walks run so far ([`GpuWorld::light_walks`]).
+    /// The write walks run so far ([`crate::debug::light_walks`]).
     pub(super) walks: u64,
     /// The chunks whose light note may have changed ([`GpuWorld::take_light_changes`]): every
     /// site that changes a chunk's membership in `chunks`, its lists, its range's placement
@@ -498,11 +498,11 @@ impl WriteWalk for SyncWalk<'_> {
 pub(super) const FIT_SCAN: usize = 64;
 
 /// Light samples [`GpuWorldConfig::new`] reserves, and the samples one chunk keeps at most.
-pub const DEFAULT_LIGHT_SAMPLES: u32 = 1 << 20;
+pub(crate) const DEFAULT_LIGHT_SAMPLES: u32 = 1 << 20;
 /// The light samples one chunk keeps at most, by default.
-pub const DEFAULT_LIGHT_CHUNK_CAP: u32 = 8192;
+pub(crate) const DEFAULT_LIGHT_CHUNK_CAP: u32 = 8192;
 /// The light radius in chunks and the light samples one sync writes, by default.
-pub const DEFAULT_LIGHT_RADIUS: i32 = 4;
+pub(crate) const DEFAULT_LIGHT_RADIUS: i32 = 4;
 pub(crate) const DEFAULT_LIGHT_SYNC_SAMPLES: u32 = 16_384;
 
 /// One exposed emissive voxel in the light-sample buffer, 16 bytes: its world voxel
@@ -538,7 +538,7 @@ pub(crate) const LIGHT_TABLE_SLOTS: u64 = 1025;
 
 /// The exposed emissive voxels of `Full` brick `brick` at brick slot `slot` of chunk `coord`,
 /// in voxel-index order (x fastest); `emissive` and `opaque` are by material id. A voxel on
-/// the brick's face looks across it into `neighbour(k, dir)`, the chunk's brick beside this
+/// the brick's face looks across it into `neighbor(k, dir)`, the chunk's brick beside this
 /// one on axis `k` toward `dir` (-1 or 1); with `None` (the chunk's face) that face counts
 /// as exposed.
 pub fn exposed_emitters<'a>(
@@ -547,9 +547,9 @@ pub fn exposed_emitters<'a>(
     brick: &Brick,
     emissive: &[bool],
     opaque: &[bool],
-    neighbour: impl Fn(usize, i32) -> Option<&'a Brick>,
+    neighbor: impl Fn(usize, i32) -> Option<&'a Brick>,
 ) -> Vec<LightSample> {
-    scan_emitters(coord, slot, brick, emissive, opaque, neighbour).unwrap_or_default()
+    scan_emitters(coord, slot, brick, emissive, opaque, neighbor).unwrap_or_default()
 }
 
 /// [`exposed_emitters`], `None` when the brick is not `Full` or its palette holds no emissive
@@ -560,7 +560,7 @@ pub(super) fn scan_emitters<'a>(
     brick: &Brick,
     emissive: &[bool],
     opaque: &[bool],
-    neighbour: impl Fn(usize, i32) -> Option<&'a Brick>,
+    neighbor: impl Fn(usize, i32) -> Option<&'a Brick>,
 ) -> Option<Vec<LightSample>> {
     let Brick::Full(p) = brick else {
         return None;
@@ -569,7 +569,7 @@ pub(super) fn scan_emitters<'a>(
         return None;
     }
     Some(emitters::scan_masks(
-        coord, slot, p, emissive, opaque, neighbour,
+        coord, slot, p, emissive, opaque, neighbor,
     ))
 }
 

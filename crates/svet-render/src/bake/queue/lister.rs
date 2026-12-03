@@ -109,7 +109,7 @@ impl Lister {
         let mut threads = Vec::new();
         for k in 0..count.max(1) {
             let (jobs, done, world) = (jobs.clone(), done.clone(), world.clone());
-            threads.push(crate::spawn_named(
+            threads.push(crate::threads::spawn_named(
                 format!("svet-bake-list-{k}"),
                 move || {
                     loop {
@@ -214,7 +214,7 @@ impl BakeQueue {
     }
 
     /// Sets the table slots the bake thread's steps open jobs into, [`QUEUE_SLOTS`] to
-    /// [`QUEUE_RESERVE`] ([`crate::THREAD_SLOTS`] by default); it takes hold at the pool's next
+    /// [`QUEUE_RESERVE`] ([`crate::bake::THREAD_SLOTS`] by default); it takes hold at the pool's next
     /// start. Lockstep, the pre-roll and the one-shot bakes keep theirs whatever it is.
     pub(crate) fn set_thread_slots(&mut self, slots: usize) {
         self.thread_slots = slots.clamp(QUEUE_SLOTS, QUEUE_RESERVE);

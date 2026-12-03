@@ -16,11 +16,19 @@
 mod support;
 
 use support::*;
+use svet_world::layout::Brick;
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
 
 use std::sync::Arc;
 use std::time::Duration;
 use svet_dst::stream_steps::{NoiseSource, Schedule, StreamStep, focus_voxel, table};
-use svet_render::{COLUMN_CELLS, ChunkWork, GpuWorld, GpuWorldConfig, SyncPoint, Window, wgpu};
+use svet_render::{
+    GpuWorld, GpuWorldConfig, MirrorWindow,
+    bake::ChunkWork,
+    internals::{COLUMN_CELLS, SyncPoint},
+    wgpu,
+};
 use svet_world::*;
 
 /// The following window's side in chunks.
@@ -88,10 +96,11 @@ fn run(
     streamer.set_prep(Some(Arc::new(ChunkWork::new(&table))));
     let mut gpu = GpuWorld::with_config(
         device,
+        queue,
         GpuWorldConfig {
             sync_budget_bytes: SYNC_BYTES,
             sync_budget_time: Some(SYNC_TIME),
-            ..small(Window::Follow { side: SIDE })
+            ..small(MirrorWindow::Follow { side: SIDE })
         },
     );
     gpu.set_sync_clock(stepping_clock(CLOCK_STEP, SyncPoint::Uploaded));
@@ -168,7 +177,8 @@ fn run(
         chunk.set_brick(p.slot, Brick::Uniform(m));
     }
 
-    let mut oracle = GpuWorld::with_config(device, small(Window::Follow { side: SIDE }));
+    let mut oracle =
+        GpuWorld::with_config(device, queue, small(MirrorWindow::Follow { side: SIDE }));
     oracle.set_focus(focus_voxel(focus));
     let st = oracle
         .sync_now(&world, device, queue)

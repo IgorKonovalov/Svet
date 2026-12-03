@@ -45,11 +45,15 @@ impl BakeQueue {
                     .chunks(per)
                     .enumerate()
                     .map(|(k, part)| {
-                        crate::spawn_scoped_named(scope, format!("bake list {k}"), move || {
-                            part.iter()
-                                .map(|&(_, c)| this.list(run.world, ChunkCoord(c), classes))
-                                .collect::<Vec<_>>()
-                        })
+                        crate::threads::spawn_scoped_named(
+                            scope,
+                            format!("bake list {k}"),
+                            move || {
+                                part.iter()
+                                    .map(|&(_, c)| this.list(run.world, ChunkCoord(c), classes))
+                                    .collect::<Vec<_>>()
+                            },
+                        )
                     })
                     .collect();
                 handles
@@ -285,7 +289,7 @@ impl BakeQueue {
         let own = self.prepared.get(&coord.0).cloned();
         let held = std::array::from_fn(|f| {
             own.as_ref()
-                .and_then(|_| self.prepared.get(&neighbour(coord, f)).cloned())
+                .and_then(|_| self.prepared.get(&neighbor(coord, f)).cloned())
         });
         (own, held)
     }
@@ -295,7 +299,7 @@ impl BakeQueue {
 pub(in crate::bake) type Held = [Option<Arc<PreparedMasks>>; 6];
 
 /// The chunk across `face` of `coord` (`face / 2` the axis, odd the positive side).
-pub(super) fn neighbour(coord: ChunkCoord, face: usize) -> [i32; 3] {
+pub(super) fn neighbor(coord: ChunkCoord, face: usize) -> [i32; 3] {
     let mut c = coord.0;
     c[face / 2] += if face % 2 == 1 { 1 } else { -1 };
     c
@@ -333,7 +337,7 @@ pub(in crate::bake) fn list_chunk_read(
         let store = world.store();
         let held: [_; 6] = std::array::from_fn(|f| match &held[f] {
             Some(m) => Some(Err(m.clone())),
-            None => store.get(ChunkCoord(neighbour(coord, f))).map(Ok),
+            None => store.get(ChunkCoord(neighbor(coord, f))).map(Ok),
         });
         let absent = (0..6).fold(0u8, |m, f| m | u8::from(held[f].is_none()) << f);
         let locks: Vec<_> = held
@@ -360,7 +364,7 @@ pub(in crate::bake) fn list_chunk_read(
 /// where a ruled record's border waits for an arrival ([`BakeQueue::zeroed_open`]).
 pub(in crate::bake) fn not_held_full(gpu: &Shadow, coord: ChunkCoord) -> u8 {
     (0..6).fold(0u8, |m, f| {
-        let n = ChunkCoord(neighbour(coord, f));
+        let n = ChunkCoord(neighbor(coord, f));
         if gpu.is_mirrored(n) && !gpu.is_lod(n) {
             m
         } else {

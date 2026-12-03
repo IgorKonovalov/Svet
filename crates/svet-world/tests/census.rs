@@ -2,6 +2,10 @@
 //! payload totals.
 
 use svet_world::hash::{ValueNoise, hash3};
+use svet_world::layout::{
+    Brick, BrickCensus, CHUNK_BRICKS, Chunk, brick_of_slot, index_in_brick, solid_mask,
+    surface_mask,
+};
 use svet_world::*;
 
 /// Rows carry properties, so the table is built here: air, rock 1, ore 2, glass 3
@@ -52,20 +56,6 @@ fn the_census_bins_a_chunk_of_six_kinds_of_brick() {
     );
     assert_eq!((b.slots, b.slot_bytes()), (512, 8192));
     assert_eq!(c.mip_bricks, BrickCensus::default());
-}
-
-#[test]
-fn mip_bricks_are_counted_apart_from_bricks() {
-    let world = World::new(&table());
-    let mut chunk = Chunk::default();
-    SixSlots.chunk(ChunkCoord([0, 0, 0]), &mut chunk);
-    world.insert_lod(ChunkCoord([0, 0, 0]), ChunkMips::build(&chunk).into());
-    let c = world.brick_census();
-    assert_eq!(c.bricks, BrickCensus::default());
-    let m = c.mip_bricks;
-    assert_eq!(m.slots, 73);
-    assert_eq!(m.uniform + m.full(), 73);
-    assert!(m.full() > 0);
 }
 
 /// The source behind `world_budget --veins N`: air where a seeded value noise of 16-voxel
@@ -171,7 +161,7 @@ fn surface_by_voxel(solid: &[u64; 8], beside: &[[Option<[u64; 8]>; 2]; 3]) -> [u
 /// solid has its 64 voxels of x = 0 as surface; and 200 seeded bricks with seeded neighbours
 /// (some absent) match the voxel-by-voxel rule word for word.
 #[test]
-fn the_chunk_local_surface_is_the_voxels_with_an_air_face_neighbour() {
+fn the_chunk_local_surface_is_the_voxels_with_an_air_face_neighbor() {
     let cube = Brick::from_fn(|l| {
         if l.iter().all(|&v| (2..6).contains(&v)) {
             1

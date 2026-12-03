@@ -8,7 +8,7 @@ use std::sync::Arc;
 use flythrough::cave::CaveSource;
 use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic};
 use flythrough::{LogicChoice, Mode as Replay, cave_materials, replay_file_with};
-use svet_net::{Client, Event, Logic, MemChannel, Server};
+use svet_net::{Client, Event, Logic, Server, mem_pair};
 use svet_world::*;
 
 #[path = "support/vectors.rs"]
@@ -52,7 +52,7 @@ fn drive(logic: Box<dyn Logic>, ticks: &[Vec<DigInput>]) -> (Server, Vec<Event>)
     let world = Arc::new(generate());
     let mut server = Server::new(world.clone(), logic, SEED);
     assert_eq!(server.init_error(), None);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
     let mut events = Vec::new();

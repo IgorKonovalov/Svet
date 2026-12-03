@@ -3,10 +3,10 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::test_support::{WorldRig, octa16_normal, project, read_f32_texels};
-use svet_render::{Camera, LightSettings, UpscalerKind};
+use svet_render::{Camera, LightSettings, settings::UpscalerKind};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Material, MaterialTable, Mode, UniformSource, World,
-    centre_of_voxel,
+    center_of_voxel,
 };
 
 /// FSR 2's internal and output sizes: scale 1.5 to a 384 x 216 output.
@@ -40,7 +40,7 @@ fn cavity_world() -> World {
     );
     let r = world
         .apply(&EditOp::sphere(
-            centre_of_voxel([0, 0, 0]),
+            center_of_voxel([0, 0, 0]),
             40 * FIXED_ONE,
             Mode::Carve,
         ))
@@ -57,10 +57,9 @@ fn cavity_camera() -> Camera {
 /// The cavity at scale 1.5 on the software adapter with FSR 2, lighting at full resolution.
 fn cavity_rig() -> Option<LookRig> {
     let mut rig = WorldRig::new(cavity_world(), INTERNAL, OUTPUT, cavity_camera())?;
-    rig.frame.set_upscaler_kind(
-        &rig.device,
-        UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
-    );
+    rig.frame.set_upscaler_kind(UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
     Some(rig)
 }
 
@@ -69,8 +68,8 @@ fn cavity_rig() -> Option<LookRig> {
 fn nearest_sample(x: u32, y: u32, j: [f32; 2]) -> usize {
     let c = [x, y];
     let n = [0, 1].map(|k| {
-        let centre = (c[k] as f32 + 0.5) * INTERNAL[k] as f32 / OUTPUT[k] as f32;
-        ((centre - j[k]).floor() as i32).clamp(0, INTERNAL[k] as i32 - 1) as usize
+        let center = (c[k] as f32 + 0.5) * INTERNAL[k] as f32 / OUTPUT[k] as f32;
+        ((center - j[k]).floor() as i32).clamp(0, INTERNAL[k] as i32 - 1) as usize
     });
     n[1] * INTERNAL[0] as usize + n[0]
 }
@@ -89,11 +88,10 @@ fn a_sideways_step_keeps_fsr2s_history() {
         .fsr2_mut()
         .expect("FSR mode")
         .set_debug(&rig.device, true);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut camera = cavity_camera();
     for _ in 0..4 {
-        rig.frame
-            .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+        rig.frame.render_once(&rig.gpu, &camera, &light);
     }
     let read_hits = |rig: &LookRig, camera: &svet_render::Camera| {
         (
@@ -107,14 +105,13 @@ fn a_sideways_step_keeps_fsr2s_history() {
                 &rig.queue,
                 svet_render::debug::hit_records(&rig.frame),
             ),
-            rig.frame.params(&rig.gpu, camera, &light).views[0],
+            svet_render::debug::input_views(&rig.frame.params(&rig.gpu, camera, &light))[0],
         )
     };
     let (pos0, info0, view0) = read_hits(&rig, &camera);
     let (_, right, _) = camera.basis();
     camera.position += right;
-    rig.frame
-        .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
+    rig.frame.render_once(&rig.gpu, &camera, &light);
     let (pos1, info1, view1) = read_hits(&rig, &camera);
     let weight = read_f32_texels(
         &rig.device,

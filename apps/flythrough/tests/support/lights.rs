@@ -7,7 +7,10 @@ use flythrough::cave::ROCK;
 use flythrough::cave_materials;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Exposure, Frame, LightSettings, Lighting, LightingResolution, UpscalerKind, wgpu,
+    Camera, Frame, LightSettings,
+    exposure::Exposure,
+    settings::{Lighting, LightingResolution, UpscalerKind},
+    wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, World};
 
@@ -59,16 +62,17 @@ pub fn box_rig() -> Option<Rig> {
 /// upscaler, no jitter), at the full tier with [`box_lighting`].
 pub fn box_frame(
     device: &wgpu::Device,
+    queue: &wgpu::Queue,
     internal: [u32; 2],
     output: [u32; 2],
     kind: Option<UpscalerKind>,
 ) -> Frame {
-    let mut frame = Frame::with_sizes(device, internal, output);
+    let mut frame = Frame::with_sizes(device, queue, internal, output);
     if let Some(k) = kind {
-        frame.set_upscaler_kind(device, k);
-        frame.set_sizes(device, internal, output);
+        frame.set_upscaler_kind(k);
+        frame.set_sizes(internal, output);
     }
-    frame.set_resolution(device, LightingResolution::Full);
+    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(box_lighting());
     frame.set_dt(1.0 / 60.0);
     frame
@@ -96,24 +100,13 @@ pub fn box_long_camera() -> Camera {
 
 /// One frame of `frame` over `rig`'s mirror from `camera`, the headlamp's parameters default.
 pub fn step_frame(rig: &Rig, frame: &mut Frame, camera: &Camera) {
-    frame.render_once(
-        &rig.device,
-        &rig.queue,
-        &rig.gpu,
-        camera,
-        &LightSettings::headlamp(),
-    );
+    frame.render_once(&rig.gpu, camera, &LightSettings::default());
 }
 
 /// One frame of the rig's own frame from `camera`.
 pub fn step(rig: &mut Rig, camera: &Camera) {
-    rig.frame.render_once(
-        &rig.device,
-        &rig.queue,
-        &rig.gpu,
-        camera,
-        &LightSettings::headlamp(),
-    );
+    rig.frame
+        .render_once(&rig.gpu, camera, &LightSettings::default());
 }
 
 /// The hits of `frame`'s last frame: (pixel, hit point, on the floor), for each pixel that hit.

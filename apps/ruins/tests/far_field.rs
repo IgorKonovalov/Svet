@@ -1,5 +1,5 @@
 //! The ruins' far-field coarse path (ADR-0028) against the exact `Half` downsample of their
-//! full-detail generation (each full chunk's mips in place, as `svet_world::downsample_clip`
+//! full-detail generation (each full chunk's mips in place, as `svet_world::lod::downsample_clip`
 //! writes them), over a box that holds the first lake, its cliffs and two ruins: the
 //! centre-sampled cells sit on the downsample's surface, every coarse cell is the point sample
 //! of the full detail at its test voxel, and the direct coarse halo is the coarse path's.
@@ -9,8 +9,9 @@ use std::collections::HashMap;
 use ruins::canyon::{RISER, Z_HIGH, Z_LOW, region_of};
 use ruins::{MAX_HEIGHT, RuinsSource, Site};
 use svet_world::{
-    AIR, BRICK_EDGE, Chunk, ChunkCoord, ChunkExtent, ChunkMips, ClipChunk, ClipCoord, ClipFill,
-    Halo, MaterialId, MipRule, WorldSource, brick_slot, index_in_brick,
+    AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, MaterialId, WorldSource, decorate::Halo,
+    layout::Chunk, layout::brick_slot, layout::index_in_brick, lod::ChunkMips, lod::ClipChunk,
+    lod::ClipCoord, lod::ClipFill, lod::MipRule,
 };
 
 /// Worker threads for the generation: a few, since the quick tier runs tests side by side.
@@ -432,7 +433,7 @@ fn the_coarse_halo_is_the_coarse_path() {
     let mut ats = Vec::new();
     for level in 1..=3u8 {
         let span = 64 << level;
-        let [x, y] = lake.centre.map(|v| v.div_euclid(span));
+        let [x, y] = lake.center.map(|v| v.div_euclid(span));
         let z0 = (Z_LOW - 2 * span).div_euclid(span);
         let z1 = (Z_HIGH + MAX_HEIGHT + span).div_euclid(span);
         ats.extend((z0..=z1).map(|z| ClipCoord::new(level, [x, y, z])));

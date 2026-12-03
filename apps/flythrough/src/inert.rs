@@ -6,7 +6,10 @@
 //! the same. Rows inert for what the run cannot tell (a rebuild, the live queue, motion) stay
 //! in the walk's own list.
 
-use svet_render::{KeyCover, KeyFar, NormalMode, RenderSettings};
+use svet_render::{
+    RenderSettings,
+    settings::{KeyCover, KeyFar, NormalMode},
+};
 
 /// One row and the condition under which it changes nothing.
 pub struct InertRow {

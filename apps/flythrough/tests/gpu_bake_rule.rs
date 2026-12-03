@@ -184,7 +184,7 @@ fn the_cave_under_a_column_waiting_to_upload_is_ruled() {
     q.full_radius = Some(6);
     q.frame
         .light_mut()
-        .set_bake_reach(svet_render::ReachMode::Partial);
+        .set_bake_reach(svet_render::bake::ReachMode::Partial);
     let cave_zeroed = |q: &support::queue::Q| CAVE.iter().all(|&c| q.q().zeroed(ChunkCoord(c)));
     step_with_no_cave_job(&mut q, "waiting", cave_zeroed);
     assert!(
@@ -235,7 +235,7 @@ fn the_cave_whose_reach_crosses_the_full_radius_is_ruled() {
     q.full_radius = Some(FULL_RADIUS);
     q.frame
         .light_mut()
-        .set_bake_reach(svet_render::ReachMode::Partial);
+        .set_bake_reach(svet_render::bake::ReachMode::Partial);
     let cave_zeroed = |q: &support::queue::Q| CAVE.iter().all(|&c| q.q().zeroed(ChunkCoord(c)));
     step_with_no_cave_job(&mut q, "partial", cave_zeroed);
     steps_on_with_no_cave_job(&mut q, "partial");
@@ -281,7 +281,7 @@ fn a_chunk_with_no_exposed_face_holds_no_record() {
 /// record.
 #[test]
 fn the_workers_seal_a_chunk_with_no_face_and_an_edit_opens_it() {
-    use svet_world::ChunkPrep;
+    use svet_world::stream::ChunkPrep;
     let Some(mut q) = buried_rig(true) else {
         return;
     };

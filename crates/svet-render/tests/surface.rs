@@ -1,7 +1,6 @@
 //! The surface ratchet (Plan 0071 Phase 0): the public methods of `Frame`, its light handles
-//! (`LightStore`, `LightStoreMut`) and `GpuWorld`, and the crate root's public names, may shrink
-//! but not grow without a deliberate bump here. A `#[deprecated]` method (a forwarder kept for
-//! one minor from an old path) is not counted: the pins count the live surface.
+//! (`LightStore`, `LightStoreMut`) and `GpuWorld` may shrink but not grow without a deliberate
+//! bump here. The crate root's names are pinned by `scripts/check-surface.mjs`.
 //!
 //! The test reads the sources as text, on the CPU, with no device. It relies on rustfmt's
 //! layout (CI checks it): an inherent block opens on a column-0 `impl Frame {` line and closes
@@ -19,17 +18,13 @@ use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
 /// the commit.
-const FRAME_PUB_FNS: usize = 59;
+const FRAME_PUB_FNS: usize = 58;
 /// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
 /// you cut; raise it only with a reason in the commit.
 const LIGHT_HANDLE_PUB_FNS: usize = 39;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
-const GPU_WORLD_PUB_FNS: usize = 55;
-/// Public names at the root of `src/lib.rs`: the `pub use` re-exports and the `pub` items
-/// defined there. Lower it when you cut; raise it only with a reason in the commit.
-const ROOT_NAMES: usize = 262;
-
+const GPU_WORLD_PUB_FNS: usize = 56;
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
 /// the move.
@@ -45,7 +40,6 @@ const FRAME_FILES: &[&str] = &[
     "src/frame/output_binds.rs",
     "src/frame/pipelines.rs",
     "src/frame/probe_channel.rs",
-    "src/frame/readings.rs",
     "src/frame/sky.rs",
     "src/frame/upscale.rs",
 ];
@@ -60,7 +54,6 @@ const GPU_WORLD_FILES: &[&str] = &[
     "src/gpu_world/image.rs",
     "src/gpu_world/lights.rs",
     "src/gpu_world/mod.rs",
-    "src/gpu_world/readings.rs",
     "src/gpu_world/slot.rs",
     "src/gpu_world/stage.rs",
     "src/gpu_world/window.rs",
@@ -129,36 +122,18 @@ fn is_pub_fn(line: &str) -> bool {
     rest.starts_with("fn ")
 }
 
-/// Whether `line` starts the attribute or doc lines above a method, or continues them: the
-/// lines between the previous item's end and the method's `fn` line.
-fn is_above_method(line: &str) -> bool {
-    line.starts_with("    #")
-        || line.starts_with("    //")
-        || line.starts_with("        ")
-        || line == "    )]"
-}
-
-/// Per file, the `pub fn` count over the inherent impl blocks of `ty`, the `#[deprecated]` ones
-/// left out; a file is listed iff it holds at least one block.
+/// Per file, the `pub fn` count over the inherent impl blocks of `ty`; a file is listed iff it
+/// holds at least one block.
 fn pub_fns(files: &[(String, String)], ty: &str) -> BTreeMap<String, usize> {
     let mut per_file = BTreeMap::new();
     for (path, text) in files {
         let mut inside = false;
-        // Whether the attribute lines since the last item's end hold `#[deprecated`.
-        let mut deprecated = false;
         for line in text.lines() {
             if inside {
                 if line == "}" {
                     inside = false;
                 } else if is_pub_fn(line) {
-                    if !deprecated {
-                        *per_file.get_mut(path).expect("opened") += 1;
-                    }
-                    deprecated = false;
-                } else if line.starts_with("    #[deprecated") {
-                    deprecated = true;
-                } else if !is_above_method(line) {
-                    deprecated = false;
+                    *per_file.get_mut(path).expect("opened") += 1;
                 }
             } else if opens_impl(line, ty) {
                 inside = true;
@@ -168,71 +143,6 @@ fn pub_fns(files: &[(String, String)], ty: &str) -> BTreeMap<String, usize> {
         assert!(!inside, "{path}: an `impl {ty}` block never closes");
     }
     per_file
-}
-
-/// The names the crate root re-exports: every leaf of every column-0 `pub use`, an `as`
-/// rename counted once.
-fn root_reexports(lib: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut rest = lib;
-    while let Some(at) = rest.find("\npub use ") {
-        let body = &rest[at + "\npub use ".len()..];
-        let end = body.find(';').expect("a `pub use` ends with `;`");
-        for seg in body[..end].split([',', '{', '}']) {
-            let seg = seg.split_whitespace().collect::<Vec<_>>().join(" ");
-            if !seg.is_empty() && !seg.ends_with("::") {
-                names.push(seg);
-            }
-        }
-        rest = &body[end..];
-    }
-    names
-}
-
-/// The names of the `pub` items defined at the crate root: every column-0 `pub` fn, struct,
-/// enum, trait, type, const, static or mod (`pub use` and `pub(crate)` are not these). An item
-/// whose attribute lines hold `#[deprecated` (an alias kept for one minor from an old name) is
-/// left out, as the methods' count leaves out a deprecated forwarder. A deprecated old name is
-/// a `pub type` alias here, not a `pub use`: rustc ignores `#[deprecated]` on a `use`.
-fn root_items(lib: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    // Whether the attribute lines since the last item hold `#[deprecated`.
-    let mut deprecated = false;
-    for line in lib.lines() {
-        if line.starts_with("#[deprecated") {
-            deprecated = true;
-            continue;
-        }
-        if line.starts_with("#") || line.starts_with("///") || line.starts_with("    ") {
-            continue;
-        }
-        let skip = std::mem::take(&mut deprecated);
-        let Some(mut rest) = line.strip_prefix("pub ") else {
-            continue;
-        };
-        if skip {
-            continue;
-        }
-        for q in ["const ", "async ", "unsafe "] {
-            match rest.strip_prefix(q) {
-                Some(r) if r.starts_with("fn ") => rest = r,
-                _ => {}
-            }
-        }
-        let kinds = [
-            "fn ", "struct ", "enum ", "trait ", "type ", "const ", "static ", "mod ",
-        ];
-        let Some(body) = kinds.iter().find_map(|k| rest.strip_prefix(k)) else {
-            continue;
-        };
-        let name: String = body
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        assert!(!name.is_empty(), "src/lib.rs: no name after `{line}`");
-        names.push(name);
-    }
-    names
 }
 
 fn check_methods(tys: &[&str], dir: &str, expected: &[&str], pinned: usize) {
@@ -284,28 +194,115 @@ fn gpu_world_pub_fns_are_pinned() {
     );
 }
 
+/// The objects that hold the device and queue they were built with (ADR-0105). A method of
+/// theirs (a `pub fn` with a `self` receiver) takes neither; a constructor (no receiver) does.
+const HOLDERS: &[&str] = &[
+    "Frame",
+    "LightStore",
+    "LightStoreMut",
+    "GpuWorld",
+    "Presenter",
+    "HudOverlay",
+    "LoadingScreen",
+    "EntityMirror",
+];
+
+/// Per type of `tys`, the `pub fn`s of its inherent impl blocks in `files` whose parameter list
+/// has a `self` receiver and a `wgpu::Device` or `wgpu::Queue` (any path) among its types, as
+/// `path: Type::name`; and the types with no block at all.
+fn methods_taking_the_pair(files: &[(String, String)], tys: &[&str]) -> (Vec<String>, Vec<String>) {
+    let (mut found, mut blocks) = (Vec::new(), Vec::new());
+    for (path, text) in files {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut inside: Option<&str> = None;
+        for (i, line) in lines.iter().enumerate() {
+            if let Some(ty) = inside {
+                if *line == "}" {
+                    inside = None;
+                } else if is_pub_fn(line) {
+                    let name = line
+                        .split("fn ")
+                        .nth(1)
+                        .and_then(|r| r.split(['(', '<']).next())
+                        .unwrap_or("?");
+                    // The parameter list: from the first `(` to its matching `)`.
+                    let (mut depth, mut params, mut started) = (0i32, String::new(), false);
+                    'sig: for l in &lines[i..] {
+                        for c in l.chars() {
+                            match c {
+                                '(' => {
+                                    depth += 1;
+                                    if !started {
+                                        started = true;
+                                        continue;
+                                    }
+                                }
+                                ')' => {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        break 'sig;
+                                    }
+                                }
+                                _ => {}
+                            }
+                            if started {
+                                params.push(c);
+                            }
+                        }
+                        params.push(' ');
+                    }
+                    let first = params.split(',').next().unwrap_or("").trim();
+                    let receiver = first.ends_with("self") || first.starts_with("self");
+                    let pair = ["Device", "Queue"]
+                        .iter()
+                        .any(|t| params.contains(&format!("wgpu::{t}")));
+                    if receiver && pair {
+                        found.push(format!("{path}: {ty}::{name}"));
+                    }
+                }
+            } else if let Some(ty) = tys.iter().find(|ty| opens_impl(line, ty)) {
+                inside = Some(ty);
+                blocks.push(*ty);
+            }
+        }
+    }
+    let missing = tys
+        .iter()
+        .filter(|ty| !blocks.contains(ty))
+        .map(|ty| (*ty).to_owned())
+        .collect();
+    (found, missing)
+}
+
+/// ADR-0105: no method of the render objects takes a device or a queue; the objects keep the
+/// ones they were built with.
 #[test]
-fn root_names_are_pinned() {
-    let path = crate_root().join("src/lib.rs");
-    let lib = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let reexports = root_reexports(&lib);
-    let items = root_items(&lib);
+fn no_method_takes_the_device_or_the_queue() {
+    let files = sources(&crate_root().join("src"));
+    let (found, missing) = methods_taking_the_pair(&files, HOLDERS);
+    assert!(missing.is_empty(), "no `impl` block found for {missing:?}");
     assert!(
-        !reexports.is_empty(),
-        "src/lib.rs: no column-0 `pub use` found"
+        found.is_empty(),
+        "these methods take a `wgpu::Device` or `wgpu::Queue`; use the one the object holds \
+         (ADR-0105): {found:#?}"
     );
-    assert!(
-        !items.is_empty(),
-        "src/lib.rs: no column-0 `pub` item found"
+}
+
+/// The scan above finds a seeded method that takes the pair, over several lines, and names
+/// it; it leaves a constructor that takes them alone.
+#[test]
+fn the_pair_scan_names_a_seeded_method() {
+    let seed = "impl Frame {\n    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {\n        todo!()\n    }\n\n    pub fn seeded(\n        &mut self,\n        encoder: &mut wgpu::CommandEncoder,\n        queue: &svet_render::wgpu::Queue,\n    ) {}\n}\n\nimpl<'a> LightStore<'a> {\n    pub fn read(self, device: &wgpu::Device) -> u32 {\n        0\n    }\n}\n";
+    let files = vec![("src/seed.rs".to_owned(), seed.to_owned())];
+    let (found, missing) = methods_taking_the_pair(&files, &["Frame", "LightStore", "Presenter"]);
+    assert_eq!(
+        found,
+        [
+            "src/seed.rs: Frame::seeded",
+            "src/seed.rs: LightStore::read"
+        ]
     );
-    let total = reexports.len() + items.len();
-    assert!(
-        total <= ROOT_NAMES,
-        "src/lib.rs has {total} public names at the root ({} re-exported, {} defined: {items:?}), \
-         over the pinned {ROOT_NAMES}. Cut one, or raise the pin with a reason in the commit",
-        reexports.len(),
-        items.len()
-    );
+    assert_eq!(missing, ["Presenter"]);
 }
 
 /// From `text` (a Rust source), the lines outside `#[cfg(test)]` items, with the names of the
@@ -475,7 +472,11 @@ fn the_apps_reach_no_internals_outside_their_tests() {
 #[test]
 fn the_queue_view_from_a_camera_is_the_apps() {
     use svet_render::internals::{view_half_angle, view_half_angles};
-    use svet_render::{Bands, Camera, QueueView, glam::Vec3};
+    use svet_render::{
+        Camera,
+        bake::{Bands, QueueView},
+        glam::Vec3,
+    };
     let poses = [
         (
             1.2f32,
@@ -532,33 +533,4 @@ fn the_queue_view_from_a_camera_is_the_apps() {
         };
         assert_eq!(fields(&new), fields(&old), "{size:?}");
     }
-}
-
-/// Plan 0071 Phase 5's renames: each old name still resolves, for one minor, to the new one,
-/// through a deprecated alias or forwarder. Each old name is used once here.
-#[test]
-#[allow(deprecated)]
-fn the_old_names_are_the_new_ones() {
-    use std::any::TypeId;
-    use svet_render::{
-        GpuWorldConfig, GpuWorldError, HudColor, HudColour, LightParams, LightSettings, LodParams,
-        LodSettings, LookParams, LookSettings, MirrorConfig, MirrorError,
-    };
-    assert_eq!(TypeId::of::<MirrorConfig>(), TypeId::of::<GpuWorldConfig>());
-    assert_eq!(TypeId::of::<MirrorError>(), TypeId::of::<GpuWorldError>());
-    assert_eq!(TypeId::of::<LightParams>(), TypeId::of::<LightSettings>());
-    assert_eq!(TypeId::of::<LookParams>(), TypeId::of::<LookSettings>());
-    assert_eq!(TypeId::of::<LodParams>(), TypeId::of::<LodSettings>());
-    assert_eq!(TypeId::of::<HudColour>(), TypeId::of::<HudColor>());
-    // `Frame::step` is `Frame::render_once` under its old name: the same signature.
-    let old: fn(
-        &mut svet_render::Frame,
-        &svet_render::wgpu::Device,
-        &svet_render::wgpu::Queue,
-        &svet_render::GpuWorld,
-        &svet_render::Camera,
-        &LightSettings,
-    ) = svet_render::Frame::step;
-    let _new: fn(_, _, _, _, _, _) = svet_render::Frame::render_once;
-    let _ = old;
 }

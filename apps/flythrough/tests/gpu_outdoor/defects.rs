@@ -21,8 +21,8 @@ mod defects {
         fn the_hills_at_dusk_held() {
             let wait = std::env::var("SVET_HELD_WAIT").as_deref() != Ok("0");
             let reach = match std::env::var("SVET_HELD_REACH").as_deref() {
-                Ok("partial") => svet_render::ReachMode::Partial,
-                _ => svet_render::ReachMode::Full,
+                Ok("partial") => svet_render::bake::ReachMode::Partial,
+                _ => svet_render::bake::ReachMode::Full,
             };
             let frames: u32 = std::env::var("SVET_HELD_FRAMES")
                 .ok()
@@ -43,8 +43,8 @@ mod defects {
         #[test]
         #[ignore = "reading"]
         fn the_hills_at_dusk_under_each_wait() {
-            let on = hills_at_dusk(true, svet_render::ReachMode::Full, 1800);
-            let off = hills_at_dusk(false, svet_render::ReachMode::Full, 1800);
+            let on = hills_at_dusk(true, svet_render::bake::ReachMode::Full, 1800);
+            let off = hills_at_dusk(false, svet_render::bake::ReachMode::Full, 1800);
             if on.is_empty() {
                 return;
             }
@@ -76,7 +76,7 @@ mod defects {
         /// `frames` frames under the column wait `wait` and the reach `reach`, read every 60.
         fn hills_at_dusk(
             wait: bool,
-            reach: svet_render::ReachMode,
+            reach: svet_render::bake::ReachMode,
             frames: u32,
         ) -> Vec<support::streamed::StreamedRead> {
             let camera = flythrough::Pose {
@@ -132,9 +132,9 @@ mod defects {
             let noon =
                 flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
             for (wait, reach) in [
-                (false, svet_render::ReachMode::Full),
-                (true, svet_render::ReachMode::Full),
-                (false, svet_render::ReachMode::Partial),
+                (false, svet_render::bake::ReachMode::Full),
+                (true, svet_render::bake::ReachMode::Full),
+                (false, svet_render::bake::ReachMode::Partial),
             ] {
                 println!("reading: the tunnel ray region, column wait {wait}, reach {reach:?}, spawn eye {eye:?}");
                 support::streamed::streamed(support::streamed::Streamed {
@@ -204,15 +204,15 @@ mod defects {
                     hold: Some(support::streamed::Hold {
                         r_lod: 24,
                         wait: false,
-                        reach: svet_render::ReachMode::Full,
+                        reach: svet_render::bake::ReachMode::Full,
                     }),
                     stepped: false,
                 },
                 |f, device, queue, frame| {
                     use svet_render::debug::{read_rgba8, read_rgba32f};
                     if f == 0 {
-                        frame.set_lighting(svet_render::Lighting {
-                            exposure: svet_render::Exposure::Manual((-10.75f32).exp2()),
+                        frame.set_lighting(svet_render::settings::Lighting {
+                            exposure: svet_render::exposure::Exposure::Manual((-10.75f32).exp2()),
                             ..frame.lighting()
                         });
                     }
@@ -385,7 +385,7 @@ mod defects {
 
         /// The sky visibility face `face` of voxel `v`'s own cell record holds in `store`
         /// (`store_sky_cell`), `None` where it holds none baked.
-        fn cell_sky(store: &svet_render::Store, v: [i32; 3], face: u8, cell: i32) -> Option<f32> {
+        fn cell_sky(store: &svet_render::bake::Store, v: [i32; 3], face: u8, cell: i32) -> Option<f32> {
             let block = store.block_words(svet_world::ChunkCoord(v.map(|c| c.div_euclid(64))))?;
             let l = v.map(|c| c.rem_euclid(64));
             let b = l.map(|c| c / 8);
@@ -408,8 +408,8 @@ mod defects {
         fn defect_frame(
             rig: &mut support::terms::Rig,
             sky: Option<svet_render::sky::Sky>,
-            lighting: impl Fn(svet_render::Lighting) -> svet_render::Lighting,
-            hooks: svet_render::LightHooks,
+            lighting: impl Fn(svet_render::settings::Lighting) -> svet_render::settings::Lighting,
+            hooks: svet_render::settings::LightHooks,
             bake: bool,
         ) -> svet_render::Frame {
             defect_frame_fsr(rig, sky, lighting, hooks, bake, false)
@@ -419,40 +419,36 @@ mod defects {
         fn defect_frame_fsr(
             rig: &mut support::terms::Rig,
             sky: Option<svet_render::sky::Sky>,
-            lighting: impl Fn(svet_render::Lighting) -> svet_render::Lighting,
-            hooks: svet_render::LightHooks,
+            lighting: impl Fn(svet_render::settings::Lighting) -> svet_render::settings::Lighting,
+            hooks: svet_render::settings::LightHooks,
             bake: bool,
             fsr2: bool,
         ) -> svet_render::Frame {
             let mut f = if fsr2 {
-                let mut f = svet_render::Frame::with_sizes(&rig.device, [320, 180], [480, 270]);
+                let mut f = svet_render::Frame::with_sizes(&rig.device, &rig.queue, [320, 180], [480, 270]);
                 f.set_upscaler_kind(
-                    &rig.device,
-                    svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+                    svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
                 );
                 f
             } else {
-                svet_render::Frame::new(&rig.device, 320, 180)
+                svet_render::Frame::new(&rig.device, &rig.queue, 320, 180)
             };
             f.light_mut().set_count_store(true);
             f.light_mut().set_light_hooks(hooks);
-            f.set_look(svet_render::LookSettings {
+            f.set_look(svet_render::settings::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookSettings::default()
+                ..svet_render::settings::LookSettings::default()
             });
             f.set_material_styles(
-                &rig.queue,
                 &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
             );
-            f.set_lighting(lighting(svet_render::Lighting {
+            f.set_lighting(lighting(svet_render::settings::Lighting {
                 lamp: false,
                 ..flythrough::default_lighting()
             }));
             f.set_sky(sky);
             if bake {
                 f.light_mut().bake_until(
-                    &rig.device,
-                    &rig.queue,
                     &mut rig.gpu,
                     &rig.world,
                     rig.world.extent(),
@@ -500,18 +496,18 @@ mod defects {
                 ("sky, rays 1, FSR 2, auto anchor 4", Some(noon), 1, true, Some(4.0)),
                 ("sky, rays 1, FSR 2, auto anchor 0", Some(noon), 1, true, Some(0.0)),
             ] {
-                let exposure = anchor.map_or(svet_render::Exposure::Manual(e), |a| {
-                    svet_render::Exposure::Auto(svet_render::AutoExposure {
+                let exposure = anchor.map_or(svet_render::exposure::Exposure::Manual(e), |a| {
+                    svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
                         min: flythrough::cli::OUTDOOR_MIN,
                         max: flythrough::cli::OUTDOOR_MAX,
                         sky_anchor_ev: Some(a),
-                        ..svet_render::AutoExposure::default()
+                        ..svet_render::exposure::AutoExposure::default()
                     })
                 });
                 let f = defect_frame_fsr(
                     &mut rig,
                     sky,
-                    |l| svet_render::Lighting {
+                    |l| svet_render::settings::Lighting {
                         exposure,
                         sky_rays: rays,
                         ..l
@@ -695,20 +691,20 @@ mod defects {
                     let d = [f[0] / h * c, f[1] / h * c, -s];
                     flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]])
                 };
-                let auto = svet_render::Exposure::Auto(svet_render::AutoExposure {
+                let auto = svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
                     max: flythrough::cli::OUTDOOR_MAX,
-                    ..svet_render::AutoExposure::instant()
+                    ..svet_render::exposure::AutoExposure::instant()
                 });
                 let mut f = defect_frame(
                     &mut rig,
                     Some(noon),
-                    |l| svet_render::Lighting {
+                    |l| svet_render::settings::Lighting {
                         exposure: auto,
                         sky_rays: rays,
                         ..l
                     },
-                    svet_render::LightHooks {
+                    svet_render::settings::LightHooks {
                         no_clamp,
                         key_off,
                         ..Default::default()
@@ -716,21 +712,18 @@ mod defects {
                     false,
                 );
                 f.light_mut().start_bake_queue(
-                    &rig.queue,
                     &rig.gpu,
-                    svet_render::queue_settings(),
-                    svet_render::DEFAULT_BAKE_SLICE_MS,
+                    svet_render::bake::queue_settings(),
+                    svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
                 );
                 f.light_mut().set_bake_coarse(8, 2);
                 let mut drained = None;
                 for i in 0..6000 {
                     queue_step(&mut rig, &mut f, &cam);
                     f.render_once(
-                        &rig.device,
-                        &rig.queue,
                         &rig.gpu,
                         &cam,
-                        &svet_render::LightSettings::headlamp(),
+                        &svet_render::LightSettings::default(),
                     );
                     if f.light().bake_queue().is_some_and(|q| q.empty()) {
                         drained = Some(i);
@@ -739,10 +732,10 @@ mod defects {
                 }
                 let st =
                     svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
-                let ex = svet_render::ExposureState::from_bytes(&st).current;
+                let ex = svet_render::exposure::ExposureState::from_bytes(&st).current;
                 let l = f.lighting();
-                f.set_lighting(svet_render::Lighting {
-                    exposure: svet_render::Exposure::Manual(ex),
+                f.set_lighting(svet_render::settings::Lighting {
+                    exposure: svet_render::exposure::Exposure::Manual(ex),
                     ..l
                 });
                 let mut s = Stepper::new(&rig, f);
@@ -875,12 +868,12 @@ mod defects {
             let f = defect_frame(
                 &mut rig,
                 Some(sky),
-                |l| svet_render::Lighting {
-                    exposure: svet_render::Exposure::Auto(svet_render::AutoExposure {
+                |l| svet_render::settings::Lighting {
+                    exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
                         min: flythrough::cli::OUTDOOR_MIN,
                         max: flythrough::cli::OUTDOOR_MAX,
                         sky_anchor_ev: anchor,
-                        ..svet_render::AutoExposure::instant()
+                        ..svet_render::exposure::AutoExposure::instant()
                     }),
                     ..l
                 },
@@ -914,7 +907,7 @@ mod defects {
                 }
             }
             let st = svet_render::debug::read_buffer(d, q, svet_render::debug::exposure_state(f), 0, 32);
-            let state = svet_render::ExposureState::from_bytes(&st);
+            let state = svet_render::exposure::ExposureState::from_bytes(&st);
             let share = 100.0 * clip as f64 / hit.max(1) as f64;
             let mean = tread_sum / tread.max(1) as f64;
             println!(

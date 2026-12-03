@@ -138,7 +138,10 @@ impl SkyState {
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sky uniform"),
                 size: size_of::<SkyUniform>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                // COPY_SRC: `debug::encoded_voxel_size` reads the uniform back.
+                usage: wgpu::BufferUsages::UNIFORM
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
             irradiance: device.create_buffer(&wgpu::BufferDescriptor {
@@ -218,15 +221,15 @@ impl SkyState {
             .is_some_and(|s| sky_rays > 0 || s.key_light().is_some())
     }
 
-    /// Writes the uniform for a camera at world z `camera_z`, with the sky rays' count from
-    /// `state`, and returns the LUT
-    /// passes' bind groups, `None` with no sky.
+    /// Writes the uniform for a camera at world z `camera_z` over a mirror of voxels
+    /// `voxel_size` metres on an edge ([`crate::GpuWorld::voxel_size`]), with the sky rays'
+    /// count from `state`, and returns the LUT passes' bind groups, `None` with no sky.
     pub(super) fn prepare(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         binds: &BindCache,
-        camera_z: f32,
+        [camera_z, voxel_size]: [f32; 2],
         state: &FrameState,
     ) -> Option<[wgpu::BindGroup; 4]> {
         let prev = self
@@ -235,13 +238,14 @@ impl SkyState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .1;
         let now = SkyKey::of(self.sky.as_ref());
-        let u = SkyUniform::of(self.sky.as_ref(), camera_z, self.multiscatter).with_keys(
-            &now,
-            prev.as_ref(),
-            state.lighting.sky_rays.min(MAX_SKY_RAYS),
-            state.lighting.sky_history.clamp(1, MAX_SKY_HISTORY),
-            state.lighting.key_history.clamp(1, MAX_SKY_HISTORY),
-        );
+        let u = SkyUniform::of(self.sky.as_ref(), camera_z, voxel_size, self.multiscatter)
+            .with_keys(
+                &now,
+                prev.as_ref(),
+                state.lighting.sky_rays.min(MAX_SKY_RAYS),
+                state.lighting.sky_history.clamp(1, MAX_SKY_HISTORY),
+                state.lighting.key_history.clamp(1, MAX_SKY_HISTORY),
+            );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         let (_, luts) = (self.sky.as_ref()?, self.luts.as_ref()?);
         let p = self.pipes(device);

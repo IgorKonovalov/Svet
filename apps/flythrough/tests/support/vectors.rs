@@ -11,7 +11,7 @@ use svet_world::*;
 /// 24 ops covering every shape and mode, the shell, tool-along-ray, and one op that fails on
 /// a non-resident chunk.
 pub fn vector_ops(world: &World) -> Vec<EditOp> {
-    let c = centre_of_voxel;
+    let c = center_of_voxel;
     let s = [128, 128, 128];
     let at = |d: [i32; 3]| c([0, 1, 2].map(|k| s[k] + d[k]));
     let tool = |d: [i64; 3], max_t: i64, r: i64, mode| {
@@ -116,7 +116,8 @@ pub fn hash_result(h: &mut Fnv1a, r: &Result<EditResult, EditError>) {
             h.write(&[3]);
             h.write(&id.to_le_bytes());
         }
-        Err(e @ EditError::OutOfRange { .. }) => {
+        // `OutOfRange`, and any error a later `EditError` adds: its wire bytes after tag 4.
+        Err(e) => {
             let mut bytes = Vec::new();
             svet_world::wire::encode_error(&mut bytes, e);
             h.write(&[4]);
@@ -142,7 +143,7 @@ pub fn dig_inputs() -> Vec<DigInput> {
     ];
     (0..20)
         .map(|i| DigInput::Dig {
-            origin: centre_of_voxel([128, 128, 128]),
+            origin: center_of_voxel([128, 128, 128]),
             dir: dirs[i % 10],
             radius: (3 + (i as i64 % 3)) * FIXED_ONE,
         })

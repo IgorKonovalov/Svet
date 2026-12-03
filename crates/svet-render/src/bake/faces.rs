@@ -172,7 +172,7 @@ impl ChunkMasks {
             if own == CLASS_AIR {
                 continue;
             }
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             for face in 0..6 {
                 let mut n = b;
                 n[face / 2] += if face % 2 == 1 { 1 } else { -1 };
@@ -180,7 +180,7 @@ impl ChunkMasks {
                     dirs += 1;
                     continue;
                 }
-                let other = self.classes[svet_world::brick_slot(n)];
+                let other = self.classes[svet_world::layout::brick_slot(n)];
                 let exposed = match own {
                     CLASS_OPAQUE => other != CLASS_OPAQUE,
                     _ => other == MASKED || other == CLASS_AIR,
@@ -195,7 +195,7 @@ impl ChunkMasks {
 /// The bake's part of the stream workers' hook ([`ChunkWork`]; ADR-0017): each full chunk's
 /// [`ChunkMasks`] under the material classes it was made with, for [`list_faces_by`], and its
 /// no-face verdict and its neighbours' from the shared shells (ADR-0080, [`super::seal`]).
-/// Set alone as a `svet_world::ChunkPrep`, it is a [`ChunkWork`] with no image.
+/// Set alone as a `svet_world::stream::ChunkPrep`, it is a [`ChunkWork`] with no image.
 pub struct FacePrep {
     pub(crate) classes: Arc<Vec<u8>>,
     pub(crate) shells: SharedShells,
@@ -232,8 +232,8 @@ impl FacePrep {
     }
 }
 
-impl svet_world::ChunkPrep for FacePrep {
-    fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> svet_world::Prepared {
+impl svet_world::stream::ChunkPrep for FacePrep {
+    fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> svet_world::stream::Prepared {
         ChunkPrepared::of(self.masks(coord, chunk), None)
     }
 }
@@ -255,12 +255,12 @@ pub struct ChunkWork {
 
 impl ChunkWork {
     /// The hook over `materials`' face classes, its images on ([`crate::Packing::Workers`])
-    /// under [`crate::DEFAULT_IMAGE_CAP_BYTES`].
+    /// under [`crate::gpu_world::DEFAULT_IMAGE_CAP_BYTES`].
     pub fn new(materials: &MaterialTable) -> Self {
         let images = crate::ImageHook::new(
             materials,
             crate::Packing::Workers,
-            crate::DEFAULT_IMAGE_CAP_BYTES,
+            crate::gpu_world::DEFAULT_IMAGE_CAP_BYTES,
         );
         Self::with_images(materials, images)
     }
@@ -280,8 +280,8 @@ impl ChunkWork {
     }
 }
 
-impl svet_world::ChunkPrep for ChunkWork {
-    fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> svet_world::Prepared {
+impl svet_world::stream::ChunkPrep for ChunkWork {
+    fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> svet_world::stream::Prepared {
         let image = self.images.make(coord, chunk);
         ChunkPrepared::of(self.faces.masks(coord, chunk), image)
     }
@@ -298,8 +298,8 @@ impl ChunkPrepared {
     pub(crate) fn of(
         masks: PreparedMasks,
         image: Option<crate::gpu_world::HeldImage>,
-    ) -> svet_world::Prepared {
-        svet_world::Prepared(Arc::new(Self {
+    ) -> svet_world::stream::Prepared {
+        svet_world::stream::Prepared(Arc::new(Self {
             masks: Arc::new(masks),
             image: std::sync::Mutex::new(image),
         }))
@@ -326,7 +326,7 @@ pub(crate) struct PreparedMasks {
 /// absent chunk is rock to the walk), so no face is listed there.
 pub(crate) fn list_chunk_faces(
     chunk: &Chunk,
-    neighbours: &[Option<&Chunk>; 6],
+    neighbors: &[Option<&Chunk>; 6],
     classes: &[u8],
 ) -> ChunkFaces {
     let masks: Vec<Masks> = chunk
@@ -335,7 +335,7 @@ pub(crate) fn list_chunk_faces(
         .map(|b| class_masks(b, classes))
         .collect();
     list_faces_by(&|slot| masks[slot], &|face, slot| {
-        neighbours[face].map(|c| class_masks(c.brick(slot), classes))
+        neighbors[face].map(|c| class_masks(c.brick(slot), classes))
     })
 }
 
@@ -410,12 +410,12 @@ pub(crate) fn list_world_chunk_read(
 ) -> Option<(ChunkFaces, u8)> {
     let store = world.store();
     let chunk = store.get(coord)?;
-    let neighbour = |face: usize| {
+    let neighbor = |face: usize| {
         let mut c = coord.0;
         c[face / 2] += if face % 2 == 1 { 1 } else { -1 };
         store.get(ChunkCoord(c))
     };
-    let held: [_; 6] = std::array::from_fn(neighbour);
+    let held: [_; 6] = std::array::from_fn(neighbor);
     let locks: Vec<_> = held
         .iter()
         .map(|h| {

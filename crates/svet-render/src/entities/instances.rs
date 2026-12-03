@@ -516,9 +516,9 @@ fn build(
     let axis = (0..3)
         .max_by(|&a, &k| (c[1][a] - c[0][a]).total_cmp(&(c[1][k] - c[0][k])))
         .unwrap_or(0);
-    let centre = |i: usize| boxes[i].0[0][axis] + boxes[i].0[1][axis];
+    let center = |i: usize| boxes[i].0[0][axis] + boxes[i].0[1][axis];
     // Unstable sort, ties broken by index: the same order as a stable sort, with no buffer.
-    order.sort_unstable_by(|&a, &k| centre(a).total_cmp(&centre(k)).then(a.cmp(&k)));
+    order.sort_unstable_by(|&a, &k| center(a).total_cmp(&center(k)).then(a.cmp(&k)));
     let mid = order.len() / 2;
     let (lo, hi) = order.split_at_mut(mid);
     let l = build(boxes, lo, nodes);

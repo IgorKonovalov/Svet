@@ -4,7 +4,7 @@
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
 use std::sync::Arc;
-use svet_render::{GpuWorld, GpuWorldConfig, SyncPoint, Window, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, internals::SyncPoint, wgpu};
 use svet_render::{
     internals::ABSENT, internals::BITS_WORDS, internals::CLASS_MASK, internals::CLASS_SHIFT,
     internals::CLASS_UNIFORM, internals::CLASS_WIDE, internals::EMPTY_BIT, internals::ENTRY_WORD,
@@ -14,6 +14,8 @@ use svet_render::{
     internals::TRANSLUCENT_BIT, internals::UNIT_BYTES, internals::UNIT_MASK, internals::UNIT_WORDS,
     internals::budget_for, internals::payload_units,
 };
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
+use svet_world::lod::{ChunkMips, MIP_LEVELS};
 use svet_world::*;
 
 pub fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -39,7 +41,7 @@ impl SyncNow for GpuWorld {
         queue: &wgpu::Queue,
     ) -> Result<svet_render::SyncStats, svet_render::GpuWorldError> {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let r = self.sync(world, queue, &mut enc);
+        let r = self.sync(world, &mut enc);
         queue.submit([enc.finish()]);
         device
             .poll(wgpu::PollType::wait_indefinitely())
@@ -52,7 +54,7 @@ impl SyncNow for GpuWorld {
 pub const SMALL_BUDGET: u64 = 64 << 20;
 
 /// `window` with no sync budget and a 64 MiB reservation.
-pub fn small(window: Window) -> GpuWorldConfig {
+pub fn small(window: MirrorWindow) -> GpuWorldConfig {
     GpuWorldConfig {
         budget_bytes: SMALL_BUDGET,
         ..GpuWorldConfig::new(window)
@@ -545,11 +547,11 @@ pub fn to_full(world: &World, x: i32, chunks: &[SharedChunk]) {
 /// The pages a mirror of `world`, with the field's band slots when `field`, takes on its
 /// first sync, focus at x = 0.
 pub fn pages_taken(device: &wgpu::Device, queue: &wgpu::Queue, world: &World, field: bool) -> u32 {
-    let cfg = small(Window::Fixed(world.extent()));
+    let cfg = small(MirrorWindow::Fixed(world.extent()));
     let mut probe = if field {
-        GpuWorld::with_field_surface(device, cfg)
+        GpuWorld::with_field_surface(device, queue, cfg)
     } else {
-        GpuWorld::with_config(device, cfg)
+        GpuWorld::with_config(device, queue, cfg)
     };
     probe.set_focus(VoxelCoord([1, 1, 1]));
     probe.sync_now(world, device, queue).unwrap();
@@ -570,7 +572,10 @@ impl WorldSource for FloorAndChecker {
 }
 
 /// A sync clock, from 0, that advances `step` on every read at `on` and holds at the others.
-pub fn stepping_clock(step: std::time::Duration, on: SyncPoint) -> svet_render::SyncClock {
+pub fn stepping_clock(
+    step: std::time::Duration,
+    on: SyncPoint,
+) -> svet_render::internals::SyncClock {
     let mut t = std::time::Duration::ZERO;
     Box::new(move |at| {
         if at == on {

@@ -8,7 +8,7 @@ use crate::showcase;
 use crate::thin_rig;
 use svet_audio::Listener;
 use svet_render::Camera;
-use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, Residency};
+use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, stream::Residency};
 
 /// A still camera on the bounded level (seed 1), with the manual exposure the stillness and
 /// settle rigs pin it at. `--level --pose NAME` starts the fly-through there.
@@ -110,13 +110,13 @@ pub const PRESSURE_LOW: f32 = 0.7;
 /// up), so the record term of the pressure stays under the restore line while the streamer
 /// keeps its radius. 93 239 at the defaults.
 pub fn stream_record_chunks(r: Residency) -> u64 {
-    let ball = svet_world::chunks_in_ball(r.r_lod.max(r.r_full) + r.hysteresis);
+    let ball = svet_world::stream::chunks_in_ball(r.r_lod.max(r.r_full) + r.hysteresis);
     (ball * 10).div_ceil(7)
 }
 
 /// The mirror budget of the streamed cave unless `--mirror-budget` sets one: the world line
 /// of `nfr.md` §3, 3 GiB, of which the residency's records take their share.
-pub const STREAM_MIRROR_BUDGET: u64 = svet_render::DEFAULT_BUDGET_BYTES;
+pub const STREAM_MIRROR_BUDGET: u64 = svet_render::GpuWorldConfig::DEFAULT_BUDGET_BYTES;
 
 /// The pool units the bounded level `world` needs, with the field surface's band slots when
 /// `field` ([`svet_render::MirrorBudget::for_world`], dig headroom included).
@@ -285,7 +285,7 @@ pub const GROUND_ROWS: [(&str, [f32; 3]); 5] = [
 
 /// The species' rows appended after `leaf 3` ([`outdoor_materials`]): five palettes of three
 /// leaf rows (at `outdoor::TALL_BROAD_LEAVES` on, in `outdoor::SPECIES_LEAVES`' order), then
-/// four barks (`outdoor::BARK_DARK`, `BARK_PALE`, `BARK_GREY`, `BARK_RED`). First guesses for
+/// four barks (`outdoor::BARK_DARK`, `BARK_PALE`, `BARK_GRAY`, `BARK_RED`). First guesses for
 /// the owner's window.
 pub const SPECIES_ROWS: [(&str, [f32; 3]); 19] = [
     ("tall broadleaf leaf 1", [0.10, 0.24, 0.07]),
@@ -355,8 +355,8 @@ impl LeafShadow {
 /// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], none under [`LeafShadow::Voxel`].
 pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
     let word = match leaf {
-        LeafShadow::Brick => svet_render::SHADOW_AS_BRICK,
-        LeafShadow::Absorb => svet_render::shadow_absorb(LEAF_SIGMA),
+        LeafShadow::Brick => svet_render::settings::SHADOW_AS_BRICK,
+        LeafShadow::Absorb => svet_render::settings::shadow_absorb(LEAF_SIGMA),
         LeafShadow::Voxel => return Vec::new(),
     };
     let rows = crate::outdoor::ALL_LEAF_ROWS;
@@ -391,7 +391,7 @@ pub const PRESET_DRIFT_HUE: f32 = 0.04;
 pub const DRY_HUE_DEG: f32 = 50.0;
 
 /// The grain's amplitude on every preset row (ADR-0090's layer 3), drawn only while
-/// `colour.grain` is on, which no profile turns on (the owner's pick, Plan 0112 Phase 6).
+/// `color.grain` is on, which no profile turns on (the owner's pick, Plan 0112 Phase 6).
 pub const PRESET_GRAIN: f32 = 0.15;
 
 /// The AO ramp's `t_mid` and `t_high` on every preset row.
@@ -422,8 +422,8 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
     }
 }
 
-/// The colour rows the fly-through sets while a colour layer is on (`--colour-speckle`,
-/// `--colour-drift`, `--colour-ramp`, `--colour-grain`, the menu's `voxel colour` row), at the
+/// The colour rows the fly-through sets while a colour layer is on (`--color-speckle`,
+/// `--color-drift`, `--color-ramp`, `--color-grain`, the menu's `voxel color` row), at the
 /// owner's picks: on the showcase every row of [`showcase_materials`] after air, on the
 /// outdoor hills `outdoor::GRASS`, `outdoor::SOIL`, `cave::ROCK`, the species' rows
 /// ([`SPECIES_ROWS`]; their leaves fine, their barks stone) and the ground rows
@@ -435,10 +435,10 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 /// from `table`'s albedo (bright the albedo, mid 0.7 of it, dark 0.35 of it toward a damp
 /// green) at [`PRESET_RAMP_T`], and the grain at [`PRESET_GRAIN`]; a row `table` lacks reads
 /// an albedo of 0.5. The menu's amounts apply over these (`crate::hud::drawn_rows`).
-pub fn colour_preset(
+pub fn color_preset(
     mode: crate::cli::RunMode,
     table: &MaterialTable,
-) -> Vec<(MaterialId, svet_render::MaterialColour)> {
+) -> Vec<(MaterialId, svet_render::settings::MaterialColor)> {
     use crate::cli::RunMode;
     let ids: Vec<MaterialId> = match mode {
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
@@ -463,7 +463,7 @@ pub fn colour_preset(
     ids.into_iter()
         .map(|m| {
             let a = table.get(m).map_or([0.5; 3], |r| r.albedo);
-            let row = svet_render::MaterialColour {
+            let row = svet_render::settings::MaterialColor {
                 seed: 0x9E37 * u32::from(m) + 1,
                 speckle: if fine(m) { SPECKLE_FINE } else { SPECKLE_STONE },
                 drift: [drift_hue_turn(a), PRESET_DRIFT_AMOUNT],
@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn the_streamed_mirror_reserves_records_for_the_residency_ball_over_the_restore_line() {
-        assert_eq!(svet_world::chunks_in_ball(25), 65_267);
+        assert_eq!(svet_world::stream::chunks_in_ball(25), 65_267);
         let n = stream_record_chunks(RESIDENCY);
         assert_eq!(n, 93_239);
         assert_eq!(n * 2624, 244_659_136);
@@ -749,12 +749,12 @@ mod tests {
     /// The world the tests size a mirror for by `name`: the golden cave with its carve
     /// (`tests/support`'s `carved_world`), the castle gate golden's world, the showcase hall.
     fn budget_world(name: &str) -> svet_world::World {
-        use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World, centre_of_voxel};
+        use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World, center_of_voxel};
         match name {
             "cave" => {
                 let source = cave::CaveSource::new(7, ChunkExtent::new([0, 0, 0], [6, 6, 6]));
                 let cave = World::generate(source.extent, &source, &cave_materials());
-                let o = centre_of_voxel(source.spawn());
+                let o = center_of_voxel(source.spawn());
                 let hit = cave
                     .raycast(o, [FIXED_ONE, 0, 0], 400 * FIXED_ONE)
                     .expect("the view ray is in range")

@@ -5,7 +5,7 @@ use super::*;
 
 use std::collections::BTreeMap;
 
-use svet_world::{AIR, BRICK_EDGE, Brick};
+use svet_world::{AIR, BRICK_EDGE, layout::Brick};
 
 fn solid(m: MaterialId) -> bool {
     m != AIR && m != SHELL
@@ -156,7 +156,7 @@ fn seed_1_places_the_features_by_their_rules() {
 /// No pillar, cone or ledge voxel lies within 4 m of a shot's eye. The bridge is the
 /// `chasm` shot's subject, 16 voxels under its eye.
 #[test]
-fn no_feature_lies_within_four_metres_of_a_shot() {
+fn no_feature_lies_within_four_meters_of_a_shot() {
     let s = ShowcaseSource::new(1);
     let r = EYE_CLEAR as i32;
     for shot in SHOTS {

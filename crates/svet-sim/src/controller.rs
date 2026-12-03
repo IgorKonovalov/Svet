@@ -9,8 +9,9 @@
 
 use svet_world::{FIXED_ONE, Fixed3, World};
 
-use crate::body::{Body, Contact, isqrt};
+use crate::body::{Body, Contact};
 use std::cell::RefCell;
+use svet_world::fixed::isqrt;
 
 use crate::body::Boxes;
 use crate::sweep::{Sweep, overlaps_in, sweep_in, sweep_region};
@@ -39,6 +40,24 @@ pub struct ControllerSettings {
     pub jump_speed: i64,
     /// A downward sweep this long that hits a floor makes the body grounded.
     pub ground_probe: i64,
+}
+
+impl Default for ControllerSettings {
+    /// A person at 10 cm voxels: a 0.3 m radius, 1.8 m tall, stepping 0.4 m and climbing
+    /// 1.2 m ledges, the `walk` example's body.
+    fn default() -> Self {
+        Self {
+            radius: 3 * FIXED_ONE,
+            height: 18 * FIXED_ONE,
+            step_height: 4 * FIXED_ONE,
+            climb_height: 12 * FIXED_ONE,
+            climb_speed: 64,
+            gravity: -8,
+            max_fall: 4 * FIXED_ONE,
+            jump_speed: 160,
+            ground_probe: 2,
+        }
+    }
 }
 
 /// One tick's input.

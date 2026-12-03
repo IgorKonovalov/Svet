@@ -13,11 +13,12 @@ pub use library::*;
 use std::path::{Path, PathBuf};
 
 use svet_assets::{
-    PaletteRows, SceneOptions, Slot, VoxFile, VoxMap, VoxMaterial, VoxMaterialKind, VoxScene,
-    VoxText, decode_frame, resolve_existing,
+    PaletteRows, SceneOptions, Slot, VoxFile, VoxMap, VoxScene, VoxText, resolve_existing,
+    vox::{VoxMaterial, VoxMaterialKind, decode_frame},
 };
 use svet_world::{
-    AIR, Brick, Chunk, ChunkCoord, MaterialTable, StampedSource, VoxelCoord, WorldSource,
+    AIR, ChunkCoord, MaterialTable, StampedSource, VoxelCoord, WorldSource, layout::Brick,
+    layout::Chunk,
 };
 
 /// The structures library in the source tree; a run reads `structures/` in
@@ -49,10 +50,10 @@ impl VoxArg {
                 let k: u32 = k
                     .parse()
                     .map_err(|_| format!("`*{k}`: a scale is a whole number from 1 to 4"))?;
-                if !(1..=svet_assets::MAX_SCALE).contains(&k) {
+                if !(1..=svet_assets::vox::MAX_SCALE).contains(&k) {
                     return Err(format!(
                         "scale {k} is outside 1..={}",
-                        svet_assets::MAX_SCALE
+                        svet_assets::vox::MAX_SCALE
                     ));
                 }
                 (r, k)
@@ -150,8 +151,8 @@ impl<S: WorldSource> WorldSource for ClearedSource<S> {
         if (0..3).any(|k| lo[k] > hi[k]) {
             return;
         }
-        for slot in 0..svet_world::CHUNK_BRICKS {
-            let b = svet_world::brick_of_slot(slot);
+        for slot in 0..svet_world::layout::CHUNK_BRICKS {
+            let b = svet_world::layout::brick_of_slot(slot);
             let bmin = [0, 1, 2].map(|k| c[k] + b[k] * 8);
             let inside = |p: [i32; 3]| (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]);
             if (0..3).any(|k| bmin[k] + 7 < lo[k] || bmin[k] > hi[k]) {
@@ -163,7 +164,7 @@ impl<S: WorldSource> WorldSource for ClearedSource<S> {
                 if inside(p) {
                     AIR
                 } else {
-                    old.get(svet_world::index_in_brick(l))
+                    old.get(svet_world::layout::index_in_brick(l))
                 }
             });
             out.set_brick(slot, brick);
@@ -267,7 +268,8 @@ pub fn chapel_vox(voxtext: &str) -> Result<VoxFile, String> {
     };
     // `to_vox_file` writes model k under transform 2 + 2k over shape 3 + 2k, under group 1.
     let (transept, scaffold) = (2 + 2, 2 + 2 * 3);
-    let Some(svet_assets::Node::Transform { translation, .. }) = file.nodes.get(&transept).cloned()
+    let Some(svet_assets::vox::Node::Transform { translation, .. }) =
+        file.nodes.get(&transept).cloned()
     else {
         return Err("the chapel has no transept".into());
     };
@@ -275,7 +277,7 @@ pub fn chapel_vox(voxtext: &str) -> Result<VoxFile, String> {
     let (rot, _) = decode_frame(CHAPEL_MIRROR).map_err(|e| e.to_string())?;
     file.nodes.insert(
         mirror,
-        svet_assets::Node::Transform {
+        svet_assets::vox::Node::Transform {
             child: transept + 1,
             translation: [translation[0], -translation[1], translation[2]],
             rot,
@@ -283,14 +285,14 @@ pub fn chapel_vox(voxtext: &str) -> Result<VoxFile, String> {
     );
     file.reflected.insert(mirror, CHAPEL_MIRROR);
     file.names.insert(mirror, "transept mirrored".into());
-    if let Some(svet_assets::Node::Group { children }) = file.nodes.get_mut(&1) {
+    if let Some(svet_assets::vox::Node::Group { children }) = file.nodes.get_mut(&1) {
         children.push(mirror);
     }
     file.node_layers.insert(scaffold, 1);
-    file.layers.insert(0, svet_assets::VoxLayer::default());
+    file.layers.insert(0, svet_assets::vox::VoxLayer::default());
     file.layers.insert(
         1,
-        svet_assets::VoxLayer {
+        svet_assets::vox::VoxLayer {
             name: "scaffold".into(),
             hidden: true,
         },

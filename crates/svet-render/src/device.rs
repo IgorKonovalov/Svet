@@ -3,7 +3,7 @@
 //! The adapter is chosen by what `wgpu` is asked for (the backends an instance enumerates, the
 //! fallback flag, the power preference), never by reading the adapter's backend or vendor back.
 
-use crate::{DEFAULT_BUDGET_BYTES, LimitsError, limits_for};
+use crate::GpuWorldConfig;
 
 /// Which adapter [`headless_device`] opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub enum DevicePreference {
 
 /// Why [`headless_device`] opened no device.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum DeviceError {
     /// No adapter of the preferred kind on this machine.
     NoAdapter(DevicePreference),
@@ -60,7 +61,8 @@ fn adapter_on(
 }
 
 /// A device and queue with no window, on the adapter `prefer` names, with the frame's limits
-/// ([`limits_for`] a mirror of [`DEFAULT_BUDGET_BYTES`], capped at what the adapter offers)
+/// for the default mirror ([`GpuWorldConfig::limits`] of [`GpuWorldConfig::default`], capped
+/// at what the adapter offers)
 /// and no optional features: what a tool, a test or a server renders offscreen with. A
 /// windowed application asks for its device through its shell instead, with the same limits.
 ///
@@ -88,8 +90,144 @@ pub fn headless_device(
     }
     .ok_or(DeviceError::NoAdapter(prefer))?;
     let desc = wgpu::DeviceDescriptor {
-        required_limits: limits_for(&adapter, DEFAULT_BUDGET_BYTES).map_err(DeviceError::Limits)?,
+        required_limits: headless_limits(&adapter.limits()).map_err(DeviceError::Limits)?,
         ..Default::default()
     };
     pollster::block_on(adapter.request_device(&desc)).map_err(DeviceError::Request)
+}
+
+impl GpuWorldConfig {
+    /// The device limits a mirror of this config needs from `adapter`
+    /// ([`GpuWorldConfig::limits_within`] its offer): what a device request asks for, with or
+    /// without a window.
+    pub fn limits(&self, adapter: &wgpu::Adapter) -> Result<wgpu::Limits, LimitsError> {
+        self.limits_within(&adapter.limits())
+    }
+
+    /// The device limits a mirror of this config needs from an adapter offering `offered`:
+    /// the defaults, with the storage-binding and buffer-size limits raised toward
+    /// [`GpuWorldConfig::budget_bytes`] in one pool shard and at least toward the light
+    /// store's default pool (256 MiB), and the storage buffers per stage raised to what the
+    /// frame's shaders bind, each capped at the offer; a pool past the binding cap spreads
+    /// over the shards. `Err` names the storage-buffer count when the offer is below what the
+    /// shaders bind.
+    pub fn limits_within(&self, offered: &wgpu::Limits) -> Result<wgpu::Limits, LimitsError> {
+        limits_within(offered, self.budget_bytes)
+    }
+}
+
+/// The limits [`headless_device`] asks of an adapter offering `offered`: the default mirror's
+/// ([`GpuWorldConfig::limits_within`]).
+pub fn headless_limits(offered: &wgpu::Limits) -> Result<wgpu::Limits, LimitsError> {
+    GpuWorldConfig::default().limits_within(offered)
+}
+
+/// A limit the frame's shaders need past what the adapter offers.
+#[derive(Clone, Debug)]
+pub struct LimitsError {
+    /// The `wgpu::Limits` field.
+    pub limit: &'static str,
+    /// The limit the shaders need.
+    pub needed: u64,
+    /// The limit the adapter offers.
+    pub offered: u64,
+    /// The request with the limit at what the shaders need: a device request with it fails
+    /// in `wgpu` on the same limit.
+    pub requested: Box<wgpu::Limits>,
+}
+
+impl std::fmt::Display for LimitsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the adapter offers {} {}, the frame's shaders need {}",
+            self.offered, self.limit, self.needed
+        )
+    }
+}
+
+impl std::error::Error for LimitsError {}
+
+/// Storage buffers one shader stage of the frame binds at most: four pool shards
+/// (`gpu_world::MAX_SHARDS`), the seven other bindings (`OTHER_STORAGE_BUFFERS`) and the probe
+/// passes' two (`probes::PROBE_STORAGE_BUFFERS`).
+const STORAGE_BUFFERS_NEEDED: u32 = crate::gpu_world::MAX_SHARDS
+    + crate::gpu_world::OTHER_STORAGE_BUFFERS
+    + crate::probes::PROBE_STORAGE_BUFFERS;
+
+/// The bytes the store's pool binds by default (`bake::DEFAULT_BAKE_POOL_BYTES`): 256 MiB.
+const STORE_BINDING_BYTES: u64 = crate::bake::DEFAULT_BAKE_POOL_BYTES;
+
+/// Limits to request from an adapter offering `offered`: the defaults, with the
+/// storage-binding and buffer-size limits raised toward what a brick pool of `pool_bytes`
+/// needs in one shard, and at least toward the store's pool at its default size (256 MiB),
+/// and the storage buffers per stage raised to what the frame's shaders bind, each capped at
+/// what is offered; a pool past the size cap spreads over the shards. `Err` names the
+/// storage-buffer count when the offer is below what the shaders bind.
+pub(crate) fn limits_within(
+    offered: &wgpu::Limits,
+    pool_bytes: u64,
+) -> Result<wgpu::Limits, LimitsError> {
+    let mut l = wgpu::Limits::default();
+    let needed = l
+        .max_storage_buffers_per_shader_stage
+        .max(STORAGE_BUFFERS_NEEDED);
+    let want = pool_bytes.max(STORE_BINDING_BYTES);
+    l.max_storage_buffer_binding_size = offered
+        .max_storage_buffer_binding_size
+        .min(want.max(l.max_storage_buffer_binding_size));
+    l.max_buffer_size = offered.max_buffer_size.min(want.max(l.max_buffer_size));
+    l.max_storage_buffers_per_shader_stage =
+        needed.min(offered.max_storage_buffers_per_shader_stage);
+    if offered.max_storage_buffers_per_shader_stage < STORAGE_BUFFERS_NEEDED {
+        return Err(LimitsError {
+            limit: "max_storage_buffers_per_shader_stage",
+            needed: u64::from(STORAGE_BUFFERS_NEEDED),
+            offered: u64::from(offered.max_storage_buffers_per_shader_stage),
+            requested: Box::new(wgpu::Limits {
+                max_storage_buffers_per_shader_stage: needed,
+                ..l
+            }),
+        });
+    }
+    Ok(l)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offer(storage_buffers: u32, binding: u64) -> wgpu::Limits {
+        wgpu::Limits {
+            max_storage_buffers_per_shader_stage: storage_buffers,
+            max_storage_buffer_binding_size: binding,
+            max_buffer_size: binding,
+            ..wgpu::Limits::default()
+        }
+    }
+
+    #[test]
+    fn the_limits_are_capped_at_the_offer() {
+        let l = limits_within(&offer(16, 1 << 30), 4 << 30).expect("16 storage buffers");
+        assert_eq!(l.max_storage_buffers_per_shader_stage, 13);
+        assert_eq!(l.max_storage_buffer_binding_size, 1 << 30);
+        assert_eq!(l.max_buffer_size, 1 << 30);
+        let l = limits_within(&offer(13, 1 << 30), 16 << 20).expect("13 storage buffers");
+        assert_eq!(l.max_storage_buffers_per_shader_stage, 13);
+        assert_eq!(l.max_storage_buffer_binding_size, STORE_BINDING_BYTES);
+        let l = limits_within(&offer(13, 128 << 20), 16 << 20).expect("13 storage buffers");
+        assert_eq!(l.max_storage_buffer_binding_size, 128 << 20);
+    }
+
+    #[test]
+    fn an_offer_below_the_shaders_bindings_is_refused_by_name() {
+        let e = limits_within(&offer(8, 1 << 30), 16 << 20).expect_err("8 storage buffers");
+        assert_eq!(e.limit, "max_storage_buffers_per_shader_stage");
+        assert_eq!((e.needed, e.offered), (13, 8));
+        assert_eq!(e.requested.max_storage_buffers_per_shader_stage, 13);
+        assert_eq!(
+            e.to_string(),
+            "the adapter offers 8 max_storage_buffers_per_shader_stage, the frame's shaders need 13"
+        );
+    }
 }

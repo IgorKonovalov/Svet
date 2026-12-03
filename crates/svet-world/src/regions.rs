@@ -16,7 +16,7 @@
 //! `(cy, cx)`. Every value is an integer function of the seed and the column, so any chunk
 //! asks in any order on any thread and gets the same answer.
 
-use crate::grow::isqrt;
+use crate::fixed::isqrt;
 use crate::hash::{ValueNoise, hash3, mix64};
 
 /// A region map's parameters.

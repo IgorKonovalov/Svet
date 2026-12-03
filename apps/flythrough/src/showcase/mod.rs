@@ -8,7 +8,7 @@
 //! thread and on any platform with identical bytes. The renderer's floats live in `scene.rs`.
 //!
 //! The hall is the air where `z > floor(x, y)` and `q(p) <= K + n(p)`, with `q` the
-//! ellipsoid term `dx^2 K / a^2 + dy^2 K / b^2 + dz^2 K / c^2` around [`CENTRE`] (each term
+//! ellipsoid term `dx^2 K / a^2 + dy^2 K / b^2 + dz^2 K / c^2` around [`CENTER`] (each term
 //! floored on its own), `K = 1 << 16`, and `n` value noise at cell 32 in `-K/4..K/4`. The
 //! floor is `FLOOR_Z` plus 2D value noise at cell 64 in `-16..16`. The chasm is the air from
 //! [`CHASM_BOTTOM`] up to the floor where `|x - CHASM_X - w(y)| <= CHASM_HALF` (`w` 1D noise
@@ -59,7 +59,7 @@ pub const AMBER: MaterialId = ORE;
 /// The fixed point of the ellipsoid term: `q == K` on the noiseless wall.
 pub const K: i64 = 1 << 16;
 /// The hall's centre in x and y, voxels.
-pub const CENTRE: [i64; 2] = [448, 384];
+pub const CENTER: [i64; 2] = [448, 384];
 /// The height `dz` is measured from: the floor's mean.
 pub const FLOOR_Z: i64 = 128;
 /// The hall's semi-axes `a`, `b` (footprint) and `c` (dome height over `FLOOR_Z`), voxels.
@@ -192,7 +192,7 @@ fn term(d: i64, axis: i64) -> i64 {
 
 /// The footprint term `dx^2 K / a^2 + dy^2 K / b^2` at `(x, y)`.
 pub fn q_xy(x: i64, y: i64) -> i64 {
-    term(x - CENTRE[0], AXES[0]) + term(y - CENTRE[1], AXES[1])
+    term(x - CENTER[0], AXES[0]) + term(y - CENTER[1], AXES[1])
 }
 
 /// The ellipsoid term `q` at `p`.

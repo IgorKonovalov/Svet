@@ -622,7 +622,7 @@ fn the_readout_shows_with_the_menu_open() {
         assert!(row0.ends_with(READOUT), "{row0:?}");
         assert_eq!(row0.len(), 105, "ends at the last whole column: {row0:?}");
         assert_eq!(row0.trim_start(), READOUT);
-        assert_eq!(run.hud.overlay_colours[0], svet_render::HudColor::White);
+        assert_eq!(run.hud.overlay_colors[0], svet_render::hud::HudColor::White);
         assert_eq!(
             run.hud.overlay.lines().nth(6).map(str::trim_start),
             Some("menu")
@@ -688,20 +688,20 @@ pub(super) fn select(run: &mut Run, e: &crate::hud::menu::Entry) {
 }
 
 /// The open menu's text: its rows and their colours.
-fn menu_text(run: &mut Run) -> (Vec<String>, Vec<svet_render::HudColor>) {
+fn menu_text(run: &mut Run) -> (Vec<String>, Vec<svet_render::hud::HudColor>) {
     run.write_menu();
     let rows = run.hud.text.lines().map(str::to_owned).collect();
-    (rows, run.hud.colours.clone())
+    (rows, run.hud.colors.clone())
 }
 
 /// The selected row's text and colour.
-pub(super) fn selected_row(run: &mut Run) -> (String, svet_render::HudColor) {
-    let (rows, colours) = menu_text(run);
+pub(super) fn selected_row(run: &mut Run) -> (String, svet_render::hud::HudColor) {
+    let (rows, colors) = menu_text(run);
     let i = rows
         .iter()
         .position(|r| r.starts_with("> "))
         .expect("a selected row");
-    (rows[i].clone(), colours[i])
+    (rows[i].clone(), colors[i])
 }
 
 /// The menu's footer: its last row.
@@ -725,9 +725,9 @@ fn enter_edits_a_number_and_the_arrows_step_it() {
     search(&mut run, "dig");
     frame_keys(&mut run, &pressed(KeyCode::Enter));
     assert!(run.menu.editing());
-    let (row, colour) = selected_row(&mut run);
+    let (row, color) = selected_row(&mut run);
     assert_eq!(row, "> dig radius  < 0.5 m >  0.1..3.0 m");
-    assert_eq!(colour, svet_render::HudColor::Yellow);
+    assert_eq!(color, svet_render::hud::HudColor::Yellow);
     assert_eq!(footer_row(&mut run), "Up Down change  Enter Esc done");
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
@@ -850,21 +850,21 @@ fn an_unavailable_entry_says_why() {
         );
         run.menu.open_at(crate::hud::menu::PageId::Group(e.group));
         let words = format!("{}  {why}", e.words(&run.modes, &run.run_view()));
-        let (rows, colours) = menu_text(&mut run);
+        let (rows, colors) = menu_text(&mut run);
         let i = rows
             .iter()
             .position(|r| r.get(2..).is_some_and(|r| r.starts_with(&words)))
             .unwrap_or_else(|| panic!("{label} on its page: {rows:?}"));
         assert_eq!(
-            colours[i],
-            svet_render::HudColor::Grey,
+            colors[i],
+            svet_render::hud::HudColor::Gray,
             "{label}: {}",
             rows[i]
         );
         run.menu.close();
         select(&mut run, &e);
-        let (row, colour) = selected_row(&mut run);
-        assert_eq!(colour, svet_render::HudColor::Grey, "{label}: {row}");
+        let (row, color) = selected_row(&mut run);
+        assert_eq!(color, svet_render::hud::HudColor::Gray, "{label}: {row}");
         assert!(
             row.starts_with(&format!("> {}  ", e.group.name()))
                 && row.contains(&format!("  {why}")),
@@ -876,24 +876,24 @@ fn an_unavailable_entry_says_why() {
         assert_eq!(state(&mut run), before, "{label} acted");
         assert!(!run.menu.editing(), "{label}");
         assert_eq!(run.notice.as_ref().map(|(l, _)| l.as_str()), Some(why));
-        let (rows, colours) = menu_text(&mut run);
+        let (rows, colors) = menu_text(&mut run);
         let n = rows.len();
         assert_eq!(
-            (rows[n - 2].as_str(), colours[n - 2]),
-            (why, svet_render::HudColor::Yellow),
+            (rows[n - 2].as_str(), colors[n - 2]),
+            (why, svet_render::hud::HudColor::Yellow),
             "{label}: the notice row"
         );
     }
 
     let mut run = bare_run(carved_rock());
     frame_keys(&mut run, &pressed(KeyCode::Tab));
-    let (rows, colours) = menu_text(&mut run);
+    let (rows, colors) = menu_text(&mut run);
     let i = rows
         .iter()
         .position(|r| r.trim_start().starts_with("audio"))
         .unwrap();
     assert!(rows[i].ends_with("needs --audio"), "{}", rows[i]);
-    assert_eq!(colours[i], svet_render::HudColor::Grey);
+    assert_eq!(colors[i], svet_render::hud::HudColor::Gray);
     let tree = crate::hud::menu::keys_text(
         &crate::cli::parse_args_from(vec!["--keys".to_owned()]).unwrap(),
     );
@@ -1072,7 +1072,7 @@ fn queue_tiers(args: &crate::cli::Args) -> String {
 /// The `light:` row names the live queue's own tiers (Plan 0098 Phase 12): `--bake-tiers
 /// 2048,256,64` puts 2048, 256 and 64 in the row and no 4096 anywhere in it; `--profile
 /// portable` with no tier flag puts that profile's tiers; no flag puts
-/// `svet_render::DEFAULT_TIERS`; after the menu's `profile` entry switches the profile, the next
+/// `svet_render::settings::QueueSettings::DEFAULT_TIERS`; after the menu's `profile` entry switches the profile, the next
 /// row holds the new profile's tiers.
 #[test]
 fn the_light_row_names_the_queues_own_tiers() {
@@ -1096,11 +1096,17 @@ fn the_light_row_names_the_queues_own_tiers() {
 
     let args = parse(&["--level", "--profile", "portable"]);
     let portable = RenderSettings::profile(Profile::Portable).bake.tiers;
-    assert_ne!(portable, svet_render::DEFAULT_TIERS);
+    assert_ne!(
+        portable,
+        svet_render::settings::QueueSettings::DEFAULT_TIERS
+    );
     assert_eq!(queue_tiers(&args), words(portable));
 
     let args = parse(&["--level"]);
-    assert_eq!(queue_tiers(&args), words(svet_render::DEFAULT_TIERS));
+    assert_eq!(
+        queue_tiers(&args),
+        words(svet_render::settings::QueueSettings::DEFAULT_TIERS)
+    );
 
     let mut run = bare_run(carved_rock());
     let from = run.args.profile;

@@ -23,7 +23,7 @@
 //! let bone = table.push(Material::named("bone"));
 //! let world = World::new(&table);
 //!
-//! // One 8-voxel cube turning about its centre, its minimum corner at voxel (100, 50, 100).
+//! // One 8-voxel cube turning about its center, its minimum corner at voxel (100, 50, 100).
 //! let cube = Arc::new(Prefab::new([8; 3], vec![bone; 512], None));
 //! let part = Part { volume: cube, parent: None, pivot: [4 * 256; 3], detail: 1, coarse: 1 };
 //! let model = Arc::new(Model::new(vec![part]).unwrap());

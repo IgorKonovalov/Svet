@@ -1,6 +1,6 @@
 # 0125: The API surface after Plan 0071: a consumer's root per crate, one frame loop, the scale read from the mirror, the world's writers out of reach
 
-> **Status:** approved (owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
+> **Status:** done, closed 2026-12-03, v0.93.0. Close review: clean; every phase landed as amended, the gate tier 1819 of 1819 on the merged tree, ADR-0105 accepted with an Outcome, minor findings to the backlog ("Plan 0125's leftovers"). (Approved by the owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
 > review's Q1 to Q7 are in "Amended 2026-12-03 (owner)" at the end of this file; the phases
 > below are already rewritten to them (American spelling in Phases 7 and 8, the held device in
 > Phase 11).**
@@ -9,9 +9,9 @@
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped"). No budget figure moves.
 > **Related ADRs:**
-> [ADR-0057](../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md)
+> [ADR-0057](../../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md)
 > (the render API's shape, which this plan keeps),
-> [ADR-0105](../adrs/0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md)
+> [ADR-0105](../../adrs/0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md)
 > (proposed; the render objects hold their device and queue, refining ADR-0057; Phase 11), and
 > ADR-0002 (per-chunk locked access, which R3 and R4 of the review question; the ADR on the
 > world's write capability is owed after this plan, Q6).
@@ -570,17 +570,19 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the surface script, 0.92's names gone | dev | not started | |
-| 2: `svet-render`'s root is the consumer's | dev | not started | |
-| 3: one frame loop, `FrameInput`, readback, limits | dev | not started | |
-| 4: the scale read from the mirror | dev | not started | |
-| 5: the deterministic crates' roots | dev | not started | |
-| 6: the other crates' roots and the names | dev | not started | |
-| 7: American spelling, the public identifiers | dev | not started | |
-| 8: American spelling, everything a machine matches | dev | not started | |
-| 9: the world's writers out of reach | dev | not started | |
-| 10: the guide, the CHANGELOG, the plans on old names | dev | not started | |
-| 11: the render objects hold their device and queue | dev | not started | |
+| 1: the surface script, 0.92's names gone | dev | done | `4d5bda35` |
+| 2: `svet-render`'s root is the consumer's | dev | done | `eeb4970b` |
+| 3: one frame loop, `FrameInput`, readback, limits | dev | done | `3329a3c9` |
+| 4: the scale read from the mirror | dev | done | `3dfd00a9` |
+| 5: the deterministic crates' roots | dev | done | `9a8e4fa1` |
+| 6: the other crates' roots and the names | dev | done, one bar unmet | `a36517f6` |
+| 7: American spelling, the public identifiers | dev | done | `ad9856ee` |
+| 8: American spelling, everything a machine matches | dev | done | `7f6943ff` |
+| 9: the world's writers out of reach | dev | done | `822a10c5` |
+| 10: the guide, the CHANGELOG, the plans on old names | dev | done | `43712c81` |
+| 11: the render objects hold their device and queue | dev | done | `017713bb` |
+
+Readings and gate counts: [logs/0125.md](../logs/0125.md).
 
 ### Notes
 
@@ -588,15 +590,164 @@ _(Deviations from the plan, with the commit, stated without justification. Done-
 satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
 each. Empty is fine.)_
 
+- Phase 1 (`4d5bda35`): the script's pin table holds each crate's names, not a count (the
+  count is their number), so a finding names the name; `--write-pins` regenerates it. A fixture
+  tree carries its own `surface-pins.json`.
+- Phase 1 (`4d5bda35`): the reader leaves out every `#[cfg(...)]` item, not only
+  `cfg(feature)` (the `cfg(doctest)` `ReadmeDoctests` among them).
+- Phase 1 (`4d5bda35`): outside `Files touched`: rustdoc links to the removed methods in
+  `svet-render/src/{exposure.rs,frame/lights.rs,frame/settings.rs,gpu_world/lights.rs}`, and a
+  `surface/` section in `scripts/fixtures/README.md`.
+- Phase 1: the gpu binaries `test-changed.mjs` picked beyond `gpu_one_frame` (52) were not run;
+  `gpu_one_frame` and `gpu_minimal_window` were.
+- Phase 1, noticed: stale `Frame::` reading comments in five test files and `common.wgsl`.
+- Phase 2 (`eeb4970b`): the root keeps 50 names, not Data shapes' list: also `ImageHook`,
+  `ImageHookStats` and `Packing` (the fly-through's packed stream setup), `Params` (until
+  Phase 3) and `limits_within` (the tester's floor check; the apps' internals gate refused it
+  in `internals`).
+- Phase 2 (`eeb4970b`): `bake`, `settings`, `hud`, `loading`, `exposure`, `entities` and
+  `threads` are the existing private modules made `pub`, so a root name defined in one of them
+  has a second path there (`settings::RenderSettings`, `hud::HudOverlay`, `bake::BakeSettings`,
+  `entities::EntityMirror`, `threads::ThreadPlan` and the like).
+- Phase 2 (`eeb4970b`): the defaults a settings struct's `Default` gives became associated
+  constants under their old names; `DEFAULT_APPLY_CAP` stayed a `bake::` constant, and
+  `ImageHook::DEFAULT_IMAGE_CAP_BYTES` and `Budget::DEFAULT_BAKE_SLICE_MS` are associated
+  constants of non-settings types.
+- Phase 2 (`eeb4970b`): `MarchTimer`, `Fsr2Stage`, `BinStats`, `ProbeVolume` and
+  `BELT_CHUNK_BYTES` went to `debug`; `Fsr2`, `Bloom`, `SyncClock`, `SyncPoint`,
+  `ShardLayout` and the `COLUMN_*` constants to `internals`; `BakeProgress`, `FaceOutcome`,
+  `LoadStage`, `LoadingLayout` and `SettingsChange` (R1's dead list) stay public in their
+  modules, a public signature returning each.
+- Phase 2 (`eeb4970b`): outside `Files touched`: `apps/tester/src/system.rs`, the new
+  `settings/fields.rs` (the 1200-line cap). Phase 1's stale comments fixed but `common.wgsl`'s.
+- Phase 3 (`3329a3c9`): `limits_for` and `limits_within` leave the root (Data shapes kept
+  `limits_for`); `GpuWorldConfig::limits_within(&self, offered)` is added beside `limits`
+  for the tester's offer check, `internals::headless_limits` for the CPU test, and
+  `debug::input_views` for the tests that read a frame's jitter. `GpuWorldConfig` gained
+  `Default` (a one-chunk following window); `BuildSettings::default` reads it.
+- Phase 3 (`3329a3c9`): the CPU test's 16 MiB claim reads 256 MiB under a 1 GiB offer (the
+  light store's pool is the binding floor) and 128 MiB under a 128 MiB offer.
+- Phase 3 (`3329a3c9`): `minimal_window.rs` builds its mirror with `GpuWorld::with_config`
+  of a fixed-window `GpuWorldConfig` (default budget) and asks for that config's limits, where
+  it asked for a 16 MiB pool's.
+- Phase 3 (`3329a3c9`): `FrameInput` lives in `frame/encode.rs` and the config's limit
+  methods in `device.rs` (the 1200-line cap on `frame/settings.rs` and `gpu_world/mod.rs`).
+- Phase 3: outside `Files touched`: `CHANGELOG.md`, `svet-render`'s `src/{colour.rs,frame/baked.rs,settings.rs}`,
+  `tests/surface.rs` (`FRAME_PUB_FNS` 59 to 58), `examples/pipeline_times.rs`, `check-surface.mjs`, the tester.
+- Phase 3: the quick-profile timeout override for the two fly-through structure tests (asked
+  by the orchestrator) was not made: the agent's permission check refused the edit.
+- Phase 4 (`3dfd00a9`), unmet as stated: the new `gpu_frame` test reads 5.8 s alone on
+  lavapipe, not under 3 s; its binary's frame tests read 5.2 to 5.7 s alone.
+- Phase 4: added `World::DEFAULT_VOXEL_SIZE` (svet-world); the mirror's scale before a sync,
+  `LightSettings::default` (kept, the lamp at that size) and the fly-through's mixer and
+  `--room` read it. 45 test and example files call `LightSettings::default()` for `headlamp()`.
+- Phase 4: the drift's octave cell is `Params.grain[3]` (WGSL `drift_octave_cell`, the pad
+  word), not the prelude's `DRIFT_OCTAVE_CELL`; `SkyUniform.metres_per_voxel` is `voxel_size`;
+  added `debug::encoded_voxel_size` and `COPY_SRC` on the FSR 2 and sky uniforms.
+- Phase 4: `svet_audio::taps` is root-exported under `test-hooks` (a test calls it), not
+  `pub(crate)`. Loosened bar: `readme_example`'s `MAX_FENCE_LINES` 30 to 31 (the stored lamp).
+- Phase 4: outside `Files touched`: see the readings log's list.
+- Phase 5 (`9a8e4fa1`): the root keeps 71 names: Data shapes' set (`centre_of_voxel` as
+  spelled) plus `Field`, `QueryStats`, `WorldStats`, `WalkableStats`,
+  `find_unsupported_with_stats`; `layout` and `lod` are facade modules in `lib.rs`.
+- Phase 5: `SupportSettings::DEFAULT` (a const, for `YIELD_BELOW`) beside `Default`;
+  `Fixed3::to_voxels_f32` is in `material.rs` (the float-exempt file).
+- Phase 6 (`a36517f6`), unmet as stated: `check-surface.mjs`'s allow-list holds `wire`;
+  `svet_net::wire` (the phase's module) and `svet_world::wire` share the root name.
+- Phase 6: `reflection_keep`, `reflection_directions` and `room_directions` are re-exported
+  under `test-support` (the tests call them), as `taps` is; `RATE` and `BLOCK` stay at the
+  root, the other 27 constants are in `tuning`; `MAX_SCALE` and `DEFAULT_PALETTE` are in `vox`.
+- Phase 6: `svet-world`'s `stream-oracle` keeps its name (a test feature that switches a
+  check on); the bench features too. `ParseSettingError` is `bake::`'s; `Drain`'s `FromStr`
+  reads no `off` (the fly-through maps it). The four flags' errors now name the flag.
+- Phase 6: `BuildSettings::mirror_config` is gone for the `From`; `BuildSettings::default`
+  still reads `GpuWorldConfig::default`, and a CPU test pins the round trip.
+- Phases 5 and 6: outside `Files touched`: the readings log's lists.
+- Phase 7 (`ad9856ee`): 39 public names renamed (the readings log's table), with private
+  items of the same name (svet-entity's `fn normalise`, `Frame`'s `set_colour` and
+  `mark_colours`); the settings paths `colour.*`, `mark_colours` and the setter names in
+  `RenderSettings::SETTERS` and `NOT_SETTINGS` follow their fields.
+- Phase 7: the scan reads a bare `pub` as public in every crate (only `svet-render` denies
+  `unreachable_pub`), so `PROBE_MOVE_METRES` (unexported) was renamed too. CI does not run
+  `check-spelling.mjs` (`ci.yml` is Phase 8's).
+- Phase 8 (`7f6943ff`): the toggle `voxel colour` is `voxel color` too, beside the named
+  `colour` toggle; HUD and banner sentences that echo either (`colour warm`, `colour: off`)
+  keep their spelling, as prose.
+- Phase 8: the missing-light test's refused value `neighbor` (the American value was not yet
+  taken) became `nearest`; no test refuses the old `neighbour` (a whole-word literal the gate
+  would name).
+- Phases 7 and 8: outside `Files touched`: `docs/consumer-guide.md`, `docs/flythrough.md` (one
+  `kelvin_color`), `scripts/fixtures/README.md`, `scripts/fixtures/spelling/wide-*`.
+- Phase 8, noticed: docs outside `docs/flythrough.md` and the CHANGELOG's released entries
+  still name `--colour-*`, `gpu_colour*` and the old golden names (`docs/nfr/02-frame-budget.md`,
+  closed plans and logs); Phase 10's list.
+- Phase 9 (`822a10c5`): the `compile_fail` doctest is that only without `test-support`
+  (`cargo test --doc -p svet-world`); a workspace doctest run (CI's) unifies the feature on
+  and compiles it plainly. So `svet-world`'s own tests leave the feature off and its four
+  writer-calling integration tests moved to `src/store/tests.rs`, bodies unchanged. Outside
+  `Files touched`: `tests/{census,clip,stream}.rs`, `scripts/test-clocks-allow.txt`.
+- Phase 10 (`43712c81`): the CHANGELOG's Unreleased is one Plan 0125 entry: the per-phase
+  move lists became its three tables (Phase 2's `limits_within` row reads
+  `GpuWorldConfig::limits_within`). `docs/backlog.md` (2 old names) left to the amend pass.
+- Phase 11 (`017713bb`): `one_frame.rs` names `device` and `queue` at its two constructors and
+  where it makes an encoder and submits (the caller's, ADR-0105). `Frame::join_bake` (private)
+  keeps its `Option<&wgpu::Queue>`. Outside `Files touched`: `.github/workflows/ci.yml`
+  (`cargo test --doc -p svet-world`, Phase 9's gap, the orchestrator's pick).
+
 ### Close triggers
 
-_(Facts for the architect. No recommendations, and no suggested version bump.)_
+- **What shipped:** feature (the API surface; breaking in 0.x). **Public API changed:** the
+  root of every consumer crate, the renames and the held device; the CHANGELOG's four tables.
+- **Budget readings:** none moved; no `nfr.md` figure touched.
+- **Gate at the tip (Phase 11, RTX 3080 Laptop box, lavapipe):** build 0; quick 817 passed;
+  clippy `--workspace --all-targets` (flythrough `wasm,profiler`) 0; fmt 0; deny ok; doctests
+  16 passed, `-p svet-world` 5; gpu smoke 74 passed in 9 binaries; scripts 0 (readings log).
+  Not run: the whole gpu tier, the gate tier, `--sole` (the close review's).
+- **Outstanding `human` phases:** none.
 
-- **What shipped:** feature / fix-only / docs-chore-only
-- **Public API changed:** types, traits, functions, shader interfaces, config (list them, or none)
-- **Budget readings:** each `nfr.md` figure touched, with its measured value, machine and commit
-- **Gate at the tip:** the commands run (build, nextest, doctests, clippy, fmt, deny), exit codes, test counts
-- **Outstanding `human` phases:** which, or none
+## Close review (architect, 2026-12-03, a fresh session)
+
+Clean: no blocker, no major. Read: the plan with its amendments, the readings log, ADR-0105,
+`git diff 43712c81..017713bb` (Phase 11) whole, and each phase's done-when against the tree.
+
+- **Phase 11's mechanical edits hold.** A normalising pass over every changed hunk of the
+  Phase 11 diff (the pair's tokens dropped, whitespace folded) leaves 106 hunks that differ;
+  each read by hand is a dropped parameter, a held handle bound at a body's top, a helper's
+  lost `gpu` or `rig`, or a queue added after a device. Every `with_sizes`, `set_sizes`,
+  `set_entity_displays`, `record_passes`, `set_text` and `gpu_mirror_image` budget call keeps
+  its arguments in order; no reordered or mis-dropped argument is left. `Gfx` lost only its
+  unread `device` and `queue`.
+- **The tests defend their done-whens.** `surface.rs`'s pair scan reads the eight holders'
+  inherent impls and its seeded test names a multi-line and a one-line method; the
+  `FrameInput` `compile_fail` doctest fails on the private field (`Frame::params` returns
+  `FrameInput`, whose one field is `pub(crate)`); the `ChunkStore` one is `compile_fail` without `test-support` and a
+  plain doctest with it; `a_frame_reads_the_voxel_size_from_the_mirror_it_encodes` reads 0.05
+  back from the GPU for FSR 2 and the sky; the limits test pins the default against
+  `headless_limits` over three offers and a 16 MiB, 512 MiB and 8-buffer config;
+  `the_default_body_is_the_walk_examples` reads the example's literal from source.
+- **The gate tier, once, on the merged tree** (`972e1664`, main `e852596f` merged; dev
+  reference on lavapipe, exclusive perf lock, 16G cap, guests and the gate's binaries built
+  before the lock, `--status-level pass`, one lane): 1819 passed of 1819, 294 skipped, no
+  timeout, nextest 1063.9 s (1249 s with the build); load1 1.10 before the build and 2.75 at
+  the end, under the 19 min line. 59 tests over 10 s, none the plan's (its new GPU test 5.7 s,
+  `gpu_one_frame` 6.5 s, `gpu_minimal_window` 6.5 s; the CPU tests under 0.03 s): Plan 0128's.
+  Every golden and pinned hash held. Clippy (plain and with `flythrough/wasm,profiler`), fmt,
+  deny, `cargo test --workspace --doc` (16 passed, 3 ignored), `cargo test --doc -p
+  svet-world` (5 passed, both `compile_fail` ok), `cargo build -p svet-world` with no
+  features, `node --test scripts/*.test.mjs` and every `scripts/check-*.mjs` with its
+  `--self-test` exit 0; `check-surface.mjs` 0.04 s, `check-spelling.mjs` 2.3 s,
+  `--public` 0.3 s.
+- **The surface:** pins only fell from Phase 2 on (`svet-render` 260, 50, 48; `svet-world`
+  149, 71); `SHARED_ALLOWED` empty since `svet_net::message`; all 395 names
+  `--against 03e6e53d` reports removed are in the CHANGELOG's table; `flythrough --help`
+  names no British flag or value.
+- **Accepted as built** (the backlog's "Plan 0125's leftovers"): `one_frame.rs` names the
+  pair at its encoders and submits as well as its constructors, which ADR-0105 itself asks
+  for (the caller owns the encoder and the submit), so Phase 11's done-when was worded too
+  narrowly, not missed; `PassTimer`, a root object built with the pair, still takes a device
+  in its five reads (`frame/timer.rs`), outside the ADR's and the phase's named types;
+  `debug::encoded_voxel_size` and `test_support::sync_now` take the pair beside a holder;
+  the Budgets' compile-time reading before and after is not in the readings log.
 
 ## Followups
 
@@ -660,3 +811,22 @@ plan's close.
 README's images re-shot) merges into main before this plan starts. Then this plan alone, then
 the architect's amend pass over Phase 10's list, then the write-capability ADR (Q6), then
 Plan 0124 and the runtime-layer plan.
+
+## Amended 2026-12-03 (orchestrator, Phase 4's two bars; recommended options taken)
+
+- **Phase 4's frame test time:** `gpu_frame`'s `a_frame_reads_the_voxel_size_from_the_mirror_it_encodes`
+  reads 5.8 s alone on lavapipe, not the 3 s the phase asked for. The binary's other frame tests
+  read 5.2 to 5.7 s alone: the cost is building a frame and its pipelines, which the done-when
+  requires. The bar moves to that floor: no slower than the binary's other full-frame tests.
+- **The README window example's fence:** `crates/svet-app/tests/readme_example.rs`'s
+  `MAX_FENCE_LINES` goes from 30 to 31, the one line `headlamp_for(world)` costs at init. Using
+  `LightSettings::default()` instead would keep 30 lines but drop the scale read the phase is for.
+
+## Amended 2026-12-03 (orchestrator, Phase 6's root collision; recommended option taken)
+
+Phase 6 gave `svet-net` a `wire` module, but `svet-world` already has `wire` at its root (the op
+and result encoding), so the collision allow-list kept one name. **Phase 7 renames
+`svet_net::wire` to `svet_net::message`** (the file's old name, about six call sites) and empties
+the allow-list; its done-when gains: `check-surface.mjs` exits 0 with `SHARED_ALLOWED` empty.
+Rejected: exempting module names from the rule (two glob imports would still make `wire::`
+ambiguous), and renaming `svet_world::wire` (older and wider, a bigger break).

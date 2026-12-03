@@ -102,10 +102,12 @@ use flythrough::showcase::{SHOTS, ShowcaseSource};
 use support::aliasing::{self, ByClass, Hits, Mask};
 use support::{read_png, write_png};
 use svet_render::{
-    Camera, Exposure, Frame, Fsr2Settings, LightSettings, Lighting, LookSettings, UpscalerKind,
+    Camera, Frame, LightSettings,
+    exposure::Exposure,
+    settings::{Fsr2Settings, Lighting, LookSettings, UpscalerKind},
     wgpu,
 };
-use svet_render::{GpuWorld, GpuWorldConfig, Window, internals::UNIT_BYTES};
+use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, internals::UNIT_BYTES};
 use svet_world::*;
 
 fn main() {
@@ -161,8 +163,12 @@ fn reading_device(
     let desc = wgpu::DeviceDescriptor {
         // The per-pass readings time the frame where the adapter can.
         required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
-        required_limits: svet_render::limits_for(&adapter, pool_bytes)
-            .expect("the frame's limits on the chosen adapter"),
+        required_limits: svet_render::GpuWorldConfig {
+            budget_bytes: pool_bytes,
+            ..Default::default()
+        }
+        .limits(&adapter)
+        .expect("the frame's limits on the chosen adapter"),
         ..Default::default()
     };
     let (device, queue) =
@@ -211,7 +217,7 @@ fn sync_whole(scene: &mut Scene) {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         scene
             .gpu
-            .sync(&scene.world, &scene.queue, &mut enc)
+            .sync(&scene.world, &mut enc)
             .expect("the mirror fits");
         scene.queue.submit([enc.finish()]);
         scene
@@ -253,14 +259,14 @@ fn level_scene(args: &Args, base: &MaterialTable) -> Option<Scene> {
     };
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
-    let base_cfg = GpuWorldConfig::new(Window::Fixed(world.extent()));
+    let base_cfg = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
         light_radius: light_radius(args, base_cfg.light_radius),
         ..base_cfg
     };
     let radius = cfg.light_radius;
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(VoxelCoord(pose.position.map(|v| v.floor() as i32)));
     let mut scene = Scene {
         device,
@@ -296,10 +302,10 @@ fn scene(args: &Args) -> Option<Scene> {
     let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
         light_radius: light_radius(args, 19),
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let radius = cfg.light_radius;
-    let mut gpu = GpuWorld::with_config(&device, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(shot.eye);
     let camera = Camera {
         position: shot.eye.0.map(|v| v as f32 + 0.5).into(),
@@ -330,7 +336,7 @@ fn luma(p: &[u8]) -> f32 {
 
 /// The mean `|dY|` between horizontal and between vertical neighbours in the `[x, y, w, h]`
 /// crop of an rgba8 image of width `w`.
-fn neighbour_energy(rgba: &[u8], w: u32, c: [u32; 4]) -> (f64, f64) {
+fn neighbor_energy(rgba: &[u8], w: u32, c: [u32; 4]) -> (f64, f64) {
     let y = |px: u32, py: u32| luma(&rgba[((py * w + px) * 4) as usize..]) as f64;
     let (mut h_sum, mut v_sum) = (0.0, 0.0);
     for py in c[1]..c[1] + c[3] {
@@ -427,7 +433,7 @@ fn guard(energy: Option<&[[u32; 4]]>, rgba: &[u8], w: u32, h: u32) -> String {
     crops
         .iter()
         .map(|c| {
-            let (eh, ev) = neighbour_energy(rgba, w, *c);
+            let (eh, ev) = neighbor_energy(rgba, w, *c);
             format!("{c:?} h {eh:.5} v {ev:.5}")
         })
         .collect::<Vec<_>>()
@@ -483,13 +489,13 @@ fn bake_view(scene: &mut Scene, frame: &mut Frame, radius: i32) {
     };
     let world = scene.world.extent();
     let size = world.size();
-    let centre = scene
+    let center = scene
         .camera
         .position
         .to_array()
         .map(|v| (v / 64.0).floor() as i32);
-    let lo = [0, 1, 2].map(|k| (centre[k] - radius).max(world.min.0[k]));
-    let hi = [0, 1, 2].map(|k| (centre[k] + radius + 1).min(world.min.0[k] + size[k]));
+    let lo = [0, 1, 2].map(|k| (center[k] - radius).max(world.min.0[k]));
+    let hi = [0, 1, 2].map(|k| (center[k] + radius + 1).min(world.min.0[k] + size[k]));
     let extent = ChunkExtent::new(lo, [0, 1, 2].map(|k| hi[k].max(lo[k])));
     #[allow(
         clippy::disallowed_methods,
@@ -498,15 +504,7 @@ fn bake_view(scene: &mut Scene, frame: &mut Frame, radius: i32) {
     let t = std::time::Instant::now();
     let r = frame
         .light_mut()
-        .bake_until(
-            &scene.device,
-            &scene.queue,
-            &mut scene.gpu,
-            &scene.world,
-            extent,
-            &settings,
-            &mut |_| {},
-        )
+        .bake_until(&mut scene.gpu, &scene.world, extent, &settings, &mut |_| {})
         .expect("the view's chunks fit the store's pool");
     println!(
         "strip: baked chunks {lo:?}..{hi:?} (radius {radius}) at rounds of 512: {} chunks, {} faces, {:.3e} samples in {:.0} ms",
@@ -607,7 +605,7 @@ impl PanRead<'_> {
         let mut first_dots = None;
         let mut last = Vec::new();
         for _ in 0..self.frames {
-            frame.render_once(&scene.device, &scene.queue, &scene.gpu, camera, light);
+            frame.render_once(&scene.gpu, camera, light);
             let rgba = display(scene, frame, self.shrink);
             let (pos, info) = read_hits(scene, frame);
             let hits = Hits {
@@ -773,7 +771,7 @@ impl FoldRead<'_> {
         let mut frames = Vec::with_capacity(self.frames as usize);
         let mut mask: Option<Mask> = None;
         for f in 0..self.frames {
-            frame.render_once(&scene.device, &scene.queue, &scene.gpu, camera, light);
+            frame.render_once(&scene.gpu, camera, light);
             frames.push(display(scene, frame, self.shrink));
             if f < self.phases.max(1) {
                 let (pos, info) = read_hits(scene, frame);
@@ -926,7 +924,7 @@ impl FoldRead<'_> {
         let far = far_crops(w, h);
         let in_far = |i: usize| far.iter().any(|&c| in_crop(i, w, c));
         for (name, c) in ["dome", "far wall"].iter().zip(far) {
-            let (eh, ev) = neighbour_energy(last, w, c);
+            let (eh, ev) = neighbor_energy(last, w, c);
             println!(
                 "fold far crop {name} {c:?}: energy h {eh:.5} v {ev:.5} mean {:.5}; T {}",
                 (eh + ev) / 2.0,
@@ -950,7 +948,7 @@ impl FoldRead<'_> {
             for (name, c) in ["dome", "far wall"].iter().zip(far) {
                 let (a, b) = (crop(last, w, c), crop(&r, w, c));
                 let dc = aliasing::levels(&a, &b);
-                let (rh_, rv_) = neighbour_energy(&r, w, c);
+                let (rh_, rv_) = neighbor_energy(&r, w, c);
                 println!(
                     "fold far crop {name} distance from R: mean {:.3} levels, over 8 {:.2} %; R's energy mean {:.5}",
                     dc.iter().map(|&v| f64::from(v)).sum::<f64>() / dc.len() as f64,
@@ -1165,7 +1163,7 @@ fn hall_floor_terraces() {
 }
 
 /// The strip's frame: its sizes and upscaler, with the jitter's phase count a fold reads.
-fn make_frame(args: &Args, device: &wgpu::Device) -> (Frame, u32) {
+fn make_frame(args: &Args, device: &wgpu::Device, queue: &wgpu::Queue) -> (Frame, u32) {
     let [w, h] = args.size;
     let output = args.size;
     let shrink = args.shrink;
@@ -1174,18 +1172,15 @@ fn make_frame(args: &Args, device: &wgpu::Device) -> (Frame, u32) {
         "--shrink renders the native frame larger: --upscaler off"
     );
     let frame = match args.upscaler {
-        "off" => Frame::new(device, w * shrink, h * shrink),
+        "off" => Frame::new(device, queue, w * shrink, h * shrink),
         _ => {
-            let mut f = Frame::with_sizes(device, args.scale.internal(output), output);
-            f.set_upscaler_kind(
-                device,
-                UpscalerKind::Fsr2(Fsr2Settings {
-                    sharpness: args.sharpen,
-                    jitter_phases: args.jitter_phases,
-                    dither: args.dither,
-                    ..Fsr2Settings::default()
-                }),
-            );
+            let mut f = Frame::with_sizes(device, queue, args.scale.internal(output), output);
+            f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings {
+                sharpness: args.sharpen,
+                jitter_phases: args.jitter_phases,
+                dither: args.dither,
+                ..Fsr2Settings::default()
+            }));
             f
         }
     };
@@ -1207,7 +1202,6 @@ fn light_frame(
     frame: &mut Frame,
     preset: &LookPreset,
 ) -> (Lighting, LightSettings, u32) {
-    let (device, queue) = (&scene.device, &scene.queue);
     let mut lighting = Lighting {
         lamp: args.lamp.unwrap_or(scene.lamp),
         lamp_bounce: args.indirect,
@@ -1220,7 +1214,7 @@ fn light_frame(
         ..Lighting::default()
     };
     let light = match args.light {
-        None | Some(LightMode::Hero | LightMode::Baked) => LightSettings::headlamp(),
+        None | Some(LightMode::Hero | LightMode::Baked) => LightSettings::default(),
         Some(LightMode::Eye | LightMode::Eye0) => {
             lighting = aliasing::eye_lighting(lighting);
             aliasing::eye_lamp(args.lamp_power)
@@ -1228,7 +1222,7 @@ fn light_frame(
     };
     if args.light == Some(LightMode::Eye0) {
         for &m in &scene.emits {
-            frame.set_emission_scale(queue, m, 0.0);
+            frame.set_emission_scale(m, 0.0);
         }
     }
     let baked = args.light == Some(LightMode::Baked);
@@ -1237,11 +1231,11 @@ fn light_frame(
         .unwrap_or(if args.light.is_some() && !baked {
             HERO_PROBE_SPACING
         } else {
-            svet_render::DEFAULT_PROBE_SPACING
+            svet_render::RenderSettings::DEFAULT_PROBE_SPACING
         });
-    frame.set_probe_spacing(device, spacing);
+    frame.set_probe_spacing(spacing);
     if let Some(r) = args.lighting {
-        frame.set_resolution(device, r);
+        frame.set_resolution(r);
     }
     frame.set_lighting(lighting);
     frame.set_look(LookSettings {
@@ -1287,7 +1281,7 @@ fn strip_run(args: &Args) {
             vfov: 70f32.to_radians(),
         };
     }
-    let (mut frame, phases) = make_frame(args, &scene.device);
+    let (mut frame, phases) = make_frame(args, &scene.device, &scene.queue);
     let (lighting, light, spacing) = light_frame(args, &scene, &mut frame, &preset);
     if args.light == Some(LightMode::Baked) {
         bake_view(&mut scene, &mut frame, args.bake_radius);
@@ -1328,7 +1322,7 @@ fn strip_run(args: &Args) {
     );
     let camera = scene.camera;
     for _ in 0..args.settle {
-        frame.render_once(&scene.device, &scene.queue, &scene.gpu, &camera, &light);
+        frame.render_once(&scene.gpu, &camera, &light);
     }
     let mut run = Run {
         frame,
@@ -1376,14 +1370,11 @@ fn strip_run(args: &Args) {
 /// `--read drift`: step `settle + 1` against step `--drift-to`.
 fn drift(args: &Args, scene: &Scene, run: &mut Run) {
     let [w, h] = args.size;
-    let (device, queue) = (&scene.device, &scene.queue);
-    run.frame
-        .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
+    run.frame.render_once(&scene.gpu, &run.camera, &run.light);
     let a = display(scene, &run.frame, args.shrink);
     let to = args.drift_to;
     for _ in args.settle + 1..to {
-        run.frame
-            .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
+        run.frame.render_once(&scene.gpu, &run.camera, &run.light);
     }
     let b = display(scene, &run.frame, args.shrink);
     let mut hist = aliasing::Hist::default();
@@ -1436,8 +1427,7 @@ fn strip_frames(args: &Args, scene: &mut Scene, run: &mut Run) {
             );
         }
         let (device, queue) = (&scene.device, &scene.queue);
-        run.frame
-            .render_once(device, queue, &scene.gpu, &run.camera, &run.light);
+        run.frame.render_once(&scene.gpu, &run.camera, &run.light);
         let rgba = svet_render::debug::read_rgba8(device, queue, run.frame.target());
         let y: Vec<f32> = rgba.chunks_exact(4).map(luma).collect();
         let mean = y.iter().sum::<f32>() / n as f32;
@@ -1472,7 +1462,7 @@ fn strip_frames(args: &Args, scene: &mut Scene, run: &mut Run) {
             && let Some(crops) = &args.energy
         {
             for &c in crops {
-                let (eh, ev) = neighbour_energy(&rgba, w, c);
+                let (eh, ev) = neighbor_energy(&rgba, w, c);
                 println!("energy {c:?}: h {eh:.5} v {ev:.5}");
             }
         }

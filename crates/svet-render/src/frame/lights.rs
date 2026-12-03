@@ -29,7 +29,7 @@ pub struct Light {
     /// Full intensity inside this cosine of the axis.
     pub cos_inner: f32,
     /// Linear colour; multiplies the term. The direct part is luminance until it is rgb.
-    pub colour: [f32; 3],
+    pub color: [f32; 3],
     /// None outside this cosine of the axis; -1 or less is a point light (cone 1).
     pub cos_outer: f32,
     /// [`Light::ON`], [`Light::SHADOWS`], [`Light::BOUNCE`].
@@ -56,7 +56,7 @@ impl Light {
             intensity,
             dir: [0.0, 0.0, -1.0],
             cos_inner: -1.0,
-            colour: [1.0; 3],
+            color: [1.0; 3],
             cos_outer: -1.0,
             flags: Self::ON | Self::SHADOWS,
             _pad: [0; 3],
@@ -71,7 +71,7 @@ impl Light {
             intensity: light.intensity,
             dir: (fwd * light.turn.cos() + right * light.turn.sin()).to_array(),
             cos_inner: light.inner.cos(),
-            colour: light.colour,
+            color: light.color,
             cos_outer: light.outer.cos(),
             flags: Self::ON | if light.shadows { Self::SHADOWS } else { 0 },
             _pad: [0; 3],
@@ -305,7 +305,7 @@ impl Frame {
     /// The consumer's lights for the next encodes, by the slot rule (ADR-0044): while
     /// [`Lighting::lamp`] is on the headlamp takes slot 0 and the first fifteen of `lights`
     /// slots 1 to 15; while it is off the first sixteen take slots 0 to 15. The rest are counted
-    /// ([`Frame::lights_over_cap`]) and not shaded. The list is uploaded by the encode, when it
+    /// ([`crate::debug::lights_over_cap`]) and not shaded. The list is uploaded by the encode, when it
     /// differs from the last.
     pub fn set_lights(&mut self, lights: &[Light]) {
         self.state.lights.given.clear();
@@ -318,7 +318,7 @@ impl Frame {
 
     /// Shades at most `cap` slots of the list, the headlamp's included, from the next encode:
     /// 1 to [`MAX_LIGHTS`] (clamped; [`MAX_LIGHTS`] by default). The lights past it are counted
-    /// ([`Frame::lights_over_cap`]) and not shaded.
+    /// ([`crate::debug::lights_over_cap`]) and not shaded.
     pub(crate) fn set_light_cap(&mut self, cap: u32) {
         self.state.lights.cap = (cap as usize).clamp(1, MAX_LIGHTS);
     }

@@ -5,11 +5,11 @@ use super::QueueRun;
 use crate::percentile;
 
 /// `--queue-census`'s `bake queue census:` line of a listing census.
-pub(crate) fn listing_census_line(c: &svet_render::ListingCensus, depth: u64) -> String {
+pub(crate) fn listing_census_line(c: &svet_render::bake::ListingCensus, depth: u64) -> String {
     let band = |k: usize| {
         format!(
             "{} {} ({} in view, {} reach-bound)",
-            svet_render::Band::ALL[k].name(),
+            svet_render::bake::Band::ALL[k].name(),
             c.surface[k][0] + c.surface[k][1],
             c.surface[k][1],
             c.reach_bound[k]
@@ -52,14 +52,17 @@ pub(crate) fn class_ns_text(samples: [u64; 2], ms: [f64; 2]) -> String {
 /// `q`'s last line and takes its steps.
 pub(crate) fn queue_step_line(
     q: &mut QueueRun,
-    st: &svet_render::QueueStats,
+    st: &svet_render::bake::QueueStats,
     at_s: f64,
     secs: f64,
     bake_ms_per_s: f64,
-    reach: svet_render::ReachMode,
+    reach: svet_render::bake::ReachMode,
 ) -> String {
     use std::fmt::Write as _;
-    use svet_render::{QueueStats, debug::Regime, debug::STEP_STAGES, debug::StepStages};
+    use svet_render::{
+        bake::QueueStats,
+        debug::{Regime, STEP_STAGES, StepStages},
+    };
     let samples = st.total_samples - q.line_samples;
     let baked = st.baked - q.line_baked;
     let regime = Regime::of(samples, baked);
@@ -148,7 +151,7 @@ pub(crate) fn queue_step_line(
 /// chunk ranks with the median blank one, and the census by class, distance band and angle
 /// band.
 pub(crate) fn queue_view_line(
-    st: &svet_render::QueueStats,
+    st: &svet_render::bake::QueueStats,
     line_view: [u64; 3],
     line_passed: u64,
     needs: &[f32],

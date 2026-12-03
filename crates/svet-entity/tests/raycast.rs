@@ -163,7 +163,7 @@ fn a_tilted_part_agrees_with_the_float_reference() {
     // 45 degrees about z: cos and sin of 22.5 degrees in Q14.
     let q = Quat([15137, 0, 0, 6270]);
     let (set, _) = placed(Model::new(vec![cube_part(8, 1, None)]).unwrap(), q);
-    let centre = [104.0 * 256.0, 54.0 * 256.0, 104.0 * 256.0];
+    let center = [104.0 * 256.0, 54.0 * 256.0, 104.0 * 256.0];
     let max_t = 64 * 256;
     let mut rng = Rng(0x0062_0005);
     let (mut both, mut disagree, mut worst) = (0, 0, 0.0f64);
@@ -173,8 +173,8 @@ fn a_tilted_part_agrees_with_the_float_reference() {
         let len = dir.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-9);
         let r = 16.0 + 8.0 * (rng.unit() + 1.0) / 2.0;
         dir = dir.map(|x| x / len * r);
-        let o = [0, 1, 2].map(|k| (centre[k] + dir[k] * 256.0).round());
-        let aim = [0, 1, 2].map(|k| centre[k] + 6.0 * 256.0 * rng.unit());
+        let o = [0, 1, 2].map(|k| (center[k] + dir[k] * 256.0).round());
+        let aim = [0, 1, 2].map(|k| center[k] + 6.0 * 256.0 * rng.unit());
         let to = [0, 1, 2].map(|k| aim[k] - o[k]);
         let n = to.iter().map(|x| x * x).sum::<f64>().sqrt();
         let d = to.map(|x| (x / n * 256.0).round());
@@ -182,7 +182,7 @@ fn a_tilted_part_agrees_with_the_float_reference() {
         let di = d.map(|x| x as i64);
         let int = set.raycast(origin, di, max_t);
         let flt =
-            float_entry(o, d, centre, std::f64::consts::FRAC_PI_4).filter(|&t| t <= max_t as f64);
+            float_entry(o, d, center, std::f64::consts::FRAC_PI_4).filter(|&t| t <= max_t as f64);
         match (int, flt) {
             (Some(h), Some(t)) => {
                 both += 1;

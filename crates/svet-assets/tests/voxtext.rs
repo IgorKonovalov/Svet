@@ -1,6 +1,6 @@
 //! Voxels drawn as text: to `.vox` bytes and a parsed `VoxFile`, and back to identical bytes.
 
-use svet_assets::{Node, VoxFile, VoxText, encode};
+use svet_assets::{VoxFile, VoxText, encode, vox::Node};
 
 const TWO_MODELS: &str = "\
 # a post and a cap

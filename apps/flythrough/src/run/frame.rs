@@ -28,16 +28,12 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{MarchTimer, PassTimer, ViewMode, wgpu};
+use svet_render::{PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
 
 impl Run {
     /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
     /// timed together.
-    pub(crate) fn stream_step(
-        &mut self,
-        gpu: &Gpu,
-        enc: &mut wgpu::CommandEncoder,
-    ) -> Result<(), String> {
+    pub(crate) fn stream_step(&mut self, enc: &mut wgpu::CommandEncoder) -> Result<(), String> {
         let (Some(stream), Some(gfx)) = (self.stream.as_mut(), self.gfx.as_mut()) else {
             return Ok(());
         };
@@ -56,7 +52,7 @@ impl Run {
         gfx.mirror.set_focus(cam);
         let apply_ms = ms_since(ta);
         let ts = now();
-        let synced = gfx.mirror.sync(&self.world, &gpu.queue, enc);
+        let synced = gfx.mirror.sync(&self.world, enc);
         let sync_ms = ms_since(ts);
         budget::record(Budget::Sync, sync_ms);
         let cpu = ms_since(t);
@@ -355,7 +351,7 @@ impl Run {
         &mut self,
         size: [u32; 2],
         banner: bool,
-    ) -> Option<svet_render::HudBox> {
+    ) -> Option<svet_render::hud::HudBox> {
         if !self.modes.walkers.belt.on {
             return None;
         }
@@ -366,7 +362,7 @@ impl Run {
         h.paint.clear();
         let b = crate::entities::belt::append_belt(
             text,
-            &mut h.colours,
+            &mut h.colors,
             grid,
             &self.modes,
             ms_since(self.start),
@@ -380,7 +376,7 @@ impl Run {
     /// rows in the HUD's `overlay` buffers) for a `size` window at the menu's glyph scale, its
     /// frame on the selected slot, its tiles after the chooser's. Gives the belt's backdrop
     /// box; `None`, and the rows untouched, on any other page or closed.
-    pub(crate) fn chooser_belt(&mut self, size: [u32; 2]) -> Option<svet_render::HudBox> {
+    pub(crate) fn chooser_belt(&mut self, size: [u32; 2]) -> Option<svet_render::hud::HudBox> {
         use crate::hud::menu::PageId;
         if self.args.tester
             || !matches!(
@@ -395,7 +391,7 @@ impl Run {
         let h = &mut self.hud;
         let b = crate::entities::belt::append_belt(
             &mut h.overlay,
-            &mut h.overlay_colours,
+            &mut h.overlay_colors,
             (panel.cols, panel.rows),
             &self.modes,
             ms_since(self.start),
@@ -593,21 +589,14 @@ impl Run {
         if let Some(t) = field_timer {
             t.resolve(&mut enc);
         }
-        gfx.frame.encode(
-            &gpu.device,
-            &gpu.queue,
-            &mut enc,
-            &gfx.mirror,
-            &params,
-            timer,
-        );
+        gfx.frame.encode(&mut enc, &gfx.mirror, &params, timer);
         if let Some(t) = timer {
             t.resolve(&mut enc);
         }
         gfx.frame.light().copy_store_stats(&mut enc);
         gfx.frame.advance();
-        let (p, dev, tgt) = (&gfx.presenter, &gpu.device, gfx.frame.target());
-        scoped!("present encode", p.encode(dev, &mut enc, tgt, surface));
+        let (p, tgt) = (&gfx.presenter, gfx.frame.target());
+        scoped!("present encode", p.encode(&mut enc, tgt, surface));
         // The overlay draws on every frame: the stats HUD, or with it off the banner, whose
         // live queue row always shows.
         {
@@ -629,7 +618,7 @@ impl Run {
             mark(format_args!("frame {}: submitted", self.frame));
         }
         let cpu_ms = ms_since(t0);
-        self.hud.exposure = gfx.frame.exposure_readout(&gpu.device);
+        self.hud.exposure = gfx.frame.exposure_readout();
         self.modes.set_readout(self.hud.exposure);
         print_moving_exposure(
             &mut self.exposure_print,
@@ -739,7 +728,7 @@ impl Run {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let mut stream_ms = None;
         if self.stream.is_some() {
-            if let Err(e) = self.stream_step(gpu, &mut enc) {
+            if let Err(e) = self.stream_step(&mut enc) {
                 return Err(self.mirror_failed(e));
             }
             stream_ms = self.stream.as_ref().and_then(|s| s.cpu_ms.last().copied());
@@ -747,7 +736,7 @@ impl Run {
             // The light radius follows the camera on the bounded level too.
             gfx.mirror.set_focus(voxel_of(self.fly.camera.position));
             let t = now();
-            match gfx.mirror.sync(&self.world, &gpu.queue, &mut enc) {
+            match gfx.mirror.sync(&self.world, &mut enc) {
                 Ok(s) => {
                     let ms = ms_since(t);
                     budget::record(Budget::Sync, ms);
@@ -803,9 +792,9 @@ impl Run {
             Overlay::Stats | Overlay::Banner => crate::run::hud_feed::HUD_SCALE,
         };
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.hud.set_scale(&gpu.queue, scale);
+            gfx.hud.set_scale(scale);
             for (i, rgba) in self.modes.walkers.icons.uploads() {
-                gfx.hud.set_tile(&gpu.queue, i, &rgba);
+                gfx.hud.set_tile(i, &rgba);
             }
         }
         match overlay {
@@ -819,26 +808,26 @@ impl Run {
                     let boxes = [backdrop, belt.unwrap_or(backdrop)];
                     let paint = h.paint.with(&boxes);
                     gfx.hud
-                        .set_lines_painted(&gpu.queue, &h.overlay, &h.overlay_colours, paint);
-                    gfx.hud.set_samples(&gpu.queue, &[], 0.0);
+                        .set_lines_painted(&h.overlay, &h.overlay_colors, paint);
+                    gfx.hud.set_samples(&[], 0.0);
                 }
             }
             // With the stats HUD off the overlay draws the mode banner alone while it shows.
             Overlay::Banner => {
                 self.write_banner();
                 // The stats' colours are free with the HUD off: the banner's go there.
-                crate::run::hud_lines::banner_colours(&self.hud.banner, &mut self.hud.colours);
+                crate::run::hud_lines::banner_colors(&self.hud.banner, &mut self.hud.colors);
                 let belt = self.belt_rows(gpu.size, true);
                 if let Some(gfx) = self.gfx.as_mut() {
-                    let (text, colours) = (&self.hud.banner, &self.hud.colours);
+                    let (text, colors) = (&self.hud.banner, &self.hud.colors);
                     match belt {
                         Some(b) => {
                             let paint = self.hud.paint.with(std::slice::from_ref(&b));
-                            gfx.hud.set_lines_painted(&gpu.queue, text, colours, paint)
+                            gfx.hud.set_lines_painted(text, colors, paint)
                         }
-                        None => gfx.hud.set_lines(&gpu.queue, text, colours),
+                        None => gfx.hud.set_lines(text, colors),
                     }
-                    gfx.hud.set_samples(&gpu.queue, &[], 0.0);
+                    gfx.hud.set_samples(&[], 0.0);
                 }
             }
         }
@@ -874,7 +863,7 @@ impl Run {
             up.to_array(),
         );
         self.poll_viewer(ms_since(self.start));
-        self.poll_materials(gpu);
+        self.poll_materials();
         self.aim_entities();
         // The walkers walk before their eye lights are read, so a light rides with its head.
         scoped!("walkers: step", self.modes.walkers.step(step));
@@ -893,7 +882,7 @@ impl Run {
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
-        if self.args.light_hooks != svet_render::LightHooks::default() {
+        if self.args.light_hooks != svet_render::settings::LightHooks::default() {
             gfx.frame.light_mut().set_light_hooks(self.args.light_hooks);
         }
         let fed = scoped!(
@@ -914,8 +903,7 @@ impl Run {
             let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
             let output = self.args.output_size(gpu.size);
             gfx.apply(|s| crate::run::set_upscaler(s, kind, scale));
-            gfx.frame
-                .set_sizes(&gpu.device, scale.internal(output), output);
+            gfx.frame.set_sizes(scale.internal(output), output);
         }
         // The sharpening is FSR 2's: it reaches the frame through FSR 2's settings.
         if std::mem::take(&mut self.sharpen_changed)
@@ -929,16 +917,11 @@ impl Run {
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step; the engine holds none.
         self.modes.clock.advance(step);
-        set_sky_and_styles(
-            &self.modes,
-            self.args.mode.is_outdoor(),
-            gpu,
-            &mut gfx.frame,
-        );
+        set_sky_and_styles(&self.modes, self.args.mode.is_outdoor(), &mut gfx.frame);
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
         gfx.apply(|s| {
-            (s.lighting_resolution, s.look, s.colour) = (m.resolution, m.look, m.colour);
+            (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.color);
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
         });
@@ -958,7 +941,7 @@ impl Run {
         // The probes see the pulse at its average, so it opens no light-change window; the
         // pixels' light keeps its full swing.
         gfx.frame
-            .set_emission_scales(&gpu.queue, crate::cave::ORE, scale, ORE_PULSE_MEAN);
+            .set_emission_scales(crate::cave::ORE, scale, ORE_PULSE_MEAN);
         // The frame's preparation ends here; the encode starts.
         self.hud.run.slow.mark(Mark::Encode);
     }
@@ -1098,7 +1081,6 @@ fn wait_first_frame(gpu: &Gpu, start: Instant, recorder: Option<&mut crate::repo
 pub(super) fn set_sky_and_styles(
     modes: &crate::hud::Modes,
     outdoor: bool,
-    gpu: &Gpu,
     frame: &mut svet_render::Frame,
 ) {
     let sky = modes
@@ -1110,15 +1092,15 @@ pub(super) fn set_sky_and_styles(
     } else {
         Vec::new()
     };
-    frame.set_material_styles(&gpu.queue, &styles);
+    frame.set_material_styles(&styles);
     // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
     // as it is) while all are off.
-    let rows = if modes.colour.any() {
+    let rows = if modes.color.any() {
         crate::hud::drawn_rows(modes)
     } else {
         Vec::new()
     };
-    frame.set_material_colours(&gpu.device, &gpu.queue, &rows);
+    frame.set_material_colors(&rows);
 }
 
 impl Run {
@@ -1126,7 +1108,7 @@ impl Run {
     /// mirror's rows, and every resident chunk holding a row whose emission moved is re-baked
     /// (its box handed to the frame as an edit's is). The words are printed and shown in the
     /// banner.
-    pub(crate) fn poll_materials(&mut self, gpu: &Gpu) {
+    pub(crate) fn poll_materials(&mut self) {
         let now_ms = ms_since(self.start);
         let Some(w) = self.materials.as_mut() else {
             return;
@@ -1142,7 +1124,7 @@ impl Run {
             Some(gfx),
         ) = (&r, self.gfx.as_mut())
         {
-            gfx.mirror.rewrite_materials(table, &gpu.queue);
+            gfx.mirror.rewrite_materials(table);
             if !emission.is_empty() {
                 let chunks = crate::materials::chunks_holding(&self.world, emission);
                 for c in &chunks {

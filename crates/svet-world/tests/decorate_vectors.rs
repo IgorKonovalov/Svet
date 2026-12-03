@@ -5,7 +5,10 @@
 //! its Linux and Windows arms.
 
 use svet_world::decorate::chunk_hash;
+use svet_world::decorate::{DecoratedSource, Decoration, Halo, Neighborhood, Present, Reads};
 use svet_world::hash::ValueNoise;
+use svet_world::layout::{BRICK_VOXELS, CHUNK_BRICKS, Chunk};
+use svet_world::lod::{ClipCoord, ClipFill, MipRule};
 use svet_world::*;
 
 const STONE: MaterialId = 1;
@@ -51,7 +54,7 @@ struct Growth {
 }
 
 impl Growth {
-    fn mossed(n: &Neighbourhood<'_>) -> bool {
+    fn mossed(n: &Neighborhood<'_>) -> bool {
         n.material() == STONE && n.sky_above(3) && !n.hash(1).is_multiple_of(8)
     }
 }
@@ -64,7 +67,7 @@ impl Decoration for Growth {
         !(present.has(STONE) && present.has(AIR))
     }
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if m == STONE {
             if Self::mossed(n) {
@@ -84,7 +87,7 @@ impl Decoration for Growth {
         }
     }
 
-    fn anchors(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+    fn anchors(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
         (Self::mossed(n) && n.hash(2).is_multiple_of(61))
             .then(|| (self.tuft, Rot::from_index((n.hash(3) % 24) as u8).unwrap()))
     }
@@ -102,7 +105,7 @@ impl Decoration for Stain {
         !(present.has(MOSS) && present.has(AIR) && (present.has(STONE) || present.has(LICHEN)))
     }
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         let below_moss = (1..=n.cells(4)).any(|k| n.get([0, 0, k]) == MOSS);
         if (m == STONE || m == LICHEN) && SIDES.into_iter().any(|f| n.exposed(f)) && below_moss {
@@ -270,7 +273,7 @@ impl Decoration for Bloom {
         !(present.has(SPROUT) && present.has(AIR))
     }
 
-    fn decide(&self, n: &Neighbourhood<'_>, _v: VoxelCoord) -> MaterialId {
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
         if m == SPROUT && n.get([0, 0, 1]) == AIR {
             BLOOM

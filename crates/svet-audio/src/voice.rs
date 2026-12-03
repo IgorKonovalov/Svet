@@ -60,7 +60,7 @@ impl PlaySettings {
     }
 }
 
-/// Taps a voice carries: one slot per reflection direction ([`crate::REFLECTION_RAYS`]).
+/// Taps a voice carries: one slot per reflection direction ([`crate::tuning::REFLECTION_RAYS`]).
 pub const MAX_TAPS: usize = 16;
 /// The longest tap delay: 600 ms at [`crate::RATE`] (205.8 m of excess path), the length of a
 /// voice's delay line.
@@ -81,7 +81,7 @@ pub struct Tap {
 /// cutoff for the direct path, the reflection taps and the send into the shared tail.
 ///
 /// `taps` is slot-indexed: slot `i` is the reflection off the wall reflection ray `i` hits
-/// ([`crate::reflection_directions`]), so a slot keeps its meaning from one probe to the next
+/// (one of [`crate::tuning::REFLECTION_RAYS`] fixed directions), so a slot keeps its meaning from one probe to the next
 /// and the mixer glides each slot to its new delay and gain instead of swapping the set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AcousticTargets {

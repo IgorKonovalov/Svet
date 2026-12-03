@@ -9,7 +9,7 @@
 
 use svet_app::{Axis, Input, KeyCode, PadButton};
 use svet_render::glam::{Vec2, Vec3};
-use svet_render::{Camera, LookSettings};
+use svet_render::{Camera, settings::LookSettings};
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
 use svet_world::{AIR, FIXED_ONE, Fixed3, World};
 
@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn w_moves_along_the_view_at_three_metres_per_second() {
+    fn w_moves_along_the_view_at_three_meters_per_second() {
         let mut f = fly();
         let mut input = Input::default();
         input.key_down(KeyCode::KeyW);
@@ -469,10 +469,10 @@ mod tests {
         let rock = t.push(svet_world::Material::named("rock"));
         struct Floor(u16);
         impl svet_world::WorldSource for Floor {
-            fn chunk(&self, c: svet_world::ChunkCoord, out: &mut svet_world::Chunk) {
+            fn chunk(&self, c: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
                 if c.0[2] < 0 {
-                    for slot in 0..svet_world::CHUNK_BRICKS {
-                        out.set_brick(slot, svet_world::Brick::Uniform(self.0));
+                    for slot in 0..svet_world::layout::CHUNK_BRICKS {
+                        out.set_brick(slot, svet_world::layout::Brick::Uniform(self.0));
                     }
                 }
             }
@@ -494,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn walking_with_w_moves_three_metres_per_second() {
+    fn walking_with_w_moves_three_meters_per_second() {
         let world = floor_world();
         let mut cam = camera_at(Vec3::new(0.5, 0.5, 20.0), 0.0);
         let mut walk = Walk::at_camera(&world, &cam).unwrap();

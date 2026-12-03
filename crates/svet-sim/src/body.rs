@@ -6,9 +6,10 @@
 
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
+use svet_world::fixed::isqrt;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, MaterialId, QueryStats,
-    VoxelCoord, World, brick_slot,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, MaterialId, QueryStats, VoxelCoord,
+    World, layout::Brick, layout::brick_slot,
 };
 
 /// A vertical cylinder: its axis is the vertical line through `foot`, it occupies `z` in
@@ -63,23 +64,6 @@ impl Contact {
     /// A wall contact, rim contacts included.
     pub fn is_wall(&self) -> bool {
         self.normal[2] == 0
-    }
-}
-
-/// Floor of the square root.
-pub fn isqrt(n: u128) -> u128 {
-    if n < 2 {
-        return n;
-    }
-    // Start at a power of two at or above the root; Newton's step then decreases monotonically
-    // to the floor of the root.
-    let mut x = 1u128 << (128 - n.leading_zeros()).div_ceil(2);
-    loop {
-        let y = (x + n / x) / 2;
-        if y >= x {
-            return x;
-        }
-        x = y;
     }
 }
 
@@ -232,21 +216,21 @@ impl SolidBox {
     }
 }
 
-/// A sphere: the points within distance `radius` of `centre`, in fixed units. The surface
+/// A sphere: the points within distance `radius` of `center`, in fixed units. The surface
 /// mover's body (ADR-0062).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Sphere {
     /// The centre, in fixed point.
-    pub centre: Fixed3,
+    pub center: Fixed3,
     /// The radius, in 1/256 voxel.
     pub radius: i64,
 }
 
 impl Sphere {
-    /// The same sphere centred at `centre`.
-    pub fn at(&self, centre: [i64; 3]) -> Self {
+    /// The same sphere centred at `center`.
+    pub fn at(&self, center: [i64; 3]) -> Self {
         Self {
-            centre: Fixed3(centre),
+            center: Fixed3(center),
             ..*self
         }
     }
@@ -256,7 +240,7 @@ impl SolidBox {
     /// `c - p`, with `p` the point of the closed box `[min, max]` nearest the sphere's centre
     /// `c`: axis-aligned on a face, diagonal on an edge or a corner, zero inside.
     fn sphere_delta(&self, s: &Sphere) -> [i64; 3] {
-        let c = s.centre.0;
+        let c = s.center.0;
         [0, 1, 2].map(|k| c[k] - c[k].clamp(self.min[k], self.max[k]))
     }
 
@@ -295,7 +279,7 @@ impl SolidBox {
     /// squared gap, the squared distance from the centre to the box's nearest lattice point,
     /// then the voxel holding that point.
     pub fn sphere_key(&self, s: &Sphere) -> Key {
-        let c = s.centre.0;
+        let c = s.center.0;
         let p = [0, 1, 2].map(|k| c[k].clamp(self.min[k], self.max[k] - 1));
         let tie = (0..3)
             .map(|k| {
@@ -366,13 +350,13 @@ impl Shape for Body {
 
 impl Shape for Sphere {
     fn pos(&self) -> [i64; 3] {
-        self.centre.0
+        self.center.0
     }
     fn moved_to(&self, p: [i64; 3]) -> Self {
         self.at(p)
     }
     fn region(&self, delta: [i64; 3]) -> ([i64; 3], [i64; 3]) {
-        let c = self.centre.0;
+        let c = self.center.0;
         extend(
             c.map(|v| v - self.radius),
             c.map(|v| v + self.radius),

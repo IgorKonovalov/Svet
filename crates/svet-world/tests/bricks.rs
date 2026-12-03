@@ -3,7 +3,7 @@
 mod support;
 
 use support::SplitMix64;
-use svet_world::{AIR, BRICK_VOXELS, Brick, MaterialId};
+use svet_world::{AIR, MaterialId, layout::BRICK_VOXELS, layout::Brick};
 
 fn brick_with(voxels: &[([usize; 3], MaterialId)]) -> Brick {
     let mut v = Box::new([AIR; BRICK_VOXELS]);

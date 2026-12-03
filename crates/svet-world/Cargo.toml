@@ -24,6 +24,11 @@ stream-oracle = []
 # over decoded voxels (`World::*_decoded`). Off by default; this crate's own tests and benches
 # turn it on through the dev-dependency below.
 bench-internals = []
+# The store's writers made public (`ChunkStore::{insert, remove, write_lock}`,
+# `layout::StoreWriteGuard`, `World::{insert_lod, remove_lod, insert_clip, remove_clip}`), for
+# tests and examples that build a world by hand. Without it the world is written only by its ops
+# and the streamer. This crate's own tests leave it off, so its doctests can show that.
+test-support = []
 
 [dependencies]
 

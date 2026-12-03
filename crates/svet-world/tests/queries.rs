@@ -38,7 +38,7 @@ fn raycast_hits_the_cavity_wall_at_an_exact_t() {
     let world = carved_world();
     assert_eq!(
         world
-            .raycast(centre_of_voxel([0, 0, 0]), UP, 100 * 256)
+            .raycast(center_of_voxel([0, 0, 0]), UP, 100 * 256)
             .unwrap(),
         Some(Hit {
             voxel: VoxelCoord([0, 0, 11]),
@@ -48,13 +48,13 @@ fn raycast_hits_the_cavity_wall_at_an_exact_t() {
         })
     );
     assert_eq!(
-        world.raycast(centre_of_voxel([0, 0, 0]), UP, 2688).unwrap(),
+        world.raycast(center_of_voxel([0, 0, 0]), UP, 2688).unwrap(),
         world
-            .raycast(centre_of_voxel([0, 0, 0]), UP, 100 * 256)
+            .raycast(center_of_voxel([0, 0, 0]), UP, 100 * 256)
             .unwrap()
     );
     assert_eq!(
-        world.raycast(centre_of_voxel([0, 0, 0]), UP, 2687).unwrap(),
+        world.raycast(center_of_voxel([0, 0, 0]), UP, 2687).unwrap(),
         None
     );
 }
@@ -64,7 +64,7 @@ fn raycast_from_inside_a_solid_voxel_hits_at_zero() {
     let world = carved_world();
     assert_eq!(
         world
-            .raycast(centre_of_voxel([0, 0, 11]), UP, 100 * 256)
+            .raycast(center_of_voxel([0, 0, 11]), UP, 100 * 256)
             .unwrap(),
         Some(Hit {
             voxel: VoxelCoord([0, 0, 11]),
@@ -78,7 +78,7 @@ fn raycast_from_inside_a_solid_voxel_hits_at_zero() {
 #[test]
 fn raycast_faces_follow_the_direction() {
     let world = carved_world();
-    let o = centre_of_voxel([0, 0, 0]);
+    let o = center_of_voxel([0, 0, 0]);
     let hit = |d| world.raycast(o, d, 100 * 256).unwrap().unwrap();
     assert_eq!(hit([-256, 0, 0]).face, Some(Face::PosX));
     assert_eq!(hit([-256, 0, 0]).voxel, VoxelCoord([-11, 0, 0]));
@@ -111,7 +111,7 @@ fn brute_force(world: &World, o: Fixed3, d: [i64; 3], max_voxels: i64) -> Option
 #[test]
 fn raycast_agrees_with_a_brute_force_walk() {
     let world = carved_world();
-    let o = centre_of_voxel([0, 0, 0]);
+    let o = center_of_voxel([0, 0, 0]);
     let mut rng = SplitMix64(0x0001_ca57);
     let mut dirs = vec![[256, 256, 256]];
     while dirs.len() < 10 {
@@ -169,7 +169,7 @@ fn trace_materials_reports_the_cavity_and_the_rock() {
     let world = carved_world();
     assert_eq!(
         world
-            .trace_materials(centre_of_voxel([0, 0, 0]), UP, 100 * 256)
+            .trace_materials(center_of_voxel([0, 0, 0]), UP, 100 * 256)
             .unwrap(),
         [
             Run {
@@ -198,7 +198,7 @@ fn trace_materials_splits_at_a_layer_of_another_material() {
         ))
         .unwrap();
     let runs = world
-        .trace_materials(centre_of_voxel([0, 0, 0]), UP, 100 * 256)
+        .trace_materials(center_of_voxel([0, 0, 0]), UP, 100 * 256)
         .unwrap();
     // Faces at z = 20 and z = 30 seen from z = 0.5: 19.5 and 29.5 voxels.
     assert_eq!(
@@ -233,7 +233,7 @@ fn trace_materials_covers_missing_chunks_as_air() {
     let world = carved_world();
     // From inside the cavity out past the extent's +z edge at z = 128.
     let runs = world
-        .trace_materials(centre_of_voxel([0, 0, 0]), UP, 200 * 256)
+        .trace_materials(center_of_voxel([0, 0, 0]), UP, 200 * 256)
         .unwrap();
     assert_eq!(
         runs.last(),
@@ -330,7 +330,7 @@ fn one_brick_world(solid: &[[i32; 3]]) -> World {
 /// is clear) it visits the eight voxels one by one. Both hit `(7, 0, 0)` at the same `t`.
 #[test]
 fn a_clear_block_is_one_cell_of_the_walk() {
-    let origin = centre_of_voxel([0, 0, 0]);
+    let origin = center_of_voxel([0, 0, 0]);
     let dir = [256, 0, 0];
     let skip = one_brick_world(&[[7, 0, 0]]);
     let (hit, cells) = skip.raycast_with_stats(origin, dir, 64 * 256).unwrap();
@@ -403,7 +403,7 @@ fn region_counts_by_popcount_equal_the_voxel_counts() {
 #[test]
 fn rays_past_the_reach_limit_are_refused() {
     let world = World::new(&test_table());
-    let o = centre_of_voxel([0, 0, 0]);
+    let o = center_of_voxel([0, 0, 0]);
     let max = 1i64 << 22;
     let refused = |what| Err(EditError::OutOfRange { what });
     assert_eq!(world.raycast(o, [256, 0, 0], max), Ok(None));
@@ -431,7 +431,7 @@ fn rays_past_the_reach_limit_are_refused() {
 #[test]
 fn material_traces_past_the_reach_limit_are_refused() {
     let world = carved_world();
-    let o = centre_of_voxel([0, 0, 0]);
+    let o = center_of_voxel([0, 0, 0]);
     let max = 1i64 << 22;
     let refused = |what| Err(EditError::OutOfRange { what });
     assert!(world.trace_materials(o, [256, 0, 0], max).is_ok());

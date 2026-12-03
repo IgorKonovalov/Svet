@@ -8,12 +8,16 @@ use crate::hud::{self, Cadence, FrameStats, HudStats, WorldSample};
 use crate::now;
 use crate::report::{Series, SyncSeries};
 use crate::run::Run;
-use crate::run::hud_lines::{banner_colour, look_line};
+use crate::run::hud_lines::{banner_color, look_line};
 use crate::setup::GfxSample;
 use crate::{LookPreset, percentile};
 use std::fmt::Write as _;
 use svet_app::{Gpu, Pacing};
-use svet_render::{FRAME_PASSES, HudBox, HudColor, NormalMode, SyncStats};
+use svet_render::{
+    FRAME_PASSES, SyncStats,
+    hud::{HudBox, HudColor},
+    settings::NormalMode,
+};
 
 /// Frames the readings (`Enter`) average over.
 pub(crate) const SAMPLES: usize = 30;
@@ -33,7 +37,7 @@ pub(crate) const HUD_STATS_EVERY: u32 = 240;
 pub(crate) fn print_moving_exposure(
     last: &mut Option<(f64, f32)>,
     modes: &hud::Modes,
-    readout: Option<svet_render::ExposureReadout>,
+    readout: Option<svet_render::exposure::ExposureReadout>,
     now_ms: f64,
 ) {
     let Some(r) = readout else { return };
@@ -195,25 +199,25 @@ pub(crate) struct Hud {
     /// The probe volume's live probes at the last world sample, with the lamp's bounce on.
     pub(crate) live_probes: Option<u32>,
     /// The store's counts at the last sample.
-    pub(crate) store: Option<svet_render::StoreStats>,
+    pub(crate) store: Option<svet_render::bake::StoreStats>,
     /// The last frame's steps view, read back while that view and the HUD are on.
     pub(crate) steps: Option<hud::StepsSample>,
     /// The last frame's cracks view, read back while that view and the HUD are on.
     pub(crate) cracks: Option<svet_render::debug::CrackShares>,
     /// The exposure state as last read back (`Frame::exposure_readout`), a few frames late.
-    pub(crate) exposure: Option<svet_render::ExposureReadout>,
+    pub(crate) exposure: Option<svet_render::exposure::ExposureReadout>,
     pub(crate) format_us: u32,
     pub(crate) page_bytes: u64,
     /// Reused buffers: the rows' text, their colours, the strip's samples and the banner's
     /// rows.
     pub(crate) text: String,
-    pub(crate) colours: Vec<HudColor>,
+    pub(crate) colors: Vec<HudColor>,
     pub(crate) strip: Vec<f32>,
     pub(crate) banner: String,
     /// Reused buffers: the open menu placed in the window (its rows from `text` and
-    /// `colours`, moved to the panel, the readout on the top row) and the readout's words.
+    /// `colors`, moved to the panel, the readout on the top row) and the readout's words.
     pub(crate) overlay: String,
-    pub(crate) overlay_colours: Vec<HudColor>,
+    pub(crate) overlay_colors: Vec<HudColor>,
     pub(crate) readout: String,
     /// Reused buffers: the spans and the icons' tiles laid over the belt's or the chooser's
     /// rows.
@@ -221,7 +225,7 @@ pub(crate) struct Hud {
     /// The far normal's words and the live queue's order and withdrawal in words, remade
     /// only when what they name changes.
     pub(crate) far_normal_words: Cached<(NormalMode, [f32; 2])>,
-    pub(crate) queue_words: Cached<(svet_render::QueueOrder, bool)>,
+    pub(crate) queue_words: Cached<(svet_render::bake::QueueOrder, bool)>,
     /// The whole run's frame times, shown or not.
     pub(crate) run: RunTimes,
     /// The profiler's frozen ring while `profiler freeze` holds it, and the ticker's pick.
@@ -310,11 +314,11 @@ impl Hud {
             format_us: 0,
             page_bytes: hud::page_bytes(),
             text: String::new(),
-            colours: Vec::new(),
+            colors: Vec::new(),
             strip: Vec::with_capacity(hud::RING),
             banner: String::new(),
             overlay: String::new(),
-            overlay_colours: Vec::new(),
+            overlay_colors: Vec::new(),
             paint: Default::default(),
             readout: String::new(),
             far_normal_words: Cached::default(),
@@ -352,10 +356,10 @@ impl Hud {
         }
         if self.frozen.is_some() || self.profiler_page {
             self.text.clear();
-            self.colours.clear();
-            self.page.write(&mut self.text, &mut self.colours);
+            self.colors.clear();
+            self.page.write(&mut self.text, &mut self.colors);
         } else {
-            self.stats.write_rows(&mut self.text, &mut self.colours);
+            self.stats.write_rows(&mut self.text, &mut self.colors);
         }
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
         self.pick = hud::write_ticker(
@@ -461,18 +465,26 @@ impl std::fmt::Display for FullFirstWords {
 
 /// Appends the HUD queue row's reach part to `out`: `; reach full`, or `; reach partial (N
 /// partial)` with the chunks whose block was baked from a partial reach.
-pub(crate) fn write_reach_note(out: &mut String, reach: svet_render::ReachMode, partial: u64) {
+pub(crate) fn write_reach_note(
+    out: &mut String,
+    reach: svet_render::bake::ReachMode,
+    partial: u64,
+) {
     let _ = write!(out, "; reach {}", reach.name());
-    if reach == svet_render::ReachMode::Partial {
+    if reach == svet_render::bake::ReachMode::Partial {
         let _ = write!(out, " ({partial} partial)");
     }
 }
 
 /// Appends the HUD queue row's budget part to `out`: `; budget frame:1.5`, and the last step's
 /// slice under a per-second budget, `; budget second:150,0.25 (slice 2.31 ms)`.
-pub(crate) fn write_budget_note(out: &mut String, budget: svet_render::Budget, slice_ms: f64) {
+pub(crate) fn write_budget_note(
+    out: &mut String,
+    budget: svet_render::bake::Budget,
+    slice_ms: f64,
+) {
     let _ = write!(out, "; budget {budget}");
-    if matches!(budget, svet_render::Budget::PerSecond { .. }) {
+    if matches!(budget, svet_render::bake::Budget::PerSecond { .. }) {
         let _ = write!(out, " (slice {slice_ms:.2} ms)");
     }
 }
@@ -515,13 +527,13 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
 }
 
 /// The ring-1 stretch as the HUD and the banner name it: `stretch 1.0` after `sep` whenever
-/// it is not the default ([`svet_render::DEFAULT_RING1_STRETCH`], `--bake-ring1-stretch`),
+/// it is not the default ([`svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`], `--bake-ring1-stretch`),
 /// nothing at the default.
 struct StretchWords(f64, &'static str);
 
 impl std::fmt::Display for StretchWords {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0 == svet_render::DEFAULT_RING1_STRETCH {
+        if self.0 == svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH {
             Ok(())
         } else {
             // `{:?}` keeps the point: `stretch 1.0`, `stretch 1.25`.
@@ -532,7 +544,7 @@ impl std::fmt::Display for StretchWords {
 
 /// Appends the HUD store row's queue part to `out`: `, queue depth N, coarse C, jobs J, slice
 /// X ms` and `, pool full P` when the pool refused any; nothing without the queue's stats.
-pub(crate) fn write_queue_note(out: &mut String, stats: Option<svet_render::QueueStats>) {
+pub(crate) fn write_queue_note(out: &mut String, stats: Option<svet_render::bake::QueueStats>) {
     if let Some(st) = stats {
         let _ = write!(
             out,
@@ -567,7 +579,7 @@ impl Run {
         if let Some((stats, _)) = self
             .gfx
             .as_ref()
-            .and_then(|g| g.frame.light().try_store_stats(&gpu.device))
+            .and_then(|g| g.frame.light().try_store_stats())
         {
             self.hud.store = Some(stats);
         }
@@ -731,7 +743,7 @@ impl Run {
         for line in h.banner.lines() {
             h.text.push_str(line);
             h.text.push('\n');
-            h.colours.push(banner_colour(line));
+            h.colors.push(banner_color(line));
         }
     }
 
@@ -777,7 +789,7 @@ impl Run {
             &v,
             notice,
             &mut self.hud.text,
-            &mut self.hud.colours,
+            &mut self.hud.colors,
             &mut self.hud.paint,
         );
         self.hud.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
@@ -795,11 +807,11 @@ impl Run {
         let panel = crate::hud::menu::Panel::of(size[0], size[1]);
         let backdrop = crate::hud::menu::place(
             &h.text,
-            &h.colours,
+            &h.colors,
             panel,
             &h.readout,
             &mut h.overlay,
-            &mut h.overlay_colours,
+            &mut h.overlay_colors,
         );
         for (b, _) in &mut h.paint.spans {
             b.col += panel.col as u32;
@@ -842,7 +854,7 @@ impl Run {
 
     /// Appends the banner's rows to `out`, the live queue's order and withdrawal in `words`.
     /// With the stats HUD hidden the model viewer's standing error is its first row, drawn in
-    /// red ([`banner_colours`]); with the HUD shown the viewer's own row carries it.
+    /// red ([`banner_colors`]); with the HUD shown the viewer's own row carries it.
     pub(crate) fn compose_banner(&self, out: &mut String, words: &str) {
         let now = ms_since(self.start);
         if !self.hud.visible
@@ -923,13 +935,12 @@ impl Run {
         match belt {
             Some(b) => {
                 let paint = h.paint.with(std::slice::from_ref(&b));
-                gfx.hud
-                    .set_lines_painted(&gpu.queue, &h.text, &h.colours, paint)
+                gfx.hud.set_lines_painted(&h.text, &h.colors, paint)
             }
-            None => gfx.hud.set_lines(&gpu.queue, &h.text, &h.colours),
+            None => gfx.hud.set_lines(&h.text, &h.colors),
         }
-        gfx.hud.set_samples(&gpu.queue, &h.strip, hud::CEILING_MS);
-        gfx.hud.set_pick(&gpu.queue, h.pick);
+        gfx.hud.set_samples(&h.strip, hud::CEILING_MS);
+        gfx.hud.set_pick(h.pick);
     }
 
     /// Prints the frame line over `samples`, under the field look with the smooth share of the
@@ -1063,7 +1074,7 @@ pub(crate) fn read_passes(
     timer: Option<&svet_render::PassTimer>,
     device: &svet_render::wgpu::Device,
     exact: bool,
-    queue: Option<&svet_render::QueueStats>,
+    queue: Option<&svet_render::bake::QueueStats>,
 ) -> Option<Vec<f64>> {
     let read = timer.and_then(|t| {
         if exact {

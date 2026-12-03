@@ -214,7 +214,7 @@ mod reading {
 
     use flythrough::castle;
     use flythrough::cave::{HallSource, UNBOUNDED_SPAWN};
-    use svet_world::{PersistConfig, Residency, StreamConfig, Streamer, World};
+    use svet_world::{StreamConfig, Streamer, World, persist::PersistConfig, stream::Residency};
 
     /// Plan 0083 Phase 5's reading: the castle's prefabs stamped at runtime, through the op
     /// path, into the hall streamed around the spawn at `r_full` (the fly-through's 16, then 6

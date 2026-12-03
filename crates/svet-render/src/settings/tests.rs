@@ -167,7 +167,7 @@ fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
     // The AO ramp is the rich form of the voxels' colour: on under Rich alone. The grain is
     // off in every profile (the owner's pick, Plan 0112 Phase 6).
     for p in Profile::ALL {
-        let c = RenderSettings::profile(p).colour;
+        let c = RenderSettings::profile(p).color;
         assert!(!c.grain, "{} grain", p.name());
         assert_eq!(c.ao_ramp, p == Profile::Rich, "{} ramp", p.name());
     }
@@ -177,13 +177,13 @@ fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
 /// drift over 48 m cells with one octave; Rich adds the AO ramp. The grain is off everywhere,
 /// its band at 4 cells a voxel over 8 to 16 output pixels a voxel.
 #[test]
-fn every_profile_holds_the_colour_picks() {
+fn every_profile_holds_the_color_picks() {
     for p in Profile::ALL {
-        let c = RenderSettings::profile(p).colour;
+        let c = RenderSettings::profile(p).color;
         let rich = p == Profile::Rich;
         assert_eq!(
             c,
-            crate::ColourLayers {
+            crate::settings::ColorLayers {
                 speckle: true,
                 drift: true,
                 drift_cell_m: 48.0,
@@ -197,7 +197,8 @@ fn every_profile_holds_the_colour_picks() {
             p.name()
         );
         assert_eq!(c.grain_band(), [8.0, 16.0], "{}", p.name());
-        assert_eq!(c.drift_cell_voxels(), 480.0, "{}", p.name());
+        let voxel = svet_world::World::DEFAULT_VOXEL_SIZE;
+        assert_eq!(c.drift_cell_voxels(voxel), 480.0, "{}", p.name());
     }
 }
 
@@ -383,4 +384,43 @@ fn the_key_cover_row_is_live_and_every_profile_is_off() {
             .expect("a test value");
         assert_eq!(t.lighting.key_cover, crate::frame::KeyCover::Ray);
     }
+}
+
+#[test]
+fn the_build_settings_give_the_mirror_config_they_were_read_from() {
+    // `BuildSettings::default` reads `GpuWorldConfig::default`, and the `From` writes the same
+    // fields back: the round trip is the default config, window and shard cap included.
+    let build = BuildSettings::default();
+    assert_eq!(GpuWorldConfig::from(&build), GpuWorldConfig::default());
+    let edited = BuildSettings {
+        mirror_budget_bytes: 1 << 30,
+        record_chunks: Some(512),
+        light_samples: 4096,
+        light_chunk_cap: 64,
+        light_radius: 3,
+        light_sync_samples: 256,
+        sync_budget_bytes: 1 << 20,
+        sync_budget_time: Some(std::time::Duration::from_millis(2)),
+        ..build
+    };
+    let window = crate::MirrorWindow::Follow { side: 9 };
+    let cfg = GpuWorldConfig {
+        window,
+        ..GpuWorldConfig::from(&edited)
+    };
+    assert_eq!(
+        cfg,
+        GpuWorldConfig {
+            window,
+            sync_budget_bytes: 1 << 20,
+            sync_budget_time: Some(std::time::Duration::from_millis(2)),
+            max_shard_units: None,
+            budget_bytes: 1 << 30,
+            record_chunks: Some(512),
+            light_samples: 4096,
+            light_chunk_cap: 64,
+            light_radius: 3,
+            light_sync_samples: 256,
+        }
+    );
 }

@@ -67,7 +67,7 @@ fn lone_voxels(n: i32, k: usize) -> World {
     );
     for x in 0..n {
         for slot in 0..k {
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             let v = [64 * x + b[0] * 8 + 3, b[1] * 8 + 3, b[2] * 8 + 3].map(i64::from);
             // A box holds the voxels whose centres lie in `min..max`.
             w.apply(&box_op(v, v.map(|c| c + 1), Mode::Fill(rock)))
@@ -491,7 +491,7 @@ fn settled_c_is_lockstep(rig: &mut Rig, what: &str) {
 /// record would note open. `C` settles with the zero record of its faces with `N` present, as
 /// lockstep gives.
 #[test]
-fn a_pooled_ruled_record_lists_the_border_of_a_neighbour_arriving_before_its_push() {
+fn a_pooled_ruled_record_lists_the_border_of_a_neighbor_arriving_before_its_push() {
     use super::rule::C;
     let (mut rig, pooled, n) = pooled_border_rig(true);
     rig.until("C in the pool's hands", |r| r.queue.in_listing(C));
@@ -514,7 +514,7 @@ fn a_pooled_ruled_record_lists_the_border_of_a_neighbour_arriving_before_its_pus
 /// `N` full. The mirror lets `N` go a few steps on, and later `N` arrives again: `C` settles with
 /// the zero record of its faces with `N` present, as lockstep gives.
 #[test]
-fn a_pooled_ruled_record_lists_the_border_of_a_neighbour_that_left_the_store() {
+fn a_pooled_ruled_record_lists_the_border_of_a_neighbor_that_left_the_store() {
     use super::rule::{C, N, take_n};
     let (mut rig, pooled, n) = pooled_border_rig(false);
     take_n(&rig.world);

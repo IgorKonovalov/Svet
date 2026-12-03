@@ -30,28 +30,21 @@
 mod map;
 mod materials;
 mod palette;
-mod rig;
+pub mod rig;
 mod rows;
 mod scene;
 mod sines;
-mod vox;
-mod voxtext;
+pub mod vox;
+pub mod voxtext;
 mod write;
 
 pub use map::{Slot, Unmapped, VoxMap};
 pub use materials::{MaterialFile, MaterialFileError};
-pub use palette::DEFAULT_PALETTE;
-pub use rig::{
-    Axis, DEFAULT_RATE, Line, MAX_DEGREES, Rig, RigBody, RigBodyLine, RigClip, RigError, RigKey,
-    RigMaterial, RigModel, RigPart, VoxSource, axis_rotation, key_rotation,
-};
+pub use rig::{Rig, RigError};
 pub use rows::{
     DEFAULT_EMISSION_FACTOR, PaletteRows, palette_row, resolve_existing, srgb_to_linear,
 };
-pub use scene::{MAX_SCALE, SceneError, SceneOptions, VoxScene};
-pub use vox::{
-    DEFAULT_ROUGH, MAX_MODEL_EDGE, MAX_PLACEMENTS, MAX_TRANSLATION, Node, Placement, VoxError,
-    VoxFile, VoxLayer, VoxMaterial, VoxMaterialKind, VoxModel, decode_frame, decode_rotation,
-};
-pub use voxtext::{TextColor, TextModel, VoxText, VoxTextError};
-pub use write::{encode, encode_rotation};
+pub use scene::{SceneError, SceneOptions, VoxScene};
+pub use vox::{VoxError, VoxFile, VoxModel};
+pub use voxtext::{VoxText, VoxTextError};
+pub use write::encode;

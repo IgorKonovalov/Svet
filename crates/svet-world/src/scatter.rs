@@ -80,6 +80,7 @@ pub const MAX_CELL_LOG2: u8 = 12;
 
 /// Why a scatter's layers were refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ScatterError {
     /// Layer `layer`'s cell is over [`MAX_CELL_LOG2`].
     CellTooLarge {

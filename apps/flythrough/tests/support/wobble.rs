@@ -85,41 +85,40 @@ pub fn forest() -> Option<(Rig, Camera)> {
 /// normal at `[2, 6]`) and leaf style (`voxel`), the outdoor auto exposure, the lamp off, the
 /// sun at [`SUN`], the store counted and the live queue started at the default budget.
 pub fn frame(rig: &Rig, arm: Arm) -> Frame {
-    let mut f = Frame::with_sizes(&rig.device, INTERNAL, OUT);
-    f.set_upscaler_kind(
-        &rig.device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+    let mut f = Frame::with_sizes(&rig.device, &rig.queue, INTERNAL, OUT);
+    f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings {
             sharpness: 0.5,
             ..Default::default()
-        }),
-    );
+        },
+    ));
     f.light_mut().set_count_store(true);
-    f.set_look(svet_render::LookSettings {
+    f.set_look(svet_render::settings::LookSettings {
         far_normal: flythrough::LookPreset::DEFAULT.far_normal,
         view: if arm == Arm::Albedo {
-            svet_render::ViewMode::Albedo
+            svet_render::settings::ViewMode::Albedo
         } else {
-            svet_render::ViewMode::Shaded
+            svet_render::settings::ViewMode::Shaded
         },
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     });
-    f.set_material_styles(
-        &rig.queue,
-        &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
-    );
+    f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::Voxel));
     let base = flythrough::default_lighting();
     let (key_far, penumbra) = match arm {
         Arm::Picks | Arm::Albedo => (base.key_far, flythrough::DEFAULT_PENUMBRA),
-        Arm::Before => (svet_render::KeyFar::Ray, svet_render::Penumbra::Disc),
+        Arm::Before => (
+            svet_render::settings::KeyFar::Ray,
+            svet_render::settings::Penumbra::Disc,
+        ),
     };
-    f.set_lighting(svet_render::Lighting {
+    f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         key_far,
         penumbra,
-        exposure: svet_render::Exposure::Auto(svet_render::AutoExposure {
+        exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
             max: flythrough::cli::OUTDOOR_MAX,
-            ..svet_render::AutoExposure::default()
+            ..svet_render::exposure::AutoExposure::default()
         }),
         ..base
     });
@@ -131,10 +130,9 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
     f.light_mut().start_bake_queue(
-        &rig.queue,
         &rig.gpu,
-        svet_render::queue_settings(),
-        svet_render::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     f.light_mut().set_bake_coarse(8, 2);
     f
@@ -151,13 +149,7 @@ pub fn step(rig: &mut Rig, f: &mut Frame, cam: &Camera, queue: bool) -> Read {
     if queue {
         queue_step(rig, f, cam);
     }
-    f.render_once(
-        &rig.device,
-        &rig.queue,
-        &rig.gpu,
-        cam,
-        &svet_render::LightSettings::headlamp(),
-    );
+    f.render_once(&rig.gpu, cam, &svet_render::LightSettings::default());
     read(rig, f, cam)
 }
 
@@ -214,13 +206,13 @@ pub fn share(classes: &[u8], class: u8) -> f64 {
     100.0 * classes.iter().filter(|&&c| c == class).count() as f64 / classes.len().max(1) as f64
 }
 
-/// `cam` moved `metres` along its heading in the horizontal plane.
-pub fn moved(cam: &Camera, metres: f32) -> Camera {
+/// `cam` moved `meters` along its heading in the horizontal plane.
+pub fn moved(cam: &Camera, meters: f32) -> Camera {
     let f = cam.basis().0;
     let h = (f.x * f.x + f.y * f.y).sqrt().max(1e-6);
     let mut c = *cam;
-    c.position.x += f.x / h * metres / VOXEL_M;
-    c.position.y += f.y / h * metres / VOXEL_M;
+    c.position.x += f.x / h * meters / VOXEL_M;
+    c.position.y += f.y / h * meters / VOXEL_M;
     c
 }
 

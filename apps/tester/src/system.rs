@@ -29,7 +29,8 @@ pub struct AdapterRow {
     pub max_buffer_size: u64,
     pub max_storage_buffer_binding_size: u64,
     pub max_storage_buffers_per_shader_stage: u32,
-    /// The renderer's floor (`svet_render::limits_within`) is met: the fly-through can start.
+    /// The renderer's floor (`svet_render::GpuWorldConfig::limits_within`) is met: the
+    /// fly-through can start.
     pub meets_floor: bool,
     /// One binding holds the streamed pool whole, without shards.
     pub holds_pool: bool,
@@ -49,7 +50,12 @@ impl AdapterRow {
             max_buffer_size: limits.max_buffer_size,
             max_storage_buffer_binding_size: limits.max_storage_buffer_binding_size,
             max_storage_buffers_per_shader_stage: limits.max_storage_buffers_per_shader_stage,
-            meets_floor: svet_render::limits_within(limits, STREAM_POOL_BYTES).is_ok(),
+            meets_floor: svet_render::GpuWorldConfig {
+                budget_bytes: STREAM_POOL_BYTES,
+                ..Default::default()
+            }
+            .limits_within(limits)
+            .is_ok(),
             holds_pool: limits.max_buffer_size >= STREAM_POOL_BYTES
                 && limits.max_storage_buffer_binding_size >= STREAM_POOL_BYTES,
         }

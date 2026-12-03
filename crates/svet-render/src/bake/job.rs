@@ -165,7 +165,7 @@ pub(crate) struct BakeRun<'a> {
 pub(crate) const BAKE_SKY_ON: u32 = 1;
 pub(crate) const BAKE_SKY_COARSE: u32 = 2;
 pub(crate) const BAKE_SKY_STYLES: u32 = 4;
-/// The bake's sky-ray bit of the reading hook [`crate::LightHooks::sky_end_is_sky`].
+/// The bake's sky-ray bit of the reading hook [`crate::settings::LightHooks::sky_end_is_sky`].
 pub(crate) const BAKE_SKY_END_IS_SKY: u32 = 8;
 
 /// A chunk's job: its faces, where its block goes, and the brick records it keeps from the block
@@ -255,7 +255,7 @@ pub(crate) fn run(
     let classes = face_classes(run.world.materials());
     // The list, first: the pool's blocks are known before a sample is drawn.
     let mut listed = list_extent(run.world, extent, &classes);
-    if settings.reversed {
+    if settings.probe().reversed {
         listed.reverse();
     }
     let record = record_words(settings.cell);

@@ -27,7 +27,7 @@ fn the_state_and_the_uniform_have_the_shaders_layout() {
 /// The centre weight is 1 + strength at the centre and falls to 1 far out; the average
 /// weighs 1 everywhere.
 #[test]
-fn the_centre_weight_peaks_at_one_plus_strength() {
+fn the_center_weight_peaks_at_one_plus_strength() {
     let c = Metering::default();
     assert_eq!(c.weight(0.0), 4.0);
     assert!((c.weight(0.5) - (1.0 + 3.0 * (-0.5f32).exp())).abs() < 1e-6);

@@ -2,9 +2,11 @@
 //! functions probed headless, and the composite with and without a colour row, read back on
 //! the software adapter.
 
-use svet_render::test_support::FrameSetters;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    Camera, ColourLayers, DRIFT_CELL_M, Frame, GpuWorld, LightSettings, MaterialColour, glam::Vec3,
+    Camera, Frame, GpuWorld, LightSettings,
+    glam::Vec3,
+    settings::{ColorLayers, DRIFT_CELL_M, MaterialColor},
     wgpu,
 };
 use svet_world::*;
@@ -13,7 +15,7 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
 }
 
-/// Runs `entry` (a WGSL compute entry point `probe`, 64 wide, over `colour.wgsl`'s functions)
+/// Runs `entry` (a WGSL compute entry point `probe`, 64 wide, over `color.wgsl`'s functions)
 /// on `input`, `vec4<f32>` words at group 1 binding 0, and returns `n` `f32`s from group 1
 /// binding 1.
 fn probe(
@@ -24,7 +26,7 @@ fn probe(
     n: usize,
 ) -> Vec<f32> {
     use wgpu::util::DeviceExt;
-    let source = svet_render::internals::colour_probe_source(entry);
+    let source = svet_render::internals::color_probe_source(entry);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("colour probe"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -116,7 +118,7 @@ fn six_faces(v: [i32; 3], seed: u32, a: f32) -> Vec<[f32; 4]> {
 /// and over the 4096 voxels of a 16^3 block at `a = 0.2` each of the four shades
 /// (0.8, 0.9333, 1.0667, 1.2) occurs between 20 % and 30 % of the time (1024 expected each; the
 /// bound is 3.7 standard deviations of a fair draw). `speckle_factor` takes no frame index
-/// (`colour.wgsl`), so the frame cannot move it.
+/// (`color.wgsl`), so the frame cannot move it.
 #[test]
 fn the_speckle_is_a_function_of_the_voxel_alone() {
     let Some((device, queue)) = device() else {
@@ -199,16 +201,16 @@ fn box_image(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     world: &World,
-    rows: &[Option<&[(u16, MaterialColour)]>],
+    rows: &[Option<&[(u16, MaterialColor)]>],
 ) -> Vec<Vec<u8>> {
-    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(world, queue, &mut enc).expect("sync");
+    gpu.sync(world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
-    let mut frame = Frame::new(device, 160, 90);
-    frame.set_colour(ColourLayers {
+    let mut frame = Frame::new(device, queue, 160, 90);
+    frame.set_color(ColorLayers {
         speckle: true,
-        ..ColourLayers::default()
+        ..ColorLayers::default()
     });
     let camera = Camera {
         position: Vec3::new(20.5, 32.5, 32.5),
@@ -219,9 +221,9 @@ fn box_image(
     rows.iter()
         .map(|r| {
             if let Some(r) = r {
-                frame.set_material_colours(device, queue, r);
+                frame.set_material_colors(r);
             }
-            frame.render(device, queue, &gpu, &camera, &LightSettings::at_eye());
+            frame.render(&gpu, &camera, &LightSettings::at_eye());
             svet_render::debug::read_rgba8(device, queue, frame.target())
         })
         .collect()
@@ -241,10 +243,10 @@ fn a_zero_row_leaves_the_composite_unchanged() {
     let row = |speckle| {
         [(
             STONE,
-            MaterialColour {
+            MaterialColor {
                 seed: SEED,
                 speckle,
-                ..MaterialColour::default()
+                ..MaterialColor::default()
             },
         )]
     };
@@ -343,7 +345,7 @@ fn the_drift_is_continuous_across_voxels() {
 }
 
 /// The ramp at a face: each input is the 8 neighbours' solid bits (`face_openness`'s order)
-/// in x and the in-face position in yz; the output is `ramp_colour` of the openness under
+/// in x and the in-face position in yz; the output is `ramp_color` of the openness under
 /// `RAMP`, three words a probe.
 const RAMP_PROBE: &str = "
 @group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
@@ -357,7 +359,7 @@ fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let q = probe_in[i];
     let t = face_openness(u32(q.x), q.yz);
-    let c = ramp_colour(
+    let c = ramp_color(
         t,
         vec3<f32>(0.11, 0.13, 0.07),
         vec3<f32>(0.31, 0.29, 0.25),
@@ -376,7 +378,7 @@ fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
 /// (`smoothstep(t_high, 1, 1) = 1`), and with all 8 solid the dark colour exactly; a face
 /// with one edge neighbour solid reads neither.
 #[test]
-fn the_ao_ramp_reads_the_open_face_as_its_bright_colour() {
+fn the_ao_ramp_reads_the_open_face_as_its_bright_color() {
     let Some((device, queue)) = device() else {
         return;
     };
@@ -442,7 +444,7 @@ fn the_grain_fades_to_nothing_below_the_band() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let layers = ColourLayers::default();
+    let layers = ColorLayers::default();
     let [lo, hi] = layers.grain_band();
     assert_eq!(
         [lo, hi],

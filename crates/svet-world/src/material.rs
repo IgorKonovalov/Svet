@@ -192,10 +192,16 @@ pub(crate) struct WorldScale(f32);
 
 impl WorldScale {
     /// 10 cm voxels.
-    pub(crate) const DEFAULT: Self = Self(0.1);
+    pub(crate) const DEFAULT: Self = Self(crate::World::DEFAULT_VOXEL_SIZE);
 }
 
 impl crate::World {
+    /// The edge of one voxel in metres a world has unless [`World::with_voxel_size`] sets
+    /// another: 0.1 (10 cm).
+    ///
+    /// [`World::with_voxel_size`]: crate::World::with_voxel_size
+    pub const DEFAULT_VOXEL_SIZE: f32 = 0.1;
+
     /// The edge of one voxel in metres: 0.1 (10 cm) unless set by
     /// [`World::with_voxel_size`](crate::World::with_voxel_size). A consumer that turns voxels
     /// into metres (a lamp's offset, a sound's distance) reads it here rather than assuming
@@ -204,18 +210,27 @@ impl crate::World {
         self.scale.0
     }
 
-    /// This world with voxels `metres` on an edge.
+    /// This world with voxels `meters` on an edge.
     ///
     /// # Panics
     ///
-    /// If `metres` is not finite and positive.
-    pub fn with_voxel_size(mut self, metres: f32) -> Self {
+    /// If `meters` is not finite and positive.
+    pub fn with_voxel_size(mut self, meters: f32) -> Self {
         assert!(
-            metres.is_finite() && metres > 0.0,
-            "a voxel size of {metres} m"
+            meters.is_finite() && meters > 0.0,
+            "a voxel size of {meters} m"
         );
-        self.scale = WorldScale(metres);
+        self.scale = WorldScale(meters);
         self
+    }
+}
+
+impl crate::Fixed3 {
+    /// This position in voxels as `f32`, for a renderer, a sound or a print: each axis over
+    /// [`FIXED_ONE`](crate::FIXED_ONE). Outside every deterministic path: no edit, query, hash
+    /// or log reads it. Lives here, beside the voxel size, because this file may hold floats.
+    pub fn to_voxels_f32(self) -> [f32; 3] {
+        self.0.map(|c| c as f32 / crate::FIXED_ONE as f32)
     }
 }
 
