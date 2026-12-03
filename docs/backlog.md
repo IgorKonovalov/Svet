@@ -38,30 +38,14 @@ Plan 0071 merges, beside the API review.
 
 ### The API surface reviewed after Plan 0071 (owner, 2026-12-03)
 
-The owner read Plan 0071's consumer guide: understandable, the engine reads deterministic and
-easy to use, but the API surface needs a review once 0071 is in. **What it takes:** a fresh
-architect review of every crate's public surface on main after the merge (names, groupings, what
-is still internal made public, what a game needs and cannot reach, the first consumer's use),
-written to `docs/reviews/`, its fixes as a plan for the owner. **Order:** right after 0071
-merges, before the pass that amends plans drafted on old names, so those are amended once.
+Reviewed in `docs/reviews/2026-12-03-api-surface-review.md`; its fixes are Plan 0125 (draft,
+owner questions Q1 to Q7 owed).
 
 ### Plan 0071's leftovers (close review, 2026-12-03)
 
-The close review's minor findings; the API review above takes the first three.
-- **The voxel scale is not yet in one place.** `World::voxel_size` feeds the headlamp
-  (`LightSettings::headlamp_for`) and the audio probes, but `Sky::metres_per_voxel` and
-  `RenderSettings`' `fsr2.metres_per_voxel` default to 0.1 on their own, `COLOUR_METRES_PER_VOXEL` is a
-  constant, the fly-through hard-codes `METRES_PER_VOXEL = 0.1` and calls
-  `LightSettings::headlamp()`, and `Mixer::new`, `Mixer::panning` and `taps` take the scale as an
-  argument. `docs/consumer-guide.md`'s "The scale" calls it "one number the world carries" and
-  named none of the render settings (the close added a line naming them). **What it takes:** a settings
-  helper (`RenderSettings::for_world`, or the frame reading the world it is given) later.
-- **The deprecated names go at v0.93.0.** Plan 0071's `#[deprecated(since = "0.92.0")]`
-  aliases and forwarders (the light handle's, `debug`'s, the renames', `Frame::step`) are kept
-  one minor; the CHANGELOG lists them.
-- **The audio's `metres_per_voxel` arguments were removed, not deprecated** (`occlusion`,
-  `reflections`, `Acoustics::update`); no consumer had code, so nothing broke. Noted for the
-  API review's rule on breaks.
+The close review's minor findings.
+- **The voxel scale, the deprecated names and the rule on breaks:** Plan 0125 (Phases 1 and 4,
+  review Q1, Q2, Q4).
 - **The examples write into the working directory** (`one_frame.png`, `knock.wav`) and
   `.gitignore` names neither: write under `target/`, or ignore the two names.
 - **`gpu_one_frame`'s hash is pinned on this machine's lavapipe** (Mesa 26.2.5, LLVM 23.1.3),
