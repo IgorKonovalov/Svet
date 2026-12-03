@@ -33,16 +33,6 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is drafted after Plan 0125 merges, before the runtime-layer plan.
 
-### The landing fade rewrites every fading block each step for 16 frames (2026-11-28)
-
-`advance_fades` (`svet-render` `bake/queue/digs.rs`) shows every fading chunk every bake step
-for 16 frames, so a landing is written 17 times: on the quiet outdoor (RTX, `5301e227`) 89 % of
-the bytes the bake thread applies, and a window move's slab lands 7 to 9 frames late. **What it
-takes:** the shader runs the fade from the block's landing word and the value it fades from, so
-a landing is one write; an ADR (a double-width block or a fade start word, each costing pool
-bytes or a divergent read). **Ripe:** Plan 0117's reading is done; the strongest perf lever left
-on the bake thread. Long form in the archive.
-
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
 Plan 0091 Phase 13's Tracy capture held 761 threads named `bake list <n>`: the live queue's
@@ -133,6 +123,8 @@ videos' first camera path, or when the owner asks for a trailer.
   [Plan 0129](plans/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
   (approved, 2026-12-03) with ADR-0107 (proposed; the `svet-runtime` crate is the owner's
   answer).
+- **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
+  [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
 - **The Next up chores of 2026-12-02 (comment and manifest drift, the rustdoc warnings, a
   script's `target/`, the old hero example, `--adapter`, `restart for:`), the codebase review's
   small fixes, edit coalescing, the bake and strip examples, and the chore items of Plans 0071,
