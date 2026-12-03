@@ -285,3 +285,305 @@ pub fn high_performance_device(
     let (device, queue) = device_on(&adapter, pool_bytes, features);
     Some((device, queue, adapter.get_info().name))
 }
+
+// ---- A world on the GPU: the rig a renderer test starts from ----
+
+use crate::{Camera, Frame, GpuWorld, LightParams, MirrorConfig, QueueStats, QueueView, SyncStats};
+use svet_world::{ChunkExtent, FnSource, Material, MaterialTable, VoxelCoord, World};
+
+/// The rows of [`seeded_world`]: stone at 1, a darker stone at 2.
+pub fn seeded_table() -> MaterialTable {
+    let mut t = MaterialTable::new();
+    t.push(Material::named("stone"));
+    let mut dark = Material::named("dark stone");
+    dark.albedo = [0.25; 3];
+    t.push(dark);
+    t
+}
+
+/// A seeded hash of a voxel: the same `seed` and voxel give the same bits on every machine.
+fn voxel_hash(seed: u64, [x, y, z]: [i32; 3]) -> u64 {
+    let h = seed ^ (x as u64) << 42 ^ (y as u64) << 21 ^ z as u64;
+    h.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+/// A world of `chunks` chunks from a seeded [`FnSource`] over [`seeded_table`]: stone below a
+/// floor whose height steps by 8 x 8 voxel columns (16 to 31 voxels, by `seed`) and above a
+/// ceiling 16 voxels under the top, air between; one stone voxel in four is the darker row.
+pub fn seeded_world(seed: u64, chunks: [i32; 3]) -> World {
+    let top = chunks[2] * svet_world::CHUNK_EDGE - 16;
+    let source = FnSource(move |v: [i32; 3]| {
+        let floor = 16 + (voxel_hash(seed, [v[0] >> 3, v[1] >> 3, 0]) >> 60) as i32;
+        if v[2] >= floor && v[2] < top {
+            svet_world::AIR
+        } else if voxel_hash(seed, v) >> 62 == 0 {
+            2
+        } else {
+            1
+        }
+    });
+    World::generate(ChunkExtent::new([0; 3], chunks), &source, &seeded_table())
+}
+
+/// A camera at `position` (voxels) looking along +x, 70 degrees vertical field of view.
+pub fn camera_looking_x(position: [f32; 3]) -> Camera {
+    Camera {
+        position: position.into(),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 70f32.to_radians(),
+    }
+}
+
+/// A camera at the centre of `world`'s extent looking along +x ([`camera_looking_x`]).
+pub fn camera_at_centre(world: &World) -> Camera {
+    let e = world.extent();
+    let edge = svet_world::CHUNK_EDGE as f32;
+    let size = e.size();
+    camera_looking_x([0, 1, 2].map(|k| (e.min.0[k] as f32 + size[k] as f32 / 2.0) * edge + 0.5))
+}
+
+/// Brick-pool bytes a device needs for `world` mirrored whole: its full bricks and 4096 more
+/// at 512 B each, at least 64 MiB.
+pub fn pool_bytes_for(world: &World) -> u64 {
+    let full = world.stats().full_bricks as u64;
+    ((full + 4096) * 512).max(64 << 20)
+}
+
+/// A sync outside a frame: recorded into an encoder of its own, submitted and waited for, so
+/// the belt's chunks come back before the next sync.
+pub fn sync_now(
+    gpu: &mut GpuWorld,
+    world: &World,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> Result<SyncStats, crate::MirrorError> {
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let r = gpu.sync(world, queue, &mut enc);
+    queue.submit([enc.finish()]);
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("device poll after a sync");
+    r
+}
+
+/// The texels of a 32-bit float texture (r32float, rg32float or rgba32float) as `f32`, rows
+/// top to bottom, every channel.
+pub fn read_f32_texels(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<f32> {
+    let channels = match t.format() {
+        wgpu::TextureFormat::R32Float => 1,
+        wgpu::TextureFormat::Rg32Float => 2,
+        wgpu::TextureFormat::Rgba32Float => 4,
+        f => panic!("{f:?} is not a 32-bit float format"),
+    };
+    let row = 4 * channels * t.width();
+    let padded = row.div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("f32 texels"),
+        size: u64::from(padded * t.height()),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    enc.copy_texture_to_buffer(
+        t.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(t.height()),
+            },
+        },
+        t.size(),
+    );
+    queue.submit([enc.finish()]);
+    let bytes = crate::debug::read_buffer(device, queue, &buffer, 0, buffer.size());
+    bytes
+        .chunks(padded as usize)
+        .flat_map(|r| r[..row as usize].chunks(4))
+        .map(|b| f32::from_le_bytes(b.try_into().expect("four bytes")))
+        .collect()
+}
+
+/// `p` projected through `v` to a fractional pixel of the target, pixel centres at integer +
+/// 0.5, the jitter ignored (`project_prev` in `hitrec.wgsl`); `None` behind the view.
+pub fn project(v: &crate::View, p: [f32; 3]) -> Option<[f64; 2]> {
+    let d: Vec<f64> = (0..3).map(|k| f64::from(p[k] - v.origin[k])).collect();
+    let dot = |a: [f32; 3]| (0..3).map(|k| d[k] * f64::from(a[k])).sum::<f64>();
+    let z = dot(v.fwd);
+    if z <= 1e-4 {
+        return None;
+    }
+    let (x, y) = (dot(v.right) / z, dot(v.up) / z);
+    let (tl, tr, tu, td) = (
+        f64::from(v.tan_left),
+        f64::from(v.tan_right),
+        f64::from(v.tan_up),
+        f64::from(v.tan_down),
+    );
+    let u = (x + tl) / (tl + tr);
+    let w = (tu - y) / (tu + td);
+    Some([
+        f64::from(v.rect[0]) + u * f64::from(v.rect[2]),
+        f64::from(v.rect[1]) + w * f64::from(v.rect[3]),
+    ])
+}
+
+/// The octahedral snorm16 normal of a hit record (`octa16_decode` in `hitrec.wgsl`).
+pub fn octa16_normal(u: u16, v: u16) -> [f32; 3] {
+    let p = [u as i16, v as i16].map(|q| f32::from(q) / 32767.0);
+    let mut n = [p[0], p[1], 1.0 - p[0].abs() - p[1].abs()];
+    if n[2] < 0.0 {
+        let s = |x: f32| if x >= 0.0 { 1.0 } else { -1.0 };
+        n = [
+            (1.0 - n[1].abs()) * s(n[0]),
+            (1.0 - n[0].abs()) * s(n[1]),
+            n[2],
+        ];
+    }
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    n.map(|c| c / l)
+}
+
+/// A world mirrored on a device with a frame over it, and a camera: the rig a renderer test
+/// starts from, with no scene of the testbed's. Its parts are public, so a test drives the
+/// frame (`frame.step`), the mirror and the bake queue as a consumer would.
+pub struct WorldRig {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub world: World,
+    pub gpu: GpuWorld,
+    pub frame: Frame,
+    pub camera: Camera,
+}
+
+impl WorldRig {
+    /// `world` on the software adapter ([`software_device`], [`pool_bytes_for`]) under a
+    /// fixed mirror window over its extent synced to full residency ([`WorldRig::sync`]), a
+    /// frame rendering at `internal` for an `output` image ([`Frame::with_sizes`]), and
+    /// `camera`; `None` with the skip-or-require rule's answer when there is no adapter.
+    pub fn new(world: World, internal: [u32; 2], output: [u32; 2], camera: Camera) -> Option<Self> {
+        let cfg = MirrorConfig::new(crate::Window::Fixed(world.extent()));
+        Self::with_config(world, cfg, internal, output, camera)
+    }
+
+    /// [`WorldRig::new`] under the mirror config `cfg`.
+    pub fn with_config(
+        world: World,
+        cfg: MirrorConfig,
+        internal: [u32; 2],
+        output: [u32; 2],
+        camera: Camera,
+    ) -> Option<Self> {
+        let (device, queue) = software_device(pool_bytes_for(&world), wgpu::Features::empty())?;
+        let frame = Frame::with_sizes(&device, internal, output);
+        let mut rig = Self::on(device, queue, world, cfg, frame, camera);
+        rig.sync();
+        Some(rig)
+    }
+
+    /// The rig's parts on `device`: a mirror of `cfg` (not yet synced; set its focus, then
+    /// [`WorldRig::sync`]) and `frame`.
+    pub fn on(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        world: World,
+        cfg: MirrorConfig,
+        frame: Frame,
+        camera: Camera,
+    ) -> Self {
+        let gpu = GpuWorld::with_config(&device, cfg);
+        Self {
+            device,
+            queue,
+            world,
+            gpu,
+            frame,
+            camera,
+        }
+    }
+
+    /// Syncs the mirror ([`sync_now`]) until no chunk waits for an upload: one sync when the
+    /// window's budget takes every chunk. The last sync's stats.
+    pub fn sync(&mut self) -> SyncStats {
+        for _ in 0..1024 {
+            let st = sync_now(&mut self.gpu, &self.world, &self.device, &self.queue)
+                .expect("the mirror fits");
+            if self.gpu.pending_chunks() == 0 {
+                return st;
+            }
+        }
+        panic!(
+            "{} chunks still wait for an upload after 1024 syncs",
+            self.gpu.pending_chunks()
+        );
+    }
+
+    /// One frame of the rig's camera lit by `light` ([`Frame::step`]).
+    pub fn step(&mut self, light: &LightParams) {
+        self.frame
+            .step(&self.device, &self.queue, &self.gpu, &self.camera, light);
+    }
+
+    /// An rgba8 target read back, rows top to bottom.
+    pub fn read_rgba8(&self, target: &wgpu::Texture) -> Vec<u8> {
+        crate::debug::read_rgba8(&self.device, &self.queue, target)
+    }
+
+    /// A 32-bit float target read back ([`read_f32_texels`]).
+    pub fn read_f32(&self, target: &wgpu::Texture) -> Vec<f32> {
+        read_f32_texels(&self.device, &self.queue, target)
+    }
+
+    /// The mirror's bytes: its chunk records, its brick table and every pool shard in use.
+    pub fn mirror_bytes(&self) -> Vec<u8> {
+        let read =
+            |b: &wgpu::Buffer| crate::debug::read_buffer(&self.device, &self.queue, b, 0, b.size());
+        let mut out = read(self.gpu.records());
+        out.extend(read(self.gpu.table()));
+        for k in 0..self.gpu.shards_in_use() {
+            out.extend(read(self.gpu.pool_shard(k)));
+        }
+        out
+    }
+
+    /// The view the bake queue orders by, as a window's frame hands it: the rig's camera, a
+    /// fixed 60 Hz frame, the output's aspect, every chunk resident.
+    pub fn queue_view(&self) -> QueueView {
+        let [w, h] = self.frame.output_size();
+        QueueView {
+            eye: self.camera.position.to_array(),
+            forward: self.camera.basis().0.to_array(),
+            resident: None,
+            samples: None,
+            interval_s: 1.0 / 60.0,
+            hold: None,
+            half_angle: crate::internals::view_half_angle(self.camera.vfov, w as f32 / h as f32),
+            frustum: None,
+            full_radius: None,
+            lod_radius: None,
+            focal_px: None,
+        }
+    }
+
+    /// One frame's bake-queue step as a window's frame takes it: the mirror's focus moved to
+    /// the camera and synced, then [`Frame::bake_queue_step`] over `view` with no sample count,
+    /// then the device waited on, so the next step reads this one's submit back. The queue is
+    /// the frame's (`Frame::start_bake_queue`).
+    pub fn queue_step(&mut self, view: &QueueView) -> QueueStats {
+        let eye = self.camera.position.to_array();
+        self.gpu
+            .set_focus(VoxelCoord(eye.map(|v| v.floor() as i32)));
+        sync_now(&mut self.gpu, &self.world, &self.device, &self.queue).expect("the mirror fits");
+        let st = self
+            .frame
+            .bake_queue_step(&self.device, &self.queue, &mut self.gpu, &self.world, view)
+            .expect("the queue runs")
+            .expect("the queue's step");
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("device poll");
+        st
+    }
+}

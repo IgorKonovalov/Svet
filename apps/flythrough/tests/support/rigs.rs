@@ -9,6 +9,12 @@ use svet_render::{
 };
 use svet_world::*;
 
+#[allow(
+    unused_imports,
+    reason = "shared across test binaries; each uses a subset"
+)]
+pub use svet_render::test_support::{octa16_normal, project, read_f32_texels};
+
 /// The internal and output sizes of the upscaler's tests: scale 1.5.
 pub const INTERNAL: [u32; 2] = [256, 144];
 pub const OUTPUT: [u32; 2] = [384, 216];
@@ -469,72 +475,9 @@ pub fn at_least(a: f64, b: f64) -> bool {
     a >= b
 }
 
-/// The texels of a 32-bit float texture (r32float, rg32float or rgba32float) as `f32`, rows
-/// top to bottom, every channel.
-pub fn read_f32_texels(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<f32> {
-    let channels = match t.format() {
-        wgpu::TextureFormat::R32Float => 1,
-        wgpu::TextureFormat::Rg32Float => 2,
-        wgpu::TextureFormat::Rgba32Float => 4,
-        f => panic!("{f:?} is not a 32-bit float format"),
-    };
-    let row = 4 * channels * t.width();
-    let padded = row.div_ceil(256) * 256;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("f32 texels"),
-        size: u64::from(padded * t.height()),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    enc.copy_texture_to_buffer(
-        t.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(t.height()),
-            },
-        },
-        t.size(),
-    );
-    queue.submit([enc.finish()]);
-    let bytes = svet_render::debug::read_buffer(device, queue, &buffer, 0, buffer.size());
-    bytes
-        .chunks(padded as usize)
-        .flat_map(|r| r[..row as usize].chunks(4))
-        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
-        .collect()
-}
-
 /// FSR 2 at its default settings.
 pub fn fsr2_kind() -> UpscalerKind {
     UpscalerKind::Fsr2(svet_render::Fsr2Settings::default())
-}
-
-/// `p` projected through `v` to a fractional pixel of the target, pixel centres at integer +
-/// 0.5, the jitter ignored (`project_prev` in `hitrec.wgsl`); `None` behind the view.
-pub fn project(v: &svet_render::View, p: [f32; 3]) -> Option<[f64; 2]> {
-    let d: Vec<f64> = (0..3).map(|k| f64::from(p[k] - v.origin[k])).collect();
-    let dot = |a: [f32; 3]| (0..3).map(|k| d[k] * f64::from(a[k])).sum::<f64>();
-    let z = dot(v.fwd);
-    if z <= 1e-4 {
-        return None;
-    }
-    let (x, y) = (dot(v.right) / z, dot(v.up) / z);
-    let (tl, tr, tu, td) = (
-        f64::from(v.tan_left),
-        f64::from(v.tan_right),
-        f64::from(v.tan_up),
-        f64::from(v.tan_down),
-    );
-    let u = (x + tl) / (tl + tr);
-    let w = (tu - y) / (tu + td);
-    Some([
-        f64::from(v.rect[0]) + u * f64::from(v.rect[2]),
-        f64::from(v.rect[1]) + w * f64::from(v.rect[3]),
-    ])
 }
 
 /// A radius-6 carve where the view axis of `camera` (looking +x) meets rock, applied to
@@ -569,22 +512,6 @@ pub fn carve_in_view(
 /// Whether `p` lies in `aabb` dilated by one voxel, faces included (the passes' edit test).
 pub fn in_dilated(p: [f32; 3], (min, max): (VoxelCoord, VoxelCoord)) -> bool {
     (0..3).all(|k| p[k] >= (min.0[k] - 1) as f32 && p[k] <= (max.0[k] + 2) as f32)
-}
-
-/// The octahedral snorm16 normal of a hit record (`octa16_decode` in `hitrec.wgsl`).
-pub fn octa16_normal(u: u16, v: u16) -> [f32; 3] {
-    let p = [u as i16, v as i16].map(|q| f32::from(q) / 32767.0);
-    let mut n = [p[0], p[1], 1.0 - p[0].abs() - p[1].abs()];
-    if n[2] < 0.0 {
-        let s = |x: f32| if x >= 0.0 { 1.0 } else { -1.0 };
-        n = [
-            (1.0 - n[1].abs()) * s(n[0]),
-            (1.0 - n[0].abs()) * s(n[1]),
-            n[2],
-        ];
-    }
-    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-    n.map(|c| c / l)
 }
 
 /// The headlamp's unshadowed term of `params` at `p`, normal `n` (`light_term` in

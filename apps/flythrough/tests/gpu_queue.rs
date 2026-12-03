@@ -6,8 +6,9 @@
 //! Every world here is a few hand-built boxes at test counts (64 samples a brick direction, a
 //! coarse pass of 16); the rigs are `support::queue`'s.
 //!
-//! This binary reads the order: settling to a direct bake, near first, the score, a turn's re-sort,
-//! and what is withdrawn and what is not.
+//! This binary reads the order: settling to a direct bake, near first, the score under edits and
+//! arrivals, a turn's re-sort, and what is withdrawn and what is not. The score's blend of
+//! distance and view on a plain row is `svet-render`'s `gpu_queue`.
 
 mod support;
 
@@ -154,55 +155,6 @@ fn the_queue_runs_near_first_and_within_its_samples() {
     println!("{steps} steps, opened {order:?}");
     assert!(steps > 3, "the cap spreads the work over steps");
     assert_eq!(order, [2, 3, 1, 4, 0, 5]);
-}
-
-/// Steps until the queue is empty: the chunks' x in the order they first appear in `jobs()`.
-fn open_order(q: &mut Q) -> Vec<i32> {
-    let mut order = Vec::new();
-    for _ in 0..MAX_STEPS {
-        q.step();
-        for c in q.q().jobs() {
-            if !order.contains(&c.0[0]) {
-                order.push(c.0[0]);
-            }
-        }
-        if q.q().empty() {
-            return order;
-        }
-    }
-    panic!("the queue is not empty after {MAX_STEPS} steps");
-}
-
-/// ADR-0048's score on the row, camera in chunk 2 looking +x, `near` 0, coarse pass on, refine
-/// weight 2: the chunks first open by `|o| x (1 + W x a)`, behind the camera `a` 0.632. At
-/// angle weight 4: ahead 1, 2, 3, behind 1 x 3.53 and 2 x 3.53, so 2, 3, 4, 5, 1, 0; at 1:
-/// behind 1.63 and 3.26, so 2, 3, 1, 4, 5, 0; at 0 the distance, ties ahead first, so 2, 3, 1,
-/// 4, 0, 5, as under the distance order. About 15 s on lavapipe: soak.
-#[test]
-#[ignore = "soak"]
-fn the_score_blends_distance_and_the_view() {
-    for (order, want) in [
-        (score(4.0), [2, 3, 4, 5, 1, 0]),
-        (score(1.0), [2, 3, 1, 4, 5, 0]),
-        (score(0.0), [2, 3, 1, 4, 0, 5]),
-        (svet_render::QueueOrder::Distance, [2, 3, 1, 4, 0, 5]),
-    ] {
-        let Some(mut q) = rig(
-            row(&[0, 1, 2, 3, 4, 5]),
-            &Setup {
-                coarse: COARSE,
-                near: 0,
-                slice_ms: 1e-6,
-                order: Some(order),
-                ..Setup::at(ROW_EYE)
-            },
-        ) else {
-            return;
-        };
-        let got = open_order(&mut q);
-        println!("{order:?}: {got:?}");
-        assert_eq!(got, want, "{order:?}");
-    }
 }
 
 /// The three orders the blank-chunk tests run under: the score at angle weight 4 and refine

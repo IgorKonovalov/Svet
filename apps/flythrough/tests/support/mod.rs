@@ -48,8 +48,9 @@ pub fn joined<T>(h: std::thread::ScopedJoinHandle<'_, T>) -> T {
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 180;
 
-/// A sync outside a frame: records into an encoder of its own, submits it and waits for the
-/// copies, so the belt's chunks come back before the next sync.
+/// A sync outside a frame (`svet_render::test_support::sync_now`): records into an encoder of
+/// its own, submits it and waits for the copies, so the belt's chunks come back before the next
+/// sync.
 pub trait SyncNow {
     fn sync_now(
         &mut self,
@@ -66,13 +67,7 @@ impl SyncNow for GpuWorld {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<SyncStats, MirrorError> {
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let r = self.sync(world, queue, &mut enc);
-        queue.submit([enc.finish()]);
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("device poll after a sync");
-        r
+        svet_render::test_support::sync_now(self, world, device, queue)
     }
 }
 
@@ -527,8 +522,7 @@ impl LookRig {
     /// `world` mirrored under `cfg` (`None`: a fixed window over its extent) on the software
     /// adapter; `None` with a printed skip when there is none.
     pub fn new(world: &World, cfg: Option<MirrorConfig>) -> Option<Self> {
-        let full = world.stats().full_bricks as u64;
-        let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
+        let (device, queue) = software_device(svet_render::test_support::pool_bytes_for(world))?;
         Some(Self::on(device, queue, world, cfg))
     }
 

@@ -733,6 +733,46 @@ fn the_pipeline_cache_pays_on_a_hardware_adapter() {
     );
 }
 
+/// The world rig (`test_support::WorldRig`) is deterministic: two rigs of `seeded_world` seed
+/// 7 over 2 x 2 x 1 chunks (a 16 MiB mirror), each on its own device on its own thread, hold the same mirror
+/// bytes (records, brick table and pool shards), and their first frames from the world's
+/// centre under the headlamp the same hit positions and hit records, with something hit.
+#[test]
+fn world_rig_is_deterministic() {
+    use svet_render::test_support::{WorldRig, camera_at_centre, seeded_world};
+    let one = || {
+        let world = seeded_world(7, [2, 2, 1]);
+        let camera = camera_at_centre(&world);
+        let cfg = svet_render::MirrorConfig {
+            budget_bytes: 16 << 20,
+            ..svet_render::MirrorConfig::new(svet_render::Window::Fixed(world.extent()))
+        };
+        let mut rig = WorldRig::with_config(world, cfg, [64, 36], [64, 36], camera)?;
+        rig.step(&LightParams::headlamp());
+        let positions =
+            svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
+        let records =
+            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+        Some((rig.mirror_bytes(), positions, records))
+    };
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(one);
+        let b = s.spawn(one);
+        (a.join().expect("rig a"), b.join().expect("rig b"))
+    });
+    let (Some(a), Some(b)) = (a, b) else {
+        return;
+    };
+    assert!(!a.0.is_empty(), "the mirror holds bytes");
+    assert!(a.0 == b.0, "the mirrors' bytes differ");
+    let bits = |p: &[[f32; 4]]| p.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&a.1), bits(&b.1), "the first frames' hit positions");
+    assert_eq!(a.2, b.2, "the first frames' hit records");
+    let hits = a.2.iter().filter(|r| r[3] & 1 == 1).count();
+    println!("{hits} of {} pixels hit; mirror {} B", a.2.len(), a.0.len());
+    assert!(hits > 0, "the first frame hits the world");
+}
+
 /// Readings run by hand: `cargo nextest run -p svet-render --run-ignored only -E
 /// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
 mod reading {
