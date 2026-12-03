@@ -6,6 +6,31 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-03
+
+Plan 0126 (a minor bump; `apps/flythrough` only, no engine change): the cave's ore at several
+brightnesses, a few veins as beacons.
+
+- **Three ore kinds, the fly-through cave's default.** `--ore-kinds one|three` (default
+  `three`): the material file gains `ore dim` (a quarter of the ore's emission) and `ore beacon`
+  (twelve times), appended after the cave scene's rows. A vein takes one kind, drawn from a
+  seeded integer hash of the ore noise's lattice local maximum its cell climbs to (steepest
+  ascent over the 26 neighbours, ties to the lower packed coordinate); 40 % of veins dim, 5 %
+  beacons (`--beacon-share P`). The kinds only relabel ore voxels. `CaveSource::new` and
+  `unbounded` keep one kind (`OreKinds::ONE`), so the outdoor hills, the ruins, the showcase,
+  the fixtures and every world hash outside the cave's ore are unchanged.
+- **Saves.** A save's cave version is 1 (one kind) or 2 (three kinds at the shipped shares);
+  `--replay` follows the save's version whatever `--ore-kinds` says. A save at another
+  `--beacon-share` writes version 3, which no replay rebuilds and the refusal says why.
+- **Beacon lights as a setting, off.** `--beacon-lights 0|1|2` puts the nearest beacon veins
+  into the frame's light list after the headlamp (`--beacon-light-intensity F`, default 18,
+  calibrated at five times the ore); the owner's window kept 0: the glow and its bloom are the
+  lighthouse.
+- **Poses** `--pose beacon` and `beacon-far` on the level; the banner reads `ore three`,
+  `5 % beacons` and `beacon lights N`; `run.json` records the kinds and shares.
+- **Goldens:** `ore_beacon.png` new (soak); `dark_cave.png`, `dark_cave_half.png` and
+  `bloom_vein.png` re-blessed under the three kinds. The README's `lamp-cave`, `dig` and
+  `chapel` images re-shot.
 ## [0.93.0] - 2026-12-03
 
 Plan 0125 (a minor bump, breaking in 0.x; ADR-0105 accepted): the API surface after Plan 0071. Each consumer crate's root holds

@@ -1,18 +1,19 @@
 # 0126: The cave's ore at several brightnesses, a few veins as beacons
 
-> **Status:** implemented, awaiting the close review (approved 2026-12-03, the owner's answers to
-> Q1 to Q4; see Amended 2026-12-03 (owner)). Runs after Plan 0125 merges, beside the world-write ADR, before Plan 0124.
+> **Status:** done, closed 2026-12-03 (v0.94.0): the three ore kinds ship as the cave's default at the
+> window's picks, the climb holds its 15 % bar, and the gate is green after one review fix pass
+> (approved 2026-12-03, the owner's answers to Q1 to Q4; see Amended 2026-12-03 (owner)).
 > **Created:** 2026-12-03, from the backlog's "The cave's ore at several brightnesses, a few veins
 > as beacons" (owner, 2026-12-03).
 > **Milestone:** none; a look slice of the fly-through's cave (`apps/` only). No engine budget
 > line moves; the frame and lighting lines are read to show that.
 > **Related ADRs:** none new (the decision is recorded here: see Decision).
-> [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)
+> [ADR-0044](../../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)
 > (the light list, the beacon-light arm),
-> [ADR-0045](../adrs/0045-the-per-face-table-stores-irradiance-at-unit-emission-and-the-read-applies-the-scale-now.md)
+> [ADR-0045](../../adrs/0045-the-per-face-table-stores-irradiance-at-unit-emission-and-the-read-applies-the-scale-now.md)
 > (the emission scale per row), ADR-0046 (the baked store and its light reach), ADR-0025 (the
 > near-emitter candidates by power), ADR-0065 (the material file),
-> [ADR-0096](../adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
+> [ADR-0096](../../adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)
 > (bloom).
 > **Runs after Plan 0125 merges.** This plan is drafted on pre-0125 code (main `12039a4f`,
 > v0.92.0). Where it names an identifier, flag or path, it uses the post-0125 form: American
@@ -444,10 +445,10 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the kinds in the generator, `three` the cave's default | dev | done under the climb (amended 2026-12-03): mixed-vein ore 8.29 % / 12.87 % against 15 %; deviations in the [readings](logs/0126.md) | wip d26a90af; d7e77abe |
-| 2: the beacon through the light, the bloom, the eye and the light list | dev | arm and poses done (exploration); readings 1 to 5 and 7 taken loaded on the RTX, reading 6 loaded, retaken quiet after the window at the picks (the readings log); far pose at 30 m, not 40; the amendment's `--beacon-light-intensity` and `--beacon-share` flags added; deviations in the [readings](logs/0126.md) | 8cae3641; f29e5451 |
+| 1: the kinds in the generator, `three` the cave's default | dev | done under the climb (amended 2026-12-03): mixed-vein ore 8.29 % / 12.87 % against 15 %; deviations in the [readings](../logs/0126.md) | wip d26a90af; d7e77abe |
+| 2: the beacon through the light, the bloom, the eye and the light list | dev | arm and poses done (exploration); readings 1 to 5 and 7 taken loaded on the RTX, reading 6 loaded, retaken quiet after the window at the picks (the readings log); far pose at 30 m, not 40; the amendment's `--beacon-light-intensity` and `--beacon-share` flags added; deviations in the [readings](../logs/0126.md) | 8cae3641; f29e5451 |
 | 3: the owner's window | human | done: the window 21:15-21:25 (`live/session-ore.log`, runs 1-13); the picks in the amendment "the window's picks" (beacon lights 0, share 5 %, dim 0.25x, beacon 12x) | f78e2a5e |
-| 4: the picks as defaults, their goldens and bars | dev | done: the picks in `materials.txt` and `scene.rs`; reading 3 at 12x 1.50 EV (RTX), the eye test 1.64 EV (lavapipe); `ore_beacon.png` new, `dark_cave`, `dark_cave_half`, `bloom_vein` re-blessed; deviations in the [readings](logs/0126.md) | 2dd60192 |
+| 4: the picks as defaults, their goldens and bars | dev | done: the picks in `materials.txt` and `scene.rs`; reading 3 at 12x 1.50 EV (RTX), the eye test 1.64 EV (lavapipe); `ore_beacon.png` new, `dark_cave`, `dark_cave_half`, `bloom_vein` re-blessed; deviations in the [readings](../logs/0126.md) | 2dd60192 |
 
 ### Notes
 
@@ -472,6 +473,19 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 
 ### Close triggers
 
+- Close review (2026-12-03, a fresh architect session) on `cf06bffd` (main merged in) and the
+  fix pass `04ac6c4f`: gate tier with `SVET_REQUIRE_SOFTWARE_ADAPTER=1` under the perf lock,
+  1830 run, 1830 passed (3 slow, none this plan's), 301 skipped, 1083.0 s (load 5 to 10, the
+  lock shared with Plan 0128's lane); `gpu_beacon` built after the fix pass and run under the
+  lock on lavapipe: 0 run, 5 skipped (every test a `reading`); clippy, fmt, deny, doctests and
+  every `scripts/check-*.mjs` exit 0 after the fix (check-spelling failed before it). The
+  README's images, `--check` before the re-shoot: `lamp-cave` 0.092 against 0.005, `chapel`
+  0.110 and `dig` 0.764 (both unjudged), `castle` 0.0028 against 0.003, `hall` and `canopy`
+  within theirs. Re-shot in the close (the plan's recorded exception, the entries' flags
+  unchanged, release binaries of `04ac6c4f`): `lamp-cave`, `chapel`, `dig`; `--check` after
+  it 0.000000, 0.000000 and 0.003817 (dig's worst frame 0.0175); the tolerances were not
+  re-read (one pair each, not the notes' render sets). `castle` stays.
+
 - Tip `cargo build` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0;
   `cargo fmt --all --check` exit 0; `cargo deny check` exit 0.
 - `cargo nextest run --workspace --profile quick --no-fail-fast` on `2dd60192`: 1463 run,
@@ -493,6 +507,14 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
   at 12 times (RTX): swing 0.00 EV lamp off, 1.50 lamp on; the lavapipe test 1.23 and 1.64 EV.
 
 ## Followups
+
+- **RENOIR's `three` cost** (reading 6's quiet retake): wall p50 +1.2 to 1.9 ms and cpu p50 +1 to
+  2 ms over `one`, light samples written +9 to 10 %, no dump scope moved; the plan's premise of
+  the same samples does not hold there. No line breaks (RENOIR at Floor has no gate). The
+  backlog's "Plan 0126's leftovers".
+- **The on-screen order's margins** (`ore_beacon_golden_orders_the_kinds`, soak): beacon/ore
+  1.157, ore/dim 1.057, and the order failed at a bake radius of 1. The backlog's "Plan 0126's
+  leftovers".
 
 ## Amended 2026-12-03 (owner)
 
