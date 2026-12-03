@@ -1,6 +1,6 @@
 # 0125: The API surface after Plan 0071: a consumer's root per crate, one frame loop, the scale read from the mirror, the world's writers out of reach
 
-> **Status:** approved (owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
+> **Status:** in-progress (approved by the owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
 > review's Q1 to Q7 are in "Amended 2026-12-03 (owner)" at the end of this file; the phases
 > below are already rewritten to them (American spelling in Phases 7 and 8, the held device in
 > Phase 11).**
@@ -570,7 +570,7 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the surface script, 0.92's names gone | dev | not started | |
+| 1: the surface script, 0.92's names gone | dev | done | `4d5bda35` |
 | 2: `svet-render`'s root is the consumer's | dev | not started | |
 | 3: one frame loop, `FrameInput`, readback, limits | dev | not started | |
 | 4: the scale read from the mirror | dev | not started | |
@@ -582,11 +582,28 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 10: the guide, the CHANGELOG, the plans on old names | dev | not started | |
 | 11: the render objects hold their device and queue | dev | not started | |
 
+Readings and gate counts: [logs/0125.md](logs/0125.md).
+
 ### Notes
 
 _(Deviations from the plan, with the commit, stated without justification. Done-whens not
 satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
 each. Empty is fine.)_
+
+- Phase 1 (`4d5bda35`): the script's pin table holds each crate's names, not a count (the
+  count is their number), so a finding names the name; `--write-pins` regenerates it. A fixture
+  tree carries its own `surface-pins.json`.
+- Phase 1 (`4d5bda35`): the reader leaves out every `#[cfg(...)]` item, not only
+  `cfg(feature)` (the `cfg(doctest)` `ReadmeDoctests` among them).
+- Phase 1 (`4d5bda35`): outside `Files touched`: rustdoc links to the removed methods in
+  `svet-render/src/{exposure.rs,frame/lights.rs,frame/settings.rs,gpu_world/lights.rs}`, and a
+  `surface/` section in `scripts/fixtures/README.md`.
+- Phase 1: the gpu binaries `test-changed.mjs` picked beyond `gpu_one_frame` (52) were not run;
+  `gpu_one_frame` and `gpu_minimal_window` were.
+- Phase 1, noticed: comments still name removed `Frame::` readings in
+  `apps/flythrough/tests/support/{settle/mod.rs,stillness.rs,aliasing.rs}`,
+  `apps/flythrough/tests/gpu_bake.rs`, `crates/svet-render/tests/gpu_mirror_budget.rs` and
+  `crates/svet-render/src/shaders/common.wgsl`.
 
 ### Close triggers
 
