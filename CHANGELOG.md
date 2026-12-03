@@ -6,6 +6,10 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-03
+
+Plan 0071 (a minor bump, breaking in 0.x: methods moved and removed, types renamed with deprecated aliases kept one minor; ADR-0057 accepted with an Outcome). **The consumer's path:** `examples/one_frame.rs` as the render API's contract, `headless_device`, a world rig in `test_support`, `Frame` narrowed with the light handle and `debug`, the `internals` the testbed used made API, one name per thing, `Display` and `Error` on every `svet-world` error, `World::voxel_size`, `missing_docs` denied, and `docs/consumer-guide.md` with an example per crate.
+
 - **Removed (`svet-render`, Plan 0071 Phase 3, breaking):** the `Frame` and `GpuWorld` methods
   with no caller: `Frame::build_settings`, `Frame::digs_pending`, `Frame::pending_digs`,
   `Frame::material_styles`, `Frame::material_colours`, `Frame::probe_emission_scale`,

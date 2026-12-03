@@ -33,6 +33,9 @@ engine meets the senses, and the conversion is one number the world carries:
 - The audio probes read it from the world they are given: `occlusion`, `reflections` and
   `Acoustics::update` take no scale argument. `Mixer::new`, `Mixer::panning` and `taps` have no
   world in reach and still take `metres_per_voxel`: pass `world.voxel_size()`.
+- Three renderer inputs do not read the world yet and assume 0.1 m: `Sky::metres_per_voxel`
+  (the sky given to `Frame::set_sky`) and `RenderSettings`' `fsr2.metres_per_voxel` (set both
+  to `world.voxel_size()`), and the colour layers' `COLOUR_METRES_PER_VOXEL`, a constant.
 
 ## World and edits
 

@@ -402,7 +402,7 @@ how a consumer finds and holds them.
 **Cost.** The consumer game is the reason the engine exists; its first playable slice needs M1 to
 M5, all of which are in the tree, and today it would start by copying 1800 lines of `main.rs`.
 
-**Fix.** [Plan 0071](../plans/0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md)
+**Fix.** [Plan 0071](../plans/done/0071-the-consumers-path-a-render-example-a-renderer-tested-alone-names-and-errors.md)
 with [ADR-0057](../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md):
 a compiled, CI-run `examples/one_frame.rs` in `vxe-render` that renders a world to a PNG headless
 in under 60 lines is the contract; the crate docs and README quote it; `vxe-render` gets a
