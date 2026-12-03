@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn w_moves_along_the_view_at_three_metres_per_second() {
+    fn w_moves_along_the_view_at_three_meters_per_second() {
         let mut f = fly();
         let mut input = Input::default();
         input.key_down(KeyCode::KeyW);
@@ -494,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn walking_with_w_moves_three_metres_per_second() {
+    fn walking_with_w_moves_three_meters_per_second() {
         let world = floor_world();
         let mut cam = camera_at(Vec3::new(0.5, 0.5, 20.0), 0.0);
         let mut walk = Walk::at_camera(&world, &cam).unwrap();

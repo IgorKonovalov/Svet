@@ -173,11 +173,11 @@ const INERT: &[(&str, Why)] = &[
     ("mark_colors", Why::Absent("a marked entity")),
     (
         "color.speckle",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
         "color.drift",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
         "color.drift_cell_m",
@@ -189,11 +189,11 @@ const INERT: &[(&str, Why)] = &[
     ),
     (
         "color.ao_ramp",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
         "color.grain",
-        Why::Absent("a colour row (Frame::set_material_colours)"),
+        Why::Absent("a colour row (Frame::set_material_colors)"),
     ),
     (
         "color.grain_px",

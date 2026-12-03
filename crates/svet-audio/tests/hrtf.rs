@@ -347,7 +347,7 @@ fn phase_step(a: (f64, f64), b: (f64, f64)) -> f64 {
 /// direction the largest step was 1.822 rad, and the crossfade between two such windows is
 /// heard as a click while turning.
 #[test]
-fn ring_neighbours_differ_little_in_440_hz_phase() {
+fn ring_neighbors_differ_little_in_440_hz_phase() {
     let h = Hrtf::sadie2_d2();
     // Rings keyed by elevation in tenths of a degree, members as (azimuth, index).
     let mut rings: std::collections::BTreeMap<i32, Vec<(f32, usize)>> = Default::default();

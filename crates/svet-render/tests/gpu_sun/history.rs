@@ -115,7 +115,7 @@ fn pair_run(
 }
 
 /// The centre lighting pixel's index of a SIZE frame.
-fn centre() -> usize {
+fn center() -> usize {
     let [w, h] = SIZE.map(|v| v as usize);
     (h / 2) * w + w / 2
 }
@@ -192,7 +192,7 @@ fn the_visibility_pairs_mean_holds_still() {
     let Some(run) = pair_run(&world, &cam, 128, hooks, &mut |_, _| None) else {
         return;
     };
-    let c = centre();
+    let c = center();
     let r: Vec<f32> = run.iter().map(|(p, _)| p[c][0]).collect();
     let rate = run.iter().filter(|(_, v)| v[c][0] > 127).count() as f32 / 128.0;
     let late = &r[64..];
@@ -237,7 +237,7 @@ fn a_rare_hit_is_clamped() {
         let Some(run) = pair_run(&world, &cam, 128, hooks, &mut |_, _| None) else {
             return;
         };
-        let c = centre();
+        let c = center();
         let tail: Vec<f32> = run[8..].iter().map(|(p, _)| p[c][0]).collect();
         let hits = run.iter().filter(|(_, v)| v[c][0] > 127).count();
         largest[k] = tail.iter().copied().fold(0f32, f32::max);

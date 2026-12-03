@@ -193,7 +193,7 @@ SemVer 0.x (any minor may break the API until 1.0).
     `Light::colour` and `entities::Mark::colour` are `color`; `LightSettings::kelvin_colour` is
     `kelvin_color`; `entities::MARK_COLOURS` is `MARK_COLORS`;
     `exposure::Metering::CentreWeighted` is `CenterWeighted`; `hud::HudColor::Grey` is `Gray`;
-    `settings::MissingLight::Neighbour` is `Neighbor` (its value stays `neighbour`);
+    `settings::MissingLight::Neighbour` is `Neighbor` (its value is `neighbor` from Phase 8);
     `debug::RadianceFrom::Neighbours` is `Neighbors`; `loading::LoadingLayout::cube_centre` is
     `cube_center`; `internals::COLOUR_WGSL`, `colour_probe_source` and `Fsr2::colour_in` are
     `COLOR_WGSL`, `color_probe_source` and `color_in`; `test_support::camera_at_centre` is
@@ -203,6 +203,25 @@ SemVer 0.x (any minor may break the API until 1.0).
   of its table, naming the file, the line and the American form; `scripts/spelling-allow.txt`
   keeps a term with its reason, and `--self-test` asserts the seeded trees under
   `scripts/fixtures/spelling/`.
+- **Changed (Plan 0125 Phase 8, breaking for scripts and readers): every identifier, file
+  name, flag and value a machine matches is spelled American.** Private names and WGSL names
+  follow the public ones (`FLAG_COLOR_*`, `MISSING_NEIGHBOR`, the WGSL `Light` member `color`),
+  and `svet-render`'s private `colour` module is `color`.
+  - **The fly-through's flags:** `--colour-speckle`, `--colour-drift`, `--colour-drift-cell`,
+    `--colour-drift-amount`, `--colour-drift-octave`, `--colour-ramp`, `--colour-grain`,
+    `--colour-grain-px` and `--colour-grain-cells` are `--color-*`; `--metering centre` is
+    `--metering center`; `--missing-light neighbour` is `--missing-light neighbor` (and the
+    bake summary's name for it); `--room`'s value is named `METERS`.
+  - **The menu's toggles:** `colour` (the lights' picked colour) is `color`, `voxel colour`
+    is `voxel color`. The HUD's and the banner's sentences keep their spelling.
+  - **Files:** `svet-render`'s `src/color.rs`, `src/shaders/color.wgsl` and
+    `tests/gpu_color.rs`; the fly-through's `src/cli/color.rs`, `src/hud/color.rs`,
+    `tests/gpu_color_golden.rs` and the goldens `color_floor_hall.png` and
+    `color_rich_hall.png` (their bytes unchanged).
+- **Added (scripts): `node scripts/check-spelling.mjs` with no flag.** It reads every
+  identifier token of the `.rs` and `.wgsl` files under `crates/` and `apps/` outside comments
+  and strings, the string literals that are a whole flag, a dotted settings path or one word,
+  and the file names there; CI runs it.
 - **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
   fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
   and the names added and removed since a revision (`--against <rev>`); CI runs it and its

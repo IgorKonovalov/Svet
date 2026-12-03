@@ -622,10 +622,7 @@ fn the_readout_shows_with_the_menu_open() {
         assert!(row0.ends_with(READOUT), "{row0:?}");
         assert_eq!(row0.len(), 105, "ends at the last whole column: {row0:?}");
         assert_eq!(row0.trim_start(), READOUT);
-        assert_eq!(
-            run.hud.overlay_colours[0],
-            svet_render::hud::HudColor::White
-        );
+        assert_eq!(run.hud.overlay_colors[0], svet_render::hud::HudColor::White);
         assert_eq!(
             run.hud.overlay.lines().nth(6).map(str::trim_start),
             Some("menu")
@@ -694,17 +691,17 @@ pub(super) fn select(run: &mut Run, e: &crate::hud::menu::Entry) {
 fn menu_text(run: &mut Run) -> (Vec<String>, Vec<svet_render::hud::HudColor>) {
     run.write_menu();
     let rows = run.hud.text.lines().map(str::to_owned).collect();
-    (rows, run.hud.colours.clone())
+    (rows, run.hud.colors.clone())
 }
 
 /// The selected row's text and colour.
 pub(super) fn selected_row(run: &mut Run) -> (String, svet_render::hud::HudColor) {
-    let (rows, colours) = menu_text(run);
+    let (rows, colors) = menu_text(run);
     let i = rows
         .iter()
         .position(|r| r.starts_with("> "))
         .expect("a selected row");
-    (rows[i].clone(), colours[i])
+    (rows[i].clone(), colors[i])
 }
 
 /// The menu's footer: its last row.
@@ -728,9 +725,9 @@ fn enter_edits_a_number_and_the_arrows_step_it() {
     search(&mut run, "dig");
     frame_keys(&mut run, &pressed(KeyCode::Enter));
     assert!(run.menu.editing());
-    let (row, colour) = selected_row(&mut run);
+    let (row, color) = selected_row(&mut run);
     assert_eq!(row, "> dig radius  < 0.5 m >  0.1..3.0 m");
-    assert_eq!(colour, svet_render::hud::HudColor::Yellow);
+    assert_eq!(color, svet_render::hud::HudColor::Yellow);
     assert_eq!(footer_row(&mut run), "Up Down change  Enter Esc done");
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
@@ -853,21 +850,21 @@ fn an_unavailable_entry_says_why() {
         );
         run.menu.open_at(crate::hud::menu::PageId::Group(e.group));
         let words = format!("{}  {why}", e.words(&run.modes, &run.run_view()));
-        let (rows, colours) = menu_text(&mut run);
+        let (rows, colors) = menu_text(&mut run);
         let i = rows
             .iter()
             .position(|r| r.get(2..).is_some_and(|r| r.starts_with(&words)))
             .unwrap_or_else(|| panic!("{label} on its page: {rows:?}"));
         assert_eq!(
-            colours[i],
+            colors[i],
             svet_render::hud::HudColor::Gray,
             "{label}: {}",
             rows[i]
         );
         run.menu.close();
         select(&mut run, &e);
-        let (row, colour) = selected_row(&mut run);
-        assert_eq!(colour, svet_render::hud::HudColor::Gray, "{label}: {row}");
+        let (row, color) = selected_row(&mut run);
+        assert_eq!(color, svet_render::hud::HudColor::Gray, "{label}: {row}");
         assert!(
             row.starts_with(&format!("> {}  ", e.group.name()))
                 && row.contains(&format!("  {why}")),
@@ -879,10 +876,10 @@ fn an_unavailable_entry_says_why() {
         assert_eq!(state(&mut run), before, "{label} acted");
         assert!(!run.menu.editing(), "{label}");
         assert_eq!(run.notice.as_ref().map(|(l, _)| l.as_str()), Some(why));
-        let (rows, colours) = menu_text(&mut run);
+        let (rows, colors) = menu_text(&mut run);
         let n = rows.len();
         assert_eq!(
-            (rows[n - 2].as_str(), colours[n - 2]),
+            (rows[n - 2].as_str(), colors[n - 2]),
             (why, svet_render::hud::HudColor::Yellow),
             "{label}: the notice row"
         );
@@ -890,13 +887,13 @@ fn an_unavailable_entry_says_why() {
 
     let mut run = bare_run(carved_rock());
     frame_keys(&mut run, &pressed(KeyCode::Tab));
-    let (rows, colours) = menu_text(&mut run);
+    let (rows, colors) = menu_text(&mut run);
     let i = rows
         .iter()
         .position(|r| r.trim_start().starts_with("audio"))
         .unwrap();
     assert!(rows[i].ends_with("needs --audio"), "{}", rows[i]);
-    assert_eq!(colours[i], svet_render::hud::HudColor::Gray);
+    assert_eq!(colors[i], svet_render::hud::HudColor::Gray);
     let tree = crate::hud::menu::keys_text(
         &crate::cli::parse_args_from(vec!["--keys".to_owned()]).unwrap(),
     );

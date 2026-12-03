@@ -6,15 +6,15 @@ use support::*;
 use svet_world::fixed::FIXED_HALF;
 use svet_world::*;
 
-fn centre(i: i64) -> i64 {
+fn center(i: i64) -> i64 {
     i * FIXED_ONE + FIXED_HALF
 }
 
-/// The exact set `{x in x_lo..=x_hi : contains(centre(x, y, z))}` as a range, or `None` when
+/// The exact set `{x in x_lo..=x_hi : contains(center(x, y, z))}` as a range, or `None` when
 /// it is empty. Panics when the set has a gap.
 fn contained_range(shape: &Shape, y: i64, z: i64, x_lo: i64, x_hi: i64) -> Option<(i64, i64)> {
     let xs: Vec<i64> = (x_lo..=x_hi)
-        .filter(|&x| shape.contains([centre(x), centre(y), centre(z)]))
+        .filter(|&x| shape.contains([center(x), center(y), center(z)]))
         .collect();
     let (&first, &last) = (xs.first()?, xs.last()?);
     assert_eq!(
@@ -53,7 +53,7 @@ fn seeded_shape(rng: &mut SplitMix64, kind: u64) -> Shape {
 /// For 1000 seeded rows over all three shapes, the span equals the exact set of contained
 /// centres in the row's window: both `None`, or the same inclusive range.
 #[test]
-fn row_span_equals_the_set_of_contained_centres() {
+fn row_span_equals_the_set_of_contained_centers() {
     let mut rng = SplitMix64(0x0003_0003);
     let mut spans = 0;
     for i in 0..1000 {
@@ -105,7 +105,7 @@ fn row_span_includes_the_sphere_boundary() {
 /// segments parallel to `x` and degenerate segments of length 0, and the extremes of those
 /// ranges), the span equals the exact set of contained centres in the row's window.
 #[test]
-fn capsule_row_span_equals_the_set_of_contained_centres() {
+fn capsule_row_span_equals_the_set_of_contained_centers() {
     let mut rng = SplitMix64(0x0014_0004);
     let point = |rng: &mut SplitMix64| [0; 3].map(|_| rng.range(-64 * 256, 64 * 256));
     let (mut spans, mut parallel, mut points) = (0, 0, 0);
@@ -250,7 +250,7 @@ fn the_extreme_accepted_capsule_does_not_overflow() {
     assert_eq!(shape.check(&limits), Ok(()));
     let (lo, hi) = shape.voxel_bounds().unwrap();
     let check = |v: [i64; 3], inside: bool| {
-        assert_eq!(shape.contains(v.map(centre)), inside, "{v:?}");
+        assert_eq!(shape.contains(v.map(center)), inside, "{v:?}");
         let span = shape.row_span(v[1], v[2], v[0], v[0]);
         assert_eq!(span, inside.then_some((v[0], v[0])), "{v:?}");
     };

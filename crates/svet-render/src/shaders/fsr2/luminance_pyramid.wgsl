@@ -11,7 +11,7 @@
 // the red channel of SPD's intermediate is kept: the pyramid is single-channel.
 //
 // Bindings, group 1:
-//   0  texture_2d<f32>   colour_in        the composite's linear colour (render size)
+//   0  texture_2d<f32>   color_in        the composite's linear colour (render size)
 //   1  storage texture   mip_change_out   r32float: the shading-change mip
 //   2  storage texture   mip5_out         r32float: mip 5 (`spd_mips` writes it)
 //   3  texture_2d<f32>   mip5_in          mip 5 (`spd_tail` reads it; a separate binding of
@@ -21,7 +21,7 @@
 //                                         its own, so no pass reads it)
 //   5  texture_2d<f32>   exposure_prev_in rg32float 1x1: last frame's of the same
 
-@group(1) @binding(0) var colour_in: texture_2d<f32>;
+@group(1) @binding(0) var color_in: texture_2d<f32>;
 @group(1) @binding(1) var mip_change_out: texture_storage_2d<r32float, write>;
 @group(1) @binding(2) var mip5_out: texture_storage_2d<r32float, write>;
 
@@ -36,7 +36,7 @@ fn remap_for_wave_reduction(a: u32) -> vec2<u32> {
 fn spd_load_source_image(tex: vec2<i32>) -> f32 {
     var uv = (vec2<f32>(tex) + 0.5 + cb.jitter) / render_size_f();
     uv = clamp_uv(uv, render_size(), cb.input_color_size);
-    var rgb = bilinear(colour_in, uv).rgb;
+    var rgb = bilinear(color_in, uv).rgb;
     rgb /= cb.pre_exposure;
     let log_luma = log(max(FSR2_EPSILON, rgb_to_luma(rgb)));
     return select(0.0, log_luma, all(tex < render_size()));

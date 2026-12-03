@@ -207,7 +207,7 @@ impl TreeShape {
     }
 
     /// The canopy's centre in the prefab's frame.
-    pub fn canopy_centre(self) -> [i32; 3] {
+    pub fn canopy_center(self) -> [i32; 3] {
         [self.canopy_r, self.canopy_r, TRUNK_SINK + self.height]
     }
 
@@ -220,7 +220,7 @@ impl TreeShape {
 
     /// Whether local voxel `l` lies in the canopy's sphere.
     pub fn in_canopy(self, l: [i32; 3]) -> bool {
-        let c = self.canopy_centre();
+        let c = self.canopy_center();
         let d: i64 = (0..3).map(|k| i64::from(l[k] - c[k]).pow(2)).sum();
         d <= i64::from(self.canopy_r).pow(2)
     }

@@ -307,13 +307,13 @@ impl GpuWorld {
     }
 
     /// Runs `f` on the 27 chunks around `coord` as the band reads them ([`crate::field`]):
-    /// `centre` at the centre, every other chunk inside the window the world holds full by a
+    /// `center` at the centre, every other chunk inside the window the world holds full by a
     /// read lock, one it holds as mips only by its mips, the rest as air.
     pub(super) fn with_around<R>(
         &self,
         world: &World,
         coord: ChunkCoord,
-        centre: &svet_world::layout::Chunk,
+        center: &svet_world::layout::Chunk,
         f: impl FnOnce(&[crate::field::Around<'_>; 27]) -> R,
     ) -> R {
         use crate::field::Around;
@@ -342,7 +342,7 @@ impl GpuWorld {
             .collect();
         let around: [Around<'_>; 27] = std::array::from_fn(|k| {
             if k == 13 {
-                Around::Full(centre)
+                Around::Full(center)
             } else if let Some(g) = &guards[k] {
                 Around::Full(g)
             } else if let Some(m) = &lods[k] {

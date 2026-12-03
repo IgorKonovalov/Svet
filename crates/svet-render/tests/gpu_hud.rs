@@ -196,11 +196,11 @@ fn the_overlay_allocates_nothing_after_its_first_frame() {
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
     let text = "fps 58.8  frame mean 17.00 ms\n".repeat(12);
-    let colours = [HudColor::White; 12];
+    let colors = [HudColor::White; 12];
     let samples: Vec<f32> = (0..240).map(|i| (i % 40) as f32).collect();
     let mut after = Vec::new();
     for _ in 0..100 {
-        hud.set_lines(&queue, &text, &colours);
+        hud.set_lines(&queue, &text, &colors);
         hud.set_samples(&queue, &samples, 33.3);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         hud.encode(&mut enc, &view, w, h);
@@ -293,7 +293,7 @@ fn no_line_at_a_low_ceiling_and_no_strip_without_samples() {
 }
 
 /// The grey palette entry, `0.6` of white.
-const GREY: [u8; 3] = [153, 153, 153];
+const GRAY: [u8; 3] = [153, 153, 153];
 
 /// A 4 x 2 block of cells with the backdrop and `ab` in grey on its first row, at scale 1
 /// and then at scale 3 after `set_scale` with the cells unchanged: a block pixel no glyph or
@@ -301,7 +301,7 @@ const GREY: [u8; 3] = [153, 153, 153];
 /// set bit of `a` is the grey entry, and every pixel right of or below the block is the clear
 /// colour.
 #[test]
-fn a_backdrop_cell_dims_and_a_grey_row_reads() {
+fn a_backdrop_cell_dims_and_a_gray_row_reads() {
     let Some((device, queue)) = software_device() else {
         return;
     };
@@ -339,7 +339,7 @@ fn a_backdrop_cell_dims_and_a_grey_row_reads() {
             for gx in 0..8u32 {
                 if row >> gx & 1 == 1 {
                     let p = px(gx * scale, gy as u32 * scale);
-                    assert_eq!(p[..3], GREY, "scale {scale}: bit ({gx}, {gy}) of a");
+                    assert_eq!(p[..3], GRAY, "scale {scale}: bit ({gx}, {gy}) of a");
                     glyph += 1;
                 }
             }

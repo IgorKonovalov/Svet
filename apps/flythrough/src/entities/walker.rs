@@ -26,7 +26,7 @@ pub const HEAD: [u32; 3] = [6, 6, 6];
 /// A leg's size: 3 x 3, 8 tall.
 pub const LEG: [u32; 3] = [3, 3, 8];
 /// A walker's eye light: warm, intensity 150, casting shadows, not bouncing.
-pub const EYE_LIGHT_COLOUR: [f32; 3] = [1.0, 0.7, 0.4];
+pub const EYE_LIGHT_COLOR: [f32; 3] = [1.0, 0.7, 0.4];
 pub const EYE_LIGHT_INTENSITY: f32 = 150.0;
 /// Where the eye light sits in the head's space, in 1/256 model voxel: between the eyes'
 /// centres in x and z, one model voxel in front of the face (a light inside the head would be

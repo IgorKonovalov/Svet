@@ -105,15 +105,15 @@ pub fn chunks_hash(world: &World, coords: &[ChunkCoord]) -> u64 {
     h.0
 }
 
-/// Chunk coordinates within squared distance `r2` of `centre`, ascending.
-pub fn ball(centre: [i32; 3], r2: i32) -> Vec<ChunkCoord> {
+/// Chunk coordinates within squared distance `r2` of `center`, ascending.
+pub fn ball(center: [i32; 3], r2: i32) -> Vec<ChunkCoord> {
     let r = (1..).find(|r| r * r > r2).unwrap();
     let mut v = Vec::new();
     for x in -r..=r {
         for y in -r..=r {
             for z in -r..=r {
                 if x * x + y * y + z * z <= r2 {
-                    v.push(ChunkCoord([centre[0] + x, centre[1] + y, centre[2] + z]));
+                    v.push(ChunkCoord([center[0] + x, center[1] + y, center[2] + z]));
                 }
             }
         }

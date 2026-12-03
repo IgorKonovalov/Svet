@@ -374,7 +374,7 @@ fn the_first_woods_are_plan_0116s() {
 /// The grown items' skeletons, rasterised sparse and dense, give equal prefabs: Plan 0116's
 /// 26 items at seed 1 (16 trees, 6 shrubs, 4 logs).
 #[test]
-fn sparse_rasterise_is_the_dense_one() {
+fn sparse_rasterize_is_the_dense_one() {
     use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
     use svet_world::grow::{rasterize, rasterize_dense};
     let mut n = 0;

@@ -256,7 +256,7 @@ fn exposure_flags_parse_and_refuse_bad_values() {
         ),
         (
             &["--metering", "spot"],
-            "--metering takes centre or average, not spot",
+            "--metering takes center or average, not spot",
         ),
     ] {
         assert_eq!(

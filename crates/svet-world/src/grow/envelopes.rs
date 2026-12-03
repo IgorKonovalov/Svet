@@ -99,7 +99,7 @@ pub struct Shell<E> {
 
 impl<E: Envelope> Shell<E> {
     /// The centre of `outer`'s bounds in fixed point.
-    fn centre(&self) -> [i64; 3] {
+    fn center(&self) -> [i64; 3] {
         let (lo, hi) = self.outer.bounds();
         [0, 1, 2].map(|k| (i64::from(lo[k]) + i64::from(hi[k])) * FIXED_ONE / 2 + FIXED_HALF)
     }
@@ -117,7 +117,7 @@ impl<E: Envelope> Envelope for Shell<E> {
         if self.core == 0 {
             return true;
         }
-        let c = self.centre();
+        let c = self.center();
         let q = [0, 1, 2].map(|k| {
             let d = i128::from(p.0[k] - c[k]) * 256 / i128::from(self.core);
             c[k] + d as i64

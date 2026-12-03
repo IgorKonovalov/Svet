@@ -48,11 +48,11 @@ const NO_FLAG: &[(&str, &str)] = &[
 const UNNAMED: &[(&str, &str)] = &[
     (
         "color.grain_cells",
-        "--colour-grain-cells: named on the look row while the grain is on",
+        "--color-grain-cells: named on the look row while the grain is on",
     ),
     (
         "color.grain_px",
-        "--colour-grain-px: named on the look row while the grain is on",
+        "--color-grain-px: named on the look row while the grain is on",
     ),
     (
         "lighting.light_floor",
@@ -184,7 +184,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     if s.build.field_surface {
         k.preset.normal_mode = svet_render::settings::NormalMode::Contour;
     }
-    a.set_colour_layers(s.color);
+    a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
@@ -510,11 +510,11 @@ fn the_tester_banner_carries_the_live_frame_row() {
 }
 
 /// `F4` (the menu's `profile` entry) into the rich profile turns the colour's AO ramp on and
-/// out of it turns it off, from the next frame (`colour.ao_ramp` is `Live`), and leaves the
+/// out of it turns it off, from the next frame (`color.ao_ramp` is `Live`), and leaves the
 /// grain off in every profile: the run's settings, the look row (`+ ramp`, never `grain`) and
 /// the profile row follow, and the profile row never lists a colour field under `restart for:`.
 #[test]
-fn the_profile_cycle_applies_the_colour_layers() {
+fn the_profile_cycle_applies_the_color_layers() {
     let mut run = run_of(sky_args());
     assert_eq!(run.args.profile, svet_render::Profile::Floor);
     assert!(!run.live_settings().color.ao_ramp);
@@ -524,9 +524,9 @@ fn the_profile_cycle_applies_the_colour_layers() {
         let want = svet_render::RenderSettings::profile(p).color.ao_ramp;
         assert_eq!(want, p == svet_render::Profile::Rich, "{p:?}");
         assert_eq!(run.live_settings().color.ao_ramp, want, "{p:?}");
-        assert_eq!(run.modes.colour.ao_ramp, want, "{p:?}");
+        assert_eq!(run.modes.color.ao_ramp, want, "{p:?}");
         assert!(!run.live_settings().color.grain, "{p:?}");
-        assert!(!run.modes.colour.grain, "{p:?}");
+        assert!(!run.modes.color.grain, "{p:?}");
         assert!(
             !run.modes.profile.contains("color."),
             "{p:?}: {}",
@@ -616,7 +616,7 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
         rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms",
         "{text}"
     );
-    assert_eq!(run.hud.colours[0], svet_render::hud::HudColor::Red);
+    assert_eq!(run.hud.colors[0], svet_render::hud::HudColor::Red);
     assert_eq!(
         rows[1], "profiler: frozen on frame 200, bar 85/124, Left/Right pick",
         "{text}"

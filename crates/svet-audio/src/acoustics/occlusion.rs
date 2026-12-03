@@ -17,7 +17,7 @@ use crate::voice::OPEN_CUTOFF_HZ;
 use crate::{length, sub};
 
 /// Offset of the six side probes from the source, in metres.
-const SIDE_PROBE_METRES: f32 = 0.5;
+const SIDE_PROBE_METERS: f32 = 0.5;
 
 /// The occlusion of one source.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,7 +37,7 @@ fn ray(
     table: &MaterialTable,
     from: [f32; 3],
     to: [f32; 3],
-    metres_per_voxel: f32,
+    meters_per_voxel: f32,
 ) -> (f32, f32) {
     let span = sub(to, from);
     let len = length(span);
@@ -49,7 +49,7 @@ fn ray(
     let (origin, dir, dir_len) = fixed_ray(from, span.map(|c| c / len));
     let max_t = (len * one * one / dir_len).round() as i64;
     // Metres per unit of t: position moves |dir| * t / 256 fixed units.
-    let metres_per_t = dir_len / one / one * metres_per_voxel;
+    let meters_per_t = dir_len / one / one * meters_per_voxel;
     let mut gain = 1.0f32;
     let mut thickness = 0.0f32;
     // A ray the world's limits refuse (an origin or a reach past them) traces nothing: the
@@ -61,7 +61,7 @@ fn ray(
         if run.material == AIR {
             continue;
         }
-        let l = (run.t1 - run.t0) as f32 * metres_per_t;
+        let l = (run.t1 - run.t0) as f32 * meters_per_t;
         let [a, t, _] = table.get(run.material).map_or([0.0; 3], |m| m.acoustic);
         gain *= t * (1.0 - a).max(0.0).powf(l);
         thickness += l;
@@ -81,15 +81,15 @@ pub fn occlusion(
     listener: [f32; 3],
     source: [f32; 3],
 ) -> Occlusion {
-    let metres_per_voxel = world.voxel_size();
-    let (direct, thickness_m) = ray(world, table, listener, source, metres_per_voxel);
-    let side = SIDE_PROBE_METRES / metres_per_voxel;
+    let meters_per_voxel = world.voxel_size();
+    let (direct, thickness_m) = ray(world, table, listener, source, meters_per_voxel);
+    let side = SIDE_PROBE_METERS / meters_per_voxel;
     let mut sum = direct;
     for axis in 0..3 {
         for sign in [-1.0, 1.0] {
             let mut p = source;
             p[axis] += sign * side;
-            sum += ray(world, table, listener, p, metres_per_voxel).0;
+            sum += ray(world, table, listener, p, meters_per_voxel).0;
         }
     }
     Occlusion {

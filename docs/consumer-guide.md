@@ -26,14 +26,14 @@ and distances are fixed point, `FIXED_ONE` (256) units a voxel. Metres appear on
 engine meets the senses, and the conversion is one number the world carries:
 
 - **The one number:** `World::voxel_size()`, the voxel's edge in metres,
-  `World::DEFAULT_VOXEL_SIZE` (0.1) unless `World::with_voxel_size(metres)` sets another on the
+  `World::DEFAULT_VOXEL_SIZE` (0.1) unless `World::with_voxel_size(meters)` sets another on the
   built world, right after `World::generate` or `World::new`. No edit, query, hash, log or
   spill reads it, so it never changes a result. Everything else reads it from the world:
   `GpuWorld::sync` records it and a frame reads it from the mirror it draws, and the
   headlamp, `LightSettings::headlamp_for(&world)`, and the audio probes read the world they
   are given.
 - **The mixer's argument:** `Mixer::new` and `Mixer::panning` run on the audio device and hold
-  no world, so they take `metres_per_voxel`: pass `world.voxel_size()`.
+  no world, so they take `meters_per_voxel`: pass `world.voxel_size()`.
 
 ## World and edits
 

@@ -427,7 +427,7 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
-    let (_, centre_eye, radius) = file_of(view);
+    let (_, center_eye, radius) = file_of(view);
     gpu.set_focus(svet_world::VoxelCoord(view.eye.map(|v| v as i32)));
     for _ in 0..8 {
         gpu.sync_now(&world, &device, &queue)
@@ -437,7 +437,7 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
     frame.set_resolution(&device, LightingResolution::Full);
     frame.set_lighting(reference_lighting(false));
     frame.set_dt(1.0 / 60.0);
-    let piece = piece_of(world.extent(), centre_eye, radius);
+    let piece = piece_of(world.extent(), center_eye, radius);
     (
         ReadRig {
             device,
@@ -523,16 +523,16 @@ fn pass_line(sum: &[f64], frames: usize) -> String {
 /// Bakes the brick store within 12 chunks of a view's centre (`file_of`'s eye), the default
 /// brick level (8/4096), 512 a face's round: the milliseconds it took.
 fn brick_bake(rig: &mut ReadRig, view: &ReadView) -> f64 {
-    let (_, centre_eye, _) = file_of(view);
-    let centre = centre_eye.map(|v| (v / 64.0).floor() as i32);
+    let (_, center_eye, _) = file_of(view);
+    let center = center_eye.map(|v| (v / 64.0).floor() as i32);
     let settings = BakeSettings {
         round: 512,
         ..BakeSettings::default()
     };
     let world = rig.world.extent();
     let size = world.size();
-    let lo = [0, 1, 2].map(|k| (centre[k] - 12).max(world.min.0[k]));
-    let hi = [0, 1, 2].map(|k| (centre[k] + 13).min(world.min.0[k] + size[k]));
+    let lo = [0, 1, 2].map(|k| (center[k] - 12).max(world.min.0[k]));
+    let hi = [0, 1, 2].map(|k| (center[k] + 13).min(world.min.0[k] + size[k]));
     let extent = ChunkExtent::new(lo, [0, 1, 2].map(|k| hi[k].max(lo[k])));
     let t = std::time::Instant::now();
     rig.frame
@@ -791,8 +791,8 @@ fn queue_dig_readings(args: &Args) {
         ..Lighting::default()
     });
     let world_extent = rig.world.extent();
-    let centre = eye.map(|v| (v / 64.0).floor() as i32);
-    let piece = ChunkExtent::new(centre.map(|v| v - 1), centre.map(|v| v + 2));
+    let center = eye.map(|v| (v / 64.0).floor() as i32);
+    let piece = ChunkExtent::new(center.map(|v| v - 1), center.map(|v| v + 2));
     let piece = {
         let s = world_extent.size();
         let lo = [0, 1, 2].map(|k| piece.min.0[k].max(world_extent.min.0[k]));
@@ -815,7 +815,7 @@ fn queue_dig_readings(args: &Args) {
         )
         .expect("the piece fits the pool");
     log.line(&format!(
-    "queue dig, adapter {}, far pose chunk {centre:?}, piece {:?}..{:?}: the piece at 8/4096 in {:.0} ms, {} chunks, {} faces, {:.3e} samples",
+    "queue dig, adapter {}, far pose chunk {center:?}, piece {:?}..{:?}: the piece at 8/4096 in {:.0} ms, {} chunks, {} faces, {:.3e} samples",
     rig.adapter,
     piece.min.0,
     [0, 1, 2].map(|k| piece.min.0[k] + piece.size()[k]),

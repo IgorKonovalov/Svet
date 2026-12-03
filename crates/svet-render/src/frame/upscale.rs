@@ -67,7 +67,7 @@ pub fn composite_hdr_source() -> String {
 
 /// [`composite_hdr_source`] composed as the composite is: the prelude, `common.wgsl`,
 /// `mirror.wgsl`, `walk.wgsl` (the colour ramp's `solid_at`), `hitrec.wgsl`, the sky's modules
-/// and `colour.wgsl` first.
+/// and `color.wgsl` first.
 pub(crate) fn composite_hdr_compose() -> String {
     compose(&[
         COMMON_WGSL,
@@ -76,7 +76,7 @@ pub(crate) fn composite_hdr_compose() -> String {
         HITREC_WGSL,
         SKY_ATMOSPHERE_WGSL,
         SKY_WGSL,
-        crate::colour::COLOR_WGSL,
+        crate::color::COLOR_WGSL,
         &composite_hdr_source(),
     ])
 }
@@ -239,7 +239,7 @@ mod tests {
     /// The jitter's first sixteen phases are distinct points of `(-0.5, 0.5)^2` that repeat
     /// with period 16 and average to within 1/16 of zero on each axis (-0.029 and -0.037).
     #[test]
-    fn the_jitter_cycles_sixteen_distinct_centred_offsets() {
+    fn the_jitter_cycles_sixteen_distinct_centered_offsets() {
         let phases: Vec<[f32; 2]> = (0..TEST_PHASES)
             .map(|f| jitter_at(f, TEST_PHASES))
             .collect();

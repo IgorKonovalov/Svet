@@ -1514,11 +1514,11 @@ fn a_smooth_surface_meets_a_crisp_cube_without_a_gap() {
 
     // The inlay: a flat rock wall, face y = 100, the wood 8 x 8 and 3 deep flush in it.
     let wall_y = WALL_Y[0] as f32;
-    let centre = [32.0f32, wall_y, 88.0];
+    let center = [32.0f32, wall_y, 88.0];
     let inlay_box = [[26.0, wall_y - 0.5, 82.0], [38.0, wall_y + 0.5, 94.0]];
     for (name, cam) in [
-        seam_view("inlay head-on", [32.0, 70.0, 88.0], centre),
-        seam_view("inlay 45", [32.0 - 21.2, wall_y - 21.2, 88.0], centre),
+        seam_view("inlay head-on", [32.0, 70.0, 88.0], center),
+        seam_view("inlay 45", [32.0 - 21.2, wall_y - 21.2, 88.0], center),
     ] {
         let r = seam_reading(&device, &queue, &seam, &cam);
         check_box(name, &r, &cam, inlay_box, true, &mut failures);

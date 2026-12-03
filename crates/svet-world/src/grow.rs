@@ -467,7 +467,7 @@ pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowSettings) -> Skeleton
     };
     grid.insert(root, 0);
     let (blo, bhi) = env.bounds();
-    let centre =
+    let center =
         [0, 1, 2].map(|k| (i64::from(blo[k]) + i64::from(bhi[k])) * FIXED_ONE / 2 + FIXED_HALF);
     let inside_bounds = |p: [i64; 3]| {
         (0..3).all(|k| {
@@ -519,7 +519,7 @@ pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowSettings) -> Skeleton
             if inside_bounds(from) {
                 break GrowEnd::NoPointInReach;
             }
-            let d = [0, 1, 2].map(|k| centre[k] - from[k]);
+            let d = [0, 1, 2].map(|k| center[k] - from[k]);
             let l = len(d);
             if l == 0 {
                 break GrowEnd::NoPointInReach;

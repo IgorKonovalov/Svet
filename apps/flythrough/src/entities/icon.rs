@@ -69,12 +69,12 @@ pub fn icon(model: &Arc<Model>, table: &MaterialTable) -> Option<Vec<u8>> {
     if corners.is_empty() {
         return None;
     }
-    let centre = [0, 1, 2].map(|a| (lo[a] + hi[a]) / 2);
+    let center = [0, 1, 2].map(|a| (lo[a] + hi[a]) / 2);
     // The silhouette's extents on the view's axes, in 1/256 voxel x 4096, about the centre.
     let dot = |a: [i64; 3], b: [i64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<i64>();
     let (mut r, mut u) = ([i64::MAX, i64::MIN], [i64::MAX, i64::MIN]);
     for c in &corners {
-        let p = [0, 1, 2].map(|a| c[a] - centre[a]);
+        let p = [0, 1, 2].map(|a| c[a] - center[a]);
         let (pr, pu) = (dot(p, RIGHT), dot(p, UP));
         r = [r[0].min(pr), r[1].max(pr)];
         u = [u[0].min(pu), u[1].max(pu)];
@@ -95,7 +95,7 @@ pub fn icon(model: &Arc<Model>, table: &MaterialTable) -> Option<Vec<u8>> {
             let su = uc + (px - 2 * y - 1) * extent / (2 * FIT_PX);
             let origin: [i64; 3] = [0, 1, 2].map(|a| {
                 let on_plane = (RIGHT[a] * sr + UP[a] * su) / (4096 * 4096);
-                centre[a] + on_plane - FORWARD[a] * back / 4096
+                center[a] + on_plane - FORWARD[a] * back / 4096
             });
             let Some(hit) = set.raycast(Fixed3(origin), FORWARD, 1 << 40) else {
                 continue;

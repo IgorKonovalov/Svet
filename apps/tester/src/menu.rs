@@ -150,7 +150,7 @@ impl Menu {
 
     /// Appends the menu's rows to `text`, one a line, with their colours: the selected row
     /// yellow.
-    pub fn write(&self, text: &mut String, colours: &mut Vec<HudColor>) {
+    pub fn write(&self, text: &mut String, colors: &mut Vec<HudColor>) {
         for (i, row) in ROWS.iter().enumerate() {
             let label = match row {
                 Row::Scene => format!("scene    < {} >", self.scene.name()),
@@ -171,7 +171,7 @@ impl Menu {
             };
             let mark = if i == self.selected { '>' } else { ' ' };
             text.push_str(&format!("{mark} {} {label}\n", i + 1));
-            colours.push(if i == self.selected {
+            colors.push(if i == self.selected {
                 HudColor::Yellow
             } else {
                 HudColor::White

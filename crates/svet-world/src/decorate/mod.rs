@@ -256,7 +256,7 @@ pub struct Neighborhood<'a> {
     /// 0 at full detail, the clip level on the coarse grid.
     level: u8,
     /// Index of `at` in the halo.
-    centre: usize,
+    center: usize,
 }
 
 impl<'a> Neighborhood<'a> {
@@ -295,7 +295,7 @@ impl<'a> Neighborhood<'a> {
             seed,
             at,
             level,
-            centre: halo.index(at),
+            center: halo.index(at),
         }
     }
 
@@ -317,7 +317,7 @@ impl<'a> Neighborhood<'a> {
 
     /// The inner material of the voxel being decided.
     pub fn material(&self) -> MaterialId {
-        self.halo.voxels[self.centre]
+        self.halo.voxels[self.center]
     }
 
     /// The inner material at offset `d` from the voxel. Panics when `d` is outside the rule's
@@ -331,7 +331,7 @@ impl<'a> Neighborhood<'a> {
         );
         let s = self.halo.size;
         let off = d[0] as isize + s[0] as isize * (d[1] as isize + s[1] as isize * d[2] as isize);
-        self.halo.voxels[(self.centre as isize + off) as usize]
+        self.halo.voxels[(self.center as isize + off) as usize]
     }
 
     /// Whether the voxel across `face` is air.

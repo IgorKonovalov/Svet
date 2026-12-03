@@ -143,7 +143,7 @@
 //! row and a `bake queue:` line a second on stdout; `--bake-slice MS` sets the slice (default
 //! 1.5), `--bake-budget frame:MS|second:MS,CAP` the budget as a slice a frame or milliseconds a
 //! second capped at a share of the frame (ADR-0052; the menu's `bake budget` cycles it);
-//! `--missing-light black|neighbour|parent|chain` what a cube face with no baked value reads
+//! `--missing-light black|neighbor|parent|chain` what a cube face with no baked value reads
 //! (ADR-0053: its chunk's summary, its face neighbours', its parent cells'; default `chain`; key
 //! the menu's `missing light` cycles it; the banner's queue row and the HUD's store row name it, and the `bake queue:`
 //! line prints the no-value, fallback and still-black shares); `--reach full|partial` whether a
@@ -265,7 +265,7 @@
 //! the trims' ranges to -12 to +30 dB for the echoes and -30 to +6 dB for the tail, the
 //! absolute levels of a balance picked before the curves.
 //!
-//! `--room METRES` runs in a closed cube of air of that edge inside 2 m of rock, spawned at its
+//! `--room METERS` runs in a closed cube of air of that edge inside 2 m of rock, spawned at its
 //! centre, and implies `--room-line`: a line `room: V .. S .. mfp .. alpha .. T60 .. energy ..`
 //! whenever the listener's room fan completes (the readings, `Enter`, and `--audio-debug` print it too). Without
 //! `--audio`, `--room-line` runs the room fan with no output device: its block clock never
@@ -305,7 +305,7 @@ use svet_render::{
 };
 use svet_world::stream::Residency;
 
-mod colour;
+mod color;
 pub mod flags;
 mod light;
 mod loading;
@@ -321,7 +321,7 @@ pub mod table;
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
-pub use light::{DEFAULT_LAMP_KELVIN, LampColour};
+pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
@@ -406,12 +406,12 @@ pub struct LightingArgs {
     /// `--adapt LIGHT,CONE,ROD,FLOOR`: the preset's time constants in seconds and its cone
     /// floor, replaced.
     pub(crate) adapt: Option<[f32; 4]>,
-    /// `--metering centre|average`: how the meter weights the frame (centre by default).
+    /// `--metering center|average`: how the meter weights the frame (centre by default).
     pub(crate) metering: svet_render::exposure::Metering,
     /// `--exposure-comp EV`: the auto exposure's compensation, or `None` for 0.
     pub(crate) exposure_comp: Option<f32>,
-    /// `--lamp-kelvin K|white`: the headlamp's colour ([`LampColour`]).
-    pub(crate) lamp_colour: LampColour,
+    /// `--lamp-kelvin K|white`: the headlamp's colour ([`LampColor`]).
+    pub(crate) lamp_color: LampColor,
 }
 
 /// The look's and the upscaler's flags.
@@ -444,8 +444,8 @@ pub struct LookArgs {
     pub(crate) dither: bool,
     /// `--upscaler off|fsr2`, when given.
     pub(crate) upscaler: Option<hud::UpscalerMode>,
-    /// The voxels' colour flags (`colour::ColourArgs`).
-    pub(crate) colour: colour::ColourArgs,
+    /// The voxels' colour flags (`color::ColorArgs`).
+    pub(crate) color: color::ColorArgs,
     /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
     pub(crate) bloom: settings::BloomArgs,
 }
@@ -473,7 +473,7 @@ pub struct BakeArgs {
     /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
     /// toggles it between `off` and `2`.
     pub(crate) full_first: Option<Option<i32>>,
-    /// `--missing-light black|neighbour|parent|chain`: what a cube face with no baked value
+    /// `--missing-light black|neighbor|parent|chain`: what a cube face with no baked value
     /// reads (ADR-0053); the menu's `missing light` cycles it.
     pub(crate) missing_light: svet_render::settings::MissingLight,
     /// `--reach full|partial`: whether a chunk whose reach crosses the streamer's full radius
@@ -931,11 +931,11 @@ impl Args {
                 self.mode.source_name()
             })
             .with_probe_spacing(self.light.probe_spacing);
-        m.lamp_colour = self.light.lamp_colour;
+        m.lamp_color = self.light.lamp_color;
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
-        self.colour_modes(&mut m);
+        self.color_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.light_cap = self.light_cap;

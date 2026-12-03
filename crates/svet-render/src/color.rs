@@ -16,14 +16,14 @@
 //!
 //! The rows live in the frame's emission-scale buffer after its three blocks of
 //! `EMISSION_ROWS` words (the pixels' and the probes' emission scales, the style words), 16
-//! words a row ([`COLOUR_WORDS`]): no binding of their own, so the composite's storage
+//! words a row ([`COLOR_WORDS`]): no binding of their own, so the composite's storage
 //! buffers stay at `device::STORAGE_BUFFERS_NEEDED`. The buffer grows to the highest set id
 //! plus one row and is re-created when it grows; with no row set it holds none, and the
 //! composite reads every material's albedo as it is. A row of every amplitude 0 leaves the
 //! albedo as it is too.
 
 /// Words a colour row occupies in the buffer (64 bytes).
-pub(crate) const COLOUR_WORDS: usize = 16;
+pub(crate) const COLOR_WORDS: usize = 16;
 
 /// The colour of one material id, set by the consumer ([`crate::Frame::set_material_colors`]).
 /// The amplitudes are render settings of the look, not properties of the world: a row of
@@ -126,11 +126,11 @@ impl ColorLayers {
     /// The layers' bits of `Params::flags`.
     pub(crate) fn flags(&self) -> u32 {
         let bit = |on: bool, b: u32| if on { b } else { 0 };
-        bit(self.speckle, crate::frame::FLAG_COLOUR_SPECKLE)
-            | bit(self.drift, crate::frame::FLAG_COLOUR_DRIFT)
-            | bit(self.drift_octave, crate::frame::FLAG_COLOUR_DRIFT_OCTAVE)
-            | bit(self.ao_ramp, crate::frame::FLAG_COLOUR_RAMP)
-            | bit(self.grain, crate::frame::FLAG_COLOUR_GRAIN)
+        bit(self.speckle, crate::frame::FLAG_COLOR_SPECKLE)
+            | bit(self.drift, crate::frame::FLAG_COLOR_DRIFT)
+            | bit(self.drift_octave, crate::frame::FLAG_COLOR_DRIFT_OCTAVE)
+            | bit(self.ao_ramp, crate::frame::FLAG_COLOR_RAMP)
+            | bit(self.grain, crate::frame::FLAG_COLOR_GRAIN)
     }
 
     /// The grain's cells a voxel, `grain_cells` held in [`GRAIN_CELLS_RANGE`].
@@ -179,7 +179,7 @@ const SEED_MASK: u32 = (1 << 24) - 1;
 impl MaterialColor {
     /// The row as the buffer holds it: the seed as an integer `f32`, the speckle, the drift's
     /// two, the ramp's nine, the ramp's two thresholds and the grain.
-    pub fn pack(&self) -> [f32; COLOUR_WORDS] {
+    pub fn pack(&self) -> [f32; COLOR_WORDS] {
         let r = &self.ramp;
         [
             (self.seed & SEED_MASK) as f32,
@@ -202,7 +202,7 @@ impl MaterialColor {
     }
 
     /// The row [`MaterialColor::pack`] packed (its seed's low 24 bits).
-    pub fn unpack(w: &[f32; COLOUR_WORDS]) -> Self {
+    pub fn unpack(w: &[f32; COLOR_WORDS]) -> Self {
         Self {
             seed: w[0] as u32,
             speckle: w[1],
@@ -221,11 +221,11 @@ impl MaterialColor {
 /// The colour rows as the frame last set them: one per material id up to the highest set,
 /// the unset ones zero.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct ColourTable {
+pub(crate) struct ColorTable {
     rows: Vec<MaterialColor>,
 }
 
-impl ColourTable {
+impl ColorTable {
     /// The table of `rows`, each a material id and its colour; a later row for an id replaces
     /// an earlier one. It holds `highest id + 1` rows, none for an empty list.
     pub(crate) fn new(rows: &[(u16, MaterialColor)]) -> Self {
@@ -260,20 +260,20 @@ impl ColourTable {
 
     /// The rows packed, then zero rows up to `rows` in all (at least the table's length).
     pub(crate) fn words(&self, rows: usize) -> Vec<f32> {
-        let mut out = Vec::with_capacity(rows.max(self.len()) * COLOUR_WORDS);
+        let mut out = Vec::with_capacity(rows.max(self.len()) * COLOR_WORDS);
         for r in &self.rows {
             out.extend_from_slice(&r.pack());
         }
-        out.resize(rows.max(self.len()) * COLOUR_WORDS, 0.0);
+        out.resize(rows.max(self.len()) * COLOR_WORDS, 0.0);
         out
     }
 }
 
-/// `colour.wgsl`: the colour layers' functions, with no binding of their own.
-pub const COLOR_WGSL: &str = include_str!("shaders/colour.wgsl");
+/// `color.wgsl`: the colour layers' functions, with no binding of their own.
+pub const COLOR_WGSL: &str = include_str!("shaders/color.wgsl");
 
 /// A probe's source: the prelude, `common.wgsl`, `mirror.wgsl`, `walk.wgsl`, `hitrec.wgsl`
-/// and `colour.wgsl` (as the composite joins them), then `entry`, a compute entry point that calls the layers'
+/// and `color.wgsl` (as the composite joins them), then `entry`, a compute entry point that calls the layers'
 /// functions. A test compiles it with an automatic layout, which binds only what `entry` uses.
 pub fn color_probe_source(entry: &str) -> String {
     crate::frame::compose(&[
@@ -302,7 +302,7 @@ mod tests {
             ramp_t: [0.25, 0.75],
             grain: 0.15,
         };
-        assert_eq!(size_of::<[f32; COLOUR_WORDS]>(), 64);
+        assert_eq!(size_of::<[f32; COLOR_WORDS]>(), 64);
         assert_eq!(MaterialColor::unpack(&row.pack()), row);
         // A seed past 24 bits keeps its low 24.
         let wide = MaterialColor {
@@ -315,18 +315,18 @@ mod tests {
             speckle: 0.3,
             ..MaterialColor::default()
         };
-        let t = ColourTable::new(&[(3, row), (200, other)]);
+        let t = ColorTable::new(&[(3, row), (200, other)]);
         assert_eq!(t.len(), 201);
         assert_eq!(t.row(3), row);
         assert_eq!(t.row(200), other);
         assert_eq!(t.row(4), MaterialColor::default());
         assert_eq!(t.row(201), MaterialColor::default());
         let w = t.words(0);
-        assert_eq!(w.len(), 201 * COLOUR_WORDS);
-        assert_eq!(&w[3 * COLOUR_WORDS..4 * COLOUR_WORDS], &row.pack());
-        assert!(w[..3 * COLOUR_WORDS].iter().all(|&x| x == 0.0));
-        assert_eq!(t.words(300).len(), 300 * COLOUR_WORDS);
-        assert!(ColourTable::new(&[]).is_empty());
+        assert_eq!(w.len(), 201 * COLOR_WORDS);
+        assert_eq!(&w[3 * COLOR_WORDS..4 * COLOR_WORDS], &row.pack());
+        assert!(w[..3 * COLOR_WORDS].iter().all(|&x| x == 0.0));
+        assert_eq!(t.words(300).len(), 300 * COLOR_WORDS);
+        assert!(ColorTable::new(&[]).is_empty());
     }
 
     /// The grain's band keeps a grain cell at 2 output pixels or over: its low end is at
@@ -373,8 +373,8 @@ mod tests {
     #[test]
     fn each_layer_sets_its_own_flag() {
         use crate::frame::{
-            FLAG_COLOUR_DRIFT, FLAG_COLOUR_DRIFT_OCTAVE, FLAG_COLOUR_GRAIN, FLAG_COLOUR_RAMP,
-            FLAG_COLOUR_SPECKLE,
+            FLAG_COLOR_DRIFT, FLAG_COLOR_DRIFT_OCTAVE, FLAG_COLOR_GRAIN, FLAG_COLOR_RAMP,
+            FLAG_COLOR_SPECKLE,
         };
         let c = ColorLayers::default();
         assert_eq!(c.flags(), 0);
@@ -393,11 +393,11 @@ mod tests {
         assert_eq!(
             bits,
             [
-                FLAG_COLOUR_SPECKLE,
-                FLAG_COLOUR_DRIFT,
-                FLAG_COLOUR_DRIFT_OCTAVE,
-                FLAG_COLOUR_RAMP,
-                FLAG_COLOUR_GRAIN,
+                FLAG_COLOR_SPECKLE,
+                FLAG_COLOR_DRIFT,
+                FLAG_COLOR_DRIFT_OCTAVE,
+                FLAG_COLOR_RAMP,
+                FLAG_COLOR_GRAIN,
             ]
         );
         assert_eq!(bits.iter().fold(0, |a, b| a | b).count_ones(), 5);

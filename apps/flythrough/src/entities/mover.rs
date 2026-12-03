@@ -151,10 +151,10 @@ impl Mover {
             RigBody::Surface { radius, reach } => {
                 let n = normalize(fixed(up));
                 let n = if n == [0; 3] { [0, 0, 256] } else { n };
-                let centre = [0, 1, 2].map(|k| p[k] + n[k] * radius / 256);
+                let center = [0, 1, 2].map(|k| p[k] + n[k] * radius / 256);
                 MoverBody::Surface {
                     mover: SurfaceMover::new(surface_params(radius, reach)),
-                    state: SurfaceState::new(Fixed3(centre), n, f),
+                    state: SurfaceState::new(Fixed3(center), n, f),
                 }
             }
         };

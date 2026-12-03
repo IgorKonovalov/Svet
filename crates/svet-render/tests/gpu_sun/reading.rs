@@ -158,7 +158,7 @@ mod reading {
         ] {
             let mut f = frame(&device, SIZE, ShadowWalk::Coarse);
             f.set_sky(Some(s));
-            let got = centre_direct(&device, &queue, &mut f, &gpu, &cam, 16);
+            let got = center_direct(&device, &queue, &mut f, &gpu, &cam, 16);
             println!("coarse, {name}: {got:?}");
         }
     }
@@ -328,18 +328,18 @@ mod reading {
         let px = canopy_floor(true, svet_render::settings::shadow_absorb(SIGMA)).expect("the adapter");
         let sigma = f64::from(SIGMA);
         let near = |v: [i32; 2]| (v[0] - CANOPY[0]).abs() <= 2 && (v[1] - CANOPY[1]).abs() <= 2;
-        let centre: Vec<(f64, i32)> = px
+        let center: Vec<(f64, i32)> = px
             .iter()
             .filter(|p| near(p.1))
             .map(|p| (f64::from(p.0) / open_v, canopy_depth(p.1)))
             .collect();
-        let n = centre.len().max(1) as f64;
-        let ratio = centre.iter().map(|c| c.0).sum::<f64>() / n;
-        let x = centre.iter().map(|c| f64::from(c.1)).sum::<f64>() / n;
-        let per_column = centre.iter().map(|c| (-sigma * f64::from(c.1)).exp()).sum::<f64>() / n;
+        let n = center.len().max(1) as f64;
+        let ratio = center.iter().map(|c| c.0).sum::<f64>() / n;
+        let x = center.iter().map(|c| f64::from(c.1)).sum::<f64>() / n;
+        let per_column = center.iter().map(|c| (-sigma * f64::from(c.1)).exp()).sum::<f64>() / n;
         println!(
             "reading: absorb, sigma {SIGMA}: centre {} px, mean ratio {ratio:.4}, mean depth {x:.3}, exp(-sigma x) {:.4}, mean of exp(-sigma x) per column {per_column:.4}",
-            centre.len(),
+            center.len(),
             (-sigma * x).exp()
         );
         let bricks = canopy_bricks();
@@ -1057,15 +1057,15 @@ mod reading {
     fn the_dug_floors_baked_visibility_against_its_aperture() {
         let cell = svet_render::BakeSettings::default().cell as i32;
         let fx = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
-        let centre = [(DIG_LO[0] + DIG_HI[0]) / 2, (DIG_LO[1] + DIG_HI[1]) / 2];
+        let center = [(DIG_LO[0] + DIG_HI[0]) / 2, (DIG_LO[1] + DIG_HI[1]) / 2];
         for (name, op) in [
             ("box 10 voxels", EditOp::box_(fx(DIG_LO), fx(DIG_HI), Mode::Carve)),
             (
                 "sphere r 5 voxels",
                 EditOp::sphere(
                     Fixed3([
-                        i64::from(centre[0]) * FIXED_ONE + FIXED_ONE / 2,
-                        i64::from(centre[1]) * FIXED_ONE + FIXED_ONE / 2,
+                        i64::from(center[0]) * FIXED_ONE + FIXED_ONE / 2,
+                        i64::from(center[1]) * FIXED_ONE + FIXED_ONE / 2,
                         i64::from(FLOOR) * FIXED_ONE,
                     ]),
                     5 * FIXED_ONE,
@@ -1073,7 +1073,7 @@ mod reading {
                 ),
             ),
         ] {
-            let Some((world, v, rec, landed)) = dug_floor_record(&op, centre) else {
+            let Some((world, v, rec, landed)) = dug_floor_record(&op, center) else {
                 return;
             };
             let faces = cell_up_faces(&world, v, cell, false);

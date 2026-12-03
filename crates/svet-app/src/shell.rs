@@ -982,7 +982,7 @@ mod tests {
 
     /// `Srgb` is asked for whenever the format offers it; otherwise the backend picks.
     #[test]
-    fn the_colour_space_is_srgb_when_offered() {
+    fn the_color_space_is_srgb_when_offered() {
         use wgpu::SurfaceColorSpaces as S;
         assert_eq!(
             surface_color_space(S::SRGB | S::EXTENDED_SRGB_LINEAR),

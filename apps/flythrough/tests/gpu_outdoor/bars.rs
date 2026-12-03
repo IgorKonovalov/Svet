@@ -84,8 +84,8 @@ fn the_sky_ray_runs_only_where_stale() {
         let mut word_at = Vec::new();
         let mut quiet = 0;
         for f in 1..=240 {
-            let (n, centre, word, pair) = cast(&mut q);
-            row.push((n, centre));
+            let (n, center, word, pair) = cast(&mut q);
+            row.push((n, center));
             word_at.push(word);
             words.push(format!(
                 "{f}:{}:pair {:.3}/{:.3}/{}",

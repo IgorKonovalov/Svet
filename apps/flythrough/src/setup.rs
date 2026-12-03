@@ -426,12 +426,12 @@ pub(crate) fn ruins_camera(args: &Args) -> Camera {
         return eye_camera(eye);
     }
     let source = ruins::RuinsSource::standalone(args.seed);
-    let centre = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
     match source.shot(args.ruins_shot) {
-        Some(s) => crate::camera_looking_at(centre(s.eye), centre(s.target)),
+        Some(s) => crate::camera_looking_at(center(s.eye), center(s.target)),
         None => {
             let g = source.canyon.column(0, 0).surface();
-            crate::camera_looking_at(centre([0, 0, g + 40]), centre([100, 0, g]))
+            crate::camera_looking_at(center([0, 0, g + 40]), center([100, 0, g]))
         }
     }
 }

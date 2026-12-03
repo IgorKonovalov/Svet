@@ -65,7 +65,7 @@ impl MaterialFlags {
         bricks: impl Fn(usize) -> &'a Brick,
     ) -> Option<Vec<LightSample>> {
         let b = brick_of_slot(slot);
-        let neighbour = |k: usize, dir: i32| {
+        let neighbor = |k: usize, dir: i32| {
             let mut n = b;
             n[k] += dir;
             (0..CHUNK_EDGE_BRICKS)
@@ -78,7 +78,7 @@ impl MaterialFlags {
             bricks(slot),
             &self.emissive,
             &self.opaque,
-            neighbour,
+            neighbor,
         )
     }
 

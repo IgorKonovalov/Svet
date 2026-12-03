@@ -104,7 +104,7 @@ impl Metering {
     /// The lower-case name the fly-through prints and parses.
     pub fn name(self) -> &'static str {
         match self {
-            Self::CenterWeighted { .. } => "centre",
+            Self::CenterWeighted { .. } => "center",
             Self::Average => "average",
         }
     }

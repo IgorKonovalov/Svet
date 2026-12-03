@@ -141,7 +141,7 @@ pub struct Store {
     /// [`Store::show`]) while set.
     pub(super) mark_landing: bool,
     /// Chunks that took their first block as a whole dig's provisional block (Plan 0105 F2):
-    /// [`Store::summarise`] marks their summary [`SKY_STALE`] until their job's block lands
+    /// [`Store::summarize`] marks their summary [`SKY_STALE`] until their job's block lands
     /// (the queue removes them there), so the light pass reads no sky from a summary made of
     /// held and guess records. Through every rewrite in between: [`Store::put`] (a second box's
     /// provisional block), [`Store::show`] and [`Store::mark_sky_stale`] all summarise.
@@ -282,7 +282,7 @@ impl Store {
     }
 
     /// Writes `block`'s summary into its words and records it: the parents follow.
-    pub(super) fn summarise(&mut self, c: [i32; 3], block: &mut [u32]) {
+    pub(super) fn summarize(&mut self, c: [i32; 3], block: &mut [u32]) {
         profiling::scope!("light queue: summaries");
         let (t, calls_at) = (stopwatch(), calls().ms);
         let record = record_words(self.cell);
@@ -559,7 +559,7 @@ impl Store {
     /// Its summary is written into `words` first, and the parents follow it.
     pub(crate) fn show(&mut self, coord: ChunkCoord, first: u64, words: &mut [u32]) {
         self.begin_unit();
-        self.summarise(coord.0, words);
+        self.summarize(coord.0, words);
         let mark = self.landing_mark(coord.0);
         self.emit(first * 4, bytemuck::cast_slice(words), W_POOL, mark);
         self.end_unit();
@@ -582,7 +582,7 @@ impl Store {
         }
         let mut shown = block.clone();
         self.begin_unit();
-        self.summarise(coord.0, &mut shown);
+        self.summarize(coord.0, &mut shown);
         mark_summary_stale(&mut shown);
         let at = SUMMARY_AT as usize + VIS_WORD + 1;
         if let Some(block) = self.words.get_mut(&coord.0) {
@@ -604,7 +604,7 @@ impl Store {
     /// Writes `block` as `coord`'s at `first`, and points the chunk table at it.
     pub(super) fn put(&mut self, coord: ChunkCoord, first: u64, mut block: Vec<u32>) {
         self.begin_unit();
-        self.summarise(coord.0, &mut block);
+        self.summarize(coord.0, &mut block);
         let mark = self.landing_mark(coord.0);
         self.emit(first * 4, bytemuck::cast_slice(&block), W_POOL, mark);
         self.emit(
@@ -721,7 +721,7 @@ mod tests {
     /// takes back at its first word; the pool's end is untouched while a block lies past them,
     /// and moves back over them once that block is freed too.
     #[test]
-    fn freed_neighbours_merge_and_their_sum_reuses_them() {
+    fn freed_neighbors_merge_and_their_sum_reuses_them() {
         for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0], [2, 1, 0]] {
             let (mut free, mut end) = (Vec::new(), 100u64);
             let places: Vec<u64> = [10, 20, 30, 5]

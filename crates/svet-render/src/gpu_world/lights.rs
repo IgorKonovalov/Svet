@@ -538,7 +538,7 @@ pub(crate) const LIGHT_TABLE_SLOTS: u64 = 1025;
 
 /// The exposed emissive voxels of `Full` brick `brick` at brick slot `slot` of chunk `coord`,
 /// in voxel-index order (x fastest); `emissive` and `opaque` are by material id. A voxel on
-/// the brick's face looks across it into `neighbour(k, dir)`, the chunk's brick beside this
+/// the brick's face looks across it into `neighbor(k, dir)`, the chunk's brick beside this
 /// one on axis `k` toward `dir` (-1 or 1); with `None` (the chunk's face) that face counts
 /// as exposed.
 pub fn exposed_emitters<'a>(
@@ -547,9 +547,9 @@ pub fn exposed_emitters<'a>(
     brick: &Brick,
     emissive: &[bool],
     opaque: &[bool],
-    neighbour: impl Fn(usize, i32) -> Option<&'a Brick>,
+    neighbor: impl Fn(usize, i32) -> Option<&'a Brick>,
 ) -> Vec<LightSample> {
-    scan_emitters(coord, slot, brick, emissive, opaque, neighbour).unwrap_or_default()
+    scan_emitters(coord, slot, brick, emissive, opaque, neighbor).unwrap_or_default()
 }
 
 /// [`exposed_emitters`], `None` when the brick is not `Full` or its palette holds no emissive
@@ -560,7 +560,7 @@ pub(super) fn scan_emitters<'a>(
     brick: &Brick,
     emissive: &[bool],
     opaque: &[bool],
-    neighbour: impl Fn(usize, i32) -> Option<&'a Brick>,
+    neighbor: impl Fn(usize, i32) -> Option<&'a Brick>,
 ) -> Option<Vec<LightSample>> {
     let Brick::Full(p) = brick else {
         return None;
@@ -569,7 +569,7 @@ pub(super) fn scan_emitters<'a>(
         return None;
     }
     Some(emitters::scan_masks(
-        coord, slot, p, emissive, opaque, neighbour,
+        coord, slot, p, emissive, opaque, neighbor,
     ))
 }
 

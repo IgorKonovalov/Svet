@@ -117,21 +117,15 @@ fn census(source: &ShowcaseSource, world: &World) -> Census {
         let mut in_chunk = 0u64;
         for slot in 0..CHUNK_BRICKS {
             let b = brick_of_slot(slot);
-            let neighbour = |k: usize, dir: i32| {
+            let neighbor = |k: usize, dir: i32| {
                 let mut n = b;
                 n[k] += dir;
                 (0..CHUNK_EDGE_BRICKS)
                     .contains(&n[k])
                     .then(|| chunk.brick(brick_slot(n)))
             };
-            for s in exposed_emitters(
-                coord,
-                slot,
-                chunk.brick(slot),
-                &emissive,
-                &opaque,
-                neighbour,
-            ) {
+            for s in exposed_emitters(coord, slot, chunk.brick(slot), &emissive, &opaque, neighbor)
+            {
                 samples.push((s.material(), s.voxel));
                 in_chunk += 1;
             }
@@ -314,7 +308,7 @@ fn about_half_the_hall_floor_is_dark() {
 /// (the yaw and pitch's, which `Shot::ray_milli` holds to a thousandth) meets rock no nearer
 /// than 10 m (100 voxels): no shot looks into a wall.
 #[test]
-fn every_shot_has_air_around_its_eye_and_a_long_centre_ray() {
+fn every_shot_has_air_around_its_eye_and_a_long_center_ray() {
     let (_, world) = generate(1);
     for s in SHOTS {
         let e = s.eye.0;

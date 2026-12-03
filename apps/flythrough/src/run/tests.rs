@@ -655,7 +655,7 @@ fn the_banner_names_the_missing_light() {
         "{banner}"
     );
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
-    for want in ["black", "neighbour", "parent", "chain"] {
+    for want in ["black", "neighbor", "parent", "chain"] {
         enter(&mut run, "missing light");
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
@@ -668,7 +668,7 @@ fn the_banner_names_the_missing_light() {
     for m in MissingLight::ALL {
         assert_eq!(f(&["--missing-light", m.name()]), Ok(m));
     }
-    for bad in ["neighbor", "parents", "on", ""] {
+    for bad in ["nearest", "parents", "on", ""] {
         assert!(f(&["--missing-light", bad]).is_err(), "{bad}");
     }
 }

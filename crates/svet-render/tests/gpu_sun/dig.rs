@@ -785,7 +785,7 @@ fn a_stamp_into_air_is_a_dig() {
     let world = floor_world([2, 1, 2], |_| false);
     let mut gpu = mirror(&device, &queue, &world, None);
     let mut f = dig_frame(&device);
-    let (air, neighbour, empty) = (
+    let (air, neighbor, empty) = (
         ChunkCoord([0, 0, 1]),
         ChunkCoord([1, 0, 0]),
         ChunkCoord([1, 0, 1]),
@@ -801,7 +801,7 @@ fn a_stamp_into_air_is_a_dig() {
         &mut |_| {},
     )
     .expect("the store fits");
-    assert!(f.light().store().block_words(neighbour).is_none(), "withheld");
+    assert!(f.light().store().block_words(neighbor).is_none(), "withheld");
     f.light_mut().start_bake_queue(
         &queue,
         &gpu,
@@ -832,13 +832,13 @@ fn a_stamp_into_air_is_a_dig() {
     println!(
         "after the stamp's step: the air chunk's tracks {tracks:?}, at {:?} in the jobs, the neighbour at {:?}",
         at(air),
-        at(neighbour)
+        at(neighbor)
     );
     assert!(
         tracks.contains(&"digs") || tracks.contains(&"dig_open"),
         "{tracks:?}"
     );
-    if let (Some(x), Some(y)) = (at(air), at(neighbour)) {
+    if let (Some(x), Some(y)) = (at(air), at(neighbor)) {
         assert!(x < y, "the dig at {x}, the neighbour at {y}");
     }
     let mut steps = 1;

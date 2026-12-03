@@ -1217,8 +1217,8 @@ fn a_flagged_light_feeds_the_channel_and_an_unflagged_one_does_not() {
         &device,
         svet_render::settings::Lighting::default().probe_freeze,
     );
-    let centre = [64.0, 32.0, 26.0];
-    f.frame.set_lights(&[list_light(centre, false)]);
+    let center = [64.0, 32.0, 26.0];
+    f.frame.set_lights(&[list_light(center, false)]);
     for i in 0..64 {
         f.run(&device, &queue, &gpu, 1);
         assert_eq!(
@@ -1234,7 +1234,7 @@ fn a_flagged_light_feeds_the_channel_and_an_unflagged_one_does_not() {
             .all(|w| w.state == 0 && w.irradiance.iter().chain(&w.visibility).all(|&x| x == 0)),
         "every probe word 0"
     );
-    f.frame.set_lights(&[list_light(centre, true)]);
+    f.frame.set_lights(&[list_light(center, true)]);
     f.run(&device, &queue, &gpu, 16);
     assert!(svet_render::debug::probe_dispatches(&f.frame) > 0);
     let v = f.frame.probes();

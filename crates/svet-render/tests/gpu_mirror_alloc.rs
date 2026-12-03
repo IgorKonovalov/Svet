@@ -320,7 +320,7 @@ impl WorldSource for ManyAndTwo {
 /// units in the 20-unit bin), every `Full` brick of the second one plane (3 units), and both
 /// decode to their voxels.
 #[test]
-fn bricks_past_sixteen_materials_store_their_ids_beside_planar_neighbours() {
+fn bricks_past_sixteen_materials_store_their_ids_beside_planar_neighbors() {
     let Some((device, queue)) = device() else {
         return;
     };

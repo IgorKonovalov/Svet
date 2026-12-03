@@ -99,12 +99,12 @@ pub struct SurfaceState {
 }
 
 impl SurfaceState {
-    /// Attached at `centre` with `normal` and `forward` (both normalised here; the forward is
+    /// Attached at `center` with `normal` and `forward` (both normalised here; the forward is
     /// projected onto the tangent plane), at rest.
-    pub fn new(centre: Fixed3, normal: [i64; 3], forward: [i64; 3]) -> Self {
+    pub fn new(center: Fixed3, normal: [i64; 3], forward: [i64; 3]) -> Self {
         let normal = normalize(normal);
         Self {
-            center: centre,
+            center,
             normal,
             smooth_normal: normal,
             forward: tangent(forward, normal),
@@ -241,10 +241,10 @@ impl SurfaceMover {
         Self { params }
     }
 
-    /// The body centred at `centre`.
-    pub fn sphere(&self, centre: [i64; 3]) -> Sphere {
+    /// The body centred at `center`.
+    pub fn sphere(&self, center: [i64; 3]) -> Sphere {
         Sphere {
-            center: Fixed3(centre),
+            center: Fixed3(center),
             radius: self.params.radius,
         }
     }
@@ -253,12 +253,12 @@ impl SurfaceMover {
         sweep_sphere(world, &self.sphere(at), delta)
     }
 
-    /// The first offset from `centre` at which the sphere overlaps nothing, in the
+    /// The first offset from `center` at which the sphere overlaps nothing, in the
     /// controller's candidate order with both limits at twice the radius.
-    fn depenetrate(&self, world: &World, centre: [i64; 3]) -> Option<[i64; 3]> {
+    fn depenetrate(&self, world: &World, center: [i64; 3]) -> Option<[i64; 3]> {
         let lim = 2 * self.params.radius;
         depenetration_offsets(lim, lim).find(|off| {
-            !sphere_overlaps(world, &self.sphere([0, 1, 2].map(|k| centre[k] + off[k])))
+            !sphere_overlaps(world, &self.sphere([0, 1, 2].map(|k| center[k] + off[k])))
         })
     }
 

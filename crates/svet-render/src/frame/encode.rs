@@ -267,20 +267,20 @@ impl Frame {
                 | if light.masks { FLAG_MASKS } else { 0 }
                 | if light.skips { FLAG_SKIPS } else { 0 }
                 | self.state.look.flags()
-                | self.state.colour.flags(),
+                | self.state.color.flags(),
             units_per_shard: world.shard_layout().units_per_shard,
             forced_level: self.state.lod.forced_level.unwrap_or(0),
             lod1_r2: (2 * self.state.lod.r_full).pow(2),
             lod2_r2: (4 * self.state.lod.r_full).pow(2),
             exposure: self.state.lighting.manual_exposure(),
-            colour_cell: self.state.colour.drift_cell_voxels(world.voxel_size()),
+            color_cell: self.state.color.drift_cell_voxels(world.voxel_size()),
             grain: {
-                let [lo, hi] = self.state.colour.grain_band();
+                let [lo, hi] = self.state.color.grain_band();
                 let octave = self
                     .state
-                    .colour
+                    .color
                     .drift_octave_cell_voxels(world.voxel_size());
-                [lo, hi, self.state.colour.grain_cells() as f32, octave]
+                [lo, hi, self.state.color.grain_cells() as f32, octave]
             },
             dither: u32::from(fsr.is_some_and(|f| f.dither)),
             output_size: if self.upscaling() {

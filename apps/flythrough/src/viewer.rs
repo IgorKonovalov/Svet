@@ -505,7 +505,7 @@ mod tests {
     fn a_refused_reload_stays_on_screen_until_one_builds() {
         use crate::cave::ROCK;
         use crate::now;
-        use crate::run::hud_lines::banner_colours;
+        use crate::run::hud_lines::banner_colors;
         use crate::test_support::bare_run;
         use std::time::{Duration, SystemTime};
         use svet_render::hud::HudColor;
@@ -556,12 +556,12 @@ mod tests {
 
         // The HUD hidden: the banner's first row, red; the other rows yellow.
         run.hud.visible = false;
-        let mut colours = Vec::new();
+        let mut colors = Vec::new();
         let banner = run.banner().expect("the banner");
         assert_eq!(banner.lines().next(), Some(error_row.as_str()), "{banner}");
-        banner_colours(&banner, &mut colours);
-        assert_eq!(colours[0], HudColor::Red);
-        assert!(colours[1..].iter().all(|&c| c == HudColor::Yellow));
+        banner_colors(&banner, &mut colors);
+        assert_eq!(colors[0], HudColor::Red);
+        assert!(colors[1..].iter().all(|&c| c == HudColor::Yellow));
         // Long after the banner's time the error row stands, and the transient words are gone.
         run.start = now() - Duration::from_secs(60);
         let banner = run.banner().expect("the banner");
@@ -576,7 +576,7 @@ mod tests {
             .hud
             .text
             .lines()
-            .zip(&run.hud.colours)
+            .zip(&run.hud.colors)
             .filter(|&(_, &c)| c == HudColor::Red)
             .map(|(l, _)| l)
             .collect();
@@ -600,11 +600,11 @@ mod tests {
             "{}",
             run.hud.text
         );
-        assert!(!run.hud.colours.contains(&HudColor::Red));
+        assert!(!run.hud.colors.contains(&HudColor::Red));
         run.hud.visible = false;
         let banner = run.banner().expect("the banner");
-        banner_colours(&banner, &mut colours);
-        assert!(colours.iter().all(|&c| c == HudColor::Yellow), "{banner}");
+        banner_colors(&banner, &mut colors);
+        assert!(colors.iter().all(|&c| c == HudColor::Yellow), "{banner}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

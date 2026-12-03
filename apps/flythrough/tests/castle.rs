@@ -244,5 +244,5 @@ fn the_castle_loads_through_the_scene() {
     let mut row = String::new();
     flythrough::structures::words::write_item(&m, j, &mut row, 60);
     assert_eq!(row, "castle: building");
-    assert!(flythrough::structures::words::grey(&m, j));
+    assert!(flythrough::structures::words::gray(&m, j));
 }

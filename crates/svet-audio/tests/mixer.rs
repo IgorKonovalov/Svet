@@ -96,13 +96,13 @@ fn distance_gain_in_front() {
 }
 
 #[test]
-fn the_panner_at_centre_gives_each_channel_half_the_power() {
-    let centre = 0.5 / SQRT_2 * (1.0 / SQRT_2);
+fn the_panner_at_center_gives_each_channel_half_the_power() {
+    let center = 0.5 / SQRT_2 * (1.0 / SQRT_2);
     for (c, rms) in render_at(flat(Mixer::panning(MPV)), [10.0, 0.0, 0.0])
         .iter()
         .enumerate()
     {
-        assert_within(*rms, centre, 0.01, &format!("panned 1 m, channel {c}"));
+        assert_within(*rms, center, 0.01, &format!("panned 1 m, channel {c}"));
     }
 }
 

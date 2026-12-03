@@ -216,8 +216,8 @@ fn face_rows(
         .collect();
     let row = |&(v, face): &([i32; 3], u8)| {
         let nf = face_normal(face);
-        let centre = [0, 1, 2].map(|k| v[k] as f32 + 0.5 + 0.5 * nf[k]);
-        let o = [0, 1, 2].map(|k| centre[k] + 0.01 * nf[k]);
+        let center = [0, 1, 2].map(|k| v[k] as f32 + 0.5 + 0.5 * nf[k]);
+        let o = [0, 1, 2].map(|k| center[k] + 0.01 * nf[k]);
         let lit = dirs
             .iter()
             .filter(|d| solid.trace(o, **d, false, tan_r).is_some())
@@ -233,9 +233,9 @@ fn face_rows(
                 .trace(o, l, true, tan_r)
                 .unwrap_or(0.0)
                 .clamp(0.0, 1.0),
-            horizon: cols.horizon(centre, nf, l, radius),
-            exact: cols.horizon_exact(centre, nf, l, radius),
-            under_top: cols.under_own_top(centre, nf),
+            horizon: cols.horizon(center, nf, l, radius),
+            exact: cols.horizon_exact(center, nf, l, radius),
+            under_top: cols.under_own_top(center, nf),
             own: rec.key_cell(v.map(|x| x >> 3), face),
         }
     };

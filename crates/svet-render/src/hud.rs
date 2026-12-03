@@ -143,8 +143,8 @@ impl HudPaint<'_> {
         for b in self.backdrops {
             each(b, &mut |c, _, _| *c |= BACKDROP_BIT);
         }
-        for (b, colour) in self.spans {
-            let code = (*colour as u32) << 8;
+        for (b, color) in self.spans {
+            let code = (*color as u32) << 8;
             each(b, &mut |c, _, _| *c = (*c & !0xff00) | code);
         }
         for t in self.tiles.iter().filter(|t| t.index < MAX_TILES) {
@@ -399,14 +399,14 @@ impl HudOverlay {
         );
     }
 
-    /// Replaces the text with the lines of `text`, line `i` in `colours[i]` (white past the
-    /// end of `colours`), as [`Self::set_rows`] does, without a slice of rows to build.
-    pub fn set_lines(&mut self, queue: &wgpu::Queue, text: &str, colours: &[HudColor]) {
-        let colour = |i| colours.get(i).copied().unwrap_or_default();
+    /// Replaces the text with the lines of `text`, line `i` in `colors[i]` (white past the
+    /// end of `colors`), as [`Self::set_rows`] does, without a slice of rows to build.
+    pub fn set_lines(&mut self, queue: &wgpu::Queue, text: &str, colors: &[HudColor]) {
+        let color = |i| colors.get(i).copied().unwrap_or_default();
         let rows = text
             .lines()
             .enumerate()
-            .map(|(i, l)| (l.as_bytes(), colour(i)));
+            .map(|(i, l)| (l.as_bytes(), color(i)));
         self.write_rows(
             queue,
             Counted(text.lines().count(), rows),
@@ -421,14 +421,14 @@ impl HudOverlay {
         &mut self,
         queue: &wgpu::Queue,
         text: &str,
-        colours: &[HudColor],
+        colors: &[HudColor],
         backdrop: HudBox,
     ) {
-        let colour = |i| colours.get(i).copied().unwrap_or_default();
+        let color = |i| colors.get(i).copied().unwrap_or_default();
         let rows = text
             .lines()
             .enumerate()
-            .map(|(i, l)| (l.as_bytes(), colour(i)));
+            .map(|(i, l)| (l.as_bytes(), color(i)));
         let paint = HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             ..HudPaint::default()
@@ -442,14 +442,14 @@ impl HudOverlay {
         &mut self,
         queue: &wgpu::Queue,
         text: &str,
-        colours: &[HudColor],
+        colors: &[HudColor],
         paint: HudPaint<'_>,
     ) {
-        let colour = |i| colours.get(i).copied().unwrap_or_default();
+        let color = |i| colors.get(i).copied().unwrap_or_default();
         let rows = text
             .lines()
             .enumerate()
-            .map(|(i, l)| (l.as_bytes(), colour(i)));
+            .map(|(i, l)| (l.as_bytes(), color(i)));
         self.write_rows(queue, Counted(text.lines().count(), rows), paint);
     }
 
@@ -485,9 +485,9 @@ impl HudOverlay {
         self.staging.clear();
         self.staging.resize((written * GRID_COLS) as usize, 0);
         self.allocations += u32::from(self.staging.capacity() != capacity);
-        for (cells, (bytes, colour)) in self.staging.chunks_mut(GRID_COLS as usize).zip(rows) {
+        for (cells, (bytes, color)) in self.staging.chunks_mut(GRID_COLS as usize).zip(rows) {
             for (cell, &b) in cells.iter_mut().zip(bytes) {
-                *cell = u32::from(printable(b)) | (colour as u32) << 8;
+                *cell = u32::from(printable(b)) | (color as u32) << 8;
             }
         }
         paint.apply(&mut self.staging[..(n * GRID_COLS) as usize]);
@@ -621,7 +621,7 @@ mod tests {
     /// white, their bytes kept; a span reaching past the grid's columns is clipped; the
     /// backdrop bit under a span survives; a tile's block carries its bits.
     #[test]
-    fn a_span_colours_its_cells() {
+    fn a_span_colors_its_cells() {
         let mut cells = vec![0u32; 2 * GRID_COLS as usize];
         for c in cells.iter_mut().take(10) {
             *c = u32::from(b'a');
@@ -647,13 +647,13 @@ mod tests {
             tiles: &tiles,
         }
         .apply(&mut cells);
-        let colour = |w: u32| (w >> 8) & 0xff;
+        let color = |w: u32| (w >> 8) & 0xff;
         let second = &cells[GRID_COLS as usize..];
         let yellow: Vec<usize> = (0..GRID_COLS as usize)
-            .filter(|&i| colour(second[i]) == HudColor::Yellow as u32)
+            .filter(|&i| color(second[i]) == HudColor::Yellow as u32)
             .collect();
         assert_eq!(yellow, [4, 5, 6]);
-        assert!((0..GRID_COLS as usize).all(|i| yellow.contains(&i) || colour(second[i]) == 0));
+        assert!((0..GRID_COLS as usize).all(|i| yellow.contains(&i) || color(second[i]) == 0));
         assert_eq!(
             second[4] & BACKDROP_BIT,
             BACKDROP_BIT,
@@ -661,7 +661,7 @@ mod tests {
         );
         assert_eq!(second[6] & BACKDROP_BIT, 0);
         let red: Vec<usize> = (0..GRID_COLS as usize)
-            .filter(|&i| colour(cells[i]) == HudColor::Red as u32)
+            .filter(|&i| color(cells[i]) == HudColor::Red as u32)
             .collect();
         assert_eq!(red, [GRID_COLS as usize - 2, GRID_COLS as usize - 1]);
         assert_eq!(

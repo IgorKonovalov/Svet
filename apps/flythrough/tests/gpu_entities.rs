@@ -193,10 +193,10 @@ fn an_entity_hides_the_wall_behind_it() {
         &rig.queue,
         svet_render::debug::hit_positions(&rig.frame),
     );
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
-    near("centre", rgb(&img, centre), unorm(RED));
-    let t = pos[centre][3];
-    println!("centre: t {t}, hit {:?}", &pos[centre][..3]);
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    near("center", rgb(&img, center), unorm(RED));
+    let t = pos[center][3];
+    println!("centre: t {t}, hit {:?}", &pos[center][..3]);
     assert!((t - 20.0).abs() <= 0.01, "the centre's hit distance {t}");
     let side = pixel_of(&camera, [106.0, 20.0, 26.0]);
     let rock = cave_materials().get(ROCK).expect("rock").albedo;
@@ -254,11 +254,11 @@ fn the_first_frame_with_an_entity_builds_no_pipeline() {
         &rig.queue,
         svet_render::debug::hit_records(&rig.frame),
     );
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
     assert!(
-        entity_hit(0)(&rec[centre]),
+        entity_hit(0)(&rec[center]),
         "the centre pixel's record {:?}",
-        rec[centre]
+        rec[center]
     );
 }
 
@@ -291,11 +291,11 @@ fn a_world_voxel_in_front_hides_the_entity() {
         &rig.queue,
         svet_render::debug::hit_records(&rig.frame),
     );
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
     let rock = cave_materials().get(ROCK).expect("rock").albedo;
-    near("centre, behind the slab", rgb(&img, centre), unorm(rock));
+    near("centre, behind the slab", rgb(&img, center), unorm(rock));
     assert_eq!(
-        instance_at(&rec, centre),
+        instance_at(&rec, center),
         None,
         "the slab's hit is the world's"
     );
@@ -665,7 +665,7 @@ fn an_entity_face_is_lit_by_its_own_normal() {
     rig.frame.set_lights(&[light]);
     let s = slab(red, [8, 8, 2]);
     // The camera placed so that pixel (96, 54)'s ray passes through the top face's centre.
-    let centre = [64.0, 32.0, 4.0];
+    let center = [64.0, 32.0, 4.0];
     let mut camera = Camera {
         position: [0.0; 3].into(),
         yaw: 0.0,
@@ -673,7 +673,7 @@ fn an_entity_face_is_lit_by_its_own_normal() {
         vfov: 1.2,
     };
     let px = 54 * W as usize + 96;
-    camera.position = Vec3::from(centre) - pixel_dir(&camera, px) * 28.0;
+    camera.position = Vec3::from(center) - pixel_dir(&camera, px) * 28.0;
     let (sn, cn) = std::f32::consts::FRAC_PI_4.sin_cos();
     for (name, q, n, want) in [
         ("level", Quat::IDENTITY, [0.0, 0.0, 1.0], 9.40),
@@ -1073,7 +1073,7 @@ fn motion_camera() -> Camera {
 
 /// The moving part's centre on move frame `k` (0 the still start): an 8-voxel cube 6 voxels
 /// above the floor (heights 8 to 16), from x 52 along +x, 4 voxels a frame.
-fn part_centre(k: usize) -> [f32; 3] {
+fn part_center(k: usize) -> [f32; 3] {
     [52.0 + 4.0 * k as f32, 32.0, 12.0]
 }
 
@@ -1182,7 +1182,7 @@ fn a_moving_entity_leaves_no_ghost_and_no_stale_shadow() {
         &rig,
         &mut frame,
         &cube,
-        posed(&cube, part_centre(0), Quat::IDENTITY),
+        posed(&cube, part_center(0), Quat::IDENTITY),
     );
     rig.frame = frame;
     for _ in 0..32 {
@@ -1193,14 +1193,14 @@ fn a_moving_entity_leaves_no_ghost_and_no_stale_shadow() {
     let (mut a_count, mut b_count) = (0usize, 0usize);
     let (mut a_worst, mut b_worst) = (0f32, 0f32);
     for k in 1..=16 {
-        set.set_pose(id, posed(&cube, part_centre(k), Quat::IDENTITY))
+        set.set_pose(id, posed(&cube, part_center(k), Quat::IDENTITY))
             .expect("the pose fits");
         rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
         rig.step(&camera);
         assert!(rig.frame.entities_moved(), "move frame {k}");
         let now_hits = hits(&rig);
         let e = direct_acc(&rig.device, &rig.queue, &rig.frame);
-        let (was, now) = (part_centre(k - 1), part_centre(k));
+        let (was, now) = (part_center(k - 1), part_center(k));
         let mut was_entity = vec![false; (W * H) as usize];
         for h in &prev_hits {
             was_entity[h.0] = h.2[3] & 32 != 0;
@@ -1275,7 +1275,7 @@ fn a_still_entity_marks_nothing_fresh() {
         &rig,
         &mut frame,
         &cube,
-        posed(&cube, part_centre(0), Quat::IDENTITY),
+        posed(&cube, part_center(0), Quat::IDENTITY),
     );
     rig.frame = frame;
     for f in 0..32 {
@@ -1285,7 +1285,7 @@ fn a_still_entity_marks_nothing_fresh() {
         let n = fresh(&rig).iter().filter(|&&b| b).count();
         assert_eq!(n, 0, "still frame {f}: {n} fresh pixels");
     }
-    set.set_pose(id, posed(&cube, part_centre(1), Quat::IDENTITY))
+    set.set_pose(id, posed(&cube, part_center(1), Quat::IDENTITY))
         .expect("the pose fits");
     rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
     rig.step(&camera);
@@ -1299,15 +1299,15 @@ fn a_still_entity_marks_nothing_fresh() {
     let shadowed: Vec<[f32; 3]> = floor
         .iter()
         .filter(|(_, p)| {
-            floor_shadowed(*p, &light, part_centre(0), -0.5)
-                || floor_shadowed(*p, &light, part_centre(1), -0.5)
+            floor_shadowed(*p, &light, part_center(0), -0.5)
+                || floor_shadowed(*p, &light, part_center(1), -0.5)
         })
         .map(|h| h.1)
         .collect();
     let mut inside = 0;
     for &(i, p) in &floor {
-        if floor_shadowed(p, &light, part_centre(0), -0.5)
-            || floor_shadowed(p, &light, part_centre(1), -0.5)
+        if floor_shadowed(p, &light, part_center(0), -0.5)
+            || floor_shadowed(p, &light, part_center(1), -0.5)
         {
             inside += 1;
             assert!(marks[i], "the shadowed floor at {p:?} is not fresh");
@@ -1431,7 +1431,7 @@ fn fsr2_motion_follows_a_moving_part() {
         svet_render::debug::hit_records(&rig.frame),
     );
     let face = [106.0, 28.0, 26.0];
-    let (centre, _) = all
+    let (center, _) = all
         .iter()
         .filter(|m| rec[m.0][3] & 32 != 0)
         .map(|m| {
@@ -1441,11 +1441,11 @@ fn fsr2_motion_follows_a_moving_part() {
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .expect("the part shows");
     let err = (0..2)
-        .map(|k| (centre.1[k] - centre.2[k]).abs())
+        .map(|k| (center.1[k] - center.2[k]).abs())
         .fold(0.0, f64::max);
     println!(
         "the cube's centre: motion {:?} against {:?} internal pixels",
-        centre.1, centre.2
+        center.1, center.2
     );
     assert!(err <= 0.1, "off by {err} internal pixels");
     let world: Vec<_> = all.iter().filter(|m| rec[m.0][3] & 32 == 0).collect();
@@ -1585,7 +1585,7 @@ fn trail_after_move(
         trail_frame(rig, kind);
         rig.frame.set_lights(&[motion_light()]);
         let placed =
-            with.then(|| place_on(rig, &cube, posed(&cube, part_centre(0), Quat::IDENTITY)));
+            with.then(|| place_on(rig, &cube, posed(&cube, part_center(0), Quat::IDENTITY)));
         for _ in 0..32 {
             if let Some((set, id, h)) = &placed {
                 rig.frame.set_entities(&rig.queue, set, &[(*id, *h)]);
@@ -1599,7 +1599,7 @@ fn trail_after_move(
     let (mut set, id, h) = placed.expect("placed");
     let mut series = Vec::new();
     for k in 1..=moves + 16 {
-        let c = part_centre(k.min(moves));
+        let c = part_center(k.min(moves));
         set.set_pose(id, posed(&cube, c, Quat::IDENTITY))
             .expect("the pose fits");
         rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
@@ -1622,7 +1622,7 @@ fn trail_after_move(
 /// the ray from the camera through (52, 32, 12) meets the floor at x 30.8, which the part's
 /// shadow leaves at move frame 2 and the part itself at move frame 4.
 fn trail_pixel() -> ([usize; 2], usize) {
-    let i = pixel_of(&motion_camera(), part_centre(0));
+    let i = pixel_of(&motion_camera(), part_center(0));
     ([i % W as usize, i / W as usize], 4)
 }
 

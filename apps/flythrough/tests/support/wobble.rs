@@ -217,13 +217,13 @@ pub fn share(classes: &[u8], class: u8) -> f64 {
     100.0 * classes.iter().filter(|&&c| c == class).count() as f64 / classes.len().max(1) as f64
 }
 
-/// `cam` moved `metres` along its heading in the horizontal plane.
-pub fn moved(cam: &Camera, metres: f32) -> Camera {
+/// `cam` moved `meters` along its heading in the horizontal plane.
+pub fn moved(cam: &Camera, meters: f32) -> Camera {
     let f = cam.basis().0;
     let h = (f.x * f.x + f.y * f.y).sqrt().max(1e-6);
     let mut c = *cam;
-    c.position.x += f.x / h * metres / VOXEL_M;
-    c.position.y += f.y / h * metres / VOXEL_M;
+    c.position.x += f.x / h * meters / VOXEL_M;
+    c.position.y += f.y / h * meters / VOXEL_M;
     c
 }
 

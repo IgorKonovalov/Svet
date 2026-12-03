@@ -322,22 +322,22 @@ pub fn edge_column(map: &Regions, from: [i32; 2]) -> Option<[i32; 2]> {
     })
 }
 
-/// The first column `ok` holds on square rings `step` voxels apart about `centre`, out to
+/// The first column `ok` holds on square rings `step` voxels apart about `center`, out to
 /// `rings`.
 fn ring_find(
-    centre: [i32; 2],
+    center: [i32; 2],
     step: i32,
     rings: i32,
     ok: impl Fn([i32; 2]) -> bool,
 ) -> Option<[i32; 2]> {
-    if ok(centre) {
-        return Some(centre);
+    if ok(center) {
+        return Some(center);
     }
     for r in 1..=rings {
         let d = r * step;
         for i in -r..=r {
             for p in [[i * step, -d], [i * step, d], [-d, i * step], [d, i * step]] {
-                let xy = [centre[0] + p[0], centre[1] + p[1]];
+                let xy = [center[0] + p[0], center[1] + p[1]];
                 if ok(xy) {
                     return Some(xy);
                 }

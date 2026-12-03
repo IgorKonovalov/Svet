@@ -21,7 +21,7 @@ impl Frame {
         RenderSettings {
             lighting: self.state.lighting,
             look: self.state.look,
-            color: self.state.colour,
+            color: self.state.color,
             lod: self.state.lod,
             lighting_resolution: self.resolution,
             scale,
@@ -129,7 +129,7 @@ impl Frame {
             self.light_mut().set_missing_light(queue, s.missing_light);
         }
         if any("mark_colors") {
-            self.set_mark_colours(s.mark_colors);
+            self.set_mark_colors(s.mark_colors);
         }
         if any("bloom_levels") {
             self.set_bloom_levels(device, s.bloom_levels);

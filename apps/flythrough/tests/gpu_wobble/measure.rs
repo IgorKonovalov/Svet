@@ -530,7 +530,7 @@ fn accumulate(
 }
 
 /// The grey levels of `rgb` (Rec. 601 weights, as `control`).
-fn grey(rgb: &[u8]) -> Vec<f32> {
+fn gray(rgb: &[u8]) -> Vec<f32> {
     rgb.chunks(3)
         .map(|p| 0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]))
         .collect()
@@ -570,7 +570,7 @@ fn run(c: &Clip, mid: f32, ex: &[f32], lut: &[f32; 256]) -> Vec<Maps> {
     for (i, &e) in ex.iter().enumerate().take(c.frames) {
         assert!(dec.next(&mut rgb), "{:?}: frame {i}", c.mkv);
         let k = read_keys(&mut keys).expect("a keys frame");
-        let g = grey(&rgb);
+        let g = gray(&rgb);
         let d = prev.as_ref().map(|p| {
             let (mut sum, mut big) = (0.0f64, 0usize);
             for (a, b) in p.iter().zip(&g) {
@@ -968,8 +968,8 @@ fn control() {
         .into_iter()
         .flat_map(|c| [(c.clone(), (398, 440)), (c, (500, 542))])
     {
-        let g0 = grey(&frame_of(&mkv, f0));
-        let g1 = grey(&frame_of(&mkv, f1));
+        let g0 = gray(&frame_of(&mkv, f0));
+        let g1 = gray(&frame_of(&mkv, f1));
         let (mut eo, mut no, mut ef, mut nf, mut big_o, mut big_f) = (0.0, 0, 0.0, 0, 0, 0);
         let mut png = vec![255u8; (W / 2) * (H / 2) * 4];
         for y in 1..H - 1 {

@@ -104,14 +104,14 @@ impl LightSettings {
     }
 
     fn headlamp_at(voxel_size: f32) -> Self {
-        let voxels_per_metre = 1.0 / voxel_size;
+        let voxels_per_meter = 1.0 / voxel_size;
         let at_eye = Self::at_eye();
         // At the default the factor is exactly 1.0 (0.1 / 0.1), so the default lamp's numbers
         // and every golden lit by it are unchanged.
         let scale = DEFAULT_VOXEL_SIZE / voxel_size;
         Self {
-            offset_right: 0.25 * voxels_per_metre,
-            offset_down: 0.15 * voxels_per_metre,
+            offset_right: 0.25 * voxels_per_meter,
+            offset_down: 0.15 * voxels_per_meter,
             shadows: true,
             intensity: at_eye.intensity * scale * scale,
             ..at_eye
@@ -140,7 +140,7 @@ mod tests {
     /// red falls with the temperature, and 2400 K (a vacuum tungsten bulb) is red over green
     /// over blue. Near 6500 K the colour is within 5 % of white.
     #[test]
-    fn a_kelvin_colour_is_unit_luminance_and_warmer_is_redder() {
+    fn a_kelvin_color_is_unit_luminance_and_warmer_is_redder() {
         let ks = [
             1667.0, 2000.0, 2400.0, 2700.0, 3000.0, 4000.0, 6500.0, 10000.0, 25000.0,
         ];

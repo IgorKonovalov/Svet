@@ -51,18 +51,18 @@ pub fn isqrt(v: u128) -> u128 {
 }
 
 /// Fixed-point centre of voxel index `i` along one axis.
-pub(crate) fn centre(i: i64) -> i64 {
+pub(crate) fn center(i: i64) -> i64 {
     i * FIXED_ONE + FIXED_HALF
 }
 
 /// Smallest voxel index whose centre is `>= f`.
-pub(crate) fn first_centre_at_or_above(f: i64) -> i64 {
+pub(crate) fn first_center_at_or_above(f: i64) -> i64 {
     // centre(i) >= f  <=>  i >= (f - 128) / 256, rounded up.
     -(-(f - FIXED_HALF)).div_euclid(FIXED_ONE)
 }
 
 /// Largest voxel index whose centre is `<= f`.
-pub(crate) fn last_centre_at_or_below(f: i64) -> i64 {
+pub(crate) fn last_center_at_or_below(f: i64) -> i64 {
     (f - FIXED_HALF).div_euclid(FIXED_ONE)
 }
 
@@ -71,14 +71,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn centre_bounds_round_toward_the_inside() {
-        assert_eq!(first_centre_at_or_above(128), 0);
-        assert_eq!(first_centre_at_or_above(129), 1);
-        assert_eq!(first_centre_at_or_above(-128), -1);
-        assert_eq!(first_centre_at_or_above(-129), -1);
-        assert_eq!(last_centre_at_or_below(128), 0);
-        assert_eq!(last_centre_at_or_below(127), -1);
-        assert_eq!(last_centre_at_or_below(-128), -1);
-        assert_eq!(last_centre_at_or_below(-129), -2);
+    fn center_bounds_round_toward_the_inside() {
+        assert_eq!(first_center_at_or_above(128), 0);
+        assert_eq!(first_center_at_or_above(129), 1);
+        assert_eq!(first_center_at_or_above(-128), -1);
+        assert_eq!(first_center_at_or_above(-129), -1);
+        assert_eq!(last_center_at_or_below(128), 0);
+        assert_eq!(last_center_at_or_below(127), -1);
+        assert_eq!(last_center_at_or_below(-128), -1);
+        assert_eq!(last_center_at_or_below(-129), -2);
     }
 }

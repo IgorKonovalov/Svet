@@ -17,7 +17,7 @@
 //   3  storage texture   direct_out      rgba16float: the direct part, the list's exact terms
 //                                        each times its colour, and the key light's
 //                                        sample (the sky's term is the temporal pass's), summed in rgb and their
-//                                        luminance (`colour_weight`) in a, pre-exposed and
+//                                        luminance (`color_weight`) in a, pre-exposed and
 //                                        clamped as above; 0 on a miss. In the steps view the
 //                                        key light's shadow ray's counters instead (see
 //                                        `shade`)
@@ -119,7 +119,7 @@ fn key_from_store(rec: HitRecord, view: View) -> bool {
 
 // Whether face `face` of voxel `v`, whose own cell holds no fresh baked visibility, takes the
 // no-record prior's sky visibility instead of the sky rays: its cell holds no record of the
-// direction baked under a sky and is not stale, under the `neighbour` or `chain` mode, and its
+// direction baked under a sky and is not stale, under the `neighbor` or `chain` mode, and its
 // chunk's own summary holds the direction baked under a sky and not SKY_STALE (no dig job is
 // queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer. A face
 // neighbour's summary does not answer the sky. temporal.wgsl's `store_sky_fallback` reads the

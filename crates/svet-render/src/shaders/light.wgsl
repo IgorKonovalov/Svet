@@ -44,11 +44,11 @@ fn face_point(v: vec3<i32>, face: u32, px: vec2<u32>) -> vec3<f32> {
     let ax = face / 2u;
     let t0 = select(vec3<f32>(0.0), vec3<f32>(1.0), axis_mask(i32((ax + 1u) % 3u)));
     let t1 = select(vec3<f32>(0.0), vec3<f32>(1.0), axis_mask(i32((ax + 2u) % 3u)));
-    return face_centre(v, face) + t0 * (rand(px, 0u) - 0.5) + t1 * (rand(px, 1u) - 0.5);
+    return face_center(v, face) + t0 * (rand(px, 0u) - 0.5) + t1 * (rand(px, 1u) - 0.5);
 }
 
 // The unit face `face` of voxel `v`'s centre.
-fn face_centre(v: vec3<i32>, face: u32) -> vec3<f32> {
+fn face_center(v: vec3<i32>, face: u32) -> vec3<f32> {
     return vec3<f32>(v) + vec3<f32>(0.5) + 0.5 * face_dir(face);
 }
 
@@ -85,7 +85,7 @@ fn lights_lit_rgb(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> vec4<f32> {
     for (var i = 0u; i < lights.count; i++) {
         let li = lights.l[i];
         let lit = light_lit(li, p, n, ns);
-        sum += vec4<f32>(lit * li.colour, lit * colour_weight(li.colour));
+        sum += vec4<f32>(lit * li.color, lit * color_weight(li.color));
     }
     return sum;
 }

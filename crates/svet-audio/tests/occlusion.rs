@@ -31,7 +31,7 @@ fn world(solid: impl Fn([i32; 3]) -> bool + Sync) -> World {
     )
 }
 
-fn centre(v: [i32; 3]) -> [f32; 3] {
+fn center(v: [i32; 3]) -> [f32; 3] {
     v.map(|c| c as f32 + 0.5)
 }
 
@@ -43,7 +43,7 @@ fn wall(x0: i32, x1: i32) -> impl Fn([i32; 3]) -> bool + Sync {
 }
 
 fn occ(world: &World) -> Occlusion {
-    occlusion(world, world.materials(), centre(LISTENER), centre(SOURCE))
+    occlusion(world, world.materials(), center(LISTENER), center(SOURCE))
 }
 
 /// RMS over both channels of the last `TAIL` frames.
@@ -60,7 +60,7 @@ fn render(world: &World, freq: f32) -> f32 {
     let mut mixer = Mixer::new(Hrtf::sadie2_d2(), MPV);
     mixer.set_mix(MixSettings::flat());
     let listener = Listener {
-        position: centre(LISTENER),
+        position: center(LISTENER),
         ..Listener::default()
     };
     mixer.apply(Command::SetListener(listener));
@@ -68,7 +68,7 @@ fn render(world: &World, freq: f32) -> f32 {
     mixer.apply(Command::Play(
         id,
         tone(freq, 0.5, FRAMES),
-        PlaySettings::at(centre(SOURCE)),
+        PlaySettings::at(center(SOURCE)),
     ));
     let mut acoustics = Acoustics::new(mixer.clock());
     acoustics.set_reflections(false);
@@ -76,7 +76,7 @@ fn render(world: &World, freq: f32) -> f32 {
         world,
         world.materials(),
         &listener,
-        &[(id, centre(SOURCE))],
+        &[(id, center(SOURCE))],
         &mut |cmd| mixer.apply(cmd),
     );
     assert_eq!(acoustics.last_probed(), 1);
@@ -159,7 +159,7 @@ fn the_scale_is_read_not_assumed() {
 }
 
 #[test]
-fn five_metres_of_wall_render_at_0_0814_of_the_open_level() {
+fn five_meters_of_wall_render_at_0_0814_of_the_open_level() {
     let walled = world(wall(100, 150));
     let o = occ(&walled);
     // Every one of the seven rays crosses 5 m: 0.5 * 0.7^5. The four side rays off the x axis
@@ -174,7 +174,7 @@ fn five_metres_of_wall_render_at_0_0814_of_the_open_level() {
 }
 
 #[test]
-fn half_a_metre_of_wall_renders_a_2_khz_tone_at_0_358() {
+fn half_a_meter_of_wall_renders_a_2_khz_tone_at_0_358() {
     let walled = world(wall(100, 105));
     let o = occ(&walled);
     assert_within(o.gain, 0.4183, 0.01, "gain multiplier");
@@ -205,11 +205,11 @@ fn probes_follow_movement_and_the_500_ms_cadence() {
     mixer.set_mix(MixSettings::flat());
     let mut acoustics = Acoustics::new(mixer.clock());
     let mut listener = Listener {
-        position: centre(LISTENER),
+        position: center(LISTENER),
         ..Listener::default()
     };
     let id = VoiceId(1);
-    let mut source = centre(SOURCE);
+    let mut source = center(SOURCE);
     let mut sent = Vec::new();
     let mut update = |acoustics: &mut Acoustics, listener: &Listener, source: [f32; 3]| {
         sent.clear();

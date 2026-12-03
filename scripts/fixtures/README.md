@@ -327,10 +327,11 @@ rename, a `self` leaf, a nested group, a `const fn`, an exported macro). A reade
 excluded item shows it as a `+` line; one that dropped a read form, as a `-` line. Its `Input`,
 shared by `svet-app` and `svet-audio`, is on the tree's allow-list, so it is silent too.
 
-## `spelling/`: for `check-spelling.mjs --public`
+## `spelling/`: for `check-spelling.mjs` and its `--public`
 
-Four trees, each a root holding one `crates/seeded/src/lib.rs`; `node scripts/check-spelling.mjs
---self-test` asserts all four and a clean repository.
+Eight trees, each a root holding one seeded source; `node scripts/check-spelling.mjs
+--self-test` asserts the four `--public` trees, the four wide trees and `allowed/` with no flag,
+and a clean repository under the wide check.
 
 | Tree | Command | Expected |
 |------|---------|----------|
@@ -342,6 +343,17 @@ Four trees, each a root holding one `crates/seeded/src/lib.rs`; `node scripts/ch
 The silences sit beside each seed: a British word in a comment and in a string, a `pub(crate)`
 and a private struct, private fields and a local, a private enum's variant and a variant's doc
 comment. A reader that started reading prose or a private name shows it as an extra line.
+
+The wide check (no flag) reads every identifier token and the machine-like string literals:
+
+| Tree | Command | Expected |
+|------|---------|----------|
+| `wide-local/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-local` | exit 1, exactly `crates/seeded/src/lib.rs:5 -> colour_sum: colour -> color` |
+| `wide-wgsl/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-wgsl` | exit 1, exactly `crates/seeded/src/shaders/seeded.wgsl:4 -> GREY_LEVEL: grey -> gray` |
+| `wide-flag/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-flag` | exit 1, exactly `apps/seeded/src/main.rs:6 -> "--colour-x": colour -> color` |
+| `wide-prose/` | `node scripts/check-spelling.mjs scripts/fixtures/spelling/wide-prose` | exit 0: `colour`, `centre` and `grey` only in comments, a rustdoc line and a sentence string |
+
+Each wide tree's silences are a comment, a block comment and a sentence string beside the seed.
 
 ## `--self-test`: the counts are asserted, not printed
 

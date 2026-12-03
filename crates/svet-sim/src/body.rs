@@ -227,10 +227,10 @@ pub struct Sphere {
 }
 
 impl Sphere {
-    /// The same sphere centred at `centre`.
-    pub fn at(&self, centre: [i64; 3]) -> Self {
+    /// The same sphere centred at `center`.
+    pub fn at(&self, center: [i64; 3]) -> Self {
         Self {
-            center: Fixed3(centre),
+            center: Fixed3(center),
             ..*self
         }
     }

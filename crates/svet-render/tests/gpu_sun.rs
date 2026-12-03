@@ -111,7 +111,7 @@ fn camera(at: [f32; 2]) -> Camera {
 }
 
 /// The direct target's rgb at the centre pixel, mean over `frames` frames.
-fn centre_direct(
+fn center_direct(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     frame: &mut Frame,
@@ -139,7 +139,7 @@ fn centre_direct(
 /// sky term where the sky ray was cast this frame (`pair.x * E_sky(+z) * exposure`: the
 /// filter's input and the composite add it, not the direct part; every caller's centre pixel
 /// is a +z floor face at manual exposure 1).
-fn centre_lit(
+fn center_lit(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     frame: &mut Frame,
@@ -207,7 +207,7 @@ fn the_noon_sun_reads_the_transmittance() {
     ] {
         f.set_sky(Some(sky(sun, below, [[1.0; 3], [0.0; 3]])));
         f.reset_history();
-        let got = centre_direct(&device, &queue, &mut f, &gpu, &cam, 16);
+        let got = center_direct(&device, &queue, &mut f, &gpu, &cam, 16);
         println!("sun {sun:?}: {got:?} against {want:?}");
         assert!(within(got, want, 0.01), "{got:?} against {want:?}");
     }
@@ -229,7 +229,7 @@ fn the_moon_lights_the_floor_at_night() {
         dir(90.0, 0.0),
         [[1.0; 3], [1e-3; 3]],
     )));
-    let got = centre_direct(&device, &queue, &mut f, &gpu, &cam, 16);
+    let got = center_direct(&device, &queue, &mut f, &gpu, &cam, 16);
     let want = T_ZENITH.map(|t| 1e-3 * t);
     println!("moon at the zenith: {got:?} against {want:?}");
     assert!(within(got, want, 0.01), "{got:?} against {want:?}");
@@ -238,7 +238,7 @@ fn the_moon_lights_the_floor_at_night() {
         dir(-10.0, 180.0),
         [[1.0; 3], [1e-3; 3]],
     )));
-    let dark = centre_direct(&device, &queue, &mut f, &gpu, &cam, 4);
+    let dark = center_direct(&device, &queue, &mut f, &gpu, &cam, 4);
     assert_eq!(dark, [0.0; 3], "both bodies down");
 }
 
@@ -279,7 +279,7 @@ fn an_absent_chunk_is_sky_to_the_sky_ray() {
     assert!(within(sky_ray, pi, 0.10), "{sky_ray:?}");
 }
 
-/// The floor's centre light (`centre_lit`) under `s` at `rays` sky rays, a 16-frame mean, through a
+/// The floor's centre light (`center_lit`) under `s` at `rays` sky rays, a 16-frame mean, through a
 /// mirror whose window holds the chunk above the floor's whether `world` has it or not.
 fn upper_chunk_read(
     device: &wgpu::Device,
@@ -300,7 +300,7 @@ fn upper_chunk_read(
         ..f.lighting()
     });
     f.set_sky(Some(s));
-    centre_lit(device, queue, &mut f, &gpu, &cam, 16)
+    center_lit(device, queue, &mut f, &gpu, &cam, 16)
 }
 
 /// The roof of [`a_face_with_no_record_reads_its_own_summary_or_the_column`]: a one-voxel slab
@@ -389,7 +389,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
                 &mut |_| {},
             )
             .expect("the store fits");
-        let neighbours: Vec<Option<f32>> = [[0, 1], [2, 1], [1, 0], [1, 2]]
+        let neighbors: Vec<Option<f32>> = [[0, 1], [2, 1], [1, 0], [1, 2]]
             .iter()
             .map(|&c| summary_up(&f, c))
             .collect();
@@ -433,11 +433,11 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             }
             arms.push((sum / n.max(1) as f64, n, words));
         }
-        (neighbours, own, arms)
+        (neighbors, own, arms)
     };
-    let (neighbours, own, arms) = run(|_| true, 16);
+    let (neighbors, own, arms) = run(|_| true, 16);
     println!(
-        "(a) no centre summary (own {own:?}); the neighbours' +z summaries (the before) {neighbours:?}; \
+        "(a) no centre summary (own {own:?}); the neighbours' +z summaries (the before) {neighbors:?}; \
          under the roof: arm A mean {:.4} over {} px, words {:?}; arm B mean {:.4} over {} px, words {:?}",
         arms[0].0, arms[0].1, arms[0].2, arms[1].0, arms[1].1, arms[1].2
     );
@@ -520,8 +520,8 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
                 ..hooks
             });
         fr.set_sky(Some(uniform));
-        let lit = centre_lit(&device, &queue, &mut fr, &gpu, &cam, 16);
-        let pair = centre_pair(&device, &queue, &fr);
+        let lit = center_lit(&device, &queue, &mut fr, &gpu, &cam, 16);
+        let pair = center_pair(&device, &queue, &fr);
         println!(
             "the centre pixel's visibility pair at the last frame: mean {:.4} at age {}",
             pair[0], pair[3]
@@ -636,11 +636,11 @@ fn the_column_map_is_the_top_of_solid() {
     let (cell, top) = ([50, 50], h(100, 100) - 1);
     let texel = |m: &[i32]| m[(cell[0] + side * cell[1]) as usize];
     assert_eq!(texel(&map), top);
-    let centre = |v: [i32; 3]| center_of_voxel(v);
+    let center = |v: [i32; 3]| center_of_voxel(v);
     world
         .apply(&EditOp::box_(
-            centre([100, 100, top]),
-            centre([102, 102, top + 1]),
+            center([100, 100, top]),
+            center([102, 102, top + 1]),
             Mode::Carve,
         ))
         .expect("the dig");
@@ -650,8 +650,8 @@ fn the_column_map_is_the_top_of_solid() {
     assert_eq!(dug, top - 1, "the dig lowers the texel at its sync");
     world
         .apply(&EditOp::box_(
-            centre([100, 100, top + 5]),
-            centre([101, 101, top + 6]),
+            center([100, 100, top + 5]),
+            center([101, 101, top + 6]),
             Mode::Fill(ROCK),
         ))
         .expect("the stamp");
@@ -708,13 +708,13 @@ fn the_column_top_max_is_the_maps_maximum() {
     sync(&mut gpu);
     let first = check(&gpu, "first sync");
     assert!(first > 0, "the terrain tops the window: {first}");
-    let centre = |v: [i32; 3]| center_of_voxel(v);
+    let center = |v: [i32; 3]| center_of_voxel(v);
     let (x, y) = (100, 100);
     let top = h(x, y) - 1;
     world
         .apply(&EditOp::box_(
-            centre([x - 8, y - 8, top - 6]),
-            centre([x + 8, y + 8, top + 1]),
+            center([x - 8, y - 8, top - 6]),
+            center([x + 8, y + 8, top + 1]),
             Mode::Carve,
         ))
         .expect("the dig");
@@ -722,8 +722,8 @@ fn the_column_top_max_is_the_maps_maximum() {
     check(&gpu, "the dig");
     world
         .apply(&EditOp::box_(
-            centre([x, y, 150]),
-            centre([x + 1, y + 1, 151]),
+            center([x, y, 150]),
+            center([x + 1, y + 1, 151]),
             Mode::Fill(ROCK),
         ))
         .expect("the stamp");
@@ -1193,7 +1193,7 @@ fn sky_lit_against_lamp_lit(fsr: bool, exposure: [f32; 2], frames: u32) {
 }
 
 /// Under `Sky::uniform(1.0)`, one sky ray, filter off, exposure 1, the coarse walk: the
-/// 64-frame mean of the light at the centre pixel of `cam` over `world` (`centre_lit`).
+/// 64-frame mean of the light at the centre pixel of `cam` over `world` (`center_lit`).
 fn under_uniform_sky(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1210,17 +1210,17 @@ fn under_uniform_sky(
         altitude_zero_z: FLOOR as f32,
         ..Sky::uniform(1.0)
     }));
-    let lit = centre_lit(device, queue, &mut f, &gpu, cam, 64);
+    let lit = center_lit(device, queue, &mut f, &gpu, cam, 64);
     println!(
         "the centre pixel's visibility pair at the last frame: mean {:.4} at age {}",
-        centre_pair(device, queue, &f)[0],
-        centre_pair(device, queue, &f)[3]
+        center_pair(device, queue, &f)[0],
+        center_pair(device, queue, &f)[3]
     );
     lit
 }
 
 /// The visibility pair at the centre lighting pixel of `f`'s last frame.
-fn centre_pair(device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame) -> [f32; 4] {
+fn center_pair(device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame) -> [f32; 4] {
     let w = debug::visibility_pair(f).width() as usize;
     let h = debug::visibility_pair(f).height() as usize;
     debug::read_rgba16f(device, queue, debug::visibility_pair(f))[(h / 2) * w + w / 2]
@@ -1550,9 +1550,9 @@ fn a_reset_between_steps_restarts_the_history() {
         f.render_once(&device, &queue, &gpu, &cam, &light);
     }
     let before = ages(&f);
-    let centre = (SIZE[1] as usize / 2) * SIZE[0] as usize + SIZE[0] as usize / 2;
-    println!("centre age before the reset: {}", before[centre]);
-    assert_eq!(before[centre], 7.0, "the history runs before the reset");
+    let center = (SIZE[1] as usize / 2) * SIZE[0] as usize + SIZE[0] as usize / 2;
+    println!("centre age before the reset: {}", before[center]);
+    assert_eq!(before[center], 7.0, "the history runs before the reset");
     let restarts = debug::history_restarts(&f);
     f.reset_history();
     f.render_once(&device, &queue, &gpu, &cam, &light);
@@ -1562,5 +1562,5 @@ fn a_reset_between_steps_restarts_the_history() {
     assert!(after.iter().all(|&a| a == 0.0), "largest age {max}");
     assert_eq!(debug::history_restarts(&f), restarts + 1);
     f.render_once(&device, &queue, &gpu, &cam, &light);
-    assert_eq!(ages(&f)[centre], 1.0, "the history runs again");
+    assert_eq!(ages(&f)[center], 1.0, "the history runs again");
 }

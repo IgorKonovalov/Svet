@@ -81,14 +81,14 @@ impl ShowcaseSource {
         let (z, dir) = LEDGES[i];
         let mut r = 0;
         loop {
-            let p = [CENTRE[0] + dir[0] * r, CENTRE[1] + dir[1] * r, z].map(|v| v as i32);
+            let p = [CENTER[0] + dir[0] * r, CENTER[1] + dir[1] * r, z].map(|v| v as i32);
             if !self.hall_air(&self.fields_at(p), p) {
                 break;
             }
             r += 1;
         }
         let r = r - 20;
-        [CENTRE[0] + dir[0] * r, CENTRE[1] + dir[1] * r, z].map(|v| v as i32)
+        [CENTER[0] + dir[0] * r, CENTER[1] + dir[1] * r, z].map(|v| v as i32)
     }
 
     /// Builds the feature list: the ledges, the pillars, the cones and the bridge, each
@@ -161,8 +161,8 @@ impl ShowcaseSource {
             let h = hash3(self.seed, [Kind::Pillar as i32, i, 0]);
             i += 1;
             let axis = [
-                CENTRE[0] - ra + (h % (2 * ra as u64 + 1)) as i64,
-                CENTRE[1] - rb + ((h >> 20) % (2 * rb as u64 + 1)) as i64,
+                CENTER[0] - ra + (h % (2 * ra as u64 + 1)) as i64,
+                CENTER[1] - rb + ((h >> 20) % (2 * rb as u64 + 1)) as i64,
             ];
             let r_end = 20 + ((h >> 40) % 21) as i64;
             let r_mid = r_end * 3 / 5;
@@ -350,12 +350,12 @@ impl ShowcaseSource {
                 _ => None,
             })
             .collect();
-        let mut centres: Vec<[i64; 3]> = Vec::new();
+        let mut centers: Vec<[i64; 3]> = Vec::new();
         let mut out = Vec::new();
         let hues = CRYSTAL_HUES.len();
         let hue_offset = (hash3(self.seed, [Kind::Crystal as i32, -1, 0]) % hues as u64) as usize;
         let mut i = 0;
-        while centres.len() < CLUSTERS {
+        while centers.len() < CLUSTERS {
             assert!(
                 i < ATTEMPTS,
                 "the showcase places {CLUSTERS} crystal clusters"
@@ -367,9 +367,9 @@ impl ShowcaseSource {
             if q_xy(c[0], c[1]) * 10 > K * 7 {
                 continue;
             }
-            let centre = [c[0], c[1], self.floor_at(c[0] as i32, c[1] as i32)];
-            let chunk = centre.map(|v| v.div_euclid(i64::from(CHUNK_EDGE)));
-            let apart = centres.iter().all(|o| {
+            let center = [c[0], c[1], self.floor_at(c[0] as i32, c[1] as i32)];
+            let chunk = center.map(|v| v.div_euclid(i64::from(CHUNK_EDGE)));
+            let apart = centers.iter().all(|o| {
                 o.map(|v| v.div_euclid(i64::from(CHUNK_EDGE))) != chunk
                     && d2_xy([o[0], o[1]], c) >= CLUSTER_SPACING.pow(2)
             });
@@ -379,7 +379,7 @@ impl ShowcaseSource {
             if !apart || !off_pillars {
                 continue;
             }
-            let m = CRYSTAL_HUES[(centres.len() + hue_offset) % hues];
+            let m = CRYSTAL_HUES[(centers.len() + hue_offset) % hues];
             let prisms: Vec<Feature> = (0..3 + (h >> 32) % 4)
                 .map(|k| {
                     let h = hash3(self.seed, [Kind::Crystal as i32, cluster, 1 + k as i32]);
@@ -408,7 +408,7 @@ impl ShowcaseSource {
                 })
             });
             if clear {
-                centres.push(centre);
+                centers.push(center);
                 out.extend(prisms);
             }
         }
@@ -487,8 +487,8 @@ impl ShowcaseSource {
         // linear forms whose largest values lie at the box's corners.
         let reaches = |sign: i64| {
             (0..4).any(|c| {
-                let x = i64::from(if c & 1 == 0 { b[0] } else { hi[0] }) - CENTRE[0];
-                let y = i64::from(if c & 2 == 0 { b[1] } else { hi[1] }) - CENTRE[1];
+                let x = i64::from(if c & 1 == 0 { b[0] } else { hi[0] }) - CENTER[0];
+                let y = i64::from(if c & 2 == 0 { b[1] } else { hi[1] }) - CENTER[1];
                 x * dir[0] + y * dir[1] + sign * (x * dir[1] - y * dir[0]) >= 0
             })
         };
@@ -572,7 +572,7 @@ impl ShowcaseSource {
                 if z > z_top || z <= z_top - LEDGE_THICKNESS {
                     return false;
                 }
-                let (dx, dy) = (x - CENTRE[0], y - CENTRE[1]);
+                let (dx, dy) = (x - CENTER[0], y - CENTER[1]);
                 let dot = dx * dir[0] + dy * dir[1];
                 if dot <= 0 || dot < (dx * dir[1] - dy * dir[0]).abs() {
                     return false;
@@ -589,8 +589,8 @@ impl ShowcaseSource {
                 }
                 let r = (dx * dx + dy * dy).isqrt();
                 let out = [
-                    CENTRE[0] + dx * (r + depth) / r,
-                    CENTRE[1] + dy * (r + depth) / r,
+                    CENTER[0] + dx * (r + depth) / r,
+                    CENTER[1] + dy * (r + depth) / r,
                     z,
                 ]
                 .map(|v| v as i32);
@@ -695,11 +695,11 @@ impl ShowcaseSource {
         }
         let v = f.vein(p);
         let over_floor = z > f.floor(p[0], p[1]) + WALL_ORE_OVER_FLOOR;
-        if x < CENTRE[0] && over_floor {
+        if x < CENTER[0] && over_floor {
             (v > AMBER_ABOVE).then_some(AMBER)
         } else if v > EMBER_ABOVE && self.ember_zone(f, p) {
             Some(EMBER)
-        } else if x >= CENTRE[0] && over_floor {
+        } else if x >= CENTER[0] && over_floor {
             (v > AMETHYST_ABOVE).then_some(AMETHYST)
         } else {
             None
@@ -811,8 +811,8 @@ impl ShowcaseSource {
         let (_, vein) = corner_bounds(lo, hi, |p| f.vein(p));
         let (z_lo, z_hi) = (i64::from(lo[2]), i64::from(hi[2]));
         let walls = z_lo < ORE_TOP_Z && z_hi > b.floor.0 + WALL_ORE_OVER_FLOOR;
-        let amethyst = walls && i64::from(hi[0]) >= CENTRE[0] && vein > AMETHYST_ABOVE - MARGIN;
-        let amber = walls && i64::from(lo[0]) < CENTRE[0] && vein > AMBER_ABOVE - MARGIN;
+        let amethyst = walls && i64::from(hi[0]) >= CENTER[0] && vein > AMETHYST_ABOVE - MARGIN;
+        let amber = walls && i64::from(lo[0]) < CENTER[0] && vein > AMBER_ABOVE - MARGIN;
         let w = (
             chasm_offset(b.chasm.0 - MARGIN),
             chasm_offset(b.chasm.1 + MARGIN),
@@ -848,8 +848,8 @@ pub(crate) fn brick_min(p: [i32; 3]) -> [i32; 3] {
 
 /// The footprint term's bounds over the box's footprint.
 pub(crate) fn q_xy_bounds(lo: [i32; 3], hi: [i32; 3]) -> (i64, i64) {
-    let (a0, b0) = term_bounds(lo[0], hi[0], CENTRE[0], AXES[0]);
-    let (a1, b1) = term_bounds(lo[1], hi[1], CENTRE[1], AXES[1]);
+    let (a0, b0) = term_bounds(lo[0], hi[0], CENTER[0], AXES[0]);
+    let (a1, b1) = term_bounds(lo[1], hi[1], CENTER[1], AXES[1]);
     (a0 + a1, b0 + b1)
 }
 

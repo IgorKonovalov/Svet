@@ -860,7 +860,7 @@ impl Run {
             net.server.submit(op.clone());
         }
         let mut words = format!("placed {name} ");
-        crate::structures::words::metres(size, &mut words);
+        crate::structures::words::meters(size, &mut words);
         self.structure_placed = Some((words, v.ops.len()));
         self.sync_ghost();
     }

@@ -137,7 +137,7 @@ fn the_bar_fills_to_its_fraction() {
 /// extent is centred on half the width to within a tenth of its radius (its silhouette under
 /// the pinhole eye is not exactly symmetric).
 #[test]
-fn the_first_and_a_stage_frame_are_one_centred_picture() {
+fn the_first_and_a_stage_frame_are_one_centered_picture() {
     let Some((device, queue)) = software_device() else {
         return;
     };

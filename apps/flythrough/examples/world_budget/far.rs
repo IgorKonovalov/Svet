@@ -841,7 +841,7 @@ impl Cells<'_> {
 
 /// A tree's canopy sphere and trunk column in world voxels.
 struct Shape {
-    centre: [i64; 3],
+    center: [i64; 3],
     r2: i64,
     axis: [i64; 2],
     rt2: i64,
@@ -853,9 +853,9 @@ impl Shape {
     fn of(t: &Placement) -> Self {
         let lo = t.bounds()[0].map(i64::from);
         let s = t.shape;
-        let c = s.canopy_centre().map(i64::from);
+        let c = s.canopy_center().map(i64::from);
         Self {
-            centre: [0, 1, 2].map(|k| lo[k] + c[k]),
+            center: [0, 1, 2].map(|k| lo[k] + c[k]),
             r2: i64::from(s.canopy_r).pow(2),
             axis: [i64::from(t.axis[0]), i64::from(t.axis[1])],
             rt2: i64::from(s.trunk_r).pow(2),
@@ -867,7 +867,7 @@ impl Shape {
     fn sphere(&self, lo: [i64; 3], hi: [i64; 3]) -> (bool, bool) {
         let (mut near, mut far) = (0, 0);
         for k in 0..3 {
-            let c = self.centre[k];
+            let c = self.center[k];
             let n = c.clamp(lo[k], hi[k]) - c;
             let f = (lo[k] - c).abs().max((hi[k] - c).abs());
             near += n * n;
@@ -902,7 +902,7 @@ impl Scan<'_> {
     fn tree(&self, t: &Placement, sh: &Shape, cells: &mut Cells<'_>, row: &mut TreeRow) {
         let e = self.e;
         let [blo, bhi] = t.bounds().map(|v| v.map(i64::from));
-        let canopy_bottom = sh.centre[2] - i64::from(t.shape.canopy_r);
+        let canopy_bottom = sh.center[2] - i64::from(t.shape.canopy_r);
         let base = i64::from(t.base);
         for cz in blo[2].div_euclid(e)..=bhi[2].div_euclid(e) {
             for cy in blo[1].div_euclid(e)..=bhi[1].div_euclid(e) {

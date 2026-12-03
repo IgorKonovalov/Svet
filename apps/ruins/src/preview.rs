@@ -23,14 +23,14 @@ pub struct Preview {
 }
 
 /// The grey of surface height `z`.
-pub fn height_grey(z: i32) -> u8 {
+pub fn height_gray(z: i32) -> u8 {
     let span = i64::from(canyon::Z_HIGH - canyon::Z_LOW);
     let v = (i64::from(z) - i64::from(canyon::Z_LOW)).clamp(0, span);
     (v * 255 / span) as u8
 }
 
 /// The slice's colour of row `m` of `table`: its albedo encoded to sRGB, air black.
-pub fn row_colour(table: &MaterialTable, m: MaterialId) -> [u8; 3] {
+pub fn row_color(table: &MaterialTable, m: MaterialId) -> [u8; 3] {
     if m == AIR {
         return [0; 3];
     }
@@ -47,7 +47,7 @@ pub fn row_colour(table: &MaterialTable, m: MaterialId) -> [u8; 3] {
 }
 
 /// The preview of `source` over the columns `x..x + w`, `y..y + h` of `region` (`[x, y, w,
-/// h]`), the slice at `z`, the colours from `table`.
+/// h]`), the slice at `z`, the colors from `table`.
 pub fn draw(source: &RuinsSource, table: &MaterialTable, region: [i32; 4], z: i32) -> Preview {
     let [x0, y0, w, h] = region;
     let (wu, hu) = (w.max(0) as usize, h.max(0) as usize);
@@ -67,7 +67,7 @@ pub fn draw(source: &RuinsSource, table: &MaterialTable, region: [i32; 4], z: i3
                 } else {
                     site.column(&source.canyon, x, y).material(z, &source.rows)
                 };
-                slice[3 * px..3 * px + 3].copy_from_slice(&row_colour(table, m));
+                slice[3 * px..3 * px + 3].copy_from_slice(&row_color(table, m));
             }
         }
     }
@@ -77,7 +77,7 @@ pub fn draw(source: &RuinsSource, table: &MaterialTable, region: [i32; 4], z: i3
         for i in 0..wu {
             let s = |i: usize, j: usize| surface[i + (wu + 1) * j];
             let px = i + wu * (hu - 1 - j);
-            heights[px] = height_grey(s(i, j));
+            heights[px] = height_gray(s(i, j));
             let d = (s(i + 1, j) - s(i, j)).abs() + (s(i, j + 1) - s(i, j)).abs();
             slope[px] = d.min(255) as u8;
         }
@@ -91,11 +91,11 @@ pub fn draw(source: &RuinsSource, table: &MaterialTable, region: [i32; 4], z: i3
     }
 }
 
-/// `data` (`width x height`, grey or RGB by `colour`) encoded as a PNG.
-pub fn encode(width: u32, height: u32, data: &[u8], colour: png::ColorType) -> Vec<u8> {
+/// `data` (`width x height`, grey or RGB by `color`) encoded as a PNG.
+pub fn encode(width: u32, height: u32, data: &[u8], color: png::ColorType) -> Vec<u8> {
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, width, height);
-    enc.set_color(colour);
+    enc.set_color(color);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()
         .and_then(|mut wr| wr.write_image_data(data))

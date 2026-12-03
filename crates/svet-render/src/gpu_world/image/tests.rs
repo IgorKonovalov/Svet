@@ -149,7 +149,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         let mut lists = Vec::new();
         for slot in 0..CHUNK_BRICKS {
             let b = brick_of_slot(slot);
-            let neighbour = |k: usize, dir: i32| {
+            let neighbor = |k: usize, dir: i32| {
                 let mut n = b;
                 n[k] += dir;
                 (0..CHUNK_EDGE_BRICKS)
@@ -162,7 +162,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                 chunk.brick(slot),
                 &flags.emissive,
                 &flags.opaque,
-                neighbour,
+                neighbor,
             );
             if let Some(found) = found.filter(|f| !f.is_empty()) {
                 for s in &found {

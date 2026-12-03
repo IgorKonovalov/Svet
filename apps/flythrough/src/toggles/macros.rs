@@ -46,7 +46,7 @@ macro_rules! diag {
 }
 
 /// A menu-only toggle of the voxels' colour, named on the look row.
-macro_rules! colour {
+macro_rules! color {
     ($name:literal, $get:expr, $set:expr) => {
         Toggle {
             press: Press::Menu,

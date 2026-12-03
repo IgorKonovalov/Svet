@@ -15,7 +15,7 @@ use crate::coords::{
     BRICK_EDGE, BRICK_VOXELS, CHUNK_EDGE, CHUNK_EDGE_BRICKS, ChunkCoord, VoxelCoord, brick_slot,
     clip_at, clip_box, to_i32,
 };
-use crate::fixed::{Fixed3, centre};
+use crate::fixed::{Fixed3, center};
 use crate::limits::Field;
 use crate::material::{AIR, MaterialFlags, MaterialId, MaterialTable};
 use crate::packed::{KernelMode, PackedStats, box_words};
@@ -288,7 +288,7 @@ fn reaches(shape: &Shape, lo: [i64; 3], hi: [i64; 3]) -> bool {
             for bx in blo[0]..=bhi[0] {
                 let b = [bx, by, bz];
                 let (elo, ehi) = clip_box(b, be, lo, hi);
-                let (a, c) = centres(elo, ehi);
+                let (a, c) = centers(elo, ehi);
                 match shape.coverage(a, c) {
                     Coverage::Outside => {}
                     Coverage::Inside => return true,
@@ -296,7 +296,7 @@ fn reaches(shape: &Shape, lo: [i64; 3], hi: [i64; 3]) -> bool {
                         for z in elo[2]..=ehi[2] {
                             for y in elo[1]..=ehi[1] {
                                 for x in elo[0]..=ehi[0] {
-                                    if shape.contains([x, y, z].map(centre)) {
+                                    if shape.contains([x, y, z].map(center)) {
                                         return true;
                                     }
                                 }
@@ -310,8 +310,8 @@ fn reaches(shape: &Shape, lo: [i64; 3], hi: [i64; 3]) -> bool {
     false
 }
 
-fn centres(lo: [i64; 3], hi: [i64; 3]) -> ([i64; 3], [i64; 3]) {
-    (lo.map(centre), hi.map(centre))
+fn centers(lo: [i64; 3], hi: [i64; 3]) -> ([i64; 3], [i64; 3]) {
+    (lo.map(center), hi.map(center))
 }
 
 /// The op path's stages, in the order an op meets them. A stage's time runs from the previous
@@ -472,7 +472,7 @@ impl World {
                     for z in clo[2]..=chi[2] {
                         let c = [x, y, z];
                         let (vlo, vhi) = clip_box(c, edge, lo, hi);
-                        let (a, b) = centres(vlo, vhi);
+                        let (a, b) = centers(vlo, vhi);
                         if op.shape.coverage(a, b) == Coverage::Outside {
                             continue;
                         }
@@ -512,7 +512,7 @@ impl World {
                     for bx in blo[0]..=bhi[0] {
                         let bmin = [0, 1, 2].map(|k| base[k] + [bx, by, bz][k] * be);
                         let (elo, ehi) = clip_at(bmin, be, vlo, vhi);
-                        let (a, c) = centres(elo, ehi);
+                        let (a, c) = centers(elo, ehi);
                         let cov = op.shape.coverage(a, c);
                         covs[bx as usize] = cov;
                     }

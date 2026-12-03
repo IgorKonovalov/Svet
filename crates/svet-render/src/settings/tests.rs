@@ -177,7 +177,7 @@ fn the_rich_profile_differs_from_floor_only_in_its_listed_fields() {
 /// drift over 48 m cells with one octave; Rich adds the AO ramp. The grain is off everywhere,
 /// its band at 4 cells a voxel over 8 to 16 output pixels a voxel.
 #[test]
-fn every_profile_holds_the_colour_picks() {
+fn every_profile_holds_the_color_picks() {
     for p in Profile::ALL {
         let c = RenderSettings::profile(p).color;
         let rich = p == Profile::Rich;

@@ -15,7 +15,7 @@ fn lake_extent(source: &RuinsSource) -> ChunkExtent {
         .canyon
         .first_lake()
         .expect("seed 1 has a lake near the origin");
-    let c = [lake.centre[0], lake.centre[1], lake.level].map(|v| v.div_euclid(CHUNK_EDGE));
+    let c = [lake.center[0], lake.center[1], lake.level].map(|v| v.div_euclid(CHUNK_EDGE));
     ChunkExtent::new([c[0] - 2, c[1] - 2, c[2]], [c[0] + 2, c[1] + 2, c[2] + 2])
 }
 
@@ -97,7 +97,7 @@ fn the_lake_fills_to_its_level() {
     let source = RuinsSource::standalone(1);
     let rows = source.rows;
     let lake = source.canyon.first_lake().expect("a lake");
-    let [cx, cy] = lake.centre;
+    let [cx, cy] = lake.center;
     let column = source.canyon.column(cx, cy);
     assert!(column.ground < lake.level, "{column:?} {lake:?}");
     for z in column.ground - 2..=column.ground {
@@ -134,7 +134,7 @@ fn a_terrace_riser_is_at_least_the_minimum() {
     let lake = canyon.first_lake().expect("a lake");
     // The 256 x 256 columns from the lake's centre toward +x and +y: the bowl, the shore,
     // the berm and the hills past it.
-    let [x0, y0] = lake.centre;
+    let [x0, y0] = lake.center;
     let mut columns = Columns::new(&canyon);
     let n = 256usize;
     let ground: Vec<i32> = (0..(n + 1) * (n + 1))
@@ -183,7 +183,7 @@ fn the_preview_draws_the_source() {
     let source = RuinsSource::standalone(1);
     let table = materials();
     let lake = source.canyon.first_lake().expect("a lake");
-    let [cx, cy] = lake.centre;
+    let [cx, cy] = lake.center;
     // 256 x 256 columns with the lake's centre at pixel (128, 127) (+y up).
     let (w, h) = (256, 256);
     let region = [cx - 128, cy - 128, w, h];
@@ -198,11 +198,11 @@ fn the_preview_draws_the_source() {
     };
     assert_eq!(
         pixel("height.png", cx, cy),
-        vec![preview::height_grey(lake.level)]
+        vec![preview::height_gray(lake.level)]
     );
     assert_eq!(
         pixel("slice.png", cx, cy),
-        preview::row_colour(&table, source.rows.water).to_vec()
+        preview::row_color(&table, source.rows.water).to_vec()
     );
     assert_eq!(pixel("slope.png", cx, cy), vec![0]);
     // A cliff: the first column of the region with one riser to +x and none to +y.

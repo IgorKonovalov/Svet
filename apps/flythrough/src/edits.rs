@@ -289,7 +289,7 @@ impl Failure {
 }
 
 /// The fixed-point centre of the voxel holding `p`.
-pub(crate) fn centre_fixed(p: Vec3) -> Fixed3 {
+pub(crate) fn center_fixed(p: Vec3) -> Fixed3 {
     svet_world::center_of_voxel(voxel_of(p))
 }
 
@@ -469,8 +469,8 @@ mod tests {
             dir: [FIXED_ONE, 0, 0],
             prefab: vault().id(),
         };
-        let centre = Fixed3([FIXED_ONE / 2; 3]);
-        let (lines, events) = net_tick(&mut net, &[stamp(centre)]);
+        let center = Fixed3([FIXED_ONE / 2; 3]);
+        let (lines, events) = net_tick(&mut net, &[stamp(center)]);
         assert_eq!(lines, ["op 0 stamped"]);
         let [OpResult::Edit(r)] = &applied(&events)[..] else {
             panic!("{events:?}");

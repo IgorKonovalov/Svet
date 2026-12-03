@@ -44,7 +44,7 @@ impl Mixer {
         let frame = ListenerFrame::new(&self.listener);
         for v in &mut self.voices {
             let rel = frame.local(sub(v.params.position, self.listener.position));
-            let d = length(rel) * self.metres_per_voxel;
+            let d = length(rel) * self.meters_per_voxel;
             let dist_gain = v.acoustic.gain / d.max(1.0);
             let target_gain = v.params.gain * dist_gain;
             let dir = normalize_or(rel, [1.0, 0.0, 0.0]);

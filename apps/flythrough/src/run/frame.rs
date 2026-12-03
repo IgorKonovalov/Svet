@@ -366,7 +366,7 @@ impl Run {
         h.paint.clear();
         let b = crate::entities::belt::append_belt(
             text,
-            &mut h.colours,
+            &mut h.colors,
             grid,
             &self.modes,
             ms_since(self.start),
@@ -395,7 +395,7 @@ impl Run {
         let h = &mut self.hud;
         let b = crate::entities::belt::append_belt(
             &mut h.overlay,
-            &mut h.overlay_colours,
+            &mut h.overlay_colors,
             (panel.cols, panel.rows),
             &self.modes,
             ms_since(self.start),
@@ -819,7 +819,7 @@ impl Run {
                     let boxes = [backdrop, belt.unwrap_or(backdrop)];
                     let paint = h.paint.with(&boxes);
                     gfx.hud
-                        .set_lines_painted(&gpu.queue, &h.overlay, &h.overlay_colours, paint);
+                        .set_lines_painted(&gpu.queue, &h.overlay, &h.overlay_colors, paint);
                     gfx.hud.set_samples(&gpu.queue, &[], 0.0);
                 }
             }
@@ -827,16 +827,16 @@ impl Run {
             Overlay::Banner => {
                 self.write_banner();
                 // The stats' colours are free with the HUD off: the banner's go there.
-                crate::run::hud_lines::banner_colours(&self.hud.banner, &mut self.hud.colours);
+                crate::run::hud_lines::banner_colors(&self.hud.banner, &mut self.hud.colors);
                 let belt = self.belt_rows(gpu.size, true);
                 if let Some(gfx) = self.gfx.as_mut() {
-                    let (text, colours) = (&self.hud.banner, &self.hud.colours);
+                    let (text, colors) = (&self.hud.banner, &self.hud.colors);
                     match belt {
                         Some(b) => {
                             let paint = self.hud.paint.with(std::slice::from_ref(&b));
-                            gfx.hud.set_lines_painted(&gpu.queue, text, colours, paint)
+                            gfx.hud.set_lines_painted(&gpu.queue, text, colors, paint)
                         }
-                        None => gfx.hud.set_lines(&gpu.queue, text, colours),
+                        None => gfx.hud.set_lines(&gpu.queue, text, colors),
                     }
                     gfx.hud.set_samples(&gpu.queue, &[], 0.0);
                 }
@@ -938,7 +938,7 @@ impl Run {
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
         gfx.apply(|s| {
-            (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.colour);
+            (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.color);
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
         });
@@ -1113,7 +1113,7 @@ pub(super) fn set_sky_and_styles(
     frame.set_material_styles(&gpu.queue, &styles);
     // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
     // as it is) while all are off.
-    let rows = if modes.colour.any() {
+    let rows = if modes.color.any() {
         crate::hud::drawn_rows(modes)
     } else {
         Vec::new()

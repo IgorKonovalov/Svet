@@ -163,11 +163,11 @@ mod reading {
             .entity_mirror_mut()
             .upload_model(&rig.queue, &model, rig.world.materials())
             .expect("room");
-        let centre = [64.0f32, 32.0, 2.0];
+        let center = [64.0f32, 32.0, 2.0];
         let feet: Vec<[f32; 3]> = (0..64)
             .map(|k| {
                 let a = std::f32::consts::TAU * k as f32 / 64.0;
-                [centre[0] + 24.0 * a.cos(), centre[1] + 24.0 * a.sin(), 2.0]
+                [center[0] + 24.0 * a.cos(), center[1] + 24.0 * a.sin(), 2.0]
             })
             .collect();
         let mut set = EntitySet::new();

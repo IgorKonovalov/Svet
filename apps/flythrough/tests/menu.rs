@@ -165,18 +165,18 @@ fn key(menu: &mut Menu, m: &Modes, k: KeyCode) -> Vec<Activated> {
 
 /// The menu's text and colours at `m`.
 fn drawn(menu: &Menu, m: &Modes) -> (String, Vec<HudColor>) {
-    let (mut text, mut colours) = (String::new(), Vec::new());
-    menu.write(m, &RunView::default(), &mut text, &mut colours);
+    let (mut text, mut colors) = (String::new(), Vec::new());
+    menu.write(m, &RunView::default(), &mut text, &mut colors);
     assert_eq!(
         text.lines().count(),
-        colours.len(),
+        colors.len(),
         "a colour per row:\n{text}"
     );
     assert!(text.lines().count() <= MENU_ROWS, "{text}");
     for l in text.lines() {
         assert!(l.len() <= MENU_COLS, "{l}");
     }
-    (text, colours)
+    (text, colors)
 }
 
 /// An entry's row on a group page: its words from column 2, its binds from column 60.
@@ -196,7 +196,7 @@ fn the_root_and_a_group_draw_their_rows() {
     let mut menu = Menu::default();
     key(&mut menu, &m, KeyCode::Tab);
     assert_eq!(menu.page(), Some(PageId::Root));
-    let (text, colours) = drawn(&menu, &m);
+    let (text, colors) = drawn(&menu, &m);
     // With no audio in the run the audio group is grey with its reason in the key column.
     let audio = entry_row("audio", "needs --audio");
     let want = format!(
@@ -205,16 +205,16 @@ fn the_root_and_a_group_draw_their_rows() {
          Esc closes  Tab closes  type to search"
     );
     assert_eq!(text, want);
-    let mut want_colours = vec![HudColor::White; 16];
-    want_colours[1] = HudColor::Yellow;
-    want_colours[11] = HudColor::Gray;
-    assert_eq!(colours, want_colours);
+    let mut want_colors = vec![HudColor::White; 16];
+    want_colors[1] = HudColor::Yellow;
+    want_colors[11] = HudColor::Gray;
+    assert_eq!(colors, want_colors);
     for _ in 0..5 {
         key(&mut menu, &m, KeyCode::ArrowDown);
     }
     assert!(key(&mut menu, &m, KeyCode::Enter).is_empty());
     assert_eq!(menu.page(), Some(PageId::Group(Group::Lighting)));
-    let (text, colours) = drawn(&menu, &m);
+    let (text, colors) = drawn(&menu, &m);
     let rows = [
         ("shadow walk coarse", ""),
         ("filter iterations: filter 2", ""),
@@ -237,9 +237,9 @@ fn the_root_and_a_group_draw_their_rows() {
     want.push(String::new());
     want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
     assert_eq!(text, want.join("\n"));
-    let mut want_colours = vec![HudColor::White; 17];
-    want_colours[1] = HudColor::Yellow;
-    assert_eq!(colours, want_colours);
+    let mut want_colors = vec![HudColor::White; 17];
+    want_colors[1] = HudColor::Yellow;
+    assert_eq!(colors, want_colors);
 }
 
 /// Typing `l`, `a`, `m` on the root page gives exactly the entries whose label, value or group
@@ -723,17 +723,17 @@ fn the_panel_scale_fits_the_window() {
 /// below the footer and no cell outside; at 1280 x 720 the panel starts at (0, 0) and the
 /// backdrop covers the page's rows, cut to the window's 80 x 45 cells.
 #[test]
-fn the_panel_is_centred() {
+fn the_panel_is_centered() {
     let m = modes(true);
     let mut menu = Menu::default();
     key(&mut menu, &m, KeyCode::Tab);
-    let (page, colours) = drawn(&menu, &m);
+    let (page, colors) = drawn(&menu, &m);
     let used = page.lines().count();
 
     let panel = Panel::of(2530, 1378);
     assert_eq!((panel.cols, panel.rows), (105, 57));
     let (mut text, mut out) = (String::new(), Vec::new());
-    let b = place(&page, &colours, panel, "", &mut text, &mut out);
+    let b = place(&page, &colors, panel, "", &mut text, &mut out);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 6 + used, "{text}");
     assert_eq!(out.len(), lines.len());
@@ -741,7 +741,7 @@ fn the_panel_is_centred() {
     assert_eq!(lines[6].find("menu"), Some(12), "{text}");
     for (i, l) in page.lines().enumerate() {
         assert_eq!(lines[6 + i].get(12..).unwrap_or(""), l, "row {i}");
-        assert_eq!(out[6 + i], colours[i], "row {i}");
+        assert_eq!(out[6 + i], colors[i], "row {i}");
     }
     let footer = 6 + used - 1;
     for row in 0..57u32 {
@@ -756,7 +756,7 @@ fn the_panel_is_centred() {
         (panel.col, panel.row, panel.cols, panel.rows),
         (0, 0, 80, 45)
     );
-    let b = place(&page, &colours, panel, "", &mut text, &mut out);
+    let b = place(&page, &colors, panel, "", &mut text, &mut out);
     assert_eq!(text, page);
     assert_eq!(
         b,

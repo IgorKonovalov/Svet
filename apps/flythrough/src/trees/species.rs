@@ -26,7 +26,7 @@ use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
 
 use super::FAR_RULE;
 use crate::outdoor::{
-    BARK, BARK_DARK, BARK_GREY, BARK_PALE, BARK_RED, COLUMNAR_LEAVES, GIANT_BROAD_LEAVES,
+    BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, COLUMNAR_LEAVES, GIANT_BROAD_LEAVES,
     GIANT_CONIFER_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
 };
 
@@ -258,7 +258,7 @@ pub const GIANT_BROADLEAF: Row = Row {
     blob: [3, 3, 2],
     clusters: 6,
     leaves: GIANT_BROAD_LEAVES,
-    bark: BARK_GREY,
+    bark: BARK_GRAY,
     roots: Some((80, 120)),
     footing: 24,
     variants: 4,

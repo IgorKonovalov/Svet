@@ -105,17 +105,17 @@ fn room_ray(
     table: &MaterialTable,
     from: [f32; 3],
     d: [f32; 3],
-    metres_per_voxel: f32,
+    meters_per_voxel: f32,
 ) -> (f64, f64, f64, bool) {
     let one = FIXED_ONE as f32;
-    let range = REFLECTION_RANGE_METERS / metres_per_voxel;
+    let range = REFLECTION_RANGE_METERS / meters_per_voxel;
     let (origin, dir, dir_len) = fixed_ray(from, d);
     let max_t = (range * one * one / dir_len).round() as i64;
     // A ray the world refuses (outside its limits) counts as a miss.
     let Some(hit) = world.raycast(origin, dir, max_t).ok().flatten() else {
         return (f64::from(REFLECTION_RANGE_METERS), 1.0, 1.0, false);
     };
-    let r = hit.t as f64 * f64::from(dir_len) / f64::from(one * one) * f64::from(metres_per_voxel);
+    let r = hit.t as f64 * f64::from(dir_len) / f64::from(one * one) * f64::from(meters_per_voxel);
     // The face the ray entered, exact from the walk; a ray that starts inside a solid takes
     // the axis of its largest component.
     let axis = match hit.face {
@@ -156,11 +156,11 @@ impl Acoustics {
         world: &World,
         table: &MaterialTable,
         listener: [f32; 3],
-        metres_per_voxel: f32,
+        meters_per_voxel: f32,
         send: &mut dyn FnMut(Command),
     ) {
         let now = self.clock.blocks();
-        let moved = ROOM_MOVE_METERS / metres_per_voxel;
+        let moved = ROOM_MOVE_METERS / meters_per_voxel;
         let interval = (ROOM_INTERVAL_SECONDS * RATE as f32 / BLOCK as f32).ceil() as u64;
         self.room_rays = 0;
         if self
@@ -194,7 +194,7 @@ impl Acoustics {
         if let Some(fan) = self.fan.as_mut() {
             let end = (fan.next + ROOM_RAYS_PER_UPDATE).min(ROOM_RAYS);
             for &d in &self.room_dirs[fan.next..end] {
-                let (r, cos, absorb, hit) = room_ray(world, table, fan.origin, d, metres_per_voxel);
+                let (r, cos, absorb, hit) = room_ray(world, table, fan.origin, d, meters_per_voxel);
                 fan.hits += usize::from(hit);
                 let w = r * r / cos;
                 fan.r3 += r * r * r;

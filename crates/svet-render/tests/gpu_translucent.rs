@@ -15,14 +15,14 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 /// Material 1: opaque grey, albedo 0.5. Material 2: translucent red, opacity 0.5.
-const GREY: MaterialId = 1;
+const GRAY: MaterialId = 1;
 const RED: MaterialId = 2;
 
-/// Rows carry properties, so the table is built here: `GREY` plain, `RED` translucent red at
+/// Rows carry properties, so the table is built here: `GRAY` plain, `RED` translucent red at
 /// opacity 0.5.
 fn table() -> MaterialTable {
     let mut t = MaterialTable::new();
-    assert_eq!(t.push(Material::named("grey")), GREY);
+    assert_eq!(t.push(Material::named("gray")), GRAY);
     assert_eq!(
         t.push(Material {
             albedo: [1.0, 0.0, 0.0],
@@ -35,7 +35,7 @@ fn table() -> MaterialTable {
     t
 }
 
-/// One chunk: a one-voxel-thick wall of `RED` at each x in `red`, and one of `GREY` at
+/// One chunk: a one-voxel-thick wall of `RED` at each x in `red`, and one of `GRAY` at
 /// x = 40, each spanning the chunk in y and z.
 fn walls(red: &'static [i32]) -> World {
     World::generate(
@@ -44,7 +44,7 @@ fn walls(red: &'static [i32]) -> World {
             if red.contains(&v[0]) {
                 RED
             } else if v[0] == 40 {
-                GREY
+                GRAY
             } else {
                 AIR
             }
@@ -113,7 +113,7 @@ const TINT: [f32; 3] = [0.8, 0.4, 0.4];
 const R: f32 = 0.04;
 
 /// The albedo view's pixel behind `len` voxels of red in front of the grey wall (albedo 0.5):
-/// `R * face_light + T(len) * grey` with `T(len) = TINT^len` per channel. The albedo view runs
+/// `R * face_light + T(len) * gray` with `T(len) = TINT^len` per channel. The albedo view runs
 /// the filter unlit, so `face_light` is 1 there, not the lamp's term.
 fn filtered(len: i32) -> [f32; 3] {
     TINT.map(|t| R + t.powi(len) * 0.5)
@@ -203,7 +203,7 @@ fn a_uniform_translucent_brick_is_air_to_the_opaque_walk_and_layers_to_the_secon
             if (16..32).contains(&v[0]) {
                 RED
             } else if v[0] == 40 {
-                GREY
+                GRAY
             } else {
                 AIR
             }

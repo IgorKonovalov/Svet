@@ -70,7 +70,7 @@ impl Frame {
             &t.accum[c]
         };
         // In FSR mode the composite writes FSR's colour input at the internal size.
-        let composite_out = self.up.fsr.as_ref().map_or(&t.output, Fsr2::colour);
+        let composite_out = self.up.fsr.as_ref().map_or(&t.output, Fsr2::color);
         // FSR 2's composite stores linear radiance (`composite_hdr`).
         let (composite_layout, composite) = self
             .up

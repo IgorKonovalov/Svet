@@ -12,7 +12,7 @@ impl Run {
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
         s.lighting = self.modes.lighting;
         s.look = self.modes.look;
-        s.color = self.modes.colour;
+        s.color = self.modes.color;
         self.modes.bloom.write_into(&mut s);
         s.lighting_resolution = self.modes.resolution;
         s.upscaler = UpscalerChoice::of(&kind);
@@ -47,8 +47,8 @@ impl Run {
         self.args.output_hint = to.output_hint;
         // The colour's rich form (ADR-0090), the AO ramp: on into the rich profile, off out;
         // the rest of the layers the profile's too (the grain off in every profile).
-        self.args.set_colour_layers(to.color);
-        self.modes.colour = to.color;
+        self.args.set_color_layers(to.color);
+        self.modes.color = to.color;
         // The bloom's form (ADR-0090): 3 levels, 5 into the rich profile, none at portable.
         self.args.look.bloom = crate::cli::settings::BloomArgs::of(&to);
         self.modes.bloom = self.args.look.bloom;

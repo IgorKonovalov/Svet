@@ -545,11 +545,11 @@ fn brute_thin(around: &[Option<&Chunk>; 27]) -> u64 {
                 .solid_bits()
         })
     };
-    let centre = around[13].expect("the centre chunk");
+    let center = around[13].expect("the centre chunk");
     let mut n = 0u64;
     let mut occ = [false; 1000];
     for slot in 0..CHUNK_BRICKS {
-        let bits = centre.brick(slot).solid_bits();
+        let bits = center.brick(slot).solid_bits();
         if bits == [0; 8] {
             continue;
         }
@@ -626,13 +626,13 @@ mod reading {
                 .map(|a| a.as_ref().map(|a| a.read().unwrap()))
                 .collect();
             let around: [Option<&Chunk>; 27] = std::array::from_fn(|k| guards[k].as_deref());
-            let Some(centre) = around[13] else { continue };
+            let Some(center) = around[13] else { continue };
             brute += brute_thin(&around);
             for slot in 0..CHUNK_BRICKS {
                 let Some((counts, _)) = flythrough::brick_counts(&around, slot) else {
                     continue;
                 };
-                let solid = centre.brick(slot).solid_bits();
+                let solid = center.brick(slot).solid_bits();
                 let b = brick_of_slot(slot);
                 for (i, &k) in counts.iter().enumerate() {
                     if (solid[i / 64] >> (i % 64)) & 1 == 0 || k == 0 || k >= 27 {

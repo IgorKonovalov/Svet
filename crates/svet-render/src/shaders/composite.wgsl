@@ -1,6 +1,6 @@
 // The composite pass: turns the hit buffer, the translucent layers and the irradiance into
 // the `rgba8unorm` target the presenter draws. Compiled after common.wgsl, mirror.wgsl,
-// walk.wgsl, hitrec.wgsl, sky_atmosphere.wgsl, sky.wgsl and colour.wgsl, whose bindings
+// walk.wgsl, hitrec.wgsl, sky_atmosphere.wgsl, sky.wgsl and color.wgsl, whose bindings
 // (group 0: the material rows, the mirror, the sky), hit-record helpers, sky lookups and colour
 // layers it uses (the walk only for the colour ramp's `solid_at`).
 //
@@ -56,7 +56,7 @@
 // `steps` the counters over 255; `albedo` the hit's albedo through the solid's `T`, its
 // reflected share at unit light added; in the shaded and albedo views a world hit's albedo
 // takes the colour layers (`hit_albedo`);
-// `cracks` the field walk's leaks over the shaded image without its layers (`crack_colour`).
+// `cracks` the field walk's leaks over the shaded image without its layers (`crack_color`).
 // In the shaded and albedo views a marked entity's pixels mix toward its mark's colour by
 // its tint, and its outline replaces a pixel with the colour (`mark_at`).
 
@@ -64,7 +64,7 @@
 // pass's leak in `layer.x`: a miss black; a leak red; any other hit `4/255 + 0.47 shaded` per
 // channel (4 to 124 of 255: never black, never a channel at 255). Each colour decodes back
 // (`svet_render::CrackShares::from_rgba8`).
-fn crack_colour(found: bool, shaded: vec3<f32>, layer: vec4<f32>) -> vec3<f32> {
+fn crack_color(found: bool, shaded: vec3<f32>, layer: vec4<f32>) -> vec3<f32> {
     if (!found) {
         return vec3<f32>(0.0);
     }
@@ -257,7 +257,7 @@ fn mark_words_at(px: vec2<i32>) -> vec2<u32> {
     return vec2<u32>(marks[s], marks[s + 1u]);
 }
 
-fn mark_colour(w: vec2<u32>) -> vec3<f32> {
+fn mark_color(w: vec2<u32>) -> vec3<f32> {
     return vec3<f32>(vec3<u32>(w.y, w.y >> 8u, w.y >> 16u) & vec3<u32>(255u)) / 255.0;
 }
 
@@ -278,13 +278,13 @@ fn mark_at(px: vec2<i32>) -> vec4<f32> {
             continue;
         }
         if ((w.x & MARK_OUTLINE) != 0u) {
-            return vec4<f32>(mark_colour(w), 1.0);
+            return vec4<f32>(mark_color(w), 1.0);
         }
         if ((n.x & MARK_OUTLINE) != 0u) {
-            return vec4<f32>(mark_colour(n), 1.0);
+            return vec4<f32>(mark_color(n), 1.0);
         }
     }
-    return vec4<f32>(mark_colour(w), f32((w.x >> MARK_TINT_SHIFT) & 255u) / 255.0);
+    return vec4<f32>(mark_color(w), f32((w.x >> MARK_TINT_SHIFT) & 255u) / 255.0);
 }
 
 // The pre-exposed radiance `display` takes to display colour `d` (in [0, 1)): the encode
@@ -301,15 +301,15 @@ fn undisplay(d: vec3<f32>) -> vec3<f32> {
 }
 
 // The albedo of hit `rec` at pixel `px`: its material row's, times the colour layers
-// (colour.wgsl) at the voxel behind the hit's entry face where `colour_on` finds one, the grain
+// (color.wgsl) at the voxel behind the hit's entry face where `color_on` finds one, the grain
 // faded by the voxel's size on screen in output pixels. An entity hit keeps its row's albedo.
 fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
     let base = materials[rec.material * 4u].xyz;
-    if (rec.entity || !colour_on(rec.material)) {
+    if (rec.entity || !color_on(rec.material)) {
         return base;
     }
     let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
-    return coloured_albedo(
+    return colored_albedo(
         base,
         rec.material,
         store_voxel(rec.p, nf),
@@ -377,7 +377,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         // The palette in display values, as the normals view writes its colours: the
         // upscalers copy a view other than shaded and FSR 2's tone pass stores it as it comes,
         // so the leaks reach the window unchanged.
-        let k = crack_colour(rec.found, display(c), layer);
+        let k = crack_color(rec.found, display(c), layer);
         textureStore(target_tex, px, vec4<f32>(k, 1.0));
         return meter_of(c / ex, !rec.found);
     }

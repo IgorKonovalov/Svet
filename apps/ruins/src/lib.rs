@@ -114,14 +114,14 @@ impl RuinsSource {
     pub fn shot(&self, name: &str) -> Option<Shot> {
         let name = SHOT_NAMES.into_iter().find(|&n| n == name)?;
         let lake = self.canyon.first_lake()?;
-        let [cx, cy] = lake.centre;
-        let centre = [cx, cy, lake.level];
+        let [cx, cy] = lake.center;
+        let center = [cx, cy, lake.level];
         let surface = |x: i32, y: i32| self.sites().top(x, y);
         let shot = |eye, target| Shot { name, eye, target };
         Some(match name {
             "lake" => {
                 let x = cx + lake.radius + 150;
-                shot([x, cy, surface(x, cy).max(lake.level) + 80], centre)
+                shot([x, cy, surface(x, cy).max(lake.level) + 80], center)
             }
             "canyon" => {
                 // The first column on the channel's floor along +x from the lake, dry.
@@ -136,10 +136,10 @@ impl RuinsSource {
                         let g = surface(x, y);
                         shot([x - 300, y - 300, g + 250], [x, y, g])
                     }
-                    None => shot([cx - 300, cy - 300, lake.level + 250], centre),
+                    None => shot([cx - 300, cy - 300, lake.level + 250], center),
                 }
             }
-            _ => shot([cx - 1500, cy - 1500, lake.level + 700], centre),
+            _ => shot([cx - 1500, cy - 1500, lake.level + 700], center),
         })
     }
 

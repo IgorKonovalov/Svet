@@ -720,22 +720,22 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
-    colour!("voxel colour", hud::colour_words, |m| {
-        m.colour = hud::next_colour(m.colour)
+    color!("voxel color", hud::color_words, |m| {
+        m.color = hud::next_color(m.color)
     }),
-    colour!("speckle amount", hud::speckle_words, hud::step_speckle),
-    colour!(
+    color!("speckle amount", hud::speckle_words, hud::step_speckle),
+    color!(
         "drift amount",
         hud::drift_amount_words,
         hud::step_drift_amount
     ),
-    colour!(
+    color!(
         "drift octave",
-        |m| hud::octave_words(m.colour),
+        |m| hud::octave_words(m.color),
         hud::step_octave
     ),
-    colour!("voxel grain", |m| hud::grain_words(m.colour), |m| {
-        m.colour.grain = !m.colour.grain
+    color!("voxel grain", |m| hud::grain_words(m.color), |m| {
+        m.color.grain = !m.color.grain
     }),
     // The bloom's level count (ADR-0096): off, 3 (the floor form), 5 (the rich one).
     Toggle {
@@ -920,14 +920,14 @@ pub static TOGGLES: &[Toggle] = &[
     },
     Toggle {
         press: Press::Menu,
-        name: "colour",
+        name: "color",
         group: Group::Lights,
         needs: None,
         number: None,
         row: HudRow::Lights,
         get: lights_words,
         flip: |m, now| {
-            let name = m.lights.cycle_colour();
+            let name = m.lights.cycle_color();
             m.show_lights(format!("colour {name}"), now);
         },
     },

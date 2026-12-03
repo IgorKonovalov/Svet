@@ -188,15 +188,15 @@ fn the_hdr_composite_carries_the_sky() {
     let cam = south();
     f.render(&device, &queue, &gpu, &cam, &LightSettings::at_eye());
     let fsr = f.fsr2().expect("FSR 2 runs");
-    let colour = svet_render::debug::read_float(&device, &queue, fsr.color_in());
+    let color = svet_render::debug::read_float(&device, &queue, fsr.color_in());
     let cw = fsr.color_in().width() as usize;
-    let px = colour[cw / 2];
+    let px = color[cw / 2];
     assert!(
         px[2] > px[1] && px[1] > px[0],
         "the top row's centre: {px:?}"
     );
     // The pixel's ray (`pixel_ray`, the jitter left out: under a pixel's width).
-    let ch = colour.len() / cw;
+    let ch = color.len() / cw;
     let (fwd, right, up) = cam.basis();
     let hv = (cam.vfov * 0.5).tan();
     let nx = ((cw / 2) as f32 + 0.5) / cw as f32 * 2.0 - 1.0;

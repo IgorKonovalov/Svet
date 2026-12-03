@@ -133,7 +133,7 @@ fn probe_trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_i
             for (var i = 0u; i < lights.count; i++) {
                 let li = lights.l[i];
                 if ((li.flags & LIGHT_BOUNCE) != 0u) {
-                    e += PI * light_lit(li, p, n, n) * li.colour;
+                    e += PI * light_lit(li, p, n, n) * li.color;
                 }
             }
             radiance = materials[h.material * 4u].xyz * (1.0 / PI) * e;

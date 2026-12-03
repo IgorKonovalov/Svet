@@ -223,8 +223,8 @@ fn twenty_reloads_hold_the_pool_at_one_model() {
         .find(|m| m.name == walker::BODY_ROW)
         .expect("the body row")
         .albedo;
-    let centre = pixel_of(&camera, [106.0, 32.0, 11.0]);
-    near("the torso", rgb(&img, centre), unorm(body));
+    let center = pixel_of(&camera, [106.0, 32.0, 11.0]);
+    near("the torso", rgb(&img, center), unorm(body));
 }
 
 /// Plan 0078 Phase 2 done-when 4: a pool of 13 984 B (the walker twice and a 16-voxel cube
@@ -427,11 +427,11 @@ fn a_reused_pool_slot_shows_the_new_model_and_the_old_frame_the_old() {
     rig.frame.set_entities(&rig.queue, &set, &[(id, g)]);
     rig.step(&camera);
     copy_target(&rig, &two);
-    let centre = pixel_of(&camera, [106.0, 32.0, 26.0]);
-    near("frame 1", rgb(&read_buffer(&rig, &one), centre), unorm(RED));
+    let center = pixel_of(&camera, [106.0, 32.0, 26.0]);
+    near("frame 1", rgb(&read_buffer(&rig, &one), center), unorm(RED));
     near(
         "frame 2",
-        rgb(&read_buffer(&rig, &two), centre),
+        rgb(&read_buffer(&rig, &two), center),
         unorm(green_rgb),
     );
 }

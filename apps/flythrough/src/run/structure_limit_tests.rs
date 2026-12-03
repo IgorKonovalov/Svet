@@ -19,10 +19,10 @@ use svet_world::WorldLimits;
 /// The belt drawn on an 80 x 45 grid at `now_ms`: its name row, the row's colour, and whether
 /// a red span starts at `col` on it.
 fn name_row(run: &Run, now_ms: f64, col: Option<usize>) -> (String, HudColor, bool) {
-    let (mut text, mut colours, mut paint) = (String::new(), Vec::new(), belt::Paint::default());
+    let (mut text, mut colors, mut paint) = (String::new(), Vec::new(), belt::Paint::default());
     belt::append_belt(
         &mut text,
-        &mut colours,
+        &mut colors,
         (80, 45),
         &run.modes,
         now_ms,
@@ -38,7 +38,7 @@ fn name_row(run: &Run, now_ms: f64, col: Option<usize>) -> (String, HudColor, bo
             .iter()
             .any(|(b, k)| *k == HudColor::Red && b.row as usize == row && b.col as usize == at)
     });
-    (line.trim().to_owned(), colours[row], red)
+    (line.trim().to_owned(), colors[row], red)
 }
 
 /// A scene of no voxels whose box is `size` voxels across: a stand-in for the castle's.
@@ -92,9 +92,9 @@ fn a_structure_over_the_edit_limit_is_refused_on_the_hud() {
 
     let late = run.modes.walkers.belt.changed_at.expect("a change") + 2.0 * crate::hud::BANNER_MS;
     let reason = words.find(": ").map(|c| c + 2);
-    let (row, colour, red) = name_row(&run, late, reason);
+    let (row, color, red) = name_row(&run, late, reason);
     assert_eq!(row, words);
-    assert_eq!(colour, HudColor::Gray);
+    assert_eq!(color, HudColor::Gray);
     assert!(red, "the reason in red");
     run.modes.structure_scale = 1;
     assert_eq!(name_row(&run, late, None).0, "");

@@ -557,7 +557,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--room"],
-            "METRES",
+            "METERS",
             "a closed cube of air of that edge, 1 to 100 m",
             |p: &mut Parsing, v| {
                 let m: f32 = v.text.parse().map_err(|_| v.takes("an edge in metres"))?;
@@ -888,15 +888,15 @@ fn light_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--metering"],
-            "centre|average",
+            "center|average",
             "how the meter weights the frame",
             |p: &mut Parsing, v| {
                 p.args.light.metering = v.word(
                     &[
-                        ("centre", svet_render::exposure::Metering::default()),
+                        ("center", svet_render::exposure::Metering::default()),
                         ("average", svet_render::exposure::Metering::Average),
                     ],
-                    "centre or average",
+                    "center or average",
                 )?;
                 Ok(())
             },
@@ -963,7 +963,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--missing-light"],
-            "black|neighbour|parent|chain",
+            "black|neighbor|parent|chain",
             "what a face with no baked value reads (ADR-0053)",
             |p: &mut Parsing, v| {
                 p.args.bake.missing_light = v.parse::<svet_render::settings::MissingLight>()?;
@@ -1154,7 +1154,7 @@ pub(crate) fn table() -> Table<Parsing> {
             title: "Look",
             flags: look_flags()
                 .into_iter()
-                .chain(super::colour::colour_flags())
+                .chain(super::color::color_flags())
                 .collect(),
         },
         Section {

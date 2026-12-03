@@ -219,7 +219,7 @@ pub(crate) const PASSES: [PassSpec; 15] = [
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
-            crate::colour::COLOR_WGSL,
+            crate::color::COLOR_WGSL,
             COMPOSITE_WGSL,
         ],
         entry: "downsample",
@@ -304,7 +304,7 @@ pub(crate) const PASSES: [PassSpec; 15] = [
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
-            crate::colour::COLOR_WGSL,
+            crate::color::COLOR_WGSL,
             COMPOSITE_WGSL,
         ],
         entry: "composite",
@@ -493,7 +493,7 @@ impl Pipelines {
             layouts,
             built,
             threads,
-            times: std::sync::Mutex::new(labelled(&jobs, &ms)),
+            times: std::sync::Mutex::new(labeled(&jobs, &ms)),
         }
     }
 
@@ -554,7 +554,7 @@ impl Pipelines {
         self.times
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend(labelled(jobs, ms));
+            .extend(labeled(jobs, ms));
     }
 
     /// Every pipeline the start-up builds have created so far, by label, with its wall time
@@ -586,7 +586,7 @@ impl Pipelines {
 }
 
 /// Each job's label beside its time.
-fn labelled(jobs: &[Job], ms: &[f64]) -> Vec<(&'static str, f64)> {
+fn labeled(jobs: &[Job], ms: &[f64]) -> Vec<(&'static str, f64)> {
     jobs.iter()
         .map(|j| j.label())
         .zip(ms.iter().copied())

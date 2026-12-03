@@ -548,12 +548,12 @@ fn write_map(dir: &Path, name: &str, map: &[f64], scale: f64, out: [u32; 2]) {
     support::write_png(&dir.join(name), &px, out[0], out[1]);
 }
 
-fn moved(cam: &Camera, metres: f32) -> Camera {
+fn moved(cam: &Camera, meters: f32) -> Camera {
     let f = cam.basis().0;
     let h = (f.x * f.x + f.y * f.y).sqrt().max(1e-6);
     let mut c = *cam;
-    c.position.x += f.x / h * metres / VOXEL_M;
-    c.position.y += f.y / h * metres / VOXEL_M;
+    c.position.x += f.x / h * meters / VOXEL_M;
+    c.position.y += f.y / h * meters / VOXEL_M;
     c
 }
 
@@ -1012,7 +1012,7 @@ fn depth(f: &Frame) -> String {
     })
 }
 
-fn summarise(seg: &Segment, cls_note: &str) {
+fn summarize(seg: &Segment, cls_note: &str) {
     let m = seg.pairs.len();
     if m == 0 {
         return;
@@ -1513,7 +1513,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
             10,
             Some(stop_last),
         );
-        summarise(&turn, "classes per frame, the camera turning");
+        summarize(&turn, "classes per frame, the camera turning");
         let hold = run_segment(
             rig,
             &mut s,
@@ -1524,7 +1524,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
             0,
             Some(turn.last.clone()),
         );
-        summarise(&hold, "classes per frame");
+        summarize(&hold, "classes per frame");
         {
             let shot = support::defects::read(rig, &s.frame, None);
             let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
@@ -1600,7 +1600,7 @@ fn to_the_stop(
         32,
         None,
     );
-    summarise(&still, "classes per frame");
+    summarize(&still, "classes per frame");
     {
         let shot = support::defects::read(rig, &s.frame, None);
         let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
@@ -1640,7 +1640,7 @@ fn to_the_stop(
         30,
         Some(still.last.clone()),
     );
-    summarise(&fly, "classes per frame, the camera moving");
+    summarize(&fly, "classes per frame, the camera moving");
     // The stop: 180 frames held at the fly's end.
     let stop = run_segment(
         rig,
@@ -1652,7 +1652,7 @@ fn to_the_stop(
         0,
         Some(fly.last.clone()),
     );
-    summarise(&stop, "classes per frame");
+    summarize(&stop, "classes per frame");
     let stop_read;
     {
         let shot = support::defects::read(rig, &s.frame, None);

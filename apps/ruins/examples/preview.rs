@@ -59,7 +59,7 @@ fn run(argv: Vec<String>) -> Result<(), String> {
     let source = RuinsSource::standalone(seed);
     let lake = source.canyon.first_lake();
     let region = region
-        .or_else(|| lake.map(|l| [l.centre[0] - 512, l.centre[1] - 512, 1024, 1024]))
+        .or_else(|| lake.map(|l| [l.center[0] - 512, l.center[1] - 512, 1024, 1024]))
         .unwrap_or([0, 0, 1024, 1024]);
     let z = z.or(lake.map(|l| l.level)).unwrap_or(ruins::canyon::BASE_Z);
     let p = preview::draw(&source, &materials(), region, z);

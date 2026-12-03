@@ -43,10 +43,10 @@ fn the_example_renders_a_lit_box() {
     let luma =
         |p: &[u8]| 0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2]);
     let mean = image.chunks(4).map(luma).sum::<f64>() / (w * h) as f64;
-    let centre = &image[(h / 2 * w + w / 2) * 4..][..4];
+    let center = &image[(h / 2 * w + w / 2) * 4..][..4];
     let hash = fnv(&image);
-    println!("mean luma {mean:.2} of 255, centre {centre:?}, hash {hash:#018x}");
+    println!("mean luma {mean:.2} of 255, centre {center:?}, hash {hash:#018x}");
     assert!(mean > 8.0, "mean luma {mean:.2}");
-    assert_ne!(centre[..3], [0, 0, 0], "the centre pixel is black");
+    assert_ne!(center[..3], [0, 0, 0], "the centre pixel is black");
     assert_eq!(hash, IMAGE_HASH, "the image's hash on lavapipe");
 }

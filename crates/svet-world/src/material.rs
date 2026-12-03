@@ -210,17 +210,17 @@ impl crate::World {
         self.scale.0
     }
 
-    /// This world with voxels `metres` on an edge.
+    /// This world with voxels `meters` on an edge.
     ///
     /// # Panics
     ///
-    /// If `metres` is not finite and positive.
-    pub fn with_voxel_size(mut self, metres: f32) -> Self {
+    /// If `meters` is not finite and positive.
+    pub fn with_voxel_size(mut self, meters: f32) -> Self {
         assert!(
-            metres.is_finite() && metres > 0.0,
-            "a voxel size of {metres} m"
+            meters.is_finite() && meters > 0.0,
+            "a voxel size of {meters} m"
         );
-        self.scale = WorldScale(metres);
+        self.scale = WorldScale(meters);
         self
     }
 }

@@ -3,8 +3,16 @@
 // `center`, `meter`, `gray`, `neighbor`, `normalize`. Prose (comments, rustdoc sentences,
 // docs/) keeps its spelling and is never read here.
 //
+//   node scripts/check-spelling.mjs [root]            every identifier, crates/ and apps/
 //   node scripts/check-spelling.mjs --public [root]   the public identifiers of crates/*/src
 //   node scripts/check-spelling.mjs --self-test       assert the seeded fixtures' findings
+//
+// With no flag (the wide check, which CI runs) it reads every `.rs` and `.wgsl` under `crates/`
+// and `apps/` and names:
+//   - every identifier token outside comments and strings, private ones and locals included;
+//   - every string literal that is a whole flag (`"--x-y"`), a dotted settings path
+//     (`"a.b_c"`) or a single word (`"x_y"`); a sentence string is prose and is not read;
+//   - every path under `crates/` and `apps/` whose file or directory name has a British word.
 //
 // `--public` reads every `.rs` under a `crates/<crate>/src/` directory, with comments, strings
 // and char literals blanked by a lexer (so prose never matches), and names:
@@ -118,6 +126,12 @@ export function britishWords(ident) {
  * Block comments nest, as Rust's do; a lifetime (`'a`) is code, a char (`'a'`) is not.
  */
 export function blank(src) {
+  return lex(src).code;
+}
+
+/** `blank`'s result as `code`, and every string literal's offset and content as `strings`. */
+export function lex(src) {
+  const strings = [];
   const out = src.split("");
   const wipe = (from, to) => {
     for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
@@ -154,6 +168,7 @@ export function blank(src) {
         const start = i + m[0].length;
         const end = src.indexOf(close, start);
         const j = end < 0 ? n : end + close.length;
+        strings.push({ at: i, text: src.slice(start, end < 0 ? n : end) });
         wipe(i, j);
         i = j;
       } else if (c === "b" && (d === '"' || d === "'")) {
@@ -162,6 +177,7 @@ export function blank(src) {
     } else if (c === '"') {
       let j = i + 1;
       while (j < n && src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+      strings.push({ at: i, text: src.slice(i + 1, j) });
       wipe(i, j + 1);
       i = j + 1;
     } else if (c === "'") {
@@ -173,7 +189,7 @@ export function blank(src) {
       } else i++;
     } else i++;
   }
-  return out.join("");
+  return { code: out.join(""), strings };
 }
 
 // --- the public names ----------------------------------------------------------
@@ -280,6 +296,88 @@ export function publicNames(src) {
   return found;
 }
 
+// --- the wide names ------------------------------------------------------------
+
+const FLAG = /^--[A-Za-z0-9][A-Za-z0-9-]*$/;
+const DOTTED = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+const WORD = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The string literals of `src` whose content is a whole flag, a dotted path or one word, as
+ * `{ name, line }` (a flag's and a path's parts each a name). Raw strings are read whole.
+ */
+export function machineStrings(src) {
+  const lines = lineIndex(src);
+  const found = [];
+  for (const { at, text } of lex(src).strings) {
+    let parts = [];
+    if (FLAG.test(text)) parts = [text.slice(2).replace(/-/g, "_")];
+    else if (DOTTED.test(text)) parts = text.split(".");
+    else if (WORD.test(text)) parts = [text];
+    for (const p of parts) found.push({ name: p, line: lines(at), shown: `"${text}"` });
+  }
+  return found;
+}
+
+/** A function from an offset of `text` to its 1-based line, by binary search. */
+function lineIndex(text) {
+  const starts = [0];
+  for (let k = 0; k < text.length; k++) if (text.charCodeAt(k) === 10) starts.push(k + 1);
+  return (at) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= at) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
+}
+
+/** Every identifier token of `src` outside comments and strings, as `{ name, line }`. */
+export function identifiers(src) {
+  const code = blank(src);
+  const lines = lineIndex(code);
+  const found = [];
+  for (const m of code.matchAll(/(?<![A-Za-z0-9_])(r#)?[A-Za-z_][A-Za-z0-9_]*/g)) {
+    // A number's suffix (`1.5f32`, `0x1e`) is not an identifier: the lookbehind keeps it out.
+    found.push({ name: m[0].replace(/^r#/, ""), line: lines(m.index) });
+  }
+  return found;
+}
+
+/** Every finding of the wide check for the tree under `root`, one line each. */
+export function checkWide(root) {
+  const allow = allowed(root);
+  const findings = [];
+  const flag = (file, line, shown, name) => {
+    if (allow.has(name) || allow.has(shown)) return;
+    const hits = britishWords(name).filter(([w]) => !allow.has(w));
+    if (hits.length === 0) return;
+    const pairs = hits.map(([w, a]) => `${w} -> ${a}`).join(", ");
+    findings.push(`${file}:${line} -> ${shown}: ${pairs}`);
+  };
+  for (const file of trackedFiles(root)) {
+    if (!/^(crates|apps)\//.test(file)) continue;
+    for (const part of file.split("/")) {
+      const stem = part.replace(/\.[^.]*$/, "");
+      if (britishWords(stem).length) flag(file, 0, part, stem);
+    }
+    if (!/\.(rs|wgsl)$/.test(file)) continue;
+    const src = readFileSync(join(root, file), "utf8");
+    const seen = new Set();
+    const items = [...identifiers(src).map((x) => ({ ...x, shown: x.name })), ...machineStrings(src)];
+    for (const { name, line, shown } of items) {
+      const key = `${line} ${shown} ${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      flag(file, line, shown, name);
+    }
+  }
+  return findings;
+}
+
 // --- the check -----------------------------------------------------------------
 
 /** The allow-list's terms for `root`, each a whole identifier or one lower-cased word. */
@@ -300,8 +398,8 @@ function allowed(root) {
   return terms;
 }
 
-/** The `.rs` files under a crate's `src/` in `root`, relative paths, sorted. */
-function sourceFiles(root) {
+/** Every file of `root` git knows (tracked, or untracked and not ignored), sorted. */
+function trackedFiles(root) {
   const out = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: root,
     encoding: "utf8",
@@ -313,12 +411,17 @@ function sourceFiles(root) {
     !(rootAbs === SEEDED || rootAbs.startsWith(SEEDED + sep)) && abs.startsWith(SEEDED + sep);
   const seen = new Set();
   for (const p of out.split("\0")) {
-    if (!/^crates\/[^/]+\/src\/.*\.rs$/.test(p)) continue;
+    if (!p) continue;
     const abs = resolve(rootAbs, p);
     if (inSeeded(abs) || !existsSync(abs)) continue;
     seen.add(p);
   }
   return [...seen].sort();
+}
+
+/** The `.rs` files under a crate's `src/` in `root`, relative paths, sorted. */
+function sourceFiles(root) {
+  return trackedFiles(root).filter((p) => /^crates\/[^/]+\/src\/.*\.rs$/.test(p));
 }
 
 /** Every finding of `--public` for the tree under `root`, one line each. */
@@ -349,19 +452,32 @@ const EXPECTED = {
   allowed: [],
 };
 
+/** The wide check's seeded trees and their findings. */
+const EXPECTED_WIDE = {
+  "wide-local": ["crates/seeded/src/lib.rs:5 -> colour_sum: colour -> color"],
+  "wide-wgsl": ["crates/seeded/src/shaders/seeded.wgsl:4 -> GREY_LEVEL: grey -> gray"],
+  "wide-flag": ['apps/seeded/src/main.rs:6 -> "--colour-x": colour -> color'],
+  "wide-prose": [],
+  allowed: [],
+};
+
 function selfTest() {
   let ok = true;
-  for (const [tree, want] of Object.entries(EXPECTED)) {
-    const got = checkPublic(join(FIXTURES, tree));
+  const runs = [
+    ...Object.entries(EXPECTED).map(([t, w]) => ["--public", t, w, checkPublic]),
+    ...Object.entries(EXPECTED_WIDE).map(([t, w]) => ["wide", t, w, checkWide]),
+  ];
+  for (const [mode, tree, want, check] of runs) {
+    const got = check(join(FIXTURES, tree));
     const same = got.length === want.length && want.every((w, k) => got[k] === w);
-    console.log(`${same ? "ok  " : "FAIL"} ${tree}: ${JSON.stringify(got)}`);
+    console.log(`${same ? "ok  " : "FAIL"} ${mode} ${tree}: ${JSON.stringify(got)}`);
     if (!same) {
       console.log(`     want ${JSON.stringify(want)}`);
       ok = false;
     }
   }
-  const repo = checkPublic(REPO_ROOT);
-  console.log(`${repo.length === 0 ? "ok  " : "FAIL"} repository: ${repo.length} findings`);
+  const repo = checkWide(REPO_ROOT);
+  console.log(`${repo.length === 0 ? "ok  " : "FAIL"} repository (wide): ${repo.length} findings`);
   process.exit(ok && repo.length === 0 ? 0 : 1);
 }
 
@@ -376,8 +492,14 @@ if (resolve(process.argv[1] ?? "") === SCRIPT) {
     for (const f of findings) console.log(f);
     if (findings.length) console.error(`${findings.length} public identifier(s) spelled British`);
     process.exit(findings.length === 0 ? 0 : 1);
+  } else if (args.every((a) => !a.startsWith("--"))) {
+    const root = resolve(args[0] ?? REPO_ROOT);
+    const findings = checkWide(root);
+    for (const f of findings) console.log(f);
+    if (findings.length) console.error(`${findings.length} identifier(s) spelled British`);
+    process.exit(findings.length === 0 ? 0 : 1);
   } else {
-    console.error("usage: node scripts/check-spelling.mjs --public [root] | --self-test");
+    console.error("usage: node scripts/check-spelling.mjs [--public] [root] | --self-test");
     process.exit(2);
   }
 }

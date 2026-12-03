@@ -225,7 +225,7 @@ pub struct Mixer {
     /// The HRTF or the pan every voice and bus is placed through, and its scratch.
     spatialiser: Spatialiser,
     listener: Listener,
-    metres_per_voxel: f32,
+    meters_per_voxel: f32,
     /// One block of one voice's mono samples.
     dry: Vec<f32>,
     /// The direction buses: one per reflection direction, every voice's tap slot `i` summed
@@ -256,20 +256,20 @@ pub struct Mixer {
 }
 
 impl Mixer {
-    /// A binaural mixer over `hrtf` for a world of `metres_per_voxel`: pass
+    /// A binaural mixer over `hrtf` for a world of `meters_per_voxel`: pass
     /// `world.voxel_size()` ([`svet_world::World::voxel_size`]). The mixer runs on the device
     /// callback and holds no world, so the caller passes the number.
-    pub fn new(hrtf: Arc<Hrtf>, metres_per_voxel: f32) -> Self {
-        Self::build(Some(hrtf), metres_per_voxel)
+    pub fn new(hrtf: Arc<Hrtf>, meters_per_voxel: f32) -> Self {
+        Self::build(Some(hrtf), meters_per_voxel)
     }
 
     /// A mixer that pans with constant power instead of filtering through an HRTF;
-    /// `metres_per_voxel` as [`Mixer::new`]'s: pass `world.voxel_size()`.
-    pub fn panning(metres_per_voxel: f32) -> Self {
-        Self::build(None, metres_per_voxel)
+    /// `meters_per_voxel` as [`Mixer::new`]'s: pass `world.voxel_size()`.
+    pub fn panning(meters_per_voxel: f32) -> Self {
+        Self::build(None, meters_per_voxel)
     }
 
-    fn build(hrtf: Option<Arc<Hrtf>>, metres_per_voxel: f32) -> Self {
+    fn build(hrtf: Option<Arc<Hrtf>>, meters_per_voxel: f32) -> Self {
         let taps = hrtf.as_ref().map_or(1, |h| h.taps());
         let (retire, retired) = std::sync::mpsc::sync_channel(MAX_VOICES);
         let (cleared_tx, cleared) = std::sync::mpsc::sync_channel(MAX_VOICES);
@@ -287,7 +287,7 @@ impl Mixer {
             }),
             spatialiser: Spatialiser::new(hrtf),
             listener: Listener::default(),
-            metres_per_voxel,
+            meters_per_voxel,
             dry: vec![0.0; BLOCK],
             buses: std::array::from_fn(|_| Bus::new(taps)),
             bus_dirs: reflection_directions(),

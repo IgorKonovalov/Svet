@@ -18,18 +18,18 @@ use svet_world::{ChunkExtent, Material, MaterialTable, World};
 const MPV: f32 = 0.1;
 const SOURCES: usize = 32;
 
-/// 32 positions (voxel units) on three rings around `centre`, 2 to 12 m out, at different
+/// 32 positions (voxel units) on three rings around `center`, 2 to 12 m out, at different
 /// heights, so the probes take different paths. The same layout as the mixer bench's voices.
-fn sources(centre: [f32; 3]) -> Vec<[f32; 3]> {
+fn sources(center: [f32; 3]) -> Vec<[f32; 3]> {
     (0..SOURCES)
         .map(|i| {
             let a = i as f32 * std::f32::consts::TAU / SOURCES as f32 * 3.0;
             let r = 20.0 + 50.0 * (i % 3) as f32;
             let z = 10.0 * ((i % 5) as f32 - 2.0);
             [
-                centre[0] + r * a.cos(),
-                centre[1] + r * a.sin(),
-                centre[2] + z,
+                center[0] + r * a.cos(),
+                center[1] + r * a.sin(),
+                center[2] + z,
             ]
         })
         .collect()

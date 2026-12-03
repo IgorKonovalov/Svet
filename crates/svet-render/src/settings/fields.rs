@@ -2,7 +2,7 @@
 //! structs' `Default` gives, as associated constants by name.
 
 pub use crate::bake::summary::MissingLight;
-pub use crate::colour::{
+pub use crate::color::{
     ColorLayers, DRIFT_CELL_M, DRIFT_CELL_RANGE_M, DRIFT_OCTAVE_CELL_M, GRAIN_CELLS_RANGE,
     MaterialColor,
 };

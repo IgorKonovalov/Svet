@@ -245,7 +245,7 @@ impl Fsr2 {
         let spd_mips = f.binds.io(
             device,
             &self.spd_mips.layout,
-            &[Tex(&r.colour), Tex(&r.luma_mip), Tex(&r.luma_mip5)],
+            &[Tex(&r.color), Tex(&r.luma_mip), Tex(&r.luma_mip5)],
         );
         let spd_tail = f.binds.io_at(
             device,
@@ -263,7 +263,7 @@ impl Fsr2 {
             &[
                 Tex(&r.depth),
                 Tex(&r.motion),
-                Tex(&r.colour),
+                Tex(&r.color),
                 Tex(&r.exposure),
                 Buf(&r.reconstructed),
                 Tex(&r.dilated_depth),
@@ -277,7 +277,7 @@ impl Fsr2 {
             &[
                 Tex(&r.depth),
                 Tex(&r.motion),
-                Tex(&r.colour),
+                Tex(&r.color),
                 Tex(&r.reactive),
                 Tex(&r.exposure),
                 Tex(&r.dilated_depth),

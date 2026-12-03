@@ -171,7 +171,7 @@ fn print_flip_split(name: &str, sum: &[[(usize, usize); 2]; 3]) {
 }
 
 /// The motion vectors' error against the exact reprojection, in display pixels, over the far
-/// render pixels: the input pass's motion (UV) against `reproject_centred` of each hit through
+/// render pixels: the input pass's motion (UV) against `reproject_centered` of each hit through
 /// `prev` in f64, less the pixel's centre, over the hits the previous view holds. Returns
 /// (median, p99, max).
 fn motion_error(

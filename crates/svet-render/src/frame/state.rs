@@ -57,7 +57,7 @@ pub(super) struct LightKey {
 pub(super) struct LampKey {
     pub(super) pose: [f32; 3],
     pub(super) intensity: f32,
-    pub(super) colour: [f32; 3],
+    pub(super) color: [f32; 3],
     pub(super) cos_inner: f32,
     pub(super) cos_outer: f32,
     pub(super) shadows: bool,
@@ -68,7 +68,7 @@ impl LampKey {
         Self {
             pose: p.lamp_pose,
             intensity: p.lamp.intensity,
-            colour: p.lamp.color,
+            color: p.lamp.color,
             cos_inner: p.lamp.cos_inner,
             cos_outer: p.lamp.cos_outer,
             shadows: p.flags & FLAG_SHADOWS != 0,
@@ -219,10 +219,10 @@ pub(super) struct FrameState {
     pub(super) styles: Vec<u32>,
     /// The colour rows as last set ([`Frame::set_material_colors`]) and the rows the
     /// emission-scale buffer holds past its three blocks (at least the table's length).
-    pub(super) colours: crate::colour::ColourTable,
-    pub(super) colour_capacity: usize,
+    pub(super) colors: crate::color::ColorTable,
+    pub(super) color_capacity: usize,
     /// The colour layers drawn ([`Frame::set_color`]).
-    pub(super) colour: crate::colour::ColorLayers,
+    pub(super) color: crate::color::ColorLayers,
     /// The blue-noise texture, uploaded by the first `encode`.
     pub(super) blue_noise: wgpu::Texture,
     pub(super) blue_noise_written: std::sync::atomic::AtomicBool,
@@ -299,9 +299,9 @@ impl FrameState {
             ),
             emission_cpu: vec![1.0; 2 * EMISSION_ROWS],
             styles: Vec::new(),
-            colours: crate::colour::ColourTable::default(),
-            colour_capacity: 0,
-            colour: crate::colour::ColorLayers::default(),
+            colors: crate::color::ColorTable::default(),
+            color_capacity: 0,
+            color: crate::color::ColorLayers::default(),
             blue_noise: device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("blue noise"),
                 size: wgpu::Extent3d {

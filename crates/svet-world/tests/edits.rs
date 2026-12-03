@@ -106,7 +106,7 @@ fn a_brick_carved_to_air_collapses() {
 }
 
 #[test]
-fn box_carve_counts_the_centres_in_the_half_open_box() {
+fn box_carve_counts_the_centers_in_the_half_open_box() {
     let world = solid3_world();
     let r = world
         .apply(&EditOp::box_(
@@ -222,7 +222,7 @@ fn an_op_reaching_a_non_resident_chunk_changes_nothing() {
 }
 
 #[test]
-fn a_shape_whose_bounds_but_no_centre_reach_a_missing_chunk_succeeds() {
+fn a_shape_whose_bounds_but_no_center_reach_a_missing_chunk_succeeds() {
     // The sphere's bounding box reaches x = 128 (chunk 2), but only its pole voxel [128, 0, 0]
     // would lie there; at radius 10 voxels minus one fixed unit that pole falls outside.
     let world = solid3_world();

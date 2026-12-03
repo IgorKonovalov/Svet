@@ -21,7 +21,7 @@ pub enum MissingLight {
 
 named_enum!(MissingLight {
     Black => "black",
-    Neighbor => "neighbour",
+    Neighbor => "neighbor",
     Parent => "parent",
     Chain => "chain",
 });
@@ -37,7 +37,7 @@ impl MissingLight {
         }
     }
 
-    pub(super) fn neighbours(self) -> bool {
+    pub(super) fn neighbors(self) -> bool {
         matches!(self, Self::Neighbor | Self::Chain)
     }
 
@@ -52,7 +52,7 @@ impl std::str::FromStr for MissingLight {
     /// The mode named `s`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::from_name(s).ok_or_else(|| {
-            ParseSettingError::new("missing light", s, "black, neighbour, parent or chain")
+            ParseSettingError::new("missing light", s, "black, neighbor, parent or chain")
         })
     }
 }
@@ -410,7 +410,7 @@ impl LightSummaries {
             return None;
         }
         let own = self.summaries.get(&c);
-        let neighbours: Vec<&[u32; BRICK_WORDS]> = if mode.neighbours() {
+        let neighbors: Vec<&[u32; BRICK_WORDS]> = if mode.neighbors() {
             (0..6)
                 .filter_map(|f| {
                     let mut n = c;
@@ -421,7 +421,7 @@ impl LightSummaries {
         } else {
             Vec::new()
         };
-        let near = mean_record(neighbours.iter().copied());
+        let near = mean_record(neighbors.iter().copied());
         let parents = [1, 2].map(|l| {
             mode.parents()
                 .then(|| self.levels[l - 1].get(&parent_of(c, l)))
@@ -1113,7 +1113,7 @@ mod tests {
         assert_eq!(FLAG_MISSING_SHIFT, 2);
         assert_eq!(MissingLight::Neighbor.bits(), 1);
         assert_eq!(MissingLight::Parent.bits(), 2);
-        assert!(wgsl.contains("const MISSING_NEIGHBOUR: u32 = 1u;"));
+        assert!(wgsl.contains("const MISSING_NEIGHBOR: u32 = 1u;"));
         assert!(wgsl.contains("const MISSING_PARENT: u32 = 2u;"));
     }
 }

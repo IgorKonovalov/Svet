@@ -336,7 +336,7 @@ fn luma(p: &[u8]) -> f32 {
 
 /// The mean `|dY|` between horizontal and between vertical neighbours in the `[x, y, w, h]`
 /// crop of an rgba8 image of width `w`.
-fn neighbour_energy(rgba: &[u8], w: u32, c: [u32; 4]) -> (f64, f64) {
+fn neighbor_energy(rgba: &[u8], w: u32, c: [u32; 4]) -> (f64, f64) {
     let y = |px: u32, py: u32| luma(&rgba[((py * w + px) * 4) as usize..]) as f64;
     let (mut h_sum, mut v_sum) = (0.0, 0.0);
     for py in c[1]..c[1] + c[3] {
@@ -433,7 +433,7 @@ fn guard(energy: Option<&[[u32; 4]]>, rgba: &[u8], w: u32, h: u32) -> String {
     crops
         .iter()
         .map(|c| {
-            let (eh, ev) = neighbour_energy(rgba, w, *c);
+            let (eh, ev) = neighbor_energy(rgba, w, *c);
             format!("{c:?} h {eh:.5} v {ev:.5}")
         })
         .collect::<Vec<_>>()
@@ -489,13 +489,13 @@ fn bake_view(scene: &mut Scene, frame: &mut Frame, radius: i32) {
     };
     let world = scene.world.extent();
     let size = world.size();
-    let centre = scene
+    let center = scene
         .camera
         .position
         .to_array()
         .map(|v| (v / 64.0).floor() as i32);
-    let lo = [0, 1, 2].map(|k| (centre[k] - radius).max(world.min.0[k]));
-    let hi = [0, 1, 2].map(|k| (centre[k] + radius + 1).min(world.min.0[k] + size[k]));
+    let lo = [0, 1, 2].map(|k| (center[k] - radius).max(world.min.0[k]));
+    let hi = [0, 1, 2].map(|k| (center[k] + radius + 1).min(world.min.0[k] + size[k]));
     let extent = ChunkExtent::new(lo, [0, 1, 2].map(|k| hi[k].max(lo[k])));
     #[allow(
         clippy::disallowed_methods,
@@ -932,7 +932,7 @@ impl FoldRead<'_> {
         let far = far_crops(w, h);
         let in_far = |i: usize| far.iter().any(|&c| in_crop(i, w, c));
         for (name, c) in ["dome", "far wall"].iter().zip(far) {
-            let (eh, ev) = neighbour_energy(last, w, c);
+            let (eh, ev) = neighbor_energy(last, w, c);
             println!(
                 "fold far crop {name} {c:?}: energy h {eh:.5} v {ev:.5} mean {:.5}; T {}",
                 (eh + ev) / 2.0,
@@ -956,7 +956,7 @@ impl FoldRead<'_> {
             for (name, c) in ["dome", "far wall"].iter().zip(far) {
                 let (a, b) = (crop(last, w, c), crop(&r, w, c));
                 let dc = aliasing::levels(&a, &b);
-                let (rh_, rv_) = neighbour_energy(&r, w, c);
+                let (rh_, rv_) = neighbor_energy(&r, w, c);
                 println!(
                     "fold far crop {name} distance from R: mean {:.3} levels, over 8 {:.2} %; R's energy mean {:.5}",
                     dc.iter().map(|&v| f64::from(v)).sum::<f64>() / dc.len() as f64,
@@ -1478,7 +1478,7 @@ fn strip_frames(args: &Args, scene: &mut Scene, run: &mut Run) {
             && let Some(crops) = &args.energy
         {
             for &c in crops {
-                let (eh, ev) = neighbour_energy(&rgba, w, c);
+                let (eh, ev) = neighbor_energy(&rgba, w, c);
                 println!("energy {c:?}: h {eh:.5} v {ev:.5}");
             }
         }

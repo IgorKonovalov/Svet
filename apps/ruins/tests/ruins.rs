@@ -294,7 +294,7 @@ fn no_ruin_stands_in_deep_water() {
             let Some(l) = site.lake else { continue };
             // The water over the base by the lake's geometry alone: the level inside the disc.
             let d2 = |x: i32, y: i32| {
-                [x - l.centre[0], y - l.centre[1]]
+                [x - l.center[0], y - l.center[1]]
                     .map(i64::from)
                     .iter()
                     .map(|v| v * v)
@@ -343,7 +343,7 @@ mod reading {
             println!(
                 "region {:?} lake {:?}: {} structures",
                 site.region,
-                site.lake.map(|l| (l.centre, l.radius, l.level)),
+                site.lake.map(|l| (l.center, l.radius, l.level)),
                 site.structures.len()
             );
             for s in &site.structures {

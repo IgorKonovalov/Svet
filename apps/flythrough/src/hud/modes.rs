@@ -114,17 +114,17 @@ pub struct Modes {
     pub sky: bool,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
-    /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel colour` row).
-    pub colour: svet_render::settings::ColorLayers,
-    /// The scene's colour rows at their picks (`crate::colour_preset`); the frame draws them
+    /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel color` row).
+    pub color: svet_render::settings::ColorLayers,
+    /// The scene's colour rows at their picks (`crate::color_preset`); the frame draws them
     /// with [`Modes::speckle`] and [`Modes::drift_amount`] applied (`crate::hud::drawn_rows`)
     /// while a layer is on.
-    pub colour_rows: Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)>,
-    /// The speckle's amplitude on every one of [`Modes::colour_rows`], or none for each row's
-    /// own pick (`--colour-speckle A`; the menu's `speckle amount` row).
+    pub color_rows: Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)>,
+    /// The speckle's amplitude on every one of [`Modes::color_rows`], or none for each row's
+    /// own pick (`--color-speckle A`; the menu's `speckle amount` row).
     pub speckle: Option<f32>,
-    /// The drift's brightness amount on every one of [`Modes::colour_rows`], the hue's turn
-    /// scaled with it (`--colour-drift-amount`; the menu's `drift amount` row).
+    /// The drift's brightness amount on every one of [`Modes::color_rows`], the hue's turn
+    /// scaled with it (`--color-drift-amount`; the menu's `drift amount` row).
     pub drift_amount: f32,
     /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
     pub bloom: crate::cli::settings::BloomArgs,
@@ -146,7 +146,7 @@ pub struct Modes {
     /// lamp's bounce is on.
     probe_spacing: u32,
     /// The headlamp's colour (`--lamp-kelvin`): the line names it after `lamp on`.
-    pub(crate) lamp_colour: crate::cli::LampColour,
+    pub(crate) lamp_color: crate::cli::LampColor,
     /// The look the frame takes: `N` steps its preset's normal mode and tuning, `V` its far
     /// normal, `F9` its view.
     pub(crate) look: svet_render::settings::LookSettings,
@@ -350,9 +350,9 @@ impl Modes {
             sky: false,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
-            colour: svet_render::settings::ColorLayers::default(),
+            color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
-            colour_rows: Vec::new(),
+            color_rows: Vec::new(),
             speckle: None,
             drift_amount: crate::PRESET_DRIFT_AMOUNT,
             dump_black: false,
@@ -368,7 +368,7 @@ impl Modes {
             look_words: None,
             view: None,
             probe_spacing: svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
-            lamp_colour: crate::cli::LampColour::default(),
+            lamp_color: crate::cli::LampColor::default(),
             look: svet_render::settings::LookSettings::default(),
             preset: crate::LookPreset::DEFAULT,
             field_surface: false,
@@ -471,10 +471,10 @@ impl Modes {
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
-                // The colour layers while one is on (`colour_words`); none at the default.
-                if self.colour.any() {
+                // The colour layers while one is on (`color_words`); none at the default.
+                if self.color.any() {
                     out.push_str(", ");
-                    write_colour_words(out, self, true);
+                    write_color_words(out, self, true);
                 }
             }
             HudRow::Lighting => self.write_line(out),
@@ -932,7 +932,7 @@ impl Modes {
             l.light_weights.name(),
             l.shadow_walk.name(),
             l.history.name(),
-            LampWords(l.lamp, self.lamp_colour),
+            LampWords(l.lamp, self.lamp_color),
             on(l.lamp_bounce),
             l.rays(),
             l.slices(),
@@ -1156,7 +1156,7 @@ fn wrap_from(out: &mut String, from: usize) {
 
 /// The lamp's words in the mode line, written without an allocation: `on 3500 K` (its
 /// colour) or `off`.
-struct LampWords(bool, crate::cli::LampColour);
+struct LampWords(bool, crate::cli::LampColor);
 
 impl std::fmt::Display for LampWords {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -176,7 +176,7 @@ fn surface_by_voxel(solid: &[u64; 8], beside: &[[Option<[u64; 8]>; 2]; 3]) -> [u
 /// solid has its 64 voxels of x = 0 as surface; and 200 seeded bricks with seeded neighbours
 /// (some absent) match the voxel-by-voxel rule word for word.
 #[test]
-fn the_chunk_local_surface_is_the_voxels_with_an_air_face_neighbour() {
+fn the_chunk_local_surface_is_the_voxels_with_an_air_face_neighbor() {
     let cube = Brick::from_fn(|l| {
         if l.iter().all(|&v| (2..6).contains(&v)) {
             1

@@ -121,7 +121,7 @@ pub(crate) type CellSet = HashSet<CellKey, BuildHasherDefault<CellHasher>>;
 pub(crate) type CellMap<V> = HashMap<CellKey, V, BuildHasherDefault<CellHasher>>;
 
 /// The six neighbours of `c` in flood order: -x, +x, -y, +y, -z, +z.
-fn neighbours(c: CellCoord) -> [CellCoord; 6] {
+fn neighbors(c: CellCoord) -> [CellCoord; 6] {
     let [x, y, z] = c.0;
     [
         [x - 1, y, z],
@@ -258,7 +258,7 @@ pub fn find_unsupported_with_stats(
     let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
     for &c in changed {
         candidates.push(c);
-        candidates.extend(neighbours(c));
+        candidates.extend(neighbors(c));
     }
     candidates.sort_unstable();
     candidates.dedup();
@@ -292,7 +292,7 @@ pub fn find_unsupported_with_stats(
                 supported = true;
                 break;
             }
-            for n in neighbours(c) {
+            for n in neighbors(c) {
                 let key = CellKey(n);
                 if flood.contains(&key) {
                     continue;

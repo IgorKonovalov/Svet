@@ -8,7 +8,7 @@ use crate::hud::{self, Cadence, FrameStats, HudStats, WorldSample};
 use crate::now;
 use crate::report::{Series, SyncSeries};
 use crate::run::Run;
-use crate::run::hud_lines::{banner_colour, look_line};
+use crate::run::hud_lines::{banner_color, look_line};
 use crate::setup::GfxSample;
 use crate::{LookPreset, percentile};
 use std::fmt::Write as _;
@@ -211,13 +211,13 @@ pub(crate) struct Hud {
     /// Reused buffers: the rows' text, their colours, the strip's samples and the banner's
     /// rows.
     pub(crate) text: String,
-    pub(crate) colours: Vec<HudColor>,
+    pub(crate) colors: Vec<HudColor>,
     pub(crate) strip: Vec<f32>,
     pub(crate) banner: String,
     /// Reused buffers: the open menu placed in the window (its rows from `text` and
-    /// `colours`, moved to the panel, the readout on the top row) and the readout's words.
+    /// `colors`, moved to the panel, the readout on the top row) and the readout's words.
     pub(crate) overlay: String,
-    pub(crate) overlay_colours: Vec<HudColor>,
+    pub(crate) overlay_colors: Vec<HudColor>,
     pub(crate) readout: String,
     /// Reused buffers: the spans and the icons' tiles laid over the belt's or the chooser's
     /// rows.
@@ -314,11 +314,11 @@ impl Hud {
             format_us: 0,
             page_bytes: hud::page_bytes(),
             text: String::new(),
-            colours: Vec::new(),
+            colors: Vec::new(),
             strip: Vec::with_capacity(hud::RING),
             banner: String::new(),
             overlay: String::new(),
-            overlay_colours: Vec::new(),
+            overlay_colors: Vec::new(),
             paint: Default::default(),
             readout: String::new(),
             far_normal_words: Cached::default(),
@@ -356,10 +356,10 @@ impl Hud {
         }
         if self.frozen.is_some() || self.profiler_page {
             self.text.clear();
-            self.colours.clear();
-            self.page.write(&mut self.text, &mut self.colours);
+            self.colors.clear();
+            self.page.write(&mut self.text, &mut self.colors);
         } else {
-            self.stats.write_rows(&mut self.text, &mut self.colours);
+            self.stats.write_rows(&mut self.text, &mut self.colors);
         }
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
         self.pick = hud::write_ticker(
@@ -743,7 +743,7 @@ impl Run {
         for line in h.banner.lines() {
             h.text.push_str(line);
             h.text.push('\n');
-            h.colours.push(banner_colour(line));
+            h.colors.push(banner_color(line));
         }
     }
 
@@ -789,7 +789,7 @@ impl Run {
             &v,
             notice,
             &mut self.hud.text,
-            &mut self.hud.colours,
+            &mut self.hud.colors,
             &mut self.hud.paint,
         );
         self.hud.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
@@ -807,11 +807,11 @@ impl Run {
         let panel = crate::hud::menu::Panel::of(size[0], size[1]);
         let backdrop = crate::hud::menu::place(
             &h.text,
-            &h.colours,
+            &h.colors,
             panel,
             &h.readout,
             &mut h.overlay,
-            &mut h.overlay_colours,
+            &mut h.overlay_colors,
         );
         for (b, _) in &mut h.paint.spans {
             b.col += panel.col as u32;
@@ -854,7 +854,7 @@ impl Run {
 
     /// Appends the banner's rows to `out`, the live queue's order and withdrawal in `words`.
     /// With the stats HUD hidden the model viewer's standing error is its first row, drawn in
-    /// red ([`banner_colours`]); with the HUD shown the viewer's own row carries it.
+    /// red ([`banner_colors`]); with the HUD shown the viewer's own row carries it.
     pub(crate) fn compose_banner(&self, out: &mut String, words: &str) {
         let now = ms_since(self.start);
         if !self.hud.visible
@@ -936,9 +936,9 @@ impl Run {
             Some(b) => {
                 let paint = h.paint.with(std::slice::from_ref(&b));
                 gfx.hud
-                    .set_lines_painted(&gpu.queue, &h.text, &h.colours, paint)
+                    .set_lines_painted(&gpu.queue, &h.text, &h.colors, paint)
             }
-            None => gfx.hud.set_lines(&gpu.queue, &h.text, &h.colours),
+            None => gfx.hud.set_lines(&gpu.queue, &h.text, &h.colors),
         }
         gfx.hud.set_samples(&gpu.queue, &h.strip, hud::CEILING_MS);
         gfx.hud.set_pick(&gpu.queue, h.pick);

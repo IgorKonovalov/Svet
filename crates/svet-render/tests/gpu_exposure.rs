@@ -133,7 +133,7 @@ fn cpu_meter(tiles: &[[f32; 3]], metering: Metering) -> f64 {
     ws / wn
 }
 
-const CENTRE: Metering = Metering::CenterWeighted {
+const CENTER: Metering = Metering::CenterWeighted {
     strength: 3.0,
     sigma: 0.5,
 };
@@ -150,7 +150,7 @@ fn a_wall_split_in_half_meters_the_mean_of_its_halves() {
     let table = two_emitters(2f32.powi(-3), 2f32.powi(-9));
     let world = walled(|v| if v[0] < 0 { 1 } else { 2 }, &table);
     let gpu = mirror(&device, &queue, &world);
-    for metering in [Metering::Average, CENTRE] {
+    for metering in [Metering::Average, CENTER] {
         let mut frame = frame(&device);
         frame.set_metering(metering);
         frame.render(&device, &queue, &gpu, &camera(), &LightSettings::at_eye());
@@ -194,7 +194,7 @@ fn the_tile_weights_are_the_documented_ones() {
     );
     let gpu = mirror(&device, &queue, &world);
     let mut read = Vec::new();
-    for metering in [Metering::Average, CENTRE] {
+    for metering in [Metering::Average, CENTER] {
         let mut frame = frame(&device);
         frame.set_metering(metering);
         frame.render(&device, &queue, &gpu, &camera(), &LightSettings::at_eye());
@@ -507,7 +507,7 @@ fn ages(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> Vec<f32> {
 }
 
 /// The centre pixel's display bytes.
-fn centre(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> [u8; 3] {
+fn center(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> [u8; 3] {
     let px = svet_render::debug::read_rgba8(device, queue, frame.target());
     let i = (16 * 32 + 16) * 4;
     [px[i], px[i + 1], px[i + 2]]
@@ -557,12 +557,12 @@ fn history_survives_an_exposure_step() {
             prev_ages = a;
         }
     }
-    let got = centre(&device, &queue, &stepped);
+    let got = center(&device, &queue, &stepped);
     let mut at_four = with_history(ceiling_frame(&device, 4.0));
     for _ in 0..66 {
         at_four.render_once(&device, &queue, &gpu, &floor_camera(), &light);
     }
-    let want = centre(&device, &queue, &at_four);
+    let want = center(&device, &queue, &at_four);
     println!("floor centre at frame 65: stepped {got:?}, at 4.0 throughout {want:?}");
     for k in 0..3 {
         assert!(got[k].abs_diff(want[k]) <= 2, "{got:?} against {want:?}");

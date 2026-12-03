@@ -69,8 +69,8 @@ fn cavity_rig() -> Option<LookRig> {
 fn nearest_sample(x: u32, y: u32, j: [f32; 2]) -> usize {
     let c = [x, y];
     let n = [0, 1].map(|k| {
-        let centre = (c[k] as f32 + 0.5) * INTERNAL[k] as f32 / OUTPUT[k] as f32;
-        ((centre - j[k]).floor() as i32).clamp(0, INTERNAL[k] as i32 - 1) as usize
+        let center = (c[k] as f32 + 0.5) * INTERNAL[k] as f32 / OUTPUT[k] as f32;
+        ((center - j[k]).floor() as i32).clamp(0, INTERNAL[k] as i32 - 1) as usize
     });
     n[1] * INTERNAL[0] as usize + n[0]
 }

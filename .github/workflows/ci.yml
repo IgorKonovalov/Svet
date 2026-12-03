@@ -214,6 +214,10 @@ jobs:
         run: node scripts/check-surface.mjs
       - name: Surface self-test
         run: node scripts/check-surface.mjs --self-test
+      - name: Spelling
+        run: node scripts/check-spelling.mjs
+      - name: Spelling self-test
+        run: node scripts/check-spelling.mjs --self-test
 
   deny:
     runs-on: ubuntu-latest

@@ -77,7 +77,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             intensity,
             dir,
             cos_inner,
-            colour = color,
+            color,
             cos_outer,
             flags,
             floor = _pad
@@ -232,7 +232,7 @@ fn frame_params() -> Mirror {
         lod1_r2,
         lod2_r2,
         exposure,
-        colour_cell,
+        color_cell,
         candidates,
         light_table_base,
         history,

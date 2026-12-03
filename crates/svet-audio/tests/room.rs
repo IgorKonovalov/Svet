@@ -73,7 +73,7 @@ fn a_12_m_cube_reads_its_volume_surface_and_decay() {
 
 /// The 4 m cube from 1.7 m off its centre along `x`: mean free path `4V / S = 2.667 m`.
 #[test]
-fn a_4_m_cube_off_centre_reads_its_mean_free_path() {
+fn a_4_m_cube_off_center_reads_its_mean_free_path() {
     let room = cube(40);
     let (acoustics, _) = fan(&room, [37.0, 20.0, 20.0], 8);
     let r = acoustics.room().expect("complete");

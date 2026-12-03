@@ -74,8 +74,8 @@ pub(crate) struct Params {
     /// state's `current` is the frame's.
     pub(crate) exposure: f32,
     /// The colour drift's cell in voxels at the mirror's voxel size
-    /// (`ColorLayers::drift_cell_voxels`, `colour.wgsl`).
-    pub(crate) colour_cell: f32,
+    /// (`ColorLayers::drift_cell_voxels`, `color.wgsl`).
+    pub(crate) color_cell: f32,
     /// Emissive candidates per pixel ([`Lighting::candidates`]).
     pub(crate) candidates: u32,
     /// The slot of the light-sample buffer where the frame's candidate table starts.
@@ -114,7 +114,7 @@ pub(crate) struct Params {
     /// [`Frame::encode`] sets it from the views.
     pub(crate) cam_chunk: [i32; 3],
     /// The colour grain's fade band in output pixels a voxel and its cells a voxel
-    /// (`ColorLayers::grain_band`, `ColorLayers::grain_cells`, `colour.wgsl`), then the
+    /// (`ColorLayers::grain_band`, `ColorLayers::grain_cells`, `color.wgsl`), then the
     /// colour drift's second octave's cell in voxels at the mirror's voxel size.
     pub(crate) grain: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
@@ -414,21 +414,21 @@ pub(crate) const FLAG_SKIPS: u32 = 1 << 9;
 pub(crate) const FLAG_CUTAWAY: u32 = 1 << 10;
 
 /// `Params::flags` bit: the colour's layer 1, the speckle (`ColorLayers::speckle`,
-/// `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_SPECKLE: u32 = 1 << 11;
+/// `color.wgsl`).
+pub(crate) const FLAG_COLOR_SPECKLE: u32 = 1 << 11;
 
-/// `Params::flags` bit: the colour's layer 2, the drift (`ColorLayers::drift`, `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_DRIFT: u32 = 1 << 12;
+/// `Params::flags` bit: the colour's layer 2, the drift (`ColorLayers::drift`, `color.wgsl`).
+pub(crate) const FLAG_COLOR_DRIFT: u32 = 1 << 12;
 
-/// `Params::flags` bit: layer 2's arm, the AO ramp (`ColorLayers::ao_ramp`, `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_RAMP: u32 = 1 << 13;
+/// `Params::flags` bit: layer 2's arm, the AO ramp (`ColorLayers::ao_ramp`, `color.wgsl`).
+pub(crate) const FLAG_COLOR_RAMP: u32 = 1 << 13;
 
-/// `Params::flags` bit: the colour's layer 3, the grain (`ColorLayers::grain`, `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_GRAIN: u32 = 1 << 14;
+/// `Params::flags` bit: the colour's layer 3, the grain (`ColorLayers::grain`, `color.wgsl`).
+pub(crate) const FLAG_COLOR_GRAIN: u32 = 1 << 14;
 
 /// `Params::flags` bit: the drift's second octave (`ColorLayers::drift_octave`,
-/// `colour.wgsl`).
-pub(crate) const FLAG_COLOUR_DRIFT_OCTAVE: u32 = 1 << 15;
+/// `color.wgsl`).
+pub(crate) const FLAG_COLOR_DRIFT_OCTAVE: u32 = 1 << 15;
 
 /// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
 /// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit

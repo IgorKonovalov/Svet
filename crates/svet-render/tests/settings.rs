@@ -6,7 +6,7 @@ use svet_render::{Profile, RenderSettings, entities::MARK_COLORS, settings::Appl
 /// of the settings, the blue `[0.35, 0.65, 1.0]` and the orange `[1.0, 0.55, 0.15]`, the same
 /// in every profile, and the settings' table prints them.
 #[test]
-fn the_mark_colours_are_settings() {
+fn the_mark_colors_are_settings() {
     assert_eq!(MARK_COLORS, [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]]);
     assert_eq!(
         RenderSettings::class_of("mark_colors"),

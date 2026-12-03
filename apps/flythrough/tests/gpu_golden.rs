@@ -326,8 +326,8 @@ fn translucent_golden_composites_the_slab_over_the_wall() {
             "translucent.png: {differing} bytes differ from the golden"
         );
     }
-    let centre = (HEIGHT / 2 * WIDTH + WIDTH / 2) as usize * 4;
-    let p = &glass[0][centre..centre + 3];
+    let center = (HEIGHT / 2 * WIDTH + WIDTH / 2) as usize * 4;
+    let p = &glass[0][center..center + 3];
     println!("centre pixel through the glass: {p:?}");
     assert!(p[0] > p[1] + 16, "centre pixel {p:?} is not tinted red");
     let f = fraction_differing(&glass[0], &bare[0], 8);
@@ -1611,7 +1611,7 @@ fn fsr2_golden_matches_and_rcas_is_bypassed_at_zero() {
 /// above the floor and 20 apart, after 16 still frames: `lights_box.png`, blessed on lavapipe,
 /// on the harness's floor (at most 0.1 % of pixels differ by more than 2/255 in any channel).
 #[test]
-fn lights_box_golden_holds_two_coloured_lights() {
+fn lights_box_golden_holds_two_colored_lights() {
     let Some(mut rig) = support::lights::box_rig() else {
         return;
     };

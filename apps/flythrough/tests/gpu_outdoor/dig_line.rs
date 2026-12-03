@@ -210,7 +210,7 @@ mod dig_line {
             let eye = cam.position.to_array();
             let fwd = cam.basis().0.to_array();
             let t = support::defects::march(&rig.world, eye, fwd, 400.0).expect("the view hits ground");
-            let centre = [0, 1, 2].map(|k| eye[k] + fwd[k] * t);
+            let center = [0, 1, 2].map(|k| eye[k] + fwd[k] * t);
             let (mut frames, mut traces, mut digs, mut edit_ms) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             let (mut issue, mut pool, mut apply) = (Vec::new(), Vec::new(), Vec::new());
             let (mut times, mut parts) = (Vec::new(), Vec::new());
@@ -241,7 +241,7 @@ mod dig_line {
             for k in [2, 1] {
                 read(&mut rig, &mut s, &mut frames, &mut traces, format!("N-{k}"), None);
             }
-            let aims = aims_of(seq, &cam, centre);
+            let aims = aims_of(seq, &cam, center);
             for (d, (aim, gap)) in aims.iter().enumerate() {
                 let Some((dug, ms)) = dig_along_timed(&mut rig, &mut s.frame, aim) else {
                     println!("{head}: dig {} changed nothing", d + 1);
@@ -276,20 +276,20 @@ mod dig_line {
         }
 
         /// Each dig's aim and the frames to the next ([`line_run`]'s sequences).
-        fn aims_of(seq: &str, cam: &Camera, centre: [f32; 3]) -> Vec<(Camera, usize)> {
+        fn aims_of(seq: &str, cam: &Camera, center: [f32; 3]) -> Vec<(Camera, usize)> {
             match seq {
                 "A" => vec![(*cam, usize::MAX), (*cam, 1), (*cam, usize::MAX)],
                 // B's dig 1, then B's dig 4 alone 64 frames later (Plan 0099 Phase 2e).
                 "C" => [(B_AIMS[0], C_GAP), (B_AIMS[3], usize::MAX)]
                     .iter()
-                    .map(|(a, gap)| (aimed(cam, [centre[0] + a[0], centre[1] + a[1], centre[2]]), *gap))
+                    .map(|(a, gap)| (aimed(cam, [center[0] + a[0], center[1] + a[1], center[2]]), *gap))
                     .collect(),
                 _ => B_AIMS
                     .iter()
                     .chain(std::iter::once(&B_AIMS[0]))
                     .enumerate()
                     .map(|(i, a)| {
-                        let c = aimed(cam, [centre[0] + a[0], centre[1] + a[1], centre[2]]);
+                        let c = aimed(cam, [center[0] + a[0], center[1] + a[1], center[2]]);
                         (c, if i < B_AIMS.len() { B_GAP } else { usize::MAX })
                     })
                     .collect(),

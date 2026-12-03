@@ -285,7 +285,7 @@ pub const GROUND_ROWS: [(&str, [f32; 3]); 5] = [
 
 /// The species' rows appended after `leaf 3` ([`outdoor_materials`]): five palettes of three
 /// leaf rows (at `outdoor::TALL_BROAD_LEAVES` on, in `outdoor::SPECIES_LEAVES`' order), then
-/// four barks (`outdoor::BARK_DARK`, `BARK_PALE`, `BARK_GREY`, `BARK_RED`). First guesses for
+/// four barks (`outdoor::BARK_DARK`, `BARK_PALE`, `BARK_GRAY`, `BARK_RED`). First guesses for
 /// the owner's window.
 pub const SPECIES_ROWS: [(&str, [f32; 3]); 19] = [
     ("tall broadleaf leaf 1", [0.10, 0.24, 0.07]),
@@ -391,7 +391,7 @@ pub const PRESET_DRIFT_HUE: f32 = 0.04;
 pub const DRY_HUE_DEG: f32 = 50.0;
 
 /// The grain's amplitude on every preset row (ADR-0090's layer 3), drawn only while
-/// `colour.grain` is on, which no profile turns on (the owner's pick, Plan 0112 Phase 6).
+/// `color.grain` is on, which no profile turns on (the owner's pick, Plan 0112 Phase 6).
 pub const PRESET_GRAIN: f32 = 0.15;
 
 /// The AO ramp's `t_mid` and `t_high` on every preset row.
@@ -422,8 +422,8 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
     }
 }
 
-/// The colour rows the fly-through sets while a colour layer is on (`--colour-speckle`,
-/// `--colour-drift`, `--colour-ramp`, `--colour-grain`, the menu's `voxel colour` row), at the
+/// The colour rows the fly-through sets while a colour layer is on (`--color-speckle`,
+/// `--color-drift`, `--color-ramp`, `--color-grain`, the menu's `voxel color` row), at the
 /// owner's picks: on the showcase every row of [`showcase_materials`] after air, on the
 /// outdoor hills `outdoor::GRASS`, `outdoor::SOIL`, `cave::ROCK`, the species' rows
 /// ([`SPECIES_ROWS`]; their leaves fine, their barks stone) and the ground rows
@@ -435,7 +435,7 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 /// from `table`'s albedo (bright the albedo, mid 0.7 of it, dark 0.35 of it toward a damp
 /// green) at [`PRESET_RAMP_T`], and the grain at [`PRESET_GRAIN`]; a row `table` lacks reads
 /// an albedo of 0.5. The menu's amounts apply over these (`crate::hud::drawn_rows`).
-pub fn colour_preset(
+pub fn color_preset(
     mode: crate::cli::RunMode,
     table: &MaterialTable,
 ) -> Vec<(MaterialId, svet_render::settings::MaterialColor)> {

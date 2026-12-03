@@ -111,7 +111,7 @@ pub(crate) struct Upload {
 pub(crate) struct PreRollRun {
     pre: PreRoll,
     camera: Camera,
-    centre: ChunkCoord,
+    center: ChunkCoord,
     work_ms: f64,
     longest_ms: f64,
 }

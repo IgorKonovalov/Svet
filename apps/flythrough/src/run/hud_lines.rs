@@ -226,7 +226,7 @@ pub(crate) fn look_line(look: &LookSettings, preset: &LookPreset) -> String {
 }
 
 /// A banner row's colour: red for the model viewer's error row, yellow otherwise.
-pub(crate) fn banner_colour(line: &str) -> HudColor {
+pub(crate) fn banner_color(line: &str) -> HudColor {
     if crate::viewer::is_error_row(line) {
         HudColor::Red
     } else {
@@ -234,8 +234,8 @@ pub(crate) fn banner_colour(line: &str) -> HudColor {
     }
 }
 
-/// Each of `banner`'s rows' colours into `colours`, cleared first ([`banner_colour`]).
-pub(crate) fn banner_colours(banner: &str, colours: &mut Vec<HudColor>) {
-    colours.clear();
-    colours.extend(banner.lines().map(banner_colour));
+/// Each of `banner`'s rows' colours into `colors`, cleared first ([`banner_color`]).
+pub(crate) fn banner_colors(banner: &str, colors: &mut Vec<HudColor>) {
+    colors.clear();
+    colors.extend(banner.lines().map(banner_color));
 }

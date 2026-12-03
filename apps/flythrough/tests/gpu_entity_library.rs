@@ -232,7 +232,7 @@ fn slot_at(rec: &[[u16; 4]], i: usize) -> Option<u16> {
 }
 
 /// Pixel `i`'s four neighbours inside the image.
-fn neighbours(i: usize) -> impl Iterator<Item = usize> {
+fn neighbors(i: usize) -> impl Iterator<Item = usize> {
     let (x, y, w, h) = (i % W as usize, i / W as usize, W as usize, H as usize);
     [
         (x > 0).then(|| i - 1),
@@ -304,9 +304,9 @@ fn a_marked_instance_has_its_outline_and_tint() {
         checked += 1;
     }
     println!("{checked} mirrored pixels compared unmarked");
-    let inner = |e: usize, i: usize| on(e, i) && neighbours(i).all(|j| on(e, j));
+    let inner = |e: usize, i: usize| on(e, i) && neighbors(i).all(|j| on(e, j));
     // The centre pixel of each: its inner pixel nearest the mean of its pixels.
-    let centre = |e: usize| {
+    let center = |e: usize| {
         let all: Vec<usize> = px.iter().copied().filter(|&i| on(e, i)).collect();
         let xy = |i: usize| [(i % W as usize) as f32, (i / W as usize) as f32];
         let n = all.len() as f32;
@@ -324,7 +324,7 @@ fn a_marked_instance_has_its_outline_and_tint() {
             .min_by(|&a, &b| d(a).total_cmp(&d(b)))
             .expect("an inner pixel")
     };
-    let (cl, cr) = (centre(0), centre(1));
+    let (cl, cr) = (center(0), center(1));
     let want = mixed(plain.rgb[cl], blue(), 0.35);
     assert!(
         near(marked.rgb[cl], want, 2.0),
@@ -350,7 +350,7 @@ fn a_marked_instance_has_its_outline_and_tint() {
             Some(e) => e,
             None => continue,
         };
-        if !neighbours(i).any(|j| !on(e, j)) {
+        if !neighbors(i).any(|j| !on(e, j)) {
             continue;
         }
         if e == 0 {
@@ -372,7 +372,7 @@ fn a_marked_instance_has_its_outline_and_tint() {
         .iter()
         .copied()
         .find(|&i| {
-            inner(0, i) && neighbours(i).any(|j| slot_at(&plain.rec, j) != slot_at(&plain.rec, i))
+            inner(0, i) && neighbors(i).any(|j| slot_at(&plain.rec, j) != slot_at(&plain.rec, i))
         })
         .expect("the walker's parts meet inside its silhouette");
     let want = mixed(plain.rgb[boundary], blue(), 0.35);
@@ -405,7 +405,7 @@ fn marks_hold_two_touching_instances_apart() {
     let mut shared = 0;
     for i in 0..plain.rec.len() {
         let Some(e) = owner(i) else { continue };
-        if neighbours(i).any(|j| owner(j) == Some(1 - e)) {
+        if neighbors(i).any(|j| owner(j) == Some(1 - e)) {
             assert!(
                 near(marked.rgb[i], blue(), 2.0),
                 "shared edge pixel {i} of walker {e}: {:?}",

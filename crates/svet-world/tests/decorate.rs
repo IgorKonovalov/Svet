@@ -402,7 +402,7 @@ fn ledge_box() -> Halo {
 }
 
 #[test]
-fn the_helpers_read_the_neighbourhood() {
+fn the_helpers_read_the_neighborhood() {
     let h = ledge_box();
     let at = |v: [i32; 3]| Neighborhood::new(&h, 6, 3, VoxelCoord(v));
 
@@ -506,7 +506,7 @@ impl Decoration for Counting {
 }
 
 #[test]
-fn a_uniform_neighbourhood_is_never_visited() {
+fn a_uniform_neighborhood_is_never_visited() {
     // Stone over chunks [0, 2)³ but one air brick, voxels [56, 64)³: the last brick of chunk
     // (0, 0, 0), at the corner it shares with the seven others. A brick's box grown by the
     // reach of 8 meets the pocket exactly when the brick is the pocket or one of its 26
@@ -680,7 +680,7 @@ fn the_coarse_answer_is_the_same_in_any_order() {
 }
 
 #[test]
-fn the_default_coarse_halo_reads_the_neighbours() {
+fn the_default_coarse_halo_reads_the_neighbors() {
     // PlaneBoxSource keeps the default: ground 3 below z = 0, a box of 5 straddling the faces
     // of the level-1 clip chunk at the origin, which spans voxels [0, 128).
     let s = PlaneBoxSource::new(3).with_box([120, 0, 0], [136, 16, 16], 5);

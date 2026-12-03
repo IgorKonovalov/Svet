@@ -963,8 +963,8 @@ pub fn still_vein_flicker_with(
             for y in 0..output[1] {
                 for x in 0..output[0] {
                     let n = [(x, 0), (y, 1)].map(|(c, k)| {
-                        let centre = (c as f32 + 0.5) * internal[k] as f32 / output[k] as f32;
-                        ((centre - j[k]).floor() as i32).clamp(0, internal[k] as i32 - 1) as usize
+                        let center = (c as f32 + 0.5) * internal[k] as f32 / output[k] as f32;
+                        ((center - j[k]).floor() as i32).clamp(0, internal[k] as i32 - 1) as usize
                     });
                     hits.push(rec[n[1] * internal[0] as usize + n[0]][3] & 1 == 1);
                 }
@@ -1018,7 +1018,7 @@ impl WorldSource for HalfSpaces {
 }
 
 /// The crack scenes' box centre, in voxels.
-pub const CRACK_CENTRE: [f32; 3] = [64.0, 64.0, 64.0];
+pub const CRACK_CENTER: [f32; 3] = [64.0, 64.0, 64.0];
 
 /// `HalfSpaces` over chunks `[0, 2)^3` under `table`.
 pub fn half_space_world(spaces: Vec<([i64; 3], i64)>, table: &MaterialTable) -> World {
@@ -1026,20 +1026,20 @@ pub fn half_space_world(spaces: Vec<([i64; 3], i64)>, table: &MaterialTable) -> 
     World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 2]), &source, table)
 }
 
-/// Rock below the plane through [`CRACK_CENTRE`] with normal `normalize(1, 2, 3)`: neighbouring
+/// Rock below the plane through [`CRACK_CENTER`] with normal `normalize(1, 2, 3)`: neighbouring
 /// surface voxels see different 27-neighbourhoods, so their planes' offsets disagree.
 pub fn tilted_slab_world(table: &MaterialTable) -> World {
     // a . (2 v + 1 - 128) <= 0 with a = (1, 2, 3).
     half_space_world(vec![([1, 2, 3], 128 * 6)], table)
 }
 
-/// Rock below the plane `x + z = 128` through [`CRACK_CENTRE`], normal `normalize(1, 0, 1)`: a
+/// Rock below the plane `x + z = 128` through [`CRACK_CENTER`], normal `normalize(1, 0, 1)`: a
 /// 45-degree staircase whose surface voxels all see the same 27-neighbourhood.
 pub fn axis_slab_world(table: &MaterialTable) -> World {
     half_space_world(vec![([1, 0, 1], 256)], table)
 }
 
-/// Rock below the plane `x + y + z = 192` through [`CRACK_CENTRE`], normal
+/// Rock below the plane `x + y + z = 192` through [`CRACK_CENTER`], normal
 /// `normalize(1, 1, 1)`: its surface voxels (those with `x + y + z = 191`) all see the same
 /// 27-neighbourhood, and the attribute's 6-bit octahedral code holds that normal exactly
 /// (`(1/3, 1/3)` is code 42 of 63 on each axis), so every surface voxel's plane is the same
@@ -1055,8 +1055,8 @@ pub fn diagonal_slab_world(table: &MaterialTable) -> World {
 pub fn diagonal_slab_camera() -> svet_render::Camera {
     let n = Vec3::new(1.0, 1.0, 1.0).normalize();
     let t = Vec3::new(1.0, -1.0, 0.0).normalize();
-    let p = Vec3::from(CRACK_CENTRE) + 30.0 * n + 5.0 * t;
-    camera_toward(p.to_array(), CRACK_CENTRE)
+    let p = Vec3::from(CRACK_CENTER) + 30.0 * n + 5.0 * t;
+    camera_toward(p.to_array(), CRACK_CENTER)
 }
 
 /// A flat floor, rock at `z < 64`.
@@ -1097,12 +1097,12 @@ pub fn camera_toward(position: [f32; 3], target: [f32; 3]) -> svet_render::Camer
     }
 }
 
-/// 30 voxels out from [`CRACK_CENTRE`] along the slab's normal `n` and 20 along `t`, looking
+/// 30 voxels out from [`CRACK_CENTER`] along the slab's normal `n` and 20 along `t`, looking
 /// at the centre: an oblique view of the slab's surface.
 pub fn slab_camera(n: [f32; 3], t: [f32; 3]) -> svet_render::Camera {
     let (n, t) = (Vec3::from(n).normalize(), Vec3::from(t).normalize());
-    let p = Vec3::from(CRACK_CENTRE) + 30.0 * n + 20.0 * t;
-    camera_toward(p.to_array(), CRACK_CENTRE)
+    let p = Vec3::from(CRACK_CENTER) + 30.0 * n + 20.0 * t;
+    camera_toward(p.to_array(), CRACK_CENTER)
 }
 
 /// The tilted slab from its air side, obliquely.
@@ -1139,7 +1139,7 @@ pub fn field_rig_on(
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_field_surface(&device, cfg);
-    gpu.set_focus(VoxelCoord(CRACK_CENTRE.map(|c| c as i32)));
+    gpu.set_focus(VoxelCoord(CRACK_CENTER.map(|c| c as i32)));
     for _ in 0..4 {
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");

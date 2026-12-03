@@ -108,7 +108,7 @@ pub struct Frame {
     restarts: u64,
     /// The sky, its uniform and LUTs ([`Frame::set_sky`]).
     sky: SkyState,
-    /// [`Frame::set_mark_colours`].
+    /// [`Frame::set_mark_colors`].
     mark_colors: [[f32; 3]; 2],
     /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
     threads: crate::ThreadPlan,
@@ -372,7 +372,7 @@ impl Frame {
         self.state.styles = styles.to_vec();
     }
 
-    /// The colour rows (`crate::colour`, ADR-0090) from the next frame on: each a material id
+    /// The colour rows (`crate::color`, ADR-0090) from the next frame on: each a material id
     /// and its row, the ids not listed zero (the albedo as it is); a later row for an id
     /// replaces an earlier one. The rows follow the style words in the emission-scale buffer,
     /// which is re-created when the table outgrows it. Writes only when the rows change.
@@ -380,14 +380,14 @@ impl Frame {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        rows: &[(u16, crate::colour::MaterialColor)],
+        rows: &[(u16, crate::color::MaterialColor)],
     ) {
-        let table = crate::colour::ColourTable::new(rows);
-        if table == self.state.colours {
+        let table = crate::color::ColorTable::new(rows);
+        if table == self.state.colors {
             return;
         }
         let base = (3 * EMISSION_ROWS * 4) as u64;
-        if table.len() > self.state.colour_capacity {
+        if table.len() > self.state.color_capacity {
             let mut words = self.state.emission_cpu.clone();
             words.extend(
                 (0..EMISSION_ROWS).map(|i| self.state.styles.get(i).map_or(0.0, |&w| w as f32)),
@@ -401,21 +401,21 @@ impl Frame {
                     usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 },
             );
-            self.state.colour_capacity = table.len();
+            self.state.color_capacity = table.len();
         } else {
             queue.write_buffer(
                 &self.state.emission_scale,
                 base,
-                bytemuck::cast_slice(&table.words(self.state.colour_capacity)),
+                bytemuck::cast_slice(&table.words(self.state.color_capacity)),
             );
         }
-        self.state.colours = table;
+        self.state.colors = table;
     }
 
     /// The colour layers drawn from the next frame on (`RenderSettings::color`): each draws
     /// for the materials whose row ([`Frame::set_material_colors`]) gives it an amplitude.
-    pub(crate) fn set_color(&mut self, layers: crate::colour::ColorLayers) {
-        self.state.colour = layers;
+    pub(crate) fn set_color(&mut self, layers: crate::color::ColorLayers) {
+        self.state.color = layers;
     }
 
     /// Scales material `material`'s emission by `pixels` in the light the frame's pixels
@@ -588,8 +588,8 @@ impl Frame {
 
     /// The colours a consumer marks entities with ([`crate::Mark`], ADR-0074), the first
     /// and the second: settings the consumer reads, which the frame keeps and never applies.
-    pub(crate) fn set_mark_colours(&mut self, colours: [[f32; 3]; 2]) {
-        self.mark_colors = colours;
+    pub(crate) fn set_mark_colors(&mut self, colors: [[f32; 3]; 2]) {
+        self.mark_colors = colors;
     }
 
     /// Whether any part the last [`Frame::set_entities`] drew moved since the call before: its

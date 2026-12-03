@@ -53,7 +53,7 @@ pub const GIANT_CONIFER_LEAVES: [MaterialId; 3] = [23, 24, 25];
 /// broadleaf) and a red-brown one (the giant conifer).
 pub const BARK_DARK: MaterialId = 26;
 pub const BARK_PALE: MaterialId = 27;
-pub const BARK_GREY: MaterialId = 28;
+pub const BARK_GRAY: MaterialId = 28;
 pub const BARK_RED: MaterialId = 29;
 /// The region kinds' ground rows (`--woods biomes`, [`crate::trees::biomes`]): needle litter,
 /// moss and dry grass, appended after the barks; a kind's ground takes the hills' top voxel

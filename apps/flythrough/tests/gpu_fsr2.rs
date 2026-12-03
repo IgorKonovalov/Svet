@@ -97,8 +97,8 @@ fn motion_vectors_match_the_analytic_reprojection() {
         };
         hits += 1;
         for k in 0..2 {
-            let centre = f64::from([x, y][k]) + 0.5;
-            let want = q[k] - f64::from(jitter[k]) - centre;
+            let center = f64::from([x, y][k]) + 0.5;
+            let want = q[k] - f64::from(jitter[k]) - center;
             let got = f64::from(motion[2 * i + k]) * f64::from(INTERNAL[k]);
             worst = worst.max((got - want).abs());
         }
@@ -580,8 +580,8 @@ fn fsr_follows_the_eyes_moving_exposure() {
 fn nearest_sample(x: u32, y: u32, j: [f32; 2]) -> usize {
     let c = [x, y];
     let n = [0, 1].map(|k| {
-        let centre = (c[k] as f32 + 0.5) * INTERNAL[k] as f32 / OUTPUT[k] as f32;
-        ((centre - j[k]).floor() as i32).clamp(0, INTERNAL[k] as i32 - 1) as usize
+        let center = (c[k] as f32 + 0.5) * INTERNAL[k] as f32 / OUTPUT[k] as f32;
+        ((center - j[k]).floor() as i32).clamp(0, INTERNAL[k] as i32 - 1) as usize
     });
     n[1] * INTERNAL[0] as usize + n[0]
 }
@@ -1262,8 +1262,8 @@ fn wobble(
         }
         if fsr {
             let lighting = f.lighting();
-            let colour = read_f32_texels(device, queue, f.fsr2().unwrap().color_in());
-            for (i, c) in colour.chunks(4).enumerate() {
+            let color = read_f32_texels(device, queue, f.fsr2().unwrap().color_in());
+            for (i, c) in color.chunks(4).enumerate() {
                 let [r, g, b] = tone_bytes([c[0], c[1], c[2], c[3]], &lighting).map(f64::from);
                 let v = 0.2126 * r + 0.7152 * g + 0.0722 * b;
                 ilo[i] = ilo[i].min(v);

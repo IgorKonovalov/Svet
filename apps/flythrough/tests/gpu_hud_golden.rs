@@ -65,7 +65,7 @@ fn render(hud: bool) -> Option<Frame> {
 /// them (the backdrop's box, spans and tiles) and the tiles' pixels by atlas index.
 struct MenuText<'a> {
     text: &'a str,
-    colours: &'a [HudColor],
+    colors: &'a [HudColor],
     paint: svet_render::hud::HudPaint<'a>,
     tiles: &'a [(u32, Vec<u8>)],
 }
@@ -74,7 +74,7 @@ struct MenuText<'a> {
 /// and the picked bar.
 struct PageText<'a> {
     text: &'a str,
-    colours: &'a [HudColor],
+    colors: &'a [HudColor],
     strip: &'a [f32],
     pick: Option<usize>,
 }
@@ -124,12 +124,12 @@ fn render_overlay(
         view_formats: &[],
     });
     let mut overlay = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
-    let (mut text, mut colours) = (String::new(), Vec::new());
-    fixed_stats().write_rows(&mut text, &mut colours);
+    let (mut text, mut colors) = (String::new(), Vec::new());
+    fixed_stats().write_rows(&mut text, &mut colors);
     let rows: Vec<(&[u8], HudColor)> = text
         .lines()
         .map(str::as_bytes)
-        .zip(colours.iter().copied())
+        .zip(colors.iter().copied())
         .collect();
     overlay.set_rows(&queue, &rows);
     overlay.set_samples(&queue, &fixed_strip(), CEILING_MS);
@@ -141,7 +141,7 @@ fn render_overlay(
         for (i, px) in m.tiles {
             overlay.set_tile(&queue, *i, px);
         }
-        overlay.set_lines_painted(&queue, m.text, m.colours, m.paint);
+        overlay.set_lines_painted(&queue, m.text, m.colors, m.paint);
         overlay.set_samples(&queue, &[], 0.0);
     }
     if let Some(p) = &page {
@@ -149,7 +149,7 @@ fn render_overlay(
             .text
             .lines()
             .map(str::as_bytes)
-            .zip(p.colours.iter().copied())
+            .zip(p.colors.iter().copied())
             .collect();
         overlay.set_rows(&queue, &rows);
         overlay.set_samples(&queue, p.strip, CEILING_MS);
@@ -321,8 +321,8 @@ fn menu_over_the_carved_view() {
     let mut input = svet_app::Input::default();
     input.key_down(svet_app::KeyCode::Tab);
     step(&mut menu, &input, &m, &RunView::default());
-    let (mut page, mut page_colours) = (String::new(), Vec::new());
-    menu.write(&m, &RunView::default(), &mut page, &mut page_colours);
+    let (mut page, mut page_colors) = (String::new(), Vec::new());
+    menu.write(&m, &RunView::default(), &mut page, &mut page_colors);
     let panel = Panel {
         scale: 1,
         col: 0,
@@ -330,14 +330,14 @@ fn menu_over_the_carved_view() {
         cols: (WIDTH / CELL) as usize,
         rows: (HEIGHT / CELL) as usize,
     };
-    let (mut text, mut colours) = (String::new(), Vec::new());
+    let (mut text, mut colors) = (String::new(), Vec::new());
     let backdrop = place(
         &page,
-        &page_colours,
+        &page_colors,
         panel,
         "fps 59.9  frame 16.7 ms p99 16.7",
         &mut text,
-        &mut colours,
+        &mut colors,
     );
     let rows = page.lines().count() as u32;
     assert_eq!(
@@ -351,7 +351,7 @@ fn menu_over_the_carved_view() {
     );
     let menu = MenuText {
         text: &text,
-        colours: &colours,
+        colors: &colors,
         paint: svet_render::hud::HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             ..Default::default()
@@ -392,9 +392,9 @@ fn menu_over_the_carved_view() {
     assert!(outside > 0 && dimmed > 0);
     let yellow = img.chunks(4).filter(|p| p[..3] == [255, 204, 0]).count();
     assert!(yellow > 0, "the selected group is yellow");
-    let grey = img.chunks(4).filter(|p| p[..3] == [153, 153, 153]).count();
+    let gray = img.chunks(4).filter(|p| p[..3] == [153, 153, 153]).count();
     assert!(
-        grey > 0,
+        gray > 0,
         "the audio group, with no audio in the run, is grey"
     );
 }
@@ -428,14 +428,14 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
 
     let mut menu = Menu::default();
     menu.open_at(PageId::Entities);
-    let (mut page, mut page_colours) = (String::new(), Vec::new());
+    let (mut page, mut page_colors) = (String::new(), Vec::new());
     let mut page_paint = belt::Paint::default();
     menu.write_with(
         &m,
         &RunView::default(),
         None,
         &mut page,
-        &mut page_colours,
+        &mut page_colors,
         &mut page_paint,
     );
     assert_eq!(page_paint.tiles.len(), 2, "a tile per entry");
@@ -446,11 +446,11 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
         cols: grid.0,
         rows: grid.1,
     };
-    let (mut text, mut colours) = (String::new(), Vec::new());
-    let backdrop = place(&page, &page_colours, panel, "", &mut text, &mut colours);
+    let (mut text, mut colors) = (String::new(), Vec::new());
+    let backdrop = place(&page, &page_colors, panel, "", &mut text, &mut colors);
     let chooser = MenuText {
         text: &text,
-        colours: &colours,
+        colors: &colors,
         paint: svet_render::hud::HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             tiles: &page_paint.tiles,
@@ -458,11 +458,11 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
         },
         tiles: &pixels,
     };
-    let (mut belt_text, mut belt_colours) = (String::new(), Vec::new());
+    let (mut belt_text, mut belt_colors) = (String::new(), Vec::new());
     let mut paint = belt::Paint::default();
     let belt_box = belt::append_belt(
         &mut belt_text,
-        &mut belt_colours,
+        &mut belt_colors,
         grid,
         &m,
         0.0,
@@ -476,7 +476,7 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
     );
     let belt = MenuText {
         text: &belt_text,
-        colours: &belt_colours,
+        colors: &belt_colors,
         paint: paint.with(std::slice::from_ref(&belt_box)),
         tiles: &pixels,
     };
@@ -536,14 +536,14 @@ fn the_structures_chooser() {
 
     let mut menu = Menu::default();
     menu.open_at(PageId::Structures);
-    let (mut page, mut page_colours) = (String::new(), Vec::new());
+    let (mut page, mut page_colors) = (String::new(), Vec::new());
     let mut page_paint = belt::Paint::default();
     menu.write_with(
         &m,
         &RunView::default(),
         None,
         &mut page,
-        &mut page_colours,
+        &mut page_colors,
         &mut page_paint,
     );
     assert!(page.contains("castle: building"), "{page}");
@@ -561,11 +561,11 @@ fn the_structures_chooser() {
         cols: grid.0,
         rows: grid.1,
     };
-    let (mut text, mut colours) = (String::new(), Vec::new());
-    let backdrop = place(&page, &page_colours, panel, "", &mut text, &mut colours);
+    let (mut text, mut colors) = (String::new(), Vec::new());
+    let backdrop = place(&page, &page_colors, panel, "", &mut text, &mut colors);
     let chooser = MenuText {
         text: &text,
-        colours: &colours,
+        colors: &colors,
         paint: svet_render::hud::HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             tiles: &page_paint.tiles,
@@ -585,8 +585,8 @@ fn the_structures_chooser() {
         let differing = differing_bytes(img, &read_png(&path).0);
         assert_eq!(differing, 0, "structures.png: {differing} bytes differ");
     }
-    let grey = img.chunks(4).filter(|p| p[..3] == [153, 153, 153]).count();
-    assert!(grey > 0, "the castle before its build is grey");
+    let gray = img.chunks(4).filter(|p| p[..3] == [153, 153, 153]).count();
+    assert!(gray > 0, "the castle before its build is grey");
 }
 
 /// Plan 0091 Phase 13: `profiler_page.png`, the profiler page frozen on a spike over the
@@ -645,8 +645,8 @@ fn the_profiler_page_frozen_on_a_spike() {
     assert_eq!(frozen.picked_frame(), (230, 40.0));
     let mut page = flythrough::hud::profiler_page::Page::default();
     frozen.read_page(&mut page);
-    let (mut text, mut colours) = (String::new(), Vec::new());
-    page.write(&mut text, &mut colours);
+    let (mut text, mut colors) = (String::new(), Vec::new());
+    page.write(&mut text, &mut colors);
     let bars = frozen.bars().len();
     assert_eq!(
         text,
@@ -656,10 +656,10 @@ fn the_profiler_page_frozen_on_a_spike() {
             frozen.pick() + 1
         )
     );
-    assert_eq!(colours, [HudColor::Red, HudColor::Yellow]);
+    assert_eq!(colors, [HudColor::Red, HudColor::Yellow]);
     let shown = PageText {
         text: &text,
-        colours: &colours,
+        colors: &colors,
         strip: frozen.bars(),
         pick: Some(frozen.pick()),
     };
@@ -716,8 +716,8 @@ mod reading {
             0.0,
         );
         let v = RunView::default();
-        let (mut text, mut colours) = (String::new(), Vec::new());
-        let (mut placed, mut placed_colours) = (String::new(), Vec::new());
+        let (mut text, mut colors) = (String::new(), Vec::new());
+        let (mut placed, mut placed_colors) = (String::new(), Vec::new());
         let panel = Panel::of(2530, 1378);
         overlay.set_scale(&queue, panel.scale);
         let readout = "fps 59.9  frame 16.7 ms p99 16.7";
@@ -731,17 +731,17 @@ mod reading {
             let mut first = 0;
             for frame in 0..61 {
                 let t = flythrough::now();
-                menu.write(&m, &v, &mut text, &mut colours);
+                menu.write(&m, &v, &mut text, &mut colors);
                 let backdrop = place(
                     &text,
-                    &colours,
+                    &colors,
                     panel,
                     readout,
                     &mut placed,
-                    &mut placed_colours,
+                    &mut placed_colors,
                 );
                 let took = (flythrough::now() - t).as_secs_f64() * 1e6;
-                overlay.set_lines_over(&queue, &placed, &placed_colours, backdrop);
+                overlay.set_lines_over(&queue, &placed, &placed_colors, backdrop);
                 if frame == 0 {
                     first = overlay.allocations();
                 } else {

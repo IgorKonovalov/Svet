@@ -26,7 +26,7 @@
 // Motion: where the hit of pixel `px` was in the frame before (`prev_world`: a moved entity
 // part's voxel through the part's transform of the frame before, any other hit where it is)
 // reprojected through the previous view as if both frames' rays went through their pixels'
-// centres (`reproject_centred`), less the pixel's centre, over the internal size; a miss
+// centres (`reproject_centered`), less the pixel's centre, over the internal size; a miss
 // reprojects its ray direction (rotation only); a point behind the previous view moves off
 // screen. When the previous view is this frame's view (jitter aside) the motion is 0 exactly
 // at every pixel but a moved part's.
@@ -121,7 +121,7 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
         let z = dot(rec.p - v.origin, v.fwd);
         depth = in_tuning.near / max(z, 1e-6);
         if (!still || entity_moved(rec)) {
-            let q = reproject_centred(prev, v.jitter, prev_world(rec));
+            let q = reproject_centered(prev, v.jitter, prev_world(rec));
             motion = select((q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size), OFF_SCREEN, q.x < 0.0);
         }
         if (in_edit(rec.p)) {
@@ -134,7 +134,7 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     } else if (!still) {
         let d = pixel_ray(gid.xy).d;
-        let q = reproject_centred(prev, v.jitter, prev.origin + d);
+        let q = reproject_centered(prev, v.jitter, prev.origin + d);
         motion = select((q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size), OFF_SCREEN, q.x < 0.0);
     }
     if (rec.translucent) {

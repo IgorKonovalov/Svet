@@ -178,7 +178,7 @@ fn the_knee_is_soft_and_exact() {
     };
     let gpu = wall(&device, &queue);
     let mut frame = bloom_frame(&device, SMALL, 3, true);
-    let centre = (SMALL[1] / 2 * SMALL[0] + SMALL[0] / 2) as usize;
+    let center = (SMALL[1] / 2 * SMALL[0] + SMALL[0] / 2) as usize;
     let below = term(
         &device,
         &queue,
@@ -197,9 +197,9 @@ fn the_knee_is_soft_and_exact() {
         &uniform(SMALL, 2.0),
     );
     assert!(
-        (above[centre] - 1.0).abs() <= 1.0 / 256.0,
+        (above[center] - 1.0).abs() <= 1.0 / 256.0,
         "the centre at 2.0: {}",
-        above[centre]
+        above[center]
     );
     let knee = term(
         &device,
@@ -210,9 +210,9 @@ fn the_knee_is_soft_and_exact() {
         &uniform(SMALL, 0.75),
     );
     assert!(
-        knee[centre] > 0.0 && knee[centre] < 0.25,
+        knee[center] > 0.0 && knee[center] < 0.25,
         "the centre at 0.75: {}",
-        knee[centre]
+        knee[center]
     );
 }
 

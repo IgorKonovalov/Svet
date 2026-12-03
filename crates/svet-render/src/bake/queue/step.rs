@@ -696,8 +696,8 @@ impl BakeQueue {
             for (c, drawn) in ended {
                 let class = self.view_class(c.0, self.eye, view);
                 self.stats.view_samples[class] += drawn;
-                let centre = [0, 1, 2].map(|k| (c.0[k] * 64 + 32) as f32 - view.eye[k]);
-                let cos: f32 = (0..3).map(|k| centre[k] * view.forward[k]).sum();
+                let center = [0, 1, 2].map(|k| (c.0[k] * 64 + 32) as f32 - view.eye[k]);
+                let cos: f32 = (0..3).map(|k| center[k] * view.forward[k]).sum();
                 if class == VIEW_OUT && cos < 0.0 {
                     self.stats.passed_samples += drawn;
                 }

@@ -331,7 +331,7 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
         fill(&world, [134, 92, 92], [138, 100, 100], ORE);
         world
     };
-    let (centre, lod) = (ChunkCoord([1, 1, 1]), ChunkCoord([2, 1, 1]));
+    let (center, lod) = (ChunkCoord([1, 1, 1]), ChunkCoord([2, 1, 1]));
     let world = scene();
     support::make_lod(&world, |c| c == lod);
     let Some(mut q) = rig(
@@ -346,12 +346,12 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     q.resident = Some(but_lod);
     q.full_radius = Some(0);
     assert!(q.gpu.is_lod(lod), "the neighbour is LOD-only");
-    assert!(q.gpu.is_mirrored(centre) && !q.gpu.is_lod(centre));
+    assert!(q.gpu.is_mirrored(center) && !q.gpu.is_lod(center));
     for _ in 0..50 {
         q.step();
     }
     assert_eq!(
-        q.frame.light().store().block(centre),
+        q.frame.light().store().block(center),
         None,
         "under full the centre waits for its reach"
     );
@@ -362,13 +362,13 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     let n = q.settle();
     println!("partial: settled in {n} steps, {:?}", q.q().stats());
     assert!(
-        q.frame.light().store().block(centre).is_some(),
+        q.frame.light().store().block(center).is_some(),
         "under partial the centre bakes"
     );
     assert!(
-        q.q().tracks(centre).contains(&"partial"),
+        q.q().tracks(center).contains(&"partial"),
         "flagged partial: {:?}",
-        q.q().tracks(centre)
+        q.q().tracks(center)
     );
     let requeued = q.q().stats().partial_requeued;
     // The neighbour arrives full.
@@ -394,18 +394,18 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     let n = q.settle();
     println!("re-queued: settled in {n} steps, {:?}", q.q().stats());
     assert!(
-        !q.q().tracks(centre).contains(&"partial"),
+        !q.q().tracks(center).contains(&"partial"),
         "its reach is whole: {:?}",
-        q.q().tracks(centre)
+        q.q().tracks(center)
     );
     let got = q.blocks();
     let fresh = q.fresh();
     assert_eq!(
-        got.get(&centre.0),
-        fresh.get(&centre.0),
+        got.get(&center.0),
+        fresh.get(&center.0),
         "against a one-shot bake of the whole rig"
     );
-    let block = &got[&centre.0];
+    let block = &got[&center.0];
     let lit = value_words(block).filter(|&w| block[w] != 0).count();
     assert!(lit > 0, "the centre's wall is lit by the ore");
 }

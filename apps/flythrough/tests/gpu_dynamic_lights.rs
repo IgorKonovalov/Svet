@@ -292,12 +292,12 @@ fn a_changed_light_takes_this_frames_sample() {
 }
 
 /// Phase 1 done-when 11's flight on the box, straight down over the floor from x 42 to 121: a
-/// light of 1200 and `colour` at (50, 32, 22) held still for 32 frames, then moved 4 voxels a
+/// light of 1200 and `color` at (50, 32, 22) held still for 32 frames, then moved 4 voxels a
 /// frame along +x for 16 frames. Each flight frame, `check` gets the frame's index, the light
 /// and the accumulated direct rgb with its hit under the start position and under the light.
 fn fly(
     rig: &mut Rig,
-    colour: [f32; 3],
+    color: [f32; 3],
     mut check: impl FnMut(&Rig, usize, &Light, ([f32; 3], [f32; 3]), ([f32; 3], [f32; 3])),
 ) {
     let camera = Camera {
@@ -307,7 +307,7 @@ fn fly(
         vfov: 1.4,
     };
     let mut light = Light {
-        color: colour,
+        color,
         ..Light::point([50.0, 32.0, 22.0], 1200.0)
     };
     let start = light.pos;
@@ -368,7 +368,7 @@ fn a_light_in_flight_leaves_no_trail_in_the_direct_part() {
 /// at the pixel under the light reads `(E, 0, 0)`, `E` that frame's term within 2 % and green
 /// and blue exactly 0, and on the last frame the start pixel reads `(0.185, 0, 0)` within 2 %.
 #[test]
-fn a_coloured_light_in_flight_lights_its_channel_only() {
+fn a_colored_light_in_flight_lights_its_channel_only() {
     let Some(mut rig) = box_rig() else {
         return;
     };
@@ -486,7 +486,7 @@ fn the_gradient_mode_holds_still_under_a_still_list() {
 /// floor pixel under the red one reads direct `(9.40, 0, 3.30)` and the one under the blue one
 /// `(3.30, 0, 9.40)`, each light's term at the pixel's hit within 2 % per channel and green 0.
 #[test]
-fn two_coloured_lights_sum_per_channel() {
+fn two_colored_lights_sum_per_channel() {
     let Some(mut rig) = box_rig() else {
         return;
     };
@@ -691,15 +691,15 @@ fn a_light_beside_steps_shadows_as_the_exact_ray_does() {
 /// (`SURFACE_GAP` 2 off it), lamp off, the identity tone map, manual exposure 16 (auto's +4 EV
 /// limit, where the level settled), no light floor, half lighting resolution, and a dim white
 /// light of 30 at (60, 32, 26) in every frame (the level's baked light: the wall's other
-/// channels small but not zero). The final image after 32 still frames with `colour` (none:
+/// channels small but not zero). The final image after 32 still frames with `color` (none:
 /// the dim light alone), native at 192 x 108 or FSR 2 at 1.5 from 128 x 72.
-fn ring_rig_image(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> Vec<u8> {
-    let f = ring_rig_frame(rig, native, colour);
+fn ring_rig_image(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> Vec<u8> {
+    let f = ring_rig_frame(rig, native, color);
     debug::read_rgba8(&rig.device, &rig.queue, f.target())
 }
 
 /// [`ring_rig_image`]'s frame after its 32 still frames.
-fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_render::Frame {
+fn ring_rig_frame(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> svet_render::Frame {
     use svet_render::{
         exposure::Exposure,
         settings::{LightingResolution, ToneMap, UpscalerKind},
@@ -724,7 +724,7 @@ fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_ren
         ..f.lighting()
     });
     let mut lights = vec![Light::point([60.0, 32.0, 26.0], 30.0)];
-    if let Some(c) = colour {
+    if let Some(c) = color {
         lights.push(Light {
             color: c,
             ..Light::point([124.0, 32.0, 26.0], 600.0)
@@ -747,12 +747,12 @@ fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_ren
 /// `k`): (1) the other two channels equal the no-light frame's within 2/255 at every pixel (no
 /// pink in red, no magenta in blue); (2) its own channel equals the white frame's within 2/255
 /// at 99.9 % of pixels or more at native, within 4/255 at 99.5 % or more under FSR 2.
-fn no_rings(rig: &Rig, native: bool, name: &str, colour: [f32; 3], k: usize) -> Vec<String> {
+fn no_rings(rig: &Rig, native: bool, name: &str, color: [f32; 3], k: usize) -> Vec<String> {
     // The three images are independent, each on its own thread (`support::joined`).
     let (none, white, c) = std::thread::scope(|s| {
         let none = s.spawn(|| ring_rig_image(rig, native, None));
         let white = s.spawn(|| ring_rig_image(rig, native, Some([1.0; 3])));
-        let c = s.spawn(|| ring_rig_image(rig, native, Some(colour)));
+        let c = s.spawn(|| ring_rig_image(rig, native, Some(color)));
         (
             support::joined(none),
             support::joined(white),
@@ -1702,8 +1702,8 @@ mod reading {
             vfov: 1.2,
         };
         let at = [124.0, 32.0, 26.0];
-        let make = |colour: [f32; 3]| Light {
-            color: colour,
+        let make = |color: [f32; 3]| Light {
+            color,
             ..Light::point(at, 600.0)
         };
         let fsr = || UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default());
@@ -1766,17 +1766,17 @@ mod reading {
                     let none = run(native, res, Exposure::Manual(ex), &[]);
                     let w_target = read_rgba8(&rig.device, &rig.queue, white.target());
                     let n_target = read_rgba8(&rig.device, &rig.queue, none.target());
-                    for (cname, colour, k) in
+                    for (cname, color, k) in
                         [("red", [1.0, 0.0, 0.0], 0), ("blue", [0.0, 0.0, 1.0], 2)]
                     {
-                        let c = run(native, res, Exposure::Manual(ex), &[make(colour)]);
+                        let c = run(native, res, Exposure::Manual(ex), &[make(color)]);
                         println!(" {cname}:");
                         let rd = |f: &svet_render::Frame, t: &str| -> Vec<[f32; 4]> {
                             let tex = match t {
                                 "direct" => debug::direct(f),
                                 "direct_acc" => debug::direct_accumulated(f),
                                 "filtered" => debug::filtered(f),
-                                "colour_in" => f.fsr2().unwrap().color_in(),
+                                "color_in" => f.fsr2().unwrap().color_in(),
                                 "prepared" => f.fsr2().unwrap().prepared(),
                                 "upscaled0" => f.fsr2().unwrap().upscaled(0),
                                 _ => f.fsr2().unwrap().upscaled(1),
@@ -1785,7 +1785,7 @@ mod reading {
                         };
                         let mut names = vec!["direct", "direct_acc", "filtered"];
                         if !native {
-                            names.extend(["colour_in", "upscaled0", "upscaled1"]);
+                            names.extend(["color_in", "upscaled0", "upscaled1"]);
                         }
                         for t in names {
                             stage_line(t, &rd(&c, t), &rd(&white, t), k);

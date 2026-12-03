@@ -244,7 +244,7 @@ pub fn settle_run(
             &strip,
             Some(&strip_dots),
         );
-        grey_sheet(tag, &format!("{name}-gather"), &strip_gather, &last_full);
+        gray_sheet(tag, &format!("{name}-gather"), &strip_gather, &last_full);
         age_sheet(tag, &format!("{name}-age"), f0.grid, &strip_age);
     }
     SettleReading {
@@ -714,7 +714,7 @@ pub(super) fn settle_sheet(
 }
 
 /// Tiles as grey from the sheet's lowest counted mean to its highest.
-pub(super) fn grey_sheet(tag: &str, name: &str, tiles: &[Vec<f32>], counted: &[bool]) {
+pub(super) fn gray_sheet(tag: &str, name: &str, tiles: &[Vec<f32>], counted: &[bool]) {
     let [tw, _] = SIZE.map(|n| n.div_ceil(TILE));
     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
     for t in tiles {

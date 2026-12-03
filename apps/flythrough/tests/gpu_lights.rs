@@ -261,7 +261,7 @@ fn ceiling_box(table: &MaterialTable, glow: MaterialId) -> World {
 /// rectangle at distance h being `4 x 0.13853 = 0.5541`; and the same with a far emissive wall of
 /// 4096 samples in the light radius beside the ceiling's 400 (`box_and_far_wall`).
 #[test]
-fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_centre() {
+fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_center() {
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };

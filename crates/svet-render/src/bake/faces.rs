@@ -326,7 +326,7 @@ pub(crate) struct PreparedMasks {
 /// absent chunk is rock to the walk), so no face is listed there.
 pub(crate) fn list_chunk_faces(
     chunk: &Chunk,
-    neighbours: &[Option<&Chunk>; 6],
+    neighbors: &[Option<&Chunk>; 6],
     classes: &[u8],
 ) -> ChunkFaces {
     let masks: Vec<Masks> = chunk
@@ -335,7 +335,7 @@ pub(crate) fn list_chunk_faces(
         .map(|b| class_masks(b, classes))
         .collect();
     list_faces_by(&|slot| masks[slot], &|face, slot| {
-        neighbours[face].map(|c| class_masks(c.brick(slot), classes))
+        neighbors[face].map(|c| class_masks(c.brick(slot), classes))
     })
 }
 
@@ -410,12 +410,12 @@ pub(crate) fn list_world_chunk_read(
 ) -> Option<(ChunkFaces, u8)> {
     let store = world.store();
     let chunk = store.get(coord)?;
-    let neighbour = |face: usize| {
+    let neighbor = |face: usize| {
         let mut c = coord.0;
         c[face / 2] += if face % 2 == 1 { 1 } else { -1 };
         store.get(ChunkCoord(c))
     };
-    let held: [_; 6] = std::array::from_fn(neighbour);
+    let held: [_; 6] = std::array::from_fn(neighbor);
     let locks: Vec<_> = held
         .iter()
         .map(|h| {

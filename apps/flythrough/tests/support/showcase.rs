@@ -14,19 +14,19 @@ use svet_world::*;
 /// the light store baked over [`SHOWCASE_BAKE`], under `table`. With `profile`, the frame
 /// renders at its internal scale and then applies its `Live` and `Settle` fields, its lamp
 /// included, with the shot's exposure; its `Rebuild` fields do not reach the hall's fixed
-/// mirror. `colours` are the frame's colour rows (`Frame::set_material_colors`), set before
+/// mirror. `colors` are the frame's colour rows (`Frame::set_material_colors`), set before
 /// the bake; none leaves every albedo as it is.
 pub fn showcase_hall(
     table: &MaterialTable,
     frames: u32,
     profile: Option<svet_render::Profile>,
-    colours: &[(u16, svet_render::settings::MaterialColor)],
+    colors: &[(u16, svet_render::settings::MaterialColor)],
 ) -> Option<(Vec<u8>, u64)> {
     showcase_hall_with(
         table,
         frames,
         profile.map(svet_render::RenderSettings::profile),
-        colours,
+        colors,
     )
 }
 
@@ -36,7 +36,7 @@ pub fn showcase_hall_with(
     table: &MaterialTable,
     frames: u32,
     settings: Option<svet_render::RenderSettings>,
-    colours: &[(u16, svet_render::settings::MaterialColor)],
+    colors: &[(u16, svet_render::settings::MaterialColor)],
 ) -> Option<(Vec<u8>, u64)> {
     use flythrough::showcase::{SHOTS, ShowcaseSource};
     let source = ShowcaseSource::new(1);
@@ -105,8 +105,8 @@ pub fn showcase_hall_with(
             svet_render::exposure::Exposure::Manual(shot.exposure_milli as f32 / 1000.0);
         frame.apply_settings(&device, &queue, &s);
     }
-    if !colours.is_empty() {
-        frame.set_material_colors(&device, &queue, colours);
+    if !colors.is_empty() {
+        frame.set_material_colors(&device, &queue, colors);
     }
     let camera = Camera {
         position: shot.eye.0.map(|v| v as f32 + 0.5).into(),

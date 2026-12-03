@@ -20,7 +20,7 @@ const WALKABLE: WalkableSettings = WalkableSettings {
 };
 
 /// 100 distinct centres within ±100 voxels of the origin, so every sphere stays resident.
-fn centres() -> Vec<Fixed3> {
+fn centers() -> Vec<Fixed3> {
     let mut out: Vec<Fixed3> = Vec::new();
     let mut state = 0x5EED_0004u64;
     while out.len() < 100 {
@@ -41,7 +41,7 @@ fn centres() -> Vec<Fixed3> {
     reason = "the bench times the grid updates alone, between untimed carves"
 )]
 fn updates(c: &mut Criterion) {
-    let ops: Vec<_> = centres()
+    let ops: Vec<_> = centers()
         .into_iter()
         .map(|p| EditOp::sphere(p, 10 * FIXED_ONE, Mode::Carve))
         .collect();

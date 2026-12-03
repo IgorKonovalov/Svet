@@ -36,15 +36,15 @@ fn the_mouth_leads_in_and_the_chamber_is_roofed() {
                 assert_eq!(mat(p), AIR, "seed {seed}: the axis at {p:?}");
             }
         }
-        let centre = s.chamber().0;
+        let center = s.chamber().0;
         let r = CHAMBER_RADIUS as i32;
         for dy in -40..=40 {
             for dx in -40..=40 {
                 if dx * dx + dy * dy > 40 * 40 {
                     continue;
                 }
-                let (x, y) = (centre[0] + dx, centre[1] + dy);
-                let roof = (centre[2] + r + 1..=s.height(x, y))
+                let (x, y) = (center[0] + dx, center[1] + dy);
+                let roof = (center[2] + r + 1..=s.height(x, y))
                     .filter(|&z| mat([x, y, z]) != AIR)
                     .count();
                 assert!(
@@ -54,11 +54,11 @@ fn the_mouth_leads_in_and_the_chamber_is_roofed() {
             }
         }
         let grow = r + 32;
-        let lo = centre.map(|v| v - grow);
-        let hi = centre.map(|v| v + grow);
+        let lo = center.map(|v| v - grow);
+        let hi = center.map(|v| v + grow);
         let mut seen = std::collections::HashSet::new();
-        let mut queue = VecDeque::from([centre]);
-        seen.insert(centre);
+        let mut queue = VecDeque::from([center]);
+        seen.insert(center);
         let mut exits = 0;
         while let Some(p) = queue.pop_front() {
             if (0..3).any(|k| p[k] == lo[k] || p[k] == hi[k]) {
@@ -170,7 +170,7 @@ fn a_tree_is_what_the_formula_says() {
         for z in TRUNK_SINK..TRUNK_SINK + shape.height {
             assert_eq!(tree.get([ax, ay, z]), Some(BARK), "{shape:?} z {z}");
         }
-        let c = shape.canopy_centre();
+        let c = shape.canopy_center();
         assert_eq!(tree.get([c[0], c[1], c[2] + shape.canopy_r + 1]), None);
         let [sx, sy, sz] = tree.size().map(|v| v as i32);
         let (mut points, mut leaves) = (0u64, 0u64);
@@ -518,12 +518,12 @@ mod reading {
         let [a, c] = s.tunnel();
         let mut rng = SplitMix64(87);
         for station in 0..=10i64 {
-            let centre = [0, 1, 2].map(|k| (a[k] + (c[k] - a[k]) * station / 10) as i32);
+            let center = [0, 1, 2].map(|k| (a[k] + (c[k] - a[k]) * station / 10) as i32);
             let (mut rays, mut sky, mut fake256, mut fake512) = (0usize, 0usize, 0usize, 0usize);
             let mut faces = 0usize;
-            for z in centre[2] - 24..=centre[2] + 24 {
-                for y in (centre[1] - 24..=centre[1] + 24).step_by(3) {
-                    for x in (centre[0] - 24..=centre[0] + 24).step_by(3) {
+            for z in center[2] - 24..=center[2] + 24 {
+                for y in (center[1] - 24..=center[1] + 24).step_by(3) {
+                    for x in (center[0] - 24..=center[0] + 24).step_by(3) {
                         let mut mat = |p: [i32; 3]| {
                             let h = *heights
                                 .entry((p[0], p[1]))
@@ -605,8 +605,8 @@ mod reading {
             }
             let pct = |v: usize| 100.0 * v as f64 / rays.max(1) as f64;
             println!(
-                "reading: station {station} at {centre:?} (surface {}): {faces} faces, {rays} rays; true sky {:.3} %, counted sky by the 256 cap without reaching it {:.3} %, by the 512 cap {:.3} %",
-                s.height(centre[0], centre[1]),
+                "reading: station {station} at {center:?} (surface {}): {faces} faces, {rays} rays; true sky {:.3} %, counted sky by the 256 cap without reaching it {:.3} %, by the 512 cap {:.3} %",
+                s.height(center[0], center[1]),
                 pct(sky),
                 pct(fake256),
                 pct(fake512)

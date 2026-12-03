@@ -173,7 +173,7 @@ impl Fsr2 {
     /// accumulate pass's output, or bypassed the composite's colour.
     pub(crate) fn tone_input(&self, cur: usize) -> &wgpu::Texture {
         if self.bypass {
-            &self.res.colour
+            &self.res.color
         } else {
             &self.res.upscaled[cur]
         }
@@ -185,8 +185,8 @@ impl Fsr2 {
     }
 
     /// The internal colour the composite writes in FSR mode.
-    pub(crate) fn colour(&self) -> &wgpu::Texture {
-        &self.res.colour
+    pub(crate) fn color(&self) -> &wgpu::Texture {
+        &self.res.color
     }
 
     /// The input pass's device depth (r32float, render size).
@@ -207,7 +207,7 @@ impl Fsr2 {
 
     /// The composite's linear colour FSR reads (rgba32float, render size).
     pub fn color_in(&self) -> &wgpu::Texture {
-        &self.res.colour
+        &self.res.color
     }
 
     /// The exposure texel FSR reads (rg32float 1 x 1, x).

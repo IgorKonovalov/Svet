@@ -325,7 +325,7 @@ impl RenderSettings {
     /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
     /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
     /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
-    /// | `colour.ao_ramp` | off | off | off | off | on |
+    /// | `color.ao_ramp` | off | off | off | off | on |
     /// | `bloom_levels` | 3 | 0 | 3 | 3 | 5 |
     ///
     /// Every profile draws the colour's floor form, the speckle and the drift over cells of
@@ -649,7 +649,7 @@ impl RenderSettings {
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
         ("set_field_surface", &["build.field_surface"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
-        ("set_mark_colours", &["mark_colors"]),
+        ("set_mark_colors", &["mark_colors"]),
         ("set_bloom_levels", &["bloom_levels"]),
         ("set_bloom_threshold", &["bloom_threshold"]),
         ("set_bloom_knee", &["bloom_knee"]),
@@ -747,7 +747,7 @@ impl RenderSettings {
         ),
         (
             "set_material_colors",
-            "a per-material input: the consumer's colour row of each material (crate::colour); \
+            "a per-material input: the consumer's colour row of each material (crate::color); \
              the layers drawn are the colour field's",
         ),
         (

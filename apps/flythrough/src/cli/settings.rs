@@ -283,7 +283,7 @@ pub(super) fn profile_in(argv: &[String]) -> Result<Option<Profile>, String> {
 impl Args {
     /// Sets every flag's default that `p` gives a value of its own: the translucent layers,
     /// the lamp's bounce, the internal scale, the residency, the bake budget, the light cap,
-    /// the colour's layers (`Args::set_colour_layers`) and the output hint, and at internal
+    /// the colour's layers (`Args::set_color_layers`) and the output hint, and at internal
     /// scale 1 the upscaler (the fly-through's own default there is `off`). The mirror budget of a streamed run follows the profile too
     /// (`Args::stream_mirror_budget`).
     pub(crate) fn seed_profile(&mut self, p: Profile) {
@@ -302,7 +302,7 @@ impl Args {
         self.bake.tiers = s.bake.tiers;
         self.bake.drain = s.bake.drain;
         self.light_cap = s.light_cap;
-        self.set_colour_layers(s.color);
+        self.set_color_layers(s.color);
         self.look.bloom = BloomArgs::of(&s);
         self.output_hint = s.output_hint;
     }
@@ -398,7 +398,7 @@ impl Args {
         RenderSettings {
             lighting: self.start_lighting(),
             look: self.start_look(),
-            color: self.colour_layers(),
+            color: self.color_layers(),
             lod: svet_render::settings::LodSettings {
                 r_full: self.residency.r_full,
                 forced_level: None,

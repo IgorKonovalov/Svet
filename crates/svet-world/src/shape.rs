@@ -7,7 +7,7 @@
 //! `capsule_axis_max`. Both hold for points within the shape's voxel bounds; `contains` on a
 //! point far outside them is not covered. [`Shape::check`] enforces the range.
 
-use crate::fixed::{Fixed3, centre, first_centre_at_or_above, last_centre_at_or_below};
+use crate::fixed::{Fixed3, center, first_center_at_or_above, last_center_at_or_below};
 
 /// A region of space in fixed point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,21 +58,21 @@ impl Shape {
                     return None;
                 }
                 (
-                    c.0.map(|v| first_centre_at_or_above(v - r)),
-                    c.0.map(|v| last_centre_at_or_below(v + r)),
+                    c.0.map(|v| first_center_at_or_above(v - r)),
+                    c.0.map(|v| last_center_at_or_below(v + r)),
                 )
             }
             Shape::Box_ { min, max } => (
-                min.0.map(first_centre_at_or_above),
-                max.0.map(|v| last_centre_at_or_below(v - 1)),
+                min.0.map(first_center_at_or_above),
+                max.0.map(|v| last_center_at_or_below(v - 1)),
             ),
             Shape::Capsule { a, b, r } => {
                 if r < 0 {
                     return None;
                 }
                 (
-                    [0, 1, 2].map(|k| first_centre_at_or_above(a.0[k].min(b.0[k]) - r)),
-                    [0, 1, 2].map(|k| last_centre_at_or_below(a.0[k].max(b.0[k]) + r)),
+                    [0, 1, 2].map(|k| first_center_at_or_above(a.0[k].min(b.0[k]) - r)),
+                    [0, 1, 2].map(|k| last_center_at_or_below(a.0[k].max(b.0[k]) + r)),
                 )
             }
         };
@@ -106,38 +106,38 @@ impl Shape {
     pub fn row_span(&self, y: i64, z: i64, x_lo: i64, x_hi: i64) -> Option<(i64, i64)> {
         let (lo, hi) = match *self {
             Shape::Sphere { c, r } => {
-                let dy = centre(y) - c.0[1];
-                let dz = centre(z) - c.0[2];
+                let dy = center(y) - c.0[1];
+                let dz = center(z) - c.0[2];
                 let rem = r * r - dy * dy - dz * dz;
                 if r < 0 || rem < 0 {
                     return None;
                 }
                 let h = rem.isqrt();
                 (
-                    first_centre_at_or_above(c.0[0] - h).max(x_lo),
-                    last_centre_at_or_below(c.0[0] + h).min(x_hi),
+                    first_center_at_or_above(c.0[0] - h).max(x_lo),
+                    last_center_at_or_below(c.0[0] + h).min(x_hi),
                 )
             }
             Shape::Box_ { min, max } => {
-                let (cy, cz) = (centre(y), centre(z));
+                let (cy, cz) = (center(y), center(z));
                 if cy < min.0[1] || cy >= max.0[1] || cz < min.0[2] || cz >= max.0[2] {
                     return None;
                 }
                 (
-                    first_centre_at_or_above(min.0[0]).max(x_lo),
-                    last_centre_at_or_below(max.0[0] - 1).min(x_hi),
+                    first_center_at_or_above(min.0[0]).max(x_lo),
+                    last_center_at_or_below(max.0[0] - 1).min(x_hi),
                 )
             }
             Shape::Capsule { a, b, r } => {
                 if x_lo > x_hi {
                     return None;
                 }
-                let row = CapsuleRow::new(a.0, b.0, r, centre(y), centre(z));
+                let row = CapsuleRow::new(a.0, b.0, r, center(y), center(z));
                 let m = row.nearest(x_lo, x_hi)?;
                 // The inside centres of the row are one interval holding `m` (the capsule is
                 // convex): bisect for its first centre in `x_lo..=m` and its last in
                 // `m..=x_hi`.
-                let inside = |x: i64| row.contains(centre(x));
+                let inside = |x: i64| row.contains(center(x));
                 (first_true(x_lo, m, inside), last_true(m, x_hi, inside))
             }
         };
@@ -238,7 +238,7 @@ pub(crate) fn sphere_row_spans(
     let [cx, cy, cz] = c.0;
     let r2 = r * r;
     // The nearest-centre start: the voxel whose centre is at or below `cx`, and the next.
-    let below = last_centre_at_or_below(cx);
+    let below = last_center_at_or_below(cx);
     // Spans of at most about 16 voxels start from the centre; longer ones are solved.
     const SHORT: i64 = (8 * 256) * (8 * 256);
     // The previous row at this `z`, and the first row of the previous `z`: (rem, lo, hi),
@@ -246,11 +246,11 @@ pub(crate) fn sphere_row_spans(
     let mut first = (0i64, 1i64, 0i64);
     let mut solved_first = false;
     for z in zlo..=zhi {
-        let dz = centre(z) - cz;
+        let dz = center(z) - cz;
         let rem_z = r2 - dz * dz;
         let mut prev = first;
         for y in ylo..=yhi {
-            let dy = centre(y) - cy;
+            let dy = center(y) - cy;
             let rem = rem_z - dy * dy;
             let (lo, hi) = if r < 0 || rem < 0 {
                 (1, 0)
@@ -260,7 +260,7 @@ pub(crate) fn sphere_row_spans(
                 solve_sphere_span(cx, rem)
             } else {
                 let inside = |x: i64| {
-                    let d = centre(x) - cx;
+                    let d = center(x) - cx;
                     d * d <= rem
                 };
                 // The inside centres are an interval about `cx`, so one of the two centres
@@ -290,8 +290,8 @@ pub(crate) fn sphere_row_spans(
 fn solve_sphere_span(cx: i64, rem: i64) -> (i64, i64) {
     let h = rem.isqrt();
     (
-        first_centre_at_or_above(cx - h),
-        last_centre_at_or_below(cx + h),
+        first_center_at_or_above(cx - h),
+        last_center_at_or_below(cx + h),
     )
 }
 
@@ -302,7 +302,7 @@ fn solve_sphere_span(cx: i64, rem: i64) -> (i64, i64) {
 /// the rest.
 fn walk_sphere_span(cx: i64, rem: i64, prev: i64, mut lo: i64, mut hi: i64) -> (i64, i64) {
     let inside = |x: i64| {
-        let d = centre(x) - cx;
+        let d = center(x) - cx;
         d * d <= rem
     };
     if rem >= prev {
@@ -410,9 +410,9 @@ impl CapsuleRow {
         let below = num.div_euclid(256 * td);
         let clamp = |i: i128| i64::try_from(i.clamp(i128::from(x_lo), i128::from(x_hi)));
         let (below, above) = (clamp(below).ok()?, clamp(below + 1).ok()?);
-        if self.contains(centre(below)) {
+        if self.contains(center(below)) {
             Some(below)
-        } else if above != below && self.contains(centre(above)) {
+        } else if above != below && self.contains(center(above)) {
             Some(above)
         } else {
             None
@@ -535,9 +535,9 @@ mod tests {
                         );
                         rows += 1;
                         spans += usize::from(walked.is_some());
-                        let rem = r * r - (centre(y) - c[1]).pow(2) - (centre(z) - c[2]).pow(2);
+                        let rem = r * r - (center(y) - c[1]).pow(2) - (center(z) - c[2]).pow(2);
                         boundary += usize::from(
-                            rem >= 0 && (x_lo..=x_hi).any(|x| (centre(x) - c[0]).pow(2) == rem),
+                            rem >= 0 && (x_lo..=x_hi).any(|x| (center(x) - c[0]).pow(2) == rem),
                         );
                     }
                 }
@@ -629,18 +629,18 @@ mod tests {
             b: Fixed3([128 + 9 * 256, 128 + 5 * 256, 128 - 7 * 256]),
             r: 3 * 256 + 17,
         };
-        let centre = |i: i64| i * 256 + 128;
+        let center = |i: i64| i * 256 + 128;
         for bx in -3..3 {
             for by in -3..3 {
                 for bz in -3..3 {
                     let lo = [bx * 4, by * 4, bz * 4];
                     let hi = lo.map(|v| v + 3);
-                    let cov = s.coverage(lo.map(centre), hi.map(centre));
+                    let cov = s.coverage(lo.map(center), hi.map(center));
                     let mut inside = 0;
                     for x in lo[0]..=hi[0] {
                         for y in lo[1]..=hi[1] {
                             for z in lo[2]..=hi[2] {
-                                inside += i32::from(s.contains([x, y, z].map(centre)));
+                                inside += i32::from(s.contains([x, y, z].map(center)));
                             }
                         }
                     }

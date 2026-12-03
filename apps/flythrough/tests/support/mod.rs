@@ -320,7 +320,7 @@ pub fn look_table() -> MaterialTable {
 }
 
 /// The cavity's centre and radius in voxels: the centre of voxel `[0, 0, 0]`.
-pub const CAVITY_CENTRE: [f32; 3] = [0.5, 0.5, 0.5];
+pub const CAVITY_CENTER: [f32; 3] = [0.5, 0.5, 0.5];
 pub const CAVITY_RADIUS: i64 = 40;
 
 /// Solid material 3 over chunks `[-2, 2)^3`, carved by a radius-40 sphere centred on voxel
@@ -349,7 +349,7 @@ pub fn cavity_world_with(table: MaterialTable) -> World {
 /// At the cavity's centre looking +x.
 pub fn cavity_camera() -> Camera {
     Camera {
-        position: CAVITY_CENTRE.into(),
+        position: CAVITY_CENTER.into(),
         yaw: 0.0,
         pitch: 0.0,
         vfov: 70f32.to_radians(),
@@ -357,7 +357,7 @@ pub fn cavity_camera() -> Camera {
 }
 
 /// The pillar sphere's centre and radius in voxels: the centre of voxel `[96, 64, 64]`.
-pub const PILLAR_CENTRE: [f32; 3] = [96.5, 64.5, 64.5];
+pub const PILLAR_CENTER: [f32; 3] = [96.5, 64.5, 64.5];
 pub const PILLAR_RADIUS: f32 = 20.0;
 
 /// Air over chunks `[0, 2)^3` under `table`, with a rock sphere of radius 20 filled at the
@@ -461,7 +461,7 @@ pub fn cavity_normal_error(rgba: &[u8], camera: &Camera) -> f64 {
 /// Pixels where a `view = HitMask` render disagrees with the pillar's analytic disc: the
 /// pixel's centre ray meets the sphere of radius `PILLAR_RADIUS` or not.
 pub fn pillar_silhouette_error(rgba: &[u8], camera: &Camera) -> usize {
-    let c = Vec3::from(PILLAR_CENTRE);
+    let c = Vec3::from(PILLAR_CENTER);
     let o = camera.position;
     rgba.chunks(4)
         .enumerate()
@@ -568,7 +568,7 @@ impl LookRig {
     }
 }
 
-/// Bakes `frame`'s store (ADR-0046) over the chunks within `radius` (Chebyshev) of voxel `centre`'s
+/// Bakes `frame`'s store (ADR-0046) over the chunks within `radius` (Chebyshev) of voxel `center`'s
 /// chunk, clipped to `world`, at `samples` a brick direction and rounds of 64: the emissive light
 /// a cube face reads. `gpu` mirrors `world` already; faces outside the extent read none. The
 /// report.
@@ -579,13 +579,13 @@ pub fn bake_around(
     gpu: &mut GpuWorld,
     frame: &mut Frame,
     world: &World,
-    centre: [i32; 3],
+    center: [i32; 3],
     radius: i32,
     samples: u32,
 ) -> svet_render::bake::BakeReport {
     let w = world.extent();
     let size = w.size();
-    let c = centre.map(|v| v.div_euclid(64));
+    let c = center.map(|v| v.div_euclid(64));
     let lo = [0, 1, 2].map(|k| (c[k] - radius).max(w.min.0[k]));
     let hi = [0, 1, 2].map(|k| (c[k] + radius + 1).min(w.min.0[k] + size[k]).max(lo[k]));
     let settings = svet_render::BakeSettings {
@@ -612,7 +612,7 @@ impl LookRig {
     pub fn bake_around(
         &mut self,
         world: &World,
-        centre: [i32; 3],
+        center: [i32; 3],
         radius: i32,
         samples: u32,
     ) -> svet_render::bake::BakeReport {
@@ -622,7 +622,7 @@ impl LookRig {
             &mut self.gpu,
             &mut self.frame,
             world,
-            centre,
+            center,
             radius,
             samples,
         )
@@ -640,7 +640,7 @@ pub fn camera_looking_x(position: [f32; 3]) -> Camera {
 }
 
 /// The RGB bytes of the centre pixel `(WIDTH / 2, HEIGHT / 2)` of a `WIDTH` x `HEIGHT` image.
-pub fn centre_pixel(rgba: &[u8]) -> [u8; 3] {
+pub fn center_pixel(rgba: &[u8]) -> [u8; 3] {
     let i = ((HEIGHT / 2) * WIDTH + WIDTH / 2) as usize * 4;
     [rgba[i], rgba[i + 1], rgba[i + 2]]
 }

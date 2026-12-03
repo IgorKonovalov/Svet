@@ -18,23 +18,23 @@ use svet_audio::*;
 const MPV: f32 = 0.1;
 const SOURCES: usize = 32;
 
-/// 32 positions (voxel units) on three rings around `centre`, 2 to 12 m out, at different
+/// 32 positions (voxel units) on three rings around `center`, 2 to 12 m out, at different
 /// heights, so the voices take different HRTF directions.
-fn sources(centre: [f32; 3]) -> Vec<[f32; 3]> {
-    sources_n(centre, SOURCES)
+fn sources(center: [f32; 3]) -> Vec<[f32; 3]> {
+    sources_n(center, SOURCES)
 }
 
 /// [`sources`] with `n` positions.
-fn sources_n(centre: [f32; 3], n: usize) -> Vec<[f32; 3]> {
+fn sources_n(center: [f32; 3], n: usize) -> Vec<[f32; 3]> {
     (0..n)
         .map(|i| {
             let a = i as f32 * std::f32::consts::TAU / n as f32 * 3.0;
             let r = 20.0 + 50.0 * (i % 3) as f32;
             let z = 10.0 * ((i % 5) as f32 - 2.0);
             [
-                centre[0] + r * a.cos(),
-                centre[1] + r * a.sin(),
-                centre[2] + z,
+                center[0] + r * a.cos(),
+                center[1] + r * a.sin(),
+                center[2] + z,
             ]
         })
         .collect()

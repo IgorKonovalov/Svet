@@ -9,7 +9,7 @@
 // Bindings, group 1:
 //   0  texture_2d<f32>   depth_in           our input pass's device depth (r32float)
 //   1  texture_2d<f32>   motion_in          our input pass's motion vectors (rg32float, UV)
-//   2  texture_2d<f32>   colour_in          the composite's linear colour
+//   2  texture_2d<f32>   color_in          the composite's linear colour
 //   3  texture_2d<f32>   exposure_in        rg32float 1x1
 //   4  storage buffer    reconstructed      atomic u32 per render pixel: the previous frame's
 //                                           nearest depth, as f32 bits (the lock pass clears
@@ -20,7 +20,7 @@
 
 @group(1) @binding(0) var depth_in: texture_2d<f32>;
 @group(1) @binding(1) var motion_in: texture_2d<f32>;
-@group(1) @binding(2) var colour_in: texture_2d<f32>;
+@group(1) @binding(2) var color_in: texture_2d<f32>;
 @group(1) @binding(3) var exposure_in: texture_2d<f32>;
 @group(1) @binding(4) var<storage, read_write> reconstructed: array<atomic<u32>>;
 @group(1) @binding(5) var dilated_depth_out: texture_storage_2d<r32float, write>;
@@ -75,7 +75,7 @@ fn find_nearest_depth(px: vec2<i32>, size: vec2<i32>) -> NearestDepth {
 }
 
 fn compute_lock_input_luma(px: vec2<i32>) -> f32 {
-    var rgb = max(vec3<f32>(0.0), load_clamped(colour_in, px).rgb);
+    var rgb = max(vec3<f32>(0.0), load_clamped(color_in, px).rgb);
     // The internal exposure for the locking logic.
     rgb /= cb.pre_exposure;
     rgb *= exposure_of(exposure_in);

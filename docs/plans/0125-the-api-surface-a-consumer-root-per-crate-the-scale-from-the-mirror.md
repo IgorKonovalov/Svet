@@ -576,8 +576,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 4: the scale read from the mirror | dev | done | `3dfd00a9` |
 | 5: the deterministic crates' roots | dev | done | `9a8e4fa1` |
 | 6: the other crates' roots and the names | dev | done, one bar unmet | `a36517f6` |
-| 7: American spelling, the public identifiers | dev | done | committed with this row |
-| 8: American spelling, everything a machine matches | dev | not started | |
+| 7: American spelling, the public identifiers | dev | done | `ad9856ee` |
+| 8: American spelling, everything a machine matches | dev | done | committed with this row |
 | 9: the world's writers out of reach | dev | not started | |
 | 10: the guide, the CHANGELOG, the plans on old names | dev | not started | |
 | 11: the render objects hold their device and queue | dev | not started | |
@@ -679,6 +679,17 @@ each. Empty is fine.)_
   `check-spelling.mjs` (`ci.yml` is Phase 8's).
 - Phase 7: outside `Files touched`: `docs/consumer-guide.md` (the quote),
   `docs/flythrough.md` (one `kelvin_color`), `scripts/fixtures/README.md`.
+- Phase 8 (this commit): the toggle `voxel colour` is `voxel color` too, beside the named
+  `colour` toggle; HUD and banner sentences that echo either (`colour warm`, `colour: off`)
+  keep their spelling, as prose.
+- Phase 8: the missing-light test's refused value `neighbor` (the American value was not yet
+  taken) became `nearest`; no test refuses the old `neighbour` (a whole-word literal the gate
+  would name).
+- Phase 8: outside `Files touched`: `scripts/fixtures/spelling/wide-*`,
+  `scripts/fixtures/README.md`, `docs/consumer-guide.md` (two parameter names).
+- Phase 8, noticed: docs outside `docs/flythrough.md` and the CHANGELOG's released entries
+  still name `--colour-*`, `gpu_colour*` and the old golden names (`docs/nfr/02-frame-budget.md`,
+  closed plans and logs); Phase 10's list.
 
 ### Close triggers
 

@@ -105,22 +105,22 @@ pub fn reflections(
 /// The tap each of `hits` gives a voice at `source` heard at `listener` (voxel units), slot
 /// for slot, each gain scaled by the source's occlusion multiplier `occlusion_gain`. A slot
 /// without a hit, or whose delay is past [`MAX_DELAY_FRAMES`], is silent (gain 0, delay 0).
-/// `metres_per_voxel` is the world's [`World::voxel_size`]. Crate-internal: the root
+/// `meters_per_voxel` is the world's [`World::voxel_size`]. Crate-internal: the root
 /// re-exports it only under the `test-support` feature.
 pub fn taps(
     hits: &[Option<Reflection>; REFLECTION_RAYS],
     listener: [f32; 3],
     source: [f32; 3],
-    metres_per_voxel: f32,
+    meters_per_voxel: f32,
     occlusion_gain: f32,
 ) -> [Tap; MAX_TAPS] {
-    let direct = length(sub(source, listener)) * metres_per_voxel;
+    let direct = length(sub(source, listener)) * meters_per_voxel;
     hits.map(|h| {
         let Some(h) = h else {
             return Tap::default();
         };
         let path =
-            (length(sub(h.point, listener)) + length(sub(source, h.point))) * metres_per_voxel;
+            (length(sub(h.point, listener)) + length(sub(source, h.point))) * meters_per_voxel;
         let delay = ((path - direct).max(0.0) / SPEED_OF_SOUND * RATE as f32).round();
         if delay > MAX_DELAY_FRAMES as f32 {
             return Tap::default();

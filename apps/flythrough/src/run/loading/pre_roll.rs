@@ -79,7 +79,7 @@ impl Run {
             .light_mut()
             .take_prepared(&std::mem::take(&mut self.queue.prepared), &self.world);
         let camera = start_camera(&self.args, self.spawn);
-        let centre = ChunkCoord(
+        let center = ChunkCoord(
             camera
                 .position
                 .to_array()
@@ -91,7 +91,7 @@ impl Run {
             .flat_map(|z| {
                 (-r..=r).flat_map(move |y| {
                     (-r..=r).map(move |x| {
-                        ChunkCoord([centre.0[0] + x, centre.0[1] + y, centre.0[2] + z])
+                        ChunkCoord([center.0[0] + x, center.0[1] + y, center.0[2] + z])
                     })
                 })
             })
@@ -112,7 +112,7 @@ impl Run {
                 samples: PRE_ROLL_SAMPLES,
             }),
             camera,
-            centre,
+            center,
             work_ms: 0.0,
             longest_ms: 0.0,
         }))
@@ -254,7 +254,7 @@ impl Run {
         }
         println!(
             "bake queue: the camera's chunk {:?} and the {} within {} at 4096 by {:.0} ms ({} chunks, {:.3e} samples); the coarse pass at {} by {:.0} ms (+{:.0} ms, +{} chunks, +{:.3e} samples, {} coarse{}); {} listed from the workers; {:.0} ms since the start",
-            p.centre.0,
+            p.center.0,
             p.pre.config().near.len(),
             self.args.bake.near,
             s.near_ms,

@@ -1504,8 +1504,8 @@ mod reading {
         let (vis, _) = support::bake::sky_cells_of(&blocks);
         println!("reading: the_tunnel_bake_by_station on {}", rig.adapter);
         for station in 0..=10i64 {
-            let centre = [0, 1, 2].map(|k| (a[k] + (c[k] - a[k]) * station / 10) as i32);
-            let cb = centre.map(|v| v.div_euclid(8));
+            let center = [0, 1, 2].map(|k| (a[k] + (c[k] - a[k]) * station / 10) as i32);
+            let cb = center.map(|v| v.div_euclid(8));
             let mut by = [(0usize, 0.0f64); 6];
             for ((b, face), v) in &vis {
                 if (0..3).all(|k| (b[k] - cb[k]).abs() <= 4)
@@ -1521,7 +1521,7 @@ mod reading {
                 .map(|(n, (k, s))| format!("{n} {k}:{:.4}", s / k.max(1) as f64))
                 .collect();
             println!(
-                "reading: station {station} at {centre:?}: {}",
+                "reading: station {station} at {center:?}: {}",
                 row.join(", ")
             );
         }

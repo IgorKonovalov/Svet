@@ -444,13 +444,13 @@ fn fallback_camera() -> Camera {
 /// (4,0,0) is a blockless floor in a level-2 cell with no block. Seen from above, lamp off, each
 /// floor's top face (+z) reads: under `chain` B's stored term A1's summary within one `rgb9e5`
 /// step, C's the mean of A1's and A2's (their level-1 record), D's 0; under `parent` B reads that
-/// mean; under `neighbour` C reads 0; under `black` B, C and D read 0. Every pixel with no brick
+/// mean; under `neighbor` C reads 0; under `black` B, C and D read 0. Every pixel with no brick
 /// value reads the CPU's chain (`LightSummaries::chain`) for its chunk and face; `store_missing`
 /// is the same in every mode, and the fallback and still-black counters split it as the chain
 /// does (under `chain` B's and C's lit faces are fallback, D's still black). The pool's summary
 /// words are the CPU's.
 #[test]
-fn a_missing_brick_reads_its_neighbour_then_its_parent() {
+fn a_missing_brick_reads_its_neighbor_then_its_parent() {
     use svet_render::settings::MissingLight;
     let Some(mut rig) = fallback_rig([128, 72]) else {
         return;

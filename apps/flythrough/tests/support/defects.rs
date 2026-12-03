@@ -230,7 +230,7 @@ pub fn fire_five(
     let mut lights = flythrough::lights::TestLights {
         lights: Vec::new(),
         carry: false,
-        colour: 0,
+        color: 0,
     };
     let eye = cam.position.to_array();
     let (fwd, _, _) = cam.basis();

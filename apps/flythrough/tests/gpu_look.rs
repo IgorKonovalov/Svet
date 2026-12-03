@@ -32,7 +32,7 @@ fn face_normals_baseline() {
 
 /// The decoded `view = Normals` value at the image centre of the occluder scene, whose
 /// centre ray meets the slab's -x face.
-fn occluder_centre_normal(mode: NormalMode) -> Option<[f32; 3]> {
+fn occluder_center_normal(mode: NormalMode) -> Option<[f32; 3]> {
     let world = occluder_world();
     let mut rig = LookRig::new(&world, None)?;
     let img = rig.render(
@@ -48,7 +48,7 @@ fn occluder_centre_normal(mode: NormalMode) -> Option<[f32; 3]> {
 
 #[test]
 fn a_wall_facing_minus_x_reads_minus_x_in_face_mode() {
-    let Some(n) = occluder_centre_normal(NormalMode::Face) else {
+    let Some(n) = occluder_center_normal(NormalMode::Face) else {
         return;
     };
     for (k, want) in [-1.0f32, 0.0, 0.0].into_iter().enumerate() {
@@ -119,7 +119,7 @@ fn smoothed_normals_cut_the_normal_error_and_move_no_hit() {
 #[test]
 fn smoothing_does_not_bend_a_flat_wall() {
     for mode in [NormalMode::Trilinear8, NormalMode::Gradient27] {
-        let Some(n) = occluder_centre_normal(mode) else {
+        let Some(n) = occluder_center_normal(mode) else {
             return;
         };
         for (k, want) in [-1.0f32, 0.0, 0.0].into_iter().enumerate() {
@@ -381,7 +381,7 @@ fn the_far_normal_is_face_up_close_and_gradient27_far() {
         return;
     };
     let camera = |d: f32| svet_render::Camera {
-        position: [PILLAR_CENTRE[0] - d, PILLAR_CENTRE[1], PILLAR_CENTRE[2]].into(),
+        position: [PILLAR_CENTER[0] - d, PILLAR_CENTER[1], PILLAR_CENTER[2]].into(),
         ..pillar_camera()
     };
     let far = LookSettings {

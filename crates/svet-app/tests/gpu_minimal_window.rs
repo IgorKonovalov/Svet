@@ -70,7 +70,7 @@ impl<A: App> App for Probe<A> {
 /// one colour (the sky, the lit stone and its shade), so the world, its light and the blit
 /// reached the target.
 #[test]
-fn the_example_draws_a_frame_of_more_than_one_colour() {
+fn the_example_draws_a_frame_of_more_than_one_color() {
     let Some(adapter) = svet_render::test_support::software_adapter() else {
         return;
     };
@@ -89,17 +89,17 @@ fn the_example_draws_a_frame_of_more_than_one_colour() {
     svet_app::run_headless(probe, config).expect("the headless run");
     let pixels = image.lock().expect("one writer").take().expect("an image");
     assert_eq!(pixels.len(), 320 * 180 * 4);
-    let mut colours: Vec<[u8; 3]> = pixels.chunks(4).map(|p| [p[0], p[1], p[2]]).collect();
-    let mean = colours
+    let mut colors: Vec<[u8; 3]> = pixels.chunks(4).map(|p| [p[0], p[1], p[2]]).collect();
+    let mean = colors
         .iter()
         .map(|c| c.iter().map(|&v| f64::from(v)).sum::<f64>() / 3.0)
         .sum::<f64>()
-        / colours.len() as f64;
-    colours.sort_unstable();
-    colours.dedup();
+        / colors.len() as f64;
+    colors.sort_unstable();
+    colors.dedup();
     println!(
         "{} distinct colours, mean level {mean:.1} of 255",
-        colours.len()
+        colors.len()
     );
-    assert!(colours.len() > 1, "one colour: {:?}", colours[0]);
+    assert!(colors.len() > 1, "one colour: {:?}", colors[0]);
 }

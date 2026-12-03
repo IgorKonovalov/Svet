@@ -18,7 +18,7 @@
 //! flattened column under the level fills with water to it; elsewhere it is dry.
 
 use crate::canyon::{Canyon, Column, Lake, REGION, RISER, region_of};
-use crate::ruins::{Kind, STOREY, Structure};
+use crate::ruins::{Kind, STORY, Structure};
 use svet_world::hash::{SplitMix64, hash3};
 
 /// The deepest water a ruin stands in at its base, in voxels (1 m).
@@ -81,13 +81,13 @@ impl Site {
 
 /// Whether column `(x, y)` lies within `r` of `lake`'s centre.
 fn in_disc(lake: &Lake, x: i32, y: i32, r: i32) -> bool {
-    let d = [x - lake.centre[0], y - lake.centre[1]].map(i64::from);
+    let d = [x - lake.center[0], y - lake.center[1]].map(i64::from);
     d[0] * d[0] + d[1] * d[1] < i64::from(r).pow(2)
 }
 
 /// Whether the rectangle `[lo, hi)` comes within `r` of `lake`'s centre.
 fn rect_meets_disc(lake: &Lake, lo: [i32; 2], hi: [i32; 2], r: i32) -> bool {
-    let near = [0, 1].map(|k| lake.centre[k].clamp(lo[k], hi[k] - 1));
+    let near = [0, 1].map(|k| lake.center[k].clamp(lo[k], hi[k] - 1));
     in_disc(lake, near[0], near[1], r)
 }
 
@@ -99,9 +99,9 @@ fn rect_in_disc(lake: &Lake, lo: [i32; 2], hi: [i32; 2], r: i32) -> bool {
         .all(|(x, y)| in_disc(lake, x, y, r))
 }
 
-/// Candidate parameters drawn from `rng`, the footprint centred on `centre`, before
+/// Candidate parameters drawn from `rng`, the footprint centred on `center`, before
 /// placement: everything but the base. `seed` is the structure's own hash.
-fn candidate(rng: &mut SplitMix64, seed: u64, centre: [i32; 2]) -> Structure {
+fn candidate(rng: &mut SplitMix64, seed: u64, center: [i32; 2]) -> Structure {
     let mut range = |lo: i32, hi: i32| rng.range(i64::from(lo), i64::from(hi)) as i32;
     let kind = match range(0, 7) {
         0..=4 => Kind::Block,
@@ -116,14 +116,14 @@ fn candidate(rng: &mut SplitMix64, seed: u64, centre: [i32; 2]) -> Structure {
     let (size, height, wall, bay) = match kind {
         Kind::Block => {
             let size = [skew(40, 300), skew(40, 300)];
-            let storeys = range(1, 4);
+            let stories = range(1, 4);
             let bay = [20, 24, 30][range(0, 2) as usize];
-            (size, storeys * STOREY, 3, bay)
+            (size, stories * STORY, 3, bay)
         }
         Kind::Tower => {
             let side = range(40, 80);
             let size = [side, side + range(-4, 4)];
-            (size, range(3, 6) * STOREY, 3, 20)
+            (size, range(3, 6) * STORY, 3, 20)
         }
         Kind::Wall => {
             let len = skew(80, 400);
@@ -138,7 +138,7 @@ fn candidate(rng: &mut SplitMix64, seed: u64, centre: [i32; 2]) -> Structure {
     };
     Structure {
         kind,
-        min: [0, 1].map(|k| centre[k] - size[k] / 2),
+        min: [0, 1].map(|k| center[k] - size[k] / 2),
         size,
         base: 0,
         height,
@@ -165,10 +165,10 @@ impl Canyon {
             for i in 0..MAX_CANDIDATES {
                 let seed = hash3(self.seed ^ RUIN_SALT, [r[0], r[1], 1 + i as i32]);
                 let mut rng = SplitMix64(seed);
-                let centre = [0, 1].map(|k| {
+                let center = [0, 1].map(|k| {
                     cluster[k] + rng.range(-i64::from(CLUSTER), i64::from(CLUSTER)) as i32
                 });
-                let mut s = candidate(&mut rng, seed, centre);
+                let mut s = candidate(&mut rng, seed, center);
                 if let Some(base) = self.place(&s, r, lake.as_ref(), &structures) {
                     s.base = base;
                     structures.push(s);
@@ -203,8 +203,8 @@ impl Canyon {
             return None;
         }
         let ground = |x: i32, y: i32| self.column_in(x, y, lake).ground;
-        let centre = [0, 1].map(|k| s.min[k] + s.size[k] / 2);
-        let base = ground(centre[0], centre[1]);
+        let center = [0, 1].map(|k| s.min[k] + s.size[k] / 2);
+        let base = ground(center[0], center[1]);
         let corners = [
             ground(lo[0], lo[1]),
             ground(hi[0] - 1, lo[1]),

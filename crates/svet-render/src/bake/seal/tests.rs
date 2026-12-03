@@ -130,7 +130,7 @@ fn shell_of(c: &Chunk) -> Shell {
 /// neighbour arrives with a hole on the touching layer, and an edit's forget clears the
 /// verdicts near it at a later point of the order.
 #[test]
-fn a_neighbours_arrival_seals_or_opens_a_chunk_in_order() {
+fn a_neighbors_arrival_seals_or_opens_a_chunk_in_order() {
     let mut s = Shells::default();
     let c = [5, 5, 5];
     let v = s.admit(c, shell_of(&rock()));

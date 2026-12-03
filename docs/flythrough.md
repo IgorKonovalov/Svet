@@ -108,7 +108,7 @@ row showing the new value.
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
 look presets and far normal, the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
-5, and the notice says `render settings: bloom: 5`), the `voxel colour` row (the voxels' colour layers on, `colour: off` or the layers joined by
+5, and the notice says `render settings: bloom: 5`), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,
 ramp, speckle + drift, all three, keeping the grain and the octave), the `speckle amount` row
 (`speckle 0.05-0.1`, the rows' own picks, or one amplitude; `Enter` steps the picks, 0.05, 0.1,
@@ -430,7 +430,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--level` | The bounded level (as `--source level`) |
 | `--thin-rig` | A bounded scene of thin features for the field look |
 | `--seam-rig` | A bounded scene of seams for the field look |
-| `--room METRES` | A closed cube of air of that edge, 1 to 100 m |
+| `--room METERS` | A closed cube of air of that edge, 1 to 100 m |
 | `--shot NAME` | The shot the camera starts at, on a source that has shots: the showcase's `hall\|chasm\|crystals` [hall], the ruins' `lake\|canyon\|overlook` [lake] (placed by the first lake site from the origin) |
 | `--pose vein\|patch` | With the level: the settle rig's still camera |
 | `--walk` | Start in walk mode (on a bounded world) |
@@ -458,15 +458,15 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (`.` stops and starts it) |
 | `--jitter-phases N` | FSR 2's jitter phase count, 1 to 1024 |
 | `--dither on\|off` | FSR 2's static one-level dither [off] |
-| `--colour-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows, the hills' grass, soil and rock and the cave's rock, ore and shell, none on another source; `on` at each row's pick (0.05 on the grass and the soil, 0.1 on the rest), `A` at amplitude `A` on every row, 0 to 0.3; the menu's `voxel colour` row steps the layers, its `speckle amount` row steps `A` [the profile's: on] |
-| `--colour-drift on\|off` | The voxels' colour, layer 2 (ADR-0090): the brightness scaled by `1 + A n`, `n` a value noise over cells of `--colour-drift-cell` metres read at each voxel's centre and `A` `--colour-drift-amount`, and the hue of the brighter half turned toward a dry yellow (up to 0.04 of a turn at the preset's amount; none on a grey row or one far from yellow), on the same preset rows [the profile's: on] |
-| `--colour-drift-cell M` | The drift's cell in metres, 16 to 64 [48] |
-| `--colour-drift-amount A` | The drift's brightness amount on every preset row, 0 to 1; at 0.5 the factor spans 0.85 to 1.15 over about 90 % of the ground; the hue's turn scales with it; the menu's `drift amount` row steps it [0.5] |
-| `--colour-drift-octave on\|off` | The drift's second octave: a value noise over 6 m cells at half the weight added to the first; the menu's `drift octave` row turns it [the profile's: off] |
-| `--colour-ramp on\|off` | Layer 2's arm, the AO ramp: the preset rows' albedo replaced by a colour along a dark, mid and bright one (0.3 to 0.35 of the albedo toward a damp green, 0.7 of it, the albedo) by the openness of the hit face's corners, from its 8 neighbours one voxel out [the profile's: on at `rich`, else off] |
-| `--colour-grain on\|off` | The voxels' colour, layer 3 (ADR-0090; off in every profile): the albedo times `1 + g w n`, `n` a value noise in each face's plane at `--colour-grain-cells` cells a voxel, `g` the preset rows' amplitude (0.15), `w` a smoothstep over the voxel's size on screen in output pixels across `--colour-grain-px`, none under its low end; the menu's `voxel grain` row turns it [off] |
-| `--colour-grain-px LO,HI` | The grain's fade band in output pixels a voxel; LO is raised to twice the cells, so a grain cell is drawn over 2 output pixels or not at all [8,16] |
-| `--colour-grain-cells C` | The grain's cells a voxel on each of a face's axes, 4 to 8 [4] |
+| `--color-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows, the hills' grass, soil and rock and the cave's rock, ore and shell, none on another source; `on` at each row's pick (0.05 on the grass and the soil, 0.1 on the rest), `A` at amplitude `A` on every row, 0 to 0.3; the menu's `voxel color` row steps the layers, its `speckle amount` row steps `A` [the profile's: on] |
+| `--color-drift on\|off` | The voxels' colour, layer 2 (ADR-0090): the brightness scaled by `1 + A n`, `n` a value noise over cells of `--color-drift-cell` metres read at each voxel's centre and `A` `--color-drift-amount`, and the hue of the brighter half turned toward a dry yellow (up to 0.04 of a turn at the preset's amount; none on a grey row or one far from yellow), on the same preset rows [the profile's: on] |
+| `--color-drift-cell M` | The drift's cell in metres, 16 to 64 [48] |
+| `--color-drift-amount A` | The drift's brightness amount on every preset row, 0 to 1; at 0.5 the factor spans 0.85 to 1.15 over about 90 % of the ground; the hue's turn scales with it; the menu's `drift amount` row steps it [0.5] |
+| `--color-drift-octave on\|off` | The drift's second octave: a value noise over 6 m cells at half the weight added to the first; the menu's `drift octave` row turns it [the profile's: off] |
+| `--color-ramp on\|off` | Layer 2's arm, the AO ramp: the preset rows' albedo replaced by a colour along a dark, mid and bright one (0.3 to 0.35 of the albedo toward a damp green, 0.7 of it, the albedo) by the openness of the hit face's corners, from its 8 neighbours one voxel out [the profile's: on at `rich`, else off] |
+| `--color-grain on\|off` | The voxels' colour, layer 3 (ADR-0090; off in every profile): the albedo times `1 + g w n`, `n` a value noise in each face's plane at `--color-grain-cells` cells a voxel, `g` the preset rows' amplitude (0.15), `w` a smoothstep over the voxel's size on screen in output pixels across `--color-grain-px`, none under its low end; the menu's `voxel grain` row turns it [off] |
+| `--color-grain-px LO,HI` | The grain's fade band in output pixels a voxel; LO is raised to twice the cells, so a grain cell is drawn over 2 output pixels or not at all [8,16] |
+| `--color-grain-cells C` | The grain's cells a voxel on each of a face's axes, 4 to 8 [4] |
 
 ### Lighting
 
@@ -503,7 +503,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--exposure auto\|E` | Adapt like an eye, or a fixed exposure [auto] |
 | `--adaptation eye\|symmetric\|instant` | The auto exposure's preset [eye] |
 | `--adapt LIGHT,CONE,ROD,FLOOR` | The preset's time constants and cone floor |
-| `--metering centre\|average` | How the meter weights the frame |
+| `--metering center\|average` | How the meter weights the frame |
 | `--exposure-comp EV` | The auto exposure's compensation in EV, -4 to 4; the banner names it when it is not 0 [0] |
 
 ### Light store and queue
@@ -517,7 +517,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--pre-roll-drain SECONDS` | From the first drawn frame hold the camera (keys and the menu still act) and bake at 40 ms a frame until the queue has no job and no coarse chunk left for 1.5 s or `SECONDS` pass, 1 to 600; then the budget returns. The banner reads `pre-roll: draining J jobs, C coarse chunks to refine, ... HOLD STILL`, then `pre-roll: landed` or `timed out`; stdout closes with the far lighting pixels' (over 15 m) share whose store record is fresh |
 | `--pre-roll full\|near\|off` | Where the start-up's light pre-roll ends: `full`, the near chunks in full and then the coarse pass for up to 5 s of work; `near`, at the near chunks (the coarse box at 0 ms: the coarse pass runs in the live queue behind the first frame, on the bake thread where it is on); `off`, at once, with no near chunk held (a reading's arm). The live queue after the first frame is the same in all three (`--near` and `--coarse` set it). The banner's and the HUD's queue rows read `pre-roll full`, `near` or `off` beside `bake thread on\|off`; the first opening after the pre-roll prints `first frame light:`, the chunks still waiting (blank/coarse) in the near shell, in view and out. `near` and `off` refuse `--pre-roll-drain`; with `--pre-roll-stepped` they keep their 0 ms box. The rows name the mode in effect, given or by default [`near` in a window over `outdoor`; `full` in a window over every other source (the streamed `cave`, the bounded `level`, `showcase`, a room or a rig), under `--headless`, and with `--pre-roll-drain`; the tester's runs, in a window, take the window's] |
 | `--full-first off\|N` | The queue's full-first radius after the pre-roll [`--near`'s] |
-| `--missing-light black\|neighbour\|parent\|chain` | What a face with no baked value reads, ADR-0053 [chain] |
+| `--missing-light black\|neighbor\|parent\|chain` | What a face with no baked value reads, ADR-0053 [chain] |
 | `--reach full\|partial` | Whether a near-band chunk waits for its whole light reach (a mid- or far-band chunk whose reach crosses the full radius bakes from the chunks resident either way, ADR-0080) [full] |
 | `--bake-drain off\|DRAIN,LINE` | The live queue's slice a frame in ms while a chunk in view waits for its tier's record (at least `--bake-budget`'s) and once none does, each 0.1 to 100; `off` is the budget alone. The `bake queue:` line names the slice `drain` or `line` [the profile's: 1.5,1 at floor, 6,1 at portable] |
 | `--bake-tiers NEAR,MID,FAR` | The live queue's samples a brick direction by a chunk's band on screen (the far-normal band at the output's focal length), each 16 to 65536; the HUD's `light:` row names the tiers in force as `bricks 8/NEAR,MID,FAR` (a profile switched in the menu brings its own) [the profile's: 4096,1024,256 at floor, 1024,256,256 at portable] |

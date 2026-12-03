@@ -9,7 +9,7 @@ use crate::toggles::Press;
 /// `3` names the picked colour in the banner and the `lights` row, and the newest light
 /// takes it; `4` removes the newest and the banner names the count.
 #[test]
-fn the_banner_and_hud_name_the_colour_and_the_removal() {
+fn the_banner_and_hud_name_the_color_and_the_removal() {
     use crate::toggles::{KEY_REMOVE, TOGGLES};
     let lamp_off = svet_render::settings::Lighting {
         lamp: false,
@@ -25,11 +25,11 @@ fn the_banner_and_hud_name_the_colour_and_the_removal() {
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
             .unwrap();
     }
-    let colour = TOGGLES.iter().find(|t| t.name == "colour").unwrap();
-    assert_eq!(colour.press, Press::Menu);
-    (colour.flip)(&mut m, 10.0);
+    let color = TOGGLES.iter().find(|t| t.name == "color").unwrap();
+    assert_eq!(color.press, Press::Menu);
+    (color.flip)(&mut m, 10.0);
     assert!(m.banner(10.0).unwrap().lines().any(|l| l == "colour warm"));
-    (colour.flip)(&mut m, 20.0);
+    (color.flip)(&mut m, 20.0);
     assert!(m.banner(20.0).unwrap().lines().any(|l| l == "colour red"));
     assert!(m.row(HudRow::Lights).ends_with("colour red"));
     assert_eq!(m.lights.lights[2].light.color, [1.0, 0.0, 0.0]);

@@ -210,10 +210,10 @@ impl Acoustics {
         voices: &[(VoiceId, [f32; 3])],
         send: &mut dyn FnMut(Command),
     ) {
-        let metres_per_voxel = world.voxel_size();
+        let meters_per_voxel = world.voxel_size();
         let now = self.clock.blocks();
         let interval = (PROBE_INTERVAL_SECONDS * RATE as f32 / BLOCK as f32).ceil() as u64;
-        let moved = PROBE_MOVE_METERS / metres_per_voxel;
+        let moved = PROBE_MOVE_METERS / meters_per_voxel;
         self.last
             .retain(|id, _| voices.iter().any(|(v, _)| v == id));
         self.probed = 0;
@@ -233,7 +233,7 @@ impl Acoustics {
                 let hits = hits.get_or_insert_with(|| {
                     reflections(world, table, listener.position, &self.directions)
                 });
-                taps(hits, listener.position, source, metres_per_voxel, o.gain)
+                taps(hits, listener.position, source, meters_per_voxel, o.gain)
             } else {
                 [Tap::default(); MAX_TAPS]
             };
@@ -257,7 +257,7 @@ impl Acoustics {
             );
             self.probed += 1;
         }
-        self.step_room(world, table, listener.position, metres_per_voxel, send);
+        self.step_room(world, table, listener.position, meters_per_voxel, send);
     }
 }
 

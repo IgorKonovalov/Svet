@@ -278,7 +278,7 @@ struct Launcher {
     /// `--auto`: the jobs it sent; it quits once they are done.
     auto: Option<u32>,
     text: String,
-    colours: Vec<HudColor>,
+    colors: Vec<HudColor>,
 }
 
 const MENU_KEYS: [KeyCode; 16] = [
@@ -333,25 +333,25 @@ impl Launcher {
 
     fn write_text(&mut self) {
         self.text.clear();
-        self.colours.clear();
+        self.colors.clear();
         self.text.push_str(&format!(
             "svet-tester {}: arrows and Enter, or a number\n\n",
             env!("CARGO_PKG_VERSION")
         ));
-        self.colours.extend([HudColor::White, HudColor::White]);
-        self.menu.write(&mut self.text, &mut self.colours);
+        self.colors.extend([HudColor::White, HudColor::White]);
+        self.menu.write(&mut self.text, &mut self.colors);
         let s = lock(&self.status);
         self.text.push('\n');
-        self.colours.push(HudColor::White);
+        self.colors.push(HudColor::White);
         if let Some(b) = &s.busy {
             self.text.push_str(b);
             self.text.push('\n');
-            self.colours.push(HudColor::Yellow);
+            self.colors.push(HudColor::Yellow);
         }
         for l in &s.lines {
             self.text.push_str(l);
             self.text.push('\n');
-            self.colours
+            self.colors
                 .push(if l.contains("failed") || l.starts_with("  ") {
                     HudColor::Red
                 } else {
@@ -433,7 +433,7 @@ impl App for Launcher {
             });
         }
         if let Some(hud) = self.hud.as_mut() {
-            hud.set_lines(&gpu.queue, &self.text, &self.colours);
+            hud.set_lines(&gpu.queue, &self.text, &self.colors);
             hud.encode(&mut enc, surface, gpu.size[0], gpu.size[1]);
         }
         gpu.queue.submit([enc.finish()]);
@@ -459,7 +459,7 @@ fn launcher(auto: bool) {
         hud: None,
         auto: auto.then_some(2),
         text: String::new(),
-        colours: Vec::new(),
+        colors: Vec::new(),
     };
     // The launcher draws a menu: the low-power adapter, vsync and ten frames a second keep it
     // off the GPU and the cores the runs measure.

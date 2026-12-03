@@ -433,7 +433,7 @@ fn the_coarse_halo_is_the_coarse_path() {
     let mut ats = Vec::new();
     for level in 1..=3u8 {
         let span = 64 << level;
-        let [x, y] = lake.centre.map(|v| v.div_euclid(span));
+        let [x, y] = lake.center.map(|v| v.div_euclid(span));
         let z0 = (Z_LOW - 2 * span).div_euclid(span);
         let z1 = (Z_HIGH + MAX_HEIGHT + span).div_euclid(span);
         ats.extend((z0..=z1).map(|z| ClipCoord::new(level, [x, y, z])));

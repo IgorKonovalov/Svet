@@ -457,7 +457,7 @@ mod tests {
     /// gave it on a 2560 x 1440 screen at scale 1.25), the cube's centre is half the width
     /// and the bar's rect is symmetric about it, both inside the target.
     #[test]
-    fn the_loading_layout_is_centred_at_two_sizes() {
+    fn the_loading_layout_is_centered_at_two_sizes() {
         for size in [[1280, 720], [2048, 1124]] {
             let l = loading_layout(size);
             let [w, h] = [size[0] as f32, size[1] as f32];

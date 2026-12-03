@@ -25,9 +25,9 @@ fn start() -> Modes {
 fn grid(modes: &Modes) -> Vec<String> {
     let mut stats = HudStats::default();
     modes.write_rows(&mut stats.modes);
-    let (mut text, mut colours) = (String::new(), Vec::new());
-    stats.write_rows(&mut text, &mut colours);
-    assert_eq!(text.lines().count(), colours.len(), "a colour per row");
+    let (mut text, mut colors) = (String::new(), Vec::new());
+    stats.write_rows(&mut text, &mut colors);
+    assert_eq!(text.lines().count(), colors.len(), "a colour per row");
     text.lines().map(str::to_owned).collect()
 }
 
@@ -134,7 +134,7 @@ fn no_two_inputs_share_a_key() {
             .find(|t| t.name == name)
             .unwrap_or_else(|| panic!("{name} is a toggle"))
     };
-    for name in ["carry", "colour", "bounce"] {
+    for name in ["carry", "color", "bounce"] {
         assert_eq!(named(name).press, Press::Menu, "{name}");
         assert_eq!(named(name).row, HudRow::Lights, "{name}");
     }
@@ -155,54 +155,54 @@ fn no_two_inputs_share_a_key() {
     }
 }
 
-/// The menu's `voxel colour` row (the light's `colour` row is another) names the colour layers
-/// on: `colour: off` on bare modes; `colour: speckle + drift 48 m` with no flag (the floor
-/// profile's picks); `colour: speckle` under `--colour-drift off`; `colour: drift 24 m + ramp`
-/// under `--colour-speckle off --colour-drift-cell 24 --colour-ramp on`, which the HUD's look
+/// The menu's `voxel color` row (the light's `color` row is another) names the colour layers
+/// on: `color: off` on bare modes; `color: speckle + drift 48 m` with no flag (the floor
+/// profile's picks); `color: speckle` under `--color-drift off`; `color: drift 24 m + ramp`
+/// under `--color-speckle off --color-drift-cell 24 --color-ramp on`, which the HUD's look
 /// row then names with the drift's amount (it names none on bare modes); its flip steps the
 /// layers' cycle.
 #[test]
-fn the_colour_row_names_its_layers() {
-    let colour = TOGGLES
+fn the_color_row_names_its_layers() {
+    let color = TOGGLES
         .iter()
-        .find(|t| t.name == "voxel colour")
+        .find(|t| t.name == "voxel color")
         .expect("voxel colour is a toggle");
     let m = start();
-    assert_eq!((colour.get)(&m), "colour: off");
-    assert!(!row_of(&grid(&m), colour.row).contains("colour"));
+    assert_eq!((color.get)(&m), "colour: off");
+    assert!(!row_of(&grid(&m), color.row).contains("color"));
     let with = |flags: &[&str]| {
         let args = flythrough::cli::parse_args_from(flags.iter().map(|s| (*s).to_owned()))
             .expect("the colour flags parse");
         let mut m = start();
-        m.colour = args.render_settings().color;
+        m.color = args.render_settings().color;
         m
     };
     let floor = with(&[]);
-    assert_eq!((colour.get)(&floor), "colour: speckle + drift 48 m");
+    assert_eq!((color.get)(&floor), "colour: speckle + drift 48 m");
     assert!(
-        row_of(&grid(&floor), colour.row).ends_with(", colour: speckle picked + drift 0.5@48 m"),
+        row_of(&grid(&floor), color.row).ends_with(", colour: speckle picked + drift 0.5@48 m"),
         "{}",
-        row_of(&grid(&floor), colour.row)
+        row_of(&grid(&floor), color.row)
     );
-    let on = with(&["--colour-drift", "off"]);
-    assert_eq!((colour.get)(&on), "colour: speckle");
+    let on = with(&["--color-drift", "off"]);
+    assert_eq!((color.get)(&on), "colour: speckle");
     // Layer 2 and its arm: the drift with its cell, the ramp.
     let two = with(&[
-        "--colour-speckle",
+        "--color-speckle",
         "off",
-        "--colour-drift-cell",
+        "--color-drift-cell",
         "24",
-        "--colour-ramp",
+        "--color-ramp",
         "on",
     ]);
-    assert_eq!((colour.get)(&two), "colour: drift 24 m + ramp");
-    assert!(row_of(&grid(&two), colour.row).contains("colour: drift 0.5@24 m + ramp"));
+    assert_eq!((color.get)(&two), "colour: drift 24 m + ramp");
+    assert!(row_of(&grid(&two), color.row).contains("colour: drift 0.5@24 m + ramp"));
     // The menu's flip steps the cycle: off, speckle, drift, ramp, speckle + drift, all three.
     let mut m = start();
     let mut seen = Vec::new();
     for _ in 0..6 {
-        (colour.flip)(&mut m, 0.0);
-        seen.push((colour.get)(&m));
+        (color.flip)(&mut m, 0.0);
+        seen.push((color.get)(&m));
     }
     assert_eq!(
         seen,
@@ -234,26 +234,26 @@ fn picked_rows() -> Vec<(u16, svet_render::settings::MaterialColor)> {
 /// every drawn row; the `drift amount` row steps 0.5, 0.7, 0.3, 0.5, scaling the rows' two
 /// drift words; the `drift octave` row turns the second octave (and the drift) on, named
 /// `octave 6 m`; the `voxel grain` row turns the grain on and off live, named `grain 4@8-16px`
-/// at the defaults and `grain 8@16-20px` under `--colour-grain-cells 8 --colour-grain-px
-/// 10,20` (the low end raised to twice the cells); the `voxel colour` row names the grain
+/// at the defaults and `grain 8@16-20px` under `--color-grain-cells 8 --color-grain-px
+/// 10,20` (the low end raised to twice the cells); the `voxel color` row names the grain
 /// bare and holds within the menu's room for an entry's words at every layer on.
 #[test]
-fn the_look_row_names_the_colour_amounts_and_the_grain_band() {
+fn the_look_row_names_the_color_amounts_and_the_grain_band() {
     let named = |name: &str| {
         TOGGLES
             .iter()
             .find(|t| t.name == name)
             .unwrap_or_else(|| panic!("{name} is a toggle"))
     };
-    let (amount, drift, octave, grain, colour) = (
+    let (amount, drift, octave, grain, color) = (
         named("speckle amount"),
         named("drift amount"),
         named("drift octave"),
         named("voxel grain"),
-        named("voxel colour"),
+        named("voxel color"),
     );
     let mut m = start();
-    m.colour_rows = picked_rows();
+    m.color_rows = picked_rows();
     assert_eq!((amount.get)(&m), "speckle 0.05-0.1");
     let drawn = |m: &Modes| -> Vec<f32> {
         flythrough::hud::drawn_rows(m)
@@ -311,7 +311,7 @@ fn the_look_row_names_the_colour_amounts_and_the_grain_band() {
     assert_eq!((octave.get)(&m), "octave off");
     (octave.flip)(&mut m, 0.0);
     assert_eq!((octave.get)(&m), "octave 6 m");
-    assert!(m.colour.drift_octave && m.colour.drift);
+    assert!(m.color.drift_octave && m.color.drift);
     assert!(
         row_of(&grid(&m), HudRow::Look)
             .ends_with(", colour: speckle 0.05-0.1 + drift 0.5@48 m + octave 6 m"),
@@ -320,8 +320,8 @@ fn the_look_row_names_the_colour_amounts_and_the_grain_band() {
     );
     (octave.flip)(&mut m, 0.0);
     assert_eq!((octave.get)(&m), "octave off");
-    assert!(m.colour.drift, "turning the octave off keeps the drift");
-    m.colour.drift = false;
+    assert!(m.color.drift, "turning the octave off keeps the drift");
+    m.color.drift = false;
     assert_eq!((grain.get)(&m), "grain off");
     (grain.flip)(&mut m, 0.0);
     assert_eq!((grain.get)(&m), "grain 4@8-16px");
@@ -330,42 +330,42 @@ fn the_look_row_names_the_colour_amounts_and_the_grain_band() {
         "{}",
         row_of(&grid(&m), HudRow::Look)
     );
-    assert_eq!((colour.get)(&m), "colour: speckle + grain");
+    assert_eq!((color.get)(&m), "colour: speckle + grain");
     (grain.flip)(&mut m, 0.0);
     assert_eq!((grain.get)(&m), "grain off");
     assert!(row_of(&grid(&m), HudRow::Look).ends_with(", colour: speckle 0.05-0.1"));
     // The band as the flags set it, the low end held at twice the cells.
     let argv = [
-        "--colour-speckle",
+        "--color-speckle",
         "off",
-        "--colour-drift",
+        "--color-drift",
         "off",
-        "--colour-grain",
+        "--color-grain",
         "on",
-        "--colour-grain-cells",
+        "--color-grain-cells",
         "8",
-        "--colour-grain-px",
+        "--color-grain-px",
         "10,20",
     ]
     .map(str::to_owned);
     let args = flythrough::cli::parse_args_from(argv).expect("the grain's flags parse");
     let mut g = start();
-    g.colour = args.render_settings().color;
+    g.color = args.render_settings().color;
     assert_eq!((grain.get)(&g), "grain 8@16-20px");
     assert!(row_of(&grid(&g), HudRow::Look).ends_with(", colour: grain 8@16-20px"));
     // Every layer on, the widest drift cell and the octave: the menu row's words fit an
     // entry's room (the key column, less the selection mark and a gap).
     let mut all = start();
     all.speckle = Some(0.15);
-    all.colour = svet_render::settings::ColorLayers {
+    all.color = svet_render::settings::ColorLayers {
         speckle: true,
         drift: true,
         drift_cell_m: 64.0,
         drift_octave: true,
         ao_ramp: true,
-        ..g.colour
+        ..g.color
     };
-    let words = (colour.get)(&all);
+    let words = (color.get)(&all);
     assert_eq!(words, "colour: speckle + drift 64 m + ramp + grain");
     assert!(words.len() <= flythrough::hud::menu::KEY_COL - 4, "{words}");
 }
@@ -381,7 +381,7 @@ fn the_presets_hold_the_owners_picks() {
     use flythrough::cli::RunMode;
     use flythrough::{cave, outdoor};
     let rows = |mode, table| -> Vec<(u16, f32, [f32; 2], f32)> {
-        flythrough::colour_preset(mode, &table)
+        flythrough::color_preset(mode, &table)
             .into_iter()
             .map(|(m, r)| (m, r.speckle, r.drift, r.grain))
             .collect()
@@ -415,7 +415,7 @@ fn the_presets_hold_the_owners_picks() {
         assert_eq!((*speckle, drift[1], *grain), (0.1, 0.5, 0.15), "row {m}");
         assert!(drift[0].abs() == 0.04 || drift[0] == 0.0, "row {m}");
     }
-    assert_eq!(flythrough::drift_hue_turn([0.4; 3]), 0.0, "grey");
+    assert_eq!(flythrough::drift_hue_turn([0.4; 3]), 0.0, "gray");
     assert_eq!(flythrough::drift_hue_turn([0.1, 0.2, 0.8]), 0.0, "blue");
     assert_eq!(
         flythrough::drift_hue_turn([0.8, 0.1, 0.1]),
@@ -441,8 +441,8 @@ fn the_presets_hold_the_owners_picks() {
             ..floor
         }
     );
-    let edited = layers(&["--profile", "rich", "--colour-drift-octave", "on"]);
+    let edited = layers(&["--profile", "rich", "--color-drift-octave", "on"]);
     assert!(edited.drift_octave && edited.ao_ramp && !edited.grain);
-    let grain = layers(&["--profile", "rich", "--colour-grain", "on"]);
+    let grain = layers(&["--profile", "rich", "--color-grain", "on"]);
     assert!(grain.grain, "the grain stays a setting a flag turns on");
 }

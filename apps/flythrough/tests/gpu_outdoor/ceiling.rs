@@ -36,7 +36,7 @@ mod ceiling {
         /// (`Frame::sky_floor`): the share the pass's ceiling target read.
         pub floor: Option<f32>,
         /// The display bytes of the view's central quarter, row-major (for [`linear_ratio`]).
-        pub centre: Vec<[u8; 3]>,
+        pub center: Vec<[u8; 3]>,
     }
 
     /// The ACES fit (Narkowicz 2015) and the 2.2 encode inverted on the display byte `b`:
@@ -124,8 +124,8 @@ mod ceiling {
         f.set_dt(1.0 / 60.0);
         let eye = cam.position.to_array();
         if bake {
-            let centre = eye.map(|v| v.floor() as i32);
-            support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, centre, 1, 256);
+            let center = eye.map(|v| v.floor() as i32);
+            support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, center, 1, 256);
         }
         let light = LightSettings::default();
         for k in 0..48 {
@@ -139,13 +139,13 @@ mod ceiling {
         let px = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());
         let (w, h) = (160usize, 90usize);
         let (mut sum, mut n) = (0.0f64, 0usize);
-        let mut centre = Vec::new();
+        let mut center = Vec::new();
         for y in h / 4..3 * h / 4 {
             for x in w / 4..3 * w / 4 {
                 let p = &px[(y * w + x) * 4..];
                 sum += (0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])) / 255.0;
                 n += 1;
-                centre.push([p[0], p[1], p[2]]);
+                center.push([p[0], p[1], p[2]]);
             }
         }
         let hb = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_highlight(&f), 0, 16);
@@ -185,7 +185,7 @@ mod ceiling {
             top,
             ground,
             floor: f.sky_floor(),
-            centre,
+            center,
         };
         (read, svet_render::bake::sky_over_floor(f.light().store(), eye))
     }
@@ -333,11 +333,11 @@ mod ceiling {
         row("deep midnight lamp, lift off", share, &night_off);
         row("deep midnight lamp", 0.0, &night0);
         let display = (noon.luma / night.luma).log2();
-        let linear = linear_ratio(&noon.centre, &night.centre);
+        let linear = linear_ratio(&noon.center, &night.center);
         let want = c_a + f64::from(lift) - max;
         println!(
             "reading: the centre noon over midnight: display luma {display:+.3} EV, linear {} against log2(c_a 2^L / max) {want:+.3} EV; exposure in force {:+.3} EV",
-            linear.map_or("unreadable".to_string(), |(r, n)| format!("{r:+.3} EV over {n} of {} pixels", noon.centre.len())),
+            linear.map_or("unreadable".to_string(), |(r, n)| format!("{r:+.3} EV over {n} of {} pixels", noon.center.len())),
             noon.eye - night.eye
         );
         assert_eq!(noon.sky, 0.0, "no sky in view");
@@ -768,8 +768,8 @@ mod ceiling {
                 // The walk's cost on the shade's store: 600 eyes on the line between the poses.
                 let mut f = Frame::new(&rig.device, 16, 9);
                 f.set_sky(Some(sun));
-                let centre = W2_SHADE.map(|v| v.floor() as i32);
-                support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, centre, 1, 256);
+                let center = W2_SHADE.map(|v| v.floor() as i32);
+                support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, center, 1, 256);
                 let (mut total, mut worst, mut answered) = (0.0f64, 0.0f64, 0);
                 for k in 0..600 {
                     let t = k as f32 / 599.0;

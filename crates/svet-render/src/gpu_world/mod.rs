@@ -457,8 +457,8 @@ impl GpuWorld {
         let (window_min, window_size, focus) = match cfg.window {
             MirrorWindow::Fixed(e) => {
                 let s = e.size();
-                let centre = [0, 1, 2].map(|k| e.min.0[k] + s[k] / 2);
-                (e.min.0, s, ChunkCoord(centre))
+                let center = [0, 1, 2].map(|k| e.min.0[k] + s[k] / 2);
+                (e.min.0, s, ChunkCoord(center))
             }
             MirrorWindow::Follow { side } => {
                 let side = side.max(1);

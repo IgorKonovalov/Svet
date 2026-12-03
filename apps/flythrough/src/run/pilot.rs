@@ -4,7 +4,7 @@ use crate::app::{ms_since, peak_rss_bytes};
 use crate::autopilot::{
     Autopilot, Leg, PILOT_LEG_SECS, PILOT_LIFT, PILOT_RADIUS, PILOT_REACH, PILOT_SPEED,
 };
-use crate::edits::{centre_fixed, edit_line, voxel_of};
+use crate::edits::{center_fixed, edit_line, voxel_of};
 use crate::now;
 use crate::run::Run;
 use crate::run::hud_lines::{belt_line, probe_bytes_line};
@@ -34,7 +34,7 @@ impl Run {
                         (st.in_flight + st.queued) as u64 + gfx.mirror.pending_chunks() as u64;
                     return p.settle.step(false, pending, &self.failure);
                 }
-                let o = centre_fixed(self.fly.camera.position);
+                let o = center_fixed(self.fly.camera.position);
                 // Outdoors the +x ray may find only sky: the dig then goes straight down to
                 // the ground under the spawn.
                 let outdoor = self.args.mode.is_outdoor();

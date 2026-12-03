@@ -12,7 +12,7 @@ use flythrough::trees::biomes::{KINDS, Kind, kind_at, regions};
 
 /// A kind's colour: mixed wood mid green, conifer stand dark blue-green, giant grove deep
 /// green, glade pale green, scrub tan.
-fn colour(k: Kind) -> [u8; 3] {
+fn color(k: Kind) -> [u8; 3] {
     match k {
         Kind::MixedWood => [70, 130, 60],
         Kind::ConiferStand => [30, 80, 70],
@@ -61,7 +61,7 @@ fn main() -> Result<(), String> {
             let xy = [lo[0] + x * px + px / 2, lo[1] + y * px + px / 2];
             let k = kind_at(&map, xy);
             counts[k as usize] += 1;
-            put(&mut rgba, xy, colour(k), 0);
+            put(&mut rgba, xy, color(k), 0);
         }
     }
     let c0 = map.cell_of(lo);

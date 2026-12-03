@@ -159,14 +159,14 @@ pub fn band_census(world: &World, chunks: &[ChunkCoord]) -> BandCensus {
             })
             .collect();
         let around: [Option<&Chunk>; 27] = std::array::from_fn(|k| guards[k].as_deref());
-        let Some(centre) = around[13] else {
+        let Some(center) = around[13] else {
             continue;
         };
         for slot in 0..svet_world::layout::CHUNK_BRICKS {
             let Some((counts, surface)) = brick_counts(&around, slot) else {
                 continue;
             };
-            let brick = centre.brick(slot);
+            let brick = center.brick(slot);
             let solid = brick.solid_bits();
             let surface = surface.iter().any(|&w| w != 0);
             let mut n = 0u64;
