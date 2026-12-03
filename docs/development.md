@@ -123,7 +123,17 @@ CI's Linux arm, where the golden baselines are blessed, so every feature has a t
 no window. CI also prints readings, not gates: the gate tests' times against the line in
 `docs/nfr.md` section 7, each compute pass's pipeline creation time, and the tester's system
 report. The doc and tree gates are `scripts/check-*.mjs`; a `v*` tag builds the tester archives
-([`release.yml`](../.github/workflows/release.yml)).
+([`release.yml`](../.github/workflows/release.yml)). Two of them hold the API's shape:
+
+```sh
+node scripts/check-surface.mjs                   # each consumer crate's root names against its pin
+node scripts/check-surface.mjs --against <rev>   # the root names added and removed since <rev>
+node scripts/check-spelling.mjs                  # identifiers, files, flags and values in American
+```
+
+`check-surface.mjs` also fails on a root name two consumer crates share; after a deliberate
+change, `--write-pins` rewrites its table. `check-spelling.mjs` reads code, not prose
+(comments, rustdoc and `docs/` keep their spelling); `--public` reads only the public names.
 
 The soak tier (`#[ignore = "soak"]` and the `sole:` marks) is in no gate and not in CI's push
 run. It runs weekly on the dev box under the perf lock, its log kept under the main checkout's

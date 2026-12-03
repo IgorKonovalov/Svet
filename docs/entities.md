@@ -50,7 +50,7 @@ model), a parent part, a pivot and a `detail`: 1, 2 or 4 model voxels to a world
 part can be finer than the world. Parts are rigid: a part turns and moves as a whole, and no
 voxel moves inside it. The caps are `svet_entity::MAX_PARTS` parts a model and
 `svet_entity::MAX_EDGE` voxels a side a part, and the renderer draws at most
-`svet_render::MAX_ENTITIES` entities and `svet_render::MAX_ENTITY_PARTS` parts a frame (the
+`svet_render::entities::MAX_ENTITIES` entities and `svet_render::entities::MAX_ENTITY_PARTS` parts a frame (the
 rest are counted and not drawn).
 
 ### The `.rig` file

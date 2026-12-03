@@ -578,8 +578,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 6: the other crates' roots and the names | dev | done, one bar unmet | `a36517f6` |
 | 7: American spelling, the public identifiers | dev | done | `ad9856ee` |
 | 8: American spelling, everything a machine matches | dev | done | `7f6943ff` |
-| 9: the world's writers out of reach | dev | done | committed with this row |
-| 10: the guide, the CHANGELOG, the plans on old names | dev | not started | |
+| 9: the world's writers out of reach | dev | done | `822a10c5` |
+| 10: the guide, the CHANGELOG, the plans on old names | dev | done | committed with this row |
 | 11: the render objects hold their device and queue | dev | not started | |
 
 Readings and gate counts: [logs/0125.md](logs/0125.md).
@@ -690,13 +690,14 @@ each. Empty is fine.)_
 - Phase 8, noticed: docs outside `docs/flythrough.md` and the CHANGELOG's released entries
   still name `--colour-*`, `gpu_colour*` and the old golden names (`docs/nfr/02-frame-budget.md`,
   closed plans and logs); Phase 10's list.
-- Phase 9 (this commit): the `compile_fail` doctest is that only without `test-support`
+- Phase 9 (`822a10c5`): the `compile_fail` doctest is that only without `test-support`
   (`cargo test --doc -p svet-world`); a workspace doctest run (CI's) unifies the feature on
-  and compiles it as a plain doctest. So `svet-world`'s own dev-dependency leaves the feature
-  off, and its four writer-calling integration tests moved to `src/store/tests.rs`, bodies
-  unchanged (the readings log names them). `pilot.rs` untouched (its carve is `World::apply`).
-- Phase 9: outside `Files touched`: `crates/svet-world/tests/{census,clip,stream}.rs`,
-  `src/store/tests.rs` (new), `scripts/test-clocks-allow.txt`.
+  and compiles it plainly. So `svet-world`'s own tests leave the feature off and its four
+  writer-calling integration tests moved to `src/store/tests.rs`, bodies unchanged. Outside
+  `Files touched`: `tests/{census,clip,stream}.rs`, `scripts/test-clocks-allow.txt`.
+- Phase 10 (this commit): the CHANGELOG's Unreleased is one Plan 0125 entry: the per-phase
+  move lists became its three tables (Phase 2's `limits_within` row reads
+  `GpuWorldConfig::limits_within`). `docs/backlog.md` (2 old names) left to the amend pass.
 
 ### Close triggers
 

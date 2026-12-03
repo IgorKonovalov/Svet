@@ -1269,8 +1269,8 @@ is owed (the plan's readings log, Phase 6, "Owed"). The rows are in
 
 **The voxels' colour per profile (Plan 0112 Phase 6, ADR-0090; 2026-12-01, d16f4dc1, release
 `flythrough` built from Phase 6 Step 2's tree on 7b13f212, headless, `--hud --frames 300`, each
-profile's defaults against the same profile with `--colour-speckle off --colour-drift off
---colour-ramp off --colour-grain off`; hills `--source outdoor --time 12:00`, the showcase hall
+profile's defaults against the same profile with `--color-speckle off --color-drift off
+--color-ramp off --color-grain off`; hills `--source outdoor --time 12:00`, the showcase hall
 `--source showcase --shot hall`; two rounds; one exclusive perf lock per run, AC power on all 24;
 the 1-minute load at the lock 1.83 to 28.83, so every figure is loaded (indicative)).** The
 `composite` pass and the GPU frame, median of 30 timed frames, in ms, round 1 / round 2. RTX

@@ -427,7 +427,7 @@ fn wav(stereo: &[f32]) -> Vec<u8> {
 ## Server, client and logic
 
 Even solo, the game runs a `Server` that owns the world and its op log, and a `Client` that
-reads it over a `Channel` (`MemChannel` in one process). The game's rules live in a `Logic`:
+reads it over a `Channel` (the pair `mem_pair()` returns, in one process). The game's rules live in a `Logic`:
 each tick it gets the clients' input bytes and asks the `Host` for ops. A logic that is a pure
 function of its seed and inputs replays: the op log and the input log rebuild the session.
 
@@ -523,13 +523,13 @@ mapped", maps to these items:
 | Coarse grid updated after edits | `CoarseGrid::build`, `CoarseGrid::update` |
 | HRTF playback, occlusion, reflections, reverb | `Mixer`, `Output`, `occlusion`, `Acoustics` |
 | Seeded, pure generation | `WorldSource`, `svet_world::hash` |
-| Server/client split in process, ops as compact deterministic records | `Server`, `Client`, `MemChannel`, `Logic`, `Op`, `OpLog`, `World::replay` |
+| Server/client split in process, ops as compact deterministic records | `Server`, `Client`, `mem_pair`, `Logic`, `Op`, `OpLog`, `World::replay` |
 | Prefabs stamped with rotation | `Prefab`, `Rot`, `World::stamp`, `StampedSource` |
 | Additive edits | `Mode::Fill` |
 | Region change notifications, walkable space | `CellChange`, `WalkableMap` |
 | Collapse | `find_unsupported`, `Op::Drop`, `Op::Remove`, `Op::Pile` |
 | Background generation of the next level | `Streamer` |
-| Dynamic entities lit with the world | `svet-entity`, `svet-render`'s entity models ([entities](entities.md)) |
+| Dynamic entities lit with the world | `svet-entity`, `svet-render`'s `EntityMirror` ([entities](entities.md)); no compiled example renders an entity yet, so `docs/entities.md` is the walk-through |
 | `.vox` import | `svet-assets`: `VoxScene`, `VoxMap`, `MaterialFile` |
 
 Not in the engine yet: volumetrics (dust, fog) and debris (M8), and the listen server,
