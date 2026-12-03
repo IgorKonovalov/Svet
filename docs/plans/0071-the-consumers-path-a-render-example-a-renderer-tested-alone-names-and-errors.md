@@ -177,6 +177,15 @@ byte-identical at every phase (a rename is a rename).
   - Adding one dummy `pub fn` to `impl Frame` makes it fail with the file and the count. The
     lane does this by hand and records it in the readings log; the dummy is not committed.
 
+### Amended 2026-12-03 (orchestrator): the ratchet counts the root's own items too
+
+Phase 1 added `headless_device`, `DevicePreference` and `DeviceError` as items defined in
+`src/lib.rs`, which Phase 0's root count (only `pub use` names) does not see. The root's surface
+is every public name at the crate root, re-exported or defined. Phase 2's agent extends
+`root_reexports_are_pinned` (rename it if it reads better) to count the `pub` items defined at
+the root of `src/lib.rs` (fn, struct, enum, trait, type, const, static, mod) beside the `pub use`
+names, re-pins it at the reading, and states the count in the commit.
+
 ### Phase 1: `one_frame`, the contract (walking skeleton)
 - **Owner skill:** dev
 - **What:** `crates/svet-render/examples/one_frame.rs`: a 4 x 4 x 4 chunk world from a closure
