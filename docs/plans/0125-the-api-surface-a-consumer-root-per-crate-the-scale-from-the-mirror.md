@@ -753,3 +753,12 @@ Plan 0124 and the runtime-layer plan.
 - **The README window example's fence:** `crates/svet-app/tests/readme_example.rs`'s
   `MAX_FENCE_LINES` goes from 30 to 31, the one line `headlamp_for(world)` costs at init. Using
   `LightSettings::default()` instead would keep 30 lines but drop the scale read the phase is for.
+
+## Amended 2026-12-03 (orchestrator, Phase 6's root collision; recommended option taken)
+
+Phase 6 gave `svet-net` a `wire` module, but `svet-world` already has `wire` at its root (the op
+and result encoding), so the collision allow-list kept one name. **Phase 7 renames
+`svet_net::wire` to `svet_net::message`** (the file's old name, about six call sites) and empties
+the allow-list; its done-when gains: `check-surface.mjs` exits 0 with `SHARED_ALLOWED` empty.
+Rejected: exempting module names from the rule (two glob imports would still make `wire::`
+ambiguous), and renaming `svet_world::wire` (older and wider, a bigger break).
