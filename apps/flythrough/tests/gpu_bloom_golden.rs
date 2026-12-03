@@ -116,7 +116,7 @@ fn vein_still(
     let e = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
         device,
         queue,
-        frame.exposure_state(),
+        svet_render::debug::exposure_state(&frame),
         0,
         32,
     ));
@@ -125,7 +125,8 @@ fn vein_still(
         if bloom { s.bloom_levels } else { 0 },
         f64::from(e.current).log2()
     );
-    let rec = svet_render::debug::read_rgba16u(device, queue, frame.hit_records());
+    let rec =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(&frame));
     let ore = (0..output[0] * output[1])
         .map(|i| {
             let (x, y) = (i % output[0], i / output[0]);

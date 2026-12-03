@@ -199,7 +199,7 @@ pub(crate) struct Hud {
     /// The last frame's steps view, read back while that view and the HUD are on.
     pub(crate) steps: Option<hud::StepsSample>,
     /// The last frame's cracks view, read back while that view and the HUD are on.
-    pub(crate) cracks: Option<svet_render::CrackShares>,
+    pub(crate) cracks: Option<svet_render::debug::CrackShares>,
     /// The exposure state as last read back (`Frame::exposure_readout`), a few frames late.
     pub(crate) exposure: Option<svet_render::ExposureReadout>,
     pub(crate) format_us: u32,
@@ -417,10 +417,21 @@ impl FieldSamples {
 
 /// The cracks view's shares of the frame `frame` last rendered, read back from its hit pass's
 /// layers and records: a blocking copy of each.
-pub(crate) fn crack_shares(gpu: &Gpu, frame: &svet_render::Frame) -> svet_render::CrackShares {
-    let layers = svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, frame.layers());
-    let records = svet_render::debug::read_rgba16u(&gpu.device, &gpu.queue, frame.hit_records());
-    svet_render::CrackShares::from_layers(&layers, &records)
+pub(crate) fn crack_shares(
+    gpu: &Gpu,
+    frame: &svet_render::Frame,
+) -> svet_render::debug::CrackShares {
+    let layers = svet_render::debug::read_rgba16f(
+        &gpu.device,
+        &gpu.queue,
+        svet_render::debug::layers(frame),
+    );
+    let records = svet_render::debug::read_rgba16u(
+        &gpu.device,
+        &gpu.queue,
+        svet_render::debug::hit_records(frame),
+    );
+    svet_render::debug::CrackShares::from_layers(&layers, &records)
 }
 
 /// Appends the banner's pacing row, `pace free`, to `out` as a banner row (`hud::start_row`)
@@ -954,24 +965,26 @@ impl Run {
         };
         // Under the field look, the smooth share of the last frame's hit pixels: hits whose
         // material is not crisp. No other look reads the hit records back.
-        let share = if self.modes.look.normal_mode == NormalMode::Contour
-            && gfx.mirror.field_surface()
-        {
-            let records =
-                svet_render::debug::read_rgba16u(&gpu.device, &gpu.queue, gfx.frame.hit_records());
-            let table = self.world.materials();
-            let (mut hits, mut smooth) = (0u64, 0u64);
-            for r in &records {
-                if r[3] & HIT_FOUND_BIT != 0 {
-                    hits += 1;
-                    smooth += u64::from(!table.is_crisp(r[2]));
+        let share =
+            if self.modes.look.normal_mode == NormalMode::Contour && gfx.mirror.field_surface() {
+                let records = svet_render::debug::read_rgba16u(
+                    &gpu.device,
+                    &gpu.queue,
+                    svet_render::debug::hit_records(&gfx.frame),
+                );
+                let table = self.world.materials();
+                let (mut hits, mut smooth) = (0u64, 0u64);
+                for r in &records {
+                    if r[3] & HIT_FOUND_BIT != 0 {
+                        hits += 1;
+                        smooth += u64::from(!table.is_crisp(r[2]));
+                    }
                 }
-            }
-            let s = smooth as f64 / hits.max(1) as f64;
-            format!("; smooth share s {s:.4} of {hits} hits")
-        } else {
-            String::new()
-        };
+                let s = smooth as f64 / hits.max(1) as f64;
+                format!("; smooth share s {s:.4} of {hits} hits")
+            } else {
+                String::new()
+            };
         println!(
             "frame ({w}x{h} from {iw}x{ih}, median of {}, {}): cpu {:.3} ms, gpu frame {gpu_line}{hud}{share}; frame targets {} B; full bricks {}, mirror {} B live, {} B allocated",
             cpu_ms.len(),

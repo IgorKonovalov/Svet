@@ -327,27 +327,6 @@ impl Frame {
     pub(crate) fn light_cap(&self) -> u32 {
         self.state.lights.cap as u32
     }
-
-    /// The lights of the last [`Frame::set_lights`] past the cap: past fifteen while the lamp
-    /// is on, past sixteen while it is off, under the default cap.
-    pub fn lights_over_cap(&self) -> u32 {
-        let cap = self
-            .state
-            .lights
-            .cap
-            .saturating_sub(usize::from(self.state.lighting.lamp));
-        self.state.lights.given_len.saturating_sub(cap) as u32
-    }
-
-    /// Whether the last encode with history found the list changed ([`LIGHTING_LIGHTS_CHANGED`]):
-    /// a list light added, removed or changed in any field, the lamp switched, its parameters
-    /// or its shadow walk changed. The headlamp following the camera is not a change.
-    pub fn lights_changed(&self) -> bool {
-        self.state
-            .lights
-            .changed
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
 }
 
 #[cfg(test)]

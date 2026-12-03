@@ -7,6 +7,7 @@
 //! `mod reading` until the owner's window.
 
 use std::f32::consts::FRAC_PI_2;
+use svet_render::debug;
 use svet_render::test_support::{FrameSetters, LightSetters};
 
 use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
@@ -116,9 +117,9 @@ fn centre_direct(
     let mut sum = [0.0f64; 3];
     for _ in 0..frames {
         frame.step(device, queue, gpu, camera, &LightParams::headlamp());
-        let d = svet_render::debug::read_rgba16f(device, queue, frame.direct_accumulated());
-        let w = frame.direct_accumulated().width() as usize;
-        let h = frame.direct_accumulated().height() as usize;
+        let d = debug::read_rgba16f(device, queue, debug::direct_accumulated(frame));
+        let w = debug::direct_accumulated(frame).width() as usize;
+        let h = debug::direct_accumulated(frame).height() as usize;
         let c = d[(h / 2) * w + w / 2];
         for k in 0..3 {
             sum[k] += f64::from(c[k]);
@@ -144,10 +145,10 @@ fn centre_lit(
     let mut sum = [0.0f64; 3];
     for _ in 0..frames {
         frame.step(device, queue, gpu, camera, &LightParams::headlamp());
-        let w = frame.direct_accumulated().width() as usize;
-        let h = frame.direct_accumulated().height() as usize;
-        let d = svet_render::debug::read_rgba16f(device, queue, frame.direct_accumulated());
-        let a = svet_render::debug::read_rgba16f(device, queue, frame.accumulated());
+        let w = debug::direct_accumulated(frame).width() as usize;
+        let h = debug::direct_accumulated(frame).height() as usize;
+        let d = debug::read_rgba16f(device, queue, debug::direct_accumulated(frame));
+        let a = debug::read_rgba16f(device, queue, debug::accumulated(frame));
         let i = (h / 2) * w + w / 2;
         let pair = pair_sky_term(device, queue, frame, i);
         for k in 0..3 {
@@ -161,12 +162,12 @@ fn centre_lit(
 /// face at manual exposure 1: `pair.x * E_sky(+z)` where the visibility sample says the sky ray
 /// was cast, else 0 (`sky_pair_term` in sky.wgsl).
 fn pair_sky_term(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, i: usize) -> [f32; 3] {
-    let vis = svet_render::debug::read_rgba8(device, queue, frame.visibility_samples());
+    let vis = debug::read_rgba8(device, queue, debug::visibility_samples(frame));
     if vis[4 * i + 3] <= 127 || frame.sky().is_none() {
         return [0.0; 3];
     }
-    let pair = svet_render::debug::read_rgba16f(device, queue, frame.visibility_pair())[i];
-    let bytes = svet_render::debug::read_buffer(device, queue, frame.sky_irradiance(), 0, 96);
+    let pair = debug::read_rgba16f(device, queue, debug::visibility_pair(frame))[i];
+    let bytes = debug::read_buffer(device, queue, debug::sky_irradiance(frame), 0, 96);
     let e = |k: usize| {
         let b = &bytes[4 * k..4 * k + 4];
         f32::from_le_bytes([b[0], b[1], b[2], b[3]])
@@ -396,14 +397,14 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             for _ in 0..frames {
                 f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
             }
-            let hits = svet_render::debug::read_rgba32f(&device, &queue, f.light_hit_positions());
-            let d = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
-            let a = svet_render::debug::read_rgba16f(&device, &queue, f.accumulated());
-            let m = svet_render::debug::read_rgba16f(&device, &queue, f.moments());
-            let vis = svet_render::debug::read_rgba8(&device, &queue, f.visibility_samples());
-            let pair = svet_render::debug::read_rgba16f(&device, &queue, f.visibility_pair());
+            let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
+            let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
+            let a = debug::read_rgba16f(&device, &queue, debug::accumulated(&f));
+            let m = debug::read_rgba16f(&device, &queue, debug::moments(&f));
+            let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&f));
+            let pair = debug::read_rgba16f(&device, &queue, debug::visibility_pair(&f));
             // `pair_sky_term`'s E_sky(+z), green.
-            let bytes = svet_render::debug::read_buffer(&device, &queue, f.sky_irradiance(), 0, 96);
+            let bytes = debug::read_buffer(&device, &queue, debug::sky_irradiance(&f), 0, 96);
             let e_up = f32::from_le_bytes([bytes[84], bytes[85], bytes[86], bytes[87]]);
             let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 7]);
             for (i, h) in hits.iter().enumerate() {
@@ -569,11 +570,11 @@ fn the_column_map_is_the_top_of_solid() {
     assert!(gpu.is_lod(lod), "chunk (0, 0, 0) is LOD-only");
     let side = 3 * svet_render::COLUMN_CELLS;
     let read = |gpu: &GpuWorld| {
-        let map = svet_render::debug::read_r32i(&device, &queue, gpu.column_map());
-        assert_eq!(gpu.column_tiles(), [3, 3], "the window's tiles");
+        let map = debug::read_r32i(&device, &queue, gpu.column_map());
+        assert_eq!(debug::column_tiles(gpu), [3, 3], "the window's tiles");
         assert_eq!(
             map.len(),
-            column_map_texels(gpu.column_tiles()),
+            column_map_texels(debug::column_tiles(gpu)),
             "the map's rows"
         );
         map
@@ -668,8 +669,8 @@ fn the_column_top_max_is_the_maps_maximum() {
         queue.submit([enc.finish()]);
     };
     let check = |gpu: &GpuWorld, when: &str| -> i32 {
-        let map = svet_render::debug::read_r32i(&device, &queue, gpu.column_map());
-        let tiles = gpu.column_tiles();
+        let map = debug::read_r32i(&device, &queue, gpu.column_map());
+        let tiles = debug::column_tiles(gpu);
         assert_eq!(
             map.len(),
             column_map_texels(tiles),
@@ -681,7 +682,7 @@ fn the_column_top_max_is_the_maps_maximum() {
             .max()
             .unwrap_or(svet_render::COLUMN_NONE);
         assert_eq!(
-            gpu.column_top_max(),
+            debug::column_top_max(gpu),
             top,
             "{when}: the window's highest top"
         );
@@ -720,7 +721,7 @@ fn the_column_top_max_is_the_maps_maximum() {
         sync(&mut gpu);
         check(&gpu, &format!("the move, sync {i}"));
     }
-    println!("column map: {} bytes", gpu.column_map_bytes());
+    println!("column map: {} bytes", debug::column_map_bytes(&gpu));
 }
 
 /// Bar 6's flags: turning the sun by 10 degrees in one frame raises the sky-change bit on that
@@ -742,8 +743,8 @@ fn a_sun_jump_sets_the_change_bit_once_and_a_drift_never() {
     let mut step = |f: &mut Frame, s: Sky| {
         f.set_sky(Some(s));
         f.step(&device, &queue, &gpu, &cam, &light);
-        assert!(!f.lights_changed(), "the list never changes");
-        raised.push(f.sky_changed());
+        assert!(!debug::lights_changed(f), "the list never changes");
+        raised.push(debug::sky_changed(f));
     };
     for _ in 0..4 {
         step(&mut f, at(50.0));
@@ -786,12 +787,12 @@ fn a_noon_sun_overflows_no_target() {
         f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
     }
     for (name, t) in [
-        ("irradiance", f.irradiance()),
-        ("direct", f.direct()),
-        ("direct accumulated", f.direct_accumulated()),
-        ("moments", f.moments()),
+        ("irradiance", debug::irradiance(&f)),
+        ("direct", debug::direct(&f)),
+        ("direct accumulated", debug::direct_accumulated(&f)),
+        ("moments", debug::moments(&f)),
     ] {
-        let texels = svet_render::debug::read_rgba16f(&device, &queue, t);
+        let texels = debug::read_rgba16f(&device, &queue, t);
         let bad = texels.iter().flatten().filter(|v| !v.is_finite()).count();
         let top = texels.iter().flatten().fold(0.0f32, |a, &b| a.max(b));
         println!("{name}: largest {top}, {bad} not finite");
@@ -831,8 +832,8 @@ fn roof_slab_row(walk: ShadowWalk) -> Option<SlabRow> {
     let mut xs = vec![0.0f32; w];
     for _ in 0..frames {
         f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
-        let d = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
-        let p = svet_render::debug::read_rgba32f(&device, &queue, f.hit_positions());
+        let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
+        let p = debug::read_rgba32f(&device, &queue, debug::hit_positions(&f));
         for x in 0..w {
             sum[x] += f64::from(d[row * w + x][0]);
             xs[x] = p[row * w + x][0];
@@ -926,21 +927,21 @@ fn a_sun_jump_resets_the_direct_part() {
     for _ in 0..32 {
         f.step(&device, &queue, &gpu, &cam, &light);
     }
-    let before = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
+    let before = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
     f.set_sky(Some(at(60.0)));
     let mut reads = Vec::new();
     for _ in 0..11 {
         f.step(&device, &queue, &gpu, &cam, &light);
-        reads.push(svet_render::debug::read_rgba16f(
+        reads.push(debug::read_rgba16f(
             &device,
             &queue,
-            f.direct_accumulated(),
+            debug::direct_accumulated(&f),
         ));
     }
     for _ in 0..32 {
         f.step(&device, &queue, &gpu, &cam, &light);
     }
-    let settled = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
+    let settled = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
     let lit = settled.iter().map(|c| c[0]).fold(0.0f32, f32::max);
     let left: Vec<usize> = (0..before.len())
         .filter(|&i| before[i][0] < 0.1 * lit && settled[i][0] > 0.9 * lit)
@@ -985,7 +986,7 @@ fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
     let at = |el: f32| sky(dir(el, 180.0), dir(-el, 0.0), [[1.0; 3], [0.0; 3]]);
     let light = LightParams::headlamp();
     let mask = |f: &Frame| -> Vec<u8> {
-        svet_render::debug::read_rgba8(&device, &queue, f.fsr2().unwrap().reactive())
+        debug::read_rgba8(&device, &queue, f.fsr2().unwrap().reactive())
             .chunks(4)
             .map(|p| p[0])
             .collect()
@@ -1006,7 +1007,7 @@ fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
     f.set_sky(Some(at(60.0)));
     f.step(&device, &queue, &gpu, &cam, &light);
     let jump = mask(&f);
-    let d = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
+    let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
     let lit: Vec<usize> = (0..d.len()).filter(|&i| d[i][0] > 0.5).collect();
     let unmarked = lit.iter().filter(|&&i| jump[i] == 0).count();
     println!(
@@ -1083,7 +1084,7 @@ fn still_change(
     for _ in 0..frames {
         f.step(device, queue, gpu, cam, &light);
     }
-    let read = |f: &Frame| svet_render::debug::read_rgba8(device, queue, f.target());
+    let read = |f: &Frame| debug::read_rgba8(device, queue, f.target());
     let mut last = read(f);
     let mean_level = last.chunks(4).map(|p| f64::from(p[1])).sum::<f64>() / (last.len() / 4) as f64;
     let mut changes = Vec::new();
@@ -1199,9 +1200,9 @@ fn under_uniform_sky(
 
 /// The visibility pair at the centre lighting pixel of `f`'s last frame.
 fn centre_pair(device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame) -> [f32; 4] {
-    let w = f.visibility_pair().width() as usize;
-    let h = f.visibility_pair().height() as usize;
-    svet_render::debug::read_rgba16f(device, queue, f.visibility_pair())[(h / 2) * w + w / 2]
+    let w = debug::visibility_pair(f).width() as usize;
+    let h = debug::visibility_pair(f).height() as usize;
+    debug::read_rgba16f(device, queue, debug::visibility_pair(f))[(h / 2) * w + w / 2]
 }
 
 /// A camera at `pos` facing +y at `pitch` degrees.
@@ -1517,7 +1518,7 @@ fn a_reset_between_steps_restarts_the_history() {
         [[1.0; 3], [0.0; 3]],
     )));
     let ages = |f: &Frame| -> Vec<f32> {
-        svet_render::debug::read_rgba16f(&device, &queue, f.moments())
+        debug::read_rgba16f(&device, &queue, debug::moments(f))
             .iter()
             .map(|m| m[2])
             .collect()
@@ -1530,14 +1531,14 @@ fn a_reset_between_steps_restarts_the_history() {
     let centre = (SIZE[1] as usize / 2) * SIZE[0] as usize + SIZE[0] as usize / 2;
     println!("centre age before the reset: {}", before[centre]);
     assert_eq!(before[centre], 7.0, "the history runs before the reset");
-    let restarts = f.history_restarts();
+    let restarts = debug::history_restarts(&f);
     f.reset_history();
     f.step(&device, &queue, &gpu, &cam, &light);
     let after = ages(&f);
     let max = after.iter().copied().fold(0.0f32, f32::max);
     println!("largest age after the reset: {max}");
     assert!(after.iter().all(|&a| a == 0.0), "largest age {max}");
-    assert_eq!(f.history_restarts(), restarts + 1);
+    assert_eq!(debug::history_restarts(&f), restarts + 1);
     f.step(&device, &queue, &gpu, &cam, &light);
     assert_eq!(ages(&f)[centre], 1.0, "the history runs again");
 }

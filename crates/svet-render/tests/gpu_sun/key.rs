@@ -170,9 +170,9 @@ fn far_floor(
     gpu: &GpuWorld,
 ) -> Vec<(usize, f32, f32, u8)> {
     f.step(device, queue, gpu, &far_camera(), &LightParams::headlamp());
-    let h = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
-    let vis = svet_render::debug::read_rgba8(device, queue, f.visibility_samples());
+    let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
+    let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
+    let vis = svet_render::debug::read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
     (0..h.len())
         .filter(|&i| h[i][3] < 1e30 && (h[i][2] - FLOOR as f32).abs() < 0.01)
         .map(|i| (i, h[i][0], pair[i][1], vis[4 * i + 2]))
@@ -306,7 +306,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     let shots: Vec<Vec<(usize, f32)>> = (0..3)
         .map(|_| {
             let px = far_floor(&device, &queue, &mut near, &gpu);
-            let d = svet_render::debug::read_rgba16f(&device, &queue, near.direct_accumulated());
+            let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&near));
             shown.push(px.iter().map(|p| (p.0, d[p.0][0..3].to_vec())).collect::<Vec<_>>());
             px.iter().map(|p| (p.0, key_slot(p.2).0)).collect()
         })
@@ -396,7 +396,7 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
         (0..3)
             .map(|_| {
                 let px = far_floor(&device, &queue, &mut f, &gpu);
-                let dt = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
+                let dt = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f));
                 (
                     px.iter().map(|p| (p.0, dt[p.0][0..3].to_vec())).collect(),
                     px.iter().map(|p| (p.0, p.2)).collect(),
@@ -558,8 +558,8 @@ fn near_floor(
     cam: &Camera,
 ) -> Vec<(usize, f32, f32, f32)> {
     f.step(device, queue, gpu, cam, &LightParams::headlamp());
-    let h = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
+    let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
+    let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
     (0..h.len())
         .filter(|&i| h[i][3] < 1e30 && (h[i][2] - FLOOR as f32).abs() < 0.01)
         .map(|i| (i, h[i][0], h[i][1], pair[i][1]))
@@ -679,8 +679,8 @@ fn lever_shot(
         vfov: 60f32.to_radians(),
     };
     f.step(device, queue, gpu, &cam, &LightParams::headlamp());
-    let h = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
+    let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(&f));
+    let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(&f));
     (h, pair)
 }
 

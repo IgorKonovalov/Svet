@@ -664,20 +664,6 @@ impl GpuWorld {
         }
     }
 
-    /// Each chunk's light lists, by chunk and then brick slot: a test's view of what the
-    /// mirror scanned or took from slot images.
-    #[doc(hidden)]
-    pub fn emitter_lists(&self) -> Vec<(ChunkCoord, u16, Vec<LightSample>)> {
-        let mut out: Vec<_> = self
-            .lights
-            .chunks
-            .iter()
-            .flat_map(|(c, l)| l.bricks.iter().map(|(s, v)| (*c, *s, v.clone())))
-            .collect();
-        out.sort_by_key(|(c, s, _)| (c.0, *s));
-        out
-    }
-
     /// The ranges of the light-sample buffer by the light radius (ADR-0025): a range more
     /// than `light_radius + 1` chunks from the focus chunk is released; a chunk within
     /// `light_radius` whose lists changed or that holds no range is written, nearest first,
@@ -864,7 +850,7 @@ impl GpuWorld {
 
     /// The first slot of the candidate table in the light-sample buffer: just past the
     /// reservation.
-    pub fn light_table_base(&self) -> u32 {
+    pub(crate) fn light_table_base(&self) -> u32 {
         self.cfg.light_samples
     }
 
@@ -876,7 +862,7 @@ impl GpuWorld {
     }
 
     /// Whether every chunk with lights within the held radius holds a current range.
-    pub fn lights_settled(&self) -> bool {
+    pub(crate) fn lights_settled(&self) -> bool {
         let r = i64::from(self.cfg.light_radius.max(self.lights.hold));
         let f = self.window.focus;
         self.lights.chunks.iter().all(|(c, l)| {
@@ -886,7 +872,7 @@ impl GpuWorld {
     }
 
     /// A count that changes whenever [`GpuWorld::light_chunks`] does.
-    pub fn light_epoch(&self) -> u64 {
+    pub(crate) fn light_epoch(&self) -> u64 {
         self.lights.epoch
     }
 
@@ -976,11 +962,6 @@ impl GpuWorld {
         self.lights.live
     }
 
-    /// The samples from 0 to the buffer's high-water mark; freeing the top range lowers it.
-    pub fn light_span(&self) -> u32 {
-        self.lights.ranges.high()
-    }
-
     /// Whether every chunk with lights whose box lies within `r` chunks of `coord`'s box (the
     /// bake's candidate table's reach, `bake::job_table`) holds a current range of the
     /// light-sample buffer. The answer is kept by `coord` and `r` until a range, a chunk's
@@ -999,42 +980,17 @@ impl GpuWorld {
         *cache
             .answers
             .entry((coord, r))
-            .or_insert_with(|| self.lights_ready_near_uncached(coord, r))
+            .or_insert_with(|| crate::debug::lights_ready_near_uncached(self, coord, r))
     }
 
     /// Whether a chunk holding an exposed emitter lies with its box within `r` chunks of
     /// `coord`'s box (the bake's candidate table's reach, as [`GpuWorld::lights_ready_near`]
     /// reads it).
-    pub fn emitters_near(&self, coord: ChunkCoord, r: i32) -> bool {
+    pub(crate) fn emitters_near(&self, coord: ChunkCoord, r: i32) -> bool {
         self.lights
             .chunks
             .iter()
             .any(|(c, l)| boxes_within(*c, coord, r) && l.bricks.values().any(|s| !s.is_empty()))
-    }
-
-    /// [`GpuWorld::lights_ready_near`] walked in full, for tests that compare the two.
-    #[doc(hidden)]
-    pub fn lights_ready_near_uncached(&self, coord: ChunkCoord, r: i32) -> bool {
-        let rr = i64::from(r).pow(2);
-        self.lights.chunks.iter().all(|(c, l)| {
-            let gap2: i64 = (0..3)
-                .map(|k| i64::from(((c.0[k] - coord.0[k]).abs() - 1).max(0)).pow(2))
-                .sum();
-            gap2 >= rr || (l.placed && !self.lights.dirty.contains(c))
-        })
-    }
-
-    /// Walks the light ranges in full at every sync, as with every input changed: a test's
-    /// reference for the walks that skip.
-    #[doc(hidden)]
-    pub fn force_light_walks(&mut self, on: bool) {
-        self.lights.force_walks = on;
-    }
-
-    /// The syncs whose `place_lights` walked the chunks' lists.
-    #[doc(hidden)]
-    pub fn light_walks(&self) -> u64 {
-        self.lights.walks
     }
 
     /// `coord`'s range of the light-sample buffer, start and length.

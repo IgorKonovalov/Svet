@@ -947,7 +947,11 @@ pub fn still_vein_flicker_with(
             frame.target(),
         ));
         if hits.is_empty() {
-            let rec = svet_render::debug::read_rgba16u(&device, &queue, frame.hit_records());
+            let rec = svet_render::debug::read_rgba16u(
+                &device,
+                &queue,
+                svet_render::debug::hit_records(&frame),
+            );
             let j = frame.params(&gpu, &camera, &light).views[0].jitter;
             for y in 0..output[1] {
                 for x in 0..output[0] {

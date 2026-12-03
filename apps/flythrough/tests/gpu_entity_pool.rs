@@ -438,14 +438,22 @@ fn a_reused_pool_slot_shows_the_new_model_and_the_old_frame_the_old() {
 
 /// The hit records' instance field (flags bits 6..15) at pixel `i`, when it is an entity hit.
 fn instance_field(rig: &Rig, i: usize) -> Option<u16> {
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let f = rec[i][3];
     (f & 1 != 0 && f & 32 != 0).then_some(f >> 6)
 }
 
 /// The temporal pass's accumulated direct part's luminance at pixel `i`.
 fn direct_acc_at(rig: &Rig, i: usize) -> f32 {
-    svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.direct_accumulated())[i][3]
+    svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::direct_accumulated(&rig.frame),
+    )[i][3]
 }
 
 /// A 16 x 16 x 2 slab of `m`, its pivot at its top centre, detail 1.
@@ -549,7 +557,11 @@ fn a_removed_entity_takes_its_shadow_with_it() {
         rig.frame.set_entities(&rig.queue, &set, &[(id, h)]);
         rig.step(&camera);
     }
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
     let under = (0..pos.len())
         .filter(|&i| (pos[i][2] - 2.0).abs() < 1e-3)
         .min_by(|&i, &j| {
@@ -661,7 +673,11 @@ fn a_reload_keeps_the_picture_steady() {
     rig.frame.set_entities(&rig.queue, &set, &[(id, h3)]);
     rig.step(&camera);
     let n2 = rig.display();
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let slot = |i: usize| {
         let f = rec[i][3];
         (f & 1 != 0 && f & 32 != 0).then_some((f >> 6) & 511)

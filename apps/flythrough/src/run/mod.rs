@@ -265,7 +265,7 @@ pub(crate) const ARMS_SET: &str = "the light pass arms'";
 /// its own wall time, in build order:
 /// `start-up: pipelines on 4 threads: the frame's 13 in 812 ms (hit 310, hit field 295, ...)`.
 pub(crate) fn start_up_line(frame: &Frame, what: &str, from: usize, ms: f64) -> String {
-    let times = frame.pipeline_build_times();
+    let times = svet_render::debug::pipeline_build_times(frame);
     start_up_text(
         frame.build_threads(),
         what,
@@ -290,7 +290,7 @@ pub(crate) fn start_up_text(threads: usize, what: &str, times: &[(&str, f64)], m
 
 /// Runs the start-up build `build` on `frame` and prints its `start-up:` line as `what`.
 pub(crate) fn timed_prepare(frame: &Frame, what: &str, build: impl FnOnce()) {
-    let from = frame.pipeline_build_times().len();
+    let from = svet_render::debug::pipeline_build_times(frame).len();
     let t = now();
     build();
     println!("{}", start_up_line(frame, what, from, ms_since(t)));

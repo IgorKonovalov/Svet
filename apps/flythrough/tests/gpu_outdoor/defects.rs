@@ -219,11 +219,11 @@ mod defects {
                     if f > FRAMES {
                         return;
                     }
-                    let vis = read_rgba8(device, queue, frame.visibility_samples());
-                    let hits = read_rgba32f(device, queue, frame.light_hit_positions());
+                    let vis = read_rgba8(device, queue, svet_render::debug::visibility_samples(frame));
+                    let hits = read_rgba32f(device, queue, svet_render::debug::light_hit_positions(frame));
                     let (lw, lh) = (
-                        frame.visibility_samples().width() as usize,
-                        frame.visibility_samples().height() as usize,
+                        svet_render::debug::visibility_samples(frame).width() as usize,
+                        svet_render::debug::visibility_samples(frame).height() as usize,
                     );
                     let disp = read_rgba8(device, queue, frame.target());
                     let (dw, dh) = (
@@ -738,7 +738,7 @@ mod defects {
                     }
                 }
                 let st =
-                    svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+                    svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
                 let ex = svet_render::ExposureState::from_bytes(&st).current;
                 let l = f.lighting();
                 f.set_lighting(svet_render::Lighting {
@@ -894,9 +894,9 @@ mod defects {
             let (d, q) = (&rig.device, &rig.queue);
             let f = &s.frame;
             let disp = support::defects::level(&read_rgba8(d, q, f.target()));
-            let hits = read_rgba32f(d, q, f.light_hit_positions());
-            let acc = read_rgba16f(d, q, f.accumulated());
-            let dir = read_rgba16f(d, q, f.direct_accumulated());
+            let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(f));
+            let acc = read_rgba16f(d, q, svet_render::debug::accumulated(f));
+            let dir = read_rgba16f(d, q, svet_render::debug::direct_accumulated(f));
             let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
             let (gl, gw) = (hits.len(), 160.min(hits.len()));
             let (mut hit, mut clip, mut tread, mut tread_sum) = (0usize, 0usize, 0usize, 0.0f64);
@@ -913,7 +913,7 @@ mod defects {
                     tread_sum += f64::from(v);
                 }
             }
-            let st = svet_render::debug::read_buffer(d, q, f.exposure_state(), 0, 32);
+            let st = svet_render::debug::read_buffer(d, q, svet_render::debug::exposure_state(f), 0, 32);
             let state = svet_render::ExposureState::from_bytes(&st);
             let share = 100.0 * clip as f64 / hit.max(1) as f64;
             let mean = tread_sum / tread.max(1) as f64;

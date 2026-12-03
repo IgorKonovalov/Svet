@@ -84,11 +84,11 @@ fn dig_shot(device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame) -> DigShot {
             .chunks(4)
             .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
             .collect(),
-        cast: read_rgba8(device, queue, f.visibility_samples())
+        cast: read_rgba8(device, queue, svet_render::debug::visibility_samples(f))
             .chunks(4)
             .map(|p| p[3] > 127)
             .collect(),
-        hit: read_rgba32f(device, queue, f.light_hit_positions()),
+        hit: read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f)),
     }
 }
 
@@ -219,11 +219,11 @@ fn the_direct_part_holds_no_sky_term() {
     let mut worst = 0.0f32;
     for _ in 0..16 {
         f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
-        let d = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated())[c];
+        let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f))[c];
         worst = worst.max(d[0].max(d[1]).max(d[2]));
     }
-    let pair = svet_render::debug::read_rgba16f(&device, &queue, f.visibility_pair())[c];
-    let filt = svet_render::debug::read_rgba16f(&device, &queue, f.filtered())[c];
+    let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f))[c];
+    let filt = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::filtered(&f))[c];
     let want = pair[0] * std::f32::consts::PI;
     println!(
         "the direct part's largest rgb over 16 frames {worst:.4}; the pair {:.4}, the filter's output {:?}, the pair's term {want:.4}",
@@ -531,8 +531,8 @@ const SRC_CHAIN: u8 = 2;
 /// visibility ([`face_record`]), else the chain (a miss included).
 fn sky_sources(device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame, eye: [f32; 3]) -> Vec<u8> {
     use svet_render::debug::{read_rgba8, read_rgba32f};
-    let vis = read_rgba8(device, queue, f.visibility_samples());
-    let hits = read_rgba32f(device, queue, f.light_hit_positions());
+    let vis = read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
+    let hits = read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
     hits.iter()
         .enumerate()
         .map(|(i, h)| {
@@ -679,7 +679,7 @@ fn a_reset_pixel_starts_from_its_record() {
         let w = DIG_SIZE[0] as usize;
         let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
         f.step(&device, &queue, &gpu, &camera([96.0, 96.0]), &LightParams::headlamp());
-        let pair = svet_render::debug::read_rgba16f(&device, &queue, f.visibility_pair())[c];
+        let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f))[c];
         println!("the open floor's first frame, the record withheld: pair {:.4} at age {}", pair[0], pair[3]);
         assert_eq!((pair[0], pair[3]), (1.0, SEED_COLUMN));
     }
@@ -702,9 +702,9 @@ fn a_reset_pixel_starts_from_its_record() {
         if ![1, 8, 16, 60].contains(&k) {
             return;
         }
-        let pair = svet_render::debug::read_rgba16f(device, queue, f.visibility_pair());
-        let vis = svet_render::debug::read_rgba8(device, queue, f.visibility_samples());
-        let hits = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
+        let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
+        let vis = svet_render::debug::read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
+        let hits = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
         let (mut sum, mut n) = (0.0f64, 0usize);
         if k == 1 {
             let block = f.light().store().block_words(ChunkCoord([1, 1, 0])).expect("the centre's block");

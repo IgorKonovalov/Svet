@@ -178,7 +178,7 @@ mod reading {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );
@@ -198,7 +198,7 @@ mod reading {
             let pair = svet_render::debug::read_rgba16f(
                 &rig.device,
                 &rig.queue,
-                s.frame.visibility_pair(),
+                svet_render::debug::visibility_pair(&s.frame),
             );
             support::write_png(
                 &dir_of().join(format!("arms-{tag}-{}.png", a.name())),
@@ -238,8 +238,8 @@ mod reading {
             .collect();
         // Internal pixel to lighting pixel and to display pixel.
         let (iw, ih) = (INTERNAL[0] as usize, INTERNAL[1] as usize);
-        let lw = s.frame.light_hit_positions().width() as usize;
-        let lh = s.frame.light_hit_positions().height() as usize;
+        let lw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
+        let lh = svet_render::debug::light_hit_positions(&s.frame).height() as usize;
         let lpx = |i: usize| ((i / iw) * lh / ih) * lw + (i % iw) * lw / iw;
         let disp = |i: usize| {
             ((i / iw) * OUT[1] as usize / ih) * OUT[0] as usize + (i % iw) * OUT[0] as usize / iw

@@ -147,9 +147,9 @@ fn assert_classes(
             continue;
         }
         let s = base.with_test_value(name).expect("a test value");
-        let before = frame.history_restarts();
+        let before = svet_render::debug::history_restarts(frame);
         let change = frame.apply_settings(device, queue, &s);
-        let after = frame.history_restarts();
+        let after = svet_render::debug::history_restarts(frame);
         if name == "scale" && base.upscaler == UpscalerChoice::Off {
             assert!(change.is_empty(), "the scale off FSR 2: {change:?}");
             assert_eq!(after, before, "the scale off FSR 2 restarted the history");

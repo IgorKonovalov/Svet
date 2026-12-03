@@ -21,8 +21,8 @@ fn is_free(gpu: &GpuWorld, u: u32) -> bool {
     if gpu.free_pages().contains(&p) {
         return true;
     }
-    gpu.bin_of_unit(u)
-        .is_some_and(|k| gpu.free_slots(k).contains(&u))
+    svet_render::debug::bin_of_unit(gpu, u)
+        .is_some_and(|k| svet_render::debug::free_slots(gpu, k).contains(&u))
 }
 
 /// The buffers a mirror reserved: its four shards and records.
@@ -133,7 +133,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
         for u in rb.assert_chunk(&gpu, &world, c) {
             assert!(live.insert(u), "unit {u} held twice");
             assert!(!is_free(&gpu, u), "unit {u} is live and free");
-            units += u64::from(BINS[gpu.bin_of_unit(u).unwrap()]);
+            units += u64::from(BINS[svet_render::debug::bin_of_unit(&gpu, u).unwrap()]);
         }
     }
     assert_eq!(gpu.live_bricks(), full_bricks(&world, &resident));
@@ -143,10 +143,12 @@ fn a_following_window_mirrors_the_streamed_residency() {
     // The evicted chunks' table entries are gone: their wrapped indices now hold new chunks
     // or nothing.
     for &c in &ev.evicted {
-        let t = gpu.table_index(c) as usize;
-        let holder = resident.iter().find(|&&r| gpu.table_index(r) as usize == t);
+        let t = svet_render::debug::table_index(&gpu, c) as usize;
+        let holder = resident
+            .iter()
+            .find(|&&r| svet_render::debug::table_index(&gpu, r) as usize == t);
         match holder {
-            Some(&r) => assert_eq!(Some(rb.table[t]), gpu.record_index(r)),
+            Some(&r) => assert_eq!(Some(rb.table[t]), svet_render::debug::record_index(&gpu, r)),
             None => assert_eq!(rb.table[t], ABSENT),
         }
     }
@@ -462,7 +464,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         .store()
         .coords()
         .iter()
-        .max_by_key(|&&c| probe.record_index(c))
+        .max_by_key(|&&c| svet_render::debug::record_index(&probe, c))
         .unwrap();
     let edit = |w: &mut World| {
         let v = last.min_voxel().0;
@@ -493,7 +495,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
     let s = split.sync_now(&split_world, &device, &queue).unwrap();
     assert_eq!((s.chunks, s.sized_chunks, s.pending_chunks), (8, 64, 56));
     assert_eq!(
-        split.record_index(last),
+        svet_render::debug::record_index(&split, last),
         None,
         "the edited chunk is still deferred"
     );
@@ -509,7 +511,10 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
     }
     let coords = whole_world.store().coords();
     let order = |gpu: &GpuWorld| -> Vec<Option<u32>> {
-        coords.iter().map(|&c| gpu.record_index(c)).collect()
+        coords
+            .iter()
+            .map(|&c| svet_render::debug::record_index(gpu, c))
+            .collect()
     };
     assert_eq!(order(&split), order(&whole));
     let read = |b: &wgpu::Buffer| svet_render::debug::read_buffer(&device, &queue, b, 0, b.size());
@@ -560,7 +565,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     let read = |gpu: &GpuWorld, kept: &mut std::collections::HashMap<[i32; 2], i32>, at: &str| {
         let w = gpu.window();
         assert_eq!(
-            gpu.column_sheets_outside_window(),
+            svet_render::debug::column_sheets_outside_window(gpu),
             0,
             "{at}: sheets outside"
         );

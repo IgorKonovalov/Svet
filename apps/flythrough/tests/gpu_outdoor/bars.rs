@@ -47,16 +47,16 @@ fn the_sky_ray_runs_only_where_stale() {
             q.step();
             q.render();
             let v =
-                svet_render::debug::read_rgba8(&q.device, &q.queue, q.frame.visibility_samples());
+                svet_render::debug::read_rgba8(&q.device, &q.queue, svet_render::debug::visibility_samples(&q.frame));
             let n = v.chunks(4).filter(|p| p[3] > 0).count();
-            let a = svet_render::debug::read_rgba16f(&q.device, &q.queue, q.frame.accumulated());
+            let a = svet_render::debug::read_rgba16f(&q.device, &q.queue, svet_render::debug::accumulated(&q.frame));
             let (w, h) = (
-                q.frame.accumulated().width() as usize,
-                q.frame.accumulated().height() as usize,
+                svet_render::debug::accumulated(&q.frame).width() as usize,
+                svet_render::debug::accumulated(&q.frame).height() as usize,
             );
             let c = (h / 2) * w + w / 2;
-            let m = svet_render::debug::read_rgba16f(&q.device, &q.queue, q.frame.moments());
-            let p = svet_render::debug::read_rgba16f(&q.device, &q.queue, q.frame.visibility_pair());
+            let m = svet_render::debug::read_rgba16f(&q.device, &q.queue, svet_render::debug::moments(&q.frame));
+            let p = svet_render::debug::read_rgba16f(&q.device, &q.queue, svet_render::debug::visibility_pair(&q.frame));
             let word = support::defects::source_of(m[c][3]);
             (n, a[c][1], word, p[c])
         };

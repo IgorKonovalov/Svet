@@ -419,10 +419,16 @@ mod reading {
                 f.set_sky(Some(sky_at(el)));
                 f.step(&device, &queue, gpu, &camera, &LightParams::headlamp());
                 if k % 16 == 15 {
-                    let d =
-                        svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
-                    let h =
-                        svet_render::debug::read_rgba32f(&device, &queue, f.light_hit_positions());
+                    let d = svet_render::debug::read_rgba16f(
+                        &device,
+                        &queue,
+                        svet_render::debug::direct_accumulated(&f),
+                    );
+                    let h = svet_render::debug::read_rgba32f(
+                        &device,
+                        &queue,
+                        svet_render::debug::light_hit_positions(&f),
+                    );
                     let lum: Vec<f64> = d
                         .iter()
                         .map(|p| f64::from(0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]))
@@ -529,14 +535,20 @@ mod reading {
             let mut sum = vec![0.0f64; n];
             for _ in 0..16 {
                 frame.step(&device, &queue, gpu, &camera, &LightParams::headlamp());
-                let d =
-                    svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated());
+                let d = svet_render::debug::read_rgba16f(
+                    &device,
+                    &queue,
+                    svet_render::debug::direct_accumulated(&frame),
+                );
                 for (s, p) in sum.iter_mut().zip(&d) {
                     *s += f64::from(0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) / 16.0;
                 }
             }
-            let hits =
-                svet_render::debug::read_rgba32f(&device, &queue, frame.light_hit_positions());
+            let hits = svet_render::debug::read_rgba32f(
+                &device,
+                &queue,
+                svet_render::debug::light_hit_positions(&frame),
+            );
             (sum, hits)
         };
         let mut out = Vec::new();
@@ -696,8 +708,16 @@ mod reading {
             if !READS.contains(&f) {
                 continue;
             }
-            let d = svet_render::debug::read_rgba16f(&device, &queue, frame.direct());
-            let h = svet_render::debug::read_rgba32f(&device, &queue, frame.light_hit_positions());
+            let d = svet_render::debug::read_rgba16f(
+                &device,
+                &queue,
+                svet_render::debug::direct(&frame),
+            );
+            let h = svet_render::debug::read_rgba32f(
+                &device,
+                &queue,
+                svet_render::debug::light_hit_positions(&frame),
+            );
             let mut ground: Vec<(f32, f32)> = h
                 .iter()
                 .zip(&d)
@@ -783,19 +803,27 @@ mod reading {
             for _ in 0..64 {
                 f.step(&device, &queue, &gpu, cam, &light);
                 // The sky rays' share that reached the sky (ADR-0070), in r of 255.
-                let px = svet_render::debug::read_rgba8(&device, &queue, f.visibility_samples());
+                let px = svet_render::debug::read_rgba8(
+                    &device,
+                    &queue,
+                    svet_render::debug::visibility_samples(&f),
+                );
                 sum.resize(px.len() / 4, 0.0);
                 for (s, p) in sum.iter_mut().zip(px.chunks(4)) {
                     *s += f64::from(p[0]) / 255.0 / 64.0;
                 }
             }
-            let hits = svet_render::debug::read_rgba32f(&device, &queue, f.light_hit_positions());
+            let hits = svet_render::debug::read_rgba32f(
+                &device,
+                &queue,
+                svet_render::debug::light_hit_positions(&f),
+            );
             let rate: Vec<Option<f64>> = sum
                 .iter()
                 .zip(&hits)
                 .map(|(s, h)| (h[3] < 1.0e30).then_some(*s))
                 .collect();
-            (rate, f.direct().width() as usize)
+            (rate, svet_render::debug::direct(&f).width() as usize)
         };
         // The per-pixel changes of the displayed image over 64 still frames, by display pixel.
         let changes = |cam: &Camera, sky: bool| {
@@ -1130,9 +1158,18 @@ mod reading {
         queue: &svet_render::wgpu::Queue,
         f: &Frame,
     ) -> (usize, f64, f64) {
-        let hits = svet_render::debug::read_rgba32f(device, queue, f.light_hit_positions());
-        let acc = svet_render::debug::read_rgba16f(device, queue, f.accumulated());
-        let dir = svet_render::debug::read_rgba16f(device, queue, f.direct_accumulated());
+        let hits = svet_render::debug::read_rgba32f(
+            device,
+            queue,
+            svet_render::debug::light_hit_positions(f),
+        );
+        let acc =
+            svet_render::debug::read_rgba16f(device, queue, svet_render::debug::accumulated(f));
+        let dir = svet_render::debug::read_rgba16f(
+            device,
+            queue,
+            svet_render::debug::direct_accumulated(f),
+        );
         let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
         let (mut n, mut a, mut d) = (0usize, 0.0f64, 0.0f64);
         for i in 0..hits.len() {
@@ -1762,8 +1799,13 @@ mod reading {
         for _ in 0..64 {
             f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         }
-        let st =
-            svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+        let st = svet_render::debug::read_buffer(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::exposure_state(&f),
+            0,
+            32,
+        );
         let exposure = svet_render::ExposureState::from_bytes(&st).current;
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(exposure),
@@ -1792,9 +1834,13 @@ mod reading {
             }
             f.step(&rig.device, &rig.queue, &rig.gpu, &c, &light);
             let now = read(&f);
-            let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.hit_positions());
+            let hits = svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&f),
+            );
             let (hw, dw) = (
-                f.hit_positions().width() as usize,
+                svet_render::debug::hit_positions(&f).width() as usize,
                 f.target().width() as usize,
             );
             let hh = hits.len() / hw;

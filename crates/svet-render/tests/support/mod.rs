@@ -165,7 +165,8 @@ impl Readback {
             return None;
         }
         let u = h & UNIT_MASK;
-        let units = SLOT_BINS[gpu.bin_of_unit(u).expect("a live band slot")] as usize;
+        let units =
+            SLOT_BINS[svet_render::debug::bin_of_unit(gpu, u).expect("a live band slot")] as usize;
         Some((0..units * UNIT_WORDS).map(|w| self.word(u, w)).collect())
     }
 
@@ -234,7 +235,7 @@ impl Readback {
     /// Asserts that the table, records and pool hold `coord`'s CPU bricks; returns the first
     /// units of the slots its `Full` bricks occupy.
     pub fn assert_chunk(&self, gpu: &GpuWorld, world: &World, coord: ChunkCoord) -> Vec<u32> {
-        let t = self.table[gpu.table_index(coord) as usize];
+        let t = self.table[svet_render::debug::table_index(gpu, coord) as usize];
         assert_ne!(t, ABSENT, "{coord:?} has no table entry");
         let rec = t & RECORD_MASK;
         let chunk = world.store().get(coord).unwrap();
@@ -300,7 +301,7 @@ impl Readback {
     /// Asserts that `coord`'s table entry is a LOD record whose 73 entries decode to the
     /// world's mips for it; returns the first units of its `Full` mip-bricks' slots.
     pub fn assert_lod(&self, gpu: &GpuWorld, world: &World, coord: ChunkCoord) -> Vec<u32> {
-        let t = self.table[gpu.table_index(coord) as usize];
+        let t = self.table[svet_render::debug::table_index(gpu, coord) as usize];
         assert_ne!(t, ABSENT, "{coord:?} has no table entry");
         assert_eq!(t & LOD_BIT, LOD_BIT, "{coord:?} is not a LOD record");
         let rec = t & RECORD_MASK;
@@ -347,7 +348,7 @@ pub struct LogicalChunk {
 impl Readback {
     /// `coord`'s chunk as [`LogicalChunk`], `None` when its table entry is `ABSENT`.
     pub fn logical(&self, gpu: &GpuWorld, coord: ChunkCoord) -> Option<LogicalChunk> {
-        let t = self.table[gpu.table_index(coord) as usize];
+        let t = self.table[svet_render::debug::table_index(gpu, coord) as usize];
         if t == ABSENT {
             return None;
         }
@@ -483,9 +484,9 @@ pub fn partial_then_empty(
             );
         }
     }
-    let (bytes, live) = (gpu.bytes_written(), gpu.live_units());
+    let (bytes, live) = (svet_render::debug::bytes_written(gpu), gpu.live_units());
     assert_eq!(gpu.sync_now(world, device, queue).unwrap_err(), err);
-    assert_eq!(gpu.bytes_written(), bytes);
+    assert_eq!(svet_render::debug::bytes_written(gpu), bytes);
     assert_eq!(gpu.mirrored_chunks(), uploaded);
     assert_eq!(gpu.live_units(), live);
     assert_eq!(gpu.pending_chunks() as u64, deferred);

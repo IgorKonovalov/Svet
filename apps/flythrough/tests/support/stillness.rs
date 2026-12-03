@@ -400,7 +400,7 @@ fn run_inner(
         let b = svet_render::debug::read_buffer(
             device,
             queue,
-            frame.exposure_tiles(),
+            svet_render::debug::exposure_tiles(&frame),
             0,
             16 * tiles_n as u64,
         );
@@ -414,7 +414,7 @@ fn run_inner(
             .collect();
         full.push(t.iter().map(|&(m, all)| all && m > FULL_LOG2).collect());
         composite.push(t);
-        let acc = frame.accumulated();
+        let acc = svet_render::debug::accumulated(&frame);
         let grid = [acc.width(), acc.height()];
         let scale = size[0].div_ceil(grid[0]);
         let e = svet_render::debug::read_float(device, queue, acc);

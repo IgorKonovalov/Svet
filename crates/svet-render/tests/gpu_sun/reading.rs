@@ -57,7 +57,7 @@ mod reading {
             let (w, h) = (t.width() as usize, t.height() as usize);
             d[(h / 2) * w + w / 2]
         };
-        (at(f.accumulated()), at(f.direct_accumulated()))
+        (at(svet_render::debug::accumulated(&f)), at(svet_render::debug::direct_accumulated(&f)))
     }
 
     /// Plan 0086 Phase 4 bar 3: the open floor's baked sky term against `pi` (Plan 0032 Phase 6
@@ -268,13 +268,13 @@ mod reading {
         let mut sum: Vec<f64> = Vec::new();
         for _ in 0..16 {
             frame.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
-            let d = svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated());
+            let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&frame));
             sum.resize(d.len(), 0.0);
             for (s, p) in sum.iter_mut().zip(&d) {
                 *s += f64::from(p[3]) / 16.0;
             }
         }
-        let hits = svet_render::debug::read_rgba32f(&device, &queue, frame.light_hit_positions());
+        let hits = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&frame));
         Some(
             sum.iter()
                 .zip(&hits)
@@ -712,8 +712,8 @@ mod reading {
         let light = LightParams::headlamp();
         for _ in 0..frames {
             f.step(&device, &queue, &gpu, &cam, &light);
-            let d = svet_render::debug::read_rgba16f(&device, &queue, f.direct_accumulated());
-            let h = svet_render::debug::read_rgba32f(&device, &queue, f.light_hit_positions());
+            let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f));
+            let h = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&f));
             let (mut sum, mut n) = ([0.0f64; BINS], [0u32; BINS]);
             let (mut open, mut on) = (0.0f64, 0u32);
             for (p, q) in h.iter().zip(&d) {
@@ -880,8 +880,8 @@ mod reading {
             for _ in 0..4 {
                 f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
             }
-            let acc = svet_render::debug::read_rgba16f(&device, &queue, f.accumulated());
-            let hits = svet_render::debug::read_rgba32f(&device, &queue, f.light_hit_positions());
+            let acc = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::accumulated(&f));
+            let hits = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&f));
             let (mut tread, mut riser, mut floor) = ((0.0, 0), (0.0, 0), (0.0, 0));
             let on = |x: f32| (x - x.round()).abs() < 1e-3;
             for (a, h) in acc.iter().zip(&hits) {

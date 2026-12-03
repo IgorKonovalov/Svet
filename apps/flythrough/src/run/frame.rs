@@ -678,7 +678,7 @@ impl Run {
         if self.args.light.lamp_toggle.is_some()
             && let Some(p) = &pass_ms
         {
-            let window = usize::from(gfx.frame.probe_light_window());
+            let window = usize::from(svet_render::debug::probe_light_window(&gfx.frame));
             self.window_ms[window].push(probe_passes_ms(p));
         }
         if self.args.light.fade_reading && self.frame >= FADE_DIGS {
@@ -788,7 +788,11 @@ impl Run {
             let px = svet_render::debug::read_rgba8(&gpu.device, &gpu.queue, gfx.frame.target());
             let width = gfx.frame.target().width() as usize;
             let h = StepHistogram::from_rgba8(&px, width);
-            let key = svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, gfx.frame.direct());
+            let key = svet_render::debug::read_rgba16f(
+                &gpu.device,
+                &gpu.queue,
+                svet_render::debug::direct(&gfx.frame),
+            );
             self.hud.steps = Some(hud::StepsSample {
                 key: key_ray_steps(&key).map(|(_, [mean, p99, _, _])| [mean as f32, p99 as f32]),
                 ..hud::StepsSample::from_histogram(&h)
@@ -996,13 +1000,20 @@ impl Run {
             let px = svet_render::debug::read_rgba8(&gpu.device, &gpu.queue, gfx.frame.target());
             let width = gfx.frame.target().width() as usize;
             println!("{}", steps_line(&StepHistogram::from_rgba8(&px, width)));
-            let shadow =
-                svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, gfx.frame.irradiance());
+            let shadow = svet_render::debug::read_rgba16f(
+                &gpu.device,
+                &gpu.queue,
+                svet_render::debug::irradiance(&gfx.frame),
+            );
             println!(
                 "{}",
                 shadow_steps_line(&shadow, gfx.frame.settings().lighting.shadow_walk)
             );
-            let key = svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, gfx.frame.direct());
+            let key = svet_render::debug::read_rgba16f(
+                &gpu.device,
+                &gpu.queue,
+                svet_render::debug::direct(&gfx.frame),
+            );
             let walk = gfx.frame.settings().lighting.shadow_walk;
             println!("{}", key_steps_line(&key, walk));
         }

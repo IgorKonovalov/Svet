@@ -140,7 +140,7 @@ pub fn settle_run(
     for f in 1..=REF.1 {
         frame.step(&level.device, &level.queue, &level.gpu, &end, &light);
         if f <= 64 {
-            window.push(frame.probe_light_window());
+            window.push(svet_render::debug::probe_light_window(&frame));
         }
         let dot_frame = dots_on && (f <= DOT_FRAMES || f >= REF.0);
         let sampled = settle_sampled(f);
@@ -1095,8 +1095,13 @@ pub fn eye_exposure(level: &VeinLevel, pose: &Pose, setting: Setting, frames: us
     };
     let mut frame = make_frame(level, pose, auto);
     render(level, &mut frame, &pose.camera(), frames);
-    let st =
-        svet_render::debug::read_buffer(&level.device, &level.queue, frame.exposure_state(), 0, 32);
+    let st = svet_render::debug::read_buffer(
+        &level.device,
+        &level.queue,
+        svet_render::debug::exposure_state(&frame),
+        0,
+        32,
+    );
     ExposureState::from_bytes(&st).previous
 }
 
@@ -1115,8 +1120,13 @@ pub fn eye_after_lamp_off(level: &VeinLevel, pose: &Pose, probe_move: Option<f32
     render(level, &mut frame, &pose.camera(), 600);
     frame.set_lighting(lighting(pose, Setting { lamp: false, ..on }));
     render(level, &mut frame, &pose.camera(), 900);
-    let st =
-        svet_render::debug::read_buffer(&level.device, &level.queue, frame.exposure_state(), 0, 32);
+    let st = svet_render::debug::read_buffer(
+        &level.device,
+        &level.queue,
+        svet_render::debug::exposure_state(&frame),
+        0,
+        32,
+    );
     ExposureState::from_bytes(&st).previous
 }
 

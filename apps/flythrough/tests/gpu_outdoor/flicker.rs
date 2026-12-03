@@ -504,7 +504,7 @@ mod flicker {
             }
             settle(&mut rig, &mut s, &cam, 240);
             let pair_of = |rig: &Rig, s: &Stepper| {
-                svet_render::debug::read_rgba16f(&rig.device, &rig.queue, s.frame.visibility_pair())
+                svet_render::debug::read_rgba16f(&rig.device, &rig.queue, svet_render::debug::visibility_pair(&s.frame))
             };
             let mut shots: Vec<(Shot, Vec<[f32; 4]>)> = Vec::new();
             for _ in 0..MEAN_FRAMES {
@@ -885,7 +885,7 @@ mod flicker {
             );
             settle(&mut rig, &mut s, &cam, 240);
             if pin {
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, s.frame.exposure_state(), 0, 32);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&s.frame), 0, 32);
                 let e = svet_render::ExposureState::from_bytes(&st).current;
                 s.frame.set_lighting(svet_render::Lighting {
                     exposure: svet_render::Exposure::Manual(e),
@@ -1110,17 +1110,17 @@ mod flicker {
             let q = tick(rig, &mut s.frame, cam);
             let shot = s.step(rig, cam);
             let f = &s.frame;
-            let (history, lighting) = f.last_encoded_flags();
+            let (history, lighting) = svet_render::debug::last_encoded_flags(f);
             let st = f.light().store().stats(0, 0, 0);
             let parts = {
                 use svet_render::debug::read_rgba16f;
                 let (d, q) = (&rig.device, &rig.queue);
                 let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-                let acc = read_rgba16f(d, q, f.accumulated());
-                let dir = read_rgba16f(d, q, f.direct_accumulated());
-                let fil = read_rgba16f(d, q, f.filtered());
-                let pair = read_rgba16f(d, q, f.visibility_pair());
-                let mom = read_rgba16f(d, q, f.moments());
+                let acc = read_rgba16f(d, q, svet_render::debug::accumulated(f));
+                let dir = read_rgba16f(d, q, svet_render::debug::direct_accumulated(f));
+                let fil = read_rgba16f(d, q, svet_render::debug::filtered(f));
+                let pair = read_rgba16f(d, q, svet_render::debug::visibility_pair(f));
+                let mom = read_rgba16f(d, q, svet_render::debug::moments(f));
                 (0..acc.len())
                     .map(|i| [lum(&acc[i]), lum(&dir[i]), lum(&fil[i]), pair[i][0], mom[i][3]])
                     .collect()
@@ -1130,9 +1130,9 @@ mod flicker {
                 shot,
                 history,
                 lighting,
-                restarts: f.history_restarts(),
-                sky_changed: f.sky_changed(),
-                lights_changed: f.lights_changed(),
+                restarts: svet_render::debug::history_restarts(f),
+                sky_changed: svet_render::debug::sky_changed(f),
+                lights_changed: svet_render::debug::lights_changed(f),
                 store_chunks: st.chunks,
                 store_coarse: st.coarse_chunks,
                 window: f.light().store().piece(),
@@ -1749,11 +1749,11 @@ mod flicker {
             use svet_render::debug::{read_buffer, read_rgba16f};
             let (d, q) = (&rig.device, &rig.queue);
             let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-            let st = read_buffer(d, q, s.frame.exposure_state(), 0, 32);
+            let st = read_buffer(d, q, svet_render::debug::exposure_state(&s.frame), 0, 32);
             CastleParts {
                 exposure: svet_render::ExposureState::from_bytes(&st).previous,
-                stored: read_rgba16f(d, q, s.frame.accumulated()).iter().map(lum).collect(),
-                direct: read_rgba16f(d, q, s.frame.direct_accumulated()).iter().map(lum).collect(),
+                stored: read_rgba16f(d, q, svet_render::debug::accumulated(&s.frame)).iter().map(lum).collect(),
+                direct: read_rgba16f(d, q, svet_render::debug::direct_accumulated(&s.frame)).iter().map(lum).collect(),
             }
         }
 

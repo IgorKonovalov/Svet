@@ -976,8 +976,16 @@ fn carve_reading(
         &LightParams::headlamp(),
     );
     let after = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
-    let now = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let age = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, rig.frame.moments());
+    let now = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let age = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::moments(&rig.frame),
+    );
     let rect = box_projection(&camera, aabb);
     let mut out = CarveReading {
         in_box: 0,
@@ -1059,8 +1067,16 @@ fn dark_cave_golden_is_lit_by_its_ore_alone() {
 
     // The carve at the brightest rock pixel 15 to 25 voxels away, and the frame right after
     // it.
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let target = (0..pos.len())
         .filter(|&i| {
             // The radius-6 sphere stays inside the scene's 384-voxel extent.
@@ -1494,7 +1510,7 @@ fn fsr2_cavity(sharpness: &[f32]) -> Option<Vec<Fsr2Shot>> {
             accumulated: svet_render::debug::read_rgba16f(
                 &rig.device,
                 &rig.queue,
-                fsr.upscaled(frame.current_copy()),
+                fsr.upscaled(svet_render::debug::current_copy(&frame)),
             ),
             sharpened: fsr.sharpens(),
             lighting: frame.lighting(),

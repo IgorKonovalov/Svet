@@ -389,7 +389,7 @@ pub struct HudStats {
     /// The steps view's reading of the last frame, while that view is on.
     pub steps: Option<StepsSample>,
     /// The cracks view's reading of the last frame, while that view is on.
-    pub cracks: Option<svet_render::CrackShares>,
+    pub cracks: Option<svet_render::debug::CrackShares>,
     /// The mirror's pressure against its reservation; `None` hides its row.
     pub pressure: Option<Pressure>,
     /// The gamepad row; `None` (no pad source in this run) hides it.
@@ -592,7 +592,7 @@ pub struct Pressure {
 
 /// The cracks row: the field walk's leaks' share of the hit pixels, in percent:
 /// `cracks leaks 0.31 %`.
-pub fn cracks_row(c: &svet_render::CrackShares) -> String {
+pub fn cracks_row(c: &svet_render::debug::CrackShares) -> String {
     format!("cracks leaks {:.2} %", 100.0 * c.leak_share())
 }
 

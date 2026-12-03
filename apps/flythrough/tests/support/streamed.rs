@@ -1,6 +1,7 @@
 //! A world streamed in process around an eye, reached as by a jump, with the live bake queue
 //! and a frame stepped each frame (`streamed`): the readings of the first seconds after a jump.
 
+use svet_render::debug;
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{Exposure, Frame, LightParams, Lighting};
 
@@ -171,10 +172,10 @@ pub fn streamed_with(
         if !s.reads.contains(&f) {
             continue;
         }
-        let hits = svet_render::debug::read_rgba32f(&device, &queue, frame.light_hit_positions());
-        let acc = svet_render::debug::read_rgba16f(&device, &queue, frame.accumulated());
-        let dir = svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated());
-        let vis = svet_render::debug::read_rgba8(&device, &queue, frame.visibility_samples());
+        let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&frame));
+        let acc = debug::read_rgba16f(&device, &queue, debug::accumulated(&frame));
+        let dir = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&frame));
+        let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&frame));
         let ss = frame.light().read_store_stats(&device, &queue);
         let (mut n, mut a, mut d, mut cast, mut open) = (0usize, 0.0f64, 0.0f64, 0usize, 0.0f64);
         for i in 0..hits.len() {
@@ -371,7 +372,7 @@ fn held_hits(
     view: &svet_render::QueueView,
     tier: &dyn Fn(svet_world::ChunkCoord) -> Option<svet_world::Tier>,
 ) {
-    let hits = svet_render::debug::read_rgba32f(device, queue, frame.light_hit_positions());
+    let hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
     let mut by = std::collections::BTreeMap::<[i32; 3], usize>::new();
     for h in hits.iter().filter(|h| h[3] < 1.0e30) {
         let c = [0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64));
@@ -388,9 +389,9 @@ fn held_hits(
         // The display, and beside it the lighting grid: red where the hit's chunk holds no
         // block, grey where it does, black at a miss.
         let t = frame.target();
-        let disp = svet_render::debug::read_rgba8(device, queue, t);
+        let disp = debug::read_rgba8(device, queue, t);
         super::write_png(&path.clone().into(), &disp, t.width(), t.height());
-        let g = frame.light_hit_positions();
+        let g = debug::light_hit_positions(frame);
         let mask: Vec<u8> = hits
             .iter()
             .flat_map(|h| {

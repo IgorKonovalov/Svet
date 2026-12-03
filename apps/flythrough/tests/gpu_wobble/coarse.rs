@@ -88,7 +88,11 @@ struct Read {
 fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm) -> Read {
     let shot = s.step(rig, cam);
     let f = &s.frame;
-    let pair = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.visibility_pair());
+    let pair = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_pair(f),
+    );
     let internal = if arm.upscaler == "off" { OUT } else { INTERNAL };
     let eye = cam.position.to_array();
     let tan_h = (cam.vfov * 0.5).tan() * internal[0] as f32 / internal[1] as f32;
@@ -138,7 +142,7 @@ fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm) -> Read {
         brick,
         w,
         dist,
-        gw: f.light_hit_positions().width() as usize,
+        gw: svet_render::debug::light_hit_positions(f).width() as usize,
     }
 }
 
@@ -411,7 +415,7 @@ mod reading {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );

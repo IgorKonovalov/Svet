@@ -88,7 +88,7 @@ fn segment(
             hit.push(ms);
             total.push(shot.passes.iter().sum());
         }
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let cls = classes_at(&shot.hits, &shot.source, gw, cam.position.to_array(), out);
         let y = lumas(&shot.display);
         if let Some(p) = &prev {

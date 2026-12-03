@@ -305,7 +305,7 @@ fn the_level_spreads_over_capped_shards() {
     let records: Vec<u32> = le_words(&records);
     let mut by_shard = [0; 4];
     for &(c, slot) in &picks {
-        let rec = gpu.record_index(c).unwrap() as usize * RECORD_WORDS;
+        let rec = svet_render::debug::record_index(&gpu, c).unwrap() as usize * RECORD_WORDS;
         let e = records[rec + ENTRY_WORD + slot];
         assert_eq!(Some(e), gpu.entry(c, slot));
         assert_eq!(e & FULL_BIT, FULL_BIT);
@@ -390,10 +390,10 @@ fn the_level_s_brick_bits_and_empty_bits_match_its_bricks() {
                 want[b / 32] |= 1 << (b % 32);
             }
         }
-        let rec = gpu.record_index(c).unwrap();
+        let rec = svet_render::debug::record_index(&gpu, c).unwrap();
         let bits = &records[rec as usize * RECORD_WORDS..][..BITS_WORDS];
         assert_eq!(bits, want, "{c:?}");
-        let t = table[gpu.table_index(c) as usize];
+        let t = table[svet_render::debug::table_index(&gpu, c) as usize];
         assert_ne!(t, ABSENT, "{c:?}");
         assert_eq!(t & LOD_BIT, 0, "{c:?}");
         assert_eq!(t & RECORD_MASK, rec, "{c:?}");

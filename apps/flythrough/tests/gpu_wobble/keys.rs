@@ -65,13 +65,19 @@ impl Keys {
         use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba16u, read_rgba32f};
         let t0 = std::time::Instant::now();
         let (d, q) = (&rig.device, &rig.queue);
-        let hits = read_rgba32f(d, q, f.hit_positions());
-        let recs = read_rgba16u(d, q, f.hit_records());
-        let pair = read_rgba16f(d, q, f.visibility_pair());
-        let vis = read_rgba8(d, q, f.visibility_samples());
-        let [iw, ih] = [f.hit_positions().width(), f.hit_positions().height()];
-        let [lw, lh] = [f.visibility_pair().width(), f.visibility_pair().height()];
-        let lhits = read_rgba32f(d, q, f.light_hit_positions());
+        let hits = read_rgba32f(d, q, svet_render::debug::hit_positions(f));
+        let recs = read_rgba16u(d, q, svet_render::debug::hit_records(f));
+        let pair = read_rgba16f(d, q, svet_render::debug::visibility_pair(f));
+        let vis = read_rgba8(d, q, svet_render::debug::visibility_samples(f));
+        let [iw, ih] = [
+            svet_render::debug::hit_positions(f).width(),
+            svet_render::debug::hit_positions(f).height(),
+        ];
+        let [lw, lh] = [
+            svet_render::debug::visibility_pair(f).width(),
+            svet_render::debug::visibility_pair(f).height(),
+        ];
+        let lhits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(f));
         let [dw, dh] = self.window;
         let eye = cam.position.to_array();
         let ppv_k = dh as f32 / (2.0 * (cam.vfov * 0.5).tan());

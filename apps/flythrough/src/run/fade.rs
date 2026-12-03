@@ -73,23 +73,45 @@ impl FadeSample {
             (0..edge * edge).map(|i| f(v[at(i)])).sum::<f64>() / f64::from(edge * edge)
         };
         let (dev, q) = (&gpu.device, &gpu.queue);
-        let filtered = svet_render::debug::read_rgba16f(dev, q, frame.filtered());
-        let raw = svet_render::debug::read_rgba16f(dev, q, frame.irradiance());
-        let lamp = svet_render::debug::read_rgba16f(dev, q, frame.direct());
-        let indirect = svet_render::debug::read_rgba16f(dev, q, frame.indirect_irradiance());
+        let filtered =
+            svet_render::debug::read_rgba16f(dev, q, svet_render::debug::filtered(frame));
+        let raw = svet_render::debug::read_rgba16f(dev, q, svet_render::debug::irradiance(frame));
+        let lamp = svet_render::debug::read_rgba16f(dev, q, svet_render::debug::direct(frame));
+        let indirect = svet_render::debug::read_rgba16f(
+            dev,
+            q,
+            svet_render::debug::indirect_irradiance(frame),
+        );
         let out_tex = frame.target();
         let out: Vec<[f32; 4]> = svet_render::debug::read_rgba8(dev, q, out_tex)
             .chunks(4)
             .map(|p| [0, 1, 2, 3].map(|k| f32::from(p[k]) / 255.0))
             .collect();
-        let scale = (out_tex.width() / frame.filtered().width()).max(1);
-        let direct = mean(&filtered, frame.filtered(), FADE_BLOCK, &lum);
-        let indirect = mean(&indirect, frame.indirect_irradiance(), FADE_BLOCK, &lum);
+        let scale = (out_tex.width() / svet_render::debug::filtered(frame).width()).max(1);
+        let direct = mean(
+            &filtered,
+            svet_render::debug::filtered(frame),
+            FADE_BLOCK,
+            &lum,
+        );
+        let indirect = mean(
+            &indirect,
+            svet_render::debug::indirect_irradiance(frame),
+            FADE_BLOCK,
+            &lum,
+        );
         Self {
             lit: direct + indirect,
             direct,
-            lamp: mean(&lamp, frame.direct(), FADE_BLOCK, &|p| f64::from(p[3])),
-            emissive: mean(&raw, frame.irradiance(), FADE_BLOCK, &lum),
+            lamp: mean(&lamp, svet_render::debug::direct(frame), FADE_BLOCK, &|p| {
+                f64::from(p[3])
+            }),
+            emissive: mean(
+                &raw,
+                svet_render::debug::irradiance(frame),
+                FADE_BLOCK,
+                &lum,
+            ),
             indirect,
             output: mean(&out, out_tex, FADE_BLOCK * scale, &lum),
             gpu_ms,

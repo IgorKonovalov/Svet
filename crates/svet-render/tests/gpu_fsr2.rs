@@ -97,8 +97,16 @@ fn a_sideways_step_keeps_fsr2s_history() {
     }
     let read_hits = |rig: &LookRig, camera: &svet_render::Camera| {
         (
-            svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions()),
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records()),
+            svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&rig.frame),
+            ),
+            svet_render::debug::read_rgba16u(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_records(&rig.frame),
+            ),
             rig.frame.params(&rig.gpu, camera, &light).views[0],
         )
     };

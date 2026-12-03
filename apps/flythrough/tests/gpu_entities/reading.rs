@@ -66,7 +66,7 @@ mod reading {
             rig.step(&camera);
             let i =
                 *px.get_or_insert_with(|| nearest(&hits(&rig), [102.0, 32.0, 7.0], entity_hit(0)).0);
-            let a = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.accumulated())[i];
+            let a = svet_render::debug::read_float(&rig.device, &rig.queue, svet_render::debug::accumulated(&rig.frame))[i];
             series.push(0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]);
         }
         let diffs: Vec<f32> = series.windows(2).map(|w| w[1] - w[0]).collect();
@@ -251,7 +251,7 @@ mod reading {
 
     fn grain_shot(rig: &Rig, internal: [u32; 2]) -> Shot {
         let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-        let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+        let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, svet_render::debug::hit_records(&rig.frame));
         let ent: Vec<bool> = rec
             .iter()
             .map(|r| r[3] & 1 != 0 && r[3] & 32 != 0)
@@ -262,10 +262,10 @@ mod reading {
             .collect();
         let rd =
             |t: &svet_render::wgpu::Texture| svet_render::debug::read_float(&rig.device, &rig.queue, t);
-        let irr = rd(rig.frame.irradiance());
-        let acc = rd(rig.frame.accumulated());
-        let fil = rd(rig.frame.filtered());
-        let mom = rd(rig.frame.moments());
+        let irr = rd(svet_render::debug::irradiance(&rig.frame));
+        let acc = rd(svet_render::debug::accumulated(&rig.frame));
+        let fil = rd(svet_render::debug::filtered(&rig.frame));
+        let mom = rd(svet_render::debug::moments(&rig.frame));
         let img = rig.display();
         let display: Vec<f32> = img
             .chunks_exact(4)

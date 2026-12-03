@@ -234,7 +234,7 @@ mod dig_depth {
             /// The exposure state buffer after the last frame.
             fn state(&self) -> svet_render::ExposureState {
                 use svet_render::debug::read_buffer;
-                let b = read_buffer(&self.rig.device, &self.rig.queue, self.s.frame.exposure_state(), 0, 32);
+                let b = read_buffer(&self.rig.device, &self.rig.queue, svet_render::debug::exposure_state(&self.s.frame), 0, 32);
                 svet_render::ExposureState::from_bytes(&b)
             }
 
@@ -368,7 +368,7 @@ mod dig_depth {
                         });
                         frames.push(hole_frame(&self.rig, &mut self.s, cam, q, format!("D+{k}"), self.out, true, None));
                         if k <= AFTER {
-                            let mom = svet_render::debug::read_rgba16f(&self.rig.device, &self.rig.queue, self.s.frame.moments());
+                            let mom = svet_render::debug::read_rgba16f(&self.rig.device, &self.rig.queue, svet_render::debug::moments(&self.s.frame));
                             held_px.push(mom.iter().filter(|m| (2.0..3.0).contains(&m[3])).count());
                         }
                     } else {

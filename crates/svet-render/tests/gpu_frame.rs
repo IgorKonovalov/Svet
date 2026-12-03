@@ -119,16 +119,25 @@ fn a_params_built_between_encodes_does_not_move_the_lamp_the_encode_compares() {
     let p = frame.params(&gpu, &camera(), &a);
     let _other = frame.params(&gpu, &camera(), &b);
     encode(&frame, &p);
-    assert!(!frame.lamp_changed(), "lamp a after lamp a");
+    assert!(
+        !svet_render::debug::lamp_changed(&frame),
+        "lamp a after lamp a"
+    );
     frame.advance();
     let p = frame.params(&gpu, &camera(), &b);
     encode(&frame, &p);
-    assert!(frame.lamp_changed(), "lamp b after lamp a");
+    assert!(
+        svet_render::debug::lamp_changed(&frame),
+        "lamp b after lamp a"
+    );
     frame.advance();
     let p = frame.params(&gpu, &camera(), &b);
     let _other = frame.params(&gpu, &camera(), &a);
     encode(&frame, &p);
-    assert!(!frame.lamp_changed(), "lamp b after lamp b");
+    assert!(
+        !svet_render::debug::lamp_changed(&frame),
+        "lamp b after lamp b"
+    );
 }
 
 /// Five frames, each encoded with the frame's pass timer and a one-pass timer (the HUD's and
@@ -270,7 +279,10 @@ fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
 
 /// The frame's counts of bind groups and views created so far.
 fn built(frame: &Frame) -> (u64, u64) {
-    (frame.bind_groups_built(), frame.views_built())
+    (
+        svet_render::debug::bind_groups_built(frame),
+        svet_render::debug::views_built(frame),
+    )
 }
 
 /// Under each upscaler (none, FSR 2) and in each lighting mode, the two
@@ -404,13 +416,19 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
         );
         assert_eq!(created, 13, "{threads} threads: the frame's creation");
         // The 13 less the exposure pass's, which the frame builds beside the table.
-        assert_eq!(frame.pipeline_build_times().len(), 12, "{threads} threads");
-        let mut labels: Vec<&str> = frame
-            .pipeline_build_times()
+        assert_eq!(
+            svet_render::debug::pipeline_build_times(&frame).len(),
+            12,
+            "{threads} threads"
+        );
+        let mut labels: Vec<&str> = svet_render::debug::pipeline_build_times(&frame)
             .iter()
             .map(|(label, _)| *label)
             .collect();
-        println!("{threads} threads: {:?}", frame.pipeline_build_times());
+        println!(
+            "{threads} threads: {:?}",
+            svet_render::debug::pipeline_build_times(&frame)
+        );
         labels.sort_unstable();
         let before = labels.len();
         labels.dedup();
@@ -635,7 +653,7 @@ fn at_scale_one_and_a_half_under_fsr2_the_hit_pass_runs_on_256_by_144() {
         svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
     );
     frame.render(&device, &queue, &gpu, &camera(), &LightParams::headlamp());
-    let hits = frame.hit_positions();
+    let hits = svet_render::debug::hit_positions(&frame);
     assert_eq!([hits.width(), hits.height()], internal, "hit pass size");
     assert_eq!(frame.internal_size(), internal);
     assert_eq!(frame.output_size(), output);
@@ -753,10 +771,16 @@ fn world_rig_is_deterministic() {
         };
         let mut rig = WorldRig::with_config(world, cfg, [64, 36], [64, 36], camera)?;
         rig.step(&LightParams::headlamp());
-        let positions =
-            svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-        let records =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+        let positions = svet_render::debug::read_rgba32f(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_positions(&rig.frame),
+        );
+        let records = svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        );
         Some((rig.mirror_bytes(), positions, records))
     };
     let (a, b) = std::thread::scope(|s| {

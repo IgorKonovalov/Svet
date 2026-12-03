@@ -295,7 +295,7 @@ impl Hills {
         let st = svet_render::debug::read_buffer(
             &self.device,
             &self.queue,
-            frame.exposure_state(),
+            svet_render::debug::exposure_state(&frame),
             0,
             32,
         );
@@ -432,7 +432,11 @@ fn outdoor_forest_sunset_golden() {
         });
         h.settle(&mut frame, &camera, 64);
         let img = svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target());
-        let rec = svet_render::debug::read_rgba16u(&h.device, &h.queue, frame.hit_records());
+        let rec = svet_render::debug::read_rgba16u(
+            &h.device,
+            &h.queue,
+            svet_render::debug::hit_records(&frame),
+        );
         let (mut s, mut n) = (0.0, 0usize);
         for (p, r) in img.chunks(4).zip(&rec) {
             if r[3] & 1 == 1 && (r[2] == GRASS || r[2] == SOIL) {
@@ -542,8 +546,15 @@ mod reading {
             frame.light_mut().set_count_store(true);
             h.settle(&mut frame, &camera, 64);
             let img = svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target());
-            let m = svet_render::debug::read_rgba16f(&h.device, &h.queue, frame.moments());
-            let (gw, gh) = (frame.moments().width(), frame.moments().height());
+            let m = svet_render::debug::read_rgba16f(
+                &h.device,
+                &h.queue,
+                svet_render::debug::moments(&frame),
+            );
+            let (gw, gh) = (
+                svet_render::debug::moments(&frame).width(),
+                svet_render::debug::moments(&frame).height(),
+            );
             let (golden, _, _) = support::read_png(&support::golden_path(name));
             let (mut all, mut moved) = ([0usize; 7], [0usize; 7]);
             for y in 0..HEIGHT {

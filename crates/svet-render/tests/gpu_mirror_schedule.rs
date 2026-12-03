@@ -207,7 +207,7 @@ fn compare(
         svet_render::debug::read_r32i(device, queue, a.column_map()),
         svet_render::debug::read_r32i(device, queue, b.column_map()),
     );
-    let tiles = a.column_tiles();
+    let tiles = svet_render::debug::column_tiles(a);
     let width = (tiles[0] * COLUMN_CELLS) as usize;
     if let Some(i) = (0..ta.len().max(tb.len())).find(|&i| ta.get(i) != tb.get(i)) {
         let (tx, ty) = ((i % width) as i32, (i / width) as i32);

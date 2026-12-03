@@ -208,7 +208,7 @@ mod canopy {
             for _ in 0..64 {
                 r.step(rig, cam, &LightParams::headlamp());
             }
-            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, r.f.exposure_state(), 0, 32);
+            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 32);
             svet_render::ExposureState::from_bytes(&st).current
         }
 
@@ -291,8 +291,8 @@ mod canopy {
             let (d, q) = (&rig.device, &rig.queue);
             let level = |f: &Frame| support::defects::level(&read_rgba8(d, q, f.target()));
             let classify = |f: &Frame| {
-                let hits = read_rgba32f(d, q, f.light_hit_positions());
-                let gw = f.light_hit_positions().width() as usize;
+                let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(f));
+                let gw = svet_render::debug::light_hit_positions(f).width() as usize;
                 let cls: Vec<Class> = hits.iter().map(|h| class_of(&rig.world, h)).collect();
                 let n = (out[0] * out[1]) as usize;
                 (0..n)
@@ -329,22 +329,22 @@ mod canopy {
                 }
                 last = now;
             }
-            let pair = read_rgba16f(d, q, r.f.visibility_pair());
-            let gw = r.f.visibility_pair().width() as usize;
+            let pair = read_rgba16f(d, q, svet_render::debug::visibility_pair(&r.f));
+            let gw = svet_render::debug::visibility_pair(&r.f).width() as usize;
             let n = (out[0] * out[1]) as usize;
             let g = (0..n)
                 .map(|i| {
                     pair[support::defects::grid_of(i, out[0] as usize, out[1] as usize, gw, pair.len())][1]
                 })
                 .collect();
-            let hits = read_rgba32f(d, q, r.f.light_hit_positions());
+            let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(&r.f));
             Read {
                 level: last,
                 class,
                 g,
                 pops,
                 light_class: hits.iter().map(|h| class_of(&rig.world, h)).collect(),
-                light_age: read_rgba16f(d, q, r.f.moments()).iter().map(|m| m[2]).collect(),
+                light_age: read_rgba16f(d, q, svet_render::debug::moments(&r.f)).iter().map(|m| m[2]).collect(),
                 light_g: pair.iter().map(|p| p[1]).collect(),
                 rejections,
                 diffs,

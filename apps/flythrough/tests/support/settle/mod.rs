@@ -260,7 +260,13 @@ fn read(level: &VeinLevel, frame: &Frame, camera: Camera, want: Want) -> Pixels 
     let (device, queue) = (&level.device, &level.queue);
     let [tw, th] = SIZE.map(|n| n.div_ceil(TILE));
     let n = (tw * th) as u64;
-    let b = svet_render::debug::read_buffer(device, queue, frame.exposure_tiles(), 0, 16 * n);
+    let b = svet_render::debug::read_buffer(
+        device,
+        queue,
+        svet_render::debug::exposure_tiles(frame),
+        0,
+        16 * n,
+    );
     let meter = b
         .chunks_exact(16)
         .map(|c| {
@@ -270,9 +276,15 @@ fn read(level: &VeinLevel, frame: &Frame, camera: Camera, want: Want) -> Pixels 
             (m, k >= (TILE * TILE) as f32 && m > FULL_LOG2)
         })
         .collect();
-    let st = svet_render::debug::read_buffer(device, queue, frame.exposure_state(), 0, 32);
+    let st = svet_render::debug::read_buffer(
+        device,
+        queue,
+        svet_render::debug::exposure_state(frame),
+        0,
+        32,
+    );
     let exposure = ExposureState::from_bytes(&st).previous;
-    let acc = frame.accumulated();
+    let acc = svet_render::debug::accumulated(frame);
     let grid = [acc.width(), acc.height()];
     let t = frame.target();
     Pixels {
@@ -288,20 +300,28 @@ fn read(level: &VeinLevel, frame: &Frame, camera: Camera, want: Want) -> Pixels 
         },
         grid,
         accum: svet_render::debug::read_float(device, queue, acc),
-        filtered: svet_render::debug::read_float(device, queue, frame.filtered()),
-        gather: svet_render::debug::read_float(device, queue, frame.indirect_irradiance()),
+        filtered: svet_render::debug::read_float(
+            device,
+            queue,
+            svet_render::debug::filtered(frame),
+        ),
+        gather: svet_render::debug::read_float(
+            device,
+            queue,
+            svet_render::debug::indirect_irradiance(frame),
+        ),
         moments: if want.moments {
-            svet_render::debug::read_float(device, queue, frame.moments())
+            svet_render::debug::read_float(device, queue, svet_render::debug::moments(frame))
         } else {
             Vec::new()
         },
         hit_pos: if want.hits {
-            svet_render::debug::read_float(device, queue, frame.hit_positions())
+            svet_render::debug::read_float(device, queue, svet_render::debug::hit_positions(frame))
         } else {
             Vec::new()
         },
         hit_info: if want.hits {
-            svet_render::debug::read_rgba16u(device, queue, frame.hit_records())
+            svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame))
         } else {
             Vec::new()
         },
@@ -322,7 +342,7 @@ fn read_composite(level: &VeinLevel, frame: &Frame) -> Vec<[f32; 3]> {
             .map(|c| [c[0], c[1], c[2]].map(|v| aces(v).powf(1.0 / 2.2)))
             .collect();
     }
-    let capture = frame.composite_capture().expect("captured");
+    let capture = svet_render::debug::composite_capture(frame).expect("captured");
     svet_render::debug::read_rgba8(device, queue, capture)
         .chunks_exact(4)
         .map(|c| [c[0], c[1], c[2]].map(|v| f32::from(v) / 255.0))

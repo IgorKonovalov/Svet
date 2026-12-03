@@ -424,7 +424,7 @@ impl RenderSettings {
     /// as [`RenderSettings::table`] prints it, in [`Profile::ALL`]'s order. Every field not
     /// listed is the floor's in every profile. The profiles' tests and the fly-through's
     /// `--settings` test read it.
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub const PROFILE_PICKS: &'static [(&'static str, [&'static str; Profile::ALL.len()])] = &[
         ("scale", ["OneHalf", "OneHalf", "Two", "One", "OneHalf"]),
         ("upscaler", ["Fsr2", "Fsr2", "Fsr2", "Fsr2", "Fsr2"]),
@@ -818,7 +818,7 @@ impl RenderSettings {
     /// `self` with field `name` given a value other than its own, the others as they are: the
     /// test value of each row of [`RenderSettings::FIELDS`], for the tests that prove each
     /// field's class. `None` for no field.
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_test_value(&self, name: &str) -> Option<Self> {
         use crate::frame::{NormalMode, ViewMode};
         let mut s = self.clone();
@@ -1029,15 +1029,18 @@ impl RenderSettings {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// Gives `v` the value of `a` and `b` it does not hold.
 fn other<T: PartialEq + Copy>(v: &mut T, a: T, b: T) {
     *v = if *v == a { b } else { a };
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn flip(b: &mut bool) {
     *b = !*b;
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// [`RenderSettings::with_test_value`] for the lighting's field `name`; false for no field.
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;

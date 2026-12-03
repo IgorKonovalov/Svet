@@ -46,6 +46,35 @@ SemVer 0.x (any minor may break the API until 1.0).
 - **Added (`svet-render`, feature `test-support`, Plan 0071 Phase 3):** `test_support::FrameSetters`
   and `test_support::LightSetters`, traits that keep the per-field setters above for tests and
   reading tools that pin one setter's effect; each calls the setter `apply_settings` calls.
+- **Moved (`svet-render`, Plan 0071 Phase 3): the readings go to `debug`.** Each is now a free
+  function over the frame or the mirror, `svet_render::debug::x(&frame, ..)` or
+  `svet_render::debug::x(&gpu_world, ..)`; the old method stays one minor as a
+  `#[deprecated(since = "0.92.0")]` forwarder.
+  - From `Frame`: `accumulated`, `direct`, `direct_accumulated`, `filtered`, `hit_positions`,
+    `hit_records`, `irradiance`, `layers`, `light_hit_positions`, `moments`, `visibility_pair`,
+    `visibility_samples`, `current_copy`, `composite_capture`, `atrous_dispatches`,
+    `bind_groups_built`, `views_built`, `gradient_strata`, `history_restarts`,
+    `last_encoded_flags`, `pipeline_build_times`, `exposure_highlight`, `exposure_state`,
+    `exposure_tiles`, `sky_luts`, `sky_irradiance`, `probe_dispatches`, `traced_probe_rays`,
+    `probe_light_window`, `indirect_irradiance`, `lamp_changed`, `sky_changed`, `lights_changed`,
+    `lights_over_cap`.
+  - From `GpuWorld`: `emitter_lists`, `light_walks`, `force_light_walks` (`&mut`),
+    `lights_ready_near_uncached`, `bytes_written`, `bin_of_unit`, `column_map_bytes`,
+    `column_sheets_outside_window`, `column_tiles`, `column_top_max`, `held_images`,
+    `free_slots`, `record_index`, `table_index`, `light_span`.
+  - `CrackShares` to `debug::CrackShares` (a deprecated `svet_render::CrackShares` alias stays one
+    minor); `internals::slot_image_maker` to `debug::slot_image_maker`; `debug::LightNotesProbe`
+    is no longer hidden.
+- **Removed (`svet-render`, Plan 0071 Phase 3, breaking):** methods no code outside the crate
+  calls go crate-private: `Frame::light_arms`; `GpuWorld::column_final`, `crisp_rows`,
+  `emitters_near`, `field_items`, `focus`, `light_epoch`, `light_table_base`, `lights_settled`,
+  `take_images`; `LightStore::bake_passed`, `read_table_word` and their deprecated `Frame::`
+  forwarders. Deleted with no caller: `Frame::entities_over_cap`, `transmittance`,
+  `frame_index`; `GpuWorld::column_top`; `LightStore::apply_cap`, `bake_dig_waits`,
+  `bake_settled` and their `Frame::` forwarders.
+- **Changed (`svet-render`, Plan 0071 Phase 3):** `Params` and `View::_pad`, `View::_pad2` are
+  `#[doc(hidden)]` (GPU layout, not API). `RenderSettings::PROFILE_PICKS` and
+  `RenderSettings::with_test_value` are behind the `test-support` feature.
 
 ## [0.91.0] - 2026-12-03
 

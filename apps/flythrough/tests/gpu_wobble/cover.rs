@@ -98,8 +98,16 @@ fn slot_pose() -> Option<(Rig, Camera)> {
 pub(super) type PixelFace = Option<([i32; 3], u8, [f32; 3], [f32; 3])>;
 
 fn pixel_faces(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> Vec<PixelFace> {
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, f.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(f),
+    );
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(f),
+    );
     pos.iter()
         .zip(&info)
         .map(|(p, i)| {
@@ -389,7 +397,7 @@ mod reading {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );
@@ -402,8 +410,11 @@ mod reading {
             s.run(rig, &cam);
         }
         let shot = s.step(rig, &cam);
-        let pair =
-            svet_render::debug::read_rgba16f(&rig.device, &rig.queue, s.frame.visibility_pair());
+        let pair = svet_render::debug::read_rgba16f(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::visibility_pair(&s.frame),
+        );
         let px = pixel_faces(rig, &s.frame, eye, l);
         let rec = records(rig, &s.frame, &px);
         let ext = rig.world.extent();
@@ -438,7 +449,7 @@ mod reading {
         );
         // The port's check: the GPU's key value at each lighting pixel under the defaults (the
         // horizon at its hit) against the CPU's horizon at that hit.
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let (mut checked, mut agree) = (0usize, 0usize);
         let mut mismatches = Vec::new();
         // Every compared pixel by the key slot's source, agree or mismatch, and the hit's

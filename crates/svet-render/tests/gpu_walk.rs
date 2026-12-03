@@ -411,7 +411,11 @@ fn the_mask_path_equals_the_lookup_path() {
                     ..LightParams::at_eye()
                 };
                 frame.render(&device, &queue, &gpu, &camera, &light);
-                svet_render::debug::read_rgba16u(&device, &queue, frame.hit_records())[0]
+                svet_render::debug::read_rgba16u(
+                    &device,
+                    &queue,
+                    svet_render::debug::hit_records(&frame),
+                )[0]
             });
             assert_eq!(
                 records[0], records[1],

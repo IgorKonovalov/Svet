@@ -15,7 +15,8 @@ use support::rigs::{
     field_rig_on, floor_camera, floor_world, pose_level, pose_rig_on, pose_rig_with,
     tilted_slab_camera, tilted_slab_world, wall_camera, wall_world,
 };
-use svet_render::{CrackShares, Exposure};
+use svet_render::Exposure;
+use svet_render::debug::CrackShares;
 use svet_render::{LightParams, LookParams, NormalMode, ViewMode};
 use svet_world::World;
 
@@ -69,11 +70,21 @@ fn crack_reading(
     };
     let shaded = run(ViewMode::Shaded);
     run(ViewMode::Cracks);
-    let layers = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, rig.frame.layers());
-    let records =
-        svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
-    let positions =
-        svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
+    let layers = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::layers(&rig.frame),
+    );
+    let records = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
+    let positions = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
     let pixels: Vec<Option<bool>> = layers
         .iter()
         .zip(&records)
@@ -251,10 +262,16 @@ fn box_reading(
             .render(&rig.device, &rig.queue, &rig.gpu, camera, light);
     }
     let normals = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
-    let positions =
-        svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let records =
-        svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let positions = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let records = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let field = look.normal_mode == NormalMode::Contour;
     let cos_box = FIELD_BOX_DEGREES.to_radians().cos();
     let [w, h] = crack.size.map(|v| v as usize);
@@ -396,8 +413,11 @@ fn field_crack_reading(
         look,
         Some(analytic_window(world)),
     );
-    let positions =
-        svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
+    let positions = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
     (r, positions)
 }
 
@@ -684,10 +704,16 @@ fn thin_reading(
         look,
         None,
     );
-    let positions =
-        svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let records =
-        svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let positions = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let records = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     ThinReading {
         crack,
         positions,
@@ -882,8 +908,16 @@ fn thin_records(
         look,
     );
     (
-        svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions()),
-        svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records()),
+        svet_render::debug::read_rgba32f(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_positions(&rig.frame),
+        ),
+        svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        ),
     )
 }
 
@@ -1088,8 +1122,16 @@ fn the_default_look_reads_the_same_hit_records_with_and_without_band_slots() {
         };
         let _ = rig.render(&camera, &LightParams::headlamp(), look);
         (
-            svet_render::debug::read_rgba32f(&rig.device, &rig.queue, rig.frame.hit_positions()),
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records()),
+            svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&rig.frame),
+            ),
+            svet_render::debug::read_rgba16u(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_records(&rig.frame),
+            ),
         )
     };
     let default = preset_look(flythrough::LookPreset::DEFAULT, ViewMode::HitMask);
@@ -1280,9 +1322,13 @@ fn seam_reading(
         positions: svet_render::debug::read_rgba32f(
             &rig.device,
             &rig.queue,
-            rig.frame.hit_positions(),
+            svet_render::debug::hit_positions(&rig.frame),
         ),
-        records: svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records()),
+        records: svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        ),
     }
 }
 

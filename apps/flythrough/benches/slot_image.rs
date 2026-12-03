@@ -103,7 +103,7 @@ fn chunks() -> Vec<(&'static str, ChunkCoord, Chunk, MaterialTable)> {
 fn slot_image(c: &mut Criterion) {
     let mut group = c.benchmark_group("slot_image");
     for (name, coord, chunk, table) in chunks() {
-        let make = svet_render::internals::slot_image_maker(&table);
+        let make = svet_render::debug::slot_image_maker(&table);
         println!(
             "slot image: {name} chunk {:?}: {} full bricks, {} bytes held",
             coord.0,

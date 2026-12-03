@@ -111,6 +111,7 @@ mod fit;
 mod format;
 mod image;
 mod lights;
+pub(crate) mod readings;
 mod slot;
 mod stage;
 mod window;
@@ -487,7 +488,7 @@ impl GpuWorld {
     /// Whether the table the mirror holds has a crisp row that is not translucent
     /// ([`svet_world::MaterialTable::is_crisp`]): one the field surface draws as cubes. False
     /// before the first sync writes the rows.
-    pub fn crisp_rows(&self) -> bool {
+    pub(crate) fn crisp_rows(&self) -> bool {
         self.mats.crisp
     }
 
@@ -514,12 +515,16 @@ impl GpuWorld {
                 if u == ABSENT {
                     continue;
                 }
-                n += u64::from(SLOT_BINS[self.bin_of_unit(u).expect("a live band slot")]);
+                n += u64::from(
+                    SLOT_BINS[crate::debug::bin_of_unit(self, u).expect("a live band slot")],
+                );
                 let e = rec.map_or(0, |r| {
                     self.recs.entries[r as usize * RECORD_WORDS + ENTRY_WORD + i]
                 });
                 if e & FULL_BIT != 0 && e >> CLASS_SHIFT & CLASS_MASK == CLASS_UNIFORM {
-                    n += u64::from(SLOT_BINS[self.bin_of_unit(e & UNIT_MASK).expect("live")]);
+                    n += u64::from(
+                        SLOT_BINS[crate::debug::bin_of_unit(self, e & UNIT_MASK).expect("live")],
+                    );
                 }
             }
         }
@@ -527,7 +532,7 @@ impl GpuWorld {
     }
 
     /// Band slots waiting for the field pass at the next `update_field`.
-    pub fn field_items(&self) -> usize {
+    pub(crate) fn field_items(&self) -> usize {
         self.field.band.as_ref().map_or(0, |b| b.items.len())
     }
 
@@ -573,7 +578,7 @@ impl GpuWorld {
     }
 
     /// The focus chunk: uploads run nearest it first, and a following window centres on it.
-    pub fn focus(&self) -> ChunkCoord {
+    pub(crate) fn focus(&self) -> ChunkCoord {
         self.window.focus
     }
 
@@ -627,29 +632,6 @@ impl GpuWorld {
         self.columns.texture()
     }
 
-    /// The column map's bytes on the GPU.
-    pub fn column_map_bytes(&self) -> u64 {
-        self.columns.bytes()
-    }
-
-    /// The window's size in chunks along x and y: the column map's tiles per axis.
-    pub fn column_tiles(&self) -> [i32; 2] {
-        self.columns.tiles()
-    }
-
-    /// The window's highest column top as the map holds it (the largest top of its tiles), or
-    /// [`COLUMN_NONE`].
-    pub fn column_top_max(&self) -> i32 {
-        self.columns.top_max()
-    }
-
-    /// The top the column map holds, once synced, for voxel column `(x, y)`: the highest
-    /// opaque voxel's `z` among the resident chunks of the window, [`COLUMN_NONE`] for none.
-    pub fn column_top(&self, x: i32, y: i32) -> i32 {
-        let (min, size) = (self.window.min[2], self.window.size[2].max(1));
-        self.columns.top_at(x, y, min..min + size)
-    }
-
     /// The lowest top the column map holds, once synced, over chunk column `(cx, cy)`'s
     /// footprint: [`COLUMN_NONE`] where a cell of it holds no opaque voxel among the resident
     /// chunks of the window.
@@ -658,18 +640,9 @@ impl GpuWorld {
         self.columns.lowest_top([cx, cy], min..min + size)
     }
 
-    /// The column map's sheets held for chunks outside the window: 0 once a sync has moved
-    /// the window, because the move drops every leaving chunk with its sheet. The bake's
-    /// shadow reads a column's lowest top as a delta of the noted chunks on that invariant.
-    #[doc(hidden)]
-    pub fn column_sheets_outside_window(&self) -> usize {
-        self.columns
-            .sheets_outside(self.window.min, self.window.size)
-    }
-
     /// Whether chunk column `(cx, cy)` is final: no chunk of it within the window waits to
     /// upload, and each one `wanted` names (the streamer holds or will hold it) is mirrored.
-    pub fn column_final(
+    pub(crate) fn column_final(
         &self,
         cx: i32,
         cy: i32,
@@ -749,16 +722,6 @@ impl GpuWorld {
         })
     }
 
-    /// The bin of the page holding unit `u`, `None` for a free or never-issued page.
-    pub fn bin_of_unit(&self, u: u32) -> Option<usize> {
-        self.pool.bin_of_unit(u)
-    }
-
-    /// The free slots of bin `k`, in the order they will be reused last-first.
-    pub fn free_slots(&self, k: usize) -> &[u32] {
-        &self.pool.bins[k].free
-    }
-
     /// Pages ever handed out from the reservation, free ones included: the pool's high-water
     /// mark in pages.
     pub fn pages_issued(&self) -> u32 {
@@ -768,11 +731,6 @@ impl GpuWorld {
     /// Pages handed out whose live slots fell to zero, ascending: free for any bin.
     pub fn free_pages(&self) -> Vec<u32> {
         self.pool.free_pages.iter().copied().collect()
-    }
-
-    /// Bytes written to the GPU over the mirror's life.
-    pub fn bytes_written(&self) -> u64 {
-        self.up.bytes_written
     }
 
     /// The staging belt's chunks, active, closed, in flight and free, each
@@ -839,19 +797,6 @@ impl GpuWorld {
     pub fn entry(&self, coord: ChunkCoord, slot: usize) -> Option<u32> {
         let r = self.recs.mirrored.get(&coord)?.record;
         Some(self.recs.entries[r as usize * RECORD_WORDS + ENTRY_WORD + slot])
-    }
-
-    /// Record index of `coord`, if it is mirrored.
-    pub fn record_index(&self, coord: ChunkCoord) -> Option<u32> {
-        self.recs.mirrored.get(&coord).map(|m| m.record)
-    }
-
-    /// Index of `coord` in the chunk table: the coordinate wrapped into the window size.
-    pub fn table_index(&self, c: ChunkCoord) -> u32 {
-        let w = self.window.size.map(|v| v.max(1));
-        let wr = [0, 1, 2].map(|k| c.0[k].rem_euclid(w[k]) as u32);
-        let w = w.map(|v| v as u32);
-        wr[0] + w[0] * (wr[1] + w[1] * wr[2])
     }
 
     fn in_window(&self, c: ChunkCoord) -> bool {
@@ -1008,7 +953,7 @@ impl GpuWorld {
         }
         self.recs.free.push(rec);
         if self.in_window(coord) {
-            let i = self.table_index(coord);
+            let i = crate::debug::table_index(self, coord);
             let t = self.window.table[i as usize];
             if t != ABSENT && t & RECORD_MASK == rec {
                 self.window.table[i as usize] = ABSENT;

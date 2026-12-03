@@ -92,7 +92,7 @@ fn lamp_off_states(
         states.push(ExposureState::from_bytes(&svet_render::debug::read_buffer(
             &level.device,
             &level.queue,
-            frame.exposure_state(),
+            svet_render::debug::exposure_state(&frame),
             0,
             32,
         )));

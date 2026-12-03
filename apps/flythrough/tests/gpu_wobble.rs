@@ -600,9 +600,21 @@ const FRESH: usize = 60;
 /// shares of the record, the horizon, a landing's fade and the ray (the light pass's sample's b
 /// says a ray was cast; else the key slot's tag, pair.wgsl's `key_slot_decode`).
 fn far_sources(rig: &Rig, f: &Frame, eye: [f32; 3]) -> [f64; 4] {
-    let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
-    let pair = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.visibility_pair());
-    let vis = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.visibility_samples());
+    let hits = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::light_hit_positions(f),
+    );
+    let pair = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_pair(f),
+    );
+    let vis = svet_render::debug::read_rgba8(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_samples(f),
+    );
     let mut n = [0usize; 4];
     for (i, h) in hits.iter().enumerate() {
         if h[3] > 1e30 || !h[3].is_finite() {
@@ -672,7 +684,11 @@ struct SrcRow {
 /// and each hit's chunk (the hit nudged along the view ray into the solid) looked up in the
 /// store.
 fn src_state(rig: &Rig, f: &Frame, shot: &support::defects::Shot, eye: [f32; 3]) -> SrcState {
-    let pair = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.visibility_pair());
+    let pair = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_pair(f),
+    );
     let mut held = std::collections::HashMap::<[i32; 3], bool>::new();
     let block = shot
         .hits
@@ -838,12 +854,16 @@ fn run_segment(
         for (a, b) in sum_pass.iter_mut().zip(&shot.passes) {
             *a += b;
         }
-        gw = s.frame.light_hit_positions().width() as usize;
+        gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let cls = classes_at(&shot.hits, &shot.source, gw, cam.position.to_array(), out);
         let y = lumas(&shot.display);
         sources.push(far_sources(rig, &s.frame, cam.position.to_array()));
         if keep && DIAG_AT.contains(&k) {
-            let mom = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, s.frame.moments());
+            let mom = svet_render::debug::read_rgba16f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::moments(&s.frame),
+            );
             let kind: Vec<u8> = mom.iter().map(|p| p[3].floor() as u8).collect();
             diag.push((
                 k,
@@ -1202,26 +1222,31 @@ mod reading {
             let st = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
                 &rig.device,
                 &rig.queue,
-                f.exposure_state(),
+                svet_render::debug::exposure_state(f),
                 0,
                 32,
             ));
             let hi = svet_render::ExposureHighlight::from_bytes(&svet_render::debug::read_buffer(
                 &rig.device,
                 &rig.queue,
-                f.exposure_highlight(),
+                svet_render::debug::exposure_highlight(f),
                 0,
                 16,
             ));
-            let b =
-                svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+            let b = svet_render::debug::read_buffer(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::sky_irradiance(f),
+                0,
+                96,
+            );
             let up: Vec<f32> = b[80..96]
                 .chunks_exact(4)
                 .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect();
             let ground = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
             let floor = f.sky_floor();
-            let gw = f.light_hit_positions().width() as usize;
+            let gw = svet_render::debug::light_hit_positions(f).width() as usize;
             let cls = classes(&shot.hits, &shot.source, gw, cam.position.to_array());
             let y = lumas(&shot.display);
             let used = f64::from(st.previous).log2();
@@ -1358,7 +1383,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                     s.run(rig, &c);
                 }
                 let shot = s.step(rig, &c);
-                let gw = s.frame.light_hit_positions().width() as usize;
+                let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
                 let cls = classes_at(&shot.hits, &shot.source, gw, c.position.to_array(), arm.out);
                 let n = cls.len() as f64;
                 let share: Vec<String> = (0..5)
@@ -1427,7 +1452,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                     *a += b / FRESH as f64;
                 }
             }
-            let gw = s.frame.light_hit_positions().width() as usize;
+            let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
             let cls = classes_at(
                 &shot.hits,
                 &shot.source,
@@ -1497,7 +1522,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         summarise(&hold, "classes per frame");
         {
             let shot = support::defects::read(rig, &s.frame, None);
-            let gw = s.frame.light_hit_positions().width() as usize;
+            let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
             let cls = classes_at(
                 &shot.hits,
                 &shot.source,
@@ -1568,7 +1593,7 @@ fn to_the_stop(
     summarise(&still, "classes per frame");
     {
         let shot = support::defects::read(rig, &s.frame, None);
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let cls = classes_at(
             &shot.hits,
             &shot.source,
@@ -1621,7 +1646,7 @@ fn to_the_stop(
     let stop_read;
     {
         let shot = support::defects::read(rig, &s.frame, None);
-        let gw = s.frame.light_hit_positions().width() as usize;
+        let gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
         let cls = classes_at(
             &shot.hits,
             &shot.source,

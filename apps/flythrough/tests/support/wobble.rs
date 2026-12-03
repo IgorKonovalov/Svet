@@ -166,7 +166,11 @@ pub fn step(rig: &mut Rig, f: &mut Frame, cam: &Camera, queue: bool) -> Read {
 /// else [`FAR`].
 pub fn read(rig: &Rig, f: &Frame, cam: &Camera) -> Read {
     let rgba = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());
-    let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
+    let hits = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::light_hit_positions(f),
+    );
     let luma = rgba
         .chunks(4)
         .map(|p| {
@@ -175,7 +179,7 @@ pub fn read(rig: &Rig, f: &Frame, cam: &Camera) -> Read {
         })
         .collect();
     let (dw, dh) = (OUT[0] as usize, OUT[1] as usize);
-    let gw = f.light_hit_positions().width() as usize;
+    let gw = svet_render::debug::light_hit_positions(f).width() as usize;
     let eye = cam.position.to_array();
     let class = (0..dw * dh)
         .map(|i| {

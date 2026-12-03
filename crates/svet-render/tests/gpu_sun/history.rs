@@ -47,11 +47,11 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         frame.step(&device, &queue, &gpu, cam, &light);
         counts.push(frame.light().read_history_rejections(&device, &queue));
     }
-    let lum = svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated())
+    let lum = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&frame))
         .iter()
         .map(|p| p[3])
         .collect();
-    let hits = svet_render::debug::read_rgba32f(&device, &queue, frame.light_hit_positions());
+    let hits = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&frame));
     Some((counts, lum, hits))
 }
 
@@ -106,8 +106,8 @@ fn pair_run(
             f.invalidate(min, max);
         }
         f.step(&device, &queue, &gpu, cam, &LightParams::headlamp());
-        let pair = svet_render::debug::read_rgba16f(&device, &queue, f.visibility_pair());
-        let vis = svet_render::debug::read_rgba8(&device, &queue, f.visibility_samples());
+        let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f));
+        let vis = svet_render::debug::read_rgba8(&device, &queue, svet_render::debug::visibility_samples(&f));
         let vis = vis.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
         out.push((pair, vis));
     }

@@ -108,7 +108,7 @@ mod still {
         for _ in 0..64 {
             f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         }
-        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
         let e = svet_render::ExposureState::from_bytes(&st).current;
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(e),
@@ -127,13 +127,13 @@ mod still {
             }
             last = now;
         }
-        let mom = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.moments());
+        let mom = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, svet_render::debug::moments(&f));
         Changes {
             px: per_px,
             width: f.target().width() as usize,
             age: mom.iter().map(|m| m[2]).collect(),
             source: mom.iter().map(|m| support::defects::source_of(m[3])).collect(),
-            grid_w: f.moments().width() as usize,
+            grid_w: svet_render::debug::moments(&f).width() as usize,
             rejections,
         }
     }

@@ -220,12 +220,6 @@ impl<'a> LightStore<'a> {
         self.frame.baked.thread_on
     }
 
-    /// The bytes a frame applies of the bake thread's write lists at most
-    /// ([`LightStoreMut::set_apply_cap`]).
-    pub fn apply_cap(self) -> usize {
-        self.frame.baked.apply_cap
-    }
-
     /// The bake thread's submits on the render side since the frame was made (a reading,
     /// [`crate::BakeRoundTrip`]).
     pub fn bake_round_trip(self) -> crate::BakeRoundTrip {
@@ -255,13 +249,6 @@ impl<'a> LightStore<'a> {
     /// the sums is the difference across its step).
     pub fn bake_lists_applied(self) -> crate::ListsApplied {
         self.frame.baked.lists.applied
-    }
-
-    /// The edit's frames with the bake thread on (ADR-0083's one wait), each the wait for the
-    /// dig's step in ms, the submits the frame issued and the bytes it applied over the frame's
-    /// cap (the edit's list and every list made before it go whatever the cap; a reading).
-    pub fn bake_dig_waits(self) -> &'a [[f32; 3]] {
-        &self.frame.baked.dig_waits
     }
 
     /// The last live-queue frame's wait for an edit's step in ms (0 when it carried no box, and

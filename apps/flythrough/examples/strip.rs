@@ -448,8 +448,16 @@ fn magnify(rgba: &[u8], w: u32, h: u32, k: u32) -> Vec<u8> {
 /// The frame's internal hit buffer: positions with `t`, and records.
 fn read_hits(scene: &Scene, frame: &Frame) -> (Vec<[f32; 4]>, Vec<[u16; 4]>) {
     (
-        svet_render::debug::read_float(&scene.device, &scene.queue, frame.hit_positions()),
-        svet_render::debug::read_rgba16u(&scene.device, &scene.queue, frame.hit_records()),
+        svet_render::debug::read_float(
+            &scene.device,
+            &scene.queue,
+            svet_render::debug::hit_positions(frame),
+        ),
+        svet_render::debug::read_rgba16u(
+            &scene.device,
+            &scene.queue,
+            svet_render::debug::hit_records(frame),
+        ),
     )
 }
 

@@ -477,7 +477,7 @@ impl GpuWorld {
     /// Takes the images among the stream workers' results ([`crate::ChunkWork`]) to wait for
     /// their chunks' uploads; an image whose hook was switched to [`Packing::Inline`] since it
     /// was made is dropped here. A chunk's newer image replaces an older one.
-    pub fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {
+    pub(crate) fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {
         for (c, p) in prepared {
             let Ok(p) = p.0.clone().downcast::<crate::bake::ChunkPrepared>() else {
                 continue;
@@ -493,11 +493,6 @@ impl GpuWorld {
                 self.images.held.insert(*c, image);
             }
         }
-    }
-
-    /// Images waiting for their chunks' uploads.
-    pub fn held_images(&self) -> usize {
-        self.images.held.len()
     }
 
     /// Drops the images of chunks outside the window, which no upload takes, and those of a
@@ -613,7 +608,6 @@ impl GpuWorld {
 
 /// A bench's way in (not API): makes the images of full chunks under `table`'s flags and
 /// returns each one's [`SlotImage::held_bytes`].
-#[doc(hidden)]
 pub fn slot_image_maker(table: &MaterialTable) -> impl Fn(ChunkCoord, &svet_world::Chunk) -> usize {
     let mut flags = MaterialFlags::new();
     flags.read(table);

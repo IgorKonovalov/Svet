@@ -707,8 +707,16 @@ fn glass_readings(args: &Args) {
         let b = tone_bytes([c[0], c[1], c[2], 1.0], &lighting);
         0.2126 * f32::from(b[0]) + 0.7152 * f32::from(b[1]) + 0.0722 * f32::from(b[2])
     };
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
-    let layer = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.layers());
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
+    let layer = svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::layers(&rig.frame),
+    );
     let shown = luma(&svet_render::debug::read_rgba8(
         &rig.device,
         &rig.queue,
@@ -824,8 +832,16 @@ fn queue_dig_readings(args: &Args) {
     );
     // The hit in the view's central half nearest 30 voxels whose carve (radius 5, plus the
     // ring's voxel) lies inside the piece: the view's centre can hit past the level's edge.
-    let pos = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let pos = svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     let dist = |p: &[f32; 3]| (0..3).map(|k| (p[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
     let hit = (size[1] / 4..3 * size[1] / 4)
         .flat_map(|y| (size[0] / 4..3 * size[0] / 4).map(move |x| (y * size[0] + x) as usize))

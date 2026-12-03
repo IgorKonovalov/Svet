@@ -624,8 +624,13 @@ impl Run {
             return;
         };
         let (d, q) = (&gpu.device, &gpu.queue);
-        let hits = svet_render::debug::read_rgba32f(d, q, gfx.frame.light_hit_positions());
-        let moments = svet_render::debug::read_rgba16f(d, q, gfx.frame.moments());
+        let hits = svet_render::debug::read_rgba32f(
+            d,
+            q,
+            svet_render::debug::light_hit_positions(&gfx.frame),
+        );
+        let moments =
+            svet_render::debug::read_rgba16f(d, q, svet_render::debug::moments(&gfx.frame));
         let eye = self.fly.camera.position.to_array();
         let far_voxels = DRAIN_FAR_M / crate::audio::METRES_PER_VOXEL;
         let (mut far, mut far_baked) = (0usize, 0usize);

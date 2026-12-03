@@ -9,6 +9,7 @@ mod support;
 use flythrough::cave::ROCK;
 use support::bake::Rig;
 use support::lights::*;
+use svet_render::debug;
 use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Light, Lighting};
 use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode};
@@ -32,25 +33,25 @@ fn the_slots_follow_the_lamp() {
     rig.frame.set_lights(&lights[..16]);
     lamp_on(&mut rig, true);
     assert_eq!(
-        rig.frame.lights_over_cap(),
+        debug::lights_over_cap(&rig.frame),
         1,
         "sixteen beside the lamp: one over"
     );
     lamp_on(&mut rig, false);
     assert_eq!(
-        rig.frame.lights_over_cap(),
+        debug::lights_over_cap(&rig.frame),
         0,
         "sixteen with the lamp off: none over"
     );
     rig.frame.set_lights(&lights);
     assert_eq!(
-        rig.frame.lights_over_cap(),
+        debug::lights_over_cap(&rig.frame),
         1,
         "a seventeenth with the lamp off"
     );
     lamp_on(&mut rig, true);
     assert_eq!(
-        rig.frame.lights_over_cap(),
+        debug::lights_over_cap(&rig.frame),
         2,
         "a seventeenth beside the lamp"
     );
@@ -84,7 +85,7 @@ fn within(name: &str, got: f32, want: f32, tol: f32) {
 
 /// The direct target's `a` (the direct luminance) per lighting texel.
 fn alpha(rig: &Rig, tex: &svet_render::wgpu::Texture) -> Vec<f32> {
-    svet_render::debug::read_float(&rig.device, &rig.queue, tex)
+    debug::read_float(&rig.device, &rig.queue, tex)
         .iter()
         .map(|p| p[3])
         .collect()
@@ -95,7 +96,7 @@ fn alpha(rig: &Rig, tex: &svet_render::wgpu::Texture) -> Vec<f32> {
 fn rgb_at(rig: &Rig, tex: &svet_render::wgpu::Texture, x: f32, y: f32) -> ([f32; 3], [f32; 3]) {
     let hits = floor_hits(rig);
     let (i, p) = nearest(&hits, x, y);
-    let v = svet_render::debug::read_float(&rig.device, &rig.queue, tex)[i];
+    let v = debug::read_float(&rig.device, &rig.queue, tex)[i];
     ([v[0], v[1], v[2]], p)
 }
 
@@ -139,7 +140,7 @@ fn a_point_light_gives_the_analytic_irradiance_on_the_floor() {
     rig.frame.set_lights(&[light]);
     step(&mut rig, &box_camera());
     let hits = floor_hits(&rig);
-    let e = alpha(&rig, rig.frame.direct());
+    let e = alpha(&rig, debug::direct(&rig.frame));
     for (name, x) in [("under", 64.0), ("20 aside", 84.0)] {
         let (i, p) = nearest(&hits, x, 32.0);
         assert!((p[0] - x).abs() < 0.5, "{name}: the pixel's hit {p:?}");
@@ -186,7 +187,7 @@ fn a_slab_between_the_light_and_the_floor_casts_a_hard_shadow() {
         rig.frame.reset_history();
         step(&mut rig, &far);
         let hits = floor_hits(&rig);
-        let e = alpha(&rig, rig.frame.direct());
+        let e = alpha(&rig, debug::direct(&rig.frame));
         let (i, p) = nearest(&hits, 82.0, 32.0);
         assert!((p[0] - 82.0).abs() < 0.5, "the shadowed pixel's hit {p:?}");
         if shadows {
@@ -233,7 +234,7 @@ fn a_light_beyond_its_reach_casts_no_shadow_ray() {
         });
         step(&mut rig, &camera);
         let hits = floor_hits(&rig);
-        let rays = alpha(&rig, rig.frame.irradiance());
+        let rays = alpha(&rig, debug::irradiance(&rig.frame));
         for (target, want) in [61.8f32, 121.7].into_iter().zip(want) {
             let dz: f32 = 49.0 - FLOOR_Z;
             let (i, p) = nearest(&hits, 10.0 + (target * target - dz * dz).sqrt(), 32.0);
@@ -261,13 +262,13 @@ fn a_changed_light_takes_this_frames_sample() {
     step(&mut rig, &camera);
     for i in 0..32 {
         step(&mut rig, &camera);
-        assert!(!rig.frame.lights_changed(), "still frame {i}");
+        assert!(!debug::lights_changed(&rig.frame), "still frame {i}");
     }
     light.pos[0] += 10.0;
     rig.frame.set_lights(&[light]);
     step(&mut rig, &camera);
-    assert!(rig.frame.lights_changed(), "the light moved");
-    let (got, p) = rgb_at(&rig, rig.frame.direct_accumulated(), 70.0, 32.0);
+    assert!(debug::lights_changed(&rig.frame), "the light moved");
+    let (got, p) = rgb_at(&rig, debug::direct_accumulated(&rig.frame), 70.0, 32.0);
     assert!((p[0] - 70.0).abs() < 0.5, "the pixel's hit {p:?}");
     within(
         "moved by 10, that frame",
@@ -276,15 +277,18 @@ fn a_changed_light_takes_this_frames_sample() {
         0.02,
     );
     step(&mut rig, &camera);
-    assert!(!rig.frame.lights_changed(), "the frame after the move");
+    assert!(
+        !debug::lights_changed(&rig.frame),
+        "the frame after the move"
+    );
     rig.frame.set_lighting(Lighting {
         lamp: true,
         ..rig.frame.lighting()
     });
     step(&mut rig, &camera);
-    assert!(rig.frame.lights_changed(), "the lamp switched on");
+    assert!(debug::lights_changed(&rig.frame), "the lamp switched on");
     step(&mut rig, &camera);
-    assert!(!rig.frame.lights_changed(), "the frame after");
+    assert!(!debug::lights_changed(&rig.frame), "the frame after");
 }
 
 /// Phase 1 done-when 11's flight on the box, straight down over the floor from x 42 to 121: a
@@ -315,14 +319,19 @@ fn fly(
         light.pos[0] += 4.0;
         rig.frame.set_lights(&[light]);
         step(rig, &camera);
-        let at_start = rgb_at(rig, rig.frame.direct_accumulated(), start[0], 32.0);
-        let under = rgb_at(rig, rig.frame.direct_accumulated(), light.pos[0], 32.0);
+        let at_start = rgb_at(rig, debug::direct_accumulated(&rig.frame), start[0], 32.0);
+        let under = rgb_at(
+            rig,
+            debug::direct_accumulated(&rig.frame),
+            light.pos[0],
+            32.0,
+        );
         check(rig, f, &light, at_start, under);
     }
     step(rig, &camera);
     step(rig, &camera);
     assert!(
-        !rig.frame.lights_changed(),
+        !debug::lights_changed(&rig.frame),
         "the second frame after the flight"
     );
 }
@@ -339,7 +348,7 @@ fn a_light_in_flight_leaves_no_trail_in_the_direct_part() {
     };
     let floor = rig.frame.lighting().light_floor;
     fly(&mut rig, [1.0; 3], |rig, f, light, (s, sp), (u, up)| {
-        assert!(rig.frame.lights_changed(), "flight frame {f}");
+        assert!(debug::lights_changed(&rig.frame), "flight frame {f}");
         for (name, got, p) in [("start", s, sp), ("under", u, up)] {
             let want = analytic(light, floor, p);
             assert!(
@@ -400,13 +409,13 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
     for f in 0..32 {
         step(&mut rig, &camera);
         // The lighting grid is half the frame's: its hit buffer is the light pass's.
-        let pos = svet_render::debug::read_rgba32f(
+        let pos = debug::read_rgba32f(
             &rig.device,
             &rig.queue,
-            rig.frame.light_hit_positions(),
+            debug::light_hit_positions(&rig.frame),
         );
-        let acc = alpha(&rig, rig.frame.direct_accumulated());
-        let filt = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.filtered());
+        let acc = alpha(&rig, debug::direct_accumulated(&rig.frame));
+        let filt = debug::read_float(&rig.device, &rig.queue, debug::filtered(&rig.frame));
         let i = (0..pos.len())
             .filter(|&i| pos[i][3] > 0.0 && (pos[i][2] - FLOOR_Z).abs() < 1e-3)
             .min_by(|&a, &b| {
@@ -452,9 +461,9 @@ fn the_gradient_mode_holds_still_under_a_still_list() {
     let (mut worst, mut moved, mut n) = (0.0f32, 0usize, 0usize);
     for f in 0..16 {
         step(&mut rig, &camera);
-        assert!(!rig.frame.lights_changed());
+        assert!(!debug::lights_changed(&rig.frame));
         let strata =
-            svet_render::debug::read_rgba16f(&rig.device, &rig.queue, rig.frame.gradient_strata());
+            debug::read_rgba16f(&rig.device, &rig.queue, debug::gradient_strata(&rig.frame));
         let lit = strata.iter().filter(|s| s[1] > 0.0).count();
         assert_eq!(
             lit,
@@ -493,7 +502,7 @@ fn two_coloured_lights_sum_per_channel() {
     rig.frame.set_lights(&[red, blue]);
     step(&mut rig, &box_camera());
     for (name, x) in [("under red", 54.0), ("under blue", 74.0)] {
-        let (got, p) = rgb_at(&rig, rig.frame.direct(), x, 32.0);
+        let (got, p) = rgb_at(&rig, debug::direct(&rig.frame), x, 32.0);
         assert!((p[0] - x).abs() < 0.5, "{name}: the pixel's hit {p:?}");
         within(
             &format!("{name}, red"),
@@ -531,7 +540,7 @@ fn a_dropped_light_holds_still_while_the_camera_moves() {
         camera.position.y += 0.5;
         step(&mut rig, &camera);
         let hits = floor_hits(&rig);
-        let acc = alpha(&rig, rig.frame.direct_accumulated());
+        let acc = alpha(&rig, debug::direct_accumulated(&rig.frame));
         for x in [56.0, 64.0, 72.0] {
             let (i, p) = nearest(&hits, x, 32.0);
             let want = analytic(&light, floor, p);
@@ -566,8 +575,8 @@ fn the_atrous_count_follows_the_setting() {
         for _ in 0..4 {
             step(&mut rig, &camera);
         }
-        assert_eq!(rig.frame.atrous_dispatches(), n, "at {n}");
-        images.push(svet_render::debug::read_rgba8(
+        assert_eq!(debug::atrous_dispatches(&rig.frame), n, "at {n}");
+        images.push(debug::read_rgba8(
             &rig.device,
             &rig.queue,
             rig.frame.target(),
@@ -580,7 +589,7 @@ fn the_atrous_count_follows_the_setting() {
         ..rig.frame.lighting()
     });
     step(&mut rig, &camera);
-    assert_eq!(rig.frame.atrous_dispatches(), 0, "the filter off");
+    assert_eq!(debug::atrous_dispatches(&rig.frame), 0, "the filter off");
 }
 
 /// Whether the CPU's exact walk (`World::raycast`) finds rock on the segment from `o` to `end`,
@@ -633,8 +642,8 @@ fn a_light_beside_steps_shadows_as_the_exact_ray_does() {
     let at = [116.0, 51.0, 20.0];
     rig.frame.set_lights(&[Light::point(at, 600.0)]);
     step(&mut rig, &camera);
-    let direct = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.direct());
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let direct = debug::read_float(&rig.device, &rig.queue, debug::direct(&rig.frame));
+    let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
     let eye = camera.position.to_array();
     let (mut checked, mut wrong) = (0, Vec::new());
     for (i, p, _) in hits_of(&rig, &rig.frame) {
@@ -686,7 +695,7 @@ fn a_light_beside_steps_shadows_as_the_exact_ray_does() {
 /// the dim light alone), native at 192 x 108 or FSR 2 at 1.5 from 128 x 72.
 fn ring_rig_image(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> Vec<u8> {
     let f = ring_rig_frame(rig, native, colour);
-    svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target())
+    debug::read_rgba8(&rig.device, &rig.queue, f.target())
 }
 
 /// [`ring_rig_image`]'s frame after its 32 still frames.
@@ -814,9 +823,9 @@ fn a_red_light_near_a_wall_draws_no_rings_under_fsr2() {
 /// least one where it does.
 #[test]
 fn a_pulsing_emitter_marks_only_where_its_light_lands() {
+    use debug::{read_float, read_rgba8};
     use flythrough::cave::ORE;
     use support::bake::{fill, rig_on, test_counts};
-    use svet_render::debug::{read_float, read_rgba8};
     let world = svet_world::World::generate(
         svet_world::ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &svet_world::UniformSource(ROCK),
@@ -866,12 +875,12 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
         }
     };
     run(&mut rig, false);
-    let emissive = read_float(&rig.device, &rig.queue, rig.frame.accumulated());
+    let emissive = read_float(&rig.device, &rig.queue, debug::accumulated(&rig.frame));
     let grid = [
-        rig.frame.accumulated().width() as i32,
-        rig.frame.accumulated().height() as i32,
+        debug::accumulated(&rig.frame).width() as i32,
+        debug::accumulated(&rig.frame).height() as i32,
     ];
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
     run(&mut rig, true);
     let mask = read_rgba8(
         &rig.device,
@@ -1012,10 +1021,10 @@ mod reading {
                         &svet_render::LightParams::headlamp(),
                     );
                     if f == 64 {
-                        at64 = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+                        at64 = debug::read_rgba8(&device, &queue, frame.target());
                     }
                 }
-                let at512 = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+                let at512 = debug::read_rgba8(&device, &queue, frame.target());
                 let (mut over, mut worst) = (0usize, 0u8);
                 for (a, b) in at64.chunks(4).zip(at512.chunks(4)) {
                     let d = (0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0);
@@ -1112,12 +1121,12 @@ mod reading {
                     step(&mut rig, &camera);
                     // The first frame's direct part: lit or not per pixel.
                     let direct =
-                        svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.direct());
+                        debug::read_float(&rig.device, &rig.queue, debug::direct(&rig.frame));
                     let hits = hits_of(&rig, &rig.frame);
-                    let info = svet_render::debug::read_rgba16u(
+                    let info = debug::read_rgba16u(
                         &rig.device,
                         &rig.queue,
-                        rig.frame.hit_records(),
+                        debug::hit_records(&rig.frame),
                     );
                     let (mut facing, mut agree, mut gpu_dark_cpu_lit, mut gpu_lit_cpu_dark) =
                         (0, 0, 0, 0);
@@ -1174,11 +1183,8 @@ mod reading {
                     for _ in 0..64 {
                         step(&mut rig, &camera);
                         frames.push(read_rgba8(&rig.device, &rig.queue, rig.frame.target()));
-                        let d = svet_render::debug::read_float(
-                            &rig.device,
-                            &rig.queue,
-                            rig.frame.direct(),
-                        );
+                        let d =
+                            debug::read_float(&rig.device, &rig.queue, debug::direct(&rig.frame));
                         for (i, p) in d.iter().enumerate() {
                             let dark = p[3] == 0.0;
                             if dark != dark_before[i] {
@@ -1193,7 +1199,7 @@ mod reading {
                         flipping.iter().filter(|&&f| f).count()
                     );
                     let direct =
-                        svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.direct());
+                        debug::read_float(&rig.device, &rig.queue, debug::direct(&rig.frame));
                     let peak = direct
                         .iter()
                         .map(|p| p[0].max(p[1]).max(p[2]))
@@ -1255,8 +1261,8 @@ mod reading {
     #[ignore]
     #[allow(clippy::too_many_lines, reason = "a reading's arms in one place")]
     fn reading_the_vein_bounce_and_pulse() {
+        use debug::{read_float, read_rgba8};
         use support::stillness::{VEIN_POSE, vein_level};
-        use svet_render::debug::{read_float, read_rgba8};
         use svet_render::{Exposure, Frame};
         let Some(mut level) = vein_level() else {
             return;
@@ -1321,10 +1327,10 @@ mod reading {
                 );
             }
             let ex = VEIN_POSE.exposure;
-            let direct = rd(&level, frame.filtered());
-            let pos = rd(&level, frame.light_hit_positions());
+            let direct = rd(&level, debug::filtered(&frame));
+            let pos = rd(&level, debug::light_hit_positions(&frame));
             let ind = if bounce {
-                rd(&level, frame.indirect_irradiance())
+                rd(&level, debug::indirect_irradiance(&frame))
             } else {
                 vec![[0.0; 4]; direct.len()]
             };
@@ -1348,7 +1354,7 @@ mod reading {
             }
             println!(
                 "5d BOUNCE {bounce}: probe dispatches {}; {lit} texels with indirect, its mean share of direct + indirect {:.3}; {unseen} texels within 64 voxels the light does not see, their mean indirect (pre-exposed, rgb sum) {:.4}",
-                frame.probe_dispatches(),
+                debug::probe_dispatches(&frame),
                 share_sum / lit.max(1) as f64,
                 unseen_ind / unseen.max(1) as f64
             );
@@ -1404,10 +1410,10 @@ mod reading {
                 );
             }
             stages.push([
-                rd(&level, frame.direct_accumulated()),
-                rd(&level, frame.moments()),
-                rd(&level, frame.filtered()),
-                rd(&level, frame.accumulated()),
+                rd(&level, debug::direct_accumulated(&frame)),
+                rd(&level, debug::moments(&frame)),
+                rd(&level, debug::filtered(&frame)),
+                rd(&level, debug::accumulated(&frame)),
             ]);
         }
         let lit: Vec<bool> = stages[0][3]
@@ -1449,9 +1455,9 @@ mod reading {
     #[test]
     #[ignore]
     fn reading_what_the_ore_pulse_changes() {
+        use debug::{read_float, read_rgba8};
         use flythrough::cave::ORE;
         use support::bake::{fill, rig_on, test_counts};
-        use svet_render::debug::{read_float, read_rgba8};
         for native in [true, false] {
             let world = svet_world::World::generate(
                 svet_world::ChunkExtent::new([0, 0, 0], [2, 1, 1]),
@@ -1494,7 +1500,7 @@ mod reading {
                     };
                     rig.frame.set_emission_scale(&rig.queue, ORE, s);
                     step(&mut rig, &camera);
-                    changed += usize::from(rig.frame.lights_changed());
+                    changed += usize::from(debug::lights_changed(&rig.frame));
                 }
                 let rd = |t: &svet_render::wgpu::Texture| read_float(&rig.device, &rig.queue, t);
                 let reactive = rig
@@ -1504,10 +1510,10 @@ mod reading {
                 (
                     changed,
                     [
-                        rd(rig.frame.direct_accumulated()),
-                        rd(rig.frame.moments()),
-                        rd(rig.frame.filtered()),
-                        rd(rig.frame.accumulated()),
+                        rd(debug::direct_accumulated(&rig.frame)),
+                        rd(debug::moments(&rig.frame)),
+                        rd(debug::filtered(&rig.frame)),
+                        rd(debug::accumulated(&rig.frame)),
                     ],
                     reactive,
                 )
@@ -1568,7 +1574,7 @@ mod reading {
     #[test]
     #[ignore]
     fn reading_native_blue_against_white_on_the_ring_rig() {
-        use svet_render::debug::{read_float, read_rgba8};
+        use debug::{read_float, read_rgba8};
         let Some(rig) = box_rig() else {
             return;
         };
@@ -1578,12 +1584,12 @@ mod reading {
             let _ = f;
             read_float(&rig.device, &rig.queue, t)
         };
-        let (wm, bm) = (rd(&w, w.moments()), rd(&b, b.moments()));
+        let (wm, bm) = (rd(&w, debug::moments(&w)), rd(&b, debug::moments(&b)));
         let (wd, bd) = (
-            rd(&w, w.direct_accumulated()),
-            rd(&b, b.direct_accumulated()),
+            rd(&w, debug::direct_accumulated(&w)),
+            rd(&b, debug::direct_accumulated(&b)),
         );
-        let (wf, bf) = (rd(&w, w.filtered()), rd(&b, b.filtered()));
+        let (wf, bf) = (rd(&w, debug::filtered(&w)), rd(&b, debug::filtered(&b)));
         let (wi, bi) = (
             read_rgba8(&rig.device, &rig.queue, w.target()),
             read_rgba8(&rig.device, &rig.queue, b.target()),
@@ -1755,9 +1761,9 @@ mod reading {
                         println!(" {cname}:");
                         let rd = |f: &svet_render::Frame, t: &str| -> Vec<[f32; 4]> {
                             let tex = match t {
-                                "direct" => f.direct(),
-                                "direct_acc" => f.direct_accumulated(),
-                                "filtered" => f.filtered(),
+                                "direct" => debug::direct(f),
+                                "direct_acc" => debug::direct_accumulated(f),
+                                "filtered" => debug::filtered(f),
                                 "colour_in" => f.fsr2().unwrap().colour_in(),
                                 "prepared" => f.fsr2().unwrap().prepared(),
                                 "upscaled0" => f.fsr2().unwrap().upscaled(0),

@@ -224,9 +224,9 @@ pub(super) fn class_map(
     use flythrough::outdoor::{BARK, LEAF, LEAF_2, LEAF_3};
     use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba32f};
     let (d, q) = (&rig.device, &rig.queue);
-    let pair = read_rgba16f(d, q, f.visibility_pair());
-    let vis = read_rgba8(d, q, f.visibility_samples());
-    let hits = read_rgba32f(d, q, f.light_hit_positions());
+    let pair = read_rgba16f(d, q, svet_render::debug::visibility_pair(f));
+    let vis = read_rgba8(d, q, svet_render::debug::visibility_samples(f));
+    let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(f));
     let eye = cam.position.to_array();
     let tan_h = (cam.vfov * 0.5).tan() * internal[0] as f32 / internal[1] as f32;
     let [lo, hi] = arm.far_normal;
@@ -457,7 +457,7 @@ mod reading {
         let st = svet_render::debug::read_buffer(
             &rig.device,
             &rig.queue,
-            s.frame.exposure_state(),
+            svet_render::debug::exposure_state(&s.frame),
             0,
             32,
         );
@@ -496,7 +496,7 @@ mod reading {
         );
         let mut ring = vec![lumas(&rgba0)];
         if is_calm {
-            gw = s.frame.light_hit_positions().width() as usize;
+            gw = svet_render::debug::light_hit_positions(&s.frame).width() as usize;
             maps.push(class_map(rig, &s.frame, &start, &arm, internal));
         }
         let mut rows = Vec::new();

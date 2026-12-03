@@ -48,7 +48,11 @@ fn render_preset(
         &LightParams::headlamp(),
         svet_render::LookParams::default(),
     );
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
     (rgba, info)
 }
 
@@ -264,8 +268,11 @@ impl FloorProbe {
         device: &svet_render::wgpu::Device,
         queue: &svet_render::wgpu::Queue,
     ) -> [f32; 3] {
-        let e =
-            svet_render::debug::read_rgba16f(device, queue, self.frame.indirect_irradiance())[0];
+        let e = svet_render::debug::read_rgba16f(
+            device,
+            queue,
+            svet_render::debug::indirect_irradiance(&self.frame),
+        )[0];
         [e[0], e[1], e[2]]
     }
 }
@@ -489,7 +496,7 @@ fn the_channel_holds_the_lamps_bounce_only() {
                         "lamp off: a probe word moved by frame {}",
                         i + 1
                     );
-                    assert_eq!(off.frame.traced_probe_rays(), 0);
+                    assert_eq!(svet_render::debug::traced_probe_rays(&off.frame), 0);
                 }
             }
         });
@@ -836,7 +843,7 @@ fn the_probe_settings_scale_the_rays_a_frame_traces() {
             ..base
         });
         f.run(&device, &queue, &gpu, 1);
-        let n = f.frame.traced_probe_rays();
+        let n = svet_render::debug::traced_probe_rays(&f.frame);
         println!("{rays} rays, one in {slices}: {n} rays a frame");
         assert_eq!(n, want);
         traced.push(n);
@@ -901,8 +908,10 @@ fn lamp_switch_run(frames: u32) -> Option<(f32, [SwitchSeries; 2])> {
             s.indirect.push(f.indirect(&device, &queue)[0]);
             let px = svet_render::debug::read_rgba8(&device, &queue, f.frame.target());
             s.output.push(px[..3].iter().copied().max().unwrap_or(0));
-            s.window.push(f.frame.probe_light_window());
-            s.dispatches.push(f.frame.probe_dispatches());
+            s.window
+                .push(svet_render::debug::probe_light_window(&f.frame));
+            s.dispatches
+                .push(svet_render::debug::probe_dispatches(&f.frame));
         }
         s
     };
@@ -996,12 +1005,22 @@ fn the_lamp_off_encodes_no_probe_pass() {
     let mut off_ms = Vec::new();
     for i in 0..16 {
         off_ms.extend(step(&mut f));
-        assert_eq!(f.frame.probe_dispatches(), 0, "frame {}", i + 1);
-        assert_eq!(f.frame.traced_probe_rays(), 0, "frame {}", i + 1);
+        assert_eq!(
+            svet_render::debug::probe_dispatches(&f.frame),
+            0,
+            "frame {}",
+            i + 1
+        );
+        assert_eq!(
+            svet_render::debug::traced_probe_rays(&f.frame),
+            0,
+            "frame {}",
+            i + 1
+        );
     }
     f.frame.set_lighting(lit);
     let on_ms = step(&mut f);
-    let on_dispatches = f.frame.probe_dispatches();
+    let on_dispatches = svet_render::debug::probe_dispatches(&f.frame);
     println!(
         "lamp off: probes and gather ms per frame {off_ms:?}; lamp on: {on_dispatches} dispatches, {on_ms:?} ms"
     );
@@ -1036,7 +1055,7 @@ fn no_light_change_opens_no_window() {
     for i in 0..256 {
         f.run(&device, &queue, &gpu, 1);
         assert_eq!(
-            f.frame.probe_light_window(),
+            svet_render::debug::probe_light_window(&f.frame),
             i < WINDOW_FRAMES,
             "frame {}",
             i + 1
@@ -1046,22 +1065,38 @@ fn no_light_change_opens_no_window() {
         f.camera.position.x += 0.37;
         f.camera.yaw += 0.05;
         f.run(&device, &queue, &gpu, 1);
-        assert!(!f.frame.probe_light_window(), "moving, frame {}", i + 1);
+        assert!(
+            !svet_render::debug::probe_light_window(&f.frame),
+            "moving, frame {}",
+            i + 1
+        );
     }
     let l = f.frame.lighting();
     f.frame.set_lighting(Lighting { candidates: 4, ..l });
     f.run(&device, &queue, &gpu, 1);
-    assert!(!f.frame.probe_light_window(), "the candidate count");
+    assert!(
+        !svet_render::debug::probe_light_window(&f.frame),
+        "the candidate count"
+    );
     f.light.intensity *= 0.5;
     f.run(&device, &queue, &gpu, 1);
-    assert!(f.frame.probe_light_window(), "the lamp's intensity");
-    assert_eq!(f.frame.traced_probe_rays(), count / 4 * 64);
+    assert!(
+        svet_render::debug::probe_light_window(&f.frame),
+        "the lamp's intensity"
+    );
+    assert_eq!(
+        svet_render::debug::traced_probe_rays(&f.frame),
+        count / 4 * 64
+    );
     f.run(&device, &queue, &gpu, WINDOW_FRAMES);
     assert!(
-        !f.frame.probe_light_window(),
+        !svet_render::debug::probe_light_window(&f.frame),
         "the window closes after its frames"
     );
-    assert_eq!(f.frame.traced_probe_rays(), count / 8 * 64);
+    assert_eq!(
+        svet_render::debug::traced_probe_rays(&f.frame),
+        count / 8 * 64
+    );
 }
 
 /// Lamp switch, the direct light's history: in the dull box lit by the lamp from its centre
@@ -1086,9 +1121,14 @@ fn a_lamp_switch_drops_the_lamp_s_direct_history() {
         ..f.frame.lighting()
     };
     let lamp_part = |f: &FloorProbe| {
-        let acc =
-            svet_render::debug::read_float(&device, &queue, f.frame.direct_accumulated())[0][3];
-        let raw = svet_render::debug::read_rgba16f(&device, &queue, f.frame.direct())[0][3];
+        let acc = svet_render::debug::read_float(
+            &device,
+            &queue,
+            svet_render::debug::direct_accumulated(&f.frame),
+        )[0][3];
+        let raw =
+            svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct(&f.frame))
+                [0][3];
         (acc, raw)
     };
     f.frame.set_lighting(on);
@@ -1175,7 +1215,11 @@ fn a_flagged_light_feeds_the_channel_and_an_unflagged_one_does_not() {
     f.frame.set_lights(&[list_light(centre, false)]);
     for i in 0..64 {
         f.run(&device, &queue, &gpu, 1);
-        assert_eq!(f.frame.probe_dispatches(), 0, "frame {i}: no probe pass");
+        assert_eq!(
+            svet_render::debug::probe_dispatches(&f.frame),
+            0,
+            "frame {i}: no probe pass"
+        );
     }
     let words = support::lights::probe_words(&device, &queue, &f.frame);
     assert!(
@@ -1186,7 +1230,7 @@ fn a_flagged_light_feeds_the_channel_and_an_unflagged_one_does_not() {
     );
     f.frame.set_lights(&[list_light(centre, true)]);
     f.run(&device, &queue, &gpu, 16);
-    assert!(f.frame.probe_dispatches() > 0);
+    assert!(svet_render::debug::probe_dispatches(&f.frame) > 0);
     let v = f.frame.probes();
     let w = [4, 2, 2];
     let p = v.read_probe(&device, &queue, v.slot(w));
@@ -1249,7 +1293,11 @@ fn a_light_beyond_the_bounce_reach_lists_no_probe() {
         .set_lights(&[list_light([last[0] + 70.0, 32.0, 26.0], true)]);
     for i in 0..4 {
         f.run(&device, &queue, &gpu, 1);
-        assert_eq!(f.frame.probe_dispatches(), 0, "frame {i}: no probe pass");
+        assert_eq!(
+            svet_render::debug::probe_dispatches(&f.frame),
+            0,
+            "frame {i}: no probe pass"
+        );
     }
 }
 

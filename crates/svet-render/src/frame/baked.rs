@@ -515,15 +515,9 @@ impl<'a> LightStore<'a> {
 
     /// Whether each of `chunks` has had the live queue's first pass
     /// ([`crate::bake::BakeQueue::passed`]); true without the queue.
-    pub fn bake_passed(self, chunks: &[ChunkCoord]) -> bool {
+    pub(crate) fn bake_passed(self, chunks: &[ChunkCoord]) -> bool {
         self.bake_queue()
             .is_none_or(|q| chunks.iter().all(|&c| q.passed(c)))
-    }
-
-    /// Whether `c` holds its block in the live queue's store, or is known to need none (`absent`:
-    /// the world holds no chunk there). False without the queue.
-    pub fn bake_settled(self, c: ChunkCoord, absent: bool) -> bool {
-        self.bake_queue().is_some_and(|q| q.settled(c, absent))
     }
 
     /// [`LightStore::bake_settled`] as the start's pre-roll reads it: a block at the full count whose
@@ -676,7 +670,7 @@ impl<'a> LightStore<'a> {
 
     /// `coord`'s word of the pool's chunk table, read back with the window the pool's header
     /// holds (a blocking read). `None` outside that window.
-    pub fn read_table_word(
+    pub(crate) fn read_table_word(
         self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,

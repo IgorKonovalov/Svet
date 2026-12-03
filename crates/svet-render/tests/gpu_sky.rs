@@ -62,7 +62,7 @@ fn lut(
     frame: &Frame,
     i: usize,
 ) -> (Vec<[f32; 4]>, usize) {
-    let t = frame.sky_luts().expect("a sky is set")[i];
+    let t = svet_render::debug::sky_luts(frame).expect("a sky is set")[i];
     (
         svet_render::debug::read_float(device, queue, t),
         t.width() as usize,
@@ -367,7 +367,13 @@ mod reading {
         let mut f = frame(device, [64, 36], 1.0);
         f.set_sky(Some(sky));
         f.render(device, queue, gpu, &south(), &LightParams::at_eye());
-        let bytes = svet_render::debug::read_buffer(device, queue, f.sky_irradiance(), 0, 96);
+        let bytes = svet_render::debug::read_buffer(
+            device,
+            queue,
+            svet_render::debug::sky_irradiance(&f),
+            0,
+            96,
+        );
         let w: Vec<f32> = bytes
             .chunks(4)
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))

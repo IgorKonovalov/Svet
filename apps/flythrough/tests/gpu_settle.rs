@@ -49,7 +49,7 @@ fn the_lamp_toggle_opens_the_light_window() {
             frame.step(&level.device, &level.queue, &level.gpu, &camera, &light);
         }
         assert!(
-            !frame.probe_light_window(),
+            !svet_render::debug::probe_light_window(&frame),
             "the window is closed after {WINDOW_SETTLE} still frames"
         );
         frame.set_lighting(Lighting {
@@ -60,11 +60,11 @@ fn the_lamp_toggle_opens_the_light_window() {
         for _ in 0..32 {
             frame.step(&level.device, &level.queue, &level.gpu, &camera, &light);
             assert_eq!(
-                frame.traced_probe_rays() > 0,
+                svet_render::debug::traced_probe_rays(&frame) > 0,
                 !from,
                 "probes update while the lamp is on, and only then"
             );
-            open.push(frame.probe_light_window());
+            open.push(svet_render::debug::probe_light_window(&frame));
         }
         println!("lamp {from} -> {}: window per frame {open:?}", !from);
         let want: Vec<bool> = (0..32)
@@ -95,7 +95,7 @@ fn a_turn_with_the_lamp_on_opens_no_window() {
     for i in 1..=30 {
         let deg = 90.0 * (i.min(10) as f32) / 10.0;
         frame.step(&level.device, &level.queue, &level.gpu, &at(deg), &light);
-        open.push(frame.probe_light_window());
+        open.push(svet_render::debug::probe_light_window(&frame));
     }
     println!("yaw with the lamp on: window per frame {open:?}");
     assert!(open.iter().all(|&o| !o), "{open:?}");
@@ -361,7 +361,7 @@ fn a_lamp_step_moves_the_probes_in_reach_only() {
             ..camera
         };
         step(&mut frame, &c, 1);
-        assert!(!frame.probe_light_window());
+        assert!(!svet_render::debug::probe_light_window(&frame));
     }
     let near1 = read(&frame, near);
     // Every probe, not one: each live probe well inside the reach of the lamp (before and

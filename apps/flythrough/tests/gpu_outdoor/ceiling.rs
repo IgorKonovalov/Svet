@@ -134,7 +134,7 @@ mod ceiling {
             }
             f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         }
-        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
         let s = svet_render::ExposureState::from_bytes(&st);
         let px = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());
         let (w, h) = (160usize, 90usize);
@@ -148,7 +148,7 @@ mod ceiling {
                 centre.push([p[0], p[1], p[2]]);
             }
         }
-        let hb = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_highlight(), 0, 16);
+        let hb = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_highlight(&f), 0, 16);
         let hi = svet_render::ExposureHighlight::from_bytes(&hb);
         let white = (255.0 * svet_render::HIGHLIGHT_WHITE.powf(1.0 / 2.2)).round() as u8;
         let mut tops: Vec<u8> = px.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect();
@@ -158,10 +158,10 @@ mod ceiling {
         tops.sort_unstable();
         let q = |p: f64| tops[((p * np) as usize).min(tops.len() - 1)];
         let top = [q(0.99), q(0.999)];
-        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::sky_irradiance(&f), 0, 96);
         let up: Vec<f32> = b[80..96].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         let ground = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
-        let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, f.hit_records());
+        let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, svet_render::debug::hit_records(&f));
         let mut bb = [usize::MAX, usize::MAX, 0, 0];
         let mut nm = 0;
         for (i, r) in rec.iter().enumerate() {
@@ -430,7 +430,7 @@ mod ceiling {
             if k + 2 < 120 + 20 {
                 continue;
             }
-            let st = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32));
+            let st = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32));
             let used = f64::from(st.previous).log2();
             let label = k as i64 - 140;
             if let Some(p) = last {
@@ -505,12 +505,12 @@ mod ceiling {
                 let t0 = std::time::Instant::now();
                 std::hint::black_box(svet_render::sky_over_floor(f.light().store(), c.position.to_array()));
                 walk.push(t0.elapsed());
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
                 let st = svet_render::ExposureState::from_bytes(&st);
                 trace.push((f.sky_floor(), st.sky, f64::from(st.ceiling).log2(), f64::from(st.current).log2()));
             }
         }
-        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+        let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::sky_irradiance(&f), 0, 96);
         let up: Vec<f32> = b[80..96].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         let ground = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
         (trace, f64::from(a.ceiling(Some(ground))).log2(), walk)
@@ -596,7 +596,7 @@ mod ceiling {
                 let ahead = at(t + if to < from { -0.05 } else { 0.05 });
                 let cam = flythrough::camera_looking_at(p, ahead);
                 f.step(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
                 let st = svet_render::ExposureState::from_bytes(&st);
                 trace.push((st.sky, st.metered_log2, f64::from(st.ceiling).log2(), f64::from(st.current).log2()));
             }
@@ -635,7 +635,7 @@ mod ceiling {
                 let minutes = f64::from(q) * 15.0;
                 f.set_sky(Some(clock(minutes, None)));
                 f.step(&rig.device, &rig.queue, &rig.gpu, &cam, &light);
-                let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.sky_irradiance(), 0, 96);
+                let b = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::sky_irradiance(&f), 0, 96);
                 let up: Vec<f32> = b[80..96].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
                 let e = svet_render::ground_irradiance([up[0], up[1], up[2]], up[3]);
                 let ca = (n.exp2() * a.key * a.compensation_ev.exp2() / (0.5 * e / std::f32::consts::PI)).log2();

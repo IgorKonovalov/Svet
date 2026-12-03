@@ -197,7 +197,7 @@ fn assert_same_bytes(device: &wgpu::Device, queue: &wgpu::Queue, a: &GpuWorld, b
 /// chunks' ranges (by range start), and read back the same light-sample buffer up to its high-water mark.
 fn assert_same_lights(device: &wgpu::Device, queue: &wgpu::Queue, a: &GpuWorld, b: &GpuWorld) {
     assert!(
-        a.emitter_lists() == b.emitter_lists(),
+        svet_render::debug::emitter_lists(a) == svet_render::debug::emitter_lists(b),
         "emitter lists differ"
     );
     let placed = |g: &GpuWorld| {
@@ -207,8 +207,12 @@ fn assert_same_lights(device: &wgpu::Device, queue: &wgpu::Queue, a: &GpuWorld, 
     };
     assert_eq!(placed(a), placed(b));
     assert_eq!(a.light_samples(), b.light_samples());
-    assert_eq!(a.light_span(), b.light_span());
-    let len = u64::from(a.light_span()) * svet_render::internals::LIGHT_SAMPLE_BYTES;
+    assert_eq!(
+        svet_render::debug::light_span(a),
+        svet_render::debug::light_span(b)
+    );
+    let len =
+        u64::from(svet_render::debug::light_span(a)) * svet_render::internals::LIGHT_SAMPLE_BYTES;
     let read =
         |g: &GpuWorld| svet_render::debug::read_buffer(device, queue, g.light_buffer(), 0, len);
     assert!(read(a) == read(b), "light-sample buffers differ");
@@ -256,7 +260,7 @@ fn the_mirror_is_byte_identical_whichever_thread_packed() {
     let h = workers.hook.stats();
     assert_eq!(h.made, chunks, "{h:?}");
     assert_eq!((h.refused, h.held_bytes), (0, 0), "{h:?}");
-    assert_eq!(workers.gpu.held_images(), 0);
+    assert_eq!(svet_render::debug::held_images(&workers.gpu), 0);
 }
 
 /// Plan 0111 Phase 6d (ADR-0089: `Workers` is the default). The world streamed at r_full 2
@@ -369,7 +373,7 @@ fn a_deferred_chunk_with_an_image_is_deferred_whole() {
         for arm in [&mut inline, &mut workers] {
             arm.stream(VoxelCoord([0, 0, 0]));
         }
-        let loaded = workers.gpu.held_images();
+        let loaded = svet_render::debug::held_images(&workers.gpu);
         assert!(loaded > 10, "{loaded} images");
         let mut lines = Vec::new();
         for _ in 0..3 {
@@ -378,7 +382,11 @@ fn a_deferred_chunk_with_an_image_is_deferred_whole() {
             assert_eq!(a, b, "{pages} pages: (error, written, deferred, pending)");
             lines.push(b);
             assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
-            assert_eq!(workers.gpu.held_images() as u64, b.3, "{pages} pages");
+            assert_eq!(
+                svet_render::debug::held_images(&workers.gpu) as u64,
+                b.3,
+                "{pages} pages"
+            );
         }
         let written: u64 = lines.iter().map(|l| l.1).sum();
         assert_eq!(workers.total(|s| s.images_used), written);
@@ -387,11 +395,11 @@ fn a_deferred_chunk_with_an_image_is_deferred_whole() {
             // An empty sync returns the deferral as its error, its stats unread.
             assert!(lines.iter().all(|l| l.0), "{lines:?}");
             assert_eq!(
-                workers.gpu.bytes_written(),
+                svet_render::debug::bytes_written(&workers.gpu),
                 0,
                 "nothing written on one page"
             );
-            assert_eq!(workers.gpu.held_images(), loaded);
+            assert_eq!(svet_render::debug::held_images(&workers.gpu), loaded);
         } else {
             let first = lines[0];
             assert!(!first.0 && first.1 > 0 && first.2 > 0, "{lines:?}");

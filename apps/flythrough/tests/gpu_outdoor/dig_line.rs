@@ -1516,7 +1516,7 @@ mod dig_line {
                     }
                     if dig == 4 && k < 2 {
                         voxels.insert(k, frame.hits.iter().map(|h| face_voxel(&rig.world, h)).collect());
-                        let mom = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, s.frame.moments());
+                        let mom = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, svet_render::debug::moments(&s.frame));
                         kinds.insert(k, mom.iter().map(|m| m[3]).collect());
                     }
                 }

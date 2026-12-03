@@ -107,7 +107,7 @@ impl Run {
         let hits = svet_render::debug::read_rgba32f(
             &gpu.device,
             &gpu.queue,
-            gfx.frame.light_hit_positions(),
+            svet_render::debug::light_hit_positions(&gfx.frame),
         );
         let stream = self.stream.as_ref();
         let view = svet_render::QueueView {

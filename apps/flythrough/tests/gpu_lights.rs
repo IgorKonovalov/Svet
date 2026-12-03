@@ -158,7 +158,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
     assert_eq!(gpu.light_range(coord), None);
     let _ = gpu.sync_now(&world, &device, &queue);
     assert_eq!(
-        gpu.light_span(),
+        svet_render::debug::light_span(&gpu),
         0,
         "the freed range lowered the high-water mark"
     );
@@ -277,7 +277,7 @@ fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_centre() {
         println!(
             "{name}: {} light samples over a span of {}",
             gpu.light_samples(),
-            gpu.light_span()
+            svet_render::debug::light_span(&gpu)
         );
         let mut frame = svet_render::Frame::new(&device, 1, 1);
         // The floor brick's 64 +z faces share a direction's samples: 4096 each.
@@ -330,9 +330,17 @@ fn read_frame(
     frame: &svet_render::Frame,
 ) -> FrameRead {
     FrameRead {
-        pos: svet_render::debug::read_rgba32f(device, queue, frame.hit_positions()),
-        info: svet_render::debug::read_rgba16u(device, queue, frame.hit_records()),
-        age: svet_render::debug::read_rgba16f(device, queue, frame.moments())
+        pos: svet_render::debug::read_rgba32f(
+            device,
+            queue,
+            svet_render::debug::hit_positions(frame),
+        ),
+        info: svet_render::debug::read_rgba16u(
+            device,
+            queue,
+            svet_render::debug::hit_records(frame),
+        ),
+        age: svet_render::debug::read_rgba16f(device, queue, svet_render::debug::moments(frame))
             .iter()
             .map(|m| m[2])
             .collect(),
@@ -435,9 +443,16 @@ fn dig_held_frames(hold: svet_render::DigHold) -> Option<(Vec<Vec<Option<f32>>>,
     q.settle();
     let read = |q: &mut support::queue::Q| {
         q.render();
-        let pos =
-            svet_render::debug::read_rgba32f(&q.device, &q.queue, q.frame.light_hit_positions());
-        let pair = svet_render::debug::read_rgba16f(&q.device, &q.queue, q.frame.visibility_pair());
+        let pos = svet_render::debug::read_rgba32f(
+            &q.device,
+            &q.queue,
+            svet_render::debug::light_hit_positions(&q.frame),
+        );
+        let pair = svet_render::debug::read_rgba16f(
+            &q.device,
+            &q.queue,
+            svet_render::debug::visibility_pair(&q.frame),
+        );
         (pos, pair)
     };
     for _ in 0..4 {
@@ -728,10 +743,14 @@ fn lamp_cave(history: svet_render::HistoryKill) -> Option<(LookRig, svet_render:
 
 /// The luminance of `frame`'s filtered irradiance per pixel: what the composite shades with.
 fn accumulated_lum(rig: &LookRig) -> Vec<f64> {
-    svet_render::debug::read_rgba16f(&rig.device, &rig.queue, rig.frame.filtered())
-        .iter()
-        .map(|e| 0.2126 * f64::from(e[0]) + 0.7152 * f64::from(e[1]) + 0.0722 * f64::from(e[2]))
-        .collect()
+    svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::filtered(&rig.frame),
+    )
+    .iter()
+    .map(|e| 0.2126 * f64::from(e[0]) + 0.7152 * f64::from(e[1]) + 0.0722 * f64::from(e[2]))
+    .collect()
 }
 
 /// A static camera in the dark cave and the headlamp's cone turned 30 degrees in one frame,
@@ -765,7 +784,7 @@ fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
                 svet_render::debug::read_float(
                     &rig.device,
                     &rig.queue,
-                    rig.frame.direct_accumulated(),
+                    svet_render::debug::direct_accumulated(&rig.frame),
                 )
                 .iter()
                 .map(|e| f64::from(e[3]))
@@ -847,15 +866,21 @@ fn the_gradient_keeps_history_where_nothing_changed() {
         let Some((rig, _)) = lamp_cave(svet_render::HistoryKill::Gradient) else {
             return;
         };
-        let info =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
-        let ages: Vec<f32> =
-            svet_render::debug::read_rgba16f(&rig.device, &rig.queue, rig.frame.moments())
-                .iter()
-                .zip(&info)
-                .filter(|(_, r)| r[3] & 1 == 1)
-                .map(|(m, _)| m[2])
-                .collect();
+        let info = svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        );
+        let ages: Vec<f32> = svet_render::debug::read_rgba16f(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::moments(&rig.frame),
+        )
+        .iter()
+        .zip(&info)
+        .filter(|(_, r)| r[3] & 1 == 1)
+        .map(|(m, _)| m[2])
+        .collect();
         let full = ages.iter().filter(|&&a| a == 31.0).count();
         let mut hist = std::collections::BTreeMap::new();
         for a in &ages {
@@ -888,7 +913,11 @@ fn a_moving_lamp_leaves_the_static_lights_history_alone() {
             return;
         };
         let before = read_frame(&rig.device, &rig.queue, &rig.frame);
-        let acc = svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.accumulated());
+        let acc = svet_render::debug::read_float(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::accumulated(&rig.frame),
+        );
         let lum = |e: &[f32; 4]| 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
         let hit = |i: usize| before.info[i][3] & 1 == 1;
         let largest = (0..acc.len())
@@ -955,7 +984,10 @@ fn an_emission_step_settles_within_eleven_frames() {
     });
     let light = svet_render::LightParams::headlamp();
     let read = |frame: &svet_render::Frame| {
-        f64::from(svet_render::debug::read_float(&device, &queue, frame.accumulated())[0][0])
+        f64::from(
+            svet_render::debug::read_float(&device, &queue, svet_render::debug::accumulated(frame))
+                [0][0],
+        )
     };
     // The store the floor's face reads.
     bake_around(

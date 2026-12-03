@@ -3,6 +3,7 @@
 //! still frames and its printed row, the key ray's steps, a region's mean display level.
 
 use super::stillness::change_stats;
+use svet_render::debug;
 use svet_render::test_support::FrameSetters;
 use svet_render::{AutoExposure, Exposure, Frame, LightParams, Lighting};
 
@@ -151,19 +152,19 @@ pub fn hit_rates(rig: &Rig, cam: &svet_render::Camera) -> (Vec<Option<f64>>, usi
             &LightParams::headlamp(),
         );
         // The sky rays' share that reached the sky (ADR-0070), in r of 255.
-        let px = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.visibility_samples());
+        let px = debug::read_rgba8(&rig.device, &rig.queue, debug::visibility_samples(&f));
         sum.resize(px.len() / 4, 0.0);
         for (s, p) in sum.iter_mut().zip(px.chunks(4)) {
             *s += f64::from(p[0]) / 255.0 / 64.0;
         }
     }
-    let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
+    let hits = debug::read_rgba32f(&rig.device, &rig.queue, debug::light_hit_positions(&f));
     let rate = sum
         .iter()
         .zip(&hits)
         .map(|(s, h)| (h[3] < 1.0e30).then_some(*s))
         .collect();
-    (rate, f.direct().width() as usize)
+    (rate, debug::direct(&f).width() as usize)
 }
 
 /// One cell of the term matrix.
@@ -310,14 +311,14 @@ pub fn run_cell(
     }
     // The state buffer read back blocking: the exposure the next frame uses (the readout's
     // ring returns an older frame's state).
-    let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
+    let st = debug::read_buffer(&rig.device, &rig.queue, debug::exposure_state(&f), 0, 32);
     let state = svet_render::ExposureState::from_bytes(&st);
     let (exposure, ceiling, sky) = (state.current, state.ceiling, state.sky);
     f.set_lighting(Lighting {
         exposure: Exposure::Manual(exposure),
         ..base
     });
-    let read = |f: &Frame| svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());
+    let read = |f: &Frame| debug::read_rgba8(&rig.device, &rig.queue, f.target());
     let mut last = read(&f);
     let mut changes: Vec<Vec<u8>> = vec![Vec::new(); last.len() / 4];
     let mut rejections = Vec::new();
@@ -330,15 +331,14 @@ pub fn run_cell(
         }
         last = now;
         rejections.push(f.light().read_history_rejections(&rig.device, &rig.queue));
-        let d = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.direct());
+        let d = debug::read_rgba16f(&rig.device, &rig.queue, debug::direct(&f));
         samples.push(d.iter().map(|p| p[3]).collect());
     }
     let parts: [f64; 2];
     let stripe = {
-        let hits =
-            svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
-        let a = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.accumulated());
-        let d = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.direct_accumulated());
+        let hits = debug::read_rgba32f(&rig.device, &rig.queue, debug::light_hit_positions(&f));
+        let a = debug::read_rgba16f(&rig.device, &rig.queue, debug::accumulated(&f));
+        let d = debug::read_rgba16f(&rig.device, &rig.queue, debug::direct_accumulated(&f));
         let on = |x: f32| (x - x.round()).abs() < 1e-3;
         let mut s = [(0.0, 0u32); 2];
         let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
@@ -373,7 +373,7 @@ pub fn run_cell(
         changes,
         rejections,
         samples,
-        grid_width: f.direct().width() as usize,
+        grid_width: debug::direct(&f).width() as usize,
         exposure,
         ceiling,
         sky,
@@ -518,7 +518,7 @@ pub fn key_steps(
             cam,
             &LightParams::headlamp(),
         );
-        let d = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.direct());
+        let d = debug::read_rgba16f(&rig.device, &rig.queue, debug::direct(&f));
         steps.extend(d.iter().filter(|p| p[3] > 0.5).map(|p| p[0]));
         loads += d
             .iter()

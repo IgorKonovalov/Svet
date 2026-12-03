@@ -77,7 +77,11 @@ fn motion_vectors_match_the_analytic_reprojection() {
     let jitter = frame.params(&gpu, &stepped, &light).views[0].jitter;
     let fsr = frame.fsr2().expect("FSR mode");
     let motion = read_f32_texels(&device, &queue, fsr.motion());
-    let pos = svet_render::debug::read_rgba32f(&device, &queue, frame.hit_positions());
+    let pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
     let (mut hits, mut worst) = (0usize, 0.0f64);
     for (i, p) in pos.iter().enumerate() {
         if p[3] >= 1e30 {
@@ -350,8 +354,16 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
         frame.set_lighting(lighting);
         frame.step(&device, &queue, &gpu, &camera, &light);
         let params = frame.params(&gpu, &camera, &light);
-        let pos = svet_render::debug::read_rgba32f(&device, &queue, frame.hit_positions());
-        let info = svet_render::debug::read_rgba16u(&device, &queue, frame.hit_records());
+        let pos = svet_render::debug::read_rgba32f(
+            &device,
+            &queue,
+            svet_render::debug::hit_positions(&frame),
+        );
+        let info = svet_render::debug::read_rgba16u(
+            &device,
+            &queue,
+            svet_render::debug::hit_records(&frame),
+        );
         let r = reactive(&frame);
         let (mut lit, mut dark, mut wrong) = (0usize, 0usize, 0usize);
         for i in 0..r.len() {
@@ -385,7 +397,11 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
     gpu.sync_now(&world, &device, &queue).unwrap();
     frame.invalidate(aabb.0.0, aabb.1.0);
     frame.step(&device, &queue, &gpu, &camera, &light);
-    let pos = svet_render::debug::read_rgba32f(&device, &queue, frame.hit_positions());
+    let pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
     let r = reactive(&frame);
     let (mut inside, mut outside, mut wrong) = (0usize, 0usize, 0usize);
     for i in 0..r.len() {
@@ -421,9 +437,15 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
             .chunks(4)
             .map(|p| p[0])
             .collect();
-    let info = svet_render::debug::read_rgba16u(&device, &queue, frame.hit_records());
-    let pos = svet_render::debug::read_rgba32f(&device, &queue, frame.hit_positions());
-    let layer = svet_render::debug::read_rgba16f(&device, &queue, frame.layers());
+    let info =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    let layer =
+        svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::layers(&frame));
     let (mut behind, mut worst) = (0usize, 0i32);
     for i in 0..r.len() {
         if info[i][3] & 4 == 0 || pos[i][3] >= 1e30 {
@@ -516,7 +538,7 @@ fn fsr_follows_the_eyes_moving_exposure() {
         svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
             device,
             queue,
-            f.exposure_state(),
+            svet_render::debug::exposure_state(f),
             0,
             32,
         ))
@@ -608,7 +630,11 @@ fn a_carve_leaves_no_ghost_under_fsr2() {
             f.step(&device, &queue, &gpu, &camera, &light);
         }
         let j = kept.params(&gpu, &camera, &light).views[0].jitter;
-        let pos = svet_render::debug::read_rgba32f(&device, &queue, kept.hit_positions());
+        let pos = svet_render::debug::read_rgba32f(
+            &device,
+            &queue,
+            svet_render::debug::hit_positions(&kept),
+        );
         let mut at = Vec::new();
         for y in 0..OUTPUT[1] {
             for x in 0..OUTPUT[0] {
@@ -706,7 +732,11 @@ fn locks_form_on_the_stripe_edges() {
     }
     let img = svet_render::debug::read_rgba8(device, queue, f.target());
     let fsr = f.fsr2().expect("FSR mode");
-    let lock = read_f32_texels(device, queue, fsr.lock_status(f.current_copy()));
+    let lock = read_f32_texels(
+        device,
+        queue,
+        fsr.lock_status(svet_render::debug::current_copy(&f)),
+    );
     let [w, h] = OUTPUT.map(|n| n as usize);
     let (mut edges, mut locked) = (0usize, 0usize);
     for y in h / 4..3 * h / 4 {
@@ -767,7 +797,9 @@ fn locks_form_on_the_stripe_edges() {
     let lock = read_f32_texels(
         &device,
         &queue,
-        g.fsr2().unwrap().lock_status(g.current_copy()),
+        g.fsr2()
+            .unwrap()
+            .lock_status(svet_render::debug::current_copy(&g)),
     );
     let middle: Vec<usize> = (h / 4..3 * h / 4)
         .flat_map(|y| (w / 4..3 * w / 4).map(move |x| y * w + x))
@@ -1018,7 +1050,7 @@ fn pan_per_pass_readings(dist: f32, pan_px: f32) -> Vec<String> {
         let img = svet_render::debug::read_rgba8(device, queue, f.target());
         let ge = sharpness(&img, &camera, dist).ge;
         let fsr = f.fsr2().unwrap();
-        let cur = f.current_copy();
+        let cur = svet_render::debug::current_copy(&f);
         let prepared = svet_render::debug::read_rgba16f(device, queue, fsr.prepared());
         let masks = svet_render::debug::read_rgba8(device, queue, fsr.dilated_reactive());
         let lock = read_f32_texels(device, queue, fsr.lock_status(cur));
@@ -1135,8 +1167,16 @@ fn shadow_boundary(
         queue,
         lit_frame.target(),
     ));
-    let pos = svet_render::debug::read_rgba32f(device, queue, lit_frame.hit_positions());
-    let rec = svet_render::debug::read_rgba16u(device, queue, lit_frame.hit_records());
+    let pos = svet_render::debug::read_rgba32f(
+        device,
+        queue,
+        svet_render::debug::hit_positions(&lit_frame),
+    );
+    let rec = svet_render::debug::read_rgba16u(
+        device,
+        queue,
+        svet_render::debug::hit_records(&lit_frame),
+    );
     let off = lumas(&svet_render::debug::read_rgba8(
         device,
         queue,
@@ -1369,7 +1409,7 @@ fn fsr2_wobble_per_pass_readings() {
         for k in 0..pipe.phases(kind) {
             f.step(&device, &queue, &gpu, &camera, &light);
             let fsr = f.fsr2().unwrap();
-            let cur = f.current_copy();
+            let cur = svet_render::debug::current_copy(&f);
             let weight = read_f32_texels(&device, &queue, fsr.history_weight());
             let lock = read_f32_texels(&device, &queue, fsr.lock_status(cur));
             let up = svet_render::debug::read_rgba16f(&device, &queue, fsr.upscaled(cur));
@@ -1469,7 +1509,11 @@ fn mask_against(
             .map(|l| l.irradiance(floor, p, n) / std::f32::consts::PI)
             .sum::<f32>()
     };
-    let info = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, frame.hit_records());
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(frame),
+    );
     let mut c = [0usize; 5];
     for (i, p, on_floor) in lbox::hits_of(rig, frame) {
         let marked = r[i] != 0;
@@ -1566,7 +1610,7 @@ fn the_mask_marks_a_dropped_light(rig: &support::bake::Rig) -> Frame {
         lbox::step_frame(rig, &mut bare, &camera);
         lbox::step_frame(rig, &mut held, &camera);
     }
-    assert!(!held.lights_changed());
+    assert!(!svet_render::debug::lights_changed(&held));
     assert_eq!(
         box_reactive(rig, &held),
         box_reactive(rig, &bare),
@@ -1664,7 +1708,10 @@ fn fly(
         light.pos[0] += 4.0;
         frame.set_lights(&[light]);
         lbox::step_frame(rig, frame, &camera);
-        assert!(frame.lights_changed(), "flight frame {k}");
+        assert!(
+            svet_render::debug::lights_changed(frame),
+            "flight frame {k}"
+        );
         if fsr {
             let c = mask_against(rig, frame, &[light], &[start]);
             assert_eq!(c[4], 0, "flight frame {k}: hits off the threshold test");

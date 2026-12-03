@@ -145,7 +145,11 @@ impl Census {
 
 /// The census of `f`'s store at its last frame from `cam` (see the module's doc).
 pub fn census(rig: &Rig, f: &Frame, cam: &Camera) -> Census {
-    let hits = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, f.light_hit_positions());
+    let hits = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::light_hit_positions(f),
+    );
     let eye = cam.position.to_array();
     let mut chunks = std::collections::HashSet::new();
     for h in &hits {

@@ -86,7 +86,7 @@ fn state(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> ExposureS
     ExposureState::from_bytes(&svet_render::debug::read_buffer(
         device,
         queue,
-        frame.exposure_state(),
+        svet_render::debug::exposure_state(frame),
         0,
         32,
     ))
@@ -99,7 +99,7 @@ fn tiles(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> Vec<[f32;
     let bytes = svet_render::debug::read_buffer(
         device,
         queue,
-        frame.exposure_tiles(),
+        svet_render::debug::exposure_tiles(frame),
         0,
         16 * u64::from(n[0] * n[1]),
     );
@@ -280,7 +280,7 @@ fn highlighted_pull(
     let hi = svet_render::ExposureHighlight::from_bytes(&svet_render::debug::read_buffer(
         device,
         queue,
-        frame.exposure_highlight(),
+        svet_render::debug::exposure_highlight(frame),
         0,
         16,
     ));
@@ -496,7 +496,7 @@ fn ceiling_frame(device: &wgpu::Device, e: f32) -> Frame {
 
 /// The ages (moments alpha) of the last encoded frame.
 fn ages(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> Vec<f32> {
-    svet_render::debug::read_rgba16f(device, queue, frame.moments())
+    svet_render::debug::read_rgba16f(device, queue, svet_render::debug::moments(frame))
         .iter()
         .map(|m| m[2])
         .collect()
@@ -595,12 +595,15 @@ fn no_target_overflows_at_the_glare() {
     }
     let mut peak = 0.0f32;
     for (name, tex) in [
-        ("irradiance", frame.irradiance()),
-        ("direct", frame.direct()),
-        ("accumulated", frame.accumulated()),
-        ("accumulated direct", frame.direct_accumulated()),
-        ("moments", frame.moments()),
-        ("filtered", frame.filtered()),
+        ("irradiance", svet_render::debug::irradiance(&frame)),
+        ("direct", svet_render::debug::direct(&frame)),
+        ("accumulated", svet_render::debug::accumulated(&frame)),
+        (
+            "accumulated direct",
+            svet_render::debug::direct_accumulated(&frame),
+        ),
+        ("moments", svet_render::debug::moments(&frame)),
+        ("filtered", svet_render::debug::filtered(&frame)),
     ] {
         let texels = svet_render::debug::read_float(&device, &queue, tex);
         let bad = texels.iter().flatten().filter(|v| !v.is_finite()).count();

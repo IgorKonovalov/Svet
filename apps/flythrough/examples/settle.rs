@@ -1176,7 +1176,7 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
     }
     let params = frame.params(gpu, &camera, &light);
     let lamp = Vec3::from(params.lamp.pos);
-    let irr = svet_render::debug::read_float(device, queue, frame.direct());
+    let irr = svet_render::debug::read_float(device, queue, svet_render::debug::direct(&frame));
     let (cx, cy) = (size[0] / 2, size[1] / 2);
     let mut d_sum = 0.0f64;
     for y in cy - 4..cy + 4 {
@@ -1206,9 +1206,15 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
         probe_band[b] = probe_band[b].max(hi);
         probe_count[b] += 1;
     }
-    let pos = svet_render::debug::read_float(device, queue, frame.hit_positions());
-    let info = svet_render::debug::read_rgba16u(device, queue, frame.hit_records());
-    let gather = svet_render::debug::read_float(device, queue, frame.indirect_irradiance());
+    let pos =
+        svet_render::debug::read_float(device, queue, svet_render::debug::hit_positions(&frame));
+    let info =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(&frame));
+    let gather = svet_render::debug::read_float(
+        device,
+        queue,
+        svet_render::debug::indirect_irradiance(&frame),
+    );
     let mut hit_band = [0.0f64; REACH_BANDS];
     for ((p, i), g) in pos.iter().zip(&info).zip(&gather) {
         if i[3] & 1 == 0 {
@@ -1237,8 +1243,8 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
 /// The gather's mean over the hit pixels.
 fn mean_gather(level: &VeinLevel, frame: &Frame) -> f64 {
     let (d, q) = (&level.device, &level.queue);
-    let g = svet_render::debug::read_float(d, q, frame.indirect_irradiance());
-    let info = svet_render::debug::read_rgba16u(d, q, frame.hit_records());
+    let g = svet_render::debug::read_float(d, q, svet_render::debug::indirect_irradiance(frame));
+    let info = svet_render::debug::read_rgba16u(d, q, svet_render::debug::hit_records(frame));
     let (mut sum, mut n) = (0.0f64, 0u32);
     for (g, i) in g.iter().zip(&info) {
         if i[3] & 1 != 0 {
@@ -1398,7 +1404,7 @@ fn still_lamp_at(args: &Args, level: &VeinLevel, pose: &Pose, bounce: bool) {
     );
     for _ in 0..64 {
         frame.step(&level.device, &level.queue, &level.gpu, &cam, &light);
-        rays += frame.traced_probe_rays();
+        rays += svet_render::debug::traced_probe_rays(&frame);
         let now = read(&frame);
         let changed: Vec<usize> = now
             .chunks(4)

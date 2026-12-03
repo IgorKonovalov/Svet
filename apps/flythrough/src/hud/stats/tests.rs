@@ -237,7 +237,7 @@ fn the_steps_row_prints_the_last_frame_s_sample() {
 #[test]
 fn the_cracks_row_prints_the_last_frame_s_shares() {
     let stats = HudStats {
-        cracks: Some(svet_render::CrackShares {
+        cracks: Some(svet_render::debug::CrackShares {
             hits: 2000,
             leaks: 6,
         }),

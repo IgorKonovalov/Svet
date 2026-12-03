@@ -137,12 +137,15 @@ pub fn read(rig: &Rig, f: &Frame, light_ms: Option<f64>) -> Shot {
     let (d, q) = (&rig.device, &rig.queue);
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
     let ss = f.light().read_store_stats(d, q);
-    let mom = read_rgba16f(d, q, f.moments());
+    let mom = read_rgba16f(d, q, svet_render::debug::moments(f));
     Shot {
         display: read_rgba8(d, q, f.target()),
-        hits: read_rgba32f(d, q, f.light_hit_positions()),
-        direct: read_rgba16f(d, q, f.direct()).iter().map(lum).collect(),
-        cast: read_rgba8(d, q, f.visibility_samples())
+        hits: read_rgba32f(d, q, svet_render::debug::light_hit_positions(f)),
+        direct: read_rgba16f(d, q, svet_render::debug::direct(f))
+            .iter()
+            .map(lum)
+            .collect(),
+        cast: read_rgba8(d, q, svet_render::debug::visibility_samples(f))
             .chunks(4)
             .map(|p| p[3] > 0)
             .collect(),
@@ -393,13 +396,18 @@ pub fn dig_frame(
     let shot = s.step(rig, cam);
     let (d, qu) = (&rig.device, &rig.queue);
     let f = &s.frame;
-    let exposure =
-        svet_render::ExposureState::from_bytes(&read_buffer(d, qu, f.exposure_state(), 0, 32))
-            .previous;
+    let exposure = svet_render::ExposureState::from_bytes(&read_buffer(
+        d,
+        qu,
+        svet_render::debug::exposure_state(f),
+        0,
+        32,
+    ))
+    .previous;
     let lum = |p: &[f32; 4]| f64::from(0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]);
-    let pair = read_rgba16f(d, qu, f.visibility_pair());
-    let acc = read_rgba16f(d, qu, f.accumulated());
-    let dir = read_rgba16f(d, qu, f.direct_accumulated());
+    let pair = read_rgba16f(d, qu, svet_render::debug::visibility_pair(f));
+    let acc = read_rgba16f(d, qu, svet_render::debug::accumulated(f));
+    let dir = read_rgba16f(d, qu, svet_render::debug::direct_accumulated(f));
     let gl = shot.hits.len();
     let gcls: Vec<u8> = shot.hits.iter().map(|h| dig_class(h, min, max)).collect();
     let mut grid = [DigGrid::default(); 2];
@@ -684,11 +692,16 @@ pub fn hole_frame(
     let shot = s.step(rig, cam);
     let (d, qu) = (&rig.device, &rig.queue);
     let f = &s.frame;
-    let exposure =
-        svet_render::ExposureState::from_bytes(&read_buffer(d, qu, f.exposure_state(), 0, 32))
-            .previous;
+    let exposure = svet_render::ExposureState::from_bytes(&read_buffer(
+        d,
+        qu,
+        svet_render::debug::exposure_state(f),
+        0,
+        32,
+    ))
+    .previous;
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-    let pair = read_rgba16f(d, qu, f.visibility_pair());
+    let pair = read_rgba16f(d, qu, svet_render::debug::visibility_pair(f));
     let table = shot
         .hits
         .iter()
@@ -711,11 +724,11 @@ pub fn hole_frame(
     let march = f.internal_size();
     let e = exposure.max(1e-12);
     let (stored, direct) = if stages {
-        let st = read_rgba16f(d, qu, f.accumulated())
+        let st = read_rgba16f(d, qu, svet_render::debug::accumulated(f))
             .iter()
             .map(|p| lum(p) / e)
             .collect();
-        let dr = read_rgba16f(d, qu, f.direct_accumulated())
+        let dr = read_rgba16f(d, qu, svet_render::debug::direct_accumulated(f))
             .iter()
             .map(|p| lum(p) / e)
             .collect();
@@ -724,7 +737,10 @@ pub fn hole_frame(
         (Vec::new(), Vec::new())
     };
     let (filtered, composite) = if stages {
-        let fl = read_rgba16f(d, qu, f.filtered()).iter().map(lum).collect();
+        let fl = read_rgba16f(d, qu, svet_render::debug::filtered(f))
+            .iter()
+            .map(lum)
+            .collect();
         let cp = f
             .fsr2()
             .map(|x| read_rgba32f(d, qu, x.colour_in()).iter().map(lum).collect())

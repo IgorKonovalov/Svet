@@ -49,7 +49,11 @@ pub mod debug {
         HeldBase, HeldPart, LightNotesProbe, LightSummaries, ParentTable, RadianceFrom, Regime,
         STEP_STAGES, StepStages, StepTally, WRITE_KINDS,
     };
+    pub use crate::frame::CrackShares;
+    pub use crate::frame::readings::*;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
+    pub use crate::gpu_world::readings::*;
+    pub use crate::gpu_world::slot_image_maker;
     pub use crate::probes::ProbeRead;
     pub use crate::readback::{
         StepHistogram, f16_to_f32, read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f,
@@ -93,8 +97,8 @@ pub mod internals {
         LOD_BIT, LOD_LEVEL_ENTRY, LightSample, MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES,
         PAGE_UNITS, PALETTE_ENTRIES, PLACEHOLDER_BYTES, RECORD_BYTES, RECORD_MASK, RECORD_WORDS,
         SLOT_BINS, TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of, bin_of,
-        budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_image_maker,
-        slot_units, slots_per_page,
+        budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_units,
+        slots_per_page,
     };
     pub use crate::probes::{
         MAX_AGE, ProbeUniform, RAYS_PER_PROBE, SLICES, TestProbe, WINDOW_FRAMES,
@@ -144,9 +148,9 @@ pub use frame::{
     DEFAULT_BLOOM_THRESHOLD, MAX_BLOOM_LEVELS,
 };
 pub use frame::{
-    CrackShares, DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM,
-    HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightStore, LightStoreMut, LightWeights,
-    Lighting, LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
+    DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM, HistoryKill,
+    KeyCover, KeyFar, KeyFarMix, LightHooks, LightStore, LightStoreMut, LightWeights, Lighting,
+    LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
     NormalMode, PassTimer, Penumbra, RenderScale, ShadowWalk, SkyNormal, StoreRead, SurfaceTuning,
     ToneMap, ViewMode, YoungFilter, jitter_at,
 };
@@ -167,6 +171,9 @@ pub use loading::{
     LoadingView, loading_bar_inner, loading_bar_rect, loading_layout,
 };
 pub use present::Presenter;
+/// Moved to [`debug::CrackShares`].
+#[deprecated(since = "0.92.0", note = "use `svet_render::debug::CrackShares`")]
+pub type CrackShares = debug::CrackShares;
 pub use probes::{DEFAULT_H_MOVE, DEFAULT_PROBE_SPACING, ProbeVolume};
 pub use settings::{
     ApplyClass, BakeKnobs, BuildSettings, DEFAULT_FAR_NORMAL, Profile, RenderSettings,

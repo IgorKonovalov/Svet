@@ -118,7 +118,11 @@ pub fn step(rig: &mut Rig, camera: &Camera) {
 
 /// The hits of `frame`'s last frame: (pixel, hit point, on the floor), for each pixel that hit.
 pub fn hits_of(rig: &Rig, frame: &Frame) -> Vec<(usize, [f32; 3], bool)> {
-    let pos = svet_render::debug::read_rgba32f(&rig.device, &rig.queue, frame.hit_positions());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(frame),
+    );
     pos.iter()
         .enumerate()
         .filter(|(_, p)| p[3] > 0.0 && p[3] < 1e30)

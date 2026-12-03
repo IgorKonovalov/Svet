@@ -15,13 +15,13 @@ use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
 /// the commit.
-const FRAME_PUB_FNS: usize = 97;
+const FRAME_PUB_FNS: usize = 59;
 /// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
 /// you cut; raise it only with a reason in the commit.
-const LIGHT_HANDLE_PUB_FNS: usize = 44;
+const LIGHT_HANDLE_PUB_FNS: usize = 39;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
-const GPU_WORLD_PUB_FNS: usize = 80;
+const GPU_WORLD_PUB_FNS: usize = 55;
 /// Public names at the root of `src/lib.rs`: the `pub use` re-exports and the `pub` items
 /// defined there. Lower it when you cut; raise it only with a reason in the commit.
 const ROOT_NAMES: usize = 262;
@@ -41,6 +41,7 @@ const FRAME_FILES: &[&str] = &[
     "src/frame/output_binds.rs",
     "src/frame/pipelines.rs",
     "src/frame/probe_channel.rs",
+    "src/frame/readings.rs",
     "src/frame/sky.rs",
     "src/frame/upscale.rs",
 ];
@@ -55,6 +56,7 @@ const GPU_WORLD_FILES: &[&str] = &[
     "src/gpu_world/image.rs",
     "src/gpu_world/lights.rs",
     "src/gpu_world/mod.rs",
+    "src/gpu_world/readings.rs",
     "src/gpu_world/slot.rs",
     "src/gpu_world/stage.rs",
     "src/gpu_world/window.rs",

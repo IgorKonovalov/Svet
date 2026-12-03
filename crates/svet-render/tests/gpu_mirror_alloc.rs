@@ -68,9 +68,7 @@ fn field_wgsl_validates() {
 
 /// The units the slot of the `Full` brick at `e` takes, by its bin.
 fn slot_units_of(gpu: &GpuWorld, e: u32) -> u32 {
-    BINS[gpu
-        .bin_of_unit(e & UNIT_MASK)
-        .expect("a live slot's page has a bin")]
+    BINS[svet_render::debug::bin_of_unit(gpu, e & UNIT_MASK).expect("a live slot's page has a bin")]
 }
 
 #[test]
@@ -103,15 +101,15 @@ fn sync_uploads_dirty_bricks_once() {
 
     // The dirty-chunk set is empty: an idle sync visits no chunk and writes nothing.
     assert_eq!(world.store().dirty_len(), 0);
-    let before = gpu.bytes_written();
+    let before = svet_render::debug::bytes_written(&gpu);
     let second = gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!(second.bytes, 0);
     assert_eq!(second.chunks_visited, 0);
     assert_eq!(second.writes, 0);
-    assert_eq!(gpu.bytes_written(), before);
+    assert_eq!(svet_render::debug::bytes_written(&gpu), before);
 
     // The GPU records equal the CPU entries, and carry no palette.
-    let rec = gpu.record_index(ChunkCoord([1, 0, 0])).unwrap() as u64;
+    let rec = svet_render::debug::record_index(&gpu, ChunkCoord([1, 0, 0])).unwrap() as u64;
     let bytes = svet_render::debug::read_buffer(
         &device,
         &queue,
@@ -213,7 +211,7 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
     let s = gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!(s.bricks, 0);
     assert_eq!(gpu.entry(ChunkCoord([0, 0, 0]), 0), Some(0));
-    assert_eq!(gpu.free_slots(k), [unit0]);
+    assert_eq!(svet_render::debug::free_slots(&gpu, k), [unit0]);
     assert_eq!(gpu.live_bricks(), 255);
 
     // Fill a voxel of an air brick in another chunk: it expands into the freed slot.
@@ -231,9 +229,9 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
         gpu.entry(ChunkCoord([1, 0, 0]), target),
         Some(FULL_BIT | 1 << CLASS_SHIFT | unit0)
     );
-    assert!(gpu.free_slots(k).is_empty());
+    assert!(svet_render::debug::free_slots(&gpu, k).is_empty());
 
-    let rec = gpu.record_index(ChunkCoord([0, 0, 0])).unwrap() as u64;
+    let rec = svet_render::debug::record_index(&gpu, ChunkCoord([0, 0, 0])).unwrap() as u64;
     let at = rec * RECORD_BYTES + ENTRY_WORD as u64 * 4;
     let bytes = svet_render::debug::read_buffer(&device, &queue, gpu.records(), at, 4);
     assert_eq!(bytemuck::cast_slice::<u8, u32>(&bytes), [0]);
@@ -246,7 +244,7 @@ fn table_entry(
     gpu: &GpuWorld,
     coord: ChunkCoord,
 ) -> u32 {
-    let at = u64::from(gpu.table_index(coord)) * 4;
+    let at = u64::from(svet_render::debug::table_index(gpu, coord)) * 4;
     let bytes = svet_render::debug::read_buffer(device, queue, gpu.table(), at, 4);
     bytemuck::cast_slice::<u8, u32>(&bytes)[0]
 }
@@ -265,11 +263,11 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
     let mut gpu = GpuWorld::with_config(&device, small(Window::Fixed(world.extent())));
     gpu.sync_now(&world, &device, &queue).unwrap();
     let (floor, air) = (ChunkCoord([0, 0, 0]), ChunkCoord([0, 0, 1]));
-    let rec = gpu.record_index(air).unwrap();
+    let rec = svet_render::debug::record_index(&gpu, air).unwrap();
     assert_eq!(table_entry(&device, &queue, &gpu, air), rec | EMPTY_BIT);
     assert_eq!(
         table_entry(&device, &queue, &gpu, floor),
-        gpu.record_index(floor).unwrap()
+        svet_render::debug::record_index(&gpu, floor).unwrap()
     );
 
     fill_voxel(&world, [5, 6, 70], 1);
@@ -286,7 +284,7 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
     assert_eq!(r.changed_from, [(1, 1)]);
     gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!(table_entry(&device, &queue, &gpu, air), rec | EMPTY_BIT);
-    assert_eq!(gpu.record_index(air), Some(rec));
+    assert_eq!(svet_render::debug::record_index(&gpu, air), Some(rec));
 }
 
 /// Chunk `[0, 0, 0]` cycles through 300 non-air materials voxel by voxel; chunk `[1, 0, 0]`
@@ -451,7 +449,7 @@ fn a_brick_gaining_a_material_moves_to_the_next_bin_in_one_sync() {
     assert_eq!(class_of(before), 2);
     assert_eq!(slot_units_of(&gpu, before), 3);
     let (three, four) = (bin_of(3), bin_of(4));
-    assert!(gpu.free_slots(three).is_empty());
+    assert!(svet_render::debug::free_slots(&gpu, three).is_empty());
 
     fill_voxel(&world, [3, 3, 7], 3);
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
@@ -459,9 +457,15 @@ fn a_brick_gaining_a_material_moves_to_the_next_bin_in_one_sync() {
     let after = gpu.entry(c, 0).unwrap();
     assert_eq!(class_of(after), 3, "two planes");
     assert_eq!(slot_units_of(&gpu, after), 4);
-    assert_eq!(gpu.bin_of_unit(after & UNIT_MASK), Some(four));
+    assert_eq!(
+        svet_render::debug::bin_of_unit(&gpu, after & UNIT_MASK),
+        Some(four)
+    );
     assert_ne!(after & UNIT_MASK, before & UNIT_MASK);
-    assert_eq!(gpu.free_slots(three), [before & UNIT_MASK]);
+    assert_eq!(
+        svet_render::debug::free_slots(&gpu, three),
+        [before & UNIT_MASK]
+    );
     assert_eq!(gpu.bin_stats()[three].live, 1);
     assert_eq!(gpu.bin_stats()[four].live, 1);
     let rb = Readback::new(&device, &queue, &gpu);
@@ -834,7 +838,11 @@ fn an_emptied_page_is_issued_to_another_bin() {
     assert_eq!(gpu.bin_stats()[three].live, 8 * 512);
     assert_eq!(gpu.pages_issued(), 4);
     for p in 0..4 {
-        assert_eq!(gpu.bin_of_unit(p * PAGE_UNITS), Some(three), "page {p}");
+        assert_eq!(
+            svet_render::debug::bin_of_unit(&gpu, p * PAGE_UNITS),
+            Some(three),
+            "page {p}"
+        );
     }
     assert!(gpu.free_pages().is_empty());
 
@@ -851,7 +859,11 @@ fn an_emptied_page_is_issued_to_another_bin() {
     assert_eq!(gpu.free_pages(), [0, 1, 2, 3]);
     assert_eq!(gpu.spare_units(), 0);
     for p in 0..4 {
-        assert_eq!(gpu.bin_of_unit(p * PAGE_UNITS), None, "page {p} is free");
+        assert_eq!(
+            svet_render::debug::bin_of_unit(&gpu, p * PAGE_UNITS),
+            None,
+            "page {p} is free"
+        );
     }
 
     let mixed = World::generate(world.extent(), &Mixed, &mixed_table());
@@ -873,7 +885,7 @@ fn an_emptied_page_is_issued_to_another_bin() {
         "no page past the four already issued"
     );
     let bins: HashSet<usize> = (0..4)
-        .filter_map(|p| gpu.bin_of_unit(p * PAGE_UNITS))
+        .filter_map(|p| svet_render::debug::bin_of_unit(&gpu, p * PAGE_UNITS))
         .collect();
     assert!(
         bins.contains(&bin_of(2)),
@@ -1128,7 +1140,10 @@ fn a_band_air_brick_s_slot_is_pinned() {
         gpu.pool_shard(0).size(),
     ));
     let o = (e & UNIT_MASK) as usize * UNIT_WORDS;
-    assert_eq!(gpu.bin_of_unit(e & UNIT_MASK), Some(bin_of(2)));
+    assert_eq!(
+        svet_render::debug::bin_of_unit(&gpu, e & UNIT_MASK),
+        Some(bin_of(2))
+    );
     assert_eq!(pool[o..o + UNIT_WORDS], [0; UNIT_WORDS]);
     let header = &pool[o + UNIT_WORDS..o + 2 * UNIT_WORDS];
     let band = header[HEADER_BAND_WORD] & UNIT_MASK;
@@ -1140,7 +1155,10 @@ fn a_band_air_brick_s_slot_is_pinned() {
     want[HEADER_BAND_PREFIX_WORD + 1] = 40 | 48 << 9 | 56 << 18;
     assert_eq!(header, want);
 
-    assert_eq!(gpu.bin_of_unit(band), Some(band_bin_of(2)));
+    assert_eq!(
+        svet_render::debug::bin_of_unit(&gpu, band),
+        Some(band_bin_of(2))
+    );
     let b = band as usize * UNIT_WORDS;
     assert_eq!(pool[b..b + UNIT_WORDS], [0x0101_0101; UNIT_WORDS]);
     let counts: Vec<u8> = pool[b + UNIT_WORDS..b + 2 * UNIT_WORDS]

@@ -180,7 +180,11 @@ impl Rig {
     }
 
     pub fn accum(&self) -> Vec<[f32; 4]> {
-        svet_render::debug::read_float(&self.device, &self.queue, self.frame.accumulated())
+        svet_render::debug::read_float(
+            &self.device,
+            &self.queue,
+            svet_render::debug::accumulated(&self.frame),
+        )
     }
 }
 
@@ -432,9 +436,21 @@ pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame
     rig.step(camera);
     rig.step(camera);
     StairFrame {
-        accum: svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.accumulated()),
-        pos: svet_render::debug::read_float(&rig.device, &rig.queue, rig.frame.hit_positions()),
-        info: svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records()),
+        accum: svet_render::debug::read_float(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::accumulated(&rig.frame),
+        ),
+        pos: svet_render::debug::read_float(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_positions(&rig.frame),
+        ),
+        info: svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        ),
         display: rig.display(),
     }
 }

@@ -105,12 +105,6 @@ impl Frame {
         self.light_mut().set_bake_queue(set)
     }
 
-    /// Moved to [`LightStore::bake_passed`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().bake_passed`")]
-    pub fn bake_passed(&self, chunks: &[ChunkCoord]) -> bool {
-        self.light().bake_passed(chunks)
-    }
-
     /// Moved to [`LightStoreMut::take_prepared`], through [`Frame::light_mut`].
     #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().take_prepared`")]
     pub fn take_prepared(
@@ -119,12 +113,6 @@ impl Frame {
         _world: &svet_world::World,
     ) {
         self.light_mut().take_prepared(prepared, _world)
-    }
-
-    /// Moved to [`LightStore::bake_settled`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().bake_settled`")]
-    pub fn bake_settled(&self, c: ChunkCoord, absent: bool) -> bool {
-        self.light().bake_settled(c, absent)
     }
 
     /// Moved to [`LightStore::bake_held_for_start`], through [`Frame::light`].
@@ -234,17 +222,6 @@ impl Frame {
         self.light().read_store_block(device, queue, coord)
     }
 
-    /// Moved to [`LightStore::read_table_word`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().read_table_word`")]
-    pub fn read_table_word(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        coord: ChunkCoord,
-    ) -> Option<u32> {
-        self.light().read_table_word(device, queue, coord)
-    }
-
     /// Moved to [`LightStoreMut::set_bake_depth`], through [`Frame::light_mut`].
     #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_bake_depth`")]
     pub fn set_bake_depth(&mut self, depth: usize) {
@@ -255,12 +232,6 @@ impl Frame {
     #[deprecated(since = "0.92.0", note = "use `Frame::light_mut().set_apply_cap`")]
     pub fn set_apply_cap(&mut self, bytes: usize) {
         self.light_mut().set_apply_cap(bytes)
-    }
-
-    /// Moved to [`LightStore::apply_cap`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().apply_cap`")]
-    pub fn apply_cap(&self) -> usize {
-        self.light().apply_cap()
     }
 
     /// Moved to [`LightStoreMut::set_bake_slots`], through [`Frame::light_mut`].
@@ -291,12 +262,6 @@ impl Frame {
     #[deprecated(since = "0.92.0", note = "use `Frame::light().bake_lists_applied`")]
     pub fn bake_lists_applied(&self) -> crate::ListsApplied {
         self.light().bake_lists_applied()
-    }
-
-    /// Moved to [`LightStore::bake_dig_waits`], through [`Frame::light`].
-    #[deprecated(since = "0.92.0", note = "use `Frame::light().bake_dig_waits`")]
-    pub fn bake_dig_waits(&self) -> &[[f32; 3]] {
-        self.light().bake_dig_waits()
     }
 
     /// Moved to [`LightStore::bake_frame_issue`], through [`Frame::light`].

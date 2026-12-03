@@ -95,7 +95,11 @@ fn two_models_draw_from_one_mirror() {
         None
     );
     rig.step(&camera);
-    let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+    let rec = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
 
     let origin = Fixed3(eye.map(|v| (v * 256.0).round() as i64));
     let cpu: Vec<Option<(svet_entity::EntityId, u8)>> = (0..rec.len())
@@ -203,8 +207,11 @@ fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 
     let mut frame = |marks: &[(svet_entity::EntityId, svet_render::Mark)]| {
         rig.frame.entity_mirror_mut().set_marks(&rig.queue, marks);
         rig.step(&camera);
-        let rec =
-            svet_render::debug::read_rgba16u(&rig.device, &rig.queue, rig.frame.hit_records());
+        let rec = svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        );
         let rgb = rig
             .display()
             .chunks(4)

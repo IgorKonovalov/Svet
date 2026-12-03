@@ -40,6 +40,7 @@ pub const MAX_VIEWS: usize = 2;
 /// The uniform block every frame shader reads, field for field.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+#[doc(hidden)]
 pub struct Params {
     /// The views; `view_count` of them are in use.
     pub views: [View; MAX_VIEWS],
