@@ -24,6 +24,27 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
+### The cave's ore at several brightnesses, a few veins as beacons (owner, 2026-12-03)
+
+The owner: every ore piece in the cave glows at the same brightness; wants variety, and some
+veins bright enough to act as a lighthouse. Today it is one row (`cave::ORE`, `ORE_EMISSION` in
+`apps/flythrough/src/scene.rs`) placed by one noise threshold (`apps/flythrough/src/cave.rs`).
+**What it takes:** app-side only (emission is per material row; the engine needs nothing new):
+two or three ore rows (dim, the current, a rare beacon at several times the radiance), each vein
+picked by a seeded low-frequency field so a vein reads as one; the beacon's reach through the
+baked light and bloom (Plan 0119) read first, and whether a beacon also takes a slot in the light
+list (ADR-0044) to light far. An owner window picks the ratios. **Order:** a small lane after
+Plan 0071 merges, beside the API review.
+
+### The API surface reviewed after Plan 0071 (owner, 2026-12-03)
+
+The owner read Plan 0071's consumer guide: understandable, the engine reads deterministic and
+easy to use, but the API surface needs a review once 0071 is in. **What it takes:** a fresh
+architect review of every crate's public surface on main after the merge (names, groupings, what
+is still internal made public, what a game needs and cannot reach, the first consumer's use),
+written to `docs/reviews/`, its fixes as a plan for the owner. **Order:** right after 0071
+merges, before the pass that amends plans drafted on old names, so those are amended once.
+
 ### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
 
 A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
@@ -2324,6 +2345,13 @@ edges were the fault), entity parts at `detail` 2 or 4 (finer, but capped by
 world grid only for vegetation (a sub-voxel brick kind) is the big option: an ADR on storage and
 the mirror. At Archreon's scale 1 km^2 costs about 28 GB on the GPU; ours is 8x fewer voxels.
 **Pick up** at the tall-grass plan (Plan 0081's successor) and decide there by an owner window.
+**The owner's direction (2026-12-03):** Plan 0081 is dropped (its drawn blades looked bad); the
+finer grid is the option to weigh, and its cost is smaller than the full-world figure because
+(1) the fine voxels can be cosmetic: no collision, edits, acoustics or navigation, so a slimmer
+record and no world-side queries; (2) they exist only within a view distance near the camera, so
+the memory is a ring around the player, not 1 km^2. The plan's first step is a window spike: one
+meadow as 10 cm voxel blades and as 5 cm cosmetic fine voxels. Order unchanged: the plan stays
+behind Plan 0124 and the look track.
 
 ### Methods worth copying: stutter, timing, determinism, wind (Archreon, 2026-12-01)
 
