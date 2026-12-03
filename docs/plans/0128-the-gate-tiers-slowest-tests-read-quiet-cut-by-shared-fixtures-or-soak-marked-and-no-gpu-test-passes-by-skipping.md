@@ -171,6 +171,22 @@ the mark) and **a fourth lavapipe thread** before the quiet reading (at three, o
 > - **Done when (added):** both source-switch tests and the ceiling test pass with lavapipe;
 >   the source-switch test fails with the old-source cleanup disabled (a bite run, logged).
 
+> **Amended 2026-12-03 (orchestrator, architect's call): the staircase and the canopy, after
+> Phase 5's readings** (`logs/0128.md`, Phase 5; a1c9ad2f).
+> - **Staircase:** no pose of 13 makes the stair rules change the counts (the still camera's
+>   own-pixel tap skips the material and normal tests; tread and riser normals agree at the far
+>   normal's full weight). The test is rewritten around what `no_stair` still changes, the key
+>   and sky ray lift (as `reading::a_thin_far_wall_does_not_leak` compares it): its claim names
+>   the lift, and it fails with the lift disabled (a bite run, logged). Soak-marked as before.
+> - **Canopy:** `the_shade_under_the_canopy_keeps_the_anchor` fails deterministically from
+>   `6e4cfba7` (Plan 0116 Phase 1 moved the outdoor trees), not from a mechanism: its W2 poses
+>   are fixed coordinates in a forest that now grows elsewhere. The W2 shade pose and the 1 %-sky
+>   pose are re-derived in the current forest by the same criteria W2 chose them (the log
+>   states them and shows the search), the bars unchanged; the scene is not edited. The new
+>   poses' stills go to the owner at the next window, beside the old ones from the W2 log.
+> - **Done when (added):** the staircase test fails with the lift off and passes with it on;
+>   the canopy test passes at the new poses and fails with the anchor disabled (a bite run).
+
 ### Phase 6: the gate at the tip
 - **Owner skill:** dev
 - **What:** the gate tier, quiet, at the tip; `docs/nfr/07-startup-and-build.md` gets the
