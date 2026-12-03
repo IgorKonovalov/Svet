@@ -427,11 +427,6 @@ impl Frame {
         self.state.styles = styles.to_vec();
     }
 
-    /// The style words [`Frame::set_material_styles`] last set, trailing zeros dropped.
-    pub fn material_styles(&self) -> &[u32] {
-        &self.state.styles
-    }
-
     /// The colour rows (`crate::colour`, ADR-0090) from the next frame on: each a material id
     /// and its row, the ids not listed zero (the albedo as it is); a later row for an id
     /// replaces an earlier one. The rows follow the style words in the emission-scale buffer,
@@ -470,11 +465,6 @@ impl Frame {
             );
         }
         self.state.colours = table;
-    }
-
-    /// The colour rows [`Frame::set_material_colours`] last set.
-    pub fn material_colours(&self) -> &crate::colour::ColourTable {
-        &self.state.colours
     }
 
     /// The colour layers drawn from the next frame on (`RenderSettings::colour`): each draws
@@ -519,17 +509,6 @@ impl Frame {
     /// Material `material`'s emission scale in the pixels' light.
     pub fn emission_scale(&self, material: u16) -> f32 {
         self.state.emission_cpu[usize::from(material)]
-    }
-
-    /// Material `material`'s emission scale in the probe rays' light.
-    pub fn probe_emission_scale(&self, material: u16) -> f32 {
-        self.state.emission_cpu[EMISSION_ROWS + usize::from(material)]
-    }
-
-    /// The emission-scale buffer: an `f32` per material id for the pixels' light, then one
-    /// per material id for the probe rays' (see [`Frame::set_emission_scales`]).
-    pub fn emission_scales(&self) -> &wgpu::Buffer {
-        &self.state.emission_scale
     }
 
     /// Sets how LOD-only chunks pick their mip level.

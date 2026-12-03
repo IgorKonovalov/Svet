@@ -2,7 +2,7 @@
 //! ADR-0055).
 
 use super::*;
-use crate::settings::{ApplyClass, BuildSettings, RenderSettings, SettingsChange, UpscalerChoice};
+use crate::settings::{ApplyClass, RenderSettings, SettingsChange, UpscalerChoice};
 
 impl Frame {
     /// Every setting the frame holds: what its setters last set, the scale its sizes make (1
@@ -170,10 +170,5 @@ impl Frame {
                 ..self.state.lighting
             });
         }
-    }
-
-    /// The `Rebuild` group the frame last recorded ([`Frame::built_with`]).
-    pub fn build_settings(&self) -> BuildSettings {
-        self.build
     }
 }

@@ -6,6 +6,11 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Removed (`svet-render`, Plan 0071 Phase 3, breaking):** the `Frame` and `GpuWorld` methods
+  with no caller: `Frame::build_settings`, `Frame::digs_pending`, `Frame::pending_digs`,
+  `Frame::material_styles`, `Frame::material_colours`, `Frame::probe_emission_scale`,
+  `Frame::emission_scales` and `GpuWorld::column_tiles_written`.
+
 ## [0.91.0] - 2026-12-03
 
 Plan 0122 (a minor bump: new public modules and items on `svet-world`, two new default methods on `WorldSource`; ADR-0101 accepted with an Outcome). **Tree models with real variety and a first region map.** The hills can grow trees in four size classes, each its own scatter layer: shrubs, the small grown trees, tall trees of 13 to 24 m and giants of 38 to 58 m. Five species carry seeded ranges per variant and their own leaf rows. A giant stands on a filled footing (no trunk floats, by test), and a turned plant is a view of one stored prefab. `svet_world::regions` places seeded sites on a warped jittered lattice, and the fly-through maps them to five kinds (mixed wood, conifer stand, giant grove, glade, scrub), each with its own densities, species mix and ground row. `--woods first` stays the default. `sizes` and `biomes` are settings: their far memory, near census and start-up time are not yet read (the backlog's "Plan 0122's leftovers"). This release also lands the lineage the plan was stacked on: Plan 0116 Phases 1 to 6, the near half of planted content. Its plan stays open; its far half, Phase 6b, its window and its Phase 8 wait on Plan 0033's render half.

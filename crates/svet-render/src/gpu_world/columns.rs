@@ -52,8 +52,6 @@ pub(super) struct ColumnSheets {
     dirty: HashSet<[i32; 2]>,
     /// Per tile slot, the column its texels hold.
     held: Vec<Option<[i32; 2]>>,
-    /// Tiles written since the map was made.
-    pub(super) tiles_written: u64,
 }
 
 impl ColumnMap {
@@ -126,7 +124,6 @@ impl ColumnSheets {
             sheets: HashMap::new(),
             dirty: HashSet::new(),
             held: vec![None; n],
-            tiles_written: 0,
         }
     }
 
@@ -265,7 +262,6 @@ impl ColumnSheets {
             write(tile, &texels);
             n += 1;
         }
-        self.tiles_written += n as u64;
         n
     }
 

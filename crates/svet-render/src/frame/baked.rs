@@ -736,11 +736,6 @@ impl Frame {
         params
     }
 
-    /// Whether edit boxes wait for [`Frame::rebake_digs`].
-    pub fn digs_pending(&self) -> bool {
-        !self.baked.dig_boxes.is_empty()
-    }
-
     /// Re-bakes the ring of every edit box since the last call (ADR-0046's rings 1 and 2,
     /// [`crate::bake::dig_ring`]) to `settings`' stop, blocking, ahead of the next encode: the
     /// light-sample ranges are first held out to the piece's reach from the focus and synced.
@@ -799,11 +794,6 @@ impl Frame {
         );
         self.baked.flush(queue);
         Some(report)
-    }
-
-    /// The edit boxes waiting for [`Frame::rebake_digs`], `min ..= max` in voxels.
-    pub fn pending_digs(&self) -> &[[[i32; 3]; 2]] {
-        &self.baked.dig_boxes
     }
 
     /// Whether the temporal pass counts the store's reads (off by default): on, it runs the

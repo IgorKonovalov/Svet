@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
 /// the commit.
-const FRAME_PUB_FNS: usize = 186;
+const FRAME_PUB_FNS: usize = 179;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
-const GPU_WORLD_PUB_FNS: usize = 81;
+const GPU_WORLD_PUB_FNS: usize = 80;
 /// Public names at the root of `src/lib.rs`: the `pub use` re-exports and the `pub` items
 /// defined there. Lower it when you cut; raise it only with a reason in the commit.
 const ROOT_NAMES: usize = 260;

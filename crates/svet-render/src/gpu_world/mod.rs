@@ -643,11 +643,6 @@ impl GpuWorld {
         self.columns.top_max()
     }
 
-    /// Column-map tiles written since the mirror was made.
-    pub fn column_tiles_written(&self) -> u64 {
-        self.columns.tiles_written
-    }
-
     /// The top the column map holds, once synced, for voxel column `(x, y)`: the highest
     /// opaque voxel's `z` among the resident chunks of the window, [`COLUMN_NONE`] for none.
     pub fn column_top(&self, x: i32, y: i32) -> i32 {
