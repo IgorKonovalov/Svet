@@ -1,6 +1,7 @@
 //! Early reflections: the fixed direction set, the tap a wall gives, and what the mixer renders
 //! from it.
 
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;

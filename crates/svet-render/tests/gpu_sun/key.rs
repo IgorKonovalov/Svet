@@ -18,9 +18,12 @@ fn key_bake(
     let settings = svet_render::BakeSettings {
         brick_samples: 256,
         round: 64,
-        filter: Some(std::sync::Arc::new(move |v: [i32; 3], face: u8| {
+        probe: svet_render::bake::BakeProbe {
+ filter: Some(std::sync::Arc::new(move |v: [i32; 3], face: u8| {
             keep.contains(&(v.map(|x| x.div_euclid(8)), face))
         })),
+ ..Default::default()
+ },
         ..Default::default()
     };
     f.light_mut().bake_until(
@@ -473,9 +476,12 @@ fn a_records_landing_at_the_far_is_one_fade() {
         &svet_render::BakeSettings {
             brick_samples: 64,
             round: 64,
-            filter: Some(std::sync::Arc::new(|v: [i32; 3], face: u8| {
+            probe: svet_render::bake::BakeProbe {
+ filter: Some(std::sync::Arc::new(|v: [i32; 3], face: u8| {
                 face == UP && v[2].div_euclid(8) == 1 && (3..6).contains(&v[0].div_euclid(8))
             })),
+ ..Default::default()
+ },
             ..Default::default()
         },
         &mut |_| {},

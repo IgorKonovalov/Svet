@@ -82,7 +82,7 @@ pub(super) struct BakeLink {
     /// The live queue's world group and the buffers it binds ([`Frame::queue_world_bind`]).
     pub(super) world_bind: Option<(Vec<wgpu::Buffer>, wgpu::BindGroup)>,
     /// The live queue's knobs, kept while no queue runs and handed to the next one.
-    pub(super) knobs: crate::settings::BakeKnobs,
+    pub(super) knobs: crate::settings::QueueSettings,
     /// Whether the temporal pass counts the store's reads ([`LightStoreMut::set_count_store`]).
     pub(super) count_store: bool,
     /// The store's five read counters (`counters` in `temporal.wgsl`): missing, brick reads,
@@ -164,7 +164,7 @@ impl BakeLink {
             shadow: crate::bake::Shadow::default(),
             shadow_seen: None,
             world_bind: None,
-            knobs: crate::settings::BakeKnobs::default(),
+            knobs: crate::settings::QueueSettings::default(),
             count_store: false,
             counters: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("store counters"),
@@ -509,7 +509,7 @@ impl<'a> LightStore<'a> {
 
     /// The live queue's knobs: the queue's while it runs, else the ones the next queue starts
     /// with.
-    pub(crate) fn bake_knobs(self) -> crate::settings::BakeKnobs {
+    pub(crate) fn bake_knobs(self) -> crate::settings::QueueSettings {
         self.frame.baked.knobs
     }
 

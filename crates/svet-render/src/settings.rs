@@ -14,7 +14,7 @@ pub use self::fields::*;
 use crate::bake::{Budget, ReachMode};
 use crate::exposure::Metering;
 use crate::frame::MAX_LIGHTS;
-use crate::gpu_world::{GpuWorldConfig, MirrorWindow};
+use crate::gpu_world::GpuWorldConfig;
 
 /// When a changed field takes effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -71,7 +71,7 @@ impl UpscalerChoice {
 /// The live queue's knobs ([`crate::bake::BakeQueue`]); each is `Live`. A frame keeps them while no
 /// queue runs and hands them to the queue [`crate::LightStoreMut::start_bake_queue`] starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BakeKnobs {
+pub struct QueueSettings {
     /// The bake budget (ADR-0052).
     pub budget: Budget,
     /// Samples a brick direction of the coarse pass, 0 for none.
@@ -98,7 +98,7 @@ pub struct BakeKnobs {
     pub drain: Option<crate::bake::Drain>,
 }
 
-impl Default for BakeKnobs {
+impl Default for QueueSettings {
     /// The live queue's own defaults ([`crate::bake::BakeQueue::new`]).
     fn default() -> Self {
         Self {
@@ -175,19 +175,21 @@ impl Default for BuildSettings {
     }
 }
 
-impl BuildSettings {
-    /// A mirror configuration of `window` with these values.
-    pub fn mirror_config(&self, window: MirrorWindow) -> GpuWorldConfig {
+impl From<&BuildSettings> for GpuWorldConfig {
+    /// The mirror's configuration these settings build: their budgets, records and light
+    /// samples over [`GpuWorldConfig::default`]'s window and shard cap. A caller sets
+    /// `window` after (`GpuWorldConfig { window, ..GpuWorldConfig::from(&build) }`).
+    fn from(build: &BuildSettings) -> Self {
         GpuWorldConfig {
-            sync_budget_bytes: self.sync_budget_bytes,
-            sync_budget_time: self.sync_budget_time,
-            budget_bytes: self.mirror_budget_bytes,
-            record_chunks: self.record_chunks,
-            light_samples: self.light_samples,
-            light_chunk_cap: self.light_chunk_cap,
-            light_radius: self.light_radius,
-            light_sync_samples: self.light_sync_samples,
-            ..GpuWorldConfig::new(window)
+            sync_budget_bytes: build.sync_budget_bytes,
+            sync_budget_time: build.sync_budget_time,
+            budget_bytes: build.mirror_budget_bytes,
+            record_chunks: build.record_chunks,
+            light_samples: build.light_samples,
+            light_chunk_cap: build.light_chunk_cap,
+            light_radius: build.light_radius,
+            light_sync_samples: build.light_sync_samples,
+            ..GpuWorldConfig::default()
         }
     }
 }
@@ -232,7 +234,7 @@ pub struct RenderSettings {
     /// `Live`.
     pub missing_light: MissingLight,
     /// The live queue's knobs; `Live`.
-    pub bake: BakeKnobs,
+    pub bake: QueueSettings,
     /// Whether the live queue's sliced steps run on the bake thread, off being lockstep
     /// (ADR-0083); `Live`, off in every profile.
     pub bake_thread: bool,
@@ -362,7 +364,7 @@ impl RenderSettings {
             probe_spacing: crate::probes::DEFAULT_PROBE_SPACING,
             probe_axis: None,
             missing_light: MissingLight::default(),
-            bake: BakeKnobs::default(),
+            bake: QueueSettings::default(),
             bake_thread: false,
             build: BuildSettings {
                 mirror_budget_bytes: FLOOR_MIRROR_BYTES,

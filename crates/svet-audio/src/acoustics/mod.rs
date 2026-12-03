@@ -38,9 +38,11 @@ mod reflections;
 mod room;
 
 pub use occlusion::{Occlusion, occlusion};
+#[cfg(feature = "test-support")]
+pub use reflections::reflection_keep;
 pub use reflections::{
     REFLECTION_RANGE_METRES, REFLECTION_RAYS, REFLECTION_SKIN_METRES, Reflection,
-    reflection_directions, reflection_keep, reflections, taps,
+    reflection_directions, reflections, taps,
 };
 use room::Fan;
 pub use room::{
@@ -196,6 +198,10 @@ impl Acoustics {
     /// [`Command::SetAcoustics`] for it through `send`, then advances the room fan, sending a
     /// [`Command::SetRoom`] when a fan completes. Voices missing from `voices` are forgotten.
     /// Distances are in metres at the world's [`World::voxel_size`].
+    ///
+    /// `table` is separate from `world.materials()` because a game may probe with an acoustic table of
+    /// its own (its rows' `acoustic` triples tuned for sound, the rest of the world's table kept);
+    /// pass `world.materials()` to probe with the world's.
     pub fn update(
         &mut self,
         world: &World,

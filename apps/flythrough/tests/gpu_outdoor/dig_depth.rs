@@ -175,11 +175,11 @@ mod dig_depth {
                 let internal = [out[0] * 2 / 3, out[1] * 2 / 3];
                 let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [internal, out]);
                 f.light_mut().set_bake_budget(p.bake.budget);
-                f.light_mut().set_bake_coarse(svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES, svet_render::settings::BakeKnobs::DEFAULT_NEAR);
+                f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
                 f.light_mut().set_bake_drain(p.bake.drain);
-                f.light_mut().set_bake_digs(svet_render::settings::BakeKnobs::DEFAULT_BAKE_EDIT_MS, true);
-                f.light_mut().set_bake_ring1_stretch(svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH);
+                f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
+                f.light_mut().set_bake_ring1_stretch(svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH);
                 f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     dig_estimate: estimate,

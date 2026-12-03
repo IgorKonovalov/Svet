@@ -1,4 +1,4 @@
-//! A channel: two byte queues, one per direction. [`MemChannel`] delivers everything whole
+//! A channel: two byte queues, one per direction. [`mem_pair`]'s endpoints deliver everything whole
 //! and in order; the simulated network (`sim`, behind the `sim` feature) delays, drops,
 //! duplicates and reorders; a network transport is another implementation of the same trait
 //! (ADR-0007). The server and the clients hold their channels as `Box<dyn Channel + Send +
@@ -10,7 +10,7 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// One end of a two-way byte channel. Messages arrive whole; [`MemChannel`]'s in send order.
+/// One end of a two-way byte channel. Messages arrive whole; [`mem_pair`]'s in send order.
 pub trait Channel {
     /// Queues `bytes` for the other end. Bytes sent after the other end is dropped are lost.
     fn send(&self, bytes: Arc<[u8]>);
@@ -18,19 +18,15 @@ pub trait Channel {
     fn try_recv(&self) -> Option<Arc<[u8]>>;
 }
 
-/// In-memory channels on `std::sync::mpsc` queues.
-pub struct MemChannel;
-
-impl MemChannel {
-    /// Two connected endpoints: what one sends, the other receives.
-    pub fn pair() -> (Endpoint, Endpoint) {
-        let (a_tx, b_rx) = channel();
-        let (b_tx, a_rx) = channel();
-        (Endpoint::new(a_tx, a_rx), Endpoint::new(b_tx, b_rx))
-    }
+/// Two connected in-memory endpoints on `std::sync::mpsc` queues: what one sends, the other
+/// receives, whole and in send order.
+pub fn mem_pair() -> (Endpoint, Endpoint) {
+    let (a_tx, b_rx) = channel();
+    let (b_tx, a_rx) = channel();
+    (Endpoint::new(a_tx, a_rx), Endpoint::new(b_tx, b_rx))
 }
 
-/// One end of a [`MemChannel`]. The receiver sits behind a mutex so an endpoint can be shared
+/// One end of a [`mem_pair`]. The receiver sits behind a mutex so an endpoint can be shared
 /// between threads; only one thread receives at a time.
 #[derive(Debug)]
 pub struct Endpoint {
@@ -68,7 +64,7 @@ mod tests {
 
     #[test]
     fn messages_arrive_in_send_order_in_each_direction() {
-        let (a, b) = MemChannel::pair();
+        let (a, b) = mem_pair();
         let m = |bytes: &[u8]| Arc::<[u8]>::from(bytes);
         assert_eq!(a.try_recv(), None);
         assert_eq!(b.try_recv(), None);
@@ -86,7 +82,7 @@ mod tests {
 
     #[test]
     fn a_send_to_a_dropped_end_is_lost_without_panicking() {
-        let (a, b) = MemChannel::pair();
+        let (a, b) = mem_pair();
         drop(b);
         a.send(Arc::from([1u8]));
         assert_eq!(a.try_recv(), None);
@@ -94,7 +90,7 @@ mod tests {
 
     #[test]
     fn the_bytes_received_are_the_bytes_sent_not_a_copy() {
-        let (a, b) = MemChannel::pair();
+        let (a, b) = mem_pair();
         let sent: Arc<[u8]> = Arc::from([1u8, 2, 3]);
         a.send(sent.clone());
         let got = b.try_recv().expect("sent");

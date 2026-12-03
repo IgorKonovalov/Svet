@@ -8,6 +8,7 @@
 //! even an ideal render beats by decibels from block to block. The click index [`click_index`]
 //! separates a beat from a step.
 
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::*;
 

@@ -64,6 +64,7 @@ pub struct EditResult {
 
 /// Why an op was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum EditError {
     /// The shape reaches this chunk and it is not resident. Nothing was changed.
     NotResident(ChunkCoord),

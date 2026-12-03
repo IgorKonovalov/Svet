@@ -116,7 +116,8 @@ pub fn hash_result(h: &mut Fnv1a, r: &Result<EditResult, EditError>) {
             h.write(&[3]);
             h.write(&id.to_le_bytes());
         }
-        Err(e @ EditError::OutOfRange { .. }) => {
+        // `OutOfRange`, and any error a later `EditError` adds: its wire bytes after tag 4.
+        Err(e) => {
             let mut bytes = Vec::new();
             svet_world::wire::encode_error(&mut bytes, e);
             h.write(&[4]);

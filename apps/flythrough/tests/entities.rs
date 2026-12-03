@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use flythrough::viewer::{Viewer, material};
 use flythrough::{RUBBLE, cave, showcase, showcase_materials, walker};
-use svet_assets::{Rig, RigBody, VoxFile, VoxText, encode};
+use svet_assets::{Rig, VoxFile, VoxText, encode, rig::RigBody};
 use svet_world::MaterialTable;
 
 fn library() -> PathBuf {
@@ -150,7 +150,7 @@ fn the_committed_library_builds() {
         rig.build(&vox, &|n| material(&lookup, n), &mut rows)
             .unwrap()
     };
-    let walk_stride = |m: &svet_assets::RigModel| {
+    let walk_stride = |m: &svet_assets::rig::RigModel| {
         m.clips
             .iter()
             .find(|(n, _)| n == "walk")

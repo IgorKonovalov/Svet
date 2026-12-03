@@ -255,7 +255,7 @@ pub(crate) fn run(
     let classes = face_classes(run.world.materials());
     // The list, first: the pool's blocks are known before a sample is drawn.
     let mut listed = list_extent(run.world, extent, &classes);
-    if settings.reversed {
+    if settings.probe().reversed {
         listed.reverse();
     }
     let record = record_words(settings.cell);

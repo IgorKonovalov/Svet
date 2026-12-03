@@ -17,5 +17,5 @@ test = false
 doctest = false
 
 [dependencies]
-svet-net = { workspace = true, features = ["test-logic"] }
+svet-net = { workspace = true, features = ["test-support"] }
 svet-script-wasm = { workspace = true, features = ["guest"] }

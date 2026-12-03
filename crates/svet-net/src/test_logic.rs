@@ -1,5 +1,5 @@
 //! Test logics and fixtures shared by this crate's tests, the WebAssembly host's tests and
-//! its guests, behind the `test-logic` feature: [`EchoLogic`], [`SeededLogic`], the worlds they
+//! its guests, behind the `test-support` feature: [`EchoLogic`], [`SeededLogic`], the worlds they
 //! run on and the inputs that drive them. Nothing here is engine behaviour.
 
 use std::sync::Arc;

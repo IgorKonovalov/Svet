@@ -132,15 +132,15 @@ mod reading {
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
         f.light_mut().set_bake_coarse(
-            svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES,
-            svet_render::settings::BakeKnobs::DEFAULT_NEAR,
+            svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
+            svet_render::settings::QueueSettings::DEFAULT_NEAR,
         );
         f.light_mut()
-            .set_bake_full_first(Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR));
+            .set_bake_full_first(Some(svet_render::settings::QueueSettings::DEFAULT_NEAR));
         f.light_mut()
-            .set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
+            .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
         f.light_mut()
-            .set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
+            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
         let set_cover = |f: &mut Frame, key_cover| {
             f.set_lighting(svet_render::settings::Lighting {
                 key_cover,

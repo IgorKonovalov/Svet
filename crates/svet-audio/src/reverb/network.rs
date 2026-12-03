@@ -6,8 +6,9 @@ use super::{
     CLEAR_FRAMES_PER_BLOCK, HF_HZ, REVERB_DELAY_SLEW_FRAMES_PER_FRAME, REVERB_LINES,
     REVERB_MAX_DELAY_FRAMES, REVERB_MIN_DELAY_FRAMES, RING, ReverbClears, ReverbSettings,
 };
+use crate::RATE;
 use crate::command::RoomTargets;
-use crate::{RATE, SMOOTHING_SECONDS, SPEED_OF_SOUND};
+use crate::tuning::{SMOOTHING_SECONDS, SPEED_OF_SOUND};
 
 /// `spread_i = 0.5 * 3 ^ (i / 15)`.
 fn spread(i: usize) -> f32 {
@@ -312,7 +313,7 @@ impl Network {
         !self.active && self.nonzero.is_some()
     }
 
-    #[cfg(feature = "test-hooks")]
+    #[cfg(feature = "test-support")]
     /// Whether any line or filter state is nonzero.
     pub(super) fn holds_signal(&self) -> bool {
         self.lowpass.iter().any(|&x| x != 0.0)
@@ -658,7 +659,7 @@ mod tests {
     /// ray range, so a longer range fails here instead of collapsing the tail.
     #[test]
     fn the_cap_covers_the_fans_bound() {
-        let bound = 1.5 * (4.0 / 3.0) * f64::from(crate::REFLECTION_RANGE_METRES)
+        let bound = 1.5 * (4.0 / 3.0) * f64::from(crate::tuning::REFLECTION_RANGE_METRES)
             / f64::from(SPEED_OF_SOUND)
             * f64::from(RATE);
         assert!(

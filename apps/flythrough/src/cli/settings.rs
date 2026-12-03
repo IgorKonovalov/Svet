@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use svet_render::{
     Profile, RenderSettings,
-    settings::{BakeKnobs, BuildSettings, MAX_BLOOM_LEVELS, UpscalerChoice, UpscalerKind},
+    settings::{BuildSettings, MAX_BLOOM_LEVELS, QueueSettings, UpscalerChoice, UpscalerKind},
 };
 
 /// The sections `--help` lists after the audio's: the loading screen's, then the settings'.
@@ -78,7 +78,7 @@ fn sections() -> Vec<Section<Parsing>> {
                  record (at least the budget's) and once none does, each 0.1 to 100; off is the \
                  budget alone [the profile's: 1.5,1 at floor, 6,1 at portable]",
                 |p: &mut Parsing, v| {
-                    p.args.bake.drain = svet_render::bake::Drain::parse(v.text)?;
+                    p.args.bake.drain = (v.text != "off").then(|| v.parse()).transpose()?;
                     Ok(())
                 },
             ),
@@ -413,7 +413,7 @@ impl Args {
             probe_spacing: self.light.probe_spacing,
             probe_axis: None,
             missing_light: b.missing_light,
-            bake: BakeKnobs {
+            bake: QueueSettings {
                 budget: b.budget,
                 coarse_samples: b.coarse,
                 near: b.near,

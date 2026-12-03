@@ -227,6 +227,7 @@ fn granted_present_mode(
 
 /// Why [`run`] could not start or keep the window.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ShellError {
     /// `winit`'s event loop failed to build or run.
     EventLoop(winit::error::EventLoopError),

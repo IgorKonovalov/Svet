@@ -168,6 +168,7 @@ fn stopwatch() -> std::time::Instant {
 
 /// Why a sync could not complete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GpuWorldError {
     /// The pool would need `needed` bytes of slots; the reservation holds `limit`.
     PoolTooLarge {

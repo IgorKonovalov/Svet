@@ -186,7 +186,10 @@ fn a_bake_does_not_depend_on_its_slicing_or_order() {
     });
     assert_eq!(rig.blocks(), first, "batches of 7 faces");
     rig.bake(&BakeSettings {
-        reversed: true,
+        probe: svet_render::bake::BakeProbe {
+            reversed: true,
+            ..Default::default()
+        },
         ..one.clone()
     });
     assert_eq!(rig.blocks(), first, "the jobs reversed");
@@ -198,7 +201,10 @@ fn a_bake_does_not_depend_on_its_slicing_or_order() {
 /// one round a submit; asserts bit-identical records and samples a face.
 fn four_ways(rig: &mut Rig) {
     let stop = BakeSettings {
-        keep_faces: true,
+        probe: svet_render::bake::BakeProbe {
+            keep_faces: true,
+            ..Default::default()
+        },
         ..test_counts(4096)
     };
     let samples_of = |r: &svet_render::bake::BakeReport| -> HashMap<([i32; 3], u8), u32> {
@@ -1723,9 +1729,12 @@ fn a_sealed_cavern_wider_than_the_cap_reads_no_sky() {
     };
     rig.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
     let settings = BakeSettings {
-        filter: Some(std::sync::Arc::new(|v: [i32; 3], f: u8| {
-            v[0].div_euclid(64) == 3 && v[1].div_euclid(64) == 3 && v[2] == 79 && f == 5
-        })),
+        probe: svet_render::bake::BakeProbe {
+            filter: Some(std::sync::Arc::new(|v: [i32; 3], f: u8| {
+                v[0].div_euclid(64) == 3 && v[1].div_euclid(64) == 3 && v[2] == 79 && f == 5
+            })),
+            ..Default::default()
+        },
         ..test_counts(256)
     };
     let mut read = |end_is_sky: bool| {
@@ -1908,9 +1917,12 @@ mod reading {
         rig.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
         let wanted: Vec<([i32; 3], u8)> = rigs.iter().map(|r| (r.1, r.2)).collect();
         let report = rig.bake(&BakeSettings {
-            filter: Some(std::sync::Arc::new(move |v: [i32; 3], f: u8| {
-                wanted.contains(&(v.map(|x| x.div_euclid(8)), f))
-            })),
+            probe: svet_render::bake::BakeProbe {
+                filter: Some(std::sync::Arc::new(move |v: [i32; 3], f: u8| {
+                    wanted.contains(&(v.map(|x| x.div_euclid(8)), f))
+                })),
+                ..Default::default()
+            },
             ..test_counts(256)
         });
         let (vis, _) = sky_cells_of(&rig.blocks());

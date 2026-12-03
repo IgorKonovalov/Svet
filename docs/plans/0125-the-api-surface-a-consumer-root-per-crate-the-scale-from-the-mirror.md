@@ -574,8 +574,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 2: `svet-render`'s root is the consumer's | dev | done | `eeb4970b` |
 | 3: one frame loop, `FrameInput`, readback, limits | dev | done | `3329a3c9` |
 | 4: the scale read from the mirror | dev | done | `3dfd00a9` |
-| 5: the deterministic crates' roots | dev | done | committed with this row |
-| 6: the other crates' roots and the names | dev | not started | |
+| 5: the deterministic crates' roots | dev | done | `9a8e4fa1` |
+| 6: the other crates' roots and the names | dev | done, one bar unmet | committed with this row |
 | 7: American spelling, the public identifiers | dev | not started | |
 | 8: American spelling, everything a machine matches | dev | not started | |
 | 9: the world's writers out of reach | dev | not started | |
@@ -653,12 +653,23 @@ each. Empty is fine.)_
 - Phase 4: `svet_audio::taps` is root-exported under `test-hooks` (a test calls it), not
   `pub(crate)`. Loosened bar: `readme_example`'s `MAX_FENCE_LINES` 30 to 31 (the stored lamp).
 - Phase 4: outside `Files touched`: see the readings log's list.
-- Phase 5 (this commit): the root keeps 71 names: Data shapes' set (`centre_of_voxel` as
+- Phase 5 (`9a8e4fa1`): the root keeps 71 names: Data shapes' set (`centre_of_voxel` as
   spelled) plus `Field`, `QueryStats`, `WorldStats`, `WalkableStats`,
   `find_unsupported_with_stats`; `layout` and `lod` are facade modules in `lib.rs`.
 - Phase 5: `SupportSettings::DEFAULT` (a const, for `YIELD_BELOW`) beside `Default`;
   `Fixed3::to_voxels_f32` is in `material.rs` (the float-exempt file).
 - Phase 5: outside `Files touched`: every file the moved names reach (the readings log).
+- Phase 6 (this commit), unmet as stated: `check-surface.mjs`'s allow-list holds `wire`;
+  `svet_net::wire` (the phase's module) and `svet_world::wire` share the root name.
+- Phase 6: `reflection_keep`, `reflection_directions` and `room_directions` are re-exported
+  under `test-support` (the tests call them), as `taps` is; `RATE` and `BLOCK` stay at the
+  root, the other 27 constants are in `tuning`; `MAX_SCALE` and `DEFAULT_PALETTE` are in `vox`.
+- Phase 6: `svet-world`'s `stream-oracle` keeps its name (a test feature that switches a
+  check on); the bench features too. `ParseSettingError` is `bake::`'s; `Drain`'s `FromStr`
+  reads no `off` (the fly-through maps it). The four flags' errors now name the flag.
+- Phase 6: `BuildSettings::mirror_config` is gone for the `From`; `BuildSettings::default`
+  still reads `GpuWorldConfig::default`, and a CPU test pins the round trip.
+- Phase 6: outside `Files touched`: the readings log's list.
 
 ### Close triggers
 

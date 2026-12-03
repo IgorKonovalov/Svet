@@ -36,45 +36,52 @@ mod room_curve;
 mod stream;
 mod voice;
 
-#[cfg(feature = "test-hooks")]
-pub use acoustics::taps;
 pub use acoustics::{
-    Acoustics, BlockClock, MAX_T60_SECONDS, Occlusion, REFLECTION_RANGE_METRES, REFLECTION_RAYS,
-    REFLECTION_SKIN_METRES, ROOM_COS_FLOOR, ROOM_INTERVAL_SECONDS, ROOM_MOVE_METRES, ROOM_RAYS,
-    ROOM_RAYS_PER_UPDATE, Reflection, RoomEstimate, occlusion, reflection_directions,
-    reflection_keep, reflections, room_directions,
+    Acoustics, BlockClock, Occlusion, Reflection, RoomEstimate, occlusion, reflections,
 };
-pub use command::{COMMAND_CAPACITY, Command, RoomTargets};
+#[cfg(feature = "test-support")]
+pub use acoustics::{reflection_directions, reflection_keep, room_directions, taps};
+pub use command::{Command, RoomTargets};
 pub use hrtf::Hrtf;
-pub use input::Input;
-#[cfg(feature = "test-hooks")]
+pub use input::Microphone;
+#[cfg(feature = "test-support")]
 pub use mixer::TapSlot;
-pub use mixer::{
-    MAX_VOICES, MixSettings, Mixer, Recycler, TAP_JUMP_FRAMES, TAP_SILENT,
-    TAP_SLEW_FRAMES_PER_FRAME,
-};
+pub use mixer::{MixSettings, Mixer, Recycler};
 pub use output::{Output, OutputStats};
-pub use reverb::{
-    REVERB_DELAY_SLEW_FRAMES_PER_FRAME, REVERB_LINES, REVERB_MAX_DELAY_FRAMES,
-    REVERB_MAX_PREDELAY_FRAMES, REVERB_MIN_DELAY_FRAMES, ReverbSettings, TAIL_HANDOVER_RATIO,
-    TailLines,
-};
-#[cfg(feature = "test-hooks")]
+#[cfg(feature = "test-support")]
 pub use reverb::{ReverbClears, ReverbLine, ReverbNetwork};
-pub use room_curve::{ROOM_CURVE_POINTS, RoomCurve};
-pub use stream::{STREAM_CAPACITY_FRAMES, Stream, StreamMonitor, StreamReader, StreamWriter};
-pub use voice::{
-    AcousticTargets, MAX_DELAY_FRAMES, MAX_TAPS, OPEN_CUTOFF_HZ, PlaySettings, Sound, Tap, VoiceId,
-};
+pub use reverb::{ReverbSettings, TailLines};
+pub use room_curve::RoomCurve;
+pub use stream::{StreamMonitor, StreamReader, StreamWriter, VoiceStream};
+pub use voice::{AcousticTargets, PlaySettings, Sound, Tap, VoiceId};
+
+/// The mixer's, the tail's and the probes' tuning: capacities, ray counts, ranges, cadences and
+/// slews. Each is the value the crate runs with; none is a setting.
+pub mod tuning {
+    pub use crate::acoustics::{
+        MAX_T60_SECONDS, REFLECTION_RANGE_METRES, REFLECTION_RAYS, REFLECTION_SKIN_METRES,
+        ROOM_COS_FLOOR, ROOM_INTERVAL_SECONDS, ROOM_MOVE_METRES, ROOM_RAYS, ROOM_RAYS_PER_UPDATE,
+    };
+    pub use crate::command::COMMAND_CAPACITY;
+    pub use crate::mixer::{MAX_VOICES, TAP_JUMP_FRAMES, TAP_SILENT, TAP_SLEW_FRAMES_PER_FRAME};
+    pub use crate::reverb::{
+        REVERB_DELAY_SLEW_FRAMES_PER_FRAME, REVERB_LINES, REVERB_MAX_DELAY_FRAMES,
+        REVERB_MAX_PREDELAY_FRAMES, REVERB_MIN_DELAY_FRAMES, TAIL_HANDOVER_RATIO,
+    };
+    pub use crate::room_curve::ROOM_CURVE_POINTS;
+    pub use crate::stream::STREAM_CAPACITY_FRAMES;
+    pub use crate::voice::{MAX_DELAY_FRAMES, MAX_TAPS, OPEN_CUTOFF_HZ};
+
+    /// Metres per second.
+    pub const SPEED_OF_SOUND: f32 = 343.0;
+    /// Time constant of the one-pole smoother every per-voice gain moves through: 50 ms.
+    pub const SMOOTHING_SECONDS: f32 = 0.05;
+}
 
 /// The mixer's sample rate in frames per second.
 pub const RATE: u32 = 48_000;
 /// Frames per mixer block: the unit of command draining and of filter crossfades.
 pub const BLOCK: usize = 256;
-/// Metres per second.
-pub const SPEED_OF_SOUND: f32 = 343.0;
-/// Time constant of the one-pole smoother every per-voice gain moves through: 50 ms.
-pub const SMOOTHING_SECONDS: f32 = 0.05;
 
 /// The listener: a position and an orientation in voxel units. `right` is `forward x up`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +107,7 @@ impl Default for Listener {
 
 /// What can go wrong opening or talking to the output.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AudioError {
     /// The host has no default output device.
     NoDevice,

@@ -129,6 +129,46 @@ SemVer 0.x (any minor may break the API until 1.0).
   - **Renamed:** `grow::GrowParams` is `grow::GrowSettings`; `WalkableMap::params` is
     `WalkableMap::settings`.
   - **`svet_sim::arc::`** `DIR_ONE`, `normalise`, `rotate`, `shortest_arc` leave the root.
+- **Changed (`svet-audio`, `svet-assets`, `svet-net`, `svet-render`, Plan 0125 Phase 6,
+  breaking): the other crates' roots and names.** No two consumer crates share a root name.
+  - **`svet-audio`:** `Input` is `Microphone`, `Stream` is `VoiceStream`. **`tuning::`**
+    `COMMAND_CAPACITY`, `MAX_DELAY_FRAMES`, `MAX_T60_SECONDS`, `MAX_TAPS`, `MAX_VOICES`,
+    `OPEN_CUTOFF_HZ`, `REFLECTION_RANGE_METRES`, `REFLECTION_RAYS`, `REFLECTION_SKIN_METRES`,
+    `REVERB_DELAY_SLEW_FRAMES_PER_FRAME`, `REVERB_LINES`, `REVERB_MAX_DELAY_FRAMES`,
+    `REVERB_MAX_PREDELAY_FRAMES`, `REVERB_MIN_DELAY_FRAMES`, `ROOM_COS_FLOOR`,
+    `ROOM_CURVE_POINTS`, `ROOM_INTERVAL_SECONDS`, `ROOM_MOVE_METRES`, `ROOM_RAYS`,
+    `ROOM_RAYS_PER_UPDATE`, `SMOOTHING_SECONDS`, `SPEED_OF_SOUND`, `STREAM_CAPACITY_FRAMES`,
+    `TAIL_HANDOVER_RATIO`, `TAP_JUMP_FRAMES`, `TAP_SILENT`, `TAP_SLEW_FRAMES_PER_FRAME`
+    (`RATE` and `BLOCK` stay at the root). **No longer public** (the `test-support` feature
+    keeps them): `reflection_keep`, `reflection_directions`, `room_directions`.
+  - **`svet-assets`:** the root keeps the entry points (`VoxFile`, `VoxModel`, `VoxError`,
+    `encode`, `VoxMap`, `Slot`, `Unmapped`, `VoxScene`, `SceneOptions`, `SceneError`,
+    `PaletteRows`, `palette_row`, `resolve_existing`, `srgb_to_linear`,
+    `DEFAULT_EMISSION_FACTOR`, `MaterialFile`, `MaterialFileError`, `Rig`, `RigError`,
+    `VoxText`, `VoxTextError`). **`vox::`** `Node`, `Placement`, `VoxLayer`, `VoxMaterial`,
+    `VoxMaterialKind`, `decode_frame`, `decode_rotation`, `encode_rotation`, `DEFAULT_PALETTE`,
+    `DEFAULT_ROUGH`, `MAX_MODEL_EDGE`, `MAX_PLACEMENTS`, `MAX_SCALE`, `MAX_TRANSLATION`.
+    **`rig::`** `Axis`, `Line`, `RigBody`, `RigBodyLine`, `RigClip`, `RigKey`, `RigMaterial`,
+    `RigModel`, `RigPart`, `VoxSource`, `axis_rotation`, `key_rotation`, `DEFAULT_RATE`,
+    `MAX_DEGREES`. **`voxtext::`** `TextColor`, `TextModel`.
+  - **`svet-net`:** **`wire::`** `Message`, `MSG_APPLIED`, `MSG_BOUNDARY`, `MSG_EVENT`,
+    `MSG_INPUT`, `MSG_REFUSED`, `MSG_START`. `MemChannel::pair()` is `mem_pair()`
+    (`MemChannel` is gone).
+  - **`svet-render`:** `settings::BakeKnobs` is `settings::QueueSettings`. `BakeSettings`'
+    `reversed`, `keep_faces`, `snapshots` and `filter` are `BakeSettings::probe`, a
+    `bake::BakeProbe`, behind the `test-support` feature. `BuildSettings::mirror_config(window)`
+    is `GpuWorldConfig::from(&build)` (`GpuWorldConfig { window, ..GpuWorldConfig::from(&build) }`).
+    `Budget::parse`, `Drain::parse`, `MissingLight::parse` and `ReachMode::parse` are
+    `FromStr`, with `bake::ParseSettingError`; `Drain`'s no longer reads `off` (a caller's
+    `None`).
+  - **`#[non_exhaustive]`** on every public error enum (`AudioError`, `BakeError`,
+    `ClipError`, `DecorateError`, `DeviceError`, `EditError`, `EntityUploadError`,
+    `GpuWorldError`, `LogicError`, `ModelError`, `PoseError`, `PreRollError`, `ScatterError`,
+    `SceneError`, `ShellError`, `SpillError`, `StreamError`, `VoxError`, `WireError`) and on
+    `svet_net::Event`: a `match` outside the crate takes a `_` arm.
+  - **Features:** `svet-audio`'s `test-hooks` and `svet-net`'s `test-logic` are
+    `test-support`, as `svet-render`'s is. `svet-world`'s `stream-oracle`, `bench-internals`
+    and `edit-stages` keep their names.
 - **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
   fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
   and the names added and removed since a revision (`--against <rev>`); CI runs it and its

@@ -15,10 +15,10 @@ pub use crate::frame::{
 };
 pub use crate::fsr2::{Fsr2Settings, UpscalerKind};
 
-use super::{BakeKnobs, BuildSettings, RenderSettings};
+use super::{BuildSettings, QueueSettings, RenderSettings};
 
 /// The defaults its `Default` gives, by name.
-impl BakeKnobs {
+impl QueueSettings {
     /// Milliseconds a frame the live queue's slice grows by while a dig's bricks wait (ADR-0046's
     /// edit cap, by time on the slice's own ns a sample).
     pub const DEFAULT_BAKE_EDIT_MS: f64 = crate::bake::DEFAULT_BAKE_EDIT_MS;

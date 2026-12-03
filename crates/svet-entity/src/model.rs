@@ -39,6 +39,7 @@ pub struct Part {
 
 /// Why [`Model::new`] refused its parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ModelError {
     /// No parts at all.
     NoParts,

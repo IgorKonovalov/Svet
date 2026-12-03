@@ -258,7 +258,7 @@ pub(crate) const MIC_VOICE: VoiceId = VoiceId(u32::MAX);
 
 /// `--mic`: the input stream and whether its period has been printed.
 pub(crate) struct Mic {
-    pub(crate) input: svet_audio::Input,
+    pub(crate) input: svet_audio::Microphone,
     pub(crate) period_printed: bool,
     pub(crate) stream_errors: u64,
 }
@@ -498,8 +498,8 @@ impl Audio {
 /// off; prints the device, or why it could not.
 pub(crate) fn open_mic(output: &Output) -> Option<Mic> {
     println!("mic: wear headphones: from speakers the microphone hears the tail and feeds it back");
-    let (writer, reader) = svet_audio::Stream::new();
-    match svet_audio::Input::open(writer) {
+    let (writer, reader) = svet_audio::VoiceStream::new();
+    match svet_audio::Microphone::open(writer) {
         Ok(input) => {
             println!("mic: {}", input.device());
             let params = PlaySettings {

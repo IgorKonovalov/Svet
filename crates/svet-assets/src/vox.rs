@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use svet_world::{Rot, VoxelCoord};
 
-use crate::palette::DEFAULT_PALETTE;
+pub use crate::palette::DEFAULT_PALETTE;
+pub use crate::scene::MAX_SCALE;
+pub use crate::write::encode_rotation;
 
 /// The largest model edge accepted, in voxels. `XYZI` coordinates are `u8`, so no voxel
 /// sits past index 255 on an axis; a longer axis could only add empty cells.
@@ -29,6 +31,7 @@ pub const MAX_TRANSLATION: i32 = 1 << 20;
 
 /// Why a file did not parse.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum VoxError {
     /// The first four bytes are not `"VOX "`.
     Magic([u8; 4]),

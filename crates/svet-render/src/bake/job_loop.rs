@@ -655,7 +655,7 @@ impl JobLoop {
                     report.sky_rays += u64::from(samples.min(s.sky_n.saturating_sub(words[4])));
                     report.key_rays += u64::from(samples.min(s.key_n.saturating_sub(words[4])));
                     s.add(words, samples);
-                    if settings.snapshots.contains(&s.n) {
+                    if settings.probe().snapshots.contains(&s.n) {
                         let (a, b) = (s.mean(s.sum), s.mean(s.clamped));
                         s.snapshots.push((s.n, a, b));
                     }
@@ -867,7 +867,12 @@ impl JobCtx<'_, '_> {
                 let wanted = in_subset
                     && !record_kept
                     && (!key_only || self.run.key.is_some())
-                    && self.settings.filter.as_ref().is_none_or(|f| f(voxel, face));
+                    && self
+                        .settings
+                        .probe()
+                        .filter
+                        .as_ref()
+                        .is_none_or(|f| f(voxel, face));
                 let key_n = if self.run.key.is_some() {
                     KEY_BAKE_RAYS.div_ceil(drawn[d].max(1)).min(n)
                 } else {
@@ -981,7 +986,7 @@ impl JobCtx<'_, '_> {
         // The sun its key words were baked under: a ring job's kept bricks may be older.
         block[KEY_SUN_AT as usize] = self.run.key.map_or(0, |(d, _)| pack_direction(d));
         report.faces += job.states.iter().filter(|s| s.n > 0).count() as u64;
-        if self.settings.keep_faces {
+        if self.settings.probe().keep_faces {
             report
                 .outcomes
                 .extend(job.states.iter().filter(|s| s.n > 0).map(|s| FaceOutcome {

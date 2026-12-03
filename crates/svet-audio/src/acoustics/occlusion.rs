@@ -71,6 +71,10 @@ fn ray(
 
 /// The occlusion of a source at `source` heard at `listener` (voxel units), probed through
 /// `world` with the acoustic triples of `table`, at the world's [`World::voxel_size`].
+///
+/// `table` is separate from `world.materials()` because a game may probe with an acoustic table of
+/// its own (its rows' `acoustic` triples tuned for sound, the rest of the world's table kept);
+/// pass `world.materials()` to probe with the world's.
 pub fn occlusion(
     world: &World,
     table: &MaterialTable,

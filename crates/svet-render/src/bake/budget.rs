@@ -58,33 +58,75 @@ impl Budget {
             }
         }
     }
+}
+
+/// A setting's text that did not parse ([`std::str::FromStr`] on [`Budget`], [`Drain`],
+/// [`crate::settings::MissingLight`] and [`crate::bake::ReachMode`]): the setting, the text, and what it
+/// takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseSettingError {
+    /// The setting, as a flag's help names it (`bake budget`).
+    pub setting: &'static str,
+    /// The text, or the part of it, that did not parse.
+    pub text: String,
+    /// What the setting takes there.
+    pub expected: &'static str,
+}
+
+impl ParseSettingError {
+    pub(crate) fn new(setting: &'static str, text: &str, expected: &'static str) -> Self {
+        Self {
+            setting,
+            text: text.to_owned(),
+            expected,
+        }
+    }
+}
+
+impl std::fmt::Display for ParseSettingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}: {:?} is not {}",
+            self.setting, self.text, self.expected
+        )
+    }
+}
+
+impl std::error::Error for ParseSettingError {}
+
+impl std::str::FromStr for Budget {
+    type Err = ParseSettingError;
 
     /// Parses `frame:MS` or `second:MS,CAP` (the form [`std::fmt::Display`] writes).
-    pub fn parse(s: &str) -> Result<Self, String> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        const SETTING: &str = "bake budget";
         let num = |v: &str| {
             v.trim()
                 .parse::<f64>()
                 .ok()
                 .filter(|x| x.is_finite() && *x >= 0.0)
-                .ok_or_else(|| format!("bake budget: {v:?} is not a non-negative number"))
+                .ok_or_else(|| ParseSettingError::new(SETTING, v, "a non-negative number"))
         };
         match s.split_once(':') {
             Some(("frame", ms)) => Ok(Budget::PerFrame { ms: num(ms)? }),
             Some(("second", rest)) => {
                 let (ms, cap) = rest
                     .split_once(',')
-                    .ok_or_else(|| format!("bake budget: {s:?} wants second:MS,CAP"))?;
-                let cap = num(cap)?;
-                if cap <= 0.0 || cap > 1.0 {
-                    return Err(format!("bake budget: the cap {cap} is not in (0, 1]"));
+                    .ok_or_else(|| ParseSettingError::new(SETTING, s, "second:MS,CAP"))?;
+                let cap_v = num(cap)?;
+                if cap_v <= 0.0 || cap_v > 1.0 {
+                    return Err(ParseSettingError::new(SETTING, cap, "a cap in (0, 1]"));
                 }
                 Ok(Budget::PerSecond {
                     ms_per_s: num(ms)?,
-                    cap,
+                    cap: cap_v,
                 })
             }
-            _ => Err(format!(
-                "bake budget: {s:?} is neither frame:MS nor second:MS,CAP"
+            _ => Err(ParseSettingError::new(
+                SETTING,
+                s,
+                "frame:MS or second:MS,CAP",
             )),
         }
     }
@@ -129,26 +171,28 @@ impl Drain {
             self.line_ms
         }
     }
+}
 
-    /// Parses `off` (`None`) or `DRAIN,LINE` in ms (the form [`std::fmt::Display`] writes).
-    pub fn parse(s: &str) -> Result<Option<Self>, String> {
-        if s == "off" {
-            return Ok(None);
-        }
+impl std::str::FromStr for Drain {
+    type Err = ParseSettingError;
+
+    /// Parses `DRAIN,LINE` in ms (the form [`std::fmt::Display`] writes), each 0.1 to 100.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        const SETTING: &str = "bake drain";
         let num = |v: &str| {
             v.trim()
                 .parse::<f64>()
                 .ok()
                 .filter(|x| x.is_finite() && (0.1..=100.0).contains(x))
-                .ok_or_else(|| format!("bake drain: {v:?} is not 0.1 to 100 ms"))
+                .ok_or_else(|| ParseSettingError::new(SETTING, v, "0.1 to 100 ms"))
         };
         let (d, l) = s
             .split_once(',')
-            .ok_or_else(|| format!("bake drain: {s:?} is neither off nor DRAIN,LINE"))?;
-        Ok(Some(Drain {
+            .ok_or_else(|| ParseSettingError::new(SETTING, s, "DRAIN,LINE"))?;
+        Ok(Drain {
             drain_ms: num(d)?,
             line_ms: num(l)?,
-        }))
+        })
     }
 }
 
@@ -406,15 +450,32 @@ mod tests {
         assert_eq!(f.slice_ms(0.066), 1.5);
         assert_eq!(f.to_string(), "frame:1.5");
         assert_eq!(s150.to_string(), "second:150,0.25");
-        assert_eq!(Budget::parse("frame:1.5"), Ok(f));
-        assert_eq!(Budget::parse("second:150,0.25"), Ok(s150));
-        assert!(Budget::parse("second:150").is_err());
-        assert!(Budget::parse("second:150,0").is_err());
-        assert!(Budget::parse("minute:3").is_err());
+        assert_eq!("frame:1.5".parse::<Budget>(), Ok(f));
+        assert_eq!("second:150,0.25".parse::<Budget>(), Ok(s150));
+        assert_eq!(
+            "second:150".parse::<Budget>(),
+            Err(ParseSettingError::new(
+                "bake budget",
+                "second:150",
+                "second:MS,CAP"
+            ))
+        );
+        assert_eq!(
+            "second:150,0".parse::<Budget>().map_err(|e| e.to_string()),
+            Err("bake budget: \"0\" is not a cap in (0, 1]".to_owned())
+        );
+        assert_eq!(
+            "minute:3".parse::<Budget>(),
+            Err(ParseSettingError::new(
+                "bake budget",
+                "minute:3",
+                "frame:MS or second:MS,CAP"
+            ))
+        );
     }
 
     /// Plan 0096 Phase 4 (ADR-0080 rule 3): the drain value while a chunk in view waits, at
-    /// least the budget's slice, and the line's once none does; `off` and `DRAIN,LINE` parse.
+    /// least the budget's slice, and the line's once none does; `DRAIN,LINE` parses.
     #[test]
     fn the_drain_slice_is_the_drain_value_while_waiting_and_the_line_after() {
         let d = Drain {
@@ -431,10 +492,15 @@ mod tests {
             8.0,
             "the budget's floor"
         );
-        assert_eq!(Drain::parse("off"), Ok(None));
-        assert_eq!(Drain::parse("4,1"), Ok(Some(d)));
+        assert_eq!("4,1".parse::<Drain>(), Ok(d));
         assert_eq!(d.to_string(), "4,1");
-        assert!(Drain::parse("4").is_err());
-        assert!(Drain::parse("0,1").is_err());
+        assert_eq!(
+            "4".parse::<Drain>(),
+            Err(ParseSettingError::new("bake drain", "4", "DRAIN,LINE"))
+        );
+        assert_eq!(
+            "0,1".parse::<Drain>(),
+            Err(ParseSettingError::new("bake drain", "0", "0.1 to 100 ms"))
+        );
     }
 }

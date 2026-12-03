@@ -924,7 +924,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             "frame:MS|second:MS,CAP",
             "the queue's budget (ADR-0052)",
             |p: &mut Parsing, v| {
-                p.args.bake.budget = svet_render::bake::Budget::parse(v.text)?;
+                p.args.bake.budget = v.parse::<svet_render::bake::Budget>()?;
                 Ok(())
             },
         ),
@@ -966,7 +966,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             "black|neighbour|parent|chain",
             "what a face with no baked value reads (ADR-0053)",
             |p: &mut Parsing, v| {
-                p.args.bake.missing_light = svet_render::settings::MissingLight::parse(v.text)?;
+                p.args.bake.missing_light = v.parse::<svet_render::settings::MissingLight>()?;
                 Ok(())
             },
         ),
@@ -975,7 +975,7 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             "full|partial",
             "whether a near-band chunk waits for its whole light reach (mid and far: partial)",
             |p: &mut Parsing, v| {
-                p.args.bake.reach = svet_render::bake::ReachMode::parse(v.text)?;
+                p.args.bake.reach = v.parse::<svet_render::bake::ReachMode>()?;
                 Ok(())
             },
         ),

@@ -527,13 +527,13 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
 }
 
 /// The ring-1 stretch as the HUD and the banner name it: `stretch 1.0` after `sep` whenever
-/// it is not the default ([`svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH`], `--bake-ring1-stretch`),
+/// it is not the default ([`svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`], `--bake-ring1-stretch`),
 /// nothing at the default.
 struct StretchWords(f64, &'static str);
 
 impl std::fmt::Display for StretchWords {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0 == svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH {
+        if self.0 == svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH {
             Ok(())
         } else {
             // `{:?}` keeps the point: `stretch 1.0`, `stretch 1.25`.

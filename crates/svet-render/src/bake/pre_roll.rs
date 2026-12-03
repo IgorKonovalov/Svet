@@ -272,6 +272,7 @@ impl PreRoll {
 
 /// Why a pre-roll step failed.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum PreRollError {
     /// The mirror's sync failed; the message names why.
     Sync(String),

@@ -1075,7 +1075,7 @@ fn queue_tiers(args: &crate::cli::Args) -> String {
 /// The `light:` row names the live queue's own tiers (Plan 0098 Phase 12): `--bake-tiers
 /// 2048,256,64` puts 2048, 256 and 64 in the row and no 4096 anywhere in it; `--profile
 /// portable` with no tier flag puts that profile's tiers; no flag puts
-/// `svet_render::settings::BakeKnobs::DEFAULT_TIERS`; after the menu's `profile` entry switches the profile, the next
+/// `svet_render::settings::QueueSettings::DEFAULT_TIERS`; after the menu's `profile` entry switches the profile, the next
 /// row holds the new profile's tiers.
 #[test]
 fn the_light_row_names_the_queues_own_tiers() {
@@ -1099,13 +1099,16 @@ fn the_light_row_names_the_queues_own_tiers() {
 
     let args = parse(&["--level", "--profile", "portable"]);
     let portable = RenderSettings::profile(Profile::Portable).bake.tiers;
-    assert_ne!(portable, svet_render::settings::BakeKnobs::DEFAULT_TIERS);
+    assert_ne!(
+        portable,
+        svet_render::settings::QueueSettings::DEFAULT_TIERS
+    );
     assert_eq!(queue_tiers(&args), words(portable));
 
     let args = parse(&["--level"]);
     assert_eq!(
         queue_tiers(&args),
-        words(svet_render::settings::BakeKnobs::DEFAULT_TIERS)
+        words(svet_render::settings::QueueSettings::DEFAULT_TIERS)
     );
 
     let mut run = bare_run(carved_rock());

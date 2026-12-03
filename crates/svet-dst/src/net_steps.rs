@@ -1,6 +1,6 @@
 //! The net runner: a [`Server`] running [`DstLogic`] on a copy of the generated world, two
 //! owned clients and one shared client, each over a [`SimNet`] pair to the harness and a
-//! [`MemChannel`] pair from it, and a walker on the server's world (`sim_steps`).
+//! [`mem_pair`] from it, and a walker on the server's world (`sim_steps`).
 //!
 //! Clients attach in order: 0 and 1 owned (each on its own copy of the generated world, with
 //! the scenario's prefabs registered), 2 shared. Each client's messages pass through the
@@ -16,8 +16,8 @@ use std::sync::Arc;
 use svet_net::sim::{Faults, SimEndpoint, SimNet};
 use svet_net::test_logic::{SeededLogic, op_bytes};
 use svet_net::{
-    Channel, Client, ClientInput, Endpoint, Event, Host, Logic, MemChannel, Message, Server,
-    TickOutput, TickReport, cells_in,
+    Channel, Client, ClientInput, Endpoint, Event, Host, Logic, Server, TickOutput, TickReport,
+    cells_in, mem_pair, wire::Message,
 };
 use svet_world::wire::{Reader, decode_op};
 use svet_world::{EditOp, InputLog, LogFile, Mode, Op, OpLog, World};
@@ -209,7 +209,7 @@ impl<'a> NetRunner<'a> {
         let net = SimNet::new(logic_seed ^ NET_SALT);
         for i in 0..crate::scenario::CLIENTS {
             let (server_end, up) = net.pair();
-            let (down, client_end) = MemChannel::pair();
+            let (down, client_end) = mem_pair();
             server.attach(server_end);
             let client = if i < 2 {
                 let mut c = Client::owned(start.world(), client_end);

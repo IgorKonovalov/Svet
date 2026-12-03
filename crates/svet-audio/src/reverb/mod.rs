@@ -161,7 +161,7 @@ impl Default for ReverbSettings {
 }
 
 /// One network as [`crate::Mixer::reverb_networks`] reads it.
-#[cfg(feature = "test-hooks")]
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReverbNetwork {
     /// The network's delay lines.
@@ -175,7 +175,7 @@ pub struct ReverbNetwork {
 }
 
 /// One line as [`crate::Mixer::reverb_lines`] reads it.
-#[cfg(feature = "test-hooks")]
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReverbLine {
     /// Frames, fractional while gliding.
@@ -184,7 +184,7 @@ pub struct ReverbLine {
     pub target: u32,
 }
 
-/// How the tail's clears ran, for tests (`Mixer::reverb_clears`, behind the `test-hooks`
+/// How the tail's clears ran, for tests (`Mixer::reverb_clears`, behind the `test-support`
 /// feature).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReverbClears {

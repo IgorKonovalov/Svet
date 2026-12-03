@@ -30,10 +30,10 @@ fn every_kind_applies_through_the_server_and_replays() {
     let world = Arc::new(slab_world());
     let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut shared = Client::shared(world.clone(), near);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut owned = Client::owned(slab_world(), near);
     assert_eq!(owned.register_prefab(vault()), Ok(id));
@@ -250,10 +250,10 @@ fn sliver_slab_cells(z: i32) -> Vec<CellCoord> {
 fn a_drop_through_a_sliver_and_its_pile_go_through_the_server() {
     let world = Arc::new(sliver_world());
     let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut shared = Client::shared(world.clone(), near);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut owned = Client::owned(sliver_world(), near);
 
@@ -336,7 +336,7 @@ fn a_drop_through_a_sliver_and_its_pile_go_through_the_server() {
 fn an_owned_client_without_the_prefab_desyncs() {
     let mut server = Server::new(Arc::new(slab_world()), Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut owned = Client::owned(slab_world(), near);
     server.submit(session(id).remove(0));

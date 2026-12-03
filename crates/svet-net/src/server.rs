@@ -33,7 +33,7 @@ use svet_world::{
 
 use crate::channel::Channel;
 use crate::logic::{ClientInput, Host, Logic, LogicError};
-use crate::message::{Message, encode_applied, encode_refused};
+use crate::wire::{Message, encode_applied, encode_refused};
 use crate::world_host::WorldHost;
 
 /// What one tick did.
@@ -484,7 +484,7 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channel::MemChannel;
+    use crate::channel::mem_pair;
     use crate::client::{Client, Event};
     use crate::logic::TickOutput;
     use crate::test_logic::{EchoLogic, seeded_carves, solid3_world};
@@ -503,7 +503,7 @@ mod tests {
     fn an_out_of_range_op_is_refused_on_the_server_and_an_owned_client() {
         let carves = seeded_carves(0x0019, 2);
         let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
-        let (near, far) = MemChannel::pair();
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::owned(solid3_world(), near);
         server.submit(carves[0]);
@@ -607,7 +607,7 @@ mod tests {
             .map(|i| CellCoord([i % 16 - 8, (i / 16) % 16 - 8, i / 256 - 8]))
             .collect();
         let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
-        let (near, far) = MemChannel::pair();
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::owned(solid3_world(), near);
         server.submit(Op::Drop {
@@ -684,7 +684,7 @@ mod tests {
         let carves = seeded_carves(0x0052, 1);
         let world = Arc::new(solid3_world());
         let mut server = Server::new(world.clone(), Box::new(EchoLogic), 0);
-        let (near, far) = MemChannel::pair();
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::shared(world, near);
         server.submit(carves[0]);
@@ -708,7 +708,7 @@ mod tests {
             })
             .expect("the carve applied");
 
-        let pairs: Vec<_> = (0..4).map(|_| MemChannel::pair()).collect();
+        let pairs: Vec<_> = (0..4).map(|_| mem_pair()).collect();
         let (ours, theirs): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
         let ours: Vec<Box<dyn Channel + Send + Sync>> = ours
             .into_iter()

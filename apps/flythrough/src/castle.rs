@@ -18,7 +18,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use svet_assets::{Node, Slot, Unmapped, VoxFile, VoxMap, VoxModel};
+use svet_assets::{Slot, Unmapped, VoxFile, VoxMap, VoxModel, vox::Node};
 use svet_world::{MaterialId, Prefab, Rot, StampedSource, VoxelCoord};
 
 use crate::cave::HallSource;
@@ -853,7 +853,7 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
             },
         );
     }
-    let mut palette = svet_assets::DEFAULT_PALETTE;
+    let mut palette = svet_assets::vox::DEFAULT_PALETTE;
     palette[1..=8].copy_from_slice(&PALETTE_COLOURS);
     VoxFile {
         version: 200,

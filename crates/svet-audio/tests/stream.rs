@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::*;
 
@@ -25,7 +26,7 @@ fn tone(len: usize) -> Vec<f32> {
 /// needs, except over `gap` (frames from the start; it begins on a block edge), where the
 /// writer holds off until the mixer has rendered past it: an underrun of that length.
 fn streamed(samples: Vec<f32>, frames: usize, gap: Option<std::ops::Range<usize>>) -> Vec<f32> {
-    let (mut writer, reader) = Stream::new();
+    let (mut writer, reader) = VoiceStream::new();
     let pushed = Arc::new(AtomicUsize::new(0));
     let resume = Arc::new(AtomicBool::new(false));
     let feeder = {
@@ -178,7 +179,7 @@ fn world_around(solid: impl Fn([i32; 3]) -> bool + Sync) -> World {
 /// probed once through `world` (no room fan completes): the output and the first echo's
 /// delay.
 fn undirected_burst(world: &World) -> (Vec<f32>, usize) {
-    let (mut writer, reader) = Stream::new();
+    let (mut writer, reader) = VoiceStream::new();
     let burst: Vec<f32> = (0..4_800)
         .map(|n| 0.5 * (std::f32::consts::TAU * 2000.0 * n as f32 / RATE as f32).sin())
         .collect();
@@ -244,7 +245,7 @@ fn a_stream_without_its_direct_path_is_heard_only_off_the_walls() {
 #[test]
 fn a_stream_renders_without_allocating() {
     let walled = world_around(|v| v[1] >= 50);
-    let (mut writer, reader) = Stream::new();
+    let (mut writer, reader) = VoiceStream::new();
     let mut mixer = Mixer::new(Hrtf::sadie2_d2(), MPV);
     mixer.set_mix(MixSettings::flat());
     let listener = Listener::default();

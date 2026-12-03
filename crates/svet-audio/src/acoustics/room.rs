@@ -43,7 +43,8 @@ pub const ROOM_INTERVAL_SECONDS: f32 = 0.5;
 pub const MAX_T60_SECONDS: f32 = 8.0;
 
 /// The room fan's directions: a Fibonacci sphere in world axes with its poles on `x`, built as
-/// [`super::reflection_directions`] is, at [`ROOM_RAYS`] points.
+/// [`super::reflection_directions`] is, at [`ROOM_RAYS`] points. Crate-internal: the root
+/// re-exports it only under the `test-support` feature.
 pub fn room_directions() -> [[f32; 3]; ROOM_RAYS] {
     fibonacci_sphere::<ROOM_RAYS>()
 }

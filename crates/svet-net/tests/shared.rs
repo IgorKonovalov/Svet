@@ -7,6 +7,7 @@ use svet_world::log::LogEntry;
 use svet_world::wire::WireError;
 
 use support::*;
+use svet_net::wire::*;
 use svet_net::*;
 use svet_world::*;
 
@@ -80,7 +81,7 @@ fn every_message_tag_round_trips() {
 fn one_tick_applies_submitted_ops_in_order_and_the_shared_client_sees_them() {
     let world = Arc::new(solid3_world());
     let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     assert_eq!(server.attach(far), 0);
     let mut client = Client::shared(world, near);
 

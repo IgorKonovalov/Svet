@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use svet_assets::vox::*;
 use svet_assets::*;
 use svet_world::{
     AIR, ChunkExtent, Material, MaterialTable, Rot, UniformSource, VoxelCoord, World,

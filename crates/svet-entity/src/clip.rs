@@ -41,6 +41,7 @@ pub struct Track {
 
 /// Why [`Clip::new`] refused its tracks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ClipError {
     /// A length of zero ticks.
     ZeroLength,

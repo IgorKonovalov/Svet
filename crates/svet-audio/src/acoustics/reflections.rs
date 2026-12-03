@@ -28,8 +28,9 @@
 use svet_world::{FIXED_ONE, MaterialTable, World};
 
 use super::{fibonacci_sphere, fixed_ray};
+use crate::tuning::SPEED_OF_SOUND;
 use crate::voice::{MAX_DELAY_FRAMES, MAX_TAPS, Tap};
-use crate::{RATE, SPEED_OF_SOUND, length, sub};
+use crate::{RATE, length, sub};
 
 /// How far a reflection or room ray looks for a surface.
 pub const REFLECTION_RANGE_METRES: f32 = 100.0;
@@ -43,7 +44,8 @@ pub const REFLECTION_SKIN_METRES: f32 = 0.1;
 const _: () = assert!(MAX_TAPS == REFLECTION_RAYS);
 
 /// The amplitude a face of a material with absorption `a` per metre keeps on reflection:
-/// `(1 - a) ^ (2 * REFLECTION_SKIN_METRES / 1 m)`.
+/// `(1 - a) ^ (2 * REFLECTION_SKIN_METRES / 1 m)`. Crate-internal: the root re-exports it only
+/// under the `test-support` feature.
 pub fn reflection_keep(a: f32) -> f32 {
     (1.0 - a).clamp(0.0, 1.0).powf(2.0 * REFLECTION_SKIN_METRES)
 }
@@ -51,12 +53,14 @@ pub fn reflection_keep(a: f32) -> f32 {
 /// The sixteen reflection directions: a Fibonacci sphere in world axes with its poles on `x`,
 /// `x_i = 1 - 2i / 15`, `r_i = sqrt(1 - x_i^2)`, `phi_i = i pi (3 - sqrt 5)`,
 /// `d_i = (x_i, r_i cos phi_i, r_i sin phi_i)`. `d_0` is `+x` and `d_15` is `-x` exactly.
+/// Crate-internal: the root re-exports it only under the `test-support` feature.
 pub fn reflection_directions() -> [[f32; 3]; REFLECTION_RAYS] {
     fibonacci_sphere::<REFLECTION_RAYS>()
 }
 
 /// A reflection ray's surface: where it entered the first solid (voxel units) and the
-/// amplitude its face keeps ([`reflection_keep`]).
+/// amplitude its face keeps, `(1 - A) ^ (2 * REFLECTION_SKIN_METRES / 1 m)` for the face's
+/// absorption `A`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reflection {
     /// Where the ray entered the first solid, voxel units.
@@ -67,7 +71,12 @@ pub struct Reflection {
 
 /// The surface each reflection ray from `listener` (voxel units) hits within
 /// [`REFLECTION_RANGE_METRES`] at the world's [`World::voxel_size`], by ray; `None` for a ray
-/// that hits nothing.
+/// that hits nothing. `directions` is the fan to trace: the crate's own is a Fibonacci sphere of
+/// [`REFLECTION_RAYS`] points with its poles on `x`.
+///
+/// `table` is separate from `world.materials()` because a game may probe with an acoustic table of
+/// its own (its rows' `acoustic` triples tuned for sound, the rest of the world's table kept);
+/// pass `world.materials()` to probe with the world's.
 pub fn reflections(
     world: &World,
     table: &MaterialTable,
@@ -97,7 +106,7 @@ pub fn reflections(
 /// for slot, each gain scaled by the source's occlusion multiplier `occlusion_gain`. A slot
 /// without a hit, or whose delay is past [`MAX_DELAY_FRAMES`], is silent (gain 0, delay 0).
 /// `metres_per_voxel` is the world's [`World::voxel_size`]. Crate-internal: the root
-/// re-exports it only under the `test-hooks` feature.
+/// re-exports it only under the `test-support` feature.
 pub fn taps(
     hits: &[Option<Reflection>; REFLECTION_RAYS],
     listener: [f32; 3],

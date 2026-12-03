@@ -141,10 +141,10 @@ mod dig_line {
             let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, sizes);
             // The fly-through's queue flags (`BakeArgs`' defaults), and Portable's profile.
             f.light_mut().set_bake_budget(svet_render::bake::Budget::default());
-            f.light_mut().set_bake_coarse(svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES, svet_render::settings::BakeKnobs::DEFAULT_NEAR);
-            f.light_mut().set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
-            f.light_mut().set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
-            f.light_mut().set_bake_digs(svet_render::settings::BakeKnobs::DEFAULT_BAKE_EDIT_MS, true);
+            f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
+            f.light_mut().set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
+            f.light_mut().set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
+            f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
             f.light_mut().set_bake_ring1_stretch(stretch);
             if portable {
                 let p = svet_render::RenderSettings::profile(svet_render::Profile::Portable);
@@ -600,7 +600,7 @@ mod dig_line {
         /// `SCENE/STATE/SEQ/ARM/DRAIN/PACE/STRETCH/MODE` (`above` or `portable`, `drained` or
         /// `waiting`, `A`, `B` or `C`, `support::defects`' dig arm tokens, the most frames the
         /// queue drains, `wait` for the stepper's device-wait mode or `free`, the ring-1 stretch,
-        /// [`svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH`] by default, named `-sX` in the file's name
+        /// [`svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`] by default, named `-sX` in the file's name
         /// otherwise, and `thread` for the bake thread or `lock`, lockstep, by default, named
         /// `-thread`); the text under
         /// `live/p16/<adapter>-<scene>-<state>-<seq>-<arm>[-wait][-sX][-thread].txt`, the frames'
@@ -629,7 +629,7 @@ mod dig_line {
                 "{adapter}-{scene}-{state}-{seq}-{}{}{}",
                 arm.replace([',', '='], "-"),
                 if wait { "-wait" } else { "" },
-                if stretch == svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH { String::new() } else { format!("-s{stretch}") }
+                if stretch == svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH { String::new() } else { format!("-s{stretch}") }
             ) + if thread { "-thread" } else { "" };
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../live/p16");
             let png = std::env::var("SVET_LINE_PNG").is_ok().then(|| dir.join(&name));
@@ -858,10 +858,10 @@ mod dig_line {
             let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
             let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [fl::INTERNAL, fl::OUT]);
             f.light_mut().set_bake_budget(svet_render::bake::Budget::default());
-            f.light_mut().set_bake_coarse(svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES, svet_render::settings::BakeKnobs::DEFAULT_NEAR);
-            f.light_mut().set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
-            f.light_mut().set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
-            f.light_mut().set_bake_digs(svet_render::settings::BakeKnobs::DEFAULT_BAKE_EDIT_MS, true);
+            f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
+            f.light_mut().set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
+            f.light_mut().set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
+            f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
             if !full_first {
                 f.light_mut().set_bake_full_first(Some(-1));
             }
@@ -1090,7 +1090,7 @@ mod dig_line {
         /// mode ([`line_run`]'s).
         pub(crate) fn claims(seq: &str, waiting: bool, arm: &str, wait: bool) -> Option<Claims> {
             let drain = if waiting { 600 } else { 1 };
-            let (line, _rig) = line_run("above", waiting, seq, arm, drain, None, wait, svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH, false, None)?;
+            let (line, _rig) = line_run("above", waiting, seq, arm, drain, None, wait, svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH, false, None)?;
             let land = ring1_landings(&line);
             let hold = !arm.split(',').any(|t| t == "hold=off");
             let LineRun { frames, digs, out, eye, head, .. } = line;
@@ -1521,7 +1521,7 @@ mod dig_line {
                     }
                 }
             };
-            let Some((line, _rig)) = line_run("above", true, "B", "default", 600, None, true, svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH, false, Some(&mut tap)) else {
+            let Some((line, _rig)) = line_run("above", true, "B", "default", 600, None, true, svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH, false, Some(&mut tap)) else {
                 return;
             };
             let land = super::ring1_landings(&line);

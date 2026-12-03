@@ -385,3 +385,42 @@ fn the_key_cover_row_is_live_and_every_profile_is_off() {
         assert_eq!(t.lighting.key_cover, crate::frame::KeyCover::Ray);
     }
 }
+
+#[test]
+fn the_build_settings_give_the_mirror_config_they_were_read_from() {
+    // `BuildSettings::default` reads `GpuWorldConfig::default`, and the `From` writes the same
+    // fields back: the round trip is the default config, window and shard cap included.
+    let build = BuildSettings::default();
+    assert_eq!(GpuWorldConfig::from(&build), GpuWorldConfig::default());
+    let edited = BuildSettings {
+        mirror_budget_bytes: 1 << 30,
+        record_chunks: Some(512),
+        light_samples: 4096,
+        light_chunk_cap: 64,
+        light_radius: 3,
+        light_sync_samples: 256,
+        sync_budget_bytes: 1 << 20,
+        sync_budget_time: Some(std::time::Duration::from_millis(2)),
+        ..build
+    };
+    let window = crate::MirrorWindow::Follow { side: 9 };
+    let cfg = GpuWorldConfig {
+        window,
+        ..GpuWorldConfig::from(&edited)
+    };
+    assert_eq!(
+        cfg,
+        GpuWorldConfig {
+            window,
+            sync_budget_bytes: 1 << 20,
+            sync_budget_time: Some(std::time::Duration::from_millis(2)),
+            max_shard_units: None,
+            budget_bytes: 1 << 30,
+            record_chunks: Some(512),
+            light_samples: 4096,
+            light_chunk_cap: 64,
+            light_radius: 3,
+            light_sync_samples: 256,
+        }
+    );
+}

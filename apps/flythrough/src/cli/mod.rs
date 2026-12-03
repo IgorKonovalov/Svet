@@ -464,10 +464,10 @@ pub struct BakeArgs {
     /// The menu's `bake budget` cycles it through `BUDGET_CYCLE`.
     pub(crate) budget: svet_render::bake::Budget,
     /// `--coarse N`: the live queue's coarse pass, `N` samples a brick direction (0 none;
-    /// default `svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES`).
+    /// default `svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES`).
     pub(crate) coarse: u32,
     /// `--near R`: the chunks within `R` (Chebyshev) of the camera's baked at the full count
-    /// before the first frame (default `svet_render::settings::BakeKnobs::DEFAULT_NEAR`).
+    /// before the first frame (default `svet_render::settings::QueueSettings::DEFAULT_NEAR`).
     pub(crate) near: i32,
     /// `--full-first off|N`: the live queue's full-first radius after the pre-roll
     /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
@@ -508,14 +508,14 @@ pub struct BakeArgs {
     /// (`svet_render::bake::RuleAudit`), on the `bake queue:` line and in `run.json`'s `queue`.
     pub(crate) queue_rule_audit: bool,
     /// `--edit-ms MS`: the live queue's slice grows by `MS` a frame while a dig's bricks wait
-    /// (default `svet_render::settings::BakeKnobs::DEFAULT_BAKE_EDIT_MS`).
+    /// (default `svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS`).
     pub(crate) edit_ms: f64,
     /// `--dig-reach on|off`: whether a dig that touched lit bricks re-bakes the chunks within the
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
     /// `--bake-ring1-stretch X`: a dig's ring 1 goes whole in a submit while its samples are
     /// within `X` times the priced cap, 1.0 to 2.0 (`svet_render::LightStoreMut::set_bake_ring1_stretch`;
-    /// default `svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH`, 1.5; 1.0 is the cap alone).
+    /// default `svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`, 1.5; 1.0 is the cap alone).
     pub(crate) ring1_stretch: f64,
     /// `--bake-thread on|off`: whether the live queue's sliced steps run on the bake thread
     /// (`svet_render::LightStoreMut::set_bake_thread`, ADR-0083); `None` unset, which is on in a window

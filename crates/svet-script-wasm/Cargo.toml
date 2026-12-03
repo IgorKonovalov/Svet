@@ -29,7 +29,7 @@ wasmtime-wasi = { workspace = true, optional = true }
 wit-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
-svet-net = { workspace = true, features = ["test-logic"] }
+svet-net = { workspace = true, features = ["test-support"] }
 criterion.workspace = true
 # The fly-through's `DigLogic`, native, against its component in the boundary bench.
 flythrough-logic = { path = "../../apps/flythrough/logic" }

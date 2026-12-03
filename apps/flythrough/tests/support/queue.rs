@@ -107,7 +107,7 @@ impl Setup {
             pool_bytes: 16 << 20,
             sync_budget: u64::MAX,
             coarse: 0,
-            near: svet_render::settings::BakeKnobs::DEFAULT_NEAR,
+            near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
             slice_ms: 1.5,
             order: None,
             counts: counts(),

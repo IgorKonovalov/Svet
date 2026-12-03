@@ -27,6 +27,7 @@ pub struct TickOutput {
 /// a trap), runs out of its fuel for the tick, or outgrows its memory cap. A hosted logic
 /// that failed a call is stopped: every later tick reports [`LogicError::Stopped`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LogicError {
     /// The logic could not be loaded, linked or instantiated.
     Load(String),

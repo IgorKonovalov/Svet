@@ -24,6 +24,7 @@ pub const MAX_SCALE: u32 = 4;
 
 /// Why a scene did not load.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SceneError {
     /// The scene graph is broken or a composed translation leaves `i32`.
     Vox(VoxError),

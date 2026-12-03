@@ -57,7 +57,7 @@ fn session(name: &str, config: &WasmConfig, seed: u64) -> (Server, Client) {
     let logic = WasmLogic::load(&guest(name), config).expect("the component loads");
     let world = Arc::new(solid3_world());
     let mut server = Server::new(world.clone(), Box::new(logic), seed);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     (server, Client::shared(world, near))
 }

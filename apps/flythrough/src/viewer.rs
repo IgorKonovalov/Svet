@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use svet_assets::{Rig, RigBody, VoxFile};
+use svet_assets::{Rig, VoxFile, rig::RigBody};
 use svet_entity::{Clip, Model, Playback, Player, Pose, blend};
 use svet_render::ModelHandle;
 use svet_world::{MaterialId, MaterialTable};

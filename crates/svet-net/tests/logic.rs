@@ -14,7 +14,7 @@ use svet_world::*;
 fn session(logic: Box<dyn Logic>, seed: u64) -> (Server, Client) {
     let world = Arc::new(solid3_world());
     let mut server = Server::new(world.clone(), logic, seed);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     assert_eq!(server.attach(far), 0);
     (server, Client::shared(world, near))
 }

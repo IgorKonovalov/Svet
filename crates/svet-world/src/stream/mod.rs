@@ -129,6 +129,7 @@ pub enum Tier {
 
 /// A failure the streamer reports instead of acting on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum StreamError {
     /// Writing or reading `coord`'s spill file failed. On a failed write the chunk stays in
     /// RAM; on a failed read it stays non-resident and the file is left in place.

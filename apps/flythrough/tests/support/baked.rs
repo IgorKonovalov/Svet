@@ -54,15 +54,15 @@ pub const PROGRESS_EVERY: usize = 100;
 /// (as `run::loading` sets them from the default flags).
 pub fn fly_through_knobs(f: &mut Frame) {
     f.light_mut().set_bake_coarse(
-        svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES,
-        svet_render::settings::BakeKnobs::DEFAULT_NEAR,
+        svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
+        svet_render::settings::QueueSettings::DEFAULT_NEAR,
     );
     f.light_mut()
-        .set_bake_full_first(Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR));
+        .set_bake_full_first(Some(svet_render::settings::QueueSettings::DEFAULT_NEAR));
     f.light_mut()
-        .set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
+        .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
     f.light_mut()
-        .set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
+        .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
 }
 
 /// The queue's view of `cam` as the fly-through gives it: the view's half angles (the frustum)

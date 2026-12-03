@@ -370,9 +370,12 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
         let settings = svet_render::BakeSettings {
             brick_samples: 16,
             round: 16,
-            filter: Some(std::sync::Arc::new(move |v: [i32; 3], _f: u8| {
-                !(v[0].div_euclid(64) == 1 && v[1].div_euclid(64) == 1 && withheld(v))
-            })),
+            probe: svet_render::bake::BakeProbe {
+                filter: Some(std::sync::Arc::new(move |v: [i32; 3], _f: u8| {
+                    !(v[0].div_euclid(64) == 1 && v[1].div_euclid(64) == 1 && withheld(v))
+                })),
+                ..Default::default()
+            },
             ..Default::default()
         };
         f.light_mut()

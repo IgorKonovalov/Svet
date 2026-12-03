@@ -9,7 +9,7 @@ use crate::logic::{parse_region_line, parse_wedged_line};
 use crate::now;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
-use svet_net::{Client, Logic, LogicError, MemChannel, Server};
+use svet_net::{Client, Logic, LogicError, Server, mem_pair};
 use svet_render::glam::Vec3;
 use svet_world::{
     CellChange, ChunkCoord, CoarseGrid, EditResult, FIXED_ONE, Fixed3, MaterialId, MaterialTable,
@@ -222,7 +222,7 @@ impl Net {
             .expect("an empty registry takes the vault");
         let mut server = Server::with_prefabs(world.clone(), prefabs, logic, seed);
         server.set_support(svet_world::SupportSettings::default(), &[]);
-        let (near, far) = MemChannel::pair();
+        let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::shared(world.clone(), near);
         client

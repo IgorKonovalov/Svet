@@ -880,7 +880,7 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| {
             m.queue.full_first = match m.queue.full_first {
                 Some(_) => None,
-                None => Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR),
+                None => Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             };
         },
     },
@@ -1177,5 +1177,5 @@ pub static TOGGLES: &[Toggle] = &[
 /// The `structures` group's snap toggle's name: its key's press says its row in the notice.
 pub const SNAP: &str = "snap";
 
-/// A structure's largest scale (`svet_assets::MAX_SCALE`).
-const MAX_SCALE: i32 = svet_assets::MAX_SCALE as i32;
+/// A structure's largest scale (`svet_assets::vox::MAX_SCALE`).
+const MAX_SCALE: i32 = svet_assets::vox::MAX_SCALE as i32;

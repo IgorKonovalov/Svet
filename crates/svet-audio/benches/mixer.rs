@@ -12,6 +12,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
+use svet_audio::tuning::*;
 use svet_audio::*;
 
 const MPV: f32 = 0.1;

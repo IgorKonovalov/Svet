@@ -127,6 +127,7 @@ impl Mark {
 /// Why [`EntityMirror::upload_model`] refused a model, or [`EntityMirror::free_model`] a
 /// handle. Nothing is written on a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EntityUploadError {
     /// The model's new volumes need `needed` bytes in one range; the pool holds `free` bytes
     /// over all its holes, `largest` in its largest. `largest < needed <= free` is a

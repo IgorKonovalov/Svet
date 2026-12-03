@@ -343,7 +343,9 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
             streamer.poll(&world)
         };
         for &e in &ev.errors {
-            let StreamError::Spill { coord, .. } = e;
+            let StreamError::Spill { coord, .. } = e else {
+                unreachable!("a spill is the streamer's one error: {e:?}");
+            };
             failed.insert(coord);
             sum.errors.push(e);
         }

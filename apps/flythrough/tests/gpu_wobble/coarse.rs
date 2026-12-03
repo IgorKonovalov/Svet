@@ -361,13 +361,15 @@ mod reading {
         };
         let rig = &mut rig;
         let mut f = frame_for(rig, &arm);
-        f.light_mut()
-            .set_bake_coarse(arm.coarse, svet_render::settings::BakeKnobs::DEFAULT_NEAR);
+        f.light_mut().set_bake_coarse(
+            arm.coarse,
+            svet_render::settings::QueueSettings::DEFAULT_NEAR,
+        );
         f.light_mut().set_bake_full_first(arm.full_first);
         f.light_mut()
-            .set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
+            .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
         f.light_mut()
-            .set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
+            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let mut out = format!(
             "coarse {} on {}: coarse {} full-first {:?}, eye {:?}\n",

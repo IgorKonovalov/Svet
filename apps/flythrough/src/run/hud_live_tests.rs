@@ -415,7 +415,10 @@ fn the_stretch_is_named_on_the_row_when_not_one() {
         v.extend_from_slice(extra);
         crate::cli::parse_args_from(argv(&v)).expect("parses")
     };
-    assert_eq!(svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH, 1.5);
+    assert_eq!(
+        svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
+        1.5
+    );
     for (extra, stretch) in [
         (&["--bake-ring1-stretch", "1.0"][..], 1.0),
         (&[][..], 1.5),

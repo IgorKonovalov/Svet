@@ -26,9 +26,9 @@ struct Ring {
 }
 
 /// A stream's two ends.
-pub struct Stream;
+pub struct VoiceStream;
 
-impl Stream {
+impl VoiceStream {
     /// A new empty stream of [`STREAM_CAPACITY_FRAMES`]: its writer and its reader.
     #[allow(
         clippy::new_ret_no_self,
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn frames_come_out_in_order_and_overflow_is_dropped() {
-        let (mut w, mut r) = Stream::new();
+        let (mut w, mut r) = VoiceStream::new();
         let monitor = w.monitor();
         let data: Vec<f32> = (0..3000).map(|i| i as f32).collect();
         assert_eq!(w.push(&data), 0);

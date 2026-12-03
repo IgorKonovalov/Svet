@@ -188,7 +188,8 @@ impl Run {
                     ops.push(Some(event));
                     continue;
                 }
-                Event::Desync { .. } | Event::Lost { .. } => continue,
+                // `Desync`, `Lost` and what a later `Event` adds: no op, no logic line.
+                _ => continue,
             };
             for line in String::from_utf8_lossy(&bytes).lines() {
                 let DigEvent::Op { index, verb } = DigEvent::decode(line) else {

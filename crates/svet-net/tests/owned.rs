@@ -12,7 +12,7 @@ use svet_world::*;
 /// A server with `EchoLogic` on one `solid3_world()` and an owned client on another.
 fn owned_session() -> (Server, Client) {
     let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     (server, Client::owned(solid3_world(), near))
 }
@@ -143,7 +143,7 @@ fn a_result_that_differs_raises_desync_and_the_client_stops_applying() {
 #[test]
 fn an_op_the_owned_world_refuses_is_a_desync() {
     let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     // The client's world lacks the server's chunks on +x.
     let small = World::generate(

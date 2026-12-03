@@ -6,6 +6,7 @@ use std::f32::consts::SQRT_2;
 use std::sync::Arc;
 
 use support::{tail_rms, tone};
+use svet_audio::tuning::*;
 use svet_audio::*;
 
 mod support;
@@ -260,7 +261,7 @@ fn smoothers_heading_for_zero_settle_on_exact_zeros() {
             ..PlaySettings::at([20.0, 0.0, 0.0])
         },
     ));
-    let (mut writer, reader) = Stream::new();
+    let (mut writer, reader) = VoiceStream::new();
     let quarter = tone(440.0, 0.5, RATE as usize / 4);
     let mut pushed = 0;
     while pushed < quarter.len() {

@@ -4,6 +4,7 @@
 //! of direct, early and tail energies in closed cubes, flat and at the defaults.
 
 use support::{CAVE, ShellCube, db_power};
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::*;
 

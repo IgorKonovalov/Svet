@@ -32,6 +32,7 @@ pub struct Pose {
 
 /// Why a pose does not fit a model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PoseError {
     /// The pose holds `got` part poses for a model of `expected` parts.
     PartCount {

@@ -3,6 +3,7 @@
 mod support;
 
 use support::*;
+use svet_assets::vox::*;
 use svet_assets::*;
 use svet_world::{AIR, Prefab, Rot, VoxelCoord};
 

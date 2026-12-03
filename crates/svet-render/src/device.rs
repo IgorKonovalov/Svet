@@ -18,6 +18,7 @@ pub enum DevicePreference {
 
 /// Why [`headless_device`] opened no device.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum DeviceError {
     /// No adapter of the preferred kind on this machine.
     NoAdapter(DevicePreference),

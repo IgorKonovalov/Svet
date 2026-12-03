@@ -240,7 +240,7 @@ impl Default for QueueModes {
             refine: svet_render::bake::QUEUE_REFINE_WEIGHT,
             withdraw: true,
             budget: svet_render::bake::Budget::default(),
-            full_first: Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR),
+            full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             missing_light: svet_render::settings::MissingLight::Chain,
             reach: svet_render::bake::ReachMode::Full,
         }

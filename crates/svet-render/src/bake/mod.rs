@@ -96,11 +96,15 @@ pub(crate) use self::writes::*;
 // The bake's public surface: the store, the live queue, its budget and order, the pre-roll,
 // the dig trace and the audits. The rest of the module is the crate's.
 pub use self::around::{AroundSource, sky_over_floor};
-pub use self::budget::{Budget, Drain, RING1_STRETCH_RANGE, THREAD_DEPTH, THREAD_SLOTS};
+pub use self::budget::{
+    Budget, Drain, ParseSettingError, RING1_STRETCH_RANGE, THREAD_DEPTH, THREAD_SLOTS,
+};
 pub use self::faces::ChunkWork;
 pub use self::job::DigReport;
 pub use self::link::DEFAULT_APPLY_CAP;
 pub use self::order::{QUEUE_ANGLE_WEIGHT, QUEUE_REFINE_WEIGHT, QueueOrder, Refine};
+#[cfg(feature = "test-support")]
+pub use self::pipeline::BakeProbe;
 pub use self::pipeline::BakeSettings;
 pub use self::pre_roll::{PreRoll, PreRollConfig, PreRollError, PreRollState, PreRollSummary};
 pub use self::queue::{
@@ -128,7 +132,7 @@ pub struct FaceOutcome {
     pub se: f32,
     /// The dominant material.
     pub material: u16,
-    /// `(samples, mean unclamped, mean clamped)` at each of [`BakeSettings::snapshots`] reached.
+    /// `(samples, mean unclamped, mean clamped)` at each of `BakeProbe::snapshots` reached.
     pub snapshots: Vec<(u32, [f32; 3], [f32; 3])>,
 }
 
@@ -165,7 +169,7 @@ pub struct BakeReport {
     pub sky_rays: u64,
     /// Key light rays the kept samples drew (ADR-0079).
     pub key_rays: u64,
-    /// Every face, under [`BakeSettings::keep_faces`].
+    /// Every face, under `BakeProbe::keep_faces` (the `test-support` feature).
     pub outcomes: Vec<FaceOutcome>,
 }
 
@@ -188,6 +192,7 @@ pub struct BakeProgress {
 
 /// Why a bake did not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BakeError {
     /// The pool cannot hold the extent's blocks.
     PoolFull {

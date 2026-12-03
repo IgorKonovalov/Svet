@@ -82,6 +82,7 @@ pub const ERROR_UNKNOWN_PREFAB: u8 = 3;
 
 /// Why bytes did not decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WireError {
     /// The bytes end inside the entry (or message) that starts at byte offset `at`.
     Truncated {

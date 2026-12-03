@@ -11,6 +11,7 @@ use std::hint::black_box;
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use flythrough::cave::{CaveSource, LEVEL_CHUNKS};
 use flythrough::cave_materials;
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::{ChunkExtent, Material, MaterialTable, World};
 

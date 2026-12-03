@@ -37,19 +37,23 @@ impl MissingLight {
         }
     }
 
-    /// The mode named `s`.
-    pub fn parse(s: &str) -> Result<Self, String> {
-        Self::ALL.into_iter().find(|m| m.name() == s).ok_or(format!(
-            "the missing light is black, neighbour, parent or chain, not {s}"
-        ))
-    }
-
     pub(super) fn neighbours(self) -> bool {
         matches!(self, Self::Neighbour | Self::Chain)
     }
 
     pub(super) fn parents(self) -> bool {
         matches!(self, Self::Parent | Self::Chain)
+    }
+}
+
+impl std::str::FromStr for MissingLight {
+    type Err = ParseSettingError;
+
+    /// The mode named `s`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_name(s).ok_or_else(|| {
+            ParseSettingError::new("missing light", s, "black, neighbour, parent or chain")
+        })
     }
 }
 
@@ -81,13 +85,12 @@ named_enum!(ReachMode {
     Partial => "partial",
 });
 
-impl ReachMode {
+impl std::str::FromStr for ReachMode {
+    type Err = ParseSettingError;
+
     /// The mode named `s`.
-    pub fn parse(s: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|m| m.name() == s)
-            .ok_or(format!("the reach is full or partial, not {s}"))
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_name(s).ok_or_else(|| ParseSettingError::new("reach", s, "full or partial"))
     }
 }
 

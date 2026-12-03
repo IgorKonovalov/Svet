@@ -24,7 +24,7 @@ const ECHO_HASH: u64 = 0x8f7d_4016_15d9_5c4d;
 fn drive(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
     let world = Arc::new(solid3_world());
     let mut server = Server::new(world.clone(), logic, 0);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
     let carves = seeded_carves(0xEC40, 100);
@@ -80,7 +80,7 @@ fn drive_kinds(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
     let world = Arc::new(slab_world());
     let mut server = Server::new(world.clone(), logic, 0);
     let id = server.register_prefab(slab_vault()).unwrap();
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
     let pillar = box_voxels(PILLAR_A.0, PILLAR_A.1, Mode::Carve);

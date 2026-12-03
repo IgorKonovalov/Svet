@@ -2,7 +2,7 @@
 //! with their lines, the canonical round trip and seeded garbage.
 
 use svet_assets::{
-    PaletteRows, Rig, RigBody, RigError, Slot, VoxFile, VoxMap, VoxModel, VoxText, encode,
+    PaletteRows, Rig, RigError, Slot, VoxFile, VoxMap, VoxModel, VoxText, encode, rig::RigBody,
 };
 use svet_entity::{Quat, sample};
 use svet_world::{AIR, Material, MaterialId, MaterialTable};
@@ -117,14 +117,19 @@ fn thirty_degrees_about_x_is_the_table_value() {
     let rig =
         Rig::parse("vox a.vox\npart p model 0 pivot 0 0 0\nclip c ticks 1\nkey 0 p rot x 30\n")
             .unwrap();
-    let q = svet_assets::key_rotation(&rig.clips[0].keys[0].rots);
+    let q = svet_assets::rig::key_rotation(&rig.clips[0].keys[0].rots);
     within_one(q, [15826, 4240, 0, 0]);
     assert_eq!(q, Quat([15826, 4240, 0, 0]), "the table value exactly");
     // Two turns compose in the order written: 90 about x then 90 about y is r_x * r_y.
-    let two = svet_assets::key_rotation(&[(svet_assets::Axis::X, 90), (svet_assets::Axis::Y, 90)]);
+    let two = svet_assets::rig::key_rotation(&[
+        (svet_assets::rig::Axis::X, 90),
+        (svet_assets::rig::Axis::Y, 90),
+    ]);
     within_one(two, [8192, 8192, 8192, 8192]);
-    let other =
-        svet_assets::key_rotation(&[(svet_assets::Axis::Y, 90), (svet_assets::Axis::X, 90)]);
+    let other = svet_assets::rig::key_rotation(&[
+        (svet_assets::rig::Axis::Y, 90),
+        (svet_assets::rig::Axis::X, 90),
+    ]);
     within_one(other, [8192, 8192, 8192, -8192]);
 }
 

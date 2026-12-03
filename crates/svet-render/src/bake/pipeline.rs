@@ -50,14 +50,9 @@ pub struct BakeSettings {
     pub submit_rounds: u32,
     /// A submit holds one job's faces only.
     pub jobs_alone: bool,
-    /// The chunks in descending coordinate order, for the test that a result ignores the order.
-    pub reversed: bool,
-    /// [`BakeReport::faces`] holds every face.
-    pub keep_faces: bool,
-    /// Sample counts at which [`FaceOutcome::snapshots`] take the running means.
-    pub snapshots: Vec<u32>,
-    /// Bakes only the faces this passes (a reading's sphere); the others stay 0.
-    pub filter: Option<FaceFilter>,
+    /// The tests' and readings' probes into the bake; behind the `test-support` feature.
+    #[cfg(feature = "test-support")]
+    pub probe: BakeProbe,
     /// Times each submit's dispatch on the GPU into [`BakeReport::dispatch_seconds`] (a reading's
     /// cost rows).
     pub timer: Option<Arc<crate::frame::PassTimer>>,
@@ -65,6 +60,52 @@ pub struct BakeSettings {
     pub cell: u32,
     /// Samples a brick direction draws, spread over its faces (at least one a face).
     pub brick_samples: u32,
+}
+
+/// A bake's probes for tests and readings (`BakeSettings::probe`, behind the `test-support`
+/// feature): none changes a record a bake writes for the faces it bakes. Without the feature
+/// every bake runs as [`BakeProbe::default`].
+#[derive(Clone, Default)]
+#[cfg_attr(
+    not(feature = "test-support"),
+    allow(
+        unreachable_pub,
+        reason = "public under the `test-support` feature, which re-exports it from `bake`"
+    )
+)]
+pub struct BakeProbe {
+    /// The chunks in descending coordinate order, for the test that a result ignores the order.
+    pub reversed: bool,
+    /// [`BakeReport::outcomes`] holds every face.
+    pub keep_faces: bool,
+    /// Sample counts at which [`FaceOutcome::snapshots`] take the running means.
+    pub snapshots: Vec<u32>,
+    /// Bakes only the faces this passes (a reading's sphere); the others stay 0.
+    pub filter: Option<FaceFilter>,
+}
+
+/// The probes a bake runs with when the `test-support` feature is off.
+#[cfg(not(feature = "test-support"))]
+static NO_PROBE: BakeProbe = BakeProbe {
+    reversed: false,
+    keep_faces: false,
+    snapshots: Vec::new(),
+    filter: None,
+};
+
+impl BakeSettings {
+    /// The probes this bake runs with: `BakeSettings::probe` under the `test-support`
+    /// feature, none without it.
+    pub(crate) fn probe(&self) -> &BakeProbe {
+        #[cfg(feature = "test-support")]
+        {
+            &self.probe
+        }
+        #[cfg(not(feature = "test-support"))]
+        {
+            &NO_PROBE
+        }
+    }
 }
 
 /// Candidates a sample resamples in the reference: the arm the count reading keeps.
@@ -84,10 +125,8 @@ impl Default for BakeSettings {
             batch_faces: BAKE_BATCH_FACES,
             submit_rounds: 0,
             jobs_alone: false,
-            reversed: false,
-            keep_faces: false,
-            snapshots: Vec::new(),
-            filter: None,
+            #[cfg(feature = "test-support")]
+            probe: BakeProbe::default(),
             timer: None,
             cell: BRICK_CELL,
             brick_samples: QUEUE_BRICK_SAMPLES,

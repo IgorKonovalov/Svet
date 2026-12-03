@@ -10,7 +10,7 @@ use svet_world::wire::WireError;
 use flythrough::cave::CaveSource;
 use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic};
 use flythrough::{Mode as Replay, ReplayError, cave_materials, replay_file};
-use svet_net::{Client, Event, MemChannel, Server};
+use svet_net::{Client, Event, Server, mem_pair};
 use svet_world::hash::Fnv1a;
 use svet_world::*;
 
@@ -88,7 +88,7 @@ fn twenty_digs_rebuild_to_the_same_hash_from_ops_and_from_inputs() {
     let world = Arc::new(generate());
     let fresh_hash = world.voxel_hash();
     let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world.clone(), near);
     let mut applied = 0;
@@ -181,7 +181,7 @@ fn inputs_round_trip_and_a_bench_applies_its_carves() {
 
     let world = Arc::new(generate());
     let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
     client.send_input(inputs[2].encode());
@@ -284,7 +284,7 @@ fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, 
         .unwrap();
     let mut server = Server::with_prefabs(world.clone(), prefabs, logic, LEVEL_SEED);
     server.set_support(SupportSettings::default(), &[]);
-    let (near, far) = MemChannel::pair();
+    let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world.clone(), near);
     let mut lines = Vec::new();

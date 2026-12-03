@@ -9,7 +9,7 @@
 //! while the wander is off its playback's clip plays by time. A mover keeps its last two
 //! poses, so the frame draws between ticks.
 
-use svet_assets::RigBody;
+use svet_assets::rig::RigBody;
 use svet_entity::{Clip, Pose, Quat, blend, sample};
 use svet_sim::{
     CharacterController, CharacterState, ControllerSettings, MoveInput, SurfaceEvent, SurfaceMover,

@@ -286,8 +286,11 @@ fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_centre() {
         // The floor brick's 64 +z faces share a direction's samples: 4096 each.
         let settings = svet_render::BakeSettings {
             brick_samples: 64 * 4096,
-            keep_faces: true,
-            filter: Some(std::sync::Arc::new(|v, f| v == [32, 32, 19] && f == 5)),
+            probe: svet_render::bake::BakeProbe {
+                keep_faces: true,
+                filter: Some(std::sync::Arc::new(|v, f| v == [32, 32, 19] && f == 5)),
+                ..Default::default()
+            },
             ..svet_render::BakeSettings::default()
         };
         let report = frame

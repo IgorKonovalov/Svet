@@ -224,8 +224,8 @@ impl Arm {
             far_light_wide: false,
             light_history_far: false,
             key_cover: flythrough::default_lighting().key_cover,
-            coarse: svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES,
-            full_first: Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR),
+            coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
+            full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             sky_face: false,
             out: OUT,
         };

@@ -60,6 +60,7 @@ impl Default for PersistConfig {
 
 /// Why a spill file could not be written or read back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SpillError {
     /// The file system refused a read, write, rename or delete.
     Io,

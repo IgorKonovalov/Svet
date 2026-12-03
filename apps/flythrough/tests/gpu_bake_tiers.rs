@@ -245,7 +245,7 @@ fn dig_samples(near: u32) -> Option<(u64, Vec<u8>)> {
         .light_mut()
         .set_bake_tiers([near, TIERS[1], TIERS[2]]);
     q.frame.light_mut().set_bake_digs(
-        svet_render::settings::BakeKnobs::DEFAULT_BAKE_EDIT_MS,
+        svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS,
         false,
     );
     q.settle();

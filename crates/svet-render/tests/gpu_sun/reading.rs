@@ -29,9 +29,12 @@ mod reading {
         let settings = svet_render::BakeSettings {
             round: 64,
             brick_samples: 256,
-            filter: Some(std::sync::Arc::new(move |v: [i32; 3], _| {
+            probe: svet_render::bake::BakeProbe {
+ filter: Some(std::sync::Arc::new(move |v: [i32; 3], _| {
                 (0..3).all(|k| (v[k].div_euclid(8) - brick[k]).abs() <= 2)
             })),
+ ..Default::default()
+ },
             ..svet_render::BakeSettings::default()
         };
         let report = f

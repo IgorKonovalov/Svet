@@ -1,6 +1,7 @@
 //! The room fan: the volume, surface, absorption and decay time a fan of rays from the listener
 //! reads in closed cubes and in open air, and when it sends them.
 
+use svet_audio::tuning::*;
 use svet_audio::*;
 use svet_world::*;
 

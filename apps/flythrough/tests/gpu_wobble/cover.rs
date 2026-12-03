@@ -330,15 +330,15 @@ mod reading {
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
         f.light_mut().set_bake_coarse(
-            svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES,
-            svet_render::settings::BakeKnobs::DEFAULT_NEAR,
+            svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
+            svet_render::settings::QueueSettings::DEFAULT_NEAR,
         );
         f.light_mut()
-            .set_bake_full_first(Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR));
+            .set_bake_full_first(Some(svet_render::settings::QueueSettings::DEFAULT_NEAR));
         f.light_mut()
-            .set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
+            .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
         f.light_mut()
-            .set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
+            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let eye = cam.position.to_array();
         let mut out = format!(

@@ -52,6 +52,7 @@ pub const MAX_HALO: u8 = 32;
 
 /// A [`DecoratedSource`] built with a prefab table it cannot honour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DecorateError {
     /// Prefab `id` is `size` voxels, over [`MAX_REACH`] on some axis (so under some rotation).
     ExtentOverReach {
