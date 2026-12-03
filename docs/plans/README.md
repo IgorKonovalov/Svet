@@ -66,7 +66,7 @@ were sized by Plan 0109 Phase 6. Plan 0093, the README rewrite with reproducible
 | [0129](0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md) | An engine runtime layer out of the testbed: `svet-runtime` | approved 12-03 | ADR-0107 (proposed), on ADR-0106. After 0124, once ADR-0106 is accepted. |
 | [0130](0130-the-loose-ends-after-plan-0125-examples-scripts-comments-small-fixes-and-the-tests-they-owe.md) | The loose ends after 0125: examples, scripts, small fixes the close reviews left | approved 12-03 | Chores, patch. After 0125 and 0128; a lane between plans. |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). After 0124, beside 0129. |
-| [0132](0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) | The world's writer and a change cursor per reader: fast flight without a pile-up | approved | ADR-0106 (proposed). After 0126/0128/0130, beside 0124 (Q1 a); 0129 waits on it; before 0033's render half via 0129. |
+| [0132](0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) | The world's writer and a change cursor per reader: fast flight without a pile-up | approved | ADR-0106 (proposed). After 0126/0128/0130, beside 0124; 0129 waits on it; before 0033's render half via 0129. |
 <!-- roster:end -->
 
 ## Sequence
