@@ -1,29 +1,31 @@
 # 0125: The API surface after Plan 0071: a consumer's root per crate, one frame loop, the scale read from the mirror, the world's writers out of reach
 
-> **Status:** draft
+> **Status:** approved (owner, 2026-12-03); **amended 2026-12-03 (owner): the answers to the
+> review's Q1 to Q7 are in "Amended 2026-12-03 (owner)" at the end of this file; the phases
+> below are already rewritten to them (American spelling in Phases 7 and 8, the held device in
+> Phase 11).**
 > **Created:** 2026-12-03, from `docs/reviews/2026-12-03-api-surface-review.md` (the owner's ask:
 > the API surface reviewed after Plan 0071).
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped"). No budget figure moves.
 > **Related ADRs:**
 > [ADR-0057](../adrs/0057-the-render-api-is-three-objects-and-a-settings-struct-with-a-compiled-example-as-the-contract.md)
-> (the render API's shape, which this plan keeps), and ADR-0002 (per-chunk locked access, which
-> R3 and R4 of the review question). No new ADR in this draft. Owner questions Q5 and Q6 of the
-> review may each add one: the held device by amendment to this plan, the world's write
-> capability as its own.
-> **Answers assumed** (the review's recommended options; the owner confirms them at "go"):
-> - Q1 (a): no aliases until a consumer pins a release.
-> - Q2 (a): Phase 1 removes 0.92's deprecated names.
-> - Q3 (a): British identifiers.
-> - Q4 (a): the mirror carries the scale.
-> - Q7 (a): this plan runs before the runtime-layer plan.
-> **Runs alone** once no lane edits `crates/` (like Plans 0071 and 0087), because Phases 2, 5
-> and 6 move names across every crate.
+> (the render API's shape, which this plan keeps),
+> [ADR-0105](../adrs/0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md)
+> (proposed; the render objects hold their device and queue, refining ADR-0057; Phase 11), and
+> ADR-0002 (per-chunk locked access, which R3 and R4 of the review question; the ADR on the
+> world's write capability is owed after this plan, Q6).
+> **Owner answers (2026-12-03):** Q1 (a), Q2 (a), **Q3 (b) American**, Q4 (a), Q5 (a), Q6 (a),
+> Q7 (a). The section at the end records each.
+> **Runs alone** once no lane edits `crates/` (like Plans 0071 and 0087), because Phases 2 and
+> 5 to 8 move or rename names across every crate. The lamp chore (branch `chore-lamp-readme`:
+> the headlamp at 3500 K by default and the README's images re-shot) merges into main first, so
+> this plan starts from a tree with no lane open.
 
 ## TL;DR
 
 The headless crates' surfaces are close to right; `svet-render`'s root, the frame loop, the
-world's writers and the voxel scale are not. This plan:
+world's writers, the voxel scale, the spelling and the passed device are not. This plan:
 
 - **Moves each crate's root to the names a game uses** and puts the rest in public modules by
   job. `svet-render` goes from 262 root names to at most 60.
@@ -31,13 +33,18 @@ world's writers and the voxel scale are not. This plan:
 - **Has the renderer read the voxel scale from the mirror.** The `Sky` and `Fsr2Settings` fields
   and the colour constant go.
 - **Puts the world's chunk-store writers behind a `test-support` feature.**
-- **Fixes the names:** settings suffixes, British spelling, and no root name shared by two
-  consumer crates.
+- **Fixes the names:** settings suffixes, and no root name shared by two consumer crates.
+- **Spells every identifier American** (owner, Q3): `color`, `center`, `normalize`, `gray`,
+  `neighbor`, `meters`. About 40 public names in Phase 7, then every private identifier, WGSL
+  name, file name, flag and flag value in Phase 8, with a gate. Prose keeps its spelling.
 - **Removes Plan 0071's 102 deprecated items.**
 - **Lists every break in the CHANGELOG** with its old and new path, from a new surface script's
   diff.
+- **Has the render objects hold their device and queue** (ADR-0105, last phase), so the
+  signatures break once.
 
-No mechanism changes, and every pinned hash and golden stays bit-identical. The first thing
+No mechanism changes, and every pinned hash and golden stays bit-identical (a renamed golden
+file keeps its bytes). The first thing
 anyone sees is `node scripts/check-surface.mjs --list svet-render`: about fifty names where 262
 were.
 
@@ -50,6 +57,7 @@ takes these:
 - **R2:** the hidden `Params` and the four ways to render.
 - **R3 and R4, their interim halves:** `&World` writes, and the single dirty drain.
 - **R5:** the scale.
+- **R6:** the passed device and queue (Q5 (a), ADR-0105).
 - **m1 to m11:** names, modules, defaults, `#[non_exhaustive]`, string errors.
 - **Nits:** n1, n2, n5, n6.
 
@@ -77,6 +85,9 @@ A new script, `scripts/check-surface.mjs`, does three things:
   that.
 - **Keeping deprecated aliases for every move:** `rustc` ignores `#[deprecated]` on a `use`, so
   the moved functions and constants could not carry one, and no consumer has code (Q1).
+- **British identifiers** (the review's recommended Q3): the owner picked American, because a
+  consumer is likelier to come from the USA than from Britain, and because the Rust ecosystem
+  the engine sits in (`std`, `wgpu`, `winit`, `glam`) spells `Color` and `normalize`.
 
 ## Architecture diagram
 
@@ -135,7 +146,8 @@ the tip.
     with `git show`.
 
   It runs in CI beside the other doc gates, with seeded fixtures under `scripts/fixtures/`. The
-  102 `#[deprecated(since = "0.92.0")]` items go, together with the `old_names` tests. In
+  102 `#[deprecated(since = "0.92.0")]` items go, together with the `old_names` tests. Among
+  them is `HudColour`, the British alias of `HudColor`; the American name stays (Q3). In
   `crates/svet-render/tests/surface.rs`, `ROOT_NAMES` and the deprecated-skip go: the script
   owns root counts, and the test keeps the method counts.
 - **Files touched:** `scripts/check-surface.mjs` (new), `scripts/fixtures/surface/` (new),
@@ -287,12 +299,12 @@ the tip.
     - the probe internals (`reflection_keep`, `reflection_directions`, `room_directions`) go
       `pub(crate)`;
     - the docs of `occlusion`, `reflections` and `Acoustics::update` say why they take a table.
-  - **`svet-assets`:** modules `vox`, `rig` and `voxtext`, the root keeping the entry points;
-    `TextColor` becomes `TextColour`.
+  - **`svet-assets`:** modules `vox`, `rig` and `voxtext`, the root keeping the entry points.
+    `TextColor` keeps its name (American, Q3).
   - **`svet-net`:** a `wire` module takes `Message` and `MSG_*`; `svet_net::mem_pair()`
     replaces `MemChannel::pair`.
   - **`svet-render`:**
-    - `HudColor` becomes `HudColour`;
+    - `HudColor` keeps its name (American, Q3);
     - `BakeKnobs` becomes `QueueSettings`;
     - `BakeSettings`' test fields move to a `BakeProbe` group behind `test-support`;
     - `GpuWorldConfig` is built from `BuildSettings` through one `From`, so the mirror's fields
@@ -301,21 +313,92 @@ the tip.
   - **`#[non_exhaustive]`** goes on every public error enum and on `svet_net::Event`.
   - **The test features** become `test-support` everywhere. The bench features keep their
     names.
-  - **A spelling gate.** `check-surface.mjs` fails on a root or module name spelled `Color`,
-    `Center`, `Normaliz` or `Meter` (as length), apart from an allow-list of external terms
-    (`surface_color_space`).
 - **Files touched:** `crates/svet-audio/src/*`, `crates/svet-assets/src/*`,
   `crates/svet-net/src/*`, `crates/svet-render/src/{hud.rs,settings.rs,bake/pipeline.rs,bake/budget.rs,bake/summary.rs,gpu_world/mod.rs}`,
   the `Cargo.toml` of each crate with a test feature, the tests and apps that name them,
   `scripts/check-surface.mjs`, `CHANGELOG.md`.
 - **Done when:**
   - `check-surface.mjs`'s collision allow-list is empty and it exits 0.
-  - **The spelling gate bites.** A fixture with `pub struct FooColor` exits 1 and names it.
   - **The other gates hold.** `node --test` on the script's fixtures passes. The `knock`,
     `voxtext` and `solo_server` examples run as before (the `knock` peaks and the
     `solo_server` op log unchanged). `cargo deny check` is clean.
 
-### Phase 7: the world's writers out of reach (the interim of review R3 and R4)
+### Phase 7: American spelling, the public identifiers (owner, Q3)
+- **Owner skill:** dev
+- **What:** every public identifier of a consumer crate spelled British becomes American: items,
+  fields, enum variants, associated constants and modules, wherever Phases 2 to 6 left them.
+  The survey on `ff2aafff` (a grep, not a compiler count; `dev` confirms it in the log) finds
+  about 40 such names:
+  - **`svet-world`:** `centre_of_voxel`, `Neighbourhood`, `rasterise`, `rasterise_dense`,
+    `rasterise_tips`, `materialise`, the `centre` fields.
+  - **`svet-sim`:** `normalise`, a `centre` field. **`svet-entity`:** `normalised`.
+  - **`svet-net`:** `METRE`, `seeded_centres`. **`svet-assets`:** `honour_hidden`.
+  - **`svet-audio`:** the four `*_METRES` tuning constants.
+  - **`svet-render`:** `MaterialColour`, `ColourLayers`, `ColourTable`, `set_material_colours`,
+    `kelvin_colour`, `colour_in`, `colour` (the function and `RenderSettings::colour`, whose
+    settings paths `colour.*` follow), `colour_cell`, `colour_probe_source`, `COLOUR_WORDS`,
+    `MARK_COLOURS`, `mark_colours`, `cube_centre`, `camera_at_centre`, `Metering::CentreWeighted`,
+    `HudColor::Grey`, the bake summary's `Neighbour`, and `internals::COLOUR_WGSL`.
+
+  The words map one way: `colour` to `color`, `centre` to `center`, `metre` to `meter`, `grey`
+  to `gray`, `neighbour` to `neighbor`, `behaviour` to `behavior`, `honour` to `honor`, `-ise`
+  and `-isation` to `-ize` and `-ization` (`normalize`, `rasterize`, `materialize`,
+  `initialize`, `summarize`), `centred` to `centered`, `storey` to `story`. External crates'
+  terms are kept as they are. A new script, `scripts/check-spelling.mjs`, holds the word list
+  and an allow-list file, `scripts/spelling-allow.txt`, one row per kept term with its reason.
+  This phase runs it with `--public`: the `pub` items, `pub` fields and the variants of `pub`
+  enums under `crates/*/src`. The references in `crates/`, `apps/`, tests and examples change in
+  the same commit (about 950 sites in about 190 files by the same grep).
+- **Files touched:** `scripts/check-spelling.mjs` (new), `scripts/spelling-allow.txt` (new),
+  `scripts/fixtures/spelling/` (new), `crates/*/src`, `crates/*/tests`, `crates/*/examples`,
+  `apps/*`, `scripts/check-surface.mjs` (names in its pins), `CHANGELOG.md`.
+- **Done when:**
+  - `node scripts/check-spelling.mjs --public` exits 0, in under 2 s.
+  - **The fixtures bite.** A fixture with `pub struct FooColour`, one with a `pub centre:` field
+    and one with a `Grey` variant of a `pub enum` each exit 1 and name the file and line. A
+    fixture whose British term is in the allow-list exits 0.
+  - `check-surface.mjs --list` for every consumer crate prints no name the word list matches.
+  - Every pinned hash, golden and cross-platform vector is unchanged (no name is hashed).
+
+### Phase 8: American spelling, everything a machine matches
+- **Owner skill:** dev
+- **What:** the rest of the identifiers follow, with the rule in "Amended 2026-12-03 (owner)":
+  - **Private identifiers** in `.rs` under `crates/` and `apps/`: locals, private and
+    `pub(crate)` items, fields, test names.
+  - **WGSL identifiers** under `crates/svet-render/src/shaders/` (`FLAG_COLOUR_*`,
+    `MISSING_NEIGHBOUR` and the rest).
+  - **File names:** `colour.rs` (three), `colour.wgsl`, `gpu_colour.rs`, `gpu_colour_golden.rs`
+    and the two `colour_*_hall.png` goldens, renamed with `git mv`, their bytes unchanged.
+  - **What a person types or a program matches:** the nine `--colour-*` flags, the `centre`
+    value of the metering flag, the `colour` toggle, the `colour.*` settings paths the
+    fly-through prints and parses, and every key the testbed writes into `run.json` or
+    `system.json` that a renamed field names. `docs/flythrough.md` follows `--help` in the same
+    commit.
+  - **The gate goes wide.** `check-spelling.mjs` with no flag scans every identifier token in
+    `.rs` and `.wgsl` under `crates/` and `apps/`, outside comments, plus string literals that
+    are a whole flag (`--x-y`), a dotted settings path or a single snake_case word. Prose
+    strings ("colour red" in a HUD row, an error sentence) and comments are not scanned. CI
+    runs it beside the other doc gates.
+
+  The same grep finds about 200 distinct British tokens and about 2,400 occurrences in `.rs` and
+  `.wgsl`, in about 430 files, the public ones of Phase 7 included. Most are a handful of words
+  (`centre`, `colour`, `colours`, `neighbour`, `grey`, `metres`), so the rename is mechanical,
+  one word at a time, each followed by `cargo build --workspace --all-targets`.
+- **Files touched:** `crates/**/*.rs`, `crates/svet-render/src/shaders/*.wgsl`, `apps/**`,
+  `docs/flythrough.md`, `scripts/check-spelling.mjs`, `scripts/spelling-allow.txt`,
+  `.github/workflows/ci.yml`, `CHANGELOG.md` (the flags and values).
+- **Done when:**
+  - `node scripts/check-spelling.mjs` exits 0 on the tree, in under 5 s, and its fixtures bite:
+    a private `let colour_sum`, a WGSL `const GREY_LEVEL` and a literal `"--colour-x"` each
+    exit 1 with file and line; a comment and a sentence string holding `colour` exit 0.
+  - **Nothing moves on screen.** Every golden (the renamed ones compared under their new names)
+    and `gpu_one_frame`'s hash are bit-identical; the cross-platform vectors, DST seeds and
+    replay hashes too.
+  - `flythrough --help` names no flag or value the word list matches, and
+    `docs/flythrough.md` matches it.
+  - `git ls-files crates apps | grep -i -E 'colour|centre'` finds nothing.
+
+### Phase 9: the world's writers out of reach (the interim of review R3 and R4)
 - **Owner skill:** dev
 - **What:**
   - **The store's writers.** `ChunkStore::{insert, remove, write_lock}`, `StoreWriteGuard` and
@@ -337,7 +420,7 @@ the tip.
     `cargo build --workspace --all-targets` are both clean.
   - The streamer's tests pass unchanged.
 
-### Phase 8: the guide, the CHANGELOG, and the plans on old names
+### Phase 10: the guide, the CHANGELOG, and the plans on old names
 - **Owner skill:** dev
 - **What:**
   - **The guide.** `docs/consumer-guide.md`'s prose and table name the new paths. "The first
@@ -345,16 +428,50 @@ the tip.
     to `docs/entities.md`.
   - **The CHANGELOG.** Its entry gets a table of every root name that moved or went, with its
     new path, generated by `check-surface.mjs --against 03e6e53d` and checked by hand for the
-    renames. It also states the rule on breaks (Q1).
+    renames, Phase 7's spellings among them, and a second table of the renamed flags and
+    values. It also states the rule on breaks (Q1) and the spelling rule (Q3).
+  - **Names quoted in the docs.** A backticked identifier or flag in `docs/` (outside accepted
+    ADRs, closed plans and reviews, which keep the names of their day), `README.md` and the
+    crates' `README`s follows the code. The prose around it keeps its spelling.
   - **The plans on old names.** The plan's readings log lists every open plan under
     `docs/plans/` that names a moved path (a grep over the table's old names). This is for the
     architect's amend pass; `dev` does not edit those plans.
 - **Files touched:** `docs/consumer-guide.md`, `README.md`, `CHANGELOG.md`,
-  `docs/plans/logs/0125.md`, `docs/development.md` (the new script among the gates).
+  `docs/plans/logs/0125.md`, `docs/development.md` (the two new scripts among the gates),
+  `docs/entities.md`, `docs/profiling.md` and the other living docs that quote a renamed name.
 - **Done when:**
   - `scripts/check-guide-examples.mjs`, `check-doc-links.mjs` and `check-surface.mjs` exit 0.
   - Every name `--against 03e6e53d` reports as removed appears in the CHANGELOG table.
   - The readings log's list of plans on old names exists, even if it is empty.
+  - A grep for each old name of the CHANGELOG's tables, inside backticks, over
+    `docs/consumer-guide.md`, `docs/flythrough.md`, `docs/entities.md` and `README.md` finds
+    nothing.
+
+### Phase 11: the render objects hold their device and queue (ADR-0105)
+- **Owner skill:** dev
+- **What:** last, so the signatures break once (Q5).
+  - `GpuWorld::new(device, queue, extent)`, `Frame::new(device, queue, width, height)` and
+    `Presenter::new(device, format)` keep clones. `HudOverlay`, the loading screen,
+    `EntityMirror` and the light store's handles follow the same rule.
+  - Every method of those types drops its `device` and `queue` parameters (about 111 `device`
+    parameters through `frame/`, `gpu_world/` and `bake/` by grep). `encode` keeps its
+    `&mut wgpu::CommandEncoder`. `GpuWorld`'s `Option<wgpu::Queue>` goes.
+  - Free functions that hold nothing (`headless_device`, `debug::read_rgba8`, `limits_for`)
+    keep their arguments.
+  - The example, the window example, the README's quoted span, the guide's example and
+    `svet_app`'s shell follow, and the CHANGELOG gets a table of the changed signatures. The
+    readings log's list of plans on old names gains any plan that quotes a changed signature.
+- **Files touched:** `crates/svet-render/src/**`, `crates/svet-render/{tests,examples}/*`,
+  `crates/svet-app/{src/shell.rs,examples/minimal_window.rs}`, `apps/*`, `README.md`,
+  `docs/consumer-guide.md`, `CHANGELOG.md`, `docs/plans/logs/0125.md`.
+- **Done when:**
+  - **No method takes the pair.** A test in `crates/svet-render/tests/surface.rs` (beside its
+    method counts, under 1 s) reads the `pub fn` signatures of the types above from source and
+    finds no `wgpu::Device` or `wgpu::Queue` parameter; seeded with one such method, it fails
+    and names it.
+  - `one_frame.rs` names `device` and `queue` only where it builds the three objects; its hash
+    is unchanged, and `gpu_minimal_window` passes.
+  - `scripts/check-guide-examples.mjs` exits 0, and the whole gpu tier runs at this tip.
 
 ## Data shapes
 
@@ -371,7 +488,7 @@ svet-render (<= 60): Frame, FrameInput, GpuWorld, GpuWorldConfig, GpuWorldError,
   (hidden), test_support (feature); wgpu, glam.
 
 svet-world: World, WorldLimits, MaterialTable, Material, MaterialFlags, MaterialId, AIR,
-  EditOp, Mode, Shape, EditResult, EditError, Fixed3, FIXED_ONE, centre_of_voxel, VoxelCoord,
+  EditOp, Mode, Shape, EditResult, EditError, Fixed3, FIXED_ONE, center_of_voxel, VoxelCoord,
   ChunkCoord, ChunkExtent, CHUNK_EDGE, BRICK_EDGE, WorldSource, FnSource, UniformSource,
   StampedSource, Hit, Face, Run, CoarseGrid, CoarseCell, CellCoord, CellChange, WalkableMap,
   WalkableSettings, find_unsupported, SupportSettings, Region, Anchors, DropResult,
@@ -391,20 +508,25 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 ## Budgets
 
 - **No `docs/nfr.md` figure moves.** No mechanism, layout or default changes.
-- **The close checks four things:**
+- **The close checks five things:**
   - every pinned hash and golden is bit-identical on the merged tree, at the gate tier and in
     `gpu_one_frame`;
   - the gate tier's wall time is within `docs/nfr.md` section 7's budget;
   - `check-surface.mjs`'s pins have only gone down from Phase 2 on;
-  - the new tests run in their stated times on lavapipe.
+  - the new tests run in their stated times on lavapipe;
+  - `check-spelling.mjs` exits 0 on the merged tree.
 - **Compile time** is not a budget here. A reading of `cargo build --workspace` before and after
   goes to the readings log, as a reading only.
 
 ## Risks & open questions
 
-- **Churn against other lanes.** Phases 2, 5 and 6 touch imports in most files of `apps/`. The
-  plan runs alone, like Plans 0071 and 0087. An approved plan drafted on old paths is amended
-  once, from Phase 8's list.
+- **Churn against other lanes.** Phases 2 and 5 to 8 touch most files of `apps/`, and Phase 8
+  about 430 files in all. The plan runs alone, like Plans 0071 and 0087. An approved plan
+  drafted on old paths is amended once, from Phase 10's list.
+- **A rename that reaches data (Phase 8).** A renamed report key breaks a reader of an old
+  `run.json`; `dev` greps the tester and the scripts for readers of each key and renames them
+  in the same commit. A WGSL rename changes the shader text, so the pipeline cache (Plan 0103)
+  misses once; no test should pin shader text, and one that does is re-pinned and logged.
 - **Moving the `DEFAULT_*` constants** can hide a default the testbed's flags print. The
   fly-through's `--help` text and its flag defaults are read through the settings' `Default`
   after Phase 2, and `docs/flythrough.md` is checked against `--help`.
@@ -417,19 +539,21 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 - **Determinism.** Phase 5 moves fixed-point code (`isqrt`, the arc helpers) between crates. The
   cross-platform vectors on both CI arms are the check. A moved function must keep its body
   byte for byte.
-- **Open (review Q5):** the held device. If the owner picks it, an amendment adds a Phase 9 and
-  an ADR before "go".
-- **Open (review Q6):** the world's write capability (the review's R3 and R4). It is an ADR
-  after this plan, not a phase here.
+- **The held device (Phase 11)** touches every render call site, the examples and the guide
+  again after Phase 10. Phase 11 updates its own CHANGELOG table and the guide's example; the
+  guide-examples gate is the check.
+- **Owed after this plan (Q6):** the world's write capability (the review's R3 and R4) is an ADR
+  after this plan and before the runtime-layer plan, not a phase here.
 
 ## What this plan does NOT do
 
-- **The held device and queue (review R6, Q5).** It comes only by amendment.
 - **A write capability or a per-reader change cursor for `World` (review R3 and R4's later
-  halves).** An ADR, if Q6 picks it.
+  halves).** An ADR owed after this plan (Q6 (a)).
+- **Respell prose.** Comments, rustdoc prose, HUD and log sentences and `docs/` keep their
+  spelling (the rule in "Amended 2026-12-03 (owner)").
 - **Move the testbed's runtime policy into the engine.** That is the backlog's "An engine runtime
   layer out of the testbed", which runs after this plan (Q7).
-- **Change any mechanism, default, shader or WIT.** `EditError`'s name and `Host`'s query
+- **Change any mechanism, default, shader's behaviour or WIT.** `EditError`'s name and `Host`'s query
   shapes stay (review n3 and n4, documented only).
 - **A compiled entity example.** The guide states the gap, and a backlog entry carries it if the
   owner wants one.
@@ -452,8 +576,11 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 4: the scale read from the mirror | dev | not started | |
 | 5: the deterministic crates' roots | dev | not started | |
 | 6: the other crates' roots and the names | dev | not started | |
-| 7: the world's writers out of reach | dev | not started | |
-| 8: the guide, the CHANGELOG, the plans on old names | dev | not started | |
+| 7: American spelling, the public identifiers | dev | not started | |
+| 8: American spelling, everything a machine matches | dev | not started | |
+| 9: the world's writers out of reach | dev | not started | |
+| 10: the guide, the CHANGELOG, the plans on old names | dev | not started | |
+| 11: the render objects hold their device and queue | dev | not started | |
 
 ### Notes
 
@@ -473,5 +600,63 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
 ## Followups
 
-- The ADR on the world's write capability and change feed, if review Q6 picks (a).
-- The architect's amend pass over the plans Phase 8 lists.
+- The ADR on the world's write capability and a per-reader change feed (Q6 (a)): after this
+  plan, before the runtime-layer plan (the backlog's "The world's write capability and change
+  feed").
+- The architect's amend pass over the plans Phase 10 lists, before Plan 0124 (Q7).
+- ADR-0105 accepted at this plan's close.
+
+## Amended 2026-12-03 (owner)
+
+The owner answered the review's seven questions on 2026-12-03 and approved the plan. The phases
+above are rewritten to the answers; this section records them and what changed.
+
+| Q | Answer | Where it lands |
+|---|---|---|
+| Q1 | (a) No compatibility aliases until a consumer pins a release; the CHANGELOG lists every old and new path. | Phase 10's tables |
+| Q2 | (a) This plan removes Plan 0071's 102 deprecated names. | Phase 1 |
+| Q3 | **(b) American spelling in our identifiers**, external crates' terms kept. Not the review's recommended British option. | Phases 7 and 8 (new) |
+| Q4 | (a) The mirror records `world.voxel_size()` at sync and the frame reads it; the `Sky` and `Fsr2Settings` fields and `COLOUR_METRES_PER_VOXEL` go. | Phase 4, as drafted |
+| Q5 | (a) `Frame` and `GpuWorld` hold the device and queue from construction, under a short ADR refining ADR-0057, as the last phase. | ADR-0105 (proposed), Phase 11 (new) |
+| Q6 | (a) An ADR on the world's write capability and a per-reader change feed, after this plan and before the runtime-layer plan. Not written now. | Followups; the backlog's entry |
+| Q7 | (a) This plan runs alone, before the runtime-layer plan, the pass that amends plans drafted on old names, and Plan 0124. | `docs/plans/README.md`'s sequence |
+
+**Q3, the owner's reason:** a consumer is likelier to come from the USA than from Britain. It
+also matches the Rust ecosystem the engine sits in (`std`, `wgpu`, `winit` and `glam` spell
+`Color` and `normalize`), so a consumer meets one spelling across their dependencies.
+
+**Q3, the size.** The review guessed "about twenty renames"; it counted the root. The survey on
+`ff2aafff` (grep, not a compiler count) finds about 40 public names across seven crates, with
+about 950 reference sites in about 190 files, and about 2,400 British identifier occurrences in
+`.rs` and `.wgsl` overall (about 200 distinct tokens, about 430 files), plus eight file names,
+nine `--colour-*` flags, one flag value and one toggle name. That is why the rename is two
+phases: Phase 7 the public surface (the API break the CHANGELOG lists), Phase 8 the rest and
+the wide gate. Both are mechanical, and no hash or golden moves.
+
+**Q3, the rule (the owner's choice for identifiers; the architect's recommendation for the
+rest, open to the owner's veto):**
+
+- **American: everything a program matches or a person types.** Every identifier, public or
+  private, in Rust and WGSL; file names; CLI flags and their values; toggle names; settings
+  paths; keys the testbed writes into its reports. The owner chose this for public identifiers;
+  the architect extends it to the private ones and the flags because a private name becomes
+  public by one `pub`, a settings path is a field's name, and a flag mirrors its setting
+  (`--color-grain` beside `colour.grain_px` would be a bug waiting). One rule is also one gate
+  that needs no idea of visibility.
+- **As written: everything a person only reads.** Comments, rustdoc prose, HUD sentences, log
+  and error sentences, `docs/` prose, the CHANGELOG's prose. They stay British (the house
+  style), and a backticked name inside them follows the code. Why: prose is not an interface,
+  so a mixed spelling there breaks nothing; renaming about 3,300 words of `docs/` and about
+  1,500 comment lines buys no reader anything; and accepted ADRs, closed plans and reviews are
+  append-only, so the docs could never be made uniform anyway. If the owner wants prose
+  American too, it is a later chore of its own, not this plan.
+
+**Q5.** ADR-0105 (proposed) covers `Presenter`, `HudOverlay`, the loading screen, `EntityMirror`
+and the light store's handles as well as the two objects the question named, so the rule is
+one sentence for the whole crate; the owner can narrow it at the ADR. It is accepted at this
+plan's close.
+
+**Order.** The lamp chore (branch `chore-lamp-readme`: the headlamp at 3500 K by default and the
+README's images re-shot) merges into main before this plan starts. Then this plan alone, then
+the architect's amend pass over Phase 10's list, then the write-capability ADR (Q6), then
+Plan 0124 and the runtime-layer plan.
