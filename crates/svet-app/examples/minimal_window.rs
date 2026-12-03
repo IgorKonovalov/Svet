@@ -9,7 +9,7 @@
 // `tests/gpu_minimal_window.rs` includes this file and runs it without a window.
 
 use svet_app::{App, Flow, Gpu, Input, KeyCode, ShellConfig, wgpu};
-use svet_render::{BakeSettings, Camera, Frame, GpuWorld, LightParams, Presenter, glam::Vec3};
+use svet_render::{Camera, Frame, GpuWorld, LightParams, Presenter, glam::Vec3};
 use svet_render::{Profile, RenderSettings, sky::Body, sky::Sky};
 use svet_world::{AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, Mode, World};
 
@@ -59,8 +59,8 @@ impl App for Demo {
         let mut frame = Frame::new(dev, gpu.size[0], gpu.size[1]);
         frame.apply_settings(dev, queue, &RenderSettings::profile(Profile::Floor));
         frame.set_sky(Some(Sky::new(Body::sun(SUN), Body::moon([0.0, 0.0, -1.0]))));
-        let (all, bake) = (world.extent(), BakeSettings::default());
-        let baked = frame.bake_until(dev, queue, &mut mirror, world, all, &bake, &mut |_| {});
+        let (all, bake, mut light) = (world.extent(), Default::default(), frame.light_mut());
+        let baked = light.bake_until(dev, queue, &mut mirror, world, all, &bake, &mut |_| {});
         baked.expect("the light store holds the world");
         self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format)));
     }

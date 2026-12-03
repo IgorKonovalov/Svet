@@ -27,7 +27,7 @@ fn the_sky_ray_runs_only_where_stale() {
         let eye = [80.0, 128.0, 56.0];
         let mut q = rig(world, &Setup::at(eye))?;
         q.camera.pitch = -60f32.to_radians();
-        q.frame.set_count_store(true);
+        q.frame.light_mut().set_count_store(true);
         q.frame.set_lighting(svet_render::Lighting {
             sky_rays: rays,
             ..q.frame.lighting()

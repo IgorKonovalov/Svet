@@ -153,7 +153,7 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
     };
     let gpu = mirrored(&device, &queue);
     let mut frame = Frame::new(&device, 16, 16);
-    frame.set_count_store(true);
+    frame.light_mut().set_count_store(true);
     let light = LightParams::headlamp();
     let mut sets = Vec::new();
     let mut ones = Vec::new();
@@ -172,11 +172,11 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
             });
         }
         one.resolve(&mut enc);
-        frame.copy_store_stats(&mut enc);
+        frame.light().copy_store_stats(&mut enc);
         queue.submit([enc.finish()]);
         sets.push(timer.try_read_all_ms(&device));
         ones.push(one.try_read_ms(&device));
-        stores.push(frame.try_store_stats(&device));
+        stores.push(frame.light().try_store_stats(&device));
         // The test's wait between frames, outside the frame's calls: the reads above never
         // wait, and the next frame's reads find this frame's work done.
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
@@ -209,13 +209,14 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
     }
     assert_eq!(timer.blocking_reads(), 0);
     assert_eq!(one.blocking_reads(), 0);
-    assert_eq!(frame.store_blocking_reads(), 0);
+    assert_eq!(frame.light().store_blocking_reads(), 0);
     let waited = timer.read_all_ms(&device);
     assert_eq!(waited.len(), passes as usize);
     assert_eq!(timer.blocking_reads(), 1, "a read that waits counts once");
-    let blocking = frame.read_store_stats(&device, &queue);
-    assert_eq!(frame.store_blocking_reads(), 1);
+    let blocking = frame.light().read_store_stats(&device, &queue);
+    assert_eq!(frame.light().store_blocking_reads(), 1);
     let (latest, age) = frame
+        .light()
         .try_store_stats(&device)
         .expect("the store's counts were read back");
     assert_eq!(age, 0, "the GPU is idle: the last copy is in");
@@ -527,7 +528,9 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
-    frame.start_bake_queue(&queue, &gpu, svet_render::queue_settings(), 1.0);
+    frame
+        .light_mut()
+        .start_bake_queue(&queue, &gpu, svet_render::queue_settings(), 1.0);
     let after = frame.frame_bytes();
     println!("frame_bytes with the store: {after} B");
     assert_eq!(after, base + pool);

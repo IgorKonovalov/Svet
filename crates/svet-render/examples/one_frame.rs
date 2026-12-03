@@ -10,7 +10,7 @@
 // `tests/gpu_one_frame.rs` runs `render` on the software adapter and pins its image.
 
 use svet_render::{BakeSettings, Camera, DevicePreference, Frame, GpuWorld, LightParams, wgpu};
-use svet_render::{Profile, RenderSettings, glam::Vec3};
+use svet_render::{Profile, RenderSettings, debug, glam::Vec3};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
 
 type Error = Box<dyn std::error::Error>;
@@ -54,7 +54,8 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
     let mut frame = Frame::new(device, SIZE[0], SIZE[1]);
     frame.apply_settings(device, queue, &RenderSettings::profile(Profile::Floor));
     let (all, bake) = (world.extent(), BakeSettings::default());
-    frame.bake_until(device, queue, &mut mirror, &world, all, &bake, &mut |_| {})?;
+    let mut light = frame.light_mut();
+    light.bake_until(device, queue, &mut mirror, &world, all, &bake, &mut |_| {})?;
     let eye = Camera {
         position: Vec3::new(100.0, 100.0, 140.0),
         yaw: 0.78,
@@ -71,8 +72,7 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
         queue.submit([enc.finish()]);
         frame.advance();
     }
-    let image = svet_render::debug::read_rgba8(device, queue, frame.target());
-    Ok(image)
+    Ok(debug::read_rgba8(device, queue, frame.target()))
 }
 
 fn main() -> Result<(), Error> {

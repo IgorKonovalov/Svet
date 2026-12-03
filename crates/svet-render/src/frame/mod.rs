@@ -25,6 +25,7 @@ mod bloom;
 mod compose;
 mod dispatch;
 mod encode;
+mod light_store;
 mod lights;
 mod marcher;
 mod output_binds;
@@ -43,6 +44,7 @@ pub use self::bloom::*;
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;
+pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
 pub use self::marcher::*;
 pub(crate) use self::pipelines::*;
@@ -348,7 +350,7 @@ impl Frame {
     /// next encoded frame also restarts every probe within the lamp's reach whose cell the box
     /// touches ([`ProbeVolume::touched`]): it blends at hysteresis 0, its age at 1; boxes past
     /// [`MAX_EDITS`] touch no probe, which then refresh in their slices.
-    /// A store holding a piece also keeps the box for [`Frame::rebake_digs`]; under the live
+    /// A store holding a piece also keeps the box for [`LightStoreMut::rebake_digs`]; under the live
     /// queue the box goes to the queue instead, which re-bakes its rings over its slices.
     pub fn invalidate(&mut self, min: [i32; 3], max: [i32; 3]) {
         if self.baked.store.piece().is_some() && !self.queue_running() {

@@ -114,17 +114,17 @@ impl Run {
         }
         let Some(g) = self.gfx.as_mut() else { return };
         if q.reach != b.reach {
-            g.frame.set_bake_reach(q.reach);
+            g.frame.light_mut().set_bake_reach(q.reach);
         }
         if q.full_first != b.full_first {
-            g.frame.set_bake_full_first(q.full_first);
+            g.frame.light_mut().set_bake_full_first(q.full_first);
         }
         if q.budget != b.budget {
-            g.frame.set_bake_budget(q.budget);
+            g.frame.light_mut().set_bake_budget(q.budget);
         }
         if (q.order(), q.withdraw) != (b.order(), b.withdraw) {
             let (order, withdraw) = (q.order(), q.withdraw);
-            g.frame.set_bake_queue(move |queue| {
+            g.frame.light_mut().set_bake_queue(move |queue| {
                 queue.order = order;
                 queue.withdraw = withdraw;
             });

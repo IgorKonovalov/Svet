@@ -33,7 +33,7 @@ pub fn black_dump_lines(
     at_frame: u32,
     black: u32,
 ) -> Vec<String> {
-    let store = frame.store();
+    let store = frame.light().store();
     let mut by = std::collections::BTreeMap::<[i32; 3], (u32, bool)>::new();
     for h in hits.iter().filter(|h| h[3] < 1.0e30) {
         if let Some((c, block)) = hit_without_record(store, *h) {
@@ -65,7 +65,7 @@ pub fn black_dump_lines(
         rows.iter().map(|r| r.2).sum::<u32>(),
         rows.len()
     )];
-    let q = frame.bake_queue();
+    let q = frame.light().bake_queue();
     for (d, c, n, block) in rows {
         let cc = ChunkCoord(c);
         let blockers = svet_render::finality_blockers(mirror, cc, lr, view);

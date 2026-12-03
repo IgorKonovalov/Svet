@@ -35,7 +35,7 @@ pub(crate) const SPIKES_KEPT: usize = 256;
 pub(crate) const SYNC_PARTS: [&str; 8] = [
     "select", "size", "pack", "place", "note", "copy", "alloc", "lock",
 ];
-/// The bake thread's render laps in [`FrameStages::laps`]' order (`Frame::bake_render_laps`
+/// The bake thread's render laps in [`FrameStages::laps`]' order (`svet_render::LightStore::bake_render_laps`
 /// without its total).
 pub(crate) const LAPS: [&str; 7] = ["build", "take", "issue", "apply", "collect", "send", "wait"];
 
@@ -75,7 +75,7 @@ pub(crate) struct FrameStages {
     pub(crate) laps: Option<[f64; 7]>,
     /// The write lists the frame's step applied: the store's writes, the `write_buffer` calls
     /// they took, their bytes, the lists and of them the whole ones (units over the maker's
-    /// cap; `Frame::bake_lists_applied`' difference across the step).
+    /// cap; `svet_render::LightStore::bake_lists_applied`' difference across the step).
     pub(crate) applied: [u64; 5],
     /// The lists and bytes still waiting after the step's apply.
     pub(crate) waiting: [u64; 2],
@@ -515,17 +515,17 @@ impl Run {
         let laps_before = self
             .gfx
             .as_ref()
-            .map_or(0, |g| g.frame.bake_render_laps().len());
+            .map_or(0, |g| g.frame.light().bake_render_laps().len());
         let sums = |a: svet_render::ListsApplied| [a.writes, a.calls, a.bytes, a.lists, a.whole];
         let applied_before = self
             .gfx
             .as_ref()
-            .map_or([0; 5], |g| sums(g.frame.bake_lists_applied()));
+            .map_or([0; 5], |g| sums(g.frame.light().bake_lists_applied()));
         let t = now();
         let enc = self.step_bake_queue(gpu, enc);
         let ms = ms_since(t);
         let (applied, waiting) = self.gfx.as_ref().map_or(([0; 5], [0; 2]), |g| {
-            let a = g.frame.bake_lists_applied();
+            let a = g.frame.light().bake_lists_applied();
             let after = sums(a);
             (
                 std::array::from_fn(|k| after[k].saturating_sub(applied_before[k])),
@@ -533,7 +533,7 @@ impl Run {
             )
         });
         let laps = self.gfx.as_ref().and_then(|g| {
-            let l = g.frame.bake_render_laps();
+            let l = g.frame.light().bake_render_laps();
             (l.len() > laps_before)
                 .then(|| l.last().map(|l| std::array::from_fn(|k| f64::from(l[k]))))
                 .flatten()

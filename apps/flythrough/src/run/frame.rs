@@ -53,7 +53,9 @@ impl Run {
         let poll_ms = ms_since(tp);
         let ta = now();
         gfx.mirror.apply_events(&ev);
-        gfx.frame.take_prepared(&ev.prepared, &self.world);
+        gfx.frame
+            .light_mut()
+            .take_prepared(&ev.prepared, &self.world);
         gfx.mirror.set_focus(cam);
         let apply_ms = ms_since(ta);
         let ts = now();
@@ -613,7 +615,7 @@ impl Run {
         if let Some(t) = timer {
             t.resolve(&mut enc);
         }
-        gfx.frame.copy_store_stats(&mut enc);
+        gfx.frame.light().copy_store_stats(&mut enc);
         gfx.frame.advance();
         let (p, dev, tgt) = (&gfx.presenter, &gpu.device, gfx.frame.target());
         scoped!("present encode", p.encode(dev, &mut enc, tgt, surface));
@@ -899,7 +901,7 @@ impl Run {
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.frame.set_light_cap(self.args.light_cap);
         if self.args.light_hooks != svet_render::LightHooks::default() {
-            gfx.frame.set_light_hooks(self.args.light_hooks);
+            gfx.frame.light_mut().set_light_hooks(self.args.light_hooks);
         }
         let fed = scoped!(
             "entities: feed",
@@ -930,7 +932,7 @@ impl Run {
             gfx.frame.set_upscaler_kind(&gpu.device, kind);
         }
         gfx.frame.set_lighting(self.modes.lighting);
-        gfx.frame.set_light_hooks(self.modes.diag.hooks);
+        gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step; the engine holds none.
         self.modes.clock.advance(step);
@@ -951,13 +953,14 @@ impl Run {
         gfx.frame.set_bloom_strength(b.strength);
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.
-        gfx.frame.set_count_store(
+        gfx.frame.light_mut().set_count_store(
             hud || self.args.bake.read_missing
                 || self.args.outdoor.dump_black
                 || matches!(self.queue.drain, crate::run::queue::Drain::Draining { .. }),
         );
-        if gfx.frame.missing_light() != self.args.bake.missing_light {
+        if gfx.frame.light().missing_light() != self.args.bake.missing_light {
             gfx.frame
+                .light_mut()
                 .set_missing_light(&gpu.queue, self.args.bake.missing_light);
         }
         let scale = if self.modes.pulse {

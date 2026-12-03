@@ -199,7 +199,7 @@ pub(crate) struct Lists {
 }
 
 /// The write lists [`Lists::apply`] applied, summed over its calls, and the lists waiting after
-/// the last call (a reading, `Frame::bake_lists_applied`).
+/// the last call (a reading, `crate::LightStore::bake_lists_applied`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ListsApplied {
     /// The store's writes, one a block, table word or summary.

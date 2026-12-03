@@ -152,6 +152,7 @@ pub fn streamed_with(
             focal_px: None,
         };
         let st = frame
+            .light_mut()
             .bake_queue_step(&device, &queue, &mut gpu, &world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
@@ -173,7 +174,7 @@ pub fn streamed_with(
         let acc = svet_render::debug::read_rgba16f(&device, &queue, frame.accumulated());
         let dir = svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated());
         let vis = svet_render::debug::read_rgba8(&device, &queue, frame.visibility_samples());
-        let ss = frame.read_store_stats(&device, &queue);
+        let ss = frame.light().read_store_stats(&device, &queue);
         let (mut n, mut a, mut d, mut cast, mut open) = (0usize, 0.0f64, 0.0f64, 0usize, 0.0f64);
         for i in 0..hits.len() {
             if hits[i][3] < 1.0e30 {
@@ -245,17 +246,17 @@ fn streamed_frame(
     if !s.styles.is_empty() {
         frame.set_material_styles(queue, &s.styles);
     }
-    frame.set_count_store(true);
+    frame.light_mut().set_count_store(true);
     frame.set_dt(1.0 / 60.0);
-    frame.start_bake_queue(
+    frame.light_mut().start_bake_queue(
         queue,
         gpu,
         svet_render::queue_settings(),
         svet_render::DEFAULT_BAKE_SLICE_MS,
     );
-    frame.set_bake_coarse(8, 2);
+    frame.light_mut().set_bake_coarse(8, 2);
     if let Some(h) = s.hold {
-        frame.set_bake_reach(h.reach);
+        frame.light_mut().set_bake_reach(h.reach);
     }
     frame
 }
@@ -271,8 +272,8 @@ fn unbaked(
 ) -> (u32, u32) {
     let e = eye.0.map(|v| v.div_euclid(64));
     let lr = gpu.light_radius();
-    let q = frame.bake_queue().expect("the queue runs");
-    let no_block = |c: svet_world::ChunkCoord| frame.store().block(c).is_none();
+    let q = frame.light().bake_queue().expect("the queue runs");
+    let no_block = |c: svet_world::ChunkCoord| frame.light().store().block(c).is_none();
     let inner = gpu
         .full_chunks()
         .filter(|c| {
@@ -313,8 +314,8 @@ fn held_report(
     r_full: i32,
 ) {
     let e = eye.0.map(|v| v.div_euclid(64));
-    let q = frame.bake_queue().expect("the queue runs");
-    let store = frame.store();
+    let q = frame.light().bake_queue().expect("the queue runs");
+    let store = frame.light().store();
     let lr = gpu.light_radius();
     let w = gpu.window();
     let mut unbaked = Vec::new();
@@ -373,7 +374,12 @@ fn held_hits(
     let mut by = std::collections::BTreeMap::<[i32; 3], usize>::new();
     for h in hits.iter().filter(|h| h[3] < 1.0e30) {
         let c = [0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64));
-        if frame.store().block(svet_world::ChunkCoord(c)).is_none() {
+        if frame
+            .light()
+            .store()
+            .block(svet_world::ChunkCoord(c))
+            .is_none()
+        {
             *by.entry(c).or_default() += 1;
         }
     }
@@ -391,7 +397,12 @@ fn held_hits(
                     return [0, 0, 0, 255];
                 }
                 let c = [0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64));
-                if frame.store().block(svet_world::ChunkCoord(c)).is_none() {
+                if frame
+                    .light()
+                    .store()
+                    .block(svet_world::ChunkCoord(c))
+                    .is_none()
+                {
                     [255, 0, 0, 255]
                 } else {
                     [128, 128, 128, 255]
@@ -406,11 +417,11 @@ fn held_hits(
         );
     }
     // The fly-through's `--dump-black` lines on the same read-back.
-    let black = frame.read_store_stats(device, queue).still_black;
+    let black = frame.light().read_store_stats(device, queue).still_black;
     for l in flythrough::black_dump_lines(gpu, frame, &hits, view, 0, black) {
         println!("reading: {l}");
     }
-    let q = frame.bake_queue().expect("the queue runs");
+    let q = frame.light().bake_queue().expect("the queue runs");
     let jobs = q.jobs();
     println!("reading: held hits: {} chunks hit with no block", by.len());
     for (c, n) in by {

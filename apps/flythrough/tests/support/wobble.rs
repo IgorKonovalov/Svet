@@ -92,7 +92,7 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
             ..Default::default()
         }),
     );
-    f.set_count_store(true);
+    f.light_mut().set_count_store(true);
     f.set_look(svet_render::LookParams {
         far_normal: flythrough::LookPreset::DEFAULT.far_normal,
         view: if arm == Arm::Albedo {
@@ -129,13 +129,13 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     .sky(flythrough::outdoor::BASE_Z as f32);
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
-    f.start_bake_queue(
+    f.light_mut().start_bake_queue(
         &rig.queue,
         &rig.gpu,
         svet_render::queue_settings(),
         svet_render::DEFAULT_BAKE_SLICE_MS,
     );
-    f.set_bake_coarse(8, 2);
+    f.light_mut().set_bake_coarse(8, 2);
     f
 }
 
@@ -228,7 +228,7 @@ pub fn yawed(cam: &Camera, deg: f32) -> Camera {
 
 /// The live queue's depth in words.
 pub fn depth(f: &Frame) -> String {
-    f.bake_queue().map_or("no queue".into(), |q| {
+    f.light().bake_queue().map_or("no queue".into(), |q| {
         let st = q.stats();
         format!("queue depth {} ({} jobs)", st.depth, st.jobs)
     })

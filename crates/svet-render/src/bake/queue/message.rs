@@ -53,7 +53,7 @@ pub(crate) struct StepSettings {
 }
 
 /// A change to the bake half's knobs (the frame's `set_bake_*`, a caller's
-/// [`crate::Frame::set_bake_queue`]): applied to the books in the step that reads its message,
+/// [`crate::LightStoreMut::set_bake_queue`]): applied to the books in the step that reads its message,
 /// in arrival order, never from the render thread directly (ADR-0083).
 pub(crate) type KnobSet = Box<dyn FnOnce(&mut BakeQueue) + Send + Sync>;
 

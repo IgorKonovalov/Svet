@@ -51,7 +51,9 @@ fn buried_rig_of(world: svet_world::World, rule: bool) -> Option<support::queue:
     use support::queue::{Setup, rig};
     let mut q = rig(world, &Setup::at([224.0, 224.0, 400.0]))?;
     q.frame.set_sky(Some(sun_sky(40.0)));
-    q.frame.set_bake_queue(move |q| q.zero_rule = rule);
+    q.frame
+        .light_mut()
+        .set_bake_queue(move |q| q.zero_rule = rule);
     Some(q)
 }
 
@@ -179,7 +181,9 @@ fn the_cave_under_a_column_waiting_to_upload_is_ruled() {
     q.resident = Some(not_waiting);
     q.lod_radius = Some(8);
     q.full_radius = Some(6);
-    q.frame.set_bake_reach(svet_render::ReachMode::Partial);
+    q.frame
+        .light_mut()
+        .set_bake_reach(svet_render::ReachMode::Partial);
     let cave_zeroed = |q: &support::queue::Q| CAVE.iter().all(|&c| q.q().zeroed(ChunkCoord(c)));
     step_with_no_cave_job(&mut q, "waiting", cave_zeroed);
     assert!(
@@ -228,7 +232,9 @@ fn the_cave_whose_reach_crosses_the_full_radius_is_ruled() {
     };
     q.resident = Some(within_full_radius);
     q.full_radius = Some(FULL_RADIUS);
-    q.frame.set_bake_reach(svet_render::ReachMode::Partial);
+    q.frame
+        .light_mut()
+        .set_bake_reach(svet_render::ReachMode::Partial);
     let cave_zeroed = |q: &support::queue::Q| CAVE.iter().all(|&c| q.q().zeroed(ChunkCoord(c)));
     step_with_no_cave_job(&mut q, "partial", cave_zeroed);
     steps_on_with_no_cave_job(&mut q, "partial");
@@ -292,7 +298,7 @@ fn the_workers_seal_a_chunk_with_no_face_and_an_edit_opens_it() {
             }
         }
     }
-    q.frame.take_prepared(&results, &q.world);
+    q.frame.light_mut().take_prepared(&results, &q.world);
     q.settle();
     let (rock, corner, cave) = ([5, 5, 2], [0, 0, 0], CAVE[1]);
     let tracks = |q: &support::queue::Q, c| q.q().tracks(ChunkCoord(c));
@@ -372,7 +378,9 @@ fn tall_cave_rig(rule: bool, roof: bool) -> Option<support::queue::Q> {
     }
     let mut q = rig(world, &Setup::at([224.0, 224.0, 400.0]))?;
     q.frame.set_sky(Some(sun_sky(40.0)));
-    q.frame.set_bake_queue(move |q| q.zero_rule = rule);
+    q.frame
+        .light_mut()
+        .set_bake_queue(move |q| q.zero_rule = rule);
     Some(q)
 }
 
@@ -483,7 +491,9 @@ fn a_key_ray_that_leaves_the_windows_side_above_every_top_stays_lit() {
         svet_render::sky::Body::sun([0.0, -e.cos(), e.sin()]),
         svet_render::sky::Body::moon([0.0, 0.0, -1.0]),
     )));
-    q.frame.set_bake_queue(move |q| q.zero_rule = false);
+    q.frame
+        .light_mut()
+        .set_bake_queue(move |q| q.zero_rule = false);
     q.settle();
     let block = q
         .target(SLAB_FLOOR)

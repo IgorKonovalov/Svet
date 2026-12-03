@@ -1,6 +1,6 @@
 //! The live queue (ADR-0046's scheduler), the fly-through's light, its records: stepped headless on
 //! the software adapter as the window's frame steps it (the mirror synced, then
-//! `Frame::bake_queue_step` with no sample count, so each step is sized by its slice and waits on
+//! `svet_render::LightStoreMut::bake_queue_step` with no sample count, so each step is sized by its slice and waits on
 //! nothing), its store read back against one-shot bakes of the same world.
 //!
 //! Every world here is a few hand-built boxes at test counts (64 samples a brick direction, a
@@ -185,7 +185,7 @@ fn a_first_block_fades_from_its_fallback() {
         ) else {
             return;
         };
-        q.frame.set_missing_light(&q.queue, mode);
+        q.frame.light_mut().set_missing_light(&q.queue, mode);
         let mut landed = false;
         for _ in 0..MAX_STEPS {
             let before = q.target([0, 0, 0]);
@@ -208,6 +208,7 @@ fn a_first_block_fades_from_its_fallback() {
         }
         let a0 = *q
             .frame
+            .light()
             .store()
             .light()
             .summary([0, 0, 0])
@@ -293,7 +294,7 @@ fn a_chunk_waits_for_its_reach() {
     }
     assert!(q.gpu.is_pending(c1));
     assert_eq!(
-        q.frame.store().block(c0),
+        q.frame.light().store().block(c0),
         None,
         "chunk 0 waits for its reach"
     );
@@ -349,16 +350,18 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
         q.step();
     }
     assert_eq!(
-        q.frame.store().block(centre),
+        q.frame.light().store().block(centre),
         None,
         "under full the centre waits for its reach"
     );
     assert_eq!(q.q().stats().partial_opened, 0);
-    q.frame.set_bake_reach(svet_render::ReachMode::Partial);
+    q.frame
+        .light_mut()
+        .set_bake_reach(svet_render::ReachMode::Partial);
     let n = q.settle();
     println!("partial: settled in {n} steps, {:?}", q.q().stats());
     assert!(
-        q.frame.store().block(centre).is_some(),
+        q.frame.light().store().block(centre).is_some(),
         "under partial the centre bakes"
     );
     assert!(
@@ -429,7 +432,7 @@ fn an_evicted_chunk_frees_its_block_and_its_bookkeeping() {
     };
     let all: Vec<[i32; 3]> = (-1..5).map(|x| [x, 0, 0]).collect();
     let accounted = |q: &Q| {
-        let store = q.frame.store();
+        let store = q.frame.light().store();
         let used = store.stats(0, 0, 0).bytes / 4;
         assert_eq!(
             used + store.free_words(),
@@ -438,14 +441,20 @@ fn an_evicted_chunk_frees_its_block_and_its_bookkeeping() {
         );
     };
     q.settle();
-    assert!(q.frame.store().block(ChunkCoord([0, 0, 0])).is_some());
+    assert!(
+        q.frame
+            .light()
+            .store()
+            .block(ChunkCoord([0, 0, 0]))
+            .is_some()
+    );
     accounted(&q);
     q.camera.position.x = 160.5;
     q.step();
     let gone = ChunkCoord([0, 0, 0]);
     assert!(!q.gpu.is_mirrored(gone));
     assert_eq!(
-        q.frame.store().block(gone),
+        q.frame.light().store().block(gone),
         None,
         "the evicted block is dropped"
     );
@@ -468,7 +477,11 @@ fn an_evicted_chunk_frees_its_block_and_its_bookkeeping() {
         "chunk 3 left behind"
     );
     assert!(
-        q.frame.store().block(ChunkCoord([0, 0, 0])).is_some(),
+        q.frame
+            .light()
+            .store()
+            .block(ChunkCoord([0, 0, 0]))
+            .is_some(),
         "chunk 0 baked again"
     );
     q.assert_places_apart(&all);
@@ -565,7 +578,7 @@ fn a_dark_carve_opens_no_reach() {
         return;
     };
     q.settle();
-    let before = q.frame.store().block(ChunkCoord([1, 0, 0]));
+    let before = q.frame.light().store().block(ChunkCoord([1, 0, 0]));
     q.edit(&box_op([100, 30, 30], [104, 34, 37], Mode::Carve));
     let (mut digs, mut reach, mut baked) = (0, 0, BTreeSet::new());
     while !q.q().empty() {
@@ -637,6 +650,7 @@ fn a_full_pool_keeps_the_queue_alive() {
     };
     let size = |q: &Q, x: i32| {
         q.frame
+            .light()
             .store()
             .block(ChunkCoord([x, 0, 0]))
             .expect("a block")
@@ -647,7 +661,7 @@ fn a_full_pool_keeps_the_queue_alive() {
     probe.camera.position.x = 96.5;
     probe.settle();
     let w1 = size(&probe, 1);
-    let head = probe.frame.store().stats(0, 0, 0).bytes / 4 - w1 - w2;
+    let head = probe.frame.light().store().stats(0, 0, 0).bytes / 4 - w1 - w2;
     println!("words: header {head}, chunk 1 {w1}, 2 {w2}, 3 {w3}");
     drop(probe);
     let spare = w3 + 4;
@@ -676,7 +690,7 @@ fn a_full_pool_keeps_the_queue_alive() {
         st = q.step();
         q.assert_places_apart(&all);
         faded = faded.max(st.fading);
-        if st.jobs == 0 && st.fading == 0 && !q.frame.store().is_coarse(c3) {
+        if st.jobs == 0 && st.fading == 0 && !q.frame.light().store().is_coarse(c3) {
             break;
         }
     }
@@ -685,14 +699,14 @@ fn a_full_pool_keeps_the_queue_alive() {
         st.pool_full, st.baked
     );
     assert!(st.pool_full > 0, "the pool refuses chunk 1");
-    assert_eq!(q.frame.store().block(c1), None);
+    assert_eq!(q.frame.light().store().block(c1), None);
     assert!(faded > 0, "chunk 3's refinement fades while chunk 1 waits");
-    assert!(!q.frame.store().is_coarse(c3), "chunk 3 refined");
+    assert!(!q.frame.light().store().is_coarse(c3), "chunk 3 refined");
     assert_eq!(
         st.baked, 3,
         "chunk 2, chunk 3's coarse pass and its refinement"
     );
-    let place = q.frame.store().block(c2);
+    let place = q.frame.light().store().block(c2);
     let refused = st.pool_full;
     q.edit(&box_op([146, 26, 30], [150, 30, 41], Mode::Carve));
     for _ in 0..20 {
@@ -701,19 +715,23 @@ fn a_full_pool_keeps_the_queue_alive() {
     }
     assert!(st.pool_full > refused, "the dig's larger block is refused");
     assert_eq!(st.digs, 1, "chunk 2's dig waits");
-    assert_eq!(q.frame.store().block(c2), place, "chunk 2 keeps its block");
+    assert_eq!(
+        q.frame.light().store().block(c2),
+        place,
+        "chunk 2 keeps its block"
+    );
     q.camera.position.x = 96.5;
     for _ in 0..200 {
         st = q.step();
         q.assert_places_apart(&all);
-        if q.frame.store().block(c1).is_some() && st.jobs == 0 && st.digs == 0 {
+        if q.frame.light().store().block(c1).is_some() && st.jobs == 0 && st.digs == 0 {
             break;
         }
     }
-    assert_eq!(q.frame.store().block(c3), None, "chunk 3 evicted");
+    assert_eq!(q.frame.light().store().block(c3), None, "chunk 3 evicted");
     assert_eq!(st.digs, 0, "the dig re-baked once chunk 3's place was free");
     assert!(
-        q.frame.store().block(c1).is_some(),
+        q.frame.light().store().block(c1).is_some(),
         "chunk 1 bakes once the dig's old place is free"
     );
 }
@@ -854,7 +872,13 @@ fn a_still_step_scans_nothing() {
     };
     let blocks = |q: &Q| -> Vec<i32> {
         (0..9)
-            .filter(|&x| q.frame.store().block(ChunkCoord([x, 0, 0])).is_some())
+            .filter(|&x| {
+                q.frame
+                    .light()
+                    .store()
+                    .block(ChunkCoord([x, 0, 0]))
+                    .is_some()
+            })
             .collect()
     };
     for _ in 0..300 {
@@ -1130,7 +1154,7 @@ fn a_starved_queue_recovers() {
         (cx - 2..=cx + 2)
             .filter(|x| (0..24).contains(x))
             .flat_map(|x| (0..5).map(move |y| ChunkCoord([x, y, 0])))
-            .filter(|&c| q.frame.store().block(c).is_none())
+            .filter(|&c| q.frame.light().store().block(c).is_none())
             .count()
     };
     // A blank candidate: a chunk with no block and no job.
@@ -1138,7 +1162,7 @@ fn a_starved_queue_recovers() {
         let jobs = q.q().jobs();
         (0..24)
             .flat_map(|x| (0..5).map(move |y| ChunkCoord([x, y, 0])))
-            .any(|c| q.frame.store().block(c).is_none() && !jobs.contains(&c))
+            .any(|c| q.frame.light().store().block(c).is_none() && !jobs.contains(&c))
     };
     let mut first = None;
     let mut coarse_late = 0;
@@ -1168,7 +1192,7 @@ fn a_starved_queue_recovers() {
     );
     // The switch to `None`, the camera still until the jobs the loop held at the switch
     // (pushed under `Some(2)`, coarse jobs planned behind them) have ended.
-    q.frame.set_bake_full_first(None);
+    q.frame.light_mut().set_bake_full_first(None);
     let held = q.q().jobs();
     for n in 0.. {
         assert!(n < MAX_STEPS, "the jobs held at the switch end");
@@ -1245,7 +1269,7 @@ fn the_full_first_radius_leaves_the_order_alone() {
         ) else {
             return;
         };
-        q.frame.set_bake_full_first(r);
+        q.frame.light_mut().set_bake_full_first(r);
         let mut order: Vec<i32> = Vec::new();
         let mut first_coarse: BTreeMap<i32, bool> = BTreeMap::new();
         for _ in 0..MAX_STEPS {
@@ -1257,10 +1281,10 @@ fn the_full_first_radius_leaves_the_order_alone() {
             }
             for x in 0..8 {
                 let c = ChunkCoord([x, 0, 0]);
-                if q.frame.store().block(c).is_some() {
+                if q.frame.light().store().block(c).is_some() {
                     first_coarse
                         .entry(x)
-                        .or_insert_with(|| q.frame.store().is_coarse(c));
+                        .or_insert_with(|| q.frame.light().store().is_coarse(c));
                 }
             }
             if first_coarse.len() == 8 {

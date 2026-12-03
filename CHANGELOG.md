@@ -10,6 +10,17 @@ SemVer 0.x (any minor may break the API until 1.0).
   with no caller: `Frame::build_settings`, `Frame::digs_pending`, `Frame::pending_digs`,
   `Frame::material_styles`, `Frame::material_colours`, `Frame::probe_emission_scale`,
   `Frame::emission_scales` and `GpuWorld::column_tiles_written`.
+- **Added (`svet-render`, Plan 0071 Phase 3):** the light handles `LightStore<'_>` and
+  `LightStoreMut<'_>`, reached by `Frame::light()` and `Frame::light_mut()` and re-exported at
+  the root. A handle borrows the frame and holds nothing else.
+- **Moved (`svet-render`, Plan 0071 Phase 3):** the light store's methods, off `Frame` onto the
+  handles. The old `Frame::` paths stay one minor as `#[deprecated(since = "0.92.0")]`
+  forwarders. A getter on `LightStore` takes the handle by value and returns borrows of the
+  frame; `LightStoreMut::bake_queue_mut` consumes its handle the same way.
+  - To `LightStore` (`frame.light().x(..)`): `light_pixels`, `bake_queue`, `bake_knobs`, `bake_passed`, `bake_settled`, `bake_held_for_start`, `counts_store`, `read_history_rejections`, `read_store_stats`, `copy_store_stats`, `try_store_stats`, `missing_light`, `store_blocking_reads`, `store`, `read_store_block`, `read_table_word`, `bake_thread`, `apply_cap`, `bake_round_trip`, `bake_snapshot_reach`, `bake_render_laps`, `bake_lists_applied`, `bake_dig_waits`, `bake_frame_issue`, `bake_frame_wait_parts`, `bake_frame_wait_span`, `bake_snapshot_ms`, `bake_thread_cycles`, `bake_frame_apply`, `bake_fade_frames`, `store_holds`, `wait_bake_step`, `bake_thread_running`.
+  - To `LightStoreMut` (`frame.light_mut().x(..)`): `bake_until`, `start_bake_queue`, `prepare_bake`, `bake_queue_mut`, `set_bake_queue`, `set_bake_budget`, `set_bake_coarse`, `set_bake_full_first`, `set_bake_reach`, `set_bake_tiers`, `set_bake_drain`, `set_bake_digs`, `set_bake_ring1_stretch`, `take_prepared`, `bake_queue_step`, `rebake_digs`, `set_count_store`, `set_light_hooks`, `set_missing_light`, `set_bake_thread`, `set_bake_depth`, `set_apply_cap`, `set_bake_slots`, `share_bake_world`.
+- **Changed (examples):** `one_frame` and `minimal_window` bake through `frame.light_mut()`; the
+  README's two quotes follow them.
 
 ## [0.91.0] - 2026-12-03
 

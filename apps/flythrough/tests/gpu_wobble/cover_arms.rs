@@ -127,13 +127,15 @@ mod reading {
         let (_, body) = sky.key_light().expect("the sun is up");
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
-        f.set_bake_coarse(
+        f.light_mut().set_bake_coarse(
             svet_render::DEFAULT_COARSE_SAMPLES,
             svet_render::DEFAULT_NEAR,
         );
-        f.set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-        f.set_bake_tiers(svet_render::DEFAULT_TIERS);
-        f.set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+        f.light_mut()
+            .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
+        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
         let set_cover = |f: &mut Frame, key_cover| {
             f.set_lighting(svet_render::Lighting {
                 key_cover,

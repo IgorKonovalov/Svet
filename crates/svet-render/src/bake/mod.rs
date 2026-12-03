@@ -21,7 +21,7 @@
 //! brick's record ([`BRICK_WORDS`] a cell, [`record_words`]). A record's direction is the mean of the cell's faces of that direction,
 //! opaque and translucent, each face drawing its share of [`BakeSettings::brick_samples`].
 //!
-//! **The job** ([`Frame::bake_until`](crate::Frame::bake_until)): a chunk's faces, its own
+//! **The job** ([`crate::LightStoreMut::bake_until`](crate::LightStoreMut::bake_until)): a chunk's faces, its own
 //! candidate table ([`job_table`]) and its frame parameters, staged once in a slot when the job
 //! opens. A submit holds the live faces of up to [`OPEN_JOBS`] open jobs, at most
 //! [`SUBMIT_SAMPLES`] samples, in one dispatch whose entries name their jobs' slots, so every face

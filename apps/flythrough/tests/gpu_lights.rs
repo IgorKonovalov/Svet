@@ -287,6 +287,7 @@ fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_centre() {
             ..svet_render::BakeSettings::default()
         };
         let report = frame
+            .light_mut()
             .bake_until(
                 &device,
                 &queue,

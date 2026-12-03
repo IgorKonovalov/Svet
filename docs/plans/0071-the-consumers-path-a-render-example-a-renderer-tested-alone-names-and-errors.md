@@ -477,7 +477,7 @@ CI run step is bounded at 30 s each.
 | 0: the surface ratchet | dev | done; pinned `Frame` 186, `GpuWorld` 81, root re-exports 237 at `3e81fe47`; bites in [the readings log](logs/0071.md) | 45429e7c |
 | 1: `one_frame`, the contract | dev | done; `headless_device` defined in `lib.rs` (no ratchet move) with a `DevicePreference` and a `DeviceError` (not `LimitsError`); CPU tests in a new `tests/one_frame.rs`; the line bar counts the code after the `use` block; [readings](logs/0071.md) | abcf91b3 |
 | 2: a renderer tested with a world, not a cave | dev | done but one done-when: two tests moved (queue score, FSR 2 history); the frame-wait test runs the fly-through binary and did not move (open question); `project`, `octa16_normal`, `read_f32_texels` moved into `test_support` and `support/rigs.rs` re-exports them (outside Files touched); ratchet amendment f3a37e37 (`ROOT_NAMES` 260); [readings](logs/0071.md) | committed with this row |
-| 3: `Frame` is what the example, the tests and the testbed call | dev | not started | |
+| 3: `Frame` is what the example, the tests and the testbed call | dev | in progress: cuts 1-2 done. Cut 1 deleted the 7 + 1 dead (re-grep found no more); cut 2 moved 57 bake and store methods onto `LightStore`/`LightStoreMut` (`probe_channel.rs` stays: it drives the probes, not the store), old paths `#[deprecated]` forwarders the ratchet skips. Pins `Frame` 124, handles 57, `GpuWorld` 80, root names 262 (+2, the handle types). Cuts 3-4 next; [readings and resume notes](logs/0071.md) | 0abfd165, cut 2 with this row |
 | 4: the `internals` a consumer needs become API | dev | not started | |
 | 5: one name per thing | dev | not started | |
 | 6: errors, docs, the scale | dev | not started | |

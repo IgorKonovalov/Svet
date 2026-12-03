@@ -136,7 +136,7 @@ pub fn read(rig: &Rig, f: &Frame, light_ms: Option<f64>) -> Shot {
     use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba32f};
     let (d, q) = (&rig.device, &rig.queue);
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-    let ss = f.read_store_stats(d, q);
+    let ss = f.light().read_store_stats(d, q);
     let mom = read_rgba16f(d, q, f.moments());
     Shot {
         display: read_rgba8(d, q, f.target()),
@@ -282,7 +282,8 @@ pub fn queue_step(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
         lod_radius: None,
         focal_px: None,
     };
-    f.bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
+    f.light_mut()
+        .bake_queue_step(&rig.device, &rig.queue, &mut rig.gpu, &rig.world, &view)
         .expect("the queue runs")
         .expect("the queue's step")
 }
@@ -697,6 +698,7 @@ pub fn hole_frame(
             }
             let c = svet_world::ChunkCoord([0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64)));
             let holds = f
+                .light()
                 .store_holds(c)
                 .expect("the store's marks (with the bake thread, its dig trace on)");
             match holds {

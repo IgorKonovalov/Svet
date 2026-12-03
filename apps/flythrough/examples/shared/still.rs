@@ -245,6 +245,7 @@ impl FrameSetup {
         frame.set_resolution(device, self.resolution);
         frame.set_sky(self.sky);
         let r = frame
+            .light_mut()
             .bake_until(
                 device,
                 queue,

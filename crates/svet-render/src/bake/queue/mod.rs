@@ -268,7 +268,7 @@ pub struct BakeQueue {
     pub near: i32,
     /// Chunks (Chebyshev) around the camera's within which a chunk with no block takes the full
     /// count directly; beyond it, or everywhere when `None`, its first pass is the coarse pass
-    /// and a chunk refines as class 1. [`Frame::set_bake_coarse`](crate::Frame::set_bake_coarse)
+    /// and a chunk refines as class 1. [`crate::LightStoreMut::set_bake_coarse`](crate::LightStoreMut::set_bake_coarse)
     /// sets it to `Some(near)`.
     pub full_first: Option<i32>,
     /// Milliseconds a frame the slice grows by while a dig's bricks wait.

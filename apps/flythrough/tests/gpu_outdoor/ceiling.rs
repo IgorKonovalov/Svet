@@ -186,7 +186,7 @@ mod ceiling {
             floor: f.sky_floor(),
             centre,
         };
-        (read, svet_render::sky_over_floor(f.store(), eye))
+        (read, svet_render::sky_over_floor(f.light().store(), eye))
     }
 
     /// The tunnel rig with the inside spawn's view out (the cave mouth from inside) and the
@@ -400,8 +400,8 @@ mod ceiling {
         });
         f.set_sky(Some(clock(720.0, Some([40.0, 200.0]))));
         f.set_dt(1.0 / 60.0);
-        f.start_bake_queue(&rig.queue, &rig.gpu, svet_render::queue_settings(), svet_render::DEFAULT_BAKE_SLICE_MS);
-        f.set_bake_coarse(8, 2);
+        f.light_mut().start_bake_queue(&rig.queue, &rig.gpu, svet_render::queue_settings(), svet_render::DEFAULT_BAKE_SLICE_MS);
+        f.light_mut().set_bake_coarse(8, 2);
         let light = LightParams::headlamp();
         let ahead = {
             let d = cam0.basis().0;
@@ -502,7 +502,7 @@ mod ceiling {
                 let c = cam(if back { 1.0 - t } else { t }, back);
                 f.step(&rig.device, &rig.queue, &rig.gpu, &c, &light);
                 let t0 = std::time::Instant::now();
-                std::hint::black_box(svet_render::sky_over_floor(f.store(), c.position.to_array()));
+                std::hint::black_box(svet_render::sky_over_floor(f.light().store(), c.position.to_array()));
                 walk.push(t0.elapsed());
                 let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, f.exposure_state(), 0, 32);
                 let st = svet_render::ExposureState::from_bytes(&st);
@@ -774,7 +774,7 @@ mod ceiling {
                     let t = k as f32 / 599.0;
                     let eye = [0, 1, 2].map(|i| W2_SHADE[i] + (W2_SKY[i] - W2_SHADE[i]) * t);
                     let t0 = std::time::Instant::now();
-                    let fl = std::hint::black_box(svet_render::sky_over_floor(f.store(), std::hint::black_box(eye)));
+                    let fl = std::hint::black_box(svet_render::sky_over_floor(f.light().store(), std::hint::black_box(eye)));
                     let us = t0.elapsed().as_secs_f64() * 1e6;
                     total += us;
                     worst = worst.max(us);

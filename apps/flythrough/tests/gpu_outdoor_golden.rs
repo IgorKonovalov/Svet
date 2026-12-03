@@ -538,7 +538,7 @@ mod reading {
         let read = |h: &mut Hills, name: &str, clock: Clock| {
             let camera = h.camera();
             let mut frame = h.frame(clock, |l| l);
-            frame.set_count_store(true);
+            frame.light_mut().set_count_store(true);
             h.settle(&mut frame, &camera, 64);
             let img = svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target());
             let m = svet_render::debug::read_rgba16f(&h.device, &h.queue, frame.moments());

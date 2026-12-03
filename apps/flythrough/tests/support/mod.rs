@@ -583,6 +583,7 @@ pub fn bake_around(
         ..svet_render::BakeSettings::default()
     };
     frame
+        .light_mut()
         .bake_until(
             device,
             queue,

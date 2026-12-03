@@ -556,7 +556,7 @@ impl Run {
         if let Some((stats, _)) = self
             .gfx
             .as_ref()
-            .and_then(|g| g.frame.try_store_stats(&gpu.device))
+            .and_then(|g| g.frame.light().try_store_stats(&gpu.device))
         {
             self.hud.store = Some(stats);
         }

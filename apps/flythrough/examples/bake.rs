@@ -532,6 +532,7 @@ fn brick_bake(rig: &mut ReadRig, view: &ReadView) -> f64 {
     let extent = ChunkExtent::new(lo, [0, 1, 2].map(|k| hi[k].max(lo[k])));
     let t = std::time::Instant::now();
     rig.frame
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,
@@ -566,6 +567,7 @@ fn adapter_records(args: &Args) {
     let t = std::time::Instant::now();
     let r = rig
         .frame
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,
@@ -789,6 +791,7 @@ fn queue_dig_readings(args: &Args) {
     let t = std::time::Instant::now();
     let r = rig
         .frame
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,
@@ -867,6 +870,7 @@ fn queue_dig_readings(args: &Args) {
         let t = std::time::Instant::now();
         let r = rig
             .frame
+            .light_mut()
             .rebake_digs(
                 &rig.device,
                 &rig.queue,
@@ -918,6 +922,7 @@ fn fresh_piece(
         ..Lighting::default()
     });
     fresh_frame
+        .light_mut()
         .bake_until(
             &rig.device,
             &rig.queue,

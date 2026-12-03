@@ -308,7 +308,7 @@ pub(crate) const LIGHTING2_SKY_DOWN_SKIP: u32 = 1;
 /// light's disc centre and the shown visibility is the larger of the two.
 pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
 
-/// The light passes' reading hooks ([`Frame::set_light_hooks`]): switches that take a term or a
+/// The light passes' reading hooks ([`LightStoreMut::set_light_hooks`]): switches that take a term or a
 /// test out of the frame to attribute what the image does to it. All off by default; each is
 /// a uniform branch on a `Params::lighting` bit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -900,7 +900,7 @@ pub struct Lighting {
     pub probe_move_blend: f32,
     /// The store's pool (ADR-0046), clamped to the device's storage binding (default
     /// [`crate::bake::DEFAULT_BAKE_POOL_BYTES`]): allocated by the first bake or live queue
-    /// ([`Frame::bake_until`], [`Frame::start_bake_queue`]); a minimal one until then, which
+    /// ([`LightStoreMut::bake_until`], [`LightStoreMut::start_bake_queue`]); a minimal one until then, which
     /// holds no light.
     pub bake_pool_bytes: u64,
     /// How a cube face reads the store ([`StoreRead`]; default `Face`).

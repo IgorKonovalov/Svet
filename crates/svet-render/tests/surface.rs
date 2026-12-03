@@ -1,10 +1,13 @@
-//! The surface ratchet (Plan 0071 Phase 0): the public methods of `Frame` and `GpuWorld` and
-//! the crate root's public names may shrink but not grow without a deliberate bump here.
+//! The surface ratchet (Plan 0071 Phase 0): the public methods of `Frame`, its light handles
+//! (`LightStore`, `LightStoreMut`) and `GpuWorld`, and the crate root's public names, may shrink
+//! but not grow without a deliberate bump here. A `#[deprecated]` method (a forwarder kept for
+//! one minor from an old path) is not counted: the pins count the live surface.
 //!
 //! The test reads the sources as text, on the CPU, with no device. It relies on rustfmt's
 //! layout (CI checks it): an inherent block opens on a column-0 `impl Frame {` line and closes
-//! on the first column-0 `}`, and its methods sit four spaces in. It reads `src/frame/` for
-//! `Frame` and `src/gpu_world/` for `GpuWorld`, subdirectories included.
+//! on the first column-0 `}`, and its methods sit four spaces in, their attributes on the lines
+//! above. It reads `src/frame/` for `Frame` and the handles and `src/gpu_world/` for
+//! `GpuWorld`, subdirectories included.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,13 +15,16 @@ use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
 /// the commit.
-const FRAME_PUB_FNS: usize = 179;
+const FRAME_PUB_FNS: usize = 124;
+/// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
+/// you cut; raise it only with a reason in the commit.
+const LIGHT_HANDLE_PUB_FNS: usize = 57;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
 const GPU_WORLD_PUB_FNS: usize = 80;
 /// Public names at the root of `src/lib.rs`: the `pub use` re-exports and the `pub` items
 /// defined there. Lower it when you cut; raise it only with a reason in the commit.
-const ROOT_NAMES: usize = 260;
+const ROOT_NAMES: usize = 262;
 
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
@@ -29,6 +35,7 @@ const FRAME_FILES: &[&str] = &[
     "src/frame/baked.rs",
     "src/frame/bloom.rs",
     "src/frame/encode.rs",
+    "src/frame/light_store.rs",
     "src/frame/lights.rs",
     "src/frame/mod.rs",
     "src/frame/output_binds.rs",
@@ -37,6 +44,10 @@ const FRAME_FILES: &[&str] = &[
     "src/frame/sky.rs",
     "src/frame/upscale.rs",
 ];
+
+/// The files that hold an `impl LightStore` or `impl LightStoreMut` block, checked like
+/// [`FRAME_FILES`].
+const LIGHT_HANDLE_FILES: &[&str] = &["src/frame/bake_thread.rs", "src/frame/baked.rs"];
 
 /// The files that hold an `impl GpuWorld` block, checked like [`FRAME_FILES`].
 const GPU_WORLD_FILES: &[&str] = &[
@@ -79,14 +90,25 @@ fn sources(dir: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// Whether `line` opens an inherent impl of `ty`: `impl Frame {`, `impl super::Frame {`.
+/// Whether `line` opens an inherent impl of `ty`: `impl Frame {`, `impl super::Frame {`,
+/// `impl<'a> LightStore<'a> {`, `impl LightStore<'_> {`.
 fn opens_impl(line: &str, ty: &str) -> bool {
-    let Some(rest) = line.strip_prefix("impl ") else {
+    let Some(mut rest) = line.strip_prefix("impl") else {
+        return false;
+    };
+    if let Some(generic) = rest.strip_prefix('<') {
+        let Some(close) = generic.find('>') else {
+            return false;
+        };
+        rest = &generic[close + 1..];
+    }
+    let Some(rest) = rest.strip_prefix(' ') else {
         return false;
     };
     let Some(path) = rest.strip_suffix(" {") else {
         return false;
     };
+    let path = path.split_once('<').map_or(path, |(p, _)| p);
     path == ty || path.strip_suffix(ty).is_some_and(|p| p.ends_with("::"))
 }
 
@@ -101,18 +123,36 @@ fn is_pub_fn(line: &str) -> bool {
     rest.starts_with("fn ")
 }
 
-/// Per file, the `pub fn` count over the inherent impl blocks of `ty`; a file is listed iff it
-/// holds at least one block.
+/// Whether `line` starts the attribute or doc lines above a method, or continues them: the
+/// lines between the previous item's end and the method's `fn` line.
+fn is_above_method(line: &str) -> bool {
+    line.starts_with("    #")
+        || line.starts_with("    //")
+        || line.starts_with("        ")
+        || line == "    )]"
+}
+
+/// Per file, the `pub fn` count over the inherent impl blocks of `ty`, the `#[deprecated]` ones
+/// left out; a file is listed iff it holds at least one block.
 fn pub_fns(files: &[(String, String)], ty: &str) -> BTreeMap<String, usize> {
     let mut per_file = BTreeMap::new();
     for (path, text) in files {
         let mut inside = false;
+        // Whether the attribute lines since the last item's end hold `#[deprecated`.
+        let mut deprecated = false;
         for line in text.lines() {
             if inside {
                 if line == "}" {
                     inside = false;
                 } else if is_pub_fn(line) {
-                    *per_file.get_mut(path).expect("opened") += 1;
+                    if !deprecated {
+                        *per_file.get_mut(path).expect("opened") += 1;
+                    }
+                    deprecated = false;
+                } else if line.starts_with("    #[deprecated") {
+                    deprecated = true;
+                } else if !is_above_method(line) {
+                    deprecated = false;
                 }
             } else if opens_impl(line, ty) {
                 inside = true;
@@ -173,9 +213,15 @@ fn root_items(lib: &str) -> Vec<String> {
     names
 }
 
-fn check_methods(ty: &str, dir: &str, expected: &[&str], pinned: usize) {
+fn check_methods(tys: &[&str], dir: &str, expected: &[&str], pinned: usize) {
     let files = sources(&crate_root().join(dir));
-    let per_file = pub_fns(&files, ty);
+    let mut per_file = BTreeMap::new();
+    for ty in tys {
+        for (path, n) in pub_fns(&files, ty) {
+            *per_file.entry(path).or_insert(0) += n;
+        }
+    }
+    let ty = tys.join("` and `");
     for want in expected {
         assert!(
             per_file.contains_key(*want),
@@ -193,13 +239,23 @@ fn check_methods(ty: &str, dir: &str, expected: &[&str], pinned: usize) {
 
 #[test]
 fn frame_pub_fns_are_pinned() {
-    check_methods("Frame", "src/frame", FRAME_FILES, FRAME_PUB_FNS);
+    check_methods(&["Frame"], "src/frame", FRAME_FILES, FRAME_PUB_FNS);
+}
+
+#[test]
+fn light_handle_pub_fns_are_pinned() {
+    check_methods(
+        &["LightStore", "LightStoreMut"],
+        "src/frame",
+        LIGHT_HANDLE_FILES,
+        LIGHT_HANDLE_PUB_FNS,
+    );
 }
 
 #[test]
 fn gpu_world_pub_fns_are_pinned() {
     check_methods(
-        "GpuWorld",
+        &["GpuWorld"],
         "src/gpu_world",
         GPU_WORLD_FILES,
         GPU_WORLD_PUB_FNS,

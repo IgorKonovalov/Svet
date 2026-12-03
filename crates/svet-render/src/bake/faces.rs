@@ -239,7 +239,7 @@ impl svet_world::ChunkPrep for FacePrep {
 /// The stream workers' hook (ADR-0017, ADR-0056): for each full chunk they load, the bake's
 /// masks ([`FacePrep`]) and, through its [`crate::ImageHook`], the mirror's slot image. Its
 /// results ([`svet_world::StreamEvents::prepared`]) have two takers, and the consumer hands
-/// each poll's events to both: the live queue's ([`crate::Frame::take_prepared`]) and the
+/// each poll's events to both: the live queue's ([`crate::LightStoreMut::take_prepared`]) and the
 /// mirror's ([`crate::GpuWorld::apply_events`]).
 ///
 /// The hook's switch is the one place the packing is held (ADR-0089: [`crate::Packing::Workers`]

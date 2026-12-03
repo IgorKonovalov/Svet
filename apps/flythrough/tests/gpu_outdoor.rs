@@ -1231,6 +1231,7 @@ mod reading {
         f.set_sky(Some(noon));
         let t = std::time::Instant::now();
         let report = f
+            .light_mut()
             .bake_until(
                 &rig.device,
                 &rig.queue,
@@ -1437,16 +1438,17 @@ mod reading {
         let noon = flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
         let mut f = Frame::new(&rig.device, 320, 180);
         f.set_sky(Some(noon));
-        f.bake_until(
-            &rig.device,
-            &rig.queue,
-            &mut rig.gpu,
-            &rig.world,
-            rig.world.extent(),
-            &svet_render::BakeSettings::default(),
-            &mut |_| {},
-        )
-        .expect("the store fits");
+        f.light_mut()
+            .bake_until(
+                &rig.device,
+                &rig.queue,
+                &mut rig.gpu,
+                &rig.world,
+                rig.world.extent(),
+                &svet_render::BakeSettings::default(),
+                &mut |_| {},
+            )
+            .expect("the store fits");
         let blocks = support::bake::frame_blocks(&rig.device, &rig.queue, &f, rig.world.extent());
         let (vis, _) = support::bake::sky_cells_of(&blocks);
         println!("reading: the_tunnel_bake_by_station on {}", rig.adapter);
@@ -1740,16 +1742,17 @@ mod reading {
         f.set_sky(sky);
         if lit {
             let t = std::time::Instant::now();
-            f.bake_until(
-                &rig.device,
-                &rig.queue,
-                &mut rig.gpu,
-                &rig.world,
-                rig.world.extent(),
-                &svet_render::BakeSettings::default(),
-                &mut |_| {},
-            )
-            .expect("the store fits");
+            f.light_mut()
+                .bake_until(
+                    &rig.device,
+                    &rig.queue,
+                    &mut rig.gpu,
+                    &rig.world,
+                    rig.world.extent(),
+                    &svet_render::BakeSettings::default(),
+                    &mut |_| {},
+                )
+                .expect("the store fits");
             println!("reading: bake {:.1} s", t.elapsed().as_secs_f64());
         }
         f.set_dt(1.0 / 60.0);

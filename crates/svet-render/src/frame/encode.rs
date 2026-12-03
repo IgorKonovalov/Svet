@@ -107,7 +107,7 @@ fn frame_pass<'a>(
 }
 
 impl Frame {
-    /// The temporal pass's pipeline: with [`Frame::set_count_store`] on, the one whose
+    /// The temporal pass's pipeline: with [`LightStoreMut::set_count_store`] on, the one whose
     /// `COUNT_STORE` is true, built on its first use.
     pub(super) fn temporal_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
         let pass = if self.baked.count_store {

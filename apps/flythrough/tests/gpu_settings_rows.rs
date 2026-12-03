@@ -350,16 +350,17 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
     f.set_sky(Some(sky()));
     f.set_lights(&lights());
     f.set_dt(1.0 / 60.0);
-    f.bake_until(
-        &fx.device,
-        &fx.queue,
-        &mut fx.gpu,
-        &fx.world,
-        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
-        &svet_render::BakeSettings::default(),
-        &mut |_| {},
-    )
-    .expect("the store fits");
+    f.light_mut()
+        .bake_until(
+            &fx.device,
+            &fx.queue,
+            &mut fx.gpu,
+            &fx.world,
+            ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+            &svet_render::BakeSettings::default(),
+            &mut |_| {},
+        )
+        .expect("the store fits");
     // A dig into the baked floor after the bake, never re-baked: its faces hold no value.
     let carve = svet_world::EditOp::sphere(
         svet_world::Fixed3([16, 28, 8].map(|v| v * svet_world::FIXED_ONE)),

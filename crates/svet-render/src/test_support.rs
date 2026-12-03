@@ -568,9 +568,9 @@ impl WorldRig {
     }
 
     /// One frame's bake-queue step as a window's frame takes it: the mirror's focus moved to
-    /// the camera and synced, then [`Frame::bake_queue_step`] over `view` with no sample count,
+    /// the camera and synced, then [`crate::LightStoreMut::bake_queue_step`] over `view` with no sample count,
     /// then the device waited on, so the next step reads this one's submit back. The queue is
-    /// the frame's (`Frame::start_bake_queue`).
+    /// the frame's (`crate::LightStoreMut::start_bake_queue`).
     pub fn queue_step(&mut self, view: &QueueView) -> QueueStats {
         let eye = self.camera.position.to_array();
         self.gpu
@@ -578,6 +578,7 @@ impl WorldRig {
         sync_now(&mut self.gpu, &self.world, &self.device, &self.queue).expect("the mirror fits");
         let st = self
             .frame
+            .light_mut()
             .bake_queue_step(&self.device, &self.queue, &mut self.gpu, &self.world, view)
             .expect("the queue runs")
             .expect("the queue's step");

@@ -179,7 +179,7 @@ mod canopy {
             });
             f.set_sky(sky);
             if baked && sky.is_some() {
-                f.bake_until(
+                f.light_mut().bake_until(
                     &rig.device,
                     &rig.queue,
                     &mut rig.gpu,
@@ -225,7 +225,7 @@ mod canopy {
             pub(in super::super) light_age: Vec<f32>,
             light_g: Vec<f32>,
             /// The history rejections per frame over the last [`POP_PAIRS`] frames (tested,
-            /// material, normal, other: [`Frame::read_history_rejections`]).
+            /// material, normal, other: [`svet_render::LightStore::read_history_rejections`]).
             pub(in super::super) rejections: Vec<[u32; 4]>,
             /// Per class (floor, trunk) the frame-to-frame display changes over the last
             /// [`POP_PAIRS`] pairs.
@@ -269,8 +269,8 @@ mod canopy {
         ) -> Read {
             use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba32f};
             let out = r.out;
-            r.f.set_light_hooks(hooks);
-            r.f.set_count_store(true);
+            r.f.light_mut().set_light_hooks(hooks);
+            r.f.light_mut().set_count_store(true);
             r.f.set_lighting(Lighting {
                 sky_history: history,
                 key_history: key,
@@ -314,7 +314,7 @@ mod canopy {
             let mut diffs: [Vec<u8>; 2] = Default::default();
             for _ in 0..POP_PAIRS {
                 r.step(rig, cam, &light);
-                rejections.push(r.f.read_history_rejections(d, q));
+                rejections.push(r.f.light().read_history_rejections(d, q));
                 let now = level(&r.f);
                 for (i, (&a, &b)) in last.iter().zip(&now).enumerate() {
                     let k = match class[i] {

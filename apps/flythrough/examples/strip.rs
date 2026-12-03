@@ -487,6 +487,7 @@ fn bake_view(scene: &mut Scene, frame: &mut Frame, radius: i32) {
     )]
     let t = std::time::Instant::now();
     let r = frame
+        .light_mut()
         .bake_until(
             &scene.device,
             &scene.queue,

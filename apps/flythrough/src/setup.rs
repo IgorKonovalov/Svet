@@ -81,7 +81,7 @@ impl Gfx {
             .flatten()
             .map(PassTimer::blocking_reads)
             .sum::<u64>()
-            + self.frame.store_blocking_reads()
+            + self.frame.light().store_blocking_reads()
     }
 
     /// Runs the field pass over the band slots placed since the last, alone, and waits for

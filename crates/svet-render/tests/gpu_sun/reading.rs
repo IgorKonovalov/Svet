@@ -35,7 +35,7 @@ mod reading {
             ..svet_render::BakeSettings::default()
         };
         let report = f
-            .bake_until(
+            .light_mut().bake_until(
                 device,
                 queue,
                 &mut gpu,
@@ -867,7 +867,7 @@ mod reading {
                 altitude_zero_z: FLOOR as f32,
                 ..Sky::uniform(1.0)
             }));
-            f.bake_until(
+            f.light_mut().bake_until(
                 &device,
                 &queue,
                 &mut gpu,
@@ -1005,13 +1005,13 @@ mod reading {
         let world = floor_world([3, 3, 1], |_| false);
         let mut gpu = mirror(&device, &queue, &world, None);
         let mut f = dig_frame(&device);
-        f.start_bake_queue(
+        f.light_mut().start_bake_queue(
             &queue,
             &gpu,
             svet_render::queue_settings(),
             svet_render::DEFAULT_BAKE_SLICE_MS,
         );
-        f.set_bake_coarse(8, 2);
+        f.light_mut().set_bake_coarse(8, 2);
         let cam = dig_camera();
         let mut at_dig = 0;
         let mut landed = None;
@@ -1023,13 +1023,13 @@ mod reading {
                 gpu.sync(&world, &queue, &mut enc).expect("the mirror fits");
                 queue.submit([enc.finish()]);
                 f.invalidate(a.0, b.0);
-                at_dig = f.bake_queue().expect("the queue runs").stats().digs_baked;
+                at_dig = f.light().bake_queue().expect("the queue runs").stats().digs_baked;
             }
             dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
             f.step(&device, &queue, &gpu, &cam, &LightParams::headlamp());
             if i >= DIG_AT
                 && landed.is_none()
-                && f.bake_queue().expect("the queue runs").stats().digs_baked > at_dig
+                && f.light().bake_queue().expect("the queue runs").stats().digs_baked > at_dig
             {
                 landed = Some(i);
             }

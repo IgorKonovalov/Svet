@@ -1,6 +1,6 @@
 //! The live queue (ADR-0046's scheduler) on a world of a few boxes, stepped headless on the
 //! software adapter as a window's frame steps it (`test_support::WorldRig::queue_step`: the
-//! mirror synced, then `Frame::bake_queue_step` with no sample count, so each step is sized by
+//! mirror synced, then `svet_render::LightStoreMut::bake_queue_step` with no sample count, so each step is sized by
 //! its slice and waits on nothing). This binary reads the order the score gives.
 
 use svet_render::test_support::{WorldRig, camera_looking_x, software_device};
@@ -111,7 +111,11 @@ impl Q {
     }
 
     fn q(&self) -> svet_render::QueueRead<'_> {
-        self.0.frame.bake_queue().expect("the queue started")
+        self.0
+            .frame
+            .light()
+            .bake_queue()
+            .expect("the queue started")
     }
 }
 
@@ -154,15 +158,20 @@ fn rig(world: World, setup: &Setup) -> Option<Q> {
         ..BakeSettings::default()
     };
     rig.frame
+        .light_mut()
         .start_bake_queue(&rig.queue, &rig.gpu, counts, setup.slice_ms);
-    rig.frame.set_bake_coarse(setup.coarse, setup.near);
+    rig.frame
+        .light_mut()
+        .set_bake_coarse(setup.coarse, setup.near);
     if setup.slice_ms < SMALLEST_SLICE_MS {
         // The smallest slice holds jobs in the loop over several steps; the drain value would
         // replace it while chunks in view wait (ADR-0080 rule 3), so such a rig runs without one.
-        rig.frame.set_bake_queue(|q| q.drain = None);
+        rig.frame.light_mut().set_bake_queue(|q| q.drain = None);
     }
     if let Some(order) = setup.order {
-        rig.frame.set_bake_queue(move |q| q.order = order);
+        rig.frame
+            .light_mut()
+            .set_bake_queue(move |q| q.order = order);
     }
     Some(Q(rig))
 }

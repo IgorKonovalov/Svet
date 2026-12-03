@@ -306,8 +306,10 @@ fn pre_roll_rig(
         round: 64,
         ..Default::default()
     };
-    frame.start_bake_queue(queue, &gpu, settings, 1.0e9);
-    frame.set_bake_coarse(16, 1);
+    frame
+        .light_mut()
+        .start_bake_queue(queue, &gpu, settings, 1.0e9);
+    frame.light_mut().set_bake_coarse(16, 1);
     (world, gpu, frame)
 }
 
@@ -367,7 +369,10 @@ fn boxed_at_zero(
                 s.steps
             );
             for &c in &pre.config().near {
-                assert!(frame.bake_held_for_start(c, false), "{c:?} holds its light");
+                assert!(
+                    frame.light().bake_held_for_start(c, false),
+                    "{c:?} holds its light"
+                );
             }
             return Some((at, full, s));
         }

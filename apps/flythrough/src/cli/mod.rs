@@ -451,10 +451,10 @@ pub struct LookArgs {
 #[derive(Clone)]
 pub struct BakeArgs {
     /// `--bake-tiers NEAR,MID,FAR`: the live queue's sample tiers a brick direction by band
-    /// (`svet_render::Frame::set_bake_tiers`); the profile's by default.
+    /// (`svet_render::LightStoreMut::set_bake_tiers`); the profile's by default.
     pub(crate) tiers: [u32; 3],
     /// `--bake-drain off|DRAIN,LINE`: the slice's drain and line values
-    /// (`svet_render::Frame::set_bake_drain`); the profile's by default.
+    /// (`svet_render::LightStoreMut::set_bake_drain`); the profile's by default.
     pub(crate) drain: Option<svet_render::Drain>,
     /// `--bake-budget frame:MS|second:MS,CAP` (or `--bake-slice MS`, `frame:MS`): the live
     /// queue's bake budget (default `frame:` `svet_render::DEFAULT_BAKE_SLICE_MS`); key
@@ -511,23 +511,23 @@ pub struct BakeArgs {
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
     /// `--bake-ring1-stretch X`: a dig's ring 1 goes whole in a submit while its samples are
-    /// within `X` times the priced cap, 1.0 to 2.0 (`svet_render::Frame::set_bake_ring1_stretch`;
+    /// within `X` times the priced cap, 1.0 to 2.0 (`svet_render::LightStoreMut::set_bake_ring1_stretch`;
     /// default `svet_render::DEFAULT_RING1_STRETCH`, 1.5; 1.0 is the cap alone).
     pub(crate) ring1_stretch: f64,
     /// `--bake-thread on|off`: whether the live queue's sliced steps run on the bake thread
-    /// (`svet_render::Frame::set_bake_thread`, ADR-0083); `None` unset, which is on in a window
+    /// (`svet_render::LightStoreMut::set_bake_thread`, ADR-0083); `None` unset, which is on in a window
     /// and off, lockstep, under `--headless` ([`Args::bake_thread`]). A profile does not set
     /// it: every profile's is off, the mode a headless consumer and the tests start from.
     pub(crate) thread: Option<bool>,
     /// `--bake-depth N`: the submits the bake thread's steps hold unread at most, 1 to 8
-    /// (`svet_render::Frame::set_bake_depth`; default `svet_render::THREAD_DEPTH`); lockstep
+    /// (`svet_render::LightStoreMut::set_bake_depth`; default `svet_render::THREAD_DEPTH`); lockstep
     /// holds two whatever it is.
     pub(crate) depth: usize,
     /// `--apply-mib N`: the MiB a frame applies of the bake thread's write lists at most, 1 to
-    /// 16 (`svet_render::Frame::set_apply_cap`; default `svet_render::DEFAULT_APPLY_CAP`).
+    /// 16 (`svet_render::LightStoreMut::set_apply_cap`; default `svet_render::DEFAULT_APPLY_CAP`).
     pub(crate) apply_mib: usize,
     /// `--bake-slots N`: the live queue's table slots the bake thread's steps open jobs into,
-    /// 16 to 64 (`svet_render::Frame::set_bake_slots`; default `svet_render::THREAD_SLOTS`);
+    /// 16 to 64 (`svet_render::LightStoreMut::set_bake_slots`; default `svet_render::THREAD_SLOTS`);
     /// lockstep keeps 16 whatever it is.
     pub(crate) slots: usize,
     /// `--read-missing`: while a dig's rings 1 and 2 wait, the store's no-value count is read back

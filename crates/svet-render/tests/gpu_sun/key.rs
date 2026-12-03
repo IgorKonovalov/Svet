@@ -23,7 +23,7 @@ fn key_bake(
         })),
         ..Default::default()
     };
-    f.bake_until(
+    f.light_mut().bake_until(
         device,
         queue,
         &mut gpu,
@@ -40,7 +40,7 @@ fn key_bake(
 /// `u8` level; `None` where its record lacks it.
 fn brick_key(f: &Frame, b: [i32; 3], face: u8) -> Option<u32> {
     let w = svet_render::internals::BRICK_WORDS;
-    let block = f.store().block_words(ChunkCoord(b.map(|v| v.div_euclid(8))))?;
+    let block = f.light().store().block_words(ChunkCoord(b.map(|v| v.div_euclid(8))))?;
     let dir = block[brick_slot(b.map(|v| v.rem_euclid(8)))];
     if dir == 0 {
         return None;
@@ -464,7 +464,7 @@ fn a_records_landing_at_the_far_is_one_fade() {
         last = far_floor(&device, &queue, &mut f, &gpu);
     }
     assert!(last.iter().all(|p| key_slot(p.2).1 == 'h'));
-    f.bake_until(
+    f.light_mut().bake_until(
         &device,
         &queue,
         &mut gpu,

@@ -12,7 +12,7 @@ pub struct Rig {
     pub queue: svet_render::wgpu::Queue,
     pub gpu: svet_render::GpuWorld,
     pub adapter: String,
-    /// Shared, so a reading can hand it to the bake thread (`Frame::share_bake_world`).
+    /// Shared, so a reading can hand it to the bake thread (`svet_render::LightStoreMut::share_bake_world`).
     pub world: std::sync::Arc<svet_world::World>,
 }
 
@@ -256,13 +256,13 @@ pub fn run_cell(
         sky_bounce: cell.sky_bounce,
         ..flythrough::default_lighting()
     };
-    f.set_light_hooks(LightHooks {
+    f.light_mut().set_light_hooks(LightHooks {
         key_off: cell.term == "sky",
         any_history: cell.any_history,
         no_stair: cell.no_stair,
         ..LightHooks::default()
     });
-    f.set_count_store(true);
+    f.light_mut().set_count_store(true);
     // The fly-through's default look: cubes with the far normal at [2, 6].
     f.set_look(svet_render::LookParams {
         far_normal: flythrough::LookPreset::DEFAULT.far_normal,
@@ -282,6 +282,7 @@ pub fn run_cell(
     if cell.bake {
         let t = std::time::Instant::now();
         let report = f
+            .light_mut()
             .bake_until(
                 &rig.device,
                 &rig.queue,
@@ -327,7 +328,7 @@ pub fn run_cell(
             changes[i].push((0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0));
         }
         last = now;
-        rejections.push(f.read_history_rejections(&rig.device, &rig.queue));
+        rejections.push(f.light().read_history_rejections(&rig.device, &rig.queue));
         let d = svet_render::debug::read_rgba16f(&rig.device, &rig.queue, f.direct());
         samples.push(d.iter().map(|p| p[3]).collect());
     }

@@ -62,8 +62,8 @@ mod still {
             sky_rays: arm.sky_rays.unwrap_or(defaults.sky_rays),
             ..defaults
         };
-        f.set_count_store(true);
-        f.set_light_hooks(svet_render::LightHooks {
+        f.light_mut().set_count_store(true);
+        f.light_mut().set_light_hooks(svet_render::LightHooks {
             key_off: arm.key_off,
             ..Default::default()
         });
@@ -88,7 +88,7 @@ mod still {
             let noon =
                 flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
             f.set_sky(Some(noon));
-            f.bake_until(
+            f.light_mut().bake_until(
                 &rig.device,
                 &rig.queue,
                 &mut rig.gpu,
@@ -99,7 +99,7 @@ mod still {
             )
             .expect("the store fits");
             if arm.chain_off {
-                f.set_missing_light(&rig.queue, svet_render::MissingLight::Black);
+                f.light_mut().set_missing_light(&rig.queue, svet_render::MissingLight::Black);
             }
         }
         f.set_dt(1.0 / 60.0);
@@ -119,7 +119,7 @@ mod still {
         let mut rejections = Vec::new();
         for _ in 0..frames {
             f.step(&rig.device, &rig.queue, &rig.gpu, cam, &light);
-            rejections.push(f.read_history_rejections(&rig.device, &rig.queue));
+            rejections.push(f.light().read_history_rejections(&rig.device, &rig.queue));
             let now = read(&f);
             for (i, (a, b)) in now.chunks(4).zip(last.chunks(4)).enumerate() {
                 per_px[i].push((0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0));

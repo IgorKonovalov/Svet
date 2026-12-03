@@ -148,7 +148,7 @@ pub(crate) const PASSES: [PassSpec; 15] = [
         lazy: false,
     },
     // The temporal pass with `COUNT_STORE` on, built on the first encode that counts
-    // ([`Frame::set_count_store`]).
+    // ([`LightStoreMut::set_count_store`]).
     PassSpec {
         label: "temporal counting",
         modules: &[

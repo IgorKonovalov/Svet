@@ -344,7 +344,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     };
     let pi = std::f32::consts::PI;
     let summary_up = |f: &Frame, c: [i32; 2]| -> Option<f32> {
-        let block = f.store().block_words(ChunkCoord([c[0], c[1], 0]))?;
+        let block = f.light().store().block_words(ChunkCoord([c[0], c[1], 0]))?;
         let at = svet_render::internals::SUMMARY_AT as usize;
         let w = svet_render::internals::BRICK_WORDS;
         svet_render::internals::record_visibility(&block[at..at + w], 5)
@@ -358,7 +358,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
         ..f.lighting()
     });
     f.set_sky(Some(uniform));
-    f.set_count_store(true);
+    f.light_mut().set_count_store(true);
     let mut run = |withheld: fn([i32; 3]) -> bool, frames: u32| {
         let settings = svet_render::BakeSettings {
             brick_samples: 16,
@@ -368,16 +368,17 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             })),
             ..Default::default()
         };
-        f.bake_until(
-            &device,
-            &queue,
-            &mut gpu,
-            &world,
-            world.extent(),
-            &settings,
-            &mut |_| {},
-        )
-        .expect("the store fits");
+        f.light_mut()
+            .bake_until(
+                &device,
+                &queue,
+                &mut gpu,
+                &world,
+                world.extent(),
+                &settings,
+                &mut |_| {},
+            )
+            .expect("the store fits");
         let neighbours: Vec<Option<f32>> = [[0, 1], [2, 1], [1, 0], [1, 2]]
             .iter()
             .map(|&c| summary_up(&f, c))
@@ -385,7 +386,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
         let own = summary_up(&f, [1, 1]);
         let mut arms = Vec::new();
         for column_prior in [false, true] {
-            f.set_light_hooks(svet_render::LightHooks {
+            f.light_mut().set_light_hooks(svet_render::LightHooks {
                 key_off: true,
                 column_prior,
                 ..Default::default()
@@ -502,7 +503,7 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
             sky_rays: 1,
             ..fr.lighting()
         });
-        fr.set_light_hooks(svet_render::LightHooks {
+        fr.light_mut().set_light_hooks(svet_render::LightHooks {
             key_off: true,
             ..hooks
         });
@@ -1327,8 +1328,8 @@ fn caught_up_queue(
         round: 64,
         ..Default::default()
     };
-    f.start_bake_queue(queue, &gpu, settings, 1.0e9);
-    f.set_bake_coarse(0, 0);
+    f.light_mut().start_bake_queue(queue, &gpu, settings, 1.0e9);
+    f.light_mut().set_bake_coarse(0, 0);
     let eye = [96.0, 96.0, 32.0];
     for i in 0..600 {
         let mut enc = device.create_command_encoder(&Default::default());
@@ -1354,7 +1355,8 @@ fn caught_up_queue(
             lod_radius: Some(8),
             focal_px: None,
         };
-        f.bake_queue_step(device, queue, &mut gpu, world, &view)
+        f.light_mut()
+            .bake_queue_step(device, queue, &mut gpu, world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
         device
@@ -1394,10 +1396,12 @@ fn a_provisional_bake_is_caught_up() {
     let full = world();
     let (floor, high) = (ChunkCoord([1, 1, 0]), ChunkCoord([1, 1, 3]));
     let (_, want) = caught_up_queue(&device, &queue, &full, extent, true, |_, _, f| {
-        f.store().block_words(floor).is_some()
-            && f.bake_queue().is_some_and(|q| q.tracks(floor).is_empty())
+        f.light().store().block_words(floor).is_some()
+            && f.light()
+                .bake_queue()
+                .is_some_and(|q| q.tracks(floor).is_empty())
     });
-    if let Some(q) = want.bake_queue() {
+    if let Some(q) = want.light().bake_queue() {
         let st = q.stats();
         println!(
             "the wait on: baked {}, depth {}, jobs {}, waiting reach {}, the floor's tracks {:?}",
@@ -1408,7 +1412,12 @@ fn a_provisional_bake_is_caught_up() {
             q.tracks(floor)
         );
     }
-    let want = want.store().block_words(floor).expect("baked").to_vec();
+    let want = want
+        .light()
+        .store()
+        .block_words(floor)
+        .expect("baked")
+        .to_vec();
     let held = world();
     let slab_chunk = held.store().remove(high).expect("generated");
     let slab_chunk = slab_chunk.read().expect("lock").clone();
@@ -1416,11 +1425,11 @@ fn a_provisional_bake_is_caught_up() {
     let mut arrived = None;
     let (mut due, mut was_due, mut requeued) = (0u32, false, 0u64);
     let (_, got) = caught_up_queue(&device, &queue, &held, extent, false, |i, _, f| {
-        let q = f.bake_queue().expect("the queue");
+        let q = f.light().bake_queue().expect("the queue");
         let tracks = q.tracks(floor);
         if arrived.is_none() {
             if tracks.contains(&"provisional") {
-                provisional = f.store().block_words(floor).map(<[u32]>::to_vec);
+                provisional = f.light().store().block_words(floor).map(<[u32]>::to_vec);
                 held.store().insert(high, slab_chunk.clone());
                 arrived = Some(i);
             }
@@ -1434,11 +1443,16 @@ fn a_provisional_bake_is_caught_up() {
             && !tracks
                 .iter()
                 .any(|t| t.starts_with("provisional") || *t == "job_provisional")
-            && f.store().block_words(floor).is_some()
+            && f.light().store().block_words(floor).is_some()
     });
     let arrived = arrived.expect("the floor bakes before the slab arrives");
     let provisional = provisional.expect("a provisional block");
-    let got = got.store().block_words(floor).expect("baked").to_vec();
+    let got = got
+        .light()
+        .store()
+        .block_words(floor)
+        .expect("baked")
+        .to_vec();
     println!(
         "the slab arrived at step {arrived}; the floor re-queued {due} times ({requeued} catch-ups over every chunk); the provisional block differs in {} words of {}; mean +z sky visibility under the slab: provisional {:.4}, caught up {:.4}, the wait's {:.4}",
         provisional

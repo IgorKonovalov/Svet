@@ -63,34 +63,34 @@ impl UpscalerChoice {
 }
 
 /// The live queue's knobs ([`crate::BakeQueue`]); each is `Live`. A frame keeps them while no
-/// queue runs and hands them to the queue [`crate::Frame::start_bake_queue`] starts.
+/// queue runs and hands them to the queue [`crate::LightStoreMut::start_bake_queue`] starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BakeKnobs {
-    /// The bake budget (ADR-0052; [`crate::Frame::set_bake_budget`]).
+    /// The bake budget (ADR-0052; [`crate::LightStoreMut::set_bake_budget`]).
     pub budget: Budget,
     /// Samples a brick direction of the coarse pass, 0 for none
-    /// ([`crate::Frame::set_bake_coarse`]).
+    /// ([`crate::LightStoreMut::set_bake_coarse`]).
     pub coarse_samples: u32,
     /// The chunks (Chebyshev) around the camera's past which a chunk's first block takes the
     /// coarse pass.
     pub near: i32,
-    /// The full-first radius ([`crate::Frame::set_bake_full_first`]).
+    /// The full-first radius ([`crate::LightStoreMut::set_bake_full_first`]).
     pub full_first: Option<i32>,
-    /// The reach mode ([`crate::Frame::set_bake_reach`]).
+    /// The reach mode ([`crate::LightStoreMut::set_bake_reach`]).
     pub reach: ReachMode,
     /// The slice's growth a frame while a dig's bricks wait, in ms
-    /// ([`crate::Frame::set_bake_digs`]).
+    /// ([`crate::LightStoreMut::set_bake_digs`]).
     pub edit_ms: f64,
     /// Whether a dig that touched lit bricks re-bakes the chunks within the light radius.
     pub dig_reach: bool,
-    /// The ring-1 stretch, 1.0 to 2.0 ([`crate::Frame::set_bake_ring1_stretch`]): how far over
+    /// The ring-1 stretch, 1.0 to 2.0 ([`crate::LightStoreMut::set_bake_ring1_stretch`]): how far over
     /// its priced cap a submit goes to send a dig's ring 1 whole; 1.0 is the cap alone. 1.5 in
     /// every profile ([`crate::DEFAULT_RING1_STRETCH`]).
     pub ring1_stretch: f64,
     /// The sample tiers a brick direction by band, near, mid and far (ADR-0080;
-    /// [`crate::Frame::set_bake_tiers`]).
+    /// [`crate::LightStoreMut::set_bake_tiers`]).
     pub tiers: [u32; 3],
-    /// The slice's drain and line values (ADR-0080 rule 3; [`crate::Frame::set_bake_drain`]);
+    /// The slice's drain and line values (ADR-0080 rule 3; [`crate::LightStoreMut::set_bake_drain`]);
     /// `None` is the budget alone.
     pub drain: Option<crate::bake::Drain>,
 }
@@ -228,13 +228,13 @@ pub struct RenderSettings {
     /// The probe volume's fixed side, `None` to follow the lamp's reach
     /// ([`crate::Frame::set_probe_axis`]); `Live`.
     pub probe_axis: Option<u32>,
-    /// What a cube face with no brick value reads ([`crate::Frame::set_missing_light`]);
+    /// What a cube face with no brick value reads ([`crate::LightStoreMut::set_missing_light`]);
     /// `Live`.
     pub missing_light: MissingLight,
     /// The live queue's knobs; `Live`.
     pub bake: BakeKnobs,
     /// Whether the live queue's sliced steps run on the bake thread, off being lockstep
-    /// (ADR-0083; [`crate::Frame::set_bake_thread`]); `Live`, off in every profile.
+    /// (ADR-0083; [`crate::LightStoreMut::set_bake_thread`]); `Live`, off in every profile.
     pub bake_thread: bool,
     /// The mirror's, the streamer's and the entity pool's creation values; `Rebuild`.
     pub build: BuildSettings,
@@ -780,7 +780,7 @@ impl RenderSettings {
         ),
         (
             "set_reach_mode",
-            "BakeQueue's own method, which Frame::set_bake_reach calls",
+            "BakeQueue's own method, which crate::LightStoreMut::set_bake_reach calls",
         ),
         (
             "set_origin",

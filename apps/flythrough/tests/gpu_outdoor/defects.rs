@@ -229,7 +229,7 @@ mod defects {
                         frame.target().width() as usize,
                         frame.target().height() as usize,
                     );
-                    let store = frame.store();
+                    let store = frame.light().store();
                     let cell = store.brick_cell().max(1) as i32;
                     src.push(
                         (0..lw * lh)
@@ -433,8 +433,8 @@ mod defects {
             } else {
                 svet_render::Frame::new(&rig.device, 320, 180)
             };
-            f.set_count_store(true);
-            f.set_light_hooks(hooks);
+            f.light_mut().set_count_store(true);
+            f.light_mut().set_light_hooks(hooks);
             f.set_look(svet_render::LookParams {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
                 ..svet_render::LookParams::default()
@@ -449,7 +449,7 @@ mod defects {
             }));
             f.set_sky(sky);
             if bake {
-                f.bake_until(
+                f.light_mut().bake_until(
                     &rig.device,
                     &rig.queue,
                     &mut rig.gpu,
@@ -714,13 +714,13 @@ mod defects {
                     },
                     false,
                 );
-                f.start_bake_queue(
+                f.light_mut().start_bake_queue(
                     &rig.queue,
                     &rig.gpu,
                     svet_render::queue_settings(),
                     svet_render::DEFAULT_BAKE_SLICE_MS,
                 );
-                f.set_bake_coarse(8, 2);
+                f.light_mut().set_bake_coarse(8, 2);
                 let mut drained = None;
                 for i in 0..6000 {
                     queue_step(&mut rig, &mut f, &cam);
@@ -731,7 +731,7 @@ mod defects {
                         &cam,
                         &svet_render::LightParams::headlamp(),
                     );
-                    if f.bake_queue().is_some_and(|q| q.empty()) {
+                    if f.light().bake_queue().is_some_and(|q| q.empty()) {
                         drained = Some(i);
                         break;
                     }
@@ -757,7 +757,7 @@ mod defects {
                     shots.push((
                         sh,
                         q.digs,
-                        s.frame.bake_queue().is_some_and(|q| q.digs_settled()),
+                        s.frame.light().bake_queue().is_some_and(|q| q.digs_settled()),
                     ));
                 }
                 let lum: Vec<Vec<f32>> = shots

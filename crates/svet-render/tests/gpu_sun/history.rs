@@ -26,11 +26,11 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         light_history: true,
         ..Lighting::default()
     });
-    frame.set_light_hooks(svet_render::LightHooks {
+    frame.light_mut().set_light_hooks(svet_render::LightHooks {
         no_stair,
         ..Default::default()
     });
-    frame.set_count_store(true);
+    frame.light_mut().set_count_store(true);
     frame.set_resolution(&device, LightingResolution::Full);
     // The far normal the bar was written at (the fly-through's default before ADR-0082's 4..8).
     frame.set_look(svet_render::LookParams {
@@ -45,7 +45,7 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
     let mut counts = Vec::new();
     for _ in 0..64 {
         frame.step(&device, &queue, &gpu, cam, &light);
-        counts.push(frame.read_history_rejections(&device, &queue));
+        counts.push(frame.light().read_history_rejections(&device, &queue));
     }
     let lum = svet_render::debug::read_rgba16f(&device, &queue, frame.direct_accumulated())
         .iter()
@@ -91,7 +91,7 @@ fn pair_run(
         sky_rays: 1,
         ..f.lighting()
     });
-    f.set_light_hooks(hooks);
+    f.light_mut().set_light_hooks(hooks);
     f.set_sky(Some(Sky {
         altitude_zero_z: FLOOR as f32,
         ..Sky::uniform(1.0)

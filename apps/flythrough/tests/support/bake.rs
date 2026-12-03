@@ -88,6 +88,7 @@ impl Rig {
     pub fn bake(&mut self, settings: &BakeSettings) -> svet_render::BakeReport {
         let extent = self.world.extent();
         self.frame
+            .light_mut()
             .bake_until(
                 &self.device,
                 &self.queue,
@@ -125,6 +126,7 @@ impl Rig {
         self.frame.invalidate(min.0, max.0);
         let report = self
             .frame
+            .light_mut()
             .rebake_digs(
                 &self.device,
                 &self.queue,
@@ -162,6 +164,7 @@ impl Rig {
         }
         let mut frame = new_frame(&self.device, [16, 16]);
         frame
+            .light_mut()
             .bake_until(
                 &self.device,
                 &self.queue,
@@ -193,7 +196,7 @@ pub fn frame_blocks(
         for y in 0..s[1] {
             for x in 0..s[0] {
                 let c = [e.min.0[0] + x, e.min.0[1] + y, e.min.0[2] + z];
-                if let Some(b) = frame.read_store_block(device, queue, ChunkCoord(c)) {
+                if let Some(b) = frame.light().read_store_block(device, queue, ChunkCoord(c)) {
                     out.insert(c, b);
                 }
             }

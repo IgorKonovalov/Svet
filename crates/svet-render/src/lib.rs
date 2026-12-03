@@ -143,8 +143,8 @@ pub use frame::{
 };
 pub use frame::{
     CrackShares, DigEstimate, DigHold, EntityLight, FRAME_PASSES, Frame, GRADIENT_STRATUM,
-    HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights, Lighting,
-    LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
+    HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightStore, LightStoreMut, LightWeights,
+    Lighting, LightingResolution, LodParams, LookParams, MAX_EDITS, MAX_VIEWS, MarchTimer, Marcher,
     NormalMode, PassTimer, Penumbra, RenderScale, ShadowWalk, SkyNormal, StoreRead, SurfaceTuning,
     ToneMap, ViewMode, YoungFilter, jitter_at,
 };

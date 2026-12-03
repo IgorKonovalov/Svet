@@ -109,7 +109,10 @@ fn read_frame(rig: &Rig, s: &mut Stepper, cam: &Camera, arm: &Arm) -> Read {
         let c = v.map(|x| (x / 64.0).floor() as i32);
         block.push(*held.entry(c).or_insert_with(|| {
             let coord = svet_world::ChunkCoord(c);
-            match (f.store().block(coord).is_some(), f.store().is_coarse(coord)) {
+            match (
+                f.light().store().block(coord).is_some(),
+                f.light().store().is_coarse(coord),
+            ) {
                 (false, _) => 0,
                 (true, true) => 1,
                 (true, false) => 2,
@@ -349,10 +352,12 @@ mod reading {
         };
         let rig = &mut rig;
         let mut f = frame_for(rig, &arm);
-        f.set_bake_coarse(arm.coarse, svet_render::DEFAULT_NEAR);
-        f.set_bake_full_first(arm.full_first);
-        f.set_bake_tiers(svet_render::DEFAULT_TIERS);
-        f.set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+        f.light_mut()
+            .set_bake_coarse(arm.coarse, svet_render::DEFAULT_NEAR);
+        f.light_mut().set_bake_full_first(arm.full_first);
+        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let mut out = format!(
             "coarse {} on {}: coarse {} full-first {:?}, eye {:?}\n",
@@ -373,7 +378,7 @@ mod reading {
             s.run(rig, &cam);
         }
         let mut k = 0;
-        let baked = |s: &Stepper| s.frame.bake_queue().map_or(0, |q| q.stats().baked);
+        let baked = |s: &Stepper| s.frame.light().bake_queue().map_or(0, |q| q.stats().baked);
         let (mut prev, mut live, mut b0): (Option<Read>, Vec<(f64, f64, u64)>, u64) =
             (None, Vec::new(), baked(&s));
         let census_at_hold = loop {

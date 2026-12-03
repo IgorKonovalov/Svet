@@ -43,7 +43,7 @@ fn shaft_box(k: i32) -> ([i32; 3], [i32; 3]) {
 /// voxels; the directory arithmetic of temporal.wgsl's `store_cell_record`), `None` where its
 /// chunk holds no block or its brick no record.
 fn shaft_cell_record(f: &Frame, v: [i32; 3]) -> Option<Vec<u32>> {
-    let block = f.store().block_words(ChunkCoord(v.map(|c| c.div_euclid(64))))?;
+    let block = f.light().store().block_words(ChunkCoord(v.map(|c| c.div_euclid(64))))?;
     let cell = svet_render::BakeSettings::default().cell as i32;
     let l = v.map(|c| c.rem_euclid(64));
     let b = l.map(|c| c / 8);
@@ -100,7 +100,7 @@ fn shaft_step(
     // The device waited each frame: the next step's read-backs are all in, whatever the
     // adapter's pace, so the queue's bake order is the same on every run.
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    f.bake_queue().expect("the queue runs").stats()
+    f.light().bake_queue().expect("the queue runs").stats()
 }
 
 /// [`a_dig_at_depth_holds_no_light_over_its_landing`]'s run.
@@ -132,13 +132,13 @@ fn shaft_run() -> Option<ShaftRun> {
         svet_render::DigEstimate::Depth,
         "the default estimate"
     );
-    f.start_bake_queue(
+    f.light_mut().start_bake_queue(
         &queue,
         &gpu,
         svet_render::queue_settings(),
         svet_render::DEFAULT_BAKE_SLICE_MS,
     );
-    f.set_bake_coarse(8, 2);
+    f.light_mut().set_bake_coarse(8, 2);
     let cam = shaft_camera();
     let settle = |f: &mut Frame, gpu: &mut GpuWorld, what: &str| {
         let mut n = 0;
@@ -146,7 +146,7 @@ fn shaft_run() -> Option<ShaftRun> {
             let st = shaft_step(&device, &queue, f, gpu, &world, &cam);
             n += 1;
             let baked = (0..9).all(|k| {
-                f.store()
+                f.light().store()
                     .block_words(ChunkCoord([k % 3, k / 3, 0]))
                     .is_some()
             });
@@ -182,7 +182,7 @@ fn shaft_run() -> Option<ShaftRun> {
     }
     let last = shaft_box(SHAFT_DIGS - 1);
     let cells = shaft_dug_cells(&world, last);
-    let st0 = f.bake_queue().expect("the queue runs").stats();
+    let st0 = f.light().bake_queue().expect("the queue runs").stats();
     carve(&mut f, &mut gpu, SHAFT_DIGS - 1);
     let mut held = Vec::new();
     let mut shots = Vec::new();

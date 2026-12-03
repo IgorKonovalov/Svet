@@ -132,7 +132,10 @@ fn records(rig: &Rig, f: &Frame, px: &[PixelFace]) -> Records {
     }
     let mut r = Records::default();
     for c in want {
-        if let Some(b) = f.read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c)) {
+        if let Some(b) =
+            f.light()
+                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
+        {
             r.blocks.insert(c, b);
         }
     }
@@ -149,7 +152,10 @@ fn census(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> [usize; 3] {
     }
     let mut r = Records::default();
     for &c in &chunks {
-        if let Some(b) = f.read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c)) {
+        if let Some(b) =
+            f.light()
+                .read_store_block(&rig.device, &rig.queue, svet_world::ChunkCoord(c))
+        {
             r.blocks.insert(c, b);
         }
     }
@@ -158,7 +164,8 @@ fn census(rig: &Rig, f: &Frame, eye: [f32; 3], l: [f32; 3]) -> [usize; 3] {
         out[0] += 1;
         out[1] += usize::from(r.key_cell(v.map(|x| x >> 3), *face).is_some());
         out[2] += usize::from(
-            f.store()
+            f.light()
+                .store()
                 .is_coarse(svet_world::ChunkCoord(v.map(|x| x >> 6))),
         );
     }
@@ -313,13 +320,15 @@ mod reading {
         let (_, body) = sky.key_light().expect("the sun is up");
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
-        f.set_bake_coarse(
+        f.light_mut().set_bake_coarse(
             svet_render::DEFAULT_COARSE_SAMPLES,
             svet_render::DEFAULT_NEAR,
         );
-        f.set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-        f.set_bake_tiers(svet_render::DEFAULT_TIERS);
-        f.set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+        f.light_mut()
+            .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
+        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let eye = cam.position.to_array();
         let mut out = format!(
@@ -409,10 +418,12 @@ mod reading {
             OUT[0],
             OUT[1],
         );
-        s.frame.set_light_hooks(svet_render::LightHooks {
-            key_off: true,
-            ..Default::default()
-        });
+        s.frame
+            .light_mut()
+            .set_light_hooks(svet_render::LightHooks {
+                key_off: true,
+                ..Default::default()
+            });
         for _ in 0..svet_render::internals::FADE as usize + 8 {
             s.run(rig, &cam);
         }
@@ -755,7 +766,12 @@ mod reading {
         let coarse: std::collections::HashSet<[i32; 3]> = faces
             .iter()
             .map(|(v, _)| v.map(|x| x >> 6))
-            .filter(|c| s.frame.store().is_coarse(svet_world::ChunkCoord(*c)))
+            .filter(|c| {
+                s.frame
+                    .light()
+                    .store()
+                    .is_coarse(svet_world::ChunkCoord(*c))
+            })
             .collect();
         let text = walked::read(&walked::Input {
             faces: &faces,

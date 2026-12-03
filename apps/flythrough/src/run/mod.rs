@@ -197,7 +197,7 @@ const SETTINGS_UNITS: u64 = 1;
 /// The run's GPU objects from `plan`: the frame and its settings, the mirror, the presenter,
 /// the overlay and the timers, then, when `entities` (the loading screen's worker), the
 /// entity pipelines ([`Frame::prepare_entities`]), the light bake's
-/// ([`Frame::prepare_bake`]) and, when `plan.arms`, the light pass arms'
+/// ([`svet_render::LightStoreMut::prepare_bake`]) and, when `plan.arms`, the light pass arms'
 /// ([`Frame::prepare_light_arms`]). Adds each part's units to `built` as it ends (of
 /// [`BUILD_UNITS`], then [`ARMS_UNITS`] more); safe to run off the main thread (it touches nothing but the device and
 /// the queue).
@@ -235,7 +235,7 @@ pub(crate) fn build_gfx(
         timed_prepare(&gfx.frame, ENTITY_SET, || {
             gfx.frame.prepare_entities(device)
         });
-        gfx.frame.prepare_bake(device);
+        gfx.frame.light_mut().prepare_bake(device);
         built.store(BUILD_UNITS, Ordering::Relaxed);
         if plan.arms {
             // The arms picked at start are built here, under the loading stage's bar
@@ -522,16 +522,16 @@ impl Drop for Run {
             println!("frames: bake thread cycle: while in view waits {line}");
         }
         if let Some(g) = self.gfx.as_ref()
-            && let [n, past, lost, run] = g.frame.bake_snapshot_reach()
+            && let [n, past, lost, run] = g.frame.light().bake_snapshot_reach()
             && n > 0
         {
             println!(
                 "frames: bake thread snapshot: {n} frames, eye past its reach {past} (longest run {run}), sky over the floor lost {lost}; {}",
-                queue::snapshot_ms_text(g.frame.bake_snapshot_ms())
+                queue::snapshot_ms_text(g.frame.light().bake_snapshot_ms())
             );
         }
         if let Some(g) = self.gfx.as_ref() {
-            if let Some(line) = queue::render_laps_line(g.frame.bake_render_laps()) {
+            if let Some(line) = queue::render_laps_line(g.frame.light().bake_render_laps()) {
                 println!("frames: {line}");
             }
             for line in queue::dig_wait_lines(&self.queue.dig_frames)
@@ -540,19 +540,20 @@ impl Drop for Run {
             {
                 println!("frames: {line}");
             }
-            let [fading, stepped] = g.frame.bake_fade_frames();
+            let [fading, stepped] = g.frame.light().bake_fade_frames();
             if fading > 0 {
                 println!(
                     "frames: fade steps: {stepped} of {fading} frames while a block faded ({:.4})",
                     stepped as f64 / fading as f64
                 );
             }
-            if let Some(line) = queue::round_trip_line(&g.frame.bake_round_trip()) {
+            if let Some(line) = queue::round_trip_line(&g.frame.light().bake_round_trip()) {
                 println!("frames: {line}");
             }
-            if let Some(line) =
-                queue::bake_lists_line(&g.frame.bake_lists_applied(), self.queue.stats.as_ref())
-            {
+            if let Some(line) = queue::bake_lists_line(
+                &g.frame.light().bake_lists_applied(),
+                self.queue.stats.as_ref(),
+            ) {
                 println!("frames: {line}");
             }
         }

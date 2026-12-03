@@ -359,7 +359,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         ),
         _ => f.set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off),
     }
-    f.set_count_store(true);
+    f.light_mut().set_count_store(true);
     f.set_look(svet_render::LookParams {
         far_normal: arm.far_normal,
         view: if arm.albedo {
@@ -419,7 +419,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     if arm.lighting_full {
         f.set_resolution(&rig.device, svet_render::LightingResolution::Full);
     }
-    f.set_light_hooks(svet_render::LightHooks {
+    f.light_mut().set_light_hooks(svet_render::LightHooks {
         any_history: arm.any_history,
         key_off: arm.key_off,
         no_stair: arm.no_stair,
@@ -433,7 +433,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     .sky(flythrough::outdoor::BASE_Z as f32);
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
-    f.start_bake_queue(
+    f.light_mut().start_bake_queue(
         &rig.queue,
         &rig.gpu,
         svet_render::queue_settings(),
@@ -685,7 +685,7 @@ fn src_state(rig: &Rig, f: &Frame, shot: &support::defects::Shot, eye: [f32; 3])
             let c = [0, 1, 2].map(|k| ((h[k] + 0.01 * d[k] / l) / 64.0).floor() as i32);
             *held
                 .entry(c)
-                .or_insert_with(|| f.store().block(svet_world::ChunkCoord(c)).is_some())
+                .or_insert_with(|| f.light().store().block(svet_world::ChunkCoord(c)).is_some())
         })
         .collect();
     SrcState {
@@ -823,7 +823,13 @@ fn run_segment(
             );
         }
         queue_step(rig, &mut s.frame, &cam);
-        queue.push(s.frame.bake_queue().map(|q| q.stats()).unwrap_or_default());
+        queue.push(
+            s.frame
+                .light()
+                .bake_queue()
+                .map(|q| q.stats())
+                .unwrap_or_default(),
+        );
         let shot = s.step(rig, &cam);
         if sum_pass.len() < shot.passes.len() {
             sum_pass.resize(shot.passes.len(), 0.0);
@@ -977,7 +983,7 @@ fn landing_rows(seg: &Segment, cls: &[u8]) -> f64 {
 
 /// The live queue's depth in words: its jobs and the chunks it waits on.
 fn depth(f: &Frame) -> String {
-    f.bake_queue().map_or("no queue".into(), |q| {
+    f.light().bake_queue().map_or("no queue".into(), |q| {
         let st = q.stats();
         format!("queue depth {} ({} jobs)", st.depth, st.jobs)
     })
@@ -1382,17 +1388,20 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         }
         if let Some(ms) = arm.pre_ms {
             s.frame
+                .light_mut()
                 .set_bake_budget(svet_render::Budget::PerFrame { ms });
         }
         let t = std::time::Instant::now();
         let mut n = 0;
-        while n < arm.drain && !s.frame.bake_queue().is_some_and(|q| q.empty()) {
+        while n < arm.drain && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
             queue_step(rig, &mut s.frame, &cam0);
             s.run(rig, &cam0);
             n += 1;
         }
-        let drained = s.frame.bake_queue().is_some_and(|q| q.empty());
-        s.frame.set_bake_budget(svet_render::Budget::default());
+        let drained = s.frame.light().bake_queue().is_some_and(|q| q.empty());
+        s.frame
+            .light_mut()
+            .set_bake_budget(svet_render::Budget::default());
         println!(
             "  queue drained {drained} after {n} frames ({:.1} s)",
             t.elapsed().as_secs_f64()
@@ -1402,7 +1411,12 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         // chunks land here).
         let mut fresh = Vec::<f64>::new();
         let mut prev: Option<Vec<u8>> = None;
-        let mut q_prev = s.frame.bake_queue().map(|q| q.stats()).unwrap_or_default();
+        let mut q_prev = s
+            .frame
+            .light()
+            .bake_queue()
+            .map(|q| q.stats())
+            .unwrap_or_default();
         for k in 0..SETTLE {
             queue_step(rig, &mut s.frame, &cam0);
             let shot = s.step(rig, &cam0);
@@ -1421,7 +1435,12 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
                 arm.out,
             );
             let y = lumas(&shot.display);
-            let q = s.frame.bake_queue().map(|q| q.stats()).unwrap_or_default();
+            let q = s
+                .frame
+                .light()
+                .bake_queue()
+                .map(|q| q.stats())
+                .unwrap_or_default();
             if let Some(p) = &prev {
                 pop_line("settle", k, &change_by_class(p, &y, &cls, 4), &q_prev, &q);
             }
