@@ -14,6 +14,8 @@
 > (the profiler's views: Tracy is the deep view, the window keeps a stat row, a 2 s strip and
 > `F3`; accepted 2026-12-01, superseding ADR-0092). It reverses none of them: see "What this
 > does not reverse".
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `glance_colour` is `glance_color`.
 
 ## Context
 
@@ -142,7 +144,7 @@ The parts, each with its reason:
 6. **What stays in the window.** The owner judges in the window, so every state it needs is
    there: the crosshair; a glance row, always on and in every build, in ADR-0099's shape
    (`frame  main  bake  gpu` in ms, the row coloured by its worst figure against the budget
-   table through the same `glance_colour` and lines; whether the default row drops `bake` is
+   table through the same `glance_color` and lines; whether the default row drops `bake` is
    Plan 0118's owner question); a one-row notice for 3 s naming only the entry that changed and
    its new value, with the profile's value when the entry is a profile field; a `N off
    profile` badge in a corner while any setting differs from its profile or a diagnosis

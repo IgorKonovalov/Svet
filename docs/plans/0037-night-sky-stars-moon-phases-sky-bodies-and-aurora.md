@@ -51,6 +51,8 @@
 > their neighbours before M10. `dev` re-reads every path below against the tree at the start
 > commit; a moved path is not a deviation.
 > **Readings** go in `docs/plans/logs/0037.md`, which `dev` starts at Phase 1.
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `jitter_at` is crate-private; the identifiers `StarCatalog`, `color_*` and `band_center_km` are spelled American.
 
 > **Amended 2026-11-10 (test cost, owner).** Phases 1 to 9 are **exploration** (lane rules 2b):
 > the owner's window in Phase 10 is their gate. Each lands its CPU tests of data, determinism
@@ -82,7 +84,7 @@ map.
 | `light.wgsl` (where the sky ray reads) | `sky_light.wgsl` `sky_ray_sample` (compiled into the light pass alone); `light.wgsl` is the list lights' walk and the bake compiles it |
 | `upscale.wgsl`, `fsr2/input.wgsl` change mask | both call `sky_light_changed` (`sky.wgsl`); Decision 8's now-and-then pair goes into or beside it, in both (the `own` upscaler is still in the tree) |
 | `LIGHTING_LIGHTS_CHANGED`, `LIGHTING_EMISSION_CHANGED` | `frame/settings.rs` (bits 11 and 16 up are free; `LIGHTING_SKY_CHANGED` is bit 10) |
-| `fsr2::jitter_phases`, `jitter_offset`; `marcher::jitter_at`, `JITTER_PHASES` | `fsr2/settings.rs` (18 at 1.5); `frame/upscale.rs` (exported as `svet_render::jitter_at`, `internals::JITTER_PHASES` 16) |
+| `fsr2::jitter_phases`, `jitter_offset`; `marcher::jitter_at`, `JITTER_PHASES` | `fsr2/settings.rs` (18 at 1.5); `frame/upscale.rs` (`jitter_at` is crate-private since Plan 0125; `JITTER_PHASES` went with the own upscaler) |
 | the composite's miss site, the tint's place | `composite.wgsl`: the miss `c = (sky_radiance(d) + body_disc(d)) * ex`; the layer `c = layer * ex + T * c`; then `select(display(c), c, HDR_TARGET)` and `meter_of(c / ex)`. The night terms join the miss site; Plan 0035's media section follows; the tint sits after the layer and before the store, with the meter term taken first. Group 2 uses bindings 0 to 10 (11 the next), declared in three places (`frame/pipelines.rs`, `frame/upscale.rs` `composite_hdr_pass`, `frame/encode.rs`) |
 | "probe dispatch" | no such harness exists; Phase 1 builds the test-only entry point in `night.wgsl` the plan describes (a compute entry over a grid into a storage buffer) |
 | the analytic rig's "90 degree horizontal field" | the render-crate tests set their own `Camera` (`camera.rs` `vfov`), so the rig stands; the fly-through's goldens (`Hills` rig, `gpu_outdoor_golden.rs`) use `vfov` 70, not 90 |
@@ -149,7 +151,7 @@ on it; nothing else of the plan moves.**
   pick as the Floor value) and `night.twinkle: f32` (`Live`), each a `FIELDS` row with a
   `with_test_value` arm, a `PROFILE_PICKS` row (Floor `OneInFour`, the plan's own projection
   for the 0.3 ms share; Portable `OneInSixteen`) and the fly-through's `render_settings()`.
-  `Frame::set_night`, `set_night_tint`, `set_star_catalogue`, `set_sky_bodies`,
+  `Frame::set_night`, `set_night_tint`, `set_star_catalog`, `set_sky_bodies`,
   `set_body_texture` and `set_sky_texture` are per-frame inputs or data in `NOT_SETTINGS`;
   every `pub fn set_*` the plan adds is in one list or the other, or
   `every_setter_is_a_setting_or_an_input` fails. The tint's strength, hue and bounds are the
@@ -305,7 +307,7 @@ for byte the same.
    multiplied by `exposure_now()` once, there. Plan 0035's `media` section then lays the
    clouds over the pixel, and the translucent layers come after. The night terms are in `c`
    before the meter's read, so the meter sees them.
-2. **Stars.** `StarCatalogue::generate(&StarParams)` builds the seeded field on the CPU. Star
+2. **Stars.** `StarCatalog::generate(&StarParams)` builds the seeded field on the CPU. Star
    `i` of `N` (brightest first) takes `u = (i + h_i) / N` with `h_i` a PCG hash of `(seed, i)`
    in `[0, 1)`, and magnitude `m = limit + log10(u) / slope`, clamped to `brightest`. So the
    number of stars brighter than `m` is `N 10^(slope (m - limit))` within one, by
@@ -313,7 +315,7 @@ for byte the same.
    optional fraction pulled toward a band (a galactic plane). A colour temperature is drawn
    from a stated distribution, and its colour comes from a table of blackbody colours in
    linear sRGB of unit luminance (Wyman, Sloan and Shirley 2013's fit of the CIE functions),
-   desaturated by `colour_saturation`. `StarCatalogue::from_stars` takes a supplied list (for
+   desaturated by `color_saturation`. `StarCatalog::from_stars` takes a supplied list (for
    example, a real catalogue in right ascension, declination and magnitude). Upload sorts the
    stars into the cells of a 6 x 32 x 32 cube grid with an offsets table. The composite tests
    a miss pixel's cell and its 8 neighbours. For each star it projects the star into the
@@ -471,8 +473,8 @@ banner's mode word, not the key, is the contract.
 ### Phase 1: A seeded catalogue, the celestial frame and stars on miss pixels (walking skeleton)
 - **Owner skill:** dev
 - **What:** `night.rs` with `Night` (celestial rotation, `zero_mag_illuminance`, `star_gain`,
-  `star_psf_px`), `StarParams`, `StarCatalogue::{generate, from_stars}`,
-  `celestial_to_world`, `Frame::set_night` and `Frame::set_star_catalogue`. A white star
+  `star_psf_px`), `StarParams`, `StarCatalog::{generate, from_stars}`,
+  `celestial_to_world`, `Frame::set_night` and `Frame::set_star_catalog`. A white star
   colour for now. The cube binning and its offsets table. `night.wgsl` holds the cell
   mapping, `erf` (Abramowitz and Stegun 7.1.26), the box-integrated splat and the
   transmittance factor. The composite adds the stars at the miss site, multiplied by
@@ -561,7 +563,7 @@ banner's mode word, not the key, is the contract.
 - **What:** the colour temperature distribution (log-uniform in 3000 to 12 000 K, a stated
   guess), the blackbody table (64 entries over 1000 to 40 000 K in log steps, built at
   startup from the Wyman, Sloan and Shirley fit, normalised to luminance 1),
-  `colour_saturation` (0.6 by default, a guess), `StarBand { pole, fraction, width }` (a band
+  `color_saturation` (0.6 by default, a guess), `StarBand { pole, fraction, width }` (a band
   star's latitude from the band's plane is uniform within `+-width`), twinkle with
   `Night::time_s`, `Night::background`, `Frame::set_sky_texture` (an `rgb9e5ufloat` cube, face
   size up to 1024, with mips) and `Night::texture_scale`. The star loop's skip rule against
@@ -1007,7 +1009,7 @@ pub struct Night {
     pub aurora: Option<Aurora>,
 }
 pub struct StarParams { pub seed: u32, pub count: u32, pub limit: f32, pub slope: f32,
-    pub brightest: f32, pub temperature_k: [f32; 2], pub colour_saturation: f32,
+    pub brightest: f32, pub temperature_k: [f32; 2], pub color_saturation: f32,
     pub band: Option<StarBand> }            // 9000, 6.5, 0.5, -1.5, [3000, 12000], 0.6
 pub struct Star { pub ra: f32, pub dec: f32, pub magnitude: f32, pub temperature_k: f32 }
 pub enum BodyLook { Flat, Lit { earthshine: f32 } }
@@ -1019,9 +1021,9 @@ pub struct Tail { pub axis: TailAxis, pub radiance: [f32; 3], pub length: f32,
     pub width: f32, pub spread: f32 }      // angles in radians
 pub enum TailAxis { AwayFromSun, Toward([f32; 3]) }
 pub struct Aurora { pub seed: u32, pub intensity: f32,
-    pub colour_low: [f32; 3], pub colour_high: [f32; 3], pub colour_edge: [f32; 3],
+    pub color_low: [f32; 3], pub color_high: [f32; 3], pub color_edge: [f32; 3],
     pub bottom_km: f32, pub top_km: f32, pub green_scale_km: f32, pub high_weight: f32,
-    pub edge_weight: f32, pub band_centre_km: [f32; 2], pub band_azimuth: f32,
+    pub edge_weight: f32, pub band_center_km: [f32; 2], pub band_azimuth: f32,
     pub curtains: u32, pub spacing_km: f32, pub thickness_km: f32,
     pub fold_amplitude_km: f32, pub fold_scale_km: f32, pub ray_scale_km: f32,
     pub ray_contrast: f32, pub drift_km_s: f32, pub flicker_hz: f32,
@@ -1034,7 +1036,7 @@ pub const MAX_SKY_BODIES: usize = 64;
 pub fn celestial_to_world(sidereal_angle: f32, latitude: f32) -> [[f32; 3]; 3];
 pub fn moon_phase_illuminance(full: [f32; 3], phase_angle: f32) -> [f32; 3];
 pub fn phase_angle(sun: [f32; 3], body: [f32; 3]) -> f32;  // 0 (full) to pi (new)
-// Frame::set_night(Option<Night>), set_star_catalogue(Option<&StarCatalogue>),
+// Frame::set_night(Option<Night>), set_star_catalog(Option<&StarCatalog>),
 // set_sky_bodies(&[SkyBody]) -> Result<(), SkyBodiesFull>,
 // set_body_texture(slot, &[u8]), set_sky_texture(Option<SkyTexture<'_>>),
 // set_night_tint(Option<NightTint>)

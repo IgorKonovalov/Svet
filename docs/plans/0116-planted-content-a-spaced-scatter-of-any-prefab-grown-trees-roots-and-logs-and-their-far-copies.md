@@ -32,6 +32,8 @@
 > world lane keeps it after 0113 only so two lanes do not rewrite `outdoor.rs` at once.
 > **Exploration (lane rules 2b):** Phases 4 and 6 are exploration; the owner's window in
 > Phase 7 is their gate. Every phase lands its CPU tests of data, determinism and API.
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `rasterise` is `grow::rasterize`; the grower's `Params` is `GrowSettings`.
 
 ## TL;DR
 
@@ -107,13 +109,13 @@ ADR-0091. In brief:
   its position snapped to the level's cell, over the inner coarse answer. The drape is laid
   at level 1 only, on the inner source's coarse column: at levels 2 and 3 a drape is thinner
   than a cell and the mip rule drops it, as it drops any sub-cell feature.
-- **Grower.** `grow::colonise(seed, &dyn Envelope, Params) -> Skeleton`, in 1/256-voxel fixed
+- **Grower.** `grow::colonise(seed, &dyn Envelope, GrowSettings) -> Skeleton`, in 1/256-voxel fixed
   point (`fixed.rs`'s unit). Attraction points are hashed inside the envelope. Each round,
   every point pulls its nearest node within the influence radius, found through a uniform
   grid with ties to the lower node index; a node grows one step along the normalised sum of
   its pulls, using an integer root (`svet-sim`'s `isqrt` is the model; `svet-world` gets its
   own). Points within the kill radius go. Then `Skeleton::radii(pipe)` (a parent's area is
-  the sum of its children's) and `rasterise(&Skeleton, wood, Option<TipBlobs>) -> Prefab`,
+  the sum of its children's) and `rasterize(&Skeleton, wood, Option<TipBlobs>) -> Prefab`,
   with tips from Plan 0115's `prefab::blob`. The envelopes are `Ellipsoid`, `Cone`, `Disc`
   (flat, for a drape grown from the base node, kept as a skeleton) and `Capsule`; `Envelope`
   is a public trait. A log is a skeleton grown in a `Capsule` along x with no tip blobs.
@@ -139,7 +141,7 @@ flowchart LR
         T[inner WorldSource\nchunk, column, coarse_chunk]
     end
     subgraph world[svet-world]
-        G[grow: colonise,\npipe radii, rasterise] --> TAB[item tables\nprefab, drape, far 1..3]
+        G[grow: colonise,\npipe radii, rasterize] --> TAB[item tables\nprefab, drape, far 1..3]
         SC[Scatter: layers,\nradius, cross radius] --> PL[PlantedSource]
         TAB --> PL
         PL --> C[chunk: inner + plants + drapes]
@@ -186,10 +188,10 @@ flowchart LR
 ### Phase 2: The grower
 - **Owner skill:** dev
 - **What:** `grow.rs`: `Envelope` and its four shapes, `colonise`, `Skeleton::radii`,
-  `rasterise` with tip blobs, and the drape skeleton (a `Disc` colonisation from the base
+  `rasterize` with tip blobs, and the drape skeleton (a `Disc` colonisation from the base
   node, kept as a skeleton; Phase 3 lays it). The integer root in `svet-world`.
 - **Files touched:** new `crates/svet-world/src/grow.rs` (and `grow/tests.rs`),
-  `crates/svet-world/src/lib.rs`; `prefab.rs` only if `rasterise` needs a builder helper.
+  `crates/svet-world/src/lib.rs`; `prefab.rs` only if `rasterize` needs a builder helper.
 - **Done when:**
   1. `a_grown_tree_is_one_piece` (CPU, under 2 s): for 32 seeds of an ellipsoid crown, the
      rasterised prefab (wood and tip blobs) is 6-connected and touches its base voxel.
@@ -462,7 +464,7 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the scatter and `PlantedSource` | dev | done; deviations: `Planting` gains `items()`; forest cell 32 and radius 30 (count 3831 against 3775); the banner keeps `trees sparse` (the placement word wraps it to 10 rows of 9), stdout names `by scatter`; the outdoor path's 41.4 s key moves to clear a re-placed tree | 6e4cfba7 |
-| 2: the grower | dev | done; deviations: `rasterise` returns `Grown { prefab, root }`; a step within half a step of a grown node is dropped and `GrowEnd::Stalled` ends such a run | 87bb562f |
+| 2: the grower | dev | done; deviations: `rasterize` returns `Grown { prefab, root }`; a step within half a step of a grown node is dropped and `GrowEnd::Stalled` ends such a run | 87bb562f |
 | 3: the drape laid on the ground | dev | done; deviations: `WorldSource::direct_column` beside `column`, the memo in `plant::ColumnReader`; the fill under a resting item searches 64 voxels under it, not the drape's window | 42f20d8e |
 | 4: the forms on the hills, consumer trees | dev | done (exploration); deviations: species in `trees/grown.rs`; the banner names the form as `grown NAME`; the logs' 1-voxel flatness rule plants almost no log on the hills (owner question); mirror bytes not read | committed with this row |
 | 5: far copies | dev | done; deviations: bar 1's second clause a 1 % share per level (owner, 2026-12-02; grown 8 of 41 073 at L1, 5 of 751 at L3; classic 0); copies reduced on an anchor-centred lattice per level; 0033's census retaken in its log | committed with this row |

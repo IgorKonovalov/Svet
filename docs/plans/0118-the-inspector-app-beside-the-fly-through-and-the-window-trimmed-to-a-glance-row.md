@@ -25,6 +25,8 @@
 > **Amended 2026-12-01 (architect, refresh after Plan 0091):** drafted before Plan 0091 closed;
 > its section of that name, after "What this plan does NOT do", re-maps the phases to ADR-0099
 > and wins over the body where they differ. Three new owner questions are listed there.
+>
+> **Amended 2026-12-03 (Plan 0125 names):** `glance_colour` is `glance_color`.
 
 ## TL;DR
 
@@ -519,7 +521,7 @@ owner or the order.
   dump and `scopes_top`.
 - **The stat row is a page, not the default.** `hud/stats/profiler_page.rs` (compiled in every
   build, as is `profiler/budget.rs`) writes `frame  main  bake  gpu` in ms, the row coloured by
-  its worst figure through `glance_colour` (the overlay colours whole rows), from the
+  its worst figure through `glance_color` (the overlay colours whole rows), from the
   collector's `FrameRecord`s, so only under `profiler`. It shows when the readings page's
   `profiler page` entry is on or `F3` has armed or frozen it, over a 2 s strip. `F3` is
   `profiler freeze`; `profiler dump` has no key; without the feature all three are grey.
@@ -574,7 +576,7 @@ owner or the order.
   page shown. `the_pages_hold_every_stats_row_once` adds: the profiler page's two rows are in
   `perf` and no other page.
 - **Phase 4 (kept, built on 0091's row).** The glance row is ADR-0099's row (owner question 5
-  decides `bake`), written by one function shared with the profiler page: `glance_colour`,
+  decides `bake`), written by one function shared with the profiler page: `glance_color`,
   `frame_line_ms` and the `gpu march` line from `profiler_page.rs`, the row coloured by its
   worst figure, not per number. Its figures are Phase 1's HUD clocks in a build without the
   feature; under `profiler` while the profiler page shows, the page's collector means as
