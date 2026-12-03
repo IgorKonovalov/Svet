@@ -1,0 +1,190 @@
+# 0128: The gate tier's slowest tests: read quiet, cut by shared fixtures and smaller scenes or soak-marked, and no GPU test passes by skipping
+
+> **Status:** draft (2026-12-03, from the backlog review of the same day; the owner approves
+> later).
+> **Created:** 2026-12-03, from the backlog's "The gate tier's slowest tests, cut or
+> soak-marked" (owner, 2026-12-02), "The gate tier's tests over the 10 s line, and its wall
+> time", "`replay::a_save_leaves_no_tmp_...` times out under load", "GPU tests skip as passes
+> outside CI" (`docs/reviews/2026-12-02-codebase-health.md` section 4), "The soak tier's two
+> open readings", and the test items of Plans 0071, 0097, 0112, 0121 and 0122's leftovers.
+> **Milestone:** cross-cutting (tooling, M7). No engine code changes.
+> **Related ADRs:** none (the tier rules are `.config/nextest.toml`'s and `docs/nfr.md` section
+> 7's; this plan applies them).
+> **Runs:** after Plan 0125 merges (it renames most of the files below), as a lane that touches
+> tests, test support and scripts only. Proposed slot: beside the world-write ADR and Plan
+> 0126, before Plan 0124; its quiet readings take the GPU lock with nothing else building.
+> Drafted on pre-0125 code (main `77d4f7f4`); names follow Plan 0125's post-merge forms.
+
+## TL;DR
+
+A gate tier takes 1188 to 1311 s at lane load against the 19 min line, 98 tests sit over the
+10 s line, and five CPU tests time out at the quick tier's 30 s kill whenever two lanes build
+(the castle structure tests, the castle spider, the replay save, the grown items' tests). This
+plan first makes the GPU tiers honest (a GPU test that finds no lavapipe fails outside CI too),
+then reads the top tests quiet, then cuts each one whose cost is its setup (a smaller world,
+fewer frames, one `Frame` across a test's arms, a fixture cached on disk) and soak-marks the
+rest over the line. The first thing seen: `node scripts/test-changed.mjs --profile gpu` exits
+non-zero on a machine with lavapipe hidden, where today it prints green.
+
+## Context & problem
+
+- **The numbers.** `node scripts/test-times.mjs` on Plan 0117's tip gate: 1681 tests, 48.7 min
+  serial, 98 over 10 s holding 23.9 min (top: `gpu_sun` `an_absent_chunk_is_sky_to_the_sun`
+  48.1 s, `gpu_walk` 38.6 s, `gpu_settings_rows` 31.6 s). Quiet, the gate read 849.9 s at Plan
+  0087's close (`docs/nfr/07-startup-and-build.md`); every gate since was read loaded.
+- **The timeouts.** At loads of 15 to 33 the quick tier kills, at 30 s,
+  `run::structure_tests::the_castle_world_maps_the_structures` and
+  `the_spider_builds_on_every_source_castle` (5 to 7 s alone; Plans 0071, 0121 and 0122's logs),
+  `replay::a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries` (5 to 12 s alone),
+  and three of Plan 0122's grown-item tests (`a_giant_is_one_piece` and its siblings in
+  `apps/flythrough/tests/planted.rs` and `outdoor.rs`, 6 to 9 s alone, 24 to 29 s in the gate).
+  `scene::budget_matches_the_apps_arithmetic` read 11.6 s in Plan 0071's close gate, 4.5 s
+  alone, against a stated under 1 s.
+- **Why sharing is not a `OnceLock`.** nextest runs each test in its own process, so a fixture
+  built once per binary is built once per test. A shared build is either a smaller build, a
+  table that needs no build (two castle tests need only the castle's material table, which
+  `setup::world_table(&args, &setup::materials(&args))` gives without building the castle),
+  one test holding several claims, or a fixture cached on disk under `target/` keyed by the
+  hash of its inputs.
+- **Green by skipping.** `test_support::missing()` (`crates/svet-render/src/test_support.rs`)
+  prints "skipped" and returns unless `SVET_REQUIRE_SOFTWARE_ADAPTER=1`. CI and `soak.yml` set
+  it; `scripts/test-changed.mjs` and the documented gate command do not, so a run with lavapipe
+  hidden is a green GPU tier that tested nothing (about 625 sites). `gpu_path.rs` and
+  `gpu_frame_waits.rs` spawn the fly-through and do not check at all.
+- **Two soak tests that may no longer test their claim** (chore-soak, 2026-11-30):
+  `gpu_sun`'s `a_far_staircase_keeps_its_history` reads its "stair rules off" arm equal to "on"
+  (0.0004) and asserts only "on"; `gpu_exposure`'s vein pose meters -11.07 EV lamp off, below
+  `max`'s clamp, not the documented about -4.9.
+
+## Decision
+
+Truth first, then time. No claim is weakened to save time: a test either keeps its assertions
+on a cheaper setup, or moves to the soak tier with its claim intact (a CPU test over the line
+stays in the gate, for the Windows arm, unless the owner says otherwise). We rejected **raising
+the quick tier's 30 s kill** (the timeout is the signal; `.config/nextest.toml` says the fix is
+the mark) and **a fourth lavapipe thread** before the quiet reading (at three, one test slowed
+3x; the owner's question stays open with the reading in hand).
+
+## Implementation phases
+
+### Phase 1: no GPU test passes by skipping
+- **Owner skill:** dev
+- **What:** `scripts/test-changed.mjs` sets `SVET_REQUIRE_SOFTWARE_ADAPTER=1` for `--profile gpu`
+  and `--profile gate` unless `--allow-skip` is passed; `docs/development.md` and `CLAUDE.md`'s
+  gate command name it; the two spawning tests (`gpu_path.rs`, `gpu_frame_waits.rs`) call one
+  helper in their support module that fails the same way when no software adapter is found.
+- **Files touched:** `scripts/test-changed.mjs`, its test file, `apps/flythrough/tests/support/mod.rs`,
+  `apps/flythrough/tests/gpu_path.rs`, `apps/flythrough/tests/gpu_frame_waits.rs`,
+  `docs/development.md`.
+- **Done when:** with `VK_ICD_FILENAMES` pointed at a missing file,
+  `node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame` exits non-zero and names
+  the test, and with `--allow-skip` exits 0; `gpu_path` run the same way fails (each under 10 s);
+  the script's self-test covers both.
+
+### Phase 2: the quiet reading
+- **Owner skill:** dev
+- **What:** one gate run on the tip after Phase 1, `--status-level pass`, under the perf lock
+  with `quiet-gate.sh` passing (load under 2, no lane building, the CPU not capped), tee'd to a
+  log; `node scripts/test-times.mjs` on it; then each of the top 25 and the six CPU tests named
+  above alone. A table in the readings log: test, tier time, alone time, its cost (world build,
+  `Frame::new` and its compile, frames stepped, a spawned child), and the proposed cut.
+- **Files touched:** `docs/plans/logs/0128.md`.
+- **Done when:** the table exists with every row's cost attributed; the gate's wall time and
+  the 1-minute load are recorded beside Plan 0087's 849.9 s.
+
+### Phase 3: the CPU tests that time out under load
+- **Owner skill:** dev
+- **What:** by the Phase 2 table. Expected cuts (each confirmed by the table first):
+  - the two castle structure tests that need only the table take `world_table` without the
+    build; the castle spider builds a smaller castle or shares a disk-cached build;
+  - the replay tests record one dig session into a disk-cached fixture (keyed by the hash of
+    the binary's dig inputs) and each test cuts its own copy;
+  - the grown-item tests share a disk-cached grown set (keyed by the rows' hash), or fold
+    claims on one build into one test;
+  - `budget_matches_the_apps_arithmetic` checks the arithmetic on three small worlds whose
+    expected figures it computes;
+  - `the_vines_are_the_same_in_any_chunk_order` on fewer chunks if its claim holds there.
+  The cache lives under `target/test-fixtures/`, is rebuilt when its key changes, and a test
+  never passes on a stale one (the key holds every input).
+- **Files touched:** `apps/flythrough/src/run/structure_tests.rs`, `apps/flythrough/tests/replay.rs`,
+  `apps/flythrough/tests/planted.rs`, `apps/flythrough/tests/outdoor.rs`,
+  `apps/flythrough/src/scene.rs` (its test), `apps/flythrough/tests/support/` (the cache helper).
+- **Done when:** each named test reads under 5 s alone, quiet; a quick tier run with a second
+  build running beside it (load above 15) kills none of them; every assertion of every changed
+  test is unchanged (the diff touches setup only), and a fixture whose key input changes is
+  rebuilt (a CPU test of the helper, under 1 s).
+
+### Phase 4: the GPU tests over the line
+- **Owner skill:** dev
+- **What:** by the table: one `Frame` across a test's arms where the arms differ in settings
+  only (`Frame::new` on lavapipe is 2.4 to 2.8 s, mostly the light pass's compile); fewer frames
+  where a test's claim is reached earlier (read, not guessed); then `#[ignore = "soak"]` for the
+  rest over 10 s quiet, or `sole: <mechanism>` where the test is its mechanism's only gate test.
+  `gpu_loading::a_pre_roll_boxed_at_zero_ends_at_the_near_chunks` takes the soak mark if it
+  reads over the line (its CPU twin holds the claim);
+  `gpu_frame::the_passes_built_on_four_threads_are_the_passes_built_on_one` has no twin and
+  stays.
+- **Files touched:** the `tests/gpu_*.rs` files the table names, in `crates/svet-render` and
+  `apps/flythrough`.
+- **Done when:** `node scripts/test-times.mjs` on a quiet gate after this phase names no gate
+  test over 10 s that the table did not keep with a reason; `node scripts/check-test-tiers.mjs`
+  exits 0.
+
+### Phase 5: the two soak tests' claims
+- **Owner skill:** dev
+- **What:** `a_far_staircase_keeps_its_history` asserts that "off" differs from "on" by the
+  margin the stair rules make, at a pose where they do (find one; if none exists under light
+  history, say so and remove the arm with the claim stated in the log); the vein pose in
+  `gpu_exposure` is re-chosen to meter inside `max`'s range, or its documented figure and claim
+  follow what it now tests.
+- **Files touched:** `crates/svet-render/tests/gpu_sun/history.rs`, `crates/svet-render/tests/gpu_exposure.rs`.
+- **Done when:** each test fails with the mechanism it guards turned off (a bite run, recorded
+  in the log) and passes with it on; both stay soak-marked.
+
+### Phase 6: the gate at the tip
+- **Owner skill:** dev
+- **What:** the gate tier, quiet, at the tip; `docs/nfr/07-startup-and-build.md` gets the
+  reading.
+- **Files touched:** `docs/nfr/07-startup-and-build.md`, `docs/plans/logs/0128.md`.
+- **Done when:** the wall time is recorded with its load; it is under 849.9 s or the log says
+  which tests hold the difference.
+
+## Budgets
+
+`docs/nfr.md` section 7: the gate's wall time (19 min line) and the 10 s soak line. Measured at
+Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
+
+## Risks & open questions
+
+- **A disk cache that hides a change:** the key must hold every input (source code paths the
+  build reads are not inputs a hash sees). The helper keys on the build's own output version
+  constant plus its parameters, and a test asserts a changed parameter misses.
+- **Soak marks move coverage to the weekly run.** Each mark names the claim; the table says
+  which mechanism leaves the gate.
+- **Three lavapipe threads:** the owner's question; this plan reads it only if he asks.
+
+## What this plan does NOT do
+
+- The gate-sized forms of soak-born rigs that Plans 0098 to 0106 owe (the backlog's
+  close-review leftovers); a test-net plan of its own if the owner wants them.
+- One GPU test binary (the backlog's "Builds write less").
+- Any engine change.
+
+## Implementation log
+
+> Written by `dev`. Readings and resume notes go to `docs/plans/logs/0128.md`.
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: no GPU test passes by skipping | dev | not started | |
+| 2: the quiet reading | dev | not started | |
+| 3: the CPU tests that time out | dev | not started | |
+| 4: the GPU tests over the line | dev | not started | |
+| 5: the two soak tests' claims | dev | not started | |
+| 6: the gate at the tip | dev | not started | |
+
+### Notes
+
+### Close triggers
+
+## Followups
