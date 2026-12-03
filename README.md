@@ -233,7 +233,7 @@ For a full loop with streaming, creatures, lights and sound, read [the fly-throu
 - Integer math: the same edits give identical voxels on Linux and Windows.
 - Unsupported rock falls as one piece or crumbles to rubble.
 
-![The headlamp's pale pool of light on the cave's stepped rock; a sphere is dug into the rock and the light holds steady](docs/images/dig.webp)
+![The headlamp's warm pool of light on the cave's stepped rock; a sphere is dug into the rock and the light holds steady](docs/images/dig.webp)
 
 <sub>A sphere dug into the cave under the headlamp, the light steady through the dig (one second, slowed to a third).</sub>
 
@@ -270,7 +270,7 @@ cargo run --release -p flythrough -- --source showcase --shot crystals
 - The headlamp's light bounces off the rock around you.
 - Exposure adapts like an eye: quick to light, slow to dark.
 
-![The headlamp's round pool of white light on the cave's stepped rock, amber ore glowing in the dark beyond it](docs/images/lamp-cave.webp)
+![The headlamp's round pool of warm white light on the cave's stepped rock, amber ore glowing in the dark beyond it](docs/images/lamp-cave.webp)
 
 <sub>The headlamp in the streamed cave, its light falling off into the dark.</sub>
 

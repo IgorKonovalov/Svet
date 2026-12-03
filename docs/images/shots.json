@@ -192,7 +192,7 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--castle-shot", "nave", "--render", "1920x1080", "--frames", "64"],
+      "flags": ["--headless", "--settled-start", "--castle-shot", "nave", "--render", "1920x1080", "--frames", "64", "--lamp", "on"],
       "still_at": 63,
       "tolerance": 0.003,
       "cap_bytes": 300000,
@@ -205,7 +205,7 @@
         ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "off"],
         ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "on"]
       ],
-      "note": "the flags are candidate 2, the owner's pick, kept by the bar (Plan 0093 Phase 5d): no sunlit candidate has sun on the nave; tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.001062, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.515398 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "the flags are candidate 2 with --lamp on (2026-12-03, chore-lamp-readme: the lamp starts off since the lamp chore and the nave read near black without it; the lamp was on by default when candidate 2 was picked), the owner's pick, kept by the bar (Plan 0093 Phase 5d): no sunlit candidate has sun on the nave; tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.001062, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.515398 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
     },
     "hud": {
       "kind": "still",
