@@ -102,7 +102,7 @@ pub fn stream(loaded: usize, evicted: usize) {
 /// depth (when a live queue has stats) and the entities placed.
 pub fn frame(
     sync: &svet_render::SyncStats,
-    queue: Option<&svet_render::QueueStats>,
+    queue: Option<&svet_render::bake::QueueStats>,
     entities: usize,
 ) {
     super::counter(CHUNKS_UPLOADED, sync.chunks as f64);

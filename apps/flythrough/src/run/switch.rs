@@ -16,7 +16,10 @@ use crate::outdoor::{GRASS, SOIL};
 use crate::setup::{Gfx, build_world, load_logic, start_camera};
 use crate::streaming::Stream;
 use svet_app::Gpu;
-use svet_render::{LoadingScreen, LoadingView, wgpu};
+use svet_render::{
+    loading::{LoadingScreen, LoadingView},
+    wgpu,
+};
 use svet_world::{BRICK_VOXELS, ChunkCoord, VoxelCoord, World};
 
 /// The flags of `argv` with every world-picking flag (`--source NAME`, `--level`) dropped and
@@ -213,7 +216,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
     frame.reset_exposure();
     frame.set_entity_mirror(svet_render::EntityMirror::new(
         device,
-        svet_render::DEFAULT_ENTITY_POOL_BYTES,
+        svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES,
     ));
     let mut mirror = reserve_mirror(device, plan.mirror, plan.field);
     if let Some(focus) = plan.focus {

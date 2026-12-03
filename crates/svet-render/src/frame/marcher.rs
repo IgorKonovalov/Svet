@@ -21,7 +21,7 @@ struct HitPipes {
 /// [`Marcher::set_entities`] at start-up or else built on the first frame that draws a part (a
 /// driver may take seconds over the entity walk). The steps view takes each with `COUNT_STEPS` on
 /// ([`Marcher::get`]), which keeps `ENTITIES` at its default.
-pub struct Marcher {
+pub(crate) struct Marcher {
     bare: HitPipes,
     entities: OnceLock<HitPipes>,
     pub(super) out_layout: wgpu::BindGroupLayout,

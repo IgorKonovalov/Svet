@@ -71,7 +71,7 @@ fn vein_still(
     bloom: bool,
     lamp: bool,
 ) -> (Vec<u8>, Vec<bool>) {
-    use svet_render::{Exposure, Frame, LightSettings};
+    use svet_render::{Frame, LightSettings, exposure::Exposure};
     let (device, queue) = (&level.device, &level.queue);
     let mut s = RenderSettings::profile(Profile::Floor);
     if !bloom {
@@ -89,9 +89,9 @@ fn vein_still(
     let mut frame = Frame::with_sizes(device, internal, output);
     frame.set_upscaler_kind(
         device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
             sharpness: 0.5,
-            ..svet_render::Fsr2Settings::default()
+            ..svet_render::settings::Fsr2Settings::default()
         }),
     );
     s.lighting.lamp = lamp;
@@ -119,7 +119,7 @@ fn vein_still(
             &LightSettings::headlamp(),
         );
     }
-    let e = svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
+    let e = svet_render::exposure::ExposureState::from_bytes(&svet_render::debug::read_buffer(
         device,
         queue,
         svet_render::debug::exposure_state(&frame),

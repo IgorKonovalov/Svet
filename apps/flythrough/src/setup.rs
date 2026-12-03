@@ -20,7 +20,9 @@ use std::sync::Arc;
 use std::time::Instant;
 use svet_app::{Gpu, ShellConfig};
 use svet_net::Logic;
-use svet_render::{Camera, Frame, GpuWorld, HudOverlay, MarchTimer, PassTimer, Presenter, wgpu};
+use svet_render::{
+    Camera, Frame, GpuWorld, HudOverlay, PassTimer, Presenter, debug::MarchTimer, wgpu,
+};
 use svet_world::{
     ChunkExtent, MaterialTable, PersistConfig, StreamConfig, Streamer, VoxelCoord, World,
 };
@@ -833,7 +835,7 @@ fn start_streaming(
     spawn: VoxelCoord,
     pack: svet_render::Packing,
 ) -> Streamed {
-    let work = svet_render::ChunkWork::new(world.materials());
+    let work = svet_render::bake::ChunkWork::new(world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
     streamer.set_prep(Some(Arc::new(work)));
@@ -913,7 +915,7 @@ fn spawn_gen<T: Send + 'static>(
 ) -> std::thread::JoinHandle<T> {
     static SPAWNED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = SPAWNED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    svet_render::spawn_named(format!("gen {n}"), move || {
+    svet_render::threads::spawn_named(format!("gen {n}"), move || {
         profiling::scope!("stream: generate chunks");
         f()
     })
@@ -921,7 +923,7 @@ fn spawn_gen<T: Send + 'static>(
 }
 
 /// Edits `frame`'s settings with `edit` and applies them: [`Frame::apply_settings`], then
-/// [`Frame::built_with`] for a changed store pool ([`svet_render::Lighting::bake_pool_bytes`]).
+/// [`Frame::built_with`] for a changed store pool ([`svet_render::settings::Lighting::bake_pool_bytes`]).
 pub(crate) fn apply_to(
     frame: &mut Frame,
     device: &wgpu::Device,

@@ -14,7 +14,11 @@ use support::stillness;
 use support::stillness::{VEIN_POSE, vein_level};
 use svet_render::glam::Vec3;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Exposure, Frame, LightSettings, Lighting, RenderScale};
+use svet_render::{
+    Camera, Frame, LightSettings,
+    exposure::Exposure,
+    settings::{Lighting, RenderScale},
+};
 
 /// Frames the window tests settle before their change.
 const WINDOW_SETTLE: usize = 64;
@@ -126,12 +130,12 @@ fn the_rig_reads_the_default_look() {
     assert_eq!(look.normal_mode, want.normal_mode);
     assert_eq!(look.tuning.face_mix, want.tuning.face_mix);
     assert_eq!(look.far_normal, want.far_normal);
-    assert_eq!(look.view, svet_render::ViewMode::Shaded);
+    assert_eq!(look.view, svet_render::settings::ViewMode::Shaded);
     assert_eq!(
         frame.upscaler_kind(),
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
             sharpness: 0.5,
-            ..svet_render::Fsr2Settings::default()
+            ..svet_render::settings::Fsr2Settings::default()
         })
     );
     assert_eq!(frame.output_size(), OUTPUT);

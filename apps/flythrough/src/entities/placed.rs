@@ -7,7 +7,10 @@ use std::sync::Arc;
 use svet_entity::{EntityId, EntitySet, Model, Pose};
 
 use crate::viewer::{Loaded, Play, Viewer, placed};
-use svet_render::{MAX_ENTITIES, MAX_ENTITY_PARTS, ModelHandle};
+use svet_render::{
+    ModelHandle,
+    entities::{MAX_ENTITIES, MAX_ENTITY_PARTS},
+};
 use svet_world::MaterialTable;
 
 use super::library::{Library, Source};
@@ -122,7 +125,7 @@ pub struct Walkers {
     displays: Vec<(EntityId, ModelHandle, svet_render::DisplayPose)>,
     shown: usize,
     /// The ghost's mark colour, the frame's first mark colour as the last
-    /// [`super::feed`] read it; `None` before, [`svet_render::MARK_COLOURS`]' first.
+    /// [`super::feed`] read it; `None` before, [`svet_render::entities::MARK_COLOURS`]' first.
     pub ghost_colour: Option<[f32; 3]>,
     /// The marks [`Walkers::refresh_displays`] last refreshed: the ghost's, when there is
     /// one, kept across frames.
@@ -461,7 +464,9 @@ impl Walkers {
         }
         self.shown = n;
         self.marks.clear();
-        let colour = self.ghost_colour.unwrap_or(svet_render::MARK_COLOURS[0]);
+        let colour = self
+            .ghost_colour
+            .unwrap_or(svet_render::entities::MARK_COLOURS[0]);
         let ghosts = self.preview.as_ref().map(|p| p.id);
         for id in ghosts.into_iter().chain(self.frame.as_ref().map(|f| f.id)) {
             self.marks.push((
@@ -769,7 +774,8 @@ mod tests {
             let feet = [(i % 8) as f32 * 20.0, (i / 8) as f32 * 20.0, 2.0];
             assert!(w.place(&table, feet, [0.0, -9.0, 2.0]));
         }
-        let mut pool = VolumePool::new(svet_render::DEFAULT_ENTITY_POOL_BYTES);
+        let mut pool =
+            VolumePool::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
         w.toggle_walk();
         let mut inst = EntityInstances::new();
@@ -800,7 +806,8 @@ mod tests {
         let mut w = Walkers::default();
         assert!(w.place(&table, [0.0; 3], [0.0, -9.0, 0.0]));
         (w.drawn, w.parts, w.over) = (1, 4, 0);
-        let mut pool = VolumePool::new(svet_render::DEFAULT_ENTITY_POOL_BYTES);
+        let mut pool =
+            VolumePool::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
         assert_eq!(pool.used_bytes(), 4156);
         let row = |w: &Walkers| {
@@ -820,8 +827,8 @@ mod tests {
     fn the_banner_names_the_walkers_after_the_key() {
         let table = with_walker(&MaterialTable::new());
         let mut m = crate::hud::Modes::new(
-            svet_render::Lighting::default(),
-            svet_render::LightingResolution::Half,
+            svet_render::settings::Lighting::default(),
+            svet_render::settings::LightingResolution::Half,
             0.0,
         );
         let mut rows = String::new();
@@ -855,8 +862,8 @@ mod tests {
     fn the_walk_key_names_its_mode_and_walks_the_circle() {
         let table = with_walker(&MaterialTable::new());
         let mut m = crate::hud::Modes::new(
-            svet_render::Lighting::default(),
-            svet_render::LightingResolution::Half,
+            svet_render::settings::Lighting::default(),
+            svet_render::settings::LightingResolution::Half,
             0.0,
         );
         assert!(m.walkers.place(&table, [50.0, 40.0, 2.0], [50.0, 0.0, 8.0]));
@@ -998,8 +1005,8 @@ mod tests {
     fn the_eye_light_key_names_its_mode() {
         let table = with_walker(&MaterialTable::new());
         let mut m = crate::hud::Modes::new(
-            svet_render::Lighting::default(),
-            svet_render::LightingResolution::Half,
+            svet_render::settings::Lighting::default(),
+            svet_render::settings::LightingResolution::Half,
             0.0,
         );
         // Facing -y: the eye at -y of the feet.

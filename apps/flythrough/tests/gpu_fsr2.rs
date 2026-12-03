@@ -7,7 +7,11 @@ use support::lights as lbox;
 use support::rigs::*;
 use support::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Frame, GpuWorld, Light, LightSettings, LookSettings, UpscalerKind, View, wgpu};
+use svet_render::{
+    Frame, GpuWorld, Light, LightSettings, View,
+    settings::{LookSettings, UpscalerKind},
+    wgpu,
+};
 
 /// FSR 2 on the stripe wall at arm's length, a still camera at scale 1.5 for 32 frames,
 /// recovers what a blit cannot: its gradient energy is above the bilinear blit's
@@ -124,9 +128,9 @@ fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
     let mut plain = Frame::new(&device, WIDTH, HEIGHT);
-    plain.set_resolution(&device, svet_render::LightingResolution::Full);
+    plain.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     let mut frame = Frame::new(&device, WIDTH, HEIGHT);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
+    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     frame.set_upscaler_kind(&device, fsr2_kind());
     assert!(frame.fsr2().is_some() && frame.upscaling());
     frame.render(
@@ -163,15 +167,15 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
         return;
     };
     let mut frame = Frame::new(&device, WIDTH, HEIGHT);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
+    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..7].to_vec();
     let mut bytes = Vec::new();
     for (sharpness, last) in [(0.5, "fsr2 rcas"), (0.0, "fsr2 tone")] {
         frame.set_upscaler_kind(
             &device,
-            UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                 sharpness,
-                ..svet_render::Fsr2Settings::default()
+                ..svet_render::settings::Fsr2Settings::default()
             }),
         );
         frame.render(
@@ -222,7 +226,7 @@ fn assert_the_tone_pass_is_lossless(
     world: &svet_world::World,
     camera: &svet_render::Camera,
     light: &LightSettings,
-    lod: svet_render::LodSettings,
+    lod: svet_render::settings::LodSettings,
 ) {
     let Some((device, queue, gpu)) = mirrored(world) else {
         return;
@@ -232,7 +236,7 @@ fn assert_the_tone_pass_is_lossless(
     toned.set_upscaler_kind(&device, fsr2_kind());
     toned.fsr2_mut().expect("FSR mode").set_bypass(true);
     for f in [&mut plain, &mut toned] {
-        f.set_resolution(&device, svet_render::LightingResolution::Full);
+        f.set_resolution(&device, svet_render::settings::LightingResolution::Full);
         f.set_lod(lod);
         f.render(&device, &queue, &gpu, camera, light);
     }
@@ -269,7 +273,7 @@ fn the_tone_pass_reproduces_the_composites_bytes_on_every_golden_pose() {
         svet_world::World,
         svet_render::Camera,
         LightSettings,
-        svet_render::LodSettings,
+        svet_render::settings::LodSettings,
     ); 4] = [
         (
             "primary",
@@ -319,7 +323,7 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
         return;
     };
     let light = LightSettings::headlamp();
-    let settings = svet_render::Fsr2Settings {
+    let settings = svet_render::settings::Fsr2Settings {
         reactive_light: 0.6,
         reactive_translucent: 0.8,
         ..Default::default()
@@ -336,11 +340,11 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
     let lamp_switched_on = |indirect: bool| -> Frame {
         let mut frame = frame_of(&device, INTERNAL, OUTPUT);
         frame.set_upscaler_kind(&device, UpscalerKind::Fsr2(settings));
-        let lighting = svet_render::Lighting {
+        let lighting = svet_render::settings::Lighting {
             lamp_bounce: indirect,
             ..Default::default()
         };
-        frame.set_lighting(svet_render::Lighting {
+        frame.set_lighting(svet_render::settings::Lighting {
             lamp: false,
             ..lighting
         });
@@ -475,9 +479,9 @@ fn doubling_the_exposure_reaches_fsr_the_same_frame() {
     let camera = stripe_camera(NEAR, 0);
     let light = LightSettings::headlamp();
     let e = stripe_exposure(NEAR);
-    let lighting = |exposure| svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(exposure),
-        ..svet_render::Lighting::default()
+    let lighting = |exposure| svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(exposure),
+        ..svet_render::settings::Lighting::default()
     };
     let mut fsr = frame_of(device, OUTPUT, OUTPUT);
     fsr.set_upscaler_kind(device, fsr2_kind());
@@ -518,9 +522,9 @@ fn fsr_follows_the_eyes_moving_exposure() {
     };
     let (device, queue) = (&rig.device, &rig.queue);
     let camera = stripe_camera(NEAR, 0);
-    let lighting = svet_render::Lighting {
-        exposure: svet_render::Exposure::Auto(svet_render::AutoExposure::eye()),
-        ..svet_render::Lighting::default()
+    let lighting = svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure::eye()),
+        ..svet_render::settings::Lighting::default()
     };
     let mut fsr = frame_of(device, OUTPUT, OUTPUT);
     fsr.set_upscaler_kind(device, fsr2_kind());
@@ -535,7 +539,7 @@ fn fsr_follows_the_eyes_moving_exposure() {
         ..bright
     };
     let state = |f: &Frame| {
-        svet_render::ExposureState::from_bytes(&svet_render::debug::read_buffer(
+        svet_render::exposure::ExposureState::from_bytes(&svet_render::debug::read_buffer(
             device,
             queue,
             svet_render::debug::exposure_state(f),
@@ -722,8 +726,8 @@ fn locks_form_on_the_stripe_edges() {
     let light = LightSettings::headlamp();
     let mut f = frame_of(device, INTERNAL, OUTPUT);
     f.set_upscaler_kind(device, fsr2_kind());
-    f.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(stripe_exposure(FAR)),
+    f.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(FAR)),
         ..Default::default()
     });
     let camera = stripe_camera(FAR, 0);
@@ -787,8 +791,8 @@ fn locks_form_on_the_stripe_edges() {
     };
     let mut g = frame_of(&device, INTERNAL, OUTPUT);
     g.set_upscaler_kind(&device, fsr2_kind());
-    g.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(stripe_exposure(FAR)),
+    g.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(FAR)),
         ..Default::default()
     });
     for _ in 0..SETTLE {
@@ -816,7 +820,7 @@ fn locks_form_on_the_stripe_edges() {
 
 /// FSR 2 at `sharpness`.
 fn fsr2_sharp(sharpness: f32) -> UpscalerKind {
-    UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+    UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
         sharpness,
         ..Default::default()
     })
@@ -940,8 +944,8 @@ fn fsr2_pan_ge(rig: &StripeRig, dist: f32, pan_px: f32) -> (f64, f64) {
     for phase in 0..PHASES {
         let mut f = frame_of(device, INTERNAL, OUTPUT);
         f.set_upscaler_kind(device, fsr2_sharp(0.0));
-        f.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(stripe_exposure(dist)),
+        f.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(dist)),
             ..Default::default()
         });
         let mut camera = stripe_camera(dist, phase);
@@ -1022,8 +1026,8 @@ fn pan_per_pass_readings(dist: f32, pan_px: f32) -> Vec<String> {
     let mut f = frame_of(device, INTERNAL, OUTPUT);
     f.set_upscaler_kind(device, fsr2_sharp(0.0));
     f.fsr2_mut().expect("FSR mode").set_debug(device, true);
-    f.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(stripe_exposure(dist)),
+    f.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(dist)),
         ..Default::default()
     });
     let mut camera = stripe_camera(dist, 0);
@@ -1097,7 +1101,7 @@ fn fsr2_pan_per_pass_readings() {
 /// FSR 2 with the reactive mask's light-change value `light` and translucent weight
 /// `translucent`, sharpening 0.
 fn fsr2_reactive(light: f32, translucent: f32) -> UpscalerKind {
-    UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+    UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
         reactive_light: light,
         reactive_translucent: translucent,
         ..Default::default()
@@ -1233,7 +1237,7 @@ fn wobble(
     let light = LightSettings::headlamp();
     let mut f = pipe.frame(device, kind, true);
     f.set_look(LookSettings {
-        normal_mode: svet_render::NormalMode::Face,
+        normal_mode: svet_render::settings::NormalMode::Face,
         ..f.look()
     });
     for _ in 0..SETTLE {
@@ -1456,7 +1460,7 @@ fn frame_bytes_under_fsr2_add_fsr2s_inventory_and_the_output_target() {
         return;
     };
     let output = [1920u32, 1080];
-    let internal = svet_render::RenderScale::OneHalf.internal(output);
+    let internal = svet_render::settings::RenderScale::OneHalf.internal(output);
     assert_eq!(internal, [1280, 720]);
     let plain = Frame::new(&device, internal[0], internal[1]).frame_bytes();
     let mut f = Frame::with_sizes(&device, internal, output);
@@ -1913,14 +1917,14 @@ mod reading {
     #[ignore]
     fn the_grain_on_the_still_vein() {
         use flythrough::cave::{ORE, ROCK, SHELL};
-        let row = svet_render::MaterialColour {
+        let row = svet_render::settings::MaterialColour {
             seed: 7,
             grain: 0.2,
             ..Default::default()
         };
         let run = |ids: &[u16]| {
             let rows: Vec<_> = ids.iter().map(|&m| (m, row)).collect();
-            let layers = svet_render::ColourLayers {
+            let layers = svet_render::settings::ColourLayers {
                 grain: !rows.is_empty(),
                 ..Default::default()
             };

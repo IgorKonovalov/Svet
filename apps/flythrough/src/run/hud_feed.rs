@@ -13,7 +13,11 @@ use crate::setup::GfxSample;
 use crate::{LookPreset, percentile};
 use std::fmt::Write as _;
 use svet_app::{Gpu, Pacing};
-use svet_render::{FRAME_PASSES, HudBox, HudColor, NormalMode, SyncStats};
+use svet_render::{
+    FRAME_PASSES, SyncStats,
+    hud::{HudBox, HudColor},
+    settings::NormalMode,
+};
 
 /// Frames the readings (`Enter`) average over.
 pub(crate) const SAMPLES: usize = 30;
@@ -33,7 +37,7 @@ pub(crate) const HUD_STATS_EVERY: u32 = 240;
 pub(crate) fn print_moving_exposure(
     last: &mut Option<(f64, f32)>,
     modes: &hud::Modes,
-    readout: Option<svet_render::ExposureReadout>,
+    readout: Option<svet_render::exposure::ExposureReadout>,
     now_ms: f64,
 ) {
     let Some(r) = readout else { return };
@@ -195,13 +199,13 @@ pub(crate) struct Hud {
     /// The probe volume's live probes at the last world sample, with the lamp's bounce on.
     pub(crate) live_probes: Option<u32>,
     /// The store's counts at the last sample.
-    pub(crate) store: Option<svet_render::StoreStats>,
+    pub(crate) store: Option<svet_render::bake::StoreStats>,
     /// The last frame's steps view, read back while that view and the HUD are on.
     pub(crate) steps: Option<hud::StepsSample>,
     /// The last frame's cracks view, read back while that view and the HUD are on.
     pub(crate) cracks: Option<svet_render::debug::CrackShares>,
     /// The exposure state as last read back (`Frame::exposure_readout`), a few frames late.
-    pub(crate) exposure: Option<svet_render::ExposureReadout>,
+    pub(crate) exposure: Option<svet_render::exposure::ExposureReadout>,
     pub(crate) format_us: u32,
     pub(crate) page_bytes: u64,
     /// Reused buffers: the rows' text, their colours, the strip's samples and the banner's
@@ -221,7 +225,7 @@ pub(crate) struct Hud {
     /// The far normal's words and the live queue's order and withdrawal in words, remade
     /// only when what they name changes.
     pub(crate) far_normal_words: Cached<(NormalMode, [f32; 2])>,
-    pub(crate) queue_words: Cached<(svet_render::QueueOrder, bool)>,
+    pub(crate) queue_words: Cached<(svet_render::bake::QueueOrder, bool)>,
     /// The whole run's frame times, shown or not.
     pub(crate) run: RunTimes,
     /// The profiler's frozen ring while `profiler freeze` holds it, and the ticker's pick.
@@ -461,18 +465,26 @@ impl std::fmt::Display for FullFirstWords {
 
 /// Appends the HUD queue row's reach part to `out`: `; reach full`, or `; reach partial (N
 /// partial)` with the chunks whose block was baked from a partial reach.
-pub(crate) fn write_reach_note(out: &mut String, reach: svet_render::ReachMode, partial: u64) {
+pub(crate) fn write_reach_note(
+    out: &mut String,
+    reach: svet_render::bake::ReachMode,
+    partial: u64,
+) {
     let _ = write!(out, "; reach {}", reach.name());
-    if reach == svet_render::ReachMode::Partial {
+    if reach == svet_render::bake::ReachMode::Partial {
         let _ = write!(out, " ({partial} partial)");
     }
 }
 
 /// Appends the HUD queue row's budget part to `out`: `; budget frame:1.5`, and the last step's
 /// slice under a per-second budget, `; budget second:150,0.25 (slice 2.31 ms)`.
-pub(crate) fn write_budget_note(out: &mut String, budget: svet_render::Budget, slice_ms: f64) {
+pub(crate) fn write_budget_note(
+    out: &mut String,
+    budget: svet_render::bake::Budget,
+    slice_ms: f64,
+) {
     let _ = write!(out, "; budget {budget}");
-    if matches!(budget, svet_render::Budget::PerSecond { .. }) {
+    if matches!(budget, svet_render::bake::Budget::PerSecond { .. }) {
         let _ = write!(out, " (slice {slice_ms:.2} ms)");
     }
 }
@@ -515,13 +527,13 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
 }
 
 /// The ring-1 stretch as the HUD and the banner name it: `stretch 1.0` after `sep` whenever
-/// it is not the default ([`svet_render::DEFAULT_RING1_STRETCH`], `--bake-ring1-stretch`),
+/// it is not the default ([`svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH`], `--bake-ring1-stretch`),
 /// nothing at the default.
 struct StretchWords(f64, &'static str);
 
 impl std::fmt::Display for StretchWords {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0 == svet_render::DEFAULT_RING1_STRETCH {
+        if self.0 == svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH {
             Ok(())
         } else {
             // `{:?}` keeps the point: `stretch 1.0`, `stretch 1.25`.
@@ -532,7 +544,7 @@ impl std::fmt::Display for StretchWords {
 
 /// Appends the HUD store row's queue part to `out`: `, queue depth N, coarse C, jobs J, slice
 /// X ms` and `, pool full P` when the pool refused any; nothing without the queue's stats.
-pub(crate) fn write_queue_note(out: &mut String, stats: Option<svet_render::QueueStats>) {
+pub(crate) fn write_queue_note(out: &mut String, stats: Option<svet_render::bake::QueueStats>) {
     if let Some(st) = stats {
         let _ = write!(
             out,
@@ -1063,7 +1075,7 @@ pub(crate) fn read_passes(
     timer: Option<&svet_render::PassTimer>,
     device: &svet_render::wgpu::Device,
     exact: bool,
-    queue: Option<&svet_render::QueueStats>,
+    queue: Option<&svet_render::bake::QueueStats>,
 ) -> Option<Vec<f64>> {
     let read = timer.and_then(|t| {
         if exact {

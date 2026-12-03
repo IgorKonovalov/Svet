@@ -1,6 +1,6 @@
 //! The mark colours and the bloom as render settings (ADR-0074, ADR-0096, ADR-0055), on the CPU.
 
-use svet_render::{ApplyClass, MARK_COLOURS, Profile, RenderSettings};
+use svet_render::{Profile, RenderSettings, entities::MARK_COLOURS, settings::ApplyClass};
 
 /// Plan 0077 Phase 6 done-when 4: the first and the second mark colours are one `Live` field
 /// of the settings, the blue `[0.35, 0.65, 1.0]` and the orange `[1.0, 0.55, 0.15]`, the same

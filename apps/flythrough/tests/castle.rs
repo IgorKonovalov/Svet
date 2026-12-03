@@ -234,8 +234,8 @@ fn the_castle_loads_through_the_scene() {
     let mut table = base.clone();
     flythrough::structures::add_library_rows(dir, None, &mut table);
     let mut m = flythrough::hud::Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     m.structures = flythrough::structures::Library::load(dir, &table, &base);

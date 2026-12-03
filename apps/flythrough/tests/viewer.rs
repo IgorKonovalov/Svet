@@ -330,7 +330,7 @@ fn a_missing_model_is_an_error_that_names_it() {
 #[test]
 fn a_reload_hands_back_the_old_handle() {
     use flythrough::entities::sync_models;
-    use svet_render::{DEFAULT_ENTITY_POOL_BYTES, EntityMirror, EntityUploadError};
+    use svet_render::{EntityMirror, EntityUploadError, settings::BuildSettings};
 
     let rig = std::fs::read_to_string(assets().join("walker.rig")).expect("rig reads");
     let vox = std::fs::read(assets().join("walker.vox")).expect("vox reads");
@@ -348,7 +348,7 @@ fn a_reload_hands_back_the_old_handle() {
     };
     let mut w = entities::Walkers::default().with_viewer(Some(built()));
     assert!(w.place(&t, [0.0, 0.0, 2.0], [5.0, 0.0, 2.0]));
-    let mut pool = Bookkeeping::new(DEFAULT_ENTITY_POOL_BYTES);
+    let mut pool = Bookkeeping::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
     assert_eq!(sync_models(&mut w, &mut pool, &t), None);
     let v = w.viewer_mut().expect("viewer");
     let old = v.handle.expect("uploaded");
@@ -389,8 +389,8 @@ mod reading {
     #[test]
     #[ignore]
     fn the_reload_pool_step_cost() {
-        use svet_render::DEFAULT_ENTITY_POOL_BYTES;
         use svet_render::internals::VolumePool;
+        use svet_render::settings::BuildSettings;
 
         let dir = super::assets();
         let rig = std::fs::read_to_string(dir.join("walker.rig")).expect("rig reads");
@@ -405,7 +405,7 @@ mod reading {
             build(&rig),
             build(&rig.replace("material 185 walker_eye", "material 185 walker")),
         ];
-        let mut pool = VolumePool::new(DEFAULT_ENTITY_POOL_BYTES);
+        let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         let mut live = pool.upload(&models[0], &t).expect("room").handle;
         let mut ms = Vec::new();
         for k in 1..=1000usize {

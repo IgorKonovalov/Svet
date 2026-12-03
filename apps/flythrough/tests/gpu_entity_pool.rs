@@ -16,7 +16,7 @@ use support::bake::{Rig, rig_on};
 use svet_assets::{VoxText, encode};
 use svet_entity::{Model, Part, Pose};
 use svet_render::glam::Vec3;
-use svet_render::{Camera, EntityMirror, ViewMode};
+use svet_render::{Camera, EntityMirror, settings::ViewMode};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialId, MaterialTable, Mode, Prefab,
     UniformSource, World,

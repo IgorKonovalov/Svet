@@ -4,13 +4,17 @@
 //! frame's settings back and [`crate::Frame::apply_settings`] applies them through the frame's
 //! setters.
 
-use crate::bake::{Budget, MissingLight, ReachMode};
+//!
+//! The module holds [`RenderSettings`]'s field types too: the lighting, the look, the colour
+//! layers, the upscaler, the shadows and the bake's knobs. [`RenderSettings`] and [`Profile`]
+//! are also at the crate's root.
+
+pub use self::fields::*;
+
+use crate::bake::{Budget, ReachMode};
 use crate::exposure::Metering;
-use crate::frame::{
-    Lighting, LightingResolution, LodSettings, LookSettings, MAX_LIGHTS, RenderScale,
-};
-use crate::fsr2::{Fsr2Settings, UpscalerKind};
-use crate::gpu_world::{GpuWorldConfig, Window};
+use crate::frame::MAX_LIGHTS;
+use crate::gpu_world::{GpuWorldConfig, MirrorWindow};
 
 /// When a changed field takes effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,7 +68,7 @@ impl UpscalerChoice {
     }
 }
 
-/// The live queue's knobs ([`crate::BakeQueue`]); each is `Live`. A frame keeps them while no
+/// The live queue's knobs ([`crate::bake::BakeQueue`]); each is `Live`. A frame keeps them while no
 /// queue runs and hands them to the queue [`crate::LightStoreMut::start_bake_queue`] starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BakeKnobs {
@@ -85,7 +89,7 @@ pub struct BakeKnobs {
     pub dig_reach: bool,
     /// The ring-1 stretch, 1.0 to 2.0: how far over
     /// its priced cap a submit goes to send a dig's ring 1 whole; 1.0 is the cap alone. 1.5 in
-    /// every profile ([`crate::DEFAULT_RING1_STRETCH`]).
+    /// every profile ([`crate::bake::DEFAULT_RING1_STRETCH`]).
     pub ring1_stretch: f64,
     /// The sample tiers a brick direction by band, near, mid and far (ADR-0080).
     pub tiers: [u32; 3],
@@ -95,7 +99,7 @@ pub struct BakeKnobs {
 }
 
 impl Default for BakeKnobs {
-    /// The live queue's own defaults ([`crate::BakeQueue::new`]).
+    /// The live queue's own defaults ([`crate::bake::BakeQueue::new`]).
     fn default() -> Self {
         Self {
             budget: Budget::default(),
@@ -148,7 +152,7 @@ impl Default for BuildSettings {
     /// A mirror of [`GpuWorldConfig::new`] with no field slots, the default entity pool, and a
     /// residency of 16 chunks full, 24 in mips, one of hysteresis.
     fn default() -> Self {
-        let m = GpuWorldConfig::new(Window::Follow { side: 1 });
+        let m = GpuWorldConfig::new(MirrorWindow::Follow { side: 1 });
         Self {
             mirror_budget_bytes: m.budget_bytes,
             record_chunks: m.record_chunks,
@@ -173,7 +177,7 @@ impl Default for BuildSettings {
 
 impl BuildSettings {
     /// A mirror configuration of `window` with these values.
-    pub fn mirror_config(&self, window: Window) -> GpuWorldConfig {
+    pub fn mirror_config(&self, window: MirrorWindow) -> GpuWorldConfig {
         GpuWorldConfig {
             sync_budget_bytes: self.sync_budget_bytes,
             sync_budget_time: self.sync_budget_time,
@@ -200,7 +204,7 @@ pub struct RenderSettings {
     pub look: LookSettings,
     /// The colour layers drawn over the materials' albedo (ADR-0090); `Live`. The rows they read are a per-material input
     /// ([`crate::Frame::set_material_colours`]), not a setting.
-    pub colour: crate::ColourLayers,
+    pub colour: crate::settings::ColourLayers,
     /// The LOD rule; `Live`.
     pub lod: LodSettings,
     /// The lighting passes' resolution; `Settle`.
@@ -244,7 +248,7 @@ pub struct RenderSettings {
     /// The colours a consumer marks entities with, the first and the second
     /// (ADR-0074); `Live`, the same in every profile.
     pub mark_colours: [[f32; 3]; 2],
-    /// The bloom chain's level count, 0 (off) to [`crate::MAX_BLOOM_LEVELS`]: its form, 3 the
+    /// The bloom chain's level count, 0 (off) to [`crate::settings::MAX_BLOOM_LEVELS`]: its form, 3 the
     /// floor's and 5 the rich one (ADR-0096, ADR-0090);
     /// `Live`.
     pub bloom_levels: u32,
@@ -295,10 +299,10 @@ crate::frame::named_enum!(Profile {
 
 /// The far normal's band every profile holds, in pixels a voxel (ADR-0082: window W1's pick, a
 /// part of the calm light by default).
-pub const DEFAULT_FAR_NORMAL: [f32; 2] = [4.0, 8.0];
+pub(crate) const DEFAULT_FAR_NORMAL: [f32; 2] = [4.0, 8.0];
 
 /// Bytes the fly-through's streamed mirror reserves for the floor's residency of 16 chunks
-/// full ([`crate::DEFAULT_BUDGET_BYTES`]).
+/// full ([`crate::gpu_world::DEFAULT_BUDGET_BYTES`]).
 const FLOOR_MIRROR_BYTES: u64 = crate::gpu_world::DEFAULT_BUDGET_BYTES;
 
 impl RenderSettings {
@@ -323,13 +327,13 @@ impl RenderSettings {
     /// | `bloom_levels` | 3 | 0 | 3 | 3 | 5 |
     ///
     /// Every profile draws the colour's floor form, the speckle and the drift over cells of
-    /// [`crate::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
+    /// [`crate::settings::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
     /// draw only on the materials a consumer gives a colour row
     /// ([`crate::Frame::set_material_colours`]), so with none set the image is the albedo's.
     pub fn profile(p: Profile) -> Self {
         let floor = Self {
             lighting: Lighting {
-                exposure: crate::exposure::Exposure::Auto(crate::AutoExposure::default()),
+                exposure: crate::exposure::Exposure::Auto(crate::exposure::AutoExposure::default()),
                 lamp_bounce: true,
                 store_read: crate::frame::StoreRead::Normal,
                 light_weights: crate::frame::LightWeights::Face,
@@ -339,10 +343,10 @@ impl RenderSettings {
                 far_normal: DEFAULT_FAR_NORMAL,
                 ..LookSettings::default()
             },
-            colour: crate::ColourLayers {
+            colour: crate::settings::ColourLayers {
                 speckle: true,
                 drift: true,
-                ..crate::ColourLayers::default()
+                ..crate::settings::ColourLayers::default()
             },
             lod: LodSettings::default(),
             lighting_resolution: LightingResolution::Half,
@@ -368,9 +372,9 @@ impl RenderSettings {
             output_hint: Some([1920, 1080]),
             mark_colours: crate::entities::MARK_COLOURS,
             bloom_levels: 3,
-            bloom_threshold: crate::DEFAULT_BLOOM_THRESHOLD,
-            bloom_knee: crate::DEFAULT_BLOOM_KNEE,
-            bloom_strength: crate::DEFAULT_BLOOM_STRENGTH,
+            bloom_threshold: crate::frame::DEFAULT_BLOOM_THRESHOLD,
+            bloom_knee: crate::frame::DEFAULT_BLOOM_KNEE,
+            bloom_strength: crate::frame::DEFAULT_BLOOM_STRENGTH,
         };
         match p {
             Profile::Floor => floor,
@@ -1059,7 +1063,7 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         }
         "tone_map" => other(&mut l.tone_map, ToneMap::Aces, ToneMap::Identity),
         "lamp" => flip(&mut l.lamp),
-        "sky_rays" => l.sky_rays = (l.sky_rays + 1) % (super::MAX_SKY_RAYS + 1),
+        "sky_rays" => l.sky_rays = (l.sky_rays + 1) % (MAX_SKY_RAYS + 1),
         "sky_history" => l.sky_history = if l.sky_history == 64 { 128 } else { 64 },
         "key_history" => l.key_history = if l.key_history == 256 { 64 } else { 256 },
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
@@ -1186,5 +1190,6 @@ impl SettingsChange {
     }
 }
 
+mod fields;
 #[cfg(test)]
 mod tests;

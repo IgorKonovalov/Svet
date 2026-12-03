@@ -114,9 +114,13 @@ impl LoadProgress {
     }
 }
 
-/// The loading frame's shader: one fullscreen pass for the background, the turning cube and
-/// the bar.
-pub const LOADING_WGSL: &str = include_str!("shaders/loading.wgsl");
+/// The GPU contract the white-box tests read (re-exported from `internals`).
+pub(crate) mod contract {
+    /// The loading frame's shader: one fullscreen pass for the background, the turning cube and
+    /// the bar.
+    pub const LOADING_WGSL: &str = include_str!("shaders/loading.wgsl");
+}
+pub(crate) use contract::*;
 
 /// What one loading frame shows. Time comes in as `seconds`, so a frame is a function of its
 /// inputs.
@@ -138,7 +142,7 @@ pub struct LoadingView<'a> {
 }
 
 /// The time constant the eased bar approaches its target with, in seconds.
-pub const BAR_EASE_S: f32 = 0.15;
+pub(crate) const BAR_EASE_S: f32 = 0.15;
 
 /// The bar's shown value: it approaches the target fraction with [`BAR_EASE_S`], never
 /// exceeds the target, never moves back, and snaps to 1 when loading ends.

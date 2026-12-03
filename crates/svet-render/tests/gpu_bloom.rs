@@ -8,8 +8,11 @@ use std::f32::consts::FRAC_PI_2;
 use svet_render::test_support::FrameSetters;
 
 use svet_render::{
-    Camera, Exposure, Frame, Fsr2Settings, GpuWorld, LightSettings, Lighting, UpscalerKind,
-    glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, LightSettings,
+    exposure::Exposure,
+    glam::Vec3,
+    settings::{Fsr2Settings, Lighting, UpscalerKind},
+    wgpu,
 };
 use svet_world::*;
 

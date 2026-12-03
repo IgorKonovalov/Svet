@@ -880,7 +880,7 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| {
             m.queue.full_first = match m.queue.full_first {
                 Some(_) => None,
-                None => Some(svet_render::DEFAULT_NEAR),
+                None => Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR),
             };
         },
     },
@@ -971,7 +971,7 @@ pub static TOGGLES: &[Toggle] = &[
         "penumbra",
         |m| format!("penumbra {}", m.lighting.penumbra.name()),
         |m| {
-            use svet_render::Penumbra;
+            use svet_render::settings::Penumbra;
             m.lighting.penumbra = match m.lighting.penumbra {
                 Penumbra::Approach => Penumbra::Disc,
                 Penumbra::Disc => Penumbra::Approach,
@@ -982,7 +982,7 @@ pub static TOGGLES: &[Toggle] = &[
         "sky normal",
         |m| format!("sky normal {}", m.lighting.sky_normal.name()),
         |m| {
-            use svet_render::SkyNormal;
+            use svet_render::settings::SkyNormal;
             m.lighting.sky_normal = match m.lighting.sky_normal {
                 SkyNormal::Smoothed => SkyNormal::Face,
                 SkyNormal::Face => SkyNormal::Smoothed,
@@ -1101,16 +1101,16 @@ pub static TOGGLES: &[Toggle] = &[
         needs: Some(Needs::Sky),
         number: Some(Number {
             step: |m, d| {
-                let max = svet_render::MAX_SKY_RAYS as i64;
+                let max = svet_render::settings::MAX_SKY_RAYS as i64;
                 m.lighting.sky_rays =
                     (i64::from(m.lighting.sky_rays) + i64::from(d)).clamp(1, max) as u32;
             },
-            range: |_, _| format!("1..{}", svet_render::MAX_SKY_RAYS),
+            range: |_, _| format!("1..{}", svet_render::settings::MAX_SKY_RAYS),
         }),
         row: HudRow::Lighting,
         get: |m| format!("sky rays {}", m.lighting.sky_rays),
         flip: |m, _| {
-            m.lighting.sky_rays = m.lighting.sky_rays % svet_render::MAX_SKY_RAYS + 1;
+            m.lighting.sky_rays = m.lighting.sky_rays % svet_render::settings::MAX_SKY_RAYS + 1;
         },
     },
     Toggle {

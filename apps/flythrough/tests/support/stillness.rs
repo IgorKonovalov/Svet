@@ -5,9 +5,9 @@
 //! A run renders `LAMP_ON` frames with the lamp on and then `LAMP_OFF` with it off, under a
 //! manual exposure pinned per pose. Off frames are numbered from 1, the first frame the lamp
 //! is off. From off frame `WINDOW.0` to `WINDOW.1` it reads, per frame, the exposure meter's
-//! 8 x 8 tiles (`Frame::exposure_tiles`: the sum of the clamped log2 luminance of the shaded
+//! 8 x 8 tiles (`debug::exposure_tiles`: the sum of the clamped log2 luminance of the shaded
 //! radiance and the pixel count), the display image, and on the lighting grid the emissive
-//! accumulation (`Frame::accumulated`, rgb), reduced to the same tiles: the mean over the tile's
+//! accumulation (`debug::accumulated`, rgb), reduced to the same tiles: the mean over the tile's
 //! lighting pixels of `clamp(log2(max(Y / exposure, 2^-16)), -16, 16)`, the meter's own
 //! transform of the absolute value.
 //!
@@ -27,7 +27,10 @@
 
 use super::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting, Window};
+use svet_render::{
+    Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, exposure::Exposure,
+    settings::Lighting,
+};
 
 /// Frames with the lamp on before it switches off.
 pub const LAMP_ON: usize = 120;
@@ -85,7 +88,7 @@ pub fn vein_level_on(
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(source.spawn());
@@ -121,7 +124,7 @@ pub fn outdoor_level_on(
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(eye);

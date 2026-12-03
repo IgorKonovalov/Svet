@@ -123,11 +123,10 @@ use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
 pub use self::format::*;
+pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;
 pub(crate) use self::image::HeldImage;
 use self::image::*;
-pub use self::image::{
-    DEFAULT_IMAGE_CAP_BYTES, ImageHook, ImageHookStats, Packing, slot_image_maker,
-};
+pub use self::image::{ImageHook, ImageHookStats, Packing, slot_image_maker};
 pub use self::lights::*;
 use self::slot::*;
 pub use self::stage::*;
@@ -338,7 +337,7 @@ pub struct SyncStats {
 
 /// Which chunks the mirror holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Window {
+pub enum MirrorWindow {
     /// A fixed box of chunks, such as a bounded world's extent.
     Fixed(ChunkExtent),
     /// A cube of `side` chunks around the focus chunk, its minimum corner at
@@ -353,7 +352,7 @@ pub enum Window {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuWorldConfig {
     /// Which chunks the mirror holds.
-    pub window: Window,
+    pub window: MirrorWindow,
     /// Bytes a sync writes before it stops taking chunks; `u64::MAX` for no budget.
     pub sync_budget_bytes: u64,
     /// Time a sync spends, selection and upload together, read on the mirror's sync clock
@@ -382,13 +381,25 @@ pub struct GpuWorldConfig {
     pub light_sync_samples: u32,
 }
 
+/// The defaults [`GpuWorldConfig::new`] gives, by name.
+impl GpuWorldConfig {
+    /// The default budget of the pool and records: the world line of `nfr.md` §3, 3 GiB.
+    pub const DEFAULT_BUDGET_BYTES: u64 = crate::gpu_world::DEFAULT_BUDGET_BYTES;
+    /// The light samples one chunk keeps at most, by default.
+    pub const DEFAULT_LIGHT_CHUNK_CAP: u32 = crate::gpu_world::DEFAULT_LIGHT_CHUNK_CAP;
+    /// The light radius in chunks and the light samples one sync writes, by default.
+    pub const DEFAULT_LIGHT_RADIUS: i32 = crate::gpu_world::DEFAULT_LIGHT_RADIUS;
+    /// Light samples [`GpuWorldConfig::new`] reserves, and the samples one chunk keeps at most.
+    pub const DEFAULT_LIGHT_SAMPLES: u32 = crate::gpu_world::DEFAULT_LIGHT_SAMPLES;
+}
+
 impl GpuWorldConfig {
     /// A window with no sync budget, no shard cap, the default budget,
     /// [`DEFAULT_BUDGET_BYTES`], clamped to what the device can bind. The workers' slot images
-    /// are used wherever the stream's [`crate::ChunkWork`] makes them (its hook's
+    /// are used wherever the stream's [`crate::bake::ChunkWork`] makes them (its hook's
     /// [`Packing`]); with none, every record is packed inline. The time budget is the caller's
     /// share of its frame, so none here.
-    pub fn new(window: Window) -> Self {
+    pub fn new(window: MirrorWindow) -> Self {
         Self {
             window,
             sync_budget_bytes: u64::MAX,
@@ -426,19 +437,19 @@ pub struct GpuWorld {
 impl GpuWorld {
     /// A mirror of a bounded world: the window is `extent`, fixed, with no sync budget.
     pub fn new(device: &wgpu::Device, extent: ChunkExtent) -> Self {
-        Self::with_config(device, GpuWorldConfig::new(Window::Fixed(extent)))
+        Self::with_config(device, GpuWorldConfig::new(MirrorWindow::Fixed(extent)))
     }
 
     /// A mirror with an explicit window, sync budget and VRAM budget. Creates every pool and
     /// record buffer at its reserved size; the pool starts empty.
     pub fn with_config(device: &wgpu::Device, cfg: GpuWorldConfig) -> Self {
         let (window_min, window_size, focus) = match cfg.window {
-            Window::Fixed(e) => {
+            MirrorWindow::Fixed(e) => {
                 let s = e.size();
                 let centre = [0, 1, 2].map(|k| e.min.0[k] + s[k] / 2);
                 (e.min.0, s, ChunkCoord(centre))
             }
-            Window::Follow { side } => {
+            MirrorWindow::Follow { side } => {
                 let side = side.max(1);
                 ([-(side / 2); 3], [side; 3], ChunkCoord([0; 3]))
             }

@@ -126,7 +126,7 @@ pub(super) struct BakeLink {
     /// The table slots the bake thread's steps open jobs into ([`LightStoreMut::set_bake_slots`]).
     pub(super) thread_slots: usize,
     /// The reading [`LightStore::bake_round_trip`] returns.
-    pub(super) round_trip: crate::BakeRoundTrip,
+    pub(super) round_trip: crate::bake::BakeRoundTrip,
 }
 
 /// The bake pool's buffer of `bytes`.
@@ -188,9 +188,9 @@ impl BakeLink {
             dig_waits: Vec::new(),
             last_issue: (0.0, 0),
             last_apply: (0.0, 0),
-            thread_depth: crate::THREAD_DEPTH,
-            apply_cap: crate::DEFAULT_APPLY_CAP,
-            thread_slots: crate::THREAD_SLOTS,
+            thread_depth: crate::bake::THREAD_DEPTH,
+            apply_cap: crate::bake::DEFAULT_APPLY_CAP,
+            thread_slots: crate::bake::THREAD_SLOTS,
             round_trip: Default::default(),
         }
     }
@@ -296,7 +296,7 @@ impl Frame {
                 column_wait: lighting.column_wait,
                 key_step: lighting.key_step,
                 landing_fade: lighting.landing_fade,
-                dig_store_hold: lighting.dig_hold == crate::DigHold::On,
+                dig_store_hold: lighting.dig_hold == crate::settings::DigHold::On,
                 dig_estimate: lighting.dig_estimate,
                 // The frame's number for a first block's landing word (a pre-roll's step, which
                 // draws a fixed sample count, writes 0).
@@ -888,10 +888,10 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// The live queue's ring-1 stretch ([`crate::bake::BakeQueue::ring1_stretch`]), clamped to
-    /// [`crate::RING1_STRETCH_RANGE`]: a dig's ring 1 goes whole in a submit while its samples
+    /// [`crate::bake::RING1_STRETCH_RANGE`]: a dig's ring 1 goes whole in a submit while its samples
     /// are within this many times the priced cap. It reaches the bake half in the next message.
     pub(crate) fn set_bake_ring1_stretch(&mut self, stretch: f64) {
-        let r = crate::RING1_STRETCH_RANGE;
+        let r = crate::bake::RING1_STRETCH_RANGE;
         let stretch = stretch.clamp(*r.start(), *r.end());
         self.frame.baked.knobs.ring1_stretch = stretch;
         self.set_bake_queue(move |q| q.ring1_stretch = stretch);

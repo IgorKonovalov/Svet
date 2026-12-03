@@ -183,7 +183,7 @@ fn every_profile_holds_the_colour_picks() {
         let rich = p == Profile::Rich;
         assert_eq!(
             c,
-            crate::ColourLayers {
+            crate::settings::ColourLayers {
                 speckle: true,
                 drift: true,
                 drift_cell_m: 48.0,

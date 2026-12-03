@@ -7,7 +7,10 @@ use flythrough::cave::ROCK;
 use flythrough::cave_materials;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Exposure, Frame, LightSettings, Lighting, LightingResolution, UpscalerKind, wgpu,
+    Camera, Frame, LightSettings,
+    exposure::Exposure,
+    settings::{Lighting, LightingResolution, UpscalerKind},
+    wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, World};
 

@@ -9,7 +9,10 @@ use support::*;
 use svet_render::test_support::FrameSetters;
 
 use svet_render::internals::PAGE_UNITS;
-use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
+use svet_render::{
+    LightSettings,
+    settings::{LookSettings, NormalMode, ViewMode},
+};
 use svet_world::World;
 
 #[test]
@@ -69,7 +72,7 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
         view: ViewMode::Shaded,
         translucent_layers: 4,
         cutaway: false,
-        tuning: svet_render::SurfaceTuning::default(),
+        tuning: svet_render::settings::SurfaceTuning::default(),
         far_normal: [0.0; 2],
     };
     assert_eq!(default, LookSettings::default());
@@ -312,8 +315,8 @@ fn contour_dark_specks_with_and_without_shadows() {
     }
     // The full walk: the claim is the shadow ray's origin, and the coarse walk's own darkening
     // of grazing rays (any 2^3 block with rock is solid) confounds it.
-    rig.frame.set_lighting(svet_render::Lighting {
-        shadow_walk: svet_render::ShadowWalk::Full,
+    rig.frame.set_lighting(svet_render::settings::Lighting {
+        shadow_walk: svet_render::settings::ShadowWalk::Full,
         ..rig.frame.lighting()
     });
     let mut only_with = Vec::new();

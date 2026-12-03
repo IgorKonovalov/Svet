@@ -15,9 +15,12 @@ use support::rigs::{
     field_rig_on, floor_camera, floor_world, pose_level, pose_rig_on, pose_rig_with,
     tilted_slab_camera, tilted_slab_world, wall_camera, wall_world,
 };
-use svet_render::Exposure;
 use svet_render::debug::CrackShares;
-use svet_render::{LightSettings, LookSettings, NormalMode, ViewMode};
+use svet_render::exposure::Exposure;
+use svet_render::{
+    LightSettings,
+    settings::{LookSettings, NormalMode, ViewMode},
+};
 use svet_world::World;
 
 /// Frames a crack reading renders in each view before it reads the last: the lamp's term is
@@ -352,7 +355,7 @@ fn pose_box_reading(
     lamp: bool,
 ) -> BoxReading {
     let mut rig = pose_rig_on(device.clone(), queue.clone(), level, pose);
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         exposure: Exposure::Manual(pose.exposure),
         lamp_bounce: false,
         lamp,
@@ -1013,7 +1016,7 @@ fn only_a_split_frame_allocates_the_split_list() {
     let wood = thin_rig_world(svet_world::MaterialFlags::CRISP);
     let mut gpu = svet_render::GpuWorld::with_config(
         &device,
-        svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(wood.extent())),
+        svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(wood.extent())),
     );
     gpu.sync_now(&wood, &device, &queue)
         .expect("mirror fits the adapter");

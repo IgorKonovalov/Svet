@@ -15,18 +15,18 @@ pub const BLOOM_WGSL: &str = include_str!("../shaders/bloom.wgsl");
 pub const MAX_BLOOM_LEVELS: u32 = 5;
 
 /// The exposed luminance the knee is centred on ([`crate::RenderSettings::bloom_threshold`]).
-pub const DEFAULT_BLOOM_THRESHOLD: f32 = 1.0;
+pub(crate) const DEFAULT_BLOOM_THRESHOLD: f32 = 1.0;
 
 /// The knee's half width ([`crate::RenderSettings::bloom_knee`]).
-pub const DEFAULT_BLOOM_KNEE: f32 = 0.5;
+pub(crate) const DEFAULT_BLOOM_KNEE: f32 = 0.5;
 
 /// The halo's share of the thresholded energy ([`crate::RenderSettings::bloom_strength`]).
-pub const DEFAULT_BLOOM_STRENGTH: f32 = 0.08;
+pub(crate) const DEFAULT_BLOOM_STRENGTH: f32 = 0.08;
 
 /// The bloom's frame passes, each its own slot of [`crate::FRAME_PASSES`] between FSR 2's
 /// accumulate and RCAS: the threshold (the knee and the first downsample), the further
 /// downsamples, and the upsamples with the add into the bloomed image.
-pub const BLOOM_PASSES: [&str; 3] = ["bloom threshold", "bloom down", "bloom up"];
+pub(crate) const BLOOM_PASSES: [&str; 3] = ["bloom threshold", "bloom down", "bloom up"];
 
 /// `BloomUniform` in bloom.wgsl, field for field.
 #[repr(C)]

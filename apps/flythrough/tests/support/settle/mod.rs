@@ -2,19 +2,19 @@
 //! every part of the light read per frame, and the figures below from them.
 //!
 //! **Parts.** The composite (the meter's 8 x 8 tiles of the shaded radiance's clamped log2,
-//! `Frame::exposure_tiles`, for the settle; its display-encoded image from
-//! `Frame::composite_capture`, or under FSR 2 its linear input through the composite's own tone
+//! `debug::exposure_tiles`, for the settle; its display-encoded image from
+//! `debug::composite_capture`, or under FSR 2 its linear input through the composite's own tone
 //! map, for the dots and the flicker), the display image (the upscaled
-//! frame target), and on the lighting grid the emissive accumulation (`Frame::accumulated`
-//! rgb), the lamp's part (its a), the a-trous output (`Frame::filtered`) and the gather
-//! (`Frame::indirect_irradiance`), plus the pixel age (`Frame::moments` z) and the exposure the
+//! frame target), and on the lighting grid the emissive accumulation (`debug::accumulated`
+//! rgb), the lamp's part (its a), the a-trous output (`debug::filtered`) and the gather
+//! (`debug::indirect_irradiance`), plus the pixel age (`debug::moments` z) and the exposure the
 //! frame used (`ExposureState::previous`). The emissive, lamp and a-trous parts are
 //! pre-exposed, so the rig divides them by the frame's exposure; the gather is absolute (the
 //! composite multiplies it by the exposure). Their figures are of absolute light. The composite's
 //! image and the display are read as the eye sees them: the luma of `pow(c, 2.2)`.
 //!
-//! Every grid's pixel maps to one internal pixel, whose hit (`Frame::hit_positions`,
-//! `Frame::hit_records`) and meter tile it takes: a lighting pixel to the pixel of its block
+//! Every grid's pixel maps to one internal pixel, whose hit (`debug::hit_positions`,
+//! `debug::hit_records`) and meter tile it takes: a lighting pixel to the pixel of its block
 //! the half-resolution hit buffer samples (`HALF_OFFSET`), a display pixel to the internal
 //! pixel under it. A tile's value is the mean of `meter_log2` over its pixels (the stillness
 //! rig's transform), and a tile counts where the meter's tile is full (every pixel hit, mean
@@ -48,11 +48,12 @@ use svet_render::test_support::FrameSetters;
 use super::stillness::{FULL_LOG2, PATCH_POSE, Pose, SIZE, TILE, VEIN_POSE, VeinLevel, meter_log2};
 use super::*;
 use flythrough::LookPreset;
-use svet_render::ExposureState;
+use svet_render::exposure::ExposureState;
 use svet_render::glam::Vec3;
 use svet_render::{
-    AutoExposure, Exposure, Frame, Fsr2Settings, LightSettings, Lighting, LookSettings,
-    UpscalerKind,
+    Frame, LightSettings,
+    exposure::{AutoExposure, Exposure},
+    settings::{Fsr2Settings, Lighting, LookSettings, UpscalerKind},
 };
 
 mod runs;
@@ -218,8 +219,10 @@ fn lighting(pose: &Pose, setting: Setting) -> Lighting {
         lamp_bounce: setting.indirect,
         probe_freeze: setting
             .probe_freeze
-            .unwrap_or(svet_render::DEFAULT_PROBE_FREEZE),
-        probe_move_blend: setting.probe_move.unwrap_or(svet_render::DEFAULT_H_MOVE),
+            .unwrap_or(svet_render::settings::Lighting::DEFAULT_PROBE_FREEZE),
+        probe_move_blend: setting
+            .probe_move
+            .unwrap_or(svet_render::settings::Lighting::DEFAULT_H_MOVE),
         exposure: if setting.auto {
             Exposure::Auto(AutoExposure::eye())
         } else {
@@ -960,7 +963,7 @@ pub fn reset_world(level: &mut VeinLevel) {
     );
     let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(level.world.extent()))
+        ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(level.world.extent()))
     };
     level.gpu = svet_render::GpuWorld::with_config(&level.device, cfg);
     level.gpu.set_focus(source.spawn());

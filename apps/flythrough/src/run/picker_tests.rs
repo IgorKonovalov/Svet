@@ -240,7 +240,13 @@ fn the_wheel_and_the_digits_enter_the_mode() {
 /// The chooser's overlay at 1280 x 720 (80 x 45 cells at the menu's scale 2): the rows
 /// `Run::place_menu` writes with the belt `Run::chooser_belt` appends under them, the menu's
 /// backdrop box and the belt's.
-fn chooser_overlay(run: &mut Run) -> (Vec<String>, svet_render::HudBox, svet_render::HudBox) {
+fn chooser_overlay(
+    run: &mut Run,
+) -> (
+    Vec<String>,
+    svet_render::hud::HudBox,
+    svet_render::hud::HudBox,
+) {
     run.write_menu();
     let menu = run.place_menu([1280, 720]);
     let belt = run
@@ -270,7 +276,7 @@ fn assert_belt_under(run: &mut Run, slot: usize) {
     );
     assert_eq!(
         belt,
-        svet_render::HudBox {
+        svet_render::hud::HudBox {
             col: 3,
             row: first as u32 + 1,
             cols: 74,
@@ -627,7 +633,7 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
     run.modes.walkers.refresh_displays();
     assert_eq!(
         run.modes.walkers.marks(),
-        [(g, mark(svet_render::MARK_COLOURS[0]))]
+        [(g, mark(svet_render::entities::MARK_COLOURS[0]))]
     );
     frame_keys(&mut run, &click(MouseButton::Left));
     let red = [1.0, 0.0, 0.0];
@@ -643,13 +649,13 @@ fn the_ghost_is_marked_and_the_placed_are_not() {
 }
 
 /// The cell words of `text` (one row a line, white) with `colours` per row and `paint`
-/// laid over them, as the overlay writes them: rows of `svet_render::HUD_GRID_COLS` words.
+/// laid over them, as the overlay writes them: rows of `svet_render::hud::GRID_COLS` words.
 fn cell_words(
     text: &str,
-    colours: &[svet_render::HudColor],
-    paint: svet_render::HudPaint<'_>,
+    colours: &[svet_render::hud::HudColor],
+    paint: svet_render::hud::HudPaint<'_>,
 ) -> Vec<u32> {
-    let cols = svet_render::HUD_GRID_COLS as usize;
+    let cols = svet_render::hud::GRID_COLS as usize;
     let mut cells = vec![0u32; text.split('\n').count().max(45) * cols];
     for (r, line) in text.split('\n').enumerate() {
         for (c, b) in line.bytes().enumerate().take(cols) {
@@ -677,7 +683,7 @@ fn the_belt_draws_its_slots() {
     let at = w.belt.changed_at.expect("a change");
     let draw = |now: f64| {
         let mut text = String::from("row a\nrow b");
-        let mut colours = vec![svet_render::HudColor::White; 2];
+        let mut colours = vec![svet_render::hud::HudColor::White; 2];
         let mut paint = belt::Paint::default();
         let b = belt::append_belt(
             &mut text,
@@ -712,14 +718,14 @@ fn the_belt_draws_its_slots() {
     assert_eq!(belt[4], format!("{}|      |", pad(4)));
     assert_eq!(belt[5], belt[4]);
     assert_eq!(belt[6], belt[1]);
-    use svet_render::HudColor::{White, Yellow};
+    use svet_render::hud::HudColor::{White, Yellow};
     assert_eq!(
         &colours[45 - BELT_ROWS..],
         [Yellow, White, White, White, White, White, White]
     );
     assert!(paint.tiles.is_empty(), "no icon has arrived");
     let cells = cell_words(&text, &colours, paint.with(&[b]));
-    let cols = svet_render::HUD_GRID_COLS as usize;
+    let cols = svet_render::hud::GRID_COLS as usize;
     let mut framed = 0;
     for (r, line) in rows.iter().enumerate().skip(45 - BELT_ROWS + 1) {
         for c in 0..80 {
@@ -734,7 +740,7 @@ fn the_belt_draws_its_slots() {
     assert_eq!(framed, 2 * 8 + 2 * 4, "the selected slot's frame");
     assert_eq!(
         b,
-        svet_render::HudBox {
+        svet_render::hud::HudBox {
             col: 3,
             row: 39,
             cols: 74,
@@ -805,7 +811,7 @@ fn the_icon_arrives_after_the_words() {
     run.modes.walkers.icons.wait();
     assert!(run.modes.walkers.icons.ready(wi));
     let (text, colours, b, paint) = belt_of(&run);
-    let tile = svet_render::HudTile {
+    let tile = svet_render::hud::HudTile {
         col: 4 + 2,
         row: (45 - BELT_ROWS + 2) as u32,
         index: wi as u32,
@@ -813,11 +819,11 @@ fn the_icon_arrives_after_the_words() {
     assert_eq!(paint.tiles, [tile]);
     assert!(!text.split('\n').nth(45 - 4).unwrap().contains("walker"));
     let cells = cell_words(&text, &colours, paint.with(&[b]));
-    let cols = svet_render::HUD_GRID_COLS as usize;
+    let cols = svet_render::hud::GRID_COLS as usize;
     for r in 0..45 {
         for c in 0..80 {
             let inside = (6..10).contains(&c) && (40..44).contains(&r);
-            let bit = cells[r * cols + c] & svet_render::TILE_BIT != 0;
+            let bit = cells[r * cols + c] & svet_render::hud::TILE_BIT != 0;
             assert_eq!(bit, inside, "cell ({c}, {r})");
         }
     }

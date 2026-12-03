@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use svet_entity::{EntityId, EntitySet, Model, Part, Pose, PoseError};
 use svet_render::internals::{EntityInstances, VolumePool};
-use svet_render::{DEFAULT_ENTITY_POOL_BYTES, ModelHandle};
+use svet_render::{ModelHandle, settings::BuildSettings};
 use svet_world::{Fixed3, Material, MaterialId, MaterialTable, Prefab};
 
 /// A leaf's count word carries this bit when its entity moved, or for a ghost.
@@ -45,7 +45,7 @@ impl Rig {
     fn new() -> Self {
         Self {
             t: table().0,
-            pool: VolumePool::new(DEFAULT_ENTITY_POOL_BYTES),
+            pool: VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES),
             set: EntitySet::new(),
             inst: EntityInstances::new(),
             list: Vec::new(),

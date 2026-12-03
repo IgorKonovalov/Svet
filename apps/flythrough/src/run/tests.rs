@@ -17,7 +17,10 @@ use crate::test_support::{applied, argv, bare_run, carved_rock, counting};
 use crate::toggles::TOGGLES;
 use svet_app::{Axis, Flow, Input, KeyCode, MouseButton, PadButton};
 use svet_render::glam::Vec3;
-use svet_render::{FRAME_PASSES, LightingResolution, ViewMode};
+use svet_render::{
+    FRAME_PASSES,
+    settings::{LightingResolution, ViewMode},
+};
 use svet_world::{ChunkCoord, EditOp, EditResult, FIXED_ONE, Fixed3, Mode, OpResult, VoxelCoord};
 
 /// A plain start's banner names the pacing, `pace free`, until the banner's time is up;
@@ -54,8 +57,8 @@ fn a_shown_hud_s_refresh_and_banner_allocate_nothing_after_the_first_frame() {
     let mut run = bare_run(carved_rock());
     run.hud = Hud::new(true);
     run.hud.pass_ms = Some((0..FRAME_PASSES.len()).map(|i| 0.1 * i as f64).collect());
-    run.hud.store = Some(svet_render::StoreStats::default());
-    run.queue.stats = Some(svet_render::QueueStats::default());
+    run.hud.store = Some(svet_render::bake::StoreStats::default());
+    run.queue.stats = Some(svet_render::bake::QueueStats::default());
     run.modes.pan = Some(hud::Pan::new(1.5, 0.0));
     run.modes.upscaler = hud::UpscalerBanner::shown_from(hud::UpscalerMode::Fsr2, "1.5", 0.0);
     let g = GfxSample {
@@ -329,7 +332,7 @@ fn the_aliasing_toggles_show_in_the_banner() {
 /// half resolution; the start banner's mode rows and the aliasing row name all four.
 #[test]
 fn the_default_look_is_the_windows_pick() {
-    use svet_render::{LightWeights, StoreRead};
+    use svet_render::settings::{LightWeights, StoreRead};
     assert_eq!(LookPreset::DEFAULT.far_normal, [4.0, 8.0]);
     let d = parse_args_from(argv(&[])).expect("parses");
     let l = d.start_lighting();
@@ -372,7 +375,7 @@ fn the_default_look_is_the_windows_pick() {
 /// the row names the light's resolution, which `F6` changes.
 #[test]
 fn the_store_read_toggle_shows_in_the_banner() {
-    use svet_render::{LightWeights, StoreRead};
+    use svet_render::settings::{LightWeights, StoreRead};
     for (flag, modes) in [
         ("--store-read", ["face", "normal"]),
         ("--light-weights", ["normal", "face"]),
@@ -463,7 +466,7 @@ fn the_store_read_toggle_shows_in_the_banner() {
 /// banner and the HUD's queue row in the same frame.
 #[test]
 fn the_banner_names_the_queue_order_and_its_weights() {
-    use svet_render::{QUEUE_ANGLE_WEIGHT as A, QUEUE_REFINE_WEIGHT as R};
+    use svet_render::bake::{QUEUE_ANGLE_WEIGHT as A, QUEUE_REFINE_WEIGHT as R};
     let mut run = bare_run(carved_rock());
     let shown = |run: &mut Run, label: Option<&str>| {
         if let Some(label) = label {
@@ -518,7 +521,7 @@ fn the_banner_names_the_queue_order_and_its_weights() {
             format!("order score, angle {a}, refine {R}"),
         );
     }
-    use svet_render::{QueueOrder, Refine};
+    use svet_render::bake::{QueueOrder, Refine};
     let order = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.queue_order());
     assert_eq!(
         order(&["--queue-order", "distance"]),
@@ -580,7 +583,7 @@ fn the_banner_names_the_withdrawal() {
             "{want}: {row}"
         );
     }
-    run.queue.stats = Some(svet_render::QueueStats {
+    run.queue.stats = Some(svet_render::bake::QueueStats {
         withdrawn: 7,
         ..Default::default()
     });
@@ -644,7 +647,7 @@ fn the_banner_names_the_full_first_radius() {
 /// the banner's queue row in the same frame.
 #[test]
 fn the_banner_names_the_missing_light() {
-    use svet_render::MissingLight;
+    use svet_render::settings::MissingLight;
     let mut run = bare_run(carved_rock());
     let banner = run.banner().expect("the queue's row is on the banner");
     assert!(
@@ -675,7 +678,7 @@ fn the_banner_names_the_missing_light() {
 /// in the same frame, the row adding the partial blocks under `partial`.
 #[test]
 fn the_banner_names_the_reach() {
-    use svet_render::ReachMode;
+    use svet_render::bake::ReachMode;
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
@@ -714,7 +717,7 @@ fn the_banner_names_the_reach() {
 /// budget.
 #[test]
 fn the_banner_names_the_budget() {
-    use svet_render::Budget;
+    use svet_render::bake::Budget;
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
@@ -724,7 +727,7 @@ fn the_banner_names_the_budget() {
     );
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
     assert!(row.ends_with("; budget frame:1.5"), "{row}");
-    run.queue.stats = Some(svet_render::QueueStats {
+    run.queue.stats = Some(svet_render::bake::QueueStats {
         slice_ms: 2.3125,
         ..Default::default()
     });

@@ -102,10 +102,12 @@ use flythrough::showcase::{SHOTS, ShowcaseSource};
 use support::aliasing::{self, ByClass, Hits, Mask};
 use support::{read_png, write_png};
 use svet_render::{
-    Camera, Exposure, Frame, Fsr2Settings, LightSettings, Lighting, LookSettings, UpscalerKind,
+    Camera, Frame, LightSettings,
+    exposure::Exposure,
+    settings::{Fsr2Settings, Lighting, LookSettings, UpscalerKind},
     wgpu,
 };
-use svet_render::{GpuWorld, GpuWorldConfig, Window, internals::UNIT_BYTES};
+use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, internals::UNIT_BYTES};
 use svet_world::*;
 
 fn main() {
@@ -253,7 +255,7 @@ fn level_scene(args: &Args, base: &MaterialTable) -> Option<Scene> {
     };
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
-    let base_cfg = GpuWorldConfig::new(Window::Fixed(world.extent()));
+    let base_cfg = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
         light_radius: light_radius(args, base_cfg.light_radius),
@@ -296,7 +298,7 @@ fn scene(args: &Args) -> Option<Scene> {
     let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
         light_radius: light_radius(args, 19),
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let radius = cfg.light_radius;
     let mut gpu = GpuWorld::with_config(&device, cfg);
@@ -1237,7 +1239,7 @@ fn light_frame(
         .unwrap_or(if args.light.is_some() && !baked {
             HERO_PROBE_SPACING
         } else {
-            svet_render::DEFAULT_PROBE_SPACING
+            svet_render::RenderSettings::DEFAULT_PROBE_SPACING
         });
     frame.set_probe_spacing(device, spacing);
     if let Some(r) = args.lighting {

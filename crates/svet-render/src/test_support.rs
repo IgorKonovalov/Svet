@@ -289,7 +289,8 @@ pub fn high_performance_device(
 // ---- A world on the GPU: the rig a renderer test starts from ----
 
 use crate::{
-    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, QueueStats, QueueView, SyncStats,
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, SyncStats,
+    bake::{QueueStats, QueueView},
 };
 use svet_world::{ChunkExtent, FnSource, Material, MaterialTable, VoxelCoord, World};
 
@@ -472,7 +473,7 @@ impl WorldRig {
     /// frame rendering at `internal` for an `output` image ([`Frame::with_sizes`]), and
     /// `camera`; `None` with the skip-or-require rule's answer when there is no adapter.
     pub fn new(world: World, internal: [u32; 2], output: [u32; 2], camera: Camera) -> Option<Self> {
-        let cfg = GpuWorldConfig::new(crate::Window::Fixed(world.extent()));
+        let cfg = GpuWorldConfig::new(crate::MirrorWindow::Fixed(world.extent()));
         Self::with_config(world, cfg, internal, output, camera)
     }
 
@@ -604,25 +605,29 @@ impl WorldRig {
 /// [`Frame::settings`].
 pub trait FrameSetters {
     /// [`crate::RenderSettings::lighting`]; a change of the store's pool rebuilds it empty.
-    fn set_lighting(&mut self, lighting: crate::Lighting);
+    fn set_lighting(&mut self, lighting: crate::settings::Lighting);
     /// [`crate::RenderSettings::lighting`] as the frame holds it.
-    fn lighting(&self) -> crate::Lighting;
+    fn lighting(&self) -> crate::settings::Lighting;
     /// [`crate::RenderSettings::look`]; a change of view drops the upscaler's history.
-    fn set_look(&mut self, look: crate::LookSettings);
+    fn set_look(&mut self, look: crate::settings::LookSettings);
     /// [`crate::RenderSettings::look`] as the frame holds it.
-    fn look(&self) -> crate::LookSettings;
+    fn look(&self) -> crate::settings::LookSettings;
     /// [`crate::RenderSettings::colour`].
-    fn set_colour(&mut self, layers: crate::ColourLayers);
+    fn set_colour(&mut self, layers: crate::settings::ColourLayers);
     /// [`crate::RenderSettings::lod`].
-    fn set_lod(&mut self, lod: crate::LodSettings);
+    fn set_lod(&mut self, lod: crate::settings::LodSettings);
     /// [`crate::RenderSettings::lighting_resolution`]; a change replaces the targets.
-    fn set_resolution(&mut self, device: &wgpu::Device, resolution: crate::LightingResolution);
+    fn set_resolution(
+        &mut self,
+        device: &wgpu::Device,
+        resolution: crate::settings::LightingResolution,
+    );
     /// [`crate::RenderSettings::upscaler`] and [`crate::RenderSettings::fsr2`] as one kind.
-    fn set_upscaler_kind(&mut self, device: &wgpu::Device, kind: crate::UpscalerKind);
+    fn set_upscaler_kind(&mut self, device: &wgpu::Device, kind: crate::settings::UpscalerKind);
     /// The upscaler the frame runs.
-    fn upscaler_kind(&self) -> crate::UpscalerKind;
+    fn upscaler_kind(&self) -> crate::settings::UpscalerKind;
     /// [`crate::RenderSettings::metering`].
-    fn set_metering(&mut self, metering: crate::Metering);
+    fn set_metering(&mut self, metering: crate::exposure::Metering);
     /// [`crate::RenderSettings::field_split`].
     fn set_field_split(&mut self, on: bool);
     /// [`crate::RenderSettings::probe_spacing`]; rebuilds the probe volume.
@@ -640,35 +645,39 @@ pub trait FrameSetters {
 }
 
 impl FrameSetters for Frame {
-    fn set_lighting(&mut self, lighting: crate::Lighting) {
+    fn set_lighting(&mut self, lighting: crate::settings::Lighting) {
         Frame::set_lighting(self, lighting);
     }
-    fn lighting(&self) -> crate::Lighting {
+    fn lighting(&self) -> crate::settings::Lighting {
         self.settings().lighting
     }
-    fn set_look(&mut self, look: crate::LookSettings) {
+    fn set_look(&mut self, look: crate::settings::LookSettings) {
         Frame::set_look(self, look);
     }
-    fn look(&self) -> crate::LookSettings {
+    fn look(&self) -> crate::settings::LookSettings {
         self.settings().look
     }
-    fn set_colour(&mut self, layers: crate::ColourLayers) {
+    fn set_colour(&mut self, layers: crate::settings::ColourLayers) {
         Frame::set_colour(self, layers);
     }
-    fn set_lod(&mut self, lod: crate::LodSettings) {
+    fn set_lod(&mut self, lod: crate::settings::LodSettings) {
         Frame::set_lod(self, lod);
     }
-    fn set_resolution(&mut self, device: &wgpu::Device, resolution: crate::LightingResolution) {
+    fn set_resolution(
+        &mut self,
+        device: &wgpu::Device,
+        resolution: crate::settings::LightingResolution,
+    ) {
         Frame::set_resolution(self, device, resolution);
     }
-    fn set_upscaler_kind(&mut self, device: &wgpu::Device, kind: crate::UpscalerKind) {
+    fn set_upscaler_kind(&mut self, device: &wgpu::Device, kind: crate::settings::UpscalerKind) {
         Frame::set_upscaler_kind(self, device, kind);
     }
-    fn upscaler_kind(&self) -> crate::UpscalerKind {
+    fn upscaler_kind(&self) -> crate::settings::UpscalerKind {
         let s = self.settings();
         s.upscaler.kind(s.fsr2)
     }
-    fn set_metering(&mut self, metering: crate::Metering) {
+    fn set_metering(&mut self, metering: crate::exposure::Metering) {
         Frame::set_metering(self, metering);
     }
     fn set_field_split(&mut self, on: bool) {
@@ -706,29 +715,29 @@ impl FrameSetters for Frame {
 /// for.
 pub trait LightSetters {
     /// The bake's per-frame budget.
-    fn set_bake_budget(&mut self, budget: crate::Budget);
+    fn set_bake_budget(&mut self, budget: crate::bake::Budget);
     /// The coarse samples and the ring they hold to (the full-first ring follows it).
     fn set_bake_coarse(&mut self, samples: u32, near: i32);
     /// The ring baked in full first.
     fn set_bake_full_first(&mut self, radius: Option<i32>);
     /// The queue's reach mode.
-    fn set_bake_reach(&mut self, mode: crate::ReachMode);
+    fn set_bake_reach(&mut self, mode: crate::bake::ReachMode);
     /// The rays per tier.
     fn set_bake_tiers(&mut self, tiers: [u32; 3]);
     /// The drain, `None` for none.
-    fn set_bake_drain(&mut self, drain: Option<crate::Drain>);
+    fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>);
     /// The digs' budget and whether a dig's ring reaches.
     fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool);
-    /// The first ring's stretch, clamped to [`crate::RING1_STRETCH_RANGE`].
+    /// The first ring's stretch, clamped to [`crate::bake::RING1_STRETCH_RANGE`].
     fn set_bake_ring1_stretch(&mut self, stretch: f64);
     /// What a pixel shows where the store holds no light yet.
-    fn set_missing_light(&mut self, queue: &wgpu::Queue, mode: crate::MissingLight);
+    fn set_missing_light(&mut self, queue: &wgpu::Queue, mode: crate::settings::MissingLight);
     /// Whether the bake runs on its own thread.
     fn set_bake_thread(&mut self, queue: &wgpu::Queue, on: bool);
 }
 
 impl LightSetters for crate::LightStoreMut<'_> {
-    fn set_bake_budget(&mut self, budget: crate::Budget) {
+    fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
         crate::LightStoreMut::set_bake_budget(self, budget);
     }
     fn set_bake_coarse(&mut self, samples: u32, near: i32) {
@@ -737,13 +746,13 @@ impl LightSetters for crate::LightStoreMut<'_> {
     fn set_bake_full_first(&mut self, radius: Option<i32>) {
         crate::LightStoreMut::set_bake_full_first(self, radius);
     }
-    fn set_bake_reach(&mut self, mode: crate::ReachMode) {
+    fn set_bake_reach(&mut self, mode: crate::bake::ReachMode) {
         crate::LightStoreMut::set_bake_reach(self, mode);
     }
     fn set_bake_tiers(&mut self, tiers: [u32; 3]) {
         crate::LightStoreMut::set_bake_tiers(self, tiers);
     }
-    fn set_bake_drain(&mut self, drain: Option<crate::Drain>) {
+    fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
         crate::LightStoreMut::set_bake_drain(self, drain);
     }
     fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
@@ -752,7 +761,7 @@ impl LightSetters for crate::LightStoreMut<'_> {
     fn set_bake_ring1_stretch(&mut self, stretch: f64) {
         crate::LightStoreMut::set_bake_ring1_stretch(self, stretch);
     }
-    fn set_missing_light(&mut self, queue: &wgpu::Queue, mode: crate::MissingLight) {
+    fn set_missing_light(&mut self, queue: &wgpu::Queue, mode: crate::settings::MissingLight) {
         crate::LightStoreMut::set_missing_light(self, queue, mode);
     }
     fn set_bake_thread(&mut self, queue: &wgpu::Queue, on: bool) {

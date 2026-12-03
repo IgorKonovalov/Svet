@@ -94,7 +94,7 @@ fn shaft_step(
     gpu: &mut GpuWorld,
     world: &World,
     cam: &Camera,
-) -> svet_render::QueueStats {
+) -> svet_render::bake::QueueStats {
     dig_queue_step(device, queue, f, gpu, world, cam);
     f.render_once(device, queue, gpu, cam, &LightSettings::headlamp());
     // The device waited each frame: the next step's read-backs are all in, whatever the
@@ -129,14 +129,14 @@ fn shaft_run() -> Option<ShaftRun> {
     }));
     assert_eq!(
         f.lighting().dig_estimate,
-        svet_render::DigEstimate::Depth,
+        svet_render::settings::DigEstimate::Depth,
         "the default estimate"
     );
     f.light_mut().start_bake_queue(
         &queue,
         &gpu,
-        svet_render::queue_settings(),
-        svet_render::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     f.light_mut().set_bake_coarse(8, 2);
     let cam = shaft_camera();

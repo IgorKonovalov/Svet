@@ -35,7 +35,7 @@ pub use self::sky_light::*;
 pub(crate) const WORKGROUP: u32 = 8;
 
 /// Views a frame holds at most; the shaders' `MAX_VIEWS` (the prelude, `frame/compose.rs`).
-pub const MAX_VIEWS: usize = 2;
+pub(crate) const MAX_VIEWS: usize = 2;
 
 /// The uniform block every frame shader reads, field for field.
 #[repr(C)]
@@ -143,7 +143,7 @@ pub(crate) const LIGHTING_GRADIENT: u32 = 1 << 3;
 
 /// [`Lighting::probe_freeze`] by default: where a running mean's noise, `1 / n`, roughly
 /// equals hysteresis 0.97's steady noise, `0.03 / 1.97`.
-pub const DEFAULT_PROBE_FREEZE: u32 = 64;
+pub(crate) const DEFAULT_PROBE_FREEZE: u32 = 64;
 
 /// Frames after an emission-scale change (the frame of the change too) during which the
 /// emissive part blends at no less
@@ -985,7 +985,7 @@ pub struct Lighting {
     pub sky_down_skip: bool,
     /// The live queue's column wait (ADR-0070's amendment of the second window; default off): on,
     /// a chunk bakes only once every column over its reach's footprint is final (holds every
-    /// chunk the streamer will hold, [`crate::QueueView::lod_radius`]); off, once no chunk of
+    /// chunk the streamer will hold, [`crate::bake::QueueView::lod_radius`]); off, once no chunk of
     /// those columns is pending upload, a block baked under a column not yet final marked
     /// provisional and baked again once when the columns turn final.
     pub column_wait: bool,
@@ -1000,21 +1000,21 @@ pub struct Lighting {
 
 /// [`Lighting::key_step`] by default, in degrees (Plan 0095 Phase 8, a guess: 10 s of the
 /// default day).
-pub const DEFAULT_KEY_STEP: f32 = 3.0;
+pub(crate) const DEFAULT_KEY_STEP: f32 = 3.0;
 
 /// [`Lighting::sky_history`]' largest value: the pair's age is a half, exact to 2048.
 pub const MAX_SKY_HISTORY: u32 = 1024;
 /// [`Lighting::sky_history`] by default (Plan 0086's readings log, Phase 1: the rim's relative
 /// spread at the hit rates read there).
-pub const DEFAULT_SKY_HISTORY: u32 = 64;
+pub(crate) const DEFAULT_SKY_HISTORY: u32 = 64;
 /// [`Lighting::key_history`] by default (Plan 0086 Phase 24b: the canopy's residual at rest is
 /// the key light's disc sample variance).
-pub const DEFAULT_KEY_HISTORY: u32 = 256;
+pub(crate) const DEFAULT_KEY_HISTORY: u32 = 256;
 
 /// [`Lighting::sky_rays`]' largest value.
 pub const MAX_SKY_RAYS: u32 = 4;
 /// [`Lighting::sky_rays`] by default.
-pub const DEFAULT_SKY_RAYS: u32 = 1;
+pub(crate) const DEFAULT_SKY_RAYS: u32 = 1;
 
 impl Default for Lighting {
     fn default() -> Self {
@@ -1181,17 +1181,17 @@ impl Lighting {
 }
 
 /// [`Lighting::light_floor`] by default (ADR-0044): a list light of 600 reaches 77.5 voxels.
-pub const DEFAULT_LIGHT_FLOOR: f32 = 0.1;
+pub(crate) const DEFAULT_LIGHT_FLOOR: f32 = 0.1;
 
 /// The most a-trous iterations a frame runs ([`Lighting::atrous_iterations`]), at strides 1,
 /// 2, 4, 8: the step buffers and bind groups are built for this many.
-pub const ATROUS_ITERATIONS: usize = 4;
+pub(crate) const ATROUS_ITERATIONS: usize = 4;
 
 /// Edit boxes one frame takes; one more flushes all history.
-pub const MAX_EDITS: usize = 64;
+pub(crate) const MAX_EDITS: usize = 64;
 
 /// The gradient pass's stratum edge in pixels; `STRATUM` in `gradient.wgsl`.
-pub const GRADIENT_STRATUM: u32 = 3;
+pub(crate) const GRADIENT_STRATUM: u32 = 3;
 
 #[cfg(test)]
 mod tests;

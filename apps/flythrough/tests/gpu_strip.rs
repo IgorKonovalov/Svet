@@ -7,7 +7,9 @@ mod support;
 
 use support::aliasing::{self, Hits, Mask};
 use svet_render::test_support::FrameSetters;
-use svet_render::{Exposure, Frame, GpuWorld, GpuWorldConfig, Lighting, Window};
+use svet_render::{
+    Frame, GpuWorld, GpuWorldConfig, MirrorWindow, exposure::Exposure, settings::Lighting,
+};
 
 /// 72 frames of 10 000 pixels (100 x 100) at 18 phases.
 const FOLD_SIDE: usize = 100;
@@ -273,7 +275,7 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
     };
     let cfg = GpuWorldConfig {
         light_radius: 0,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
@@ -320,7 +322,7 @@ fn the_pan_moves_the_centre_band_one_pixel() {
     };
     let cfg = GpuWorldConfig {
         light_radius: 0,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");

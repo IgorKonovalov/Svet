@@ -309,7 +309,7 @@ fn the_chunk_work_packs_on_the_workers_by_default_and_its_hook_is_the_one_switch
         p.image.lock().expect("unpoisoned").take()
     };
 
-    let work = crate::ChunkWork::new(&table);
+    let work = crate::bake::ChunkWork::new(&table);
     assert_eq!(work.images().packing(), Packing::Workers);
     let made = image_of(work.prepare(c, &chunk)).expect("the default packs on the workers");
     let mut flags = MaterialFlags::new();

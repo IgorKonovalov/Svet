@@ -73,14 +73,14 @@ fn gate_image(world: &svet_world::World, profile: Option<svet_render::Profile>) 
     let mut rig = LookRig::new(world, None)?;
     if let Some(p) = profile {
         let mut s = svet_render::RenderSettings::profile(p);
-        s.lighting.exposure = svet_render::Lighting::default().exposure;
+        s.lighting.exposure = svet_render::settings::Lighting::default().exposure;
         let output = [WIDTH, HEIGHT];
         rig.frame = svet_render::Frame::with_sizes(&rig.device, s.scale.internal(output), output);
         rig.frame.set_upscaler_kind(
             &rig.device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                 sharpness: s.fsr2.sharpness,
-                ..svet_render::Fsr2Settings::default()
+                ..svet_render::settings::Fsr2Settings::default()
             }),
         );
         rig.frame.apply_settings(&rig.device, &rig.queue, &s);

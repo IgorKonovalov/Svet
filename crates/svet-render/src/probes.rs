@@ -2,7 +2,7 @@
 //! (N a power of two, [`probes_per_axis`]) at a fixed spacing that follows the camera in whole
 //! probe steps, each holding an octahedral irradiance map and an octahedral visibility map
 //! (mean distance and its square). The probe rays see the headlamp alone; only the probes
-//! within [`Lighting::lamp_reach`](crate::Lighting::lamp_reach) of the lamp are updated, and
+//! within [`Lighting::lamp_reach`](crate::settings::Lighting::lamp_reach) of the lamp are updated, and
 //! the gather reads the others as zero. `probe_gather.wgsl` reads the eight probes around a
 //! point; `probe_update.wgsl` refreshes a slice of them per frame.
 //!
@@ -33,16 +33,16 @@ pub(crate) const MAX_PROBES_PER_AXIS: u32 = 32;
 pub(crate) const MAX_PROBE_COUNT: u32 =
     MAX_PROBES_PER_AXIS * MAX_PROBES_PER_AXIS * MAX_PROBES_PER_AXIS;
 /// The spacing between probes in voxels, by default (1.6 m at 10 cm voxels).
-pub const DEFAULT_PROBE_SPACING: u32 = 16;
+pub(crate) const DEFAULT_PROBE_SPACING: u32 = 16;
 /// The irradiance map's interior edge in texels; the tile adds a border on each side.
 pub(crate) const IRRADIANCE_TEXELS: u32 = 6;
 /// The visibility map's interior edge in texels.
 pub(crate) const VISIBILITY_TEXELS: u32 = 14;
 /// Rays each updated probe traces per update at most, and by default
-/// ([`crate::Lighting::probe_rays`]).
+/// ([`crate::settings::Lighting::probe_rays`]).
 pub(crate) const RAYS_PER_PROBE: u32 = 64;
 /// The round robin: each frame updates the probes of one of this many slices, by default
-/// ([`crate::Lighting::probe_slices`]); the fewest slices allowed.
+/// ([`crate::settings::Lighting::probe_slices`]); the fewest slices allowed.
 pub const SLICES: u32 = 8;
 /// The most slices allowed: one probe in 32 a frame.
 pub(crate) const MAX_SLICES: u32 = 32;
@@ -53,7 +53,7 @@ pub(crate) const MAX_TOUCHED: u32 = 4096;
 /// [`MAX_TOUCHED`].
 pub(crate) const MAX_UPDATES: u32 = MAX_PROBE_COUNT / WINDOW_SLICES;
 /// Slices while a light-change window is open: one probe in 4 a frame, whatever
-/// [`crate::Lighting::probe_slices`] says.
+/// [`crate::settings::Lighting::probe_slices`] says.
 pub(crate) const WINDOW_SLICES: u32 = 4;
 /// Visits of every probe a light-change window lasts.
 pub(crate) const WINDOW_VISITS: u32 = 4;
@@ -70,19 +70,19 @@ pub const MAX_AGE: u32 = 127;
 pub(crate) const TOUCHED_BIT: u32 = 1 << 31;
 /// The update-list flag of a probe the lamp moved past since its last visit (the lamp's
 /// position or direction changed while the probe lay within its reach): it blends at
-/// [`crate::Lighting::probe_move_blend`] and its age restarts at 1, so it runs a fresh mean
+/// [`crate::settings::Lighting::probe_move_blend`] and its age restarts at 1, so it runs a fresh mean
 /// once the lamp is still.
 pub(crate) const MOVED_BIT: u32 = 1 << 30;
 
-/// The lamp's reach in voxels by default ([`crate::Lighting::lamp_reach`]): beyond it the
+/// The lamp's reach in voxels by default ([`crate::settings::Lighting::lamp_reach`]): beyond it the
 /// lamp's bounce at a probe falls under 1 % of the direct irradiance on the wall the lamp
 /// lights at arm's length (a reading, `lamp_reach_readings`), rounded up to whole default
 /// spacings.
 pub(crate) const LAMP_REACH: f32 = 64.0;
-/// A probe's blend while the lamp moves, by default ([`crate::Lighting::probe_move_blend`]): the
+/// A probe's blend while the lamp moves, by default ([`crate::settings::Lighting::probe_move_blend`]): the
 /// lowest flicker of the flight of 0.5, 0.8 and 0.9 (`flicker_readings`), against the slowest
 /// follow of a lamp step (`lamp_step_readings`).
-pub const DEFAULT_H_MOVE: f32 = 0.9;
+pub(crate) const DEFAULT_H_MOVE: f32 = 0.9;
 
 /// The probes per axis of a volume covering `reach` voxels at `spacing`: the smallest power of
 /// two, at least 4 and at most [`MAX_PROBES_PER_AXIS`], whose half-side covers the reach; the
@@ -115,7 +115,7 @@ pub struct ProbeUniform {
     pub updates: u32,
     /// Rays each updated probe traces, 1 ..= [`RAYS_PER_PROBE`].
     pub rays: u32,
-    /// Bits 0..8 the visits a probe freezes at ([`crate::Lighting::probe_freeze`]).
+    /// Bits 0..8 the visits a probe freezes at ([`crate::settings::Lighting::probe_freeze`]).
     pub steady: u32,
     /// Probes per axis.
     pub axis: u32,

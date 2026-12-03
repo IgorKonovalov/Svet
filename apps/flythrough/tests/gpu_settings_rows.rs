@@ -277,7 +277,7 @@ fn fixture() -> Option<Fixture> {
     let (device, queue) = support::software_device(256 << 20)?;
     let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 128 << 20,
-        ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(svet_world::VoxelCoord([10, 32, 14]));

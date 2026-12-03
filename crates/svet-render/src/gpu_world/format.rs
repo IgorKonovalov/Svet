@@ -102,7 +102,7 @@ pub const PAGE_BYTES: u64 = PAGE_UNITS as u64 * UNIT_BYTES;
 /// shards, so the buffers never exceed the budget.
 pub const PLACEHOLDER_BYTES: u64 = MAX_SHARDS as u64 * UNIT_BYTES;
 /// The default budget of the pool and records: the world line of `nfr.md` §3, 3 GiB.
-pub const DEFAULT_BUDGET_BYTES: u64 = 3 << 30;
+pub(crate) const DEFAULT_BUDGET_BYTES: u64 = 3 << 30;
 /// Chunk table entry of a chunk with no record.
 pub const ABSENT: u32 = u32::MAX;
 /// Chunk record entry bit: set, the entry names a slot (its class and first unit); clear,

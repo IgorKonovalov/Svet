@@ -23,7 +23,7 @@ use support::stillness::{Pose, VEIN_POSE, VeinLevel, vein_level_on};
 use support::{SyncNow, adapter_device, stillness};
 use svet_render::glam::Vec3;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Exposure, Frame, LightSettings, Lighting};
+use svet_render::{Camera, Frame, LightSettings, exposure::Exposure, settings::Lighting};
 
 /// The flags as read; a list left unset takes each reading's own default.
 struct Args {
@@ -1012,7 +1012,8 @@ fn flight_cost_readings(args: &Args) {
                 lamp: true,
                 lamp_bounce: indirect,
                 exposure: Exposure::Manual(pose.exposure),
-                probe_freeze: freeze.unwrap_or(svet_render::DEFAULT_PROBE_FREEZE),
+                probe_freeze: freeze
+                    .unwrap_or(svet_render::settings::Lighting::DEFAULT_PROBE_FREEZE),
                 ..Lighting::default()
             };
             let Some(ms) = flight_cost(&level, &pose, lighting, KRun::Path, 120) else {
@@ -1048,7 +1049,7 @@ fn frozen_share_readings(args: &Args) {
         for setting in args.settings().into_iter().filter(|s| !s.auto) {
             let freeze = setting
                 .probe_freeze
-                .unwrap_or(svet_render::DEFAULT_PROBE_FREEZE);
+                .unwrap_or(svet_render::settings::Lighting::DEFAULT_PROBE_FREEZE);
             let mut frame = make_frame(&level, &pose, setting);
             let light = LightSettings::headlamp();
             let cam = pose.camera();
@@ -1137,7 +1138,7 @@ fn lamp_reach_readings(args: &Args) {
         device,
         svet_render::GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(box_world.extent()))
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(box_world.extent()))
         },
     );
     for _ in 0..2 {
@@ -1161,7 +1162,7 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
     let light = LightSettings::headlamp();
     let size = [160u32, 90];
     let mut frame = Frame::new(device, size[0], size[1]);
-    frame.set_resolution(device, svet_render::LightingResolution::Full);
+    frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: true,
         candidates: 0,

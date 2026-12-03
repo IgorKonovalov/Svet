@@ -4,10 +4,13 @@
 mod support;
 
 use support::*;
-use svet_render::ExposureState;
+use svet_render::exposure::ExposureState;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    AutoExposure, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting, Window, wgpu,
+    Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::{AutoExposure, Exposure},
+    settings::Lighting,
+    wgpu,
 };
 use svet_world::*;
 
@@ -41,7 +44,7 @@ fn level() -> Option<Level> {
     let (device, queue) = software_device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(source.spawn());

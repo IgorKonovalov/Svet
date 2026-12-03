@@ -5,7 +5,7 @@
 
 use flythrough::path::{PathMode, Scene};
 use svet_app::KeyCode;
-use svet_render::HudColor;
+use svet_render::hud::HudColor;
 
 use crate::run::{Output, Profile, RunSpec};
 

@@ -14,7 +14,7 @@ use flythrough::profiler::{Category, Collector, Dump, FrameRecord, ScopeRecord, 
 use flythrough::report::RunReport;
 use flythrough::report::json::{self, Value};
 use std::hint::black_box;
-use svet_render::HudColor;
+use svet_render::hud::HudColor;
 
 /// The fly-through's allocator under the feature: every allocation in this process is counted.
 #[global_allocator]
@@ -698,7 +698,7 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
 /// for the ring as the fly-through's HUD makes it, and the profiler page's model.
 struct OverlayBuffers {
     out: String,
-    colours: Vec<svet_render::HudColor>,
+    colours: Vec<svet_render::hud::HudColor>,
     strip: Vec<f32>,
     model: Page,
 }

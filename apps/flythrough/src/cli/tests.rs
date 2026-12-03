@@ -12,7 +12,7 @@ use crate::showcase::SHOTS;
 use crate::test_support::argv;
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
-use svet_render::UpscalerKind;
+use svet_render::settings::UpscalerKind;
 mod apply;
 mod exposure;
 mod mirror_pack;
@@ -20,9 +20,10 @@ mod outdoor;
 mod still;
 mod threads;
 
-use svet_render::{
-    AutoExposure, Exposure, HistoryKill, LightingResolution, NormalMode, RenderScale, ShadowWalk,
-};
+use svet_render::GpuWorldConfig;
+use svet_render::exposure::{AutoExposure, Exposure, Metering};
+use svet_render::settings::{HistoryKill, LightingResolution, NormalMode, RenderScale, ShadowWalk};
+use svet_render::settings::{SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT};
 
 /// `--pace` takes `free` (no frame callback), the default, and `compositor`; another word
 /// or a missing value is refused.
@@ -221,7 +222,7 @@ fn exposure_flags_parse_and_refuse_bad_values() {
         [auto.tau_light, auto.tau_cone, auto.tau_rod, auto.cone_floor],
         [0.1, 0.5, 2.0, 0.01]
     );
-    assert_eq!(auto.metering, svet_render::Metering::Average);
+    assert_eq!(auto.metering, Metering::Average);
     assert_eq!(auto.key, 0.18);
     let i = parse_args_from(argv(&["--level", "--adaptation", "instant"]));
     assert_eq!(
@@ -415,7 +416,7 @@ fn source_showcase_parses_with_the_lamp_off_and_refuses_what_it_cannot_take() {
     assert!(parse_args_from(argv(&["--level", "--shot", "hall"])).is_err());
     let level = parse_args_from(argv(&["--source", "level"])).expect("parses");
     assert!(level.mode.is_level() && !level.mode.is_showcase() && !level.light.lamp());
-    assert_eq!(level.light.radius(), svet_render::DEFAULT_LIGHT_RADIUS);
+    assert_eq!(level.light.radius(), GpuWorldConfig::DEFAULT_LIGHT_RADIUS);
     let cave = parse_args_from(argv(&["--level", "--source", "cave"])).expect("parses");
     assert!(!cave.mode.is_level() && !cave.mode.is_showcase() && !cave.light.lamp());
     assert_eq!(
@@ -456,7 +457,7 @@ fn the_leaf_shadow_flag_parses() {
         usize::from(crate::outdoor::GIANT_CONIFER_LEAVES[2]) + 1
     );
     for m in crate::outdoor::ALL_LEAF_ROWS {
-        assert_eq!(styles[usize::from(m)], svet_render::SHADOW_AS_BRICK);
+        assert_eq!(styles[usize::from(m)], SHADOW_AS_BRICK);
     }
     let leaves = crate::outdoor::ALL_LEAF_ROWS.len();
     assert_eq!(styles.iter().filter(|&&w| w != 0).count(), leaves);
@@ -469,7 +470,7 @@ fn the_leaf_shadow_flag_parses() {
     for m in crate::outdoor::ALL_LEAF_ROWS {
         assert_eq!(
             styles[usize::from(m)],
-            svet_render::SHADOW_ABSORB | (150 << svet_render::SHADOW_SIGMA_SHIFT)
+            SHADOW_ABSORB | (150 << SHADOW_SIGMA_SHIFT)
         );
     }
     assert_eq!(styles.iter().filter(|&&w| w != 0).count(), leaves);
@@ -591,10 +592,10 @@ fn the_outdoor_source_and_its_flags_parse() {
     assert!(parse_args_from(argv(&["--day-length", "0"])).is_err());
     assert!(parse_args_from(argv(&["--sky", "maybe"])).is_err());
     // The outdoor start exposure, unless `--exposure` or `--adaptation` is given.
-    let outdoor = svet_render::AutoExposure {
+    let outdoor = AutoExposure {
         min: 1e-4,
         max: 4.0,
-        ..svet_render::AutoExposure::eye()
+        ..AutoExposure::eye()
     };
     let start = |v: &[&str]| parse_args_from(argv(v)).unwrap().start_lighting().exposure;
     assert_eq!(start(&["--source", "outdoor"]), Exposure::Auto(outdoor));
@@ -604,12 +605,9 @@ fn the_outdoor_source_and_its_flags_parse() {
     );
     assert_eq!(
         start(&["--source", "outdoor", "--adaptation", "eye"]),
-        Exposure::Auto(svet_render::AutoExposure::eye())
+        Exposure::Auto(AutoExposure::eye())
     );
-    assert_eq!(
-        start(&["--level"]),
-        Exposure::Auto(svet_render::AutoExposure::eye())
-    );
+    assert_eq!(start(&["--level"]), Exposure::Auto(AutoExposure::eye()));
     for extra in [
         &["--castle"][..],
         &["--vault"],
@@ -721,14 +719,14 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     // `--young-filter` reaches the frame's lighting; luma by default.
     assert_eq!(
         d.start_lighting().young_filter,
-        svet_render::YoungFilter::Luma
+        svet_render::settings::YoungFilter::Luma
     );
     assert_eq!(
         parse(&["--young-filter", "edges"])
             .unwrap()
             .start_lighting()
             .young_filter,
-        svet_render::YoungFilter::Edges
+        svet_render::settings::YoungFilter::Edges
     );
     assert_eq!(
         parse(&["--entity-light", "own"])
@@ -1045,12 +1043,12 @@ fn the_start_lighting_is_the_shared_default_lighting() {
         base
     );
     assert!(!start.lamp && start.lamp_bounce);
-    assert_eq!(start.penumbra, svet_render::Penumbra::Disc);
+    assert_eq!(start.penumbra, svet_render::settings::Penumbra::Disc);
     assert_eq!(
         (start.store_read, start.light_weights),
         (
-            svet_render::StoreRead::Normal,
-            svet_render::LightWeights::Face
+            svet_render::settings::StoreRead::Normal,
+            svet_render::settings::LightWeights::Face
         )
     );
 }

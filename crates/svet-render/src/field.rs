@@ -19,9 +19,9 @@ use svet_world::{CHUNK_EDGE_BRICKS, ChunkMips, brick_of_slot, brick_slot};
 
 use crate::gpu_util::{Io, compute_pipeline, io_layout_at};
 
-/// The field pass's composed source: the prelude, `mirror.wgsl`, then [`crate::FIELD_WGSL`].
+/// The field pass's composed source: the prelude, `mirror.wgsl`, then [`crate::internals::FIELD_WGSL`].
 pub(crate) fn field_source() -> String {
-    crate::frame::compose(&[crate::frame::MIRROR_WGSL, crate::FIELD_WGSL])
+    crate::frame::compose(&[crate::frame::MIRROR_WGSL, crate::internals::FIELD_WGSL])
 }
 
 /// Units of a band slot of `n` band voxels: its band mask and `ceil(n / 64)` units of `u8`

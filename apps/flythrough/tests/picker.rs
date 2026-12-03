@@ -11,7 +11,10 @@ use flythrough::hud::menu::{
 };
 use flythrough::walker;
 use svet_app::{Input, KeyCode};
-use svet_render::{HudColor, Lighting, LightingResolution};
+use svet_render::{
+    hud::HudColor,
+    settings::{Lighting, LightingResolution},
+};
 
 /// A library of `a` (the committed walker), `b` (the walker broken on line 3) and `spider`
 /// (the committed spider) under the target's scratch directory (`picker-rows-<tag>`, one per
@@ -90,7 +93,7 @@ fn the_picker_draws_its_rows() {
     let want: Vec<(&str, HudColor)> = FIXTURE.to_vec();
     let have: Vec<(&str, HudColor)> = rows.iter().copied().zip(colours.iter().copied()).collect();
     assert_eq!(have, want, "{text}");
-    let tile = |row, index| svet_render::HudTile { col: 2, row, index };
+    let tile = |row, index| svet_render::hud::HudTile { col: 2, row, index };
     assert_eq!(
         paint.tiles,
         [tile(1, 0), tile(5, 2)],
@@ -99,7 +102,7 @@ fn the_picker_draws_its_rows() {
     // `b`'s reason, after its name padded to ten cells, is a red span over the rest of its
     // grey words row (Phase 9 (6)).
     let b = rows[10];
-    let reason = svet_render::HudBox {
+    let reason = svet_render::hud::HudBox {
         col: 19,
         row: 10,
         cols: (b.len() - 19) as u32,
@@ -119,7 +122,7 @@ fn the_picker_draws_its_rows() {
 /// them, as the overlay writes the cell words; a cell past its row's end reads its row's
 /// colour only when a span reaches it.
 fn cell_colours(text: &str, colours: &[HudColor], paint: &entities::belt::Paint) -> Vec<Vec<u32>> {
-    let cols = svet_render::HUD_GRID_COLS as usize;
+    let cols = svet_render::hud::GRID_COLS as usize;
     let rows = text.split('\n').count();
     let mut cells = vec![0u32; rows.max(45) * cols];
     for (r, line) in text.split('\n').enumerate() {

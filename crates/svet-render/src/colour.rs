@@ -23,7 +23,7 @@
 //! albedo as it is too.
 
 /// Words a colour row occupies in the buffer (64 bytes).
-pub const COLOUR_WORDS: usize = 16;
+pub(crate) const COLOUR_WORDS: usize = 16;
 
 /// The colour of one material id, set by the consumer ([`crate::Frame::set_material_colours`]).
 /// The amplitudes are render settings of the look, not properties of the world: a row of
@@ -84,14 +84,14 @@ pub struct ColourLayers {
 }
 
 /// The grain's cells a voxel by default.
-pub const GRAIN_CELLS: u32 = 4;
+pub(crate) const GRAIN_CELLS: u32 = 4;
 
 /// The grain's cells a voxel at least and at most.
 pub const GRAIN_CELLS_RANGE: [u32; 2] = [4, 8];
 
 /// The grain's default fade band in output pixels a voxel: from `2 * GRAIN_CELLS`, where a
 /// grain cell spans 2 output pixels, to twice that.
-pub const GRAIN_PX: [f32; 2] = [2.0 * GRAIN_CELLS as f32, 4.0 * GRAIN_CELLS as f32];
+pub(crate) const GRAIN_PX: [f32; 2] = [2.0 * GRAIN_CELLS as f32, 4.0 * GRAIN_CELLS as f32];
 
 /// The drift's default cell in metres.
 pub const DRIFT_CELL_M: f32 = 48.0;
@@ -103,7 +103,7 @@ pub const DRIFT_OCTAVE_CELL_M: f32 = 6.0;
 pub const DRIFT_CELL_RANGE_M: [f32; 2] = [16.0, 64.0];
 
 /// The metres a voxel spans in the drift's cell: 0.1, the light's and the sky's scale.
-pub const COLOUR_METRES_PER_VOXEL: f32 = 0.1;
+pub(crate) const COLOUR_METRES_PER_VOXEL: f32 = 0.1;
 
 impl Default for ColourLayers {
     fn default() -> Self {
@@ -217,14 +217,14 @@ impl MaterialColour {
 /// The colour rows as the frame last set them: one per material id up to the highest set,
 /// the unset ones zero.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct ColourTable {
+pub(crate) struct ColourTable {
     rows: Vec<MaterialColour>,
 }
 
 impl ColourTable {
     /// The table of `rows`, each a material id and its colour; a later row for an id replaces
     /// an earlier one. It holds `highest id + 1` rows, none for an empty list.
-    pub fn new(rows: &[(u16, MaterialColour)]) -> Self {
+    pub(crate) fn new(rows: &[(u16, MaterialColour)]) -> Self {
         let len = rows
             .iter()
             .map(|&(m, _)| usize::from(m) + 1)
@@ -238,17 +238,19 @@ impl ColourTable {
     }
 
     /// Rows the table holds: the highest set id plus one.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.rows.len()
     }
 
     /// Whether the table holds no row.
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
     /// Material `m`'s row, zero past the table's end.
-    pub fn row(&self, m: u16) -> MaterialColour {
+    #[cfg(test)]
+    pub(crate) fn row(&self, m: u16) -> MaterialColour {
         self.rows.get(usize::from(m)).copied().unwrap_or_default()
     }
 

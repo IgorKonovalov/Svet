@@ -4,7 +4,9 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, ColourLayers, DRIFT_CELL_M, Frame, GpuWorld, LightSettings, MaterialColour, glam::Vec3,
+    Camera, Frame, GpuWorld, LightSettings,
+    glam::Vec3,
+    settings::{ColourLayers, DRIFT_CELL_M, MaterialColour},
     wgpu,
 };
 use svet_world::*;

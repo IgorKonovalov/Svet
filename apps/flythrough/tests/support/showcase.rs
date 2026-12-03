@@ -4,7 +4,7 @@
 use super::*;
 use svet_render::internals::UNIT_BYTES;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, Window, wgpu};
+use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
 use svet_world::*;
 
 /// The showcase's `hall` shot at the golden's size after `frames` frames at the
@@ -20,7 +20,7 @@ pub fn showcase_hall(
     table: &MaterialTable,
     frames: u32,
     profile: Option<svet_render::Profile>,
-    colours: &[(u16, svet_render::MaterialColour)],
+    colours: &[(u16, svet_render::settings::MaterialColour)],
 ) -> Option<(Vec<u8>, u64)> {
     showcase_hall_with(
         table,
@@ -36,21 +36,21 @@ pub fn showcase_hall_with(
     table: &MaterialTable,
     frames: u32,
     settings: Option<svet_render::RenderSettings>,
-    colours: &[(u16, svet_render::MaterialColour)],
+    colours: &[(u16, svet_render::settings::MaterialColour)],
 ) -> Option<(Vec<u8>, u64)> {
     use flythrough::showcase::{SHOTS, ShowcaseSource};
     let source = ShowcaseSource::new(1);
     let world = World::generate(source.extent(), &source, table);
     let look = flythrough::LookPreset::DEFAULT;
     // The default look's mirror: band slots only under the field look.
-    let field = look.normal_mode == svet_render::NormalMode::Contour;
+    let field = look.normal_mode == svet_render::settings::NormalMode::Contour;
     let pool = flythrough::level_pool_units(&world, field) * UNIT_BYTES;
     let (device, queue) = software_device(pool)?;
     let chunks = world.extent().len() as u64;
     let cfg = GpuWorldConfig {
         budget_bytes: flythrough::level_mirror_budget(&world, chunks, field),
         light_radius: 19,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = if field {
         GpuWorld::with_field_surface(&device, cfg)
@@ -77,31 +77,32 @@ pub fn showcase_hall_with(
     let output = [WIDTH, HEIGHT];
     let scale = settings
         .as_ref()
-        .map_or(svet_render::RenderScale::OneHalf, |s| s.scale);
+        .map_or(svet_render::settings::RenderScale::OneHalf, |s| s.scale);
     let mut frame = Frame::with_sizes(&device, scale.internal(output), output);
     frame.set_upscaler_kind(
         &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
             sharpness: 0.5,
-            ..svet_render::Fsr2Settings::default()
+            ..svet_render::settings::Fsr2Settings::default()
         }),
     );
-    frame.set_lighting(svet_render::Lighting {
+    frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         lamp_bounce: true,
-        exposure: svet_render::Exposure::Manual(shot.exposure_milli as f32 / 1000.0),
+        exposure: svet_render::exposure::Exposure::Manual(shot.exposure_milli as f32 / 1000.0),
         store_read: flythrough::DEFAULT_STORE_READ,
         light_weights: flythrough::DEFAULT_LIGHT_WEIGHTS,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
-    frame.set_look(svet_render::LookSettings {
+    frame.set_look(svet_render::settings::LookSettings {
         normal_mode: look.normal_mode,
         tuning: look.tuning,
         far_normal: look.far_normal,
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     });
     if let Some(mut s) = settings {
-        s.lighting.exposure = svet_render::Exposure::Manual(shot.exposure_milli as f32 / 1000.0);
+        s.lighting.exposure =
+            svet_render::exposure::Exposure::Manual(shot.exposure_milli as f32 / 1000.0);
         frame.apply_settings(&device, &queue, &s);
     }
     if !colours.is_empty() {

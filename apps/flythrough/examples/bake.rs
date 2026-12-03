@@ -28,8 +28,11 @@ use support::bake::{
 use support::rigs::tone_bytes;
 use support::{SyncNow, cave_table};
 use svet_render::{
-    BakeSettings, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
-    LightingResolution, Window, internals::UNIT_BYTES, wgpu,
+    BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::Exposure,
+    internals::UNIT_BYTES,
+    settings::{Lighting, LightingResolution},
+    wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World};
 
@@ -305,7 +308,7 @@ fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: if scene == Scene::Showcase { 19 } else { 4 },
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
@@ -421,7 +424,7 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: if view.scene == Scene::Showcase { 19 } else { 4 },
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     let (_, centre_eye, radius) = file_of(view);
@@ -575,7 +578,7 @@ fn adapter_records(args: &Args) {
             &mut rig.gpu,
             &rig.world,
             piece,
-            &svet_render::queue_settings(),
+            &svet_render::bake::queue_settings(),
             &mut |_| {},
         )
         .expect("the piece fits the pool");
@@ -764,7 +767,7 @@ fn glass_readings(args: &Args) {
 }
 
 /// The live queue's dig against a fresh bake (Plan 0059 Phase 8e): at the far pose, a radius-1
-/// piece baked at the queue's settings ([`svet_render::queue_settings`], 8/4096), one 5-voxel carve at
+/// piece baked at the queue's settings ([`svet_render::bake::queue_settings`], 8/4096), one 5-voxel carve at
 /// the view's centre, its ring re-baked to each arm's settings in turn (the same box each time,
 /// so each arm re-bakes the same bricks from the same edited world), then a fresh bake of the
 /// edited world at the queue's settings. For each arm, every ring brick's six direction values
@@ -796,7 +799,7 @@ fn queue_dig_readings(args: &Args) {
         let hi = [0, 1, 2].map(|k| (piece.min.0[k] + 3).min(world_extent.min.0[k] + s[k]));
         ChunkExtent::new(lo, hi)
     };
-    let queue_settings = svet_render::queue_settings();
+    let queue_settings = svet_render::bake::queue_settings();
     let t = std::time::Instant::now();
     let r = rig
         .frame
@@ -923,7 +926,7 @@ fn fresh_piece(
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         light_radius: 4,
-        ..GpuWorldConfig::new(Window::Fixed(rig.world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(rig.world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&rig.device, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
@@ -1073,12 +1076,12 @@ fn resolution_readings(args: &Args) {
         };
         let light = LightSettings::default();
         let fsr = || {
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                 sharpness: 0.5,
-                ..svet_render::Fsr2Settings::default()
+                ..svet_render::settings::Fsr2Settings::default()
             })
         };
-        let settings: [(&str, Option<svet_render::UpscalerKind>, [f32; 2]); 3] = [
+        let settings: [(&str, Option<svet_render::settings::UpscalerKind>, [f32; 2]); 3] = [
             ("native, no upscaler, far normal 1..2", None, [1.0, 2.0]),
             ("fsr2 at 1.5, far normal 1..2", Some(fsr()), [1.0, 2.0]),
             ("fsr2 at 1.5, far normal 2..6", Some(fsr()), [2.0, 6.0]),
@@ -1088,19 +1091,19 @@ fn resolution_readings(args: &Args) {
             match kind {
                 None => {
                     rig.frame
-                        .set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off);
+                        .set_upscaler_kind(&rig.device, svet_render::settings::UpscalerKind::Off);
                     rig.frame.set_sizes(&rig.device, NATIVE, NATIVE);
                 }
                 Some(k) => {
                     rig.frame.set_upscaler_kind(&rig.device, k);
                     rig.frame.set_sizes(
                         &rig.device,
-                        svet_render::RenderScale::OneHalf.internal(NATIVE),
+                        svet_render::settings::RenderScale::OneHalf.internal(NATIVE),
                         NATIVE,
                     );
                 }
             }
-            rig.frame.set_look(svet_render::LookSettings {
+            rig.frame.set_look(svet_render::settings::LookSettings {
                 far_normal: far,
                 ..rig.frame.look()
             });
@@ -1224,22 +1227,24 @@ fn rest_readings(args: &Args) {
                 if fsr {
                     rig.frame.set_upscaler_kind(
                         &rig.device,
-                        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
-                            sharpness: 0.5,
-                            ..svet_render::Fsr2Settings::default()
-                        }),
+                        svet_render::settings::UpscalerKind::Fsr2(
+                            svet_render::settings::Fsr2Settings {
+                                sharpness: 0.5,
+                                ..svet_render::settings::Fsr2Settings::default()
+                            },
+                        ),
                     );
                     rig.frame.set_sizes(
                         &rig.device,
-                        svet_render::RenderScale::OneHalf.internal(size),
+                        svet_render::settings::RenderScale::OneHalf.internal(size),
                         size,
                     );
                 } else {
                     rig.frame
-                        .set_upscaler_kind(&rig.device, svet_render::UpscalerKind::Off);
+                        .set_upscaler_kind(&rig.device, svet_render::settings::UpscalerKind::Off);
                     rig.frame.set_sizes(&rig.device, size, size);
                 }
-                rig.frame.set_look(svet_render::LookSettings {
+                rig.frame.set_look(svet_render::settings::LookSettings {
                     far_normal: [1.0, 2.0],
                     ..rig.frame.look()
                 });
@@ -1330,16 +1335,16 @@ fn pass_readings(args: &Args) {
             svet_render::FRAME_PASSES.len() as u32,
         )
         .expect("timestamps on the adapter");
-        let internal = svet_render::RenderScale::OneHalf.internal(NATIVE);
+        let internal = svet_render::settings::RenderScale::OneHalf.internal(NATIVE);
         rig.frame.set_upscaler_kind(
             &rig.device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                 sharpness: 0.5,
-                ..svet_render::Fsr2Settings::default()
+                ..svet_render::settings::Fsr2Settings::default()
             }),
         );
         rig.frame.set_sizes(&rig.device, internal, NATIVE);
-        rig.frame.set_look(svet_render::LookSettings {
+        rig.frame.set_look(svet_render::settings::LookSettings {
             far_normal: far,
             ..rig.frame.look()
         });
@@ -1455,10 +1460,10 @@ fn staircase_read(args: &Args) {
 
 /// `arm` of the staircase reading: (store read, far normal, look, weights, resolution).
 fn arm(
-    read: svet_render::StoreRead,
+    read: svet_render::settings::StoreRead,
     far_normal: [f32; 2],
-    mode: svet_render::NormalMode,
-    weights: svet_render::LightWeights,
+    mode: svet_render::settings::NormalMode,
+    weights: svet_render::settings::LightWeights,
     resolution: LightingResolution,
 ) -> StairArm {
     StairArm {
@@ -1473,7 +1478,7 @@ fn arm(
 /// Done-when 1 / 1b of the staircase reading at `size`: the far `camera`'s rock risers and
 /// treads past `line`, read on against ADR-0049's mix and read off against their face's value.
 fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line: f32) {
-    use svet_render::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     let cells = rig.cells();
     let eye = camera.position.to_array();
     let full = LightingResolution::Full;
@@ -1577,7 +1582,7 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
 /// `t <= 64` with the read on and off, the far camera with the far normal off, the smooth
 /// looks' stored parts, and the face weights against the normal's.
 fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2], size: [u32; 2]) {
-    use svet_render::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     let full = LightingResolution::Full;
     let off = rig_frame(
         rig,

@@ -316,7 +316,7 @@ impl Library {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let map = castle_map(table);
-        let spawned = svet_render::spawn_named("castle structure", move || {
+        let spawned = svet_render::threads::spawn_named("castle structure", move || {
             let built = map.and_then(|map| {
                 let file = crate::castle::castle_vox();
                 let scene = VoxScene::load(&file, &map, SceneOptions::default())
@@ -491,7 +491,7 @@ impl Library {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let table = table.clone();
-        let spawned = svet_render::spawn_named("structure ghost", move || {
+        let spawned = svet_render::threads::spawn_named("structure ghost", move || {
             let scene = match have {
                 Some(s) => Ok(s),
                 None => super::scene(&file, &table, scale).map(Arc::new),

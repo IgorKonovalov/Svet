@@ -23,7 +23,11 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 use svet_app::{App, Flow, Gpu, Input, ShellTimes};
 use svet_net::Logic;
-use svet_render::{Camera, LoadingScreen, LoadingView, wgpu};
+use svet_render::{
+    Camera,
+    loading::{LoadingScreen, LoadingView},
+    wgpu,
+};
 use svet_world::World;
 
 #[allow(

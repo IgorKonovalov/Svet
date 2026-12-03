@@ -4,7 +4,7 @@ use std::fmt::{self, Write as _};
 
 use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
-use svet_render::HudColor;
+use svet_render::hud::HudColor;
 use svet_world::{BRICK_VOXELS, Chunk, MaterialId, WorldStats};
 
 pub mod profiler_page;
@@ -410,15 +410,20 @@ pub struct HudStats {
 }
 
 /// The live queue's row: the chunks in view (the view cone and the near shell) still waiting
-/// for their light ([`svet_render::QueueStats::in_view`]), and of them those with a coarse
+/// for their light ([`svet_render::bake::QueueStats::in_view`]), and of them those with a coarse
 /// block, the seconds their need takes at `rate` samples a second
-/// ([`svet_render::InViewWaiting::drain_s`]), the jobs withdrawn since the start, the queue
+/// ([`svet_render::bake::InViewWaiting::drain_s`]), the jobs withdrawn since the start, the queue
 /// step's CPU p50 over the last second with the p50s of its `render` share (its `wgpu` calls,
 /// which stay on the render thread) and the `movable` rest (`step`: the three, ms), then `mode`
 /// (the order and the withdrawal in words) after a semicolon when it is not empty: `in view:
 /// 12 waiting (5 coarse), drain 4.0 s, withdrawn 3, step 1.25 ms (render 0.40, movable 0.85);
 /// order distance; withdraw on`.
-pub fn queue_row(st: &svet_render::QueueStats, rate: f64, step: [f64; 3], mode: &str) -> String {
+pub fn queue_row(
+    st: &svet_render::bake::QueueStats,
+    rate: f64,
+    step: [f64; 3],
+    mode: &str,
+) -> String {
     let mut row = String::new();
     write_queue_row(&mut row, st, rate, step);
     if !mode.is_empty() {
@@ -431,7 +436,12 @@ pub fn queue_row(st: &svet_render::QueueStats, rate: f64, step: [f64; 3], mode: 
 /// Appends [`queue_row`]'s text before its mode to `out`:
 /// `in view: 12 waiting (5 coarse), drain 4.0 s, withdrawn 3, step 1.25 ms (render 0.40,
 /// movable 0.85)`, then `, key 40` while blocks wait for or run a key-only re-bake (ADR-0079).
-pub fn write_queue_row(out: &mut String, st: &svet_render::QueueStats, rate: f64, step: [f64; 3]) {
+pub fn write_queue_row(
+    out: &mut String,
+    st: &svet_render::bake::QueueStats,
+    rate: f64,
+    step: [f64; 3],
+) {
     let [_, coarse] = st.in_view.by_class();
     let _ = write!(
         out,
@@ -558,7 +568,7 @@ pub struct LightingRow {
     pub light_samples: u64,
     pub live_probes: Option<u32>,
     /// The store's counts at the last sample.
-    pub store: Option<svet_render::StoreStats>,
+    pub store: Option<svet_render::bake::StoreStats>,
     /// The light queue's state in words (the fly-through's queue note), after the store's counts.
     pub store_note: String,
     /// The missing-light mode's name (ADR-0053), after the missing count with the pixels that

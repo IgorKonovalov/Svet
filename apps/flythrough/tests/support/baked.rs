@@ -24,7 +24,11 @@
 //! the fly-through's; the budget before is restored at the settle's end.
 
 use svet_render::test_support::LightSetters;
-use svet_render::{Budget, Camera, Frame, QueueStats, wgpu};
+use svet_render::{
+    Camera, Frame,
+    bake::{Budget, QueueStats},
+    wgpu,
+};
 
 use super::terms::Rig;
 
@@ -50,22 +54,23 @@ pub const PROGRESS_EVERY: usize = 100;
 /// (as `run::loading` sets them from the default flags).
 pub fn fly_through_knobs(f: &mut Frame) {
     f.light_mut().set_bake_coarse(
-        svet_render::DEFAULT_COARSE_SAMPLES,
-        svet_render::DEFAULT_NEAR,
+        svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES,
+        svet_render::settings::BakeKnobs::DEFAULT_NEAR,
     );
     f.light_mut()
-        .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-    f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+        .set_bake_full_first(Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR));
     f.light_mut()
-        .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+        .set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
+    f.light_mut()
+        .set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
 }
 
 /// The queue's view of `cam` as the fly-through gives it: the view's half angles (the frustum)
 /// and focal length, so the tiers by size on screen apply.
-pub fn view(f: &Frame, cam: &Camera, interval_s: f64) -> svet_render::QueueView {
+pub fn view(f: &Frame, cam: &Camera, interval_s: f64) -> svet_render::bake::QueueView {
     let size = f.output_size();
     let aspect = size[0] as f32 / size[1] as f32;
-    svet_render::QueueView {
+    svet_render::bake::QueueView {
         eye: cam.position.to_array(),
         forward: cam.basis().0.to_array(),
         resident: None,
@@ -76,7 +81,7 @@ pub fn view(f: &Frame, cam: &Camera, interval_s: f64) -> svet_render::QueueView 
         frustum: Some(svet_render::internals::view_half_angles(cam.vfov, aspect)),
         full_radius: None,
         lod_radius: None,
-        focal_px: Some(svet_render::Bands::focal_px(size[1], cam.vfov)),
+        focal_px: Some(svet_render::bake::Bands::focal_px(size[1], cam.vfov)),
     }
 }
 

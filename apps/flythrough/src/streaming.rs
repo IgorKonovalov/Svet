@@ -261,7 +261,7 @@ impl ExitTally {
         packing: svet_render::Packing,
         hook: svet_render::ImageHookStats,
         cap: usize,
-        queue: Option<&svet_render::QueueStats>,
+        queue: Option<&svet_render::bake::QueueStats>,
     ) -> String {
         let [used, edited, flags, field] = self.images;
         let mean = |ns: u64, n: u64| ns as f64 / n.max(1) as f64 / 1e3;
@@ -508,7 +508,7 @@ mod tests {
             peak_bytes: 4096,
             ns: 8_000,
         };
-        let queue = svet_render::QueueStats {
+        let queue = svet_render::bake::QueueStats {
             hook_chunks: 10,
             hook_ns: 1_000_000,
             seal_ns: 50_000,

@@ -5,11 +5,13 @@ use super::SyncNow;
 use super::cave_table;
 use flythrough::cave::{ORE, ROCK};
 use std::collections::BTreeMap;
-use svet_render::LightingResolution;
+use svet_render::settings::LightingResolution;
 use svet_render::test_support::{FrameSetters, LightSetters};
-use svet_render::{BakeSettings, QueueStats};
-use svet_render::{Camera, Exposure, Frame, LightSettings, Lighting, QueueView, wgpu};
-use svet_render::{GpuWorld, GpuWorldConfig, Window};
+use svet_render::{BakeSettings, bake::QueueStats};
+use svet_render::{
+    Camera, Frame, LightSettings, bake::QueueView, exposure::Exposure, settings::Lighting, wgpu,
+};
+use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, VoxelCoord, World,
 };
@@ -81,7 +83,7 @@ pub const SMALLEST_SLICE_MS: f64 = 1e-3;
 
 /// How a rig's queue and mirror start.
 pub struct Setup {
-    pub window: Option<Window>,
+    pub window: Option<MirrorWindow>,
     pub eye: [f32; 3],
     pub pool_bytes: u64,
     /// Bytes a mirror sync writes before it stops taking chunks (at least one).
@@ -90,7 +92,7 @@ pub struct Setup {
     pub near: i32,
     pub slice_ms: f64,
     /// The queue's order; `None` keeps its default.
-    pub order: Option<svet_render::QueueOrder>,
+    pub order: Option<svet_render::bake::QueueOrder>,
     /// The queue's counts.
     pub counts: BakeSettings,
     /// The mirror's light radius in chunks.
@@ -105,7 +107,7 @@ impl Setup {
             pool_bytes: 16 << 20,
             sync_budget: u64::MAX,
             coarse: 0,
-            near: svet_render::DEFAULT_NEAR,
+            near: svet_render::settings::BakeKnobs::DEFAULT_NEAR,
             slice_ms: 1.5,
             order: None,
             counts: counts(),
@@ -147,7 +149,7 @@ pub fn rig(world: World, setup: &Setup) -> Option<Q> {
         budget_bytes: 64 << 20,
         light_radius: setup.light_radius,
         sync_budget_bytes: setup.sync_budget,
-        ..GpuWorldConfig::new(setup.window.unwrap_or(Window::Fixed(world.extent())))
+        ..GpuWorldConfig::new(setup.window.unwrap_or(MirrorWindow::Fixed(world.extent())))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(VoxelCoord(setup.eye.map(|v| v.floor() as i32)));
@@ -200,7 +202,7 @@ impl Q {
         let view = QueueView {
             eye,
             forward: self.camera.basis().0.to_array(),
-            resident: self.resident.map(svet_render::Residency::of_rule),
+            resident: self.resident.map(svet_render::bake::ResidentFn::of_rule),
             samples: self.samples,
             // A fixed 60 Hz frame: a per-second budget sizes the slice repeatably.
             interval_s: 1.0 / 60.0,
@@ -250,7 +252,7 @@ impl Q {
         st
     }
 
-    pub fn q(&self) -> svet_render::QueueRead<'_> {
+    pub fn q(&self) -> svet_render::bake::QueueRead<'_> {
         self.frame.light().bake_queue().expect("the queue started")
     }
 
@@ -294,7 +296,7 @@ impl Q {
     pub fn fresh(&self) -> BTreeMap<[i32; 3], Vec<u32>> {
         let cfg = GpuWorldConfig {
             sync_budget_bytes: u64::MAX,
-            window: Window::Fixed(self.world.extent()),
+            window: MirrorWindow::Fixed(self.world.extent()),
             ..self.cfg
         };
         let mut gpu = GpuWorld::with_config(&self.device, cfg);
@@ -417,10 +419,10 @@ pub fn row(rocks: &[i64]) -> World {
 pub const ROW_EYE: [f32; 3] = [150.5, 32.5, 60.5];
 
 /// The score at angle weight `angle` and refine weight 2.
-pub fn score(angle: f32) -> svet_render::QueueOrder {
-    svet_render::QueueOrder::Score {
+pub fn score(angle: f32) -> svet_render::bake::QueueOrder {
+    svet_render::bake::QueueOrder::Score {
         angle,
-        refine: svet_render::Refine::Weight(2.0),
+        refine: svet_render::bake::Refine::Weight(2.0),
     }
 }
 

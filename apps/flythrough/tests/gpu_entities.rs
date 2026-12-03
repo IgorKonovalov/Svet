@@ -14,7 +14,7 @@ use flythrough::walker;
 use support::bake::{Rig, rig_on};
 use svet_entity::{EntityId, EntitySet, Model, Part, Pose, Quat};
 use svet_render::glam::Vec3;
-use svet_render::{Camera, EntityMirror, EntityUploadError, ModelHandle, ViewMode};
+use svet_render::{Camera, EntityMirror, EntityUploadError, ModelHandle, settings::ViewMode};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialId, MaterialTable, Mode, Prefab,
     UniformSource, World,
@@ -502,7 +502,7 @@ fn assert_golden_sized(name: &str, rgba: &[u8]) {
 
 // ---- Phase 3: light, shadow and emission ----
 
-use svet_render::{Light, LightingResolution};
+use svet_render::{Light, settings::LightingResolution};
 
 /// ADR-0044's term apart from the renderer: `PI * intensity * max(n . l, 0) / d^2` times the
 /// window `(1 - (d / r)^4)^2`, `r = sqrt(intensity / floor)`, at `p` with normal `n`.
@@ -795,7 +795,7 @@ fn an_entity_emitter_shows_as_a_world_emitter_does() {
 fn the_probes_and_the_bake_see_no_entity() {
     let run = |with: bool| {
         let (mut rig, red) = rig()?;
-        rig.frame.set_lighting(svet_render::Lighting {
+        rig.frame.set_lighting(svet_render::settings::Lighting {
             lamp_bounce: true,
             ..support::lights::box_lighting()
         });
@@ -942,7 +942,7 @@ fn walker_walk_golden() {
 #[test]
 fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
     assert_eq!(
-        svet_render::Lighting::default().entity_light,
+        svet_render::settings::Lighting::default().entity_light,
         svet_render::EntityLight::World
     );
     let (mut t, red) = table();
@@ -1024,7 +1024,7 @@ fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
         assert!(rig.accum() == first, "frame {n} against frame 1");
     }
 
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         entity_light: svet_render::EntityLight::Own,
         ..rig.frame.lighting()
     });
@@ -1523,11 +1523,18 @@ fn luma_around(rig: &Rig, frame: &svet_render::Frame, at: [usize; 2]) -> f64 {
 /// afresh as a new one does; only its pipelines (and FSR 2's, once made) are kept, which is
 /// what a new frame costs on lavapipe (a few seconds each). The tests that reset run on the
 /// rig's own frame, so they make no frame beyond it.
-fn reset_frame(rig: &mut Rig, internal: [u32; 2], kind: Option<svet_render::UpscalerKind>) {
+fn reset_frame(
+    rig: &mut Rig,
+    internal: [u32; 2],
+    kind: Option<svet_render::settings::UpscalerKind>,
+) {
     let (device, f) = (&rig.device, &mut rig.frame);
     f.set_entities(&rig.queue, &EntitySet::new(), &[]);
     f.set_lights(&[]);
-    f.set_upscaler_kind(device, kind.unwrap_or(svet_render::UpscalerKind::Off));
+    f.set_upscaler_kind(
+        device,
+        kind.unwrap_or(svet_render::settings::UpscalerKind::Off),
+    );
     f.set_resolution(device, LightingResolution::Full);
     f.set_sizes(device, internal, [W, H]);
     f.set_lighting(support::lights::box_lighting());
@@ -1537,7 +1544,7 @@ fn reset_frame(rig: &mut Rig, internal: [u32; 2], kind: Option<svet_render::Upsc
 
 /// The rig's frame set up for the trail ([`reset_frame`]): FSR 2 at 1.5 (`kind`), or with
 /// none the frame at the output size.
-fn trail_frame(rig: &mut Rig, kind: Option<svet_render::UpscalerKind>) {
+fn trail_frame(rig: &mut Rig, kind: Option<svet_render::settings::UpscalerKind>) {
     let internal = if kind.is_some() { [128, 72] } else { [W, H] };
     reset_frame(rig, internal, kind);
 }
@@ -1565,7 +1572,7 @@ fn place_on(rig: &mut Rig, model: &Arc<Model>, pose: Pose) -> (EntitySet, Entity
 fn trail_after_move(
     rig: &mut Rig,
     red: MaterialId,
-    kind: Option<svet_render::UpscalerKind>,
+    kind: Option<svet_render::settings::UpscalerKind>,
     at: [usize; 2],
     moves: usize,
     clear: usize,

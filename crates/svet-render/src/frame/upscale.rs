@@ -17,7 +17,7 @@ pub(super) fn halton(mut i: u32, b: u32) -> f32 {
 /// The sub-pixel jitter of frame `frame` in a sequence of `phases`, in internal pixels:
 /// elements `1 ..= phases` of the Halton (2, 3) sequence by `frame % phases`, centred on zero,
 /// each component in `(-0.5, 0.5)`. FSR 2 takes its own count (`fsr2::jitter_phases`).
-pub fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
+pub(crate) fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
     let i = frame % phases.max(1) + 1;
     [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
 }
@@ -191,7 +191,7 @@ pub(super) struct UpscaleState {
     /// that stores linear radiance (`HDR_TARGET` in composite.wgsl), built with it.
     pub(super) kind: UpscalerKind,
     /// FSR 2's settings as last selected, kept while no upscaler runs.
-    pub(super) fsr2: crate::Fsr2Settings,
+    pub(super) fsr2: crate::settings::Fsr2Settings,
     pub(super) fsr: Option<Fsr2>,
     pub(super) composite_hdr: Option<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     /// The bloom's settings, kept while no upscaler runs, and its chain once made
@@ -219,7 +219,7 @@ impl UpscaleState {
             ),
             requested,
             kind: UpscalerKind::Off,
-            fsr2: crate::Fsr2Settings::default(),
+            fsr2: crate::settings::Fsr2Settings::default(),
             fsr: None,
             composite_hdr: None,
             bloom_knobs: BloomKnobs::default(),

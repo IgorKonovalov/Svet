@@ -48,7 +48,10 @@ use flythrough::cli::{
 };
 use flythrough::showcase::{SHOTS, Shot};
 use svet_render::{
-    AutoExposure, Camera, Exposure, GpuWorld, LightSettings, Lighting, RenderScale, wgpu,
+    Camera, GpuWorld, LightSettings,
+    exposure::{AutoExposure, Exposure},
+    settings::{Lighting, RenderScale},
+    wgpu,
 };
 use svet_world::*;
 
@@ -466,7 +469,7 @@ impl Args {
                     .map(|s| single(self.out_dir.join(format!("hero-{}.png", s.name)), s))
                     .collect();
                 let mut fine = single(self.out_dir.join("hero-hall-spacing16.png"), &SHOTS[0]);
-                fine.probe_spacing = svet_render::DEFAULT_PROBE_SPACING;
+                fine.probe_spacing = svet_render::RenderSettings::DEFAULT_PROBE_SPACING;
                 v.push(fine);
                 v
             }
@@ -568,7 +571,7 @@ fn main() -> Result<(), String> {
     let light_radius = args.light.radius.unwrap_or(light_radius);
     let stills = args.stills(level_spawn);
     carve(&args, &world, &stills[0].camera)?;
-    let field = args.look.normal_mode == svet_render::NormalMode::Contour;
+    let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
     let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
     let mut gpu = still::fill_mirror(
         &world,
@@ -619,8 +622,14 @@ mod tests {
         );
         assert_eq!(fly.store_read, flythrough::DEFAULT_STORE_READ);
         assert_eq!(fly.light_weights, flythrough::DEFAULT_LIGHT_WEIGHTS);
-        assert_eq!(d.lighting().store_read, svet_render::StoreRead::Normal);
-        assert_eq!(d.lighting().light_weights, svet_render::LightWeights::Face);
+        assert_eq!(
+            d.lighting().store_read,
+            svet_render::settings::StoreRead::Normal
+        );
+        assert_eq!(
+            d.lighting().light_weights,
+            svet_render::settings::LightWeights::Face
+        );
         assert_eq!(d.look, flythrough::LookPreset::DEFAULT);
         assert_eq!(d.internal_scale, flythrough::cli::DEFAULT_SCALE);
         assert_eq!(d.sharpen, flythrough::cli::DEFAULT_SHARPEN);

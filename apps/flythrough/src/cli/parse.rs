@@ -17,7 +17,7 @@ use crate::streaming::{SYNC_BUDGET_MIB, SYNC_MS};
 use crate::trees::{LEAF_FILL, TreeDensity};
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
-use svet_render::{LookSettings, ViewMode};
+use svet_render::settings::{LookSettings, ViewMode};
 use svet_world::Residency;
 
 /// `--keys`' row: print the key tree ([`crate::hud::menu::keys_text`]) and exit.
@@ -119,7 +119,7 @@ impl Args {
             profile: svet_render::Profile::Floor,
             light_cap: svet_render::MAX_LIGHTS as u32,
             light_samples: None,
-            light_hooks: svet_render::LightHooks::default(),
+            light_hooks: svet_render::settings::LightHooks::default(),
             output_hint: None,
             audio: AudioArgs {
                 on: false,
@@ -131,7 +131,10 @@ impl Args {
             },
             light: LightingArgs {
                 lamp_bounce: true,
-                ..LightingArgs::from_lighting(&lighting, svet_render::DEFAULT_PROBE_SPACING)
+                ..LightingArgs::from_lighting(
+                    &lighting,
+                    svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
+                )
             },
             look: LookArgs {
                 preset: LookPreset::DEFAULT,
@@ -154,29 +157,29 @@ impl Args {
                 bloom: super::settings::BloomArgs::of(&floor),
             },
             bake: BakeArgs {
-                budget: svet_render::Budget::default(),
-                coarse: svet_render::DEFAULT_COARSE_SAMPLES,
-                tiers: svet_render::DEFAULT_TIERS,
-                drain: Some(svet_render::DEFAULT_DRAIN),
-                near: svet_render::DEFAULT_NEAR,
+                budget: svet_render::bake::Budget::default(),
+                coarse: svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES,
+                tiers: svet_render::settings::BakeKnobs::DEFAULT_TIERS,
+                drain: Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN),
+                near: svet_render::settings::BakeKnobs::DEFAULT_NEAR,
                 full_first: None,
-                missing_light: svet_render::MissingLight::Chain,
-                reach: svet_render::ReachMode::Full,
+                missing_light: svet_render::settings::MissingLight::Chain,
+                reach: svet_render::bake::ReachMode::Full,
                 queue_distance: false,
-                queue_angle: svet_render::QUEUE_ANGLE_WEIGHT,
-                queue_refine: svet_render::QUEUE_REFINE_WEIGHT,
+                queue_angle: svet_render::bake::QUEUE_ANGLE_WEIGHT,
+                queue_refine: svet_render::bake::QUEUE_REFINE_WEIGHT,
                 queue_tier: true,
                 queue_withdraw: true,
                 queue_census: false,
                 queue_rule_reading: false,
                 queue_rule_audit: false,
-                edit_ms: svet_render::DEFAULT_BAKE_EDIT_MS,
+                edit_ms: svet_render::settings::BakeKnobs::DEFAULT_BAKE_EDIT_MS,
                 dig_reach: true,
-                ring1_stretch: svet_render::DEFAULT_RING1_STRETCH,
+                ring1_stretch: svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH,
                 thread: None,
-                depth: svet_render::THREAD_DEPTH,
-                apply_mib: svet_render::DEFAULT_APPLY_CAP >> 20,
-                slots: svet_render::THREAD_SLOTS,
+                depth: svet_render::bake::THREAD_DEPTH,
+                apply_mib: svet_render::bake::DEFAULT_APPLY_CAP >> 20,
+                slots: svet_render::bake::THREAD_SLOTS,
                 read_missing: false,
                 pre_roll_drain: None,
                 pre_roll: None,
@@ -278,7 +281,7 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     args.light.radius = Some(args.light.radius.unwrap_or(if mode.is_showcase() {
         SHOWCASE_LIGHT_RADIUS
     } else {
-        svet_render::DEFAULT_LIGHT_RADIUS
+        svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS
     }));
     // The showcase starts at its shot's manual exposure unless `--exposure` is given.
     if mode.is_showcase() && !given.exposure {

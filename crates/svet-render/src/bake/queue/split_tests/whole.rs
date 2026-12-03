@@ -7,7 +7,7 @@
 //! slab, under which the dig's box reaches into `LOW`.
 
 use super::*;
-use crate::DigEstimate;
+use crate::settings::DigEstimate;
 
 /// The chunk that holds no block until the dig.
 const LOW: [i32; 3] = [0, 0, 0];

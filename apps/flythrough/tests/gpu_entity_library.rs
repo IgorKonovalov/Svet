@@ -13,7 +13,7 @@ use flythrough::entities::{self, library};
 use flythrough::{showcase_materials, walker};
 use support::bake::rig_on;
 use svet_render::glam::Vec3;
-use svet_render::{Camera, ViewMode};
+use svet_render::{Camera, settings::ViewMode};
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, World};
 
 const W: u32 = 192;
@@ -251,7 +251,7 @@ fn near(a: [u8; 3], b: [f32; 3], tol: f32) -> bool {
 
 /// The mark colour as the marks buffer quantizes it, in 0..1.
 fn blue() -> [f32; 3] {
-    svet_render::MARK_COLOURS[0].map(|v| (v * 255.0).round() / 255.0)
+    svet_render::entities::MARK_COLOURS[0].map(|v| (v * 255.0).round() / 255.0)
 }
 
 fn mixed(c: [u8; 3], to: [f32; 3], t: f32) -> [f32; 3] {
@@ -259,7 +259,7 @@ fn mixed(c: [u8; 3], to: [f32; 3], t: f32) -> [f32; 3] {
 }
 
 const BLUE_MARK: svet_render::Mark = svet_render::Mark {
-    colour: svet_render::MARK_COLOURS[0],
+    colour: svet_render::entities::MARK_COLOURS[0],
     outline: true,
     tint: 0.35,
 };
@@ -423,7 +423,8 @@ fn marks_hold_two_touching_instances_apart() {
 mod reading {
     use super::*;
     use svet_render::{
-        FRAME_PASSES, Fsr2Settings, GpuWorld, GpuWorldConfig, PassTimer, UpscalerKind, Window,
+        FRAME_PASSES, GpuWorld, GpuWorldConfig, MirrorWindow, PassTimer,
+        settings::{Fsr2Settings, UpscalerKind},
     };
 
     /// Plan 0077 Phase 6's reading (ADR-0074): the composite pass's GPU time at 1920 x 1080
@@ -451,7 +452,7 @@ mod reading {
         };
         let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         for _ in 0..2 {

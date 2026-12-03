@@ -21,7 +21,7 @@
 //!
 //! **The class mask.** A display pixel takes the internal pixel under it
 //! (`floor((x + 0.5) internal / display)` on each axis) and that pixel's 3 x 3 neighbours in the
-//! hit buffer (`Frame::hit_positions`, `Frame::hit_records`). A hit's face is its entry axis
+//! hit buffer (`debug::hit_positions`, `debug::hit_records`). A hit's face is its entry axis
 //! (record flags bits 3..5, less 1), the plane `round(p[axis])` and the floor of the other two
 //! coordinates; a hit with no entry face keys by `floor(p)` on all three. Against each
 //! neighbour: the same face is nothing; the same axis and plane is a **seam**; positions within
@@ -773,8 +773,8 @@ pub fn eye_lamp(intensity: f32) -> svet_render::LightSettings {
 /// `E`'s lighting over `base`: the lamp on, no indirect gather and no emissive candidates, so
 /// the light pass draws no emissive sample (the hall's eye chunk holds emitters, so the mirror's
 /// `light_radius` 0 alone leaves it samples). Emitters still glow, from the composite.
-pub fn eye_lighting(base: svet_render::Lighting) -> svet_render::Lighting {
-    svet_render::Lighting {
+pub fn eye_lighting(base: svet_render::settings::Lighting) -> svet_render::settings::Lighting {
+    svet_render::settings::Lighting {
         lamp: true,
         lamp_bounce: false,
         candidates: 0,

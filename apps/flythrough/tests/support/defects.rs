@@ -4,7 +4,10 @@
 //! view's centre, and the live queue stepped on a bounded world.
 
 use super::terms::Rig;
-use svet_render::{Camera, Frame, LightSettings, QueueStats, QueueView};
+use svet_render::{
+    Camera, Frame, LightSettings,
+    bake::{QueueStats, QueueView},
+};
 
 /// One frame's read-backs ([`Stepper::step`]).
 pub struct Shot {
@@ -396,7 +399,7 @@ pub fn dig_frame(
     let shot = s.step(rig, cam);
     let (d, qu) = (&rig.device, &rig.queue);
     let f = &s.frame;
-    let exposure = svet_render::ExposureState::from_bytes(&read_buffer(
+    let exposure = svet_render::exposure::ExposureState::from_bytes(&read_buffer(
         d,
         qu,
         svet_render::debug::exposure_state(f),
@@ -692,7 +695,7 @@ pub fn hole_frame(
     let shot = s.step(rig, cam);
     let (d, qu) = (&rig.device, &rig.queue);
     let f = &s.frame;
-    let exposure = svet_render::ExposureState::from_bytes(&read_buffer(
+    let exposure = svet_render::exposure::ExposureState::from_bytes(&read_buffer(
         d,
         qu,
         svet_render::debug::exposure_state(f),

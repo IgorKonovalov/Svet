@@ -4,7 +4,9 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Frame, GpuWorld, LightSettings, Lighting, LookSettings, ToneMap, ViewMode, glam::Vec3,
+    Camera, Frame, GpuWorld, LightSettings,
+    glam::Vec3,
+    settings::{Lighting, LookSettings, ToneMap, ViewMode},
     wgpu,
 };
 use svet_world::*;
@@ -68,7 +70,7 @@ fn pixel(
     gpu.sync(world, queue, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     let mut frame = Frame::new(device, 1, 1);
-    frame.set_resolution(device, svet_render::LightingResolution::Full);
+    frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
         tone_map: ToneMap::Identity,
@@ -360,9 +362,9 @@ fn the_mask_path_equals_the_lookup_path() {
         return;
     };
     let mut frame = Frame::new(&device, 1, 1);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
+    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     frame.set_look(LookSettings {
-        normal_mode: svet_render::NormalMode::Gradient27,
+        normal_mode: svet_render::settings::NormalMode::Gradient27,
         ..LookSettings::default()
     });
     let sides: [([i32; 3], f32); 4] = [

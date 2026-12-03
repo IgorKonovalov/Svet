@@ -571,7 +571,7 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the surface script, 0.92's names gone | dev | done | `4d5bda35` |
-| 2: `svet-render`'s root is the consumer's | dev | not started | |
+| 2: `svet-render`'s root is the consumer's | dev | done | committed with this row |
 | 3: one frame loop, `FrameInput`, readback, limits | dev | not started | |
 | 4: the scale read from the mirror | dev | not started | |
 | 5: the deterministic crates' roots | dev | not started | |
@@ -604,6 +604,27 @@ each. Empty is fine.)_
   `apps/flythrough/tests/support/{settle/mod.rs,stillness.rs,aliasing.rs}`,
   `apps/flythrough/tests/gpu_bake.rs`, `crates/svet-render/tests/gpu_mirror_budget.rs` and
   `crates/svet-render/src/shaders/common.wgsl`.
+- Phase 2 (this commit): the root keeps 50 names, not Data shapes' list: also `ImageHook`,
+  `ImageHookStats` and `Packing` (the fly-through's packed stream setup), `Params` (until
+  Phase 3) and `limits_within` (the tester's floor check; the apps' internals gate refused it
+  in `internals`).
+- Phase 2 (this commit): `bake`, `settings`, `hud`, `loading`, `exposure`, `entities` and
+  `threads` are the existing private modules made `pub`, so a root name defined in one of them
+  has a second path there (`settings::RenderSettings`, `hud::HudOverlay`, `bake::BakeSettings`,
+  `entities::EntityMirror`, `threads::ThreadPlan` and the like).
+- Phase 2 (this commit): the defaults a settings struct's `Default` gives became associated
+  constants under their old names; `DEFAULT_APPLY_CAP` stayed a `bake::` constant, and
+  `ImageHook::DEFAULT_IMAGE_CAP_BYTES` and `Budget::DEFAULT_BAKE_SLICE_MS` are associated
+  constants of non-settings types.
+- Phase 2 (this commit): `MarchTimer`, `Fsr2Stage`, `BinStats`, `ProbeVolume` and
+  `BELT_CHUNK_BYTES` went to `debug`; `Fsr2`, `Bloom`, `SyncClock`, `SyncPoint`,
+  `ShardLayout` and the `COLUMN_*` constants to `internals`; `BakeProgress`, `FaceOutcome`,
+  `LoadStage`, `LoadingLayout` and `SettingsChange` (R1's dead list) stay public in their
+  modules, a public signature returning each.
+- Phase 2 (this commit): outside `Files touched`: `apps/tester/src/system.rs` and
+  `crates/svet-render/src/settings/fields.rs` (new: the field-type re-exports and the
+  associated defaults, which kept `settings.rs` under the 1200-line cap). The Phase 1 stale
+  `Frame::` reading comments are fixed, `common.wgsl`'s left as the shader text.
 
 ### Close triggers
 

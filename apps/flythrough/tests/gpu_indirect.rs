@@ -6,7 +6,10 @@ mod support;
 use support::*;
 use svet_render::GpuWorld;
 use svet_render::test_support::FrameSetters;
-use svet_render::{LightSettings, Lighting, ToneMap};
+use svet_render::{
+    LightSettings,
+    settings::{Lighting, ToneMap},
+};
 use svet_render::{internals::TestProbe, internals::WINDOW_FRAMES};
 use svet_world::*;
 
@@ -46,7 +49,7 @@ fn render_preset(
     let rgba = rig.render(
         &camera,
         &LightSettings::headlamp(),
-        svet_render::LookSettings::default(),
+        svet_render::settings::LookSettings::default(),
     );
     let info = svet_render::debug::read_rgba16u(
         &rig.device,
@@ -204,7 +207,7 @@ const WALL_LAMP: [f32; 3] = [30.0, 32.0, 37.0];
 impl FloorProbe {
     fn new(device: &svet_render::wgpu::Device, x0: i64) -> Self {
         let mut frame = svet_render::Frame::new(device, 1, 1);
-        frame.set_resolution(device, svet_render::LightingResolution::Full);
+        frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
         frame.set_lighting(Lighting {
             lamp: false,
             filter: false,
@@ -1210,7 +1213,10 @@ fn a_flagged_light_feeds_the_channel_and_an_unflagged_one_does_not() {
     let Some((device, queue, gpu)) = bounce_box() else {
         return;
     };
-    let mut f = bounce_frame(&device, svet_render::Lighting::default().probe_freeze);
+    let mut f = bounce_frame(
+        &device,
+        svet_render::settings::Lighting::default().probe_freeze,
+    );
     let centre = [64.0, 32.0, 26.0];
     f.frame.set_lights(&[list_light(centre, false)]);
     for i in 0..64 {
@@ -1257,7 +1263,10 @@ fn a_light_beyond_the_bounce_reach_lists_no_probe() {
     let Some((device, queue, gpu)) = bounce_box() else {
         return;
     };
-    let mut f = bounce_frame(&device, svet_render::Lighting::default().probe_freeze);
+    let mut f = bounce_frame(
+        &device,
+        svet_render::settings::Lighting::default().probe_freeze,
+    );
     let at = [40.0, 32.0, 26.0];
     f.frame.set_lights(&[list_light(at, true)]);
     f.run(&device, &queue, &gpu, 64);
@@ -1508,7 +1517,10 @@ mod reading {
         let Some((device, queue, gpu)) = bounce_box() else {
             return;
         };
-        let mut f = bounce_frame(&device, svet_render::Lighting::default().probe_freeze);
+        let mut f = bounce_frame(
+            &device,
+            svet_render::settings::Lighting::default().probe_freeze,
+        );
         let start = [30.0, 32.0, 26.0];
         f.frame.set_lights(&[list_light(start, true)]);
         f.run(&device, &queue, &gpu, 128);

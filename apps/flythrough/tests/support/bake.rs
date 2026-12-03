@@ -7,8 +7,10 @@ use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use svet_render::{
-    BakeSettings, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
-    LightingResolution, Window, wgpu,
+    BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::Exposure,
+    settings::{Lighting, LightingResolution},
+    wgpu,
 };
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, UniformSource,
@@ -49,7 +51,7 @@ pub fn air_world(size: [i32; 3], table: &MaterialTable) -> World {
 /// probes off, exposure 8).
 pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
     let (device, queue) = super::software_device(64 << 20)?;
-    let base = GpuWorldConfig::new(Window::Fixed(world.extent()));
+    let base = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: light_radius.unwrap_or(base.light_radius),
@@ -86,7 +88,7 @@ pub fn new_frame(device: &wgpu::Device, size: [u32; 2]) -> Frame {
 }
 
 impl Rig {
-    pub fn bake(&mut self, settings: &BakeSettings) -> svet_render::BakeReport {
+    pub fn bake(&mut self, settings: &BakeSettings) -> svet_render::bake::BakeReport {
         let extent = self.world.extent();
         self.frame
             .light_mut()
@@ -118,7 +120,7 @@ impl Rig {
         &mut self,
         op: &EditOp,
         settings: &BakeSettings,
-    ) -> (svet_render::DigReport, [[i32; 3]; 2]) {
+    ) -> (svet_render::bake::DigReport, [[i32; 3]; 2]) {
         let r = self.world.apply(op).expect("the dig is resident");
         let (min, max) = r.aabb.expect("the dig changed voxels");
         self.gpu
@@ -409,10 +411,10 @@ pub struct StairFrame {
 }
 
 pub struct StairArm {
-    pub read: svet_render::StoreRead,
-    pub weights: svet_render::LightWeights,
+    pub read: svet_render::settings::StoreRead,
+    pub weights: svet_render::settings::LightWeights,
     pub far_normal: [f32; 2],
-    pub mode: svet_render::NormalMode,
+    pub mode: svet_render::settings::NormalMode,
     pub resolution: LightingResolution,
 }
 
@@ -427,10 +429,10 @@ pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame
         light_weights: arm.weights,
         ..Lighting::default()
     });
-    rig.frame.set_look(svet_render::LookSettings {
+    rig.frame.set_look(svet_render::settings::LookSettings {
         normal_mode: arm.mode,
         far_normal: arm.far_normal,
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     });
     // Two frames: the first after a setting change carries no history to differ by.
     rig.step(camera);

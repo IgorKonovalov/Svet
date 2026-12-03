@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use super::JobClass;
 
 /// The live queue's slice by default, in milliseconds of a frame.
-pub const DEFAULT_BAKE_SLICE_MS: f64 = 1.5;
+pub(crate) const DEFAULT_BAKE_SLICE_MS: f64 = 1.5;
 
 /// The least slice a per-second budget gives a step, in milliseconds: what a step with no
 /// interval yet (the first) or a very short one bakes.
@@ -29,6 +29,12 @@ pub enum Budget {
         /// The most of a frame's interval a slice takes, a fraction.
         cap: f64,
     },
+}
+
+/// The defaults its `Default` gives, by name.
+impl Budget {
+    /// The live queue's slice by default, in milliseconds of a frame.
+    pub const DEFAULT_BAKE_SLICE_MS: f64 = DEFAULT_BAKE_SLICE_MS;
 }
 
 impl Default for Budget {
@@ -108,7 +114,7 @@ pub struct Drain {
 /// The floor profile's drain: 1.5 ms a frame while in-view work waits (the floor budget's own
 /// slice: a longer slice landed the forest's view sooner but at a slower frame, Plan 0096
 /// Phase 9's sweep), 1.0 once landed.
-pub const DEFAULT_DRAIN: Drain = Drain {
+pub(crate) const DEFAULT_DRAIN: Drain = Drain {
     drain_ms: 1.5,
     line_ms: 1.0,
 };
@@ -155,13 +161,13 @@ impl std::fmt::Display for Drain {
 
 /// Milliseconds a frame the live queue's slice grows by while a dig's bricks wait (ADR-0046's
 /// edit cap, by time on the slice's own ns a sample).
-pub const DEFAULT_BAKE_EDIT_MS: f64 = 3.0;
+pub(crate) const DEFAULT_BAKE_EDIT_MS: f64 = 3.0;
 
-/// The live queue's ring-1 stretch ([`crate::BakeQueue::ring1_stretch`]): 1.5, a dig's ring 1
+/// The live queue's ring-1 stretch ([`crate::bake::BakeQueue::ring1_stretch`]): 1.5, a dig's ring 1
 /// planned whole in a submit up to one and a half times the priced cap (the owner's pick, Plan
 /// 0099 question 7 (f), on the slow adapter's drained readings of Phase 2e); 1.0 is the cap
 /// alone. A setting takes 1.0 to 2.0 ([`RING1_STRETCH_RANGE`]).
-pub const DEFAULT_RING1_STRETCH: f64 = 1.5;
+pub(crate) const DEFAULT_RING1_STRETCH: f64 = 1.5;
 
 /// Submits the live queue's steps hold unread at most on the bake thread (ADR-0083): a slot
 /// turns once in two frames at best there, issued at a frame's take and read in a later

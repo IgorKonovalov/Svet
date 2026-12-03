@@ -24,7 +24,7 @@ use std::collections::HashMap;
 
 use super::faces::{class_masks, mask_bit};
 use super::*;
-use crate::DigEstimate;
+use crate::settings::DigEstimate;
 
 /// Cells above a cell walked for the removed surface's record.
 pub(crate) const HELD_CELLS: i32 = 4;

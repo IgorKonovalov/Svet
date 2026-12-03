@@ -245,12 +245,12 @@ fn subject_pose(subject: &str) -> (Pose, Camera) {
 
 /// One queue step at `cam` as the fly-through steps it: the view's frustum and focal length,
 /// the frame step's interval, after a device wait ([`support::baked::queue_step_at`]).
-fn step_queue(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> svet_render::QueueStats {
+fn step_queue(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> svet_render::bake::QueueStats {
     support::baked::queue_step_at(rig, f, cam, 1.0 / f64::from(HZ))
 }
 
 /// One frame at `cam`: the queue's step, the frame, a wait on the device.
-fn frame_at(rig: &mut Rig, s: &mut Stepper, cam: &Camera) -> svet_render::QueueStats {
+fn frame_at(rig: &mut Rig, s: &mut Stepper, cam: &Camera) -> svet_render::bake::QueueStats {
     let q = step_queue(rig, &mut s.frame, cam);
     s.run(rig, cam);
     rig.device
@@ -531,10 +531,10 @@ fn clip(subject: &str, arm_name: &str, stem: &str, opts: &str) {
             0,
             32,
         );
-        let e = svet_render::ExposureState::from_bytes(&st).current;
+        let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
         if pin == Some(i) {
             let mut set = s.frame.settings();
-            set.lighting.exposure = svet_render::Exposure::Manual(e);
+            set.lighting.exposure = svet_render::exposure::Exposure::Manual(e);
             let ch = s.frame.apply_settings(&rig.device, &rig.queue, &set);
             println!(
                 "exposure pinned at {e:.6e} after frame {i}: live {:?} settled {:?} rebuild {:?}",

@@ -5,7 +5,7 @@ use super::flags::Parsing;
 use super::table::Flag;
 use super::{Args, LightingArgs};
 use crate::hud;
-use svet_render::{Lighting, LightingResolution};
+use svet_render::settings::{Lighting, LightingResolution};
 
 /// The headlamp's colour temperature without `--lamp-kelvin`: 3500 K, a warm white (the
 /// owner's pick of 2026-12-03 in a window over 2000 to 3500 K).
@@ -108,7 +108,7 @@ impl LightingArgs {
             exposure: None,
             adaptation: hud::Adaptation::Eye,
             adapt: None,
-            metering: svet_render::Metering::default(),
+            metering: svet_render::exposure::Metering::default(),
             exposure_comp: None,
             lamp_colour: LampColour::default(),
         }
@@ -119,9 +119,10 @@ impl LightingArgs {
         self.lamp.unwrap_or(false)
     }
 
-    /// The light radius: `--light-radius`, else `svet_render::DEFAULT_LIGHT_RADIUS`.
+    /// The light radius: `--light-radius`, else `svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS`.
     pub fn radius(&self) -> i32 {
-        self.radius.unwrap_or(svet_render::DEFAULT_LIGHT_RADIUS)
+        self.radius
+            .unwrap_or(svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS)
     }
 
     /// `base` with the shared rows' switches, walks and probe counts applied.

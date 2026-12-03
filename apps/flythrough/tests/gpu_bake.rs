@@ -21,8 +21,8 @@ use support::bake::{
 use support::cave_table;
 use support::rigs::tone_bytes;
 use svet_render::BakeSettings;
-use svet_render::LightingResolution;
-use svet_render::{Camera, Exposure, Frame, Lighting, wgpu};
+use svet_render::settings::LightingResolution;
+use svet_render::{Camera, Frame, exposure::Exposure, settings::Lighting, wgpu};
 use svet_world::{ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, World};
 
 /// A rock block under an ore plate over chunks `[0, 2)^3`: about 1700 faces, three of the block's
@@ -201,7 +201,7 @@ fn four_ways(rig: &mut Rig) {
         keep_faces: true,
         ..test_counts(4096)
     };
-    let samples_of = |r: &svet_render::BakeReport| -> HashMap<([i32; 3], u8), u32> {
+    let samples_of = |r: &svet_render::bake::BakeReport| -> HashMap<([i32; 3], u8), u32> {
         r.outcomes
             .iter()
             .map(|o| ((o.voxel, o.face), o.samples))
@@ -372,7 +372,7 @@ fn the_store_counters_count_with_the_override_on() {
         pitch: (-80f32).to_radians(),
         vfov: 90f32.to_radians(),
     };
-    let counts = |s: svet_render::StoreStats| [s.missing, s.brick_reads, s.coarse_reads];
+    let counts = |s: svet_render::bake::StoreStats| [s.missing, s.brick_reads, s.coarse_reads];
     rig.frame.light_mut().set_count_store(true);
     rig.step(&camera);
     let on = counts(rig.frame.light().read_store_stats(&rig.device, &rig.queue));
@@ -445,7 +445,7 @@ fn fallback_camera() -> Camera {
 /// words are the CPU's.
 #[test]
 fn a_missing_brick_reads_its_neighbour_then_its_parent() {
-    use svet_render::MissingLight;
+    use svet_render::settings::MissingLight;
     let Some(mut rig) = fallback_rig([128, 72]) else {
         return;
     };
@@ -606,7 +606,7 @@ fn the_missing_light_golden() {
     };
     assert_eq!(
         rig.frame.settings().missing_light,
-        svet_render::MissingLight::Chain,
+        svet_render::settings::MissingLight::Chain,
         "the default missing light"
     );
     rig.step(&fallback_camera());
@@ -1426,7 +1426,7 @@ fn a_piece_reads_what_the_whole_world_reads() {
 /// 2/255; lavapipe).
 #[test]
 fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
-    use svet_render::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     const SIZE: [u32; 2] = [96, 54];
     const LINE: f32 = 36.0;
     let [camera, _] = stair_cameras(SIZE);
@@ -1563,7 +1563,7 @@ fn frame_diff(a: &StairFrame, b: &StairFrame) -> (usize, usize) {
 /// every distance) with the read on, every stored part of the far camera's frame is finite.
 #[test]
 fn the_store_read_by_normal_leaves_near_faces_alone() {
-    use svet_render::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     const SIZE: [u32; 2] = [192, 108];
     const NEAR: f32 = 64.0;
     let [camera, near_camera] = stair_cameras(SIZE);
@@ -1638,7 +1638,7 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
 /// read and weights against the library's (`Face`, `Normal`) at half.
 #[test]
 fn the_face_weights_leave_near_faces_alone() {
-    use svet_render::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     const SIZE: [u32; 2] = [96, 54];
     let Some(mut rig) = baked_staircase(SIZE) else {
         return;
@@ -1731,7 +1731,7 @@ fn a_sealed_cavern_wider_than_the_cap_reads_no_sky() {
     let mut read = |end_is_sky: bool| {
         rig.frame
             .light_mut()
-            .set_light_hooks(svet_render::LightHooks {
+            .set_light_hooks(svet_render::settings::LightHooks {
                 sky_end_is_sky: end_is_sky,
                 ..Default::default()
             });
@@ -1782,7 +1782,7 @@ fn pit_floor(rig: &Rig) -> Vec<([i32; 3], Option<f32>, bool)> {
     out
 }
 
-/// The frame's mean luminance of `Frame::filtered()` over every pixel.
+/// The frame's mean luminance of `debug::filtered()` over every pixel.
 fn mean_filtered(rig: &Rig) -> f32 {
     let f = debug::read_float(&rig.device, &rig.queue, debug::filtered(&rig.frame));
     f.iter()

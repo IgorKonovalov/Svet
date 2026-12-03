@@ -10,12 +10,12 @@ use crate::exposure::{
 use crate::fsr2::{Fsr2, UpscalerKind};
 use crate::gpu_util::*;
 use crate::gpu_world::GpuWorld;
-use crate::light::LightSettings;
-use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};
-use crate::{
+use crate::internals::{
     ATROUS_WGSL, COMPOSITE_WGSL, GRADIENT_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL,
     PROBE_GATHER_WGSL, PROBE_UPDATE_WGSL, TEMPORAL_WGSL,
 };
+use crate::light::LightSettings;
+use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};
 use svet_world::ChunkCoord;
 
 mod apply;
@@ -47,7 +47,7 @@ pub(crate) use self::dispatch::*;
 pub use self::encode::*;
 pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
-pub use self::marcher::*;
+pub(crate) use self::marcher::*;
 pub(crate) use self::pipelines::*;
 use self::probe_channel::*;
 use self::readback_ring::*;
@@ -233,7 +233,7 @@ impl Frame {
     }
 
     /// Sets how the exposure pass weights the meter's tiles under a manual exposure
-    /// (centre-weighted by default); in auto, [`crate::AutoExposure::metering`] does.
+    /// (centre-weighted by default); in auto, [`crate::exposure::AutoExposure::metering`] does.
     pub(crate) fn set_metering(&mut self, metering: Metering) {
         self.metering = metering;
     }

@@ -7,7 +7,7 @@
 //! surface body's on the face it hits, [`Stand::Surface`]). A slot holds an entity or a
 //! structure ([`Item`]); a structure's box stands by [`stand_box`].
 
-use svet_render::{HudBox, HudColor, HudTile};
+use svet_render::hud::{HudBox, HudColor, HudTile};
 
 use super::library::BUILTIN_NAME;
 use crate::hud::Modes;
@@ -20,7 +20,7 @@ pub enum Item {
     Structure(usize),
 }
 
-/// What the overlay lays over a belt's or a chooser's rows (`svet_render::HudPaint`): the
+/// What the overlay lays over a belt's or a chooser's rows (`svet_render::hud::HudPaint`): the
 /// spans recoloured and the icons' tiles, kept across frames.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paint {
@@ -35,8 +35,8 @@ impl Paint {
     }
 
     /// The overlay's paint over these spans and tiles, with the `backdrops`' boxes.
-    pub fn with<'a>(&'a self, backdrops: &'a [HudBox]) -> svet_render::HudPaint<'a> {
-        svet_render::HudPaint {
+    pub fn with<'a>(&'a self, backdrops: &'a [HudBox]) -> svet_render::hud::HudPaint<'a> {
+        svet_render::hud::HudPaint {
             backdrops,
             spans: &self.spans,
             tiles: &self.tiles,

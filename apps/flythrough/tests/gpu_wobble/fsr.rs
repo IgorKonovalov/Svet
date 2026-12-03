@@ -2,13 +2,13 @@
 //! arm on the wobble rig's forest: the settle, eight still frames whose render-size hits are
 //! compared phase to phase, a 60-degree turn over 40 frames whose last 10 have their motion
 //! vectors checked against the hits' exact reprojection, then a hold of 120 frames whose first
-//! 31 read the accumulate pass's stage code (`svet_render::Fsr2Stage`) per display pixel. The
+//! 31 read the accumulate pass's stage code (`svet_render::debug::Fsr2Stage`) per display pixel. The
 //! still's changed far hits are split by distance band and by leaf or other material. Each row
 //! is printed; nothing is asserted.
 
 use super::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Fsr2Stage, View, wgpu};
+use svet_render::{View, debug::Fsr2Stage, wgpu};
 
 /// The hold's frames whose stage code is read (+0 to +30).
 const STAGED: usize = 31;
@@ -419,8 +419,8 @@ fn term_sums(rig: &mut Rig, cam0: Camera, arm: &Arm, exposure: Option<f32>) -> (
         .exposure_readout(&rig.device)
         .map(|r| r.exposure)
         .expect("a read-back");
-    s.frame.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(exposure.unwrap_or(e)),
+    s.frame.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(exposure.unwrap_or(e)),
         ..s.frame.lighting()
     });
     QUEUE_ON.with(|q| q.set(false));

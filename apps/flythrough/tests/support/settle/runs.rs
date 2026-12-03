@@ -1257,7 +1257,7 @@ pub fn flight_cost(
     let output = [1920, 1080];
     let mut frame = Frame::with_sizes(
         device,
-        svet_render::RenderScale::OneHalf.internal(output),
+        svet_render::settings::RenderScale::OneHalf.internal(output),
         output,
     );
     frame.set_upscaler_kind(device, start_upscaler());

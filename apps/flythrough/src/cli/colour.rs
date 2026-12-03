@@ -14,7 +14,7 @@ pub(crate) struct ColourArgs {
     /// `--colour-drift-cell M` (16 to 64), `--colour-drift-octave on|off`, `--colour-ramp
     /// on|off`, `--colour-grain on|off` (off in every profile), `--colour-grain-px LO,HI`,
     /// `--colour-grain-cells C`.
-    pub(crate) layers: svet_render::ColourLayers,
+    pub(crate) layers: svet_render::settings::ColourLayers,
     /// `--colour-speckle A`: the speckle's amplitude on every preset row; none for each row's
     /// own pick.
     pub(crate) speckle_amount: Option<f32>,
@@ -34,19 +34,24 @@ impl Args {
     }
 
     /// The colour layers the flags turn on (`RenderSettings::colour`).
-    pub(crate) fn colour_layers(&self) -> svet_render::ColourLayers {
+    pub(crate) fn colour_layers(&self) -> svet_render::settings::ColourLayers {
         self.look.colour.layers
     }
 
     /// Sets the colour layers' flags to `c`'s (a profile's seed; the profile cycle's step).
-    pub(crate) fn set_colour_layers(&mut self, c: svet_render::ColourLayers) {
+    pub(crate) fn set_colour_layers(&mut self, c: svet_render::settings::ColourLayers) {
         self.look.colour.layers = c;
     }
 
     /// The scene's colour rows at the owner's picks (`crate::colour_preset`), the ramp's colours from the scene's
     /// albedos; a material file that does not read leaves the table empty (the preset's
     /// grey), and the run's own load reports it.
-    pub(crate) fn colour_rows(&self) -> Vec<(svet_world::MaterialId, svet_render::MaterialColour)> {
+    pub(crate) fn colour_rows(
+        &self,
+    ) -> Vec<(
+        svet_world::MaterialId,
+        svet_render::settings::MaterialColour,
+    )> {
         let table = crate::materials::load(self.materials.as_deref())
             .and_then(|(file, _)| crate::materials::selection(self).compose(&file))
             .unwrap_or_default();
@@ -101,7 +106,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             "M",
             "the drift's cell in metres, 16 to 64 [48]",
             |p: &mut Parsing, v| {
-                let [lo, hi] = svet_render::DRIFT_CELL_RANGE_M;
+                let [lo, hi] = svet_render::settings::DRIFT_CELL_RANGE_M;
                 let m: f32 = v
                     .text
                     .parse()
@@ -190,7 +195,7 @@ pub(super) fn colour_flags() -> Vec<Flag<Parsing>> {
             "C",
             "the grain's cells a voxel on each of a face's axes, 4 to 8 [4]",
             |p: &mut Parsing, v| {
-                let [lo, hi] = svet_render::GRAIN_CELLS_RANGE;
+                let [lo, hi] = svet_render::settings::GRAIN_CELLS_RANGE;
                 let c: u32 = v.parse()?;
                 if !(lo..=hi).contains(&c) {
                     return Err(format!("--colour-grain-cells {c} is outside {lo}..{hi}"));

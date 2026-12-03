@@ -5,8 +5,8 @@ use super::Args;
 use super::flags::Parsing;
 use super::table::{Flag, Section};
 use svet_render::{
-    BakeKnobs, BuildSettings, MAX_BLOOM_LEVELS, Profile, RenderSettings, UpscalerChoice,
-    UpscalerKind,
+    Profile, RenderSettings,
+    settings::{BakeKnobs, BuildSettings, MAX_BLOOM_LEVELS, UpscalerChoice, UpscalerKind},
 };
 
 /// The sections `--help` lists after the audio's: the loading screen's, then the settings'.
@@ -78,7 +78,7 @@ fn sections() -> Vec<Section<Parsing>> {
                  record (at least the budget's) and once none does, each 0.1 to 100; off is the \
                  budget alone [the profile's: 1.5,1 at floor, 6,1 at portable]",
                 |p: &mut Parsing, v| {
-                    p.args.bake.drain = svet_render::Drain::parse(v.text)?;
+                    p.args.bake.drain = svet_render::bake::Drain::parse(v.text)?;
                     Ok(())
                 },
             ),
@@ -109,7 +109,9 @@ fn sections() -> Vec<Section<Parsing>> {
                  a smaller buffer fills and evicts) [1048576]",
                 |p: &mut Parsing, v| {
                     p.args.light_samples = Some(v.parse_if(
-                        |n: &u32| (1024..=svet_render::DEFAULT_LIGHT_SAMPLES).contains(n),
+                        |n: &u32| {
+                            (1024..=svet_render::GpuWorldConfig::DEFAULT_LIGHT_SAMPLES).contains(n)
+                        },
                         "1024 to 1048576",
                     )?);
                     Ok(())
@@ -229,13 +231,17 @@ impl BloomArgs {
             (
                 "threshold",
                 self.threshold,
-                svet_render::DEFAULT_BLOOM_THRESHOLD,
+                svet_render::RenderSettings::DEFAULT_BLOOM_THRESHOLD,
             ),
-            ("knee", self.knee, svet_render::DEFAULT_BLOOM_KNEE),
+            (
+                "knee",
+                self.knee,
+                svet_render::RenderSettings::DEFAULT_BLOOM_KNEE,
+            ),
             (
                 "strength",
                 self.strength,
-                svet_render::DEFAULT_BLOOM_STRENGTH,
+                svet_render::RenderSettings::DEFAULT_BLOOM_STRENGTH,
             ),
         ] {
             if v != d {
@@ -287,7 +293,7 @@ impl Args {
         self.light.lamp_bounce = s.lighting.lamp_bounce;
         self.look.internal_scale = s.scale;
         self.look.upscaler =
-            (s.scale == svet_render::RenderScale::One).then_some(match s.upscaler {
+            (s.scale == svet_render::settings::RenderScale::One).then_some(match s.upscaler {
                 UpscalerChoice::Off => crate::hud::UpscalerMode::Off,
                 UpscalerChoice::Fsr2 => crate::hud::UpscalerMode::Fsr2,
             });
@@ -393,7 +399,7 @@ impl Args {
             lighting: self.start_lighting(),
             look: self.start_look(),
             colour: self.colour_layers(),
-            lod: svet_render::LodSettings {
+            lod: svet_render::settings::LodSettings {
                 r_full: self.residency.r_full,
                 forced_level: None,
             },
@@ -434,7 +440,7 @@ impl Args {
                 ..BuildSettings::default()
             },
             output_hint: self.render_fixed().or(self.output_hint),
-            mark_colours: svet_render::MARK_COLOURS,
+            mark_colours: svet_render::entities::MARK_COLOURS,
             bloom_levels: self.look.bloom.levels,
             bloom_threshold: self.look.bloom.threshold,
             bloom_knee: self.look.bloom.knee,
@@ -486,7 +492,7 @@ mod tests {
     /// protection's bound) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
-        if let svet_render::Exposure::Auto(a) = &mut s.lighting.exposure {
+        if let svet_render::exposure::Exposure::Auto(a) = &mut s.lighting.exposure {
             a.max = crate::cli::outdoor::CAVE_EXPOSURE_MAX_EV.exp2();
             a.highlight_max_pull_ev = Some(crate::cli::outdoor::CAVE_HIGHLIGHT_PULL_EV);
         }

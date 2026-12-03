@@ -323,13 +323,13 @@ mod tests {
     /// bloom's slots between the accumulate pass and RCAS.
     #[test]
     fn fsrs_passes_close_the_frame_passes() {
-        let bloom = crate::BLOOM_PASSES.len();
+        let bloom = crate::frame::BLOOM_PASSES.len();
         let n = crate::FRAME_PASSES.len() - 1 - FSR2_PASSES.len() - bloom;
         let acc = FSR2_PASSES.len() - 2;
         assert_eq!(crate::FRAME_PASSES[n..n + acc], FSR2_PASSES[..acc]);
         assert_eq!(
             crate::FRAME_PASSES[n + acc..n + acc + bloom],
-            crate::BLOOM_PASSES
+            crate::frame::BLOOM_PASSES
         );
         assert_eq!(
             crate::FRAME_PASSES[n + acc + bloom..n + acc + bloom + 2],

@@ -508,7 +508,7 @@ mod tests {
         use crate::run::hud_lines::banner_colours;
         use crate::test_support::bare_run;
         use std::time::{Duration, SystemTime};
-        use svet_render::HudColor;
+        use svet_render::hud::HudColor;
 
         let assets =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/walker");

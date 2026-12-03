@@ -116,7 +116,7 @@ pub fn stream_record_chunks(r: Residency) -> u64 {
 
 /// The mirror budget of the streamed cave unless `--mirror-budget` sets one: the world line
 /// of `nfr.md` §3, 3 GiB, of which the residency's records take their share.
-pub const STREAM_MIRROR_BUDGET: u64 = svet_render::DEFAULT_BUDGET_BYTES;
+pub const STREAM_MIRROR_BUDGET: u64 = svet_render::GpuWorldConfig::DEFAULT_BUDGET_BYTES;
 
 /// The pool units the bounded level `world` needs, with the field surface's band slots when
 /// `field` ([`svet_render::MirrorBudget::for_world`], dig headroom included).
@@ -355,8 +355,8 @@ impl LeafShadow {
 /// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], none under [`LeafShadow::Voxel`].
 pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
     let word = match leaf {
-        LeafShadow::Brick => svet_render::SHADOW_AS_BRICK,
-        LeafShadow::Absorb => svet_render::shadow_absorb(LEAF_SIGMA),
+        LeafShadow::Brick => svet_render::settings::SHADOW_AS_BRICK,
+        LeafShadow::Absorb => svet_render::settings::shadow_absorb(LEAF_SIGMA),
         LeafShadow::Voxel => return Vec::new(),
     };
     let rows = crate::outdoor::ALL_LEAF_ROWS;
@@ -438,7 +438,7 @@ pub fn drift_hue_turn(a: [f32; 3]) -> f32 {
 pub fn colour_preset(
     mode: crate::cli::RunMode,
     table: &MaterialTable,
-) -> Vec<(MaterialId, svet_render::MaterialColour)> {
+) -> Vec<(MaterialId, svet_render::settings::MaterialColour)> {
     use crate::cli::RunMode;
     let ids: Vec<MaterialId> = match mode {
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
@@ -463,7 +463,7 @@ pub fn colour_preset(
     ids.into_iter()
         .map(|m| {
             let a = table.get(m).map_or([0.5; 3], |r| r.albedo);
-            let row = svet_render::MaterialColour {
+            let row = svet_render::settings::MaterialColour {
                 seed: 0x9E37 * u32::from(m) + 1,
                 speckle: if fine(m) { SPECKLE_FINE } else { SPECKLE_STONE },
                 drift: [drift_hue_turn(a), PRESET_DRIFT_AMOUNT],

@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// [`Lighting::bake_pool_bytes`](crate::Lighting) by default; the device's storage binding clamps it.
+/// [`Lighting::bake_pool_bytes`](crate::settings::Lighting) by default; the device's storage binding clamps it.
 pub(crate) const DEFAULT_BAKE_POOL_BYTES: u64 = 256 << 20;
 
 /// The pool before the first bake or live queue: the header's words only, which hold no block.

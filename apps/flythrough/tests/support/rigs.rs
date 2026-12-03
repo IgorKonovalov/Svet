@@ -6,7 +6,8 @@
 use super::*;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Frame, GpuWorld, GpuWorldConfig, LightSettings, Presenter, UpscalerKind, Window, wgpu,
+    Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, Presenter,
+    settings::UpscalerKind, wgpu,
 };
 use svet_world::*;
 
@@ -45,7 +46,7 @@ pub fn level_rig(
     let (device, queue) = software_device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.set_focus(VoxelCoord(
@@ -333,8 +334,10 @@ pub fn stripe_rig() -> Option<StripeRig> {
     let world = stripe_world();
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
-    let mut gpu =
-        GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+    );
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
     Some(StripeRig { device, queue, gpu })
@@ -397,9 +400,9 @@ pub fn stripe_image_at(
     };
     let (device, queue) = (&rig.device, &rig.queue);
     let mut f = frame_of(device, internal, output);
-    f.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(stripe_exposure(shot.dist)),
-        ..svet_render::Lighting::default()
+    f.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(shot.dist)),
+        ..svet_render::settings::Lighting::default()
     });
     if matches!(image, Image::U1 | Image::U15) {
         assert!(shot.kind.is_fsr2(), "U1 and U15 run FSR 2");
@@ -479,7 +482,7 @@ pub fn at_least(a: f64, b: f64) -> bool {
 
 /// FSR 2 at its default settings.
 pub fn fsr2_kind() -> UpscalerKind {
-    UpscalerKind::Fsr2(svet_render::Fsr2Settings::default())
+    UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default())
 }
 
 /// A radius-6 carve where the view axis of `camera` (looking +x) meets rock, applied to
@@ -563,8 +566,8 @@ pub fn translucent_camera() -> svet_render::Camera {
 
 /// `tone.wgsl`'s arithmetic on the CPU (the shaded view) on pre-exposed colour `c`: ACES unless
 /// the identity tone map, the 2.2 encode, rounded to a byte.
-pub fn tone_bytes(c: [f32; 4], lighting: &svet_render::Lighting) -> [u8; 3] {
-    let identity = lighting.tone_map == svet_render::ToneMap::Identity;
+pub fn tone_bytes(c: [f32; 4], lighting: &svet_render::settings::Lighting) -> [u8; 3] {
+    let identity = lighting.tone_map == svet_render::settings::ToneMap::Identity;
     [0, 1, 2].map(|k| {
         let x = c[k];
         let m = if identity {
@@ -619,9 +622,9 @@ impl Pipe {
         if self != Pipe::Reference {
             set_kind(device, &mut f, kind);
         }
-        f.set_lighting(svet_render::Lighting {
+        f.set_lighting(svet_render::settings::Lighting {
             lamp,
-            ..svet_render::Lighting::default()
+            ..svet_render::settings::Lighting::default()
         });
         f
     }
@@ -726,7 +729,7 @@ pub fn lamp_reading(
         &lumas(&svet_render::debug::read_rgba8(device, queue, f.target())),
         &off,
     );
-    f.set_lighting(svet_render::Lighting {
+    f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         ..f.lighting()
     });
@@ -912,21 +915,23 @@ pub fn still_vein_flicker_with(
     );
     world.apply(&scene_carve(&world)).unwrap();
     let output = [WIDTH, HEIGHT];
-    let internal = svet_render::RenderScale::OneHalf.internal(output);
+    let internal = svet_render::settings::RenderScale::OneHalf.internal(output);
     assert_eq!(internal, [213, 120]);
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
-    let mut gpu =
-        GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+    );
     gpu.set_focus(VoxelCoord([264, 120, 376]));
     for _ in 0..4 {
         gpu.sync_now(&world, &device, &queue).unwrap();
     }
     let mut frame = frame_of(&device, internal, output);
     set_kind(&device, &mut frame, kind);
-    frame.set_lighting(svet_render::Lighting {
+    frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
     setup(&device, &queue, &mut frame);
     let camera = svet_render::Camera {
@@ -1131,7 +1136,7 @@ pub fn field_rig_on(
 ) -> LookRig {
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_field_surface(&device, cfg);
     gpu.set_focus(VoxelCoord(CRACK_CENTRE.map(|c| c as i32)));
@@ -1141,7 +1146,7 @@ pub fn field_rig_on(
     }
     drain_field(&device, &queue, &mut gpu);
     let mut frame = Frame::new(&device, size[0], size[1]);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
+    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     LookRig {
         device,
         queue,
@@ -1201,7 +1206,7 @@ pub fn pose_rig_with(
 ) -> LookRig {
     let cfg = GpuWorldConfig {
         budget_bytes: 1 << 30,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = if field {
         GpuWorld::with_field_surface(&device, cfg)

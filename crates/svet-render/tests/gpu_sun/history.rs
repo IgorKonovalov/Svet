@@ -17,7 +17,7 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
     let mut frame = Frame::with_sizes(&device, [320, 180], [480, 270]);
     frame.set_upscaler_kind(
         &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     );
     frame.set_lighting(Lighting {
         lamp: false,
@@ -26,16 +26,16 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         light_history: true,
         ..Lighting::default()
     });
-    frame.light_mut().set_light_hooks(svet_render::LightHooks {
+    frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
         no_stair,
         ..Default::default()
     });
     frame.light_mut().set_count_store(true);
     frame.set_resolution(&device, LightingResolution::Full);
     // The far normal the bar was written at (the fly-through's default before ADR-0082's 4..8).
-    frame.set_look(svet_render::LookSettings {
+    frame.set_look(svet_render::settings::LookSettings {
         far_normal: [2.0, 6.0],
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     });
     frame.set_sky(Some(sky_));
     let light = LightSettings::headlamp();
@@ -81,7 +81,7 @@ fn pair_run(
     world: &World,
     cam: &Camera,
     frames: u32,
-    hooks: svet_render::LightHooks,
+    hooks: svet_render::settings::LightHooks,
     edit: &mut PairEdit<'_>,
 ) -> Option<Vec<PairFrame>> {
     let (device, queue) = device()?;
@@ -185,7 +185,7 @@ fn the_visibility_pairs_mean_holds_still() {
         [512.0, 470.0, FLOOR as f32 + 10.0],
         [512.0, 512.0, FLOOR as f32],
     );
-    let hooks = svet_render::LightHooks {
+    let hooks = svet_render::settings::LightHooks {
         sky_ray_always: true,
         ..Default::default()
     };
@@ -229,7 +229,7 @@ fn a_rare_hit_is_clamped() {
     );
     let mut largest = [0f32; 2];
     for (k, no_clamp) in [false, true].into_iter().enumerate() {
-        let hooks = svet_render::LightHooks {
+        let hooks = svet_render::settings::LightHooks {
             sky_ray_always: true,
             no_clamp,
             ..Default::default()

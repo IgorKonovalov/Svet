@@ -294,7 +294,10 @@ pub fn assert_golden_ssim(name: &str, rgba: &[u8], floor: f64) {
 
 use flythrough::cave::ROCK;
 use svet_render::glam::Vec3;
-use svet_render::{Frame, GpuWorld, GpuWorldConfig, LightSettings, LodSettings, LookSettings};
+use svet_render::{
+    Frame, GpuWorld, GpuWorldConfig, LightSettings,
+    settings::{LodSettings, LookSettings},
+};
 
 /// Rows 0 (air) and 1..=5, plain, row 3 with the cave's rock albedo: the solid material-3
 /// world of the cavity scene.
@@ -533,14 +536,15 @@ impl LookRig {
         world: &World,
         cfg: Option<GpuWorldConfig>,
     ) -> Self {
-        let cfg =
-            cfg.unwrap_or_else(|| GpuWorldConfig::new(svet_render::Window::Fixed(world.extent())));
+        let cfg = cfg.unwrap_or_else(|| {
+            GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
+        });
         let mut gpu = GpuWorld::with_config(&device, cfg);
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
         let mut frame = Frame::new(&device, WIDTH, HEIGHT);
         // The walk and the look at full resolution: lighting at half would blur them.
-        frame.set_resolution(&device, svet_render::LightingResolution::Full);
+        frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
         Self {
             device,
             queue,
@@ -577,7 +581,7 @@ pub fn bake_around(
     centre: [i32; 3],
     radius: i32,
     samples: u32,
-) -> svet_render::BakeReport {
+) -> svet_render::bake::BakeReport {
     let w = world.extent();
     let size = w.size();
     let c = centre.map(|v| v.div_euclid(64));
@@ -610,7 +614,7 @@ impl LookRig {
         centre: [i32; 3],
         radius: i32,
         samples: u32,
-    ) -> svet_render::BakeReport {
+    ) -> svet_render::bake::BakeReport {
         bake_around(
             &self.device,
             &self.queue,
@@ -642,7 +646,7 @@ pub fn centre_pixel(rgba: &[u8]) -> [u8; 3] {
 
 // ---- The field surface and the sharpness scenes (tests/gpu_look.rs, tests/sharpness.rs) ----
 
-use svet_render::LightingResolution;
+use svet_render::settings::LightingResolution;
 use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
 
 /// Pool bytes a mirror with the field's band slots needs for `world`'s bricks, with a page of
@@ -661,7 +665,7 @@ pub fn field_mirror_rig_on(
 ) -> LookRig {
     let cfg = GpuWorldConfig {
         max_shard_units,
-        ..GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_field_surface(&device, cfg);
     gpu.sync_now(world, &device, &queue)

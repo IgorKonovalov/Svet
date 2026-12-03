@@ -516,7 +516,8 @@ impl Run {
             .gfx
             .as_ref()
             .map_or(0, |g| g.frame.light().bake_render_laps().len());
-        let sums = |a: svet_render::ListsApplied| [a.writes, a.calls, a.bytes, a.lists, a.whole];
+        let sums =
+            |a: svet_render::bake::ListsApplied| [a.writes, a.calls, a.bytes, a.lists, a.whole];
         let applied_before = self
             .gfx
             .as_ref()

@@ -12,7 +12,10 @@ use flythrough::hud::{HudRow, Modes};
 use flythrough::toggles::{ACTIONS, TOGGLES};
 use flythrough::toggles::{Press, Toggle, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
-use svet_render::{HudBox, HudColor, Lighting, LightingResolution};
+use svet_render::{
+    hud::{HudBox, HudColor},
+    settings::{Lighting, LightingResolution},
+};
 
 fn argv(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).to_owned()).collect()
@@ -829,12 +832,12 @@ fn the_key_far_row_cycles_its_three_sources() {
         assert_eq!(
             words,
             match m.lighting.key_far {
-                svet_render::KeyFar::Column => String::new(),
+                svet_render::settings::KeyFar::Column => String::new(),
                 k => format!("key far {}, ", k.name()),
             }
         );
     }
-    use svet_render::KeyFar;
+    use svet_render::settings::KeyFar;
     assert_eq!(seen, [KeyFar::Ray, KeyFar::Baked, KeyFar::Column]);
 }
 

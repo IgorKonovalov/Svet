@@ -42,7 +42,7 @@ fn dig_queue_step(
     world: &World,
     cam: &Camera,
 ) {
-    let view = svet_render::QueueView {
+    let view = svet_render::bake::QueueView {
         eye: cam.position.to_array(),
         forward: cam.basis().0.to_array(),
         resident: None,
@@ -119,7 +119,7 @@ fn dig_run() -> Option<(Vec<DigShot>, World)> {
 /// hold (the default, `DigHold::On`) before the queue starts; `None` leaves the frame as
 /// [`dig_frame`] builds it.
 fn dig_run_with(
-    hold: Option<svet_render::DigHold>,
+    hold: Option<svet_render::settings::DigHold>,
     mut each: impl FnMut(usize, &wgpu::Device, &wgpu::Queue, &Frame),
 ) -> Option<(Vec<DigShot>, World)> {
     let (device, queue) = device()?;
@@ -135,8 +135,8 @@ fn dig_run_with(
     f.light_mut().start_bake_queue(
         &queue,
         &gpu,
-        svet_render::queue_settings(),
-        svet_render::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     f.light_mut().set_bake_coarse(8, 2);
     let cam = dig_camera();
@@ -697,7 +697,7 @@ fn a_reset_pixel_starts_from_its_record() {
         Mode::Carve,
     ))
     .expect("the dig is resident");
-    let r = dig_run_with(Some(svet_render::DigHold::Off), |i, device, queue, f| {
+    let r = dig_run_with(Some(svet_render::settings::DigHold::Off), |i, device, queue, f| {
         let k = i as i64 - DIG_AT as i64 + 1;
         if ![1, 8, 16, 60].contains(&k) {
             return;
@@ -805,8 +805,8 @@ fn a_stamp_into_air_is_a_dig() {
     f.light_mut().start_bake_queue(
         &queue,
         &gpu,
-        svet_render::queue_settings(),
-        svet_render::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     let cam = camera([64.0, 32.0]);
     let stamp = |lo: [i32; 3], hi: [i32; 3]| {

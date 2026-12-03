@@ -895,7 +895,7 @@ impl Run {
         };
         let words = match w.pick_at(i) {
             Pick::Refused(why) => why,
-            _ if w.placed.len() >= svet_render::MAX_ENTITIES => full_words(),
+            _ if w.placed.len() >= svet_render::entities::MAX_ENTITIES => full_words(),
             _ => match w.place_preview() {
                 Some(_) => {
                     w.newest.push(true);

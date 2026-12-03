@@ -255,12 +255,12 @@ pub struct ChunkWork {
 
 impl ChunkWork {
     /// The hook over `materials`' face classes, its images on ([`crate::Packing::Workers`])
-    /// under [`crate::DEFAULT_IMAGE_CAP_BYTES`].
+    /// under [`crate::gpu_world::DEFAULT_IMAGE_CAP_BYTES`].
     pub fn new(materials: &MaterialTable) -> Self {
         let images = crate::ImageHook::new(
             materials,
             crate::Packing::Workers,
-            crate::DEFAULT_IMAGE_CAP_BYTES,
+            crate::gpu_world::DEFAULT_IMAGE_CAP_BYTES,
         );
         Self::with_images(materials, images)
     }

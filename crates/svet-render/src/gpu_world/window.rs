@@ -350,8 +350,8 @@ impl GpuWorld {
             }
         }
         let new_min = match self.cfg.window {
-            Window::Fixed(e) => e.min.0,
-            Window::Follow { side } => self.window.focus.0.map(|v| v - side.max(1) / 2),
+            MirrorWindow::Fixed(e) => e.min.0,
+            MirrorWindow::Follow { side } => self.window.focus.0.map(|v| v - side.max(1) / 2),
         };
         if !self.window.initialized {
             self.window.initialized = true;

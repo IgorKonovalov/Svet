@@ -12,8 +12,11 @@ use svet_render::test_support::{FrameSetters, LightSetters};
 
 use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
 use svet_render::{
-    Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting, LightingResolution,
-    ShadowWalk, Window, glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::Exposure,
+    glam::Vec3,
+    settings::{Lighting, LightingResolution, ShadowWalk},
+    wgpu,
 };
 use svet_world::*;
 
@@ -46,7 +49,7 @@ fn mirror(
     window: Option<ChunkExtent>,
 ) -> GpuWorld {
     let w = window.unwrap_or(world.extent());
-    let mut gpu = GpuWorld::with_config(device, GpuWorldConfig::new(Window::Fixed(w)));
+    let mut gpu = GpuWorld::with_config(device, GpuWorldConfig::new(MirrorWindow::Fixed(w)));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     gpu.sync(world, queue, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
@@ -82,8 +85,8 @@ fn frame(device: &wgpu::Device, size: [u32; 2], walk: ShadowWalk) -> Frame {
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
         light_history: true,
-        key_far: svet_render::KeyFar::Baked,
-        key_far_mix: svet_render::KeyFarMix::Blend,
+        key_far: svet_render::settings::KeyFar::Baked,
+        key_far_mix: svet_render::settings::KeyFarMix::Blend,
         ..Lighting::default()
     });
     frame
@@ -388,11 +391,12 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
         let own = summary_up(&f, [1, 1]);
         let mut arms = Vec::new();
         for column_prior in [false, true] {
-            f.light_mut().set_light_hooks(svet_render::LightHooks {
-                key_off: true,
-                column_prior,
-                ..Default::default()
-            });
+            f.light_mut()
+                .set_light_hooks(svet_render::settings::LightHooks {
+                    key_off: true,
+                    column_prior,
+                    ..Default::default()
+                });
             f.reset_history();
             for _ in 0..frames {
                 f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
@@ -499,16 +503,17 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
         ..camera([0.0, 0.0])
     };
     let gpu = mirror(&device, &queue, &world, Some(extent));
-    let read = |hooks: svet_render::LightHooks| {
+    let read = |hooks: svet_render::settings::LightHooks| {
         let mut fr = frame(&device, SIZE, ShadowWalk::Full);
         fr.set_lighting(Lighting {
             sky_rays: 1,
             ..fr.lighting()
         });
-        fr.light_mut().set_light_hooks(svet_render::LightHooks {
-            key_off: true,
-            ..hooks
-        });
+        fr.light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                key_off: true,
+                ..hooks
+            });
         fr.set_sky(Some(uniform));
         let lit = centre_lit(&device, &queue, &mut fr, &gpu, &cam, 16);
         let pair = centre_pair(&device, &queue, &fr);
@@ -519,7 +524,7 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
         lit
     };
     let rule = read(Default::default());
-    let as_built = read(svet_render::LightHooks {
+    let as_built = read(svet_render::settings::LightHooks {
         sky_end_is_sky: true,
         ..Default::default()
     });
@@ -533,7 +538,7 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
 /// The column map texture's texels for a window `tiles` chunks wide in x and y: the map's
 /// `COLUMN_CELLS` per tile on each axis.
 fn column_map_texels(tiles: [i32; 2]) -> usize {
-    let cells = svet_render::COLUMN_CELLS;
+    let cells = svet_render::internals::COLUMN_CELLS;
     (tiles[0] * cells) as usize * (tiles[1] * cells) as usize
 }
 
@@ -568,7 +573,7 @@ fn the_column_map_is_the_top_of_solid() {
     );
     let mut gpu = mirror(&device, &queue, &world, Some(extent));
     assert!(gpu.is_lod(lod), "chunk (0, 0, 0) is LOD-only");
-    let side = 3 * svet_render::COLUMN_CELLS;
+    let side = 3 * svet_render::internals::COLUMN_CELLS;
     let read = |gpu: &GpuWorld| {
         let map = debug::read_r32i(&device, &queue, gpu.column_map());
         assert_eq!(debug::column_tiles(gpu), [3, 3], "the window's tiles");
@@ -586,7 +591,11 @@ fn the_column_map_is_the_top_of_solid() {
             let got = map[(i + side * j) as usize];
             let cols = [[0, 0], [1, 0], [0, 1], [1, 1]].map(|o| [2 * i + o[0], 2 * j + o[1]]);
             if cols.iter().all(|c| shaft(c[0], c[1])) {
-                assert_eq!(got, svet_render::COLUMN_NONE, "the shaft's cell {i} {j}");
+                assert_eq!(
+                    got,
+                    svet_render::internals::COLUMN_NONE,
+                    "the shaft's cell {i} {j}"
+                );
                 checked[2] += 1;
                 continue;
             }
@@ -661,7 +670,10 @@ fn the_column_top_max_is_the_maps_maximum() {
         &FnSource(f),
         &table(),
     );
-    let mut gpu = GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Follow { side: 3 }));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        GpuWorldConfig::new(MirrorWindow::Follow { side: 3 }),
+    );
     gpu.set_focus(VoxelCoord([96, 96, 64]));
     let sync = |gpu: &mut GpuWorld| {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -680,7 +692,7 @@ fn the_column_top_max_is_the_maps_maximum() {
             .iter()
             .copied()
             .max()
-            .unwrap_or(svet_render::COLUMN_NONE);
+            .unwrap_or(svet_render::internals::COLUMN_NONE);
         assert_eq!(
             debug::column_top_max(gpu),
             top,
@@ -775,7 +787,7 @@ fn a_noon_sun_overflows_no_target() {
     let mut f = frame(&device, SIZE, ShadowWalk::Coarse);
     f.set_lighting(Lighting {
         filter: true,
-        exposure: Exposure::Auto(svet_render::AutoExposure::instant()),
+        exposure: Exposure::Auto(svet_render::exposure::AutoExposure::instant()),
         ..f.lighting()
     });
     f.set_sky(Some(sky(
@@ -995,7 +1007,9 @@ fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
         let mut f = frame(&device, [320, 180], ShadowWalk::Coarse);
         f.set_upscaler_kind(
             &device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+            svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings::default(),
+            ),
         );
         f.set_sky(Some(at(50.0)));
         for _ in 0..32 {
@@ -1040,7 +1054,9 @@ fn still_frame(device: &wgpu::Device, fsr: bool) -> Frame {
         let mut f = Frame::with_sizes(device, [320, 180], [480, 270]);
         f.set_upscaler_kind(
             device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+            svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings::default(),
+            ),
         );
         f
     } else {
@@ -1141,7 +1157,7 @@ fn sky_lit_against_lamp_lit(fsr: bool, exposure: [f32; 2], frames: u32) {
     let world = floor_world([16, 16, 1], |_| false);
     let gpu = mirror(&device, &queue, &world, None);
     let cam = still_camera();
-    let rays = svet_render::DEFAULT_SKY_RAYS;
+    let rays = svet_render::settings::Lighting::DEFAULT_SKY_RAYS;
     // One frame for both arms, the lamp's first: a leftover of the lamp's run in the sky's
     // could only raise the sky's change.
     let mut f = still_frame(&device, fsr);
@@ -1313,7 +1329,7 @@ fn caught_up_queue(
         device,
         GpuWorldConfig {
             light_radius: 1,
-            ..GpuWorldConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     let mut f = frame(device, SIZE, ShadowWalk::Full);
@@ -1342,9 +1358,10 @@ fn caught_up_queue(
         // arrive between steps.
         let held: std::collections::HashSet<ChunkCoord> =
             world.store().coords().into_iter().collect();
-        let resident =
-            svet_render::Residency::of_rule(move |c| held.contains(&c) || !extent.contains(c));
-        let view = svet_render::QueueView {
+        let resident = svet_render::bake::ResidentFn::of_rule(move |c| {
+            held.contains(&c) || !extent.contains(c)
+        });
+        let view = svet_render::bake::QueueView {
             eye,
             forward: [0.0, 1.0, 0.0],
             resident: Some(resident),

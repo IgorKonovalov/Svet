@@ -3,7 +3,7 @@
 //! The adapter is chosen by what `wgpu` is asked for (the backends an instance enumerates, the
 //! fallback flag, the power preference), never by reading the adapter's backend or vendor back.
 
-use crate::{DEFAULT_BUDGET_BYTES, LimitsError, limits_for};
+use crate::{LimitsError, gpu_world::DEFAULT_BUDGET_BYTES, limits_for};
 
 /// Which adapter [`headless_device`] opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

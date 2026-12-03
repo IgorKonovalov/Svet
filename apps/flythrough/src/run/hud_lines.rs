@@ -6,10 +6,15 @@ use crate::now;
 use crate::run::hud_feed::SAMPLES;
 use crate::{LookPreset, percentile};
 use svet_render::debug::StepHistogram;
-use svet_render::{BELT_CHUNK_BYTES, FRAME_PASSES, GpuWorld, HudColor, LookSettings, ShadowWalk};
+use svet_render::{
+    FRAME_PASSES, GpuWorld,
+    debug::BELT_CHUNK_BYTES,
+    hud::HudColor,
+    settings::{LookSettings, ShadowWalk},
+};
 
 /// The probe volume's bytes inside `Frame::frame_bytes`, by part.
-pub(crate) fn probe_bytes_line(p: &svet_render::ProbeVolume) -> String {
+pub(crate) fn probe_bytes_line(p: &svet_render::debug::ProbeVolume) -> String {
     format!(
         "probe volume {} B in frame_bytes (atlases {} B, state {} B, update list, rays and uniform {} B), spacing {} voxels",
         p.bytes(),

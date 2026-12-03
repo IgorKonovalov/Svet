@@ -23,7 +23,7 @@ fn key_step(
     gpu: &mut GpuWorld,
     world: &World,
     cam: &Camera,
-) -> svet_render::QueueStats {
+) -> svet_render::bake::QueueStats {
     dig_queue_step(device, queue, f, gpu, world, cam);
     device
         .poll(wgpu::PollType::wait_indefinitely())
@@ -189,12 +189,12 @@ fn a_turn_past_the_step_rebakes_the_key_words_alone() {
 /// west.
 fn small_far_frame(device: &wgpu::Device, el: f32) -> Frame {
     let mut f = frame(device, [64, 64], ShadowWalk::Full);
-    f.set_look(svet_render::LookSettings {
+    f.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });
     f.set_lighting(Lighting {
-        key_far: svet_render::KeyFar::Baked,
+        key_far: svet_render::settings::KeyFar::Baked,
         ..f.lighting()
     });
     f.set_sky(Some(far_sky(el)));

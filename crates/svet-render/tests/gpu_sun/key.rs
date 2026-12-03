@@ -120,9 +120,9 @@ fn a_wall_facing_away_from_the_sun_bakes_dark() {
 
 /// The far rig's frame: [`frame`] at 128 x 128 under `key_far`, the far normal's weight 1 at
 /// every pixel, a sun at elevation `el` in the west of radius 3 degrees.
-fn far_frame(device: &wgpu::Device, key_far: svet_render::KeyFar, el: f32) -> Frame {
+fn far_frame(device: &wgpu::Device, key_far: svet_render::settings::KeyFar, el: f32) -> Frame {
     let mut f = frame(device, [128, 128], ShadowWalk::Full);
-    f.set_look(svet_render::LookSettings {
+    f.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });
@@ -205,7 +205,7 @@ fn the_far_horizon_reads_an_open_floor_lit_and_a_roofed_one_dark() {
     };
     let open = floor_world([1, 1, 1], |_| false);
     let gpu = mirror(&device, &queue, &open, None);
-    let mut f = far_frame(&device, svet_render::KeyFar::Baked, 40.0);
+    let mut f = far_frame(&device, svet_render::settings::KeyFar::Baked, 40.0);
     let px = far_floor(&device, &queue, &mut f, &gpu);
     assert!(px.len() > 10_000, "{} floor pixels", px.len());
     for p in &px {
@@ -216,7 +216,7 @@ fn the_far_horizon_reads_an_open_floor_lit_and_a_roofed_one_dark() {
         (26..28).contains(&p[2]) && p[0] >= 8 && (8..64).contains(&p[1])
     });
     let gpu = mirror(&device, &queue, &roof, None);
-    let mut f = far_frame(&device, svet_render::KeyFar::Baked, 40.0);
+    let mut f = far_frame(&device, svet_render::settings::KeyFar::Baked, 40.0);
     let px = far_floor(&device, &queue, &mut f, &gpu);
     let under: Vec<_> = px.iter().filter(|p| p.1 >= 30.0 && p.1 <= 52.0).collect();
     assert!(under.len() > 5000, "{} floor pixels under the slab", under.len());
@@ -237,7 +237,7 @@ fn the_far_horizon_ramps_at_a_slab_edge() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let gpu = mirror(&device, &queue, &slab, None);
-    let mut f = far_frame(&device, svet_render::KeyFar::Baked, 40.0);
+    let mut f = far_frame(&device, svet_render::settings::KeyFar::Baked, 40.0);
     let px = far_floor(&device, &queue, &mut f, &gpu);
     let at = |x: f32| far_level_at(&px, 64, 24.0 + x);
     let (mid, lit, dark) = (at(8.9), at(13.0), at(6.0));
@@ -256,7 +256,7 @@ fn the_far_horizon_is_the_same_every_frame() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let gpu = mirror(&device, &queue, &slab, None);
-    let mut f = far_frame(&device, svet_render::KeyFar::Column, 40.0);
+    let mut f = far_frame(&device, svet_render::settings::KeyFar::Column, 40.0);
     let shots: Vec<Vec<f32>> = (0..3)
         .map(|_| {
             far_floor(&device, &queue, &mut f, &gpu)
@@ -288,7 +288,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let gpu = mirror(&device, &queue, &slab, None);
-    let mut near = far_frame(&device, svet_render::KeyFar::Column, 40.0);
+    let mut near = far_frame(&device, svet_render::settings::KeyFar::Column, 40.0);
     let d = Lighting::default();
     assert!(!d.light_history && !d.light_history_far);
     near.set_lighting(Lighting {
@@ -298,7 +298,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
         penumbra: d.penumbra,
         ..near.lighting()
     });
-    near.set_look(svet_render::LookSettings {
+    near.set_look(svet_render::settings::LookSettings {
         far_normal: [0.0, 0.0],
         ..near.look()
     });
@@ -322,7 +322,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     assert_eq!(shots[1], shots[2]);
     // The far estimate alone: the same frame with the far normal's weight 1 at every pixel (as
     // in [`far_frame`]), where no key ray is cast.
-    near.set_look(svet_render::LookSettings {
+    near.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..near.look()
     });
@@ -369,8 +369,8 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
     let gpu = mirror(&device, &queue, &roof, None);
     let d = Lighting::default();
     assert!(!d.light_history);
-    assert_eq!(d.key_far, svet_render::KeyFar::Column);
-    assert_eq!(d.key_cover, svet_render::KeyCover::Off);
+    assert_eq!(d.key_far, svet_render::settings::KeyFar::Column);
+    assert_eq!(d.key_cover, svet_render::settings::KeyCover::Off);
     type Shot = (Vec<(usize, Vec<f32>)>, Vec<(usize, f32)>);
     // One frame for every run, its history dropped before each: the run's first frame is one
     // whose history is invalid, as a fresh frame's. [`far_frame`]'s at 64 x 64 (2 lighting
@@ -389,7 +389,7 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
             key_cover,
             ..f.lighting()
         });
-        f.set_look(svet_render::LookSettings {
+        f.set_look(svet_render::settings::LookSettings {
             far_normal: [0.0, 0.0],
             ..f.look()
         });
@@ -404,7 +404,7 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
             })
             .collect()
     };
-    use svet_render::{KeyCover, Penumbra};
+    use svet_render::settings::{KeyCover, Penumbra};
     let disc = run(Penumbra::Disc, KeyCover::Off);
     let approach = run(Penumbra::Approach, KeyCover::Off);
     assert!(disc[0].0.len() > 2_500, "{} floor pixels", disc[0].0.len());
@@ -458,7 +458,7 @@ fn a_records_landing_at_the_far_is_one_fade() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let mut gpu = mirror(&device, &queue, &slab, None);
-    let mut f = far_frame(&device, svet_render::KeyFar::Baked, 40.0);
+    let mut f = far_frame(&device, svet_render::settings::KeyFar::Baked, 40.0);
     let mut last = Vec::new();
     for _ in 0..4 {
         last = far_floor(&device, &queue, &mut f, &gpu);
@@ -540,10 +540,10 @@ fn styled_world(m: impl Fn([i32; 3]) -> MaterialId + Sync) -> World {
 fn near_frame(device: &wgpu::Device, queue: &wgpu::Queue, el: f32, az: f32, sigma: f32) -> Frame {
     let mut f = frame(device, [128, 128], ShadowWalk::Full);
     f.set_lighting(Lighting {
-        penumbra: svet_render::Penumbra::Approach,
+        penumbra: svet_render::settings::Penumbra::Approach,
         ..f.lighting()
     });
-    f.set_material_styles(queue, &[0, 0, svet_render::shadow_absorb(sigma)]);
+    f.set_material_styles(queue, &[0, 0, svet_render::settings::shadow_absorb(sigma)]);
     f.set_sky(Some(sky(dir(el, az), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]])));
     f
 }
@@ -667,7 +667,7 @@ fn lever_shot(
 ) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
     let mut f = frame(device, [320, 180], ShadowWalk::Full);
     f.set_lighting(Lighting {
-        key_far: svet_render::KeyFar::Ray,
+        key_far: svet_render::settings::KeyFar::Ray,
         key_cap: cap,
         ..f.lighting()
     });

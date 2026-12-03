@@ -5,7 +5,7 @@ mod support;
 use flythrough::cave_materials;
 use support::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{GpuWorld, GpuWorldConfig, Window};
+use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
 use svet_render::{internals::LIGHT_SAMPLE_BYTES, internals::LightSample};
 use svet_world::*;
 
@@ -79,7 +79,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
         .unwrap();
     let mut gpu = GpuWorld::with_config(
         &device,
-        GpuWorldConfig::new(Window::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1]))),
+        GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1]))),
     );
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
     println!(
@@ -207,7 +207,7 @@ fn a_chunk_over_the_cap_keeps_every_kth_sample() {
         &device,
         GpuWorldConfig {
             light_chunk_cap: 1 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     uncapped.sync_now(&world, &device, &queue).unwrap();
@@ -219,7 +219,7 @@ fn a_chunk_over_the_cap_keeps_every_kth_sample() {
         &device,
         GpuWorldConfig {
             light_chunk_cap: 8192,
-            ..GpuWorldConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     gpu.sync_now(&world, &device, &queue).unwrap();
@@ -270,8 +270,10 @@ fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_centre() {
         ("the ceiling alone", ceiling_box(&table, glow)),
         ("with the far wall", box_and_far_wall(&table, glow)),
     ] {
-        let mut gpu =
-            GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+        );
         gpu.set_focus(VoxelCoord([32, 32, 25]));
         gpu.sync_now(&world, &device, &queue).unwrap();
         println!(
@@ -350,7 +352,7 @@ fn read_frame(
 /// Turns the light history on (`Lighting::light_history`, off by default,
 /// ADR-0082): the tests of its ages and reprojection read it.
 fn with_light_history(rig: &mut LookRig) {
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         light_history: true,
         ..rig.frame.lighting()
     });
@@ -419,7 +421,7 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
 /// dig in flight) and no more, under `dig_hold`: per frame from N + 1 to N + 8, the pair's x at
 /// every lighting pixel whose hit lies in the carve's bounds dilated by one voxel, and N - 1's
 /// largest x over the slab (the removed surface's).
-fn dig_held_frames(hold: svet_render::DigHold) -> Option<(Vec<Vec<Option<f32>>>, f32)> {
+fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Option<f32>>>, f32)> {
     use support::queue::{Setup, fill, rig};
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -436,7 +438,7 @@ fn dig_held_frames(hold: svet_render::DigHold) -> Option<(Vec<Vec<Option<f32>>>,
         vfov: 70f32.to_radians(),
     };
     q.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
-    q.frame.set_lighting(svet_render::Lighting {
+    q.frame.set_lighting(svet_render::settings::Lighting {
         dig_hold: hold,
         ..q.frame.lighting()
     });
@@ -500,7 +502,7 @@ fn dig_held_frames(hold: svet_render::DigHold) -> Option<(Vec<Vec<Option<f32>>>,
 #[test]
 #[ignore = "soak"]
 fn a_fresh_hole_holds_one_value_between_black_and_white() {
-    let Some((on, removed)) = dig_held_frames(svet_render::DigHold::On) else {
+    let Some((on, removed)) = dig_held_frames(svet_render::settings::DigHold::On) else {
         return;
     };
     let mut n = 0;
@@ -526,7 +528,7 @@ fn a_fresh_hole_holds_one_value_between_black_and_white() {
     }
     println!("held: {n} hole pixels, the removed surface's visibility {removed}");
     assert!(n > 0, "no hole pixel");
-    let (rays, _) = dig_held_frames(svet_render::DigHold::Rays).expect("the adapter");
+    let (rays, _) = dig_held_frames(svet_render::settings::DigHold::Rays).expect("the adapter");
     let moved = (0..rays[0].len())
         .filter(|&i| rays[0][i].is_some() && rays.iter().any(|f| f[i] != rays[0][i]))
         .count();
@@ -656,7 +658,7 @@ fn light_ranges_follow_the_radius_and_evict_the_farthest() {
             light_samples: 4096,
             light_radius: 2,
             light_sync_samples: 2048,
-            ..GpuWorldConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     let ranged = |gpu: &GpuWorld| {
@@ -703,7 +705,9 @@ fn light_ranges_follow_the_radius_and_evict_the_farthest() {
 
 /// The dark cave of `gpu_golden.rs` (the golden scene with its carve, the ore emissive, the pose
 /// facing a vein) with the lamp on and `history`, settled over 32 frames.
-fn lamp_cave(history: svet_render::HistoryKill) -> Option<(LookRig, svet_render::Camera)> {
+fn lamp_cave(
+    history: svet_render::settings::HistoryKill,
+) -> Option<(LookRig, svet_render::Camera)> {
     let source = scene_source();
     let world = World::generate(
         source.extent,
@@ -718,10 +722,10 @@ fn lamp_cave(history: svet_render::HistoryKill) -> Option<(LookRig, svet_render:
     }
     // The history kill's modes act on the light history, on here (off by default since Plan
     // 0098 Phase 4).
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         history,
         light_history: true,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
     let camera = svet_render::Camera {
         position: [264.5, 120.5, 376.5].into(),
@@ -774,8 +778,8 @@ fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
     {
         let sampler = "table";
         for history in [
-            svet_render::HistoryKill::Gradient,
-            svet_render::HistoryKill::Edits,
+            svet_render::settings::HistoryKill::Gradient,
+            svet_render::settings::HistoryKill::Edits,
         ] {
             let Some((mut rig, camera)) = lamp_cave(history) else {
                 return;
@@ -830,7 +834,7 @@ fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
                 share(&whole, &whole_before)
             );
             match history {
-                svet_render::HistoryKill::Gradient => {
+                svet_render::settings::HistoryKill::Gradient => {
                     let at2 = under(&after, &before, 1);
                     assert!(
                         at2 * 100 >= 99 * left.len(),
@@ -841,7 +845,7 @@ fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
                     let all_by = 9;
                     assert!(k <= all_by, "{sampler:?}, gradient: {k} frames");
                 }
-                svet_render::HistoryKill::Edits => {
+                svet_render::settings::HistoryKill::Edits => {
                     let at11 = under(&after, &before, 10);
                     assert!(
                         at11 * 100 >= 67 * left.len(),
@@ -863,7 +867,7 @@ fn the_gradient_keeps_history_where_nothing_changed() {
     // One emissive path since ADR-0043: the name labels the messages.
     {
         let sampler = "table";
-        let Some((rig, _)) = lamp_cave(svet_render::HistoryKill::Gradient) else {
+        let Some((rig, _)) = lamp_cave(svet_render::settings::HistoryKill::Gradient) else {
             return;
         };
         let info = svet_render::debug::read_rgba16u(
@@ -909,7 +913,7 @@ fn a_moving_lamp_leaves_the_static_lights_history_alone() {
     // One emissive path since ADR-0043: the name labels the messages.
     {
         let sampler = "table";
-        let Some((mut rig, camera)) = lamp_cave(svet_render::HistoryKill::Edits) else {
+        let Some((mut rig, camera)) = lamp_cave(svet_render::settings::HistoryKill::Edits) else {
             return;
         };
         let before = read_frame(&rig.device, &rig.queue, &rig.frame);
@@ -976,11 +980,11 @@ fn an_emission_step_settles_within_eleven_frames() {
         vfov: 0.5,
     };
     let mut frame = svet_render::Frame::new(&device, 1, 1);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
-    frame.set_lighting(svet_render::Lighting {
+    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
+    frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
     let light = svet_render::LightSettings::headlamp();
     let read = |frame: &svet_render::Frame| {

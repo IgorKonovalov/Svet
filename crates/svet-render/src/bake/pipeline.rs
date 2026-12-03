@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The sampler, compiled after the walk's modules, [`crate::LIGHT_WGSL`] and `emissive.wgsl`.
+/// The sampler, compiled after the walk's modules, [`crate::internals::LIGHT_WGSL`] and `emissive.wgsl`.
 pub(crate) const BAKE_WGSL: &str = include_str!("../shaders/bake.wgsl");
 
 /// Samples a face takes between two looks at its stop.
@@ -136,7 +136,11 @@ pub(crate) fn bake_source() -> String {
         LOD_ORIGIN,
         "let d = chunk - bake_origin_chunk();",
     );
-    let light = replace_once(crate::LIGHT_WGSL, TABLE_READ, "return bake_table_slot(i);");
+    let light = replace_once(
+        crate::internals::LIGHT_WGSL,
+        TABLE_READ,
+        "return bake_table_slot(i);",
+    );
     compose_arms(&[
         COMMON_WGSL,
         MIRROR_WGSL,

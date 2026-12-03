@@ -127,13 +127,13 @@ fn inert_rows_are_settings_rows() {
 /// scores.
 #[test]
 fn the_penumbra_row_is_live_under_the_cover_ray_alone() {
-    use svet_render::KeyCover;
+    use svet_render::settings::KeyCover;
     let row = INERT_WHEN
         .iter()
         .find(|r| r.row == "lighting.penumbra")
         .expect("the penumbra's row");
     let mut s = svet_render::RenderSettings::default();
-    assert_eq!(s.lighting.key_far, svet_render::KeyFar::Column);
+    assert_eq!(s.lighting.key_far, svet_render::settings::KeyFar::Column);
     for (cover, inert) in [(KeyCover::Off, true), (KeyCover::Ray, false)] {
         s.lighting.key_cover = cover;
         assert_eq!((row.holds)(&s), inert, "{}", cover.name());

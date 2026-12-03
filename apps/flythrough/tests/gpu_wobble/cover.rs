@@ -330,14 +330,15 @@ mod reading {
         let (l, radius) = (body.direction, body.angular_radius);
         f.set_sky(Some(sky));
         f.light_mut().set_bake_coarse(
-            svet_render::DEFAULT_COARSE_SAMPLES,
-            svet_render::DEFAULT_NEAR,
+            svet_render::settings::BakeKnobs::DEFAULT_COARSE_SAMPLES,
+            svet_render::settings::BakeKnobs::DEFAULT_NEAR,
         );
         f.light_mut()
-            .set_bake_full_first(Some(svet_render::DEFAULT_NEAR));
-        f.light_mut().set_bake_tiers(svet_render::DEFAULT_TIERS);
+            .set_bake_full_first(Some(svet_render::settings::BakeKnobs::DEFAULT_NEAR));
         f.light_mut()
-            .set_bake_drain(Some(svet_render::DEFAULT_DRAIN));
+            .set_bake_tiers(svet_render::settings::BakeKnobs::DEFAULT_TIERS);
+        f.light_mut()
+            .set_bake_drain(Some(svet_render::settings::BakeKnobs::DEFAULT_DRAIN));
         let mut s = Stepper::new(rig, f);
         let eye = cam.position.to_array();
         let mut out = format!(
@@ -401,9 +402,9 @@ mod reading {
             0,
             32,
         );
-        let e = svet_render::ExposureState::from_bytes(&st).current;
-        s.frame.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(e),
+        let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
+        s.frame.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(e),
             ..s.frame.lighting()
         });
         for _ in 0..svet_render::internals::FADE as usize + 8 {
@@ -432,7 +433,7 @@ mod reading {
         );
         s.frame
             .light_mut()
-            .set_light_hooks(svet_render::LightHooks {
+            .set_light_hooks(svet_render::settings::LightHooks {
                 key_off: true,
                 ..Default::default()
             });

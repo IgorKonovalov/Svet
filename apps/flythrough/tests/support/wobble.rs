@@ -88,20 +88,20 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     let mut f = Frame::with_sizes(&rig.device, INTERNAL, OUT);
     f.set_upscaler_kind(
         &rig.device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
             sharpness: 0.5,
             ..Default::default()
         }),
     );
     f.light_mut().set_count_store(true);
-    f.set_look(svet_render::LookSettings {
+    f.set_look(svet_render::settings::LookSettings {
         far_normal: flythrough::LookPreset::DEFAULT.far_normal,
         view: if arm == Arm::Albedo {
-            svet_render::ViewMode::Albedo
+            svet_render::settings::ViewMode::Albedo
         } else {
-            svet_render::ViewMode::Shaded
+            svet_render::settings::ViewMode::Shaded
         },
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     });
     f.set_material_styles(
         &rig.queue,
@@ -110,16 +110,19 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     let base = flythrough::default_lighting();
     let (key_far, penumbra) = match arm {
         Arm::Picks | Arm::Albedo => (base.key_far, flythrough::DEFAULT_PENUMBRA),
-        Arm::Before => (svet_render::KeyFar::Ray, svet_render::Penumbra::Disc),
+        Arm::Before => (
+            svet_render::settings::KeyFar::Ray,
+            svet_render::settings::Penumbra::Disc,
+        ),
     };
-    f.set_lighting(svet_render::Lighting {
+    f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         key_far,
         penumbra,
-        exposure: svet_render::Exposure::Auto(svet_render::AutoExposure {
+        exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
             max: flythrough::cli::OUTDOOR_MAX,
-            ..svet_render::AutoExposure::default()
+            ..svet_render::exposure::AutoExposure::default()
         }),
         ..base
     });
@@ -133,8 +136,8 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     f.light_mut().start_bake_queue(
         &rig.queue,
         &rig.gpu,
-        svet_render::queue_settings(),
-        svet_render::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     f.light_mut().set_bake_coarse(8, 2);
     f

@@ -154,7 +154,7 @@ fn a_tree_shadow_travels_with_the_sun_at_320x180() {
 }
 
 fn tree_shadow_bar(size: [u32; 2], tolerance: f64) {
-    let Some(r) = reading::tree_shadow(&[svet_render::ShadowWalk::Full], size) else {
+    let Some(r) = reading::tree_shadow(&[svet_render::settings::ShadowWalk::Full], size) else {
         return;
     };
     for (got, want) in [(r[0], [0.5, 46.98]), (r[1], [139.93, 0.5])] {
@@ -235,7 +235,11 @@ mod reading {
     use support::stillness::{Pose, SIZE, outdoor_level_on, run_under_sky};
     use support::terms::*;
     use svet_render::test_support::FrameSetters;
-    use svet_render::{AutoExposure, Exposure, Frame, LightSettings, Lighting};
+    use svet_render::{
+        Frame, LightSettings,
+        exposure::{AutoExposure, Exposure},
+        settings::Lighting,
+    };
 
     /// Plan 0032 Phase 7 bar 4: the stillness rig's statistics at `outdoor_noon`'s pose (the
     /// `outside` spawn facing the mouth, 12:00, the day cycle off, the lamp off) under a manual
@@ -313,7 +317,7 @@ mod reading {
     )> {
         use flythrough::trees::{TRUNK_SINK, TreeShape, build_tree};
         use support::SyncNow;
-        use svet_render::{Camera, GpuWorld, GpuWorldConfig, Window, glam::Vec3};
+        use svet_render::{Camera, GpuWorld, GpuWorldConfig, MirrorWindow, glam::Vec3};
         use svet_world::{AIR, ChunkExtent, FnSource, World};
         let shape = TreeShape {
             trunk_r: 2,
@@ -348,8 +352,10 @@ mod reading {
         let gpus: Vec<GpuWorld> = worlds
             .iter()
             .map(|w| {
-                let mut gpu =
-                    GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(w.extent())));
+                let mut gpu = GpuWorld::with_config(
+                    &device,
+                    GpuWorldConfig::new(MirrorWindow::Fixed(w.extent())),
+                );
                 while gpu
                     .sync_now(w, &device, &queue)
                     .expect("the mirror fits")
@@ -382,7 +388,7 @@ mod reading {
     #[ignore = "reading"]
     fn a_drift_lags_under_half_a_voxel() {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-        use svet_render::{Frame, GpuWorld, LightingResolution};
+        use svet_render::{Frame, GpuWorld, settings::LightingResolution};
         let Some((device, queue, adapter, gpus, camera)) = tree_rig() else {
             return;
         };
@@ -499,11 +505,14 @@ mod reading {
     /// then `[ratio, 0]`. `None` without an adapter. `SVET_TEST_ADAPTER` picks the adapter (unset:
     /// lavapipe).
     pub(super) fn tree_shadow(
-        walks: &[svet_render::ShadowWalk],
+        walks: &[svet_render::settings::ShadowWalk],
         size: [u32; 2],
     ) -> Option<Vec<[f64; 2]>> {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-        use svet_render::{Frame, GpuWorld, LightingResolution, ShadowWalk};
+        use svet_render::{
+            Frame, GpuWorld,
+            settings::{LightingResolution, ShadowWalk},
+        };
         let (device, queue, adapter, gpus, camera) = tree_rig()?;
         // Per lighting pixel: the 16-frame mean luminance of the direct part and the hit.
         // One frame for every run: its pipelines are built once.
@@ -516,7 +525,7 @@ mod reading {
                 shadow_walk: walk,
                 exposure: Exposure::Manual(1.0),
                 sky_rays: 0,
-                key_far: svet_render::KeyFar::Ray,
+                key_far: svet_render::settings::KeyFar::Ray,
                 ..Lighting::default()
             });
             let body = |direction| Body {
@@ -609,7 +618,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn a_tree_shadow_travels_with_the_sun_under_the_coarse_walk() {
-        tree_shadow(&[svet_render::ShadowWalk::Coarse], [640, 360]);
+        tree_shadow(&[svet_render::settings::ShadowWalk::Coarse], [640, 360]);
     }
 
     /// Plan 0032 Phase 10 bar 3, as a reading: the outdoor hills of seed 1 streamed in
@@ -628,7 +637,7 @@ mod reading {
         use flythrough::outdoor::{OutdoorSource, Spawn};
         use std::sync::Arc;
         use support::SyncNow;
-        use svet_render::{GpuWorld, GpuWorldConfig, LodSettings, Window};
+        use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, settings::LodSettings};
         use svet_world::{PersistConfig, Residency, StreamConfig, Streamer, World};
         const SIZE: [u32; 2] = [320, 180];
         const READS: [u32; 3] = [2, 30, 120];
@@ -658,7 +667,7 @@ mod reading {
             &device,
             GpuWorldConfig {
                 budget_bytes: budget,
-                ..GpuWorldConfig::new(Window::Follow { side })
+                ..GpuWorldConfig::new(MirrorWindow::Follow { side })
             },
         );
         // The spawn's block first (radius 1, as the loading screen waits for it), then the
@@ -755,7 +764,7 @@ mod reading {
         use flythrough::outdoor::{BASE_Z, OutdoorSource, Spawn};
         use support::SyncNow;
         use svet_render::sky::Sky;
-        use svet_render::{Camera, GpuWorld, GpuWorldConfig, UpscalerKind, Window};
+        use svet_render::{Camera, GpuWorld, GpuWorldConfig, MirrorWindow, settings::UpscalerKind};
         use svet_world::{ChunkExtent, World};
         let source = OutdoorSource::new(1);
         let (eye, facing) = source.spawn(Spawn::Inside);
@@ -771,7 +780,8 @@ mod reading {
         let Some((device, queue, adapter)) = support::reading_device(pool) else {
             return;
         };
-        let mut gpu = GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(extent)));
+        let mut gpu =
+            GpuWorld::with_config(&device, GpuWorldConfig::new(MirrorWindow::Fixed(extent)));
         gpu.set_focus(eye);
         // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
         while gpu
@@ -830,7 +840,7 @@ mod reading {
             let mut f = Frame::with_sizes(&device, [320, 180], [480, 270]);
             f.set_upscaler_kind(
                 &device,
-                UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+                UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
             );
             let auto = if sky {
                 AutoExposure {
@@ -998,7 +1008,7 @@ mod reading {
                 &cam,
                 sky_at([10.0, 180.0]),
                 leaf,
-                svet_render::Penumbra::Disc,
+                svet_render::settings::Penumbra::Disc,
             );
             println!(
                 "reading: forest 10/180 leaf {}: key ray steps mean {mean:.2} p99 {p99}",
@@ -1113,7 +1123,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn forest_approach() {
-        use svet_render::Penumbra;
+        use svet_render::settings::Penumbra;
         let sky_at = |sun: [f32; 2]| {
             flythrough::daylight::Clock {
                 fixed_sun: Some(sun),
@@ -1593,7 +1603,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_stripes_under_each_arm() {
-        use svet_render::SkyNormal;
+        use svet_render::settings::SkyNormal;
         let noon = flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
         let arms = [
             (SkyNormal::Face, 0.0),
@@ -1750,19 +1760,19 @@ mod reading {
         turn: bool,
     ) -> FloorRun {
         use flythrough::outdoor::{BARK, is_leaf};
-        use svet_render::{UpscalerKind, glam::Vec3};
+        use svet_render::{glam::Vec3, settings::UpscalerKind};
         let mut f = Frame::with_sizes(&rig.device, [320, 180], [480, 270]);
         f.set_upscaler_kind(
             &rig.device,
-            UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+            UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
         );
         let base = Lighting {
             lamp: sky.is_none(),
             ..flythrough::default_lighting()
         };
-        f.set_look(svet_render::LookSettings {
+        f.set_look(svet_render::settings::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-            ..svet_render::LookSettings::default()
+            ..svet_render::settings::LookSettings::default()
         });
         f.set_material_styles(
             &rig.queue,
@@ -1772,7 +1782,7 @@ mod reading {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
                 max: flythrough::cli::OUTDOOR_MAX,
-                sky_anchor_ev: Some(svet_render::DEFAULT_SKY_ANCHOR_EV),
+                sky_anchor_ev: Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV),
                 ..AutoExposure::instant()
             }),
             ..base
@@ -1806,7 +1816,7 @@ mod reading {
             0,
             32,
         );
-        let exposure = svet_render::ExposureState::from_bytes(&st).current;
+        let exposure = svet_render::exposure::ExposureState::from_bytes(&st).current;
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(exposure),
             ..base
@@ -1917,9 +1927,10 @@ mod reading {
 #[test]
 #[ignore = "soak"]
 fn the_sunlit_forest_floor_does_not_clip() {
-    let Some((share, mean)) =
-        defects::reading::treads_clip(Some(svet_render::DEFAULT_SKY_ANCHOR_EV), 64)
-    else {
+    let Some((share, mean)) = defects::reading::treads_clip(
+        Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV),
+        64,
+    ) else {
         return;
     };
     defects::reading::treads_clip(None, 64);

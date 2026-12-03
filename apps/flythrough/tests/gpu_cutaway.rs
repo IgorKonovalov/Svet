@@ -5,7 +5,10 @@
 mod support;
 
 use support::*;
-use svet_render::{LightSettings, LookSettings, ViewMode};
+use svet_render::{
+    LightSettings,
+    settings::{LookSettings, ViewMode},
+};
 
 /// A face-normal look in `view`, cutaway as given.
 fn look(view: ViewMode, cutaway: bool) -> LookSettings {

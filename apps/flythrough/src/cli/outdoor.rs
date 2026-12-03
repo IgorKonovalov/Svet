@@ -41,13 +41,13 @@ pub struct OutdoorArgs {
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
     /// [`crate::DEFAULT_PENUMBRA`].
-    pub(crate) penumbra: Option<svet_render::Penumbra>,
+    pub(crate) penumbra: Option<svet_render::settings::Penumbra>,
     /// `--key-far baked|ray`: where the key light's visibility comes from where a voxel is
     /// small on screen (ADR-0079).
-    pub(crate) key_far: svet_render::KeyFar,
+    pub(crate) key_far: svet_render::settings::KeyFar,
     /// `--key-far-mix blend|step`: how the store's key visibility joins the ray inside the far
     /// normal's band.
-    pub(crate) key_far_mix: svet_render::KeyFarMix,
+    pub(crate) key_far_mix: svet_render::settings::KeyFarMix,
     /// `--light-history on|off`: the light passes' screen history
     /// (`Lighting::light_history`); unset, the renderer's default.
     pub(crate) light_history: Option<bool>,
@@ -59,12 +59,12 @@ pub struct OutdoorArgs {
     pub(crate) source_fade: Option<bool>,
     /// `--dig-hold on|rays|off`: what a dig shows until its re-bake lands
     /// (`Lighting::dig_hold`); unset, the renderer's default.
-    pub(crate) dig_hold: Option<svet_render::DigHold>,
+    pub(crate) dig_hold: Option<svet_render::settings::DigHold>,
     /// `--dig-estimate surface|depth`: the held record's estimate under `--dig-hold on`
     /// (`Lighting::dig_estimate`); unset, the renderer's default.
-    pub(crate) dig_estimate: Option<svet_render::DigEstimate>,
+    pub(crate) dig_estimate: Option<svet_render::settings::DigEstimate>,
     /// `--sky-normal face|smoothed`: the normal the baked sky term reads its visibilities by.
-    pub(crate) sky_normal: svet_render::SkyNormal,
+    pub(crate) sky_normal: svet_render::settings::SkyNormal,
     /// `--sky-bounce B`: the baked sky term's bounce floor, 0 to 1.
     pub(crate) sky_bounce: f32,
     /// `--column-wait on|off`: the live queue's column wait (`Lighting::column_wait`).
@@ -79,31 +79,31 @@ pub struct OutdoorArgs {
     pub(crate) dump_black: bool,
     /// `--sky-anchor N|none`: the auto exposure's ceiling anchored `N` EV over the sunlit
     /// ground's exposure while a sky is set (`AutoExposure::sky_anchor_ev`), `Some(None)` for
-    /// none; unset, the preset's (`svet_render::DEFAULT_SKY_ANCHOR_EV`).
+    /// none; unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV`).
     pub(crate) sky_anchor: Option<Option<f32>>,
     /// `--sky-anchor-share X|off`: the share of the view that is sky at and over which the
     /// anchor holds in full (`AutoExposure::sky_anchor_share`), 0 for off; unset, the
-    /// preset's (`svet_render::DEFAULT_SKY_ANCHOR_SHARE`).
+    /// preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE`).
     pub(crate) sky_anchor_share: Option<f32>,
     /// `--sky-anchor-floor X|off`: the share of the hemisphere over the camera's floor that
     /// is open sky at and over which the anchor holds in full (`AutoExposure::
     /// sky_anchor_floor`, ADR-0081), 0 for off; unset, the preset's
-    /// (`svet_render::DEFAULT_SKY_ANCHOR_FLOOR`).
+    /// (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR`).
     pub(crate) sky_anchor_floor: Option<f32>,
     /// `--sky-anchor-lift L|off`: the most the released anchor opens over the anchored
     /// ceiling, in EV (`AutoExposure::sky_anchor_lift`, ADR-0081), `None` for off; unset, the
-    /// preset's (`svet_render::DEFAULT_SKY_ANCHOR_LIFT`).
+    /// preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_LIFT`).
     pub(crate) sky_anchor_lift: Option<Option<f32>>,
     /// `--exposure-max EV`: the auto exposure's constant ceiling in EV; unset, the start's
     /// ([`OUTDOOR_MAX`] outdoors, [`CAVE_EXPOSURE_MAX_EV`] in the cave, the preset's
     /// elsewhere).
     pub(crate) exposure_max_ev: Option<f32>,
     /// `--exposure-rate EV/s`: the auto exposure's rate cap (`AutoExposure::rate_ev_s`, 0 for
-    /// none); unset, the preset's (`svet_render::DEFAULT_EXPOSURE_RATE_EV_S` for the eye).
+    /// none); unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S` for the eye).
     pub(crate) exposure_rate: Option<f32>,
     /// `--exposure-highlight P|off`: highlight protection's percentile
     /// (`AutoExposure::highlight_percentile`, 0 for off); unset, the preset's
-    /// (`svet_render::DEFAULT_EXPOSURE_HIGHLIGHT`).
+    /// (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT`).
     pub(crate) exposure_highlight: Option<f32>,
     /// `--exposure-highlight-pull EV|off`: the most highlight protection pulls the eye under
     /// its own exposure (`AutoExposure::highlight_max_pull_ev`), `None` for off; unset,
@@ -111,7 +111,7 @@ pub struct OutdoorArgs {
     pub(crate) exposure_highlight_pull: Option<Option<f32>>,
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
-    pub(crate) key_cover: svet_render::KeyCover,
+    pub(crate) key_cover: svet_render::settings::KeyCover,
 }
 
 impl OutdoorArgs {
@@ -153,7 +153,11 @@ impl OutdoorArgs {
 
     /// `--exposure-max`'s ceiling and `--exposure-highlight-pull`'s bound on `a`; unset in a
     /// run of the cave (`cave`), [`CAVE_EXPOSURE_MAX_EV`] and [`CAVE_HIGHLIGHT_PULL_EV`].
-    pub(crate) fn set_ceiling_and_pull(&self, a: &mut svet_render::AutoExposure, cave: bool) {
+    pub(crate) fn set_ceiling_and_pull(
+        &self,
+        a: &mut svet_render::exposure::AutoExposure,
+        cave: bool,
+    ) {
         let cave_max = cave.then_some(CAVE_EXPOSURE_MAX_EV);
         if let Some(ev) = self.exposure_max_ev.or(cave_max) {
             a.max = ev.exp2();
@@ -456,7 +460,7 @@ fn dig_hold_flag() -> Flag<Parsing> {
              re-bake [on]",
         |p: &mut Parsing, v| {
             p.args.outdoor.dig_hold =
-                Some(v.named(svet_render::DigHold::from_name, "on, rays or off")?);
+                Some(v.named(svet_render::settings::DigHold::from_name, "on, rays or off")?);
             Ok(())
         },
     )
@@ -474,8 +478,10 @@ fn dig_estimate_flag() -> Flag<Parsing> {
              the hole holds 0 and rises to its light at the landing; surface flashes at depth \
              [depth]",
         |p: &mut Parsing, v| {
-            p.args.outdoor.dig_estimate =
-                Some(v.named(svet_render::DigEstimate::from_name, "surface or depth")?);
+            p.args.outdoor.dig_estimate = Some(v.named(
+                svet_render::settings::DigEstimate::from_name,
+                "surface or depth",
+            )?);
             Ok(())
         },
     )
@@ -491,7 +497,7 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             "cosine-weighted sky rays a lighting pixel casts where no baked sky visibility \
                  is fresh, 0 (bake only) to 4 [1]",
             |p: &mut Parsing, v| {
-                let max = svet_render::MAX_SKY_RAYS;
+                let max = svet_render::settings::MAX_SKY_RAYS;
                 p.args.outdoor.sky_rays =
                     Some(v.parse_if(|n: &u32| (0..=max).contains(n), "0 to 4")?);
                 Ok(())
@@ -502,7 +508,7 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             "N",
             "frames the sky rays' running mean holds at most, 1 to 1024 [64]",
             |p: &mut Parsing, v| {
-                let max = svet_render::MAX_SKY_HISTORY;
+                let max = svet_render::settings::MAX_SKY_HISTORY;
                 p.args.outdoor.sky_history =
                     Some(v.parse_if(|n: &u32| (1..=max).contains(n), "1 to 1024")?);
                 Ok(())
@@ -513,7 +519,7 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             "N",
             "frames the key light's visibility mean holds at most, 1 to 1024 [256]",
             |p: &mut Parsing, v| {
-                let max = svet_render::MAX_SKY_HISTORY;
+                let max = svet_render::settings::MAX_SKY_HISTORY;
                 p.args.outdoor.key_history =
                     Some(v.parse_if(|n: &u32| (1..=max).contains(n), "1 to 1024")?);
                 Ok(())
@@ -526,8 +532,10 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
                  running mean, or one ray to its centre scored by how close it passes the rock \
                  beside it, taken as the value with no history [disc]",
             |p: &mut Parsing, v| {
-                p.args.outdoor.penumbra =
-                    Some(v.named(svet_render::Penumbra::from_name, "disc or approach")?);
+                p.args.outdoor.penumbra = Some(v.named(
+                    svet_render::settings::Penumbra::from_name,
+                    "disc or approach",
+                )?);
                 Ok(())
             },
         ),
@@ -539,8 +547,10 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
                  toward the sun; or the horizon alone; or the per-pixel disc ray everywhere \
                  [column]",
             |p: &mut Parsing, v| {
-                p.args.outdoor.key_far =
-                    v.named(svet_render::KeyFar::from_name, "baked, column or ray")?;
+                p.args.outdoor.key_far = v.named(
+                    svet_render::settings::KeyFar::from_name,
+                    "baked, column or ray",
+                )?;
                 Ok(())
             },
         ),
@@ -552,7 +562,7 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
                  half [step]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.key_far_mix =
-                    v.named(svet_render::KeyFarMix::from_name, "blend or step")?;
+                    v.named(svet_render::settings::KeyFarMix::from_name, "blend or step")?;
                 Ok(())
             },
         ),
@@ -595,8 +605,10 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
                  or the 27-count gradient's at every distance (a one-voxel stair reads one \
                  slope) [smoothed]",
             |p: &mut Parsing, v| {
-                p.args.outdoor.sky_normal =
-                    v.named(svet_render::SkyNormal::from_name, "face or smoothed")?;
+                p.args.outdoor.sky_normal = v.named(
+                    svet_render::settings::SkyNormal::from_name,
+                    "face or smoothed",
+                )?;
                 Ok(())
             },
         ),
@@ -613,7 +625,8 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
                  shadow, the larger of the two shown: one ray from the face's centre toward \
                  the sun's disc centre, near [off]",
         |p: &mut Parsing, v| {
-            p.args.outdoor.key_cover = v.named(svet_render::KeyCover::from_name, "off or ray")?;
+            p.args.outdoor.key_cover =
+                v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
             Ok(())
         },
     )]

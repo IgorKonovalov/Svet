@@ -160,14 +160,14 @@ fn the_queue_runs_near_first_and_within_its_samples() {
 
 /// The three orders the blank-chunk tests run under: the score at angle weight 4 and refine
 /// weight 2, the score with the class as a tier, and the distance.
-fn three_orders() -> [svet_render::QueueOrder; 3] {
+fn three_orders() -> [svet_render::bake::QueueOrder; 3] {
     [
         score(4.0),
-        svet_render::QueueOrder::Score {
+        svet_render::bake::QueueOrder::Score {
             angle: 4.0,
-            refine: svet_render::Refine::Tier,
+            refine: svet_render::bake::Refine::Tier,
         },
-        svet_render::QueueOrder::Distance,
+        svet_render::bake::QueueOrder::Distance,
     ]
 }
 
@@ -241,7 +241,7 @@ fn a_chunk_an_edit_fills_is_a_dig_under_the_score() {
 }
 
 /// The rig and the claims of `a_chunk_an_edit_fills_is_a_dig_in_every_order` under `order`.
-fn edit_fills_is_a_dig(order: svet_render::QueueOrder) {
+fn edit_fills_is_a_dig(order: svet_render::bake::QueueOrder) {
     {
         let Some(mut q) = rig(
             row_without(&[0, 1, 2], &[4, 5]),
@@ -911,7 +911,7 @@ fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
     ) else {
         return;
     };
-    let drain = svet_render::Drain {
+    let drain = svet_render::bake::Drain {
         drain_ms: 0.2,
         line_ms: 0.1,
     };

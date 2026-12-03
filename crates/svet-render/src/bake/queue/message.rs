@@ -7,12 +7,12 @@ use super::shadow::ShadowNotes;
 use super::*;
 
 /// Which chunks a streamed world holds full, as owned data the step reads on whichever thread
-/// runs it: a snapshot of the streamer's full tier ([`Residency::of_chunks`]) or a rule of its
-/// own ([`Residency::of_rule`], a rig's).
+/// runs it: a snapshot of the streamer's full tier ([`ResidentFn::of_chunks`]) or a rule of its
+/// own ([`ResidentFn::of_rule`], a rig's).
 #[derive(Clone)]
-pub struct Residency(Arc<dyn Fn(ChunkCoord) -> bool + Send + Sync>);
+pub struct ResidentFn(Arc<dyn Fn(ChunkCoord) -> bool + Send + Sync>);
 
-impl Residency {
+impl ResidentFn {
     /// The chunks of `full` (the streamer's `full_chunks`, a shared snapshot).
     pub fn of_chunks(full: Arc<HashSet<ChunkCoord>>) -> Self {
         Self(Arc::new(move |c| full.contains(&c)))
@@ -36,7 +36,7 @@ impl Residency {
 impl QueueView {
     /// [`QueueView::resident`] as the walks read it.
     pub(crate) fn resident_fn(&self) -> Option<&dyn Fn(ChunkCoord) -> bool> {
-        self.resident.as_ref().map(Residency::as_fn)
+        self.resident.as_ref().map(ResidentFn::as_fn)
     }
 }
 
@@ -47,7 +47,7 @@ pub(crate) struct StepSettings {
     pub key_step: f32,
     pub landing_fade: bool,
     pub dig_store_hold: bool,
-    pub dig_estimate: crate::DigEstimate,
+    pub dig_estimate: crate::settings::DigEstimate,
     pub landed_word: Option<u32>,
     pub far_normal: [f32; 2],
 }

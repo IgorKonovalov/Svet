@@ -3,7 +3,7 @@
 
 use flythrough::hud::{HudRow, HudStats, Modes};
 use flythrough::toggles::{TOGGLES, Toggle};
-use svet_render::{Lighting, LightingResolution};
+use svet_render::settings::{Lighting, LightingResolution};
 
 /// The modes a run starts with (the fly-through's penumbra, `flythrough::DEFAULT_PENUMBRA`), a
 /// pan running so `Period` has one to stop, a sky so the clock and the sky rays show, and one
@@ -219,8 +219,8 @@ fn the_colour_row_names_its_layers() {
 
 /// Two colour rows at the owner's picks: grass-like (speckle 0.05) and stone-like (0.1), the
 /// drift at the preset's amount with a hue turn.
-fn picked_rows() -> Vec<(u16, svet_render::MaterialColour)> {
-    let row = |speckle: f32, hue: f32| svet_render::MaterialColour {
+fn picked_rows() -> Vec<(u16, svet_render::settings::MaterialColour)> {
+    let row = |speckle: f32, hue: f32| svet_render::settings::MaterialColour {
         speckle,
         drift: [hue, flythrough::PRESET_DRIFT_AMOUNT],
         ..Default::default()
@@ -357,7 +357,7 @@ fn the_look_row_names_the_colour_amounts_and_the_grain_band() {
     // entry's room (the key column, less the selection mark and a gap).
     let mut all = start();
     all.speckle = Some(0.15);
-    all.colour = svet_render::ColourLayers {
+    all.colour = svet_render::settings::ColourLayers {
         speckle: true,
         drift: true,
         drift_cell_m: 64.0,
@@ -436,7 +436,7 @@ fn the_presets_hold_the_owners_picks() {
     let rich = layers(&["--profile", "rich"]);
     assert_eq!(
         rich,
-        svet_render::ColourLayers {
+        svet_render::settings::ColourLayers {
             ao_ramp: true,
             ..floor
         }

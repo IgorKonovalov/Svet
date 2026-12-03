@@ -5,12 +5,12 @@
 mod reading {
     use svet_render::test_support::{FrameSetters};
     use super::*;
-    use svet_render::{FRAME_PASSES, GpuWorld, GpuWorldConfig, PassTimer, Window};
+    use svet_render::{FRAME_PASSES, GpuWorld, GpuWorldConfig, PassTimer, MirrorWindow};
 
     /// [`rig_on`]'s rig on the reading adapter, and the adapter's name.
     fn reading_rig(world: World) -> Option<(Rig, String)> {
         let (device, queue, name) = support::reading_device(64 << 20)?;
-        let base = GpuWorldConfig::new(Window::Fixed(world.extent()));
+        let base = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
         let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
             ..base
@@ -298,7 +298,7 @@ mod reading {
         rig: &mut Rig,
         model: &Arc<Model>,
         (offset, walking): (u32, bool),
-        kind: Option<svet_render::UpscalerKind>,
+        kind: Option<svet_render::settings::UpscalerKind>,
         light: svet_render::EntityLight,
     ) -> Vec<Shot> {
         let camera = Camera {
@@ -309,7 +309,7 @@ mod reading {
         };
         let internal = if kind.is_some() { [128, 72] } else { [W, H] };
         let mut frame = support::lights::box_frame(&rig.device, internal, [W, H], kind);
-        frame.set_lighting(svet_render::Lighting {
+        frame.set_lighting(svet_render::settings::Lighting {
             entity_light: light,
             ..support::lights::box_lighting()
         });

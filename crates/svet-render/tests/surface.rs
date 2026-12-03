@@ -361,7 +361,11 @@ fn the_apps_reach_no_internals_outside_their_tests() {
 #[test]
 fn the_queue_view_from_a_camera_is_the_apps() {
     use svet_render::internals::{view_half_angle, view_half_angles};
-    use svet_render::{Bands, Camera, QueueView, glam::Vec3};
+    use svet_render::{
+        Camera,
+        bake::{Bands, QueueView},
+        glam::Vec3,
+    };
     let poses = [
         (
             1.2f32,

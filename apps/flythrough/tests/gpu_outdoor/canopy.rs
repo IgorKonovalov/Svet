@@ -6,7 +6,7 @@ mod canopy {
         use svet_render::test_support::{FrameSetters};
         use super::super::support;
         use support::terms::Rig;
-        use svet_render::{Camera, Exposure, Frame, LightHooks, LightSettings, Lighting};
+        use svet_render::{Camera, Frame, LightSettings, exposure::Exposure, settings::{LightHooks, Lighting}};
 
         const INTERNAL: [u32; 2] = [320, 180];
         const OUT: [u32; 2] = [480, 270];
@@ -157,11 +157,11 @@ mod canopy {
             let mut f = Frame::with_sizes(&rig.device, internal, out);
             f.set_upscaler_kind(
                 &rig.device,
-                svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+                svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
             );
-            f.set_look(svet_render::LookSettings {
+            f.set_look(svet_render::settings::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookSettings::default()
+                ..svet_render::settings::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,
@@ -198,18 +198,18 @@ mod canopy {
         /// The settled exposure of the defaults under `sky` (or the headlamp alone): 64 frames
         /// under the outdoor auto exposure (instant, the default sky anchor).
         fn settled_exposure(rig: &mut Rig, cam: &Camera, sky: Option<svet_render::sky::Sky>) -> f32 {
-            let auto = Exposure::Auto(svet_render::AutoExposure {
+            let auto = Exposure::Auto(svet_render::exposure::AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
                 max: flythrough::cli::OUTDOOR_MAX,
-                sky_anchor_ev: Some(svet_render::DEFAULT_SKY_ANCHOR_EV),
-                ..svet_render::AutoExposure::instant()
+                sky_anchor_ev: Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV),
+                ..svet_render::exposure::AutoExposure::instant()
             });
             let mut r = frame(rig, sky, sky.is_some(), auto);
             for _ in 0..64 {
                 r.step(rig, cam, &LightSettings::headlamp());
             }
             let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 32);
-            svet_render::ExposureState::from_bytes(&st).current
+            svet_render::exposure::ExposureState::from_bytes(&st).current
         }
 
         /// What a run's last frame reads: the display's largest channel, the class and the key
@@ -494,7 +494,7 @@ mod canopy {
             let Some((mut rig, cam)) = support::terms::forest_rig() else {
                 return;
             };
-            let phases = svet_render::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
+            let phases = svet_render::settings::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
             println!("reading: the_canopy_ages on {}, {phases} jitter phases", rig.adapter);
             let t0 = std::time::Instant::now();
             let sky_cap = flythrough::default_lighting().sky_history;
@@ -549,7 +549,7 @@ mod canopy {
             let Some((mut rig, cam)) = support::terms::forest_rig() else {
                 return;
             };
-            let phases = svet_render::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
+            let phases = svet_render::settings::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
             println!("reading: the_canopy_residual on {}, {phases} jitter phases", rig.adapter);
             // The lamp-lit floor: the headlamp alone, at its settled exposure.
             let e = settled_exposure(&mut rig, &cam, None);

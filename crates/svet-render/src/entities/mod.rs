@@ -41,15 +41,15 @@
 //! the next; nothing in flight sees a mix, so no free waits for a frame. A path that maps this
 //! buffer for writing, or writes it from a frame's own commands, breaks the rule.
 
-mod alloc;
+pub(crate) mod alloc;
 mod display;
-mod instances;
-mod pool;
+pub(crate) mod instances;
+pub(crate) mod pool;
 
-pub use alloc::RangeAlloc;
 pub use display::DisplayPose;
-pub use instances::EntityInstances;
-pub use pool::{FreedBytes, ModelHandle, PoolUpload, VolumePool};
+pub(crate) use instances::EntityInstances;
+pub(crate) use pool::VolumePool;
+pub use pool::{FreedBytes, ModelHandle};
 
 use svet_entity::{EntityId, EntitySet, Model};
 use svet_world::{AIR, MaterialTable, Prefab};
@@ -59,7 +59,7 @@ pub const MAX_ENTITIES: usize = 64;
 /// Parts (instances) drawn at most, over every entity.
 pub const MAX_ENTITY_PARTS: usize = 512;
 /// The pool's bytes by default.
-pub const DEFAULT_ENTITY_POOL_BYTES: u64 = 8 << 20;
+pub(crate) const DEFAULT_ENTITY_POOL_BYTES: u64 = 8 << 20;
 
 /// Tree nodes the buffer holds room for: `2 * MAX_ENTITIES - 1` nodes and the header.
 pub(crate) const ENTITY_NODES: usize = 2 * MAX_ENTITIES;
@@ -86,7 +86,7 @@ pub(crate) const INSTANCE_MOVED: u32 = 1;
 pub(crate) const PALETTE: usize = 256;
 
 /// The marks buffer's bytes: two words per instance slot.
-pub const MARK_BUFFER_BYTES: u64 = (MAX_ENTITY_PARTS * 2 * 4) as u64;
+pub(crate) const MARK_BUFFER_BYTES: u64 = (MAX_ENTITY_PARTS * 2 * 4) as u64;
 /// The colours a consumer reaches for first (ADR-0074): a blue, then an orange, the pair the
 /// colour-blind guidance names. The render settings' default `mark_colours`.
 pub const MARK_COLOURS: [[f32; 3]; 2] = [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]];

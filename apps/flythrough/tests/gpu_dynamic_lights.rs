@@ -11,7 +11,7 @@ use support::bake::Rig;
 use support::lights::*;
 use svet_render::debug;
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Light, Lighting};
+use svet_render::{Camera, Light, settings::Lighting};
 use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode};
 
 /// The slot rule at sixteen (owner, 2026-11-14): with the lamp on, sixteen given keep fifteen
@@ -223,7 +223,7 @@ fn a_light_beyond_its_reach_casts_no_shadow_ray() {
     };
     let camera = box_camera();
     let mut look = rig.frame.look();
-    look.view = svet_render::ViewMode::Steps;
+    look.view = svet_render::settings::ViewMode::Steps;
     rig.frame.set_look(look);
     let light = Light::point([10.0, 32.0, 49.0], 1200.0);
     rig.frame.set_lights(&[light]);
@@ -400,7 +400,7 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
         return;
     };
     rig.frame
-        .set_resolution(&rig.device, svet_render::LightingResolution::Half);
+        .set_resolution(&rig.device, svet_render::settings::LightingResolution::Half);
     let camera = box_camera();
     let floor = rig.frame.lighting().light_floor;
     let light = Light::point([64.0, 32.0, 22.0], 1200.0);
@@ -448,7 +448,7 @@ fn the_gradient_mode_holds_still_under_a_still_list() {
         return;
     };
     rig.frame.set_lighting(Lighting {
-        history: svet_render::HistoryKill::Gradient,
+        history: svet_render::settings::HistoryKill::Gradient,
         light_history: true,
         ..rig.frame.lighting()
     });
@@ -700,7 +700,10 @@ fn ring_rig_image(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> Vec<u8> 
 
 /// [`ring_rig_image`]'s frame after its 32 still frames.
 fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_render::Frame {
-    use svet_render::{Exposure, LightingResolution, ToneMap, UpscalerKind};
+    use svet_render::{
+        exposure::Exposure,
+        settings::{LightingResolution, ToneMap, UpscalerKind},
+    };
     let mut f = if native {
         box_frame(&rig.device, [192, 108], [192, 108], None)
     } else {
@@ -708,7 +711,9 @@ fn ring_rig_frame(rig: &Rig, native: bool, colour: Option<[f32; 3]>) -> svet_ren
             &rig.device,
             [128, 72],
             [192, 108],
-            Some(UpscalerKind::Fsr2(svet_render::Fsr2Settings::default())),
+            Some(UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings::default(),
+            )),
         )
     };
     f.set_resolution(&rig.device, LightingResolution::Half);
@@ -859,7 +864,7 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
             &rig.device,
             [128, 72],
             [192, 108],
-            Some(svet_render::UpscalerKind::Fsr2(Default::default())),
+            Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
         );
         rig.bake(&test_counts(256));
         rig.frame
@@ -946,7 +951,7 @@ mod reading {
     #[ignore]
     fn reading_the_hall_at_64_against_512_frames() {
         use flythrough::showcase::{SHOTS, ShowcaseSource};
-        use svet_render::{GpuWorld, GpuWorldConfig, Window};
+        use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
         let table = flythrough::showcase_materials();
         let source = ShowcaseSource::new(1);
         let world = svet_world::World::generate(source.extent(), &source, &table);
@@ -958,7 +963,7 @@ mod reading {
         let cfg = GpuWorldConfig {
             budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
             light_radius: 19,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         let shot = SHOTS[0];
@@ -989,15 +994,17 @@ mod reading {
                 let mut frame = if fsr {
                     let mut f = svet_render::Frame::with_sizes(
                         &device,
-                        svet_render::RenderScale::OneHalf.internal(output),
+                        svet_render::settings::RenderScale::OneHalf.internal(output),
                         output,
                     );
                     f.set_upscaler_kind(
                         &device,
-                        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
-                            sharpness: 0.5,
-                            ..svet_render::Fsr2Settings::default()
-                        }),
+                        svet_render::settings::UpscalerKind::Fsr2(
+                            svet_render::settings::Fsr2Settings {
+                                sharpness: 0.5,
+                                ..svet_render::settings::Fsr2Settings::default()
+                            },
+                        ),
                     );
                     f
                 } else {
@@ -1005,7 +1012,7 @@ mod reading {
                 };
                 frame.set_lighting(Lighting {
                     lamp: false,
-                    exposure: svet_render::Exposure::Manual(8.0),
+                    exposure: svet_render::exposure::Exposure::Manual(8.0),
                     store_read: flythrough::DEFAULT_STORE_READ,
                     light_weights: flythrough::DEFAULT_LIGHT_WEIGHTS,
                     ..Lighting::default()
@@ -1063,7 +1070,11 @@ mod reading {
     #[ignore]
     #[allow(clippy::too_many_lines, reason = "a reading's arms in one place")]
     fn reading_near_a_light_clamps_spread_and_shadows() {
-        use svet_render::{AutoExposure, Exposure, ShadowWalk, debug::read_rgba8};
+        use svet_render::{
+            debug::read_rgba8,
+            exposure::{AutoExposure, Exposure},
+            settings::ShadowWalk,
+        };
         let Some(mut rig) = box_rig() else {
             return;
         };
@@ -1263,7 +1274,7 @@ mod reading {
     fn reading_the_vein_bounce_and_pulse() {
         use debug::{read_float, read_rgba8};
         use support::stillness::{VEIN_POSE, vein_level};
-        use svet_render::{Exposure, Frame};
+        use svet_render::{Frame, exposure::Exposure};
         let Some(mut level) = vein_level() else {
             return;
         };
@@ -1482,7 +1493,7 @@ mod reading {
                     &rig.device,
                     [128, 72],
                     [192, 108],
-                    Some(svet_render::UpscalerKind::Fsr2(Default::default())),
+                    Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
                 )
             };
             rig.bake(&test_counts(256));
@@ -1677,8 +1688,9 @@ mod reading {
     #[ignore]
     fn reading_a_saturated_light_near_a_wall_per_stage() {
         use svet_render::{
-            AutoExposure, Exposure, LightingResolution, ToneMap, UpscalerKind,
             debug::{read_float, read_rgba8},
+            exposure::{AutoExposure, Exposure},
+            settings::{LightingResolution, ToneMap, UpscalerKind},
         };
         let Some(rig) = box_rig() else {
             return;
@@ -1694,7 +1706,7 @@ mod reading {
             colour,
             ..Light::point(at, 600.0)
         };
-        let fsr = || UpscalerKind::Fsr2(svet_render::Fsr2Settings::default());
+        let fsr = || UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default());
         // `SVET_WIDE=1` widens the rig toward the window: manual exposure 16 (auto's +4 EV
         // limit, where the level settled), no light floor, and a dim white light of 30 at
         // (60, 32, 26) in every frame, so the wall's other channels are small but not zero
@@ -1818,7 +1830,7 @@ mod reading {
     #[test]
     #[ignore]
     fn reading_a_shadow_edge_after_a_disocclusion() {
-        use svet_render::{GpuWorld, GpuWorldConfig, Window, YoungFilter};
+        use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, settings::YoungFilter};
         let pillar = ([104i64, 26, 2], [108i64, 38, 30]);
         let world = light_box();
         support::bake::fill(&world, [74, 2, 2], [76, 62, 14], ROCK);
@@ -1827,7 +1839,7 @@ mod reading {
         };
         let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let gpu = GpuWorld::with_config(&device, cfg);
         let frame = box_frame(&device, [192, 108], [192, 108], None);

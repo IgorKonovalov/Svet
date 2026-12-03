@@ -498,11 +498,11 @@ impl WriteWalk for SyncWalk<'_> {
 pub(super) const FIT_SCAN: usize = 64;
 
 /// Light samples [`GpuWorldConfig::new`] reserves, and the samples one chunk keeps at most.
-pub const DEFAULT_LIGHT_SAMPLES: u32 = 1 << 20;
+pub(crate) const DEFAULT_LIGHT_SAMPLES: u32 = 1 << 20;
 /// The light samples one chunk keeps at most, by default.
-pub const DEFAULT_LIGHT_CHUNK_CAP: u32 = 8192;
+pub(crate) const DEFAULT_LIGHT_CHUNK_CAP: u32 = 8192;
 /// The light radius in chunks and the light samples one sync writes, by default.
-pub const DEFAULT_LIGHT_RADIUS: i32 = 4;
+pub(crate) const DEFAULT_LIGHT_RADIUS: i32 = 4;
 pub(crate) const DEFAULT_LIGHT_SYNC_SAMPLES: u32 = 16_384;
 
 /// One exposed emissive voxel in the light-sample buffer, 16 bytes: its world voxel

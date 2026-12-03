@@ -69,7 +69,10 @@ pub(crate) fn edit_record(
 /// line. The count is the queue's at the step that read the box, so with the bake thread on it
 /// is known only once that step's books are taken, a frame or more after the edit's line
 /// (`carved: ...`), which therefore cannot carry it; the frame never waits for it.
-pub fn digs_whole_text(from: &svet_render::QueueStats, st: &svet_render::QueueStats) -> String {
+pub fn digs_whole_text(
+    from: &svet_render::bake::QueueStats,
+    st: &svet_render::bake::QueueStats,
+) -> String {
     format!("digs whole {}", st.digs_whole - from.digs_whole)
 }
 

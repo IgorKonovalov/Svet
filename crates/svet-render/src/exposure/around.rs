@@ -6,7 +6,7 @@
 /// answer holds the last value; once more than `tau` seconds pass with no answer the share
 /// reads absent, and the next answer is smoothed from the held value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SkyAround {
+pub(crate) struct SkyAround {
     /// The smoothed share; meaningful once an answer arrived.
     value: f32,
     /// An answer arrived at some frame.
@@ -18,7 +18,7 @@ pub struct SkyAround {
 impl SkyAround {
     /// One frame of `dt` seconds with this frame's answer `answer` at time constant `tau`:
     /// the smoothed share, `None` while absent.
-    pub fn step(&mut self, answer: Option<f32>, dt: f32, tau: f32) -> Option<f32> {
+    pub(crate) fn step(&mut self, answer: Option<f32>, dt: f32, tau: f32) -> Option<f32> {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         match answer {
             Some(t) => {
@@ -39,12 +39,12 @@ impl SkyAround {
     /// The share as last stepped under time constant `tau`, `None` while absent: no answer
     /// yet, or none for more than `tau` seconds (plus a microsecond for the frames' summed
     /// steps).
-    pub fn read(&self, tau: f32) -> Option<f32> {
+    pub(crate) fn read(&self, tau: f32) -> Option<f32> {
         (self.had && self.since <= f64::from(tau.max(0.0)) + 1e-6).then_some(self.value)
     }
 
     /// Forgets every answer (a new world or a teleport).
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
 }

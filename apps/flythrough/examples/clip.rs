@@ -43,7 +43,9 @@ use flythrough::showcase::{SHOTS, Shot};
 use flythrough::viewer::{Viewer, placed};
 use svet_entity::{EntitySet, sample};
 use svet_render::{
-    AutoExposure, Camera, DisplayPose, Exposure, LightSettings, Lighting, RenderScale,
+    Camera, DisplayPose, LightSettings,
+    exposure::{AutoExposure, Exposure},
+    settings::{Lighting, RenderScale},
 };
 use svet_world::*;
 
@@ -586,7 +588,7 @@ fn main() -> Result<(), String> {
         }
     }
 
-    let field = args.look.normal_mode == svet_render::NormalMode::Contour;
+    let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
     let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
     let mut gpu = still::fill_mirror(&world, &device, &queue, field, light_radius, &camera)?;
     let exposure = args.exposure.unwrap_or(Exposure::Manual(DEFAULT_EXPOSURE));

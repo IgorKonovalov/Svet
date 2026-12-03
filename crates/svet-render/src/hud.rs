@@ -48,7 +48,7 @@ pub(crate) const TILE_POS_SHIFT: u32 = 23;
 /// A tile's side in pixels.
 pub const TILE_PX: u32 = 64;
 /// A tile's side in cells.
-pub const TILE_CELLS: u32 = 4;
+pub(crate) const TILE_CELLS: u32 = 4;
 /// The tiles the atlas holds: 32 of 64 x 64 RGBA8, 512 KiB.
 pub const MAX_TILES: u32 = 32;
 /// Bytes of the tile atlas.

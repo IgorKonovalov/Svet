@@ -351,7 +351,7 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
         let workers: Vec<_> = (0..threads.clamp(1, jobs.len()))
             .map(|k| {
                 let (jobs, next, crowns) = (&jobs, &next, &crowns);
-                svet_render::spawn_scoped_named(s, format!("grow {k}"), move || {
+                svet_render::threads::spawn_scoped_named(s, format!("grow {k}"), move || {
                     let mut out = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);

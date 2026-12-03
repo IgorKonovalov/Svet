@@ -311,14 +311,14 @@ pub(crate) struct SkyUniform {
     /// The camera's altitude above the planet's surface in kilometres, which the sky-view
     /// LUT is built for.
     pub camera_alt_km: f32,
-    /// [`crate::Lighting::sky_rays`]: the sky rays a lighting pixel casts.
+    /// [`crate::settings::Lighting::sky_rays`]: the sky rays a lighting pixel casts.
     pub sky_rays: u32,
     /// The key light ([`Sky::key_light`]): its direction, angular radius and illuminance,
     /// zero with none ([`SKY_KEY`] clear).
     pub key_dir: [f32; 3],
     pub key_radius: f32,
     pub key_e: [f32; 3],
-    /// [`crate::Lighting::sky_history`]: the visibility pair's cap in frames.
+    /// [`crate::settings::Lighting::sky_history`]: the visibility pair's cap in frames.
     pub sky_history: u32,
     /// The key light of the frame before ([`SKY_PREV_KEY`]), and the sky's scale this frame
     /// and the frame before ([`Sky::scale`]).
@@ -326,7 +326,7 @@ pub(crate) struct SkyUniform {
     pub sky_scale: f32,
     pub prev_key_e: [f32; 3],
     pub prev_sky_scale: f32,
-    /// [`crate::Lighting::key_history`]: the key light's mean's cap in frames.
+    /// [`crate::settings::Lighting::key_history`]: the key light's mean's cap in frames.
     pub key_history: u32,
     pub _pad: [u32; 3],
 }

@@ -18,7 +18,7 @@
 //! tile is binned at its whole pixel count, so a view near a lit wall can read a tail of a
 //! fifth of the view). `None` is the cap alone, bit for bit.
 
-use crate::ToneMap;
+use crate::settings::ToneMap;
 
 /// The tone-mapped value (before the display encode) the bright tail is held at or under.
 pub const HIGHLIGHT_WHITE: f32 = 0.95;

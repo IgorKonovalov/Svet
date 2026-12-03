@@ -6,26 +6,26 @@ use super::write_ms;
 
 /// The live queue's in-view drain as `run.json`'s `queue` and the `bake queue:` line read it:
 /// the queue's depth, the chunks in view waiting for their light by band and class
-/// ([`svet_render::InViewWaiting`]), the samples they still need, the last second's samples a
+/// ([`svet_render::bake::InViewWaiting`]), the samples they still need, the last second's samples a
 /// second, and `drain_s`, the need over that rate (`None` while nothing is drawn and something
 /// waits). Under `--queue-rule-reading`, the jobs the rule would have answered
-/// ([`svet_render::RuleMissed`]; `None` while the reading has counted nothing). Under
+/// ([`svet_render::bake::RuleMissed`]; `None` while the reading has counted nothing). Under
 /// `--queue-rule-audit`, the blocks compared with the rule's zero record and those that differ
-/// by case ([`svet_render::RuleAudit`]; `None` while the audit has compared nothing). Under
+/// by case ([`svet_render::bake::RuleAudit`]; `None` while the audit has compared nothing). Under
 /// `--queue-rule-reading`, the newest hashes of the zeroed chunks' blocks and of the store's
-/// ([`svet_render::RuleHashes`]; `None` before the queue was first empty).
+/// ([`svet_render::bake::RuleHashes`]; `None` before the queue was first empty).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct QueueDrain {
     pub depth: u64,
-    pub waiting: svet_render::InViewWaiting,
+    pub waiting: svet_render::bake::InViewWaiting,
     pub samples_per_s: f64,
-    pub rule_missed: Option<svet_render::RuleMissed>,
-    pub rule_audit: Option<svet_render::RuleAudit>,
-    pub rule_hashes: Option<std::sync::Arc<svet_render::RuleHashes>>,
+    pub rule_missed: Option<svet_render::bake::RuleMissed>,
+    pub rule_audit: Option<svet_render::bake::RuleAudit>,
+    pub rule_hashes: Option<std::sync::Arc<svet_render::bake::RuleHashes>>,
 }
 
 impl QueueDrain {
-    /// The need over the rate ([`svet_render::InViewWaiting::drain_s`]).
+    /// The need over the rate ([`svet_render::bake::InViewWaiting::drain_s`]).
     pub fn drain_s(&self) -> Option<f64> {
         self.waiting.drain_s(self.samples_per_s)
     }
@@ -131,13 +131,13 @@ impl QueueDrain {
     }
 }
 
-/// The audit's cases by index ([`svet_render::RuleAudit`]).
+/// The audit's cases by index ([`svet_render::bake::RuleAudit`]).
 pub const AUDIT_CASES: [&str; 4] = ["full", "provisional", "partial", "class1"];
 
 /// The rule audit's text on the `bake queue:` line: the blocks compared with the zero record
 /// and those that differ, by case, the tier-masked count, and the first that differs (chunk,
 /// case, word index, the job's word and the rule's).
-pub fn rule_audit_text(a: &svet_render::RuleAudit) -> String {
+pub fn rule_audit_text(a: &svet_render::bake::RuleAudit) -> String {
     let mut t = String::from("; rule audit compared/differ");
     for (k, name) in AUDIT_CASES.iter().enumerate() {
         let _ = write!(t, " {name} {}/{}", a.compared[k], a.differ[k]);
@@ -157,9 +157,9 @@ pub fn rule_audit_text(a: &svet_render::RuleAudit) -> String {
     t
 }
 
-/// The rule hashes' text ([`svet_render::RuleHashes`]): `rule hashes zeroed 3589 chunks
+/// The rule hashes' text ([`svet_render::bake::RuleHashes`]): `rule hashes zeroed 3589 chunks
 /// 0123456789abcdef (unplaced 0), store 7989 blocks fedcba9876543210, at step 1681`.
-pub fn rule_hash_text(h: &svet_render::RuleHashes) -> String {
+pub fn rule_hash_text(h: &svet_render::bake::RuleHashes) -> String {
     format!(
         "rule hashes zeroed {} chunks {:016x} (unplaced {}), store {} blocks {:016x}, at step {}",
         h.chunks.len(),
@@ -174,7 +174,7 @@ pub fn rule_hash_text(h: &svet_render::RuleHashes) -> String {
 /// `run.json`'s `queue.rule_hashes`: the counts, the two hashes and each zeroed chunk's
 /// coordinate and block hash, the hashes as 16 hex digits in a string (a JSON number holds
 /// 53 bits).
-fn write_rule_hashes(o: &mut String, h: &svet_render::RuleHashes) {
+fn write_rule_hashes(o: &mut String, h: &svet_render::bake::RuleHashes) {
     let _ = write!(
         o,
         ", \"rule_hashes\": {{\"step\": {}, \"zeroed_chunks\": {}, \"unplaced\": {}, \"zeroed\": \"{:016x}\", \"blocks\": {}, \"store\": \"{:016x}\", \"chunks\": [",
@@ -195,7 +195,7 @@ fn write_rule_hashes(o: &mut String, h: &svet_render::RuleHashes) {
 /// The rule reading's text on the `bake queue:` line: the jobs (and samples) the rule would
 /// have answered by exclusion (provisional, partial, class 1), whole and before the in-view
 /// landing in view, against every job opened and those opened before the landing.
-pub fn rule_missed_text(r: &svet_render::RuleMissed) -> String {
+pub fn rule_missed_text(r: &svet_render::bake::RuleMissed) -> String {
     let [sj, ss] = r.before_shares();
     format!(
         "; rule missed jobs prov/partial/class1 {}/{}/{} ({:.3e}/{:.3e}/{:.3e} samples), before the in-view landing in view {}/{}/{} ({:.3e}/{:.3e}/{:.3e}), of {} jobs {:.3e} samples opened, {} jobs {:.3e} before the landing ({:.1} % of jobs, {:.1} % of samples), landed at step {}",

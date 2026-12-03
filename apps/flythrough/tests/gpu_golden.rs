@@ -8,7 +8,9 @@ use support::showcase::*;
 use support::*;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, LodSettings, ShadowWalk, Window, wgpu,
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    settings::{LodSettings, ShadowWalk},
+    wgpu,
 };
 use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
 use svet_world::*;
@@ -37,10 +39,10 @@ fn render_lit(
     gpu.sync_now(world, &device, &queue)
         .expect("mirror fits the adapter");
     let mut frame = Frame::new(&device, WIDTH, HEIGHT);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
-    frame.set_lighting(svet_render::Lighting {
+    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
+    frame.set_lighting(svet_render::settings::Lighting {
         filter,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
     Some(
         lights
@@ -350,7 +352,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
     ]
     .map(|(name, light)| (name, light, read_png(&golden_path(name)).0));
     let mut frame = Frame::new(&device, WIDTH, HEIGHT);
-    frame.set_resolution(&device, svet_render::LightingResolution::Full);
+    frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     // One shard first; its pages size the cap that spreads the next mirror over several.
     let mut pages = 0u32;
     for several in [false, true] {
@@ -359,7 +361,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
             &device,
             GpuWorldConfig {
                 max_shard_units,
-                ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+                ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
             },
         );
         gpu.sync_now(&world, &device, &queue)
@@ -418,8 +420,8 @@ fn render_walk(
     gpu.sync_now(world, device, queue)
         .expect("mirror fits the adapter");
     let mut frame = Frame::new(device, WIDTH, HEIGHT);
-    frame.set_resolution(device, svet_render::LightingResolution::Full);
-    frame.set_lighting(svet_render::Lighting {
+    frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
+    frame.set_lighting(svet_render::settings::Lighting {
         shadow_walk: walk,
         ..frame.lighting()
     });
@@ -617,10 +619,10 @@ fn outside_level_camera() -> Camera {
 }
 
 /// The cutaway look: face normals, shaded.
-fn cutaway_look() -> svet_render::LookSettings {
-    svet_render::LookSettings {
+fn cutaway_look() -> svet_render::settings::LookSettings {
+    svet_render::settings::LookSettings {
         cutaway: true,
-        ..svet_render::LookSettings::default()
+        ..svet_render::settings::LookSettings::default()
     }
 }
 
@@ -637,7 +639,7 @@ fn cutaway_level_golden_shows_sky_and_lit_rock() {
     };
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut rig = LookRig::on(device, queue, &world, Some(cfg));
     let img = rig.render(
@@ -651,8 +653,8 @@ fn cutaway_level_golden_shows_sky_and_lit_rock() {
     let mask = rig.render(
         &outside_level_camera(),
         &LightSettings::headlamp(),
-        svet_render::LookSettings {
-            view: svet_render::ViewMode::HitMask,
+        svet_render::settings::LookSettings {
+            view: svet_render::settings::ViewMode::HitMask,
             ..cutaway_look()
         },
     );
@@ -709,12 +711,12 @@ fn hit_buffer_views_match_the_single_pass_march() {
                         rig.frame.set_lod(lod);
                     }
                     for view in [
-                        svet_render::ViewMode::HitMask,
-                        svet_render::ViewMode::Normals,
+                        svet_render::settings::ViewMode::HitMask,
+                        svet_render::settings::ViewMode::Normals,
                     ] {
-                        let look = svet_render::LookSettings {
+                        let look = svet_render::settings::LookSettings {
                             view,
-                            ..svet_render::LookSettings::default()
+                            ..svet_render::settings::LookSettings::default()
                         };
                         let img = rig.render(&camera, &LightSettings::headlamp(), look);
                         let name = format!("split_{}_{scene}.png", view.name());
@@ -739,17 +741,17 @@ fn the_identity_tone_map_reproduces_the_single_pass_carve() {
     let Some(mut rig) = LookRig::new(&carved_world(), None) else {
         return;
     };
-    rig.frame.set_lighting(svet_render::Lighting {
-        exposure: svet_render::Exposure::Manual(1.0),
-        tone_map: svet_render::ToneMap::Identity,
+    rig.frame.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        tone_map: svet_render::settings::ToneMap::Identity,
         filter: false,
         light_floor: 0.0,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
     let img = rig.render(
         &scene_camera(),
         &LightSettings::at_eye(),
-        svet_render::LookSettings::default(),
+        svet_render::settings::LookSettings::default(),
     );
     let (old, _, _) = read_png(&golden_path("primary_pre_split.png"));
     let worst = img
@@ -778,19 +780,19 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
     let camera = scene_camera();
     let light = LightSettings::headlamp();
     // Unfiltered: the filter's neighbourhoods differ along the half view's right edge.
-    let unfiltered = svet_render::Lighting {
+    let unfiltered = svet_render::settings::Lighting {
         filter: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     };
     let mut whole = Frame::new(&device, WIDTH, HEIGHT);
-    whole.set_resolution(&device, svet_render::LightingResolution::Full);
+    whole.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     whole.set_lighting(unfiltered);
     whole.render(&device, &queue, &gpu, &camera, &light);
     let whole_px = svet_render::debug::read_rgba8(&device, &queue, whole.target());
 
     let half_w = WIDTH / 2;
     let mut half = Frame::new(&device, half_w, HEIGHT);
-    half.set_resolution(&device, svet_render::LightingResolution::Full);
+    half.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     half.set_lighting(unfiltered);
     let ty = (camera.vfov * 0.5).tan();
     let t = ty * (WIDTH as f32 / HEIGHT as f32);
@@ -842,7 +844,7 @@ const SETTLE_FRAMES: u32 = 32;
 /// The carved scene's rig under `table`, the lamp off, after [`SETTLE_FRAMES`] frames from
 /// [`vein_camera`] with history; `None` without a software adapter.
 fn settled_dark_cave(table: &MaterialTable) -> Option<(World, LookRig)> {
-    settled_dark_cave_at(table, svet_render::LightingResolution::Full)
+    settled_dark_cave_at(table, svet_render::settings::LightingResolution::Full)
 }
 
 /// [`settled_dark_cave`] with the lighting passes at `resolution`.
@@ -851,14 +853,14 @@ const DARK_CAVE_BAKE: (i32, u32) = (1, 64);
 
 fn settled_dark_cave_at(
     table: &MaterialTable,
-    resolution: svet_render::LightingResolution,
+    resolution: svet_render::settings::LightingResolution,
 ) -> Option<(World, LookRig)> {
     let world = carved_world_under(table);
     let mut rig = LookRig::new(&world, None)?;
     rig.frame.set_resolution(&rig.device, resolution);
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
     // The light radius around the camera, its ranges written over the syncs the budget needs.
     rig.gpu.set_focus(VoxelCoord(
@@ -1152,15 +1154,15 @@ fn slab_world(hole: Option<[i64; 2]>) -> World {
 }
 
 /// The slab scene's renders under the headlamp in `walk`, shadows on and off.
-fn slab_renders(world: &World, walk: svet_render::ShadowWalk) -> Option<[Vec<u8>; 2]> {
+fn slab_renders(world: &World, walk: svet_render::settings::ShadowWalk) -> Option<[Vec<u8>; 2]> {
     let mut rig = LookRig::new(world, None)?;
-    rig.frame.set_lighting(svet_render::Lighting {
+    rig.frame.set_lighting(svet_render::settings::Lighting {
         shadow_walk: walk,
-        ..svet_render::Lighting::default()
+        ..svet_render::settings::Lighting::default()
     });
     let camera = occluder_camera();
     let lit = LightSettings::headlamp();
-    let look = svet_render::LookSettings::default();
+    let look = svet_render::settings::LookSettings::default();
     let shadowed = rig.render(&camera, &lit, look);
     let plain = rig.render(
         &camera,
@@ -1191,7 +1193,7 @@ fn darkened(shadowed: &[u8], plain: &[u8]) -> usize {
 #[test]
 #[ignore = "soak"]
 fn the_coarse_shadow_walk_closes_a_one_voxel_hole() {
-    use svet_render::ShadowWalk::{Coarse, Full};
+    use svet_render::settings::ShadowWalk::{Coarse, Full};
     let Some([full_solid, plain]) = slab_renders(&slab_world(None), Full) else {
         return;
     };
@@ -1237,7 +1239,9 @@ fn the_coarse_shadow_walk_closes_a_one_voxel_hole() {
 #[test]
 fn half_resolution_dark_cave_golden_stays_near_the_full_one() {
     let table = flythrough::with_emissive_ore(&cave_materials());
-    let Some((_, rig)) = settled_dark_cave_at(&table, svet_render::LightingResolution::Half) else {
+    let Some((_, rig)) =
+        settled_dark_cave_at(&table, svet_render::settings::LightingResolution::Half)
+    else {
         return;
     };
     let half = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
@@ -1412,7 +1416,7 @@ fn the_lighting_targets_are_scale_free() {
     };
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
-        ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, cfg);
     gpu.sync_now(&world, &device, &queue)
@@ -1429,9 +1433,9 @@ fn the_lighting_targets_are_scale_free() {
     let camera = level_spawn_camera();
     let shot = |s: f32| {
         let mut frame = Frame::new(&device, 192, 108);
-        frame.set_lighting(svet_render::Lighting {
-            exposure: svet_render::Exposure::Manual(1.0 / s),
-            ..svet_render::Lighting::default()
+        frame.set_lighting(svet_render::settings::Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(1.0 / s),
+            ..svet_render::settings::Lighting::default()
         });
         for &m in &emitters {
             frame.set_emission_scale(&queue, m, s);
@@ -1477,7 +1481,7 @@ struct Fsr2Shot {
     image: Vec<u8>,
     accumulated: History16,
     sharpened: bool,
-    lighting: svet_render::Lighting,
+    lighting: svet_render::settings::Lighting,
 }
 
 /// FSR 2's golden scene: the cavity from its centre under the headlamp at 256 x 144 internal
@@ -1490,7 +1494,7 @@ fn fsr2_cavity(sharpness: &[f32]) -> Option<Vec<Fsr2Shot>> {
         let mut frame = Frame::with_sizes(&rig.device, UPSCALED_INTERNAL, UPSCALED_OUTPUT);
         frame.set_upscaler_kind(
             &rig.device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                 sharpness: s,
                 ..Default::default()
             }),
@@ -1611,7 +1615,7 @@ fn lights_box_golden_holds_two_coloured_lights() {
         return;
     };
     rig.frame
-        .set_resolution(&rig.device, svet_render::LightingResolution::Half);
+        .set_resolution(&rig.device, svet_render::settings::LightingResolution::Half);
     rig.frame.set_lights(&[
         svet_render::Light {
             colour: [1.0, 0.0, 0.0],
@@ -1662,7 +1666,7 @@ mod reading {
         let mut frame = Frame::with_sizes(&rig.device, UPSCALED_INTERNAL, UPSCALED_OUTPUT);
         frame.set_upscaler_kind(
             &rig.device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings {
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                 sharpness: 0.5,
                 ..Default::default()
             }),
@@ -1740,17 +1744,17 @@ mod reading {
         };
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         gpu.sync_now(&world, &device, &queue)
             .expect("mirror fits the adapter");
         let (w, h) = (1920, 1080);
         let mut frame = Frame::new(&device, w, h);
-        frame.set_resolution(&device, svet_render::LightingResolution::Full);
+        frame.set_resolution(&device, svet_render::settings::LightingResolution::Full);
         for cutaway in [false, true] {
-            frame.set_look(svet_render::LookSettings {
-                view: svet_render::ViewMode::Steps,
+            frame.set_look(svet_render::settings::LookSettings {
+                view: svet_render::settings::ViewMode::Steps,
                 cutaway,
                 ..cutaway_look()
             });

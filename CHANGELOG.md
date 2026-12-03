@@ -18,6 +18,65 @@ SemVer 0.x (any minor may break the API until 1.0).
   - `svet-world`: `SupportParams` (`SupportSettings`), `WalkableParams` (`WalkableSettings`).
   - `svet-sim`: `ControllerParams` (`ControllerSettings`), `SurfaceParams` (`SurfaceSettings`).
   - `svet-audio`: `PlayParams` (`PlaySettings`).
+- **Changed (`svet-render`, Plan 0125 Phase 2, breaking): the root holds the consumer's set
+  (49 names, from 260); the rest moved into public modules by job.** The root keeps `Frame`,
+  `GpuWorld` and their configs and errors, `Presenter`, `Camera`, `View`, `RenderSettings`,
+  `Profile`, `LightSettings`, `Light`, `MAX_LIGHTS`, the light handles, `BakeSettings`,
+  `BakeError`, the device helpers, `PassTimer`, `FRAME_PASSES`, `ThreadPlan`, the entity
+  mirror's types, `HudOverlay`, `ImageHook`, `ImageHookStats`, `Packing`, `SyncStats`,
+  `MirrorBudget`, `Params`, and the modules below with `debug`, `sky`, `wgpu` and `glam`.
+  - **Renamed:** `Window` is `MirrorWindow`; the bake's `Residency` is `bake::ResidentFn`;
+    `HUD_GRID_COLS` is `hud::GRID_COLS`.
+  - **`settings::`** `RenderSettings`'s field types: `ApplyClass`, `BakeKnobs`,
+    `BuildSettings`, `ColourLayers`, `DigEstimate`, `DigHold`, `Fsr2Settings`, `HistoryKill`,
+    `KeyCover`, `KeyFar`, `KeyFarMix`, `LightHooks`, `LightWeights`, `Lighting`,
+    `LightingResolution`, `LodSettings`, `LookSettings`, `MaterialColour`, `MissingLight`,
+    `NormalMode`, `Penumbra`, `RenderScale`, `SettingsChange`, `ShadowWalk`, `SkyNormal`,
+    `StoreRead`, `SurfaceTuning`, `ToneMap`, `UpscalerChoice`, `UpscalerKind`, `ViewMode`,
+    `YoungFilter`, `shadow_absorb`, `DRIFT_CELL_M`, `DRIFT_CELL_RANGE_M`,
+    `DRIFT_OCTAVE_CELL_M`, `GRAIN_CELLS_RANGE`, `MAX_BLOOM_LEVELS`, `MAX_SKY_HISTORY`,
+    `MAX_SKY_RAYS`, `SHADOW_ABSORB`, `SHADOW_AS_BRICK`, `SHADOW_SIGMA_SHIFT`.
+  - **`bake::`** `AroundSource`, `AuditDiffer`, `BakeProgress`, `BakeQueue`, `BakeReport`,
+    `BakeRoundTrip`, `Band`, `Bands`, `Budget`, `ChunkWork`, `CycleLine`, `DigReport`,
+    `DigTrace`, `DigTraceJob`, `Drain`, `FaceOutcome`, `InViewWaiting`, `ListingCensus`,
+    `ListsApplied`, `PreRoll`, `PreRollConfig`, `PreRollError`, `PreRollState`,
+    `PreRollSummary`, `QueueFed`, `QueueOrder`, `QueueRead`, `QueueStats`, `QueueView`,
+    `ReachMode`, `Refine`, `RuleAudit`, `RuleHashes`, `RuleMissed`, `Store`, `StoreStats`,
+    `finality_blockers`, `in_view_census`, `queue_settings`, `reach_crosses`, `sky_over_floor`,
+    `DEFAULT_APPLY_CAP`, `QUEUE_ANGLE_WEIGHT`, `QUEUE_BRICK_SAMPLES`, `QUEUE_REFINE_WEIGHT`,
+    `RING1_STRETCH_RANGE`, `THREAD_DEPTH`, `THREAD_SLOTS`.
+  - **`hud::`** `HudBox`, `HudColor`, `HudPaint`, `HudTile`, `BACKDROP_ALPHA`, `MAX_TILES`,
+    `TILE_BIT`, `TILE_PX`. **`loading::`** `EasedBar`, `LoadProgress`, `LoadStage`,
+    `LoadingLayout`, `LoadingScreen`, `LoadingView`, `loading_bar_inner`, `loading_bar_rect`,
+    `loading_layout`. **`exposure::`** `AutoExposure`, `Exposure`, `ExposureHighlight`,
+    `ExposureReadout`, `ExposureState`, `Metering`, `ground_irradiance`, `white_exposed`,
+    `HIGHLIGHT_WHITE`. **`entities::`** `FreedBytes`, `MARK_COLOURS`, `MAX_ENTITIES`,
+    `MAX_ENTITY_PARTS`. **`threads::`** `logical_cpus`, `spawn_named`, `spawn_scoped_named`.
+    **`debug::`** `BinStats`, `Fsr2Stage`, `MarchTimer`.
+  - **`internals::`** (hidden, no semver promise): every `*_WGSL` (`MARCH`, `LIGHT`,
+    `GRADIENT`, `PAIR`, `KEY_HORIZON`, `TEMPORAL`, `ATROUS`, `COMPOSITE`, `PROBE_GATHER`,
+    `PROBE_UPDATE`, `FIELD`, `COLOUR`, `EXPOSURE`, `BLOOM`, `LOADING`), the `LANDED_*` and
+    `LANDING_*` record flags, `limits_within`, `SyncClock`, `SyncPoint`, `ShardLayout`,
+    `COLUMN_CELL`, `COLUMN_CELLS`, `COLUMN_NONE`, `BELT_CHUNK_BYTES`, `Fsr2`, `Bloom`,
+    `ProbeVolume`.
+  - **The defaults are associated constants** of the struct whose `Default` gives them, under
+    their old names: `BakeKnobs::` `DEFAULT_BAKE_EDIT_MS`, `DEFAULT_COARSE_SAMPLES`,
+    `DEFAULT_DRAIN`, `DEFAULT_NEAR`, `DEFAULT_RING1_STRETCH`, `DEFAULT_TIERS`; `Budget::`
+    `DEFAULT_BAKE_SLICE_MS`; `BuildSettings::DEFAULT_ENTITY_POOL_BYTES`; `AutoExposure::`
+    `DEFAULT_EXPOSURE_HIGHLIGHT`, `DEFAULT_EXPOSURE_RATE_EV_S`, `DEFAULT_SKY_ANCHOR_EV`,
+    `DEFAULT_SKY_ANCHOR_FLOOR`, `DEFAULT_SKY_ANCHOR_LIFT`, `DEFAULT_SKY_ANCHOR_SHARE`;
+    `Lighting::` `DEFAULT_H_MOVE`, `DEFAULT_KEY_HISTORY`, `DEFAULT_PROBE_FREEZE`,
+    `DEFAULT_SKY_HISTORY`, `DEFAULT_SKY_RAYS`; `RenderSettings::` `DEFAULT_BLOOM_KNEE`,
+    `DEFAULT_BLOOM_STRENGTH`, `DEFAULT_BLOOM_THRESHOLD`, `DEFAULT_PROBE_SPACING`;
+    `GpuWorldConfig::` `DEFAULT_BUDGET_BYTES`, `DEFAULT_LIGHT_CHUNK_CAP`,
+    `DEFAULT_LIGHT_RADIUS`, `DEFAULT_LIGHT_SAMPLES`; `ImageHook::DEFAULT_IMAGE_CAP_BYTES`;
+    `LookSettings::DEFAULT_FAR_NORMAL`.
+  - **No longer public** (nothing outside the crate named them): `ATROUS_ITERATIONS`,
+    `AROUND_REACH`, `BAR_EASE_S`, `BLOOM_PASSES`, `COLOUR_METRES_PER_VOXEL`, `COLOUR_WORDS`,
+    `ColourTable`, `DEFAULT_KEY_STEP`, `DEFAULT_LIGHT_FLOOR`, `DEFAULT_SKY_AROUND_TAU`,
+    `GRADIENT_STRATUM`, `GRAIN_CELLS`, `GRAIN_PX`, `MARK_BUFFER_BYTES`, `MAX_EDITS`,
+    `MAX_VIEWS`, `Marcher`, `STORAGE_BUFFERS_NEEDED`, `STORE_BINDING_BYTES`, `SkyAround`,
+    `TILE_CELLS`, `chunk_nearest`, `jitter_at`.
 - **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
   fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
   and the names added and removed since a revision (`--against <rev>`); CI runs it and its

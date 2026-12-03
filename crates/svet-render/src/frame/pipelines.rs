@@ -657,7 +657,7 @@ fn run_jobs(threads: usize, count: usize, job: impl Fn(usize) + Sync) -> Vec<f64
         let next = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|s| {
             for w in 0..threads.min(count) {
-                crate::spawn_scoped_named(s, format!("pipelines {w}"), || {
+                crate::threads::spawn_scoped_named(s, format!("pipelines {w}"), || {
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         if i >= count {

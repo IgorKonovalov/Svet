@@ -17,8 +17,8 @@ use svet_render::test_support::LightSetters;
 
 use flythrough::cave::{ORE, ROCK};
 use std::collections::{BTreeMap, BTreeSet};
-use svet_render::Window;
-use svet_render::{BakeSettings, QueueStats};
+use svet_render::MirrorWindow;
+use svet_render::{BakeSettings, bake::QueueStats};
 use svet_world::{AIR, ChunkCoord, Mode, World};
 
 /// The record words of `block` that hold a direction's value: each surface brick's six
@@ -168,7 +168,7 @@ fn a_fade_moves_a_record_by_its_share_a_frame() {
 /// block's value. Under `black` that step shows the block itself.
 #[test]
 fn a_first_block_fades_from_its_fallback() {
-    use svet_render::{MissingLight, debug::LightSummaries};
+    use svet_render::{debug::LightSummaries, settings::MissingLight};
     for mode in [MissingLight::Chain, MissingLight::Black] {
         let world = world_of([2, 1, 1], AIR);
         fill(&world, [16, 12, 16], [28, 16, 28], ROCK);
@@ -358,7 +358,7 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     assert_eq!(q.q().stats().partial_opened, 0);
     q.frame
         .light_mut()
-        .set_bake_reach(svet_render::ReachMode::Partial);
+        .set_bake_reach(svet_render::bake::ReachMode::Partial);
     let n = q.settle();
     println!("partial: settled in {n} steps, {:?}", q.q().stats());
     assert!(
@@ -425,7 +425,7 @@ fn an_evicted_chunk_frees_its_block_and_its_bookkeeping() {
     let Some(mut q) = rig(
         world,
         &Setup {
-            window: Some(Window::Follow { side: 3 }),
+            window: Some(MirrorWindow::Follow { side: 3 }),
             ..Setup::at([96.5, 32.5, 32.5])
         },
     ) else {
@@ -640,7 +640,7 @@ fn pool_world() -> World {
 fn a_full_pool_keeps_the_queue_alive() {
     let eye = [168.5, 28.5, 56.5];
     let setup = Setup {
-        window: Some(Window::Follow { side: 3 }),
+        window: Some(MirrorWindow::Follow { side: 3 }),
         coarse: COARSE,
         near: 0,
         ..Setup::at(eye)

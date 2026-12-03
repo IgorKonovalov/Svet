@@ -4,8 +4,10 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    ApplyClass, Camera, Frame, GpuWorld, LightSettings, RenderScale, RenderSettings,
-    UpscalerChoice, glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, LightSettings, RenderSettings,
+    glam::Vec3,
+    settings::{ApplyClass, RenderScale, UpscalerChoice},
+    wgpu,
 };
 use svet_world::*;
 
@@ -106,7 +108,7 @@ fn a_scale_change_settles_and_a_budget_change_waits_for_a_rebuild() {
     let mut frame = Frame::with_sizes(&device, internal, SIZE);
     frame.set_upscaler_kind(
         &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     );
     assert_eq!(frame.settings().scale, RenderScale::OneHalf);
     frames(&device, &queue, &mut frame, &gpu, 2);

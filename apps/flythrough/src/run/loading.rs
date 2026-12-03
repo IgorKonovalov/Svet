@@ -1,7 +1,7 @@
 //! Start-up as stages of steps (ADR-0059): the pipelines built ahead of the first world frame
 //! (the frame's own and the entity set, [`svet_render::Frame::prepare_entities`]), the level's
 //! first upload or the streamed world's near residency, the light pre-roll
-//! ([`svet_render::PreRoll`]) and the field's initial fill.
+//! ([`svet_render::bake::PreRoll`]) and the field's initial fill.
 //! Under `--loading-screen off` [`Run::load_all`] steps them to the end inside `init`; under
 //! `on` the pipelines build on a worker thread ([`Build`]) while the frame loop keeps drawing,
 //! and each frame spends `--load-slice` of wall time on steps (or waiting on the worker), then
@@ -28,8 +28,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use svet_app::{Flow, Gpu, Input, KeyCode};
 use svet_render::{
-    Camera, EasedBar, LoadProgress, LoadingScreen, LoadingView, PreRoll, PreRollConfig,
-    PreRollState, SyncStats, wgpu,
+    Camera, SyncStats,
+    bake::{PreRoll, PreRollConfig, PreRollState},
+    loading::{EasedBar, LoadProgress, LoadingScreen, LoadingView},
+    wgpu,
 };
 use svet_world::ChunkCoord;
 
@@ -135,7 +137,7 @@ impl Build {
         let built = Arc::new(AtomicU64::new(0));
         let arms = plan.arms;
         let (device, queue, done) = (gpu.device.clone(), gpu.queue.clone(), built.clone());
-        let worker = svet_render::spawn_named("start-up build", move || {
+        let worker = svet_render::threads::spawn_named("start-up build", move || {
             profiling::scope!("loading: build renderer");
             build_gfx(&device, &queue, plan, true, &done)
         })

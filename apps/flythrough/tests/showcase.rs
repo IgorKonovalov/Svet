@@ -7,7 +7,7 @@ use flythrough::showcase::{
     AMBER, AMETHYST, CHASM_HALF, CHASM_X, CRYSTAL, CRYSTAL_FLOOR_X, CRYSTAL_HUES, EMBER,
     EMBER_TOP_Z, ORE_TOP_Z, SHOTS, SHOWCASE_CHUNKS, ShowcaseSource,
 };
-use svet_render::{DEFAULT_LIGHT_CHUNK_CAP, DEFAULT_LIGHT_SAMPLES, internals::exposed_emitters};
+use svet_render::{GpuWorldConfig, internals::exposed_emitters};
 use svet_world::*;
 
 fn generate(seed: u64) -> (ShowcaseSource, World) {
@@ -200,11 +200,14 @@ fn the_four_ores_light_the_hall_from_their_own_zones() {
         assert!(get(CRYSTAL) > get(ore), "crystal against ore {ore}");
     }
     assert!(
-        c.worst.0 <= u64::from(DEFAULT_LIGHT_CHUNK_CAP),
+        c.worst.0 <= u64::from(GpuWorldConfig::DEFAULT_LIGHT_CHUNK_CAP),
         "{:?}",
         c.worst
     );
-    assert!(total <= u64::from(DEFAULT_LIGHT_SAMPLES) / 4, "{total}");
+    assert!(
+        total <= u64::from(GpuWorldConfig::DEFAULT_LIGHT_SAMPLES) / 4,
+        "{total}"
+    );
 }
 
 /// No light sample of seed 1 is a ceiling face (its only non-opaque six-neighbour the one

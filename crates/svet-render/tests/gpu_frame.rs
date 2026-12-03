@@ -3,7 +3,7 @@
 //! the pass timers and the store's counters read back without waiting on the GPU.
 
 use svet_render::test_support::FrameSetters;
-use svet_render::{Camera, Frame, GpuWorld, LightSettings, Lighting, glam::Vec3, wgpu};
+use svet_render::{Camera, Frame, GpuWorld, LightSettings, glam::Vec3, settings::Lighting, wgpu};
 use svet_world::*;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -256,7 +256,7 @@ fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
         (
             "gradient",
             Lighting {
-                history: svet_render::HistoryKill::Gradient,
+                history: svet_render::settings::HistoryKill::Gradient,
                 ..base
             },
         ),
@@ -298,8 +298,8 @@ fn a_frame_after_the_second_builds_no_bind_group() {
     let base = frame.lighting();
     let light = LightSettings::headlamp();
     for kind in [
-        svet_render::UpscalerKind::Off,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+        svet_render::settings::UpscalerKind::Off,
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     ] {
         frame.set_upscaler_kind(&device, kind);
         for (mode, lighting) in lighting_modes(base) {
@@ -456,24 +456,33 @@ fn off_renders_at_the_output_size() {
     let output = [64, 36];
     let mut frame = Frame::new(&device, output[0], output[1]);
     let mut s = frame.settings();
-    s.upscaler = svet_render::UpscalerChoice::Off;
-    s.scale = svet_render::RenderScale::OneHalf;
+    s.upscaler = svet_render::settings::UpscalerChoice::Off;
+    s.scale = svet_render::settings::RenderScale::OneHalf;
     let change = frame.apply_settings(&device, &queue, &s);
     assert!(change.is_empty(), "{change:?}");
-    assert_eq!(frame.settings().scale, svet_render::RenderScale::One);
+    assert_eq!(
+        frame.settings().scale,
+        svet_render::settings::RenderScale::One
+    );
     assert_eq!(frame.internal_size(), output);
     assert!(!frame.upscaling());
-    s.upscaler = svet_render::UpscalerChoice::Fsr2;
+    s.upscaler = svet_render::settings::UpscalerChoice::Fsr2;
     frame.apply_settings(&device, &queue, &s);
-    assert_eq!(frame.settings().scale, svet_render::RenderScale::OneHalf);
+    assert_eq!(
+        frame.settings().scale,
+        svet_render::settings::RenderScale::OneHalf
+    );
     assert_eq!(frame.internal_size(), [43, 24]);
     assert!(frame.upscaling());
     let mut sized = Frame::with_sizes(&device, [43, 24], output);
     assert_eq!(sized.internal_size(), output);
-    assert_eq!(sized.settings().scale, svet_render::RenderScale::One);
+    assert_eq!(
+        sized.settings().scale,
+        svet_render::settings::RenderScale::One
+    );
     sized.set_upscaler_kind(
         &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     );
     assert_eq!(sized.internal_size(), [43, 24]);
 }
@@ -541,7 +550,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
         &device,
         svet_render::GpuWorldConfig {
             budget_bytes: 64 << 20,
-            ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
         },
     );
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -549,7 +558,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     queue.submit([enc.finish()]);
     frame
         .light_mut()
-        .start_bake_queue(&queue, &gpu, svet_render::queue_settings(), 1.0);
+        .start_bake_queue(&queue, &gpu, svet_render::bake::queue_settings(), 1.0);
     let after = frame.frame_bytes();
     println!("frame_bytes with the store: {after} B");
     assert_eq!(after, base + pool);
@@ -645,12 +654,12 @@ fn at_scale_one_and_a_half_under_fsr2_the_hit_pass_runs_on_256_by_144() {
     };
     let gpu = mirrored(&device, &queue);
     let output = [384, 216];
-    let internal = svet_render::RenderScale::OneHalf.internal(output);
+    let internal = svet_render::settings::RenderScale::OneHalf.internal(output);
     assert_eq!(internal, [256, 144]);
     let mut frame = Frame::with_sizes(&device, internal, output);
     frame.set_upscaler_kind(
         &device,
-        svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     );
     frame.render(&device, &queue, &gpu, &camera(), &LightSettings::headlamp());
     let hits = svet_render::debug::hit_positions(&frame);
@@ -767,7 +776,7 @@ fn world_rig_is_deterministic() {
         let camera = camera_at_centre(&world);
         let cfg = svet_render::GpuWorldConfig {
             budget_bytes: 16 << 20,
-            ..svet_render::GpuWorldConfig::new(svet_render::Window::Fixed(world.extent()))
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
         };
         let mut rig = WorldRig::with_config(world, cfg, [64, 36], [64, 36], camera)?;
         rig.step(&LightSettings::headlamp());
@@ -889,7 +898,9 @@ mod reading {
         let mut frame = Frame::with_sizes(&device, [853, 480], [1280, 720]);
         frame.set_upscaler_kind(
             &device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+            svet_render::settings::UpscalerKind::Fsr2(
+                svet_render::settings::Fsr2Settings::default(),
+            ),
         );
         let light = LightSettings::headlamp();
         let mut ms = Vec::new();

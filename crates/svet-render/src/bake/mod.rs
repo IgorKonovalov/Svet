@@ -57,44 +57,61 @@ use crate::gpu_world::{CHANGES_MAX, GpuWorld};
 
 mod around;
 mod budget;
-mod faces;
-mod held;
+pub(crate) mod faces;
+pub(crate) mod held;
 mod issue;
-mod job;
+pub(crate) mod job;
 mod job_loop;
 mod link;
-mod order;
-mod pipeline;
+pub(crate) mod order;
+pub(crate) mod pipeline;
 mod pre_roll;
-mod queue;
-mod record;
+pub(crate) mod queue;
+pub(crate) mod record;
 mod seal;
-mod stages;
+pub(crate) mod stages;
 mod store;
-mod summary;
+pub(crate) mod summary;
 mod thread;
 mod writes;
 
-pub use self::around::*;
-pub use self::budget::*;
-pub use self::faces::*;
-pub use self::held::{HeldBase, HeldPart, RadianceFrom};
+pub(crate) use self::around::*;
+pub(crate) use self::budget::*;
+pub(crate) use self::faces::*;
+pub(crate) use self::held::HeldPart;
 pub(crate) use self::issue::*;
-pub use self::job::*;
+pub(crate) use self::job::*;
 pub(crate) use self::job_loop::*;
-pub use self::link::DEFAULT_APPLY_CAP;
 pub(crate) use self::link::*;
-pub use self::order::*;
-pub use self::pipeline::*;
-pub use self::pre_roll::*;
-pub use self::queue::*;
-pub use self::record::*;
+pub(crate) use self::order::*;
+pub(crate) use self::pipeline::*;
+pub(crate) use self::queue::*;
+pub(crate) use self::record::*;
 pub(crate) use self::seal::{SharedShells, Shell, Verdict};
-pub use self::stages::*;
-pub use self::store::*;
-pub use self::summary::*;
-pub use self::writes::ListsApplied;
+pub(crate) use self::stages::*;
+pub(crate) use self::store::*;
+pub(crate) use self::summary::*;
 pub(crate) use self::writes::*;
+
+// The bake's public surface: the store, the live queue, its budget and order, the pre-roll,
+// the dig trace and the audits. The rest of the module is the crate's.
+pub use self::around::{AroundSource, sky_over_floor};
+pub use self::budget::{Budget, Drain, RING1_STRETCH_RANGE, THREAD_DEPTH, THREAD_SLOTS};
+pub use self::faces::ChunkWork;
+pub use self::job::DigReport;
+pub use self::link::DEFAULT_APPLY_CAP;
+pub use self::order::{QUEUE_ANGLE_WEIGHT, QUEUE_REFINE_WEIGHT, QueueOrder, Refine};
+pub use self::pipeline::BakeSettings;
+pub use self::pre_roll::{PreRoll, PreRollConfig, PreRollError, PreRollState, PreRollSummary};
+pub use self::queue::{
+    AuditDiffer, BakeQueue, BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob,
+    InViewWaiting, ListingCensus, QUEUE_BRICK_SAMPLES, QueueFed, QueueRead, QueueStats, QueueView,
+    ResidentFn, RuleAudit, RuleHashes, RuleMissed, finality_blockers, in_view_census,
+    queue_settings, reach_crosses,
+};
+pub use self::store::{Store, StoreStats};
+pub use self::summary::ReachMode;
+pub use self::writes::ListsApplied;
 
 /// One face after its bake.
 #[derive(Clone, Debug)]

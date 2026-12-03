@@ -123,8 +123,8 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     let base = a.start_lighting();
     let g = &mut a.light;
     g.exposure = match l.exposure {
-        svet_render::Exposure::Manual(e) => Some(e),
-        svet_render::Exposure::Auto(_) => None,
+        svet_render::exposure::Exposure::Manual(e) => Some(e),
+        svet_render::exposure::Exposure::Auto(_) => None,
     };
     g.lamp = Some(l.lamp);
     g.lamp_bounce = l.lamp_bounce;
@@ -161,17 +161,17 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.key_cap = l.key_cap;
     o.sky_down_skip = l.sky_down_skip;
     o.key_cover = l.key_cover;
-    if let svet_render::Exposure::Auto(auto) = l.exposure
+    if let svet_render::exposure::Exposure::Auto(auto) = l.exposure
         && base.exposure != l.exposure
     {
         a.outdoor.exposure_rate = Some(auto.rate_ev_s);
     }
     let k = &mut a.look;
     k.upscaler = Some(match s.upscaler {
-        svet_render::UpscalerChoice::Off => UpscalerMode::Off,
-        svet_render::UpscalerChoice::Fsr2 => UpscalerMode::Fsr2,
+        svet_render::settings::UpscalerChoice::Off => UpscalerMode::Off,
+        svet_render::settings::UpscalerChoice::Fsr2 => UpscalerMode::Fsr2,
     });
-    if s.upscaler == svet_render::UpscalerChoice::Fsr2 {
+    if s.upscaler == svet_render::settings::UpscalerChoice::Fsr2 {
         k.internal_scale = s.scale;
     }
     k.sharpen = s.fsr2.sharpness;
@@ -183,7 +183,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.preset.far_normal = s.look.far_normal;
     k.view = s.look.view;
     if s.build.field_surface {
-        k.preset.normal_mode = svet_render::NormalMode::Contour;
+        k.preset.normal_mode = svet_render::settings::NormalMode::Contour;
     }
     a.set_colour_layers(s.colour);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
@@ -416,7 +416,7 @@ fn the_stretch_is_named_on_the_row_when_not_one() {
         v.extend_from_slice(extra);
         crate::cli::parse_args_from(argv(&v)).expect("parses")
     };
-    assert_eq!(svet_render::DEFAULT_RING1_STRETCH, 1.5);
+    assert_eq!(svet_render::settings::BakeKnobs::DEFAULT_RING1_STRETCH, 1.5);
     for (extra, stretch) in [
         (&["--bake-ring1-stretch", "1.0"][..], 1.0),
         (&[][..], 1.5),
@@ -614,7 +614,7 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
         rows[0], "frame 30.00  main 30.00  bake 3.00  gpu - ms",
         "{text}"
     );
-    assert_eq!(run.hud.colours[0], svet_render::HudColor::Red);
+    assert_eq!(run.hud.colours[0], svet_render::hud::HudColor::Red);
     assert_eq!(
         rows[1], "profiler: frozen on frame 200, bar 85/124, Left/Right pick",
         "{text}"

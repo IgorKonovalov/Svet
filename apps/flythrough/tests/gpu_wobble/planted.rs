@@ -140,14 +140,14 @@ pub(super) mod reading {
                 s.run(rig, &cam0);
             }
             let settled = support::baked::settle(rig, &mut s.frame, &cam0, 0, form);
-            if let svet_render::Exposure::Auto(_) = s.frame.lighting().exposure {
+            if let svet_render::exposure::Exposure::Auto(_) = s.frame.lighting().exposure {
                 let e = s
                     .frame
                     .exposure_readout(&rig.device)
                     .map(|r| r.exposure)
                     .expect("a read-back");
-                s.frame.set_lighting(svet_render::Lighting {
-                    exposure: svet_render::Exposure::Manual(e),
+                s.frame.set_lighting(svet_render::settings::Lighting {
+                    exposure: svet_render::exposure::Exposure::Manual(e),
                     ..s.frame.lighting()
                 });
             }

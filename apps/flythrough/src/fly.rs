@@ -9,7 +9,7 @@
 
 use svet_app::{Axis, Input, KeyCode, PadButton};
 use svet_render::glam::{Vec2, Vec3};
-use svet_render::{Camera, LookSettings};
+use svet_render::{Camera, settings::LookSettings};
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
 use svet_world::{AIR, FIXED_ONE, Fixed3, World};
 

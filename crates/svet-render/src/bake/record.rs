@@ -257,7 +257,7 @@ pub(crate) fn record_words(cell: u32) -> usize {
 pub const SUMMARY_AT: u64 = DIRECTORY_WORDS;
 
 /// A block's word holding the frame its chunk's first block landed plus one under
-/// [`crate::Lighting::source_fade`] (Plan 0098 Phase 6b), 0 for none: written with the block's
+/// [`crate::settings::Lighting::source_fade`] (Plan 0098 Phase 6b), 0 for none: written with the block's
 /// words at a first landing, kept by every later landing of the chunk, never written per frame.
 /// Just past the summary, which [`Store::summarise`] rewrites and this word is not part of.
 pub const LANDED_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;

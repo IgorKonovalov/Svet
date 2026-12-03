@@ -11,7 +11,11 @@ mod support;
 use flythrough::hud::{CEILING_MS, HudStats, RING};
 use support::*;
 use svet_render::test_support::FrameSetters;
-use svet_render::{GpuWorld, HudBox, HudColor, HudOverlay, LightSettings, wgpu};
+use svet_render::{
+    GpuWorld, HudOverlay, LightSettings,
+    hud::{HudBox, HudColor},
+    wgpu,
+};
 
 /// Glyph cells are 8 pixels; the overlay is drawn at scale 1.
 const CELL: u32 = 8;
@@ -24,8 +28,8 @@ const STRIP: u32 = 64;
 fn fixed_stats() -> HudStats {
     let mut stats = HudStats::fixed();
     flythrough::hud::Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     )
     .write_rows(&mut stats.modes);
@@ -62,7 +66,7 @@ fn render(hud: bool) -> Option<Frame> {
 struct MenuText<'a> {
     text: &'a str,
     colours: &'a [HudColor],
-    paint: svet_render::HudPaint<'a>,
+    paint: svet_render::hud::HudPaint<'a>,
     tiles: &'a [(u32, Vec<u8>)],
 }
 
@@ -92,7 +96,7 @@ fn render_overlay(
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
     let mut marcher = svet_render::Frame::new(&device, WIDTH, HEIGHT);
-    marcher.set_resolution(&device, svet_render::LightingResolution::Full);
+    marcher.set_resolution(&device, svet_render::settings::LightingResolution::Full);
     marcher.render(
         &device,
         &queue,
@@ -265,8 +269,8 @@ fn hud_off_is_the_primary_golden_byte_for_byte() {
 #[test]
 fn mode_banner_golden_shows_the_modes_with_the_hud_off() {
     let line = flythrough::hud::Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     )
     .banner(0.0)
@@ -309,8 +313,8 @@ fn mode_banner_golden_shows_the_modes_with_the_hud_off() {
 fn menu_over_the_carved_view() {
     use flythrough::hud::menu::{Menu, Panel, RunView, place, step};
     let m = flythrough::hud::Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let mut menu = Menu::default();
@@ -348,7 +352,7 @@ fn menu_over_the_carved_view() {
     let menu = MenuText {
         text: &text,
         colours: &colours,
-        paint: svet_render::HudPaint {
+        paint: svet_render::hud::HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             ..Default::default()
         },
@@ -375,7 +379,7 @@ fn menu_over_the_carved_view() {
             outside += 1;
         } else if pad.contains(&y) {
             for k in 0..3 {
-                let want = f32::from(q[k]) * (1.0 - svet_render::BACKDROP_ALPHA);
+                let want = f32::from(q[k]) * (1.0 - svet_render::hud::BACKDROP_ALPHA);
                 assert!(
                     (f32::from(p[k]) - want).abs() <= 1.0,
                     "row {y}: {p:?} over {q:?}"
@@ -407,8 +411,8 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
     use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
     let table = flythrough::walker::with_walker(&flythrough::showcase_materials());
     let mut m = flythrough::hud::Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
@@ -447,7 +451,7 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
     let chooser = MenuText {
         text: &text,
         colours: &colours,
-        paint: svet_render::HudPaint {
+        paint: svet_render::hud::HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             tiles: &page_paint.tiles,
             ..Default::default()
@@ -509,8 +513,8 @@ fn the_structures_chooser() {
     let dir = std::path::Path::new(st::LIBRARY);
     st::add_library_rows(dir, None, &mut table);
     let mut m = flythrough::hud::Modes::new(
-        svet_render::Lighting::default(),
-        svet_render::LightingResolution::default(),
+        svet_render::settings::Lighting::default(),
+        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
@@ -562,7 +566,7 @@ fn the_structures_chooser() {
     let chooser = MenuText {
         text: &text,
         colours: &colours,
-        paint: svet_render::HudPaint {
+        paint: svet_render::hud::HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             tiles: &page_paint.tiles,
             ..Default::default()
@@ -707,8 +711,8 @@ mod reading {
         };
         let mut overlay = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
         let m = flythrough::hud::Modes::new(
-            svet_render::Lighting::default(),
-            svet_render::LightingResolution::Half,
+            svet_render::settings::Lighting::default(),
+            svet_render::settings::LightingResolution::Half,
             0.0,
         );
         let v = RunView::default();

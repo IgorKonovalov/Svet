@@ -336,7 +336,7 @@ impl Packing {
 
 /// The bytes of slot images alive at once ([`ImageHook`]'s default cap): about 1 300 images
 /// at ADR-0056's average of 50 KB, or 127 at the worst.
-pub const DEFAULT_IMAGE_CAP_BYTES: usize = 64 << 20;
+pub(crate) const DEFAULT_IMAGE_CAP_BYTES: usize = 64 << 20;
 
 /// What the hook's images share: the flags they are packed under, the switch, the cap and the
 /// counters.
@@ -352,7 +352,7 @@ struct HookShared {
 }
 
 /// The stream workers' half of [`Packing::Workers`] (ADR-0056), a part of
-/// [`crate::ChunkWork`]: under `Workers` it makes each full chunk's [`SlotImage`] under the
+/// [`crate::bake::ChunkWork`]: under `Workers` it makes each full chunk's [`SlotImage`] under the
 /// flags of the table it was made with, while the bytes of the images alive (made and not yet
 /// dropped by the mirror) stay within its cap; under `Inline` it makes none. Clones share the
 /// switch, the cap and the counters.
@@ -373,6 +373,13 @@ pub struct ImageHookStats {
     pub peak_bytes: u64,
     /// The nanoseconds spent making the images.
     pub ns: u64,
+}
+
+/// The cap a hook takes by default.
+impl ImageHook {
+    /// The bytes of slot images alive at once ([`ImageHook`]'s default cap): about 1 300 images
+    /// at ADR-0056's average of 50 KB, or 127 at the worst.
+    pub const DEFAULT_IMAGE_CAP_BYTES: usize = DEFAULT_IMAGE_CAP_BYTES;
 }
 
 impl ImageHook {
@@ -483,7 +490,7 @@ pub(super) struct Images {
 }
 
 impl GpuWorld {
-    /// Takes the images among the stream workers' results ([`crate::ChunkWork`]) to wait for
+    /// Takes the images among the stream workers' results ([`crate::bake::ChunkWork`]) to wait for
     /// their chunks' uploads; an image whose hook was switched to [`Packing::Inline`] since it
     /// was made is dropped here. A chunk's newer image replaces an older one.
     pub(crate) fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {

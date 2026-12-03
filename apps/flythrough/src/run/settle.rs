@@ -68,7 +68,7 @@ impl Run {
         let began = *s.began.get_or_insert_with(|| {
             if let Some(gfx) = self.gfx.as_mut() {
                 gfx.apply(|s| {
-                    s.bake.budget = svet_render::Budget::PerFrame {
+                    s.bake.budget = svet_render::bake::Budget::PerFrame {
                         ms: PRE_ROLL_DRAIN_MS,
                     }
                 });

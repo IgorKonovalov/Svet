@@ -6,7 +6,7 @@ use super::*;
 /// The `first frame light:` line: the candidates with no block and with a coarse one by where
 /// they lie against the view (the `bake queue view:` line's counts), read at the first opening
 /// after the pre-roll, at frame `frame`.
-pub(crate) fn first_light_line(st: &svet_render::QueueStats, frame: u32) -> String {
+pub(crate) fn first_light_line(st: &svet_render::bake::QueueStats, frame: u32) -> String {
     let w = st.view_waiting;
     format!(
         "first frame light: waiting (blank/coarse) shell {}/{} in view {}/{} out {}/{}, read at frame {frame} (the first opening after the pre-roll)",
@@ -32,12 +32,12 @@ impl Run {
             &mut gfx.frame,
         );
         let frame = &mut gfx.frame;
-        let settings = svet_render::queue_settings();
+        let settings = svet_render::bake::queue_settings();
         frame.light_mut().start_bake_queue(
             &gpu.queue,
             &gfx.mirror,
             settings,
-            svet_render::DEFAULT_BAKE_SLICE_MS,
+            svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
         );
         let a = &self.args.bake;
         crate::setup::apply_to(frame, &gpu.device, &gpu.queue, |s| {
@@ -149,8 +149,9 @@ impl Run {
         }
         mirror.set_focus(voxel_of(camera.position));
         let stream = self.stream.as_ref();
-        let resident = stream.map(|s| svet_render::Residency::of_chunks(s.streamer.full_chunks()));
-        let view = svet_render::QueueView {
+        let resident =
+            stream.map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks()));
+        let view = svet_render::bake::QueueView {
             resident,
             samples: Some(PRE_ROLL_SAMPLES),
             hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
@@ -159,7 +160,7 @@ impl Run {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)
             }),
-            ..svet_render::QueueView::from_camera(&camera, frame.output_size())
+            ..svet_render::bake::QueueView::from_camera(&camera, frame.output_size())
         };
         let state = p.pre.step(
             frame,
@@ -241,7 +242,7 @@ impl Run {
         gpu: &Gpu,
         frame: &mut svet_render::Frame,
         p: &PreRollRun,
-        s: &svet_render::PreRollSummary,
+        s: &svet_render::bake::PreRollSummary,
     ) {
         let st = frame
             .light()
@@ -306,6 +307,6 @@ impl Run {
         self.queue.first_light = Some(st.openings);
         frame
             .light_mut()
-            .set_bake_queue(svet_render::BakeQueue::request_census);
+            .set_bake_queue(svet_render::bake::BakeQueue::request_census);
     }
 }

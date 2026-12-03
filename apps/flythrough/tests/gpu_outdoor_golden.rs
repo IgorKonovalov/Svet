@@ -14,8 +14,11 @@ use support::{HEIGHT, SyncNow, WIDTH, assert_golden, fraction_differing, softwar
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    AutoExposure, Camera, Exposure, Frame, GpuWorld, GpuWorldConfig, LightSettings, Lighting,
-    LightingResolution, Window, glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    exposure::{AutoExposure, Exposure},
+    glam::Vec3,
+    settings::{Lighting, LightingResolution},
+    wgpu,
 };
 use svet_world::*;
 
@@ -58,8 +61,10 @@ impl Empty {
             &flythrough::outdoor_materials(),
         );
         let (device, queue) = software_device(64 << 20)?;
-        let mut gpu =
-            GpuWorld::with_config(&device, GpuWorldConfig::new(Window::Fixed(world.extent())));
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+        );
         gpu.sync_now(&world, &device, &queue)
             .expect("the mirror fits");
         let frame = Frame::new(&device, WIDTH, HEIGHT);
@@ -217,7 +222,7 @@ impl Hills {
         let (device, queue) = software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
-            ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, cfg);
         gpu.set_focus(eye);
@@ -299,7 +304,7 @@ impl Hills {
             0,
             32,
         );
-        let st = svet_render::ExposureState::from_bytes(&st);
+        let st = svet_render::exposure::ExposureState::from_bytes(&st);
         println!(
             "reading: at {:.0} min metered {:+.3}, ceiling {:+.3} EV, eye {:+.3} EV",
             clock.minutes,

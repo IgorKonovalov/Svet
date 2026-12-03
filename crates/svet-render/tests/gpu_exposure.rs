@@ -2,11 +2,14 @@
 //! closed scenes whose walls have albedo 0 and emit a grey radiance, so every pixel's luminance
 //! is its wall's emission exactly. The lamp is off, indirect light off, the ACES tone map.
 
-use svet_render::ExposureState;
+use svet_render::exposure::ExposureState;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    AutoExposure, Camera, Exposure, Frame, GpuWorld, LightSettings, Lighting, LightingResolution,
-    Metering, glam::Vec3, wgpu,
+    Camera, Frame, GpuWorld, LightSettings,
+    exposure::{AutoExposure, Exposure, Metering},
+    glam::Vec3,
+    settings::{Lighting, LightingResolution},
+    wgpu,
 };
 use svet_world::*;
 
@@ -248,7 +251,7 @@ fn highlighted(
     frame: &mut Frame,
     gpu: &GpuWorld,
     p: f32,
-) -> (ExposureState, svet_render::ExposureHighlight) {
+) -> (ExposureState, svet_render::exposure::ExposureHighlight) {
     highlighted_pull(device, queue, frame, gpu, p, None)
 }
 
@@ -260,7 +263,7 @@ fn highlighted_pull(
     gpu: &GpuWorld,
     p: f32,
     pull: Option<f32>,
-) -> (ExposureState, svet_render::ExposureHighlight) {
+) -> (ExposureState, svet_render::exposure::ExposureHighlight) {
     frame.set_lighting(Lighting {
         lamp: false,
         candidates: 0,
@@ -277,13 +280,14 @@ fn highlighted_pull(
     for _ in 0..4 {
         frame.render_once(device, queue, gpu, &camera(), &LightSettings::at_eye());
     }
-    let hi = svet_render::ExposureHighlight::from_bytes(&svet_render::debug::read_buffer(
-        device,
-        queue,
-        svet_render::debug::exposure_highlight(frame),
-        0,
-        16,
-    ));
+    let hi =
+        svet_render::exposure::ExposureHighlight::from_bytes(&svet_render::debug::read_buffer(
+            device,
+            queue,
+            svet_render::debug::exposure_highlight(frame),
+            0,
+            16,
+        ));
     (state(device, queue, frame), hi)
 }
 
@@ -298,13 +302,13 @@ fn the_highlight_caps_the_eye_at_the_bright_tail() {
         return;
     };
     let tone = Lighting::default().tone_map;
-    let p = svet_render::DEFAULT_EXPOSURE_HIGHLIGHT;
+    let p = svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT;
     let mut frame = Frame::new(&device, SIZE[0], SIZE[1]);
     frame.set_resolution(&device, LightingResolution::Full);
     let square = highlight_wall(&device, &queue, true);
     let (on, hi) = highlighted(&device, &queue, &mut frame, &square, p);
     let (off, _) = highlighted(&device, &queue, &mut frame, &square, 0.0);
-    let capped = f64::from(svet_render::white_exposed(tone)).log2() - f64::from(hi.log2);
+    let capped = f64::from(svet_render::exposure::white_exposed(tone)).log2() - f64::from(hi.log2);
     println!(
         "square: metered {:+.3}, tail now {:+.3} smoothed {:+.3}, cap {:+.3} EV, eye {:+.3} EV (cap off {:+.3}), ceiling {:+.3} EV",
         on.metered_log2,
@@ -363,7 +367,7 @@ fn the_pull_bound_holds_the_eye_within_k_of_its_own() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let p = svet_render::DEFAULT_EXPOSURE_HIGHLIGHT;
+    let p = svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT;
     let mut frame = Frame::new(&device, SIZE[0], SIZE[1]);
     frame.set_resolution(&device, LightingResolution::Full);
     let square = highlight_wall_at(&device, &queue, true, 0);
@@ -1031,7 +1035,7 @@ fn landing_frame(d: f64, r: f64, tau: f64) -> usize {
 
 /// ADR-0076 rule 5 (Plan 0094 Phase 4 bar 1, at Phase 7a's rate): the box settled at `B` for
 /// 8 frames, then 2 EV brighter (`4 B`). Under the eye at its default rate
-/// ([`svet_render::DEFAULT_EXPOSURE_RATE_EV_S`], `dt` 1/60) the GPU's adapted level follows
+/// ([`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S`], `dt` 1/60) the GPU's adapted level follows
 /// `AutoExposure::step` in f64 within 1e-3, moves at most the rate's frame step within 1/256
 /// EV a frame, monotonically toward the target, and is within 1/64 EV of it by frame 8 plus
 /// [`landing_frame`]; with the rate 0 (ADR-0033's speed alone) it is within 1/64 EV by frame 8
@@ -1039,7 +1043,7 @@ fn landing_frame(d: f64, r: f64, tau: f64) -> usize {
 #[test]
 fn a_light_on_steps_the_exposure_by_at_most_the_rate() {
     let eye = AutoExposure::eye();
-    let r_f = f64::from(svet_render::DEFAULT_EXPOSURE_RATE_EV_S) / 60.0;
+    let r_f = f64::from(svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S) / 60.0;
     let tau = f64::from(eye.tau_light) * 60.0;
     let landing = landing_frame(2.0, r_f, tau);
     for (label, auto, by) in [
@@ -1137,7 +1141,7 @@ fn the_ceiling_moves_at_the_rate() {
         pitch: -60f32.to_radians(),
         ..ahead
     };
-    let r_f = f64::from(svet_render::DEFAULT_EXPOSURE_RATE_EV_S) / 60.0;
+    let r_f = f64::from(svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S) / 60.0;
     let max = 7.0;
     // One frame for both arms: the second starts from a reset (the adapted level and the
     // ceiling jump to the meter's and the target's).
@@ -1145,7 +1149,10 @@ fn the_ceiling_moves_at_the_rate() {
     frame.set_resolution(&device, LightingResolution::Full);
     frame.set_dt(1.0 / 60.0);
     frame.set_sky(Some(svet_render::sky::Sky::uniform(0.5)));
-    for rate in [svet_render::DEFAULT_EXPOSURE_RATE_EV_S, 0.0] {
+    for rate in [
+        svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S,
+        0.0,
+    ] {
         let auto = AutoExposure {
             max: 2f32.powi(7),
             rate_ev_s: rate,

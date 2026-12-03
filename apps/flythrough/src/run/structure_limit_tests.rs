@@ -13,7 +13,7 @@ use super::*;
 use crate::entities::belt::{self, BELT_ROWS};
 use crate::structures as st;
 use svet_assets::VoxScene;
-use svet_render::HudColor;
+use svet_render::hud::HudColor;
 use svet_world::WorldLimits;
 
 /// The belt drawn on an 80 x 45 grid at `now_ms`: its name row, the row's colour, and whether

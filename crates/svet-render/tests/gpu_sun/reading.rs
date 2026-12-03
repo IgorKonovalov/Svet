@@ -322,7 +322,7 @@ mod reading {
             return;
         };
         let open_v = open.iter().map(|p| f64::from(p.0)).sum::<f64>() / open.len() as f64;
-        let px = canopy_floor(true, svet_render::shadow_absorb(SIGMA)).expect("the adapter");
+        let px = canopy_floor(true, svet_render::settings::shadow_absorb(SIGMA)).expect("the adapter");
         let sigma = f64::from(SIGMA);
         let near = |v: [i32; 2]| (v[0] - CANOPY[0]).abs() <= 2 && (v[1] - CANOPY[1]).abs() <= 2;
         let centre: Vec<(f64, i32)> = px
@@ -405,7 +405,7 @@ mod reading {
             open.len()
         );
         for styled in [true, false] {
-            let style = if styled { svet_render::SHADOW_AS_BRICK } else { 0 };
+            let style = if styled { svet_render::settings::SHADOW_AS_BRICK } else { 0 };
             let px = canopy_floor(true, style).expect("the adapter");
             let ins: Vec<f64> = px
                 .iter()
@@ -516,7 +516,7 @@ mod reading {
             [120.0, 80.0, FLOOR as f32 + 60.0],
             [120.0, 128.0, FLOOR as f32],
         );
-        let hooks = svet_render::LightHooks {
+        let hooks = svet_render::settings::LightHooks {
             sky_ray_always: true,
             ..Default::default()
         };
@@ -596,7 +596,7 @@ mod reading {
         let mut f = Frame::with_sizes(&device, [128, 128], [192, 192]);
         f.set_upscaler_kind(
             &device,
-            svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+            svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
         );
         f.set_lighting(Lighting {
             lamp: radius_deg.is_none(),
@@ -681,7 +681,7 @@ mod reading {
     /// 36..46 (the lighting hits with y in 30..34), the accumulated direct part over the open
     /// floor's (x 46..50), with `penumbra`; the disc's as a mean over 64 frames, the approach's
     /// at frame 1, and the approach's largest change of a bin from frame 1 to frame 2.
-    fn edge_profile(radius_deg: f32, penumbra: svet_render::Penumbra) -> Option<(Vec<f64>, f64)> {
+    fn edge_profile(radius_deg: f32, penumbra: svet_render::settings::Penumbra) -> Option<(Vec<f64>, f64)> {
         let (device, queue) = device()?;
         let slab = |p: [i32; 3]| {
             p[2] == FLOOR + 20 && (24..40).contains(&p[0]) && (24..40).contains(&p[1])
@@ -703,7 +703,7 @@ mod reading {
         s.sun.angular_radius = radius_deg.to_radians();
         f.set_sky(Some(s));
         const BINS: usize = 40;
-        let frames = if penumbra == svet_render::Penumbra::Disc {
+        let frames = if penumbra == svet_render::settings::Penumbra::Disc {
             64
         } else {
             2
@@ -740,7 +740,7 @@ mod reading {
         let mean: Vec<f64> = (0..BINS)
             .map(|i| runs.iter().map(|r| r[i]).sum::<f64>() / runs.len() as f64)
             .collect();
-        if penumbra == svet_render::Penumbra::Disc {
+        if penumbra == svet_render::settings::Penumbra::Disc {
             return Some((mean, 0.0));
         }
         let change = (0..BINS)
@@ -766,7 +766,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn approach_penumbra_against_the_disc() {
-        use svet_render::Penumbra;
+        use svet_render::settings::Penumbra;
         for r in [5.0, 3.0] {
             let Some((disc, _)) = edge_profile(r, Penumbra::Disc) else {
                 return;
@@ -850,10 +850,10 @@ mod reading {
             [128.0, 64.0, FLOOR as f32 + 32.0],
         );
         for (normal, bounce) in [
-            (svet_render::SkyNormal::Face, 0.0),
-            (svet_render::SkyNormal::Smoothed, 0.0),
-            (svet_render::SkyNormal::Face, 0.3),
-            (svet_render::SkyNormal::Smoothed, 0.3),
+            (svet_render::settings::SkyNormal::Face, 0.0),
+            (svet_render::settings::SkyNormal::Smoothed, 0.0),
+            (svet_render::settings::SkyNormal::Face, 0.3),
+            (svet_render::settings::SkyNormal::Smoothed, 0.3),
         ] {
             let mut gpu = mirror(&device, &queue, &world, None);
             let mut f = frame(&device, [320, 180], ShadowWalk::Full);
@@ -1008,8 +1008,8 @@ mod reading {
         f.light_mut().start_bake_queue(
             &queue,
             &gpu,
-            svet_render::queue_settings(),
-            svet_render::DEFAULT_BAKE_SLICE_MS,
+            svet_render::bake::queue_settings(),
+            svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
         );
         f.light_mut().set_bake_coarse(8, 2);
         let cam = dig_camera();

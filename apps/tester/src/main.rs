@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use flythrough::path::{PathMode, Scene};
 use flythrough::report::json::{self, Value};
 use svet_app::{App, Flow, Gpu, Input, KeyCode, Pacing, ShellConfig, wgpu};
-use svet_render::{HudColor, HudOverlay};
+use svet_render::{HudOverlay, hud::HudColor};
 use svet_tester::menu::{Command, Menu};
 use svet_tester::run::{
     Outcome, Output, Profile, ReportDir, RunSpec, child_command, fly_args, flythrough_beside,

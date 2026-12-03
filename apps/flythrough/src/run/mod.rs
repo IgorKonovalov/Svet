@@ -22,9 +22,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 use svet_app::{Flow, Gpu};
 use svet_render::{
-    Camera, FRAME_PASSES, Frame, GpuWorld, GpuWorldConfig, HudOverlay, LightSettings, Lighting,
-    LightingResolution, LoadingScreen, LodSettings, MarchTimer, PassTimer, Presenter, RenderScale,
-    UpscalerKind, Window, wgpu,
+    Camera, FRAME_PASSES, Frame, GpuWorld, GpuWorldConfig, HudOverlay, LightSettings, MirrorWindow,
+    PassTimer, Presenter,
+    debug::MarchTimer,
+    loading::LoadingScreen,
+    settings::{Lighting, LightingResolution, LodSettings, RenderScale, UpscalerKind},
+    wgpu,
 };
 use svet_world::{MaterialTable, VoxelCoord, World};
 
@@ -314,7 +317,7 @@ pub(crate) fn set_upscaler(
     kind: UpscalerKind,
     scale: RenderScale,
 ) {
-    s.upscaler = svet_render::UpscalerChoice::of(&kind);
+    s.upscaler = svet_render::settings::UpscalerChoice::of(&kind);
     if let UpscalerKind::Fsr2(f) = kind {
         s.fsr2 = f;
     }
@@ -428,12 +431,12 @@ impl Run {
                 sync_budget_bytes: self.args.sync_budget,
                 sync_budget_time: self.args.sync_time,
                 record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
-                ..GpuWorldConfig::new(Window::Follow {
+                ..GpuWorldConfig::new(MirrorWindow::Follow {
                     side: crate::window_side(self.args.residency),
                 })
             }
         } else {
-            GpuWorldConfig::new(Window::Fixed(self.world.extent()))
+            GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
         };
         GfxPlan {
             format: gpu.surface_format,
@@ -594,7 +597,7 @@ impl Drop for Run {
                 s.tally.images_line(
                     s.images.packing(),
                     s.images.stats(),
-                    svet_render::DEFAULT_IMAGE_CAP_BYTES,
+                    svet_render::ImageHook::DEFAULT_IMAGE_CAP_BYTES,
                     self.queue.stats.as_ref()
                 )
             );

@@ -3,7 +3,7 @@
 
 use svet_render::test_support::FrameSetters;
 use svet_render::test_support::{WorldRig, octa16_normal, project, read_f32_texels};
-use svet_render::{Camera, LightSettings, UpscalerKind};
+use svet_render::{Camera, LightSettings, settings::UpscalerKind};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Material, MaterialTable, Mode, UniformSource, World,
     centre_of_voxel,
@@ -59,7 +59,7 @@ fn cavity_rig() -> Option<LookRig> {
     let mut rig = WorldRig::new(cavity_world(), INTERNAL, OUTPUT, cavity_camera())?;
     rig.frame.set_upscaler_kind(
         &rig.device,
-        UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+        UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     );
     Some(rig)
 }

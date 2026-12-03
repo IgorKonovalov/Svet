@@ -4,7 +4,8 @@
 
 use svet_render::test_support::LightSetters;
 use svet_render::{
-    LoadingScreen, LoadingView, loading_bar_inner, loading_bar_rect, loading_layout, wgpu,
+    loading::{LoadingScreen, LoadingView, loading_bar_inner, loading_bar_rect, loading_layout},
+    wgpu,
 };
 
 /// A device on the software Vulkan adapter, or `None` with a printed skip when the machine has
@@ -278,7 +279,7 @@ fn pre_roll_rig(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> (svet_world::World, svet_render::GpuWorld, svet_render::Frame) {
-    use svet_render::{Frame, GpuWorld, GpuWorldConfig, Window, sky::Sky};
+    use svet_render::{Frame, GpuWorld, GpuWorldConfig, MirrorWindow, sky::Sky};
     use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
     let table: MaterialTable = [Material::named("rock")].into_iter().collect();
     let extent = ChunkExtent::new([0, 0, 0], [6, 6, 2]);
@@ -291,7 +292,7 @@ fn pre_roll_rig(
         device,
         GpuWorldConfig {
             light_radius: 1,
-            ..GpuWorldConfig::new(Window::Fixed(extent))
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -320,8 +321,8 @@ fn pre_roll_rig(
 /// (the first state past `Near`), the full chunks mirrored then, and the end's summary.
 fn boxed_at_zero(
     near: Vec<svet_world::ChunkCoord>,
-) -> Option<(u32, usize, svet_render::PreRollSummary)> {
-    use svet_render::{PreRoll, PreRollConfig, PreRollState, QueueView};
+) -> Option<(u32, usize, svet_render::bake::PreRollSummary)> {
+    use svet_render::bake::{PreRoll, PreRollConfig, PreRollState, QueueView};
     let (device, queue) = svet_render::test_support::any_device(32 << 20, wgpu::Features::empty())?;
     let (world, mut gpu, mut frame) = pre_roll_rig(&device, &queue);
     let mut pre = PreRoll::new(PreRollConfig {

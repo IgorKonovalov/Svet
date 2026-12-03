@@ -28,7 +28,7 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{MarchTimer, PassTimer, ViewMode, wgpu};
+use svet_render::{PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
 
 impl Run {
     /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
@@ -355,7 +355,7 @@ impl Run {
         &mut self,
         size: [u32; 2],
         banner: bool,
-    ) -> Option<svet_render::HudBox> {
+    ) -> Option<svet_render::hud::HudBox> {
         if !self.modes.walkers.belt.on {
             return None;
         }
@@ -380,7 +380,7 @@ impl Run {
     /// rows in the HUD's `overlay` buffers) for a `size` window at the menu's glyph scale, its
     /// frame on the selected slot, its tiles after the chooser's. Gives the belt's backdrop
     /// box; `None`, and the rows untouched, on any other page or closed.
-    pub(crate) fn chooser_belt(&mut self, size: [u32; 2]) -> Option<svet_render::HudBox> {
+    pub(crate) fn chooser_belt(&mut self, size: [u32; 2]) -> Option<svet_render::hud::HudBox> {
         use crate::hud::menu::PageId;
         if self.args.tester
             || !matches!(
@@ -893,7 +893,7 @@ impl Run {
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
-        if self.args.light_hooks != svet_render::LightHooks::default() {
+        if self.args.light_hooks != svet_render::settings::LightHooks::default() {
             gfx.frame.light_mut().set_light_hooks(self.args.light_hooks);
         }
         let fed = scoped!(

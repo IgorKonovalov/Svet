@@ -69,7 +69,7 @@ pub(crate) struct FrameInputs<'a> {
     pub dt: f32,
     /// The frame's bind groups, which FSR's join.
     pub binds: &'a BindCache,
-    /// The bloomed image (`crate::Bloom::output`) RCAS or the tone pass reads in place of
+    /// The bloomed image (`crate::internals::Bloom::output`) RCAS or the tone pass reads in place of
     /// [`Fsr2::tone_input`] while the bloom chain runs.
     pub bloomed: Option<&'a wgpu::Texture>,
 }

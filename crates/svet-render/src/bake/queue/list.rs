@@ -45,11 +45,15 @@ impl BakeQueue {
                     .chunks(per)
                     .enumerate()
                     .map(|(k, part)| {
-                        crate::spawn_scoped_named(scope, format!("bake list {k}"), move || {
-                            part.iter()
-                                .map(|&(_, c)| this.list(run.world, ChunkCoord(c), classes))
-                                .collect::<Vec<_>>()
-                        })
+                        crate::threads::spawn_scoped_named(
+                            scope,
+                            format!("bake list {k}"),
+                            move || {
+                                part.iter()
+                                    .map(|&(_, c)| this.list(run.world, ChunkCoord(c), classes))
+                                    .collect::<Vec<_>>()
+                            },
+                        )
                     })
                     .collect();
                 handles

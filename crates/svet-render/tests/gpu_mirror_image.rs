@@ -9,8 +9,7 @@ use support::*;
 
 use std::sync::Arc;
 use svet_render::{
-    ChunkWork, DEFAULT_IMAGE_CAP_BYTES, GpuWorld, GpuWorldConfig, ImageHook, Packing, SyncStats,
-    Window, wgpu,
+    GpuWorld, GpuWorldConfig, ImageHook, MirrorWindow, Packing, SyncStats, bake::ChunkWork, wgpu,
 };
 use svet_world::*;
 
@@ -114,7 +113,7 @@ impl Arm {
     ) -> Self {
         let table = rich_table();
         let world = World::new(&table);
-        let hook = ImageHook::new(hook_table, packing, DEFAULT_IMAGE_CAP_BYTES);
+        let hook = ImageHook::new(hook_table, packing, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
         let mut streamer = Streamer::new(
             Arc::new(Rich),
             StreamConfig {
@@ -131,7 +130,7 @@ impl Arm {
         streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook.clone()))));
         let cfg = GpuWorldConfig {
             budget_bytes: budget,
-            ..small(Window::Follow {
+            ..small(MirrorWindow::Follow {
                 side: 2 * (r_lod + 1) + 1,
             })
         };

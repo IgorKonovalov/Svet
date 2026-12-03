@@ -69,7 +69,7 @@ impl LoadingArgs {
 impl super::Args {
     /// The run's threads on this machine ([`super::Args::thread_plan_for`]).
     pub(crate) fn thread_plan(&self) -> svet_render::ThreadPlan {
-        self.thread_plan_for(svet_render::logical_cpus())
+        self.thread_plan_for(svet_render::threads::logical_cpus())
     }
 
     /// The run's threads on `logical` CPUs: [`svet_render::ThreadPlan`]'s for `--workers`, its

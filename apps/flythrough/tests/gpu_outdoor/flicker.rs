@@ -271,7 +271,7 @@ mod flicker {
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
             let arm = std::env::var("SVET_HOLE_ARM").unwrap_or_else(|_| "no-pool".into());
-            s.frame.light_mut().set_light_hooks(svet_render::LightHooks {
+            s.frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
                 pool: !arm.ends_with("no-pool"),
                 seed_stale_f: arm.starts_with("seed-f"),
                 ..Default::default()
@@ -300,7 +300,7 @@ mod flicker {
         /// queue in 6000 frames): the defaults under the auto exposure, the exposure pinned at
         /// its settled value, then pinned with `key_no_jitter`, and pinned with `key_off`.
         /// `SVET_TEST_ADAPTER` picks the adapter.
-        fn hills_at_rest(arm: &str, pin: bool, hooks: svet_render::LightHooks) {
+        fn hills_at_rest(arm: &str, pin: bool, hooks: svet_render::settings::LightHooks) {
             let Some((mut rig, cam)) = support::terms::hills_rig() else {
                 return;
             };
@@ -314,8 +314,8 @@ mod flicker {
             settle(&mut rig, &mut s, &cam, 240);
             if pin {
                 let e = s.frame.exposure_readout(&rig.device).map(|r| r.exposure).expect("a read-back");
-                s.frame.set_lighting(svet_render::Lighting {
-                    exposure: svet_render::Exposure::Manual(e),
+                s.frame.set_lighting(svet_render::settings::Lighting {
+                    exposure: svet_render::exposure::Exposure::Manual(e),
                     ..s.frame.lighting()
                 });
             }
@@ -342,19 +342,19 @@ mod flicker {
         #[test]
         #[ignore = "reading"]
         fn hills_at_rest_auto() {
-            hills_at_rest("auto exposure", false, svet_render::LightHooks::default());
+            hills_at_rest("auto exposure", false, svet_render::settings::LightHooks::default());
         }
 
         #[test]
         #[ignore = "reading"]
         fn hills_at_rest_pinned() {
-            hills_at_rest("exposure pinned", true, svet_render::LightHooks::default());
+            hills_at_rest("exposure pinned", true, svet_render::settings::LightHooks::default());
         }
 
         #[test]
         #[ignore = "reading"]
         fn hills_at_rest_no_jitter() {
-            let hooks = svet_render::LightHooks {
+            let hooks = svet_render::settings::LightHooks {
                 key_no_jitter: true,
                 ..Default::default()
             };
@@ -364,7 +364,7 @@ mod flicker {
         #[test]
         #[ignore = "reading"]
         fn hills_at_rest_key_off() {
-            let hooks = svet_render::LightHooks {
+            let hooks = svet_render::settings::LightHooks {
                 key_off: true,
                 ..Default::default()
             };
@@ -490,7 +490,7 @@ mod flicker {
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
             let arm = std::env::var("SVET_HOLE_ARM").unwrap_or_else(|_| "no-pool".into());
-            s.frame.light_mut().set_light_hooks(svet_render::LightHooks {
+            s.frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
                 pool: !arm.ends_with("no-pool"),
                 key_off: arm == "key-off",
                 seed_stale_f: arm.starts_with("seed-f"),
@@ -648,10 +648,10 @@ mod flicker {
         #[ignore = "reading"]
         fn flicker_dig_streamed() {
             use std::cell::RefCell;
-            use svet_render::{GpuWorld, GpuWorldConfig, QueueView, Window};
+            use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, bake::QueueView};
             use svet_world::{PersistConfig, StreamConfig, Streamer, World};
             let residency = flythrough::RESIDENCY;
-            let budget = svet_render::DEFAULT_BUDGET_BYTES;
+            let budget = svet_render::GpuWorldConfig::DEFAULT_BUDGET_BYTES;
             let Some((device, queue, adapter)) = support::reading_device(budget) else {
                 return;
             };
@@ -672,7 +672,7 @@ mod flicker {
                 GpuWorldConfig {
                     budget_bytes: budget,
                     record_chunks: Some(flythrough::stream_record_chunks(residency)),
-                    ..GpuWorldConfig::new(Window::Follow { side })
+                    ..GpuWorldConfig::new(MirrorWindow::Follow { side })
                 },
             );
             {
@@ -711,7 +711,7 @@ mod flicker {
                 let view = QueueView {
                     eye: cam.position.to_array(),
                     forward: cam.basis().0.to_array(),
-                    resident: Some(svet_render::Residency::of_chunks(st.full_chunks())),
+                    resident: Some(svet_render::bake::ResidentFn::of_chunks(st.full_chunks())),
                     samples: None,
                     interval_s: 1.0 / 60.0,
                     hold: Some(residency.r_full + rig.gpu.light_radius() + 1),
@@ -811,28 +811,28 @@ mod flicker {
                     "default" => {}
                     "calm" => {
                         l.light_history = false;
-                        l.key_far = svet_render::KeyFar::Column;
-                        l.key_far_mix = svet_render::KeyFarMix::Step;
-                        l.penumbra = svet_render::Penumbra::Disc;
+                        l.key_far = svet_render::settings::KeyFar::Column;
+                        l.key_far_mix = svet_render::settings::KeyFarMix::Step;
+                        l.penumbra = svet_render::settings::Penumbra::Disc;
                         look.far_normal = [4.0, 8.0];
                     }
                     "before" => {
                         l.light_history = true;
-                        l.key_far = svet_render::KeyFar::Baked;
-                        l.key_far_mix = svet_render::KeyFarMix::Blend;
+                        l.key_far = svet_render::settings::KeyFar::Baked;
+                        l.key_far_mix = svet_render::settings::KeyFarMix::Blend;
                         look.far_normal = [2.0, 6.0];
-                        l.penumbra = svet_render::Penumbra::Approach;
+                        l.penumbra = svet_render::settings::Penumbra::Approach;
                     }
                     "hist" => l.light_history = true,
-                    "baked" => l.key_far = svet_render::KeyFar::Baked,
-                    "blend" => l.key_far_mix = svet_render::KeyFarMix::Blend,
+                    "baked" => l.key_far = svet_render::settings::KeyFar::Baked,
+                    "blend" => l.key_far_mix = svet_render::settings::KeyFarMix::Blend,
                     "band" => look.far_normal = [2.0, 6.0],
-                    "approach" => l.penumbra = svet_render::Penumbra::Approach,
+                    "approach" => l.penumbra = svet_render::settings::Penumbra::Approach,
                     "pin" => pin = true,
                     // The dig timeline's: the bake's candidates at 0 (`dig_line::line_run`).
                     "cand0" => {}
                     t if t.starts_with("hold=") => {
-                        l.dig_hold = svet_render::DigHold::from_name(&t[5..]).expect("a hold");
+                        l.dig_hold = svet_render::settings::DigHold::from_name(&t[5..]).expect("a hold");
                     }
                     other => panic!("unknown dig arm token {other}"),
                 }
@@ -886,9 +886,9 @@ mod flicker {
             settle(&mut rig, &mut s, &cam, 240);
             if pin {
                 let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&s.frame), 0, 32);
-                let e = svet_render::ExposureState::from_bytes(&st).current;
-                s.frame.set_lighting(svet_render::Lighting {
-                    exposure: svet_render::Exposure::Manual(e),
+                let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
+                s.frame.set_lighting(svet_render::settings::Lighting {
+                    exposure: svet_render::exposure::Exposure::Manual(e),
                     ..s.frame.lighting()
                 });
                 settle(&mut rig, &mut s, &cam, 8);
@@ -978,14 +978,14 @@ mod flicker {
                 f.light_mut().set_bake_budget(p.bake.budget);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
                 f.light_mut().set_bake_drain(p.bake.drain);
-                f.set_lighting(svet_render::Lighting {
+                f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     ..f.lighting()
                 });
             }
             let out = sizes[1];
             dig_arm(&mut f, arm);
-            let hold = f.lighting().dig_hold != svet_render::DigHold::Off;
+            let hold = f.lighting().dig_hold != svet_render::settings::DigHold::Off;
             let mut s = Stepper::new(&rig, f);
             let mut n = 0;
             loop {
@@ -1096,7 +1096,7 @@ mod flicker {
             store_chunks: u64,
             store_coarse: u64,
             window: Option<svet_world::ChunkExtent>,
-            q: svet_render::QueueStats,
+            q: svet_render::bake::QueueStats,
             /// Per lighting pixel: the stored part's, the direct part's and the filter's output
             /// luminance, the pair's sky mean and the stored flag (the moments' w).
             parts: Vec<[f32; 5]>,
@@ -1104,7 +1104,7 @@ mod flicker {
 
         /// A frame's queue step (and, on a streamed rig, the stream's poll and the mirror's
         /// sync before it).
-        type Tick<'a> = dyn FnMut(&mut Rig, &mut svet_render::Frame, &Camera) -> svet_render::QueueStats + 'a;
+        type Tick<'a> = dyn FnMut(&mut Rig, &mut svet_render::Frame, &Camera) -> svet_render::bake::QueueStats + 'a;
 
         fn split_frame(rig: &mut Rig, s: &mut Stepper, cam: &Camera, tick: &mut Tick<'_>) -> SplitFrame {
             let q = tick(rig, &mut s.frame, cam);
@@ -1463,7 +1463,7 @@ mod flicker {
             let d = [y.cos() * pt.cos(), y.sin() * pt.cos(), pt.sin()];
             let cam = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
             let mut s = strip_frame_with(&mut rig, noon(), &cam, pin, key_off);
-            s.frame.light_mut().set_light_hooks(svet_render::LightHooks {
+            s.frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
                 key_off,
                 column_prior: COLUMN_PRIOR.with(std::cell::Cell::get),
                 ..Default::default()
@@ -1573,11 +1573,11 @@ mod flicker {
             pool: u64,
         ) -> Option<Rig> {
             use support::SyncNow;
-            use svet_render::{GpuWorld, GpuWorldConfig, Window};
+            use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
             let (device, queue, adapter) = support::reading_device(pool)?;
             let cfg = GpuWorldConfig {
                 budget_bytes: pool.max(512 << 20),
-                ..GpuWorldConfig::new(Window::Fixed(world.extent()))
+                ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
             };
             let mut gpu = GpuWorld::with_config(&device, cfg);
             gpu.set_focus(eye);
@@ -1686,34 +1686,34 @@ mod flicker {
             let mut f = svet_render::Frame::with_sizes(&rig.device, sizes[0], sizes[1]);
             f.set_upscaler_kind(
                 &rig.device,
-                svet_render::UpscalerKind::Fsr2(svet_render::Fsr2Settings::default()),
+                svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
             );
             f.light_mut().set_count_store(true);
-            f.set_look(svet_render::LookSettings {
+            f.set_look(svet_render::settings::LookSettings {
                 far_normal: flythrough::LookPreset::DEFAULT.far_normal,
-                ..svet_render::LookSettings::default()
+                ..svet_render::settings::LookSettings::default()
             });
             f.set_material_styles(
                 &rig.queue,
                 &flythrough::outdoor_styles(leaf),
             );
-            f.set_lighting(svet_render::Lighting {
+            f.set_lighting(svet_render::settings::Lighting {
                 lamp: false,
-                exposure: svet_render::Exposure::Auto(svet_render::AutoExposure {
+                exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
                     max: flythrough::cli::OUTDOOR_MAX,
-                    ..svet_render::AutoExposure::default()
+                    ..svet_render::exposure::AutoExposure::default()
                 }),
                 ..flythrough::default_lighting()
             });
             if let Some(e) = pin {
-                f.set_lighting(svet_render::Lighting {
-                    exposure: svet_render::Exposure::Manual(e),
+                f.set_lighting(svet_render::settings::Lighting {
+                    exposure: svet_render::exposure::Exposure::Manual(e),
                     ..f.lighting()
                 });
             }
             if key_off {
-                f.light_mut().set_light_hooks(svet_render::LightHooks {
+                f.light_mut().set_light_hooks(svet_render::settings::LightHooks {
                     key_off: true,
                     ..Default::default()
                 });
@@ -1723,8 +1723,8 @@ mod flicker {
             f.light_mut().start_bake_queue(
                 &rig.queue,
                 &rig.gpu,
-                svet_render::queue_settings(),
-                svet_render::DEFAULT_BAKE_SLICE_MS,
+                svet_render::bake::queue_settings(),
+                svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
             );
             f.light_mut().set_bake_coarse(8, 2);
             f
@@ -1751,7 +1751,7 @@ mod flicker {
             let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
             let st = read_buffer(d, q, svet_render::debug::exposure_state(&s.frame), 0, 32);
             CastleParts {
-                exposure: svet_render::ExposureState::from_bytes(&st).previous,
+                exposure: svet_render::exposure::ExposureState::from_bytes(&st).previous,
                 stored: read_rgba16f(d, q, svet_render::debug::accumulated(&s.frame)).iter().map(lum).collect(),
                 direct: read_rgba16f(d, q, svet_render::debug::direct_accumulated(&s.frame)).iter().map(lum).collect(),
             }

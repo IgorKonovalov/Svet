@@ -2,7 +2,7 @@
 //! a cleared offscreen target.
 
 use svet_render::internals::FONT;
-use svet_render::{HudColor, HudOverlay, wgpu};
+use svet_render::{HudOverlay, hud::HudColor, wgpu};
 
 const CLEAR: [u8; 4] = [10, 20, 30, 255];
 const WHITE: [u8; 3] = [255, 255, 255];
@@ -307,7 +307,7 @@ fn a_backdrop_cell_dims_and_a_grey_row_reads() {
     };
     let (w, h) = (192, 96);
     let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 1);
-    let block = svet_render::HudBox {
+    let block = svet_render::hud::HudBox {
         col: 0,
         row: 0,
         cols: 4,
@@ -328,7 +328,7 @@ fn a_backdrop_cell_dims_and_a_grey_row_reads() {
         let cell = 8 * scale;
         let dim = px(3 * cell + cell / 2, cell + cell / 2);
         for k in 0..3 {
-            let want = f32::from(CLEAR[k]) * (1.0 - svet_render::BACKDROP_ALPHA);
+            let want = f32::from(CLEAR[k]) * (1.0 - svet_render::hud::BACKDROP_ALPHA);
             assert!(
                 (f32::from(dim[k]) - want).abs() <= 1.0,
                 "scale {scale}: backdrop pixel {dim:?}, channel {k} wants {want}"
@@ -370,12 +370,12 @@ fn a_tile_draws_in_its_cells() {
     let rgba: Vec<u8> = (0..64 * 64).flat_map(|i| pattern(i % 64, i / 64)).collect();
     let mut hud = HudOverlay::new(&device, wgpu::TextureFormat::Rgba8Unorm, 2);
     hud.set_tile(&queue, 7, &rgba);
-    let tiles = [svet_render::HudTile {
+    let tiles = [svet_render::hud::HudTile {
         col: 2,
         row: 1,
         index: 7,
     }];
-    let paint = svet_render::HudPaint {
+    let paint = svet_render::hud::HudPaint {
         tiles: &tiles,
         ..Default::default()
     };

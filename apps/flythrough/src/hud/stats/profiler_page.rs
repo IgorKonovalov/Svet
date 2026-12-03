@@ -16,7 +16,7 @@
 
 use crate::profiler::{FrameRecord, budget, gpu};
 use std::fmt::Write as _;
-use svet_render::HudColor;
+use svet_render::hud::HudColor;
 
 /// The frames the live page's mean reads.
 pub const LIVE_FRAMES: usize = 60;
@@ -236,7 +236,7 @@ fn worse(a: HudColor, b: HudColor) -> HudColor {
 mod tests {
     use super::{Page, Shown, glance_colour};
     use crate::profiler::{Category, FrameRecord, ScopeRecord, gpu};
-    use svet_render::HudColor;
+    use svet_render::hud::HudColor;
 
     fn frame(scopes: Vec<ScopeRecord>, gpu_ms: Option<[f64; gpu::PASSES]>) -> FrameRecord {
         FrameRecord {
