@@ -38,8 +38,18 @@ Plan 0071 merges, beside the API review.
 
 ### The API surface reviewed after Plan 0071 (owner, 2026-12-03)
 
-Reviewed in `docs/reviews/2026-12-03-api-surface-review.md`; its fixes are Plan 0125 (draft,
-owner questions Q1 to Q7 owed).
+Reviewed in `docs/reviews/2026-12-03-api-surface-review.md`; its fixes are Plan 0125 (approved
+2026-12-03 with the owner's answers to Q1 to Q7).
+
+### The world's write capability and change feed (owner, 2026-12-03)
+
+The API review's R3 and R4 (`docs/reviews/2026-12-03-api-surface-review.md`): `&World` writes
+through `ChunkStore`'s `&self` writers, and one reader drains the dirty set for all. Plan 0125
+Phase 9 takes the interim (writers behind `test-support`, the dirty set hidden, one `GpuWorld`
+per `World`). **What it takes:** an ADR (owner, Q6 (a)): a `WorldWriter` capability, an
+`apply(&mut self)` with the streamer behind its own handle, or today's `&self` documented; and
+a per-reader cursor (`World::changed_since`) over a per-chunk edit generation. It refines
+ADR-0002. **Pick up:** after Plan 0125 merges, before the runtime-layer plan builds on `World`.
 
 ### Plan 0071's leftovers (close review, 2026-12-03)
 
