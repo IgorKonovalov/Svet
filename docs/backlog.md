@@ -26,15 +26,7 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ### The cave's ore at several brightnesses, a few veins as beacons (owner, 2026-12-03)
 
-The owner: every ore piece in the cave glows at the same brightness; wants variety, and some
-veins bright enough to act as a lighthouse. Today it is one row (`cave::ORE`, `ORE_EMISSION` in
-`apps/flythrough/src/scene.rs`) placed by one noise threshold (`apps/flythrough/src/cave.rs`).
-**What it takes:** app-side only (emission is per material row; the engine needs nothing new):
-two or three ore rows (dim, the current, a rare beacon at several times the radiance), each vein
-picked by a seeded low-frequency field so a vein reads as one; the beacon's reach through the
-baked light and bloom (Plan 0119) read first, and whether a beacon also takes a slot in the light
-list (ADR-0044) to light far. An owner window picks the ratios. **Order:** a small lane after
-Plan 0071 merges, beside the API review.
+Taken by [Plan 0126](plans/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md) (draft).
 
 ### The API surface reviewed after Plan 0071 (owner, 2026-12-03)
 
