@@ -2417,6 +2417,15 @@ Decided 2026-10-16: a WebGPU and wasm demo for blog interactivity is its own app
 native paths never change or lose performance for it; any crate support is target-gated. Not
 before the engine has steady lighting, coloured materials, a sky and interesting architecture.
 
+### The project site: a page first, the WebGPU demo after (owner, 2026-12-03)
+
+The four conditions above read as met on 2026-12-03 (baked light, coloured materials, the sky,
+the castle and ruins scenes). Proposed order: a static project page (the README's images, the
+showcase videos, docs, the tester downloads), then the WebGPU demo above as its own plan, which
+starts with an architect interview (the bake thread and threads under wasm, streaming and file
+access in a browser). **Pick-up condition:** the owner has a domain name and the hosting set up;
+until then nothing is built. It runs as a lane beside the queue, not during a plan that runs alone.
+
 ### A second consumer in mind: a user-built, multiplayer game platform
 
 Parked 2026-11-17 (a Roblox-style game). Already fits: logged deterministic ops, sandboxed logic
