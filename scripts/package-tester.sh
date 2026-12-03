@@ -5,8 +5,9 @@
 #
 # Takes target/release/svet-tester and flythrough (.exe on Windows; SVET_BIN_DIR names another
 # folder), the fly-through's assets as assets/ beside them (materials.txt, each entity's .rig
-# and .vox, each structure's .vox: what the binary reads at run time; the .voxtext sources and
-# the READMEs stay out), dist/README-TESTER.txt with its placeholders filled (@VERSION@ from
+# and .vox, each structure's .vox: what the binary reads at run time; the .voxtext sources, the
+# READMEs and any other folder, such as a test's fixture under plants/, stay out),
+# dist/README-TESTER.txt with its placeholders filled (@VERSION@ from
 # the workspace's Cargo.toml, @COMMIT@ from SVET_COMMIT,
 # @GLIBC_FLOOR@ from the Linux binaries' highest GLIBC_ symbol, `objdump -T`), LICENSE-MIT,
 # LICENSE-APACHE and NOTICES as THIRD-PARTY-NOTICES.txt (a placeholder line when not given;
@@ -46,7 +47,8 @@ done
 # (apps/flythrough/src/assets.rs), so the archive's assets/ is what a tester's run reads.
 mkdir -p "$dir/assets"
 (cd "$root/apps/flythrough/assets" \
-  && find . -type f \( -name materials.txt -o -name '*.rig' -o -name '*.vox' \) | sort \
+  && find . -type f \( -path ./materials.txt -o -path './entities/*/*.rig' \
+    -o -path './entities/*/*.vox' -o -path './structures/*/*.vox' \) | sort \
   | tar -cf - -T -) | tar -xf - -C "$dir/assets"
 
 if [ "$os" = linux ]; then
