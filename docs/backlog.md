@@ -24,6 +24,15 @@ another voxel engine, Later apps. Reviews of this file: `docs/reviews/*-backlog-
 
 ## Next up
 
+### The API surface reviewed after Plan 0071 (owner, 2026-12-03)
+
+The owner read Plan 0071's consumer guide: understandable, the engine reads deterministic and
+easy to use, but the API surface needs a review once 0071 is in. **What it takes:** a fresh
+architect review of every crate's public surface on main after the merge (names, groupings, what
+is still internal made public, what a game needs and cannot reach, the first consumer's use),
+written to `docs/reviews/`, its fixes as a plan for the owner. **Order:** right after 0071
+merges, before the pass that amends plans drafted on old names, so those are amended once.
+
 ### The gate tier's slowest tests, cut or soak-marked (owner, 2026-12-02)
 
 A gate tier takes 1188 to 1311 s at lane load (plan-0116, 0117, 0119 tip gates, 2026-12-01/02);
