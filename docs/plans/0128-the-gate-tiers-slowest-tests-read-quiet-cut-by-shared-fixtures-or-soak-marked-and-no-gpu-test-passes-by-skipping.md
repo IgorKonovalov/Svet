@@ -241,7 +241,7 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | 2: the quiet reading | dev | not started | |
 | 3: the CPU tests that time out | dev | not started | |
 | 4: the GPU tests over the line | dev | not started | |
-| 5: the two soak tests' claims | dev | partial: exposure, source switch and staircase done; canopy's poses searched, unmet, stopped | 1eac22c8, a1c9ad2f; committed with this row |
+| 5: the two soak tests' claims | dev | partial: exposure, source switch and staircase done; canopy's poses searched, unmet; the window's floor flag and binary ready, the pick owed | 1eac22c8, a1c9ad2f, 20fff89b; committed with this row |
 | 6: the gate at the tip | dev | not started | |
 
 ### Notes
@@ -300,6 +300,13 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   (readings log). Stopped for the architect.
 - Phase 5, observed: `check-test-clocks.mjs` exits 1 on `scripts/test-clocks-allow.txt:28`
   (`gpu_shutdown.rs`'s bake-thread row, its site gone); not changed here.
+- Phase 5 (amendment eedce7ba): `--sky-anchor-floor X|off`, its banner words, its CPU test
+  (`the_sky_anchor_floor_reaches_the_run`) and its `docs/flythrough.md` row were already on the
+  branch; no code changed. It takes decimals only (`0.0625`), not `1/16`.
+- Phase 5 (amendment eedce7ba): the allow-list's `gpu_shutdown.rs` row is removed, not moved.
+  Its site is unchanged, but rule 3 no longer reports it: Phase 1b's `mod support;` makes the
+  file reach `tests/support/queue.rs`, which names `wait_bake_step`, so the file counts as
+  waiting on steps though its test does not.
 - Plan 0125 names: none of Phase 1's names changed (`svet_render::test_support::software_adapter`,
   `REQUIRE_SOFTWARE`).
 
