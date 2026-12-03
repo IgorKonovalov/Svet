@@ -120,5 +120,12 @@
   workers (r_full 16, r_lod 24, h 1, the `outside` spawn): 83.8 s bare, 361.5 s vined (4.3x;
   over 20 minutes before), 17 077 full and 40 700 LOD-only chunks either way, `Full` bricks
   770 391 bare and 770 554 vined in the full chunks, 551 378 in the mips. The canyon's
-  residency is owed on `plan-0114`, where its rig lives. Every figure: [Plan 0121's readings
-  log](../plans/logs/0121.md), Phases 2 to 4.
+  residency to idle is unread: its rig was an untracked file of Plan 0114's lane, and is owed
+  to Plan 0114 (`docs/backlog.md`, "Plan 0121's leftovers"). Every figure: [Plan 0121's
+  readings log](../plans/logs/0121.md), Phases 2 to 4.
+- **The hills' carve test per brick (Plan 0121 Phase 5, 2026-12-03, 0e80fa3c, the same rig,
+  quiet under `quiet-gate.sh`, the cores capped at 3.30 of 4.68 GHz):** the vined mouth chunk
+  56.3 ms (halo 34.6 ms) against its bar of 75 ms x 1.370 (the surface set's `plain` against
+  Phase 1's) = 102.8 ms; the bare mouth chunk 27.2 to 11.2 ms; the bricks of the mouth's inner
+  boxes built voxel by voxel 42 905 to 16 083 (deterministic). Output bit-identical. The vined
+  residency was not re-read after it. Plan 0121's readings log, Phase 5.
