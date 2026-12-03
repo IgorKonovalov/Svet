@@ -82,6 +82,20 @@ the mark) and **a fourth lavapipe thread** before the quiet reading (at three, o
   the test, and with `--allow-skip` exits 0; `gpu_path` run the same way fails (each under 10 s);
   the script's self-test covers both.
 
+### Phase 1b: the other spawning tests (Amended 2026-12-03, orchestrator)
+- **Owner skill:** dev
+- **What:** Phase 1 found five more test files that spawn the fly-through and still pass by
+  skipping on the child's "no adapter" message: `gpu_loading`, `gpu_still` (three sites with no
+  variable check), `gpu_shutdown`, `gpu_outdoor` and `gpu_profiler`. Each calls the support
+  module's `has_software_adapter()` before it spawns, as `gpu_path` and `gpu_frame_waits` do, and
+  the old skip on the child's message goes. Headless `--adapter`'s silent fallback is Plan 0130
+  Phase 4's; this phase does not wait for it, because the helper checks before the spawn.
+- **Files touched:** `apps/flythrough/tests/{gpu_loading,gpu_still,gpu_shutdown,gpu_outdoor,gpu_profiler}.rs`
+  (or wherever those binaries live), their support module if a binary has its own.
+- **Done when:** `grep` finds no skip on a child's "no adapter" message in `apps/*/tests/`; with
+  `VK_ICD_FILENAMES` pointed at a missing file and the variable set, each of the five binaries
+  fails (each under 10 s); with lavapipe present each passes, no assertion changed.
+
 ### Phase 2: the quiet reading
 - **Owner skill:** dev
 - **What:** one gate run on the tip after Phase 1, `--status-level pass`, under the perf lock
