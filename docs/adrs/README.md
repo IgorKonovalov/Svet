@@ -124,7 +124,7 @@ the status.
 | [0103](0103-a-face-with-no-record-reads-its-sky-through-the-missing-light-chain-then-a-graded-column-horizon-held-and-faded.md) | A face with no record reads its sky through the missing-light chain, then a graded column horizon, held and faded | proposed (Plan 0124) |
 | [0104](0104-the-streamer-loads-a-priority-footprint-first-within-the-full-tier.md) | The streamer loads a priority footprint first within the full tier: a box dilated by a reach, set by the caller | proposed (Plan 0124) |
 | [0105](0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md) | The render objects hold the device and queue they were built with | proposed (Plan 0125, last phase); refines ADR-0057 |
-| [0106](0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) | The world is written through a writer it was moved into; each reader follows its changes by its own cursor | proposed (plan owed after 0125); refines ADR-0002, ADR-0007 |
+| [0106](0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) | The world is written through a writer it was moved into; each reader follows its changes by its own cursor | proposed, amended 2026-12-03 (plan owed after 0125); refines ADR-0002, ADR-0007 |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
