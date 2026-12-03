@@ -31,7 +31,7 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ### The world's write capability and change feed (owner, 2026-12-03)
 
-Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is drafted after Plan 0125 merges, before the runtime-layer plan.
+Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is [Plan 0132](plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) (drafted 2026-12-03), before the runtime-layer plan (0129).
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
@@ -252,6 +252,20 @@ takes:** an ADR beside ADR-0030 (volume against shell; froxels, a world-space gr
 who writes it; cosmetic or replayed; the light through it; nothing in the bake). **Order:** after
 Plan 0035's brief 5a and 5b's cloud slot, and Plan 0036's haze term. Long form (the owner
 questions for the ADR, the risks) in the archive.
+
+### Mirrors, lenses and a turning lighthouse (owner, 2026-12-03)
+
+After Plan 0126's beacon window: "later we can do a real lighthouse, and for that we need a light
+that has direction ... will we be able to make mirrors, lenses etc?" What exists: the frame's
+light list (ADR-0044) already takes spot lights (`dir` and a cone), so a consumer can turn a
+beam every frame today; what is missing is the beam seen in the air, which is "Light shafts"
+above or the media volume below. Mirrors and lenses: the marcher has no reflected or refracted
+ray for solid rows today (glass is transmission only, ADR-0047); Plan 0034 (water) brings a
+reflected ray and refraction for liquids, and a mirror or lens row would generalise them to a
+material property (a specular share and an index of refraction per row), each a second march
+for the pixels that show one. **What it takes:** an ADR after Plan 0034 lands (one bounce or
+more, the cost per pixel against `docs/nfr.md`, how the bake and the light store see them,
+caustics out of scope). **Pick up:** after Plan 0034's reflection phases.
 
 ### Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
