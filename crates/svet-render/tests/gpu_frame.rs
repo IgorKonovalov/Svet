@@ -17,6 +17,20 @@ fn timed_device() -> Option<(wgpu::Device, wgpu::Queue)> {
 
 /// One chunk, rock below z = 32 and air above, mirrored.
 fn mirrored(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
+    mirror_of(device, queue, &floor())
+}
+
+/// `world` mirrored, synced once.
+fn mirror_of(device: &wgpu::Device, queue: &wgpu::Queue, world: &World) -> GpuWorld {
+    let mut gpu = GpuWorld::new(device, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(world, queue, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    gpu
+}
+
+/// One chunk, rock below z = 32 and air above.
+fn floor() -> World {
     struct Floor;
     impl WorldSource for Floor {
         fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
@@ -38,12 +52,7 @@ fn mirrored(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
     }
     let mut t = MaterialTable::new();
     t.push(Material::named("rock"));
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &Floor, &t);
-    let mut gpu = GpuWorld::new(device, world.extent());
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, queue, &mut enc).expect("sync");
-    queue.submit([enc.finish()]);
-    gpu
+    World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &Floor, &t)
 }
 
 fn camera() -> Camera {
@@ -72,7 +81,7 @@ fn the_probe_volume_is_built_on_the_first_encode_with_the_lamp_bounce() {
         "the lamp's bounce is off by default"
     );
     let before = frame.frame_bytes();
-    frame.render_once(&device, &queue, &gpu, &camera(), &LightSettings::headlamp());
+    frame.render_once(&device, &queue, &gpu, &camera(), &LightSettings::default());
     assert_eq!(
         frame.frame_bytes(),
         before,
@@ -82,7 +91,7 @@ fn the_probe_volume_is_built_on_the_first_encode_with_the_lamp_bounce() {
         lamp_bounce: true,
         ..frame.lighting()
     });
-    frame.render_once(&device, &queue, &gpu, &camera(), &LightSettings::headlamp());
+    frame.render_once(&device, &queue, &gpu, &camera(), &LightSettings::default());
     let uniform = size_of::<svet_render::internals::ProbeUniform>() as u64;
     assert_eq!(uniform, 48);
     let grown = frame.frame_bytes() - before;
@@ -104,7 +113,7 @@ fn a_params_built_between_encodes_does_not_move_the_lamp_the_encode_compares() {
     };
     let gpu = mirrored(&device, &queue);
     let mut frame = Frame::new(&device, 16, 16);
-    let a = LightSettings::headlamp();
+    let a = LightSettings::default();
     let b = LightSettings {
         intensity: 2.0 * a.intensity,
         ..a
@@ -164,7 +173,7 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
     let gpu = mirrored(&device, &queue);
     let mut frame = Frame::new(&device, 16, 16);
     frame.light_mut().set_count_store(true);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut sets = Vec::new();
     let mut ones = Vec::new();
     let mut stores = Vec::new();
@@ -296,7 +305,7 @@ fn a_frame_after_the_second_builds_no_bind_group() {
     let gpu = mirrored(&device, &queue);
     let mut frame = Frame::with_sizes(&device, [48, 32], [64, 48]);
     let base = frame.lighting();
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for kind in [
         svet_render::settings::UpscalerKind::Off,
         svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
@@ -336,7 +345,7 @@ fn a_resize_builds_both_parities_once() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut frame = Frame::new(&device, 32, 32);
     let steps = |frame: &mut Frame, n: usize| {
         let before = built(frame);
@@ -397,7 +406,7 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
         return;
     };
     let gpu = mirrored(&device, &queue);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let build = |threads: usize| {
         let made = svet_render::debug::compute_pipelines_created();
         // A consumer's plan: 12 stream workers on 16 logical CPUs leave the listers 2.
@@ -661,7 +670,7 @@ fn at_scale_one_and_a_half_under_fsr2_the_hit_pass_runs_on_256_by_144() {
         &device,
         svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
     );
-    frame.render(&device, &queue, &gpu, &camera(), &LightSettings::headlamp());
+    frame.render(&device, &queue, &gpu, &camera(), &LightSettings::default());
     let hits = svet_render::debug::hit_positions(&frame);
     assert_eq!([hits.width(), hits.height()], internal, "hit pass size");
     assert_eq!(frame.internal_size(), internal);
@@ -672,6 +681,38 @@ fn at_scale_one_and_a_half_under_fsr2_the_hit_pass_runs_on_256_by_144() {
         output,
         "the frame's image"
     );
+}
+
+/// The scale is read from the mirror: a one-chunk world of 5 cm voxels, synced, reads 0.05
+/// from `GpuWorld::voxel_size` (the default 0.1 before its sync), and a frame encoded over it
+/// under FSR 2 with a sky writes 0.05 as FSR 2's view-to-metres factor and as the sky's metres
+/// per voxel, read back from the GPU.
+#[test]
+fn a_frame_reads_the_voxel_size_from_the_mirror_it_encodes() {
+    let Some((device, queue)) = software() else {
+        return;
+    };
+    let world = floor().with_voxel_size(0.05);
+    assert_eq!(
+        GpuWorld::new(&device, world.extent()).voxel_size(),
+        World::DEFAULT_VOXEL_SIZE,
+        "before the first sync"
+    );
+    let gpu = mirror_of(&device, &queue, &world);
+    assert_eq!(gpu.voxel_size(), 0.05);
+    let mut frame = Frame::with_sizes(&device, [64, 36], [96, 54]);
+    frame.set_upscaler_kind(
+        &device,
+        svet_render::settings::UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default()),
+    );
+    let sun = svet_render::sky::Body::sun([0.3, 0.2, 0.9]);
+    let moon = svet_render::sky::Body::moon([-0.3, -0.2, -0.9]);
+    frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));
+    let lamp = LightSettings::headlamp_for(&world);
+    frame.render_once(&device, &queue, &gpu, &camera(), &lamp);
+    let (fsr, sky) = svet_render::debug::encoded_voxel_size(&frame, &device, &queue);
+    assert_eq!(fsr, Some(0.05), "FSR 2's view-to-metres factor");
+    assert_eq!(sky, 0.05, "the sky's metres per voxel");
 }
 
 /// The test devices' pipeline cache skips a software adapter: no cache file is named for it,
@@ -779,7 +820,7 @@ fn world_rig_is_deterministic() {
             ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
         };
         let mut rig = WorldRig::with_config(world, cfg, [64, 36], [64, 36], camera)?;
-        rig.step(&LightSettings::headlamp());
+        rig.step(&LightSettings::default());
         let positions = svet_render::debug::read_rgba32f(
             &rig.device,
             &rig.queue,
@@ -902,7 +943,7 @@ mod reading {
                 svet_render::settings::Fsr2Settings::default(),
             ),
         );
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         let mut ms = Vec::new();
         for i in 0..320 {
             frame.advance();

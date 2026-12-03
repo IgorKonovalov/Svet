@@ -91,6 +91,19 @@ SemVer 0.x (any minor may break the API until 1.0).
     limits for the config's `budget_bytes`. `GpuWorldConfig` implements `Default` (a one-chunk
     following window), whose limits `headless_device` asks for. `LimitsError` stays at the
     root.
+- **Changed (`svet-render`, `svet-audio`, Plan 0125 Phase 4, breaking): the scale is read
+  from the mirror.**
+  - **Added: `GpuWorld::voxel_size()`**, the `World::voxel_size()` its last `sync` read; a
+    frame reads it for FSR 2's view-to-metres factor, the sky's metres per voxel and the
+    colour drift's cells. **Added: `World::DEFAULT_VOXEL_SIZE`** (0.1).
+  - **Removed:** `Sky::metres_per_voxel` and `Fsr2Settings::metres_per_voxel` (and the
+    `fsr2.metres_per_voxel` settings row): nothing to set. `LightSettings::headlamp()`:
+    `LightSettings::headlamp_for(&world)`, or `LightSettings::default()` for a world of the
+    default voxel size.
+  - **`ColourLayers::drift_cell_voxels(voxel_size)`** takes the voxel size.
+  - **`svet_audio::taps`** leaves the root (the `test-hooks` feature keeps it).
+    `Mixer::new` and `Mixer::panning` keep their `metres_per_voxel`: pass
+    `world.voxel_size()`.
 - **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
   fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
   and the names added and removed since a revision (`--against <rev>`); CI runs it and its

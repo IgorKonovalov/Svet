@@ -421,6 +421,8 @@ pub struct GpuWorld {
     cfg: GpuWorldConfig,
     /// The queue of the last `sync`, which writes the field pass's uniform and work list.
     queue: Option<wgpu::Queue>,
+    /// The voxel edge in metres of the world the last `sync` read ([`GpuWorld::voxel_size`]).
+    voxel_size: f32,
     clock: SyncTimer,
     stages: StageClock,
     window: WindowQueue,
@@ -486,6 +488,7 @@ impl GpuWorld {
             lights: LightMirror::new(device, cfg.light_samples),
             cfg,
             queue: None,
+            voxel_size: World::DEFAULT_VOXEL_SIZE,
             clock: SyncTimer::new(),
             stages: StageClock::new(),
             window: WindowQueue::new(window_min, window_size, focus, n),
@@ -645,6 +648,14 @@ impl GpuWorld {
     /// placeholder.
     pub fn pool_shard(&self, k: usize) -> &wgpu::Buffer {
         &self.up.shards[k]
+    }
+
+    /// The voxel edge in metres of the world the last [`GpuWorld::sync`] read
+    /// ([`World::voxel_size`]), [`World::DEFAULT_VOXEL_SIZE`] before the first: the scale a
+    /// frame encoded over this mirror reads (FSR 2's view-to-metres factor, the sky's metres
+    /// per voxel, the colour drift's cells).
+    pub fn voxel_size(&self) -> f32 {
+        self.voxel_size
     }
 
     /// How the pool is split on this device, and what the budget reserved.
@@ -1064,6 +1075,7 @@ impl GpuWorld {
         self.stages.start();
         self.clock.start = (self.clock.read)(SyncPoint::Start);
         let allocs = self.up.belt.allocs;
+        self.voxel_size = world.voxel_size();
         let result = self.sync_into(world, queue, encoder);
         self.lap(Stage::Copy);
         {

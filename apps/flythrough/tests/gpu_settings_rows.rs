@@ -108,7 +108,6 @@ const INERT: &[(&str, Why)] = &[
         "fsr2.reactive_light",
         Why::Absent("a light that changes between frames"),
     ),
-    ("fsr2.metres_per_voxel", Why::Absent("motion")),
     (
         "fsr2.jitter_phases",
         Why::Absent("frames past the first 16 phases, which both sequences share"),
@@ -394,7 +393,7 @@ fn render(fx: &Fixture, f: &mut Frame, s: &RenderSettings) -> Vec<u8> {
         &fx.queue,
         &fx.gpu,
         &fx.camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
     );
     f.apply_settings(&fx.device, &fx.queue, s);
     f.restart_as_new(&fx.queue);
@@ -404,7 +403,7 @@ fn render(fx: &Fixture, f: &mut Frame, s: &RenderSettings) -> Vec<u8> {
             &fx.queue,
             &fx.gpu,
             &fx.camera,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
     }
     svet_render::debug::read_rgba8(&fx.device, &fx.queue, f.target())

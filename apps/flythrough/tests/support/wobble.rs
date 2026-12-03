@@ -159,7 +159,7 @@ pub fn step(rig: &mut Rig, f: &mut Frame, cam: &Camera, queue: bool) -> Read {
         &rig.queue,
         &rig.gpu,
         cam,
-        &svet_render::LightSettings::headlamp(),
+        &svet_render::LightSettings::default(),
     );
     read(rig, f, cam)
 }

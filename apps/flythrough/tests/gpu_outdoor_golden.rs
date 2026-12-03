@@ -97,7 +97,7 @@ impl Empty {
                 &self.queue,
                 &self.gpu,
                 &up,
-                &LightSettings::headlamp(),
+                &LightSettings::default(),
             );
         }
         // The device waited before the read: every slot the frames copied has mapped, so the
@@ -125,7 +125,7 @@ impl Empty {
             &self.queue,
             &self.gpu,
             camera,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
         svet_render::debug::read_rgba8(&self.device, &self.queue, self.frame.target())
     }
@@ -286,7 +286,7 @@ impl Hills {
                 &self.queue,
                 &self.gpu,
                 camera,
-                &LightSettings::headlamp(),
+                &LightSettings::default(),
             );
         }
     }
@@ -488,7 +488,7 @@ fn outdoor_forest_afternoon_golden() {
             &forest.queue,
             &forest.gpu,
             &camera,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
     }
     let img = svet_render::debug::read_rgba8(&forest.device, &forest.queue, frame.target());
@@ -527,7 +527,7 @@ fn planted_biomes_golden() {
             &grove.queue,
             &grove.gpu,
             &camera,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
     }
     let img = svet_render::debug::read_rgba8(&grove.device, &grove.queue, frame.target());

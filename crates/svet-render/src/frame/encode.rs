@@ -98,6 +98,8 @@ struct Uniforms<'a> {
 /// walk and its list.
 struct Binds<'a> {
     world_bind: wgpu::BindGroup,
+    /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
+    voxel_size: f32,
     field: bool,
     split: bool,
     split_list: &'a wgpu::Buffer,
@@ -271,10 +273,14 @@ impl Frame {
             lod1_r2: (2 * self.state.lod.r_full).pow(2),
             lod2_r2: (4 * self.state.lod.r_full).pow(2),
             exposure: self.state.lighting.manual_exposure(),
-            colour_cell: self.state.colour.drift_cell_voxels(),
+            colour_cell: self.state.colour.drift_cell_voxels(world.voxel_size()),
             grain: {
                 let [lo, hi] = self.state.colour.grain_band();
-                [lo, hi, self.state.colour.grain_cells() as f32, 0.0]
+                let octave = self
+                    .state
+                    .colour
+                    .drift_octave_cell_voxels(world.voxel_size());
+                [lo, hi, self.state.colour.grain_cells() as f32, octave]
             },
             dither: u32::from(fsr.is_some_and(|f| f.dither)),
             output_size: if self.upscaling() {
@@ -668,6 +674,7 @@ impl Frame {
         let out = self.output_binds(device, filtering);
         Binds {
             world_bind,
+            voxel_size: world.voxel_size(),
             field,
             split,
             split_list,
@@ -701,7 +708,14 @@ impl Frame {
         let full = [t.width.div_ceil(WORKGROUP), t.height.div_ceil(WORKGROUP)];
         let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
         let bloom_binds = self.bloom_frame(device, queue);
-        let fsr_binds = self.fsr_frame(device, queue, encoder, &p, bloom_binds.is_some());
+        let fsr_binds = self.fsr_frame(
+            device,
+            queue,
+            encoder,
+            &p,
+            bloom_binds.is_some(),
+            binds.voxel_size,
+        );
         let counting = self.state.look.view == ViewMode::Steps;
         let hit_pipe = if binds.split {
             p.flags |= FLAG_FIELD_SPLIT;
@@ -797,7 +811,7 @@ impl Frame {
             device,
             queue,
             &self.binds,
-            p.views[0].origin[2],
+            [p.views[0].origin[2], binds.voxel_size],
             &self.state,
         );
         let sky = self.sky.dispatches(device, sky_groups.as_ref());
@@ -837,8 +851,8 @@ impl Frame {
         self.record_passes(device, queue, encoder, passes, &p, timer);
     }
 
-    /// FSR 2's bind groups for the frame `p`, its inputs prepared and its exposure copied in;
-    /// `None` outside FSR mode.
+    /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
+    /// inputs prepared and its exposure copied in; `None` outside FSR mode.
     fn fsr_frame(
         &self,
         device: &wgpu::Device,
@@ -846,6 +860,7 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         p: &Params,
         bloom: bool,
+        voxel_size: f32,
     ) -> Option<(&Fsr2, crate::fsr2::Fsr2Binds)> {
         let t = &self.targets;
         let c = self.cur;
@@ -869,6 +884,7 @@ impl Frame {
                         dt: self.dt,
                         binds: &self.binds,
                         bloomed: self.bloom().filter(|_| bloom).map(Bloom::output),
+                        voxel_size,
                     },
                 ),
             )

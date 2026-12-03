@@ -69,12 +69,12 @@ pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
 }
 
 impl Args {
-    /// The headlamp the run lights with: `svet_render::LightSettings::headlamp` in
-    /// `--lamp-kelvin`'s colour.
-    pub(crate) fn headlamp(&self) -> svet_render::LightSettings {
+    /// The headlamp the run lights `world` with: `svet_render::LightSettings::headlamp_for`
+    /// in `--lamp-kelvin`'s colour.
+    pub(crate) fn headlamp(&self, world: &svet_world::World) -> svet_render::LightSettings {
         svet_render::LightSettings {
             colour: self.light.lamp_colour.rgb(),
-            ..svet_render::LightSettings::headlamp()
+            ..svet_render::LightSettings::headlamp_for(world)
         }
     }
 }
@@ -157,21 +157,26 @@ mod tests {
     /// names it while the lamp is on. Outside 1700 to 12000 the flag is refused.
     #[test]
     fn the_lamp_kelvin_flag_colours_the_headlamp() {
+        let world = svet_world::World::generate(
+            svet_world::ChunkExtent::new([0; 3], [1; 3]),
+            &svet_world::FnSource(|_| svet_world::AIR),
+            &svet_world::MaterialTable::new(),
+        );
         let d = parse_args_from(argv(&[])).unwrap();
         assert_eq!(d.light.lamp_colour, LampColour::Kelvin(3500));
         assert_eq!(
-            d.headlamp().colour,
+            d.headlamp(&world).colour,
             svet_render::LightSettings::kelvin_colour(3500.0)
         );
         let k = parse_args_from(argv(&["--lamp-kelvin", "2000", "--lamp", "on"])).unwrap();
         assert_eq!(
-            k.headlamp().colour,
+            k.headlamp(&world).colour,
             svet_render::LightSettings::kelvin_colour(2000.0)
         );
         let line = k.start_modes(0.0).line();
         assert!(line.contains("lamp on 2000 K,"), "{line}");
         let w = parse_args_from(argv(&["--lamp-kelvin", "white"])).unwrap();
-        assert_eq!(w.headlamp(), svet_render::LightSettings::headlamp());
+        assert_eq!(w.headlamp(&world), svet_render::LightSettings::default());
         for bad in ["1000", "13000", "warm"] {
             assert_eq!(
                 parse_args_from(argv(&["--lamp-kelvin", bad])).err(),

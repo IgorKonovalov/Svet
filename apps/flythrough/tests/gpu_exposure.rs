@@ -85,7 +85,7 @@ fn lamp_off_states(
     let mut frame = Frame::new(&level.device, 128, 72);
     frame.set_lighting(lit);
     frame.set_dt(1.0 / 60.0);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut states = Vec::with_capacity(LAMP_ON + LAMP_OFF);
     for i in 0..LAMP_ON + LAMP_OFF {
         if i == LAMP_ON {

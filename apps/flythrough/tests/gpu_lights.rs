@@ -375,7 +375,7 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
     };
     with_light_history(&mut rig);
     let camera = cavity_camera();
-    let light = svet_render::LightSettings::headlamp();
+    let light = svet_render::LightSettings::default();
     for _ in 0..16 {
         rig.frame
             .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
@@ -546,7 +546,7 @@ fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
         return;
     };
     with_light_history(&mut rig);
-    let light = svet_render::LightSettings::headlamp();
+    let light = svet_render::LightSettings::default();
     let mut camera = cavity_camera();
     rig.frame
         .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);
@@ -739,7 +739,7 @@ fn lamp_cave(
             &rig.queue,
             &rig.gpu,
             &camera,
-            &svet_render::LightSettings::headlamp(),
+            &svet_render::LightSettings::default(),
         );
     }
     Some((rig, camera))
@@ -772,7 +772,7 @@ fn accumulated_lum(rig: &LookRig) -> Vec<f64> {
 fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
     let turned = svet_render::LightSettings {
         turn: 30f32.to_radians(),
-        ..svet_render::LightSettings::headlamp()
+        ..svet_render::LightSettings::default()
     };
     // One emissive path since ADR-0043: the name labels the messages.
     {
@@ -908,7 +908,7 @@ fn the_gradient_keeps_history_where_nothing_changed() {
 fn a_moving_lamp_leaves_the_static_lights_history_alone() {
     let turned = svet_render::LightSettings {
         turn: 30f32.to_radians(),
-        ..svet_render::LightSettings::headlamp()
+        ..svet_render::LightSettings::default()
     };
     // One emissive path since ADR-0043: the name labels the messages.
     {
@@ -986,7 +986,7 @@ fn an_emission_step_settles_within_eleven_frames() {
         filter: false,
         ..svet_render::settings::Lighting::default()
     });
-    let light = svet_render::LightSettings::headlamp();
+    let light = svet_render::LightSettings::default();
     let read = |frame: &svet_render::Frame| {
         f64::from(
             svet_render::debug::read_float(&device, &queue, svet_render::debug::accumulated(frame))

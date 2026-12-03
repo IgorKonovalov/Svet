@@ -1051,7 +1051,7 @@ fn frozen_share_readings(args: &Args) {
                 .probe_freeze
                 .unwrap_or(svet_render::settings::Lighting::DEFAULT_PROBE_FREEZE);
             let mut frame = make_frame(&level, &pose, setting);
-            let light = LightSettings::headlamp();
+            let light = LightSettings::default();
             let cam = pose.camera();
             let mut curve = Vec::new();
             let mut first = None;
@@ -1159,7 +1159,7 @@ fn lamp_reach_readings(args: &Args) {
 fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, camera: Camera) {
     let adapter = &level.adapter;
     let (device, queue) = (&level.device, &level.queue);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let size = [160u32, 90];
     let mut frame = Frame::new(device, size[0], size[1]);
     frame.set_resolution(device, svet_render::settings::LightingResolution::Full);
@@ -1286,7 +1286,7 @@ fn lamp_step_at(args: &Args, level: &VeinLevel, pose: &Pose, h: f32) {
         ..frame.lighting()
     });
     let mut cam = pose.camera();
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..600 {
         frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
     }
@@ -1334,7 +1334,7 @@ fn probe_census_readings(args: &Args) {
     let adapter = level.adapter.clone();
     for pose in args.poses() {
         let mut frame = make_frame(&level, &pose, args.default_setting(false));
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         let cam = pose.camera();
         let mut done = 0;
         for at in [8usize, 64, 256, 1024] {
@@ -1387,7 +1387,7 @@ fn still_lamp_at(args: &Args, level: &VeinLevel, pose: &Pose, bounce: bool) {
     };
     let mut frame = make_frame(level, pose, setting);
     let cam = pose.camera();
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..settle {
         frame.render_once(&level.device, &level.queue, &level.gpu, &cam, &light);
     }

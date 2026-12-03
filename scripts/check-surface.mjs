@@ -121,7 +121,7 @@ const PINS = {
     "encode", "encode_rotation", "key_rotation", "palette_row", "resolve_existing",
     "srgb_to_linear",
   ],
-  // 63
+  // 62
   "svet-audio": [
     "AcousticTargets", "Acoustics", "AudioError", "BLOCK", "BlockClock", "COMMAND_CAPACITY",
     "Command", "Hrtf", "Input", "Listener", "MAX_DELAY_FRAMES", "MAX_T60_SECONDS", "MAX_TAPS",
@@ -134,7 +134,7 @@ const PINS = {
     "SMOOTHING_SECONDS", "SPEED_OF_SOUND", "STREAM_CAPACITY_FRAMES", "Sound", "Stream",
     "StreamMonitor", "StreamReader", "StreamWriter", "TAIL_HANDOVER_RATIO", "TAP_JUMP_FRAMES",
     "TAP_SILENT", "TAP_SLEW_FRAMES_PER_FRAME", "TailLines", "Tap", "VoiceId", "occlusion",
-    "reflection_directions", "reflection_keep", "reflections", "room_directions", "taps",
+    "reflection_directions", "reflection_keep", "reflections", "room_directions",
   ],
   // 25
   "svet-net": [

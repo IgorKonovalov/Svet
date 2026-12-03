@@ -4,7 +4,7 @@
 
 use super::table::{Flag, Section, Table, Val};
 use super::{Args, LightingArgs};
-use crate::audio::{METRES_PER_VOXEL, Mix};
+use crate::audio::Mix;
 use crate::castle;
 use crate::fly::CutawayMode;
 use crate::hud;
@@ -564,7 +564,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
                 if !(1.0..=100.0).contains(&m) {
                     return Err(v.takes("1 to 100 metres"));
                 }
-                p.given.room = Some((m / METRES_PER_VOXEL).round() as i32);
+                p.given.room = Some((m / svet_world::World::DEFAULT_VOXEL_SIZE).round() as i32);
                 p.args.audio.room_line = true;
                 Ok(())
             },

@@ -192,10 +192,16 @@ pub(crate) struct WorldScale(f32);
 
 impl WorldScale {
     /// 10 cm voxels.
-    pub(crate) const DEFAULT: Self = Self(0.1);
+    pub(crate) const DEFAULT: Self = Self(crate::World::DEFAULT_VOXEL_SIZE);
 }
 
 impl crate::World {
+    /// The edge of one voxel in metres a world has unless [`World::with_voxel_size`] sets
+    /// another: 0.1 (10 cm).
+    ///
+    /// [`World::with_voxel_size`]: crate::World::with_voxel_size
+    pub const DEFAULT_VOXEL_SIZE: f32 = 0.1;
+
     /// The edge of one voxel in metres: 0.1 (10 cm) unless set by
     /// [`World::with_voxel_size`](crate::World::with_voxel_size). A consumer that turns voxels
     /// into metres (a lamp's offset, a sound's distance) reads it here rather than assuming

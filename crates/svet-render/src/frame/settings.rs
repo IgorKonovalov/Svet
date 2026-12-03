@@ -73,7 +73,8 @@ pub(crate) struct Params {
     /// The manual exposure ([`Exposure::Manual`]); 1.0 and unread in auto, where the exposure
     /// state's `current` is the frame's.
     pub(crate) exposure: f32,
-    /// The colour drift's cell in voxels (`ColourLayers::drift_cell_voxels`, `colour.wgsl`).
+    /// The colour drift's cell in voxels at the mirror's voxel size
+    /// (`ColourLayers::drift_cell_voxels`, `colour.wgsl`).
     pub(crate) colour_cell: f32,
     /// Emissive candidates per pixel ([`Lighting::candidates`]).
     pub(crate) candidates: u32,
@@ -113,8 +114,8 @@ pub(crate) struct Params {
     /// [`Frame::encode`] sets it from the views.
     pub(crate) cam_chunk: [i32; 3],
     /// The colour grain's fade band in output pixels a voxel and its cells a voxel
-    /// (`ColourLayers::grain_band`, `ColourLayers::grain_cells`, `colour.wgsl`), then a word
-    /// of padding.
+    /// (`ColourLayers::grain_band`, `ColourLayers::grain_cells`, `colour.wgsl`), then the
+    /// colour drift's second octave's cell in voxels at the mirror's voxel size.
     pub(crate) grain: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as

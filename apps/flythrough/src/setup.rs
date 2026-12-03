@@ -3,7 +3,7 @@
 
 use crate::LogicChoice;
 use crate::app::{Flythrough, Pending, ms_since};
-use crate::audio::{Audio, METRES_PER_VOXEL, RoomProbe};
+use crate::audio::{Audio, RoomProbe};
 use crate::castle;
 use crate::cave::{CaveSource, LEVEL_CHUNKS, RoomSource, VAULT_EDGE};
 use crate::cli::Args;
@@ -595,7 +595,7 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
         let table = world_table(args, &materials(args));
         println!(
             "room: a closed {:.1} m cube of air in 2 m of rock, {:?} chunks",
-            edge as f32 * METRES_PER_VOXEL,
+            edge as f32 * World::DEFAULT_VOXEL_SIZE,
             source.extent.max.0
         );
         let generation = spawn_gen(move || Ok(World::generate(source.extent, &source, &table)));
@@ -875,6 +875,9 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
             args.audio.mic,
             args.audio.room_line,
             args.audio.mix,
+            // The mixer holds no world; every world the fly-through builds has the default
+            // voxel size.
+            World::DEFAULT_VOXEL_SIZE,
         )
     } else {
         None

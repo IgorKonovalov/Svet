@@ -89,7 +89,7 @@ fn a_sideways_step_keeps_fsr2s_history() {
         .fsr2_mut()
         .expect("FSR mode")
         .set_debug(&rig.device, true);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut camera = cavity_camera();
     for _ in 0..4 {
         rig.frame

@@ -255,15 +255,15 @@ pub struct Mixer {
 }
 
 impl Mixer {
-    /// A binaural mixer over `hrtf` for a world of `metres_per_voxel`: the world's
-    /// [`svet_world::World::voxel_size`] (0.1 for 10 cm voxels). The mixer holds no world, so
-    /// the caller passes the number.
+    /// A binaural mixer over `hrtf` for a world of `metres_per_voxel`: pass
+    /// `world.voxel_size()` ([`svet_world::World::voxel_size`]). The mixer runs on the device
+    /// callback and holds no world, so the caller passes the number.
     pub fn new(hrtf: Arc<Hrtf>, metres_per_voxel: f32) -> Self {
         Self::build(Some(hrtf), metres_per_voxel)
     }
 
     /// A mixer that pans with constant power instead of filtering through an HRTF;
-    /// `metres_per_voxel` as [`Mixer::new`]'s.
+    /// `metres_per_voxel` as [`Mixer::new`]'s: pass `world.voxel_size()`.
     pub fn panning(metres_per_voxel: f32) -> Self {
         Self::build(None, metres_per_voxel)
     }

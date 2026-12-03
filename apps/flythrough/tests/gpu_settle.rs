@@ -45,7 +45,7 @@ fn the_lamp_toggle_opens_the_light_window() {
     let Some(level) = vein_level() else {
         return;
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let camera = VEIN_POSE.camera();
     for from in [true, false] {
         let mut frame = window_frame(&level, from);
@@ -86,7 +86,7 @@ fn a_turn_with_the_lamp_on_opens_no_window() {
     let Some(level) = vein_level() else {
         return;
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut frame = window_frame(&level, true);
     let at = |deg: f32| Camera {
         yaw: (VEIN_POSE.yaw_deg + deg).to_radians(),
@@ -281,7 +281,7 @@ fn a_still_lamp_freezes_the_channel() {
     let Some(level) = vein_level() else {
         return;
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let camera = VEIN_POSE.camera();
     let mut frame = steady_frame(
         &level,
@@ -323,7 +323,7 @@ fn a_lamp_step_moves_the_probes_in_reach_only() {
     let Some(level) = vein_level() else {
         return;
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let camera = VEIN_POSE.camera();
     let mut frame = steady_frame(
         &level,
@@ -425,7 +425,7 @@ fn an_inside_probe_is_not_traced() {
     let Some(level) = vein_level() else {
         return;
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let camera = VEIN_POSE.camera();
     let mut frame = steady_frame(&level, Lighting::default());
     for _ in 0..8 {

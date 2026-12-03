@@ -215,5 +215,5 @@ fn under_fsr2_its_knobs_keep_the_history_and_the_scale_restarts_it() {
     let read = assert_classes(&device, &queue, &mut frame, &gpu, |n| {
         n.starts_with("fsr2.") || ["scale", "upscaler"].contains(&n)
     });
-    assert_eq!(read, 8);
+    assert_eq!(read, 7);
 }

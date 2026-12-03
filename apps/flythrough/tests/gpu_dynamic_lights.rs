@@ -1025,7 +1025,7 @@ mod reading {
                         &queue,
                         &gpu,
                         &camera,
-                        &svet_render::LightSettings::headlamp(),
+                        &svet_render::LightSettings::default(),
                     );
                     if f == 64 {
                         at64 = debug::read_rgba8(&device, &queue, frame.target());
@@ -1334,7 +1334,7 @@ mod reading {
                     &level.queue,
                     &level.gpu,
                     &camera,
-                    &svet_render::LightSettings::headlamp(),
+                    &svet_render::LightSettings::default(),
                 );
             }
             let ex = VEIN_POSE.exposure;
@@ -1417,7 +1417,7 @@ mod reading {
                     &level.queue,
                     &level.gpu,
                     &camera,
-                    &svet_render::LightSettings::headlamp(),
+                    &svet_render::LightSettings::default(),
                 );
             }
             stages.push([

@@ -102,7 +102,7 @@ mod still {
             }
         }
         f.set_dt(1.0 / 60.0);
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for _ in 0..64 {
             f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         }

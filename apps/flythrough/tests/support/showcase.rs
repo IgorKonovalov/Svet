@@ -128,7 +128,7 @@ pub fn showcase_hall_with(
         SHOWCASE_BAKE.1,
     );
     for _ in 0..frames {
-        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::headlamp());
+        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::default());
     }
     Some((
         svet_render::debug::read_rgba8(&device, &queue, frame.target()),

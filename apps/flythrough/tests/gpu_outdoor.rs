@@ -281,7 +281,7 @@ mod reading {
                 &level.queue,
                 &level.gpu,
                 &camera,
-                &LightSettings::headlamp(),
+                &LightSettings::default(),
             );
         }
         let exposure = frame
@@ -423,7 +423,7 @@ mod reading {
                     60.0
                 };
                 f.set_sky(Some(sky_at(el)));
-                f.render_once(&device, &queue, gpu, &camera, &LightSettings::headlamp());
+                f.render_once(&device, &queue, gpu, &camera, &LightSettings::default());
                 if k % 16 == 15 {
                     let d = svet_render::debug::read_rgba16f(
                         &device,
@@ -543,7 +543,7 @@ mod reading {
             let n = (size[0] * size[1]) as usize;
             let mut sum = vec![0.0f64; n];
             for _ in 0..16 {
-                frame.render_once(&device, &queue, gpu, &camera, &LightSettings::headlamp());
+                frame.render_once(&device, &queue, gpu, &camera, &LightSettings::default());
                 let d = svet_render::debug::read_rgba16f(
                     &device,
                     &queue,
@@ -713,7 +713,7 @@ mod reading {
         .camera();
         for f in 0..=READS[2] {
             stream(&mut gpu);
-            frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::headlamp());
+            frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::default());
             if !READS.contains(&f) {
                 continue;
             }
@@ -790,7 +790,7 @@ mod reading {
             .pending_chunks
             > 0
         {}
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         let p = eye.0.map(|v| v as f32 + 0.5);
         let d = facing.map(|v| v as f32);
         let out = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
@@ -1350,7 +1350,7 @@ mod reading {
                         &rig.queue,
                         &rig.gpu,
                         cam,
-                        &LightSettings::headlamp(),
+                        &LightSettings::default(),
                     );
                 }
                 let (n, a, d) = hit_parts(&rig.device, &rig.queue, &f);
@@ -1805,7 +1805,7 @@ mod reading {
             println!("reading: bake {:.1} s", t.elapsed().as_secs_f64());
         }
         f.set_dt(1.0 / 60.0);
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for _ in 0..64 {
             f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
         }

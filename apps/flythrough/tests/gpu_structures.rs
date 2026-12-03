@@ -138,7 +138,7 @@ fn chapel_golden() {
             &rig.queue,
             &rig.gpu,
             &camera,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
     }
     let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());

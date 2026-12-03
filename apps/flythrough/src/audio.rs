@@ -12,9 +12,6 @@ use svet_audio::{
 use svet_world::MaterialTable;
 use svet_world::hash::SplitMix64;
 
-/// Metres per voxel, for the audio mixer's distances.
-pub(crate) const METRES_PER_VOXEL: f32 = 0.1;
-
 /// The knock: 50 ms of seeded noise under an exponential decay of 10 ms time constant.
 pub(crate) const KNOCK_SEED: u64 = 0x0006_0001;
 
@@ -423,6 +420,7 @@ impl Audio {
         mic: bool,
         room_line: bool,
         mix: Mix,
+        voxel_size: f32,
     ) -> Option<Self> {
         let t = now();
         let hrtf = match std::env::var_os(HRIR_ENV) {
@@ -453,7 +451,7 @@ impl Audio {
             hrtf.len(),
             hrtf.taps()
         );
-        let mut mixer = Mixer::new(hrtf, METRES_PER_VOXEL);
+        let mut mixer = Mixer::new(hrtf, voxel_size);
         mixer.set_mix(mix.settings());
         let acoustics = Acoustics::new(mixer.clock());
         match Output::open(mixer) {

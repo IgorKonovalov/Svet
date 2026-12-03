@@ -1226,7 +1226,7 @@ fn light_frame(
         ..Lighting::default()
     };
     let light = match args.light {
-        None | Some(LightMode::Hero | LightMode::Baked) => LightSettings::headlamp(),
+        None | Some(LightMode::Hero | LightMode::Baked) => LightSettings::default(),
         Some(LightMode::Eye | LightMode::Eye0) => {
             lighting = aliasing::eye_lighting(lighting);
             aliasing::eye_lamp(args.lamp_power)

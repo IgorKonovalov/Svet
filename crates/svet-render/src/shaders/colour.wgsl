@@ -11,8 +11,9 @@
 //   4..12  the AO ramp's dark, mid and bright colours (layer 2's arm)
 //   13, 14 the ramp's t_mid and t_high; t_high 0 is no ramp
 //   15     the grain's amplitude (layer 3)
-// `params.colour_cell` is the drift's cell in voxels (`ColourLayers::drift_cell_m`), the
-// prelude's DRIFT_OCTAVE_CELL its second octave's (`DRIFT_OCTAVE_CELL_M`);
+// `params.colour_cell` is the drift's cell in voxels (`ColourLayers::drift_cell_m`),
+// `params.drift_octave_cell` its second octave's (`DRIFT_OCTAVE_CELL_M`), both at the mirror's
+// voxel size;
 // `params.grain_lo`, `grain_hi` and `grain_cells` the grain's fade band in output pixels a
 // voxel and its cells a voxel (`ColourLayers::grain_band`, `ColourLayers::grain_cells`).
 
@@ -101,12 +102,12 @@ fn hue_turn(c: vec3<f32>, turns: f32) -> vec3<f32> {
 }
 
 // The drift's noise at voxel `v` for row seed `seed`: the value noise over cells of `cell`
-// voxels, in [-0.5, 0.5), plus with `octave` half of a second over cells of DRIFT_OCTAVE_CELL
-// voxels, in [-0.75, 0.75) then.
+// voxels, in [-0.5, 0.5), plus with `octave` half of a second over cells of
+// `params.drift_octave_cell` voxels, in [-0.75, 0.75) then.
 fn drift_value(v: vec3<i32>, cell: f32, seed: u32, octave: bool) -> f32 {
     var n = drift_noise(v, cell, seed);
     if (octave) {
-        n += 0.5 * drift_noise(v, f32(DRIFT_OCTAVE_CELL), seed ^ DRIFT_OCTAVE_SALT);
+        n += 0.5 * drift_noise(v, params.drift_octave_cell, seed ^ DRIFT_OCTAVE_SALT);
     }
     return n;
 }

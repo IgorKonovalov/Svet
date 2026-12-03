@@ -26,7 +26,8 @@ struct SkyUniform {
     view_scale: f32,
     uniform_l: vec3<f32>,
     altitude_zero_z: f32,
-    metres_per_voxel: f32,
+    // The mirror's voxel edge in metres (`GpuWorld::voxel_size`).
+    voxel_size: f32,
     base_altitude_m: f32,
     // The camera's altitude above the surface, km.
     camera_alt: f32,

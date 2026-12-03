@@ -147,6 +147,7 @@ impl Flythrough {
         } else {
             None
         };
+        let light = self.args.headlamp(&world);
         self.run = Some(Run {
             start: self.start,
             failure: self.failure.clone(),
@@ -155,7 +156,7 @@ impl Flythrough {
             spawn: voxel_of(self.camera.position),
             args: self.args.clone(),
             fly: Fly::new(self.camera),
-            light: self.args.headlamp(),
+            light,
             modes: self
                 .args
                 .start_modes(0.0)

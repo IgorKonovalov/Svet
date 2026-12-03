@@ -65,7 +65,7 @@ impl Stepper {
             &rig.queue,
             &rig.gpu,
             cam,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
         if self.wait {
             rig.device
@@ -79,7 +79,7 @@ impl Stepper {
     pub fn timed(&mut self, rig: &Rig, cam: &Camera) -> Option<f64> {
         let f = &mut self.frame;
         f.advance();
-        let params = f.params(&rig.gpu, cam, &LightSettings::headlamp());
+        let params = f.params(&rig.gpu, cam, &LightSettings::default());
         let mut enc = rig.device.create_command_encoder(&Default::default());
         f.encode(
             &rig.device,
@@ -104,7 +104,7 @@ impl Stepper {
     pub fn step(&mut self, rig: &Rig, cam: &Camera) -> Shot {
         let f = &mut self.frame;
         f.advance();
-        let params = f.params(&rig.gpu, cam, &LightSettings::headlamp());
+        let params = f.params(&rig.gpu, cam, &LightSettings::default());
         let mut enc = rig.device.create_command_encoder(&Default::default());
         f.encode(
             &rig.device,

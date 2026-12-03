@@ -104,7 +104,7 @@ pub fn step_frame(rig: &Rig, frame: &mut Frame, camera: &Camera) {
         &rig.queue,
         &rig.gpu,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
     );
 }
 
@@ -115,7 +115,7 @@ pub fn step(rig: &mut Rig, camera: &Camera) {
         &rig.queue,
         &rig.gpu,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
     );
 }
 

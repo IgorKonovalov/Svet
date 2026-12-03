@@ -197,7 +197,8 @@ fn every_profile_holds_the_colour_picks() {
             p.name()
         );
         assert_eq!(c.grain_band(), [8.0, 16.0], "{}", p.name());
-        assert_eq!(c.drift_cell_voxels(), 480.0, "{}", p.name());
+        let voxel = svet_world::World::DEFAULT_VOXEL_SIZE;
+        assert_eq!(c.drift_cell_voxels(voxel), 480.0, "{}", p.name());
     }
 }
 

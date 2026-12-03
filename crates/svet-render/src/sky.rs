@@ -117,10 +117,9 @@ pub struct Sky {
     pub sun: Body,
     /// The moon.
     pub moon: Body,
-    /// The world voxel z of altitude `base_altitude_m`.
+    /// The world voxel z of altitude `base_altitude_m`. A voxel spans the
+    /// [`crate::GpuWorld::voxel_size`] of the mirror the frame encodes over.
     pub altitude_zero_z: f32,
-    /// The consumer's scale: metres per voxel.
-    pub metres_per_voxel: f32,
     /// The altitude of the plane `z = altitude_zero_z` above the planet's surface, in metres.
     pub base_altitude_m: f32,
     /// A test sky: a constant radiance above the horizon and 0 below it, no discs and no
@@ -129,14 +128,13 @@ pub struct Sky {
 }
 
 impl Sky {
-    /// The default atmosphere with `sun` and `moon`, altitude 0 at z = 0, 10 cm voxels.
+    /// The default atmosphere with `sun` and `moon`, altitude 0 at z = 0.
     pub fn new(sun: Body, moon: Body) -> Self {
         Self {
             atmosphere: Atmosphere::default(),
             sun,
             moon,
             altitude_zero_z: 0.0,
-            metres_per_voxel: 0.1,
             base_altitude_m: 0.0,
             uniform: None,
         }
@@ -306,7 +304,8 @@ pub(crate) struct SkyUniform {
     pub view_scale: f32,
     pub uniform_l: [f32; 3],
     pub altitude_zero_z: f32,
-    pub metres_per_voxel: f32,
+    /// The mirror's voxel edge in metres ([`crate::GpuWorld::voxel_size`]).
+    pub voxel_size: f32,
     pub base_altitude_m: f32,
     /// The camera's altitude above the planet's surface in kilometres, which the sky-view
     /// LUT is built for.
@@ -332,8 +331,14 @@ pub(crate) struct SkyUniform {
 }
 
 impl SkyUniform {
-    /// `sky`'s uniform, `None` the frame's off state, the camera at world z `camera_z`.
-    pub(crate) fn of(sky: Option<&Sky>, camera_z: f32, multiscatter: bool) -> Self {
+    /// `sky`'s uniform, `None` the frame's off state, the camera at world z `camera_z` in a
+    /// mirror of voxels `voxel_size` metres on an edge.
+    pub(crate) fn of(
+        sky: Option<&Sky>,
+        camera_z: f32,
+        voxel_size: f32,
+        multiscatter: bool,
+    ) -> Self {
         let Some(s) = sky else {
             return Self::default();
         };
@@ -367,10 +372,9 @@ impl SkyUniform {
             view_scale: s.view_scale(),
             uniform_l: s.uniform.unwrap_or([0.0; 3]),
             altitude_zero_z: s.altitude_zero_z,
-            metres_per_voxel: s.metres_per_voxel,
+            voxel_size,
             base_altitude_m: s.base_altitude_m,
-            camera_alt_km: ((camera_z - s.altitude_zero_z) * s.metres_per_voxel
-                + s.base_altitude_m)
+            camera_alt_km: ((camera_z - s.altitude_zero_z) * voxel_size + s.base_altitude_m)
                 / 1000.0,
             ..Self::default()
         }
@@ -413,6 +417,9 @@ impl SkyUniform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The world's default voxel edge, which a mirror reads before its first sync.
+    const VOXEL: f32 = svet_world::World::DEFAULT_VOXEL_SIZE;
 
     fn deg(d: f32) -> f32 {
         d.to_radians()
@@ -459,14 +466,17 @@ mod tests {
 
     #[test]
     fn no_sky_is_the_zero_uniform_and_a_sky_sets_its_flag() {
-        assert_eq!(SkyUniform::of(None, 0.0, true), SkyUniform::default());
+        assert_eq!(
+            SkyUniform::of(None, 0.0, VOXEL, true),
+            SkyUniform::default()
+        );
         let s = Sky::new(Body::sun([0.0, 0.0, 1.0]), Body::moon([0.0, 0.0, -1.0]));
-        let u = SkyUniform::of(Some(&s), 100.0, false);
+        let u = SkyUniform::of(Some(&s), 100.0, VOXEL, false);
         assert_eq!(u.flags, SKY_ON);
         assert!((u.camera_alt_km - 0.01).abs() < 1e-7, "{}", u.camera_alt_km);
         assert!((u.view_scale - 1.0 / SUN_ILLUMINANCE).abs() < 1e-9);
         assert_eq!(
-            SkyUniform::of(Some(&Sky::uniform(0.5)), 0.0, false).flags,
+            SkyUniform::of(Some(&Sky::uniform(0.5)), 0.0, VOXEL, false).flags,
             SKY_ON | SKY_UNIFORM
         );
     }
@@ -542,7 +552,7 @@ mod tests {
             Body::moon(at_elevation(30.0)),
         );
         let (now, then) = (SkyKey::of(Some(&s)), SkyKey::of(Some(&night)));
-        let u = SkyUniform::of(Some(&s), 0.0, true).with_keys(&now, Some(&then), 1, 64, 256);
+        let u = SkyUniform::of(Some(&s), 0.0, VOXEL, true).with_keys(&now, Some(&then), 1, 64, 256);
         assert_eq!(u.flags & (SKY_KEY | SKY_PREV_KEY), SKY_KEY | SKY_PREV_KEY);
         assert_eq!(
             (u.key_dir, u.key_e, u.key_radius),
@@ -552,7 +562,8 @@ mod tests {
             (u.prev_key_dir, u.prev_key_e),
             (night.moon.direction, night.moon.illuminance)
         );
-        let off = SkyUniform::of(None, 0.0, true).with_keys(&SkyKey::of(None), None, 1, 64, 256);
+        let off =
+            SkyUniform::of(None, 0.0, VOXEL, true).with_keys(&SkyKey::of(None), None, 1, 64, 256);
         assert_eq!(off, SkyUniform::default(), "no sky stays the zero uniform");
     }
 }

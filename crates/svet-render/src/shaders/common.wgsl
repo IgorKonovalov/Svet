@@ -127,12 +127,12 @@ struct Params {
     cam_chunk_x: i32,
     cam_chunk_y: i32,
     cam_chunk_z: i32,
-    // The colour grain's fade band in output pixels a voxel and its cells a voxel
-    // (colour.wgsl).
+    // The colour grain's fade band in output pixels a voxel and its cells a voxel, then the
+    // colour drift's second octave's cell in voxels (colour.wgsl).
     grain_lo: f32,
     grain_hi: f32,
     grain_cells: f32,
-    _pad_grain: f32,
+    drift_octave_cell: f32,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };

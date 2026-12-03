@@ -611,7 +611,7 @@ impl Run {
         let moments =
             svet_render::debug::read_rgba16f(d, q, svet_render::debug::moments(&gfx.frame));
         let eye = self.fly.camera.position.to_array();
-        let far_voxels = DRAIN_FAR_M / crate::audio::METRES_PER_VOXEL;
+        let far_voxels = DRAIN_FAR_M / self.world.voxel_size();
         let (mut far, mut far_baked) = (0usize, 0usize);
         for (h, m) in hits.iter().zip(&moments) {
             if !h[3].is_finite() || h[3] > 1.0e30 {

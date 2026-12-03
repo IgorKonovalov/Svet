@@ -106,7 +106,7 @@ fn gate_image(world: &svet_world::World, profile: Option<svet_render::Profile>) 
             &rig.queue,
             &rig.gpu,
             &camera,
-            &svet_render::LightSettings::headlamp(),
+            &svet_render::LightSettings::default(),
         );
     }
     let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());

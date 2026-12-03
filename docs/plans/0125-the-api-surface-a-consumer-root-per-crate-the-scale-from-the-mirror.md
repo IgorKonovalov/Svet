@@ -572,8 +572,8 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 |---|---|---|---|
 | 1: the surface script, 0.92's names gone | dev | done | `4d5bda35` |
 | 2: `svet-render`'s root is the consumer's | dev | done | `eeb4970b` |
-| 3: one frame loop, `FrameInput`, readback, limits | dev | done | committed with this row |
-| 4: the scale read from the mirror | dev | not started | |
+| 3: one frame loop, `FrameInput`, readback, limits | dev | done | `3329a3c9` |
+| 4: the scale read from the mirror | dev | done | committed with this row |
 | 5: the deterministic crates' roots | dev | not started | |
 | 6: the other crates' roots and the names | dev | not started | |
 | 7: American spelling, the public identifiers | dev | not started | |
@@ -642,6 +642,17 @@ each. Empty is fine.)_
   (pins), `crates/svet-render/examples/pipeline_times.rs`, `apps/tester/src/system.rs`.
 - Phase 3: the quick-profile timeout override for the two fly-through structure tests (asked
   by the orchestrator) was not made: the agent's permission check refused the edit.
+- Phase 4 (this commit), unmet as stated: the new `gpu_frame` test reads 5.8 s alone on
+  lavapipe, not under 3 s; its binary's frame tests read 5.2 to 5.7 s alone.
+- Phase 4: added `World::DEFAULT_VOXEL_SIZE` (svet-world); the mirror's scale before a sync,
+  `LightSettings::default` (kept, the lamp at that size) and the fly-through's mixer and
+  `--room` read it. 45 test and example files call `LightSettings::default()` for `headlamp()`.
+- Phase 4: the drift's octave cell is `Params.grain[3]` (WGSL `drift_octave_cell`, the pad
+  word), not the prelude's `DRIFT_OCTAVE_CELL`; `SkyUniform.metres_per_voxel` is `voxel_size`;
+  added `debug::encoded_voxel_size` and `COPY_SRC` on the FSR 2 and sky uniforms.
+- Phase 4: `svet_audio::taps` is root-exported under `test-hooks` (a test calls it), not
+  `pub(crate)`. Loosened bar: `readme_example`'s `MAX_FENCE_LINES` 30 to 31 (the stored lamp).
+- Phase 4: outside `Files touched`: see the readings log's list.
 
 ### Close triggers
 

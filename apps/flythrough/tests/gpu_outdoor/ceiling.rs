@@ -127,7 +127,7 @@ mod ceiling {
             let centre = eye.map(|v| v.floor() as i32);
             support::bake_around(&rig.device, &rig.queue, &mut rig.gpu, &mut f, &rig.world, centre, 1, 256);
         }
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for k in 0..48 {
             if k == 24 {
                 f.reset_exposure();
@@ -403,7 +403,7 @@ mod ceiling {
         f.set_dt(1.0 / 60.0);
         f.light_mut().start_bake_queue(&rig.queue, &rig.gpu, svet_render::bake::queue_settings(), svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS);
         f.light_mut().set_bake_coarse(8, 2);
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         let ahead = {
             let d = cam0.basis().0;
             let h = (d.x * d.x + d.y * d.y).sqrt().max(1e-6);
@@ -491,7 +491,7 @@ mod ceiling {
                 vfov: 70f32.to_radians(),
             }
         };
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for _ in 0..120 {
             f.render_once(&rig.device, &rig.queue, &rig.gpu, &cam(0.0, false), &light);
         }
@@ -585,7 +585,7 @@ mod ceiling {
         });
         f.set_sky(Some(clock(720.0, None)));
         f.set_dt(1.0 / 60.0);
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         let mut trace = Trace::new();
         let legs = [(deep, out), (out, deep)];
         for (leg, (from, to)) in legs.into_iter().enumerate() {
@@ -629,7 +629,7 @@ mod ceiling {
                 ..flythrough::default_lighting()
             });
             f.set_dt(1.0 / 60.0);
-            let light = LightSettings::headlamp();
+            let light = LightSettings::default();
             let mut last: Option<(f64, f32)> = None;
             for q in 0..=96 {
                 let minutes = f64::from(q) * 15.0;

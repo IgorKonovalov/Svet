@@ -120,7 +120,7 @@ mod reading {
                 rig.frame.advance();
                 let params = rig
                     .frame
-                    .params(&rig.gpu, &camera, &svet_render::LightSettings::headlamp());
+                    .params(&rig.gpu, &camera, &svet_render::LightSettings::default());
                 let mut enc = rig.device.create_command_encoder(&Default::default());
                 rig.frame.encode(
                     &rig.device,

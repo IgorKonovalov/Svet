@@ -169,7 +169,7 @@ fn far_floor(
     f: &mut Frame,
     gpu: &GpuWorld,
 ) -> Vec<(usize, f32, f32, u8)> {
-    f.render_once(device, queue, gpu, &far_camera(), &LightSettings::headlamp());
+    f.render_once(device, queue, gpu, &far_camera(), &LightSettings::default());
     let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
     let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
     let vis = svet_render::debug::read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
@@ -557,7 +557,7 @@ fn near_floor(
     gpu: &GpuWorld,
     cam: &Camera,
 ) -> Vec<(usize, f32, f32, f32)> {
-    f.render_once(device, queue, gpu, cam, &LightSettings::headlamp());
+    f.render_once(device, queue, gpu, cam, &LightSettings::default());
     let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
     let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
     (0..h.len())
@@ -678,7 +678,7 @@ fn lever_shot(
         pitch: 10f32.to_radians(),
         vfov: 60f32.to_radians(),
     };
-    f.render_once(device, queue, gpu, &cam, &LightSettings::headlamp());
+    f.render_once(device, queue, gpu, &cam, &LightSettings::default());
     let h = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(&f));
     let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(&f));
     (h, pair)

@@ -36,11 +36,13 @@ mod room_curve;
 mod stream;
 mod voice;
 
+#[cfg(feature = "test-hooks")]
+pub use acoustics::taps;
 pub use acoustics::{
     Acoustics, BlockClock, MAX_T60_SECONDS, Occlusion, REFLECTION_RANGE_METRES, REFLECTION_RAYS,
     REFLECTION_SKIN_METRES, ROOM_COS_FLOOR, ROOM_INTERVAL_SECONDS, ROOM_MOVE_METRES, ROOM_RAYS,
     ROOM_RAYS_PER_UPDATE, Reflection, RoomEstimate, occlusion, reflection_directions,
-    reflection_keep, reflections, room_directions, taps,
+    reflection_keep, reflections, room_directions,
 };
 pub use command::{COMMAND_CAPACITY, Command, RoomTargets};
 pub use hrtf::Hrtf;

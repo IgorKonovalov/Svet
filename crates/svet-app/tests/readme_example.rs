@@ -11,7 +11,7 @@ const README_MARKER: &str =
     "<!-- quoted from crates/svet-app/examples/minimal_window.rs, between its readme markers -->";
 
 /// The README's fence holds at most this many lines.
-const MAX_FENCE_LINES: usize = 30;
+const MAX_FENCE_LINES: usize = 31;
 
 /// The text between `begin` and `end` lines of `src`, each found once.
 fn between<'a>(src: &'a str, begin: &str, end: &str) -> &'a str {

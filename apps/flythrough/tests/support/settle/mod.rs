@@ -944,7 +944,7 @@ fn warp_shares(cur: &Pixels, prev: &Pixels) -> [u64; 4] {
 
 /// Renders `frames` frames of `camera` (the frame index from 0), returning nothing.
 fn render(level: &VeinLevel, frame: &mut Frame, camera: &Camera, frames: usize) {
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..frames {
         frame.render_once(&level.device, &level.queue, &level.gpu, camera, &light);
     }

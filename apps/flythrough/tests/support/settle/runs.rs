@@ -31,7 +31,7 @@ pub fn settle_run(
     let strip_tag = strip_tag.filter(|_| seed == 0);
     let mut frame = make_frame(level, pose, setting);
     frame.set_frame_index(seed);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let end = dig_camera(pose, event);
     if let Event::FlyIn { pinned: true } = event {
         let o = frame.probes().origin_for(pose.position);
@@ -942,7 +942,7 @@ pub fn flicker_run(
     run: KRun,
 ) -> (KeyFlicker, KeyFlicker) {
     let mut frame = make_frame(level, pose, setting);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     render(level, &mut frame, &run.camera(pose, 0), SETTLE);
     let want = Want {
         hits: true,
@@ -1223,7 +1223,7 @@ pub fn timed_step(
     timer: &svet_render::PassTimer,
     camera: &Camera,
 ) -> Vec<f64> {
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     frame.advance();
     let params = frame.params(&level.gpu, camera, &light);
     let mut enc = level

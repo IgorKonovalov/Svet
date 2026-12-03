@@ -206,7 +206,7 @@ mod canopy {
             });
             let mut r = frame(rig, sky, sky.is_some(), auto);
             for _ in 0..64 {
-                r.step(rig, cam, &LightSettings::headlamp());
+                r.step(rig, cam, &LightSettings::default());
             }
             let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 32);
             svet_render::exposure::ExposureState::from_bytes(&st).current
@@ -284,7 +284,7 @@ mod canopy {
                     total += 1;
                 }
             }
-            let light = LightSettings::headlamp();
+            let light = LightSettings::default();
             for _ in 0..total - POP_PAIRS - 1 {
                 r.step(rig, cam, &light);
             }

@@ -100,6 +100,7 @@ impl App for Demo {
     }
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());
+        let lamp = LightSettings::headlamp_for(world);
         let mut mirror = GpuWorld::with_config(dev, mirror_config());
         let mut enc = dev.create_command_encoder(&Default::default());
         mirror.sync(world, queue, &mut enc).expect("the world fits");
@@ -110,13 +111,13 @@ impl App for Demo {
         let (all, bake, mut light) = (world.extent(), Default::default(), frame.light_mut());
         let baked = light.bake_until(dev, queue, &mut mirror, world, all, &bake, &mut |_| {});
         baked.expect("the light store holds the world");
-        self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format)));
+        self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format), lamp));
     }
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) -> Flow {
-        let (mirror, frame, presenter) = self.0.as_mut().expect("init ran");
-        let (lamp, quit) = (LightSettings::headlamp(), input.pressed(KeyCode::Escape));
+        let (mirror, frame, presenter, lamp) = self.0.as_mut().expect("init ran");
+        let quit = input.pressed(KeyCode::Escape);
         frame.set_dt(dt);
-        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, &lamp);
+        frame.render_once(&gpu.device, &gpu.queue, mirror, &EYE, lamp);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         presenter.encode(&gpu.device, &mut enc, frame.target(), out);
         gpu.queue.submit([enc.finish()]);

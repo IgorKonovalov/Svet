@@ -119,7 +119,7 @@ fn centre_direct(
 ) -> [f32; 3] {
     let mut sum = [0.0f64; 3];
     for _ in 0..frames {
-        frame.render_once(device, queue, gpu, camera, &LightSettings::headlamp());
+        frame.render_once(device, queue, gpu, camera, &LightSettings::default());
         let d = debug::read_rgba16f(device, queue, debug::direct_accumulated(frame));
         let w = debug::direct_accumulated(frame).width() as usize;
         let h = debug::direct_accumulated(frame).height() as usize;
@@ -147,7 +147,7 @@ fn centre_lit(
 ) -> [f32; 3] {
     let mut sum = [0.0f64; 3];
     for _ in 0..frames {
-        frame.render_once(device, queue, gpu, camera, &LightSettings::headlamp());
+        frame.render_once(device, queue, gpu, camera, &LightSettings::default());
         let w = debug::direct_accumulated(frame).width() as usize;
         let h = debug::direct_accumulated(frame).height() as usize;
         let d = debug::read_rgba16f(device, queue, debug::direct_accumulated(frame));
@@ -399,7 +399,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
                 });
             f.reset_history();
             for _ in 0..frames {
-                f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+                f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
             }
             let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
             let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
@@ -749,7 +749,7 @@ fn a_sun_jump_sets_the_change_bit_once_and_a_drift_never() {
     let gpu = mirror(&device, &queue, &world, None);
     let cam = camera([32.0, 8.0]);
     let mut f = frame(&device, [16, 16], ShadowWalk::Coarse);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let at = |el: f32| sky(dir(el, 180.0), dir(-el, 0.0), [[1.0; 3], [0.0; 3]]);
     let mut raised = Vec::new();
     let mut step = |f: &mut Frame, s: Sky| {
@@ -796,7 +796,7 @@ fn a_noon_sun_overflows_no_target() {
         [[3000.0; 3], [0.0; 3]],
     )));
     for _ in 0..64 {
-        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
     }
     for (name, t) in [
         ("irradiance", debug::irradiance(&f)),
@@ -843,7 +843,7 @@ fn roof_slab_row(walk: ShadowWalk) -> Option<SlabRow> {
     let frames = 64;
     let mut xs = vec![0.0f32; w];
     for _ in 0..frames {
-        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+        f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
         let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
         let p = debug::read_rgba32f(&device, &queue, debug::hit_positions(&f));
         for x in 0..w {
@@ -934,7 +934,7 @@ fn a_sun_jump_resets_the_direct_part() {
         ..f.lighting()
     });
     let at = |el: f32| sky(dir(el, 180.0), dir(-el, 0.0), [[1.0; 3], [0.0; 3]]);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     f.set_sky(Some(at(50.0)));
     for _ in 0..32 {
         f.render_once(&device, &queue, &gpu, &cam, &light);
@@ -996,7 +996,7 @@ fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
         vfov: 60f32.to_radians(),
     };
     let at = |el: f32| sky(dir(el, 180.0), dir(-el, 0.0), [[1.0; 3], [0.0; 3]]);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mask = |f: &Frame| -> Vec<u8> {
         debug::read_rgba8(&device, &queue, f.fsr2().unwrap().reactive())
             .chunks(4)
@@ -1084,7 +1084,7 @@ fn still_change(
     exposure: f32,
     frames: u32,
 ) -> (f64, f64, f64) {
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     f.set_lighting(Lighting {
         lamp: rays.is_none(),
         exposure: Exposure::Manual(exposure),
@@ -1540,7 +1540,7 @@ fn a_reset_between_steps_restarts_the_history() {
             .map(|m| m[2])
             .collect()
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..8 {
         f.render_once(&device, &queue, &gpu, &cam, &light);
     }

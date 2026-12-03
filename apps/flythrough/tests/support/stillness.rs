@@ -374,7 +374,7 @@ fn run_inner(
         STILL_BAKE.0,
         STILL_BAKE.1,
     );
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let [tw, th] = size.map(|n| n.div_ceil(TILE));
     let tiles_n = (tw * th) as usize;
     let mut composite: Vec<Tiles> = Vec::new();

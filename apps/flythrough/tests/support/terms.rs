@@ -153,7 +153,7 @@ pub fn hit_rates(rig: &Rig, cam: &svet_render::Camera) -> (Vec<Option<f64>>, usi
             &rig.queue,
             &rig.gpu,
             cam,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
         // The sky rays' share that reached the sky (ADR-0070), in r of 255.
         let px = debug::read_rgba8(&rig.device, &rig.queue, debug::visibility_samples(&f));
@@ -309,7 +309,7 @@ pub fn run_cell(
         );
     }
     f.set_dt(1.0 / 60.0);
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..64 {
         f.render_once(&rig.device, &rig.queue, &rig.gpu, cam, &light);
     }
@@ -520,7 +520,7 @@ pub fn key_steps(
             &rig.queue,
             &rig.gpu,
             cam,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
         let d = debug::read_rgba16f(&rig.device, &rig.queue, debug::direct(&f));
         steps.extend(d.iter().filter(|p| p[3] > 0.5).map(|p| p[0]));

@@ -24,7 +24,7 @@ const FRAME_PUB_FNS: usize = 58;
 const LIGHT_HANDLE_PUB_FNS: usize = 39;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
-const GPU_WORLD_PUB_FNS: usize = 55;
+const GPU_WORLD_PUB_FNS: usize = 56;
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
 /// the move.

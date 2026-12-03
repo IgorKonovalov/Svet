@@ -366,7 +366,7 @@ fn pose_box_reading(
         &mut rig,
         level,
         &pose.camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         None,
     )
@@ -412,7 +412,7 @@ fn field_crack_reading(
     let r = crack_reading(
         &mut rig,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         Some(analytic_window(world)),
     );
@@ -530,7 +530,7 @@ fn a_carve_gives_the_exposed_air_brick_a_band_slot() {
         pitch: -0.2,
         vfov: 70f32.to_radians(),
     };
-    let r = crack_reading(&mut rig, &camera, &LightSettings::headlamp(), look, None);
+    let r = crack_reading(&mut rig, &camera, &LightSettings::default(), look, None);
     let [w, h] = r.size;
     println!(
         "carve: {} hits of {} pixels, {} leaks",
@@ -589,7 +589,7 @@ fn scene_box_reading(
         &mut rig,
         world,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         Some(analytic_window(world)),
     )
@@ -703,7 +703,7 @@ fn thin_reading(
     let crack = crack_reading(
         &mut rig,
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
         None,
     );
@@ -907,7 +907,7 @@ fn thin_records(
     };
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look,
     );
     (
@@ -1028,7 +1028,7 @@ fn only_a_split_frame_allocates_the_split_list() {
         &queue,
         &gpu,
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
     );
     let default = frame.frame_bytes();
     println!(
@@ -1050,13 +1050,13 @@ fn only_a_split_frame_allocates_the_split_list() {
     let unsplit = rig.frame.frame_bytes();
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         field,
     );
     let split = rig.frame.frame_bytes();
     let _ = rig.render(
         &flythrough::thin_rig_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         field,
     );
     let list = 16 + 16 * u64::from(THIN_SIZE[0]) * u64::from(THIN_SIZE[1]);
@@ -1123,7 +1123,7 @@ fn the_default_look_reads_the_same_hit_records_with_and_without_band_slots() {
             view: ViewMode::HitMask,
             ..look
         };
-        let _ = rig.render(&camera, &LightSettings::headlamp(), look);
+        let _ = rig.render(&camera, &LightSettings::default(), look);
         (
             svet_render::debug::read_rgba32f(
                 &rig.device,
@@ -1316,7 +1316,7 @@ fn seam_reading(
     let crack = crack_reading(
         &mut rig,
         camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         field_look(ViewMode::Shaded),
         None,
     );

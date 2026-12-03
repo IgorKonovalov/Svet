@@ -183,6 +183,27 @@ pub fn sky_irradiance(frame: &Frame) -> &wgpu::Buffer {
     &frame.sky.irradiance
 }
 
+/// The voxel edge in metres the last encode wrote, read back from the GPU: FSR 2's
+/// `viewSpaceToMetersFactor` (`None` without an FSR 2 upscaler) and the sky uniform's (0
+/// before the first encode with a sky set). Both are the [`GpuWorld::voxel_size`] of the
+/// mirror the encode drew.
+pub fn encoded_voxel_size(
+    frame: &Frame,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> (Option<f32>, f32) {
+    let word = |buffer: &wgpu::Buffer, at: usize| {
+        let b = crate::readback::read_buffer(device, queue, buffer, at as u64, 4);
+        f32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    };
+    let fsr = frame.up.fsr.as_ref().map(|f| {
+        let at = std::mem::offset_of!(crate::fsr2::Fsr2Constants, view_space_to_meters);
+        word(f.constants_buffer(), at)
+    });
+    let at = std::mem::offset_of!(crate::sky::SkyUniform, voxel_size);
+    (fsr, word(&frame.sky.uniform, at))
+}
+
 /// The probe trace, blend and gather dispatches the last encode recorded: 0 with the lamp
 /// off or the channel off.
 pub fn probe_dispatches(frame: &Frame) -> u32 {

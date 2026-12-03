@@ -1,9 +1,9 @@
 //! The spot lamp the marcher shades with: placed relative to the camera, cone falloff,
 //! inverse-square attenuation, and optionally one shadow ray per pixel.
 
-/// The voxel edge, in metres, that [`LightSettings::headlamp`] and [`LightSettings::at_eye`]'s
+/// The voxel edge, in metres, that [`LightSettings::default`] and [`LightSettings::at_eye`]'s
 /// numbers are given at: [`svet_world::World`]'s default.
-const DEFAULT_VOXEL_SIZE: f32 = 0.1;
+const DEFAULT_VOXEL_SIZE: f32 = svet_world::World::DEFAULT_VOXEL_SIZE;
 
 /// The spot lamp's placement, strength, cone and shadows, in voxels and radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,19 +93,12 @@ impl LightSettings {
         rgb.map(|c| (c / lum) as f32)
     }
 
-    /// A headlamp 0.25 m right of and 0.15 m below the eye, casting shadows, in a world of
-    /// 10 cm voxels: [`LightSettings::headlamp_for`] at the default
-    /// [`World::voxel_size`](svet_world::World::voxel_size).
-    pub fn headlamp() -> Self {
-        Self::headlamp_at(DEFAULT_VOXEL_SIZE)
-    }
-
-    /// [`LightSettings::headlamp`] in `world`, at its
-    /// [`World::voxel_size`](svet_world::World::voxel_size): the offsets are the same metres,
-    /// so more voxels at a finer scale, and the intensity
-    /// (radiance at one voxel of distance) scales by the square of the voxels per metre, so the
-    /// lamp lights the same metres. At 0.05 m its reach in voxels doubles. At the default
-    /// 0.1 m it is [`LightSettings::headlamp`], bit for bit.
+    /// A headlamp 0.25 m right of and 0.15 m below the eye, casting shadows, in `world`, at
+    /// its [`World::voxel_size`](svet_world::World::voxel_size): the offsets are the same
+    /// metres, so more voxels at a finer scale, and the intensity (radiance at one voxel of
+    /// distance) scales by the square of the voxels per metre, so the lamp lights the same
+    /// metres. At 0.05 m its reach in voxels doubles. At the default 0.1 m it is
+    /// [`LightSettings::default`], bit for bit.
     pub fn headlamp_for(world: &svet_world::World) -> Self {
         Self::headlamp_at(world.voxel_size())
     }
@@ -127,8 +120,10 @@ impl LightSettings {
 }
 
 impl Default for LightSettings {
+    /// [`LightSettings::headlamp_for`] a world of the default voxel size,
+    /// [`World::DEFAULT_VOXEL_SIZE`](svet_world::World::DEFAULT_VOXEL_SIZE).
     fn default() -> Self {
-        Self::headlamp()
+        Self::headlamp_at(DEFAULT_VOXEL_SIZE)
     }
 }
 
@@ -169,6 +164,6 @@ mod tests {
             LightSettings::kelvin_colour(100.0),
             LightSettings::kelvin_colour(1667.0)
         );
-        assert_eq!(LightSettings::headlamp().colour, [1.0; 3]);
+        assert_eq!(LightSettings::default().colour, [1.0; 3]);
     }
 }

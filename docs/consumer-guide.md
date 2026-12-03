@@ -25,17 +25,15 @@ Everything in `svet-world` and `svet-sim` is in voxels: coordinates are integers
 and distances are fixed point, `FIXED_ONE` (256) units a voxel. Metres appear only where the
 engine meets the senses, and the conversion is one number the world carries:
 
-- `World::voxel_size()` is the voxel's edge in metres, 0.1 by default. Set another with
-  `World::with_voxel_size(metres)` on the built world, right after `World::generate` or
-  `World::new`. No edit, query, hash, log or spill reads it, so it never changes a result.
-- The renderer's headlamp: `LightSettings::headlamp_for(&world)` places the lamp and scales its
-  intensity for the world's size; `LightSettings::headlamp()` is the same lamp at 0.1 m.
-- The audio probes read it from the world they are given: `occlusion`, `reflections` and
-  `Acoustics::update` take no scale argument. `Mixer::new`, `Mixer::panning` and `taps` have no
-  world in reach and still take `metres_per_voxel`: pass `world.voxel_size()`.
-- Three renderer inputs do not read the world yet and assume 0.1 m: `Sky::metres_per_voxel`
-  (the sky given to `Frame::set_sky`) and `RenderSettings`' `fsr2.metres_per_voxel` (set both
-  to `world.voxel_size()`), and the colour layers' `COLOUR_METRES_PER_VOXEL`, a constant.
+- **The one number:** `World::voxel_size()`, the voxel's edge in metres,
+  `World::DEFAULT_VOXEL_SIZE` (0.1) unless `World::with_voxel_size(metres)` sets another on the
+  built world, right after `World::generate` or `World::new`. No edit, query, hash, log or
+  spill reads it, so it never changes a result. Everything else reads it from the world:
+  `GpuWorld::sync` records it and a frame reads it from the mirror it draws, and the
+  headlamp, `LightSettings::headlamp_for(&world)`, and the audio probes read the world they
+  are given.
+- **The mixer's argument:** `Mixer::new` and `Mixer::panning` run on the audio device and hold
+  no world, so they take `metres_per_voxel`: pass `world.voxel_size()`.
 
 ## World and edits
 

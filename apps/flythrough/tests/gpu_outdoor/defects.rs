@@ -730,7 +730,7 @@ mod defects {
                         &rig.queue,
                         &rig.gpu,
                         &cam,
-                        &svet_render::LightSettings::headlamp(),
+                        &svet_render::LightSettings::default(),
                     );
                     if f.light().bake_queue().is_some_and(|q| q.empty()) {
                         drained = Some(i);

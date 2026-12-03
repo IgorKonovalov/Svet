@@ -284,7 +284,7 @@ pub fn sharpness(img: &[u8], camera: &svet_render::Camera, dist: f32) -> Sharpne
                     k as f32,
                     camera.position.z + z * up_t,
                 );
-                let lamp = LightSettings::headlamp();
+                let lamp = LightSettings::default();
                 let (fwd, _, up) = camera.basis();
                 let at = camera.position + right * lamp.offset_right - up * lamp.offset_down;
                 if (p - at).normalize().dot(fwd) < lamp.inner.cos() {
@@ -408,7 +408,7 @@ pub fn stripe_image_at(
         assert!(shot.kind.is_fsr2(), "U1 and U15 run FSR 2");
         f.set_upscaler_kind(device, shot.kind);
     }
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let mut camera = stripe_camera(shot.dist, shot.phase);
     let (_, right, _) = camera.basis();
     let step = right * (pan_px / px_per_voxel(shot.dist));
@@ -694,7 +694,7 @@ pub fn lamp_reading(
     kind: UpscalerKind,
     full: bool,
 ) -> LampReading {
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let settled = |lamp: bool, frames: u32| {
         let mut f = pipe.frame(device, kind, lamp);
         for _ in 0..frames {
@@ -790,7 +790,7 @@ pub fn ideal_centroids(
     gpu: &GpuWorld,
     camera: &svet_render::Camera,
 ) -> Vec<f64> {
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     let off_frame = Pipe::Reference.frame(device, UpscalerKind::Off, false);
     off_frame.render(device, queue, gpu, camera, &light);
     let off = lumas(&svet_render::debug::read_rgba8(
@@ -939,7 +939,7 @@ pub fn still_vein_flicker_with(
         pitch: 0.0,
         vfov: 70f32.to_radians(),
     };
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..64 {
         frame.render_once(&device, &queue, &gpu, &camera, &light);
     }

@@ -116,7 +116,7 @@ fn vein_still(
             queue,
             &level.gpu,
             &camera,
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
     }
     let e = svet_render::exposure::ExposureState::from_bytes(&svet_render::debug::read_buffer(

@@ -72,12 +72,26 @@ pub(crate) struct FrameInputs<'a> {
     /// The bloomed image (`crate::internals::Bloom::output`) RCAS or the tone pass reads in place of
     /// [`Fsr2::tone_input`] while the bloom chain runs.
     pub bloomed: Option<&'a wgpu::Texture>,
+    /// The mirror's voxel edge in metres ([`crate::GpuWorld::voxel_size`]): FSR's
+    /// `viewSpaceToMetersFactor`.
+    pub voxel_size: f32,
 }
 
 impl Fsr2 {
-    /// FSR's constants for a frame of `params` (its first view), `reset` when history is
-    /// dropped.
-    pub(super) fn constants(&self, params: &Params, reset: bool, dt: f32) -> Fsr2Constants {
+    /// The constants buffer the last encode wrote (`Fsr2Constants`), for a reading.
+    pub(crate) fn constants_buffer(&self) -> &wgpu::Buffer {
+        &self.cb
+    }
+
+    /// FSR's constants for a frame of `params` (its first view) over voxels `voxel_size`
+    /// metres on an edge, `reset` when history is dropped.
+    pub(super) fn constants(
+        &self,
+        params: &Params,
+        reset: bool,
+        dt: f32,
+        voxel_size: f32,
+    ) -> Fsr2Constants {
         let render = self.res.render.map(|n| n as i32);
         let display = self.res.display.map(|n| n as i32);
         let v = &params.views[0];
@@ -115,7 +129,7 @@ impl Fsr2 {
             jitter_sequence_length: self.settings.phases(w, self.res.display[0]) as f32,
             delta_time: dt,
             dynamic_res_change: 0.0,
-            view_space_to_meters: self.settings.metres_per_voxel,
+            view_space_to_meters: voxel_size,
             // SpdSetup over the whole render rectangle.
             spd_mips: ((w.max(h) as f32).log2().floor() as u32).min(12),
             spd_work_groups: w.div_ceil(64) * h.div_ceil(64),
@@ -170,9 +184,9 @@ impl Fsr2 {
 
     /// Writes this frame's constants, the input pass's tuning and the exposure texel (the
     /// frame's manual exposure, replaced in auto by `copy_exposure`).
-    fn write_frame(&self, queue: &wgpu::Queue, params: &Params, dt: f32) {
+    fn write_frame(&self, queue: &wgpu::Queue, params: &Params, f: &FrameInputs<'_>) {
         let reset = params.history & 2 == 0;
-        let c = self.constants(params, reset, dt);
+        let c = self.constants(params, reset, f.dt, f.voxel_size);
         queue.write_buffer(&self.cb, 0, bytemuck::bytes_of(&c));
         queue.write_buffer(
             &self.input_tuning,
@@ -207,7 +221,7 @@ impl Fsr2 {
         params: &Params,
         f: &FrameInputs<'_>,
     ) -> Fsr2Binds {
-        self.write_frame(queue, params, f.dt);
+        self.write_frame(queue, params, f);
         let r = &self.res;
         let (w, q) = (f.cur, f.cur ^ 1);
         use Res::{Buf, Tex};

@@ -160,7 +160,7 @@ pub fn streamed_with(
             .bake_queue_step(&device, &queue, &mut gpu, &world, &view)
             .expect("the queue runs")
             .expect("the queue's step");
-        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::headlamp());
+        frame.render_once(&device, &queue, &gpu, &camera, &LightSettings::default());
         if s.stepped {
             device
                 .poll(svet_render::wgpu::PollType::wait_indefinitely())

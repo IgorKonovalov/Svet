@@ -117,7 +117,7 @@ pub fn frame(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
         &rig.queue,
         &rig.gpu,
         cam,
-        &svet_render::LightSettings::headlamp(),
+        &svet_render::LightSettings::default(),
     );
     wait(rig);
     q

@@ -62,8 +62,8 @@ pub struct ColourLayers {
     pub speckle: bool,
     /// Layer 2, the world-space drift of hue and brightness over cells of `drift_cell_m`.
     pub drift: bool,
-    /// The drift's cell in metres, 16 to 64 ([`DRIFT_CELL_M`] by default); a voxel is
-    /// [`COLOUR_METRES_PER_VOXEL`].
+    /// The drift's cell in metres, 16 to 64 ([`DRIFT_CELL_M`] by default); a voxel is the
+    /// [`crate::GpuWorld::voxel_size`] of the mirror the frame encodes over.
     pub drift_cell_m: f32,
     /// The drift's second octave: a value noise over cells of [`DRIFT_OCTAVE_CELL_M`] at half
     /// the weight added to the first, so patches a few metres across vary inside the large
@@ -101,9 +101,6 @@ pub const DRIFT_OCTAVE_CELL_M: f32 = 6.0;
 
 /// The drift cell's range in metres; [`ColourLayers::drift_cell_voxels`] clamps to it.
 pub const DRIFT_CELL_RANGE_M: [f32; 2] = [16.0, 64.0];
-
-/// The metres a voxel spans in the drift's cell: 0.1, the light's and the sky's scale.
-pub(crate) const COLOUR_METRES_PER_VOXEL: f32 = 0.1;
 
 impl Default for ColourLayers {
     fn default() -> Self {
@@ -156,16 +153,23 @@ impl ColourLayers {
         [lo, hi.max(lo)]
     }
 
-    /// The drift's cell in voxels: `drift_cell_m` held in [`DRIFT_CELL_RANGE_M`], over
-    /// [`COLOUR_METRES_PER_VOXEL`].
-    pub fn drift_cell_voxels(&self) -> f32 {
+    /// The drift's cell in voxels of `voxel_size` metres (the mirror's
+    /// [`crate::GpuWorld::voxel_size`]): `drift_cell_m` held in [`DRIFT_CELL_RANGE_M`], over
+    /// `voxel_size`.
+    pub fn drift_cell_voxels(&self, voxel_size: f32) -> f32 {
         let [lo, hi] = DRIFT_CELL_RANGE_M;
         let m = if self.drift_cell_m.is_finite() {
             self.drift_cell_m.clamp(lo, hi)
         } else {
             DRIFT_CELL_M
         };
-        m / COLOUR_METRES_PER_VOXEL
+        m / voxel_size
+    }
+
+    /// The drift's second octave's cell in voxels of `voxel_size` metres:
+    /// [`DRIFT_OCTAVE_CELL_M`] over `voxel_size`.
+    pub(crate) fn drift_octave_cell_voxels(&self, voxel_size: f32) -> f32 {
+        DRIFT_OCTAVE_CELL_M / voxel_size
     }
 }
 

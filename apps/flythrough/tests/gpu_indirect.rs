@@ -48,7 +48,7 @@ fn render_preset(
         .write_test_irradiance(&rig.queue, origin, f);
     let rgba = rig.render(
         &camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         svet_render::settings::LookSettings::default(),
     );
     let info = svet_render::debug::read_rgba16u(
@@ -223,7 +223,7 @@ impl FloorProbe {
         Self {
             frame,
             camera,
-            light: LightSettings::headlamp(),
+            light: LightSettings::default(),
         }
     }
 
@@ -246,7 +246,7 @@ impl FloorProbe {
             offset_right: to.dot(right),
             offset_down: -to.dot(up),
             turn: std::f32::consts::FRAC_PI_2,
-            ..LightSettings::headlamp()
+            ..LightSettings::default()
         };
         f
     }
@@ -663,7 +663,7 @@ fn a_scroll_keeps_the_probes_that_stay_and_enters_new_ones_at_age_zero() {
         lamp_reach: 0.0,
         ..Lighting::default()
     });
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..16 {
         rig.frame
             .render_once(&rig.device, &rig.queue, &rig.gpu, &camera, &light);

@@ -80,7 +80,7 @@ fn primary_golden_shows_the_carve() {
 
 #[test]
 fn headlamp_shadows_only_remove_light() {
-    let lit = LightSettings::headlamp();
+    let lit = LightSettings::default();
     let unshadowed = LightSettings {
         shadows: false,
         ..lit
@@ -127,7 +127,7 @@ fn the_walk_renders_the_same_bytes_with_every_skip_on_or_off() {
         (
             "headlamp.png",
             &carved,
-            LightSettings::headlamp(),
+            LightSettings::default(),
             LodSettings::default(),
         ),
         ("lod.png", &lod, LightSettings::at_eye(), forced(1)),
@@ -217,7 +217,7 @@ fn headlamp_slab_casts_the_computed_shadow() {
         pitch: 0.0,
         vfov: 70f32.to_radians(),
     };
-    let lit = LightSettings::headlamp();
+    let lit = LightSettings::default();
     let unshadowed = LightSettings {
         shadows: false,
         ..lit
@@ -299,7 +299,7 @@ fn translucent_golden_composites_the_slab_over_the_wall() {
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
-    let light = [LightSettings::headlamp()];
+    let light = [LightSettings::default()];
     let lod = LodSettings::default();
     let glass = render_with(
         &device,
@@ -348,7 +348,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
     };
     let goldens = [
         ("primary.png", LightSettings::at_eye()),
-        ("headlamp.png", LightSettings::headlamp()),
+        ("headlamp.png", LightSettings::default()),
     ]
     .map(|(name, light)| (name, light, read_png(&golden_path(name)).0));
     let mut frame = Frame::new(&device, WIDTH, HEIGHT);
@@ -460,7 +460,7 @@ fn uniform_chunks_render_identically_from_their_mips() {
         vfov: 70f32.to_radians(),
     };
     let cam_chunk = ChunkCoord([0, 0, 0]);
-    let lights = [LightSettings::at_eye(), LightSettings::headlamp()];
+    let lights = [LightSettings::at_eye(), LightSettings::default()];
     let lod = World::generate(extent, &source, &cave_materials());
     make_lod(&lod, |c| c != cam_chunk);
     assert_eq!(lod.store().coords(), [cam_chunk]);
@@ -644,7 +644,7 @@ fn cutaway_level_golden_shows_sky_and_lit_rock() {
     let mut rig = LookRig::on(device, queue, &world, Some(cfg));
     let img = rig.render(
         &outside_level_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         cutaway_look(),
     );
     assert_golden("cutaway_level.png", &img);
@@ -652,7 +652,7 @@ fn cutaway_level_golden_shows_sky_and_lit_rock() {
     // The sky is the colour of a miss: read it off the hit mask.
     let mask = rig.render(
         &outside_level_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         svet_render::settings::LookSettings {
             view: svet_render::settings::ViewMode::HitMask,
             ..cutaway_look()
@@ -718,7 +718,7 @@ fn hit_buffer_views_match_the_single_pass_march() {
                             view,
                             ..svet_render::settings::LookSettings::default()
                         };
-                        let img = rig.render(&camera, &LightSettings::headlamp(), look);
+                        let img = rig.render(&camera, &LightSettings::default(), look);
                         let name = format!("split_{}_{scene}.png", view.name());
                         let differing = differing_bytes(&img, &read_png(&golden_path(&name)).0);
                         println!("{name}: {differing} bytes differ");
@@ -778,7 +778,7 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
     let camera = scene_camera();
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     // Unfiltered: the filter's neighbourhoods differ along the half view's right edge.
     let unfiltered = svet_render::settings::Lighting {
         filter: false,
@@ -880,7 +880,7 @@ fn settled_dark_cave_at(
             &rig.queue,
             &rig.gpu,
             &vein_camera(),
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
         );
     }
     Some((world, rig))
@@ -975,7 +975,7 @@ fn carve_reading(
         &rig.queue,
         &rig.gpu,
         &camera,
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
     );
     let after = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
     let now = svet_render::debug::read_rgba32f(
@@ -1161,7 +1161,7 @@ fn slab_renders(world: &World, walk: svet_render::settings::ShadowWalk) -> Optio
         ..svet_render::settings::Lighting::default()
     });
     let camera = occluder_camera();
-    let lit = LightSettings::headlamp();
+    let lit = LightSettings::default();
     let look = svet_render::settings::LookSettings::default();
     let shadowed = rig.render(&camera, &lit, look);
     let plain = rig.render(
@@ -1441,8 +1441,8 @@ fn the_lighting_targets_are_scale_free() {
             frame.set_emission_scale(&queue, m, s);
         }
         let light = LightSettings {
-            intensity: LightSettings::headlamp().intensity * s,
-            ..LightSettings::headlamp()
+            intensity: LightSettings::default().intensity * s,
+            ..LightSettings::default()
         };
         for _ in 0..64 {
             frame.render_once(&device, &queue, &gpu, &camera, &light);
@@ -1505,7 +1505,7 @@ fn fsr2_cavity(sharpness: &[f32]) -> Option<Vec<Fsr2Shot>> {
                 &rig.queue,
                 &rig.gpu,
                 &cavity_camera(),
-                &LightSettings::headlamp(),
+                &LightSettings::default(),
             );
         }
         let fsr = frame.fsr2().expect("FSR mode");
@@ -1677,7 +1677,7 @@ mod reading {
                 &rig.queue,
                 &rig.gpu,
                 &cavity_camera(),
-                &LightSettings::headlamp(),
+                &LightSettings::default(),
             );
         }
         Some(svet_render::debug::read_rgba8(
@@ -1763,7 +1763,7 @@ mod reading {
                 &queue,
                 &gpu,
                 &outside_level_camera(),
-                &LightSettings::headlamp(),
+                &LightSettings::default(),
             );
             let px = svet_render::debug::read_rgba8(&device, &queue, frame.target());
             let hist = svet_render::debug::StepHistogram::from_rgba8(&px, w as usize);

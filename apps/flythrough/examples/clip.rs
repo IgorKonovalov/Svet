@@ -624,7 +624,7 @@ fn main() -> Result<(), String> {
     };
 
     let start = flythrough::now();
-    let lamp = LightSettings::headlamp();
+    let lamp = LightSettings::default();
     for n in 0..frames {
         let (tick, alpha) = tick_of(n, rate, args.fps);
         let display =

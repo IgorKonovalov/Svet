@@ -122,7 +122,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             view_scale,
             uniform_l,
             altitude_zero_z,
-            metres_per_voxel,
+            voxel_size,
             base_altitude_m,
             camera_alt = camera_alt_km,
             sky_rays,
@@ -260,6 +260,7 @@ fn frame_params() -> Mirror {
         ("grain_lo", grain),
         ("grain_hi", grain + 4),
         ("grain_cells", grain + 8),
+        ("drift_octave_cell", grain + 12),
     ]);
     m
 }

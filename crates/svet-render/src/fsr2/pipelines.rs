@@ -291,11 +291,14 @@ impl Fsr2 {
                 compute_pipeline(device, spec.label, spec.composed(), &groups, spec.entry);
             Pass { layout, pipeline }
         });
+        // COPY_SRC: `debug::encoded_voxel_size` reads the constants back.
         let buffer = |label, size| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::UNIFORM
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             })
         };

@@ -30,9 +30,9 @@ fn the_scale_is_read_not_assumed() {
     let coarse = LightSettings::headlamp_for(&world(0.1));
     let fine = LightSettings::headlamp_for(&world(0.05));
 
-    // At the default scale the lamp is the fixed headlamp, bit for bit, so every golden lit by
+    // At the default scale the lamp is the default lamp, bit for bit, so every golden lit by
     // it renders as before.
-    assert_eq!(coarse, LightSettings::headlamp());
+    assert_eq!(coarse, LightSettings::default());
 
     // The numbers the lamp had at its fixed 10 voxels per metre, exactly.
     assert_eq!(coarse.offset_right, 0.25 * 10.0);

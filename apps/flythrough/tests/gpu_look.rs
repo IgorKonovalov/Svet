@@ -82,7 +82,7 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
     };
     for (name, light) in [
         ("primary.png", LightSettings::at_eye()),
-        ("headlamp.png", LightSettings::headlamp()),
+        ("headlamp.png", LightSettings::default()),
     ] {
         let img = rig.render(&scene_camera(), &light, default);
         let golden = read_png(&golden_path(name)).0;
@@ -137,7 +137,7 @@ fn smoothing_does_not_bend_a_flat_wall() {
 fn cave_render(look: LookSettings) -> Option<Vec<u8>> {
     let world = carved_world();
     let mut rig = LookRig::new(&world, None)?;
-    Some(rig.render(&scene_camera(), &LightSettings::headlamp(), look))
+    Some(rig.render(&scene_camera(), &LightSettings::default(), look))
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn band_slots_leave_the_face_goldens_byte_for_byte() {
             &carved,
             &[
                 ("primary.png", LightSettings::at_eye()),
-                ("headlamp.png", LightSettings::headlamp()),
+                ("headlamp.png", LightSettings::default()),
             ],
             false,
         ),
@@ -271,7 +271,7 @@ fn contour_golden() {
     };
     let img = rig.render(
         &scene_camera(),
-        &LightSettings::headlamp(),
+        &LightSettings::default(),
         look(NormalMode::Contour, ViewMode::Shaded),
     );
     assert_golden("look_contour.png", &img);
@@ -297,13 +297,13 @@ fn contour_dark_specks_with_and_without_shadows() {
     };
     let off = LightSettings {
         shadows: false,
-        ..LightSettings::headlamp()
+        ..LightSettings::default()
     };
     if std::env::var("SVET_BLESS").as_deref() != Ok("1") {
         // The golden is drawn at the default walk.
         let on_img = rig.render(
             &scene_camera(),
-            &LightSettings::headlamp(),
+            &LightSettings::default(),
             look(NormalMode::Contour, ViewMode::Shaded),
         );
         let golden = read_png(&golden_path("look_contour.png")).0;
@@ -324,7 +324,7 @@ fn contour_dark_specks_with_and_without_shadows() {
         let render = |rig: &mut LookRig, light: &LightSettings| {
             rig.render(&scene_camera(), light, look(mode, ViewMode::Shaded))
         };
-        let on_img = render(&mut rig, &LightSettings::headlamp());
+        let on_img = render(&mut rig, &LightSettings::default());
         let off_img = render(&mut rig, &off);
         let on = dark_specks(&on_img);
         let off = dark_specks(&off_img);

@@ -38,7 +38,7 @@ fn far_run(world: &World, cam: &Camera, sky_: Sky, no_stair: bool) -> Option<Far
         ..svet_render::settings::LookSettings::default()
     });
     frame.set_sky(Some(sky_));
-    let light = LightSettings::headlamp();
+    let light = LightSettings::default();
     for _ in 0..16 {
         frame.render_once(&device, &queue, &gpu, cam, &light);
     }
@@ -105,7 +105,7 @@ fn pair_run(
             queue.submit([enc.finish()]);
             f.invalidate(min, max);
         }
-        f.render_once(&device, &queue, &gpu, cam, &LightSettings::headlamp());
+        f.render_once(&device, &queue, &gpu, cam, &LightSettings::default());
         let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f));
         let vis = svet_render::debug::read_rgba8(&device, &queue, svet_render::debug::visibility_samples(&f));
         let vis = vis.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();

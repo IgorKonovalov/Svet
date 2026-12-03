@@ -50,7 +50,7 @@ mod reading {
             report.faces, report.sky_rays
         );
         for _ in 0..4 {
-            f.render_once(device, queue, &gpu, cam, &LightSettings::headlamp());
+            f.render_once(device, queue, &gpu, cam, &LightSettings::default());
         }
         let at = |t: &wgpu::Texture| {
             let d = svet_render::debug::read_rgba16f(device, queue, t);
@@ -267,7 +267,7 @@ mod reading {
         };
         let mut sum: Vec<f64> = Vec::new();
         for _ in 0..16 {
-            frame.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+            frame.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
             let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&frame));
             sum.resize(d.len(), 0.0);
             for (s, p) in sum.iter_mut().zip(&d) {
@@ -609,7 +609,7 @@ mod reading {
             s.sun.angular_radius = r.to_radians();
             s
         }));
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for _ in 0..64 {
             f.render_once(&device, &queue, &gpu, &cam, &light);
         }
@@ -709,7 +709,7 @@ mod reading {
             2
         };
         let mut runs = Vec::new();
-        let light = LightSettings::headlamp();
+        let light = LightSettings::default();
         for _ in 0..frames {
             f.render_once(&device, &queue, &gpu, &cam, &light);
             let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f));
@@ -878,7 +878,7 @@ mod reading {
             )
             .expect("the store fits");
             for _ in 0..4 {
-                f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+                f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
             }
             let acc = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::accumulated(&f));
             let hits = svet_render::debug::read_rgba32f(&device, &queue, svet_render::debug::light_hit_positions(&f));
@@ -1026,7 +1026,7 @@ mod reading {
                 at_dig = f.light().bake_queue().expect("the queue runs").stats().digs_baked;
             }
             dig_queue_step(&device, &queue, &mut f, &mut gpu, &world, &cam);
-            f.render_once(&device, &queue, &gpu, &cam, &LightSettings::headlamp());
+            f.render_once(&device, &queue, &gpu, &cam, &LightSettings::default());
             if i >= DIG_AT
                 && landed.is_none()
                 && f.light().bake_queue().expect("the queue runs").stats().digs_baked > at_dig
