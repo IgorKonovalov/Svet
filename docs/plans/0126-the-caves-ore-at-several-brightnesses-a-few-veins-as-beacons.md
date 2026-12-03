@@ -1,7 +1,7 @@
 # 0126: The cave's ore at several brightnesses, a few veins as beacons
 
-> **Status:** approved (2026-12-03, the owner's answers to Q1 to Q4; see Amended 2026-12-03
-> (owner)). Runs after Plan 0125 merges, beside the world-write ADR, before Plan 0124.
+> **Status:** in-progress (approved 2026-12-03, the owner's answers to Q1 to Q4; see Amended
+> 2026-12-03 (owner)). Runs after Plan 0125 merges, beside the world-write ADR, before Plan 0124.
 > **Created:** 2026-12-03, from the backlog's "The cave's ore at several brightnesses, a few veins
 > as beacons" (owner, 2026-12-03).
 > **Milestone:** none; a look slice of the fly-through's cave (`apps/` only). No engine budget
@@ -404,7 +404,7 @@ The owner's answers: Q1 **(b)**, Q2 (a), Q3 (a), Q4 (a). See Amended 2026-12-03 
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the kinds in the generator, `three` the cave's default | dev | not started | |
+| 1: the kinds in the generator, `three` the cave's default | dev | stopped for the architect: the mixed-vein bar read 56.64 % / 61.50 % against 5 % ([readings](logs/0126.md)) | wip d26a90af |
 | 2: the beacon through the light, the bloom, the eye and the light list | dev | not started | |
 | 3: the owner's window | human | not started | |
 | 4: the picks as defaults, their goldens and bars | dev | not started | |
