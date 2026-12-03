@@ -57,6 +57,8 @@ pub struct Beacons {
     kinds: OreKinds,
     /// The lights kept, at most this many.
     pub count: usize,
+    /// Each light's intensity: [`INTENSITY`] unless `--beacon-light-intensity` sets it.
+    pub intensity: f32,
     chunk: Option<[i32; 3]>,
     pub list: Vec<Beacon>,
 }
@@ -70,6 +72,7 @@ impl Beacons {
             noise: cave::CaveSource::unbounded(seed).ore_noise(),
             kinds,
             count,
+            intensity: INTENSITY,
             chunk: None,
             list: Vec::new(),
         })
@@ -153,7 +156,7 @@ impl Beacons {
         out
     }
 
-    /// One frame at camera position `eye` (voxels): a peak whose voxel is no longer beacon
+    /// One frame at camera position `eye` (voxels): a listed peak whose voxel is not beacon
     /// ore is dropped and the list scanned again, as it is when the camera enters another
     /// chunk. Returns whether the list was scanned.
     pub fn update(&mut self, world: &World, eye: [f32; 3]) -> bool {
@@ -172,13 +175,13 @@ impl Beacons {
     }
 
     /// The list's lights, nearest peak first: white-balanced to the ore's hue, at
-    /// [`INTENSITY`], casting shadows.
+    /// [`Beacons::intensity`], casting shadows.
     pub fn lights(&self) -> Vec<Light> {
         self.list
             .iter()
             .map(|b| Light {
                 color: color(),
-                ..Light::point(b.light, INTENSITY)
+                ..Light::point(b.light, self.intensity)
             })
             .collect()
     }

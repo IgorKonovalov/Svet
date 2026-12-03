@@ -117,6 +117,11 @@ pub struct Modes {
     pub ore: Option<crate::cave::OreChoice>,
     /// `--beacon-lights N` on the cave and the level: the line names it after the ore.
     pub beacon_lights: Option<u8>,
+    /// `--beacon-share P` under three kinds: the line names it after the ore (`5 % beacons`).
+    pub beacon_share: Option<f32>,
+    /// `--beacon-light-intensity F`: the line names it after a non-zero `beacon_lights`
+    /// (`beacon lights 1 at 18`).
+    pub beacon_intensity: f32,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel color` row).
@@ -355,6 +360,8 @@ impl Modes {
             sky: false,
             ore: None,
             beacon_lights: None,
+            beacon_share: None,
+            beacon_intensity: crate::beacons::INTENSITY,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
             color: svet_render::settings::ColorLayers::default(),
@@ -839,8 +846,15 @@ impl Modes {
         if let Some(o) = self.ore {
             let _ = write!(out, "ore {}, ", o.name());
         }
+        if let Some(p) = self.beacon_share {
+            let _ = write!(out, "{p} % beacons, ");
+        }
         if let Some(n) = self.beacon_lights {
-            let _ = write!(out, "beacon lights {n}, ");
+            let _ = write!(out, "beacon lights {n}");
+            if n > 0 {
+                let _ = write!(out, " at {}", self.beacon_intensity);
+            }
+            out.push_str(", ");
         }
         if self.sky {
             self.clock.write_words(out);

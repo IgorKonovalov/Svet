@@ -30,7 +30,7 @@
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
-//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--lamp on|off] [--lamp-toggle N]
+//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off] [--lamp-toggle N]
 //! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
 //! [--history edits|gradient] [--lighting full|half]
@@ -322,6 +322,7 @@ pub mod table;
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
+pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
@@ -393,6 +394,12 @@ pub struct LightingArgs {
     /// `--beacon-lights 0|1|2`: the nearest beacon veins that also light as list lights
     /// (`crate::beacons`); 0 by default.
     pub(crate) beacon_lights: u8,
+    /// `--beacon-light-intensity F`: each beacon list light's intensity; `beacons::INTENSITY`
+    /// (18) by default.
+    pub(crate) beacon_intensity: f32,
+    /// `--beacon-share P`: the percent of veins drawing the beacon kind under three kinds; 5 by
+    /// default (`crate::cave::OreKinds::THREE_SHARES`).
+    pub(crate) beacon_share: f32,
     /// `--lamp-toggle N`: switch the lamp every `N` frames, as `F7` does, timing the probe
     /// passes inside and outside the light-change windows the switches open.
     pub(crate) lamp_toggle: Option<u32>,
@@ -941,6 +948,9 @@ impl Args {
         m.lamp_color = self.light.lamp_color;
         m.ore = matches!(self.mode, RunMode::Cave | RunMode::Level).then_some(self.light.ore_kinds);
         m.beacon_lights = m.ore.map(|_| self.light.beacon_lights);
+        m.beacon_share =
+            (m.ore == Some(crate::cave::OreChoice::Three)).then_some(self.light.beacon_share);
+        m.beacon_intensity = self.light.beacon_intensity;
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;

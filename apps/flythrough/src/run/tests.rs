@@ -357,8 +357,8 @@ fn the_default_look_is_the_windows_pick() {
         rows[..3],
         [
             "look face, far normal 4..8",
-            "source cave, ore three, beacon lights 0",
-            "lighting half, store read normal"
+            "source cave, ore three, 5 % beacons",
+            "beacon lights 0, lighting half"
         ]
     );
     let run = bare_run(carved_rock());
@@ -893,7 +893,7 @@ fn the_showcase_banner_names_its_source_and_the_lamp() {
         level
             .start_modes(0.0)
             .line()
-            .starts_with("source level, ore three, beacon lights 0, lighting ")
+            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, lighting ")
     );
 }
 
@@ -958,6 +958,7 @@ fn the_start_banner_names_the_look_and_n_cycles() {
     bare.set_auto(a.light.adaptation, a.start_auto());
     bare.ore = Some(crate::cave::OreChoice::Three);
     bare.beacon_lights = Some(0);
+    bare.beacon_share = Some(5.0);
     let lighting = bare.banner(0.0).expect("the start shows it");
     assert_eq!(banner, format!("look face, far normal 4..8\n{lighting}"));
     let knob = parse_args_from(argv(&["--far-normal", "3,10"])).unwrap();

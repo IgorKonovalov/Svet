@@ -74,16 +74,35 @@ impl OreKinds {
         })
     }
 
+    /// These kinds with the beacon's share of veins at `beacon` out of 65536 (`--beacon-share`;
+    /// [`OreKinds::THREE_SHARES`]' 3277 is 5 %), the dim's share kept. One kind stays one.
+    pub fn with_beacon_share(self, beacon: u16) -> Self {
+        if self.is_one() {
+            return self;
+        }
+        Self {
+            shares: [self.shares[0], beacon],
+            ..self
+        }
+    }
+
     /// Whether every kind is one row.
     pub fn is_one(&self) -> bool {
         self.ids.iter().all(|&i| i == self.ids[1])
     }
 
     /// The cave's generation version under these kinds, written into a save's header: 1 for
-    /// one kind, 2 for three kinds (at [`OreKinds::THREE_SHARES`] and the material file's
-    /// row order; the fly-through builds no other three).
+    /// one kind, 2 for three kinds at [`OreKinds::THREE_SHARES`] (and the material file's row
+    /// order), 3 for three at another share (`--beacon-share`), which no replay rebuilds: the
+    /// header does not carry the share, so the replay refuses the save.
     pub fn version(&self) -> u32 {
-        if self.is_one() { 1 } else { 2 }
+        if self.is_one() {
+            1
+        } else if self.shares == Self::THREE_SHARES {
+            2
+        } else {
+            3
+        }
     }
 
     /// The row of a vein whose peak draws `draw`.
@@ -739,9 +758,14 @@ mod tests {
     /// The voxels of dim, ore and beacon in `[0, 2)^3` chunks of `seed`'s cave under three
     /// kinds.
     fn kind_counts(seed: u64) -> [u64; 3] {
+        kind_counts_at(seed, THREE)
+    }
+
+    /// [`kind_counts`] under `kinds`.
+    fn kind_counts_at(seed: u64, kinds: OreKinds) -> [u64; 3] {
         let mut n = [0u64; 3];
-        for m in voxels(&chunks_of(small(seed).with_ore_kinds(THREE))) {
-            if let Some(k) = THREE.ids.iter().position(|&i| i == m) {
+        for m in voxels(&chunks_of(small(seed).with_ore_kinds(kinds))) {
+            if let Some(k) = kinds.ids.iter().position(|&i| i == m) {
                 n[k] += 1;
             }
         }
@@ -755,6 +779,25 @@ mod tests {
         let seven = kind_counts(7);
         assert_eq!(seven, [129, 209, 81]);
         assert_ne!(kind_counts(8), seven);
+    }
+
+    /// The beacon's share at 1638 (`--beacon-share 2.5`) gives shares `[26214, 1638]`, at 3277
+    /// the default's; one kind stays one. Seeds 7's and 12's kinds at 2.5 over `[0, 2)^3` chunks, pinned: the ore voxels
+    /// are the default's, relabelled, no beacon voxel more, and the version is 3.
+    #[test]
+    fn the_beacon_share_moves_the_beacon_draw_only() {
+        assert_eq!(THREE.with_beacon_share(3277), THREE);
+        let half = THREE.with_beacon_share(1638);
+        assert_eq!(half.shares, [26214, 1638]);
+        assert_eq!(OreKinds::ONE.with_beacon_share(1638), OreKinds::ONE);
+        // Seed 7's 81 beacon voxels (one vein) fall out of the halved draw; seed 12's 58 stay.
+        for (seed, pinned) in [(7, [187, 232, 0]), (12, [101, 1018, 58])] {
+            let (n, five) = (kind_counts_at(seed, half), kind_counts(seed));
+            assert_eq!(n, pinned, "seed {seed}");
+            assert_eq!(n.iter().sum::<u64>(), five.iter().sum::<u64>());
+            assert!(n[2] <= five[2]);
+        }
+        assert_eq!(small(7).with_ore_kinds(half).version(), 3);
     }
 
     #[test]

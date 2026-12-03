@@ -852,7 +852,11 @@ impl Run {
         }
         if self.modes.lights.beacons.is_none() {
             let kinds = crate::setup::ore_kinds(&self.args, self.world.materials());
-            self.modes.lights.beacons = crate::beacons::Beacons::new(self.args.seed, kinds, n);
+            let mut b = crate::beacons::Beacons::new(self.args.seed, kinds, n);
+            if let Some(b) = b.as_mut() {
+                b.intensity = self.args.light.beacon_intensity;
+            }
+            self.modes.lights.beacons = b;
         }
         let eye = self.fly.camera.position.to_array();
         if let Some(b) = self.modes.lights.beacons.as_mut() {

@@ -146,12 +146,14 @@ pub(crate) fn materials(args: &Args) -> MaterialTable {
 /// The ore's kinds `args`' world generates with: three, their ids `table`'s rows, when
 /// `crate::materials::ore_kinds_apply` (the selection then composed the rows, so a scene's
 /// `table` holds them), else one; one too for a table without the rows (a world built by
-/// hand, as the tests' runs are).
+/// hand, as the tests' runs are). The beacon's share is `--beacon-share`'s.
 pub(crate) fn ore_kinds(args: &Args, table: &MaterialTable) -> OreKinds {
     crate::materials::ore_kinds_apply(args)
         .then(|| OreKinds::three(table))
         .flatten()
-        .unwrap_or(OreKinds::ONE)
+        .map_or(OreKinds::ONE, |k| {
+            k.with_beacon_share(crate::cli::beacon_share_draw(args.light.beacon_share))
+        })
 }
 
 /// `table` with the walker's rows, then a row for each palette entry of `--model`'s and
