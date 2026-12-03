@@ -132,7 +132,7 @@ pub(super) fn upload_set(
 /// The bricks one record is written from, read in place.
 pub(super) enum Bricks<'a> {
     /// A full chunk's 512 bricks and its dirty bits.
-    Chunk(&'a svet_world::Chunk),
+    Chunk(&'a svet_world::layout::Chunk),
     /// A LOD record's mip-bricks, level 1 first; every one counts as dirty.
     Mips(&'a ChunkMips),
 }
@@ -313,7 +313,7 @@ impl GpuWorld {
         &self,
         world: &World,
         coord: ChunkCoord,
-        centre: &svet_world::Chunk,
+        centre: &svet_world::layout::Chunk,
         f: impl FnOnce(&[crate::field::Around<'_>; 27]) -> R,
     ) -> R {
         use crate::field::Around;

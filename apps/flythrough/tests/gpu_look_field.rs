@@ -493,7 +493,9 @@ fn a_carve_gives_the_exposed_air_brick_a_band_slot() {
         internals::CLASS_MASK, internals::CLASS_SHIFT, internals::CLASS_UNIFORM,
         internals::FULL_BIT,
     };
-    use svet_world::{Brick, ChunkCoord, EditOp, FIXED_ONE, Fixed3, Mode, brick_slot};
+    use svet_world::{
+        ChunkCoord, EditOp, FIXED_ONE, Fixed3, Mode, layout::Brick, layout::brick_slot,
+    };
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };

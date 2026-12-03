@@ -926,7 +926,8 @@ fn a_loop_of_large_undecodable_applies_runs_out_of_fuel() {
 fn unsupported_is_charged_by_its_cells_and_its_flood() {
     let world = slab_world();
     let grid = CoarseGrid::build(&world);
-    let mut host = WorldHost::new(&world).with_support(&grid, &DEFAULT_SUPPORT, &[]);
+    let mut host =
+        WorldHost::new(&world).with_support(&grid, &svet_world::SupportSettings::DEFAULT, &[]);
     let cells = slab_cells(2, 5);
     let (regions, s) = host.unsupported_with_steps(&cells);
     assert!(regions.is_empty(), "{regions:?}");

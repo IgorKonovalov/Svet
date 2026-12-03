@@ -50,7 +50,7 @@
 
 use std::collections::VecDeque;
 
-use svet_net::{ClientInput, DEFAULT_SUPPORT, Host, Logic, TickOutput, cells_in};
+use svet_net::{ClientInput, Host, Logic, TickOutput, cells_in};
 use svet_world::hash::mix64;
 use svet_world::wire::{Reader, WireError, put_fixed3};
 use svet_world::{
@@ -201,8 +201,8 @@ pub fn pair_op(ticks: &[u64], tick: u64, index: u32, verb: OpVerb) -> Result<usi
 pub const FALL_STEP: i32 = BRICK_EDGE;
 /// A falling region passes through, and crushes, the voxels of cells holding fewer solid
 /// voxels than this: the support query's own threshold, so a cell the query calls load-free
-/// does not stop the fall. The fly-through sets [`DEFAULT_SUPPORT`] on its server.
-pub const YIELD_BELOW: u16 = DEFAULT_SUPPORT.solid_min;
+/// does not stop the fall. The fly-through sets `SupportSettings::DEFAULT` on its server.
+pub const YIELD_BELOW: u16 = svet_world::SupportSettings::DEFAULT.solid_min;
 /// The wedged or refused regions the logic remembers, so as not to report them again.
 pub const STUCK_MAX: usize = 64;
 /// The material a removed region's rubble is made of (the fly-through's table row 4).

@@ -27,6 +27,7 @@
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
+use svet_world::layout::{BRICK_VOXELS, Brick};
 
 use svet_world::hash::mix64;
 use svet_world::packed::{Packed, PackedClass, RowSpans};

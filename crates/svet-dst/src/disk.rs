@@ -2,7 +2,7 @@
 //! streamed schedule ([`Schedule`]) run over it with the spill forced on every eviction.
 //!
 //! A write goes to `<path>.tmp`, is synced (its bytes become durable) and renamed over the
-//! path, as [`svet_world::write_durable`] does; a rename and a remove reach both the visible
+//! path, as [`svet_world::persist::write_durable`] does; a rename and a remove reach both the visible
 //! and the durable side. A failed write leaves a part of the temporary file visible and never
 //! synced. [`SimDisk::crash`] throws away everything that was not synced and, with
 //! [`Faults::truncate_on_crash`], cuts one durable file at a seeded byte, as a torn write.
@@ -16,8 +16,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_world::hash::Fnv1a;
 use svet_world::{
-    Chunk, ChunkCoord, PersistConfig, Residency, SpillError, SpillIo, StreamConfig, StreamError,
-    Streamer, Tier, World, decode_spill, encode_spill, tmp_path,
+    ChunkCoord, StreamConfig, StreamError, Streamer, World, layout::Chunk, persist::PersistConfig,
+    persist::SpillError, persist::SpillIo, persist::decode_spill, persist::encode_spill,
+    persist::tmp_path, stream::Residency, stream::Tier,
 };
 
 use crate::stream_steps::{NoiseSource, Schedule, StreamStep, focus_voxel, table};

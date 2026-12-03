@@ -2,7 +2,7 @@
 //! materials in ascending id, and bit planes that index the palette, in one of five fixed-size
 //! classes chosen by the count `n` of non-air materials.
 //!
-//! [`crate::Brick::Full`] holds a [`Packed`]. This module carries the encoding, `decode` and
+//! [`crate::layout::Brick::Full`] holds a [`Packed`]. This module carries the encoding, `decode` and
 //! `get`, and the planar edit kernel (carve, fill, replace as word operations with popcount
 //! tallies).
 //!
@@ -22,7 +22,7 @@
 //! 2. the palette is strictly ascending and every entry has at least one voxel;
 //! 3. a mask bit is set exactly when the voxel is not air, and plane bits are zero under a
 //!    clear mask bit;
-//! 4. a brick whose 512 voxels are equal is [`crate::Brick::Uniform`].
+//! 4. a brick whose 512 voxels are equal is [`crate::layout::Brick::Uniform`].
 //!
 //! So equal voxels have equal bytes, and the derived equality is exact voxel equality. Every
 //! step is integer: shifts, masks and popcounts; nothing reads a clock or a hash map.

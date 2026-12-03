@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, MaterialId,
-    VoxelCoord, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource,
+    layout::Brick, layout::CHUNK_BRICKS, layout::Chunk, layout::brick_of_slot,
 };
 
 /// The showcase cavern of one seed over [`SHOWCASE_CHUNKS`].

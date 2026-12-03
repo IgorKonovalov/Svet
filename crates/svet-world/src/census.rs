@@ -374,7 +374,7 @@ impl World {
             let Some(mips) = self.lod(coord) else {
                 continue;
             };
-            for n in 1..=crate::MIP_LEVELS {
+            for n in 1..=crate::lod::MIP_LEVELS {
                 for b in mips.level(n) {
                     c.mip_bricks.add(b, &self.materials, &mut scratch);
                 }

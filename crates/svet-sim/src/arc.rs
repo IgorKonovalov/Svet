@@ -5,7 +5,7 @@
 //! crate's only dependency stays `svet-world`; a committed vector of direction pairs hashes to
 //! one constant in a test of each crate, so the copies cannot drift.
 
-use crate::body::isqrt;
+use svet_world::fixed::isqrt;
 
 /// The fixed length directions are normalised to.
 pub const DIR_ONE: i64 = 256;

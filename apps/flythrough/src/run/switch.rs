@@ -20,7 +20,7 @@ use svet_render::{
     loading::{LoadingScreen, LoadingView},
     wgpu,
 };
-use svet_world::{BRICK_VOXELS, ChunkCoord, VoxelCoord, World};
+use svet_world::{ChunkCoord, VoxelCoord, World, layout::BRICK_VOXELS};
 
 /// The flags of `argv` with every world-picking flag (`--source NAME`, `--level`) dropped and
 /// `--source NAME` of `mode` appended.
@@ -146,7 +146,7 @@ pub(crate) fn wait_for_stream(stream: Option<&mut Stream>, world: &World) {
         let full = ev
             .loaded
             .iter()
-            .filter(|(_, tier)| *tier == svet_world::Tier::Full)
+            .filter(|(_, tier)| *tier == svet_world::stream::Tier::Full)
             .count();
         (ev.loaded.len(), full)
     });

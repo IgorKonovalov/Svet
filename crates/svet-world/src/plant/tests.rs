@@ -291,13 +291,13 @@ impl<S: WorldSource> WorldSource for Chunked<S> {
 /// The sapling with a root drape grown in a disc of radius 12.
 fn rooted(seed: u64) -> Item {
     use crate::fixed::{FIXED_HALF, FIXED_ONE};
-    use crate::grow::{Disc, GrowParams, Pipe, colonise};
+    use crate::grow::{Disc, GrowSettings, Pipe, colonise};
     let disc = Disc {
         centre: [0, 0, 0],
         radius: 12,
         thickness: 1,
     };
-    let p = GrowParams {
+    let p = GrowSettings {
         root: [0, 0, 0],
         points: 60,
         influence: 6,

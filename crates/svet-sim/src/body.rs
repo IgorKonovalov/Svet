@@ -6,9 +6,10 @@
 
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
+use svet_world::fixed::isqrt;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, MaterialId, QueryStats,
-    VoxelCoord, World, brick_slot,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, MaterialId, QueryStats, VoxelCoord,
+    World, layout::Brick, layout::brick_slot,
 };
 
 /// A vertical cylinder: its axis is the vertical line through `foot`, it occupies `z` in
@@ -63,23 +64,6 @@ impl Contact {
     /// A wall contact, rim contacts included.
     pub fn is_wall(&self) -> bool {
         self.normal[2] == 0
-    }
-}
-
-/// Floor of the square root.
-pub fn isqrt(n: u128) -> u128 {
-    if n < 2 {
-        return n;
-    }
-    // Start at a power of two at or above the root; Newton's step then decreases monotonically
-    // to the floor of the root.
-    let mut x = 1u128 << (128 - n.leading_zeros()).div_ceil(2);
-    loop {
-        let y = (x + n / x) / 2;
-        if y >= x {
-            return x;
-        }
-        x = y;
     }
 }
 

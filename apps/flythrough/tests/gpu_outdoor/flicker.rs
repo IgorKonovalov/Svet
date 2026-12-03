@@ -649,7 +649,7 @@ mod flicker {
         fn flicker_dig_streamed() {
             use std::cell::RefCell;
             use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, bake::QueueView};
-            use svet_world::{PersistConfig, StreamConfig, Streamer, World};
+            use svet_world::{persist::PersistConfig, StreamConfig, Streamer, World};
             let residency = flythrough::RESIDENCY;
             let budget = svet_render::GpuWorldConfig::DEFAULT_BUDGET_BYTES;
             let Some((device, queue, adapter)) = support::reading_device(budget) else {

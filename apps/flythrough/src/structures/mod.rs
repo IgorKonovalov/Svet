@@ -17,7 +17,8 @@ use svet_assets::{
     VoxText, decode_frame, resolve_existing,
 };
 use svet_world::{
-    AIR, Brick, Chunk, ChunkCoord, MaterialTable, StampedSource, VoxelCoord, WorldSource,
+    AIR, ChunkCoord, MaterialTable, StampedSource, VoxelCoord, WorldSource, layout::Brick,
+    layout::Chunk,
 };
 
 /// The structures library in the source tree; a run reads `structures/` in
@@ -150,8 +151,8 @@ impl<S: WorldSource> WorldSource for ClearedSource<S> {
         if (0..3).any(|k| lo[k] > hi[k]) {
             return;
         }
-        for slot in 0..svet_world::CHUNK_BRICKS {
-            let b = svet_world::brick_of_slot(slot);
+        for slot in 0..svet_world::layout::CHUNK_BRICKS {
+            let b = svet_world::layout::brick_of_slot(slot);
             let bmin = [0, 1, 2].map(|k| c[k] + b[k] * 8);
             let inside = |p: [i32; 3]| (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]);
             if (0..3).any(|k| bmin[k] + 7 < lo[k] || bmin[k] > hi[k]) {
@@ -163,7 +164,7 @@ impl<S: WorldSource> WorldSource for ClearedSource<S> {
                 if inside(p) {
                     AIR
                 } else {
-                    old.get(svet_world::index_in_brick(l))
+                    old.get(svet_world::layout::index_in_brick(l))
                 }
             });
             out.set_brick(slot, brick);

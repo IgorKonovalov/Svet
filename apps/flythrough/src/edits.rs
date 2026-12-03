@@ -9,7 +9,7 @@ use crate::logic::{parse_region_line, parse_wedged_line};
 use crate::now;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
-use svet_net::{Client, DEFAULT_SUPPORT, Logic, LogicError, MemChannel, Server};
+use svet_net::{Client, Logic, LogicError, MemChannel, Server};
 use svet_render::glam::Vec3;
 use svet_world::{
     CellChange, ChunkCoord, CoarseGrid, EditResult, FIXED_ONE, Fixed3, MaterialId, MaterialTable,
@@ -212,7 +212,7 @@ pub(crate) struct Net {
 
 impl Net {
     /// The server on `world` with `logic`, the vault registered on it and on the client (the
-    /// prefab `P` stamps, ADR-0014) and [`DEFAULT_SUPPORT`] set (the support query whose
+    /// prefab `P` stamps, ADR-0014) and `SupportSettings::default()` set (the support query whose
     /// threshold the logic's drops yield below), and the shared client.
     pub(crate) fn new(world: &Arc<World>, logic: Box<dyn Logic>, seed: u64) -> Self {
         let vault = Arc::new(vault());
@@ -221,7 +221,7 @@ impl Net {
             .register(vault.clone())
             .expect("an empty registry takes the vault");
         let mut server = Server::with_prefabs(world.clone(), prefabs, logic, seed);
-        server.set_support(DEFAULT_SUPPORT, &[]);
+        server.set_support(svet_world::SupportSettings::default(), &[]);
         let (near, far) = MemChannel::pair();
         server.attach(far);
         let mut client = Client::shared(world.clone(), near);
@@ -344,7 +344,7 @@ mod tests {
     use crate::cave::SHELL;
     use svet_world::{
         ChunkCoord, ChunkExtent, CoarseGrid, EditOp, EditResult, FIXED_ONE, Fixed3, MaterialId,
-        Mode, OpResult, PersistConfig, StreamConfig, Streamer, WalkableMap, World,
+        Mode, OpResult, StreamConfig, Streamer, WalkableMap, World, persist::PersistConfig,
     };
 
     use crate::percentile;
@@ -490,7 +490,7 @@ mod tests {
             "stamped: rock 4096 (1 chunks, 0.50 ms)"
         );
         assert!(
-            matches!(&net.server.ops().entries()[0], svet_world::LogEntry::Op { op: svet_world::Op::Stamp { prefab, .. }, .. } if *prefab == vault().id())
+            matches!(&net.server.ops().entries()[0], svet_world::log::LogEntry::Op { op: svet_world::Op::Stamp { prefab, .. }, .. } if *prefab == vault().id())
         );
 
         // From inside rock at x = 51 the ray hits that voxel, and a vault there would reach

@@ -15,7 +15,7 @@ use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
 use svet_app::{KeyCode, MouseButton, PadButton};
-use svet_world::{AIR, Chunk, ChunkCoord, MaterialId, VoxelCoord, WorldSource};
+use svet_world::{AIR, ChunkCoord, MaterialId, VoxelCoord, WorldSource, layout::Chunk};
 
 /// Samples the air test reads along a path, seconds apart.
 const AIR_STEP_S: f32 = 0.25;

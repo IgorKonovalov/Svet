@@ -18,8 +18,9 @@ use std::sync::Arc;
 use crate::brick_halo::fill_from_bricks;
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, Halo,
-    MaterialId, Prefab, Rot, StampedSource, VoxelCoord, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkExtent, MaterialId, Prefab, Rot, StampedSource,
+    VoxelCoord, WorldSource, decorate::Halo, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk,
+    layout::brick_of_slot,
 };
 
 pub const ROCK: MaterialId = 1;

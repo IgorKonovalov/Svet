@@ -15,7 +15,9 @@
 //! voxels), any other as air. The GPU's counts and the CPU's mask then agree once the mirror
 //! holds what the world does. The slot layout and its bookkeeping are `gpu_world`'s.
 
-use svet_world::{CHUNK_EDGE_BRICKS, ChunkMips, brick_of_slot, brick_slot};
+use svet_world::{
+    layout::CHUNK_EDGE_BRICKS, layout::brick_of_slot, layout::brick_slot, lod::ChunkMips,
+};
 
 use crate::gpu_util::{Io, compute_pipeline, io_layout_at};
 
@@ -38,7 +40,7 @@ pub const MAX_BAND_UNITS: u32 = 9;
 pub(crate) enum Around<'a> {
     Air,
     Lod(&'a ChunkMips),
-    Full(&'a svet_world::Chunk),
+    Full(&'a svet_world::layout::Chunk),
 }
 
 /// The field's solid bits (bit `x + 8 y` of word `z`) of the brick at local brick coordinate

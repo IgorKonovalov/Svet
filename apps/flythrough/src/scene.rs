@@ -8,7 +8,7 @@ use crate::showcase;
 use crate::thin_rig;
 use svet_audio::Listener;
 use svet_render::Camera;
-use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, Residency};
+use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, stream::Residency};
 
 /// A still camera on the bounded level (seed 1), with the manual exposure the stillness and
 /// settle rigs pin it at. `--level --pose NAME` starts the fly-through there.
@@ -110,7 +110,7 @@ pub const PRESSURE_LOW: f32 = 0.7;
 /// up), so the record term of the pressure stays under the restore line while the streamer
 /// keeps its radius. 93 239 at the defaults.
 pub fn stream_record_chunks(r: Residency) -> u64 {
-    let ball = svet_world::chunks_in_ball(r.r_lod.max(r.r_full) + r.hysteresis);
+    let ball = svet_world::stream::chunks_in_ball(r.r_lod.max(r.r_full) + r.hysteresis);
     (ball * 10).div_ceil(7)
 }
 
@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn the_streamed_mirror_reserves_records_for_the_residency_ball_over_the_restore_line() {
-        assert_eq!(svet_world::chunks_in_ball(25), 65_267);
+        assert_eq!(svet_world::stream::chunks_in_ball(25), 65_267);
         let n = stream_record_chunks(RESIDENCY);
         assert_eq!(n, 93_239);
         assert_eq!(n * 2624, 244_659_136);

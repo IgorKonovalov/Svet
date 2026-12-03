@@ -24,14 +24,13 @@
 // reaches a result breaks determinism. Each allowed site sorts or folds order-free.
 #![deny(clippy::iter_over_hash_type)]
 
-mod arc;
+pub mod arc;
 mod body;
 mod controller;
 mod surface;
 mod sweep;
 
-pub use arc::{DIR_ONE, normalise, rotate, shortest_arc};
-pub use body::{Body, Contact, Sphere, isqrt};
+pub use body::{Body, Contact, Sphere};
 pub use controller::{
     CharacterController, CharacterState, ControllerSettings, MAX_CONTACTS, MoveInput, MoveResult,
 };

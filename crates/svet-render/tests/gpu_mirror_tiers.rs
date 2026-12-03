@@ -4,6 +4,9 @@
 mod support;
 
 use support::*;
+use svet_world::lod::ChunkMips;
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
 
 use std::collections::HashSet;
 use std::sync::Arc;

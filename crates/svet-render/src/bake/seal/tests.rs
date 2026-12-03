@@ -1,6 +1,6 @@
 use super::*;
 use crate::bake::faces::{CLASS_TRANSLUCENT, list_faces_by};
-use svet_world::{AIR, Brick, Chunk, MaterialId};
+use svet_world::{AIR, MaterialId, layout::Brick, layout::Chunk};
 
 const ROCK: MaterialId = 1;
 const GLASS: MaterialId = 3;

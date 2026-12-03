@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::faces::{CLASS_AIR, CLASS_OPAQUE, ChunkMasks, MASKED};
-use svet_world::{CHUNK_BRICKS, brick_of_slot};
+use svet_world::{layout::CHUNK_BRICKS, layout::brick_of_slot};
 
 /// Rows of a chunk's voxels: row `64 z + y` holds bit `x` of each voxel along x.
 type Rows = Box<[u64; 4096]>;

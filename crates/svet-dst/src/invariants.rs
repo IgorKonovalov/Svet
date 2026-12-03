@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::PoisonError;
 
 use svet_world::{
-    AIR, BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, CHUNK_EDGE_BRICKS, CellCoord,
-    ChunkCoord, CoarseCell, CoarseGrid, MaterialId, MaterialTable, Mode, SupportSettings,
-    VoxelCoord, brick_of_slot,
+    AIR, BRICK_EDGE, CHUNK_EDGE, CellCoord, ChunkCoord, CoarseCell, CoarseGrid, MaterialId,
+    MaterialTable, Mode, SupportSettings, VoxelCoord, layout::BRICK_VOXELS, layout::CHUNK_BRICKS,
+    layout::CHUNK_EDGE_BRICKS, layout::brick_of_slot,
 };
 
 use crate::report::Invariant;

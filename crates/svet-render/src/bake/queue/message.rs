@@ -119,7 +119,7 @@ impl Inbox {
 
     /// The stream workers' results into the next message; one made under other classes than
     /// the step's material table is dropped there.
-    pub(crate) fn push_masks(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {
+    pub(crate) fn push_masks(&mut self, prepared: &[(ChunkCoord, svet_world::stream::Prepared)]) {
         let masks: Vec<_> = prepared
             .iter()
             .filter_map(|(c, p)| {

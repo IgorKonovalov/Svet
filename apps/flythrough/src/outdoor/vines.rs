@@ -5,7 +5,7 @@
 //! A **hanging point** is an air voxel `T` with air under it and an earth voxel ([`GRASS`] or
 //! [`SOIL`], the surface's top [`super::SOIL_DEPTH`] + 1 voxels: no cavern wall, which is
 //! rock) `L` beside it across a side face: `L` is a lip toward `T`
-//! ([`svet_world::Neighbourhood::lip`]). Of a vertical face's lips only the top one hangs a
+//! ([`svet_world::decorate::Neighbourhood::lip`]). Of a vertical face's lips only the top one hangs a
 //! vine: `T` qualifies unless the voxel over `L` is solid and the voxel over `T` air (the face
 //! continues up). The drop is the air run from `T` down, `T` included; a point with a
 //! drop of at least [`VINE_MIN`] hangs a vine on one in [`VINE_ODDS`] (hashed at `T`), of
@@ -25,9 +25,10 @@ use std::sync::Arc;
 use svet_world::hash::{hash3, mix64};
 use svet_world::prefab::build::{blob, sprinkle, strand};
 use svet_world::{
-    AIR, Chunk, ChunkCoord, ClipCoord, ClipFill, DecoratedSource, Decoration, Halo, MaterialId,
-    MipRule, Neighbourhood, Prefab, PrefabRegistry, Present, Reads, Rot, Turns, VoxelCoord,
-    WorldSource,
+    AIR, ChunkCoord, MaterialId, Prefab, PrefabRegistry, Rot, VoxelCoord, WorldSource,
+    decorate::DecoratedSource, decorate::Decoration, decorate::Halo, decorate::Neighbourhood,
+    decorate::Present, decorate::Reads, decorate::Turns, layout::Chunk, lod::ClipCoord,
+    lod::ClipFill, lod::MipRule,
 };
 
 use super::{GRASS, LEAF, LEAF_2, LEAF_3, SOIL};

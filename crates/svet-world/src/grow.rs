@@ -7,7 +7,7 @@
 //! normalisation an integer root ([`isqrt`]). The same seed and parameters give the same
 //! skeleton, and the same [`Prefab::id`], on every platform.
 //!
-//! **Colonisation** ([`colonise`]). [`GrowParams::points`] attraction points are hashed inside
+//! **Colonisation** ([`colonise`]). [`GrowSettings::points`] attraction points are hashed inside
 //! the envelope's bounds and kept where [`Envelope::contains`] holds. The skeleton starts as
 //! one node at the root. Each round, every point pulls its nearest node within the influence
 //! radius (found through a uniform grid of the influence radius's cells, ties to the lower
@@ -35,7 +35,7 @@
 
 use std::collections::HashMap;
 
-use crate::fixed::{FIXED_HALF, FIXED_ONE, Fixed3};
+use crate::fixed::{FIXED_HALF, FIXED_ONE, Fixed3, isqrt};
 use crate::hash::{Fnv1a, hash3, mix64};
 use crate::material::MaterialId;
 use crate::prefab::Prefab;
@@ -48,22 +48,6 @@ pub mod sparse;
 pub use crowns::{Cluster, CrownStamp, Crowns, Tips};
 pub use envelopes::{Revolved, Shell, Union};
 pub use sparse::SparseBricks;
-
-/// The integer square root: the largest `r` with `r * r <= v`.
-pub fn isqrt(v: u128) -> u128 {
-    if v < 2 {
-        return v;
-    }
-    // Newton's iteration from an upper bound, decreasing to the floor of the root.
-    let mut x = 1u128 << (128 - v.leading_zeros()).div_ceil(2);
-    loop {
-        let y = (x + v / x) / 2;
-        if y >= x {
-            return x;
-        }
-        x = y;
-    }
-}
 
 fn dot(a: [i64; 3], b: [i64; 3]) -> i128 {
     (0..3).map(|k| i128::from(a[k]) * i128::from(b[k])).sum()
@@ -239,7 +223,7 @@ fn seg_dist2_within(w: [i64; 3], d: [i64; 3], r2: i128) -> bool {
 
 /// Space colonisation's parameters, lengths in voxels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GrowParams {
+pub struct GrowSettings {
     /// The root node: the voxel whose centre the skeleton starts from.
     pub root: [i32; 3],
     /// Attraction points tried (hashed in the envelope's bounds, kept inside it).
@@ -264,7 +248,7 @@ fn scale_by(v: i64, s: i64) -> i64 {
         as i64
 }
 
-impl GrowParams {
+impl GrowSettings {
     /// These parameters for a plant `s` times the size (`s` in fixed point, [`FIXED_ONE`] is
     /// one): the step, the influence and the kill radii scaled and rounded to the nearest
     /// (radii at least one voxel). The points, the rounds and the root stay: the envelope is
@@ -411,7 +395,7 @@ const GROW_SALT: u64 = 0x6E0F_0000_0000_0001;
 
 /// The attraction points: `params.points` tries hashed over the envelope's bounds in fixed
 /// point, kept where the envelope contains them, in try order.
-fn attraction_points(seed: u64, env: &dyn Envelope, params: &GrowParams) -> Vec<[i64; 3]> {
+fn attraction_points(seed: u64, env: &dyn Envelope, params: &GrowSettings) -> Vec<[i64; 3]> {
     let (lo, hi) = env.bounds();
     let s = mix64(seed ^ GROW_SALT);
     let span = [0, 1, 2].map(|k| (i64::from(hi[k]) - i64::from(lo[k]) + 1) * FIXED_ONE);
@@ -466,7 +450,7 @@ impl Grid {
 }
 
 /// Grows a skeleton inside `env` from `params.root` (module docs).
-pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowParams) -> Skeleton {
+pub fn colonise(seed: u64, env: &dyn Envelope, params: GrowSettings) -> Skeleton {
     let mut points = attraction_points(seed, env, &params);
     let root = params.root.map(|v| i64::from(v) * FIXED_ONE + FIXED_HALF);
     let mut nodes = vec![Node {
@@ -591,7 +575,7 @@ pub struct TipBlobs {
 }
 
 impl TipBlobs {
-    /// These blobs for a plant `s` times the size ([`GrowParams::scaled`]): the radii scaled
+    /// These blobs for a plant `s` times the size ([`GrowSettings::scaled`]): the radii scaled
     /// and rounded to the nearest, at least one voxel.
     pub fn scaled(self, s: i64) -> Self {
         Self {

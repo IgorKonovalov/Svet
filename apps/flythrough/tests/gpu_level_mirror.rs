@@ -15,6 +15,7 @@ use svet_render::internals::{
 };
 use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, wgpu};
 use svet_world::hash::SplitMix64;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot, brick_slot};
 use svet_world::*;
 
 fn level() -> (World, CaveSource) {

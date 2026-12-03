@@ -469,10 +469,10 @@ mod tests {
         let rock = t.push(svet_world::Material::named("rock"));
         struct Floor(u16);
         impl svet_world::WorldSource for Floor {
-            fn chunk(&self, c: svet_world::ChunkCoord, out: &mut svet_world::Chunk) {
+            fn chunk(&self, c: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
                 if c.0[2] < 0 {
-                    for slot in 0..svet_world::CHUNK_BRICKS {
-                        out.set_brick(slot, svet_world::Brick::Uniform(self.0));
+                    for slot in 0..svet_world::layout::CHUNK_BRICKS {
+                        out.set_brick(slot, svet_world::layout::Brick::Uniform(self.0));
                     }
                 }
             }

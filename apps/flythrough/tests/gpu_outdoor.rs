@@ -638,7 +638,9 @@ mod reading {
         use std::sync::Arc;
         use support::SyncNow;
         use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, settings::LodSettings};
-        use svet_world::{PersistConfig, Residency, StreamConfig, Streamer, World};
+        use svet_world::{
+            StreamConfig, Streamer, World, persist::PersistConfig, stream::Residency,
+        };
         const SIZE: [u32; 2] = [320, 180];
         const READS: [u32; 3] = [2, 30, 120];
         let residency = Residency {

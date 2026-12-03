@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use svet_render::GpuWorld;
 
 use crate::report::SyncSeries;
-use svet_world::{ChunkCoord, Streamer, Tier};
+use svet_world::{ChunkCoord, Streamer, stream::Tier};
 
 /// The pool size a streaming device's limits are requested for; capped at the adapter.
 pub(crate) const STREAM_POOL_BYTES: u64 = 2 << 30;
@@ -180,7 +180,7 @@ pub(crate) struct Stream {
     /// The streamer's counters as `stream_step` last read them, once a frame: what the
     /// autopilot and the HUD read after it (and the autopilot's settle, before it, a frame
     /// late). `None` before the first step.
-    pub(crate) stats: Option<svet_world::StreamStats>,
+    pub(crate) stats: Option<svet_world::stream::StreamStats>,
     /// The exit's `streaming:` lines' readings.
     pub(crate) tally: ExitTally,
 }
@@ -365,7 +365,7 @@ mod tests {
 
     use crate::RESIDENCY;
 
-    use svet_world::{ChunkCoord, PersistConfig, StreamConfig, Streamer};
+    use svet_world::{ChunkCoord, StreamConfig, Streamer, persist::PersistConfig};
 
     use crate::autopilot::NearRing;
     use crate::edits::ball;

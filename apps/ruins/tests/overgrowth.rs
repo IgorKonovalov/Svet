@@ -8,8 +8,9 @@ use ruins::overgrowth::{Moss, SKY};
 use ruins::{RuinsSource, overgrown};
 use svet_world::decorate::order_check;
 use svet_world::{
-    AIR, BRICK_EDGE, CLIP_LEVELS, Chunk, ChunkCoord, ChunkExtent, ClipCoord, ClipFill, Halo,
-    MaterialId, MipRule, VoxelCoord, WorldSource, brick_slot, index_in_brick,
+    AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource, decorate::Halo,
+    layout::Chunk, layout::brick_slot, layout::index_in_brick, lod::CLIP_LEVELS, lod::ClipCoord,
+    lod::ClipFill, lod::MipRule,
 };
 
 /// Worker threads for the generation: a few, since the quick tier runs tests side by side.

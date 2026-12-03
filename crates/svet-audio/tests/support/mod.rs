@@ -11,8 +11,8 @@ use std::f32::consts::PI;
 
 use svet_audio::{RATE, Sound};
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, Chunk, ChunkCoord, ChunkExtent, FnSource, Material,
-    MaterialId, MaterialTable, World, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, FnSource, Material, MaterialId, MaterialTable, World,
+    WorldSource, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk, layout::brick_of_slot,
 };
 
 /// Forwards to `System`, counting on threads inside [`count`].

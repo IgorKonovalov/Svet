@@ -17,7 +17,9 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use flythrough::cave::{CaveSource, UNBOUNDED_SPAWN};
 use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
-use svet_world::{AIR, Brick, CHUNK_EDGE, Chunk, ChunkCoord, MaterialTable, WorldSource};
+use svet_world::{
+    AIR, CHUNK_EDGE, ChunkCoord, MaterialTable, WorldSource, layout::Brick, layout::Chunk,
+};
 
 /// The fly-through's default table for `source` (`--source <source>`).
 fn table(source: &str) -> MaterialTable {

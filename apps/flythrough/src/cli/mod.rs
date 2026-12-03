@@ -303,7 +303,7 @@ use svet_render::{
         ShadowWalk, ViewMode,
     },
 };
-use svet_world::Residency;
+use svet_world::stream::Residency;
 
 mod colour;
 pub mod flags;

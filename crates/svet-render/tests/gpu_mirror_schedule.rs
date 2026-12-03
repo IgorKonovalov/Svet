@@ -16,6 +16,9 @@
 mod support;
 
 use support::*;
+use svet_world::layout::Brick;
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
 
 use std::sync::Arc;
 use std::time::Duration;

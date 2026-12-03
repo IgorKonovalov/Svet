@@ -225,7 +225,7 @@ pub fn cells_of(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> HashMap<([i32; 3], u8)
             }
             let rec = &block
                 [(dir >> 11) as usize - svet_render::internals::BRICK_WORDS..(dir >> 11) as usize];
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             let g = [0, 1, 2].map(|k| c[k] * 8 + b[k]);
             for f in 0..6u8 {
                 if rec[6] >> (16 + f) & 1 != 0 {
@@ -254,7 +254,7 @@ pub fn sky_cells_of(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> (SkyCells, Vec<[u3
             }
             let rec = &block[(dir >> 11) as usize - w..(dir >> 11) as usize];
             raw.push([rec[7], rec[8]]);
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             let g = [0, 1, 2].map(|k| c[k] * 8 + b[k]);
             for f in 0..6u8 {
                 if rec[6] >> (16 + f) & 1 != 0 {

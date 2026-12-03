@@ -3,6 +3,7 @@
 mod support;
 
 use support::*;
+use svet_world::fixed::FIXED_HALF;
 use svet_world::*;
 
 fn centre(i: i64) -> i64 {

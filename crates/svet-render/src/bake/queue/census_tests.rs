@@ -22,7 +22,7 @@ fn need_samples_twice(q: &BakeQueue, c: [i32; 3], class: u8, eye: [i32; 3]) -> u
     let dirs = q
         .prepared
         .get(&c)
-        .map_or(svet_world::CHUNK_BRICKS as u64 * 6, |m| {
+        .map_or(svet_world::layout::CHUNK_BRICKS as u64 * 6, |m| {
             m.masks.dirs_bound()
         });
     let want = q.want(c);
@@ -162,8 +162,10 @@ fn the_census_in_passes_counts_as_the_one_loop() {
     classes[1] = 1;
     let kinds: Vec<Arc<PreparedMasks>> = [1u16, 0]
         .map(|m| {
-            let masks =
-                crate::bake::faces::ChunkMasks::of(&svet_world::Chunk::uniform(m), &classes);
+            let masks = crate::bake::faces::ChunkMasks::of(
+                &svet_world::layout::Chunk::uniform(m),
+                &classes,
+            );
             Arc::new(PreparedMasks {
                 classes: Arc::new(classes.clone()),
                 dirs: masks.dirs_bound(),

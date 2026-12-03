@@ -104,6 +104,31 @@ SemVer 0.x (any minor may break the API until 1.0).
   - **`svet_audio::taps`** leaves the root (the `test-hooks` feature keeps it).
     `Mixer::new` and `Mixer::panning` keep their `metres_per_voxel`: pass
     `world.voxel_size()`.
+- **Changed (`svet-world`, `svet-sim`, `svet-net`, Plan 0125 Phase 5, breaking): the
+  deterministic crates' roots.** `svet-world`'s root holds 71 names, from 149; the rest are at
+  one module path each:
+  - **`layout::`** `Brick`, `Chunk`, `ChunkStore`, `StoreWriteGuard`, `BRICK_VOXELS`,
+    `CHUNK_BRICKS`, `CHUNK_EDGE_BRICKS`, `brick_of_slot`, `brick_slot`, `brick_slot_of_local`,
+    `index_in_brick`, `BrickCensus`, `WorldCensus`, `solid_mask`, `surface_mask`.
+  - **`lod::`** `ChunkMips`, `MIP_BRICKS`, `MIP_LEVELS`, `MipRule`, `cube_levels`, `majority`,
+    `CLIP_LEVELS`, `ClipChunk`, `ClipCoord`, `ClipFill`, `ClipResidency`, `ClipCensus`,
+    `PlaneBoxSource`, `downsample_clip`, `write_mips`, `write_uniform`.
+  - **`persist::`** `PersistConfig`, `SPILL_VERSION`, `SpillError`, `SpillIo`, `StdIo`,
+    `decode_spill`, `encode_spill`, `tmp_path`, `write_durable`.
+  - **`log::`** `InputEntry`, `LogEntry`, `LOG_FORMAT`, `LOG_HEADER_BYTES`, `LOG_MAGIC`.
+  - **`stream::`** `ChunkPrep`, `Prepared`, `Residency`, `StreamStats`, `Tier`,
+    `UpdateCounts`, `UpdateKind`, `EVICT_PER_POLL`, `chunks_entering`, `chunks_in_ball`.
+  - **`fixed::`** `FIXED_HALF` and the one `isqrt` (from `grow::isqrt`, `svet_sim::isqrt` and
+    `svet-entity`'s copy). **Added:** `Fixed3::voxels([i64; 3])`, `Fixed3::to_voxels_f32()`.
+  - **No longer at the root:** `decorate::`, `plant::`, `scatter::`, `regions::` and
+    `prefab::` items (`Prefab`, `PrefabRegistry` and `Rot` stay), `packed::PackedStats`,
+    `wire::WireError`.
+  - **Defaults:** `SupportSettings::DEFAULT` and `Default` replace `svet_net::DEFAULT_SUPPORT`;
+    `WalkableSettings`, `svet_sim::ControllerSettings` (the `walk` example's body) and
+    `svet_sim::SurfaceSettings` implement `Default`.
+  - **Renamed:** `grow::GrowParams` is `grow::GrowSettings`; `WalkableMap::params` is
+    `WalkableMap::settings`.
+  - **`svet_sim::arc::`** `DIR_ONE`, `normalise`, `rotate`, `shortest_arc` leave the root.
 - **Added (scripts): `scripts/check-surface.mjs`.** It pins each consumer crate's root names,
   fails on a root name two consumer crates share, prints a crate's surface (`--list <crate>`)
   and the names added and removed since a revision (`--against <rev>`); CI runs it and its

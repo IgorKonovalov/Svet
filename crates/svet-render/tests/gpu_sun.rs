@@ -9,6 +9,8 @@
 use std::f32::consts::FRAC_PI_2;
 use svet_render::debug;
 use svet_render::test_support::{FrameSetters, LightSetters};
+use svet_world::layout::{brick_of_slot, brick_slot};
+use svet_world::lod::ChunkMips;
 
 use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
 use svet_render::{

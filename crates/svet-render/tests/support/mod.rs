@@ -14,6 +14,8 @@ use svet_render::{
     internals::TRANSLUCENT_BIT, internals::UNIT_BYTES, internals::UNIT_MASK, internals::UNIT_WORDS,
     internals::budget_for, internals::payload_units,
 };
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
+use svet_world::lod::{ChunkMips, MIP_LEVELS};
 use svet_world::*;
 
 pub fn device() -> Option<(wgpu::Device, wgpu::Queue)> {

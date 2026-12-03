@@ -5,7 +5,7 @@ use std::fmt::{self, Write as _};
 use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
 use svet_render::hud::HudColor;
-use svet_world::{BRICK_VOXELS, Chunk, MaterialId, WorldStats};
+use svet_world::{MaterialId, WorldStats, layout::BRICK_VOXELS, layout::Chunk};
 
 pub mod profiler_page;
 mod ticker;

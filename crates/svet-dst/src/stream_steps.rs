@@ -11,8 +11,8 @@ use std::fmt;
 
 use svet_net::test_logic::SplitMix64;
 use svet_world::{
-    CHUNK_EDGE, Chunk, ChunkCoord, EditOp, FIXED_ONE, FnSource, MaterialId, MaterialTable, Mode,
-    VoxelCoord, World, WorldSource,
+    CHUNK_EDGE, ChunkCoord, EditOp, FIXED_ONE, FnSource, MaterialId, MaterialTable, Mode,
+    VoxelCoord, World, WorldSource, layout::Chunk,
 };
 
 use crate::scenario::{ShapeSpec, Step, WorldSpec};
@@ -237,7 +237,7 @@ mod tests {
         let edge = svet_world::BRICK_EDGE;
         for v in [[0, 0, 0], [5, 63, 40], [63, 63, 63], [17, 2, 31]] {
             let w = [0, 1, 2].map(|k| base[k] + v[k]);
-            let brick = chunk.brick(svet_world::brick_slot(v.map(|x| x / edge)));
+            let brick = chunk.brick(svet_world::layout::brick_slot(v.map(|x| x / edge)));
             let l = v.map(|x| (x % edge) as usize);
             let i = l[0] + 8 * l[1] + 64 * l[2];
             assert_eq!(brick.get(i), spec.material(w), "{w:?}");

@@ -233,7 +233,11 @@ pub(crate) struct SlotImage {
 
 impl SlotImage {
     /// The image of full chunk `chunk` at `coord` under `flags`.
-    pub(super) fn of(coord: ChunkCoord, chunk: &svet_world::Chunk, flags: &MaterialFlags) -> Self {
+    pub(super) fn of(
+        coord: ChunkCoord,
+        chunk: &svet_world::layout::Chunk,
+        flags: &MaterialFlags,
+    ) -> Self {
         let bricks = chunk.bricks();
         let mut entries = Box::new([0u32; CHUNK_BRICKS]);
         let mut bins = Box::new([NO_BIN; CHUNK_BRICKS]);
@@ -431,7 +435,11 @@ impl ImageHook {
 
     /// `chunk`'s image at `coord`, or `None` under `Inline` or when it would take the bytes
     /// alive past the cap (counted refused). The time is taken here, on the worker.
-    pub(crate) fn make(&self, coord: ChunkCoord, chunk: &svet_world::Chunk) -> Option<HeldImage> {
+    pub(crate) fn make(
+        &self,
+        coord: ChunkCoord,
+        chunk: &svet_world::layout::Chunk,
+    ) -> Option<HeldImage> {
         let s = &self.0;
         if !s.workers.load(Ordering::Relaxed) {
             return None;
@@ -493,7 +501,7 @@ impl GpuWorld {
     /// Takes the images among the stream workers' results ([`crate::bake::ChunkWork`]) to wait for
     /// their chunks' uploads; an image whose hook was switched to [`Packing::Inline`] since it
     /// was made is dropped here. A chunk's newer image replaces an older one.
-    pub(crate) fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::Prepared)]) {
+    pub(crate) fn take_images(&mut self, prepared: &[(ChunkCoord, svet_world::stream::Prepared)]) {
         for (c, p) in prepared {
             let Ok(p) = p.0.clone().downcast::<crate::bake::ChunkPrepared>() else {
                 continue;
@@ -539,7 +547,7 @@ impl GpuWorld {
     pub(super) fn usable_image(
         &mut self,
         coord: ChunkCoord,
-        chunk: &svet_world::Chunk,
+        chunk: &svet_world::layout::Chunk,
         st: &mut SyncStats,
     ) -> bool {
         let Some(h) = self.images.held.get(&coord) else {
@@ -624,7 +632,9 @@ impl GpuWorld {
 
 /// A bench's way in (not API): makes the images of full chunks under `table`'s flags and
 /// returns each one's [`SlotImage::held_bytes`].
-pub fn slot_image_maker(table: &MaterialTable) -> impl Fn(ChunkCoord, &svet_world::Chunk) -> usize {
+pub fn slot_image_maker(
+    table: &MaterialTable,
+) -> impl Fn(ChunkCoord, &svet_world::layout::Chunk) -> usize {
     let mut flags = MaterialFlags::new();
     flags.read(table);
     move |coord, chunk| SlotImage::of(coord, chunk, &flags).held_bytes()

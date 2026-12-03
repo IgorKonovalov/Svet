@@ -7,7 +7,7 @@
 use svet_dst::ShapeSpec;
 use svet_dst::disk::{Faults, file_coord, run, run_schedule};
 use svet_dst::stream_steps::{Schedule, StreamStep};
-use svet_world::{ChunkCoord, Mode, SpillError, StreamError};
+use svet_world::{ChunkCoord, Mode, StreamError, persist::SpillError};
 
 const STEPS: usize = 128;
 

@@ -514,3 +514,43 @@ fn a_walker_falls_into_the_hole_dug_under_it() {
     assert!(landed.is_some());
     assert!(st.foot.0[2] <= -256);
 }
+
+/// `ControllerSettings::default()` is the body the `walk` example spells out field by field:
+/// each `name: N * FIXED_ONE` or `name: N` line of the example's literal, read from its source,
+/// equals the default's field.
+#[test]
+fn the_default_body_is_the_walk_examples() {
+    let src = include_str!("../examples/walk.rs");
+    let start = src
+        .find("ControllerSettings {")
+        .expect("the example's literal");
+    let body = &src[start..start + src[start..].find('}').expect("its closing brace")];
+    let d = ControllerSettings::default();
+    let mut read = 0;
+    for line in body.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+        let (name, value) = line
+            .trim()
+            .trim_end_matches(',')
+            .split_once(": ")
+            .expect(line);
+        let value = match value.split_once(" * ") {
+            Some((n, "FIXED_ONE")) => n.parse::<i64>().expect(line) * FIXED_ONE,
+            _ => value.parse::<i64>().expect(line),
+        };
+        let want = match name {
+            "radius" => d.radius,
+            "height" => d.height,
+            "step_height" => d.step_height,
+            "climb_height" => d.climb_height,
+            "climb_speed" => d.climb_speed,
+            "gravity" => d.gravity,
+            "max_fall" => d.max_fall,
+            "jump_speed" => d.jump_speed,
+            "ground_probe" => d.ground_probe,
+            other => panic!("a field the test does not know: {other}"),
+        };
+        assert_eq!(value, want, "{name}");
+        read += 1;
+    }
+    assert_eq!(read, 9, "every field of the literal");
+}

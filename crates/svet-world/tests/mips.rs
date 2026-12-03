@@ -4,6 +4,8 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk};
+use svet_world::lod::{ChunkMips, majority};
 use svet_world::*;
 
 /// An air chunk with the given voxels set.

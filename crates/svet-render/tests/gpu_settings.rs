@@ -9,6 +9,7 @@ use svet_render::{
     settings::{ApplyClass, RenderScale, UpscalerChoice},
     wgpu,
 };
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {

@@ -4,6 +4,9 @@
 mod support;
 
 use support::*;
+use svet_world::log::InputEntry;
+use svet_world::log::{LOG_FORMAT, LogEntry};
+use svet_world::prefab::PrefabCollision;
 use svet_world::wire::*;
 use svet_world::*;
 

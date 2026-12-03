@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+use svet_world::layout::Chunk;
+use svet_world::persist::PersistConfig;
 
 use flythrough::cave::CaveSource;
 use flythrough::{RESIDENCY, cave_materials};

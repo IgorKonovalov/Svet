@@ -1,8 +1,8 @@
-//! A halo ([`svet_world::Halo`]) filled brick by brick from a source's own brick function:
+//! A halo ([`svet_world::decorate::Halo`]) filled brick by brick from a source's own brick function:
 //! the testbed sources' direct [`svet_world::WorldSource::halo`] and `coarse_halo`, which
 //! generate the chunk and its margin only instead of the trait default's 27 chunks.
 
-use svet_world::{BRICK_EDGE, BRICK_VOXELS, Brick, Halo, MaterialId};
+use svet_world::{BRICK_EDGE, MaterialId, decorate::Halo, layout::BRICK_VOXELS, layout::Brick};
 
 /// The box of whole bricks of the world's 8³ lattice that covers `out`'s box: its minimum
 /// corner and its size, both in the halo's units (voxels, or cells on a coarse halo).
@@ -87,7 +87,8 @@ pub(crate) fn fill_from_voxels(
 #[cfg(test)]
 mod tests {
     use svet_world::{
-        AIR, Chunk, ChunkCoord, ChunkExtent, ClipCoord, ClipFill, MipRule, VoxelCoord, WorldSource,
+        AIR, ChunkCoord, ChunkExtent, VoxelCoord, WorldSource, layout::Chunk, lod::ClipCoord,
+        lod::ClipFill, lod::MipRule,
     };
 
     use super::*;

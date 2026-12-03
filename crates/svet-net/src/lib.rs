@@ -47,5 +47,5 @@ pub use logic::{ClientInput, Host, Logic, LogicError, NoLogic, TickOutput, cells
 pub use message::{
     MSG_APPLIED, MSG_BOUNDARY, MSG_EVENT, MSG_INPUT, MSG_REFUSED, MSG_START, Message,
 };
-pub use server::{DEFAULT_SUPPORT, Server, TickReport, max_changed_cells};
+pub use server::{Server, TickReport, max_changed_cells};
 pub use world_host::WorldHost;

@@ -143,7 +143,7 @@ pub struct BuildSettings {
     /// Bytes of the entity pool ([`crate::Frame::set_entity_mirror`]).
     pub entity_pool_bytes: u64,
     /// The streamer's radii, for the caller's `svet_world::StreamConfig`.
-    pub residency: svet_world::Residency,
+    pub residency: svet_world::stream::Residency,
     /// The streamer's generation workers; `None` for the caller's own count.
     pub workers: Option<usize>,
 }
@@ -164,7 +164,7 @@ impl Default for BuildSettings {
             sync_budget_time: m.sync_budget_time,
             field_surface: false,
             entity_pool_bytes: crate::entities::DEFAULT_ENTITY_POOL_BYTES,
-            residency: svet_world::Residency {
+            residency: svet_world::stream::Residency {
                 r_full: 16,
                 r_lod: 24,
                 hysteresis: 1,
@@ -379,7 +379,7 @@ impl RenderSettings {
         match p {
             Profile::Floor => floor,
             Profile::Portable => {
-                let residency = svet_world::Residency {
+                let residency = svet_world::stream::Residency {
                     r_full: 12,
                     r_lod: 18,
                     hysteresis: 1,

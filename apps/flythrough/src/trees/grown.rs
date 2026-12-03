@@ -16,12 +16,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use svet_world::grow::{
-    Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowParams, Pipe, Skeleton, TipBlobs,
+    Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowSettings, Pipe, Skeleton, TipBlobs,
     colonise, rasterise,
 };
 use svet_world::hash::mix64;
 use svet_world::plant::{Drape, Layer};
-use svet_world::{FIXED_HALF, FIXED_ONE, Item, MaterialId, Prefab};
+use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
 
 use super::species::{self, Class};
 use super::{FAR_RULE, leaf_row};
@@ -57,11 +57,11 @@ pub struct Species {
     pub weight: u16,
     /// The size against Plan 0116's rows in fixed point ([`FIXED_ONE`] is one): the
     /// colonisation's lengths, the tip blobs and the roots' parameters scale by it
-    /// ([`GrowParams::scaled`]); the crown above is given at its size.
+    /// ([`GrowSettings::scaled`]); the crown above is given at its size.
     pub scale: i64,
     /// The pipe model's tip radius (fixed point).
     pub pipe: i64,
-    /// The footing's depth ([`svet_world::Item::with_footing`]), or none.
+    /// The footing's depth ([`svet_world::plant::Item::with_footing`]), or none.
     pub footing: Option<u8>,
 }
 
@@ -167,7 +167,7 @@ pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape 
         radius,
         thickness: 1,
     };
-    let p = GrowParams {
+    let p = GrowSettings {
         root: [0, 0, 0],
         points: 120,
         influence: 8,
@@ -208,7 +208,7 @@ pub fn species_skeleton(
             height,
         }),
     };
-    let params = GrowParams {
+    let params = GrowSettings {
         root: [0, 0, 0],
         points: sp.points,
         influence: sp.influence,
@@ -274,7 +274,7 @@ pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
         b: [LOG_LENGTH, 0, 0],
         radius: 2,
     };
-    let params = GrowParams {
+    let params = GrowSettings {
         root: [0, 0, 0],
         points: 120,
         influence: 6,

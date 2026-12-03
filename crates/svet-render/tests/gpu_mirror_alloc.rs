@@ -5,6 +5,8 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot, brick_slot};
+use svet_world::lod::ChunkMips;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

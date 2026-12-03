@@ -902,7 +902,7 @@ impl<'a> LightStoreMut<'a> {
     /// so `_world` is not read here.
     pub fn take_prepared(
         &mut self,
-        prepared: &[(ChunkCoord, svet_world::Prepared)],
+        prepared: &[(ChunkCoord, svet_world::stream::Prepared)],
         _world: &svet_world::World,
     ) {
         if self.frame.queue_running() && !prepared.is_empty() {

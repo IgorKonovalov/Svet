@@ -32,12 +32,11 @@ fn main() {
     });
     let world = World::generate(ChunkExtent::new([0; 3], [1; 3]), &source, &table);
     let mut grid = CoarseGrid::build(&world);
-    let at = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
 
     // A ball 16 voxels in radius reaches the shell, which stays: the result counts each
     // material removed and names the box it touched.
     let dug = world.apply(&EditOp::sphere(
-        at([32, 32, 24]),
+        Fixed3::voxels([32, 32, 24]),
         16 * FIXED_ONE,
         Mode::Carve,
     ));
@@ -50,11 +49,15 @@ fn main() {
     assert_eq!(cells.len(), 48);
 
     // A fill and a replace are ops too, with results of the same shape.
-    let wall = EditOp::box_(at([20, 20, 24]), at([44, 22, 32]), Mode::Fill(rock));
+    let wall = EditOp::box_(
+        Fixed3::voxels([20, 20, 24]),
+        Fixed3::voxels([44, 22, 32]),
+        Mode::Fill(rock),
+    );
     assert_eq!(world.apply(&wall).unwrap().changed_from, [(AIR, 340)]);
     let glint = EditOp::box_(
-        at([0; 3]),
-        at([64; 3]),
+        Fixed3::voxels([0; 3]),
+        Fixed3::voxels([64; 3]),
         Mode::Replace {
             from: ore,
             to: rock,
@@ -67,7 +70,11 @@ fn main() {
     assert_eq!(counts, [(AIR, 22408), (rock, 10360)]);
     assert_eq!(world.material_at([32, 32, 4]), Some(shell));
     let hit = world
-        .raycast(at([32, 32, 60]), [0, 0, -FIXED_ONE], 64 * FIXED_ONE)
+        .raycast(
+            Fixed3::voxels([32, 32, 60]),
+            [0, 0, -FIXED_ONE],
+            64 * FIXED_ONE,
+        )
         .unwrap();
     assert_eq!(hit.map(|h| h.voxel.0), Some([32, 32, 7]));
     println!(

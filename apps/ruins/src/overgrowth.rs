@@ -24,8 +24,9 @@ use std::sync::Arc;
 
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{
-    AIR, DecoratedSource, Decoration, MaterialId, Neighbourhood, Prefab, PrefabRegistry, Present,
-    Reads, Rot, Turns, VoxelCoord,
+    AIR, MaterialId, Prefab, PrefabRegistry, Rot, VoxelCoord, decorate::DecoratedSource,
+    decorate::Decoration, decorate::Neighbourhood, decorate::Present, decorate::Reads,
+    decorate::Turns,
 };
 
 use crate::{Rows, RuinsSource};

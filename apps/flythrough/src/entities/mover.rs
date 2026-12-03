@@ -13,8 +13,9 @@ use svet_assets::RigBody;
 use svet_entity::{Clip, Pose, Quat, blend, sample};
 use svet_sim::{
     CharacterController, CharacterState, ControllerSettings, MoveInput, SurfaceEvent, SurfaceMover,
-    SurfaceSettings, SurfaceState, isqrt, normalise,
+    SurfaceSettings, SurfaceState, arc::normalise,
 };
+use svet_world::fixed::isqrt;
 use svet_world::{Fixed3, World};
 
 use super::wander::{SURFACE_SPEED, Wander};

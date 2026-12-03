@@ -7,6 +7,10 @@ mod support;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use svet_world::lod::ClipResidency;
+use svet_world::lod::{ChunkMips, ClipChunk, ClipCoord, MipRule};
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
 
 use support::*;
 use svet_world::*;

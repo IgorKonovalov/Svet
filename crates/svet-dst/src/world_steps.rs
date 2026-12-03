@@ -6,9 +6,9 @@ use std::mem;
 
 use svet_world::hash::mix64;
 use svet_world::{
-    AIR, Anchors, BRICK_EDGE, CellChange, CellCoord, Chunk, ChunkCoord, CoarseGrid, EditError,
-    InputLog, LogFile, MaterialId, Op, OpLog, OpResult, PrefabRegistry, Region, SupportSettings,
-    VoxelCoord, World, WorldSource, find_unsupported,
+    AIR, Anchors, BRICK_EDGE, CellChange, CellCoord, ChunkCoord, CoarseGrid, EditError, InputLog,
+    LogFile, MaterialId, Op, OpLog, OpResult, PrefabRegistry, Region, SupportSettings, VoxelCoord,
+    World, WorldSource, find_unsupported, layout::Chunk,
 };
 
 use crate::invariants::{

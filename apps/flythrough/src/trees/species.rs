@@ -18,11 +18,11 @@
 use std::sync::Arc;
 
 use svet_world::grow::{
-    Cluster, Crowns, Ellipsoid, Envelope, GrowParams, Pipe, Revolved, Shell, Skeleton, TipBlobs,
+    Cluster, Crowns, Ellipsoid, Envelope, GrowSettings, Pipe, Revolved, Shell, Skeleton, TipBlobs,
     Tips, Union, colonise, rasterise, rasterise_tips,
 };
 use svet_world::hash::{hash3, mix64};
-use svet_world::{FIXED_HALF, FIXED_ONE, Item, MaterialId};
+use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
 
 use super::FAR_RULE;
 use crate::outdoor::{
@@ -60,8 +60,8 @@ pub struct Colonise {
 }
 
 impl Colonise {
-    fn params(self, tropism: [i64; 3]) -> GrowParams {
-        GrowParams {
+    fn params(self, tropism: [i64; 3]) -> GrowSettings {
+        GrowSettings {
             root: [0, 0, 0],
             points: self.points,
             influence: self.influence,
@@ -107,7 +107,7 @@ pub struct Row {
     pub bark: MaterialId,
     /// A root drape's radius range, or none.
     pub roots: Option<(u32, u32)>,
-    /// The footing's depth ([`svet_world::Item::with_footing`]).
+    /// The footing's depth ([`svet_world::plant::Item::with_footing`]).
     pub footing: u8,
     pub variants: usize,
     pub weight: u16,

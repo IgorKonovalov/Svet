@@ -20,6 +20,7 @@
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use svet_world::hash::mix64;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 mod support;

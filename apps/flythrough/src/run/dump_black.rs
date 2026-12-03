@@ -16,7 +16,7 @@ fn hit_without_record(
     let Some(words) = store.block_words(c) else {
         return Some((c, false));
     };
-    let slot = svet_world::brick_slot(v.map(|x| x.rem_euclid(64) / 8));
+    let slot = svet_world::layout::brick_slot(v.map(|x| x.rem_euclid(64) / 8));
     (words.get(slot).is_none_or(|&d| d == 0)).then_some((c, true))
 }
 

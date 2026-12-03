@@ -48,7 +48,7 @@
 //! units of raw ids, so 2, 3, 4, 6 or 18 units; it is allocated from the smallest bin of
 //! `gpu_world::BINS` units that holds it. A record is 2112 B (no palette). With contour
 //! attributes a full chunk's brick with `n > 0` *chunk-local surface* voxels
-//! (`svet_world::surface_mask`: non-air voxels with an air face neighbour inside the chunk, a
+//! (`svet_world::layout::surface_mask`: non-air voxels with an air face neighbour inside the chunk, a
 //! chunk face counting as air) adds a unit of surface mask and `ceil(n / 32)` units of `u16`
 //! attributes. `--surface` prints, per packed class, its units, bricks, exact plane voxels,
 //! chunk-local surface voxels and attribute units, then the projected mirror of each look:
@@ -75,10 +75,12 @@ use svet_render::{
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::packed::PackedClass;
 use svet_world::{
-    AIR, BRICK_EDGE, BRICK_VOXELS, Brick, BrickCensus, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord,
-    ChunkExtent, ChunkMips, CoarseGrid, Material, MaterialFlags, MaterialId, MaterialTable,
-    PersistConfig, Residency, StreamConfig, Streamer, World, WorldCensus, WorldLimits, WorldSource,
-    brick_of_slot, brick_slot, index_in_brick, solid_mask, surface_mask,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkExtent, CoarseGrid, Material, MaterialFlags,
+    MaterialId, MaterialTable, StreamConfig, Streamer, World, WorldLimits, WorldSource,
+    layout::BRICK_VOXELS, layout::Brick, layout::BrickCensus, layout::CHUNK_BRICKS, layout::Chunk,
+    layout::WorldCensus, layout::brick_of_slot, layout::brick_slot, layout::index_in_brick,
+    layout::solid_mask, layout::surface_mask, lod::ChunkMips, persist::PersistConfig,
+    stream::Residency,
 };
 
 #[path = "world_budget/far.rs"]
@@ -106,7 +108,7 @@ fn chunk_surface(bricks: &[Brick], slot: usize) -> [u64; 8] {
         std::array::from_fn(|d| {
             let mut n = b;
             n[k] += if d == 0 { -1 } else { 1 };
-            (0..svet_world::CHUNK_EDGE_BRICKS)
+            (0..svet_world::layout::CHUNK_EDGE_BRICKS)
                 .contains(&n[k])
                 .then(|| solid_mask(&bricks[brick_slot(n)]))
         })
@@ -504,7 +506,7 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
         let mips = world.lod(c).expect("LOD-only");
         mip_full += mips.full_bricks();
         cpu_lod += mips_ram(&mips);
-        for n in 1..=svet_world::MIP_LEVELS {
+        for n in 1..=svet_world::lod::MIP_LEVELS {
             let level = mips.level(n);
             for i in 0..level.len() {
                 add_slot(&mut mip_bins, level, i, &table, false);

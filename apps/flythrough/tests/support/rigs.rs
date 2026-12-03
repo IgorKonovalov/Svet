@@ -9,6 +9,7 @@ use svet_render::{
     Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, Presenter,
     settings::UpscalerKind, wgpu,
 };
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 #[allow(

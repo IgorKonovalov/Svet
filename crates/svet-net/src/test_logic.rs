@@ -3,6 +3,7 @@
 //! run on and the inputs that drive them. Nothing here is engine behaviour.
 
 use std::sync::Arc;
+use svet_world::wire::WireError;
 
 use svet_world::wire::put_i32x3;
 use svet_world::*;

@@ -12,8 +12,8 @@ fn crown() -> Ellipsoid {
     }
 }
 
-fn params() -> GrowParams {
-    GrowParams {
+fn params() -> GrowSettings {
+    GrowSettings {
         root: [0, 0, 0],
         points: 600,
         influence: 14,
@@ -36,7 +36,7 @@ const PIPE: Pipe = Pipe { tip: FIXED_HALF };
 fn grown(
     seed: u64,
     env: &dyn Envelope,
-    p: GrowParams,
+    p: GrowSettings,
     tips: Option<TipBlobs>,
 ) -> (Skeleton, Grown) {
     let mut s = colonise(seed, env, p);
@@ -219,7 +219,7 @@ fn growth_is_pure() {
         grown(
             5,
             &capsule,
-            GrowParams {
+            GrowSettings {
                 influence: 8,
                 kill: 2,
                 ..params()
@@ -234,7 +234,7 @@ fn growth_is_pure() {
         let mut s = colonise(
             5,
             &disc,
-            GrowParams {
+            GrowSettings {
                 points: 200,
                 influence: 10,
                 kill: 3,
@@ -276,7 +276,7 @@ fn growth_is_pure() {
         outer: crown(),
         core: 160,
     };
-    let up = GrowParams {
+    let up = GrowSettings {
         tropism: [0, 0, FIXED_ONE / 2],
         ..params()
     };
@@ -310,7 +310,7 @@ fn growth_ends() {
     let capped = colonise(
         1,
         &crown(),
-        GrowParams {
+        GrowSettings {
             rounds: 3,
             ..params()
         },
@@ -328,7 +328,7 @@ fn growth_ends() {
     let stuck = colonise(
         1,
         &disc,
-        GrowParams {
+        GrowSettings {
             points: 50,
             influence: 2,
             ..params()
@@ -346,7 +346,7 @@ fn growth_ends() {
     let s = colonise(
         2,
         &thin,
-        GrowParams {
+        GrowSettings {
             points: 400,
             influence: 20,
             kill: 1,
@@ -559,7 +559,7 @@ fn mean_step_z(tropism: [i64; 3]) -> i64 {
         let s = colonise(
             seed,
             &crown(),
-            GrowParams {
+            GrowSettings {
                 tropism,
                 ..params()
             },
@@ -644,7 +644,7 @@ fn crowned(seed: u64) -> (Tips, Skeleton) {
                 centre: [0, 0, 6],
                 radii: [7, 7, 5],
             };
-            let p = GrowParams {
+            let p = GrowSettings {
                 points: 150,
                 influence: 6,
                 kill: 2,
@@ -671,7 +671,7 @@ fn crowned(seed: u64) -> (Tips, Skeleton) {
         centre: [0, 0, 90],
         radii: [50, 50, 36],
     };
-    let p = GrowParams {
+    let p = GrowSettings {
         points: 400,
         influence: 30,
         kill: 10,
@@ -724,13 +724,13 @@ mod reading {
             radius: 30,
             thickness: 1,
         };
-        let rows: [(&str, &dyn Envelope, GrowParams, Option<TipBlobs>); 4] = [
+        let rows: [(&str, &dyn Envelope, GrowSettings, Option<TipBlobs>); 4] = [
             ("ellipsoid", &crown(), params(), Some(TIPS)),
             ("cone", &cone, params(), Some(TIPS)),
             (
                 "capsule",
                 &capsule,
-                GrowParams {
+                GrowSettings {
                     influence: 8,
                     kill: 2,
                     ..params()
@@ -740,7 +740,7 @@ mod reading {
             (
                 "disc",
                 &disc,
-                GrowParams {
+                GrowSettings {
                     points: 200,
                     influence: 10,
                     kill: 3,
@@ -800,11 +800,11 @@ mod reading {
             outer: crown(),
             core: 160,
         };
-        let up = GrowParams {
+        let up = GrowSettings {
             tropism: [0, 0, FIXED_ONE / 2],
             ..params()
         };
-        let rows: [(&str, &dyn Envelope, GrowParams); 5] = [
+        let rows: [(&str, &dyn Envelope, GrowSettings); 5] = [
             ("ellipsoid", &crown(), params()),
             ("revolved", &revolved, params()),
             ("union", &union, params()),
@@ -838,7 +838,7 @@ mod reading {
                             centre: [0, 0, 7],
                             radii: [8, 8, 6],
                         };
-                        let p = GrowParams {
+                        let p = GrowSettings {
                             points: 150,
                             influence: 6,
                             kill: 2,
@@ -865,7 +865,7 @@ mod reading {
                     centre: [0, 0, 336],
                     radii: [132, 132, 96],
                 };
-                let p = GrowParams {
+                let p = GrowSettings {
                     points: 1500,
                     influence: 36,
                     kill: 12,

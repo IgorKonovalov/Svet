@@ -5,7 +5,9 @@
 mod support;
 
 use support::*;
+use svet_sim::arc::shortest_arc;
 use svet_sim::*;
+use svet_world::fixed::isqrt;
 use svet_world::*;
 
 fn mover() -> SurfaceMover {

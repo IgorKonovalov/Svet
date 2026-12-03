@@ -26,24 +26,15 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_world::{
-    BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, LogEntry, MaterialId, Op,
-    OpLog, OpResult, Prefab, PrefabCollision, PrefabRegistry, Region, SupportSettings, VoxelCoord,
-    World,
+    BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, MaterialId, Op, OpLog,
+    OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World, log::LogEntry,
+    prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
 use crate::logic::{ClientInput, Host, Logic, LogicError};
 use crate::message::{Message, encode_applied, encode_refused};
 use crate::world_host::WorldHost;
-
-/// The support parameters a server starts with: a cell is load-bearing at 64 solid voxels
-/// (an eighth of its brick), a flood gives up past 4 096 cells, and the cells on the world
-/// extent's faces are anchors.
-pub const DEFAULT_SUPPORT: SupportSettings = SupportSettings {
-    solid_min: 64,
-    max_region: 4096,
-    boundary_anchors: true,
-};
 
 /// What one tick did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -92,7 +83,7 @@ struct Support {
 impl Default for Support {
     fn default() -> Self {
         Self {
-            params: DEFAULT_SUPPORT,
+            params: SupportSettings::DEFAULT,
             anchors: Vec::new(),
         }
     }
@@ -268,7 +259,7 @@ impl Server {
 
     /// Sets what the support query ([`Host::unsupported`]) holds as anchored: `params`, and
     /// `anchors` on top of the anchors every query knows. Until called, the query runs with
-    /// [`DEFAULT_SUPPORT`] and no explicit anchors.
+    /// [`SupportSettings::default`] and no explicit anchors.
     pub fn set_support(&mut self, params: SupportSettings, anchors: &[CellCoord]) {
         let mut anchors = anchors.to_vec();
         anchors.sort_unstable();

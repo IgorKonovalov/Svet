@@ -97,9 +97,9 @@ use std::sync::PoisonError;
 
 use svet_world::packed::{Packed, PackedClass};
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, ChunkCoord, ChunkExtent, ChunkMips,
-    MIP_LEVELS, MaterialId, MaterialTable, StreamEvents, VoxelCoord, World, brick_of_slot,
-    brick_slot,
+    AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, MaterialId, MaterialTable, StreamEvents, VoxelCoord,
+    World, layout::Brick, layout::CHUNK_BRICKS, layout::CHUNK_EDGE_BRICKS, layout::brick_of_slot,
+    layout::brick_slot, lod::ChunkMips, lod::MIP_LEVELS,
 };
 
 use crate::field::FieldBindings;

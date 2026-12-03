@@ -39,6 +39,24 @@ pub struct SupportSettings {
     pub boundary_anchors: bool,
 }
 
+impl SupportSettings {
+    /// [`SupportSettings::default`] as a constant: a cell is load-bearing at 64 solid voxels
+    /// (an eighth of its brick), a flood gives up past 4 096 cells, and the cells on the world
+    /// extent's faces are anchors.
+    pub const DEFAULT: Self = Self {
+        solid_min: 64,
+        max_region: 4096,
+        boundary_anchors: true,
+    };
+}
+
+impl Default for SupportSettings {
+    /// [`SupportSettings::DEFAULT`].
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// Cells the caller declares anchored, on top of the anchors every query knows (an
 /// `INDESTRUCTIBLE` dominant material, the extent's faces when asked, a chunk inside the extent
 /// (or anywhere, in an unbounded world) that the grid or the world lacks).

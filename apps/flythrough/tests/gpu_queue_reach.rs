@@ -508,7 +508,7 @@ fn far_end(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> BTreeMap<([i32; 3], usize),
     let mut out = BTreeMap::new();
     for (&c, block) in blocks {
         for (slot, &d) in block[..512].iter().enumerate() {
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             if d == 0 || c[0] * 8 + b[0] < 9 {
                 continue;
             }

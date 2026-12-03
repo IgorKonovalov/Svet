@@ -4,6 +4,7 @@
 
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{Camera, Frame, GpuWorld, LightSettings, glam::Vec3, settings::Lighting, wgpu};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {

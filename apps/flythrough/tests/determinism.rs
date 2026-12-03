@@ -6,6 +6,8 @@
 use flythrough::cave::{CaveSource, SHELL};
 use flythrough::cave_materials;
 use svet_world::hash::Fnv1a;
+use svet_world::layout::{BRICK_VOXELS, Chunk};
+use svet_world::lod::{ClipCoord, ClipFill};
 use svet_world::*;
 
 #[path = "support/vectors.rs"]
@@ -376,8 +378,8 @@ fn forest_vector() {
 fn biomes_vector() {
     use flythrough::outdoor::{OutdoorSource, Spawn};
     use flythrough::trees::{FAR_RULE, ForestSource, TreeDensity, Woods};
-    use svet_world::Planting;
     use svet_world::decorate::chunk_hash;
+    use svet_world::plant::Planting;
     let hills = OutdoorSource::new(1);
     let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
     let mut got = Vec::new();

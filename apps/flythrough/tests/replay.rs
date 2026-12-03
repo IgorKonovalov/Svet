@@ -4,6 +4,8 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use svet_world::log::LogEntry;
+use svet_world::wire::WireError;
 
 use flythrough::cave::CaveSource;
 use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic};
@@ -281,7 +283,7 @@ fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, 
         .register(Arc::new(flythrough::cave::vault()))
         .unwrap();
     let mut server = Server::with_prefabs(world.clone(), prefabs, logic, LEVEL_SEED);
-    server.set_support(svet_net::DEFAULT_SUPPORT, &[]);
+    server.set_support(SupportSettings::default(), &[]);
     let (near, far) = MemChannel::pair();
     server.attach(far);
     let mut client = Client::shared(world.clone(), near);

@@ -23,6 +23,17 @@ pub struct WalkableSettings {
     pub clearance: u8,
 }
 
+impl Default for WalkableSettings {
+    /// At most 64 solid voxels, on a floor cell of at least 448, under two open cells.
+    fn default() -> Self {
+        Self {
+            max_solid: 64,
+            min_floor: 448,
+            clearance: 2,
+        }
+    }
+}
+
 /// Work an update did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct WalkableStats {
@@ -85,7 +96,7 @@ impl WalkableMap {
     }
 
     /// The settings the map was built with.
-    pub fn params(&self) -> WalkableSettings {
+    pub fn settings(&self) -> WalkableSettings {
         self.params
     }
 

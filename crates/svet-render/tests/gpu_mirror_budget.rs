@@ -5,6 +5,8 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
+use svet_world::lod::{ChunkMips, MIP_LEVELS};
 
 use std::sync::Arc;
 use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, internals::SyncPoint, wgpu};

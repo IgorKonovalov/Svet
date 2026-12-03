@@ -4,6 +4,8 @@ mod support;
 
 use support::*;
 use svet_sim::*;
+use svet_world::fixed::isqrt;
+use svet_world::layout::{Brick, CHUNK_BRICKS, brick_of_slot};
 use svet_world::packed::Packed;
 use svet_world::*;
 

@@ -206,6 +206,8 @@ pub fn downsample_clip<S: WorldSource + ?Sized>(
 /// chunk no box meets.
 ///
 /// ```
+/// use svet_world::layout::Chunk;
+/// use svet_world::lod::{ClipChunk, ClipCoord, ClipFill, MipRule, PlaneBoxSource};
 /// use svet_world::*;
 /// let s = PlaneBoxSource::new(3).with_box([0, 0, 0], [16, 16, 16], 5);
 /// let at = ClipCoord::new(1, [0, 0, -1]);

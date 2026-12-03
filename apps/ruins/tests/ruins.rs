@@ -7,9 +7,9 @@ use ruins::canyon::{BERM, region_of};
 use ruins::{MAX_WADE, RuinsSource, Site, Structure, materials};
 use svet_world::hash::Fnv1a;
 use svet_world::{
-    AIR, Anchors, BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE, CellChange, CellCoord,
-    ChunkCoord, ChunkExtent, CoarseCell, CoarseGrid, SupportSettings, VoxelCoord, World,
-    find_unsupported,
+    AIR, Anchors, BRICK_EDGE, CHUNK_EDGE, CellChange, CellCoord, ChunkCoord, ChunkExtent,
+    CoarseCell, CoarseGrid, SupportSettings, VoxelCoord, World, find_unsupported,
+    layout::BRICK_VOXELS, layout::CHUNK_BRICKS,
 };
 
 /// The sites of the regions within `rings` of region `(0, 0)`, ring by ring.
@@ -122,7 +122,7 @@ fn no_ruin_voxel_floats() {
     for r in &regions {
         for cell in &r.cells {
             let (chunk, slot) = cell.split();
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             let base = [0, 1, 2].map(|k| chunk.min_voxel().0[k] + b[k] * BRICK_EDGE);
             for i in 0..BRICK_VOXELS as i32 {
                 let p = [base[0] + i % 8, base[1] + (i / 8) % 8, base[2] + i / 64];
@@ -150,7 +150,7 @@ fn no_ruin_voxel_floats() {
 /// FNV-1a over one chunk's voxels, bricks in slot order, x-fastest, little-endian `u16`.
 fn chunk_hash(source: &RuinsSource, c: [i32; 3]) -> u64 {
     use svet_world::WorldSource;
-    let mut chunk = svet_world::Chunk::default();
+    let mut chunk = svet_world::layout::Chunk::default();
     source.chunk(ChunkCoord(c), &mut chunk);
     let mut h = Fnv1a::default();
     for b in chunk.bricks() {
@@ -364,7 +364,7 @@ mod reading {
         reason = "a reading times the generation's wall"
     )]
     fn generation() {
-        use svet_world::{Brick, Chunk, WorldSource};
+        use svet_world::{WorldSource, layout::Brick, layout::Chunk};
         let source = RuinsSource::standalone(1);
         let site = sites(&source, 2)
             .into_iter()

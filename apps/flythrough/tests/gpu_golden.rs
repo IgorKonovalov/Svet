@@ -13,6 +13,7 @@ use svet_render::{
     wgpu,
 };
 use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 /// The scene from the spawn pose under each of `lights`, on one device.

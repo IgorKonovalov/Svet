@@ -166,7 +166,7 @@ fn echo_component_equals_native_echo_logic_on_every_kind() {
     let expected = find_unsupported(
         &direct,
         &grid,
-        &DEFAULT_SUPPORT,
+        &svet_world::SupportSettings::DEFAULT,
         &Anchors::default(),
         &changed.iter().map(|c| c.cell()).collect::<Vec<_>>(),
     );

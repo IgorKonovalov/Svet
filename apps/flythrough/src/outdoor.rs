@@ -16,9 +16,10 @@ pub mod vines;
 
 use svet_world::hash::ValueNoise;
 use svet_world::{
-    AIR, BRICK_EDGE, BRICK_VOXELS, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord,
-    ClipFill, Halo, MaterialId, MipRule, Regions, VoxelCoord, WorldSource, brick_of_slot,
-    index_in_brick,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, VoxelCoord, WorldSource, decorate::Halo,
+    layout::BRICK_VOXELS, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk,
+    layout::brick_of_slot, layout::index_in_brick, lod::ClipCoord, lod::ClipFill, lod::MipRule,
+    regions::Regions,
 };
 
 use crate::brick_halo::{brick_cover, fill_from_bricks, fill_from_voxels};

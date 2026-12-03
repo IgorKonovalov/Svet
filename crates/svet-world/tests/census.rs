@@ -2,6 +2,11 @@
 //! payload totals.
 
 use svet_world::hash::{ValueNoise, hash3};
+use svet_world::layout::{
+    Brick, BrickCensus, CHUNK_BRICKS, Chunk, brick_of_slot, index_in_brick, solid_mask,
+    surface_mask,
+};
+use svet_world::lod::ChunkMips;
 use svet_world::*;
 
 /// Rows carry properties, so the table is built here: air, rock 1, ore 2, glass 3

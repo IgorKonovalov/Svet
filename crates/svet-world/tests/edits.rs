@@ -3,6 +3,7 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS};
 use svet_world::*;
 
 fn sphere10(mode: Mode) -> EditOp {

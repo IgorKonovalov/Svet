@@ -79,7 +79,7 @@ pub fn streamed_with(
 ) -> Vec<StreamedRead> {
     use super::SyncNow;
     use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, bake::QueueView};
-    use svet_world::{PersistConfig, Residency, StreamConfig, Streamer, World};
+    use svet_world::{StreamConfig, Streamer, World, persist::PersistConfig, stream::Residency};
     let mut out = Vec::new();
     let r = s.r;
     let residency = Residency {
@@ -301,7 +301,7 @@ fn unbaked(
 struct DynSource(std::sync::Arc<dyn svet_world::WorldSource + Send + Sync>);
 
 impl svet_world::WorldSource for DynSource {
-    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::Chunk) {
+    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
         self.0.chunk(coord, out);
     }
 }
@@ -372,7 +372,7 @@ fn held_hits(
     gpu: &svet_render::GpuWorld,
     frame: &svet_render::Frame,
     view: &svet_render::bake::QueueView,
-    tier: &dyn Fn(svet_world::ChunkCoord) -> Option<svet_world::Tier>,
+    tier: &dyn Fn(svet_world::ChunkCoord) -> Option<svet_world::stream::Tier>,
 ) {
     let hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
     let mut by = std::collections::BTreeMap::<[i32; 3], usize>::new();

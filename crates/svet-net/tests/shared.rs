@@ -3,6 +3,8 @@
 mod support;
 
 use std::sync::Arc;
+use svet_world::log::LogEntry;
+use svet_world::wire::WireError;
 
 use support::*;
 use svet_net::*;

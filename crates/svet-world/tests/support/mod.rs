@@ -5,6 +5,8 @@
     reason = "shared across test binaries; each uses a subset"
 )]
 
+use svet_world::fixed::FIXED_HALF;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 /// The engine's own FNV-1a and SplitMix64: the fixtures hash and draw with the public items.

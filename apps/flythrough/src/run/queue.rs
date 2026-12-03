@@ -112,7 +112,7 @@ pub(crate) fn write_drain_banner(
 pub(crate) struct QueueRun {
     /// `--pre-roll-drain`'s state.
     pub(crate) drain: Drain,
-    pub(crate) prepared: Vec<(ChunkCoord, svet_world::Prepared)>,
+    pub(crate) prepared: Vec<(ChunkCoord, svet_world::stream::Prepared)>,
     /// Ms since the start at the last line, and the chunks baked and samples then.
     pub(crate) line_ms: f64,
     pub(crate) line_frame: u32,

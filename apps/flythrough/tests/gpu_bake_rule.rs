@@ -281,7 +281,7 @@ fn a_chunk_with_no_exposed_face_holds_no_record() {
 /// record.
 #[test]
 fn the_workers_seal_a_chunk_with_no_face_and_an_edit_opens_it() {
-    use svet_world::ChunkPrep;
+    use svet_world::stream::ChunkPrep;
     let Some(mut q) = buried_rig(true) else {
         return;
     };

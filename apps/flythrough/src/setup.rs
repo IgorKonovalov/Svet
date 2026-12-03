@@ -24,7 +24,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, HudOverlay, PassTimer, Presenter, debug::MarchTimer, wgpu,
 };
 use svet_world::{
-    ChunkExtent, MaterialTable, PersistConfig, StreamConfig, Streamer, VoxelCoord, World,
+    ChunkExtent, MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
 };
 
 pub(crate) struct Gfx {

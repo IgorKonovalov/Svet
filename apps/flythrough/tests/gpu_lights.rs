@@ -7,6 +7,7 @@ use support::*;
 use svet_render::test_support::FrameSetters;
 use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
 use svet_render::{internals::LIGHT_SAMPLE_BYTES, internals::LightSample};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 /// The cave's table plus an emissive `glow` row and its non-emissive twin `dull`.

@@ -6,6 +6,12 @@ mod support;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
+use svet_world::fixed::FIXED_HALF;
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, index_in_brick};
+use svet_world::persist::{
+    PersistConfig, SpillError, SpillIo, decode_spill, encode_spill, tmp_path, write_durable,
+};
+use svet_world::stream::Residency;
 
 use support::*;
 use svet_world::*;

@@ -3,6 +3,7 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{BRICK_VOXELS, Brick, CHUNK_BRICKS, index_in_brick};
 use svet_world::*;
 
 fn all_cells(g: &CoarseGrid) -> Vec<(ChunkCoord, usize, CoarseCell)> {

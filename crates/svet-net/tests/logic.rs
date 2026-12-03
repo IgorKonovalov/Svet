@@ -4,6 +4,7 @@
 mod support;
 
 use std::sync::Arc;
+use svet_world::log::LogEntry;
 
 use support::*;
 use svet_net::*;

@@ -21,6 +21,7 @@ pub mod wobble;
 
 use std::path::PathBuf;
 use svet_render::test_support::{FrameOnce, FrameSetters};
+use svet_world::lod::ChunkMips;
 
 use flythrough::cave::CaveSource;
 use flythrough::cave_materials;

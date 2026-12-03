@@ -1,4 +1,4 @@
-//! `--woods biomes`: the region map ([`svet_world::Regions`], ADR-0101) read as five kinds of
+//! `--woods biomes`: the region map ([`svet_world::regions::Regions`], ADR-0101) read as five kinds of
 //! place, each with its own densities per layer, its own species mix per layer and its own
 //! ground rows.
 //!
@@ -19,7 +19,7 @@
 //! scrub is shrubs and bare trees over dry grass and soil.
 
 use svet_world::hash::hash3;
-use svet_world::{MaterialId, RegionSample, Regions};
+use svet_world::{MaterialId, regions::RegionSample, regions::Regions};
 
 use super::grown::TREES;
 use super::species::{Class, rows_of};
@@ -191,8 +191,9 @@ pub fn block_kind(map: &Regions, lo: [i32; 2], span: i32) -> Option<Kind> {
         }
     };
     // |q(p) - q(c)| <= sqrt(2) * reach, rounded up.
-    let r =
-        i64::try_from(svet_world::grow::isqrt((2 * reach * reach) as u128)).unwrap_or(i64::MAX) + 1;
+    let r = i64::try_from(svet_world::fixed::isqrt((2 * reach * reach) as u128))
+        .unwrap_or(i64::MAX)
+        + 1;
     let need = i64::from(BAND) + r;
     if need >= i64::from(map.cell) * 29 / 100 {
         // Too wide for the 5 x 5 cells' bound: looked up per column.
@@ -221,7 +222,7 @@ pub fn block_kind(map: &Regions, lo: [i32; 2], span: i32) -> Option<Kind> {
             .map(|k| (i64::from(s.at[k]) - i64::from(near.at[k])).pow(2))
             .sum::<i64>();
         // |s - S| rounded up, so the quotient is under the true distance.
-        let gap = i64::try_from(svet_world::grow::isqrt(gap2 as u128)).unwrap_or(i64::MAX) + 1;
+        let gap = i64::try_from(svet_world::fixed::isqrt(gap2 as u128)).unwrap_or(i64::MAX) + 1;
         if (dj - d1) < 2 * gap * need {
             return None;
         }

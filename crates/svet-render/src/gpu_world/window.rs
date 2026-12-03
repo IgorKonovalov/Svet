@@ -164,7 +164,7 @@ impl StageClock {
 
 /// What a chosen chunk is uploaded from.
 pub(super) enum Src {
-    Full(std::sync::Arc<std::sync::RwLock<svet_world::Chunk>>),
+    Full(std::sync::Arc<std::sync::RwLock<svet_world::layout::Chunk>>),
     Lod(std::sync::Arc<ChunkMips>),
 }
 

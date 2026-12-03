@@ -5,7 +5,10 @@
 //! its Linux and Windows arms.
 
 use svet_world::decorate::chunk_hash;
+use svet_world::decorate::{DecoratedSource, Decoration, Halo, Neighbourhood, Present, Reads};
 use svet_world::hash::ValueNoise;
+use svet_world::layout::{BRICK_VOXELS, CHUNK_BRICKS, Chunk};
+use svet_world::lod::{ClipCoord, ClipFill, MipRule};
 use svet_world::*;
 
 const STONE: MaterialId = 1;

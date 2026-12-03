@@ -47,8 +47,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use svet_world::{
-    AIR, BRICK_VOXELS, Brick, CHUNK_BRICKS, Chunk, ChunkCoord, ChunkExtent, MaterialTable, World,
-    brick_of_slot, brick_slot,
+    AIR, ChunkCoord, ChunkExtent, MaterialTable, World, layout::BRICK_VOXELS, layout::Brick,
+    layout::CHUNK_BRICKS, layout::Chunk, layout::brick_of_slot, layout::brick_slot,
 };
 
 use crate::frame::{LIGHT_TABLE_ENTRIES, LightTableUniform, Params};

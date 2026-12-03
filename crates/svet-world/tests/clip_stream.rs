@@ -7,6 +7,13 @@ mod support;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
+use svet_world::lod::{
+    ClipChunk, ClipCoord, ClipFill, ClipResidency, MipRule, PlaneBoxSource, downsample_clip,
+};
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
+use svet_world::stream::{Tier, chunks_entering, chunks_in_ball};
 
 use support::*;
 use svet_world::hash::Fnv1a;

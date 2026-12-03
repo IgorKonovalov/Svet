@@ -4,7 +4,8 @@
 use flythrough::castle::{self, GLASS, IRON, ORIGIN, STONE, TORCH, TRIM};
 use flythrough::cave::{HallSource, ROCK};
 use svet_world::{
-    AIR, BRICK_VOXELS, Chunk, ChunkCoord, MaterialId, StampedSource, VoxelCoord, WorldSource,
+    AIR, ChunkCoord, MaterialId, StampedSource, VoxelCoord, WorldSource, layout::BRICK_VOXELS,
+    layout::Chunk,
 };
 
 /// The castle's source the way `--castle` builds it: generated, encoded, parsed, mapped.

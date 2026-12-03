@@ -68,8 +68,8 @@ use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TRUNK_SIN
 use flythrough::{chunk_ram, now, outdoor_materials};
 use svet_render::internals::{BIN_COUNT, RECORD_BYTES};
 use svet_world::{
-    AIR, CHUNK_EDGE, Chunk, ChunkCoord, ClipChunk, ClipCoord, ClipFill, MaterialId, MipRule, World,
-    WorldSource,
+    AIR, CHUNK_EDGE, ChunkCoord, MaterialId, World, WorldSource, layout::Chunk, lod::ClipChunk,
+    lod::ClipCoord, lod::ClipFill, lod::MipRule,
 };
 
 use super::{LABEL, add_slot, mib, projection, usage};
@@ -338,7 +338,7 @@ fn has_ground_top(chunk: &Chunk) -> bool {
     chunk
         .bricks()
         .iter()
-        .any(|b| (0..svet_world::BRICK_VOXELS).any(|i| matches!(b.get(i), GRASS | SOIL)))
+        .any(|b| (0..svet_world::layout::BRICK_VOXELS).any(|i| matches!(b.get(i), GRASS | SOIL)))
 }
 
 /// The full chunks a tree's box meets.
@@ -616,9 +616,9 @@ fn level_census(
         if let ClipChunk::Cells(chunk) = &clip {
             ram += chunk_ram(chunk);
             let mut full = 0;
-            for i in 0..svet_world::CHUNK_BRICKS {
+            for i in 0..svet_world::layout::CHUNK_BRICKS {
                 add_slot(&mut bins, chunk.bricks(), i, world.materials(), false);
-                full += u64::from(matches!(chunk.brick(i), svet_world::Brick::Full(_)));
+                full += u64::from(matches!(chunk.brick(i), svet_world::layout::Brick::Full(_)));
             }
             full_per.push(full);
             if meets_carve(&carve, at.min_voxel(), at.span()) {

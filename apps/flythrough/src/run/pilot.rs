@@ -14,7 +14,7 @@ use crate::{chunks_hash, percentile};
 use svet_app::Flow;
 use svet_render::FRAME_PASSES;
 use svet_render::glam::Vec3;
-use svet_world::{EditOp, FIXED_ONE, Mode, Tier};
+use svet_world::{EditOp, FIXED_ONE, Mode, stream::Tier};
 
 impl Run {
     /// Moves the camera along the autopilot's legs; returns `Flow::Exit` once it has printed

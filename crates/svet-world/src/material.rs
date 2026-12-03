@@ -225,6 +225,15 @@ impl crate::World {
     }
 }
 
+impl crate::Fixed3 {
+    /// This position in voxels as `f32`, for a renderer, a sound or a print: each axis over
+    /// [`FIXED_ONE`](crate::FIXED_ONE). Outside every deterministic path: no edit, query, hash
+    /// or log reads it. Lives here, beside the voxel size, because this file may hold floats.
+    pub fn to_voxels_f32(self) -> [f32; 3] {
+        self.0.map(|c| c as f32 / crate::FIXED_ONE as f32)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

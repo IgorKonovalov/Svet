@@ -106,7 +106,7 @@ pub(super) struct Shared {
     pub(super) io: RwLock<Arc<dyn SpillIo>>,
     /// The caller's hook, run on each full chunk a worker loads ([`Streamer::set_prep`]).
     pub(super) prep: RwLock<Option<Arc<dyn ChunkPrep>>>,
-    /// The rule the coarse calls pass ([`crate::ClipResidency::rule`]).
+    /// The rule the coarse calls pass ([`crate::lod::ClipResidency::rule`]).
     pub(super) clip_rule: MipRule,
 }
 

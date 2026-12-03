@@ -5,6 +5,8 @@
 //! bits on every platform. A product is renormalised with an integer square root, so a chain of
 //! products stays a unit quaternion to within one Q14 step per component.
 
+use svet_world::fixed::isqrt;
+
 /// The Q14 fixed-point one.
 pub const Q14_ONE: i32 = 1 << 14;
 
@@ -275,22 +277,6 @@ pub(crate) fn div_round(n: i128, d: i128) -> i128 {
     debug_assert!(d > 0);
     let q = (2 * n.abs() + d) / (2 * d);
     if n < 0 { -q } else { q }
-}
-
-/// The integer square root, rounded down.
-pub(crate) fn isqrt(n: u128) -> u128 {
-    if n < 2 {
-        return n;
-    }
-    // Newton's iteration from an over-estimate converges down to floor(sqrt(n)).
-    let mut x = 1u128 << (128 - n.leading_zeros()).div_ceil(2);
-    loop {
-        let y = (x + n / x) / 2;
-        if y >= x {
-            return x;
-        }
-        x = y;
-    }
 }
 
 #[cfg(test)]

@@ -7,6 +7,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Barrier, Mutex, mpsc};
+use svet_world::layout::{Brick, Chunk};
+use svet_world::lod::ChunkMips;
+use svet_world::persist::PersistConfig;
+use svet_world::stream::Residency;
+use svet_world::stream::{
+    ChunkPrep, EVICT_PER_POLL, Prepared, Tier, UpdateCounts, UpdateKind, chunks_in_ball,
+};
 
 use support::*;
 use svet_world::*;

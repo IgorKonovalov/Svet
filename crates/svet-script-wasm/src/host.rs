@@ -62,7 +62,7 @@ impl Default for WasmConfig {
             frame_ns: 16_666_667,
             max_restarts: 8,
             rates: WorkRates::DEFAULT,
-            support_max_region: svet_net::DEFAULT_SUPPORT.max_region,
+            support_max_region: svet_world::SupportSettings::DEFAULT.max_region,
         }
     }
 }

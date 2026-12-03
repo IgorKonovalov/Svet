@@ -67,7 +67,7 @@ fn lone_voxels(n: i32, k: usize) -> World {
     );
     for x in 0..n {
         for slot in 0..k {
-            let b = svet_world::brick_of_slot(slot);
+            let b = svet_world::layout::brick_of_slot(slot);
             let v = [64 * x + b[0] * 8 + 3, b[1] * 8 + 3, b[2] * 8 + 3].map(i64::from);
             // A box holds the voxels whose centres lie in `min..max`.
             w.apply(&box_op(v, v.map(|c| c + 1), Mode::Fill(rock)))

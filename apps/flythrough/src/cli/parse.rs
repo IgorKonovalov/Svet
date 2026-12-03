@@ -18,7 +18,7 @@ use crate::trees::{LEAF_FILL, TreeDensity};
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
 use svet_render::settings::{LookSettings, ViewMode};
-use svet_world::Residency;
+use svet_world::stream::Residency;
 
 /// `--keys`' row: print the key tree ([`crate::hud::menu::keys_text`]) and exit.
 pub(super) fn keys_flag() -> super::table::Flag<Parsing> {

@@ -2,6 +2,7 @@
 //! samples its four ores give, counted on the CPU by the mirror's rule.
 
 use std::collections::{BTreeMap, VecDeque};
+use svet_world::layout::{Brick, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, brick_of_slot, brick_slot};
 
 use flythrough::showcase::{
     AMBER, AMETHYST, CHASM_HALF, CHASM_X, CRYSTAL, CRYSTAL_FLOOR_X, CRYSTAL_HUES, EMBER,

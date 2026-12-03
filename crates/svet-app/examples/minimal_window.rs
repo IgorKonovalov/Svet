@@ -41,11 +41,14 @@ fn world() -> World {
     let wall = |v: [i32; 3]| (40..88).contains(&v[0]) && (60..68).contains(&v[1]) && v[2] < 40;
     let solid = FnSource(move |v: [i32; 3]| if v[2] < 8 || wall(v) { 1 } else { AIR });
     let world = World::generate(ChunkExtent::new([0; 3], CHUNKS), &solid, &table);
-    let at = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
     for op in [
-        EditOp::box_(at([54, 56, 8]), at([74, 72, 26]), Mode::Carve),
-        EditOp::sphere(at([64, 64, 26]), 10 * FIXED_ONE, Mode::Carve),
-        EditOp::sphere(at([36, 30, 8]), 8 * FIXED_ONE, Mode::Carve),
+        EditOp::box_(
+            Fixed3::voxels([54, 56, 8]),
+            Fixed3::voxels([74, 72, 26]),
+            Mode::Carve,
+        ),
+        EditOp::sphere(Fixed3::voxels([64, 64, 26]), 10 * FIXED_ONE, Mode::Carve),
+        EditOp::sphere(Fixed3::voxels([36, 30, 8]), 8 * FIXED_ONE, Mode::Carve),
     ] {
         world.apply(&op).expect("the shape lies in resident chunks");
     }

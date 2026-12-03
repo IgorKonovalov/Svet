@@ -7,8 +7,8 @@
 //! rounds). Everything is an integer, so a seed gives the same walk on every platform.
 
 use svet_sim::{
-    Ahead, CharacterController, CharacterState, MoveInput, MoveResult, SurfaceInput, normalise,
-    probe_ahead,
+    Ahead, CharacterController, CharacterState, MoveInput, MoveResult, SurfaceInput,
+    arc::normalise, probe_ahead,
 };
 use svet_world::{Fixed3, World};
 

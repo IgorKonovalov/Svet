@@ -2,6 +2,7 @@
 //! from it.
 
 use svet_audio::*;
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 const MPV: f32 = 0.1;

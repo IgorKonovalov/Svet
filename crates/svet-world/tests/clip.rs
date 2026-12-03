@@ -2,6 +2,11 @@
 //! any-solid rule, the exposed layer, the source's coarse path and the world's clip chunks.
 
 use std::sync::Arc;
+use svet_world::layout::Chunk;
+use svet_world::lod::{
+    CLIP_LEVELS, ChunkMips, ClipCensus, ClipChunk, ClipCoord, ClipFill, MipRule, PlaneBoxSource,
+    downsample_clip,
+};
 
 use svet_world::*;
 

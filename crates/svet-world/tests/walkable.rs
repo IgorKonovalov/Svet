@@ -4,6 +4,7 @@
 mod support;
 
 use support::*;
+use svet_world::layout::{brick_of_slot, brick_slot};
 use svet_world::*;
 
 const PARAMS: WalkableSettings = WalkableSettings {

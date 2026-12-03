@@ -71,12 +71,11 @@ fn main() {
     });
     let world = World::generate(ChunkExtent::new([0; 3], [1; 3]), &source, &table);
     let mut grid = CoarseGrid::build(&world);
-    let at = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
 
     // A ball 16 voxels in radius reaches the shell, which stays: the result counts each
     // material removed and names the box it touched.
     let dug = world.apply(&EditOp::sphere(
-        at([32, 32, 24]),
+        Fixed3::voxels([32, 32, 24]),
         16 * FIXED_ONE,
         Mode::Carve,
     ));
@@ -89,11 +88,15 @@ fn main() {
     assert_eq!(cells.len(), 48);
 
     // A fill and a replace are ops too, with results of the same shape.
-    let wall = EditOp::box_(at([20, 20, 24]), at([44, 22, 32]), Mode::Fill(rock));
+    let wall = EditOp::box_(
+        Fixed3::voxels([20, 20, 24]),
+        Fixed3::voxels([44, 22, 32]),
+        Mode::Fill(rock),
+    );
     assert_eq!(world.apply(&wall).unwrap().changed_from, [(AIR, 340)]);
     let glint = EditOp::box_(
-        at([0; 3]),
-        at([64; 3]),
+        Fixed3::voxels([0; 3]),
+        Fixed3::voxels([64; 3]),
         Mode::Replace {
             from: ore,
             to: rock,
@@ -106,7 +109,11 @@ fn main() {
     assert_eq!(counts, [(AIR, 22408), (rock, 10360)]);
     assert_eq!(world.material_at([32, 32, 4]), Some(shell));
     let hit = world
-        .raycast(at([32, 32, 60]), [0, 0, -FIXED_ONE], 64 * FIXED_ONE)
+        .raycast(
+            Fixed3::voxels([32, 32, 60]),
+            [0, 0, -FIXED_ONE],
+            64 * FIXED_ONE,
+        )
         .unwrap();
     assert_eq!(hit.map(|h| h.voxel.0), Some([32, 32, 7]));
     println!(
@@ -259,7 +266,8 @@ fn main() {
     });
     let world = World::generate(ChunkExtent::new([-1; 3], [2; 3]), &source, &table);
 
-    // A body 1.8 m tall and 0.6 m wide at 0.1 m a voxel; speeds are per tick.
+    // A body 1.8 m tall and 0.6 m wide at 0.1 m a voxel (`ControllerSettings::default()`);
+    // speeds are per tick.
     let controller = CharacterController::new(ControllerSettings {
         radius: 3 * FIXED_ONE,
         height: 18 * FIXED_ONE,
@@ -271,7 +279,7 @@ fn main() {
         jump_speed: 160,
         ground_probe: 2,
     });
-    let mut state = CharacterState::new(Fixed3([10 * FIXED_ONE, 10 * FIXED_ONE, 0]));
+    let mut state = CharacterState::new(Fixed3::voxels([10, 10, 0]));
 
     // Walk +x half a voxel a tick: the step lifts the body, the wall blocks it.
     let walk = MoveInput {
@@ -283,10 +291,7 @@ fn main() {
         let r = controller.tick(&world, &mut state, &walk);
         (stepped, blocked) = (stepped + r.stepped as u32, blocked + r.blocked as u32);
     }
-    assert_eq!(
-        state.foot.0,
-        [47 * FIXED_ONE, 10 * FIXED_ONE, 3 * FIXED_ONE]
-    );
+    assert_eq!(state.foot, Fixed3::voxels([47, 10, 3]));
     assert!(state.grounded && stepped == 1 && blocked > 0);
 
     // A jump: off the ground, then back down on the same step.
@@ -302,7 +307,7 @@ fn main() {
     {
         airborne += 1;
     }
-    assert_eq!(state.foot.0[2], 3 * FIXED_ONE);
+    assert_eq!(state.foot, Fixed3::voxels([47, 10, 3]));
     println!("stepped {stepped}, blocked {blocked} ticks, {airborne} ticks in the air");
 }
 ```

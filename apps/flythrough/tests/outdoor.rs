@@ -7,7 +7,8 @@ use flythrough::outdoor::vines::{VINE, VINE_MAX, VINE_MIN, Vined, Vines, vined};
 use flythrough::outdoor::*;
 use svet_world::hash::SplitMix64;
 use svet_world::{
-    AIR, Chunk, ChunkExtent, Decoration, Face, Halo, Neighbourhood, VoxelCoord, WorldSource,
+    AIR, ChunkExtent, Face, VoxelCoord, WorldSource, decorate::Decoration, decorate::Halo,
+    decorate::Neighbourhood, layout::Chunk,
 };
 
 /// The mouth leads in and the chamber is roofed: the tunnel's axis from the surface at the
@@ -126,8 +127,8 @@ fn the_surface_is_grass_over_soil_at_the_formula_height() {
 #[test]
 fn the_chunk_short_cuts_match_the_voxel_function() {
     use svet_world::{
-        BRICK_EDGE, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, VoxelCoord, WorldSource,
-        brick_of_slot,
+        BRICK_EDGE, CHUNK_EDGE, ChunkCoord, VoxelCoord, WorldSource, layout::CHUNK_BRICKS,
+        layout::Chunk, layout::brick_of_slot,
     };
     let s = OutdoorSource::new(1);
     let [a, c] = s.tunnel();

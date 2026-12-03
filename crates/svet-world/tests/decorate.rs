@@ -1,8 +1,13 @@
 //! The decoration pass: rules over a halo of inner voxels, pull-style, the same in any chunk
 //! order.
 
+use svet_world::decorate::{
+    DecorateError, DecoratedSource, Decoration, Halo, Neighbourhood, Reads, Turns,
+};
 use svet_world::decorate::{chunk_hash, order_check};
 use svet_world::hash::ValueNoise;
+use svet_world::layout::{BRICK_VOXELS, CHUNK_BRICKS, Chunk, brick_of_slot, index_in_brick};
+use svet_world::lod::{ClipChunk, ClipCoord, ClipFill, MipRule, PlaneBoxSource, downsample_clip};
 use svet_world::*;
 
 const STONE: MaterialId = 1;

@@ -347,7 +347,7 @@ pub fn chunks_holding(
     world: &svet_world::World,
     rows: &[MaterialId],
 ) -> Vec<svet_world::ChunkCoord> {
-    use svet_world::Brick;
+    use svet_world::layout::Brick;
     let mut out = Vec::new();
     for c in world.store().coords() {
         let Some(chunk) = world.store().get(c) else {

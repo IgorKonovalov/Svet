@@ -4,7 +4,9 @@
 use ruins::canyon::{Canyon, Columns, RISER, region_of};
 use ruins::{RuinsSource, materials, preview};
 use svet_world::hash::Fnv1a;
-use svet_world::{BRICK_VOXELS, CHUNK_EDGE, Chunk, ChunkCoord, ChunkExtent, WorldSource};
+use svet_world::{
+    CHUNK_EDGE, ChunkCoord, ChunkExtent, WorldSource, layout::BRICK_VOXELS, layout::Chunk,
+};
 
 /// The 4 x 4 x 2 chunks around the first lake's centre at seed 1, the lake's level in the
 /// lower layer's top half.
@@ -112,7 +114,7 @@ fn the_lake_fills_to_its_level() {
         source.chunk(c, &mut chunk);
         let base = c.min_voxel().0;
         for (slot, b) in chunk.bricks().iter().enumerate() {
-            let bc = svet_world::brick_of_slot(slot);
+            let bc = svet_world::layout::brick_of_slot(slot);
             for i in 0..BRICK_VOXELS {
                 if b.get(i) != rows.water {
                     continue;

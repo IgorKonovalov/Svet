@@ -61,6 +61,21 @@ pub struct SurfaceSettings {
     pub smooth: bool,
 }
 
+impl Default for SurfaceSettings {
+    /// A one-voxel sphere that looks 1.5 voxels for its surface, moves up to 4 voxels a tick
+    /// and falls up to 4 a tick, reading the contact normal.
+    fn default() -> Self {
+        Self {
+            radius: 256,
+            attach_reach: 384,
+            speed_max: 1024,
+            gravity: -16,
+            max_fall: 1024,
+            smooth: false,
+        }
+    }
+}
+
 /// A surface body's motion state between ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceState {

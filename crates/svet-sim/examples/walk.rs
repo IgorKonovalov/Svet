@@ -19,7 +19,8 @@ fn main() {
     });
     let world = World::generate(ChunkExtent::new([-1; 3], [2; 3]), &source, &table);
 
-    // A body 1.8 m tall and 0.6 m wide at 0.1 m a voxel; speeds are per tick.
+    // A body 1.8 m tall and 0.6 m wide at 0.1 m a voxel (`ControllerSettings::default()`);
+    // speeds are per tick.
     let controller = CharacterController::new(ControllerSettings {
         radius: 3 * FIXED_ONE,
         height: 18 * FIXED_ONE,
@@ -31,7 +32,7 @@ fn main() {
         jump_speed: 160,
         ground_probe: 2,
     });
-    let mut state = CharacterState::new(Fixed3([10 * FIXED_ONE, 10 * FIXED_ONE, 0]));
+    let mut state = CharacterState::new(Fixed3::voxels([10, 10, 0]));
 
     // Walk +x half a voxel a tick: the step lifts the body, the wall blocks it.
     let walk = MoveInput {
@@ -43,10 +44,7 @@ fn main() {
         let r = controller.tick(&world, &mut state, &walk);
         (stepped, blocked) = (stepped + r.stepped as u32, blocked + r.blocked as u32);
     }
-    assert_eq!(
-        state.foot.0,
-        [47 * FIXED_ONE, 10 * FIXED_ONE, 3 * FIXED_ONE]
-    );
+    assert_eq!(state.foot, Fixed3::voxels([47, 10, 3]));
     assert!(state.grounded && stepped == 1 && blocked > 0);
 
     // A jump: off the ground, then back down on the same step.
@@ -62,6 +60,6 @@ fn main() {
     {
         airborne += 1;
     }
-    assert_eq!(state.foot.0[2], 3 * FIXED_ONE);
+    assert_eq!(state.foot, Fixed3::voxels([47, 10, 3]));
     println!("stepped {stepped}, blocked {blocked} ticks, {airborne} ticks in the air");
 }

@@ -27,8 +27,9 @@ pub use sites::{MAX_WADE, Site, Sites};
 
 use svet_assets::MaterialFile;
 use svet_world::{
-    AIR, BRICK_EDGE, Brick, CHUNK_BRICKS, CHUNK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, Halo,
-    MaterialId, MaterialTable, MipRule, WorldSource, brick_of_slot,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, MaterialTable, WorldSource,
+    decorate::Halo, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk, layout::brick_of_slot,
+    lod::ClipCoord, lod::ClipFill, lod::MipRule,
 };
 
 /// The demo's material file, in the `.rig` line grammar.

@@ -162,7 +162,7 @@ pub(super) fn scan_voxels<'a>(
     opaque: &[bool],
     neighbour: impl Fn(usize, i32) -> Option<&'a Brick>,
 ) -> Vec<LightSample> {
-    let mut v = [AIR; svet_world::BRICK_VOXELS];
+    let mut v = [AIR; svet_world::layout::BRICK_VOXELS];
     p.decode(&mut v);
     let b = brick_of_slot(slot);
     let base = [0, 1, 2].map(|k| coord.0[k] * CHUNK_EDGE_BRICKS * BRICK_EDGE + b[k] * BRICK_EDGE);

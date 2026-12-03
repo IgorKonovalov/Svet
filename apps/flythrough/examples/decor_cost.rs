@@ -33,7 +33,7 @@
 //!
 //! `orders` (no clock) runs `order_check` on 4 threads over the canyon's 64 chunks.
 //!
-//! `counts` (no clock) sums the engine's counts per pass ([`svet_world::PassCounts`]) and
+//! `counts` (no clock) sums the engine's counts per pass ([`svet_world::decorate::PassCounts`]) and
 //! reads the presence pre-test's projected reach: per pass, of the tiles the pass decides (or
 //! searches for anchors), those whose box grown by the reach holds none of the rule's trigger
 //! materials in the 8³ cells it meets, and of those, the ones whose rule changed nothing (or
@@ -69,9 +69,10 @@ use ruins::{Moss, RuinsSource, Stain, overgrown};
 use svet_world::hash::mix64;
 
 use svet_world::{
-    AIR, BRICK_EDGE, Chunk, ChunkCoord, ClipCoord, ClipFill, DecoratedSource, Decoration, Halo,
-    MaterialId, MipRule, Neighbourhood, PassCount, PassCounts, PersistConfig, StreamConfig,
-    Streamer, VoxelCoord, World, WorldSource,
+    AIR, BRICK_EDGE, ChunkCoord, MaterialId, StreamConfig, Streamer, VoxelCoord, World,
+    WorldSource, decorate::DecoratedSource, decorate::Decoration, decorate::Halo,
+    decorate::Neighbourhood, decorate::PassCount, decorate::PassCounts, layout::Chunk,
+    lod::ClipCoord, lod::ClipFill, lod::MipRule, persist::PersistConfig,
 };
 
 const SEED: u64 = 1;
@@ -857,7 +858,7 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     let secs = (now() - t).as_secs_f64();
     let st = streamer.stats();
     let census = world.brick_census();
-    let full = |b: &svet_world::BrickCensus| b.full_by_materials.iter().sum::<u64>();
+    let full = |b: &svet_world::layout::BrickCensus| b.full_by_materials.iter().sum::<u64>();
     println!(
         "{} hills residency, {workers} workers, spawn {:?}: idle in {secs:.1} s, {} full + {} LOD resident, {} generated; Full bricks {} (full chunks) + {} (mips), payload {} + {} B",
         label,

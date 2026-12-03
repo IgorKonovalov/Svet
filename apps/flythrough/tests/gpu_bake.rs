@@ -752,7 +752,7 @@ fn in_ring(
             let c = g.map(|x| x.div_euclid(8));
             let b = g.map(|x| x.rem_euclid(8));
             ring.get(&c)
-                .is_some_and(|s| s.contains(&(svet_world::brick_slot(b) as u16)))
+                .is_some_and(|s| s.contains(&(svet_world::layout::brick_slot(b) as u16)))
         })
         .map(|(k, v)| (*k, *v))
         .collect()
@@ -1769,7 +1769,7 @@ fn pit_floor(rig: &Rig) -> Vec<([i32; 3], Option<f32>, bool)> {
     for y in 3..=4 {
         for x in 3..=4 {
             let b = [x, y, 3];
-            let dir = block[svet_world::brick_slot(b)] as usize;
+            let dir = block[svet_world::layout::brick_slot(b)] as usize;
             assert_ne!(dir, 0, "floor brick {b:?} holds no record");
             let rec = &block[(dir >> 11) - w..dir >> 11];
             out.push((
