@@ -508,6 +508,7 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 | 8a: regions that read as different places | dev | stopped: the cover and height bars miss at every density, `the_kinds_read_apart` landed as a reading (logs/0122.md) | f4f8fd94 |
 | 8b: the owner's re-look at the kinds | human | done 2026-12-02: distinct (d73b7cbe) | |
 | 8: the picks as defaults and tests | dev | done in two commits around the merge of main (7a19ed3c); deviations: `biomes_vector` in `apps/flythrough/tests/determinism.rs`, `--woods first` stays the default, the golden blessed after the merge and soak-marked (logs/0122.md) | de859df8, 68f04e13 |
+| close review fix pass: the start's cost resolved upstream (Plan 0121, --vines off) | dev | done: the merge of main at v0.90.0, the planted halo on the shaped box; the switch reads 5 (vines on 125) (logs/0122.md) | 5c321b89 |
 
 ### Notes
 
