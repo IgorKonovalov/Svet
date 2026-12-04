@@ -1,0 +1,367 @@
+# 0133: The removals: the light history, the field look, the unread GPU work, the bake slice as three numbers
+
+> **Status:** approved (2026-12-04).
+> **Created:** 2026-12-04, from
+> [the engine overcomplication review](../reviews/2026-12-04-overcomplication-engine.md),
+> findings 1, 2, 3 and 7, and the owner's picks of the same day: Q2 (a), Q1 (b), Q4 (a), Q7 (b).
+> **Milestone:** cross-cutting (the light path and its queue; `docs/nfr.md` sections 2 and 3).
+> **Related ADRs:** [ADR-0109](../adrs/0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md)
+> (proposed), which supersedes clauses of ADR-0082, ADR-0041, ADR-0052, ADR-0080 and ADR-0084.
+
+## TL;DR
+
+The light pass keeps one path. Four things leave the tree: the light pass's screen history with
+every arm that acts only through it, the field look (under the tag `archive/field-look`), the
+per-second bake budget with its enum, and the GPU work no default pixel reads (the bake's key
+rays, the re-key under a moving sun, the sky ray whose sample is dropped). The image under the
+defaults does not change: every default golden stays bit-identical, and that is the plan's main
+bar. The first thing seen is Phase 1's control set and the two archive tags; the first removal
+is the field look in Phase 2.
+
+## Context & problem
+
+The review's verdict: one pattern in the light path and its queue. A new mechanism became the
+default and the one it replaced stayed, switched off, with its knobs, shader code, tests and in
+three places its GPU work. `temporal.wgsl` sits 3 lines under the file-size cap. The
+fly-through carries a table (`apps/flythrough/src/inert.rs`) and a test
+(`apps/flythrough/tests/gpu_settings_rows.rs`) whose job is to say which settings do nothing.
+The owner's standing complaint is the wait for light; part of the bake's budget goes to key
+words nothing reads.
+
+Three facts the phases rest on, read in the tree on 2026-12-04:
+
+- **The history is already off.** `Lighting::light_history` is false in every profile, and
+  `DigHold::On` (the default) keeps no pair in a dig box. Removing the path changes no default
+  pixel. The owner's look (Phase 5) is at today's default image, not at a new one.
+- **Entity hits still take the ray path.** They cast the key ray every frame and show the raw
+  sample; FSR 2 alone averages it. With the field look gone they are the only such hits.
+- **A dig's held record is told apart by the absence of `KEY_BAKED`** and a bit of the first
+  key word (`bake::DIG_HELD`, `pair.wgsl` `store_dig_held`, `bake/record.rs`). Once the key
+  bake is gated, every record under the defaults lacks `KEY_BAKED`, so the first key word must
+  be zero wherever no dig marked it.
+
+Drift in the review: it counts `gradient.wgsl` (64 lines) under the field look. That file is
+the lamp's gradient pass (A-SVGF). Whether it goes is Phase 6's rule, not Phase 2's.
+
+## Decision
+
+Remove, do not gate, wherever the reader is gone. Gate where a reader stays as a named arm
+(`key far baked`, owner question 2). ADR-0109 records the alternatives: the history kept as one
+comparison lever, the field look frozen or brought level, the per-second arm kept, the held
+mark moved to a bit of its own.
+
+**The rule for "acts only through the history"** (Phase 6, mechanical). With `light_history`
+gone, `dig_hold` fixed at `on` and the field look gone, a settings row is removed when the
+settings walk (`gpu_settings_rows`, its rig extended with a sunlit entity) finds no arrangement
+of the remaining rows under which it changes a pixel. A function, target or pass is removed
+when no caller is left. A row that still changes a pixel stays only with the question it
+answers written in its doc line (owner question 1 covers the rows that act on entity hits
+alone).
+
+## Order
+
+- **After Plan 0124 merges.** It is rewriting the no-record sky arms in `pair.wgsl` and
+  `temporal.wgsl`. Phase 6 reads 0124's picks first: `lighting.no_record_hold`'s `seeded` arm
+  is "today's ray", which goes with the sky ray, so that row keeps `held` alone and goes. If
+  0124's window picked `seeded` for a reason the ray carries, stop and tell the architect.
+- **Before Plan 0131's Phase 2** (owner question 3). 0131's Phase 1 is readings and can run
+  beside. Its read helper then goes into a `temporal.wgsl` about a third smaller. This plan
+  keeps the block head's `LANDED_AT` word and its stamp, which 0131 builds on (`FADE_AT`,
+  `FADE_FROM`, `FADE_CHAIN` after it), and removes only `source_faded`, its reader. 0131's
+  "key re-bake" refade case and its `gpu_sun` bar `a_key_rebakes_landing_at_the_far_is_one_fade`
+  then exist under `key far baked` alone; 0131 is re-read once at this plan's merge.
+- **Phase 3 before Plan 0129's Phase 2**, which moves the queue's step and drain into
+  `svet-runtime`: it should move three numbers, not five knobs.
+- **Beside Plan 0132.** Phase 2 touches `gpu_world/` (the band slots); it starts once 0132's
+  Phase 3 (the mirror on its cursor) is on main, or rebases on it.
+- **It takes no slot ahead of Plan 0033.** 0033's brief 0 waits on 0132, not on this plan.
+  Pace: six dev phases at the lanes' measured 20 to 55 minutes each, plus one window.
+
+## Implementation phases
+
+Every bar here is exact unless marked **noisy**. A noisy bar is a ratio against a control run
+in the same batch, under the perf lock and `quiet-gate.sh`, with the control run twice to give
+the batch's own spread. GPU binaries per phase: `test-changed.mjs --profile gpu --binaries`
+with the names the phase gives.
+
+### Phase 1: the tags and the control set
+- **Owner skill:** dev
+- **What:** Two local tags on the commit the lane starts from, `archive/field-look` and
+  `archive/light-history` (the project's `archive/*` convention; pushed when the owner pushes).
+  The control set every later phase compares against, written to `docs/plans/logs/0133.md`.
+- **Files touched:** `docs/plans/logs/0133.md`; `apps/flythrough/tests/gpu_settings_rows.rs`
+  and its support rig (a sunlit entity joins the walk's scene).
+- **Done when:**
+  - The log holds: the list of goldens rendered under the defaults (every file under
+    `apps/flythrough/tests/golden/` and `crates/svet-render/tests/golden/`, less
+    `look_contour.png`) with a hash each; the lockstep queue's store hash on the bake tests'
+    fixed rigs under each profile; `node scripts/loc.mjs`'s totals line; the counts of
+    `RenderSettings::FIELDS` rows and of fly-through flags (`flythrough --help`).
+  - The settings walk passes with the entity in its scene (lavapipe, a guess of 5 to 9 s for
+    the binary's added renders; soak-marked if a test passes 10 s).
+  - **Timing control (noisy, a reading):** two `--profiler-dump` runs each of the outdoor
+    forest at 15:00 with the day cycle on and of the hills at noon, RTX 3080 Laptop, 1080p:
+    the light pass's GPU scope, the bake thread's key scopes, and frames from start to "no
+    chunk in view waits".
+
+### Phase 2: the field look leaves the tree
+- **Owner skill:** dev
+- **What:** `NormalMode::Contour`, `field.rs`, `field.wgsl`, `field_walk.wgsl`, the mirror's
+  band slots and `GpuWorld::with_field_surface`, `build.field_surface`, `field_split`,
+  `look.tuning.face_mix`, the hit record's field bit and every `rec.field` clause, `--look`'s
+  field value and `--face-mix`, `gpu_look_field`, `look_contour.png`. `Trilinear8` and
+  `Gradient27` stay: they are shading normals on the cube hit, and the far normal reads the
+  second.
+- **Files touched:** `crates/svet-render/src/{field.rs,lib.rs,settings.rs,test_support.rs}`,
+  `src/frame/{settings.rs,compose.rs,encode.rs,apply.rs,state.rs,marcher.rs,pipelines.rs}`,
+  `src/gpu_world/{mod.rs,slot.rs,window.rs,image.rs,budget.rs,stage.rs}`,
+  `src/shaders/{field.wgsl,field_walk.wgsl,hitrec.wgsl,sky_light.wgsl,temporal.wgsl,shade.wgsl}`,
+  `apps/flythrough/src/{look.rs,inert.rs,scene.rs,setup.rs,hud/modes.rs}`, `src/cli/`,
+  `src/run/`, `apps/flythrough/tests/{gpu_look_field.rs,gpu_look.rs,gpu_level_mirror.rs,gpu_settings_rows.rs,support/}`,
+  the examples that name the field, `docs/flythrough.md`, `docs/consumer-guide.md` if it
+  names it.
+- **Done when:**
+  - Every golden of Phase 1's list is bit-identical (binaries `gpu_golden`, `gpu_look`,
+    `gpu_castle_golden`, `gpu_level_mirror`, `gpu_settings_rows`).
+  - The mirror's slot image for the tests' fixed worlds is byte-identical to Phase 1's (a
+    mirror without band slots was already the default); `gpu_level_mirror`'s assertions on it
+    hold unchanged.
+  - `rg -n "Contour|field_surface|field_split|face_mix|FIELD_WGSL|FIELD_WALK_WGSL|rec\.field" crates apps`
+    finds nothing.
+  - `git show archive/field-look:crates/svet-render/src/field.rs` prints the file.
+
+### Phase 3: the bake slice is three numbers
+- **Owner skill:** dev
+- **What:** One struct on `QueueSettings`, `Slice { waiting_ms, landed_ms, dig_extra_ms }`,
+  one row `bake.slice` and one flag `--bake-slice WAITING,LANDED,DIG`. `Budget`, its
+  per-second arm and parser, `Drain` and its `None` case, `bake.budget`, `bake.drain`,
+  `bake.edit_ms`, `bake.ring1_stretch`, `--bake-budget`, `--bake-drain`, `--edit-ms` and
+  `--bake-ring1-stretch` go. The ring-1 stretch is the constant 1.5. `SampleCost` and
+  `DigCost` stay untouched.
+- **Files touched:** `crates/svet-render/src/bake/budget.rs`, `src/bake/queue/{mod.rs,tiers.rs,step.rs,digs.rs}`,
+  `src/settings.rs` (the rows, the profiles, Portable's doc line), `apps/flythrough/src/cli/`,
+  `src/run/queue.rs`, `src/hud/`, the tests and scripts that pass the old flags,
+  `docs/flythrough.md`.
+- **Done when:**
+  - `the_slice_is_three_numbers` (CPU, under 1 s): Floor, Performance, High and Rich read
+    1.5 while a chunk in view waits and 1.0 once none does; Portable reads 6.0 and 1.0; with a
+    dig waiting each grows by 3.0 (4.5 and 4.0; 9.0 and 4.0). These are today's effective
+    values (the review's table; `dev` confirms how the dig's extra composes with the landed
+    slice in today's code and keeps it, stating it).
+  - The lockstep queue's store hashes of Phase 1 are unchanged under every profile.
+  - Every caller that set a budget over its drain, or `drain: None`, is listed in the log with
+    the `waiting_ms` it now sets; none is left implicit.
+  - `rg -n "PerSecond|bake-budget|bake-drain|ring1_stretch|edit_ms" crates apps scripts` finds
+    nothing but the constant's definition.
+
+### Phase 4: the unread GPU work is gated
+- **Owner skill:** dev
+- **What:** The bake draws key rays, and the queue re-keys under a moving sun, only while
+  `key far baked` is the setting (owner question 2 may remove both instead). A record baked
+  without key rays holds zero key words. Switching `key far baked` on marks every full block
+  for a key-only job through the re-key's own path. The light pass casts a sky ray only where
+  its sample is shown: with the light history on or under `dig hold rays` (both leave in
+  Phase 6, and the cast with them).
+- **Files touched:** `crates/svet-render/src/bake/{job_loop.rs,record.rs,held.rs}`,
+  `src/bake/queue/keys.rs`, `src/frame/baked.rs`, `src/shaders/{bake.wgsl,shade.wgsl}`,
+  `crates/svet-render/tests/gpu_sun*`, `apps/flythrough/tests/{gpu_bake_tiers.rs,gpu_queue_reach.rs}`.
+- **Done when:**
+  - `a_column_bake_draws_no_key_ray` (CPU, lockstep, under 1 s): under `key far column` a far
+    tier job of 256 samples a direction plans 256 and no key ray, where the control plans
+    256 + 64; under `key far baked` it plans 320 as today.
+  - `a_moving_sun_opens_no_key_job_under_column` (CPU, under 1 s): a sun turned 30 degrees in
+    1-degree steps opens 0 key-only jobs under `key far column` and 10 under `key far baked`
+    (one at each 3 degrees; `dev` confirms the count against `key_step`'s comparison and
+    states it).
+  - **The held mark.** `an_unkeyed_record_is_not_held` (CPU, under 1 s): every record a
+    non-dig job writes with key rays gated has `KEY_BAKED` clear and
+    `record[KEY_WORD] & DIG_HELD == 0`, and the record's held read (`bake/record.rs`) returns
+    none for each face. The existing held tests (`bake/held/tests.rs`, the dig tests of
+    `gpu_queue_reach`) pass with their assertions unchanged under both key settings.
+  - Every golden of Phase 1's list is bit-identical. The store hashes that move are listed in
+    the log, each with the reason "key words zero", and re-blessed; a hash that moves in any
+    other word is a fault.
+  - **Noisy, readings against Phase 1's control:** the bake thread's key scopes read zero
+    samples under the defaults; frames to "no chunk in view waits" and the light pass's GPU
+    scope as ratios to the control, beside the control's own run-to-run ratio. No threshold:
+    a ratio over 1 by more than the control's spread goes to the architect.
+
+### Phase 5: the owner's look at an entity's sun shadow
+- **Owner skill:** human
+- **What:** One window on Linux, the outdoor scene with a walking entity in sunlight and one
+  at a shadow's edge, under the defaults (the light history off), the camera free. The
+  question is only whether the entity's sun shadow, one raw key sample a frame under FSR 2,
+  shows grain. `light history on` is on its key for comparison, for the last time.
+- **Done when:** the owner's words are in the log, and owner question 1's branch is named.
+
+### Phase 6: the light history and its arms leave the tree
+- **Owner skill:** dev
+- **What:** `Lighting::light_history` and the reprojection it gates
+  (`temporal.wgsl`'s history block, `history_agrees`, `count_rejection`, the pair's means,
+  `pair_step`, `no_ray_fade`, `key_mean`, `source_faded`, `in_dig_hold`, `light_history_at`),
+  the sky ray, `KeyFar::Ray` on a world face, `DigHold::Rays` and `Off`,
+  `DigEstimate::Surface`, and every row, flag, HUD mode, target and test the Decision's rule
+  removes. Expected to go by that rule (the walk decides, the log lists what it found):
+  `light_history`, `light_history_far`, `far_light_wide`, `sky_history`, `key_history`,
+  `sky_rays`, `key_far_mix`, `landing_fade`, `source_fade`, `sky_bounce`, `sky_down_skip`,
+  `column_wait`, `dig_hold`, `dig_estimate`, `candidates` if still `Why::Open`, and the
+  history's hooks. Undecided until the walk: `history` (`HistoryKill`), the gradient pass,
+  the moments and the previous-frame targets; `penumbra`, `key_cap` and `key_cover`, which may
+  act on entity hits. The entity's key ray stays as it is.
+- **Files touched:** `crates/svet-render/src/shaders/{temporal.wgsl,pair.wgsl,atrous.wgsl,sky_light.wgsl,shade.wgsl}`
+  (and `gradient.wgsl` if the rule takes it), `src/frame/{settings.rs,settings/,encode.rs,targets.rs,compose.rs,pipelines.rs}`,
+  `src/settings.rs`, `src/bake/{held.rs,writes.rs}` (the `Surface` branches; `LANDED_AT`'s
+  stamp stays), `apps/flythrough/src/{inert.rs,toggles.rs,hud/modes.rs}`, `src/cli/`, the test
+  files whose helpers set `light_history: true` (`gpu_sun`, `gpu_sun/history.rs`,
+  `gpu_wobble`, `gpu_outdoor`, `gpu_lights`, `gpu_dynamic_lights`, `gpu_exposure`),
+  `docs/flythrough.md`.
+- **Done when:**
+  - Every golden of Phase 1's list is bit-identical. The one cause a golden may move by is a
+    random sequence's draw order at pixels that still draw (entity hits, emissive
+    candidates); the log names each such golden and its pixels' class, and it is re-blessed
+    only under owner question 4. Any other change is a fault.
+  - A test that asserted a rule of the image under the defaults keeps its assertion
+    unchanged. A test that existed to compare the history against no history, or to bar an
+    arm that left, is deleted; the log lists every deleted test by name with which of the two
+    it was. A test of the default image that merely set `light_history: true` in a shared
+    helper is re-run without it and kept.
+  - `INERT_WHEN` holds no row whose reason is the light history or the field look; the
+    settings walk passes; no row is `Why::Open`.
+  - Each row that stays under `lighting.*` and is not at the same value in every test names,
+    in its doc line, the question it answers.
+  - `rg -n "light_history|key_mean|pair_step|no_ray_fade|history_agrees|source_faded|in_dig_hold|sky_rays" crates apps`
+    finds nothing.
+  - `node scripts/check-file-size.mjs` passes with `temporal.wgsl` at its new length, stated
+    in the log.
+  - **VRAM (exact):** the frame targets freed, by name, format and bytes at 1080p output at
+    scale 1.5, summed in the log from the targets' own sizes.
+
+### Phase 7: the readings, the docs and the tip
+- **Owner skill:** dev
+- **What:** The after readings against Phase 1's control, the docs that named what left, and
+  the gate at the tip.
+- **Files touched:** `docs/plans/logs/0133.md`, `docs/nfr.md` with `docs/nfr/02-frame-budget.md`
+  and `docs/nfr/03-memory.md`, `docs/flythrough.md`, `docs/consumer-guide.md`,
+  `docs/development.md`, `CHANGELOG.md` (the removed public names), `docs/images/shots.json`
+  if a shot used a removed flag.
+- **Done when:**
+  - The log's "What this removed" table fills this plan's estimates with counts:
+    `scripts/loc.mjs` totals before and after (code, tests, WGSL), `RenderSettings::FIELDS`
+    rows, fly-through flags, test count from the gate log. A net figure above the low end of
+    an estimate's range (less removed than expected) is stated with what stayed and why.
+  - **Noisy:** the light pass's GPU scope and frames to "no chunk in view waits" on Phase 1's
+    two scenes, as ratios to a control re-run in the same batch from `archive/light-history`.
+    Written to `nfr` with machine and commit as readings, not as a new line.
+  - `rg` over `docs/` (less `adrs/`, `plans/done/`, `plans/logs/`, `reviews/`) finds no
+    removed flag or row named as current.
+  - The gate tier at the tip, clippy, fmt, deny, the doc gates, each exit 0.
+
+## What this removes
+
+Estimates from file sizes and the review's spans, 2026-12-04; Phase 7 replaces them with
+counts. Lines are net (removed less added).
+
+| what | estimate | from |
+|---|---|---|
+| WGSL | 1 750 to 1 950 lines | `field.wgsl` 485 and `field_walk.wgsl` 731 whole; about 600 of the light pass's four files (the review's estimate); the sky ray's cast; `gradient.wgsl` 64 if the rule takes it |
+| Rust under `src/` | 1 500 to 2 500 lines | `field.rs` 333; the band slots in `gpu_world/` (a guess of 300 to 500); the history's fields, bits, targets and encode; `Budget` and `Drain` (about 150); the flags, toggles and HUD modes; most of `inert.rs` |
+| Tests | 4 500 to 6 500 lines, 60 to 110 tests | `gpu_look_field.rs` 1 728 whole (9 tests); `gpu_sun/history.rs` 306 and `gpu_wobble/cover_arms.rs` 364 likely whole; the history arms' tests among the 129 (43 ignored) in files that set `light_history` |
+| Settings rows | 18 to 24 of 99 | 13 to 18 under `lighting.*`, 3 under `bake.*` (4 become 1), `build.field_surface`, `look.tuning.face_mix`; enum arms beside (`Contour`, `KeyFar::Ray`, `DigHold`, `DigEstimate`) |
+| Fly-through flags | 16 to 20 | the history's and its arms' (`--light-history`, `--sky-rays`, `--sky-history`, `--key-history`, `--key-far-mix`, `--landing-fade`, `--source-fade`, `--sky-bounce`, `--sky-down-skip`, `--column-wait`, `--dig-hold`, `--dig-estimate`), `--face-mix`, four of the five bake slice flags |
+| Goldens | 1 | `look_contour.png` |
+| GPU work | key rays (+25 % rays at the far tier, about 6 % mid, under 2 % near), the re-key every 3 degrees, one sky ray per unrecorded hit | arithmetic on the tiers; the time is unread until Phase 4 |
+| VRAM | the history's previous-frame targets, if the rule frees them | a guess until Phase 6 sums them |
+
+Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's rig; under
+150 lines.
+
+**Arms this plan touches that stay, and the question each still answers:**
+
+- `key far baked` (if question 2 keeps it): does a baked key visibility give the mid range the
+  shadow detail the column's horizon lacks (ADR-0082's third negative)? It expires at the close
+  of the next plan that takes that question.
+- `NormalMode::Trilinear8`: none named. It is not this plan's to remove (it is no part of the
+  field look); it goes to the settings split after this plan (the review's Q9).
+- The entity's key ray rows (`penumbra`, `key_cap`), if the walk keeps them: owner question 1.
+
+## Budgets
+
+- `docs/nfr.md` section 2, the light pass line and the bake line: expected at or under today's;
+  read as ratios (Phases 4 and 7), RTX 3080 Laptop. The Radeon iGPU is not read here; the
+  removal changes no default pixel there either.
+- Section 3 (VRAM): the freed targets, exact, Phase 6.
+- Section 7 (the gate tier's wall time): falls with the deleted tests; the tip's gate log
+  gives the figure.
+- `scripts/check-file-size.mjs`: `temporal.wgsl` leaves the cap's edge.
+
+## Risks & open questions
+
+- **A golden moves though no default pixel should.** A removed draw may shift a random
+  sequence at entity or emissive pixels. The bar treats it as a fault until attributed.
+- **The held mark.** A gated key bake that skips the write instead of writing zeros would
+  leave old key bits that read as a dig's held faces. Phase 4's test asserts the zero.
+- **A test of the default image leans on the history.** Some rigs set `light_history: true`
+  in a shared helper for reasons since gone. Phase 6 re-runs them without it before deleting
+  anything; one that fails with its assertion unchanged is a finding for the architect, not a
+  test to delete.
+- **`key far baked` switched on mid-run** waits for a re-bake of the key words. It is an arm
+  for a reading, not a shipped mode; the HUD's mode row shows it as today.
+- **Three plans in the same shaders.** The Order section is the mitigation; a lane that finds
+  0131 already past its Phase 2 stops and asks.
+- Determinism, threading and GPU features: no new hazard; nothing here adds a path.
+
+## What this plan does NOT do
+
+- The settings split into shipped settings and `debug` levers, one default for `Lighting`,
+  `metering` and `output_hint` (the review's Q9): the plan after this one.
+- The coarse pass (finding 5), the exposure stack (finding 4), the trees (finding 8), the
+  mirror's two bounds (finding 9): their own windows and plans.
+- A steadier sun shadow for entities: a follow-up if Phase 5 sees grain.
+- Renaming `temporal.wgsl` or the pass once little in it is temporal.
+- Removing the block head's `LANDED_AT` word (Plan 0131's) or the store's fade.
+
+## Implementation log
+
+> Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
+> lists and resume notes go to `docs/plans/logs/0133.md`.
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: the tags and the control set | dev | not started | |
+| 2: the field look leaves the tree | dev | not started | |
+| 3: the bake slice is three numbers | dev | not started | |
+| 4: the unread GPU work is gated | dev | not started | |
+| 5: the owner's look at an entity's sun shadow | human | not started | |
+| 6: the light history and its arms leave the tree | dev | not started | |
+| 7: the readings, the docs and the tip | dev | not started | |
+
+### Notes
+
+### Close triggers
+
+## Followups
+
+## Owner questions
+
+1. **If Phase 5 shows grain on an entity's sun shadow.** (a) The history leaves anyway (you
+   rejected it at Plan 0098's W3), the entity's key ray rows stay with the question "which
+   form of an entity's sun shadow is steady", and a follow-up plan answers it; with no grain
+   seen, those rows become constants at today's values. (b) Phase 6 waits until an entity
+   fix lands. (c) The history stays for entity hits alone. **Recommended: (a).**
+2. **`key far baked`, the one reader of the baked key words.** (a) It stays as the gated arm
+   you picked, with the mid-range shadow question named above. (b) It leaves too, with the
+   key bake, the re-key and `bake/queue/keys.rs`: a guess of 500 to 800 more lines removed,
+   and the mid-range question answered later from the tag. **Recommended: (a)**, since the
+   question is open and the arm now costs nothing while off; (b) is the cleaner tree.
+3. **The order against Plan 0131.** (a) This plan after 0124 merges and before 0131's Phase 2,
+   so 0131 writes its read helper once, into the smaller file. (b) After 0131 closes; this
+   plan then removes around 0131's new helper. **Recommended: (a).**
+4. **A golden that moves by draw order alone.** (a) Re-blessed on your eye from one sheet of
+   before and after, per golden. (b) The dead draws are kept so that no golden moves.
+   **Recommended: (a).**
+
+## Amendments
+
+| date | who | change |
+|---|---|---|
+| 2026-12-04 | owner | Approved as drafted. Q1 **(c)**: if Phase 5 shows grain on an entity's sun shadow with the history off, the history stays for entity hits alone (Phase 6 then removes it for world hits only, and its entity path stays with a named question); with no grain it leaves whole. Q2 (a): `key far baked` stays, gated. Q3 (a): after 0124, before 0131's Phase 2. Q4 (a): a golden moved by draw order alone is re-blessed on the owner's eye from a before/after sheet. |

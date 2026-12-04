@@ -1,6 +1,9 @@
 # 0131: The landing fade in the light pass: a landing is one write, and the `fades` stage goes
 
-> **Status:** approved 2026-12-03 (owner: Q1 after 0124 merges, beside 0129; Q2 parent records step unless the Phase 3 traces attribute breaks to them; Q3 the CPU fade removed after the window). Drafted 2026-12-03 as the owner's next draft after the backlog review, Q5 (a).
+> **Status:** approved (owner, 2026-12-03)
+> **Owner answers:** Q1 after 0124 merges, beside 0129; Q2 parent records step unless the
+> Phase 3 traces attribute breaks to them; Q3 the CPU fade removed after the window. Drafted
+> 2026-12-03 as the owner's next draft after the backlog review, Q5 (a).
 > **Created:** 2026-12-03, from the backlog's "The landing fade rewrites every fading block each
 > step for 16 frames" (2026-11-28; its long form in `docs/backlog-archive.md`), read at Plan
 > 0111 Phase 6e' (`docs/plans/logs/0111.md`) and Plan 0117 (`docs/plans/logs/0117.md`).

@@ -125,9 +125,9 @@ videos' first camera path, or when the owner asks for a trailer.
   ADR-0095 (proposed); leaves with the spike's pick.
 - **LOD-only chunks pay the whole decoration pass**: Plan 0124 (a `WorldSource` LOD hook, ADR
   owed); readings in `docs/plans/logs/0121.md`.
-- **Weather thickens the haze**: Plan 0036's "Amended 2026-12-02 (owner, video reviews)".
-- **The view's end: a haze fitted to the far limit**: Plan 0035's "Amended 2026-12-02", brief 5a.
-- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's "Amended 2026-12-02".
+- **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
+- **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
+- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's "Amended 2026-12-02 (owner, Far Lands
   review)", Phase 3.
 - **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
@@ -409,6 +409,15 @@ pass, FSR 2's colour input at full float, the translucent layer written on every
 about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, after Plan
 0092's hot reload, beside Plan 0110.
 
+### Shipped settings split from debug levers, one `Lighting` default (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 6, question 9 (a): the
+settings struct mixes what a consumer ships with levers only a reading uses, and `Lighting`
+has two sets of defaults. **What it takes:** a `debug` group the profiles do not vary and the
+consumer guide does not list, and one default. **Pick up:** after the removal plan (the
+review's questions 1, 2, 4 and 7) closes, as its last phase or Plan 0071's follow-on, so the
+split is made over the rows that are left.
+
 ### Budget lines over with no owner
 
 What is left of the 2026-11-10 static review: **streaming CPU p50, 1.0 ms** (3.4 to 4.2 ms on
@@ -429,6 +438,14 @@ in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR
 question). **Pick up:** with the next streaming plan after Plan 0124.
 
 ## World, streaming and structures
+
+### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
+tree forms and three woods modes are live and none was picked. **What it takes:** an owner
+window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
+classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
+Plan 0116's roots fix lands.
 
 ### A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
 
@@ -574,6 +591,42 @@ to test-name filters. (b) `debug = "line-tables-only"` for test builds: one line
 `-Csplit-debuginfo=unpacked` (2026-12-01) already keeps debug info out of the links, so read
 `target/` size and link time before and after. Pick up: (b) as a quick reading when lanes are
 idle; (a) only if `target/` stays a problem after the prune and the bfq + IOWeight fix.
+
+### Reading rigs out of the default testbed: a flag census, then a removal chore (owner, 2026-12-04)
+
+[Process review](reviews/2026-12-04-overcomplication-process.md) finding 5, question 6 (a):
+closed plans left their reading rigs as fly-through flags and example arms. **What it takes:**
+a census now (each flag and `SVET_*` variable of `flythrough --help` and the examples: the
+plan that added it, who reads it today, keep, move behind a feature or into an example, or
+delete), written as a table in a review file; then one chore that applies it. From today a
+close moves or deletes its own rigs (architect close ceremony). **Pick up:** the census any
+time (it reads, writes no code); the removal chore after Plan 0129 closes, which moves the
+same files.
+
+### Timing inside a phase as interleaved pairs or counts: a trial (owner, 2026-12-04)
+
+[Process review](reviews/2026-12-04-overcomplication-process.md) finding 4, question 5 (a): a
+timed phase reads its change as interleaved A/B pairs of one binary, or as a count (jobs,
+rays, bytes), and absolute milliseconds are read once, at the tip, under the quiet gate.
+**Pick up:** the next performance plan is written this way; its close review says whether
+the pairs decided what the quiet batches used to, and the owner then adopts or drops it.
+
+### A word cap on `nfr.md`, in a gate (owner, 2026-12-04)
+
+[Verbosity review](reviews/2026-12-04-verbosity-docs.md) finding 4, question 4 (a): `nfr.md`
+was cut on 2026-12-01 and grew 21 % in three days, by the close ceremonies; the rule alone did
+not hold it. **What it takes:** a dev chore: a word cap on `docs/nfr.md` in a doc gate (a
+proposal: 4,500 words, under today's size, so the chore's first step moves the newest close
+narrations to their `docs/nfr/0N-<area>.md`), beside the plans index's 2,000-word cap in
+`check-index-rows.mjs`. **Pick up:** now, with the other gate chores of 2026-12-04.
+
+### `flythrough.md` points at `--help` and loses its flag copy (owner, 2026-12-01 and 2026-12-04)
+
+Approved in the docs audit of 2026-12-01 and never entered anywhere; the page has grown from
+13,210 to 16,229 words since ([verbosity review](reviews/2026-12-04-verbosity-docs.md)
+finding 4). **What it takes:** a docs chore with a `dev` half: the long form of each flag
+into the module docs `--help` prints, the page kept to keys, modes and worked commands.
+**Pick up:** after Plan 0129 closes, which moves the files the flags live in.
 
 ### The codebase review's larger chores (2026-12-02)
 

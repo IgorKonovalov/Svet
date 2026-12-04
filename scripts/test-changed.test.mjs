@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  binariesMapped, binariesNaming, buildCommand, changedItems, crossReads, enclosingItems, gpuTargets, publicItems, readMetadata,
+  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, publicItems, readMetadata,
   readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, withDependents,
 } from "./test-changed.mjs";
 
@@ -27,7 +27,7 @@ test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(lint, [
     "clippy", "-p", "flythrough", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-render", "-p", "svet-sim", "-p", "svet-tester",
-    "--all-targets", "--", "-D", "warnings",
+    "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings",
   ]);
 });
 
@@ -38,7 +38,18 @@ test("a_root_manifest_change_selects_the_workspace", () => {
   assert.equal(tests.indexOf("-p"), -1);
   assert.equal(tests.indexOf("-E"), -1);
   const lint = buildCommand({ metadata, files, clippy: true }).args;
-  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
+  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings"]);
+});
+
+// CI lints the fly-through's `required-features` targets (tests/profiler.rs, tests/component.rs)
+// by turning the features on; `--clippy` reads the same list, and passes only the features of
+// packages in its set (cargo refuses a `pkg/feature` of an unselected package).
+test("clippy_turns_on_ci_features_of_the_packages_in_the_set", () => {
+  assert.deepEqual(ciClippyFeatures(), ["flythrough/wasm", "flythrough/profiler"]);
+  const files = new Set(["apps/tester/src/menu.rs"]);
+  const lint = buildCommand({ metadata, files, clippy: true }).args;
+  assert.deepEqual(pFlags(lint), ["svet-tester"]);
+  assert.ok(!lint.includes("--features"));
 });
 
 test("a_docs_only_change_runs_nothing", () => {

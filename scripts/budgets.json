@@ -1,0 +1,85 @@
+{
+  "_about": "Growth caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
+  "budgets": {
+    "flythrough flags": {
+      "base": 212,
+      "cap": 212
+    },
+    "render settings rows": {
+      "base": 99,
+      "cap": 99
+    },
+    "Lighting fields": {
+      "base": 40,
+      "cap": 40
+    },
+    "AutoExposure fields": {
+      "base": 17,
+      "cap": 17
+    },
+    "WGSL code lines": {
+      "base": 8079,
+      "cap": 8079
+    },
+    "code lines: apps/flythrough": {
+      "base": 52626,
+      "cap": 52626
+    },
+    "code lines: apps/flythrough/logic": {
+      "base": 530,
+      "cap": 530
+    },
+    "code lines: apps/ruins": {
+      "base": 1303,
+      "cap": 1303
+    },
+    "code lines: apps/tester": {
+      "base": 1413,
+      "cap": 1413
+    },
+    "code lines: crates/svet-app": {
+      "base": 912,
+      "cap": 912
+    },
+    "code lines: crates/svet-assets": {
+      "base": 3044,
+      "cap": 3044
+    },
+    "code lines: crates/svet-audio": {
+      "base": 3450,
+      "cap": 3450
+    },
+    "code lines: crates/svet-dst": {
+      "base": 3504,
+      "cap": 3504
+    },
+    "code lines: crates/svet-entity": {
+      "base": 1091,
+      "cap": 1091
+    },
+    "code lines: crates/svet-net": {
+      "base": 1456,
+      "cap": 1456
+    },
+    "code lines: crates/svet-render": {
+      "base": 40261,
+      "cap": 40261
+    },
+    "code lines: crates/svet-script-wasm": {
+      "base": 1011,
+      "cap": 1011
+    },
+    "code lines: crates/svet-script-wasm/guests": {
+      "base": 187,
+      "cap": 187
+    },
+    "code lines: crates/svet-sim": {
+      "base": 1448,
+      "cap": 1448
+    },
+    "code lines: crates/svet-world": {
+      "base": 17063,
+      "cap": 17063
+    }
+  }
+}

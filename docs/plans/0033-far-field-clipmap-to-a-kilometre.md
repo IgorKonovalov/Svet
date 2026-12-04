@@ -1,2078 +1,604 @@
 # 0033: The far field: a clipmap of three coarse chunk levels to about 1 km
 
-> **Status:** in-progress (the world-side briefs from 2026-11-26); approved (2026-10-22), amended 2026-11-10 (review pass); **amended 2026-11-17
-> (architect re-read against main 3b3986d0 after Plan 0032's close: absent is sky, Phase 6 and
-> ADR-0028 rewritten; the section "Amended 2026-11-17 (re-read)" below is the phases' errata and
-> carries two owner questions that await answers before the go).** **Re-read 2026-11-26 (architect, against main 69d5ce97: the section "Re-read 2026-11-26 (architect)" is the errata of both, rewrites Phase 6, cuts the phases into one brief each and carries four owner questions).** **Census read 2026-11-26 (architect): the section "Amended 2026-11-26 (architect, the census of brief 2b)" holds the guesses as readings, brief 2c and three owner questions.** **Amended 2026-12-01 (architect, the owner's go): the render half opens with brief 0, a spike of the marched clipmap against a rasterised far field (ADR-0095, proposed); the last section of this file is the render half's errata and carries three owner questions.**
-> **Paths (architect, 2026-11-13, at Plan 0045's close):** Plan 0045 split files this plan names
-> by their old paths (`gpu_world.rs`, `marcher.rs`, `bake.rs`, `fsr2.rs`, `march.wgsl`,
-> `tests/gpu_mirror.rs`, `tests/gpu_strip.rs`'s reading, the fly-through's `main.rs` and
-> `hud.rs`). Read each through "Where things moved" in
-> [Plan 0045](done/0045-structure-pass-split-the-mega-files-share-the-fixtures.md); the
-> phases re-cut their Files touched at their start.
+> **Status:** in-progress (2026-11-26; the world half on main 2026-12-01, brief 0 is next)
+> **Cut 2026-12-04 (architect):** the errata sections are folded into the text and listed under Amendments; the world
+> half's phases, rulings and notes moved verbatim to [logs/0033.md](logs/0033.md) ("Moved from the plan"); the file
+> before the cut is at `a7fba72b`. **One rewrite follows brief 0's pick** (owner, 2026-12-04), to the phases still to
+> run under the picked arm; until then nothing is appended beyond what brief 0 needs.
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
-> **Related ADRs:** [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
-> (proposed with this plan: the clipmap, the source's coarse path, the half rule in two
-> readings, the edit overlay, the level rule and who takes it; heightfield, ESVO, impostors and
-> downsampling rejected),
-> [ADR-0003](../adrs/0003-sphere-residency-with-lod-ring-and-edit-persistence.md) (sphere
-> residency, hysteresis and persistence, which each level reuses; its LOD-only ring stays for
-> sources with no coarse path),
-> [ADR-0013](../adrs/0013-mirror-reserves-its-vram-budget-up-front.md) (the reservation and
-> the pressure rule, which clip chunks draw on),
-> [ADR-0012](../adrs/0012-mask-first-brick-with-per-brick-palette-planes.md) (the packed brick
-> a clip chunk stores),
-> [ADR-0027](../adrs/0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md) (Plan
-> 0032's directional shadow ray, which this plan continues into the far field),
-> [ADR-0046](../adrs/0046-static-emissive-light-is-baked-per-chunk-when-a-chunk-loads-or-changes.md)
-> (accepted: the baked brick store, which a clip hit does not read and whose bake this plan
-> must leave camera-independent),
-> [ADR-0042](../adrs/0042-the-far-shading-normal-blends-to-the-27-count-gradient-by-the-voxels-size-on-screen.md)
-> and [ADR-0049](../adrs/0049-the-baked-light-is-read-by-the-far-shading-normal.md) (the far
-> normal of near hits and the store read by it, Plan 0061; neither reaches a clip hit),
-> [ADR-0034](../adrs/0034-fsr-2-ported-to-wgsl-as-the-default-upscaler-candidate.md) (FSR 2 at
-> 1.5, the default upscaler, which resolves the dithered seam band)
-> **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the
-> far-field clipmap; both readings of the half rule built and judged on screen; the forest as
-> the scene); the owner's priority of 2026-11-03 (a stable image, no flicker or aliasing); the
-> review of 2026-11-10.
-> **Order (owner, 2026-11-10):** Plans 0060, 0061, 0058, 0044, 0045, the `own`-removal plan and
-> the render-profile plan (both owed, not drafted), then M10 in a line: 0032, 0033, 0034,
-> 0035, 0036, 0037.
-> **Starts after:** [Plan 0032](done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)
-> closes. The base is main after that close. This plan relies on Plan 0032's section
-> "Interface for Plans 0033 to 0037" and on nothing else of it: `OutdoorSource`, the flags
-> `--source outdoor`, `--spawn`, `--sun`, `--trees` and `--leaf-fill`, the column `FOREST`, the
-> rows `grass`, `soil`, `bark` and `leaf`, the directional sample with its visibility computed
-> at one place, the per-call `march` argument of the lighting rays, `SKY_RAY_VOXELS`, and the
-> rule that no sky term enters the bake.
-> **Paths:** [Plan 0045](done/0045-structure-pass-split-the-mega-files-share-the-fixtures.md) splits
-> `gpu_world.rs`, `marcher.rs`, `march.wgsl`, `stream.rs` and the fly-through's `main.rs` before
-> this plan starts. Every "Files touched" below names the file as of `82ea836`; `dev` re-reads
-> the paths at each phase's start and the names in the tree win.
-> **Readings** go in `docs/plans/logs/0033.md`; the `nfr.md` §2 and §3 readings in
-> `docs/nfr/02-frame-budget.md` and `docs/nfr/03-memory.md`, §5's in `nfr.md`.
->
-> **Amended 2026-12-03 (Plan 0125 names):** `LodParams` is `LodSettings`, `MirrorConfig` is `GpuWorldConfig` (`MirrorWindow` for `Window`); the uniform `Params` is still the frame's private struct.
-
-> **Amended 2026-11-10 (test cost, owner).** Phases 1 to 8 are **exploration** (lane rules 2b):
-> the owner's window in Phase 9 is their gate. Each lands its CPU tests of data, determinism
-> and API; every test it names that judges the image (goldens, SSIM or pixel floors, stillness,
-> settle and difference bars) runs as a reading from `live/`, a `mod reading` or the strip tool,
-> recorded in the readings log, and is written as a test in Phase 10, after the window, against
-> the picks. Phase 8 keeps its switches, banner and readings before the window; its goldens and image bars move to Phase 10. Per phase the gpu check runs only the `gpu_*` binaries the phase names
-> (`test-changed.mjs --binaries`, Plan 0066); a named test over 10 s on lavapipe is born
-> `#[ignore = "soak"]` (`docs/nfr.md` section 7). The mechanisms and bars stand; only when they
-> become tests moves.
-
-## Amended 2026-11-17 (re-read)
-
-Read at main 3b3986d0 (Plan 0032 closed, v0.61.0: absent is sky; Plan 0069 closed, v0.60.0:
-the settings surface) against the `plan-0080` lane (the menu) and Plans 0086 and 0081
-(approved, ahead of this plan). The lane branches from main once Plan 0081 has merged; the
-tree's names win. The Decision and the phases stand except where this section says otherwise;
-`dev` reads it as the phases' errata. Crate names are `svet-*`; if Plan 0087 has merged first
-they read `svet-*` through its map.
-
-### Name mapping (the plan's name, then the tree's)
-
-| The plan says | The tree has |
-|---|---|
-| "the per-call `march` argument Plan 0032 gives the lighting rays", "the per-call absent-chunk argument" | **none.** `march(o, d, t_limit, cutaway)` (`walk.wgsl`) has no lighting argument; Plan 0032 Phase 5 made the absent-chunk rule a walk-scope variable set around `march` (as `shadowed()` in `light.wgsl` sets `coarse_span`) and Phase 10 removed it. This plan's "takes the far field" and "level origin" are two walk-scope variables of the same kind, set by the caller around its `march` (the hit pass for the primary ray, `sky_light.wgsl`'s `key_sample` and `sky_ray_sample` for the lighting rays), and left at "no far field" by every other caller; `bake_source()` (`bake/pipeline.rs`) compiles with them at their default |
-| `Coarse { Unsupported, Uniform, Cells }` | the name is taken twice: `svet_world::coarse::{CoarseCell, CoarseGrid}` (the brick-summary grid) and the fly-through's `edits::Coarse`. This plan's enum is **`ClipFill`**; `ClipCoord`, `ClipChunk`, `ClipResidency` and `MipRule` stand |
-| `--far-field`, `--clip-radius`, `--clip-rule`, `--settle-clip`, "clip" in flags and HUD words | "clip" is a recording clip (`examples/clip.rs --clip NAME`) and an animation clip (`KEY_CLIP_*`, `--clip`) in the fly-through. The flags are **`--far-field off\|on`, `--far-radius R`, `--far-rule level\|volume`, `--settle-far`**; the HUD and banner words say `far field`, `far levels`, `far rule`; the Rust types keep `Clip*` inside `svet-world` and `svet-render` |
-| `WorldSource` (`source.rs`), `UniformSource` | `crates/svet-world/src/source.rs` (`chunk` is its one method; `FnSource`, `StampedSource` beside it, the latter forwarding `chunk` only) |
-| `mips.rs` `ChunkMips::build` (any-solid, majority material) | as named (`MIP_LEVELS` 3, `MIP_BRICKS [64, 8, 1]`, `majority`); built on the stream workers (`stream/workers.rs`), in `hash.rs` and in `world_budget` |
-| `World::{insert_clip, clip, ..}` beside the LOD mips | `store.rs`: `lods: RwLock<HashMap<ChunkCoord, Arc<ChunkMips>>>`, `lod`, `insert_lod`, `remove_lod`, `lod_coords`, `World::generate` |
-| `stream.rs`, `Residency`, `set_radii` | `crates/svet-world/src/stream/{mod,residency,workers}.rs`: `Residency { r_full, r_lod, hysteresis }`, `StreamConfig`, `Tier { Full, LodOnly }`, `set_radii(r_full, r_lod)`, `update`, `poll`, `chunks_in_ball`, `StreamStats`, `StreamEvents`; `ResidencyPlan` in `residency.rs` |
-| `r_lod` kept equal to `r_full` (Decision, Phases 3 and 8) | `LodSettings` (`frame/settings.rs`) has `r_full` and `forced_level` only (Plan 0032 Phase 10 removed its `r_lod`); the ring's radius lives in `Residency::r_lod`, `BuildSettings::residency` (16, 24, 1 in `settings.rs`; Portable 12, 18) and the pressure rule's call `stream.streamer.set_radii(r_full, r.r_lod)` in `run/frame.rs` (`RadiusRule`, `streaming.rs`). "Keep `r_lod` equal to `r_full`" edits those three, not the renderer |
-| `gpu_world.rs` | `crates/svet-render/src/gpu_world/{mod,window,slot,format,alloc,stage}.rs`: one wrapped window (`WindowQueue`, `table_index` = `rem_euclid` per axis, `MirrorWindow::{Fixed, Follow}`), `GpuWorldConfig { budget_bytes, record_chunks, .. }`, `ShardLayout` (ADR-0013), `GpuWorld::pressure()`, Plan 0028's `BINS`/`SLOT_BINS`/`BinAlloc`; entries `ABSENT` = `u32::MAX`, `MATERIAL_MASK` 0xFFFF, `EMPTY_BIT` 1<<29, `LOD_BIT` 1<<30, **bit 31 free** (the uniform-material entry), `RECORD_WORDS` 528 (2112 B, as the plan says) |
-| `marcher.rs` (`Params`, the levels) | `frame/settings.rs` (`Params`: `forced_level`, `lod1_r2`, `lod2_r2`, `cam_chunk_*`; five free pad words, not fifteen) and `frame/encode.rs` (packs them, **1193 of 1200 lines**). This plan's fifteen words (`clip_levels`, `clip_window`, `clip_min[3]`, `clip_switch`, `clip_band`, the bounds, `far_limit`, `clip_normals`) are a **uniform of their own** at group 0's next free binding (19; 5 and 6 are also unused), packed in a new `frame/far_field.rs`, not in `Params` or `encode.rs`. The level choice is `lod_level(chunk)` in `walk.wgsl`, applied where the entry has `LOD_BIT` |
-| `march.wgsl` | `walk.wgsl` (`march`, `descend`, `lookup`, `lod_level`, `absent_descent`, `far_normal_weight`, `surface_normal`), `hit.wgsl` (the primary ray, `translucent_march`, the split pixel's resume), `field_walk.wgsl`, `hitrec.wgsl` (`reads_store` = `found && axis >= 0 && !field`, `shadow_origin`), `common.wgsl` (`Params`, `blue_noise` at binding 12, `rand(px, dim)`) |
-| `light.wgsl`'s directional shadow ray | `sky_light.wgsl`: `key_sample` is the one place the directional sample's visibility is computed (`sky_shadowed` = `shadowed() \|\| entity_march`), `sky_ray_sample` the sky ray's, `SKY_RAY_VOXELS` 512; `shade.wgsl` (the light pass's entry) **re-casts the key ray in the steps view** (`key_ray_steps`), so Phase 6 changes both. `light.wgsl` is the list lights' `shadowed()` |
-| `probe_update.wgsl` `march(o, d, BIG, false)` | as named, unchanged |
-| "two free hit-flag bits" | bits 6 to 15 of `info.w` are the entity instance when `HIT_ENTITY` (bit 5) is set (`unpack_hit` decodes `flags >> 6` on every record), and Plan 0081 takes bit 6 (`HIT_DETAIL`) and bits 8 to 15 (`s`). A clip hit is never an entity hit nor a detail hit (the layer fades out far inside `s_1`), so the payload is **kind-dependent**: this plan's level is bits 7 and 8 and its fallback mark bit 9, read only when bits 5 and 6 are clear; `dev` writes the decode as one kind switch in `unpack_hit` and gates every reader of `rec.instance` by `rec.entity` |
-| `reads_store` false for a clip hit, `store_missing` | `hitrec.wgsl` `reads_store` gains `&& level == 0`; `temporal.wgsl` `counters[0]` is the missing count |
-| `bake.rs` `bake_source()`, `bake_origin_chunk` | `bake/pipeline.rs` (`LOD_ORIGIN` replaced by `bake_origin_chunk()` of `bake.wgsl`); the bake's layout is the shared `world_layout`, so the far-field uniform enters its layout and not its module |
-| `tests/gpu_mirror.rs` | `crates/svet-render/tests/gpu_mirror_{alloc,budget,tiers}.rs`; the level tables' test goes beside the LOD tiers in `gpu_mirror_tiers.rs` |
-| Plan 0032's trees, "`trees.rs`'s per-voxel function" | `trees::ForestSource` (Phase 8's note: 64 shared prefabs, 16 variants by 4 turns, placements written in order over `OutdoorSource`; `StampedSource` is not used) with `ForestSource::material(p)` as the per-voxel function; `TREE_CELL` 48, **`LEAF_FILL` 64** (the owner's pick; the plan's tables assume 128), `TREE_BOX_EDGE` 3072 (**the forest is a finite 307 m square** between `MOUTH` and `FOREST`, bare hills beyond it); the default `--trees` is **`sparse`**, so every bare-hills run passes `--trees none` |
-| `OutdoorSource`'s column bound | `outdoor.rs` `height(x, y)` is three `ValueNoise` samples (cheap per column); there is no footprint min or max helper. Phase 2's bound is a scan of the footprint's corners and centre or the analytic amplitude bound (`BASE_Z` 512 plus or minus 200), `dev`'s pick |
-| `examples/world_budget.rs` | exists (935 lines); `--source showcase\|level`, `--stream R_FULL,R_LOD`; Phase 2 adds `outdoor`, `--far LEVELS,R`, `--trees`, `--far-rule`, `--leaf-fill` |
-| `apps/flythrough/src/{main,hud,lib}.rs` | `cli/outdoor.rs` (the flags, beside `--trees`; `cli/flags.rs` is at 1190 lines), `toggles.rs` (the entries), `hud/stats.rs` `memory_rows` (the chunk rows, fed by `run/hud_feed.rs`), `hud/modes.rs` (**1197 of 1200 lines**: the far-field words go in a new module or a split `dev` makes first), `run/frame.rs` `print_exit_readings` (the per-level ground line beside `steps_line`), `streaming.rs` (`RadiusRule`), `docs/flythrough.md` (every key and flag; the root README links it) |
-| `gpu_strip.rs`, `support/aliasing.rs` | both exist; the strip readings' driver is `examples/strip.rs` (`--source showcase\|level`), which Phase 7 gives an `outdoor` arm |
-| `apps/flythrough/tests/gpu_golden.rs` | at 1885 of 2000 lines; this plan's goldens live in its own `gpu_far_field.rs`, never there |
-| `templates/readings-log.md` | the architect skill's template, outside the public repo; `dev` starts `docs/plans/logs/0033.md` from an existing log's shape |
-
-### Absent is sky: the Decision's and Phase 6's rule, rewritten
-
-Plan 0032 Phase 10 (owner, 2026-11-17; ADR-0027's Outcome) made an absent chunk sky to a
-lighting ray and air to a primary ray, and removed `absent_ball_r2`, `ball_r2` and
-`LodSettings::r_lod`. This plan's rule follows it, and ADR-0028 is revised the same day:
-
-- **An absent chunk sends the walk one level coarser at the same point**, as before: a level
-  holds its whole ball, so a missing finer chunk shows the coarser cell and never a hole.
-- **At the coarsest level an absent clip chunk is air to a primary ray and sky to a lighting
-  ray.** Nothing is an occluder by its absence any more. The case is the ball's edge or a
-  clip chunk not yet generated, and the fallback mark (Phase 8) counts it.
-- **Leaving the coarsest ball or passing the far limit is sky** for a lighting ray, as "leaving
-  the ball or the window is sky" was.
-- Phase 6's "What" reads accordingly: the directional shadow ray starts at its hit's level
-  with the offset `SHADOW_OFFSET x 2^k` along the shadow normal, takes the level rule by
-  distance from the camera, honours the coarse shadow walk at every level and the `SHADOW_AS_BRICK`
-  flag (Plan 0086 Phase 2) on the bricks it enters, goes one level coarser on an absent
-  chunk, and reaches the sky where it leaves the coarsest ball, passes the far limit, or
-  enters an absent chunk at the coarsest level. Its done-whens stand (the wall is resident in
-  each).
-
-### Plan 0086 and the sky term at a clip hit
-
-Plan 0086 (ADR-0070) makes the sky term at a near face `v(n) E_sky(n)`: a visibility baked
-into the store per brick direction, times six axis irradiances reduced from the sky-view
-LUT each frame; the sky ray runs only where the store has no fresh value, on a running mean
-of its own, and the direct target no longer receives it. A clip hit reads no store, so under
-0086 it has no visibility: either the ray runs on every far pixel (the stale path), or the far
-field takes `E_sky(n)` unoccluded. **Owner question 1** picks; the recommended option is the
-unoccluded term with no ray. The bake's own sky rays cap at the chunk's reach (ADR-0070), so a
-far ridge does not darken a near face's baked visibility; the horizon band carries little of
-a cosine-weighted hemisphere, and that loss is accepted and read in Phase 8's low-sun runs
-(a note in the log). The key light's visibility, whether on the direct target or on 0086's
-pair, is computed in `key_sample` where this plan's far occluder enters, before any history.
-
-### Interface changes
-
-- **Starts after:** Plan 0081 closes and merges (it follows Plan 0086, which follows Plan
-  0032). The base is main after that merge.
-- **Settings, not flags alone** (Plan 0069, ADR-0055): `BuildSettings` gains `far_field:
-  FarFieldSettings { levels: u8, r_clip: i32, hysteresis: i32, rule: MipRule }` (every field
-  `Rebuild`: the streamer and the mirror's tables are created from it) and `RenderSettings`
-  gains `far_field.band: bool` and `far_field.normals: ClipNormals` (`Settle`), each a `FIELDS`
-  row with a `with_test_value` arm, a `PROFILE_PICKS` row (Floor 3 levels at `r_clip` 22;
-  Portable 2 levels, the Risks' lever, ending at 512 m; Performance and High as Floor), and
-  the fly-through's `render_settings()`. With `levels` above 0 the residency's `r_lod` is
-  `r_full` wherever the application sets it (above). A `Frame::set_*` this plan adds is in
-  `SETTERS` or `NOT_SETTINGS`, or `every_setter_is_a_setting_or_an_input` fails.
-- **Menu entries, not keys** (ADR-0061, Plan 0080): the far-field cycle (`on`, `levels`,
-  `off`) and the clip-normals switch are `Press::Menu` toggles of `toggles::TOGGLES` (group
-  `Look`), no key; their `get` is the banner's word; `--keys` lists them; 0080's
-  `every_toggle_and_action_is_an_entry` and `the_source_reads_no_key_the_tables_miss` pass.
-  Phase 8 bar 1 reads "three activations of the entry" for "three presses of the key".
-- **The far-field uniform** (above) replaces the `Params` words of Data shapes; the bake's
-  layout carries it with `clip_levels` 0 by construction (its module never sets "takes the
-  far field").
-- **Tiers:** the "Tests and tiers" paragraph's 30 s line is **10 s** on lavapipe (60 s on CI;
-  `docs/nfr.md` section 7, since 2026-11-10); a render phase runs `--profile gpu --binaries
-  <names>` with the `gpu_*` binaries it names; the whole gpu tier is the tip's.
-- **Trees at distance under fill 64.** The Context table says what the tree now does: at
-  the owner's `LEAF_FILL` 64 both readings of the half rule thin a canopy to 11.4 % at level 1
-  and to nothing beyond, so beyond about 243 m the forest is trunks alone, and a radius-2
-  trunk is gone at level 2 too. **Owner question 2** picks the far forest's rule. Phase 2's
-  forest census and Phase 8's forest runs run at the default fill 64 and at 128 (the plan's
-  tables), and `tree_cells_equal_the_downsample` holds at level 1 under either answer.
-
-### Phases: what changes
-
-- **Phase 1** files: `crates/svet-world/src/{source,mips,store,lib}.rs` and the new `clip.rs`
-  (`ClipFill`, not `Coarse`); `crates/svet-render/src/gpu_world/{mod,window,slot,format}.rs`,
-  the new `frame/far_field.rs` (the uniform, its binding in `frame/pipelines.rs`),
-  `shaders/{walk,hit,hitrec,temporal}.wgsl`, `bake/pipeline.rs`; `apps/flythrough/tests/
-  gpu_far_field.rs` (new, the goldens included), `gpu_bake.rs`, `tests/support/mod.rs`. Bar 1's
-  level bits are 7 and 8 (above). Bar 3's "two existing `missing == 0` rigs" are `gpu_bake.rs`'s
-  two `assert_eq!(stats.missing, 0)` sites.
-- **Phase 2** files: `outdoor.rs` and `trees.rs` (`ForestSource::coarse_chunk` over its 64
-  prefabs' voxels at the placements it writes), `examples/world_budget.rs` (the outdoor arm
-  and flags, `--far` not `--clip`), `census.rs`, `tests/clip.rs`, `far_field_source.rs`. The
-  bare-hills census passes `--trees none`. Bar 5 runs fill 64 beside 128. Owner question 2's
-  answer sets the canopy rule before this phase starts.
-- **Phase 3**: `stream/{mod,residency,workers}.rs`, `clip.rs`, `store.rs`; bar 3 reads `r_lod`
-  through `Residency` (above).
-- **Phase 4** files: `gpu_world/{mod,window,slot,alloc}.rs`, `frame/far_field.rs`,
-  `shaders/walk.wgsl`, `gpu_mirror_tiers.rs`, `gpu_far_field.rs`. The band's dither reads
-  `blue_noise` (binding 12) through `rand(px, dim)` or a direct load, as `fsr2/tone.wgsl`
-  does. `far_field_default.png` (soak) stays in `gpu_far_field.rs`.
-- **Phase 5**: `apps/flythrough/src/main.rs` reads `run/frame.rs` or `edits.rs` (where the
-  edit results arrive); `Streamer::note_edits` stands.
-- **Phase 6** reads as rewritten above; files `sky_light.wgsl` and `shade.wgsl` (the steps
-  view's key ray) in place of `light.wgsl`, `walk.wgsl`, `probe_update.wgsl` (unchanged,
-  asserted), `frame/far_field.rs`, `gpu_far_field.rs`. Bar 4 reads, under Plan 0086: the
-  store counters read `missing == 0` and a clip pixel's emissive term is 0; its sky term is
-  question 1's.
-- **Phase 7**: `examples/strip.rs` gains the `outdoor` arm its `--source` lacks; otherwise
-  unchanged.
-- **Phase 8**: the flags `--far-field`, `--far-radius`, `--far-rule`, `--settle-far`, `--spawn
-  vista` in `cli/outdoor.rs` and `cli/tests.rs`; the toggles in `toggles.rs`; the words in
-  the banner's new module; the rows in `hud/stats.rs` `memory_rows`; the exit line in
-  `run/frame.rs`; the residency's `r_lod` in `streaming.rs` and `run/frame.rs`;
-  `docs/flythrough.md`. Bar 1 reads "three activations" and `far field levels`, `far field
-  off`, `far field on`, `normals gradient`/`normals face`, `rule volume`/`rule level`, `far
-  field off (field look)`. Bar 4's march bar (3.0 ms RTX) stands; its base is the outdoor
-  frame as Plan 0032 Phase 7 read it (5.1 to 5.6 ms RTX, 37.5 to 45.8 ms RENOIR, `docs/nfr/
-  02-frame-budget.md`), re-read at the lane's start. Bar 5 runs at fill 64 (the default) and
-  128. The forest's box is finite: the `vista` pose faces along the box's long side so the
-  trees run to its edge, and the log says where the bare hills begin.
-- **Phase 9** adds: the far forest's rule from question 2, judged by eye; the sky term at a
-  clip hit from question 1, at sunset on the horizon.
-- **Phase 10** unchanged.
-
-### Owner questions added 2026-11-17 (each with a recommendation)
-
-Answered 2026-11-17 (owner): the recommended option on both (no far sky ray, `far_field.sky_ray` off by default; the canopy envelope as solid `leaf` at levels 2 and 3).
-
-1. **The sky term at a clip hit under Plan 0086.** Recommended: **`E_sky(n)` unoccluded, no
-   ray**, as a setting `far_field.sky_ray` (`off` by default; a `Live` row): far terrain is
-   open ground whose sky visibility is near 1, the store cannot hold a value for it, and the
-   slow adapter keeps the 4.8 ms a ray it pays today on every horizon pixel otherwise.
-   Alternative: the ray on 0086's pair at every clip pixel (the stale path), exact where a far
-   valley is shadowed from the sky, at that cost.
-2. **The far forest at leaf fill 64.** Recommended: **the outdoor source's coarse path takes
-   the canopy's envelope as solid `leaf` at levels 2 and 3** (the tree's canopy ellipsoid,
-   the shape `in_canopy` already tests), and the half rule over the prefab's voxels at level
-   1, so the far forest reads as the solid blobs the owner called "amazing" at Plan 0032's
-   window and shadows as Plan 0086's `SHADOW_AS_BRICK` makes it near; both `MipRule`s stay
-   built for the general source and the hills. Alternative: the rules as written, under which
-   far canopies vanish beyond about 243 m at fill 64 and the forest is trunks alone; or the
-   far field at its own fill of 128 (a seam in density at the first switch).
-
-## Re-read 2026-11-26 (architect)
-
-Read at main 69d5ce97 (v0.77.0) after Plans 0086, 0087, 0095 to 0100, 0102 and 0104 closed,
-against the open lanes (0101, 0105, 0093, 0106) and Plans 0107 and 0108, which land before
-the batch (owner, 2026-11-26). This section is the errata of the phases **and of the
-2026-11-17 section**; where they disagree, this one wins. One phase is rewritten here (Phase
-6, pending question 1); no other phase text was edited. Four owner questions at the end,
-three touch image stability.
-
-### Drift (what the plan or the 2026-11-17 section says, then the tree)
-
-| It says | The tree has |
-|---|---|
-| the far-field uniform at group 0's binding 19 | 19 is the column map (`gpu_world/columns.rs`); the next free is 20, or 21 once Plan 0081 has taken its own |
-| `key_sample`, `sky_ray_sample` (`sky_light.wgsl`) | `key_visibility`, `key_cover_near`, `sky_visibility_sample`; the column horizon is `key_horizon.wgsl` (`column_key_visibility`, `key_horizon_at`), the per-pixel sources' pair `pair.wgsl` |
-| "the directional shadow ray walks the far field" (TL;DR, Decision, Phase 6, ADR-0028) | **under the defaults no key ray is cast at a far face** (ADR-0082, Plan 0098: no screen history in the light passes). Where a voxel is under 6 pixels (`DEFAULT_FAR_NORMAL` `[4, 8]`, `KeyFarMix::Step`) the key light's visibility is the column map's horizon toward the sun: 12 steps to 512 voxels over the **near window's** footprint, lit beyond it. Every clip cell is under 1.6 px, so a clip hit is always far. As written, Phase 6 would add a per-frame ray on every far pixel that the defaults have no history to average. See "Phase 6, rewritten" and question 1 |
-| the far normal's `[2, 6]` or `[1, 2]`, "Plan 0061 sets the default" | `[4, 8]`; the near side of the first seam is still at full far weight (a voxel is 0.6 px at `s_1`) |
-| the baked store "a clip hit does not read" | stands. The store now also holds the sky's and the key light's visibility per face (ADR-0070, ADR-0079); a clip hit reads none of it, and its sky term is `E_sky(n)` unoccluded (answered 2026-11-17, stands) |
-| the bake "compiles `march` with the job's chunk" | the live queue runs on the bake thread (Plan 0099, ADR-0083) over `Shadow`, its own copy of the mirror, fed by ordered write lists; headless runs and tests step it in lockstep. **The clip levels never enter `Shadow`**: no level table, no clip record, no clip slot crosses to the bake half, and the far-field uniform in the shared layout is a constant "no levels" buffer there. Brief 1b asserts it (below) |
-| nothing on buried chunks | ADR-0080's rule 1 as Plan 0101 widens it (ADR-0085) answers a chunk buried under the column map with a zero record and no job. It reads the **near** map's tiles only, whatever this plan adds to the map; a clip chunk never takes a job or a record |
-| the mirror packs a chunk's bricks at `sync` | Plan 0107 moves the pack to the stream workers (`SlotImage`, `StreamEvents::prepared`). A `Cells` clip chunk has a chunk's layout, so it takes the same image on the worker that generated it (brief 4a); if 0107's Phase 1 stops that plan, the pack stays inline and brief 8b reads its cost |
-| "the band is dithered when the upscaler is on, a hard switch otherwise" | FSR 2 is the only upscaler (Plan 0102); the rule reads "when the frame is jittered" (every profile's default), and the hard switch is the native-scale goldens' |
-| `--settle-far`: "unsettled after 120 s" | a wall-clock constant; headless runs are lockstep, so the label is by state: the streamer idle with a level short of its ball. No test waits by a clock (Plan 0106): the tests use `wait_idle` |
-| "the first frame does not wait for clip chunks" (time to first frame) | every start runs the light pre-roll (5.7 to 7 s) before the first world frame, and Plan 0108 may shorten it. Clip generation starts with the streamer, under the pre-roll; the delta is read with the pre-roll at the default of the day |
-| `walk.wgsl` takes the level rule | `walk.wgsl` is at 1053 of 1200 lines and `temporal.wgsl` at 1171: the level rule, the band and the bounds go in a new `far_walk.wgsl` composed after it. `hud/modes.rs` has room again (1048); `toggles.rs` (1171), `cli/flags.rs` (1179) and `cli/tests.rs` (1181) are at their caps, so entries and parse tests go in `toggles/` and `cli/tests/outdoor.rs` |
-| Budgets: lighting 6.0 ms | **4.0 ms** at Floor (rebalanced at Plan 0069); Portable is one 33.3 ms line at 720p and `lod.r_full` 12 there, so its `s_1` is 640 voxels (64 m) |
-| the backlog's "distant trees" | folded into this plan by the owner (2026-11-22): question 3 |
-
-"Absent is sky", the kind-dependent hit bits, `ClipFill`, the `--far-*` flags, the menu
-entries, `LEAF_FILL` 64 and the finite forest stand as the 2026-11-17 section has them.
-
-### Phase 6, rewritten: the key light over the far field is the column map's horizon
-
-The far occluder enters where a far face already takes its key light, with no ray and no
-history. **No lighting ray takes the far field**: in the Decision's table the directional
-shadow ray and the sky ray read "no", and the hit pass alone sets the walk's far-field
-variables.
-
-- **What.** Each clip level keeps column tiles as the near map does: per `Cells` clip chunk
-  a sheet of 32 x 32 tops (a map cell is two level cells: 4, 8 and 16 voxels), written at
-  upload and drop into an `r32sint` texture per level addressed like the level's table
-  (47 x 32 = 1504 texels an edge, 9 048 064 B a level, 27 144 192 B for three, by
-  arithmetic). `column_key_visibility` continues past the near map's footprint into the
-  finest level resident at each step, with **7 more steps** of the same series (ratio
-  `128^(1/11)` = 1.554; `1.554^7` = 21.9 covers 512 to 10 240 voxels), and ends lit at the
-  far limit or in an absent level. A clip hit reads it from its own position, lifted by the
-  level's map cell. A near face's source (the ray under `key_cover ray`, the record) is
-  multiplied by the levels' horizon beyond the near window, so a ridge 400 m away still
-  shadows the ground at the camera. The rule-by-record and the bake read the near tiles only.
-- **Files touched:** `gpu_world/columns.rs` (the level tiles), the level
-  windows' upload path, `shaders/key_horizon.wgsl`, `shaders/shade.wgsl`, `frame/far_field.rs`,
-  `apps/flythrough/tests/gpu_far_field.rs`, `crates/svet-render/tests/gpu_mirror_tiers.rs`.
-- **Done when:** bars 1 to 4 as written, read on the key light's visibility: the far wall
-  shadows `x` in `[0, 500)` at 10 degrees and not at 30 (the wall is 200 voxels thick, under
-  the last steps' spacing, so the bar fails if the march steps over it: the refinement or a
-  max over the step's span must hold it); a level-2 top face is lit (bar 2); the probes'
-  texels are byte-equal (bar 3); `missing == 0` (bar 4). Added: two consecutive frames'
-  key visibility at a still camera are bit-equal (about 8 s, `gpu_far_field`), and the
-  bake queue's job count and `Shadow`'s bytes are the same with the far field on and off
-  (lockstep, stepped by count).
-
-### Briefs (one phase per dev brief), in run order
-
-The phases' text and bars stand; they run as these briefs, each one commit and one log row.
-
-| brief | from | takes | runs |
-|---|---|---|---|
-| 1a | Phase 1, world half: `ClipFill`, `ClipCoord`, `ClipChunk`, `MipRule`, `build_with`, `coarse_chunk`, the `World` calls, `generate_clip`, the test source | bars 4 and 5 | quick; **may start beside Plan 0081** |
-| 2a | Phase 2: the outdoor and forest coarse path, the canopy rule of question 2 | bars 1 to 3 | quick; beside 0081 |
-| 2b | Phase 2 bars 4 and 5: the census runs, the plan's guesses confirmed or amended | readings; the architect reads them before brief 3 | CPU runs; beside 0081 |
-| 3 | Phase 3: clip residency on the streamer | as written | quick; **after Plan 0107 merges** (`stream/workers.rs`) |
-| 5 | Phase 5: edits fold in | as written | quick |
-| 1b | Phase 1, render half: the level-1 table, `far_walk.wgsl`, the uniform, the hit bits, the store rule, the bake's guards | bars 1, 2, 3 and 6, plus the `Shadow` and job-count bar above | `gpu_far_field`, `gpu_bake`; **after Plan 0081 merges** |
-| 4a | Phase 4, mirror: three windows, scrolling, clip records, the sync order, slot images from the workers, `clip_switch` live | bars 2 and 6 | `gpu_mirror_tiers` |
-| 4b | Phase 4, walk: the band, the bounds, the far limit, the clip normals, the `levels` view | bars 1, 3, 4 and 5 | `gpu_far_field` |
-| 6 | Phase 6 as rewritten above | its bars | `gpu_far_field`, `gpu_mirror_tiers` |
-| 7 | Phase 7: the stillness reading, with the two canopy arms of question 2 as regions | as written | `gpu_far_field`, the strip example |
-| 8a | Phase 8: the switches, the banner, the HUD rows, the flags, `--settle-far`, the exit line | bars 1 and 2 | quick |
-| 8b | Phase 8 bars 3 and 4: the autopilot and the horizon readings | readings | runs under the lock |
-| 8c | Phase 8 bars 5 and 6: the forest under a low sun | readings | runs under the lock |
-| 9, 10 | as written | | |
-
-Brief 8c as written is 40 runs, each behind a pre-roll, a first fill and a landing: over
-the 20-minute rule on any projection. It runs the open reference three times and every
-other configuration once, projects the whole from its first arm, and stops for the
-architect if the projection is still over. Readings are taken after the in-view landing and
-say so; the RTX reads at Floor 1920 x 1080 and the RENOIR at Portable 1280 x 720 with two
-levels, as `docs/nfr.md` reads that adapter. Phase 9 holds no camera and passes no
-`--pre-roll-drain`; its still views are the owner standing still.
-
-### Budgets and bars, checked against `docs/nfr.md` today
-
-The bars stand: primary rays at most 3.0 ms on the RTX with the far field on, the 0.5 GB
-live line, the near latency p95 under 500 ms, the ring latencies. Changed: the lighting line
-is 4.0 ms and Phase 6 no longer grows a ray, so its row reads "the horizon's 7 more steps a
-far pixel; no projection". The streaming line (1.0 ms) is still a recorded miss and Plan
-0107 moves it: brief 8b reads `update + poll + sync` against a base taken after 0107. The
-RTX forest's frame is 8.3 ms wall while the view bakes and the RENOIR's 24 ms of its 33.3 at
-Portable, so the ledger's 2.0 to 6.5 ms for the slow adapter fits only at the low end:
-Portable's two levels are the lever, as the Risks say. Section 3 gains 27 MB of level
-column maps. **Retaken at the lane's base, before brief 1b:** the outdoor frame and its
-march and light passes with the far field off (both adapters, after the landing), the
-streaming timers, `Frame::frame_bytes`. **Retaken in brief 2b:** the generation rate per
-worker (section 5's 6.95e7 voxels a second is from before the bake thread and before the
-workers packed slot images) and the workers' busy share with `build.workers` at its default.
-
-### ADR-0028
-
-Revised 2026-11-26 in place (still proposed): no lighting ray takes the far field, and the
-key light's far occluder is the column map's horizon over the levels. If the owner picks
-the ray at question 1, the revision is withdrawn and Phase 6 stands as the 2026-11-17
-section left it, with a history the defaults do not have.
-
-### When this plan can start
-
-Briefs 1a, 2a and 2b write `svet-world`, the fly-through's `outdoor.rs` and `trees.rs` and
-the `world_budget` example: no file of Plan 0081, of the open lanes or of Plans 0107 and
-0108, and no GPU lock. They can start **now**, beside any of them (question 4). Brief 3
-waits for Plan 0107's merge, briefs 1b on for Plan 0081's (shared shader files, the hit
-bits, the binding, the GPU lock). So 0081 before 0033 stands for the render half only.
-
-### Owner questions (each with a recommendation)
-
-1. **The key light over the far field** (image stability). Recommended: **the column
-   horizon over the levels, no ray**: it is the source every far face already takes, it does
-   not change frame to frame, and the plan loses a ray per far pixel. Given up: a far
-   overhang or a canopy seen from below shadows as a column (a far tree's shadow is its
-   envelope's). Alternative: Phase 6 as written, exact, per-frame, wanting `light history`
-   on in the far field.
-2. **Far canopies at level 1** (image stability). Answered 2026-11-17 for levels 2 and 3
-   (the envelope as solid `leaf`). At level 1 (83 to 243 m) the half rule keeps 11.4 % of a
-   fill-64 canopy's cells, sparse cells 1.2 to 0.4 px wide: the sparkle the parked "distant
-   trees" entry is about. Recommended: **the envelope at level 1 too, the half rule there
-   kept as the arm**; brief 7 reads both and Phase 9 judges the look.
-3. **The backlog's stand-in arm** (image stability). Recommended: **no raster or cached
-   stand-in in this plan** (ADR-0001 has no raster pass; ADR-0028 rejects impostors). The
-   arm this plan gives the 15 to 60 m band is a flight at `r_full` 10 in Phase 9: level 1
-   then starts at 45 to 51 m with solid canopies, and the owner sees whether trees stop
-   wobbling where they turn coarse. The backlog entry is updated at the close.
-4. **Start the world-side briefs before the batch** (order). Recommended: **yes**: 1a, 2a
-   and 2b when a lane slot is free; the census's numbers (the bytes, the generation rate,
-   the far forest's cost) then exist before the render half is briefed.
-
-## Amended 2026-11-28 (architect, the target look: cost per profile, the ruins, haze first)
-
-Drafted on Opus 2026-11-28, read in the Fable second pass of 2026-12-01 (the level extents
-check: Floor's third level is guaranteed to 1024 m, Portable's second to 512 m, a fourth would
-be to 2048 m). Awaits the owner's approval with ADR-0090. Placed here, ahead of the TL;DR, so
-it does not meet the lane's own sections.
-
-The owner's target look (2026-11-28: overgrown ruins in canyons under a very long hazy view)
-and [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
-(proposed: a floor form and a rich form per look feature, a fifth profile, Rich, with its own
-16.6 ms on the RTX 3080 Laptop) add to the plan as it stands after the 2026-11-26 re-read:
-
-- **Cost per profile.** Portable: two levels, ending at 512 m (as the 2026-11-17 section has
-  it). Floor: three levels, about 1 km. Rich: a fourth level (about 2 km) is a candidate, a
-  setting read in Phase 8 on the RTX (frame and VRAM, against Plan 0112's "Rich forms" line)
-  and kept only if the owner's window picks it. Phase 10 writes the cost per profile table in
-  `docs/nfr/02-frame-budget.md`.
-- **The ruins demo.** Plan 0114's canyon and ruins source gains this plan's coarse path in its
-  Phase 3, after this plan's source path lands. If Plan 0114's Phases 1 to 3 have merged by
-  Phase 9, the owner's flight takes the canyon as a second scene beside the outdoor source;
-  nothing in this plan waits for it.
-- **Haze is on.** Plan 0035's aerial-perspective brief (5a) now runs before this plan's render
-  half, so Phases 7 to 9 read and fly with aerial on at its defaults and record that they did.
+> **Related ADRs:** [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) (proposed with
+> this plan; revised in place 2026-11-17 and 2026-11-26),
+> [ADR-0095](../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md)
+> (proposed: the raster arm, pending brief 0); ADR-0003, 0012, 0013, 0027, 0034, 0042, 0046, 0049, 0070, 0079, 0082,
+> 0083, 0090.
+> **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
+> the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
+> **Runs:** brief 0 as soon as Plan 0132 merges into main, beside Plan 0129 (it needs nothing of 0129 and collides only
+> with 0132's mirror files). The later render briefs (1b, 4a, 4b, 6, 7, 8a to 8c, 9, 10) run after Plan 0129, and brief
+> 0's pick waits there for them (owner, 2026-12-04). Plan 0035's brief 5a (aerial perspective) runs before them.
+> **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
+> (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). `dev` re-reads them at each brief's start and the tree wins. Plan
+> 0081, named by the re-reads for a hit bit and a binding, was dropped on 2026-12-03: no brief waits for it.
+> **Readings** go in `docs/plans/logs/0033.md`. `dev` edits no `nfr` file: the rows are the architect's at the close,
+> from brief 8b's live bytes and quiet rates with the census cited.
+> **Exploration (owner, 2026-11-10; lane rules 2b):** Phases 1 to 8 are exploration and the owner's window in Phase 9 is
+> their gate. Each lands its CPU tests of data, determinism and API. Every test that judges the image (goldens, SSIM or
+> pixel floors, stillness, settle and difference bars) runs as a reading from `live/`, a `mod reading` or the strip
+> tool, goes in the readings log, and is written as a test in Phase 10 against the picks.
 
 ## TL;DR
 
-Beyond the full-detail sphere the world is drawn from three coarse levels of 20, 40 and 80 cm
-cells. Each level is a sphere of 22 *clip chunks* (a clip chunk is a chunk of 64³ cells, so
-12.8, 25.6 and 51.2 m on an edge) around the camera, generated directly by the source's new
-`coarse_chunk` method, stored as ordinary packed chunks in the mirror's pool, and addressed
-through a wrapped table window per level. The primary ray and Plan 0032's lighting rays switch
-level by distance from the camera (at 83 to 90 m, 243 to 256 m and 486 to 512 m at the
-defaults, a dithered band FSR 2 resolves) and end at 1024 m. A cell is 1.6, 1.1 and 1.1
-internal pixels wide where its level starts at the default 720p internal frame, and half a
-pixel where it ends. Edits fold in from full detail through an overlay of half-rule mips, and
-the sun's shadow ray walks the same levels, so a ridge 400 m away shadows the valley at the
-camera's feet. The bake, the probe rays, the translucent walk and the field look keep today's
-walk. A clip hit reads no baked light.
-The first thing a reader sees is a headless test: a box 150 m away on a ground plane, absent
-with the far field off, hit at exactly its face with the far field on.
+Beyond the full-detail sphere the world is drawn from three coarse levels of 20, 40 and 80 cm cells. Each level is a
+sphere of 22 *clip chunks* (a chunk of 64³ cells: 12.8, 25.6 and 51.2 m on an edge) around the camera, generated
+directly by the source's `coarse_chunk`, streamed by the clip residency and patched by an overlay of half-rule mips
+where the world was edited. **That world half is built and on main.** The render half draws those cells to 1024 m: the
+primary ray's hit record gains a level, a clip hit reads no baked light, and the key light's far occluder is the column
+map's horizon continued over the levels, with no lighting ray. How the cells are drawn is open: **brief 0 is a spike
+that measures the marched clipmap (ADR-0028) against the levels rasterised as meshes into a depth prepass (ADR-0095)**
+and picks by stillness first, cost second. The headless proof is a box 150 m away on a ground plane: absent with the far
+field off, hit at exactly its face with it on, under both arms.
 
 ## Context & problem
 
-The owner wants outdoor scenes seen to about 1 km as a general engine capability (2026-10-22).
-Today nothing beyond `r_lod` (24 chunks, 154 m) is drawn, and the roadmap's far-field note
-shows why the LOD-only ring cannot simply grow: a 1 km ball is about 30 million chunks, and
-the ring generates every chunk at full detail before downsampling. ADR-0028 records the
-decision and its rejected alternatives; this plan builds it.
+The owner wants outdoor scenes seen to about 1 km as a general engine capability (2026-10-22). The LOD-only ring cannot
+grow to it: a 1 km ball is about 30 million chunks, each generated at full detail before downsampling. ADR-0028 records
+the decision and the rejected alternatives. The arithmetic the plan rests on (`chunks_in_ball` and the disc of the same
+rule):
 
-The numbers the plan rests on (arithmetic, `chunks_in_ball` and the disc of the same rule):
+- **Pixel footprint.** At the fly-through's 1-radian vertical field of view a pixel subtends `2 tan(0.5) / H`: 1.012
+  mrad at 1080 and 1.517 mrad at 720. The default frame is FSR 2 at 1.5, so a 1080p window marches a 720p internal
+  frame. A level-`k` cell (`0.1 x 2^k` m) is one pixel at `98.8 x 2^k` m at 1080 and at `65.9 x 2^k` m at 720.
+- **Switch distances.** Level `k` takes over at `s_k = (r_(k-1) - 2) x 64 x 2^(k-1)` voxels, `r_0 = r_full`, `r_k =
+  r_clip`: the distance inside which every finer chunk is resident. Under a jittered frame the switch moves closer by up
+  to `w_k = 64 x 2^(k-1)` voxels. At `r_full` 16 and `r_clip` 22: s_1 = 896 voxels (89.6 m, band from 83.2 m), s_2 =
+  2560 (256 m, from 243.2 m), s_3 = 5120 (512 m, from 486.4 m). Level 3 is guaranteed to (22 - 2) x 512 = 10 240 voxels,
+  1024 m, the far limit. Where its level starts a cell is 2.38, 1.63 and 1.63 px at 1080p and 1.58, 1.08 and 1.08 px at
+  the 720p internal frame; where it ends, 0.77 and 0.51 px. Every clip cell is near or under one internal pixel, the
+  regime the owner's stability priority is about.
+- **`r_full` moves.** The pressure rule moves `r_full` by one chunk through `Streamer::set_radii`, so `s_1` moves by 64
+  voxels (6.4 m) a step; `s_2` and `s_3` depend on `r_clip` only. At Portable `lod.r_full` is 12, so `s_1` is 640 voxels
+  (64 m).
+- **Residency.** `chunks_in_ball(22)` = 44 473 clip chunks a level, `chunks_in_ball(23)` = 50 883 with the hysteresis.
+  The table window is 2 (22 + 1) + 1 = 47 on an edge, 103 823 entries, 415 292 B a level, 1 245 876 B for three. A
+  one-chunk step of a settled level brings in disc(22) = 1517 clip chunks; at 10 m/s the three leading faces take 2074
+  clip chunks a second.
+- **The census (brief 2b; Ryzen 9 5900HS, release, 8 threads, `b385cc35`; counts and bytes exact, rates loaded)**
+  replaces the draft's guesses; the full tables, brief 2c's CPU-time readings and brief 3's streamed flight are in the
+  log.
 
-- **Pixel footprint.** At the fly-through's 1-radian vertical field of view a pixel subtends
-  `2 tan(0.5) / H` for a frame `H` pixels tall: 1.012 mrad at 1080 and 1.517 mrad at 720. The
-  default frame is FSR 2 at 1.5, so a 1080p window marches a 720p internal frame, and the
-  internal figure is the one the upscaler sees. A level-`k` cell (`0.1 x 2^k` m) is one pixel
-  at `98.8 x 2^k` m at 1080 and at `65.9 x 2^k` m at 720.
-- **Switch distances.** Level `k` takes over at `s_k = (r_(k-1) - 2) x 64 x 2^(k-1)` voxels,
-  `r_0 = r_full`, `r_k = r_clip`: the distance inside which every finer chunk is resident (a
-  point at distance `D` lies in a chunk whose centre is at most `D / e + sqrt(3)` chunks of edge
-  `e` from the focus chunk). With the upscaler on the switch moves closer by up to one
-  level-`(k - 1)` chunk, `w_k = 64 x 2^(k-1)` voxels. At `r_full` 16 and `r_clip` 22: s_1 =
-  896 voxels (89.6 m, band from 83.2 m), s_2 = 2560 (256 m, from 243.2 m), s_3 = 5120 (512 m,
-  from 486.4 m); level 3 is guaranteed to (22 - 2) x 512 = 10 240 voxels, 1024 m, which is the
-  far limit. Where its level starts a cell is 2.38, 1.63 and 1.63 px at 1080p and 1.58, 1.08
-  and 1.08 px at the 720p internal frame; where its level ends, 0.77 px and 0.51 px. So under
-  the default frame every clip cell is near or under one internal pixel, which is the regime
-  the owner's stability priority is about; Phase 7 reads it before the owner flies it.
-- **`r_full` moves.** The fly-through's pressure rule lowers and raises `r_full` by one chunk
-  through `Streamer::set_radii`. `s_1` depends on `r_full`, so it moves by 64 voxels (6.4 m) a
-  step; `s_2` and `s_3` depend on `r_clip` only.
-- **Residency.** `chunks_in_ball(22)` = 44 473 clip chunks per level, `chunks_in_ball(23)` =
-  50 883 with the hysteresis; the table window is 2 (22 + 1) + 1 = 47 on an edge, 103 823
-  entries, 415 292 B per level, 1 245 876 B for three. A one-chunk step of a settled level
-  brings in disc(22) = 1517 clip chunks.
-- **Generation.** At 10 m/s a level-`k` step comes every `6.4 x 2^k / 10` s, so the three
-  leading faces take 1517 x (0.78 + 0.39 + 0.20) = 2074 clip chunks a second, 5.4e8 cells if
-  every cell were computed, against the near sphere's 1245 chunks and 3.3e8 voxels a second
-  (disc(16) = 797). Outdoors the face is a vertical disc the terrain crosses in a strip about
-  44 chunks long and 1.3 deep, about 57 of 1517 clip chunks (3.8 %, a guess for Plan 0032's
-  terrain): 78 clip chunks a second need cells, 2.0e7 cells a second, about 0.3 of one worker at
-  `nfr.md` §5's 6.95e7 voxels a second under streaming. The other 2000 a second are `Uniform`
-  answers from the source's column bounds.
-- **Bytes (guess until Phase 2's census).** About 1.3 x disc(23) = 2149 clip chunks per level
-  hold the surface. At 96 to 160 `Full` bricks each (the surface's brick layer plus a material
-  layer below it) and 192 B a brick (Plan 0028's two-material class), plus a 2112 B record:
-  20 to 33 KB a clip chunk, 44 to 71 MB a level, **about 0.13 to 0.21 GB for three levels**
-  plus 1.2 MB of tables, against `nfr.md` §3's 3 GB line, which already names "LOD to about
-  1 km". RAM: the same clip chunks at 8 KiB of slots plus about 150 B a packed brick, about
-  0.2 GB against the 4 GB line; uniform clip chunks are a few bytes.
-- **The forest at distance** (owner, 2026-10-22). Plan 0032's trees stand one per 48-voxel
-  scatter cell at `--trees forest` (about 94 % kept), with trunks of radius 2 or 3, canopies
-  of radius 18 to 29 and half their canopy voxels kept by a hash. A level-`k` clip chunk's
-  footprint holds about `(64 x 2^k / 48)^2 x 0.94` trees: 6.7, 26.7 and 107 at levels 1 to 3.
-  At about 54 400 voxels a mean tree, its exact half-rule cells cost about 3.7e5, 1.5e6 and
-  5.8e6 voxel samples a surface clip chunk; at the 3.8 % guess of a face (45, 22 and 11.5
-  surface clip chunks a second at 10 m/s) that is about 1.2e8 samples a second, some 1.7
-  workers at `nfr.md` §5's rate, against 0.3 for the bare hills (a guess until Phase 2 reads
-  it). The first fill of the forest's three levels is about 2149 surface clip chunks a level
-  times (3.7e5 + 1.5e6 + 5.8e6) samples, 1.6e10 samples, about 237 worker-seconds at that
-  rate: a forest run is not settled for tens of seconds after it starts, which Phase 7's
-  readings wait out.
-- **Two readings of the half rule** (owner, 2026-10-22). The *level-by-level* rule
-  (`MipRule::Half`, the default) keeps a cell with at least 4 of its 8 children, each level
-  reduced from the one below. The *by-volume* rule (`MipRule::HalfVolume`) keeps a level-`k`
-  cell when at least half of its `8^k` full-detail voxels are solid. The two agree at level 1
-  (one reduction of voxels) and differ from level 2. Over a canopy interior at fill `f` (each
-  voxel kept with probability `f / 256`, independently by the hash), the share of cells kept
-  at levels 1 to 3 is:
-
-  | leaf fill | level-by-level | by-volume |
+  | what | hills | forest |
   |---|---|---|
-  | 128 (half) | 63.7 %, 87.8 %, 99.9 % | 63.7 %, 55.0 %, 51.8 % |
-  | 64 (a quarter) | 11.4 %, 0.80 %, under 0.001 % | 11.4 %, 0.001 %, under 0.001 % |
+  | share of a level's ball answered `Uniform` | 93.3 to 94.5 % | the same |
+  | `Cells` clip chunks in the ball of 22, levels 1 to 3 | 2 460 / 2 576 / 2 935 | 2 972 / 2 588 / 2 939 |
+  | `Full` bricks a `Cells` clip chunk, mean (p90) | 78.4 / 64.5 / 50.2 (129 / 110 / 86) | 109.7 / 73.7 / 51.4 |
+  | `Full` bricks holding 3 or 4 materials (the 4-unit bin) | 49 % at level 1 to 85 % at level 3; none over 4 | |
+  | mirror bytes, three levels, records and tables included | 0.135 GB (0.154 with the hysteresis ball full, arithmetic) | 0.156 to 0.161 GB (0.184) |
+  | clip records used of the 4 096 a level reserved | at most 2 972 (73 %); about 3 400 with the hysteresis ball full (arithmetic): brief 8b reads the pressure's record term | |
+  | RAM | 0.157 GB | 0.173 to 0.176 GB; peak RSS 184 to 227 MB |
+  | share of a leading face that needs cells, levels 1 to 3 | 4.0 to 4.6 / 4.9 to 5.3 / 5.3 to 5.7 % | |
 
-  (`P(Bin(8, p) >= 4)` chained level by level, with the level-1 share at half fill `(70 + 56 +
-  28 + 8 + 1) / 256 = 163 / 256`; against `P(Bin(8^k, f/256) >= 8^k / 2)`, which at fill 128 is
-  `P(Bin(64, 0.5) >= 32) = 0.5 + C(64, 32) / 2^65` and the same at 512.) At fill 128 the level
-  rule thickens far canopies and the volume rule keeps them near their real density; at fill
-  64 both rules thin canopies to almost nothing beyond level 1 (about 243 m). A radius-2 trunk
-  keeps 3 level-1 cells per 2-voxel slab at the alignment Phase 2 pins, and none at level 2.
-  The volume rule costs the same voxel reads for an exact tree cell; Phase 2 measures both.
-
-**What the tree is at `82ea836`, and what it means here.**
-
-- **The baked store** (ADR-0046, Plan 0059). Emissive light on a cube face is read from a
-  brick-level store keyed by a level-0 voxel and a face. `reads_store(rec)` in `march.wgsl` is
-  true for any found hit with a face axis that is not a field hit, and `temporal.wgsl` counts a
-  store hit with no record in `store_missing`. A clip hit has a face axis and no level-0
-  record, so unless this plan says otherwise it would read nothing and be counted missing;
-  `gpu_bake.rs` asserts `stats.missing == 0` on two rigs.
-- **The bake compiles `march.wgsl`.** `bake_source()` in `bake.rs` is `march.wgsl` plus
-  `light.wgsl` with the LOD walk's camera chunk replaced by the job's chunk
-  (`bake_origin_chunk`), so a baked value does not depend on where the camera is. A level rule
-  by distance from the camera, placed in `march`, would reach the bake's shadow rays and make
-  a baked face depend on the camera.
-- **The probe rays** are the lamp's bounce channel only (ADR-0043 as ADR-0046 left it) and
-  call `march(o, d, BIG, false)` in `probe_update.wgsl`: with no caller rule they would walk
-  the clip levels to the far limit.
-- **Other walks.** `field_march` (the opt-in field look) and `translucent_march` are separate
-  walks in `march.wgsl`; the translucent walk is bounded by the near window.
-- **The far normal** (ADR-0042) blends a near hit's shading normal toward the 27-count
-  gradient by the voxel's size on screen (`far_normal_weight`, in internal pixels per voxel).
-  Its range ends far inside `s_1` under either setting in play (`[2, 6]` in the tree, `[1, 2]`
-  picked at Plan 0056; Plan 0061 sets the default and gives the distances), so the near side of
-  the level-1 seam is always at full far-normal weight.
-- **Hit record.** The hit flags keep the entry face's axis at `HIT_AXIS_SHIFT` (two bits);
-  the bits above it are free today. A table entry's material is `MATERIAL_MASK` (16 bits), with
-  `LOD_BIT`, `EMPTY_BIT` and the all-ones `ABSENT`; one high bit is free.
-
-The consumer requirement is general (the owner's outdoor capability); the look is the engine's
-default, honest cubes (owner, 2026-11-01). The `nfr.md` figures touched are §2 (primary rays,
-lighting, the streaming line), §3 (world VRAM and RAM) and §5 (generation throughput,
-residency latency).
+- **The forest is a finite 307 m square** (`TREE_BOX_EDGE` 3072, Plan 0032's scene, between `MOUTH` and `FOREST`),
+  `LEAF_FILL` is 64 (the owner's pick) and the default `--trees` is `sparse`, so every bare-hills run passes `--trees
+  none`. From the forest's own spawn every tree is inside 256 m, so far trees are judged from the poses under "The world
+  half".
 
 ## Decision
 
-**Three clip levels of clip chunks, generated by the source, mirrored as chunks** (ADR-0028).
-`WorldSource::coarse_chunk(at: ClipCoord, rule: MipRule, out: &mut Chunk) -> Coarse` is a
-provided method answering `Unsupported`; a source that implements it fills a level's 64³ cells
-under the half rule or answers `Uniform(material)`. `svet-world` gains `clip.rs`: `ClipCoord`,
-`ClipChunk` (`Uniform` or `Cells(Chunk)`), the `ClipResidency` (levels 1 to 3, `r_clip`,
-hysteresis, rule) the `Streamer` drives as more tiers on its worker pool, and the edit overlay
-(`ChunkMips` built under the residency's rule, kept per edited chunk beside its persistence
-entry). The `World` holds resident clip chunks as it holds LOD mips today. `svet-render`'s
-mirror gives each level a wrapped table window at the tail of the chunk table; a `Uniform`
-clip chunk is a table entry with no record, a `Cells` clip chunk a record and slots from Plan
-0028's bins under ADR-0013's reservation, with clip records reserved apart from the near ones.
+**Three clip levels of clip chunks, generated by the source** (ADR-0028; built). `WorldSource::coarse_chunk(at:
+ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill` is a provided method answering `Unsupported`; a source that
+implements it fills a level's 64³ cells or answers `Uniform(material)`. `svet-world`'s `clip.rs` holds `ClipCoord`,
+`ClipChunk` (`Uniform` or `Cells`), the `ClipResidency` (levels 1 to 3, `r_clip`, hysteresis, rule) the `Streamer`
+drives as more tiers on its worker pool, and the edit overlay (`ChunkMips` under the residency's rule, kept per edited
+chunk beside its persistence entry). Both readings of the half rule are built (owner, 2026-10-22): `MipRule::Half` (the
+default: a cell with at least 4 of its 8 children, level by level) and `MipRule::HalfVolume` (at least half of its `8^k`
+voxels); they agree at level 1. The streamer passes the rule to `coarse_chunk` and builds the overlay under it, so cells
+and overlay never disagree. Phase 9 picks the default.
 
-**The level rule, and who takes it.** A walk that takes the far field picks its level at a
-point `p` as the larger of the ray's level so far and the level of `|p - origin|`, coarser on
-an absent chunk, with the dithered band, a per-level bound of non-empty chunks a ray may leave
-early through, the level in the hit flags and a clip normal mode. The *level origin* and
-whether a walk takes the far field at all are the caller's, through the per-call argument Plan
-0032 gives `march`:
+**How the cells reach the frame is brief 0's pick** ("The render half's direction"). As written (arm A) the mirror gives
+each level a wrapped table window at the tail of the chunk table; a `Uniform` clip chunk is a table entry with no
+record, a `Cells` clip chunk a record and slots from Plan 0028's bins under ADR-0013's reservation, with clip records
+reserved apart from the near ones.
+
+**The level rule, and who takes it.** A walk that takes the far field picks its level at a point `p` as the larger of
+the ray's level so far and the level of `|p - origin|`, coarser on an absent chunk, with the dithered band, a per-level
+bound of non-empty chunks a ray may leave early through, the level in the hit flags and a clip normal mode. `march(o, d,
+t_limit, cutaway)` has no lighting argument: "takes the far field" and the level origin are two walk-scope variables the
+caller sets around its `march`, left at "no far field" by every other caller. **Only the hit pass sets them** (owner,
+2026-11-26):
 
 | caller | far field | level origin |
 |---|---|---|
 | primary ray (cube look) | yes | the camera |
-| directional shadow ray (Plan 0032) | yes, from its hit's level | the camera |
-| sky ray (Plan 0032) | yes, within `SKY_RAY_VOXELS` | the camera |
-| the bake's rays (`bake_source()`) | no: level 0 only | the job's chunk, as today |
-| probe rays (`probe_update.wgsl`) | no: today's walk | the camera, as today |
+| key light (the directional sample) | no ray: the column horizon over the levels (Phase 6) | |
+| sky ray, the per-pixel sources' pair | no | as today |
+| the bake's rays (`bake_source()`, on the bake thread over `Shadow`) | no: level 0 only; no clip table, record or slot enters `Shadow` | the job's chunk |
+| probe rays (`probe_update.wgsl`) | no: today's walk | as today |
 | translucent walk, glass reflection | no | as today |
 | field look (`field_march`) | no: the far field is off under it | as today |
 
-With no clip levels, or for a caller that does not take them, the walk is today's and every
-existing golden holds its floor.
+With no clip levels, or for a caller that does not take them, the walk is today's and every existing golden holds its
+floor.
 
-**A clip hit and light.** A clip hit (level above 0) reads no baked store: `reads_store` is
-false for it, its emissive term is 0, and it is not counted in `store_missing`. It takes Plan
-0032's direct terms (the directional sample and the sky ray) and the list lights of Plan 0058
-as any hit does. Its stored normal is the clip normal (`face`, or a `gradient` over the hit
-cell's 3³ neighbourhood); ADR-0042's blend and ADR-0049's store read are for level-0 hits and
-do not run on it.
+**Absent is sky** (Plan 0032 Phase 10; ADR-0027's Outcome). An absent chunk sends the walk one level coarser at the same
+point: a level holds its whole ball, so a missing finer chunk shows the coarser cell and never a hole. At the coarsest
+level an absent clip chunk is air to the primary ray (the ball's edge, or a clip chunk not yet generated; the fallback
+mark of Phase 8 counts it). Nothing is an occluder by its absence.
 
-**`clip_switch` follows the live radii.** The mirror writes `s_1` from the streamer's current
-`r_full` at every sync, and with the far field on the application keeps `r_lod` equal to
-`r_full` in every `set_radii` call, so the LOD-only ring stays empty when the pressure rule
-moves `r_full`.
+**A clip hit and light.** A clip hit (level above 0) reads no baked store: `reads_store` is false for it, its emissive
+term is 0, and it is not counted in `store_missing`. The store also holds the sky's and the key light's visibility per
+face (ADR-0070, ADR-0079); a clip hit reads none of it. Its sky term is `E_sky(n)` unoccluded with no ray, behind a
+setting `far_field.sky_ray` (`off` by default, a `Live` row; owner, 2026-11-17). The bake's sky rays cap at the chunk's
+reach, so a far ridge does not darken a near face's baked visibility; that loss at the horizon band is accepted and read
+in Phase 8's low-sun runs. Its key light is the column horizon (Phase 6). It takes the list lights as any hit does. Its
+stored normal is the clip normal (`face`, or a `gradient` over the hit cell's 3³ neighbourhood); ADR-0042's blend and
+ADR-0049's store read are for level-0 hits. The near far normal is `[4, 8]` (`DEFAULT_FAR_NORMAL`), so the near side of
+the first seam is at full far weight (a voxel is 0.6 px at `s_1`).
 
-**Both readings of the half rule are built** (owner, 2026-10-22). `ClipResidency::rule` is
-`MipRule::Half` (the default) or `MipRule::HalfVolume`; the streamer passes it to
-`coarse_chunk` and builds the overlay under it, so the source's cells and the overlay never
-disagree on the rule. The fly-through selects it with `--clip-rule level|volume`, and Phase 9
-picks the default.
+**`clip_switch` follows the live radii.** The mirror writes `s_1` from the streamer's current `r_full` at every sync.
+With the far field on the application keeps the residency's `r_lod` equal to `r_full` in every `set_radii` call, so the
+LOD-only ring stays empty when the pressure rule moves `r_full` (`Residency::r_lod`, `BuildSettings::residency` and the
+pressure rule's call in `run/frame.rs` are edited, not the renderer).
 
-We rejected a cylinder (vertical extent capped) instead of a sphere per level because uniform
-clip chunks cost a table entry and nothing else, and one residency rule is worth more than the
-saving. We rejected storing only each level's shell because a level that holds its whole ball
-is the fallback for late finer data and the support of the continuous switch. We rejected
-switching level on chunk residency alone (the boundary would be the chunk sphere's staircase,
-moving in chunk steps) in favour of the distance rule, with residency as the fallback. We
-rejected giving a clip cell a record in the baked store (a coarse block per clip brick):
-outdoor light is the sun and the sky, the store's key has no level, and far emissive light is a
-followup a reading would have to ask for.
+**Rejected** (the rest are in ADR-0028): a cylinder instead of a sphere per level (uniform clip chunks cost a table
+entry, and one residency rule is worth more than the saving); storing only each level's shell (a whole ball is the
+fallback for late finer data and the support of the continuous switch); switching level on residency alone (the boundary
+would be the chunk sphere's staircase) in favour of the distance rule with residency as the fallback; a record in the
+baked store for a clip cell (outdoor light is the sun and the sky, and the store's key has no level); a lighting ray
+over the far field (a per-frame ray on every far pixel that the defaults have no history to average, ADR-0082).
 
 ## Architecture diagram
 
 ```mermaid
 flowchart LR
-    subgraph world [svet-world]
+    subgraph world [svet-world, built]
         S[WorldSource\ncoarse_chunk] --> W[Streamer\nfull + clip tiers\non workers]
-        E[edit result\ntouched chunks] --> O[edit overlay\nhalf-rule mips]
-        O --> W
+        E[edit result\ntouched chunks] --> O[edit overlay\nhalf-rule mips] --> W
         W --> C[(World: full chunks,\nclip chunks per level)]
     end
-    subgraph render [svet-render]
-        C --> M[mirror sync\nnear window + 3 level\ntables, pool, records]
-        M --> H[march.wgsl\nlevel rule per caller,\nband, bounds, level flag]
-        H --> L[light.wgsl\ndirectional shadow ray\nfrom the hit level]
+    subgraph render [svet-render, brief 0 picks the arm]
+        C --> M[mirror sync\nnear window + level tables\narm A: records and bricks\narm B: quads]
+        M --> H[hit pass\narm A: far_walk.wgsl\narm B: raster depth bounds the march]
+        C --> T[level column tiles] --> K[key_horizon.wgsl\n7 more steps over the levels]
         H -.level 0 only.-> B[bake and probe rays\ntoday's walk]
     end
 ```
 
+## The world half (briefs 1a to 5): done, on main since 2026-12-01
+
+Phases 1 (world half), 2, 3 and 5 are built; their text, the rulings that amended them and dev's notes are in the
+readings log. What stands from them for the briefs still to run:
+
+- **Names.** `ClipFill { Unsupported, Uniform, Cells }` (the plan's `Coarse`); `ClipChunk::Cells(Box<Chunk>)`;
+  `CLIP_LEVELS` 3; `World::generate_clip(level, extent, rule, source, threads)` returns the clip chunks inserted;
+  `PlaneBoxSource` is public in `svet-world` (`clip.rs`) for the render tests; `Streamer::note_edits(&World,
+  &[ChunkCoord])`; the fly-through's `trees::FarCanopy::{Envelope, Voxels}` and `trees::FarTrees::{Sampled, Exact}`.
+- **The outdoor coarse path is the point sample.** A cell is solid exactly when its test voxel (`lo + e / 2 - 1` on each
+  axis) is solid in the full detail. The caverns are left out (they are sealed: no viewer outside sees one), the tunnel
+  and the chamber are carved, and the top solid cell of every column is grass at every level. ADR-0028 carries the
+  clauses: exposure is read inside the chunk (a neighbour across the chunk's face is not air); an interior left out must
+  be sealed; a coarse path that samples is judged against the full detail at its test voxel.
+- **Far trees** (owner, 2026-11-17, 2026-11-26, 2026-11-27). The canopy is its envelope as solid `leaf` at levels 1 to 3
+  (`FarCanopy::Envelope`; the half rule over the voxels stays as the arm `Voxels`). The default cells are the sampled
+  envelope (`FarTrees::Sampled`: a cell that meets a tree's box takes the envelope forest's material at its test voxel,
+  no full chunk generated); the exact reduction stays as the arm `Exact`. A far trunk is a whole cell or absent by where
+  the test voxels fall: at level 2 a radius-3 trunk always keeps a cell and a radius-2 trunk most times; at level 3
+  about 45 % and 20 % (arithmetic). The owner judges the far forest by eye at Phase 9. The forest's box stays until he
+  asks for more.
+- **Poses for far trees** (ruling 3). Every item that judges trees at levels 2 and 3 (brief 0, brief 7's canopy arms,
+  Phase 8's bars 5 and 6, Phase 9) runs from the hills south of the box, facing +y, 30 m over the ground: `[0, -2624]`
+  (the box across the rings of levels 1 and 2) and `[0, -5568]` (levels 2 and 3). Brief 8a adds them as spawns beside
+  `vista`.
+- **Recorded limits, each looked at once in Phase 9 from beyond `s_1`:** a dig that opens a cavern shows rock in the
+  unedited chunks behind it; the tunnel's roof slot draws a feature thinner than a cell as a whole cell where its test
+  voxel hits it; an edited chunk under a far canopy shows a 6.4 m notch (its overlay is the exact mips of a fill-64
+  canopy beside solid envelopes); a thin cap whose only air neighbour is across a chunk face takes the plain majority
+  (under `HalfVolume`, grass over soil shows soil at levels 2 and 3 on that contour).
+- **Not covered (brief 5):** a placement written into a chunk at insertion (ADR-0066) and `StampedSource`'s prefabs are
+  absent from the clip levels; Plan 0116's far copies write theirs through `PlantedSource::coarse_chunk`.
+- **Scenes are not changed to pass a bar** (owner, 2026-11-22): the roof slot and the forest's box stay as generated.
+
 ## Implementation phases
 
-Each phase ships as its own commit. `dev` implements all phases in one session with no review
-between phases. The architect reviews once at the end, in a fresh session.
+The phases run as **briefs**, each one commit and one log row:
 
-**Goldens.** Every golden this plan adds is blessed on lavapipe at 320 x 180 under the
-harness's floor: at most 0.1 % of pixels differ by more than 2/255. Every existing golden
-holds that floor with the far field off, and each render phase's run asserts it; a re-bless of
-an existing golden is a deviation to disclose.
+| brief | from | takes | runs |
+|---|---|---|---|
+| 1a, 2a, 2a', 2a'', 2b, 2c, 3, 5 | the world half | done | |
+| 0 | the spike (2026-12-01) | "The render half's direction" | `gpu_far_field`, `gpu_bake`; runs under the lock |
+| 1b | Phase 1, render half | bars 1, 2, 3 and 6, the `Shadow` bar | `gpu_far_field`, `gpu_bake` |
+| 4a | Phase 4, mirror: three windows, scrolling, clip records, the sync order, slot images from the workers, `clip_switch` live | bars 2 and 6 | `gpu_mirror_tiers` |
+| 4b | Phase 4, walk: the band, the bounds, the far limit, the clip normals, the `levels` view | bars 1, 3, 4 and 5 | `gpu_far_field` |
+| 6 | Phase 6 | its bars | `gpu_far_field`, `gpu_mirror_tiers` |
+| 7 | Phase 7 | as written | `gpu_far_field`, the strip example |
+| 8a | Phase 8: the switches, the banner, the HUD rows, the flags, `--settle-far`, the exit line, the two spawns | bars 1 and 2 | quick |
+| 8b | Phase 8 bars 3 and 4: the autopilot and the horizon readings | readings | runs under the lock |
+| 8c | Phase 8 bars 5 and 6: the forest under a low sun | readings | runs under the lock |
+| 9, 10 | as written | | |
 
-**Tests and tiers.** A phase gates on `node scripts/test-changed.mjs --profile quick` and, for
-a render phase, `--profile gpu` under the perf lock; the tip gates on `cargo nextest run
---profile gate`. A test that opens a GPU device lives in a `tests/gpu_*.rs` file; a CPU-only
-bar lives in a file without the prefix, so it stays in the quick tier. Each named test carries
-its expected wall time on lavapipe. **Every time below is an estimate: nothing was run.** `dev`
-reads each with `node scripts/test-times.mjs`; a test over 30 s on lavapipe (60 s on CI) is
-marked `#[ignore = "soak"]`, leaves the gate, and is never a phase's only gate: the phase then
-keeps a smaller gated variant. A number a done-when only records is printed by the test that
-asserts beside it, or lives in a named `reading::<name>` (`#[ignore]`d inside `mod reading`).
-A fly-through or `world_budget` run is called a run; it is in no tier.
+Briefs 1b to 7 are written for arm A; the table under "The render half's direction" says how each reads if brief 0 picks
+arm B.
 
-**Slots and keys.** Where a phase needs a hit-flag bit, a table-entry bit, a `Params` word, a
-binding or a key, it takes the next free one; `dev` reads the tree at the phase's start. The
-done-whens name the mode's word on the banner, not the key.
+**Goldens.** Every golden this plan adds is blessed on lavapipe at 320 x 180 under the harness's floor: at most 0.1 % of
+pixels differ by more than 2/255. Every existing golden holds that floor with the far field off, and each render brief's
+run asserts it; a re-bless of an existing golden is a deviation to disclose. This plan's goldens live in its own
+`apps/flythrough/tests/gpu_far_field.rs`, never in `gpu_golden.rs`.
 
-### Phase 1: Walking skeleton: one level, bounded, a box at 150 m
+**Tests and tiers.** A render brief runs `test-changed.mjs --profile gpu --binaries <names>` with the `gpu_*` binaries
+it names, under the perf lock; the whole gpu tier and the gate are the tip's. **Every test time below is an estimate,
+nothing was run.** A GPU test over 10 s on lavapipe is `#[ignore = "soak"]` and never a brief's only gate: the brief
+keeps a smaller gated variant. No test waits by a clock: the tests use `wait_idle`. A number a done-when only records is
+printed by the test that asserts beside it, or lives in a named `reading::<name>`. A batch of runs is projected from its
+first arm and stops for the architect past 20 minutes under the lock (owner, 2026-11-25).
+
+**Slots, bits and caps.** A brief takes the next free binding, bit or word; the tree wins. As read on 2026-11-26: the
+far-field uniform is a uniform of its own at group 0's next free binding (19 is the column map; 20 was free), packed in
+a new `frame/far_field.rs`, not in `Params` or `frame/encode.rs`; the bake's layout is the shared `world_layout`, so the
+uniform enters its layout as a constant "no levels" buffer and not its module. A table entry's bit 31 is free for the
+uniform-material entry. In `info.w`, bits 6 to 15 are the entity instance when `HIT_ENTITY` (bit 5) is set, so the
+payload is kind-dependent: this plan's level is bits 7 and 8 and its fallback mark bit 9, read only when the hit is not
+an entity hit; `dev` writes the decode as one kind switch in `unpack_hit` and gates every reader of `rec.instance` by
+`rec.entity`. `walk.wgsl` and `temporal.wgsl` are near the 1200-line cap: the level rule, the band and the bounds go in
+a new `far_walk.wgsl` composed after `walk.wgsl`.
+
+### Phase 1: Walking skeleton: one level, bounded, a box at 150 m (brief 1b; brief 0 builds it first)
 - **Owner skill:** dev
-- **What:** `Coarse`, `ClipCoord`, `ClipChunk`, `WorldSource::coarse_chunk` (default
-  `Unsupported`), `World::{insert_clip, clip, remove_clip, clip_coords}` and a synchronous
-  `World::generate_clip(level, extent, rule, source, threads)` for tests;
-  `MipRule::{AnySolid, Half, HalfVolume}` in `mips.rs` with `ChunkMips::build_with` (`build`
-  keeps `AnySolid`; under `HalfVolume` a level-`k` cell is solid when at least `8^k / 2` of its
-  voxels are, and its material is the most frequent among its exposed solid voxels, else among
-  all its solid voxels, ties to the lowest id); the mirror's level-1 table window at the tail
-  of `chunk_table` (static, no scrolling yet), uniform table entries, clip records; the level
-  rule in `march` behind the per-call argument, with a hard switch at `s_1 - w_1 / 2` and the
-  level in two free hit-flag bits; `reads_store` false for a hit whose level is above 0, and
-  `temporal.wgsl` not counting it missing; `bake_source()` compiled so the bake's rays take no
-  far field; `UniformSource` answers `Uniform`; a test source `PlaneBoxSource` (voxels with
-  `z < 0` material 3, plus axis-aligned boxes) whose coarse path is exact.
-- **Files touched:** `crates/svet-world/src/{source.rs, clip.rs (new), mips.rs, store.rs, lib.rs}`,
-  `crates/svet-world/tests/clip.rs` (new, CPU), `crates/svet-render/src/{gpu_world.rs, marcher.rs,
-  bake.rs}`, `crates/svet-render/src/shaders/{march.wgsl, temporal.wgsl}`,
-  `apps/flythrough/tests/gpu_far_field.rs` (new), `apps/flythrough/tests/gpu_bake.rs`,
-  `apps/flythrough/tests/support/mod.rs`, `apps/flythrough/tests/golden/far_skeleton.png` (new).
+- **What:** the mirror's level-1 table window at the tail of `chunk_table` (static, no scrolling yet), uniform table
+  entries, clip records; the level rule in `far_walk.wgsl` behind the walk-scope variables, with a hard switch at `s_1 -
+  w_1 / 2`; the far-field uniform; the level in the hit bits; `reads_store` gains `&& level == 0` (`hitrec.wgsl`), and
+  `temporal.wgsl`'s `counters[0]` does not count a clip hit missing; `bake_source()` (`bake/pipeline.rs`) compiles with
+  the variables at their default.
+- **Files touched:** `crates/svet-render/src/gpu_world/{mod,window,slot,format}.rs`, `frame/far_field.rs` (new; its
+  binding in `frame/pipelines.rs`), `shaders/{far_walk (new),hit,hitrec,temporal}.wgsl`, `bake/pipeline.rs`;
+  `apps/flythrough/tests/gpu_far_field.rs` (new), `gpu_bake.rs`, `tests/support/mod.rs`, `tests/golden/far_skeleton.png`
+  (new).
 - **Done when:**
-  1. `a_box_at_150_m_is_hit_with_the_far_field_on` (`gpu_far_field.rs`, about 10 s): with the
-     near store generated over chunks [-4, 4) x [-4, 4) x [-1, 1), level 1 over clip chunks
-     [-4, 16) x [-8, 8) x [-2, 2), `r_full` 4 (so s_1 = 2 x 64 = 128 voxels, w_1 = 64, the hard
-     switch at 96) and a box at x in [1500, 1600), y in [-100, 100), z in [0, 200) voxels, a
-     camera at (0.5, 0.5, 20.5) looking +x: the hit buffer's ground pixels with t < 96 carry
-     level 0 and those with t >= 96 level 1, every ground hit at z = 0 within 1e-3 voxels with
-     normal +z; the pixel whose ray passes nearest (1500, 0.5, 20.5) hits x = 1500 within 1e-3
-     voxels with normal -x and level 1; with no clip levels the same pixel misses and no ground
-     hit lies beyond the near extent. `far_skeleton.png` is blessed on lavapipe.
-  2. `a_clip_hit_reads_no_store_and_is_not_missing` (`gpu_far_field.rs`, about 10 s): in the
-     same scene with the store on, the frame's store counters read `missing == 0`, and every
-     level-1 pixel's emissive term is exactly 0.
-  3. `a_baked_face_is_the_same_with_the_far_field_on_and_off` (`gpu_bake.rs`, about 15 s): one
-     chunk with an emitter baked twice, with level 1 resident and the camera at two poses 40
-     chunks apart, and with no clip levels: the three stores are byte-equal. The two existing
-     `missing == 0` rigs of `gpu_bake.rs` and Plan 0032's baked-face test pass unchanged.
-  4. `half_rule_matches_on_aligned_planes` (`clip.rs`, under 1 s) asserts the half, by-volume
-     and any-solid rules agree on the plane source (every cell boundary of levels 1 to 3 is
-     aligned at z = 0).
-  5. `half_rule_keeps_the_exposed_layer` (`clip.rs`, under 1 s) builds the mips of a chunk that
-     is air at local z >= 32, a material with a higher id in the layer z = 31 and a lower-id
-     material below it, and finds every cell of the top solid layer of levels 1 to 3 (the cells
-     just under local z = 32) holding the top material, under `Half` (each has four top and
-     four lower children, so a plain majority would tie to the lower id and fail) and under
-     `HalfVolume` (a cell of that layer is wholly solid and its only exposed voxels are its
-     `4^k` voxels in the z = 31 layer, all of the top material).
-  6. Every existing golden holds its floor.
+  1. `a_box_at_150_m_is_hit_with_the_far_field_on` (`gpu_far_field.rs`, about 10 s): with the near store generated over
+     chunks [-4, 4) x [-4, 4) x [-1, 1), level 1 over clip chunks [-4, 16) x [-8, 8) x [-2, 2), `r_full` 4 (so s_1 = 2 x
+     64 = 128 voxels, w_1 = 64, the hard switch at 96) and a box at x in [1500, 1600), y in [-100, 100), z in [0, 200)
+     voxels (`PlaneBoxSource`: voxels with `z < 0` material 3, plus boxes), a camera at (0.5, 0.5, 20.5) looking +x: the
+     hit buffer's ground pixels with t < 96 carry level 0 and those with t >= 96 level 1, every ground hit at z = 0
+     within 1e-3 voxels with normal +z; the pixel whose ray passes nearest (1500, 0.5, 20.5) hits x = 1500 within 1e-3
+     voxels with normal -x and level 1; with no clip levels the same pixel misses and no ground hit lies beyond the near
+     extent. `far_skeleton.png` is blessed on lavapipe.
+  2. `a_clip_hit_reads_no_store_and_is_not_missing` (`gpu_far_field.rs`, about 10 s): in the same scene with the store
+     on, the frame's store counters read `missing == 0`, and every level-1 pixel's emissive term is exactly 0.
+  3. `a_baked_face_is_the_same_with_the_far_field_on_and_off` (`gpu_bake.rs`, about 15 s): one chunk with an emitter
+     baked twice, with level 1 resident and the camera at two poses 40 chunks apart, and with no clip levels: the three
+     stores are byte-equal. `gpu_bake.rs`'s two `assert_eq!(stats.missing, 0)` sites and Plan 0032's baked-face test
+     pass unchanged.
+  6. (4 and 5 are the world half's, done.) Every existing golden holds its floor.
+  7. **The `Shadow` bar:** the bake queue's job count and `Shadow`'s bytes are the same with the far field on and off
+     (lockstep, stepped by count). A clip chunk never takes a job or a record; the rule-by-record (ADR-0080, ADR-0085)
+     reads the near map's tiles only.
 
-### Phase 2: The outdoor source's coarse path and the census
+### Phase 4: Three levels in the mirror, scrolling, the band and the clip normals (briefs 4a, 4b)
 - **Owner skill:** dev
-- **What:** Plan 0032's `OutdoorSource` implements `coarse_chunk`: a column-height bound over
-  the clip chunk's footprint answers `Uniform(air)` above the highest surface and
-  `Uniform(rock)` for a clip chunk wholly more than 40 voxels under the lowest (the caverns and
-  the tunnel are interiors a viewer outside cannot see, and are left out of the far field);
-  otherwise each cell takes occupancy from the surface height at its centre and the surface
-  cell of each column takes `grass`, the cells within the soil depth `soil`, in the source's
-  integer arithmetic. With trees on, every cell inside a tree's bounding box takes the
-  residency's rule over the tree's full-detail voxels (`trees.rs`'s per-voxel function), the
-  same reduction `ChunkMips::build_with` applies, so a tree downsamples exactly as an edit's
-  overlay would; terrain cells keep the centre-sampled rule, and a clip chunk a tree's box
-  reaches is never answered `Uniform(air)`. `world_budget` gains an outdoor arm for `--source`
-  and the flags `--clip LEVELS,R`, `--trees`, `--clip-rule level|volume` and `--leaf-fill N`;
-  it prints per level the clip chunks by kind (uniform air, uniform solid, cells), `Full`
-  bricks by Plan 0028 class, projected mirror bytes (pool by bin, records, tables), CPU bytes,
-  the coarse generation rate in cells and clip chunks per second per thread, and with trees
-  the trees whose axis lies in that level's ring (from its switch distance to the next
-  level's, or to the far limit), the share whose trunk keeps at least one `bark` cell under its
-  canopy, the share whose canopy keeps at least one `leaf` cell, the canopy fill (the share of
-  a canopy's interior cells kept) and the mean ratio of a canopy's solid cell volume (`8^k`
-  voxels a cell) to its full-detail `leaf` volume.
-- **Files touched:** `apps/flythrough/src/outdoor.rs` and `apps/flythrough/src/trees.rs`
-  (Plan 0032's; the names follow the tree), `apps/flythrough/examples/world_budget.rs`,
-  `crates/svet-world/src/census.rs`, `crates/svet-world/tests/clip.rs`,
-  `apps/flythrough/tests/far_field_source.rs` (new, CPU), `docs/nfr/03-memory.md` and
-  `docs/nfr.md` §5 (projection rows, labelled arithmetic).
+- **What:** the level tables scroll with the camera (brief 4a) and the walk gets its band, bounds, far limit and normals
+  (brief 4b).
+- **Brief 4a:** the mirror's three wrapped level windows, moved when the focus's level-`k` chunk changes (entries
+  leaving freed, entering written absent), uniform entries, clip records reserved by `GpuWorldConfig::clip_records` per
+  level, sync ordered near first, then ring, then fallback clip chunks, under the existing partial-sync and deferral
+  rules. A `Cells` clip chunk has a chunk's layout, so it takes its slot image on the worker that generated it (Plan
+  0107's `SlotImage`, `StreamEvents::prepared`); if the tree still packs inline, brief 8b reads the cost. `clip_switch`
+  is written at every sync from the live `r_full` and `r_clip`.
+- **Brief 4b:** the per-level bound of non-empty clip chunks (an AABB in voxels, refreshed at sync) through which a ray
+  leaves early; the dithered band when the frame is jittered (every profile's default; a hard switch at `s_k - w_k / 2`
+  otherwise, which is the native-scale goldens'), its dither read from `blue_noise` (binding 12) through `rand(px, dim)`
+  or a direct load as `fsr2/tone.wgsl` does; the far limit at `(r_clip - 2) x 64 x 8` voxels; the clip normal mode
+  written to a clip hit's normal, with ADR-0042's blend skipped for it; a `levels` view that tints hits by level.
+- **Files touched:** `crates/svet-render/src/gpu_world/{mod,window,slot,alloc}.rs`, `frame/far_field.rs`,
+  `shaders/far_walk.wgsl`, `crates/svet-render/tests/gpu_mirror_tiers.rs` (the level tables' test, beside the LOD
+  tiers), `apps/flythrough/tests/gpu_far_field.rs`, `tests/golden/{far_field.png, far_levels.png}`.
 - **Done when:**
-  1. `coarse_cells_sit_within_a_cell_of_the_downsample` (`far_field_source.rs`, about 10 s, an
-     8 x 8 x 4 region of level-1 clip chunks is 2048 full chunks generated on the CPU; `dev`
-     shrinks the region, not the claim, if it reads over 30 s) asserts that every cell where
-     the outdoor source's coarse path and the half-rule downsample of its full-detail
-     generation differ lies within one cell (26-neighbourhood) of a cell where the downsample
-     changes between solid and air. The same test prints the share of cells that differ and
-     the share of exposed cells whose material differs.
-  2. `tree_cells_equal_the_downsample` (`far_field_source.rs`, about 10 s): with `--trees
-     forest` over a region holding at least 8 trees, every cell inside a tree's bounding box
-     equals the downsample at levels 1 to 3, under `Half` against the `Half` downsample and
-     under `HalfVolume` against its own.
-  3. `half_rule_canopy_block_and_trunk` (`clip.rs`, under 1 s, one chunk of air, both rules).
-     A solid `leaf` block at local `[8, 32)^3` (24 voxels, aligned to the 2-voxel cells) gives
-     exactly `12^3 = 1728` level-1 `leaf` cells and no other solid cell, and 216 level-2 and 27
-     level-3 cells under both rules (`6^3` and `3^3`, every cell full or empty). The same
-     block at `[9, 33)^3` gives exactly 2057 level-1 cells under both rules: on each axis 11
-     cells are full (`[10, 32)`) and 2 hold one voxel of 2 (`[8, 10)` and `[32, 34)`), a
-     cell's solid children number the product of its axes' counts, and the rule keeps a cell
-     with at least 4 of 8, so a cell keeps when at most one axis is a boundary: `11^3 + 3 x 2
-     x 11^2 = 1331 + 726`. At level 2 (4-voxel cells) each axis has a cell holding 3 voxels
-     (`[8, 12)`), 5 full cells (`[12, 32)`) and a cell holding 1 (`[32, 36)`). *By volume* a
-     cell keeps when the product of its axes' counts is at least 32: `4 4 4`, `3 4 4` and
-     `3 3 4` keep, `3 3 3` (27) and any axis at 1 (at most 16) do not, so `5^3 + 3 x 25 + 3 x 5
-     = 215`. *Level by level*, over the level-1 cells above, a level-2 cell whose axes are
-     each "boundary pair" (a level-1 boundary cell and a full one) or full keeps at least 4 of
-     its 8 children in every mix, and so does one with a single axis on `[32, 36)` and the
-     others full (4 of 8), so `125 + 75 + 15 + 1 + 75 = 291`. At level 3 (8-voxel cells; per
-     axis `[8, 16)` holds 7, `[16, 32)` two full cells, `[32, 40)` holds 1) the volume rule
-     keeps `3^3 = 27` (the 1-voxel axis gives at most 64 of 256) and the level rule `27 + 3 x 2
-     x 2 = 39` (a cell with one axis on `[32, 40)` and the others full keeps 4 of 8). A `bark`
-     trunk of the columns `dx^2 + dy^2 <= 4` around local column (32, 32), from z = 0 to 32,
-     gives exactly 48 level-1 cells: the cells (16, 16), (15, 16) and (16, 15) hold 4, 3 and 3
-     of their 4 columns (8, 6 and 6 children), the other cells it touches hold one column (2
-     children), and there are 16 slabs. At level 2 the trunk gives no solid cell under either
-     rule: level by level each level-2 cell over it holds one solid level-1 column through its
-     two slabs, 2 of 8 children; by volume the level-2 cells over it hold 24, 12, 12 and 4 of
-     64 voxels.
-  4. **The census run** (`world_budget --source outdoor --clip 3,22`, a run, not a test) prints
-     levels 1 to 3 around the outdoor spawn, and the plan's guesses (2149 surface clip chunks a
-     level, 96 to 160 `Full` bricks each, 0.13 to 0.21 GB for three levels, about 0.2 GB of
-     RAM, 3.8 % of a leading face needing cells) are confirmed or amended in the readings log
-     before Phase 3 starts, with the Phase 8 bars they feed (an amendment is a note, not a
-     rewrite). The generation rate is recorded on the dev box with its load.
-  5. **The forest census runs** around `FOREST`, four of them (`--clip-rule level` and `volume`
-     at `--leaf-fill` 128 and 64) beside the bare hills (one run: the hills' cells are
-     centre-sampled, so the rule does not change them), go in the readings log: per level the
-     canopy fill against the Context table (63.7, 87.8 and 99.9 % against 63.7, 55.0 and
-     51.8 % at fill 128; 11.4, 0.80 and about 0 % against 11.4, 0.001 and about 0 % at fill
-     64), the survival shares, the canopy volume ratios (at most 1.27, 1.76 and 2.0 times the
-     half-filled leaf volume under the level rule), the clip bytes and the coarse generation
-     rate with trees. These are observations; the bars of Phase 8 read the bare hills.
+  1. `three_levels_switch_by_distance` (`gpu_far_field.rs`, about 15 s): with the plane source streamed at `r_full` 4,
+     `r_clip` 6, levels 1 to 3 (so s_1 = 128, s_2 = 4 x 128 = 512, s_3 = 4 x 256 = 1024 voxels, far limit 4 x 512 =
+     2048), every below-horizon pixel's hit lies at z = 0 within 1e-3 voxels with normal +z, band on and off, and its
+     level is 0 for t < 64, 1 for 128 <= t < 384, 2 for 512 <= t < 768 and 3 for t >= 1024 (with the band on, either
+     neighbour inside [s_k - w_k, s_k)); no pixel hits beyond t = 2048.
+  2. `the_level_tables_follow_the_focus` (`gpu_mirror_tiers.rs`, about 10 s): after the focus moves 20 level-1 chunks in
+     +x and the mirror syncs, the assertions of 1 hold from the new pose and a level table entry's readback matches
+     `World::clip` for every resident clip chunk.
+  3. `the_first_switch_follows_the_live_r_full` (`gpu_far_field.rs`, about 10 s): in the scene of 1, after `set_radii(3,
+     3)` and a sync, `clip_switch`'s first distance reads (3 - 2) x 64 = 64 voxels, ground pixels with t >= 64 carry
+     level 1 (band off: from 32), and no pixel's level is 0 beyond 64; back at `set_radii(4, 4)` the assertions of 1
+     hold again.
+  4. `clip_normals_gradient_beats_face_on_a_slope` (`gpu_far_field.rs`, about 10 s): on the plane `z < x / 4` every clip
+     hit lies within one cell of its level of the analytic surface, and the gradient mode's mean angular error against
+     the analytic normal (14.04 degrees from +z) is below the face mode's; the test prints both.
+  5. `far_field.png` (the outdoor source from the `outside` spawn looking at the horizon, `r_full` 4, `r_clip` 6, band
+     off; about 20 s) and `far_levels.png` (the same in the `levels` view) are blessed on lavapipe.
+     `far_field_default.png`, the same view at `r_full` 16 and `r_clip` 22, is born `#[ignore = "soak"]` (minutes, a
+     guess).
+  6. With no clip levels every existing golden holds its floor and Plan 0015's skip-equality test still holds.
 
-### Phase 3: Clip residency on the streamer
+### Phase 6: The key light over the far field is the column map's horizon (brief 6)
 - **Owner skill:** dev
-- **What:** `Residency` gains `clip: Option<ClipResidency>`; `update` keeps each level's ball
-  around the focus's level-`k` chunk with ADR-0003's integer rule and hysteresis, incremental
-  on a one-chunk step as the near tier is; jobs order full loads and promotions first, then
-  clip chunks outside their finer level's switch distance (the ring) by world distance, then
-  the rest (the fallback); `poll` inserts and evicts clip chunks and reports them in
-  `StreamEvents` with per-level latency ticks; a source answering `Unsupported` leaves the
-  clip tiers empty and says so once in `StreamStats`; `set_radii` leaves the clip tiers alone.
-- **Files touched:** `crates/svet-world/src/{stream.rs, clip.rs, store.rs}`,
-  `crates/svet-world/tests/clip_stream.rs` (new, CPU).
-- **Done when:** (all in `clip_stream.rs`; the settled runs use `r_clip` 6 so they stay in the
-  quick tier)
-  1. `a_settled_level_holds_its_ball` (about 3 s): with `UniformSource`, the plane source and a
-     seeded integer hills test source (an exact coarse path), levels 1 to 3, `r_clip` 6, `h` 1,
-     a settled residency holds `chunks_in_ball(6)` = 925 clip chunks per level; a one-chunk
-     step of the focus in +x at level 1 queues exactly 113 level-1 clip chunks (disc(6)) and
-     none at levels 2 and 3 until the focus crosses their own chunk boundaries; evictions
-     follow `(r_clip + h)^2`.
-  2. `the_default_ball_and_step_counts` (under 1 s, no generation): `chunks_in_ball(22)` is
-     44 473 and `chunks_in_ball(23)` 50 883, and the residency's entering set for a one-chunk
-     step at `r_clip` 22 counts 1517.
-  3. `jobs_order_full_then_ring_then_fallback` (about 2 s): every full job precedes every clip
-     job and every ring job precedes every fallback job; with `r_lod` equal to `r_full` no
-     `LodOnly` chunk is ever loaded, and after `set_radii(r_full - 1, r_full - 1)` none is
-     either.
-  4. `the_hills_clip_hash_is_the_same_at_1_and_7_workers` (about 5 s): the hash of every hills
-     clip chunk after `wait_idle` is equal at 1 and 7 workers and is pinned in the test,
-     blessed on Linux (the Windows arm confirms it).
-  5. `an_unsupported_source_has_no_far_field` (under 1 s): a source answering `Unsupported`
-     yields no clip chunk and one `StreamStats` flag.
+- **What:** the far occluder enters where a far face already takes its key light, with no ray and no history: each clip
+  level keeps column tiles, and the column horizon walks on over them.
+- **Today:** under the defaults no key ray is cast at a far face (ADR-0082): where a voxel is under 6 pixels
+  (`KeyFarMix::Step`) the key light's visibility is the column map's horizon toward the sun, 12 steps to 512 voxels over
+  the near window's footprint. Every clip cell is under 1.6 px, so a clip hit is always far.
+- **Mechanism:** each clip level keeps column tiles as the near map does: per `Cells` clip chunk a sheet of 32 x 32 tops
+  (a map cell is two level cells: 4, 8 and 16 voxels), written at upload and drop into an `r32sint` texture per level
+  addressed like the level's table (47 x 32 = 1504 texels an edge, 9 048 064 B a level, 27 144 192 B for three, by
+  arithmetic). `column_key_visibility` (`key_horizon.wgsl`) continues past the near map's footprint into the finest
+  level resident at each step, with **7 more steps** of the same series (ratio `128^(1/11)` = 1.554; `1.554^7` = 21.9
+  covers 512 to 10 240 voxels), and ends lit at the far limit or in an absent level. A clip hit reads it from its own
+  position, lifted by the level's map cell. A near face's source (the ray under `key_cover ray`, the record) is
+  multiplied by the levels' horizon beyond the near window, so a ridge 400 m away still shadows the ground at the
+  camera. The rule-by-record and the bake read the near tiles only. Given up (owner, 2026-11-26): a far overhang or a
+  canopy seen from below shadows as a column.
+- **Files touched:** `crates/svet-render/src/gpu_world/columns.rs` (the level tiles), the level windows' upload path,
+  `shaders/key_horizon.wgsl`, `shaders/shade.wgsl` (it re-casts the key ray in the steps view), `frame/far_field.rs`,
+  `apps/flythrough/tests/ gpu_far_field.rs`, `crates/svet-render/tests/gpu_mirror_tiers.rs`. `probe_update.wgsl` is
+  unchanged, and asserted so.
+- **Done when** (each read on the key light's visibility):
+  1. `a_far_wall_shadows_the_ground_at_the_camera` (`gpu_far_field.rs`, about 15 s): on the ground plane with a wall at
+     x in [4000, 4200), |y| < 2000, z in [0, 1000) voxels (aligned to every level's cells; at `r_full` 4 and `r_clip` 22
+     it is level 2's, s_2 = 2560; the levels are generated with `generate_clip` over the extent the horizon crosses, not
+     the whole ball) and the key light in the +x direction, the ground is shadowed for x > 4000 - 1000 / tan(elevation):
+     at 10 degrees from x = -1671, at 30 degrees from x = 2268. From a camera at (0.5, 0.5, 20.5) looking +x and down,
+     the visibility reads 0 on every ground pixel with hit x in [0, 500) at 10 degrees, non-zero on all of them at 30
+     degrees, and non-zero on all of them at 10 degrees with the far field off. The wall is 200 voxels thick, under the
+     last steps' spacing, so the bar fails if the march steps over it: the refinement or a max over the step's span must
+     hold it.
+  2. `a_far_top_face_does_not_shadow_itself` (`gpu_far_field.rs`, about 10 s): from a camera at (0.5, 0.5, 1500.5)
+     looking at the wall's top (z = 1000, normal +z, level-2 hits) every top pixel is lit at 10 degrees.
+  3. `probe_rays_walk_no_clip_level` (`gpu_far_field.rs`, about 10 s): with the lamp and its bounce on in the scene of
+     Phase 1, the probe volume's texels are byte-equal with level 1 resident and with no clip levels.
+  4. The store rule holds with the sky on: in the scene of 1 with the store on, `missing == 0` and every clip pixel's
+     emissive term is 0. Plan 0032's baked-face test and Phase 1's stay green.
+  5. Two consecutive frames' key visibility at a still camera are bit-equal (about 8 s, `gpu_far_field`), and Phase 1's
+     `Shadow` bar holds with the level tiles present.
 
-### Phase 4: Three levels in the mirror, scrolling, the band and the clip normals
+### Phase 7: Is the far field still? A reading before the owner flies it (brief 7)
 - **Owner skill:** dev
-- **What:** the mirror's three wrapped level windows, moved when the focus's level-`k` chunk
-  changes (entries leaving freed, entering written absent), uniform entries, clip records
-  reserved by `GpuWorldConfig::clip_records` per level, sync ordered near first, then ring, then
-  fallback clip chunks, under the existing partial-sync and deferral rules; `clip_switch`
-  written at every sync from the streamer's live `r_full` and `r_clip`; the per-level bound of
-  non-empty clip chunks (an AABB in voxels, refreshed at sync) through which a ray leaves
-  early; the dithered band from the blue-noise texture when the upscaler is on (a hard switch
-  at `s_k - w_k / 2` otherwise); the far limit at `(r_clip - 2) x 64 x 8` voxels; the clip
-  normal mode (`face` or `gradient`) written to a clip hit's normal, with ADR-0042's blend
-  skipped for it; a `levels` view that tints hits by level.
-- **Files touched:** `crates/svet-render/src/{gpu_world.rs, marcher.rs, lib.rs}`,
-  `crates/svet-render/src/shaders/march.wgsl`, `crates/svet-render/tests/gpu_mirror.rs`,
-  `apps/flythrough/tests/gpu_far_field.rs`, `apps/flythrough/tests/golden/{far_field.png,
-  far_levels.png}`.
+- **What:** a measurement with the existing strip rig of what moves on the final image where the clip levels are, before
+  any more mechanism is built on the band. No mechanism is added.
+- **The reading:** `reading::far_field_strip` (in `mod reading`, run by hand on both adapters; `examples/strip.rs` gains
+  the `outdoor` arm its `--source` lacks) renders the outdoor source from the `vista` pose with a fixed key light at the
+  default frame (FSR 2 at 1.5 over 1920 x 1080), aerial perspective on at its defaults and recorded so, a still camera
+  for 64 frames and a slow pan for 64, and reads the rig's frame-to-frame change per region, the regions taken from the
+  hit buffer's level: level 0, each band, each clip level, sky. Four arms: band dithered against the hard switch, clip
+  normals `gradient` against `face`. Added by the rulings: the two canopy arms (`Envelope` against `Voxels`) as regions,
+  from the far-tree poses; and per switch distance the mean colour of a bare-hillside region just inside and just
+  outside it.
+- **Files touched:** `apps/flythrough/examples/strip.rs`, `apps/flythrough/tests/gpu_strip.rs`,
+  `tests/support/aliasing.rs`, `tests/gpu_far_field.rs`, `docs/plans/logs/0033.md`.
 - **Done when:**
-  1. `three_levels_switch_by_distance` (`gpu_far_field.rs`, about 15 s): with the plane source
-     streamed at `r_full` 4, `r_clip` 6, levels 1 to 3 (so s_1 = 128, s_2 = 4 x 128 = 512,
-     s_3 = 4 x 256 = 1024 voxels, far limit 4 x 512 = 2048), every below-horizon pixel's hit
-     lies at z = 0 within 1e-3 voxels with normal +z, band on and off, and its level is 0 for
-     t < 64, 1 for 128 <= t < 384, 2 for 512 <= t < 768 and 3 for t >= 1024 (with the band on,
-     either neighbour inside [s_k - w_k, s_k)); no pixel hits beyond t = 2048.
-  2. `the_level_tables_follow_the_focus` (`gpu_mirror.rs`, about 10 s): after the focus moves
-     20 level-1 chunks in +x and the mirror syncs, the assertions of 1 hold from the new pose
-     and a level table entry's readback matches `World::clip` for every resident clip chunk.
-  3. `the_first_switch_follows_the_live_r_full` (`gpu_far_field.rs`, about 10 s): in the scene
-     of 1, after `set_radii(3, 3)` and a sync, `clip_switch`'s first distance reads (3 - 2) x
-     64 = 64 voxels, ground pixels with t >= 64 carry level 1 (band off: from 32), and no
-     pixel's level is 0 beyond 64; back at `set_radii(4, 4)` the assertions of 1 hold again.
-  4. `clip_normals_gradient_beats_face_on_a_slope` (`gpu_far_field.rs`, about 10 s): on the
-     plane `z < x / 4` every clip hit lies within one cell of its level of the analytic
-     surface, and the gradient mode's mean angular error against the analytic normal (14.04
-     degrees from +z) is below the face mode's; the test prints both.
-  5. `far_field.png` (the outdoor source from Plan 0032's `outside` spawn looking at the
-     horizon, `r_full` 4, `r_clip` 6, band off; about 20 s) and `far_levels.png` (the same in
-     the `levels` view) are blessed on lavapipe. `far_field_default.png`, the same view at
-     `r_full` 16 and `r_clip` 22, is born `#[ignore = "soak"]` (minutes, a guess).
-  6. With no clip levels every existing golden holds its floor and Plan 0015's skip-equality
-     test still holds.
+  1. `a_still_camera_gets_the_same_levels_every_frame` (`gpu_far_field.rs`, about 10 s, gated): in the scene of Phase
+     4's first test with the upscaler and jitter off, two consecutive frames' hit buffers are bit-equal (level, t and
+     normal), band setting either way.
+  2. The readings log holds the table of `reading::far_field_strip`: per arm and region, the share of pixels that change
+     by more than 2/255 between consecutive frames with the camera still, the rig's pan figure and the mean colours, on
+     the NVIDIA card and the AMD iGPU.
+  3. **Stop rule (the factor is a proposal, not a measurement).** If, with the camera still, any clip level's or band's
+     changed share under the default arm (band dithered, normals `gradient`) is more than twice level 0's in the same
+     frames, `dev` stops before Phase 8 and the architect amends: the candidates are the hard switch as the default, a
+     dither that is fixed per pixel instead of drawn per frame, and a `face` default. Otherwise the table goes to Phase
+     9 as what the owner is about to judge.
 
-### Phase 5: Edits fold into the far field
+### Phase 8: The fly-through's switches, HUD rows and readings on both adapters (briefs 8a, 8b, 8c)
 - **Owner skill:** dev
-- **What:** `Streamer::note_edits(&[ChunkCoord])` (the application passes each edit result's
-  touched chunks) queues a worker job that builds the chunk's mips under the residency's rule
-  and its read lock into the overlay; `poll` patches the resident clip chunks of every level
-  whose footprint holds it and marks them dirty; `coarse_chunk` results take the overlay
-  before insertion; an overlay entry lives while its chunk's persistence entry does (RAM or
-  spill); `StreamStats` reports overlay entries and bytes.
-- **Files touched:** `crates/svet-world/src/{clip.rs, stream.rs, persist.rs}`,
-  `crates/svet-world/tests/clip_edits.rs` (new, CPU), `apps/flythrough/src/main.rs` (passes
-  touched chunks).
-- **Done when:** `a_carve_folds_into_every_level` (`clip_edits.rs`, about 3 s): in a world of
-  `UniformSource(3)` (coarse path `Uniform(3)`), streamed at `r_full` 2, `r_clip` 4, `h` 1,
-  levels 1 to 3, a radius-10 sphere carve at voxel (32, 32, 32) of chunk (0, 0, 0) removes
-  `{3: 4169}` and, after `poll`, leaves exactly 492 air cells in level-1 clip chunk (0, 0, 0),
-  53 in level 2 and 7 in level 3 under `Half`, and 492, 60 and 8 under `HalfVolume` (a
-  level-`k` cell is air when more than half its `8^k` voxels are carved; level 1 agrees), all
-  inside chunk (0, 0, 0)'s footprint. `a_regenerated_clip_chunk_equals_the_patched_one` (about
-  3 s): after the focus moves until chunk (0, 0, 0) is evicted and level-1 clip chunk (0, 0,
-  0) is evicted and regenerated, the regenerated clip chunk equals the patched one byte for
-  byte under each rule, with a RAM persistence cap of 0 and a spill directory as well. The
-  clip hash of Phase 3 is unchanged by a run with no edits.
-
-### Phase 6: Light at a clip hit: the directional shadow ray walks the far field
-- **Owner skill:** dev
-- **What:** `light.wgsl`'s directional shadow ray toward the key light (ADR-0027, Plan 0032)
-  starts at its hit's level with an offset of `SHADOW_OFFSET x 2^k` along the shadow normal,
-  takes the level rule by distance from the camera, honours the coarse shadow walk at every
-  level, and ends at the far limit. With the far field on, Plan 0032's lighting-ray rule moves
-  outward: an absent chunk sends the ray one level coarser, only an absent chunk inside the
-  coarsest level's ball is an occluder, and leaving that ball or passing the far limit reaches
-  the sky. The far occluder enters at the one place the light pass computes the directional
-  sample's visibility (Plan 0032's interface). The sky ray keeps `SKY_RAY_VOXELS` and takes
-  the level of its origin. Probe rays, the bake's rays, the translucent walk and the glass
-  reflection pass no far field and are unchanged. A clip hit takes the direct terms and no
-  store value (Phase 1's rule).
-- **Files touched:** `crates/svet-render/src/shaders/{light.wgsl, march.wgsl, probe_update.wgsl}`,
-  `crates/svet-render/src/marcher.rs`, `apps/flythrough/tests/gpu_far_field.rs`.
+- **What:** the far field's settings, flags, menu entries, banner words, HUD rows and exit line (brief 8a), then the
+  readings on both adapters with aerial perspective on at its defaults (briefs 8b and 8c).
+- **Settings** (ADR-0055): `BuildSettings` gains `far_field: FarFieldSettings { levels: u8, r_clip: i32, hysteresis:
+  i32, rule: MipRule }` (every field `Rebuild`) and `RenderSettings` gains `far_field.band: bool` and
+  `far_field.normals: ClipNormals` (`Settle`), each a `FIELDS` row with a `with_test_value` arm and a `PROFILE_PICKS`
+  row (Floor 3 levels at `r_clip` 22, about 1 km; Portable 2 levels, ending at 512 m; Performance and High as Floor;
+  Rich: a fourth level, about 2 km, is a candidate setting read here on the RTX for frame and VRAM against Plan 0112's
+  "Rich forms" line and kept only if the owner's window picks it). A `Frame::set_*` this plan adds is in `SETTERS` or
+  `NOT_SETTINGS`.
+- **Flags:** `--far-field off|on` (the outdoor default on), `--far-radius R`, `--far-rule level|volume` (default
+  `level`; a start-up flag: changing it regenerates every clip chunk and the overlay), `--settle-far`, `--spawn vista`
+  and the two far-tree spawns. "clip" in a flag or a HUD word is a recording or animation clip; the words say `far
+  field`, `far levels`, `far rule`.
+- **Menu entries, not keys** (ADR-0061): the far-field cycle (`on`, `levels` view, `off`) and the clip-normals switch
+  are `Press::Menu` toggles (group `Look`) whose `get` is the banner's word (`far field on, 3 levels to 1024 m, normals
+  gradient, rule level`); `--keys` lists them. `r_lod` is kept equal to `r_full` in every `set_radii` call while the far
+  field is on, the pressure rule's included. Under the field look the far field is off and the banner says so.
+- **HUD, spawns and the exit line:** rows for clip chunks resident per level against their ball, clip bytes live and the
+  overlay. `--spawn vista` stands over `FOREST`, 30 m above the ground (canopy tops reach at most 11.8 m), facing +y
+  with pitch 0; it has 122 m of trees ahead, and the log says where the bare hills begin. With `--settle-far` a headless
+  run starts counting `--frames` when every clip level reports its ball resident, and labels itself unsettled by state:
+  the streamer idle with a level short of its ball. With `--frames`, an exit line (beside the steps line) prints, per
+  hit level 0 to 3, the count of ground pixels (hit material `grass` or `soil`), their mean linear luminance before the
+  tone map, and the count of fallback pixels (level from an absent finer chunk, not from the distance). The outdoor
+  autopilot flies at 10 m/s with the far field on and off.
+- **Files touched:** `apps/flythrough/src/cli/outdoor.rs` (the flags), `cli/tests/outdoor.rs`, `toggles/`,
+  `hud/modes.rs` (the words), `hud/stats.rs` `memory_rows` (fed by `run/hud_feed.rs`), `run/frame.rs`
+  (`print_exit_readings`, the residency's `r_lod`), `streaming.rs`, the settings' rows and the fly-through's
+  `render_settings()`, `crates/svet-render/src/shaders/far_walk.wgsl` (the fallback mark), `docs/flythrough.md`.
 - **Done when:**
-  1. `a_far_wall_shadows_the_ground_at_the_camera` (`gpu_far_field.rs`, about 15 s): on the
-     ground plane with a wall at x in [4000, 4200), |y| < 2000, z in [0, 1000) voxels (aligned
-     to every level's cells; at `r_full` 4 and `r_clip` 22 it is level 2's, s_2 = 2560; the
-     levels are generated with `generate_clip` over the extent the rays cross, not the whole
-     ball) and the key light in the +x direction, the ground is shadowed for x > 4000 - 1000 /
-     tan(elevation): at 10 degrees from x = -1671, at 30 degrees from x = 2268. The
-     directional term of the light pass, from a camera at (0.5, 0.5, 20.5) looking +x and
-     down, reads 0 on every ground pixel with hit x in [0, 500) at 10 degrees, non-zero on all
-     of them at 30 degrees, and non-zero on all of them at 10 degrees with the far field off.
-  2. `a_far_top_face_does_not_shadow_itself` (`gpu_far_field.rs`, about 10 s): from a camera
-     at (0.5, 0.5, 1500.5) looking at the wall's top (z = 1000, normal +z, level-2 hits) every
-     top pixel reads a non-zero directional term at 10 degrees.
-  3. `probe_rays_walk_no_clip_level` (`gpu_far_field.rs`, about 10 s): with the lamp and its
-     bounce on in the scene of Phase 1, the probe volume's texels are byte-equal with level 1
-     resident and with no clip levels.
-  4. The store rule holds with the sky on: in the scene of 1 with the store on, `missing == 0`
-     and every clip pixel's emissive term is 0. Plan 0032's baked-face test and Phase 1's stay
-     green.
-
-### Phase 7: Is the far field still? A reading before the owner flies it
-- **Owner skill:** dev
-- **What:** a measurement with the existing strip rig (`gpu_strip.rs`, `support/aliasing.rs`)
-  of what moves on the final image where the clip levels are, before any more mechanism is
-  built on the band. `reading::far_field_strip` (in `mod reading`, run by hand on both
-  adapters) renders Plan 0032's outdoor source from the Phase 8 vista pose with a fixed key
-  light at the default frame (FSR 2 at 1.5 over a 1920 x 1080 output, 720p internal), a still
-  camera for 64 frames and a slow pan for 64, and reads the rig's frame-to-frame change per
-  region, the regions taken from the hit buffer's level: level 0, each band, each clip level,
-  sky. It runs four arms: band dithered against the hard switch, clip normals `gradient`
-  against `face`. No mechanism is added in this phase.
-- **Files touched:** `apps/flythrough/tests/gpu_strip.rs`, `apps/flythrough/tests/support/
-  aliasing.rs`, `apps/flythrough/tests/gpu_far_field.rs`, `docs/plans/logs/0033.md`.
-- **Done when:**
-  1. `a_still_camera_gets_the_same_levels_every_frame` (`gpu_far_field.rs`, about 10 s,
-     gated): in the scene of Phase 4's first test with the upscaler and jitter off, two
-     consecutive frames' hit buffers are bit-equal (level, t and normal), band setting
-     either way.
-  2. The readings log holds the table of `reading::far_field_strip`: per arm and region, the
-     share of pixels that change by more than 2/255 between consecutive frames with the camera
-     still, and the rig's pan figure, on the NVIDIA card and the AMD iGPU.
-  3. **Stop rule (the factor is a proposal, not a measurement).** If, with the camera still,
-     any clip level's or band's changed share under the default arm (band dithered, normals
-     `gradient`) is more than twice level 0's in the same frames, `dev` stops before Phase 8
-     and the architect amends: the candidates are the hard switch as the default, a dither
-     that is fixed per pixel instead of drawn per frame, and a `face` default. Otherwise the
-     table goes to Phase 9 as what the owner is about to judge.
-
-### Phase 8: The fly-through's switches, HUD rows and readings on both adapters
-- **Owner skill:** dev
-- **What:** `--far-field [off|on]`, `--clip-radius`, `--clip-rule level|volume` (default
-  `level`; a start-up flag, not a key: changing it regenerates every clip chunk and the
-  overlay), the outdoor default on; `r_lod` kept equal to `r_full` in every `set_radii` call
-  while the far field is on, the pressure rule's included; under the field look the far field
-  is off and the banner says so; a key cycling the far field `on`, `levels` view, `off`, and a
-  key switching clip normals `gradient` and `face`, both through `Modes` and its banner (`far
-  field on, 3 levels to 1024 m, normals gradient, rule level`); HUD rows for clip chunks
-  resident per level against their ball, clip bytes live and the overlay; `--spawn vista`,
-  which stands over Plan 0032's `FOREST` column, 30 m above the ground (above every canopy,
-  whose tops reach at most 11.8 m), facing +y with pitch 0, so the forest runs to the horizon
-  under the camera; `--settle-clip`, with which a headless run starts counting `--frames` when
-  every clip level reports its ball resident, and labels itself unsettled after 120 s without
-  it; with `--frames`, an exit line (beside the steps line) that prints, per hit level 0 to 3,
-  the count of ground pixels (hit material `grass` or `soil`), their mean linear luminance
-  before the tone map, and the count of pixels whose level came from an absent finer chunk and
-  not from the distance (the fallback pixels); the outdoor autopilot flight at 10 m/s with the
-  far field on and off; the readings below on the NVIDIA card and the AMD iGPU.
-- **Files touched:** `apps/flythrough/src/{main.rs, hud.rs, lib.rs}`,
-  `apps/flythrough/tests/gpu_hud_golden.rs`, `crates/svet-render/src/shaders/march.wgsl` (the
-  fallback mark), the root `README.md` (the flags and keys), `docs/nfr/02-frame-budget.md`,
-  `docs/nfr/03-memory.md`, `docs/nfr.md` §5.
-- **Done when:**
-  1. `the_far_field_banner_names_each_mode` (a unit test beside the fly-through's other banner
-     tests, CPU, under 1 s): three presses of the far-field key find `Modes::line()` naming
-     `far field levels`, `far field off`, `far field on` in turn with the banner shown from
-     each press; the clip-normals key flips `normals gradient` to `normals face`; a parse of
-     `--clip-rule volume` names `rule volume` and the default `rule level`; with the field
-     look selected the line reads `far field off (field look)`.
-  2. `the_pressure_rule_keeps_the_ring_empty` (the same module, CPU, about 2 s): with the far
-     field on, a forced pressure step that lowers `r_full` by one calls `set_radii` with
-     `r_lod` equal to the new `r_full`, and the streamer loads no `LodOnly` chunk before or
-     after.
-  3. **The open autopilot run** (far field on, `--settle-clip`) reads: clip residency per
-     level equal to its ball, clip live bytes against Phase 2's census (bar: under 0.5 GB, the
-     census's figure with room), the near tier's residency latency p95 under 500 ms (`nfr.md`
-     §5, the far field must not delay it), each level's ring latency p95 under one of its own
-     steps at 10 m/s (1.28, 2.56 and 5.12 s), clip generation in cells per second per worker
-     and the workers' busy share, `update + poll + sync` p50 and p99 beside the far-field-off
-     run, and the fallback pixels per level over the flight (a reading: `s_1` leaves 0.27
-     chunk, 1.7 m, of margin against the near latency, so some are expected at the first
-     seam).
-  4. **The horizon view** at the outdoor spawn at the default frame reads the march GPU time
-     with the far field on and off (bar: at most 3.0 ms on the NVIDIA card, `nfr.md` §2's
-     line; recorded on the iGPU) and the light pass with the key light at 45 and 10 degrees
-     elevation, on both adapters, labelled by adapter.
-  5. **The forest under a low sun** (owner, 2026-10-22; cut to the worst cases, owner,
-     2026-11-03). On each adapter (NVIDIA GeForce RTX 3080 Laptop GPU, dev reference; AMD
-     Cezanne iGPU on RADV, the slow adapter; quiet box), median of the last 30 of 300 frames,
-     three runs each, of `flythrough --source outdoor --headless --seed 1 --render 1920x1080
-     --frames 300 --settle-clip --spawn vista --sun 10,270` in five configurations: far field
-     on with `--trees none` (the open reference); on with forest at fill 128 under `level` and
-     under `volume` (the densest masks); on with forest at fill 64 under `level` (the sparse
-     fill's sign); off with forest at fill 128 (the on/off ratio). That is ten configurations,
-     30 timed runs and ten `--view steps` runs. Each reads the march, the light pass and the
-     frame's GPU time, and the steps run the directional shadow ray's mean and p99 steps; a
-     run that reports unsettled is labelled so. The ratios are forest/open with the far field
-     on, on/off, level/volume at fill 128 and fill 64/128 under `level`, per adapter. The clip
-     live bytes of the forest runs are recorded against the 0.5 GB line as under or over.
-     **No bar**: the bars above read the bare hills, and a forest bar would be invented.
-  6. **Do far tree shadows survive? An observation** in the three forest runs with the far
-     field on, against `none`, with the exposure fixed at the value auto settles to in the
-     open run (logged): the exit line's mean ground luminance per hit level and the ratio
-     forest/none per level go in the log (1.0 at a level means no tree shadow survives there),
-     the shaded and `levels` views are saved under `target/` and named, and the log states
-     per level whether trunk and canopy shadows are visible in the saved image.
+  1. `the_far_field_banner_names_each_mode` (a unit test beside the fly-through's other banner tests, CPU, under 1 s):
+     three activations of the far-field entry find the banner naming `far field levels`, `far field off`, `far field on`
+     in turn, shown from each activation; the clip-normals entry flips `normals gradient` to `normals face`; a parse of
+     `--far-rule volume` names `rule volume` and the default `rule level`; with the field look selected the line reads
+     `far field off (field look)`. Plan 0080's `every_toggle_and_action_is_an_entry` and
+     `the_source_reads_no_key_the_tables_miss` and `every_setter_is_a_setting_or_an_input` pass.
+  2. `the_pressure_rule_keeps_the_ring_empty` (the same module, CPU, about 2 s): with the far field on, a forced
+     pressure step that lowers `r_full` by one calls `set_radii` with `r_lod` equal to the new `r_full`, and the
+     streamer loads no `LodOnly` chunk before or after.
+  3. **The open autopilot run** (far field on, `--settle-far`) reads: clip residency per level equal to its ball, clip
+     live bytes against the census (bar: under 0.5 GB), the pressure's record term, the near tier's residency latency
+     p95 under 500 ms (`nfr.md` §5, the far field must not delay it), each level's ring latency p95 under one of its own
+     steps at 10 m/s (1.28, 2.56 and 5.12 s), clip generation in cells per second per worker and the workers' busy
+     share, `update + poll + sync` p50 and p99 beside the far-field-off run (the streaming line, 1.0 ms, is a recorded
+     miss), and the fallback pixels per level over the flight (a reading: `s_1` leaves 0.27 chunk, 1.7 m, of margin
+     against the near latency, so some are expected at the first seam). The time to first frame is read as a delta with
+     the light pre-roll at the default of the day; clip generation starts with the streamer, under the pre-roll.
+  4. **The horizon view** at the outdoor spawn at the default frame reads the hit pass's GPU time with the far field on
+     and off (bar: at most 3.0 ms on the NVIDIA card, `nfr.md` §2's line; recorded on the iGPU) and the light pass with
+     the key light at 45 and 10 degrees elevation, on both adapters, labelled by adapter. The base is the outdoor frame
+     with the far field off, retaken at the lane's base before brief 1b on both adapters after the landing, with the
+     streaming timers and `Frame::frame_bytes` (Plan 0032 read 5.1 to 5.6 ms RTX and 37.5 to 45.8 ms RENOIR).
+  5. **The forest under a low sun** (owner, 2026-10-22; cut to the worst cases, owner, 2026-11-03). On each adapter (RTX
+     3080 Laptop at Floor 1920 x 1080; RADV RENOIR at Portable 1280 x 720 with two levels; quiet box), median of the
+     last 30 of 300 frames, of `flythrough --source outdoor --headless --seed 1 --frames 300 --settle-far --sun 10,270`
+     from `vista` and, where trees at levels 2 and 3 are judged, the far-tree poses, in five configurations: far field
+     on with `--trees none` (the open reference); on with forest at fill 128 under `level` and under `volume`; on with
+     forest at fill 64 (the default) under `level`; off with forest at fill 128 (the on/off ratio). Each reads the hit
+     pass, the light pass and the frame's GPU time, and a `--view steps` run the mean and p99 steps; a run that reports
+     unsettled is labelled so. The ratios are forest/open with the far field on, on/off, level/volume at fill 128 and
+     fill 64/128 under `level`, per adapter; the clip live bytes of the forest runs are recorded against the 0.5 GB
+     line. As written this is 40 runs, each behind a pre-roll, a first fill and a landing: brief 8c runs the open
+     reference three times and every other configuration once, projects the whole from its first arm, and stops for the
+     architect if the projection is still over 20 minutes. Readings are taken after the in-view landing and say so. **No
+     bar**: the bars above read the bare hills. *For the rewrite:* under the default far trees (`Envelope`, `Sampled`)
+     the fill and the rule no longer reach a far canopy's cells; which arm each configuration runs under is restated
+     then.
+  6. **Do far tree shadows survive? An observation** in the forest runs with the far field on, against `none`, with the
+     exposure fixed at the value auto settles to in the open run (logged): the exit line's mean ground luminance per hit
+     level and the ratio forest/none per level go in the log (1.0 at a level means no tree shadow survives there), the
+     shaded and `levels` views are saved under `target/` and named, and the log states per level whether trunk and
+     canopy shadows are visible in the saved image.
 
 ### Phase 9: The owner's windowed outdoor flight
 - **Owner skill:** human
-- **What:** the outdoor fly-through at 2560 x 1440 under the defaults, banner and HUD visible,
-  with Phase 7's table at hand: still views of the horizon at each switch distance in the
-  `levels` view and shaded, slow and 30 m/s passes along the terrain watching for seams,
-  popping and shimmer in the band, clip normals `gradient` against `face` and the seam where
-  the near far normal meets them, and one flight at `r_full` 24 against 16 (level 1 then
-  starts at 134 to 141 m). From `--spawn vista --trees forest` the owner runs the day with Plan
-  0032's time key from 16:00 through sunset and holds `--sun 10,270`, in the shaded and
-  `levels` views, at `--clip-rule level` and `volume`, each at `--leaf-fill` 128 and 64.
+- **What:** the outdoor fly-through on Linux at 2560 x 1440 under the defaults, aerial perspective on, banner and HUD
+  visible, with Phase 7's table at hand. No camera is held and no `--pre-roll-drain` is passed: the still views are the
+  owner standing still.
+- **The flight:** he looks at the horizon at each switch distance in the `levels` view and shaded; flies slow and 30 m/s
+  passes along the terrain watching for seams, popping and shimmer in the band; compares clip normals `gradient` against
+  `face` and the seam where the near far normal meets them; flies once at `r_full` 24 against 16 (level 1 then starts at
+  134 to 141 m) and once at `r_full` 10 (level 1 from 45 to 51 m with solid canopies: do trees stop wobbling where they
+  turn coarse; the backlog's "distant trees" entry is updated at the close). From `--spawn vista --trees forest` and the
+  far-tree poses he runs the day from 16:00 through sunset and holds `--sun 10,270`, shaded and in the `levels` view, at
+  `--far-rule level` and `volume`, each at `--leaf-fill` 128 and 64. He looks once at each recorded limit of the world
+  half (a dig into a cavern, the roof slot, a dig under a tree) from beyond `s_1`, at the sky term on the horizon at
+  sunset, and at Rich's fourth level if Phase 8 read it. If Plan 0114's Phases 1 to 3 have merged, the canyon is a
+  second scene; nothing waits for it.
 - **Files touched:** this plan's log.
-- **Done when:** the owner has recorded in the Implementation log a verdict on the seams,
-  popping and stillness of the far field, the default clip normal mode, whether the outdoor
-  `r_full` default stays 16, whether distant forest shadows read at each level band, whether
-  far canopies look too dense or too sparse, whether thin trunks vanishing beyond about 243 m
-  is visible, and the default clip rule (`level` or `volume`), which `dev` then sets as the
-  `--clip-rule` default and records; ADR-0028's Outcome records it at the close.
+- **Done when:** the owner has recorded in the readings log (with the `== owner note` lines read) a verdict on the
+  seams, popping and stillness of the far field, the default clip normal mode, whether the outdoor `r_full` default
+  stays 16, whether distant forest shadows read at each level band, whether far canopies look too dense or too sparse,
+  whether trunks missing under far crowns are visible, the limits above, the fourth level, and the default clip rule
+  (`level` or `volume`), which `dev` then sets as the `--far-rule` default and records; ADR-0028's Outcome records it at
+  the close.
 
 ### Phase 10: The picks as tests
-
 - **Owner skill:** dev
-- **What:** the image tests, goldens and bars Phases 1 to 8 name, written now with the
-  values the Phase 9 window settled, and the readings they replace cited from the log.
-- **Files touched:** the `gpu_*` test files and `golden/` images Phases 1 to 8 name,
-  `docs/plans/logs/0033.md`.
-- **Done when:** every image test Phases 1 to 8 name exists, asserts the picked value or
-  the bar the plan states (a bar the window moved says so in the log, with the owner's words),
-  and passes in the gpu tier under the lock; each one over 10 s on lavapipe is
-  `#[ignore = "soak"]` and passes once by name. A test for a mechanism the window dropped
-  is not written, and the log names it.
-
-## Data shapes
-
-```rust
-// illustrative: svet-world
-pub struct ClipCoord { pub level: u8, pub chunk: ChunkCoord } // level 1..=3; spans 64 << level voxels
-pub enum Coarse { Unsupported, Uniform(MaterialId), Cells }   // Cells: `out` holds the 64^3 cells
-pub enum ClipChunk { Uniform(MaterialId), Cells(Chunk) }
-pub struct ClipResidency { pub levels: u8, pub r_clip: i32, pub hysteresis: i32,
-                           pub rule: MipRule }                // 3, 22, 1, Half
-pub enum MipRule { AnySolid, Half, HalfVolume }
-// Half (default): solid when >= 4 of 8 children solid, level by level; the majority
-//   material of the exposed solid children, else of all; a child on the chunk's face
-//   counts as exposed there.
-// HalfVolume: solid when >= 8^k / 2 of the cell's voxels are solid; the same material
-//   rule over its voxels.
-pub trait WorldSource {
-    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk);
-    fn coarse_chunk(&self, _at: ClipCoord, _rule: MipRule, _out: &mut Chunk) -> Coarse {
-        Coarse::Unsupported
-    }
-}
-```
-
-- **Chunk table:** `[near window W0^3][level 1 W^3][level 2 W^3][level 3 W^3]`, `W = 2 (r_clip +
-  h) + 1`, index `rem_euclid(coord, W)` per axis. A clip entry is absent (`ABSENT`), a record
-  index with the existing empty bit, or a free high bit set with the uniform material under
-  `MATERIAL_MASK` and no record (uniform air is the empty bit with no record).
-- **Params:** `clip_levels`, `clip_window` (W), `clip_min[3]`, `clip_switch` and `clip_band`
-  (voxels; the first switch from the live `r_full`), `clip_bounds_min[3]` and
-  `clip_bounds_max[3]`, `far_limit`, `clip_normals`. The near walk's `lod1_r2` and `lod2_r2`
-  stay for the LOD-only ring. The bake's parameter block reads `clip_levels` as 0.
-- **Hit flags:** two free bits hold the hit's level (0 near, 1 to 3 clip), read by
-  `reads_store`, by the light pass for the shadow start and by the `levels` view. A debug mark
-  for a fallback pixel (Phase 8) takes one more.
-- **Mirror:** clip records reserved apart (`GpuWorldConfig::clip_records`, per level, default
-  4096: 3 x 4096 x 2112 B = 25 952 256 B), clip slots from the shared bins; pressure's record
-  term reads near and clip records separately, the larger counting.
-- **Overlay:** `ChunkCoord -> Arc<ChunkMips>` built under the residency's rule, kept while the
-  chunk has a persistence entry or is resident and edited.
-
-## Amended 2026-11-26 (owner, the re-read's four questions)
-
-"All recommended on outdoor questions, start 0033 world briefs" (owner, 2026-11-26), so the recommended option of each question of the section "Re-read 2026-11-26 (architect)" stands:
-
-1. **Key light over the far field:** the column horizon over the levels, no ray; far overhangs and canopies shadow as columns. Phase 6 as rewritten in the re-read is the phase.
-2. **Far canopies at level 1:** the envelope as solid `leaf` there too, the half rule kept as an arm; brief 7 reads both.
-3. **The backlog's "distant trees" stand-in:** no raster or cached stand-in in this plan; the arm is Phase 9's flight at `r_full` 10.
-4. **The world-side briefs start now:** 1a, 2a and 2b run beside the open lanes; brief 3 waits for Plan 0107's merge and briefs 1b onward for Plan 0081's.
-
-## Amended 2026-11-26 (architect, brief 2a's bar 1)
-
-Read at `784aeed5` (brief 2a stopped at its bar 1; readings in `logs/0033.md`). Three
-rulings, the deviations, and the rest of brief 2a as brief 2a'. This section is the errata
-of Phase 2's text and bars and of one line of Data shapes; where they disagree, this wins.
-
-### Ruling 1: bar 1 is restated, and the coarse path carves the tunnel
-
-**The claim is unchanged: the coarse path is the downsample wherever the far field can be
-seen.** What the bar lets go is the air of a sealed cavern, and the seal is asserted beside
-it instead of assumed.
-
-- **The caverns are sealed (from the generator, by arithmetic).** `material_at` opens a
-  cavern voxel only at `z < h - CAVE_DEPTH`, `h` its own column's surface, so over it in its
-  column lie at least 40 solid voxels. Sideways, a cavern voxel touches open air only if a
-  face-adjacent column's surface is at least 42 lower. `height` is three bilinear octaves
-  (`ValueNoise`, lattice values within 65 535 of each other): a one-voxel step moves the sum
-  by at most `140 (128 + 1) + 50 (512 + 1) + 10 (2048 + 1) = 64 200`, 1.96 after the shift,
-  so adjacent columns differ by at most 2 voxels and open air comes no nearer a cavern than
-  about 21 voxels of rock. Toward the tunnel and the chamber `cavern_excluded` keeps 35
-  voxels of rock (`TUNNEL_CLEAR` 60 against `TUNNEL_RADIUS` 25; the chamber's column is
-  clear to 100 in xy). So in this world no viewer outside sees a cavern, near or far, and
-  leaving them out changes no visible surface. The arithmetic is mine and unmeasured; bar 1b
-  below asserts it over the bar's columns.
-- **The tunnel is not sealed, and Phase 2's "the tunnel is an interior" is wrong.** Its
-  mouth is a hole 50 voxels wide in the hillside, 30 m in front of the default spawn. As
-  built, the far field fills it: flying back past `s_1` (83 m at `r_full` 15; a voxel is
-  0.6 px there) a dark opening about 30 px wide turns to grass over the band, and opens
-  again on the way in. No bar reads it (bar 1's region is clear of the tunnel, and no later
-  brief looks at the mouth). **The coarse path carves the tunnel and the chamber**: a cell
-  whose test voxel is `carved` is air, and no clip chunk or brick whose box meets the
-  carve's bounding box takes the `Uniform(rock)` shortcut. It is the capsule's integer test,
-  no noise sample, paid only in the clip chunks along the tunnel. Bar 1c reads it.
-- **A dig that opens a cavern** shows, in the far field, the cavern inside the edited
-  chunks (Phase 5's overlay is their exact mips) and rock in the unedited chunks behind
-  them, which open when they come inside `s_1`: the Risks' "interiors left out wall off
-  long sightlines underground", now also seen through a dug opening. It stays a recorded
-  limit (a source that wants its interiors far pays for them in its own coarse path);
-  Phase 9 looks into a dig from beyond `s_1` once and the owner says whether it matters.
-
-**Bar 1, restated** (`far_field_source.rs`). A cell is *cavern-exempt* when the coarse path
-has it solid, the downsample has it air, its top voxel lies more than `CAVE_DEPTH` under the
-surface of every column it covers, and none of its voxels is `carved`. Every other cell
-where the two differ in occupancy lies within one cell (26-neighbourhood) of a solid-to-air
-change of the downsample, as written. The test prints, over the judged cells only (the
-exempt ones and the downsample's exposed cells in the cavern zone left out of both shares),
-the share that differ and the share of exposed cells whose material differs: the 14.96 %
-and 3.63 % of the first reading count cavern cells and cavern walls and say nothing about
-the surface. Dev's option (b), carving the caverns, is rejected: a noise sample per cell to
-draw air nobody outside can see.
-
-- **1 (gate form), `coarse_cells_sit_within_a_cell_of_the_downsample`**: a 4 x 4 block of
-  level-1 clip chunks inside the wide region, as many chunks in z as its surface needs (at
-  most 4), its surface crossing at least one clip-chunk face in z (dev moves the block
-  inside the wide region until it does). At the measured 121 full chunks a second, 256 to
-  512 chunks read 2 to 4 s alone.
-- **1 (wide form), `coarse_cells_sit_within_a_cell_of_the_downsample_wide`**,
-  `#[ignore = "soak"]`: the 8 x 8 x 4 region as built, the same assertion.
-- **1b, `no_cavern_opens_to_the_surface`** (under 1 s, gate): over every column of the wide
-  region's footprint, the surface heights of 4-adjacent columns differ by less than
-  `CAVE_DEPTH`; prints the largest step (2 by the arithmetic above).
-- **1c, `the_tunnel_is_carved_in_the_far_field`** (gate, about 4 s: the level-1 clip chunks
-  over the tunnel's and the chamber's box are about 50, 400 full chunks): bar 1's assertion
-  with its exemption over that box at level 1, and at levels 1 to 3 every cell holding a
-  voxel of the tunnel's axis is air (the test voxel is within 7 voxels of the axis at level
-  3, against a radius of 25). The shares at levels 2 and 3 are printed, not asserted.
-
-### Ruling 2: the exposure rule as built stands
-
-A neighbour across the chunk's face is never air, under `Half` and `HalfVolume`: a chunk's
-mips depend on its own voxels alone, bar 5 holds at the corner cells and the two readings
-agree at level 1, as ADR-0028 says. **Erratum, Data shapes:** in `Half`'s comment, "a child
-on the chunk's face counts as exposed there" reads "exposure is read inside the chunk: a
-neighbour across the chunk's face is not air". Reading the true neighbour is rejected: it
-makes a chunk's mips depend on six others, in the overlay too.
-
-**What it costs in the image (by arithmetic from the rule, not measured).** Not a line at
-every chunk boundary: a voxel on a side face still has its own air above it inside the
-chunk. The rule misses only a surface whose sole air neighbour is across a face: a top lying
-exactly on a full chunk's top face (surface height 63 mod 64, a contour every 6.4 m of
-height, as wide as the ground is flat there) or a wall exactly on a side face. There the
-cell falls back to the plain majority, ties to the lowest id. Grass (5) over soil (6): under
-`Half` every level ties 4 to 4 and keeps grass; under `HalfVolume` levels 2 and 3 count 16
-grass against 48 soil and show soil. The hills' cells are centre-sampled and never read
-exposure, so this reaches only the cells of a tree's box and of an edit's overlay, under
-the `HalfVolume` arm, at levels 2 and 3. A world whose thin cap has the higher id loses it
-on that contour under both rules. No bar reads it; bar 5b pins it so the limit is a known
-one, and no image bar is added.
-
-- **5b, `a_top_layer_on_the_chunk_face_takes_the_plain_majority`** (`clip.rs`, under 1 s):
-  a chunk solid throughout, material 9 in the layer local z = 63 over material 2: every
-  cell of levels 1 to 3 is 2 under both rules. With 2 over 9: the top layer's cells are 2 at
-  levels 1 to 3 under `Half`, and 2 at level 1 and 9 at levels 2 and 3 under `HalfVolume`.
-
-### Ruling 3: test cost
-
-`.config/nextest.toml` keeps a CPU test over the 10 s line in the gate, so neither test is
-soak by the rule; but both time out in the quick tier at its 30 s under the lanes' load,
-and a gate that times out defends nothing. Each claim keeps a gate form sized to read under
-5 s alone, and the built form becomes the wide one, `#[ignore = "soak"]` (`castle.rs` is the
-precedent for a CPU soak test). Bar 1: above. Bar 2, `tree_cells_equal_the_downsample`, in
-this order until the gate form reads under 10 s alone: (1) the reference mips are built
-only for the full chunks a tree's box meets (no claim lost); (2) a level-3 clip chunk on the
-forest box's edge that holds at least 8 whole trees and as few others as dev finds; (3) the
-gate keeps the two `Half` pairs (both canopy arms) and the two `HalfVolume` pairs move to
-the wide form, the reason being that `HalfVolume` is an arm no default reads and bar 3 keeps
-its reduction in the gate. The wide form (`tree_cells_equal_the_downsample_wide`, soak) is
-the built test with step (1). No other claim leaves the gate.
-
-### Dev's deviations
-
-| deviation | ruling |
-|---|---|
-| a tree's cells are the downsample of its whole full chunks, ground included | accepted: it is bar 2 read literally. Its cost (a full chunk generated per tree chunk in the coarse path) is brief 2b's "generation rate with trees"; the architect reads it before brief 3 |
-| `Uniform(rock)` where every cell would be rock, not "more than 40 voxels under the lowest" | accepted: the 40 belonged to caverns the path does not draw. It now also yields to the carve (ruling 1) |
-| the column bound from the cell rule's columns, after the analytic one | accepted: `Uniform` then means exactly "the cells would all be this" |
-| bar 1 read as occupancy, the material share printed | accepted, with the shares restated over the judged cells |
-| `world_budget`'s outdoor arm and `census.rs` left to brief 2b | accepted: brief 2b takes them |
-
-### Brief 2a': the rest of brief 2a
-
-- **Owner skill:** dev
-- **What:** the carve in `OutdoorSource::coarse_chunk` (ruling 1; `ForestSource` inherits
-  it), bar 1 restated with its gate and wide forms, bars 1b, 1c and 5b, bar 2's gate and
-  wide forms. No other change to the coarse path, none to `mips.rs`.
-- **Files touched:** `apps/flythrough/src/outdoor.rs`,
-  `apps/flythrough/tests/far_field_source.rs`, `crates/svet-world/tests/clip.rs`, the log
-  row and `logs/0033.md`.
-- **Done when:** bars 1 (gate), 1b, 1c, 2 (gate) and 5b pass in the quick tier, each of the
-  `far_field_source` gate tests under 10 s alone (the reading names the load); the two wide
-  forms pass once by name (`--run-ignored only`, two runs of about 15 s, no lock); the log
-  holds the judged shares of bar 1 (gate and wide), the largest column step of bar 1b, bar
-  1c's shares at levels 1 to 3 and each test's time; `the_plane_box_coarse_path_is_the_downsample`
-  and bars 2 to 5 of the earlier briefs pass unchanged; the changed crates' quick tier and
-  clippy are green, so the branch's tip is no longer red.
-- **Stop rule:** a judged cell that breaks bar 1 or 1c at level 1, a column step of
-  `CAVE_DEPTH` or more, or bar 5b reading other than the arithmetic above is a stop for the
-  architect with the first failing cell and its depth under its column, not a change to the
-  bar or to the mip rule. One attempt at each step of ruling 3's ladder; a gate form still
-  over 10 s after step (3) is a stop.
-
-**Brief 2b's text stands**, with two additions: it takes `world_budget`'s outdoor arm and
-`census.rs` (Phase 2's files), and its census counts the clip chunks the carve keeps as
-`Cells` beside the kinds. ADR-0028 gains the two clauses (exposure inside the chunk; an
-interior left out must be sealed), revised in place while proposed.
-
-## Amended 2026-11-26 (architect, bar 1c at the roof slot)
-
-Read at `8487d754` (brief 2a' stopped at bar 1c; readings in `logs/0033.md`). Two rulings and
-the rest as brief 2a''. Errata of the section above: where they disagree, this wins. The
-roof slot stays as generated (owner, 2026-11-22); nothing here touches the scene.
-
-### Ruling 1: the two cells stand, on the ground that the coarse path is the point sample
-
-**The claim, unchanged: the far field does not show what the near field does not, and its
-surface sits within a cell of the near field's.** What was wrong is the referent. Bar 1
-measures against the `Half` downsample, and the near field draws the full detail, not the
-downsample. Where the detail is thinner than half a cell (the slot's single grass voxels
-over carved air) the downsample drops it, and no distance to the downsample's surface can
-hold for a cell that keeps it.
-
-- **What the coarse path is, from `coarse_cell` and the carve (by reading, not measured):**
-  a cell is solid exactly when its test voxel (`lo + e / 2 - 1` on each axis) is solid in
-  the full detail, caverns apart. Occupancy is `zc <= h` at the test column and the carve is
-  `carved(test)`; `material_at` is solid for the same voxel on the same two tests.
-- **So at `[167, 62, 136]`** the far field draws a 20 cm grass cell around a 10 cm grass
-  voxel the near field draws at `[206, -4, 528]`. A voxel fattened to its cell is a surface
-  moved by under one cell: the tolerance the bar always gave. Where level 1 starts a cell is
-  2.4 px at 1080p and 1.6 px in the 720p internal frame, the voxel half that; the slot (14
-  voxels long, 8 and more across) is a dark patch some 15 px long seen from above, less from
-  the ground. The viewer sees two green flecks of 2 px in it where the near field has
-  flecks of 1 px. Nothing appears that is not there near.
-- **Rejected: the cell's own majority where a cell meets the carve's bounds.** It is 8, 64
-  and 512 capsule tests and 4, 16 and 64 height samples a cell at levels 1 to 3 over the
-  whole bounding box; it makes the coarse path two rules with a seam on the box's faces; it
-  is still not the downsample (by volume against `Half` level by level, and no exposed-layer
-  material); and it removes from the far field voxels the near field shows, the reverse of
-  the same error. **Rejected: dev's exemption** (cells under half solid next to the carve):
-  "under half solid" is what "the downsample has it air" already says, and "next to the
-  carve" is an allow-list by region.
-- **A recorded limit:** a point sample draws a feature thinner than a cell as a whole cell
-  where its test voxel hits it (80 cm at level 3) and drops it elsewhere, and an edit's
-  overlay (the exact `Half` mips) drops what the source kept. In this world only the roof
-  slot has such features. Phase 9 looks at the slot from beyond `s_1` once.
-
-**Bar 1d, new, `the_coarse_path_is_the_point_sample`** (asserted inside bars 1 gate, 1 wide
-and 1c, at levels 1 to 3; no added run): for every cell, the coarse cell is solid exactly
-when `material_at` of its test voxel is, except a test voxel more than `CAVE_DEPTH` under
-its own column and not `carved` (a cavern). No neighbourhood, no share. It bites where the
-old assertion bit (a carve miss is a solid cell over a carved test voxel) and at levels 2
-and 3, which no assertion read.
-
-**Bar 1c, restated.** Its level-1 assertion becomes bar 1d over the carve's box; the count
-of differing cells farther than a cell from the downsample's change is printed with each
-cell's solid voxel count, not asserted. Given 1d, such a cell holds both solid and air in
-the detail and takes its test voxel's side, so the detail's surface is inside the cell
-itself: nearer than the old bar asked. The axis assertion stands. **Bars 1 gate and wide
-keep the old assertion as written** beside 1d: the hills have no feature thinner than a
-cell, and zero stays zero there.
-
-### Ruling 2: the material share is mostly bookkeeping at level 1, and a fault at levels 2 and 3
-
-- **Level 1 (from the code and the counts).** Each occupancy difference yields one
-  exposed-material difference: coarse air over a downsample cell is counted itself, and
-  where the coarse surface is a cell higher the downsample's top cell (grass) faces a coarse
-  cell that is soil *under* the coarse's own grass cell. Hence 13 384 against 13 314 (gate)
-  and 43 570 against 43 503 (wide). The pair is grass against soil and the soil is covered:
-  the cell seen from above is grass on both sides. Not a colour difference.
-- **Levels 2 and 3 (from `coarse_cell`, unmeasured).** The comment and ADR-0028 say the
-  column's top solid cell is grass; the code says grass when `h < zl + e`. The top solid
-  cell is the one with `zl + e / 2 - 1 <= h < zl + 3e / 2 - 1`, so for `h - zl` in
-  `[e, 3e / 2 - 1)` it is soil: never at level 1, one height in 4 at level 2 (`h = zl + 4`),
-  three in 8 at level 3. If heights fall evenly, a quarter of the hills' ground at level 2
-  and three eighths at level 3 are soil on top, in bands along the contours. That shows: a
-  green hill turning browner past 243 m and again past 486 m, the bands moving as `r_full`
-  moves. The printed share cannot see it (such a column is also an occupancy difference).
-- **The rule: the top solid cell of a column is grass at every level** (the cell whose cell
-  above fails the half test), soil and rock below as built. Bar 1e reads it.
-- **What can remain** is a side-exposed cell on a step, soil in one answer and grass in the
-  other, both drawn by the near field on the same slope. It is read as an image, not here:
-  **brief 7** adds, per switch distance, the mean colour of a bare-hillside region just
-  inside and just outside it to `reading::far_field_strip`'s table (a reading; Phase 9
-  judges it).
-
-**Bar 1e, new, `the_top_cell_of_every_column_is_grass`** (the coarse path alone over bar 1's
-gate block, levels 1 to 3, under 1 s): every cell column's top solid cell is `GRASS`.
-
-### Brief 2a'': the point sample asserted and the top cell grass
-
-- **Owner skill:** dev
-- **What:** in this order. (1) Bar 1e, red: log the share of soil-topped columns per level.
-  (2) `coarse_cell` by ruling 2's rule; its comment says what it does. (3) Bar 1d inside
-  bars 1 and 1c; bar 1c restated. (4) `judge` prints the exposed-material share split three
-  ways (the coarse cell air; solid under a solid coarse cell; the coarse's top cell) and the
-  last by material pair, at levels 1 to 3 where the block's extent allows. No change to the
-  carve, to `mips.rs` or to the scene.
-- **Files touched:** `apps/flythrough/src/outdoor.rs`,
-  `apps/flythrough/tests/far_field_source.rs`, the log row and `logs/0033.md`.
-- **Done when:** bar 1e fails before step 2 and passes after it; bar 1d holds on every cell
-  of bars 1 (gate), 1 (wide, once by name) and 1c at levels 1 to 3, and fails in a reverted
-  copy with the carve disabled; bars 1 (gate, wide) pass with their old assertion; bars 1b,
-  2 (gate), 5b and `the_plane_box_coarse_path_is_the_downsample` pass unchanged; each
-  `far_field_source` gate test reads under 10 s alone; the log holds step 1's shares, the
-  split of step 4, bar 1c's printed cells with their solid counts and each test's time; the
-  changed crates' quick tier and clippy are green, so the tip is no longer red.
-- **Stop rule:** a cell that breaks bar 1d is a stop with the cell, its test voxel and both
-  materials. Step 1 reading no soil-topped column at levels 2 and 3 is a stop before step 2
-  (ruling 2 misread the code). A differing cell in bars 1 gate or wide farther than a cell
-  after step 2 is a stop. No bar or scene is changed to pass.
-
-**Brief 2b may start once 2a'' is committed** (one dev agent in the lane; its files are
-disjoint, but the census's brick classes read the top cells' material). ADR-0028 gains one
-clause (a coarse path that samples is judged against the full detail at its test voxel),
-revised in place while proposed.
-
-## Amended 2026-11-26 (architect, the census of brief 2b)
-
-Read at `b385cc35` (brief 2b done as readings; tables in `logs/0033.md`, "Brief 2b"). The
-census's readings beside the plan's guesses, five rulings, the deviations, brief 2c and three
-owner questions. Errata of Context, Budgets, Risks and Phase 2's file list; where they
-disagree, this wins. Nothing here touches the scene: the forest's box and the tunnel's roof
-slot stay as generated.
-
-### The guesses as readings
-
-Machine: the dev reference's CPU (Ryzen 9 5900HS, 16 logical cores), release build, 8 threads,
-commit `b385cc35`. Counts and bytes do not depend on load. **Every rate is loaded** (1-minute
-load 5.5 to 12.8, two passes up to 2x apart) and is indicative; the pool is the census's own,
-not the streamer's.
-
-| Context or Budgets says (a guess) | the census reads | the plan now reads |
-|---|---|---|
-| nearly every clip chunk is one material | 93.3 to 94.5 % of a level's ball is `Uniform` (hills and forest) | confirmed |
-| 2 149 surface clip chunks a level | `Cells` in the ball of 22: 2 460 / 2 576 / 2 935 (hills), 2 972 / 2 588 / 2 939 (forest) | 2 460 to 2 972 |
-| 96 to 160 `Full` bricks a surface clip chunk | mean 78.4 / 64.5 / 50.2, p90 129 / 110 / 86 (hills); 109.7 / 73.7 / 51.4 (forest) | a mean of 50 to 110 |
-| 192 B a brick (the two-material class) | 49 % (level 1) to 85 % (level 3) of `Full` bricks hold 3 or 4 materials (the 4-unit bin) | the 3-unit and 4-unit bins; no brick over 4 materials on the hills |
-| 0.13 to 0.21 GB of mirror for three levels | 0.135 GB (hills), 0.156 to 0.161 GB (forest), records and tables included | confirmed at the low end; 0.154 and 0.184 GB with the hysteresis ball full (x 50 883 / 44 473, arithmetic) |
-| 26 MB of clip records, 4 096 a level | at most 2 972 `Cells` a level (73 % of the reservation) | confirmed for this scene; about 3 400 with the hysteresis ball full (arithmetic): brief 8b reads the pressure's record term |
-| about 0.2 GB of RAM | 0.157 GB (hills), 0.173 to 0.176 GB (forest); peak RSS 184 to 227 MB | confirmed |
-| 3.8 % of a leading face needs cells | 4.0 to 4.6 % / 4.9 to 5.3 % / 5.3 to 5.7 % at levels 1 to 3 | 4.0 to 5.7 % |
-| the other clip chunks of a face are free `Uniform` answers | a uniform-solid answer scans its 4 096 columns: 4 132 a busy second against 2 361 `Cells` clip chunks (level 1, loaded) | the scan is the hills' main cost (ruling 2) |
-| bare hills: 0.3 of a worker for the three faces at 10 m/s | 0.28 to 0.51 workers (loaded) | holds in order of magnitude; unconfirmed until a quiet or CPU-time reading |
-| section 5's 6.95e7 voxels a second per worker | 9.1e7 to 1.86e8 per busy second per thread (the census pool, loaded) | unconfirmed |
-| canopies add 270 / 170 / 120 `Full` bricks a surface clip chunk; forest +0.15 to 0.25 GB | 88.7 / 76.7 / 34.3 a tree clip chunk (the default canopy); +0.021 to +0.026 GB for this box | amended; a forest over every surface clip chunk would add about 0.13 GB (arithmetic at the 4-unit bin) |
-| tree samples 3.7e5 / 1.5e6 / 5.8e6 a surface clip chunk | whole full chunks: 5.3 / 24.5 / 76.7 a tree clip chunk, 1.4e6 / 6.4e6 / 2.0e7 voxel samples | 3.5 to 4.3 times the guess (ruling 1) |
-| a forest face: 1.7 workers | a face wholly over forest, costed at the tree mean: 5.6 to 8.8 workers (final pass), 6.4 to 14.1 (first pass), loaded | over the guess in every reading (ruling 1) |
-| the forest's first fill: 237 worker-seconds | 78 to 112 busy seconds (forest), 20.9 (hills), loaded | unconfirmed; the forest is 4 to 5 times the hills |
-| canopy fill and volume ratios (the Context table) | equal to the printed digit at fill 128 and 64 | confirmed |
-| "a radius-2 trunk keeps no cell at level 2" | 87.7 to 88.5 % of trees keep a `bark` cell at level 2; 30.6 to 31.7 % at level 3 by level, 1.2 to 1.7 % by volume | true at bar 3's alignment only (ruling 4) |
-| the workers' busy share at `build.workers`' default | not read: no streamer ran | owed (brief 3's added reading, below) |
-
-### Ruling 1: the tree cells as built do not stand as the mechanism; a sampled arm is built and read
-
-- **What is built is ADR-0028's Alternative D, locally.** A tree clip chunk generates every
-  full chunk a tree's box meets, builds its mips and copies cells (`ForestSource::coarse_chunk`):
-  the cost the ADR rejected the whole far field for. Each level generates the forest's full
-  chunks again, and the near sphere a fourth time.
-- **In this scene the cost is bounded, so the world-side briefs go on.** The forest's box is
-  24, 12 and 6 clip chunks across at levels 1 to 3 against a face's surface strip of about
-  44, and the faces stand 2 944 voxels apart or more, so at most two cross the box at once:
-  about 0.4 to 0.9 of a worker at the final pass's rates, twice that at the first pass's (my
-  arithmetic from the census's means; unmeasured). The first fill is what the owner would
-  feel: three levels of forest cost 4 to 5 times the hills'.
-- **As a mechanism it fails the plan's own budget.** A forest wider than a face keeps 5.6
-  workers or more busy (loaded) against the 1.7 guessed and the 8 default workers, which
-  also carry the near face (1.8 to 4.7 workers by the rates on record). The Risks' lever
-  ("a centre-sampled canopy") is taken, and under the owner's envelope answer it needs no
-  hash: **under `FarCanopy::Envelope` a cell that meets a tree's box takes the envelope
-  forest's material at its test voxel** (the trunk `bark`, the canopy's ellipsoid the leaf
-  row) and keeps the hills' cell elsewhere; no full chunk is generated. It is the rule the
-  terrain already follows (ADR-0028: a coarse path that samples is the full detail at its
-  test voxel). By the cell counts of bar 2 a tree clip chunk then tests about 5e4 to 6e4
-  cells at every level against 1.4e6 to 2.0e7 voxel samples (arithmetic; brief 2c reads
-  the time). `FarCanopy::Voxels`, the arm no default reads, keeps the exact reduction.
-- **What it changes in the image (by arithmetic from the rule, not measured).** A canopy's
-  surface sits within half a cell of the envelope's either way. A trunk 5 or 7 voxels wide
-  is whole cells or absent by where the test voxels fall: at level 2 a radius-3 trunk always
-  keeps a cell (no disc of radius 3 misses a 4-voxel lattice) and a radius-2 trunk most
-  times; at level 3 about 45 % and 20 % (the trunk's columns over a cell's 64), against the
-  88 % and 31 % read as built. The same class as today's: trunks vanish by alignment where
-  a level starts. Because it is what far trees look like, **the default is the owner's
-  (question 1)**; brief 2c builds the arm and leaves the default as built.
-- **Inside this plan, not a new plan:** it is Phase 2's coarse path and the Risks name it.
-  Bar 2 (`tree_cells_equal_the_downsample`) stays the exact arm's bar.
-
-### Ruling 2: the uniform-solid scan gets its analytic bound; the hills' cost is accepted
-
-The hills' three faces keep 0.28 to 0.51 of a worker busy (loaded), in line with the guess,
-so nothing blocks. The scan is still waste: the surface never falls more than the noise's
-range under `BASE_Z`, as it never rises more than `MAX_RISE` over it, so a clip chunk whose
-top cell's test voxel lies under that bound less `SOIL_DEPTH`, and whose box does not meet
-the carve, is `Uniform(ROCK)` with no height read. Brief 2c adds it (the answers do not
-change; a bar says so). A sparser scan for the clip chunks near the surface is not taken:
-no reading asks for it.
-
-### Ruling 3: far trees are read from poses outside the box, not from its centre
-
-The forest is a 307 m square (Plan 0032's scene). From its spawn every tree is inside 256 m,
-so the rings of levels 2 and 3 are empty, and `--spawn vista` (over `FOREST`, facing +y) has
-122 m of trees ahead. Every later item that judges trees at levels 2 and 3 (brief 7's canopy
-arms, Phase 8's bars 5 and 6, Phase 9's trunks and canopies) therefore runs from two more
-poses on the hills south of the box, facing +y, 30 m over the ground: `[0, -2624]` (the box
-across the rings of levels 1 and 2, level 1's +y face through its centre) and `[0, -5568]`
-(levels 2 and 3, level 2's face through its centre). Brief 2c reads the census from them
-(`--eye`); brief 8a adds them as spawns (dev's names) beside `vista`. A pose is not a scene
-change. Whether the forest should run to the horizon is the owner's (question 2).
-
-### Ruling 4: the trunk sentence is an erratum; the reading stands
-
-"A radius-2 trunk keeps no level-2 cell" is bar 3's pinned alignment (centre on an even
-column, so its two fullest level-1 cells fall in different level-2 cells); with the centre one
-column over they share a cell and it keeps 6 of 8. Over the forest's placements the census
-reads the shares in the table above, over every tree (the rings were empty). The Risks' and
-Phase 9's "thin trunks vanish beyond about 243 m" read: about one tree in eight has no trunk
-at level 2 and two in three at level 3 under the level rule, nearly all at level 3 by volume;
-under the default canopy those are solid crowns with nothing under them. No mechanism
-changes; Phase 9 judges it from ruling 3's poses.
-
-### Ruling 5: the `nfr` rows are the architect's, at the close
-
-Phase 2's file list loses `docs/nfr/03-memory.md` and `docs/nfr.md` section 5: `dev` edits
-no `nfr` file. The census's bytes are counts of a projection and its rates are loaded; the
-rows are written once, at the close, from brief 8b's live bytes and quiet rates with the
-census cited beside them. Until then the table above is the record.
-
-### Dev's deviations (brief 2b)
-
-| deviation | ruling |
-|---|---|
-| the outdoor arm is a module of the example (`world_budget/far.rs`) | accepted (the file caps) |
-| three flags beyond the list: `--far-canopy`, `--spawn`, `--threads` | accepted: example flags, each an arm or an input the readings name |
-| the census generates through its own timed pool over the ball of `R + 1`, not `World::generate_clip` | accepted: it is what times each call and reads the faces; its busy share is 1 by construction and is not the streamer's |
-| "kept by the carve" read as a `Cells` clip chunk meeting `carve_bounds` with no grass or soil cell | accepted |
-| the tree figures over every tree as well as over the ring | accepted, and the only figures there are (ruling 3) |
-| the `nfr` files not edited | accepted (ruling 5) |
-| **unmet:** the workers' busy share at the default `build.workers`; every rate loaded | stands as unmet: brief 2c reads CPU time, brief 3 the streamer |
-
-### Brief 2c: the sampled tree arm, the rock bound and the census by CPU time
-
-- **Owner skill:** dev
-- **What:** in this order. (1) The census times each coarse call by the thread's CPU time
-  beside the wall (no new dependency: the kernel's per-thread counter, or `--threads 1` on
-  the wall if there is none, said so), splits a tree clip chunk's time into the full chunks'
-  generation, the mips and the copy, prints a face's clip chunks by kind, and takes `--eye
-  X,Y` (voxels; the height from the surface). (2) The analytic rock bound of ruling 2 in
-  `OutdoorSource::coarse_chunk`, before the column scan. (3) The sampled arm of ruling 1 on
-  `ForestSource` (dev's name; a `world_budget` flag selects it), the default left as built,
-  a clip chunk a tree's box reaches still never `Uniform`. (4) The runs: the hills at
-  `outside`; the forest at `forest` and from ruling 3's two poses and `[0, -11456]` (level
-  3's +y face through the box), each under the default canopy and rule with the exact and
-  the sampled arm. Nine runs; each was under 40 s in brief 2b; project from the first, no
-  lock.
-- **Files touched:** `apps/flythrough/src/{outdoor.rs, trees.rs}`,
-  `apps/flythrough/examples/world_budget/far.rs` (and `world_budget.rs` for the flags),
-  `apps/flythrough/tests/far_field_source.rs`, the log row and `logs/0033.md`.
-- **Done when:**
-  1. `the_rock_bound_changes_no_answer` (`far_field_source.rs`, under 1 s): for every clip
-     chunk of levels 1 to 3 over bar 1's wide footprint that the bound answers, the column
-     scan alone answers `Uniform(ROCK)` too, and no clip chunk meeting the carve's box takes
-     the bound; the hills' kinds per level in the census equal brief 2b's table.
-  2. `sampled_tree_cells_are_the_point_sample` (`far_field_source.rs`, bar 2's gate chunk,
-     levels 1 to 3, under 5 s alone): under the sampled arm every cell whose test voxel is
-     `bark` or a leaf row in the envelope forest's full detail holds that material, and
-     every other cell equals the hills' coarse cell.
-  3. Bar 2 (gate) passes unchanged under the exact arm, and the default arm is the exact one.
-  4. The log holds, per run and level, with the load: CPU seconds a tree clip chunk and its
-     split, the workers each real +y face keeps busy at 10 m/s, the first fill's CPU
-     seconds, `Full` bricks and bytes under both arms, and per ring the shares of trees that
-     keep a `bark` and a leaf cell; and the hills' uniform-solid rate before and after (2).
-  5. The changed crates' quick tier and clippy are green.
-- **Stop rule:** a face through the forest that keeps more than 2.0 workers busy by CPU
-  time under the sampled arm (a proposal: a quarter of the default workers) is a stop for
-  the architect; so is a cell that breaks bar 2 of this brief, or an answer the rock bound
-  changes. No bar, scene or box is changed to pass.
-
-If brief 2c ends without a stop, no architect reading is owed before brief 3; the default
-arm is the owner's answer to question 1.
-
-### The remaining briefs
-
-They stand. **Brief 2c can run now**: it writes the fly-through's `outdoor.rs` and
-`trees.rs`, the example and one CPU test file, no file of Plans 0081, 0107 or 0108, and
-takes no lock. Brief 3 waits for Plan 0107's merge and brief 5 for brief 3 (`note_edits`
-is the streamer's); briefs 1b on wait for Plan 0081's merge. Three additions:
-
-- **Brief 3 gains a reading (bar 6, after its tests):** `world_budget --source outdoor`
-  with the far field streamed, the focus moved at 10 m/s in +y from `[0, -5568]` through the
-  box for 60 s of ticks, on the hills and with the forest: the stream workers' busy share
-  at the default `build.workers`, read by a wrapper source in the example that sums its
-  calls' times (`svet-world` reads no clock), and each level's ring latency in ticks. It
-  feeds brief 8b's bars and is the reading brief 2b could not take.
-- **Brief 8a** adds ruling 3's two poses as spawns; briefs 7 and 8c and Phase 9 use them
-  where they judge trees at levels 2 and 3.
-- **Phase 9** also digs under a tree and looks back from beyond `s_1` (question 3).
-
-### Owner questions (each with a recommendation)
-
-1. **Far trees' cells** (image stability: what a far tree is). Recommended: **the sampled
-   envelope as the default** once brief 2c reads it under its stop rule; the exact
-   reduction stays as an arm. Given up: `tree_cells_equal_the_downsample` for the default
-   arm, and a far trunk is a whole cell or nothing by where the cell centres fall (as
-   built it is also alignment that decides, by a different count). Alternative: the exact
-   reduction as built, at 5 full chunks a tree clip chunk at level 1 and 77 at level 3,
-   affordable only while the forest stays a 307 m box.
-2. **The forest to the horizon** (scene, Plan 0032's). Recommended: **no; keep the box and
-   judge far trees from the two poses outside it.** A wider forest is a scene change that
-   moves Plan 0032's near readings and, under the exact arm, the far field's cost by an
-   order of magnitude; it can follow question 1 if the owner wants the look.
-3. **An edited chunk under a far canopy** (image stability). The overlay is the exact
-   half-rule mips of the edited chunk's real voxels, a fill-64 canopy, so beyond `s_1` a
-   chunk the player dug in shows its canopy thinned (11 % at level 1, gone beyond) beside
-   solid envelopes: a 6.4 m notch in a far crown (by the rule; unmeasured, brief 5 has not
-   run). Recommended: **keep it as a recorded limit and look at it once in Phase 9**; a
-   source-side view of edited chunks is its own design if the owner minds it.
-
-**Answered 2026-11-27 (owner).** Question 1: the recommended option, the sampled envelope is
-the default and the exact reduction stays as an arm; he judges the far forest by eye at
-Phase 9's window. Question 3: the recommended option, the notch is a recorded limit, looked
-at once in Phase 9. Question 2 is not asked again: the box stays until he asks for the look.
-
-## What Plans 0034 to 0037 may rely on
-
-- A primary hit beyond the near sphere is an ordinary hit record: `t` up to the far limit
-  (10 240 voxels at the defaults), a normal, a material, and its level (0 to 3) in the hit
-  flags. A primary miss means nothing within the far limit.
-- A clip hit reads no baked store and carries emissive 0; it takes the direct target's terms
-  as any hit does.
-- The directional shadow ray is occluded by far-field geometry, and that occlusion enters at
-  the one place Plan 0032's light pass computes the directional sample's visibility.
-- A walk takes the far field only if its caller asks, through `march`'s per-call argument. A
-  later plan's secondary ray (a reflection, a refraction) passes it and names its level origin;
-  the bake never does.
-- The translucent walk, the glass reflection, the probe rays and the field look have no far
-  field.
-- The fly-through has `--far-field`, `--clip-radius`, `--clip-rule`, `--spawn vista`,
-  `--settle-clip` and the `levels` view.
-
-## Budgets
-
-Every projection is a guess until its reading; the readings go to `docs/nfr/02-frame-budget.md`
-(whose ledger already carries a "far field" row), `docs/nfr/03-memory.md` and `nfr.md` §5.
-Two lines this plan adds to are already over under the default frame and are read as a delta,
-not against the line: §2's Upscale line (see `docs/nfr.md` §2 for the FSR 2 readings) and §7's
-time to first frame (Plan 0059's close). The "before" of every row is read at this plan's
-start commit, on both adapters, under the perf lock.
-
-| `nfr.md` figure | line | projection (a guess) | how the close measures it |
-|---|---|---|---|
-| §3 World in VRAM, live | 3 GB | clip levels 0.13 to 0.21 GB plus 1.2 MB of tables and 26 MB of clip records (Phase 2 amends) | `world_budget --clip`; the outdoor autopilot's live bytes, both adapters |
-| §3 World in VRAM, forest | 3 GB | canopies add about 270, 170 and 120 `Full` bricks to a surface clip chunk at levels 1 to 3 (bounded by the canopy layer, 6, 3 and 2 bricks tall), about +0.15 to 0.25 GB, so 0.3 to 0.45 GB for three levels | Phase 2's forest census; Phase 8's forest runs, recorded against 0.5 GB |
-| §3 World in RAM | 4 GB | clip chunks about 0.2 GB; overlay bounded by edited chunks | `world_budget --clip`; `StreamStats`; `VmHWM` in the flight |
-| §5 Generation throughput | near face 3.3e8 voxels/s at 10 m/s | clip faces 2074 chunks/s, about 2.0e7 cells/s computed (0.3 of a worker), if 3.8 % of a face needs cells; with the forest about 1.2e8 voxel samples a second, some 1.7 workers | Phase 2's census rates; Phase 8 cells/s/worker and busy share |
-| §5 Residency latency | 500 ms p95 near | unchanged near; ring p95 under 1.28, 2.56, 5.12 s by level (bars) | Phase 8 autopilot, far field on |
-| §2 Primary rays | 3.0 ms | outdoor horizon view, far field on: under 3.0 ms on the NVIDIA card (bar; +0.3 to 1.0 ms over off); iGPU recorded | Phase 8, timestamps, median of the last 30 of 300 frames, three runs, quiet box, both adapters |
-| §2 Lighting | 6.0 ms | the directional ray grows with the far field, most at low sun; no projection | Phase 8, at 45 and 10 degrees, both adapters |
-| §2 Primary rays, lighting and frame, forest at low sun | 3.0 ms; 6.0 ms; 16.6 ms | no projection: a grazing far ray meets denser masks than the bare hills at fill 128 | Phase 8's five configurations per adapter; no bar |
-| §2 Streaming line (render thread) | 1.0 ms | clip syncs add uploads of surface clip chunks and table entries; no projection | Phase 8 autopilot timers, beside off |
-| §7 Time to first frame | 3 s (proposal; already missed) | the first frame does not wait for clip chunks; the delta is read | Phase 8, far field on against off |
-| §7 Gate wall time | 12 min (proposal; already over at Plan 0059's close) | this plan's gated tests add about 3 minutes on lavapipe by the estimates above | `node scripts/test-times.mjs` on the tip's gate log |
-
-A figure read only on the NVIDIA card is labelled dev reference; the iGPU's readings are the
-slow adapter's (`nfr.md` §1). The VRAM projection does not depend on the adapter; on the iGPU
-it is shared DDR4.
-
-## Risks & open questions
-
-- **Sub-pixel cells under the default frame.** At 720p internal a clip cell is 1.6 px at
-  best and half a pixel at each level's end, and the dithered band changes a pixel's level
-  frame to frame by design. Whether FSR 2's lock and depth clip hold that still has not been
-  read; Phase 7 reads it with a stop rule and Phase 9 judges it. This is the plan's main risk
-  against the owner's priority.
-- **The seam of two normals.** The near side of the first seam is at full far-normal weight
-  (the 27-count gradient of voxels), the far side at the clip normal (a gradient of 3³ cells,
-  or the face). Plan 0061's pick decides what the near side looks like; Phase 9 judges the
-  seam, and the `face` clip normal is the lever.
-- **No baked light on far terrain.** A glowing vein beyond `s_1` shows its own emission (its
-  material) and lights nothing around it. Outdoors the light is the sun and the sky; a far
-  emissive store is a followup.
-- **Thin trunks vanish and canopies thicken at distance.** A radius-2 trunk is gone at level 2
-  in the alignment Phase 2 pins (beyond about 243 m). A half-filled canopy keeps 63.7, 87.8
-  and 99.9 % of its interior cells at levels 1 to 3 under the level rule, so far canopies are
-  opaque blobs and their shadows, if anything, too dark; the volume rule keeps 55 % and 52 %
-  at levels 2 and 3. Both are built and Phase 9 picks. At leaf fill 64 both rules thin far
-  canopies to almost nothing beyond level 1, so the fill the owner keeps in Plan 0032 matters
-  as much as the rule.
-- **Tree cells may be too slow to generate exactly.** If Phase 2's forest rate cannot keep the
-  ring latency bars at 10 m/s, the lever is a centre-sampled canopy that keeps a cell by a
-  per-cell hash at the interior shares above, an approximation the property test then bounds
-  instead of matching exactly. That is an architect amendment.
-- **Grazing rays are the step cost.** A ray skimming terrain to the horizon crosses every level
-  at brick or cell granularity near the surface; the bound of non-empty chunks helps only rays
-  that leave the slab. If Phase 8's march misses its bar, the levers are a coarser shadow walk
-  by distance (a followup) and a lower `r_clip` in the portable profile (two levels end at
-  512 m).
-- **The first seam's margin is thin in flight.** `s_1` leaves 0.27 chunk between the switch and
-  the near sphere's guaranteed edge, 0.17 s at 10 m/s against a 500 ms p95 latency, so the
-  "coarser on an absent chunk" fallback fires at the first seam in flight. It shows coarser
-  geometry, never a hole; Phase 8 counts the pixels.
-- **The seam without the upscaler.** The band is dithered only when an upscaler runs;
-  otherwise the hard switch shows up to half a coarse cell of surface offset on grazing
-  terrain. Phase 4's plane test bounds it; Phase 9 judges it.
-- **Interiors left out of the far field wall off long sightlines underground.** The outdoor
-  coarse path draws no caverns, so a camera in a cavern sees rock where a passage continues
-  past s_1. The cave-like consumer has no far field; a source that needs it there pays for
-  interior clip chunks in records and slots, which Phase 2's census would show.
-- **Thin surface layers at distance.** The half rule's exposed-material choice keeps grass on
-  grass-over-soil, but where the rule empties the cell holding the exposed layer, the cell
-  under it shows soil. Phase 2 prints the share; Phase 9 judges the colour.
-- **The source's coarse path is the consumer's work.** A coarse path far from the half rule
-  shows seams around edited chunks and at the level boundary. Phase 2's property test is the
-  template a consumer copies; `Unsupported` is always safe (no far field).
-- **Plan 0032's shape.** The scene, the key light and the lighting rays' per-call argument are
-  Plan 0032's. If its close changes the interface section this plan cites, the architect
-  re-reads Phases 2, 6 and 8 before the go.
-- **Editing `march.wgsl` and `light.wgsl` reaches the bake's module.** They are its source.
-  Phase 1's baked-face test and Plan 0032's are the guard, and every later phase keeps them
-  green.
-- **Determinism:** clip chunks and overlays are integer, seeded through the source, and
-  thread-order independent (Phase 3's hash at 1 and 7 workers). Rendering is not deterministic;
-  its goldens are blessed on lavapipe with the band off.
-- **Threading:** coarse generation and overlay builds run on the existing workers, outside any
-  lock but the chunk read lock an overlay build takes, as demotion does today.
-- **Precision:** at 1 km a position is 10 240 voxels from the camera; `f32` keeps about 1e-3
-  voxel there, within the walk's plane-order tolerance. A camera far from the world origin is
-  an existing limit, not this plan's.
-
-## What this plan does NOT do
-
-- **Sky, sun, moon and time of day** (Plan 0032): this plan extends its directional shadow
-  ray and adds no light term.
-- **Baked or emissive light at a clip hit**, a clip cell in the baked store, or a far field
-  for the bake's rays.
-- **A far field for the probe rays, the translucent walk, the glass reflection or the field
-  look.** The lamp's bounce channel stays near-field; translucent voxels beyond the near
-  window are not drawn as glass.
-- **Water surfaces, reflection and refraction** (Plan 0034): water optics at distance, and
-  whether its secondary rays take the far field, are that plan's.
-- **Aerial perspective and volumetric clouds** (Plan 0035): it consumes the far-field hit
-  distance this plan writes; cloud shadows on far terrain are that plan's.
-- **Weather, wet surfaces and snow cover** (Plan 0036), including snow on far terrain.
-- **Antialiasing mechanisms.** Phase 7 reads the far field's stillness and stops on a bad
-  reading; a fix beyond the levers it names is its own plan.
-- **Retiring ADR-0003's LOD-only ring**, or a coarse path for the cave source: a later
-  decision by measurement.
-- **More than three levels, or a horizon beyond 1024 m**: the overlay uses the three
-  `ChunkMips` levels; deeper levels need deeper mips.
-- **Prefab placements in the far field**: `StampedSource` forwards `coarse_chunk` to its base,
-  so stamped prefabs are absent from clip levels until a followup downsamples them.
-- **CPU queries, raycasts or collision against clip levels**, and edits beyond `r_full`.
-- **A shadow walk that coarsens with distance from its origin** (cone-like): a followup if
-  Phase 8's low-sun reading asks for it.
-
-## Owner answers
-
-1. **The scene and the rules (owner, 2026-10-22).** The far field's scene includes Plan 0032's
-   seeded forest; both readings of the half rule are built and judged on screen, the
-   level-by-level rule the default until the owner picks.
-2. **The forest readings (owner, 2026-11-03).** "the main thing that I care about for now is a stable image without any flicker or aliasing artiacts. we move towards this image by any means possible, considering performance of course. all other things doesnt really matter as of now, so just go with recommended" So the
-   recommended option: the forest matrix is cut to 300 frames and the worst cases (Phase 8,
-   reading 5; Budgets).
-3. **The order (owner, 2026-11-10).** Plans 0060, 0061, 0058, 0044, 0045, then M10; the outdoor
-   plans stay approved through the review pass.
-
-## Architect calls of the 2026-11-10 pass
-
-The owner was away; each of these took the recommended option and is his to overturn.
-
-1. **A clip hit reads no baked store** (emissive 0, not counted missing). The alternative, a
-   coarse store block per clip brick, is rejected in the Decision.
-2. **The bake takes no far field** and keeps the job chunk as its origin; its rays stay within
-   the light radius of the job, where full detail is what a baked value must see.
-3. **Probe rays, the translucent walk, the glass reflection and the field look take no far
-   field.** The far field is off under the field look.
-4. **The sky ray takes the level of its origin** within `SKY_RAY_VOXELS`, so a far hit's sky
-   ray does not walk full-detail chunks that are not resident there.
-5. **A clip hit stores the clip normal**; ADR-0042's blend and ADR-0049's store read do not run
-   on it.
-6. **`clip_switch` follows the live `r_full`**, and the application keeps `r_lod` equal to
-   `r_full` while the far field is on.
-7. **Phase 7 is new**: a stillness reading with the strip rig and a stop rule at twice level
-   0's changed share. The factor is a proposal.
-8. **Phase 3's settled runs use `r_clip` 6**; the default counts are asserted without
-   generation.
-9. **`--settle-clip`** is added so Phase 8's readings wait for residency; a run that times out
-   is labelled unsettled.
-10. **The gated `far_field.png` renders at `r_full` 4 and `r_clip` 6**; the default-radius
-    golden is born a soak test.
-11. **No key, bit or binding is named**; `dev` takes the next free one.
-
-## Implementation log
-
-> Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
-> above are the contract. This section records what happened.** Observations, never conclusions:
-> no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
-> Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
-> resume notes go to the plan's readings log, `docs/plans/logs/0033.md` (started from
-> `templates/readings-log.md`), and this section links it once it exists.
-
-Readings, gate counts and attempts: [logs/0033.md](logs/0033.md).
-
-| phase | owner | state | commit |
-|---|---|---|---|
-| 1a: the world half of the skeleton | dev | done; deviations in Notes | 60870431 |
-| 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in Notes | 784aeed5 |
-| 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in Notes | 04a86a57, e7689f1c, 8487d754 |
-| 2a'': the point sample asserted and the top cell grass | dev | done; deviations in Notes | 76851b58, 4e1f454e |
-| 2b: the census | dev | done: readings only (logs/0033.md); deviations in Notes | b385cc35 |
-| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | done: readings in logs/0033.md; no stop; deviations in Notes | cec8488f, bcaa6325, b9877bd7, ae5b1c95 |
-| 3: Clip residency on the streamer (after the merge of main, adb4252f) | dev | done: bars 1 to 5 pass; bar 6 read (logs/0033.md); deviations in Notes | b7c1f022 |
-| 5: Edits fold into the far field, and the sampled default (orchestrator, 2026-11-27) | dev | done: both bars pass, Phase 3's pinned hash unchanged; deviations in Notes | committed with this row |
-| 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
-| 4a: three levels in the mirror, scrolling | dev | not started | |
-| 4b: the band, the bounds and the clip normals | dev | not started | |
-| 6: the key light over the far field (rewritten 2026-11-26) | dev | not started | |
-| 7: Is the far field still? A reading | dev | not started | |
-| 8a: the fly-through's switches and HUD rows | dev | not started | |
-| 8b: the autopilot and horizon readings | dev | not started | |
-| 8c: the forest under a low sun | dev | not started | |
-| 9: The owner's windowed outdoor flight | human | not started | |
-| 10: The picks as tests | dev | not started | |
-
-### Notes
-
-- Brief 1a, names: the plan's `Coarse` is `ClipFill` (as the 2026-11-17 section has it); the
-  plan's `ClipChunk::Cells(Chunk)` is `ClipChunk::Cells(Box<Chunk>)` (clippy's
-  `large_enum_variant`); `World::generate_clip(level, extent, rule, source, threads)` returns
-  the clip chunks inserted; `ClipCoord` lives in `clip.rs` with `CLIP_LEVELS` 3.
-- Brief 1a, exposure: a neighbour across the chunk's face is not air to either reading of the
-  half rule. Data shapes says "a child on the chunk's face counts as exposed there" for `Half`
-  and "the same material rule" for `HalfVolume`; under it bar 5 fails at the chunk's corner
-  cells by volume (level 2: 21 exposed lower voxels against 16 top; level 3: 105 against 64)
-  and the two readings differ at level 1 (ADR-0028: they agree there). Phase 1's text, bar 5's
-  "its only exposed voxels are its `4^k` voxels in the z = 31 layer" and ADR-0028's "those with
-  an air face neighbour" are the rule built.
-- Brief 1a, added beyond the brief's list: `ClipCoord::{new, of_chunk, cell_edge, span,
-  min_voxel, full_chunks}`, `ClipChunk::cell`, `write_mips` and `write_uniform` (a full chunk's
-  level-`k` mips placed in a clip chunk; the overlay of Phase 5 is this write), `downsample_clip`
-  (the exact reduction from full detail, the reference brief 2a's bars read against), and a
-  one-material shortcut in `ChunkMips::build_with`.
-- Brief 1a: `PlaneBoxSource` is public in `svet-world` (`clip.rs`), so brief 1b's
-  `gpu_far_field.rs` uses the same source; `StampedSource` keeps the default `Unsupported`
-  (forwarding its base's coarse path would drop its placements). `World::insert_clip` marks
-  nothing dirty: the mirror's clip upload path is brief 1b's and 4a's.
-- Brief 2a, names: question 2's arms are `trees::FarCanopy::{Envelope, Voxels}` (`Envelope`
-  the default) on `ForestSource::with_far_canopy`; the envelope is the trunk as `bark` and
-  every voxel `in_canopy` tests as the variant's leaf row, reduced under the residency's rule,
-  at levels 1 to 3. `Placement` gains `leaf` and `bounds()`.
-- Brief 2a, the tree cells: every cell that meets a tree's box is the chunk-by-chunk downsample
-  of the tree's full chunks, ground included (the full chunk generated, its mips built, the
-  cells copied); the other cells of those chunks keep the centre-sampled rule.
-- Brief 2a, the column bound: the analytic one (`BASE_Z` + 200) first, then the 64 x 64 cell
-  columns the cell rule reads; `Uniform(rock)` where every cell would be rock (the lowest cell
-  column more than `SOIL_DEPTH` over the top cell's test voxel), not "more than 40 voxels
-  under the lowest". A cell of edge `e` at `zl` is solid when `h >= zl + e / 2 - 1` (half its
-  column's voxels); its column is read at `lo + e / 2 - 1` in x and y.
-- Brief 2a, bar 1 read as occupancy (solid against air); the material difference is printed.
-  **Unmet:** it fails on the caverns the coarse path leaves out (readings log); a stop for the
-  architect.
-- Brief 2a: `world_budget`'s outdoor arm and `census.rs` are left to brief 2b.
-- Brief 2a', the carve: in its own commit (`e7689f1c`). `OutdoorSource::carve_bounds` (public)
-  and the test's own copy of it (`far_field_source.rs`), so the carve reverts alone.
-- Brief 2a', bar 1: the downsample is each full chunk's `ChunkMips::build_with(Half)` in place
-  (what `downsample_clip` writes), built once per full chunk for all levels. The *cavern zone*
-  whose exposed cells leave both shares is read as: top voxel more than `CAVE_DEPTH` under every
-  column, no carved voxel in the cell or a face neighbour. Gate block: level-1 clip chunks
-  x, y `[8, 12)`, z `[3, 6)`. The wide form keeps z `[2, 6)` as built.
-- Brief 2a', bar 2: ladder step 2 (the gate keeps both rules); the gate chunk is level-3
-  `[1, -3, 1]` (26 whole trees, 50 meeting it).
-- Brief 2a', **unmet:** bar 1c at level 1: 2 judged cells farther than a cell, both coarse
-  grass over downsample air in the tunnel's roof slot (x about 200, where the capsule's top
-  meets the surface): first grid cell `[167, 62, 136]`, voxels x `[206, 208)`, y `[-4, -2)`,
-  z `[528, 530)`, its top voxel 2 over its lowest column (527) and 1 over its test column
-  (528); one solid voxel (grass at `[206, -4, 528]`, the test voxel) of 8. Stopped for the
-  architect (readings log); no variant tried. The axis cells at levels 1 to 3 are air.
-- Brief 2a'', bar 1d's cavern exemption read literally: a cell whose test voxel lies more than
-  `CAVE_DEPTH` under its own column and is not carved is not checked, whether or not the cave
-  opens there (`material_at`'s cave noise is never sampled by the bar).
-- Brief 2a'', bar 1 (gate and wide) now judges levels 1 to 3 over its box (bar 1d and the
-  printed shares); the old assertion stays at level 1 only. Bar 1c's far cells are printed with
-  their minimum voxel and solid voxel count; `judge` counts the split's "top cell" as a coarse
-  solid cell with no solid coarse cell over it in the grid.
-- Brief 2a'', bar 1 wide's time is 10.0 s (load 8.2), over brief 2a''s 5.19 s: it now reads
-  levels 2 and 3 and bar 1d. It is soak-marked; no gate test is over 10 s alone.
-- Brief 2b, files: the outdoor arm is a module of the example, `examples/world_budget/far.rs`
-  (as `strip/args.rs` is `strip.rs`'s); `world_budget.rs` gains the `--source outdoor` word and
-  the hook. `census.rs` gains `ClipCensus` and `World::clip_census`; `tests/clip.rs` gains
-  `the_clip_census_counts_kinds_and_bricks`. Not touched: `docs/nfr/03-memory.md` and `nfr.md`
-  section 5 (Phase 2's projection rows): the readings sit in the log beside the guesses.
-- Brief 2b, flags: `--far LEVELS,R`, `--trees`, `--far-rule level|volume`, `--leaf-fill N`, and
-  three beyond the plan's list: `--far-canopy envelope|voxels` (question 2's arm), `--spawn`
-  (default `forest` with trees, `outside` without) and `--threads` (default half the logical
-  cores, the streamer's default workers).
-- Brief 2b, the census generates each level through its own pool (each coarse call timed, the
-  ball of `R + 1` for the faces), not `World::generate_clip`; the ball of `R` is inserted into a
-  `World` and counted by `World::clip_census`. "Kept by the carve" is read as: a `Cells` clip
-  chunk whose box meets `carve_bounds` and holds no grass or soil cell.
-- Brief 2b, **not read:** the stream workers' busy share at `build.workers`' default
-  (`StreamStats` has no busy counter; no streamer ran). The census pool's share is printed and
-  is about 1 by construction. Every rate is loaded (load 6 to 13; never quiet) and the plan's
-  rate guesses stay unconfirmed.
-- Brief 2b, the forest's rings: at the forest's spawn every tree lies within 2 560 voxels, so
-  the rings of levels 2 and 3 hold no tree; the per-level tree figures are read over every
-  tree as well as over the ring.
-- Brief 2c (first half), CPU time: the first field of `/proc/thread-self/schedstat`, which lags
-  by up to a scheduler tick (1 ms here) a reading; `--eye` takes an optional third value, the
-  height over the surface (default 300, ruling 3's 30 m). Added: `ForestSource::coarse_chunk_marked`
-  and `CoarseStep` (the steps a caller times), `OutdoorSource::rock_bound` and
-  `OutdoorSource::coarse_scan` (public, the test reads both), each face direction's workers.
-- Brief 2c (first half), `the_rock_bound_changes_no_answer`: seed 1's carve box lies wholly over
-  the bound's depth, so the carve clause reads the carve clip chunks of seeds 1 to 64 (some
-  deep enough for the bound by depth alone). The first clause still passes with the depth line
-  loosened by 100 voxels (the footprint's surface lies over it; logs/0033.md).
-- Brief 2c (second half), names: the arm is `trees::FarTrees::{Exact, Sampled}` on
-  `ForestSource::with_far_trees` (default `Exact`), read under `FarCanopy::Envelope` only;
-  `world_budget --far-trees exact|sampled` refuses `sampled` with `--far-canopy voxels`. Its
-  work is timed as an added `CoarseStep::Sample`.
-- Brief 2c (second half), `sampled_tree_cells_are_the_point_sample` reads the envelope
-  forest's full detail as the fill-256 forest's `ForestSource::material` (through the
-  prefabs), and checks every cell of the gate column's clip chunks under `Half`, with the
-  `HalfVolume` answer asserted equal to the `Half` one.
-- Brief 3, files beyond Phase 3's list: `crates/svet-world/src/stream/clip.rs` (new, the clip
-  levels' residency), `stream/residency.rs` (the shell offsets as a free function), `lib.rs`
-  (exports); `clip: None` added to every `Residency` literal (`svet-world`, `svet-net`,
-  `svet-render`'s `settings.rs` and two `gpu_mirror_*` tests, the fly-through's `scene.rs`,
-  `world_budget.rs` and three tests), and `settings.rs`'s `build.residency` debug strings gain
-  `clip: None`; no gpu binary was run for them (literal only).
-- Brief 3, names: the clip queue is a second vector in the workers' queue, taken after every
-  near job; `StreamEvents::{clip_loaded, clip_latency_ticks, clip_evicted}`;
-  `StreamStats::{resident_clip, queued_clip, clip_in_flight, generated_clip,
-  far_field_unsupported}`; public `chunks_entering(r, d)`, which bar 2's "the residency's
-  entering set" reads (no streamer runs in that test). A level with `levels` 0 streams none.
-- Brief 3, the order's distances: world distance is the squared voxels from the centre of the
-  nearest focus *full* chunk to the clip chunk's centre; ring is "farthest corner past `s_k`";
-  keys are recomputed at every change of the focus full chunks, not at `set_radii` (which
-  leaves the clip queue as it is).
-- Brief 3, `Unsupported`: the first such answer turns the far field off for the streamer's
-  life (queue cleared, residents dropped, the flag set).
-- Brief 3, bar 1: the "seeded integer hills test source" is the test's own (`Hills`, one
-  material per cell at levels 1 to 3 by construction); the plane source carries one box so
-  some clip chunks are `Cells`. Bar 3 runs `r_full` 5 and `r_clip` 5 (fallback clip chunks
-  exist at level 1 only there) and `set_radii(4, 4)`.
-- Brief 3, bar 6: `world_budget --flight SECONDS` (module `examples/world_budget/flight.rs`);
-  the flight holds the eye's height constant; the forest ran under both tree arms because the
-  default is still `Exact` while the owner's answer of 2026-11-27 names the sampled arm the
-  default: flipping `ForestSource`'s default is not done (no brief carries it yet).
-- Brief 5, files beyond Phase 5's list: the fly-through's call is in `src/run/edit.rs`
-  (`Run::edited`, which every applied edit result passes through), not `main.rs`; the
-  sampled default touches `src/trees.rs`, `tests/far_field_source.rs` and
-  `examples/world_budget/far.rs`.
-- Brief 5, names: `Streamer::note_edits(&World, &[ChunkCoord])` (it takes the world, as
-  `update` does, to read each chunk's lock); `ClipChunk::patch` (a uniform clip chunk becomes
-  its cells); "marks them dirty" is the patched bricks' dirty bits (`Chunk::set_brick`) plus
-  `StreamEvents::clip_patched`; `StreamStats::{overlay_entries, overlay_bytes}` (bytes by
-  `persist::mips_bytes`, the struct, brick arrays and class boxes). Builds run after
-  demotions and before loads; a sequence number per build keeps the newest; a chunk leaving
-  residency unedited drops its entry; an `Unsupported` answer clears the overlay.
-- Brief 5, added: `no_edit_leaves_the_overlay_empty` and `the_newest_build_wins`
-  (`clip_edits.rs`); the regenerated bar runs all three levels (the focus moved 60 chunks)
-  and compares `ClipChunk` equality, dirty bits included.
-- Brief 5, not covered: a placement written into a chunk at insertion (ADR-0066) changes its
-  voxels without an edit result, so its clip cells do not take it.
-- Brief 5, the sampled default: `FarTrees::default()` is `Sampled`; bar 2
-  (`tree_cells_equal_the_downsample`, both forms) names `Exact`; `world_budget`'s
-  `--far-trees` defaults to the sampled arm under the envelope and to `Exact` under
-  `--far-canopy voxels` (its only arm there). Added `the_default_forest_answers_the_sampled_arm`.
-- Brief 2c, every forest run is loaded (load 6.75 to 10.47 at the starts); the CPU-time
-  columns are the readings.
-
-## Amended 2026-11-27 (orchestrator, the sampled default carried)
-
-The owner's answer of 2026-11-27 (question 1: the sampled envelope is the default, the exact
-reduction stays as an arm) had no brief to carry it. **Brief 5 carries it:** `ForestSource`'s
-default `FarTrees` becomes the sampled arm, `Exact` stays reachable as it is today, and the
-tests and readings that name the default follow. Its done-when: a CPU test that a default
-`ForestSource` answers the sampled arm's coarse cells, and that `Exact` still answers its own.
-
-## Amended 2026-12-01 (architect, the owner's go): the far field's direction
-
-Read at main `8464f8ac` (the world half merged: `ClipCoord`, `MipRule`, `coarse_chunk`, the
-clip residency, the overlay) against the backlog's "A hybrid far field" (the owner's agreed
-direction of 2026-11-20), "A beam prepass" (its rasterised-boxes arm) and "Distant trees that do
-not wobble", and the backlog review of 2026-12-01 (owner question 1, answered (a)). This section
-is the errata of the render half (briefs 1b, 4a, 4b, 6, 7, 8a to 8c, 9 and 10) and of the
-2026-11-26 sections where they describe it; where they disagree, this wins. The world half is
-not touched: every clause of ADR-0028 on the clip levels, the source's coarse path, the half
-rule, the overlay and the column horizon over the levels stands under every option below.
-**The render half opens with brief 0, a spike that measures the two ways of drawing the clip
-levels before either is built in full.**
-[ADR-0095](../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md)
-(proposed) records the hybrid for the case the spike confirms it.
+- **What:** the image tests, goldens and bars Phases 1 to 8 name, written now with the values the Phase 9 window
+  settled, and the readings they replace cited from the log; the cost per profile table (Portable, Floor, Rich) for
+  `docs/nfr/02-frame-budget.md`.
+- **Files touched:** the `gpu_*` test files and `golden/` images Phases 1 to 8 name, `docs/plans/logs/0033.md`.
+- **Done when:** every image test Phases 1 to 8 name exists, asserts the picked value or the bar the plan states (a bar
+  the window moved says so in the log, with the owner's words), and passes in the gpu tier under the lock; each one over
+  10 s on lavapipe is `#[ignore = "soak"]` and passes once by name. A test for a mechanism the window dropped is not
+  written, and the log names it.
+
+## The render half's direction (architect, 2026-12-01, the owner's go)
+
+Read at main `8464f8ac` (the world half merged) against the backlog's "A hybrid far field" (the owner's agreed direction
+of 2026-11-20), "A beam prepass" and "Distant trees that do not wobble". Where this section and Phases 1 to 10 disagree,
+this wins. **The render half opens with brief 0, a spike that measures the two ways of drawing the clip levels before
+either is built in full.** ADR-0095 (proposed) records the hybrid for the case the spike confirms it.
 
 ### What is the same under every option
 
-- **The world's far field.** Three clip levels of 64³ cells, generated by the source, streamed by
-  the clip residency, patched by the overlay. Plan 0116's far copies and Plan 0115's blobs write
-  cells into these clip chunks (`PlantedSource::coarse_chunk` over the inner coarse answer);
-  what draws the cells does not change what is in them. Under either option a far tree beyond
-  `s_1` is its envelope's cells, drawn as cubes; the 15 to 60 m wobble of the "distant trees"
-  entry lies inside the near field under every option, and the plan's arm for it stays Phase 9's
-  flight at `r_full` 10 (question 3 of 2026-11-26).
-- **The key light over the far field** (brief 6 as rewritten 2026-11-26): the column horizon
-  over level tiles, no ray. The tiles are built from the clip chunks' cells on the CPU, as
-  `ColumnMap`'s sheets are built from a chunk's bricks today, not from what the frame drew, so a
-  far face's key light and a near face's far horizon are the same whether the cells are marched
-  or rasterised. "A raster far field has no column map" holds for a far field that is meshes
-  alone; ours keeps the cells.
-- **A far hit's record:** `t`, the normal, the material and its level in the hit flags; no
-  baked store, emissive 0, `E_sky(n)` unoccluded (answered 2026-11-17). Every pass after the hit
-  pass (light, denoise, FSR 2, Plan 0035's aerial perspective) reads that record and nothing
-  else of the far field, so the frame after the hit buffer is the same code under both options.
-- **Determinism.** `svet-world` changes under no option. A mesh, where one exists, is a pure
-  function of one clip chunk's cells, built per clip chunk, so thread order cannot reach it; a
-  CPU test pins its hash on `PlaneBoxSource`. Rendering stays non-deterministic as today.
+- **The world's far field.** Plan 0116's far copies and Plan 0115's blobs write cells into the clip chunks; what draws
+  the cells does not change what is in them. A far tree beyond `s_1` is its envelope's cells, drawn as cubes. The 15 to
+  60 m wobble of the "distant trees" entry lies inside the near field under every option; the plan's arm for it is Phase
+  9's flight at `r_full` 10, and no raster or cached stand-in for that band is built here (owner, 2026-11-26).
+- **The key light and the hit record.** Phase 6's level tiles are built from the clip chunks' cells on the CPU, not from
+  what the frame drew. Every pass after the hit pass reads the hit record and nothing else of the far field, so the
+  frame after the hit buffer is the same code under both options.
+- **Determinism.** `svet-world` changes under no option. A mesh is a pure function of one clip chunk's cells; a CPU test
+  pins its hash on `PlaneBoxSource`.
 
 ### The options
 
-**A. The marched clipmap as written** (ADR-0028's render clauses; briefs 1b, 4a and 4b). Clip
-chunks are mirrored as chunk records and packed bricks; `far_walk.wgsl` picks a level per point
-by distance from the camera, with the dithered band, and the primary ray walks the levels to
-10 240 voxels.
+**A. The marched clipmap as written** (ADR-0028's render clauses; briefs 1b, 4a and 4b). Nothing new to walk or store,
+any ray may opt in (Plan 0034's traced reflection could see a far ridge), the fallback on an absent chunk is free, one
+representation at every distance. Its cost is steps: every pixel below the horizon that is sky today (the window ends at
+154 m) walks on to the far limit, about 50 chunk-sized cells of air a ray, and a grazing ray steps at brick or cell
+granularity through every level. That step cost is unread. Read is the hit pass with no far field: RTX 3080 Laptop 2.33
+ms on the hills at noon and 1.21 ms in the forest, of a 6.7 to 6.8 ms GPU frame (`f8cbcb2d`, loaded); RADV RENOIR 21.9
+ms on the hills and 10.7 in the forest, of 53 and 44 ms at 1080p, and 25 to 34 ms at 2530 x 1378 Portable at Plan 0096's
+window. The 3.0 ms bar with the far field on (+0.3 to 1.0 ms over off) is a guess; on the RENOIR the hit pass misses
+that line by 3.5 to 7 times before the far field adds a step, and `docs/nfr.md` section 2 records the miss with no lever
+left in the shipped settings. VRAM is the census's 0.135 to 0.161 GB plus 27 MB of level column maps. Stillness is
+unread: one point sample a pixel under FSR 2's jitter, the level dithered per frame in the band.
 
-- *Gains:* nothing new to walk or store (the brick, the slots, the records, the scaled walk);
-  any ray may opt in, so Plan 0034's traced reflection could see a far ridge; the fallback to a
-  coarser level on an absent chunk is free; one representation at every distance.
-- *Costs, frame.* Every pixel below the horizon that is sky today (the window ends at 154 m)
-  walks on to the far limit: about 50 chunk-sized cells of air across the four windows a ray,
-  and a grazing ray along terrain steps at brick or cell granularity through every level
-  (ADR-0028's own Negative). That step cost is unread; what is read is the hit pass with no far
-  field: RTX 3080 Laptop 2.33 ms on the hills at noon and 1.21 ms in the forest, of a 6.7 to
-  6.8 ms GPU frame (`f8cbcb2d`, loaded); RADV RENOIR 21.9 ms on the hills and 10.7 in the forest,
-  of 53 and 44 ms at 1080p (the same readings), and 25 to 34 ms at 2530 x 1378 Portable at Plan
-  0096's window. The plan's bar (primary rays at most 3.0 ms on the RTX with the far field on,
-  +0.3 to 1.0 ms over off) is a guess; on the RENOIR the hit pass misses the 3.0 ms line by 3.5
-  to 7 times before the far field adds a step, and `docs/nfr.md` section 2 records that miss
-  with no lever left in the shipped settings.
-- *Costs, VRAM:* 0.135 GB of pool, records and tables for three levels on the hills, 0.156 to
-  0.161 in the forest (brief 2b's census; 42 to 48 MB a level), plus 27 MB of level column
-  maps (brief 6, arithmetic).
-- *Stability:* a cell is 1.6 internal pixels where its level starts and 0.5 where it ends; one
-  point sample a pixel under FSR 2's jitter; the level per pixel dithered per frame in the band.
-  Unread; brief 7's stop rule reads it.
+**B. The hybrid** (ADR-0095 has the mechanism and its consequences): each `Cells` clip chunk is meshed on the stream
+worker that generated it (exposed faces, binary greedy meshing; 8 B a quad, a guess) into a vertex pool under ADR-0013;
+the mirror holds no clip brick and no clip record. One render pass before the hit pass draws the levels' quads under the
+frame's jitter into a depth target and a `u32` record (material, face, level) at the internal resolution, its near plane
+at the first band's start. The hit pass marches the near field with `t_limit` at that pixel's raster depth and adopts
+the raster record where the march ends without a hit. It removes the far march's step cost on both adapters. VRAM by
+arithmetic: a level's ball holds about 6.2e6 top cells and on the hills about half as many risers, merged by a guessed 3
+to 6 times: about 2e6 quads a level, 16 MB, 50 MB for three against 0.135 GB; the spike reads it. MSAA on the prepass is
+a lever a march does not have, and Plan 0116's Phase 6b cards become an alpha-tested upright quad in the same pass. It
+costs a render pass that draws world geometry (ADR-0001's one bounded exception), a second representation of the far
+cells, no far field for a secondary ray (answer 8), a fill cost per quad at the horizon (the spike reads the fragment
+count), and a level switch per clip chunk instead of per pixel: a hard edge that pops by up to half a cell as the ring
+passes (ADR-0091's far-copy snap shows there too), which a per-chunk fade would dither again. Stability is not raster's
+for free: one coverage sample a pixel aliases as one ray does. The mesher's cost is a guess (tens of microseconds a 64³
+chunk, Morley's figure), and every overlay patch re-meshes its clip chunk.
 
-**B. The hybrid: the clip levels rasterised as meshes into a depth prepass, the near field
-marched to that depth.** Each `Cells` clip chunk is meshed on the stream worker that generated
-it (beside Plan 0107's slot image): the exposed faces of its cells, merged by binary greedy
-meshing (Morley; `docs/references/voxel-optimizations.md`, "Meshing, for a raster far field"),
-packed as quads (8 B a quad, a guess) into a vertex pool reserved under ADR-0013 with bins like
-the brick pool's. The mirror holds no clip brick and no clip record. One render pass before the
-hit pass draws the levels' quads (one indirect draw a level over the frustum-culled clip chunks
-of its ring, vertices pulled from the pool, no index buffer) under the frame's jitter into a
-depth target and a `u32` record (material, face, level) at the internal resolution; its near
-plane is the first band's start, so its depth precision is spent on 83 m to 1 km. The hit pass
-marches the near field with `t_limit` at that pixel's raster depth and adopts the raster record
-where the march ends without a hit. Everything after the hit buffer is unchanged.
-
-- *Gains:* the far march's step cost is gone on both adapters: the cost is quads drawn, not
-  voxels crossed, and a grazing horizon costs what a head-on one does. The far field's VRAM is
-  quads and level tiles instead of bricks and records: by arithmetic a level's ball holds about
-  6.2e6 top cells (pi x (22 x 64)² columns) and on the hills about half as many risers, merged
-  along contours (adjacent columns differ by at most one level-1 cell, brief 2a') by a guessed 3
-  to 6 times: about 2e6 quads a level, 16 MB at 8 B, 50 MB for three against 0.135 GB; the spike
-  reads it. The far normal is the quad's face for free. MSAA on the prepass is a lever against
-  edge aliasing that a march does not have. Plan 0116's Phase 6b cards become an alpha-tested
-  upright quad an anchor in the same pass instead of a traced quad in the march.
-- *Costs:* a render pass draws world geometry for the first time (the frame's three render
-  pipelines today are the HUD, the loading screen and the present blit): ADR-0001's marched
-  world gains one bounded exception, which is ADR-0095's subject. A second representation of
-  the far cells (the mesh beside the cells it is built from; the cells stay the truth). No
-  secondary ray has a far field: a reflection or a shadow ray cannot hit a mesh, so Plan 0034's
-  traced reflection sees the near field and the sky beyond it, not a far ridge (owner question
-  1). Micro-triangles: at level 3's far edge a cell is half a pixel, and a riser quad of one cell
-  rasterises as a 2 x 2 fragment quad whatever its size, so the fill cost at the horizon is per
-  quad, not per pixel; greedy merging along contours is what keeps most quads over a pixel, and
-  the spike reads the fragment count. The level switch moves from per pixel (the band) to per
-  clip chunk (the ring): no dither, and a hard edge that pops by up to half a cell as the ring
-  passes (ADR-0091's far-copy snap shows there too), which a per-chunk fade would dither again.
-  Stability is not raster's for free: one coverage sample a pixel at the same jittered position
-  aliases as one ray does; a textured card is calm because its texture is filtered, a cube's edge
-  is not. The mesher's cost on the workers is a guess (tens of microseconds a 64³ chunk,
-  Morley's figure, unread here), and every overlay patch re-meshes its clip chunk.
-
-**C. The marched clipmap with a coarse beam prepass over the levels** (the backlog's "A beam
-prepass", arm 1, moved out to the far field). A 1/8-resolution pass marches the levels once per
-8 x 8 tile with the same `far_walk` and writes a conservative start distance; each primary ray
-starts its far walk there. Compute-only, no mesher, no second representation.
-
-- *Gains:* cuts the empty-space steps A pays at an eighth of the rays' cost; everything of A
-  stands.
-- *Costs:* does not cut the grazing case, where the surface and not the air sets the steps; a
-  tile's conservative minimum under-reaches at silhouettes, so the fine ray still walks from
-  there; one more pass and texture. Named as the fallback if B is excluded on stillness and A
-  misses its cost bar; not built in the spike.
-
-Not re-opened: ADR-0028's Alternatives A to C (a heightfield, an octree, impostors for terrain)
-and the backlog's "global lattice" (a renderer in place of the march).
+**C. The marched clipmap with a coarse beam prepass over the levels.** A 1/8-resolution pass marches the levels once per
+8 x 8 tile and writes a conservative start distance. It cuts the empty-space steps A pays and nothing of the grazing
+case. It is the fallback if B is excluded on stillness and A misses its cost bar; not built in the spike. Not re-opened:
+ADR-0028's Alternatives A to C and the backlog's "global lattice".
 
 ### Brief 0: the spike (the render half's first brief)
 
 - **Owner skill:** dev
-- **What:** both arms on one static skeleton, measured; no mechanism beyond what the readings
-  need. The skeleton (brief 1b widened): three static level tables for a static set of clip
-  chunks from `World::generate_clip` over the extent the poses see (no scrolling, no streaming,
-  no edits, no HUD rows), the far-field uniform, the level bits in the hit record,
-  `reads_store` false above level 0, the bake's guard (brief 1b's `Shadow` bar). Arm A:
-  `far_walk.wgsl` with the level rule by distance and a hard switch at `s_k - w_k / 2` (no band:
-  the band is a lever read after the pick). Arm B: a CPU mesher of a `ClipChunk`'s exposed faces
-  (plain faces first; greedy merging only if the quad count or the VRAM reading asks for it), a
-  vertex pool, one render pass writing depth and the `u32` record at the internal resolution
-  under the frame's jitter, `hit.wgsl` taking the raster depth as `t_limit` and the raster
-  record on a miss. Both arms write the same hit record. A render setting `far_field.draw:
-  march | raster` (`Rebuild`), shown in the window, picks the arm; if B is picked the setting
-  stays (A is then the arm that costs nothing when off; owner rule, 2026-11-12), if A is picked
-  it goes with the arm.
-- **Scenes and poses** (the outdoor source, `--seed 1`, aerial on at its defaults, the sun at
-  `10,270` and at noon): the hills from `vista` (30 m up, the horizon ahead); the hills from the
-  ground at `outside` (2 m up, looking at the horizon: the grazing case); the forest from
-  `[0, -5568]` facing +y, 30 m up (ruling 3's pose: trees across the rings of levels 2 and 3;
-  `FarTrees::Sampled`, the default).
-- **Readings, both adapters** (RTX 3080 Laptop at Floor 1920 x 1080; RADV RENOIR at Portable
-  1280 x 720 with two levels, as `docs/nfr.md` reads that adapter), release, exclusive perf
-  lock, quiet or marked loaded, median of the last 30 of 300 frames, one run per cell, the far
-  field off as the base:
-  1. The hit pass's GPU time by timestamps (arm B: the raster pass plus the hit pass) and the
-     GPU frame.
-  2. Arm B's quads drawn per level and its fragment invocations (a pipeline statistics query
-     where the adapter has one, else the quad count alone); arm A's mean and p99 steps per far
-     pixel from the steps view.
-  3. The far field's VRAM: arm A's clip pool, records and tables; arm B's vertex pool; both
-     from `Frame::frame_bytes`.
-  4. Stillness, with the strip rig (`gpu_strip.rs`, `support/aliasing.rs`, as brief 7 would): a
-     still camera for 64 frames and a slow pan for 64 under FSR 2 at the default, the share of
-     pixels changing by more than 2/255 between consecutive frames per region (level 0, each
-     level, sky), per arm; and the key light's visibility bit-equal across two still frames in
-     both arms.
-  5. Agreement: the share of far pixels whose hit `t` differs between the arms by more than one
-     cell of its level. The mesh is the same cells, so 99 % is the bar; under it is a stop (one
-     arm draws cells the other does not).
-- **Files touched:** the files of briefs 1b and 4b as the 2026-11-26 section lists them
-  (`far_walk.wgsl`, `frame/far_field.rs`, `gpu_world/{mod,window,slot,format}.rs`,
-  `shaders/{hit,hitrec,temporal}.wgsl`, `bake/pipeline.rs`); for arm B
-  `crates/svet-render/src/far_mesh.rs` (the mesher and the pool; dev's name),
-  `shaders/far_raster.wgsl`, `frame/pipelines.rs` (the render pipeline), the settings row;
-  `apps/flythrough/tests/gpu_far_field.rs`; `docs/plans/logs/0033.md`.
-- **Done when:** the readings log holds the five readings for every cell (three poses, two suns,
-  two adapters, three arms: off, A, B) and states the pick below with the numbers that made it;
-  brief 1b's bars 1 to 3 and 6 pass under both arms (bar 1's box at 150 m is hit at its face by
-  the march and by the mesh); the gpu check runs `gpu_far_field` and `gpu_bake`; every existing
-  golden holds with the far field off.
-- **Time:** 36 runs of 300 frames, each behind a pre-roll; project from the first and stop for
-  the architect past the 20-minute rule (owner, 2026-11-25). The skeleton is the size of brief
-  1b; arm B's mesher and pass are a guess of the same size again.
+- **What:** both arms on one static skeleton, measured; no mechanism beyond what the readings need.
+- **The skeleton** (brief 1b widened): three static level tables for a static set of clip chunks from
+  `World::generate_clip` over the extent the poses see (no scrolling, no streaming, no edits, no HUD rows), the
+  far-field uniform, the level bits in the hit record, `reads_store` false above level 0, the bake's guard (Phase 1's
+  `Shadow` bar).
+- **The arms:** arm A is `far_walk.wgsl` with the level rule by distance and a hard switch at `s_k - w_k / 2` (no band:
+  the band is a lever read after the pick). Arm B is a CPU mesher of a `ClipChunk`'s exposed faces (plain faces first;
+  greedy merging only if the quad count or the VRAM reading asks for it), a vertex pool, one render pass writing depth
+  and the `u32` record at the internal resolution under the frame's jitter, `hit.wgsl` taking the raster depth as
+  `t_limit` and the raster record on a miss. Both arms write the same hit record. A render setting `far_field.draw:
+  march | raster` (`Rebuild`), shown in the window, picks the arm. MSAA 4x on the prepass is read as an arm of the
+  stillness table, kept only if the plain arm fails the stillness bar against A. Under B the Rich profile keeps the clip
+  bricks in the mirror beside the meshes, and brief 0 reads that arm's VRAM (answer 8).
+- **Scenes and poses** (the outdoor source, `--seed 1`, aerial on at its defaults, the sun at `10,270` and at noon): the
+  hills from `vista` (30 m up, the horizon ahead); the hills from the ground at `outside` (2 m up, looking at the
+  horizon: the grazing case); the forest from `[0, -5568]` facing +y, 30 m up (trees across the rings of levels 2 and 3;
+  `FarTrees:: Sampled`, the default).
+- **Readings, both adapters** (RTX 3080 Laptop at Floor 1920 x 1080; RADV RENOIR at Portable 1280 x 720 with two levels,
+  as `docs/nfr.md` reads that adapter), release, exclusive perf lock, quiet or marked loaded, median of the last 30 of
+  300 frames, one run per cell, the far field off as the base:
+  1. The hit pass's GPU time by timestamps (arm B: the raster pass plus the hit pass) and the GPU frame.
+  2. Arm B's quads drawn per level and its fragment invocations (a pipeline statistics query where the adapter has one,
+     else the quad count alone); arm A's mean and p99 steps per far pixel from the steps view.
+  3. The far field's VRAM: arm A's clip pool, records and tables; arm B's vertex pool; both from `Frame::frame_bytes`.
+  4. Stillness, with the strip rig (`gpu_strip.rs`, `support/aliasing.rs`, as brief 7 would): a still camera for 64
+     frames and a slow pan for 64 under FSR 2 at the default, the share of pixels changing by more than 2/255 between
+     consecutive frames per region (level 0, each level, sky), per arm; and the key light's visibility bit-equal across
+     two still frames in both arms.
+  5. Agreement: the share of far pixels whose hit `t` differs between the arms by more than one cell of its level. The
+     mesh is the same cells, so 99 % is the bar; under it is a stop (one arm draws cells the other does not).
+- **Files touched:** the files of Phases 1 and 4 (`far_walk.wgsl`, `frame/far_field.rs`,
+  `gpu_world/{mod,window,slot,format}.rs`, `shaders/{hit,hitrec,temporal}.wgsl`, `bake/pipeline.rs`); for arm B
+  `crates/svet-render/src/far_mesh.rs` (the mesher and the pool; dev's name), `shaders/far_raster.wgsl`,
+  `frame/pipelines.rs` (the render pipeline), the settings row; `apps/flythrough/tests/gpu_far_field.rs`;
+  `docs/plans/logs/0033.md`.
+- **Done when:** the readings log holds the five readings for every cell (three poses, two suns, two adapters, three
+  arms: off, A, B) and states the pick below with the numbers that made it; Phase 1's bars 1 to 3 and 6 pass under both
+  arms (bar 1's box at 150 m is hit at its face by the march and by the mesh); the gpu check runs `gpu_far_field` and
+  `gpu_bake`; every existing golden holds with the far field off.
+- **Time:** 36 runs of 300 frames, each behind a pre-roll; project from the first and stop for the architect past the
+  20-minute rule. The skeleton is the size of brief 1b; arm B's mesher and pass are a guess of the same size again.
 - **The pick** (the factors are proposals):
-  - *Stillness first* (the owner's priority): B is not picked if, at any pose, still or
-    panning, its changed share in any far region is over 1.25 times A's; A is excluded the same
-    way the other way round.
-  - *Cost second:* B is picked if stillness does not exclude it and its hit pass (raster plus
-    march) is under A's on the RENOIR at the grazing pose by at least 25 %, or A misses the
-    3.0 ms RTX bar where B meets it. A is picked if it meets the 3.0 ms bar on the RTX at every
-    pose and B is within 10 % of it on the RENOIR (B then buys nothing worth a raster pass).
-  - *Fallback:* A over its bar on the RTX and B excluded on stillness: brief 0 stops and the
-    architect briefs C.
+  - *Stillness first* (the owner's priority): B is not picked if, at any pose, still or panning, its changed share in
+    any far region is over 1.25 times A's; A is excluded the same way the other way round.
+  - *Cost second:* B is picked if stillness does not exclude it and its hit pass (raster plus march) is under A's on the
+    RENOIR at the grazing pose by at least 25 %, or A misses the 3.0 ms RTX bar where B meets it. A is picked if it
+    meets the 3.0 ms bar on the RTX at every pose and B is within 10 % of it on the RENOIR (B then buys nothing worth a
+    raster pass).
+  - *Fallback:* A over its bar on the RTX and B excluded on stillness: brief 0 stops and the architect briefs C.
   - *Agreement under 99 %* at any pose is a stop before any pick.
+  - If B is picked `far_field.draw` stays (A is then the arm that costs nothing when off); if A is picked it goes with
+    the arm. An unpicked arm expires under the owner's rule of 2026-12-04, which the rewrite applies.
+- **The architect's expectation** is B on cost (the RENOIR's hit pass already misses its line with no far field);
+  stillness is unread for either arm. The numbers pick.
 
 ### Briefs 1b, 4a, 4b, 6 and 7 under each outcome
 
@@ -2085,53 +611,183 @@ and the backlog's "global lattice" (a renderer in place of the march).
 | 7 | as written | as written with the arms renamed: the ring's hard edge against a per-chunk fade; MSAA 4x on the prepass against none; the `gradient` arm dropped |
 | 8a to 8c, 9, 10 | as written | as written; 8c's `--view steps` reads the near march alone; Phase 9 adds the ring's edge in flight to what the owner watches |
 
-Under either outcome the Budgets table's "§2 Primary rays" row reads the hit pass as brief 0
-defines it (under B: raster plus march), and "§3 World in VRAM, live" reads the vertex pool in
-place of the clip pool under B. Under B, ADR-0095 is accepted at the close and ADR-0028's
-render clauses are superseded by it; under A, ADR-0095 is marked rejected at the close with
-the spike's numbers in its Outcome, and ADR-0028 is accepted whole.
+Under either outcome the Budgets table's "§2 Primary rays" row reads the hit pass as brief 0 defines it (under B: raster
+plus march), and "§3 World in VRAM, live" reads the vertex pool in place of the clip pool under B. Under B, ADR-0095 is
+accepted at the close and ADR-0028's render clauses are superseded by it; under A, ADR-0095 is marked rejected at the
+close with the spike's numbers in its Outcome, and ADR-0028 is accepted whole.
 
-### The architect's recommendation
+## Data shapes
 
-Run brief 0 as written and let the numbers pick. My expectation is B, for one reason that is
-read and one that is not. Read: the RENOIR's hit pass misses the 3.0 ms line by 3.5 to 7 times
-at 154 m with no far field, and A's far march adds steps on every horizon pixel while B adds
-quads whose cost does not grow with the ray's length; the slow adapter is the one the far field's
-cost is about (the RTX has the headroom either way). Not read: stillness. The owner's
-"rasterised objects at distance" holds where the object is a filtered texture (Plan 0116's
-cards) and is not yet shown for sub-pixel cubes, whose rasterised edges alias as marched ones
-do; B's honest stability lever is MSAA on the prepass, which A cannot have, and brief 0 reads
-it as an arm. If B wins on cost and ties on stillness, B. If A is within its bars on both
-adapters, A: a raster pass is then a cost in the frame's shape that nothing pays for. C is the
-compute-only fallback, not a first choice: it does not touch the grazing case.
+- **`svet-world` (built; `clip.rs` and `mips.rs` are the source):** `ClipCoord { level: 1..=3, chunk }` spans `64 <<
+  level` voxels; `ClipFill`; `ClipChunk`; `ClipResidency { levels, r_clip, hysteresis, rule }` (3, 22, 1, `Half`);
+  `MipRule { AnySolid, Half, HalfVolume }`. A kept cell's material is the majority of its exposed solid children, else
+  of all, ties to the lowest id, exposure read inside the chunk.
+- **Chunk table (arm A):** `[near window W0^3][level 1 W^3][level 2 W^3][level 3 W^3]`, `W = 2 (r_clip + h) + 1`, index
+  `rem_euclid(coord, W)` per axis. A clip entry is absent (`ABSENT`), a record index with the existing empty bit, or bit
+  31 set with the uniform material under `MATERIAL_MASK` and no record (uniform air is the empty bit with no record).
+- **The far-field uniform:** `clip_levels`, `clip_window` (W), `clip_min[3]`, `clip_switch` and `clip_band` (voxels; the
+  first switch from the live `r_full`), `clip_bounds_min[3]` and `clip_bounds_max[3]`, `far_limit`, `clip_normals`. The
+  near walk's `lod1_r2` and `lod2_r2` stay for the LOD-only ring. The bake's copy reads `clip_levels` as 0 by
+  construction.
+- **Hit flags:** two bits hold the hit's level (0 near, 1 to 3 clip), read by `reads_store` and by the `levels` view;
+  the fallback mark of Phase 8 takes one more.
+- **Mirror (arm A):** clip records reserved apart (`GpuWorldConfig::clip_records`, per level, default 4096: 3 x 4096 x
+  2112 B = 25 952 256 B), clip slots from the shared bins; pressure's record term reads near and clip records
+  separately, the larger counting.
 
-### Owner questions (each with a recommendation)
+## What Plans 0034 to 0037 may rely on
 
-**Answered 2026-12-01 (the owner):**
-1. **Not the recommendation.** Under B, **the Rich profile keeps the clip bricks** in the mirror
-   beside the meshes, at A's VRAM, so a traced ray (Plan 0034's `Trace`) sees the far field.
-   Floor accepts the limit: a far ridge in a reflection reads as sky. Brief 0 reads the Rich
-   arm's VRAM.
-2. MSAA 4x is read as an arm (the recommendation).
-3. Both arms now, 36 runs (the recommendation).
+- A primary hit beyond the near sphere is an ordinary hit record: `t` up to the far limit (10 240 voxels at the
+  defaults), a normal, a material, and its level (0 to 3) in the hit flags. A primary miss means nothing within the far
+  limit.
+- A clip hit reads no baked store and carries emissive 0; its sky term is `E_sky(n)` unoccluded; it takes the direct
+  terms as any hit does.
+- The key light is occluded by far-field geometry through the column horizon over the levels, where a far face already
+  takes its key light, before any history. No lighting ray walks the far field.
+- Under arm A a later plan's secondary ray (a reflection, a refraction) may take the far field by setting the walk's
+  variables and naming its level origin; the bake never does. Under arm B no secondary ray has a far field at Floor (a
+  far ridge in a reflection reads as sky), and Rich keeps the clip bricks so Plan 0034's `Trace` can (owner,
+  2026-12-01).
+- The translucent walk, the glass reflection, the probe rays and the field look have no far field.
+- Phases 7 to 9 run with Plan 0035's aerial perspective on at its defaults; the fly-through's flags and the `levels`
+  view are Phase 8's.
 
-The questions as asked:
+## Budgets
 
-1. **Secondary rays under B.** A reflection (Plan 0034's `Trace` at Rich) cannot see a far mesh.
-   Recommended: **a recorded limit**: the reflection of a far ridge is the sky, and Plan 0034
-   reads it at its window. Alternative: the clip bricks kept in the mirror beside the meshes as
-   a Rich-only setting, at A's VRAM, so a traced ray can take the far field.
-2. **MSAA on the prepass** (B only). Recommended: **read 4x as an arm in brief 0's stillness
-   table**, kept only if the plain arm fails the stillness bar against A. Alternative: no MSAA
-   ever, one record a pixel and one sample everywhere in the frame.
-3. **The spike's scope.** Recommended: **the static skeleton with both arms, 36 runs**, as
-   written. Alternative: arm A alone first (brief 1b as written) and B as a later arm, cheaper
-   now and paid twice if B wins.
+Every projection is a guess until its reading. §2's Upscale line and §7's time to first frame are already over and are
+read as a delta. The "before" of every row is read at the render half's base, on both adapters, under the perf lock, the
+generation rate per worker included (section 5's 6.95e7 voxels a second predates the bake thread and the workers' slot
+images).
 
-## Amended 2026-12-04 (owner): brief 0 starts beside Plan 0129
+| `nfr.md` figure | line | projection or reading | how the close measures it |
+|---|---|---|---|
+| §3 World in VRAM, live | 3 GB; this plan's bar 0.5 GB | census: 0.135 GB hills, 0.156 to 0.161 GB forest for three levels with records (26 MB reserved) and tables (1.2 MB); plus 27 MB of level column maps (arithmetic); a forest over every surface clip chunk would add about 0.13 GB (arithmetic) | the outdoor autopilot's live bytes, both adapters (brief 8b) |
+| §3 World in RAM | 4 GB | census: 0.157 to 0.176 GB; overlay bounded by edited chunks | `StreamStats`; `VmHWM` in the flight |
+| §5 Generation throughput | near face 3.3e8 voxels/s at 10 m/s | hills: 0.28 to 0.51 of a worker for the three faces (loaded); the forest under the sampled arm: brief 2c's readings in the log | brief 8b: cells/s/worker and busy share, quiet |
+| §5 Residency latency | 500 ms p95 near | unchanged near; ring p95 under 1.28, 2.56, 5.12 s by level (bars) | brief 8b's autopilot, far field on |
+| §2 Primary rays | 3.0 ms | outdoor horizon view, far field on: under 3.0 ms on the NVIDIA card (bar, a guess; +0.3 to 1.0 ms over off); iGPU recorded | brief 0, then brief 8b: timestamps, median of the last 30 of 300 frames, quiet box, both adapters |
+| §2 Lighting | 4.0 ms at Floor | the horizon's 7 more steps a far pixel; no projection | brief 8b, at 45 and 10 degrees, both adapters |
+| §2 Primary rays, lighting and frame, forest at low sun | 3.0 ms; 4.0 ms; 16.6 ms | no projection | brief 8c's configurations per adapter; no bar |
+| §2 Streaming line (render thread) | 1.0 ms (a recorded miss) | clip syncs add uploads of surface clip chunks and table entries; no projection | brief 8b's timers, beside off |
+| §2 Frame per profile | Portable 33.3 ms at 720p; Rich 16.6 ms on the RTX 3080 Laptop | Portable: two levels to 512 m; Floor: three to 1 km; Rich: a fourth to about 2 km, a candidate | Phase 8 on the RTX; Phase 10's table |
+| §7 Time to first frame | 3 s (proposal; already missed) | clip generation starts under the light pre-roll; the delta is read | brief 8b, far field on against off |
+| §7 Gate wall time | 12 min (proposal) | this plan's gated tests add about 3 minutes on lavapipe by the estimates above | `node scripts/test-times.mjs` on the tip's gate log |
 
-**Brief 0 (the spike) starts as soon as Plan 0132 merges into main, beside Plan 0129,** not
-after it: brief 0 needs nothing of 0129 (Plan 0132's ADR-0106 notes the far field keeps learning
-of clip chunks from `StreamEvents`), and it collides only with 0132's mirror files. **Only brief
-0:** the render half's later briefs (1b, 4a, 4b, 6, 7, 8a to 8c, 9, 10) keep their place after
-Plan 0129, and the pick brief 0 makes waits there for them.
+The RTX forest's frame is 8.3 ms wall while the view bakes and the RENOIR's 24 ms of its 33.3 at Portable, so the slow
+adapter fits only at the low end: Portable's two levels are the lever.
+
+## Risks & open questions
+
+- **Sub-pixel cells under the default frame** are the plan's main risk against the owner's priority: a clip cell is 1.6
+  px at best and half a pixel at each level's end, and the band changes a pixel's level frame to frame by design.
+  Unread; brief 0 and Phase 7 read it.
+- **The seam of two normals** (the 27-count gradient of voxels near, the clip normal far). Phase 9 judges it, and the
+  `face` clip normal is the lever.
+- **Grazing rays are the step cost** (arm A). If the hit pass misses its bar, the levers are arm B or C, and a lower
+  `r_clip` in the portable profile.
+- **The first seam's margin is thin in flight** (0.27 chunk, 0.17 s at 10 m/s against a 500 ms p95 latency): the
+  "coarser on an absent chunk" fallback fires there. It shows coarser geometry, never a hole; Phase 8 counts the pixels.
+  Without jitter the hard switch shows up to half a coarse cell of surface offset on grazing terrain (Phase 4's plane
+  test bounds it).
+- **The source's coarse path is the consumer's work.** The world half's property tests are the template a consumer
+  copies; `Unsupported` is always safe (no far field).
+- **Editing the walk reaches the bake's module.** Phase 1's baked-face test, the `Shadow` bar and Plan 0032's test are
+  the guard, and every later brief keeps them green.
+- **Precision:** at 1 km a position is 10 240 voxels from the camera; `f32` keeps about 1e-3 voxel there, within the
+  walk's plane-order tolerance.
+
+## What this plan does NOT do
+
+- **Sky, sun, moon and time of day** (Plan 0032): this plan adds no light term.
+- **Baked or emissive light at a clip hit**, a clip cell in the baked store, or a far field for the bake's rays or any
+  lighting ray.
+- **A far field for the probe rays, the translucent walk, the glass reflection or the field look.** Translucent voxels
+  beyond the near window are not drawn as glass.
+- **Water surfaces, reflection and refraction** (Plan 0034), **aerial perspective and volumetric clouds** (Plan 0035: it
+  consumes the far-field hit distance this plan writes), **weather, wet surfaces and snow cover** (Plan 0036), including
+  their far-terrain cases.
+- **Antialiasing mechanisms.** Phase 7 reads the far field's stillness and stops on a bad reading; a fix beyond the
+  levers it names is its own plan.
+- **A stand-in for near trees** (the 15 to 60 m band), raster or cached.
+- **Retiring ADR-0003's LOD-only ring**, or a coarse path for the cave source.
+- **More than three levels at Floor, or a horizon beyond 1024 m.** The overlay uses the three `ChunkMips` levels; deeper
+  levels need deeper mips. Rich's fourth level is read as a candidate only (Phase 8); a fifth is Plan 0123's
+  prerequisite plan, not this one.
+- **CPU queries, raycasts or collision against clip levels**, and edits beyond `r_full`.
+
+## Owner answers and architect calls in force
+
+1. **2026-10-22 (owner).** The scene includes Plan 0032's seeded forest; both readings of the half rule are built and
+   judged on screen, the level-by-level rule the default until he picks.
+2. **2026-11-03 (owner).** "the main thing that I care about for now is a stable image without any flicker or aliasing
+   artiacts. we move towards this image by any means possible, considering performance of course. all other things
+   doesnt really matter as of now, so just go with recommended". So the forest matrix is cut to 300 frames and the worst
+   cases.
+3. **2026-11-10 (owner).** Phases 1 to 8 are exploration (the header).
+4. **2026-11-10 (architect calls, the owner away; each his to overturn).** The Decision's rules on the store, the bake,
+   the probes, the clip normal and `clip_switch`; Phase 7 and its stop rule at twice level 0's changed share; Phase 3's
+   settled runs at `r_clip` 6; `--settle-far`; the gated `far_field.png` at `r_full` 4 and `r_clip` 6, the
+   default-radius golden a soak test; no key, bit or binding named.
+5. **2026-11-17 (owner).** The sky term at a clip hit is `E_sky(n)` unoccluded with no ray (`far_field.sky_ray` off by
+   default). The far canopy is its envelope as solid `leaf` at levels 2 and 3.
+6. **2026-11-26 (owner: "All recommended on outdoor questions, start 0033 world briefs").** The key light over the far
+   field is the column horizon, no ray. The envelope at level 1 too, the half rule kept as an arm. No raster or cached
+   stand-in for near trees; the arm is Phase 9's flight at `r_full` 10. The world briefs start.
+7. **2026-11-27 (owner).** The sampled envelope is the default far tree, the exact reduction an arm; he judges the far
+   forest by eye at Phase 9. The notch under an edited chunk is a recorded limit, looked at once. The forest's box
+   stays.
+8. **2026-12-01 (owner).** The go for the render half with brief 0. Under B, **the Rich profile keeps the clip bricks**
+   in the mirror beside the meshes, at A's VRAM, so a traced ray (Plan 0034's `Trace`) sees the far field; Floor accepts
+   the limit (not the recommendation, which was the limit everywhere). MSAA 4x is read as an arm. Both arms now, 36
+   runs.
+9. **2026-12-04 (owner).** Brief 0 starts beside Plan 0129 once Plan 0132 merges; one rewrite of this plan after brief
+   0's pick.
+
+## Amendments
+
+An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds each as appended.
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-11-10 | architect, owner | all | The review pass against ADR-0046's store: the calls of answer 4; Phases 1 to 8 as exploration, image tests in Phase 10. |
+| 2026-11-13 | architect | all | Paths re-read through Plan 0045's split of the mega-files. |
+| 2026-11-17 | architect | Decision, 1, 2, 4, 6, 8 | Re-read after Plan 0032's close: absent is sky, `ClipFill`, the `--far-*` flags, settings and menu entries, the far-field uniform, the kind-dependent hit bits, the sky term at a clip hit, the canopy envelope. |
+| 2026-11-26 | architect | 6, all | Re-read at `69d5ce97`: Phase 6 rewritten as the column horizon over the levels; no lighting ray takes the far field; `far_walk.wgsl`; the phases cut into briefs; lighting line 4.0 ms. |
+| 2026-11-26 | architect | 2, 7, 8, 9 | Three rulings on the world half. Brief 2a's bar 1 restated (caverns exempt and sealed, the tunnel carved, exposure inside the chunk); the point sample and the top cell grass (briefs 2a', 2a''); the census of brief 2b (guesses replaced by readings, the sampled tree arm and the rock bound in brief 2c, the far-tree poses, `nfr` rows at the close). |
+| 2026-11-27 | orchestrator | 5 | Brief 5 carries the sampled default (`FarTrees::Sampled`). |
+| 2026-11-28 | architect | 7, 8, 9, 10 | The target look (ADR-0090): cost per profile, Rich's fourth level as a candidate, the canyon as a second scene, aerial perspective on. |
+| 2026-12-01 | architect, owner | the render half | Brief 0, the spike of march against raster (ADR-0095); the briefs under each outcome. |
+| 2026-12-03 | architect | all | Plan 0125's names (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). |
+| 2026-12-04 | owner | brief 0 | Brief 0 beside Plan 0129; one rewrite after its pick. |
+| 2026-12-04 | architect | all | The cut to the plan cap: errata folded, the world half's text to the readings log. |
+
+## Implementation log
+
+> Written by `dev`: one row per brief as its commit lands, then the close block. **The phases above are the contract.
+> This section records what happened.** Observations, never conclusions: no pass list, no self-assessment. Deviations
+> and unmet done-whens are **always** disclosed. Readings, gate counts, attempts, notes and resume notes go to the
+> readings log.
+
+Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](logs/0033.md).
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1a: the world half of the skeleton | dev | done; deviations in the log's notes | 60870431 |
+| 2a: the outdoor source's coarse path | dev | stopped: bar 1 fails on the caverns, bars 2 and 3 pass; deviations in the log's notes | 784aeed5 |
+| 2a': the rest of brief 2a | dev | stopped: bar 1c fails at level 1 (2 cells in the tunnel's roof slot); bars 1 (gate, wide), 1b, 2 (gate, wide), 5b pass; deviations in the log's notes | 04a86a57, e7689f1c, 8487d754 |
+| 2a'': the point sample asserted and the top cell grass | dev | done; deviations in the log's notes | 76851b58, 4e1f454e |
+| 2b: the census | dev | done: readings only (logs/0033.md); deviations in the log's notes | b385cc35 |
+| 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | done: readings in logs/0033.md; no stop; deviations in the log's notes | cec8488f, bcaa6325, b9877bd7, ae5b1c95 |
+| 3: Clip residency on the streamer (after the merge of main, adb4252f) | dev | done: bars 1 to 5 pass; bar 6 read (logs/0033.md); deviations in the log's notes | b7c1f022 |
+| 5: Edits fold into the far field, and the sampled default (orchestrator, 2026-11-27) | dev | done: both bars pass, Phase 3's pinned hash unchanged; deviations in the log's notes | committed with this row |
+| 0: the spike, march against raster (2026-12-01) | dev | not started | |
+| 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
+| 4a: three levels in the mirror, scrolling | dev | not started | |
+| 4b: the band, the bounds and the clip normals | dev | not started | |
+| 6: the key light over the far field (rewritten 2026-11-26) | dev | not started | |
+| 7: Is the far field still? A reading | dev | not started | |
+| 8a: the fly-through's switches and HUD rows | dev | not started | |
+| 8b: the autopilot and horizon readings | dev | not started | |
+| 8c: the forest under a low sun | dev | not started | |
+| 9: The owner's windowed outdoor flight | human | not started | |
+| 10: The picks as tests | dev | not started | |
