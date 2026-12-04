@@ -1,6 +1,6 @@
 # 0035: Aerial perspective over the near and far field, and volumetric clouds that shadow the ground
 
-> **Status:** in-progress (brief 5c next, 2026-12-04; 5a's look rejected at 5a-w); approved 2026-10-22; amended in place, see Amendments
+> **Status:** in-progress (brief 5a-w re-run next, 2026-12-04; 5c done); approved 2026-10-22; amended in place, see Amendments
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)
@@ -760,8 +760,8 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 5 brief 5a: aerial perspective, the media section, the far fit ([log](logs/0035.md)) | dev | done | committed with this row |
-| 5 brief 5c: the two media, the far fit removed | dev | not started | |
+| 5 brief 5a: aerial perspective, the media section, the far fit ([log](logs/0035.md)) | dev | done | e89c4842 |
+| 5 brief 5c: the two media, the far fit removed ([log](logs/0035.md)) | dev | done; deviations: the setting `aerial` one bool, the mist entry on the look page, `--mist`'s B over the scene's level and taken at start-up, the mist's light model, flythrough lines +115, the runner's haze arms retuned (log) | committed with this row |
 | 5 brief 5a-w: the owner's look | human | run 1 rejected 5a's look (2026-12-04); re-run after 5c | |
 | 1: The shell, a flat layer, and its front depth | dev | not started | |
 | 2: Seeded noise, the weather map, the density and the weather input | dev | not started | |
