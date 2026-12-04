@@ -611,6 +611,23 @@ rays, bytes), and absolute milliseconds are read once, at the tip, under the qui
 **Pick up:** the next performance plan is written this way; its close review says whether
 the pairs decided what the quiet batches used to, and the owner then adopts or drops it.
 
+### A word cap on `nfr.md`, in a gate (owner, 2026-12-04)
+
+[Verbosity review](reviews/2026-12-04-verbosity-docs.md) finding 4, question 4 (a): `nfr.md`
+was cut on 2026-12-01 and grew 21 % in three days, by the close ceremonies; the rule alone did
+not hold it. **What it takes:** a dev chore: a word cap on `docs/nfr.md` in a doc gate (a
+proposal: 4,500 words, under today's size, so the chore's first step moves the newest close
+narrations to their `docs/nfr/0N-<area>.md`), beside the plans index's 2,000-word cap in
+`check-index-rows.mjs`. **Pick up:** now, with the other gate chores of 2026-12-04.
+
+### `flythrough.md` points at `--help` and loses its flag copy (owner, 2026-12-01 and 2026-12-04)
+
+Approved in the docs audit of 2026-12-01 and never entered anywhere; the page has grown from
+13,210 to 16,229 words since ([verbosity review](reviews/2026-12-04-verbosity-docs.md)
+finding 4). **What it takes:** a docs chore with a `dev` half: the long form of each flag
+into the module docs `--help` prints, the page kept to keys, modes and worked commands.
+**Pick up:** after Plan 0129 closes, which moves the files the flags live in.
+
 ### The codebase review's larger chores (2026-12-02)
 
 From `docs/reviews/2026-12-02-codebase-health.md` section 2, what Plan 0130 leaves: the CLI
