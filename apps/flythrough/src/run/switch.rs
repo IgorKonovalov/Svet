@@ -459,12 +459,17 @@ mod tests {
         assert!(parse_args_from(argv(&["--switch-to", "moon"])).is_err());
     }
 
-    /// A source that refuses the run's flags is passed over: the castle stands only in the
-    /// cave, so the switch from a castle run finds no other source and the run goes on.
+    /// A source that refuses the run's flags is passed over: the castle stands in the cave and
+    /// on the outdoor hills, so the switch from a castle run in the cave passes over the level
+    /// and the showcase and goes to the hills, the castle with it; from the hills, past the
+    /// ruins, back to the cave.
     #[test]
     fn a_source_that_refuses_the_flags_is_passed_over() {
         let a = parse_args_from(argv(&["--castle"])).expect("parses");
-        assert!(switched_args(&a, 0).is_none());
+        let next = switched_args(&a, 0).expect("the hills take the castle");
+        assert!(next.castle && next.mode == crate::cli::RunMode::Outdoor);
+        let back = switched_args(&next, 0).expect("the cave takes the castle");
+        assert!(back.castle && back.mode == crate::cli::RunMode::Cave);
         let v = argv_for(
             &argv(&["--level", "--seed", "3", "--source", "cave"]),
             crate::cli::RunMode::Outdoor,

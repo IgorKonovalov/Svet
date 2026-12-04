@@ -1,14 +1,18 @@
 //! `--castle`: a gothic castle generated at startup as a multi-model MagicaVoxel scene, read
-//! back through `svet-assets`' parser and palette map, and stamped into the unbounded cave by a
-//! [`StampedSource`] over a [`HallSource`].
+//! back through `svet-assets`' parser and palette map, and stamped by a [`StampedSource`] at a
+//! [`Site`]: into the unbounded cave over a [`HallSource`] ([`Site::HALL`]), or on the outdoor
+//! hills over a [`ClearedSource`] ([`Site::hills`]).
 //!
-//! The castle is drawn in its own frame `(u, v, w)`, whose origin is the world voxel
-//! [`ORIGIN`]: `u = x - 132`, `v = y + 268`, `w = z - 12`, with `w = 0` on the hall's floor.
-//! Its box is `u` and `v` in `0..600` and `w` in `-100..400`, split into [`tiles`] of at most
-//! 256 per axis (a `.vox` model's limit). Each tile is a model whose voxels are palette
-//! indices: [`STONE`] to [`TORCH`] are the castle's materials, and [`EXPLICIT_AIR`] is air the
-//! dungeon carves. Above the floor index 0 is "leave the world alone" (the hall is already
-//! air); in the dungeon tiles too, so rock the dungeon does not touch stays.
+//! The castle is drawn in its own frame `(u, v, w)`, whose origin is the site's world voxel
+//! [`Site::origin`] (the hall's is [`ORIGIN`]: `u = x - 132`, `v = y + 268`, `w = z - 12`),
+//! with `w = 0` the first layer of air over the floor. Its box is `u` and `v` in `0..600` and
+//! `w` in `-100..400`, split into [`tiles`] of at most 256 per axis (a `.vox` model's limit).
+//! Each tile is a model whose voxels are palette indices: [`STONE`] to [`TORCH`] are the
+//! castle's materials, [`EXPLICIT_AIR`] is air the dungeon carves, and [`PLINTH`] is the
+//! stone the castle stands on, under the whole footprint below the floor where no other part
+//! claims a voxel. Above the floor index 0 is "leave the world alone" (the hall is already
+//! air, the hills' box is cleared); a site whose ground is already rock leaves the plinth to it
+//! ([`Site::plinth`]).
 //!
 //! Every voxel's index is a pure integer function of its coordinate: a list of parts, each a
 //! box and a rule, evaluated in order with the last part that claims a voxel winning. The file
@@ -22,8 +26,9 @@ use svet_assets::{Slot, Unmapped, VoxFile, VoxMap, VoxModel, vox::Node};
 use svet_world::{MaterialId, Prefab, Rot, StampedSource, VoxelCoord};
 
 use crate::cave::HallSource;
+use crate::structures::{CLEAR_MARGIN, ClearedSource};
 
-/// The world voxel at castle-local `(0, 0, 0)`.
+/// The world voxel at castle-local `(0, 0, 0)` in the cave's hall ([`Site::HALL`]).
 pub const ORIGIN: [i32; 3] = [132, -268, 12];
 /// The castle box's minimum corner, castle-local.
 pub const BOX_LO: [i32; 3] = [0, 0, -100];
@@ -41,19 +46,119 @@ pub const GLASS: u8 = 6;
 pub const TORCH: u8 = 7;
 /// Air written explicitly: the dungeon's rooms, carved out of the plinth.
 pub const EXPLICIT_AIR: u8 = 8;
+/// The plinth: every voxel of the footprint below the floor that no other part claims. Castle
+/// stone where the site has no rock of its own ([`Site::plinth`]), else left to the ground.
+pub const PLINTH: u8 = 9;
+
+/// The castle-local column of the gate's threshold: the gatehouse's outer face on the
+/// passage's axis.
+pub const GATE: [i32; 2] = [45, 300];
+/// The castle-local column at the nave's center.
+pub const NAVE_CENTER: [i32; 2] = [380, 300];
+
+/// Where the castle stands: the world voxel of castle-local `(0, 0, 0)`, whether the box
+/// above the floor is cleared to air first, whether the plinth is written as stone, and the
+/// gate shot's eye.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Site {
+    pub origin: [i32; 3],
+    /// The box over the floor, [`CLEAR_MARGIN`] wider on each side and above, is cleared to
+    /// air before the castle is stamped.
+    pub clear: bool,
+    /// [`PLINTH`] is written as castle stone; else it leaves the ground's voxels.
+    pub plinth: bool,
+    /// The gate shot's eye voxel.
+    pub gate_eye: [i32; 3],
+}
+
+/// The hills' site's column for the castle's local `(0, 0)`: north of [`crate::outdoor`]'s
+/// tunnel, the gate facing west.
+pub const HILL_SITE: [i32; 2] = [-360, 160];
+/// The hills' gate shot's eye, castle-local: in the cleared box's margin before the gate, 53
+/// voxels from the gatehouse's face and 20 over the floor, where no tree or crest stands.
+const HILL_GATE_EYE: [i32; 3] = [BOX_LO[0] - CLEAR_MARGIN + 2, GATE[1], 20];
+
+impl Site {
+    /// The cave's hall: its floor at `z = 12`, already air above and rock below; the gate shot
+    /// is the cave's spawn.
+    pub const HALL: Self = Self {
+        origin: ORIGIN,
+        clear: false,
+        plinth: false,
+        gate_eye: crate::cave::UNBOUNDED_SPAWN.0,
+    };
+
+    /// On ground whose surface (the top solid voxel) at column `(x, y)` is `height(x, y)`: at
+    /// [`HILL_SITE`], the floor one over the surface at the gate's threshold, the box cleared
+    /// and the plinth written; the gate shot at [`HILL_GATE_EYE`], facing the gate.
+    pub fn hills(height: impl Fn(i32, i32) -> i32) -> Self {
+        let [x, y] = HILL_SITE;
+        let origin = [x, y, height(x + GATE[0], y + GATE[1]) + 1];
+        Self {
+            origin,
+            clear: true,
+            plinth: true,
+            gate_eye: [0, 1, 2].map(|k| origin[k] + HILL_GATE_EYE[k]),
+        }
+    }
+
+    /// The world voxel of castle-local `l`.
+    pub fn world(&self, l: [i32; 3]) -> [i32; 3] {
+        [0, 1, 2].map(|k| self.origin[k] + l[k])
+    }
+
+    /// The tiles whose box meets the world voxel box `lo..hi` (maximum exclusive).
+    pub fn tiles_meeting(&self, lo: [i32; 3], hi: [i32; 3]) -> impl Fn(&Tile) -> bool + use<> {
+        let o = self.origin;
+        move |t| {
+            (0..3).all(|k| {
+                let a = o[k] + t.lo[k];
+                a < hi[k] && lo[k] < a + t.size[k] as i32
+            })
+        }
+    }
+
+    /// The inclusive world box cleared to air: the castle's box over the floor with
+    /// [`CLEAR_MARGIN`] on its sides and above; an empty box when the site clears nothing.
+    pub fn clear_box(&self) -> ([i32; 3], [i32; 3]) {
+        if !self.clear {
+            return ([1, 1, 1], [0, 0, 0]);
+        }
+        let m = CLEAR_MARGIN;
+        (
+            self.world([BOX_LO[0] - m, BOX_LO[1] - m, 0]),
+            self.world([BOX_HI[0] + m - 1, BOX_HI[1] + m - 1, BOX_HI[2] + m - 1]),
+        )
+    }
+}
 
 /// The material ids the castle's rows take, appended to the cave's table by
 /// `flythrough::castle_materials`: palette index `i` in `1..=7` maps to `MATERIAL_BASE + i - 1`.
 pub const MATERIAL_BASE: MaterialId = 5;
 
-/// The material id palette index `i` (`1..=7`) maps to.
+/// The material id palette index `i` (`1..=7`) maps to in the cave's table.
 pub const fn material(i: u8) -> MaterialId {
-    MATERIAL_BASE + i as MaterialId - 1
+    material_from(MATERIAL_BASE, i)
 }
 
-/// The palette written into the `.vox`: index 1 to 8 as the castle's colours, the rest
+/// The material id palette index `i` (`1..=7`) maps to in a table whose castle stone row is
+/// `stone`: the castle's rows follow it in palette order.
+pub const fn material_from(stone: MaterialId, i: u8) -> MaterialId {
+    stone + i as MaterialId - 1
+}
+
+/// The id of `table`'s castle stone row (the first of `crate::materials::CASTLE_ROWS`), the
+/// rest of the castle's rows after it in palette order.
+pub fn stone_row(table: &svet_world::MaterialTable) -> Option<MaterialId> {
+    let name = crate::materials::CASTLE_ROWS[0];
+    (1..table.len())
+        .map(|i| i as MaterialId)
+        .find(|&i| table.get(i).is_some_and(|m| m.name == name))
+}
+
+/// The palette written into the `.vox`: index 1 to 9 as the castle's colours, the rest
 /// MagicaVoxel's default.
-const PALETTE_COLORS: [[u8; 4]; 8] = [
+const PALETTE_COLORS: [[u8; 4]; 9] = [
     [140, 135, 128, 255], // stone
     [92, 89, 86, 255],    // trim
     [51, 56, 69, 255],    // slate
@@ -62,6 +167,7 @@ const PALETTE_COLORS: [[u8; 4]; 8] = [
     [64, 90, 217, 255],   // glass
     [255, 179, 77, 255],  // torch
     [255, 0, 255, 255],   // explicit air, a colour no material has
+    [128, 123, 116, 255], // plinth
 ];
 
 /// One tile of the castle box: its castle-local minimum corner and its size.
@@ -87,14 +193,10 @@ impl Tile {
     }
 }
 
-/// The tiles whose box meets the world voxel box `lo..hi` (maximum exclusive).
+/// The tiles whose box meets the world voxel box `lo..hi` (maximum exclusive) in the hall
+/// ([`Site::tiles_meeting`] at [`Site::HALL`]).
 pub fn tiles_meeting(lo: [i32; 3], hi: [i32; 3]) -> impl Fn(&Tile) -> bool {
-    move |t| {
-        (0..3).all(|k| {
-            let a = ORIGIN[k] + t.lo[k];
-            a < hi[k] && lo[k] < a + t.size[k] as i32
-        })
-    }
+    Site::HALL.tiles_meeting(lo, hi)
 }
 
 /// The 27 tiles: `u` and `v` split at 256, 256, 88; `w` at the dungeon's 100 below the floor,
@@ -376,6 +478,12 @@ fn vault_h(t: i32, dv: i32) -> i32 {
     let hu = APEX - rise * du * du / (20 * 20);
     let hv = APEX - rise * dv * dv / (68 * 68);
     hu.max(hv)
+}
+
+/// The lowest voxel of the nave's vault (its rib or its web's underside) over the nave's
+/// column `(u, v)`, castle-local: every voxel from the floor to one under it is air.
+pub fn vault_underside(u: i32, v: i32) -> i32 {
+    vault_h((u - NAVE_LO[0]).rem_euclid(BAY), v - NAVE_V) - 3
 }
 
 /// Whether bay position `t`, `dv` lies on a rib: the transverse rib at the bay's boundary,
@@ -709,9 +817,11 @@ fn stair_house() -> Vec<Part> {
     )]
 }
 
-/// Every part of the castle, in evaluation order.
+/// Every part of the castle, in evaluation order: the plinth first, so any later part's claim
+/// below the floor wins over it.
 fn parts() -> Vec<Part> {
-    let mut p = curtain_walls();
+    let mut p = vec![Part::fill(BOX_LO, [BOX_HI[0], BOX_HI[1], 0], PLINTH)];
+    p.extend(curtain_walls());
     p.extend(corner_tower(60, 60, [1, 1]));
     p.extend(corner_tower(60, 540, [1, -1]));
     p.extend(corner_tower(540, 60, [-1, 1]));
@@ -854,7 +964,7 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
         );
     }
     let mut palette = svet_assets::vox::DEFAULT_PALETTE;
-    palette[1..=8].copy_from_slice(&PALETTE_COLORS);
+    palette[1..=PALETTE_COLORS.len()].copy_from_slice(&PALETTE_COLORS);
     VoxFile {
         version: 200,
         models,
@@ -881,29 +991,61 @@ pub fn index_counts(file: &VoxFile) -> [u64; 256] {
 }
 
 /// The map for the tiles above the floor: index 0 leaves the hall's air alone, 1 to 7 are the
-/// castle's materials. Index 8 is left unset, so an explicit air voxel above the floor is an
-/// error.
+/// castle's materials. Indices 8 and 9 are left unset, so an explicit air or plinth voxel above
+/// the floor is an error.
 pub fn above_map() -> VoxMap {
+    above_map_from(MATERIAL_BASE)
+}
+
+/// [`above_map`] in a table whose castle stone row is `stone` ([`material_from`]).
+pub fn above_map_from(stone: MaterialId) -> VoxMap {
     let mut m = VoxMap::new();
     m.set(0, Slot::Skip);
     for i in STONE..=TORCH {
-        m.set(i, Slot::Material(material(i)));
+        m.set(i, Slot::Material(material_from(stone, i)));
     }
     m
 }
 
-/// The map for the dungeon's tiles: [`above_map`] with index 8 as air.
+/// The map for the dungeon's tiles in the hall: [`above_map`] with index 8 as air and the
+/// plinth left to the hall's rock ([`dungeon_map_on`] at [`Site::HALL`] in the cave's table).
 pub fn dungeon_map() -> VoxMap {
-    let mut m = above_map();
+    dungeon_map_on(&Site::HALL, MATERIAL_BASE)
+}
+
+/// The map for the dungeon's tiles at `site`, in a table whose castle stone row is `stone`:
+/// [`above_map_from`] with index 8 as air and [`PLINTH`] as castle stone when the site writes
+/// its plinth, else left alone.
+pub fn dungeon_map_on(site: &Site, stone: MaterialId) -> VoxMap {
+    let mut m = above_map_from(stone);
     m.set(EXPLICIT_AIR, Slot::Air);
+    m.set(
+        PLINTH,
+        if site.plinth {
+            Slot::Material(stone)
+        } else {
+            Slot::Skip
+        },
+    );
     m
 }
 
-/// The castle's placements in the world: each placed model as a prefab through
-/// [`dungeon_map`] when its box lies below the floor and [`above_map`] otherwise, at the
-/// world corner [`ORIGIN`] plus the placement's minimum corner, in placement order.
+/// The castle's placements in the hall, in the cave's table ([`castle_prefabs_on`] at
+/// [`Site::HALL`] and [`MATERIAL_BASE`]).
 pub fn castle_prefabs(file: &VoxFile) -> Result<Vec<(Arc<Prefab>, VoxelCoord, Rot)>, Unmapped> {
-    let (above, dungeon) = (above_map(), dungeon_map());
+    castle_prefabs_on(file, &Site::HALL, MATERIAL_BASE)
+}
+
+/// The castle's placements at `site` in a table whose castle stone row is `stone`: each placed
+/// model as a prefab through [`dungeon_map_on`] when its box lies below the floor and
+/// [`above_map_from`] otherwise, at the site's origin plus the placement's minimum corner, in
+/// placement order.
+pub fn castle_prefabs_on(
+    file: &VoxFile,
+    site: &Site,
+    stone: MaterialId,
+) -> Result<Vec<(Arc<Prefab>, VoxelCoord, Rot)>, Unmapped> {
+    let (above, dungeon) = (above_map_from(stone), dungeon_map_on(site, stone));
     file.placements()
         .into_iter()
         .map(|p| {
@@ -911,8 +1053,7 @@ pub fn castle_prefabs(file: &VoxFile) -> Result<Vec<(Arc<Prefab>, VoxelCoord, Ro
             let corner = p.min_corner(p.rot.apply_size(m.size)).0;
             let map = if corner[2] < 0 { &dungeon } else { &above };
             let prefab = map.to_prefab(m)?;
-            let at = VoxelCoord([0, 1, 2].map(|k| ORIGIN[k] + corner[k]));
-            Ok((Arc::new(prefab), at, p.rot))
+            Ok((Arc::new(prefab), VoxelCoord(site.world(corner)), p.rot))
         })
         .collect()
 }
@@ -924,6 +1065,17 @@ pub fn castle_source(
     placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
 ) -> StampedSource<HallSource> {
     StampedSource::new(HallSource::new(seed), placements)
+}
+
+/// `base` with the castle's `placements` (from [`castle_prefabs_on`] at `site`) written over
+/// it, after the site's [`Site::clear_box`] is cleared to air.
+pub fn stamped<S: svet_world::WorldSource>(
+    base: S,
+    site: &Site,
+    placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+) -> StampedSource<ClearedSource<S>> {
+    let (lo, hi) = site.clear_box();
+    StampedSource::new(ClearedSource { base, lo, hi }, placements)
 }
 
 /// The bytes the kept prefabs hold in RAM ([`Prefab::bytes`]: a word per brick and 1088 per
@@ -979,12 +1131,17 @@ impl CastleShot {
         Self::ALL[(i + 1) % Self::ALL.len()]
     }
 
-    /// The eye's world voxel (the camera sits at its centre), the yaw (0 looks along +x, 90
-    /// along +y) and the pitch (up positive), in whole degrees.
+    /// The pose in the hall ([`CastleShot::pose_on`] at [`Site::HALL`]).
     pub fn pose(self) -> ([i32; 3], i32, i32) {
-        let at = |l: [i32; 3]| [0, 1, 2].map(|k| ORIGIN[k] + l[k]);
+        self.pose_on(&Site::HALL)
+    }
+
+    /// The eye's world voxel at `site` (the camera sits at its centre), the yaw (0 looks along
+    /// +x, 90 along +y) and the pitch (up positive), in whole degrees.
+    pub fn pose_on(self, site: &Site) -> ([i32; 3], i32, i32) {
+        let at = |l: [i32; 3]| site.world(l);
         match self {
-            Self::Gate => (crate::cave::UNBOUNDED_SPAWN.0, 0, 0),
+            Self::Gate => (site.gate_eye, 0, 0),
             Self::Nave => (at([470, NAVE_V, 100]), 180, 12),
             Self::Window => (at([360, 160, 100]), 90, 0),
             Self::Dungeon => (at([260, 450, FLOOR + 15]), 0, 0),

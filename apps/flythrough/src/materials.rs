@@ -382,7 +382,8 @@ pub fn ore_kinds_apply(args: &crate::cli::Args) -> bool {
         && matches!(args.mode, RunMode::Cave | RunMode::Level)
 }
 
-/// The selection `args` names: the cave's rows, then the castle's under `--castle`, the rigs'
+/// The selection `args` names: the cave's rows, then the castle's under `--castle` (after the
+/// outdoor hills' under `--source outdoor`), the hills' under `--source outdoor`, the rigs'
 /// wood under the thin and seam rigs, then the ore's kinds' rows ([`ore_kinds_apply`]); under
 /// the showcase its own base rows and then its glowing rows (after `--crisp`). Under the ruins
 /// the cave's rows alone: the ruins' own rows follow from their crate's file
@@ -397,16 +398,21 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
             args.look.crisp,
         );
     }
-    let (extra, after): (&[&'static str], &[&'static str]) = if args.castle {
-        (&CASTLE_ROWS, &[])
-    } else if args.mode.is_outdoor() {
+    let (extra, after): (&[&'static str], &[&'static str]) = if args.mode.is_outdoor() {
         (&OUTDOOR_ROWS, &[])
+    } else if args.castle {
+        (&CASTLE_ROWS, &[])
     } else if args.mode.is_thin_rig() || args.mode.is_seam_rig() {
         (&RIG_ROWS, &[])
     } else {
         (&[], &[])
     };
     let mut extra = extra.to_vec();
+    if args.castle && args.mode.is_outdoor() {
+        // The hills' ids are fixed; the castle's rows follow them, found by name
+        // (`castle::stone_row`).
+        extra.extend_from_slice(&CASTLE_ROWS);
+    }
     if ore_kinds_apply(args) {
         extra.extend_from_slice(&crate::cave::ORE_KIND_ROWS);
     }

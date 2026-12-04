@@ -217,33 +217,55 @@ pub(crate) fn vox_ops(args: &Args, table: &MaterialTable) -> Option<crate::struc
             eprintln!("flythrough: --vox {e}");
             std::process::exit(1)
         });
-    let spawn = CaveSource::unbounded(args.seed).spawn();
+    let spawn = vox_anchor(args);
     let ops = st::ops(&scene, st::offset(&scene, spawn, v.at), 0, args.vox_clear);
     println!("vox op: {} ops, submitted on the first tick", ops.ops.len());
     Some(ops)
 }
 
-/// `--vox`'s scene over `base` (`crate::structures`), its rows in `table`: the source and its
-/// printed line. A file that does not read or load ends the process with status 1.
+/// The voxel `--vox` places its scene ahead of when `--vox-at` is not given: the outdoor
+/// hills' `--spawn` under `--source outdoor`, else the cave's spawn.
+pub(crate) fn vox_anchor(args: &Args) -> VoxelCoord {
+    if args.mode.is_outdoor() {
+        OutdoorSource::new(args.seed).spawn(args.outdoor.spawn).0
+    } else {
+        CaveSource::unbounded(args.seed).spawn()
+    }
+}
+
+/// `--vox`'s scene over `base` (`crate::structures`), its rows in `table`: the source, its
+/// line printed ([`vox_placed`]). A file that does not read or load ends the process with
+/// status 1.
 fn vox_source<S: svet_world::WorldSource>(
     args: &Args,
     table: &MaterialTable,
     spawn: VoxelCoord,
     base: S,
 ) -> svet_world::StampedSource<crate::structures::ClearedSource<S>> {
+    let (scene, offset, line) = vox_placed(args, table, spawn).unwrap_or_else(|e| {
+        eprintln!("flythrough: --vox {e}");
+        std::process::exit(1)
+    });
+    println!("{line}");
+    crate::structures::source(base, &scene, offset, args.vox_clear)
+}
+
+/// `--vox`'s scene loaded against `table` and the offset that places it ahead of `spawn` (or
+/// at `--vox-at`), with its start-up line: the placements, the prefabs, the size, the placed
+/// box, the scale, the clear and the load's time.
+pub(crate) fn vox_placed(
+    args: &Args,
+    table: &MaterialTable,
+    spawn: VoxelCoord,
+) -> Result<(svet_assets::VoxScene, [i32; 3], String), String> {
     use crate::structures as st;
-    let v = args.vox.as_ref().expect("--vox given");
+    let v = args.vox.as_ref().ok_or("not given")?;
     let t = now();
-    let scene = st::read(&v.path)
-        .and_then(|f| st::scene(&f, table, v.scale))
-        .unwrap_or_else(|e| {
-            eprintln!("flythrough: --vox {e}");
-            std::process::exit(1)
-        });
+    let scene = st::read(&v.path).and_then(|f| st::scene(&f, table, v.scale))?;
     let offset = st::offset(&scene, spawn, v.at);
     let (lo, hi) = scene.bounds;
     let size = scene.size();
-    println!(
+    let line = format!(
         "vox {}: {} placements of {} prefabs, {} x {} x {} voxels at {:?}..{:?}, scale {}, \
          clear {}, loaded in {:.0} ms",
         v.path.display(),
@@ -258,7 +280,7 @@ fn vox_source<S: svet_world::WorldSource>(
         if args.vox_clear { "on" } else { "off" },
         ms_since(t)
     );
-    st::source(base, &scene, offset, args.vox_clear)
+    Ok((scene, offset, line))
 }
 
 /// The palette rows [`world_table`] adds for `--model`'s `.vox`: the viewer's `rows +N`.
@@ -331,9 +353,21 @@ impl CrispRows {
     }
 }
 
-/// The camera at castle shot `shot`: the eye voxel's centre, its yaw and pitch.
-pub(crate) fn castle_camera(shot: castle::CastleShot) -> Camera {
-    let (eye, yaw, pitch) = shot.pose();
+/// Where `--castle` stands for `args`: on the hills of `args.seed` under `--source outdoor`,
+/// else in the cave's hall.
+pub(crate) fn castle_site(args: &Args) -> castle::Site {
+    if args.mode.is_outdoor() {
+        let hills = OutdoorSource::new(args.seed);
+        castle::Site::hills(|x, y| hills.height(x, y))
+    } else {
+        castle::Site::HALL
+    }
+}
+
+/// The camera at castle shot `shot` at `args`' site ([`castle_site`]): the eye voxel's centre,
+/// its yaw and pitch.
+pub(crate) fn castle_camera(args: &Args, shot: castle::CastleShot) -> Camera {
+    let (eye, yaw, pitch) = shot.pose_on(&castle_site(args));
     Camera {
         position: eye.map(|v| v as f32 + 0.5).into(),
         yaw: (yaw as f32).to_radians(),
@@ -364,7 +398,7 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
     } else if let Some(eye) = args.eye {
         eye_camera(eye)
     } else if args.castle {
-        castle_camera(args.castle_shot)
+        castle_camera(args, args.castle_shot)
     } else if args.mode.is_showcase() {
         shot_camera(&args.shot)
     } else if let Some(pose) = args.pose {
@@ -496,14 +530,24 @@ pub(crate) fn castle_banner(shot: castle::CastleShot) -> String {
     format!("castle {}", shot.name())
 }
 
-/// `--castle`'s source over the cave of `seed`: the castle generated, encoded (and written to
-/// `--castle-out`), parsed, mapped and placed, each stage's time printed, then the prefabs'
-/// bytes.
-pub(crate) fn castle_source(
-    seed: u64,
-    kinds: OreKinds,
+/// The id of `table`'s castle stone row ([`castle::stone_row`]); a table without it ends the
+/// process with status 1.
+fn castle_stone(table: &MaterialTable) -> svet_world::MaterialId {
+    castle::stone_row(table).unwrap_or_else(|| {
+        eprintln!("flythrough: --castle: the world's table has no castle rows");
+        std::process::exit(1)
+    })
+}
+
+/// `--castle`'s source over `base` at `site`: the castle generated, encoded (and written to
+/// `--castle-out`), parsed, mapped and placed ([`castle::stamped`]), each stage's time
+/// printed, then the prefabs' bytes.
+pub(crate) fn castle_source<S: svet_world::WorldSource>(
+    base: S,
+    site: &castle::Site,
+    stone: svet_world::MaterialId,
     out: Option<&std::path::Path>,
-) -> svet_world::StampedSource<crate::cave::HallSource> {
+) -> svet_world::StampedSource<crate::structures::ClearedSource<S>> {
     let t = now();
     let file = castle::castle_vox();
     let listed: usize = file.models.iter().map(|m| m.voxels.len()).sum();
@@ -534,7 +578,7 @@ pub(crate) fn castle_source(
     drop(bytes);
     println!("castle: parsed in {:.0} ms", ms_since(t));
     let t = now();
-    let placements = castle::castle_prefabs(&file).unwrap_or_else(|e| {
+    let placements = castle::castle_prefabs_on(&file, site, stone).unwrap_or_else(|e| {
         eprintln!("flythrough: the castle's palette map: {e}");
         std::process::exit(1);
     });
@@ -547,12 +591,12 @@ pub(crate) fn castle_source(
         ms_since(t)
     );
     let t = now();
-    // `castle::castle_source`'s hall, its cave's ore in the session's kinds.
-    let hall = crate::cave::HallSource {
-        cave: CaveSource::unbounded(seed).with_ore_kinds(kinds),
-    };
-    let source = svet_world::StampedSource::new(hall, placements);
-    println!("castle: placed in {:.0} ms", ms_since(t));
+    let source = castle::stamped(base, site, placements);
+    println!(
+        "castle: placed at {:?} in {:.0} ms",
+        site.origin,
+        ms_since(t)
+    );
     source
 }
 
@@ -760,8 +804,14 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
         // The castle's prefabs build on a thread of their own, so the window, the device and
         // the first loading frame do not wait for them; the run joins it after the device.
         let out = args.castle_out.clone();
+        let stone = castle_stone(&table);
         let build = spawn_gen(move || {
-            let streamer = Streamer::new(Arc::new(castle_source(seed, kinds, out.as_deref())), cfg);
+            // The hall in the cave, its ore in the session's kinds.
+            let hall = crate::cave::HallSource {
+                cave: CaveSource::unbounded(seed).with_ore_kinds(kinds),
+            };
+            let source = castle_source(hall, &castle::Site::HALL, stone, out.as_deref());
+            let streamer = Streamer::new(Arc::new(source), cfg);
             Box::new(start_streaming(world, streamer, workers, spawn, pack))
         });
         return (spawn, Pending::StreamBuilding(build));
@@ -787,18 +837,30 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
 
 /// The outdoor hills of `args.seed`, with `--trees` stood on them and vines under their lips
 /// (`outdoor::vines`), streamed around the camera as the cave is, over the same
-/// [`world_table`] as every other source.
+/// [`world_table`] as every other source; `--castle` stamped on them at [`castle_site`] and
+/// `--vox` placed on them as on the cave ([`stream_over`]).
 fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let hills = OutdoorSource::new(args.seed);
-    let spawn = eye_voxel(args).unwrap_or_else(|| hills.spawn(args.outdoor.spawn).0);
+    let placed_at = vox_anchor(args);
+    let castle_eye = args
+        .castle
+        .then(|| VoxelCoord(args.castle_shot.pose_on(&castle_site(args)).0));
+    let spawn = eye_voxel(args).or(castle_eye).unwrap_or(placed_at);
     let trees = args.outdoor.trees();
     let workers = args.workers.unwrap_or_else(default_workers);
-    let pack = args.mirror_pack;
-    let world = World::new(&world_table(args, &materials(args)));
-    let cfg = StreamConfig {
-        residency: args.residency,
+    let table = world_table(args, &materials(args));
+    let start = StreamStart {
+        world: World::new(&table),
+        table,
+        cfg: StreamConfig {
+            residency: args.residency,
+            workers,
+            persist: PersistConfig::default(),
+        },
+        spawn,
+        placed_at,
         workers,
-        persist: PersistConfig::default(),
+        pack: args.mirror_pack,
     };
     println!(
         "streaming the outdoor hills, seed {}, trees {} {} by scatter (woods {}, leaf fill {}), vines {}: spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
@@ -815,11 +877,11 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
     let vines = args.outdoor.vines();
-    let streamer = if trees == crate::trees::TreeDensity::None {
+    let pending = if trees == crate::trees::TreeDensity::None {
         if vines {
-            Streamer::new(Arc::new(vined(hills, args.seed)), cfg)
+            stream_over(args, vined(hills, args.seed), start)
         } else {
-            Streamer::new(Arc::new(hills), cfg)
+            stream_over(args, hills, start)
         }
     } else {
         let forest = match args.outdoor.tree_form() {
@@ -835,17 +897,63 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
             ),
         };
         if vines {
-            Streamer::new(Arc::new(vined(forest, args.seed)), cfg)
+            stream_over(args, vined(forest, args.seed), start)
         } else {
-            Streamer::new(Arc::new(forest), cfg)
+            stream_over(args, forest, start)
         }
     };
-    (
+    (spawn, pending)
+}
+
+/// What [`stream_over`] starts a streamed world with: the empty world and its table, the
+/// streamer's config, the spawn the workers start at, the voxel `--vox` places ahead of, the
+/// workers and the mirror's packing.
+struct StreamStart {
+    world: World,
+    table: MaterialTable,
+    cfg: StreamConfig,
+    spawn: VoxelCoord,
+    placed_at: VoxelCoord,
+    workers: usize,
+    pack: svet_render::Packing,
+}
+
+/// `base` streamed from `start`: under `--castle` with the castle stamped on it at
+/// [`castle_site`], built on a thread of its own as the cave's castle is; under `--vox` (not
+/// `--vox-op`) with the scene placed over it ([`vox_source`]); else as it is.
+fn stream_over<S: svet_world::WorldSource + Send + Sync + 'static>(
+    args: &Args,
+    base: S,
+    start: StreamStart,
+) -> Pending {
+    let StreamStart {
+        world,
+        table,
+        cfg,
         spawn,
-        Pending::Stream(Box::new(start_streaming(
-            world, streamer, workers, spawn, pack,
-        ))),
-    )
+        placed_at,
+        workers,
+        pack,
+    } = start;
+    if args.castle {
+        let site = castle_site(args);
+        let stone = castle_stone(&table);
+        let out = args.castle_out.clone();
+        let build = spawn_gen(move || {
+            let source = castle_source(base, &site, stone, out.as_deref());
+            let streamer = Streamer::new(Arc::new(source), cfg);
+            Box::new(start_streaming(world, streamer, workers, spawn, pack))
+        });
+        return Pending::StreamBuilding(build);
+    }
+    let streamer = if args.vox.is_some() && !args.vox_op {
+        Streamer::new(Arc::new(vox_source(args, &table, placed_at, base)), cfg)
+    } else {
+        Streamer::new(Arc::new(base), cfg)
+    };
+    Pending::Stream(Box::new(start_streaming(
+        world, streamer, workers, spawn, pack,
+    )))
 }
 
 /// A streamed world as the app takes it: the world, its streamer, the workers and the

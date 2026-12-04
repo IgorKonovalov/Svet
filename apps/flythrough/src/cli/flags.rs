@@ -615,7 +615,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::switch(
             &["--castle"],
-            "the castle in the streamed cave's hall",
+            "the castle in the streamed cave's hall, or on the hills under --source outdoor",
             |p: &mut Parsing| p.args.castle = true,
         ),
         Flag::value(

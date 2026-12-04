@@ -325,6 +325,19 @@ fn castle_refuses_the_level_the_vault_and_the_room() {
     let a = parse_args_from(argv(&["--castle-out", "c.vox"])).unwrap();
     assert!(a.castle);
     assert_eq!(a.castle_out.as_deref(), Some(std::path::Path::new("c.vox")));
+    // On the hills: the castle stands there, and `--vox` places its scene there.
+    let a = parse_args_from(argv(&["--castle", "--source", "outdoor"])).unwrap();
+    assert!(a.castle && a.mode.is_outdoor());
+    let chapel = format!("{}/chapel/chapel.vox", crate::structures::LIBRARY);
+    let a = parse_args_from(argv(&["--vox", &chapel, "--source", "outdoor"])).unwrap();
+    assert!(a.mode.is_outdoor() && a.vox.is_some());
+    let table = crate::setup::base_table(&a, &crate::setup::materials(&a));
+    let spawn = crate::setup::vox_anchor(&a);
+    let hills = crate::outdoor::OutdoorSource::new(1);
+    assert_eq!(spawn, hills.spawn(Default::default()).0);
+    let (scene, _, line) = crate::setup::vox_placed(&a, &table, spawn).expect("the chapel loads");
+    let (n, p) = (scene.placements.len(), scene.prefabs.len());
+    assert!(n > 0 && line.starts_with(&format!("vox {chapel}: {n} placements of {p} prefabs,")));
 }
 
 /// Every edit is in the log now, so `--vault` combines with `--save` and `--replay` (the
@@ -599,12 +612,7 @@ fn the_outdoor_source_and_its_flags_parse() {
         Exposure::Auto(AutoExposure::eye())
     );
     assert_eq!(start(&["--level"]), Exposure::Auto(AutoExposure::eye()));
-    for extra in [
-        &["--castle"][..],
-        &["--vault"],
-        &["--room", "12"],
-        &["--level"],
-    ] {
+    for extra in [&["--vault"][..], &["--room", "12"], &["--level"]] {
         let mut v = vec!["--source", "outdoor"];
         v.extend_from_slice(extra);
         let e = parse_args_from(argv(&v)).err().expect("refused");

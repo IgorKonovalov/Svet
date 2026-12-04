@@ -300,7 +300,7 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
         return Err(SHOWCASE_REFUSES.to_owned());
     }
     args.outdoor.auto = mode.open_sky() && !given.exposure && !given.adaptation;
-    if mode.is_outdoor() && (saves || args.vault || args.castle) {
+    if mode.is_outdoor() && (saves || args.vault) {
         return Err(super::outdoor::OUTDOOR_REFUSES.to_owned());
     }
     if mode.is_ruins() && (saves || args.vault || args.castle) {
@@ -321,8 +321,8 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if args.castle && (mode.is_level() || args.vault || mode.room().is_some()) {
         return Err(
-            "--castle stands in the streamed cave; it does not take --level (too short for \
-             it), --vault (inside its box) or --room"
+            "--castle stands in the streamed cave or on the outdoor hills; it does not take \
+             --level (too short for it), --vault (inside its box) or --room"
                 .to_owned(),
         );
     }
@@ -376,7 +376,8 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         return Err("--tester keeps the stats HUD out of reach; it does not take --hud".to_owned());
     }
     let scene = if args.castle {
-        Some(Scene::Castle)
+        // The castle's path is laid in the cave's hall.
+        (!args.mode.is_outdoor()).then_some(Scene::Castle)
     } else if args.mode.is_showcase() {
         Some(Scene::Showcase)
     } else if args.mode.is_outdoor() {

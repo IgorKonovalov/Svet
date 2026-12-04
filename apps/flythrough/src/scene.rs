@@ -522,12 +522,25 @@ pub fn color_preset(
 /// and merlons), slate, wood and iron, opaque; glass, translucent and tinted blue; and torch,
 /// emitting a warm light. None is indestructible, so a dig into the castle is an ordinary edit.
 pub fn castle_materials(table: &MaterialTable) -> MaterialTable {
-    let mut t = table.clone();
     assert_eq!(
-        t.len(),
+        table.len(),
         usize::from(castle::MATERIAL_BASE),
         "the castle's rows follow the cave's"
     );
+    with_castle_rows(table)
+}
+
+/// The outdoor hills' table with the ore emissive and the castle's seven rows
+/// ([`castle_materials`]') after it: `--source outdoor --castle`'s, its castle stone row
+/// [`castle::stone_row`].
+pub fn outdoor_castle_materials() -> MaterialTable {
+    with_castle_rows(&with_emissive_ore(&outdoor_materials()))
+}
+
+/// `table` with the castle's seven rows appended in palette order.
+fn with_castle_rows(table: &MaterialTable) -> MaterialTable {
+    let mut t = table.clone();
+    let stone = t.len() as MaterialId;
     let row = |name: &str, albedo: [f32; 3]| Material {
         albedo,
         ..Material::named(name)
@@ -552,7 +565,7 @@ pub fn castle_materials(table: &MaterialTable) -> MaterialTable {
         },
     ];
     for (i, m) in (castle::STONE..=castle::TORCH).zip(rows) {
-        assert_eq!(t.push(m), castle::material(i));
+        assert_eq!(t.push(m), castle::material_from(stone, i));
     }
     t
 }
@@ -782,6 +795,12 @@ mod tests {
         assert_eq!(
             compose(&OUTDOOR_ROWS, &[], true),
             with_emissive_ore(&outdoor_materials())
+        );
+        let mut hills_castle = OUTDOOR_ROWS.to_vec();
+        hills_castle.extend_from_slice(&CASTLE_ROWS);
+        assert_eq!(
+            compose(&hills_castle, &[], true),
+            outdoor_castle_materials()
         );
         // The ids the scenes write voxels with name the file's rows.
         let id = |n: &str| file.row(n).map(|(id, _)| id);

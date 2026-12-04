@@ -549,7 +549,7 @@ impl Run {
         self.castle_shot = Some(shot);
         self.fly.camera = Camera {
             vfov: self.fly.camera.vfov,
-            ..castle_camera(shot)
+            ..castle_camera(&self.args, shot)
         };
         let line = castle_banner(shot);
         self.say(line.clone());

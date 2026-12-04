@@ -837,7 +837,7 @@ fn the_castle_shot_entry_cycles_the_shots() {
         );
     }
     let (_, yaw, pitch) = castle::CastleShot::Nave.pose();
-    let nave = castle_camera(castle::CastleShot::Nave);
+    let nave = castle_camera(&run.args, castle::CastleShot::Nave);
     assert_eq!(
         (nave.yaw, nave.pitch),
         ((yaw as f32).to_radians(), (pitch as f32).to_radians())

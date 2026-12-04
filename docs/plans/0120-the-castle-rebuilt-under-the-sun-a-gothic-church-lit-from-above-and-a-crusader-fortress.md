@@ -1,6 +1,6 @@
 # 0120: The castle rebuilt under the sun: a Gothic church lit from above through self-lit glass, inside a crusader fortress, stamped on the outdoor hills
 
-> **Status:** approved 2026-12-01 (the owner: "approve both plans"; asked for the rebuild on 2026-11-29 and queued it at the
+> **Status:** in-progress (approved 2026-12-01: the owner: "approve both plans"; asked for the rebuild on 2026-11-29 and queued it at the
 > backlog review of 2026-12-01; answered and approved)
 > **Created:** 2026-12-01
 > **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md) (the testbed's scenes; Plan
@@ -409,7 +409,7 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the castle on the hills | dev | not started | |
+| 1: the castle on the hills | dev | done; deviations in Notes | committed with this row |
 | 2: the crate, the palette, the stages | dev | not started | |
 | 3: the church | dev | not started | |
 | 4: light from above | dev | not started | |
@@ -420,9 +420,17 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 
 ### Notes
 
-_(Deviations from the plan, with the commit, stated without justification. Done-whens not
-satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
-each. Empty is fine.)_
+- Phase 1: the plinth is its own palette index, `castle::PLINTH` (9): castle stone where the site writes it (`Site::hills`, and the belt's `structures::castle_map`), skipped in the cave's hall, whose rock plinth lies under its floor already. The cave's world is unchanged: `castle_vector`'s voxel hash holds, its `.vox` hash re-pinned (`0x35a8_89ee_81c4_17e9` to `0x7c43_8b8b_83fb_f6c9`), the cave's goldens and `scene.rs`' mirror budget pins untouched.
+- Phase 1: the site's `ORIGIN` z is the hill's height at the gate's column plus one (the first layer of air, as `w = 0` is in the hall), not the height itself.
+- Phase 1: under `--source outdoor --castle` the castle's rows follow the hills' (`materials::selection`: the outdoor rows, then the castle's), since `castle::material`'s fixed ids 5 to 11 are the hills' grass to leaf rows; the maps take the stone row's id from the table (`castle::stone_row`, `castle_prefabs_on(file, site, stone)`).
+- Phase 1: files outside the phase's list, all in `apps/flythrough`: `src/materials.rs` (the selection), `src/structures/library.rs` (`castle_map`'s plinth), `src/run/keys.rs` and `src/run/tests.rs` (`castle_camera(args, shot)`), `src/run/switch.rs` (`a_source_that_refuses_the_flags_is_passed_over` restated: a castle run's switch now passes over the level and the showcase to the hills, the castle kept, and back to the cave), `src/cli/outdoor.rs` and `src/cli/flags.rs` (the refusal and help text).
+- Phase 1: `the_castle_loads_through_the_scene` reads 25 placements, not 21: the plinth lists voxels in the four dungeon tiles that listed none.
+- Phase 1: the site is `castle::HILL_SITE` = (-360, 160), north of the tunnel, picked by a scan of the hill's range under the footprint (readings log).
+- Phase 1: `--path` is refused with `--castle` on the hills (the castle's path is laid in the hall).
+- Phase 1: the hills' `gate` shot stands in the cleared box's margin, 5.3 m before the gatehouse (`castle::Site::hills`), not out on the hill: from local (-115, 300) the queue opened no job in 601 frames (the mirror's pending chunks rose to 21 903; readings log), and 2 m over the highest ground on that line it stood in a tree's canopy.
+- Phase 1 followup (for Plan 0090's stamp scene): `--source outdoor --castle --castle-shot gate` with the eye at world (-475, 460, 576) (`--eye -475,460,576,0,0` with `--castle`) reproduces a first frame after a short pre-roll (337 chunks) whose queue then waits on a growing mirror backlog; the same pose without the castle settles by frame 240.
+- Phase 1 followup: the castle on the hills, like `--vox` there, is a `StampedSource<ClearedSource<_>>` outermost, which answers `chunk` only: the hills lose their coarse path (`coarse_chunk`) and direct halo under `--castle` and `--vox`.
+- Phase 1 followup: the castle's `.vox` lists the plinth per voxel (36 M voxels over the 9 dungeon tiles); the file is 188 538 741 B (readings log).
 
 ### Close triggers
 

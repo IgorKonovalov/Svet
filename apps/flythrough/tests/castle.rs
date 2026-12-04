@@ -102,6 +102,65 @@ fn the_castle_stands_in_the_hall_with_its_gate_facing_the_spawn() {
     assert_eq!(count(&src, &castle_chunks(), stone), listed);
 }
 
+/// `--source outdoor --castle` at seed 1 (Plan 0120 Phase 1), built from the tiles that meet
+/// the gate's threshold and the nave's centre column only: the plinth meets the hill under
+/// every column of the footprint; under the gate's threshold is the castle's stone row and
+/// over it air; the nave's centre column is air from the floor to the vault's underside,
+/// which is stone or trim; and a column 32 voxels outside the cleared box is the plain hills'
+/// voxel for voxel.
+#[test]
+fn the_castle_stands_on_the_hill() {
+    use flythrough::outdoor::OutdoorSource;
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let floor = site.origin[2];
+    for v in castle::BOX_LO[1]..castle::BOX_HI[1] {
+        for u in castle::BOX_LO[0]..castle::BOX_HI[0] {
+            let [x, y, _] = site.world([u, v, 0]);
+            let h = hills.height(x, y);
+            assert!(
+                h >= floor - 100,
+                "({u}, {v}): the hill at {h}, the floor at {floor}"
+            );
+        }
+    }
+    let [gu, gv] = castle::GATE;
+    let [nu, nv] = castle::NAVE_CENTER;
+    let vault = castle::vault_underside(nu, nv);
+    let gate = site.tiles_meeting(site.world([gu, gv, -1]), site.world([gu + 1, gv + 1, 1]));
+    let nave = site.tiles_meeting(
+        site.world([nu, nv, 0]),
+        site.world([nu + 1, nv + 1, vault + 1]),
+    );
+    let file = castle::castle_vox_where(4, |t| gate(t) || nave(t));
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("the castle's rows");
+    let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+    let src = castle::stamped(hills, &site, placements);
+    assert_eq!(castle::material_from(stone, STONE), stone);
+    assert_eq!(
+        at(&src, site.world([gu, gv, -1])),
+        stone,
+        "under the threshold"
+    );
+    assert_eq!(at(&src, site.world([gu, gv, 0])), AIR, "over the threshold");
+    assert_eq!(at(&src, site.gate_eye), AIR, "the gate shot's eye");
+    let [x, y, _] = site.world([nu, nv, 0]);
+    let mut col = vec![0; vault as usize + 1];
+    src.column([x, y], floor..floor + vault + 1, &mut col);
+    assert!(col[..vault as usize].iter().all(|&m| m == AIR), "{col:?}");
+    let top = col[vault as usize];
+    let trim = castle::material_from(stone, TRIM);
+    assert!(top == stone || top == trim, "the vault's underside: {top}");
+    let ([x, _, _], _) = site.clear_box();
+    let (x, y) = (x - 32, site.world([gu, gv, 0])[1]);
+    let z = floor - 200..floor + 500;
+    let (mut stamped, mut plain) = (vec![0; 700], vec![0; 700]);
+    src.column([x, y], z.clone(), &mut stamped);
+    hills.column([x, y], z, &mut plain);
+    assert!(stamped == plain, "the column outside the box");
+}
+
 /// `castle.rs` is integer only.
 #[test]
 fn the_castle_generator_holds_no_floating_point() {
@@ -197,10 +256,11 @@ fn every_shot_has_room_around_its_eye() {
 }
 
 /// Plan 0083 Phase 6 done-when 7: the castle's scene loaded under the castle's map (index 8,
-/// the dungeon's written air, as air: `castle::dungeon_map`) gives the 21 placements whose
+/// the dungeon's written air, as air: `castle::dungeon_map`) gives the placements whose
 /// prefabs, corners and turns are the ones `--castle`'s hall stamps, in order; the structures
-/// library's castle map against `--castle`'s table is that map; a castle entry before its
-/// build is grey and reads `castle: building`.
+/// library's castle map against `--castle`'s table is that map with the plinth written as
+/// stone (`castle::dungeon_map_on` at a site that writes it); a castle entry before its build
+/// is grey and reads `castle: building`.
 #[test]
 fn the_castle_loads_through_the_scene() {
     let file = castle::castle_vox();
@@ -216,8 +276,9 @@ fn the_castle_loads_through_the_scene() {
         let hall = castle::castle_prefabs(&file).expect("mapped");
         (scene.join().unwrap().expect("the castle loads"), hall)
     });
-    assert_eq!(scene.placements.len(), 21);
-    assert_eq!(hall.len(), 21);
+    // All 9 dungeon tiles (the plinth lists voxels in each) and 16 of the 18 above the floor.
+    assert_eq!(scene.placements.len(), 25);
+    assert_eq!(hall.len(), 25);
     for (&(i, o, r), (p, at, rot)) in scene.placements.iter().zip(&hall) {
         assert_eq!(scene.prefabs[i].id(), p.id());
         assert_eq!([0, 1, 2].map(|k| o.0[k] + ORIGIN[k]), at.0);
@@ -225,7 +286,8 @@ fn the_castle_loads_through_the_scene() {
     }
     let table = flythrough::castle_materials(&flythrough::cave_materials());
     let map = flythrough::structures::castle_map(&table).expect("the castle's rows");
-    let dungeon = castle::dungeon_map();
+    // A placed castle stands on its own plinth: the map of a site that writes it.
+    let dungeon = castle::dungeon_map_on(&castle::Site::hills(|_, _| 0), castle::MATERIAL_BASE);
     for i in 0..=255u8 {
         assert_eq!(map.get(i), dungeon.get(i), "index {i}");
     }

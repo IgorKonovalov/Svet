@@ -218,6 +218,52 @@ fn castle_vector() {
     assert_eq!(voxels, CASTLE_VOXEL_HASH);
 }
 
+/// The castle on the hills of seed 1 (`--source outdoor --castle`, `castle::Site::hills`): the
+/// voxel hash of each of the eight chunks around the gate's threshold (x one west of it and
+/// its own, y its own and one north, z one under it and its own), in extent order, generated
+/// under `--source outdoor --castle`'s table from the castle's tiles that meet them, the tiles
+/// built on 1 and on 4 threads to the same bytes and the same chunks. Blessed on Linux.
+#[test]
+fn castle_outdoor_vector() {
+    use flythrough::castle;
+    use flythrough::outdoor::OutdoorSource;
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let g = VoxelCoord(site.world([castle::GATE[0], castle::GATE[1], 0]))
+        .chunk()
+        .0;
+    let (min, max) = ([g[0] - 1, g[1], g[2] - 1], [g[0] + 1, g[1] + 2, g[2] + 1]);
+    let extent = ChunkExtent::new(min, max);
+    let coords = extent.coords();
+    assert_eq!(coords.len(), 8);
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("the castle's rows");
+    let build = |threads: usize| {
+        let file = castle::castle_vox_where(
+            threads,
+            site.tiles_meeting(min.map(|c| c * 64), max.map(|c| c * 64)),
+        );
+        let bytes = svet_assets::encode(&file);
+        let placements =
+            castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+        let world = World::generate(extent, &castle::stamped(hills, &site, placements), &table);
+        let hashes: Vec<u64> = coords
+            .iter()
+            .map(|&c| flythrough::chunks_hash(&world, &[c]).expect("every chunk is resident"))
+            .collect();
+        (bytes, hashes)
+    };
+    let (one, hashes) = build(1);
+    let (four, again) = build(4);
+    assert!(one == four, "the tiles' bytes depend on the thread count");
+    assert_eq!(hashes, again);
+    println!(
+        "castle outdoor vector: origin {:?}, {hashes:#018x?}",
+        site.origin
+    );
+    assert_eq!(hashes, CASTLE_OUTDOOR_HASHES);
+}
+
 /// The showcase's vector: [`flythrough::chunks_hash`] over all 1176 chunks of seed 1 in
 /// extent order, generated under the showcase's table. Blessed on Linux, asserted on every
 /// arm. Seed 2 gives another hash, and generating the chunks one by one through
@@ -430,5 +476,16 @@ const BIOMES_VECTOR: [u64; 11] = [
 const FOREST_HASH: u64 = 0x271c_9b4b_e416_49df;
 const OUTDOOR_HASH: u64 = 0x24a2_3dc3_775c_b04d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
-const CASTLE_VOX_HASH: u64 = 0x35a8_89ee_81c4_17e9;
+const CASTLE_VOX_HASH: u64 = 0x7c43_8b8b_83fb_f6c9;
 const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;
+/// [`castle_outdoor_vector`]'s chunks, in extent order.
+const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
+    0x772d_db3e_e38d_a294,
+    0x41e2_f1a7_0b64_b013,
+    0xa06a_7d47_697a_1dbb,
+    0x2513_9b7e_aa1c_d81c,
+    0x60fa_b2a9_6633_9115,
+    0x96c4_9753_00a7_0dea,
+    0x4d9f_fed5_9c6c_3b2b,
+    0xe8c2_55b1_ba93_a79e,
+];
