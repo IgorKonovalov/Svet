@@ -1,9 +1,7 @@
 # 0123: Terrain primitives: integer gradient noise with derivatives and a fixed-point curve in `svet-world`, erosion in `apps/`, proved on the canyon, then a mountain trial
 
-> **Status:** in-progress (Phase 1 landed 2026-12-04; approved 2026-12-02, the owner's answers to all five questions are the go; drafted
-> the same day without the interview). **Amended 2026-12-02 (owner): 1.5 km of relief**, which
-> overturns the Relief guess below; the last two sections of this file ("Owner answers
-> 2026-12-02" and "Amended 2026-12-02 (owner): 1.5 km of relief") are Part B's errata.
+> **Status:** in-progress (2026-12-04; Phases 1-2 landed). **Amended 2026-12-02 (owner): 1.5 km
+> of relief**; Part B's errata are this file's last two sections.
 > **Guesses (each one the owner can overturn at the go):**
 > - **Shape:** one plan in two parts. Part A (Phases 1 to 6) is the primitives, the erosion
 >   filter and the canyon. It merges into main after a mid-plan review, as Plan 0033's world
@@ -566,8 +564,8 @@ Plan 0035's fitted fog hides, and what the backlog's fifth level would extend.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: gradient noise in 2D, the hills both ways | dev | done; deviations: `MAX_SLOPE` 6.73x the value range (plan: about 5.2x); the relief test's oracle wording read as "faces away" ([log](logs/0123.md#phase-1-gradient-noise-in-2d-and-the-hills-drawn-both-ways)) | committed with this row |
-| 2: 3D noise and the curve | dev | not started | |
+| 1: gradient noise in 2D, the hills both ways | dev | done; deviations: `MAX_SLOPE` 6.73x the value range (plan: about 5.2x); the relief test's oracle wording read as "faces away" ([log](logs/0123.md#phase-1-gradient-noise-in-2d-and-the-hills-drawn-both-ways)) | 35c1d53e |
+| 2: 3D noise and the curve | dev | done; deviations: the tangent limiter is Fritsch-Carlson's `[0, 3]^2` square, not the circle; held ends have zero tangents; a repeating curve's knots span under its period and a wrap segment joins the last knot to the first's image; no 3D slope constant; the test run narrowed to svet-world's lib and terrain ([log](logs/0123.md#phase-2-3d-gradient-noise-and-the-curve)) | committed with this row |
 | 3: fBm, warp, erosion, the bound | dev | not started | |
 | 4: the canyon's eroded shape | dev | not started | |
 | 5: the owner's canyon window | human | not started | |

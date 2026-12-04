@@ -1,6 +1,6 @@
 //! The relief preview draws the hills: the PNG decodes at its size, and each gradient-noise
 //! pixel is shaded by its column's analytic gradient, darker than a flat where the surface
-//! faces away from the light.
+//! faces away from the light. The example curve repeats by its rise, and plots.
 
 use terrain::relief::{self, LIGHT, Noise};
 
@@ -23,12 +23,12 @@ fn decode(bytes: &[u8]) -> (Vec<u8>, u32, u32) {
 fn the_relief_draws_the_hills() {
     let [x0, y0, w, h] = REGION;
     for noise in [Noise::Value, Noise::Gradient] {
-        let (pixels, pw, ph) = decode(&relief::draw(noise, 1, REGION).png());
+        let (pixels, pw, ph) = decode(&relief::draw(noise, 1, REGION, None).png());
         assert_eq!((pw, ph), (w as u32, h as u32), "{noise:?}");
         assert_eq!(pixels.len(), (w * h) as usize, "{noise:?}");
     }
 
-    let (pixels, ..) = decode(&relief::draw(Noise::Gradient, 1, REGION).png());
+    let (pixels, ..) = decode(&relief::draw(Noise::Gradient, 1, REGION, None).png());
     let flat = relief::shade([0.0, 0.0]);
     assert_eq!(flat, 180);
     // The oracle: the gradient's component along the light's horizontal direction. Uphill
@@ -61,4 +61,34 @@ fn the_relief_draws_the_hills() {
         away >= 1000 && brighter >= 1000,
         "away {away}, brighter {brighter}"
     );
+}
+
+/// The example curve the relief's `--curve` takes.
+const TERRACES: &str = include_str!("../assets/terraces.txt");
+
+#[test]
+fn a_repeating_curve_steps_by_its_rise() {
+    let c = relief::parse_curve(TERRACES).expect("terraces.txt parses");
+    let (p, r) = c.repeat().expect("terraces.txt repeats");
+    let x0 = c.knots()[0].0;
+    for x in x0 - p..x0 + 2 * p {
+        assert_eq!(c.eval(x + p).0, c.eval(x).0 + r, "at {x}");
+    }
+}
+
+#[test]
+fn the_curve_plots() {
+    let c = relief::parse_curve(TERRACES).expect("terraces.txt parses");
+    let (pixels, w, h) = decode(&relief::plot(&c, 0, 48, 96, 64).png());
+    assert_eq!((w, h), (96, 64));
+    // Every column holds the curve, and the plot's corners are its range's: the bottom-left
+    // pixel is the curve's at input 0 (output 0, the range's minimum), the top-right at 48.
+    for i in 0..w as usize {
+        assert!(
+            (0..h as usize).any(|j| pixels[i + 96 * j] == 0),
+            "column {i} is empty"
+        );
+    }
+    assert_eq!(pixels[96 * 63], 0);
+    assert_eq!(pixels[95], 0);
 }

@@ -6,6 +6,11 @@
 //! [`Noise::Value`] from the central difference of the value-noise height
 //! ([`crate::value_fbm2`]), at Q16 voxels so the voxel steps do not show. The shading is
 //! float: it writes an image, not a vector.
+//!
+//! A [`Curve`] remaps the height in voxels; the gradient follows by the chain rule. [`parse_curve`]
+//! reads one from text, and [`plot`] draws one.
+
+use svet_world::curve::{Curve, CurveKind};
 
 use crate::fbm::{HILLS, HILLS_SHIFT, fbm2, hills_seed, value_fbm2};
 
@@ -71,9 +76,21 @@ pub struct Relief {
     pub pixels: Vec<u8>,
 }
 
+/// A Q16 height in voxels through `curve`: the output at the floored voxel input, Q16, and the
+/// Q16 slope there.
+fn remap(curve: Option<&Curve>, height: i64) -> (i64, i64) {
+    match curve {
+        Some(c) => {
+            let (v, slope) = c.eval((height >> 16) as i32);
+            (i64::from(v) << 16, slope)
+        }
+        None => (height, 1 << 16),
+    }
+}
+
 /// The hillshade of the hills of `seed` drawn with `noise`, over the columns `x..x + w`,
-/// `y..y + h` of `region` (`[x, y, w, h]`).
-pub fn draw(noise: Noise, seed: u64, region: [i32; 4]) -> Relief {
+/// `y..y + h` of `region` (`[x, y, w, h]`), the height remapped through `curve` if given.
+pub fn draw(noise: Noise, seed: u64, region: [i32; 4], curve: Option<&Curve>) -> Relief {
     let [x0, y0, w, h] = region;
     let (wu, hu) = (w.max(0) as usize, h.max(0) as usize);
     let mut pixels = vec![0u8; wu * hu];
@@ -82,7 +99,10 @@ pub fn draw(noise: Noise, seed: u64, region: [i32; 4]) -> Relief {
             for j in 0..hu {
                 for i in 0..wu {
                     let p = [x0 + i as i32, y0 + j as i32];
-                    pixels[i + wu * (hu - 1 - j)] = shade(hills_gradient(seed, p));
+                    let h = fbm2(hills_seed(seed), &HILLS, HILLS_SHIFT, p);
+                    let slope = remap(curve, h.height).1 as f64 / 65536.0;
+                    let grad = h.grad.map(|g| g as f64 / 65536.0 * slope);
+                    pixels[i + wu * (hu - 1 - j)] = shade(grad);
                 }
             }
         }
@@ -94,7 +114,7 @@ pub fn draw(noise: Noise, seed: u64, region: [i32; 4]) -> Relief {
             for j in 0..hu + 2 {
                 for i in 0..stride {
                     let p = [x0 + i as i32 - 1, y0 + j as i32 - 1];
-                    z[i + stride * j] = value_fbm2(s, &HILLS, HILLS_SHIFT, p);
+                    z[i + stride * j] = remap(curve, value_fbm2(s, &HILLS, HILLS_SHIFT, p)).0;
                 }
             }
             for j in 0..hu {
@@ -108,6 +128,79 @@ pub fn draw(noise: Noise, seed: u64, region: [i32; 4]) -> Relief {
                 }
             }
         }
+    }
+    Relief {
+        width: wu as u32,
+        height: hu as u32,
+        pixels,
+    }
+}
+
+/// A curve from text: one `in out` knot a line, a `linear` or `smooth` line (smooth if
+/// neither), an optional `repeat P R` line; `#` starts a comment.
+///
+/// # Errors
+/// A line that does not parse, or a curve [`Curve::new`] refuses.
+pub fn parse_curve(text: &str) -> Result<Curve, String> {
+    let (mut knots, mut kind, mut repeat) = (Vec::new(), CurveKind::Smooth, None);
+    for (n, line) in text.lines().enumerate() {
+        let words: Vec<&str> = line
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect();
+        let int = |w: &str| {
+            w.parse::<i32>()
+                .map_err(|e| format!("line {}: {w}: {e}", n + 1))
+        };
+        match words.as_slice() {
+            [] => {}
+            ["linear"] => kind = CurveKind::Linear,
+            ["smooth"] => kind = CurveKind::Smooth,
+            ["repeat", p, r] => repeat = Some((int(p)?, int(r)?)),
+            [x, y] => knots.push((int(x)?, int(y)?)),
+            _ => {
+                return Err(format!(
+                    "line {}: expected `in out`, `linear`, `smooth` or `repeat P R`",
+                    n + 1
+                ));
+            }
+        }
+    }
+    Curve::new(knots, kind, repeat).map_err(|e| e.to_string())
+}
+
+/// `curve` drawn as a `w x h` plot: black on white, inputs left to right over `lo..=hi`, the
+/// outputs' range over them bottom to top, a vertical run joining each column to the last so
+/// a riser stays connected, and each knot inside as a 3 x 3 gray square.
+pub fn plot(curve: &Curve, lo: i32, hi: i32, w: u32, h: u32) -> Relief {
+    let (wu, hu) = (w.max(2) as usize, h.max(2) as usize);
+    let (min, max) = curve.range(lo, hi);
+    let span = |a: i32, b: i32| (f64::from(b) - f64::from(a)).max(1.0);
+    let row = |v: i32| {
+        hu - 1 - ((f64::from(v - min) / span(min, max) * (hu - 1) as f64) as usize).min(hu - 1)
+    };
+    let col = |x: i32| (f64::from(x - lo) / span(lo, hi) * (wu - 1) as f64).round() as usize;
+    let at = |i: usize| lo + (i as f64 / (wu - 1) as f64 * f64::from(hi - lo)).round() as i32;
+    let mut pixels = vec![255u8; wu * hu];
+    for &(kx, ky) in curve.knots() {
+        if (lo..=hi).contains(&kx) {
+            let (c, r) = (col(kx), row(ky));
+            for (cc, rr) in (0..9).map(|k| (c + k % 3, r + k / 3)) {
+                if (1..=wu).contains(&cc) && (1..=hu).contains(&rr) {
+                    pixels[cc - 1 + wu * (rr - 1)] = 160;
+                }
+            }
+        }
+    }
+    let mut last = row(curve.eval(lo).0);
+    for i in 0..wu {
+        let r = row(curve.eval(at(i)).0);
+        for rr in r.min(last)..=r.max(last) {
+            pixels[i + wu * rr] = 0;
+        }
+        last = r;
     }
     Relief {
         width: wu as u32,

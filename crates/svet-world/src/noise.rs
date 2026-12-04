@@ -1,7 +1,7 @@
 //! Integer gradient noise with analytic derivatives (ADR-0102).
 //!
 //! [`GradientNoise`] is Perlin-style noise on a power-of-two lattice: every lattice point holds
-//! a unit gradient picked by [`crate::hash::hash3`], a point's value blends the four corners'
+//! a gradient picked by [`crate::hash::hash3`], a point's value blends the corners'
 //! dot products with the quintic fade `6t^5 - 15t^4 + 10t^3`, and the same arithmetic gives
 //! the exact gradient of that blend. Everything is integer, so a seed gives the same values and
 //! gradients on every platform.
@@ -34,6 +34,23 @@ const GRADIENTS_2D: [[i64; 2]; 16] = [
     [15137, -6270],
 ];
 
+/// Perlin's 12 cube-edge gradients in Q14, each `sqrt(2)` long: `(+-1, +-1, 0)` and its
+/// rotations.
+const GRADIENTS_3D: [[i64; 3]; 12] = [
+    [16384, 16384, 0],
+    [-16384, 16384, 0],
+    [16384, -16384, 0],
+    [-16384, -16384, 0],
+    [16384, 0, 16384],
+    [-16384, 0, 16384],
+    [16384, 0, -16384],
+    [-16384, 0, -16384],
+    [0, 16384, 16384],
+    [0, -16384, 16384],
+    [0, 16384, -16384],
+    [0, -16384, -16384],
+];
+
 /// One in Q16.
 const ONE: i64 = 1 << 16;
 
@@ -43,6 +60,14 @@ const ONE: i64 = 1 << 16;
 /// the value range. One less leaves room for the Q14 table's `1.0000116` and the fade's floor.
 const SCALE_2D: i64 = 46_338;
 
+/// The 3D noise's scale, as [`SCALE_2D`]. A corner's dot product is at most `sqrt(2)` times
+/// its distance, and the fade-weighted mean of the eight distances is at most `sqrt(3) / 2`
+/// anywhere in the cell (per axis `(1 - u) t^2 + u (1 - t)^2 <= 1/4` while `u = fade(t)` lies
+/// between `t` and `1/2`), so the blend is at most `sqrt(6) / 2 = 1.2247` and
+/// `32767 / 1.2247 = 26754.6`; one less for the fade's floor. The edge gradients are exact
+/// in Q14. The bound is not reached, so the 3D range used is narrower than 2D's.
+const SCALE_3D: i64 = 26_753;
+
 /// A sample of 2D gradient noise: the value and its gradient.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample2 {
@@ -50,6 +75,15 @@ pub struct Sample2 {
     pub value: i32,
     /// `[d/dx, d/dy]` of the value, Q16 noise units per voxel.
     pub grad: [i64; 2],
+}
+
+/// A sample of 3D gradient noise: the value and its gradient.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample3 {
+    /// The value, in `-32767..=32767`.
+    pub value: i32,
+    /// `[d/dx, d/dy, d/dz]` of the value, Q16 noise units per voxel.
+    pub grad: [i64; 3],
 }
 
 /// Gradient noise of `seed` with `1 << cell_log2` voxels between lattice points.
@@ -168,6 +202,61 @@ impl GradientNoise {
             grad: [per_voxel(nx), per_voxel(ny)],
         }
     }
+
+    /// The gradient index (into the 12 edge vectors) of lattice point `c`: the hash's high
+    /// 32 bits scaled to `0..12`.
+    const fn lattice3(&self, c: [i32; 3]) -> usize {
+        (((hash3(self.seed, c) >> 32) * 12) >> 32) as usize
+    }
+
+    /// The value and gradient at voxel `p`. Corner `i` of the cell sits at offset
+    /// `(i & 1, (i >> 1) & 1, i >> 2)`; the blend runs along x, then y, then z.
+    pub fn sample3(&self, p: [i32; 3]) -> Sample3 {
+        let s = self.cell_log2;
+        let mask = (1i64 << s) - 1;
+        let cell = p.map(|v| v >> s);
+        let t = p.map(|v| ((i64::from(v) & mask) << 16) >> s);
+        let off = |i: usize, k: usize| ((i >> k) & 1) as i64;
+        let g: [[i64; 3]; 8] = std::array::from_fn(|i| {
+            GRADIENTS_3D[self.lattice3(std::array::from_fn(|k| {
+                cell[k].wrapping_add(off(i, k) as i32)
+            }))]
+        });
+        // Corner i's dot product with the offset from it, Q30.
+        let d: [i64; 8] =
+            std::array::from_fn(|i| (0..3).map(|k| (t[k] - ONE * off(i, k)) * g[i][k]).sum());
+        let f = t.map(fade);
+        let df = t.map(fade_slope);
+        // A Q30 blend of a and b by the Q16 weight w, back to Q30.
+        let lerp = |a: i64, b: i64, w: i64| (a * (ONE - w) + b * w) >> 16;
+        // The four x rows (row j at y = j & 1, z = j >> 1) and the two y planes, Q30, with
+        // each one's partial derivatives per cell along x, y and z, Q30.
+        let row = |j: usize| {
+            let (a, b) = (2 * j, 2 * j + 1);
+            let v = lerp(d[a], d[b], f[0]);
+            let dx = lerp(g[a][0] << 16, g[b][0] << 16, f[0]) + ((df[0] * (d[b] - d[a])) >> 16);
+            let dy = lerp(g[a][1] << 16, g[b][1] << 16, f[0]);
+            let dz = lerp(g[a][2] << 16, g[b][2] << 16, f[0]);
+            [v, dx, dy, dz]
+        };
+        let rows: [[i64; 4]; 4] = std::array::from_fn(row);
+        let plane = |k: usize| {
+            let (a, b) = (rows[2 * k], rows[2 * k + 1]);
+            let mut q: [i64; 4] = std::array::from_fn(|c| lerp(a[c], b[c], f[1]));
+            q[2] += (df[1] * (b[0] - a[0])) >> 16;
+            q
+        };
+        let (p0, p1) = (plane(0), plane(1));
+        let mut n: [i64; 4] = std::array::from_fn(|c| lerp(p0[c], p1[c], f[2]));
+        n[3] += (df[2] * (p1[0] - p0[0])) >> 16;
+        // Q30 to Q16 noise units, and Q30 per cell to Q16 per voxel.
+        let value = (n[0] * SCALE_3D) >> 30;
+        let per_voxel = |q30: i64| (q30 * SCALE_3D) >> (14 + s);
+        Sample3 {
+            value: value as i32,
+            grad: [per_voxel(n[1]), per_voxel(n[2]), per_voxel(n[3])],
+        }
+    }
 }
 
 /// The quintic fade `t^3 (6t^2 - 15t + 10)` of a Q16 fraction, Q16. `t^3` is kept to Q32
@@ -226,6 +315,52 @@ mod tests {
                 };
                 // `8 * grad` against the difference over 8 voxels, both Q16: within one noise
                 // unit per voxel.
+                let diff = (at(4) - at(-4)) << 16;
+                assert!(
+                    (8 * s.grad[k] - diff).abs() <= 8 * ONE,
+                    "at {p:?} axis {k}: grad {} against the difference {}",
+                    s.grad[k],
+                    diff / 8
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn gradient_noise_3d_is_pinned() {
+        let mut f = Fnv1a::default();
+        for cell_log2 in [3, 10] {
+            let n = GradientNoise::new(0x5EED, cell_log2);
+            for x in -10..10 {
+                for y in -10..10 {
+                    for z in -10..10 {
+                        let s = n.sample3([x, y, z]);
+                        f.write(&s.value.to_le_bytes());
+                        for g in s.grad {
+                            f.write(&g.to_le_bytes());
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(f.finish(), 0x0fdc_c279_1556_53fa);
+    }
+
+    #[test]
+    fn the_3d_gradient_is_the_derivative() {
+        let n = GradientNoise::new(0x0123, 10);
+        let mut rng = SplitMix64(0x0123_0006);
+        for _ in 0..100_000 {
+            let p = [0, 1, 2].map(|_| rng.range(-1 << 22, 1 << 22) as i32);
+            let s = n.sample3(p);
+            assert!(s.value.abs() <= 32767, "value {} at {p:?}", s.value);
+            for k in 0..3 {
+                let at = |d: i32| {
+                    let mut q = p;
+                    q[k] += d;
+                    i64::from(n.sample3(q).value)
+                };
+                // As the 2D test: `8 * grad` against the difference over 8 voxels, Q16.
                 let diff = (at(4) - at(-4)) << 16;
                 assert!(
                     (8 * s.grad[k] - diff).abs() <= 8 * ONE,
@@ -347,6 +482,14 @@ mod tests {
                     slope2.isqrt(),
                     GradientNoise::MAX_SLOPE
                 );
+                let value3 = (0..1_000_000)
+                    .map(|_| {
+                        let p = [0, 1, 2].map(|_| rng.range(-1 << 24, 1 << 24) as i32);
+                        n.sample3(p).value.abs()
+                    })
+                    .max()
+                    .unwrap_or(0);
+                println!("cell 2^{cell_log2}, 3D: largest |value| {value3} of 32767");
             }
         }
     }

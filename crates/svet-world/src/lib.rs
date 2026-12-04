@@ -35,6 +35,7 @@ mod clip;
 mod coarse;
 mod collapse;
 mod coords;
+pub mod curve;
 pub mod decorate;
 mod edit;
 pub mod fixed;
