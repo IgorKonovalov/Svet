@@ -80,10 +80,6 @@ const UNNAMED: &[(&str, &str)] = &[
     ),
     ("build.light_radius", "--light-radius: a rebuild value"),
     (
-        "aerial.far_fit_start",
-        "--far-fit S: the fade's start, read off the flag",
-    ),
-    (
         "aerial.slices",
         "carried with --aerial's settings: a reading, the profile's 32",
     ),
