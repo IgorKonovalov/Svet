@@ -490,7 +490,7 @@ fn the_banner_names_the_queue_order_and_its_weights() {
         assert_eq!(
             row,
             format!(
-                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full-first 2; reach full; budget frame:1.5"
+                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full first 2; reach full; budget frame:1.5"
             )
         );
     };
@@ -581,7 +581,7 @@ fn the_banner_names_the_withdrawal() {
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
             row.ends_with(&format!(
-                "; {want}; full-first 2; reach full; budget frame:1.5"
+                "; {want}; full first 2; reach full; budget frame:1.5"
             )),
             "{want}: {row}"
         );
@@ -612,11 +612,11 @@ fn the_banner_names_the_full_first_radius() {
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
-    assert!(banner.contains(", full-first 2, budget "), "{banner}");
+    assert!(banner.contains(", full first 2, budget "), "{banner}");
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
     assert!(
-        row.ends_with("; full-first 2; reach full; budget frame:1.5"),
+        row.ends_with("; full first 2; reach full; budget frame:1.5"),
         "{row}"
     );
     for want in ["off", "2", "off"] {
@@ -624,13 +624,13 @@ fn the_banner_names_the_full_first_radius() {
         run.refresh_hud_stats(None);
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
-            banner.contains(&format!(", full-first {want}, budget ")),
+            banner.contains(&format!(", full first {want}, budget ")),
             "{want}: {banner}"
         );
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
             row.ends_with(&format!(
-                "; full-first {want}; reach full; budget frame:1.5"
+                "; full first {want}; reach full; budget frame:1.5"
             )),
             "{want}: {row}"
         );

@@ -538,6 +538,11 @@ Readings: [`logs/0124.md`](logs/0124.md).
   loaded. Phase 2's figures over the ring: the ring holds rows only at G2 with `--near 1`; at FS none in
   either arm. The owner's `--coarse 0` count pair was added at G2 (readings log). The Status
   line was shortened and the owner-answers label rewritten for `check-plan-size` (orchestrator).
+- Before Phase 6 (orchestrator, the rehearsal's loud lines): the banner and mode rows name the
+  window's flags in their own words: `no record sky ARM, no record hold HOLD` (off the default;
+  the debug page's rows always), `full first N`, the grown source as `trees NAME, tree form
+  grown[, woods sizes|biomes]`. With the window's flags the start banner wraps to 12 rows
+  (11 before) against `BANNER_ROWS` 9, which only the switch test asserts at its own flags.
 
 ### Close triggers
 

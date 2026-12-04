@@ -874,8 +874,8 @@ pub static TOGGLES: &[Toggle] = &[
         number: None,
         row: HudRow::Queue,
         get: |m| match m.queue.full_first {
-            Some(r) => format!("full-first {r}"),
-            None => "full-first off".to_owned(),
+            Some(r) => format!("full first {r}"),
+            None => "full first off".to_owned(),
         },
         flip: |m, _| {
             m.queue.full_first = match m.queue.full_first {
@@ -1066,20 +1066,12 @@ pub static TOGGLES: &[Toggle] = &[
     ),
     diag!(
         "no record sky",
-        |m| format!(
-            "sky n/r {} {}",
-            m.lighting.no_record_sky.name(),
-            m.lighting.no_record_hold.name()
-        ),
+        |m| crate::hud::no_record_words(&m.lighting),
         |m| m.lighting.no_record_sky = m.lighting.no_record_sky.next()
     ),
     diag!(
         "no record hold",
-        |m| format!(
-            "sky n/r {} {}",
-            m.lighting.no_record_sky.name(),
-            m.lighting.no_record_hold.name()
-        ),
+        |m| crate::hud::no_record_words(&m.lighting),
         |m| m.lighting.no_record_hold = m.lighting.no_record_hold.next()
     ),
     Toggle {

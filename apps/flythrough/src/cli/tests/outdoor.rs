@@ -957,8 +957,10 @@ fn eye_places_the_outdoor_camera() {
 }
 
 /// Plan 0124 Phase 3: `--no-record-sky` and `--no-record-hold` reach the lighting, binary seeded
-/// unless named, which the lighting row leaves out; a named arm shows there as `sky n/r chain
-/// held, `, and the debug page's `no record sky` cycles the arm; an unknown arm is refused.
+/// unless named, which the lighting row leaves out; a named arm shows there in the flags' words
+/// (`no record sky chain, no record hold held, `), and the debug page's `no record sky` cycles
+/// the arm, its row and the lighting row naming the new arm; the window's flags are named in
+/// the start banner and the queue row in their own words; an unknown arm is refused.
 #[test]
 fn no_record_arms_reach_the_lighting_and_the_row() {
     use crate::hud::HudRow;
@@ -969,7 +971,11 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         (l.no_record_sky, l.no_record_hold),
         (NoRecordSky::Binary, NoRecordHold::Seeded)
     );
-    assert!(!r.start_modes(0.0).row(HudRow::Lighting).contains("sky n/r"));
+    assert!(
+        !r.start_modes(0.0)
+            .row(HudRow::Lighting)
+            .contains("no record sky")
+    );
     for arm in NoRecordSky::ALL {
         let r = parse_args_from(argv(&[
             "--source",
@@ -987,7 +993,10 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         );
         let row = r.start_modes(0.0).row(HudRow::Lighting);
         assert!(
-            row.contains(&format!("sky n/r {} held, ", arm.name())),
+            row.contains(&format!(
+                "no record sky {}, no record hold held, ",
+                arm.name()
+            )),
             "{row}"
         );
     }
@@ -1002,7 +1011,42 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         .start_modes(0.0);
     (tog.flip)(&mut m, 0.0);
     assert_eq!(m.lighting.no_record_sky, NoRecordSky::Chain);
-    assert_eq!((tog.get)(&m), "sky n/r chain seeded");
+    assert_eq!((tog.get)(&m), "no record sky chain, no record hold seeded");
+    let row = m.row(HudRow::Lighting);
+    assert!(
+        row.contains("no record sky chain, no record hold seeded, "),
+        "{row}"
+    );
+    let window = parse_args_from(argv(&[
+        "--source",
+        "outdoor",
+        "--trees",
+        "forest",
+        "--tree-form",
+        "grown",
+        "--woods",
+        "sizes",
+        "--full-first",
+        "2",
+        "--no-record-sky",
+        "parents",
+        "--no-record-hold",
+        "held",
+    ]))
+    .unwrap();
+    let banner = window
+        .start_modes(0.0)
+        .banner(0.0)
+        .expect("shows at the start");
+    let text = banner.replace('\n', ", ") + &window.start_modes(0.0).row(HudRow::Queue);
+    for words in [
+        "tree form grown",
+        "woods sizes",
+        "full first 2",
+        "no record sky parents, no record hold held",
+    ] {
+        assert!(text.contains(words), "{words}: {banner}");
+    }
 }
 
 /// `--reach-first` is off by default; `on` sets the streamer's footprint to the near chunks
