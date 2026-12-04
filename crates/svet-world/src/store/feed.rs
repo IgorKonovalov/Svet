@@ -134,11 +134,8 @@ pub struct FeedStats {
 struct Slot {
     /// The generation of its latest change: its key in the index.
     generation: u64,
-    /// The generation of its latest residency change (insert, tier change): a cursor older
-    /// than it reads the chunk whole.
-    resident_gen: u64,
-    /// The newest generation of this chunk's edits the ring overwrote: a cursor older than it
-    /// reads the chunk whole.
+    /// A cursor older than this reads the chunk whole: the newest of its latest residency
+    /// change (insert, tier change) and of its edits the ring overwrote.
     whole_after: u64,
     state: ChunkState,
 }
@@ -173,8 +170,7 @@ impl Feed {
         let g = self.generation;
         let slot = self.slots.entry(c).or_insert(Slot {
             generation: 0,
-            resident_gen: g,
-            whole_after: 0,
+            whole_after: g,
             state,
         });
         if slot.generation != 0 {
@@ -192,7 +188,8 @@ impl Feed {
     /// `c` became resident at `state` (inserted, promoted or demoted).
     fn resident(&mut self, c: ChunkCoord, state: ChunkState) {
         let slot = self.bump(c, state);
-        slot.resident_gen = slot.generation;
+        // Generations only grow, so the slot's own is the newest it has seen.
+        slot.whole_after = slot.generation;
     }
 
     /// An op changed `bricks` of resident chunk `c`.
@@ -257,8 +254,7 @@ impl Feed {
         let mut unions: HashMap<ChunkCoord, usize> = HashMap::new();
         for (&g, &c) in self.order.range(from + 1..).take(max) {
             let s = &self.slots[&c];
-            let whole =
-                s.state != ChunkState::Full || s.resident_gen > from || s.whole_after > from;
+            let whole = s.state != ChunkState::Full || s.whole_after > from;
             if !whole {
                 unions.insert(c, out.entries.len());
             }
