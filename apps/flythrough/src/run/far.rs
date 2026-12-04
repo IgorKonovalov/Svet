@@ -206,6 +206,9 @@ impl FarReading {
     }
 }
 
+/// The frame pairs the still reading compares.
+const STILL_PAIRS: u32 = 64;
+
 const REGIONS: [&str; 6] = ["level 0", "level 1", "level 2", "level 3", "sky", "entity"];
 
 /// Mirror bytes the far field adds to the reservation (the census reads 0.135 to 0.184 GB for
@@ -348,7 +351,7 @@ impl Run {
                         r.first = Some(now);
                     }
                 }
-                if frame >= last {
+                if frame >= from + STILL_PAIRS {
                     let mut line = format!("far read still from {from}:");
                     for (name, p) in REGIONS.iter().zip(r.pairs) {
                         if p[0] > 0 {
@@ -364,6 +367,8 @@ impl Run {
                 }
             }
             FarRead::Agree(from) => {
+                let layers =
+                    svet_render::debug::read_rgba16f(device, queue, svet_render::debug::layers(f));
                 let pos = svet_render::debug::read_rgba32f(
                     device,
                     queue,
@@ -390,6 +395,7 @@ impl Run {
                         let cell = f32::from(1u16 << a.1.max(b.1).min(3));
                         agree += u64::from((a.0 - b.0).abs() <= cell);
                     }
+                    r.steps_frame(f, &[], &[], from, true);
                     println!(
                         "far read agree at {from}: {:.3} % of {far} far pixels within a cell ({hit_one} hit under one draw only), {} then {}",
                         100.0 * agree as f64 / far.max(1) as f64,
@@ -399,6 +405,7 @@ impl Run {
                     r.done = true;
                 } else {
                     r.first = Some(now);
+                    r.steps_frame(f, &records, &layers, from, false);
                     let other = other_draw(self.args.far_draw);
                     let levels = far_levels(self.args.profile);
                     f.set_far_field(other, switch_t(self.args.residency.r_full, levels));
