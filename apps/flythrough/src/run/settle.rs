@@ -52,7 +52,7 @@ pub(crate) fn settled_after(run: &mut u32, idle: bool) -> bool {
 impl Run {
     /// Whether the streamed world is fully resident now (always on the bounded level, whose
     /// upload ended before the pre-roll).
-    fn resident_now(&self) -> bool {
+    pub(crate) fn resident_now(&self) -> bool {
         let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
             return true;
         };

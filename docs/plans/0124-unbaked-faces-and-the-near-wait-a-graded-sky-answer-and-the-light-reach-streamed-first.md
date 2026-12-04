@@ -1,6 +1,6 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (Phase 1 landed 2026-12-04; Phase 2 next)
+> **Status:** in-progress (Phases 1 and 2 landed 2026-12-04; Phase 2's stop rule fired, to the architect)
 > **Owner answers 2026-12-02** (the loading review's four questions, all recommended):
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -436,7 +436,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the per-part spike and the workers' pace | dev | done; verdict: parts named (roots by ms; leaves, trunk and scaffold, thin branches by surface bricks), to the architect; deviations in Notes | committed with this row |
-| 2: the no-record reading and today's baseline | dev | not started | |
+| 2: the no-record reading and today's baseline | dev | done; stop rule fired (black where lit 0.2382 at G2, 0.3750 at G3, of the landed rows), to the architect; deviations in Notes | committed with this row |
 | 3: the sky chain and the graded horizon as arms | dev | not started | |
 | 4: the light reach streamed first, the loading screen | dev | not started | |
 | 5: the near set at Chebyshev 1, and the flight | dev | not started | |
@@ -466,6 +466,23 @@ Readings: [`logs/0124.md`](logs/0124.md).
   hold no full load (the full ball lands before the first drawn frame) and the bare hills' none
   at all (its pre-roll ran 18 s), so four `--pre-roll off` dumps (240 and 600 frames) read the
   paces, all with `--profiler-dump-all`.
+
+- Phase 2 deviations: no shader or `svet-render` change. The shown `e` is read from the
+  visibility pair's r (`debug::visibility_pair`), the source from the moments' word
+  (`debug::moments`), both on the copy frame 60 wrote, read after frame 61's submit; the code is
+  `apps/flythrough/src/run/no_record.rs`, with `Run::resident_now` made `pub(crate)`
+  (`run/settle.rs`), the `Run` field set in `app.rs` and `test_support.rs`, the headless check
+  called from `cli/parse.rs`, the rows' path on `Args` (`cli/mod.rs`) as
+  `--read-no-record-rows PATH` (a second flag), and a parse test in `cli/tests/outdoor.rs`.
+  The sources today are own summary, column, no value (ray) and a prior under a ray; no
+  neighbours, L1, L2 or horizon source exists yet. `r` counts where the word turned a fresh
+  record and the hit moved at most 1.5 voxels; a line also reads every row at a record
+  whatever its move. The drain's end is no job and no full chunk without a block (coarse
+  chunks left out) for 30 frames with residency full, not `--pre-roll-stepped`'s (which steps
+  the pre-roll alone; the runs pass it). All readings on the RTX, not lavapipe. G2's yaw and
+  pitch (270, -15) were picked from four probe stills; DW's dig landed before frame 60 at
+  `--dig-at 30` and was re-read at `--dig-at 58` (0 rows both times). The CPU unit test lives
+  in the module (`run::no_record::tests::figures_by_hand`).
 
 ### Close triggers
 

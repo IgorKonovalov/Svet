@@ -687,6 +687,9 @@ impl Run {
             p.field.push(field_items, field_cpu_ms, field_gpu_ms);
         }
         self.push_samples(gpu, cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
+        if self.no_record_step(gpu) {
+            return Flow::Exit;
+        }
         self.frame += 1;
         if self.args.light.fade_reading && self.frame >= FADE_END {
             for line in fade_report(&self.fade) {
@@ -952,6 +955,7 @@ impl Run {
         gfx.frame.light_mut().set_count_store(
             hud || self.args.bake.read_missing
                 || self.args.outdoor.dump_black
+                || self.args.outdoor.read_no_record.is_some()
                 || matches!(self.queue.drain, crate::run::queue::Drain::Draining { .. }),
         );
         gfx.apply(|s| s.missing_light = self.args.bake.missing_light);

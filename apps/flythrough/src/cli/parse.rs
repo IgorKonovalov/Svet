@@ -110,6 +110,7 @@ impl Args {
             path: None,
             path_mode: PathMode::Bench,
             report: None,
+            read_no_record_rows: None,
             still: StillArgs::default(),
             tester: false,
             check_args: false,
@@ -344,6 +345,8 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     check_path(args, given.path_mode)?;
     args.still.check(args.headless, args.frames)?;
     args.loading.check(args.headless)?;
+    args.outdoor
+        .check_read_no_record(args.headless, args.read_no_record_rows.is_some())?;
     if let Some(m) = args.bake.pre_roll
         && m != super::PreRollMode::Full
         && args.bake.pre_roll_drain.is_some()

@@ -181,6 +181,35 @@ fn the_column_wait_and_the_dump_reach_the_run() {
     assert!(parse_args_from(argv(&["--column-wait", "maybe"])).is_err());
 }
 
+/// `--read-no-record F` sets the frame, headless only; `--read-no-record-rows` only beside it.
+#[test]
+fn the_no_record_reading_is_headless_only() {
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    assert_eq!(r.outdoor.read_no_record, None);
+    let r = parse_args_from(argv(&[
+        "--headless",
+        "--source",
+        "outdoor",
+        "--read-no-record",
+        "60",
+        "--read-no-record-rows",
+        "rows.tsv",
+    ]))
+    .unwrap();
+    assert_eq!(r.outdoor.read_no_record, Some(60));
+    assert_eq!(
+        r.read_no_record_rows.as_deref(),
+        Some(std::path::Path::new("rows.tsv"))
+    );
+    for bad in [
+        &["--read-no-record", "60"][..],
+        &["--headless", "--read-no-record-rows", "rows.tsv"],
+        &["--headless", "--read-no-record", "soon"],
+    ] {
+        assert!(parse_args_from(argv(bad)).is_err(), "{bad:?}");
+    }
+}
+
 /// `--exposure-rate` reaches the auto exposure, 3.75 EV/s by default and unnamed; another
 /// value, 0 among them, is named `exposure rate N EV/s`; out of 0 to 64 it is refused.
 #[test]

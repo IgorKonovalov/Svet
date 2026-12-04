@@ -738,6 +738,8 @@ pub struct Args {
     pub(crate) path_mode: PathMode,
     /// `--report DIR`: where the path run writes `run.json`.
     pub(crate) report: Option<std::path::PathBuf>,
+    /// `--read-no-record-rows PATH`: where `--read-no-record` writes its rows.
+    pub(crate) read_no_record_rows: Option<std::path::PathBuf>,
     /// `--still PATH` and `--mode-text PATH`: what a headless run writes at its last frame.
     pub(crate) still: StillArgs,
     /// `--check-args`: parse the arguments, print `arguments ok` and exit 0 (the tester

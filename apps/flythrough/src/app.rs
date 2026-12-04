@@ -204,6 +204,7 @@ impl Flythrough {
             audio: self.audio.take(),
             room_probe: self.room_probe.take(),
             exposure_print: None,
+            no_record: Default::default(),
             queue: QueueRun::default(),
             player: self
                 .args
