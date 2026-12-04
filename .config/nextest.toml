@@ -75,10 +75,13 @@ slow-timeout = { period = "30s" }
 [profile.gate]
 slow-timeout = { period = "30s" }
 
-# A long series is flagged at 600 s rather than 30 s.
+# A long series is flagged at 600 s rather than 30 s, and killed at 1800 s so a hang fails one
+# test by name instead of holding the weekly run: over three times the slowest soak test the dev
+# reference has read (`flicker::a_dig_changes_nothing_outside_its_reach`, 540 s loaded,
+# 2026-12-01).
 [profile.soak]
 default-filter = 'not test(/(^|::)reading::/)'
-slow-timeout = { period = "600s" }
+slow-timeout = { period = "600s", terminate-after = 3 }
 
 [profile.full]
 default-filter = 'not test(/(^|::)reading::/)'
@@ -110,14 +113,22 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 inherits = "ci"
 default-filter = 'not binary(/^gpu_/)'
 
-# The soak tier for a hand-dispatched CI run (.github/workflows/soak.yml), GPU tests in parallel
-# as above. The weekly run is the dev box's `soak` (docs/nfr.md section 7).
+# The soak tier for a hand-dispatched CI run (.github/workflows/soak.yml). Unlike `ci`, the GPU
+# tests stay in the `lavapipe` group, two at a time: each soak test rasterizes on every vCPU and
+# many start a fly-through child with its own pool, and four at once starved CI's 4-vCPU runner
+# until it lost contact (2026-11-30, at 2 h 03 min). The weekly run is the dev box's `soak`
+# (docs/nfr.md section 7).
+#
+# A test still running at 4800 s is killed and fails by name: over the slowest soak test CI has
+# read (`flicker::a_dig_changes_nothing_outside_its_reach`, 4072 s with four at once, run
+# 46420451145). Set in the override because a profile's overrides outrank every profile-level
+# setting; the override sets no test group, so the default profile's `lavapipe` one holds.
 [profile.ci-soak]
 inherits = "soak"
 
 [[profile.ci-soak.overrides]]
 filter = 'all()'
-test-group = '@global'
+slow-timeout = { period = "600s", terminate-after = 8 }
 
 # CPU load in a lane, ~5 s alone (owner 2026-12-03)
 [[profile.quick.overrides]]
