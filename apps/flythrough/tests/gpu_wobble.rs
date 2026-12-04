@@ -1838,7 +1838,7 @@ const GATE_TURN: usize = 10;
 const GATE_HOLD: usize = 120;
 
 /// The gate scene's protocol for `arm` from `cam0`: the queue steps through the settle, and
-/// after it only when `!frozen`.
+/// after it only when `!frozen`; the exposure is pinned (`Exposure::Manual`) at the settle's end.
 fn gate_run(rig: &mut Rig, cam0: &Camera, arm: support::wobble::Arm, frozen: bool) -> Gate {
     use support::wobble::{FAR, NEAR, depth, frame, moved, over, share, step, yawed};
     let mut f = frame(rig, arm);
@@ -1846,6 +1846,20 @@ fn gate_run(rig: &mut Rig, cam0: &Camera, arm: support::wobble::Arm, frozen: boo
     let census = support::baked::settle(rig, &mut f, cam0, GATE_SETTLE, arm.name())
         .census
         .line();
+    // The exposure pinned at the settle's end, so the segments read the light and not the
+    // auto exposure's ramp after the turn (it spans the hold: about 0.9 EV over its 120 frames).
+    let st = svet_render::debug::read_buffer(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::exposure_state(&f),
+        0,
+        32,
+    );
+    let pinned = svet_render::exposure::ExposureState::from_bytes(&st).current;
+    f.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(pinned),
+        ..f.lighting()
+    });
     let q = !frozen;
     let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
     let mut last = support::wobble::read(rig, &f, cam0);
@@ -1917,7 +1931,8 @@ fn gate_run(rig: &mut Rig, cam0: &Camera, arm: support::wobble::Arm, frozen: boo
 /// [`support::wobble`]'s scene, a 3 x 3 x 2 chunk forest of seed 1 at 320 x 180 through FSR 2
 /// at 1.5 to 480 x 270, no drain, the queue stepping at the default budget from the first frame;
 /// [`gate_run`]'s protocol (the shared settle from a fresh store under the fly-through's bake
-/// knobs, at least 120 frames and until the census is whole, a still strip of 16, a 20-frame fly at 1 m/s, a
+/// knobs, at least 120 frames and until the census is whole, the exposure then pinned at its
+/// value (both arms read the light, not the eye), a still strip of 16, a 20-frame fly at 1 m/s, a
 /// stop held 60, a 60-degree turn over 10 frames, a hold of 120: the hold runs past 60 frames so
 /// +60 has a final frame to read against). With the queue frozen at the settle's end, under the
 /// picks against the before (`key far ray`, `penumbra disc`) read in the same run: the far
