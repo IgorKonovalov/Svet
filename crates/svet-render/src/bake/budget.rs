@@ -22,7 +22,7 @@ pub enum Budget {
     },
     /// Milliseconds of bake a second: a step's slice is `ms_per_s` times the last frame's
     /// interval in seconds, at most `cap` of that interval and at least
-    /// [`BAKE_SLICE_FLOOR_MS`].
+    /// `BAKE_SLICE_FLOOR_MS`.
     PerSecond {
         /// Milliseconds of bake a second of wall time.
         ms_per_s: f64,

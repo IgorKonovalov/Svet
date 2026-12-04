@@ -1,4 +1,4 @@
-//! Every name the profiler shows, in one table (ADR-0092): the scopes of the engine and the
+//! Every name the profiler shows, in one table (ADR-0099): the scopes of the engine and the
 //! fly-through, the GPU lanes' spans and the counters. Each name reads without its parent
 //! (`mirror sync: place lights`, not `light_place` under `sync`), belongs to one [`Group`] and
 //! carries one line saying what it times or counts. A scope or counter missing from the table

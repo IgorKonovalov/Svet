@@ -25,7 +25,7 @@ pub(crate) fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
 /// The light-change test FSR 2's input pass applies to a still pixel (`light_changed` in
 /// `fsr2/input.wgsl`): the list of lights' summed unshadowed term at the hit moved by more
 /// than [`CHANGE_REL`] of the larger of the two and by more than [`CHANGE_ABS`] since the
-/// list of [`CHANGE_FRAMES`] frames before (ADR-0044), or the sky's key light or scale moved
+/// list of `CHANGE_FRAMES` frames before (ADR-0044), or the sky's key light or scale moved
 /// past the same thresholds since the frame before.
 pub const CHANGE_REL: f32 = 0.1;
 

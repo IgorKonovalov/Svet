@@ -271,8 +271,7 @@ fn a_world_voxel_in_front_hides_the_entity() {
     };
     support::bake::fill(&rig.world, [96, 28, 22], [98, 36, 30], ROCK);
     for _ in 0..2 {
-        support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-            .expect("fits");
+        svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
     albedo_view(&mut rig);
     let camera = level_camera(86.0, 26.0);
@@ -760,8 +759,7 @@ fn an_entity_emitter_shows_as_a_world_emitter_does() {
     rig.frame.set_lighting(support::lights::box_lighting());
     support::bake::fill(&rig.world, [56, 40, 24], [60, 44, 28], glow);
     for _ in 0..2 {
-        support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-            .expect("fits");
+        svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
     let cube = block([4; 3], glow, 1);
     draw(

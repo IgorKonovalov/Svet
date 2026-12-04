@@ -278,7 +278,7 @@ fn the_eye_lamp_holds_the_native_frame_bit_identical() {
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-    support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
+    svet_render::test_support::sync_now(&mut gpu, &world).expect("the mirror fits");
     let mut frame = Frame::new(&device, &queue, 192, 108);
     frame.set_lighting(aliasing::eye_lighting(Lighting {
         exposure: Exposure::Manual(1.0),
@@ -325,7 +325,7 @@ fn the_pan_moves_the_center_band_one_pixel() {
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-    support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("the mirror fits");
+    svet_render::test_support::sync_now(&mut gpu, &world).expect("the mirror fits");
     let (w, h) = (support::WIDTH, support::HEIGHT);
     let mut frame = Frame::new(&device, &queue, w, h);
     frame.set_lighting(aliasing::eye_lighting(Lighting {

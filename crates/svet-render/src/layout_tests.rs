@@ -223,7 +223,6 @@ fn frame_params() -> Mirror {
         window_min,
         face_mix,
         window_size,
-        column_top,
         size,
         light_floor,
         flags,

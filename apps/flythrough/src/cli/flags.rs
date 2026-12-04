@@ -444,8 +444,8 @@ fn session_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--adapter"],
-            "SUBSTRING",
-            "the first adapter whose name contains it",
+            "NAME",
+            "the first adapter naming it in any case (rtx, fallback); none matching refuses",
             |p: &mut Parsing, v| {
                 p.args.adapter = Some(v.string());
                 Ok(())

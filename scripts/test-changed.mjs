@@ -28,6 +28,9 @@
 // what every crate builds or runs (the root Cargo.toml, Cargo.lock, the toolchain, the nextest
 // config, the cargo, clippy, rustfmt and deny configs) selects every package, `--workspace`.
 // Files under docs/, scripts/, .claude/, .github/ and markdown anywhere select nothing.
+// A tracked file another package's sources read by path (a `CARGO_MANIFEST_DIR` literal,
+// `include_str!`, `include_bytes!`, `#[path]`) selects that package too: svet-assets' tests
+// read the fly-through's `assets/materials.txt`, svet-app's the README.
 // Anything else outside a package (root assets/, for one) selects every package: the safe
 // reading.
 //
@@ -78,7 +81,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { dirname, resolve, relative, sep } from "node:path";
+import { dirname, posix, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -107,23 +110,84 @@ function packageDirs(metadata, root) {
     .sort((a, b) => b.dir.length - a.dir.length);
 }
 
+// The tracked files of the workspace under `prefixes`, repo-relative with `/` separators.
+function trackedFiles(root, prefixes) {
+  return execFileSync("git", ["ls-files", "-z", "--", ...prefixes], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split("\0")
+    .filter(Boolean);
+}
+
+// A path a source names relative to the manifest directory: `concat!(env!("CARGO_MANIFEST_DIR"),
+// "/x")` or `Path::new(env!("CARGO_MANIFEST_DIR")).join("x")`, the first literal after the macro.
+const MANIFEST_RELATIVE = /env!\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*\)?\s*(?:,|\.join\()\s*"([^"]+)"/g;
+// A path a source names relative to its own file: `include_str!`, `include_bytes!`, `#[path]`.
+const FILE_RELATIVE = /(?:include_str!|include_bytes!)\(\s*"([^"]+)"\s*\)|#\[path\s*=\s*"([^"]+)"\]/g;
+
+// The tracked paths a package's sources read from outside the package's own directory:
+// [{ path, pkg }], `path` a tracked file or a directory holding tracked files. A test that reads
+// another package's asset (svet-assets' round trip of the fly-through's `materials.txt`) is
+// then selected by a change to that asset, which its own package's dependents would miss: the
+// reader depends on nothing there. Read from every tracked `.rs` file under crates/ and apps/;
+// a literal that resolves to the root, to an untracked path (target/, live/) or inside the
+// reader's own package is left out.
+export function crossReads(metadata, root = ROOT) {
+  const packages = packageDirs(metadata, root);
+  const tracked = trackedFiles(root, ["."]);
+  const exists = (p) => p !== "." && tracked.some((t) => t === p || t.startsWith(p + "/"));
+  const out = new Map();
+  for (const file of trackedFiles(root, ["crates", "apps"]).filter((f) => f.endsWith(".rs"))) {
+    const pkg = packages.find((p) => file.startsWith(p.dir + "/"));
+    if (!pkg) continue;
+    const text = readFileSync(resolve(root, file), "utf8");
+    const named = [
+      ...[...text.matchAll(MANIFEST_RELATIVE)].map((m) => posix.join(pkg.dir, m[1])),
+      ...[...text.matchAll(FILE_RELATIVE)].map((m) => posix.join(posix.dirname(file), m[1] ?? m[2])),
+    ];
+    for (const path of named) {
+      if (path.startsWith("..") || path === pkg.dir || path.startsWith(pkg.dir + "/") || !exists(path)) continue;
+      out.set(`${path} ${pkg.name}`, { path, pkg: pkg.name });
+    }
+  }
+  return [...out.values()].sort((a, b) => `${a.path} ${a.pkg}`.localeCompare(`${b.path} ${b.pkg}`));
+}
+
+const crossReadsCache = new Map();
+function cachedCrossReads(metadata, root) {
+  if (!crossReadsCache.has(root)) crossReadsCache.set(root, crossReads(metadata, root));
+  return crossReadsCache.get(root);
+}
+
 // The changed files mapped to packages: `everything` when one of them reaches every crate.
-export function selectPackages(metadata, files, root = ROOT) {
+// A file another package reads ([`crossReads`]) selects that package too, docs and markdown
+// included (svet-app's test reads the README); `read` lists those { file, pkg } pairs.
+export function selectPackages(metadata, files, root = ROOT, reads = cachedCrossReads(metadata, root)) {
   const packages = packageDirs(metadata, root);
   let everything = false;
   const selected = new Set();
   const ignored = [];
+  const read = [];
   for (const f of files) {
     if (EVERYTHING.test(f)) {
       everything = true;
       continue;
     }
+    const readers = reads.filter((r) => f === r.path || f.startsWith(r.path + "/"));
+    for (const r of readers) {
+      selected.add(r.pkg);
+      read.push({ file: f, pkg: r.pkg });
+    }
     const pkg = packages.find((p) => f === p.dir || f.startsWith(p.dir + "/"));
     if (pkg) selected.add(pkg.name);
-    else if (NOTHING.test(f)) ignored.push(f);
-    else everything = true;
+    else if (NOTHING.test(f)) {
+      if (readers.length === 0) ignored.push(f);
+    } else everything = true;
   }
-  return { everything, selected, ignored };
+  return { everything, selected, ignored, read };
 }
 
 // The named packages and every workspace package that depends on one of them, directly or
@@ -340,7 +404,8 @@ export function runEnv({ profile, clippy = false, allowSkip = false, env = proce
 // named ones ([`binariesNaming`], [`binariesMapped`]).
 export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, passthrough = [], root = ROOT }) {
   const notes = [];
-  const { everything, selected } = selectPackages(metadata, files, root);
+  const { everything, selected, read } = selectPackages(metadata, files, root);
+  for (const r of read) notes.push(`${r.file} is read by ${r.pkg}`);
 
   let binaryExpr;
   let binaryPackages;

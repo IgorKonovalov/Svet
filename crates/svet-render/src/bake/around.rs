@@ -16,7 +16,7 @@ const FACE_UP: usize = 5;
 pub enum AroundSource {
     /// A brick record's cell in the column under the eye.
     Record,
-    /// The eye's chunk summary: no record with a `+z` face within [`AROUND_REACH`].
+    /// The eye's chunk summary: no record with a `+z` face within `AROUND_REACH`.
     Summary,
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn floor_sky<'a>(
         .map(|f| (f, AroundSource::Summary))
 }
 
-/// [`floor_sky`] over `store`'s CPU words and summaries (ADR-0081): the sky share over the
+/// `floor_sky` over `store`'s CPU words and summaries (ADR-0081): the sky share over the
 /// camera's floor at `eye` (voxels), and which answered.
 pub fn sky_over_floor(store: &Store, eye: [f32; 3]) -> Option<(f32, AroundSource)> {
     floor_sky(

@@ -1,6 +1,7 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** done (closed 2026-12-04, v0.96.0): every phase's done-when met, clean close
+> review; what it left is the backlog's "Plan 0130's leftovers". Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
@@ -149,6 +150,15 @@ is left with a note in the log and goes back to the backlog, not stretched here.
   `check-doc-links.mjs` exit 0; `cargo deny check` clean; `flythrough --help`'s flags all appear
   in `docs/flythrough.md` (a grep in the log).
 
+> **Amended at the close 2026-12-04 (architect, loosens nothing):** `dig_depth.rs`'s two
+> asserting readings stay as they are, in `mod reading`, run by name on the RTX as the backlog
+> entry "The forest dig at depth is checked by name on the RTX alone" tells a plan to: they
+> do run, on demand, so the item is met by that entry rather than by a tier. Soak would put a
+> 25.5-minute rig on lavapipe, dropping their asserts loosens a bar, and deleting them drops
+> the by-name check. The version is a minor bump (v0.96.0), not the patch the header names:
+> Phases 2 and 4 change public signatures (`PassTimer`'s reads, `Bloom::output`,
+> `pick_adapter`), and SemVer 0.x breaks only at a minor.
+
 ## Budgets
 
 None move. The bloom texture drop frees 27.6 MB at 1080p when bloom is off (Plan 0119's
@@ -169,18 +179,131 @@ reading), read once with `--census` before and after.
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to `docs/plans/logs/0130.md`.
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0130.md`](../logs/0130.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: examples and scripts | dev | not started | |
-| 2: `svet-render` | dev | not started | |
-| 3: `svet-world` and `svet-assets` | dev | not started | |
-| 4: the apps | dev | not started | |
-| 5: comments, manifests and docs | dev | not started | |
+| 1: examples and scripts | dev | done | e67b9525 |
+| 2: `svet-render` | dev | done | 32f88ccc |
+| 3: `svet-world` and `svet-assets` | dev | done | 7c1cabd1 |
+| 4: the apps | dev | done | d7b3612d |
+| 5: comments, manifests and docs | dev | done | 4bbe40ca |
 
 ### Notes
 
+- Name mapping (tree after Plans 0125, 0126, 0128): Phase 1's files are where the plan names
+  them; no rename applied.
+- Routed here from Plan 0126 (orchestrator, 2026-12-04): `scripts/test-changed.mjs` did not map
+  a change under `apps/flythrough/assets` to svet-assets' tests (its round trip over
+  `materials.txt`). Done in Phase 1 by a discovery, not a path map: `crossReads` reads every
+  tracked `.rs` file for a `CARGO_MANIFEST_DIR` literal, `include_str!`, `include_bytes!` or
+  `#[path]` that resolves to a tracked path outside the reader's package, and a change to that
+  path selects the reader. Self-tests `an_asset_another_package_reads_selects_that_package` and
+  `a_read_marks_a_docs_file_and_reaches_only_its_reader` in `scripts/test-changed.test.mjs`.
+  It also finds README.md read by svet-app, svet-render and svet-world (their doc and example
+  tests quote it) and svet-world's bench clock read by svet-net and svet-script-wasm: a README
+  change now selects those packages and their dependents (nearly the workspace).
+- Phase 1 files outside its `Files touched`: `scripts/test-changed.mjs` and its test (the routed
+  item); `apps/flythrough/examples/strip/args.rs` (strip's flag defaults);
+  `README.md`, `docs/consumer-guide.md` and `crates/svet-render/src/lib.rs` (they quote or
+  describe `one_frame` and `knock`; `check-guide-examples.mjs` holds the quotes equal).
+- `one_frame` and `knock` write beside the example's binary
+  (`std::env::current_exe()?.with_file_name(..)`, `target/debug/examples/`), not `target/`
+  itself: a cwd-relative `target/` needs a `create_dir_all` line, which put `one_frame`'s
+  consumer code at 60 lines against the guide's cap of under 60.
+- `hero` stays (Plan 0093 keeps `--shot all` as the light write-ups' review tool; Plan 0055's
+  log reads `--out docs/images/hero.png`); its default `--out` moved from
+  `docs/images/hero.png` to `target/hero/hero.png`.
+- `strip`'s `--store-read` and `--weights` now default to the fly-through's (`normal`, `face`),
+  where they took the library's (`face`, `normal`); `bake`'s five lightings start from
+  `default_lighting()`, so its readings read the store by the normal and weigh by the face.
+- Phase 2, two items found already done on the tree, not changed: `Lists::take` takes every list
+  whatever its size and `ListsApplied::whole` counts the units over the cap (`5301e227`, Plan
+  0111); `Fade` carries `dig: bool` and nothing compares `frames == DIG_FADE` (since Plan 0099).
+- Phase 2, the rustdoc warnings were 176 (172 private-item links, 4 unresolved), not 64: each
+  private link is now a plain code span; the unresolved four point at `Frame::invalidate` and
+  `QueueRead::settled`, or are plain spans for the test-support-only `FrameOnce::render` and
+  `RenderSettings::PROFILE_PICKS`. CI had no `cargo doc` step: one is added (Linux arm,
+  `RUSTDOCFLAGS: -D warnings`).
+- Phase 2, `Params::column_top` became the padding word `_pad_window` on both sides (the
+  uniform's layout is unchanged); `the_column_top_max_is_the_maps_maximum` (`gpu_sun`) lost its
+  `column_top_max` clause and is renamed `the_column_maps_highest_top_follows_a_stamp`; the CPU
+  test `a_tile_top_is_the_largest_of_its_cells` went with `tile_top`.
+- Phase 2, the bloom's pipelines are kept and only its textures dropped while it is off;
+  `Bloom::output` returns an `Option`. New gate test `the_chain_off_holds_no_texture`
+  (`gpu_bloom`); `off_is_byte_for_byte_off` (soak) gains a bytes-0 clause. The Budgets line's
+  `--census` reading was not taken: `--census` prints the brick census, and a fly-through run
+  holds one bloom setting; the drop is read by that test instead.
+- Phase 2, the walk stack is `ENTITY_STACK` (entities/mod.rs), written into the WGSL prelude and
+  used for the array and the push bound in `entity.wgsl`, with the const assert beside it.
+- Phase 2, `Frame::reset_exposure` resets the smoother itself; `restart_as_new` no longer resets
+  it separately. The done-when clause is in the CPU test on `SkyAround` (the frame's call is
+  `SkyAround::reset`); no GPU test asserts the frame path.
+- Phase 2, the amendment's signature change reached files outside `Files touched`: every caller
+  of the timer's reads, `encoded_voxel_size` and `test_support::sync_now` in `apps/flythrough`
+  (src `setup.rs`, `run/frame.rs`, `run/hud_feed.rs` (`read_passes` lost its device),
+  `examples/bake.rs`, tests) and in `crates/svet-render/tests`; `GpuWorld`'s `device` and
+  `queue` are `pub(crate)` for `test_support`; `CHANGELOG.md` under Unreleased. The two
+  test-support `SyncNow` traits (`crates/svet-render/tests/support`,
+  `apps/flythrough/tests/support`, 178 method calls) still take the pair; the flythrough one
+  ignores it (`_device`, `_queue`). Six flythrough test files' UFCS calls
+  `support::SyncNow::sync_now(..)` now call `svet_render::test_support::sync_now` directly.
+- Phase 3, the edit-coalescing check read one upload: no fix. Its test reads the dirty-chunk set
+  the sync drains (`take_dirty`), since `SyncStats` needs a device.
+- Phase 3 files outside its `Files touched`: `crates/svet-world/src/hash.rs` (`ChunkHasher` moved
+  there from `crates/svet-render/src/bake/queue/mod.rs`, which now imports it).
+- Phase 4, `--adapter`: `svet_app::pick_adapter` returns `Result<usize, String>` (the words name
+  the request and every adapter); `run` and `run_headless` return the error, which the
+  fly-through exits 1 on. `fallback` and `lavapipe` stand for the software adapter (`fallback`
+  also matches WARP's name); `rtx` and `radeon` are plain substrings. The CPU test is in
+  svet-app's `shell.rs` unit tests; the flythrough copy of the pick's asserts went.
+- Phase 4, `restart for:` keeps the profile's differing fields of the `Rebuild` class only, minus
+  `FLYTHROUGH_REBUILD_FIELDS` (`build.record_chunks`, `build.sync_budget_time`, `output_hint`;
+  `cli/settings.rs`).
+- Phase 4, per frame: `split_frames` is four ring `Series` of 7200 frames each (`SPLIT_WINDOW`,
+  about 230 KB once) and a whole-run count per class; the line's percentiles read the newest
+  window. The viewer keeps the `Loaded` a reload replaced (`Viewer::take_replaced`), so
+  `poll_viewer` clones nothing. The style and colour tables are keyed by their inputs
+  (`run/tables.rs`, `TableKey`, kept in `Gfx::tables`; `set_sky_and_styles` moved there with it
+  to keep `run/frame.rs` under the cap).
+- Phase 4, Plan 0083's items: the notice counts the placement's own `Applied` events by the
+  sequence numbers `submit` returned and names a refusal (`, 1 refused (<why>)`); a prefab
+  collision refuses the placement before any op goes in (`--vox-op`'s path prints it); `scene_at`
+  refuses `<name> x<scale>: building` while the body worker makes that scale; `Entry::refusal`
+  checks the air box (margin each side and above) with `clear box` on and the bare box off, and
+  prints the box it checked: the chapel at x2 reads `116 x 84 x 90` and the castle `1220 x 1220 x
+  1010`, the pinned words in `structure_limit_tests.rs` moved with it.
+- Phase 4 files outside its `Files touched`: `crates/svet-app/src/shell.rs` (named as
+  `svet-app/src/*`), `crates/svet-render/src/frame/settings/sky_light.rs` and
+  `bake/queue/stats.rs` (Plan 0105's doc texts), `apps/flythrough/src/{app.rs,setup.rs,viewer.rs,
+  run/{mod.rs,keys.rs,edit.rs,switch.rs,tables.rs,loading/pre_roll.rs,hud_live_tests.rs,
+  structure_limit_tests.rs},structures/{library.rs,words.rs}}`, `scripts/test-clocks-allow.txt`
+  (one row: the ghost-worker test polls the worker's channel), `CHANGELOG.md` (`pick_adapter`).
+- Phase 5, the misnamed readings renamed `reads_...` are the review's three files' claim-named
+  ones (seven in `gpu_sun/reading.rs`, three in `gpu_outdoor.rs`); `gpu_frame.rs`'s pipeline cache
+  test asserts its bar and keeps its name. `docs/backlog.md` still cites
+  `a_thin_far_wall_does_not_leak` by its old name.
+- Phase 5, ADR-0036's stillness citations re-cite ADR-0046 (the bake that superseded ADR-0043's
+  table), where the review proposed 0043.
+- Phase 5, `world_budget.rs`: its `--surface` census and attribute budget line stay, named as
+  arithmetic over ADR-0011's removed layout; only doc comments and three printed labels changed.
+- Phase 5, not done: `dig_depth.rs`'s two asserting readings are unchanged. Soak puts them on
+  lavapipe (the backlog reads the rig's start at 25.5 minutes there), dropping their asserts
+  loosens a bar, and removing them drops the RTX by-name check the backlog entry "The forest
+  dig at depth is checked by name on the RTX alone" relies on. A pick for the close review.
+
 ### Close triggers
+
+- Tip `4bbe40ca` (main `061c3152` unmoved; no merge). Every reading in `docs/plans/logs/0130.md`,
+  "Tip check"; dev box GA503QS, lavapipe, exclusive perf lock.
+- `cargo nextest run --workspace --profile quick`: 1475 passed, 51 skipped, 110.2 s.
+- `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo
+  deny check`, `RUSTDOCFLAGS=-D warnings cargo doc -p svet-render -p svet-app --no-deps`: exit 0.
+- Doctests of the six touched crates: 11 passed, 2 ignored. Check scripts: each exit 0; script
+  self-tests 73 of 73.
+- gpu, the 21 named binaries the phases reach (`--since main` selects the whole tier): 141
+  passed, 159 skipped, 448.9 s, load 1.63 to 2.87. Sole tests in reach: 5 of 5, 40.8 s.
+- Budgets: none move; the bloom drop's `--census` reading was not taken (Phase 2 note).
+- Open for the review: `dig_depth.rs`'s two asserting readings (Phase 5 note).
 
 ## Followups

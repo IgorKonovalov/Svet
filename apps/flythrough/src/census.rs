@@ -7,7 +7,7 @@ use svet_world::{
     ChunkCoord, World, layout::BRICK_VOXELS, layout::Brick, layout::Chunk, lod::ChunkMips,
 };
 
-/// The field surface's band over a set of chunks (ADR-0040 Alternative B): a voxel is in the
+/// The field surface's band over a set of chunks (ADR-0041): a voxel is in the
 /// band when its 27-count, the solid voxels of the 3 x 3 x 3 block around it with itself, is
 /// neither 0 nor 27; a brick is a band brick when it holds a band voxel. Solid is not air
 /// ([`Brick::solid_bits`]), a translucent voxel included, as for the field pass. The bytes

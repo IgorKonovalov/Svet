@@ -39,8 +39,6 @@ pub(super) struct ColumnMap {
 
 /// The column map's CPU state: the sheets, the dirty columns and the tiles as written.
 pub(super) struct ColumnSheets {
-    /// Per tile slot, the tile's largest top as written (0 before its first write).
-    slot_tops: Vec<i32>,
     /// Per tile slot, the tile's lowest top as written: [`ColumnSheets::lowest_top`]'s answer
     /// for the column the slot holds while it is not dirty.
     slot_lows: Vec<i32>,
@@ -118,7 +116,6 @@ impl ColumnSheets {
     pub(super) fn new(tiles: [i32; 2]) -> Self {
         let n = (tiles[0] * tiles[1]) as usize;
         Self {
-            slot_tops: vec![0; n],
             slot_lows: vec![COLUMN_NONE; n],
             tiles,
             sheets: HashMap::new(),
@@ -130,11 +127,6 @@ impl ColumnSheets {
     /// The window's size in chunks along x and y.
     pub(super) fn tiles(&self) -> [i32; 2] {
         self.tiles
-    }
-
-    /// The window's highest top as the map holds it: the largest tile top.
-    pub(super) fn top_max(&self) -> i32 {
-        self.slot_tops.iter().copied().max().unwrap_or(COLUMN_NONE)
     }
 
     /// Sets `coord`'s sheet from its bricks: `bricks(i)` is brick `i` (x + 8 y + 64 z) of a
@@ -243,7 +235,6 @@ impl ColumnSheets {
             let s = self.slot(c);
             self.held[s] = Some(c);
             let tile = [0, 1].map(|k| (c[k].rem_euclid(t[k]) * COLUMN_CELLS) as u32);
-            self.slot_tops[s] = tile_top(&texels);
             self.slot_lows[s] = texels.iter().copied().min().unwrap_or(COLUMN_NONE);
             write(tile, &texels);
             n += 1;
@@ -288,11 +279,6 @@ fn write_texels(
             depth_or_array_layers: 1,
         },
     );
-}
-
-/// A tile's largest top ([`COLUMN_NONE`] is the least `i32`, so a tile of none reads none).
-pub(super) fn tile_top(texels: &[i32; SHEET_CELLS]) -> i32 {
-    texels.iter().copied().max().unwrap_or(COLUMN_NONE)
 }
 
 impl super::GpuWorld {
@@ -680,20 +666,6 @@ mod tests {
         }
         assert!(flushes > 100, "{flushes} flushes");
         assert!(cached > 4_000, "{cached} answers from a flushed tile");
-    }
-
-    /// A tile's top is the largest of its cells, and a tile of none reads none.
-    #[test]
-    fn a_tile_top_is_the_largest_of_its_cells() {
-        let mut texels = [COLUMN_NONE; SHEET_CELLS];
-        assert_eq!(tile_top(&texels), COLUMN_NONE, "a tile of none");
-        for (i, t) in texels.iter_mut().enumerate() {
-            let (x, y) = (i as i32 % COLUMN_CELLS, i as i32 / COLUMN_CELLS);
-            if x < 24 {
-                *t = x * 7 + y * 3 - 50;
-            }
-        }
-        assert_eq!(tile_top(&texels), 23 * 7 + 31 * 3 - 50);
     }
 
     /// The streamed window's first flush computes every column's tile (the defaults' side is

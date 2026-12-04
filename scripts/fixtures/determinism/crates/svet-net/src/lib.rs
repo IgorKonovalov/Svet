@@ -1,5 +1,5 @@
-//! Silent: svet-net is read for spawns and environment reads, not floats.
+//! Seeded: svet-net is read for floats, one finding on line 4.
 
-pub fn ratio(a: u32, b: u32) -> f64 {
-    f64::from(a) / f64::from(b).max(1.0)
+pub fn ratio(a: u32, b: u32) -> u32 {
+    (a as f32 / b.max(1) as f32) as u32
 }

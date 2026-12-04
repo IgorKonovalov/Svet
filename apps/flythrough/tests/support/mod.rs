@@ -66,10 +66,10 @@ impl SyncNow for GpuWorld {
     fn sync_now(
         &mut self,
         world: &World,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
     ) -> Result<SyncStats, GpuWorldError> {
-        svet_render::test_support::sync_now(self, world, device, queue)
+        svet_render::test_support::sync_now(self, world)
     }
 }
 
