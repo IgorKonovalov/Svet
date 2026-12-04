@@ -109,6 +109,9 @@ pub struct OutdoorArgs {
     /// its own exposure (`AutoExposure::highlight_max_pull_ev`), `None` for off; unset,
     /// [`CAVE_HIGHLIGHT_PULL_EV`] for the cave, else the preset's (no bound).
     pub(crate) exposure_highlight_pull: Option<Option<f32>>,
+    /// `--exposure-strength K`: how far the auto exposure compensates, in `(0, 1]`
+    /// (`AutoExposure::strength`); unset, the preset's (1).
+    pub(crate) exposure_strength: Option<f32>,
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
     pub(crate) key_cover: svet_render::settings::KeyCover,
@@ -352,6 +355,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.push(dig_hold_flag());
     flags.push(dig_estimate_flag());
     flags.extend(ceiling_flags());
+    flags.extend(exposure_flags());
     vec![Section {
         title: "Outdoors and the sky",
         flags,
@@ -786,6 +790,13 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
+    ]
+}
+
+/// The section's flags of the auto exposure's step and caps: its rate, highlight protection
+/// and its pull, and how far it compensates.
+fn exposure_flags() -> Vec<Flag<Parsing>> {
+    vec![
         Flag::value(
             &["--exposure-rate"],
             "EV/s",
@@ -823,6 +834,21 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
                     "off" => None,
                     _ => Some(v.parse_if(|n: &f32| (0.0..=16.0).contains(n), "0 to 16, or off")?),
                 });
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--exposure-strength"],
+            "K",
+            "how far the auto exposure compensates, over 0 to 1: the eye steps toward the \
+                 meter pulled toward a pivot, pivot + K (meter - pivot) in EV (the pivot: the \
+                 sunlit ground's exposure under a sky, anchored or not, else exposure 1), so at 0.5 a \
+                 scene 3 EV off the pivot moves the eye 1.5 EV and dark places read darker, \
+                 bright ones brighter; the clamps, the ceiling and the rate act after it; the \
+                 HUD's exposure row reads it as `strength` [1]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.exposure_strength =
+                    Some(v.parse_if(|n: &f32| *n > 0.0 && *n <= 1.0, "over 0 to 1")?);
                 Ok(())
             },
         ),

@@ -6,6 +6,11 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Added (`svet-render`, fly-through):** `AutoExposure::strength` (default 1, nothing moves)
+  pulls the auto exposure's target toward a pivot in log2, `pivot + k (meter - pivot)`, before
+  the step and every clamp (`AutoExposure::pivot_log2`, `AutoExposure::target`); the
+  fly-through's `--exposure-strength K`, named in the banner and the HUD's exposure row.
+
 ## [0.96.0] - 2026-12-04
 
 Plan 0130 (chores; a minor bump for the breaking signatures below): the loose ends the close

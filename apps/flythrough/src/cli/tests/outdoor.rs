@@ -181,6 +181,45 @@ fn the_column_wait_and_the_dump_reach_the_run() {
     assert!(parse_args_from(argv(&["--column-wait", "maybe"])).is_err());
 }
 
+/// `--exposure-strength` reaches the auto exposure outdoors and in the cave, 1 by default and
+/// unnamed; another value is named `exposure strength K` in the banner and `strength K` in
+/// the exposure row, and survives `Q`'s pass through the symmetric preset; 0, over 1 or a
+/// word is refused.
+#[test]
+fn the_exposure_strength_reaches_the_run() {
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    assert_eq!(r.start_auto().strength, 1.0);
+    let m = r.start_modes(0.0);
+    assert!(!m.line().contains("exposure strength"), "{}", m.line());
+    assert!(!m.exposure_row().to_string().contains("strength"));
+    for source in ["outdoor", "cave"] {
+        for (v, k) in [("0.5", 0.5f32), ("0.75", 0.75), ("1", 1.0)] {
+            let r = parse_args_from(argv(&["--source", source, "--exposure-strength", v])).unwrap();
+            assert_eq!(r.start_auto().strength, k, "{source} {v}");
+            let mut m = r.start_modes(0.0);
+            let (line, row) = (m.line(), m.exposure_row().to_string());
+            if k == 1.0 {
+                assert!(!line.contains("exposure strength"), "{line}");
+                assert!(!row.contains("strength"), "{row}");
+                continue;
+            }
+            assert!(line.contains(&format!("exposure strength {k}, ")), "{line}");
+            assert!(row.contains(&format!("  strength {k:.2}")), "{row}");
+            m.press(crate::hud::ModeKey::Exposure, 0.0);
+            let svet_render::exposure::Exposure::Auto(sym) = m.lighting.exposure else {
+                panic!("Q passes through auto symmetric");
+            };
+            assert_eq!(sym.strength, k);
+        }
+    }
+    for bad in ["0", "-0.5", "1.01", "half"] {
+        assert!(
+            parse_args_from(argv(&["--exposure-strength", bad])).is_err(),
+            "{bad}"
+        );
+    }
+}
+
 /// `--exposure-rate` reaches the auto exposure, 3.75 EV/s by default and unnamed; another
 /// value, 0 among them, is named `exposure rate N EV/s`; out of 0 to 64 it is refused.
 #[test]

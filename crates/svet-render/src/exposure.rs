@@ -133,6 +133,11 @@ impl Default for Exposure {
 /// or under [`AutoExposure::sky_anchor_ev`] while the frame holds a sky the one in force,
 /// which steps toward the anchored one ([`AutoExposure::ceiling`]) as far as the sky in view
 /// holds it ([`AutoExposure::ceiling_target`], [`AutoExposure::step_ceiling`]).
+///
+/// The level `a` steps toward is the meter pulled toward a pivot by
+/// [`AutoExposure::strength`] ([`AutoExposure::target`]), before the step and before every
+/// clamp: the limits, the ceiling, highlight protection and the rate cap act on the result
+/// as they act on the meter at strength 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutoExposure {
     /// The frame luminance a settled scene is exposed to (0.18).
@@ -195,6 +200,12 @@ pub struct AutoExposure {
     /// `rate_ev_s * min(dt, MAX_RATE_DT)`, so a hitch does not step further than a 15 fps
     /// frame. 0 is no cap (ADR-0033's speed alone, and the ceiling jumps).
     pub rate_ev_s: f32,
+    /// How far the eye compensates, `k` in `(0, 1]`: the adapted level steps toward
+    /// `p + k (t - p)` in log2, `t` the meter and `p` the pivot ([`AutoExposure::pivot_log2`]),
+    /// so at 0.5 a scene 3 EV off the pivot moves the eye 1.5 EV and reads 1.5 EV darker or
+    /// brighter than at 1. 1 (the default) is the meter itself, bit for bit. How far, not how
+    /// fast: the time constants and [`AutoExposure::rate_ev_s`] act on the pulled target.
+    pub strength: f32,
 }
 
 /// [`AutoExposure::rate_ev_s`]'s default: 1/16 EV a frame at 60 Hz, a step that moves a pixel
@@ -284,6 +295,7 @@ impl AutoExposure {
             highlight_percentile: DEFAULT_EXPOSURE_HIGHLIGHT,
             highlight_max_pull_ev: None,
             rate_ev_s: DEFAULT_EXPOSURE_RATE_EV_S,
+            strength: 1.0,
         }
     }
 
@@ -325,6 +337,32 @@ impl AutoExposure {
         }
         let r = f64::from(self.rate_ev_s) * dt.min(f64::from(MAX_RATE_DT));
         a + (next - a).clamp(-r, r)
+    }
+
+    /// The pivot level [`AutoExposure::strength`] pulls the meter toward, log2 of frame
+    /// luminance, over a frame whose sunlit ground's irradiance is `ground` (as
+    /// [`AutoExposure::ceiling`] takes it; `None` with no sky set). With a ground over 0 it is
+    /// `log2(0.5 ground / pi)`, the luminance of a sunlit horizontal face of albedo 0.5: the
+    /// level whose exposure is the sky anchor's base, the one `ceiling` opens `N` EV over. It
+    /// follows the sky, not [`AutoExposure::sky_anchor_ev`], so the anchor's stack can be
+    /// switched off (`None`) and the pivot stays the daylight's. Else (no sky, as in a cave, or
+    /// a ground of 0) it is `log2(key 2^compensation_ev)`, the level whose exposure is 1.0. The
+    /// exposure pass computes the same in f32 from `E_sky`.
+    pub fn pivot_log2(&self, ground: Option<f32>) -> f64 {
+        match ground {
+            Some(g) if g > 0.0 => (0.5 * f64::from(g) / std::f64::consts::PI).log2(),
+            _ => (f64::from(self.key) * f64::from(self.compensation_ev).exp2()).log2(),
+        }
+    }
+
+    /// The level the adapted level steps toward from the meter `metered_log2` about the pivot
+    /// `pivot_log2` ([`AutoExposure::pivot_log2`]): `p + k (t - p)` with `k`
+    /// [`AutoExposure::strength`]; at `k` 1 the meter itself, bit for bit.
+    pub fn target(&self, metered_log2: f64, pivot_log2: f64) -> f64 {
+        if self.strength == 1.0 {
+            return metered_log2;
+        }
+        pivot_log2 + f64::from(self.strength) * (metered_log2 - pivot_log2)
     }
 
     /// [`AutoExposure::step`] at ADR-0033's speed alone.
@@ -599,6 +637,14 @@ pub(crate) struct ExposureUniform {
     /// `2^-K` with [`AutoExposure::highlight_max_pull_ev`] `K` under highlight protection, 0
     /// without the bound (`highlight.rs`).
     pub hi_pull: f32,
+    /// [`AutoExposure::strength`]: the meter's pull toward the pivot (1: the meter itself).
+    pub ev_strength: f32,
+    /// 1 while the frame holds a sky and the strength is not 1 (the pivot is the sunlit
+    /// ground's where its irradiance is over 0, [`AutoExposure::pivot_log2`]), else 0: at
+    /// strength 1 the pivot is unread, and the uniform does not depend on the sky without
+    /// the anchor.
+    pub pivot_sky: f32,
+    pub _pad: [f32; 2],
 }
 
 /// `ExUniform::mode` bit: the exposure is automatic.
@@ -627,6 +673,12 @@ impl ExposureUniform {
         };
         self.rate_ev_s = auto.rate_ev_s.max(0.0);
         self.max_rate_dt = MAX_RATE_DT;
+        self.ev_strength = auto.strength;
+        self.pivot_sky = if sky && auto.strength != 1.0 {
+            1.0
+        } else {
+            0.0
+        };
         self.sky_share = if self.anchor > 0.0 {
             auto.sky_anchor_share.max(0.0)
         } else {

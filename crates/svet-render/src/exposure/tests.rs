@@ -14,12 +14,12 @@ fn exposure_wgsl_validates_through_naga() {
     .unwrap_or_else(|e| panic!("exposure.wgsl validates: {e:?}"));
 }
 
-/// The state, the uniform and the highlight are the shader's sizes: 32 bytes, 128 and 16;
+/// The state, the uniform and the highlight are the shader's sizes: 32 bytes, 144 and 16;
 /// a meter tile is 16.
 #[test]
 fn the_state_and_the_uniform_have_the_shaders_layout() {
     assert_eq!(size_of::<ExposureState>(), 32);
-    assert_eq!(size_of::<ExposureUniform>(), 128);
+    assert_eq!(size_of::<ExposureUniform>(), 144);
     assert_eq!(size_of::<ExposureHighlight>(), 16);
     assert_eq!(METER_TILE_BYTES, 16);
 }
@@ -458,4 +458,100 @@ fn the_ceiling_steps_at_the_rate() {
         ..e
     };
     assert_eq!(jump(&before, day, a), e.max);
+}
+
+/// At strength 1 (the default) the target is the meter bit for bit, so every step over a grid
+/// of adapted levels, meters, frame steps and pivots (the anchor's by day and at night, and
+/// the no-sky one) is the step toward the meter itself; the uniform carries exactly 1.
+#[test]
+fn strength_1_steps_bit_identically_to_the_meter() {
+    use std::f32::consts::PI;
+    let eye = AutoExposure::eye();
+    assert_eq!(eye.strength, 1.0);
+    assert_eq!(AutoExposure::default().strength, 1.0);
+    let mut u = ExposureUniform::default();
+    u.set_auto(&eye, true);
+    assert_eq!(u.ev_strength.to_bits(), 1f32.to_bits());
+    let pivots = [
+        eye.pivot_log2(Some(ground_irradiance([PI * 2400.0; 3], 0.0))),
+        eye.pivot_log2(Some(ground_irradiance([PI * 1e-3; 3], 0.0))),
+        eye.pivot_log2(None),
+    ];
+    let levels = [-12.0, -6.5, -2.473, 0.0, 1.25, 7.9, 11.0];
+    for a in [eye, AutoExposure::symmetric(1.5), AutoExposure::instant()] {
+        for &p in &pivots {
+            for &adapted in &levels {
+                for &metered in &levels {
+                    for dt in [0.0, 1.0 / 144.0, 1.0 / 60.0, 0.25, 3.0] {
+                        let today = a.step(adapted, metered, dt);
+                        let now = a.step(adapted, a.target(metered, p), dt);
+                        assert_eq!(now.to_bits(), today.to_bits(), "{adapted} {metered} {dt}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// At strength 0.5 the target sits half as many EV from the pivot as the meter, for a dark
+/// and a bright meter, under the sky anchor (pivot `log2(0.5 E / pi)`, the luminance of the
+/// sunlit albedo-0.5 face, whose exposure is the anchor's base; the same with the anchor off)
+/// and with no sky (pivot `log2 key`, exposure 1.0); the settled exposure (before the clamps: limits wide open)
+/// then sits half as many EV from the pivot's exposure. The rate cap still bounds the step.
+#[test]
+fn strength_half_halves_the_ev_distance_from_the_pivot() {
+    use std::f32::consts::PI;
+    let half = AutoExposure {
+        strength: 0.5,
+        min: 2f32.powi(-30),
+        max: 2f32.powi(30),
+        ..AutoExposure::eye()
+    };
+    let day = Some(ground_irradiance([PI * 2400.0; 3], 0.0));
+    let day_pivot = half.pivot_log2(day);
+    assert!(
+        (day_pivot - (0.5f64 * 2400.0).log2()).abs() < 1e-5,
+        "{day_pivot}"
+    );
+    let anchor_base = f64::from(half.key) / day_pivot.exp2();
+    let base = AutoExposure {
+        sky_anchor_ev: Some(0.0),
+        ..half
+    };
+    assert!((f64::from(base.ceiling(day)) / anchor_base - 1.0).abs() < 1e-5);
+    let cave_pivot = half.pivot_log2(None);
+    assert_eq!(cave_pivot, f64::from(half.key).log2());
+    assert!((half.exposure(cave_pivot) - 1.0).abs() < 1e-12);
+    let no_anchor = AutoExposure {
+        sky_anchor_ev: None,
+        ..half
+    };
+    assert_eq!(no_anchor.pivot_log2(day), day_pivot);
+    assert_eq!(half.pivot_log2(Some(0.0)), cave_pivot);
+    let mut u = ExposureUniform::default();
+    u.set_auto(&no_anchor, true);
+    assert_eq!((u.anchor, u.pivot_sky, u.ev_strength), (0.0, 1.0, 0.5));
+    u.set_auto(&half, false);
+    assert_eq!((u.anchor, u.pivot_sky), (0.0, 0.0));
+    for (p, metered) in [
+        (day_pivot, day_pivot - 3.0),
+        (day_pivot, day_pivot + 3.0),
+        (cave_pivot, -9.0),
+        (cave_pivot, 2.5),
+    ] {
+        let t = half.target(metered, p);
+        assert!(
+            ((t - p) - 0.5 * (metered - p)).abs() < 1e-12,
+            "{metered} -> {t}"
+        );
+        let settled = AutoExposure::instant().step(0.0, t, 1.0);
+        let full = half.exposure(metered).log2();
+        let pulled = half.exposure(settled).log2();
+        let pivot_ev = half.exposure(p).log2();
+        assert!(((pulled - pivot_ev) - 0.5 * (full - pivot_ev)).abs() < 1e-9);
+        let capped = half.step(p, t, 1.0 / 60.0) - p;
+        let r = f64::from(half.rate_ev_s) / 60.0;
+        assert!(capped.abs() <= r + 1e-12, "{capped} over the cap {r}");
+        assert_eq!(capped.signum(), (t - p).signum());
+    }
 }
