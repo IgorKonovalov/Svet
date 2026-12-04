@@ -184,7 +184,7 @@ constant ceiling stays, `max` at +4 EV.
 
 **Why.** Vision and engine sources put intended compensation at 0.5 to 0.85, never 1
 ([the collected sources](../references/eye-adaptation-partial-compensation.md)). At the
-owner's window (2026-12-04, eight arms) he took 0.5 at the pit and, at the cave and overall,
+owner's window (2026-12-04, eight arms) the owner took 0.5 at the pit and, at the cave and overall,
 0.5 with the limits off. Each limit patched a consequence of full compensation
 ([the review](../reviews/2026-12-04-overcomplication-engine.md), finding 4).
 
