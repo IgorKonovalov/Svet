@@ -1,4 +1,12 @@
-//! TODO
+//! The running fly-through once the world exists: [`Run`] holds the world, its server and
+//! client, the streamer, the GPU objects and the HUD, and its methods are spread over this
+//! module's children by topic (the frame in `frame`, keys in `keys`, edits in `edit`, the
+//! loading screen and pre-roll in `loading`, the bake queue's per-frame line in `queue`, and
+//! so on). This file builds the GPU side: the device request, the recipe the GPU objects are
+//! built from ([`GfxPlan`], [`build_gfx`]), the mirror's reservation and the upscaler, and
+//! the start-up timing lines. [`Run`]'s `Drop` tears the session down in a fixed order: the
+//! `--save` file, the server and client, the streamer's workers, the GPU objects, then the
+//! world.
 
 use crate::app::ms_since;
 use crate::audio::{Audio, RoomProbe};

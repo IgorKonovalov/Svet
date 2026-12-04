@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "placeholder; see docs/roadmap.md"
+description = "The voxel engine's wgpu renderer: a GPU mirror of the world, compute ray marching in WGSL, baked light and FSR 2"
 
 [lints]
 workspace = true

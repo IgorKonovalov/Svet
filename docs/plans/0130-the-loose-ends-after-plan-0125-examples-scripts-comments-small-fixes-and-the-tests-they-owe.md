@@ -176,8 +176,8 @@ reading), read once with `--census` before and after.
 | 1: examples and scripts | dev | done | e67b9525 |
 | 2: `svet-render` | dev | done | 32f88ccc |
 | 3: `svet-world` and `svet-assets` | dev | done | 7c1cabd1 |
-| 4: the apps | dev | done | committed with this row |
-| 5: comments, manifests and docs | dev | not started | |
+| 4: the apps | dev | done | d7b3612d |
+| 5: comments, manifests and docs | dev | done | committed with this row |
 
 ### Notes
 
@@ -269,6 +269,18 @@ reading), read once with `--census` before and after.
   run/{mod.rs,keys.rs,edit.rs,switch.rs,tables.rs,loading/pre_roll.rs,hud_live_tests.rs,
   structure_limit_tests.rs},structures/{library.rs,words.rs}}`, `scripts/test-clocks-allow.txt`
   (one row: the ghost-worker test polls the worker's channel), `CHANGELOG.md` (`pick_adapter`).
+- Phase 5, the misnamed readings renamed `reads_...` are the review's three files' claim-named
+  ones (seven in `gpu_sun/reading.rs`, three in `gpu_outdoor.rs`); `gpu_frame.rs`'s pipeline cache
+  test asserts its bar and keeps its name. `docs/backlog.md` still cites
+  `a_thin_far_wall_does_not_leak` by its old name.
+- Phase 5, ADR-0036's stillness citations re-cite ADR-0046 (the bake that superseded ADR-0043's
+  table), where the review proposed 0043.
+- Phase 5, `world_budget.rs`: its `--surface` census and attribute budget line stay, named as
+  arithmetic over ADR-0011's removed layout; only doc comments and three printed labels changed.
+- Phase 5, not done: `dig_depth.rs`'s two asserting readings are unchanged. Soak puts them on
+  lavapipe (the backlog reads the rig's start at 25.5 minutes there), dropping their asserts
+  loosens a bar, and removing them drops the RTX by-name check the backlog entry "The forest
+  dig at depth is checked by name on the RTX alone" relies on. A pick for the close review.
 
 ### Close triggers
 

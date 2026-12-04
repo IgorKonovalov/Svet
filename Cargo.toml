@@ -72,9 +72,8 @@ profiling = { version = "=1.0.18", default-features = false }
 # The fly-through's collector under its `profiler` feature (ADR-0077).
 puffin = { version = "=0.20.0", default-features = false }
 # Tracy, the frame profiler's deep view, under the fly-through's `profiler-tracy` feature
-# (ADR-0092 Alternative A, kept by the owner's Phase 12b pick). `profiling` 1.0.18 takes
-# `tracy-client ^0.18` with its default features (sampling, system tracing, the crash handler,
-# broadcast), which this table cannot turn off; it adds `only-localhost`, `manual-lifetime`
+# (ADR-0099). `profiling` 1.0.18 takes `tracy-client ^0.18` with its default features
+# (sampling, system tracing, the crash handler, broadcast), which this table cannot turn off; it adds `only-localhost`, `manual-lifetime`
 # (the client starts in `main`, after the fly-through sets Tracy's runtime switches: no
 # sampling or system tracing unless asked) and `demangle` (sampled Rust symbols read
 # demangled; `rustc-demangle` is in the lockfile already). The sys crate vendors Tracy's

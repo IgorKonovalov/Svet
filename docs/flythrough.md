@@ -482,7 +482,9 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--young-filter luma\|edges` | The a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (`Delete`) [luma] |
 | `--entity-light own\|world` | An entity's emissive light: its own sample, or the baked light of the world faces around it (`Insert`) [world] |
 | `--filter on\|off` | The a-trous filter runs [on] |
+| `--atrous-iterations 1\|2\|4` | The a-trous iterations a frame runs while the filter is on; the menu steps them [4] |
 | `--light-radius N` | Chunks whose emitters light the frame, 0 to 64 [4; 19 on the showcase] |
+| `--light-floor F` | A list light reaches `sqrt(intensity / F)` voxels, `F` 0 or more; 0 is no reach (ADR-0044) [0.1] |
 | `--history edits\|gradient` | What kills the temporal history [edits] |
 | `--lighting full\|half` | The lighting passes' resolution [half] |
 | `--probe-spacing N` | Voxels between probes, 4 to 64 [16] |
@@ -495,6 +497,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--beacon-share P` | The percent of veins drawing the beacon kind under three kinds, 0 to 60, the dim's 40 % kept (2.5 is shares `[26214, 1638]` out of 65536); the banner reads `P % beacons` after `ore three`; a `--save` at a share other than 5 writes cave version 3, which `--replay` refuses [5] |
 | `--lamp-toggle N` | Switch the lamp every `N` frames |
 | `--entities N` | Start with `N` of the library's selected entry (voxel-model entities) on a 3 m ring around the spawn [0] |
+| `--lights N` | Start with `N` list lights on a 3 m ring around the spawn [0] |
+| `--lights-bounce on\|off` | The `--lights` ring's lights feed the lamp's bounce channel [off] |
 | `--entities-walk on\|off` | The wander starts, as the menu's `wander` sets it: every placed body wanders, the built-in walkers walk their circle [off] |
 | `--model PATH` | View a `.rig` and the `.vox` it names (the library is `apps/flythrough/assets/entities/<name>/<name>.rig`, [entities.md](entities.md)): it is the library's first entry, selected, so `` ` `` and `--entities N` place it (a rig of the library itself is that entry, not a second one); a saved change to either file reloads its instances only |
 | `--clip NAME` | The `--model` clip to play first [the rig's first] |
@@ -675,6 +679,7 @@ stage's step time).
 | `--bloom-knee K` | The knee's half width, 0 to 4: nothing below `Y - K`, all above `Y + K`, a quadratic between; named on the look row when not 0.5 [0.5] |
 | `--bloom-strength S` | The share of the thresholded energy the halo adds back, 0 to 1; named on the look row when not 0.08 [0.08] |
 | `--light-samples N` | The mirror's light-sample buffer in samples, 1024 to 1048576 (a reading lever: a smaller buffer fills and evicts) [1048576] |
+| `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record [none] |
 
 `F4` (or the menu's `profile` entry, on the upscaler page) cycles the profiles in the window:
 the next one's translucent layers, lamp bounce, light cap, internal scale and bake budget apply

@@ -67,7 +67,7 @@ mod reading {
     /// bake. Printed.
     #[test]
     #[ignore = "reading"]
-    fn the_baked_sky_term_matches_the_ray() {
+    fn reads_the_baked_sky_term_against_the_ray() {
         let Some((device, queue)) = device() else {
             return;
         };
@@ -124,7 +124,7 @@ mod reading {
     /// Bar 3 under the coarse walk, printed (the bar is on the full walk).
     #[test]
     #[ignore = "reading"]
-    fn a_roof_slab_casts_a_soft_shadow_under_the_coarse_walk() {
+    fn reads_a_roof_slabs_shadow_under_the_coarse_walk() {
         if let Some(r) = super::roof_slab_row(ShadowWalk::Coarse) {
             println!("coarse: {r:?}");
         }
@@ -317,7 +317,7 @@ mod reading {
     /// silhouette). Prints them.
     #[test]
     #[ignore = "reading"]
-    fn a_canopy_absorbs_by_path_length() {
+    fn reads_a_canopys_absorption_by_path_length() {
         const SIGMA: f32 = 0.15;
         let Some(open) = canopy_floor(false, 0) else {
             return;
@@ -385,7 +385,7 @@ mod reading {
     /// open value by more than 1 %. Prints them.
     #[test]
     #[ignore = "reading"]
-    fn a_flagged_canopy_shadows_as_its_bricks() {
+    fn reads_a_flagged_canopys_shadow() {
         let Some(open) = canopy_floor(false, 0) else {
             return;
         };
@@ -440,7 +440,7 @@ mod reading {
     /// the wall, x over 262), with the stair rules (the lift) hooked off and on. Prints them.
     #[test]
     #[ignore = "reading"]
-    fn a_thin_far_wall_does_not_leak() {
+    fn reads_a_thin_far_walls_leak() {
         let f = |p: [i32; 3]| {
             let wall = p[0] == 256 && (32..160).contains(&p[1]) && p[2] < FLOOR + 40;
             if p[2] < FLOOR || wall { ROCK } else { AIR }
@@ -503,7 +503,7 @@ mod reading {
     /// The distribution, printed.
     #[test]
     #[ignore = "reading"]
-    fn a_moving_shadow_edge_resets_the_history() {
+    fn reads_the_history_at_a_moving_shadow_edge() {
         let world = floor_world([4, 4, 1], |_| false);
         let x0 = 100i64;
         let pillar = |x: i64, m: MaterialId| {
@@ -838,13 +838,13 @@ mod reading {
     /// fastest Vulkan adapter (`VK_DRIVER_FILES` picks another).
     #[test]
     #[ignore = "reading"]
-    fn a_one_voxel_stair_reads_one_slope() {
+    fn reads_a_one_voxel_stairs_slope() {
         let Some((device, queue, adapter)) =
             svet_render::test_support::high_performance_device(64 << 20, wgpu::Features::empty())
         else {
             return;
         };
-        println!("reading: a_one_voxel_stair_reads_one_slope on {adapter}");
+        println!("reading: reads_a_one_voxel_stairs_slope on {adapter}");
         let world = stair_world();
         let cam = looking(
             [60.0, 64.0, FLOOR as f32 + 70.0],
