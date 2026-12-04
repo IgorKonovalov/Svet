@@ -39,6 +39,8 @@ pub struct OutdoorArgs {
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
+    /// `--aerial S` and `--mist`: the haze and the mist the sky carries.
+    pub(crate) media: crate::hud::Media,
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
     /// [`crate::DEFAULT_PENUMBRA`].
     pub(crate) penumbra: Option<svet_render::settings::Penumbra>,
@@ -217,41 +219,57 @@ pub(super) fn source_flags() -> Vec<Flag<Parsing>> {
     )]
 }
 
-/// The outdoor media's flags (ADR-0030): `--aerial` and `--far-fit`.
+/// The outdoor media's flags (ADR-0030): `--aerial` and `--mist`.
 fn media_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
             &["--aerial"],
-            "on|off",
-            "the aerial perspective (ADR-0030): each hit's light through the air between it \
-             and the camera, read from a volume of the atmosphere built each frame; the \
-             menu's aerial entry flips it [on]",
-            |p: &mut Parsing, v| {
-                p.args.look.aerial.on = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--far-fit"],
             "on|off|S",
-            "the fog fitted to the far limit: a hit fades toward what the sky reads along its \
-             ray from S (0 to 0.95) of the walk's reach to the reach, so the view's end \
-             leaves no edge; S turns it on; the menu's far fit entry flips it [on at 0.5, \
-             off at --profile rich]",
+            "the aerial perspective (ADR-0030): each hit's light through the air between it \
+             and the camera, read from a volume of the atmosphere built each frame; S (1 or \
+             more) turns it on with the aerosol's haze S times physical on the view path; the \
+             menu's aerial entry steps off, on, x30, x100, x300, x1000 [on, x1]",
             |p: &mut Parsing, v| {
-                let a = &mut p.args.look.aerial;
-                a.far_fit = match v.on_off() {
+                p.args.look.aerial = match v.on_off() {
                     Ok(on) => on,
                     Err(_) => {
-                        a.far_fit_start =
-                            v.parse_if(|s: &f32| (0.0..=0.95).contains(s), "on, off or 0 to 0.95")?;
+                        p.args.outdoor.media.haze =
+                            v.parse_if(|s: &f32| *s >= 1.0, "on, off or a strength of 1 or more")?;
                         true
                     }
                 };
                 Ok(())
             },
         ),
+        Flag::value(
+            &["--mist"],
+            "off|dawn|lake|D,F[,B]",
+            "a ground mist on the sky (ADR-0030): D per km at and under its base, falling by e \
+             every F metres over it, the base B metres over the scene's level (the ruins' first \
+             lake, else the hills' base) [0]; dawn is 30,8 and lake 40,1.5; lit by the sky and \
+             the key light, with no shadow; the menu's mist entry steps off, dawn, lake [off]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.media.mist = crate::hud::parse_mist(v.text)
+                    .ok_or_else(|| v.takes("off, dawn, lake or D,F[,B] (D and F over 0)"))?;
+                Ok(())
+            },
+        ),
     ]
+}
+
+impl super::Args {
+    /// The scene's level a mist's base stands on, in world voxel z: the water of the ruins'
+    /// first lake (its top voxel's top), else the outdoor hills' base.
+    pub(crate) fn mist_level_z(&self) -> f32 {
+        let lake = (self.mode == RunMode::Ruins)
+            .then(|| {
+                ruins::RuinsSource::standalone(self.seed)
+                    .canyon
+                    .first_lake()
+            })
+            .flatten();
+        lake.map_or(crate::outdoor::BASE_Z, |l| l.level + 1) as f32
+    }
 }
 
 /// The outdoor testbed's section.

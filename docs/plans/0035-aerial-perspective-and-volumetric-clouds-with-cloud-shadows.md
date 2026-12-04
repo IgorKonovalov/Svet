@@ -688,6 +688,8 @@ that was measured.
 - **Names at the base.** Where `dev` finds a different name at the base commit, the tree wins and the log says so; a
   missing mechanism (the one place the key light's visibility is computed, the `E_sky` reduction) is an architect
   amendment, not a workaround.
+- **Brief 5c's questions, answered (owner, 2026-12-04, the recommended options).** (1) The haze strength scales
+  the view path only (`sky_aerial.wgsl`'s march), not the whole atmosphere. (2) Shadowed mist is left to M8.
 - **Cloud self-shadowing range.** The cone march reaches 1.2 km; a cloud's base under a tower deeper than that is lit as
   if the tower's top were thin. Nubis accepts it; Phase 8 judges it at sunset.
 

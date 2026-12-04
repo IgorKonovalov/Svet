@@ -261,8 +261,11 @@ pub struct RenderSettings {
     /// The halo's share of the thresholded energy;
     /// `Live`.
     pub bloom_strength: f32,
-    /// The outdoor media: the aerial perspective and the far fit (ADR-0030); `Live`.
-    pub aerial: AerialSettings,
+    /// The aerial perspective (ADR-0030): a hit's light through the air between it and the
+    /// camera, read from a volume of the atmosphere built each frame, and the sky's media
+    /// ([`crate::sky::Sky::haze`], [`crate::sky::Sky::mist`]) applied; `Live`. Every profile
+    /// turns it on; a [`crate::Frame`] starts with it off, so a frame renders as without it.
+    pub aerial: bool,
 }
 
 impl Default for RenderSettings {
@@ -329,7 +332,6 @@ impl RenderSettings {
     /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
     /// | `color.ao_ramp` | off | off | off | off | on |
     /// | `bloom_levels` | 3 | 0 | 3 | 3 | 5 |
-    /// | `aerial.far_fit` | on | on | on | on | off |
     ///
     /// Every profile draws the colour's floor form, the speckle and the drift over cells of
     /// [`crate::settings::DRIFT_CELL_M`] (ADR-0090; the owner's picks of Plan 0112 Phase 5): the layers
@@ -380,11 +382,7 @@ impl RenderSettings {
             bloom_threshold: crate::frame::DEFAULT_BLOOM_THRESHOLD,
             bloom_knee: crate::frame::DEFAULT_BLOOM_KNEE,
             bloom_strength: crate::frame::DEFAULT_BLOOM_STRENGTH,
-            aerial: AerialSettings {
-                on: true,
-                far_fit: true,
-                ..AerialSettings::default()
-            },
+            aerial: true,
         };
         match p {
             Profile::Floor => floor,
@@ -427,7 +425,6 @@ impl RenderSettings {
                 let mut s = floor;
                 s.color.ao_ramp = true;
                 s.bloom_levels = 5;
-                s.aerial.far_fit = false;
                 s
             }
         }
@@ -539,11 +536,7 @@ impl RenderSettings {
         ("bloom_threshold", Live),
         ("bloom_knee", Live),
         ("bloom_strength", Live),
-        ("aerial.on", Live),
-        ("aerial.far_fit", Live),
-        ("aerial.far_fit_start", Live),
-        ("aerial.slices", Live),
-        ("aerial.height_fog", Live),
+        ("aerial", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -581,7 +574,7 @@ impl RenderSettings {
         ("set_bloom_threshold", &["bloom_threshold"]),
         ("set_bloom_knee", &["bloom_knee"]),
         ("set_bloom_strength", &["bloom_strength"]),
-        ("set_aerial", &["aerial."]),
+        ("set_aerial", &["aerial"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -904,7 +897,8 @@ impl RenderSettings {
             "bloom_knee" => s.bloom_knee /= 2.0,
             "bloom_strength" => s.bloom_strength *= 2.0,
             "bake_thread" => flip(&mut s.bake_thread),
-            _ => return aerial_test_value(&mut s.aerial, name).then_some(s),
+            "aerial" => flip(&mut s.aerial),
+            _ => return None,
         }
         Some(s)
     }
@@ -976,20 +970,6 @@ fn other<T: PartialEq + Copy>(v: &mut T, a: T, b: T) {
 #[cfg(any(test, feature = "test-support"))]
 fn flip(b: &mut bool) {
     *b = !*b;
-}
-
-#[cfg(any(test, feature = "test-support"))]
-/// [`RenderSettings::with_test_value`] for the aerial's row `name`; false for no row.
-fn aerial_test_value(a: &mut AerialSettings, name: &str) -> bool {
-    match name {
-        "aerial.on" => flip(&mut a.on),
-        "aerial.far_fit" => flip(&mut a.far_fit),
-        "aerial.far_fit_start" => a.far_fit_start /= 2.0,
-        "aerial.slices" => a.slices = 96 - a.slices,
-        "aerial.height_fog" => a.height_fog[0] += 0.5,
-        _ => return false,
-    }
-    true
 }
 
 #[cfg(any(test, feature = "test-support"))]

@@ -46,13 +46,13 @@ struct SkyUniform {
     prev_sky_scale: f32,
     // The key light's visibility mean's cap in frames (temporal.wgsl `key_mean`).
     key_history: u32,
-    // The media (sky_aerial.wgsl): the far fit's start as a share of the far limit, the aerial
-    // volume's depth slices, and the height fog's density per km at the base altitude and its
-    // scale height in metres in `fog.xy`.
-    far_fit_start: f32,
-    aerial_slices: u32,
+    // The media (ADR-0030): the haze's strength on the view path (sky_aerial.wgsl), and the
+    // ground mist (composite.wgsl `mist`): its extinction per metre at and under its base, its
+    // falloff in metres, its base's altitude in metres and its phase's g.
+    haze: f32,
     _pad0: u32,
-    fog: vec4<f32>,
+    _pad1: u32,
+    mist: vec4<f32>,
 };
 
 const SKY_PI: f32 = 3.14159265358979;

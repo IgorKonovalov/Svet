@@ -1,16 +1,17 @@
-//! The aerial perspective and the far fit (ADR-0030): the volume read back after a frame, the
-//! composite's media section probed (`media`, `aerial_at`), and the meter over hazed hits.
+//! The aerial perspective and the ground mist (ADR-0030): the volume read back after a frame,
+//! the composite's media section probed (`media`, `aerial_at`, `mist_depth`), and the meter
+//! over hazed hits.
 //! Lavapipe, like every render test.
 
 use std::f32::consts::FRAC_PI_2;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 
-use svet_render::sky::{Body, Sky, body_direction};
+use svet_render::sky::{Body, Mist, Sky, body_direction};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     exposure::Exposure,
     glam::Vec3,
-    settings::{AerialSettings, Fsr2Settings, Lighting, UpscalerKind},
+    settings::{Fsr2Settings, Lighting, UpscalerKind},
     wgpu,
 };
 use svet_world::*;
@@ -54,13 +55,8 @@ fn south(up: f32, pitch: f32) -> Camera {
 
 const EX: f32 = 1e-3;
 
-/// A frame of `size` with no lamp at exposure [`EX`], under `aerial`.
-fn frame(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    size: [u32; 2],
-    aerial: AerialSettings,
-) -> Frame {
+/// A frame of `size` with no lamp at exposure [`EX`], the aerial perspective `aerial`.
+fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], aerial: bool) -> Frame {
     let mut f = Frame::new(device, queue, size[0], size[1]);
     f.set_lighting(Lighting {
         lamp: false,
@@ -71,18 +67,10 @@ fn frame(
     f
 }
 
-fn set_aerial(f: &mut Frame, aerial: AerialSettings) {
+fn set_aerial(f: &mut Frame, aerial: bool) {
     let mut s = f.settings();
     s.aerial = aerial;
     f.apply_settings(&s);
-}
-
-fn media(on: bool, far_fit: bool) -> AerialSettings {
-    AerialSettings {
-        on,
-        far_fit,
-        ..AerialSettings::default()
-    }
 }
 
 /// With the default atmosphere, the camera at altitude 0 (one voxel over the floor, out of
@@ -96,7 +84,7 @@ fn the_volume_reads_sea_level_extinction_at_a_kilometre() {
         return;
     };
     let gpu = floor(&device, &queue, [1, 1, 1], World::DEFAULT_VOXEL_SIZE);
-    let mut f = frame(&device, &queue, [64, 36], media(true, false));
+    let mut f = frame(&device, &queue, [64, 36], true);
     f.set_sky(Some(noon()));
     f.render(&gpu, &south(0.0, 0.0), &LightSettings::at_eye());
     let vol = svet_render::debug::aerial_volume(&f).expect("a sky is set");
@@ -124,9 +112,9 @@ fn the_volume_reads_sea_level_extinction_at_a_kilometre() {
     assert!((t - 0.97842).abs() < 0.002, "{t}");
 }
 
-/// The probe: per entry `(t metres, far limit metres, exposure, 0)` then `(radiance, 0)`;
-/// out the media section's result with the volume's transmittance at `t`, then the sky along
-/// the probe's ray, the south horizon at the view's centre.
+/// The probe: per entry `(t metres, camera altitude metres, exposure, 0)` then `(radiance,
+/// 0)`, along the south horizon at the view's centre; out the media section's result with the
+/// volume's transmittance at `t`, then the mist's transmittance over `t`.
 const PROBE: &str = r"
 @group(3) @binding(8) var<storage, read> probe_in: array<vec4<f32>>;
 @group(3) @binding(9) var<storage, read_write> probe_out: array<vec4<f32>>;
@@ -137,13 +125,13 @@ fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
     let a = probe_in[i];
     let d = vec3<f32>(0.0, -1.0, 0.0);
     let ap = aerial_at(aerial_in, vec2<f32>(0.5), a.x);
-    probe_out[i] = vec4<f32>(media(probe_in[i + 1u].xyz, ap, d, a.x, a.y, a.z), ap.a);
-    probe_out[i + 1u] = vec4<f32>(sky_radiance(d), 0.0);
+    probe_out[i] = vec4<f32>(media(probe_in[i + 1u].xyz, ap, a.y, d, a.x, a.z), ap.a);
+    probe_out[i + 1u] = vec4<f32>(exp(-mist_depth(a.y, d.z, a.x)));
 }
 ";
 
-/// Runs [`PROBE`] over `inputs` (`[t, far limit, radiance]`) against the sky uniform, the
-/// sky-view LUT and the volume `frame`'s last encode left, at exposure [`EX`].
+/// Runs [`PROBE`] over `inputs` (`[t, altitude, radiance]`) against the sky uniform, `E_sky`
+/// and the volume `frame`'s last encode left, at exposure [`EX`].
 fn probe(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -179,10 +167,10 @@ fn probe(
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
-    let [_, view_lut, _] = svet_render::debug::sky_luts(f).expect("a sky is set");
+    let [trans_lut, _, _] = svet_render::debug::sky_luts(f).expect("a sky is set");
     let vol = svet_render::debug::aerial_volume(f).expect("a sky is set");
     let tex = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
-    let (view_lut, vol) = (tex(view_lut), tex(vol));
+    let (trans_lut, vol) = (tex(trans_lut), tex(vol));
     let group = |i: u32, entries: &[wgpu::BindGroupEntry<'_>]| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("media probe"),
@@ -199,18 +187,24 @@ fn probe(
                     resource: svet_render::debug::sky_uniform(f).as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 18,
-                    resource: wgpu::BindingResource::TextureView(&view_lut),
+                    binding: 17,
+                    resource: wgpu::BindingResource::TextureView(&trans_lut),
                 },
             ],
         ),
         group(1, &[]),
         group(
             2,
-            &[wgpu::BindGroupEntry {
-                binding: 15,
-                resource: wgpu::BindingResource::TextureView(&vol),
-            }],
+            &[
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: svet_render::debug::sky_irradiance(f).as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 15,
+                    resource: wgpu::BindingResource::TextureView(&vol),
+                },
+            ],
         ),
         group(
             3,
@@ -243,19 +237,20 @@ fn probe(
         .collect()
 }
 
-/// A frame of an empty sky over the floor under `aerial`, rendered once, for the probe.
-fn probed_frame(device: &wgpu::Device, queue: &wgpu::Queue, aerial: AerialSettings) -> Frame {
+/// A frame of `sky` over the floor with the aerial perspective on, rendered once, for the
+/// probe.
+fn probed_frame(device: &wgpu::Device, queue: &wgpu::Queue, sky: Sky) -> Frame {
     let gpu = floor(device, queue, [1, 1, 1], World::DEFAULT_VOXEL_SIZE);
     let f = {
-        let mut f = frame(device, queue, [64, 36], aerial);
-        f.set_sky(Some(noon()));
+        let mut f = frame(device, queue, [64, 36], true);
+        f.set_sky(Some(sky));
         f
     };
     f.render(&gpu, &south(1.0, 0.0), &LightSettings::at_eye());
     f
 }
 
-/// With the aerial perspective on (far fit off), the media section at `t = 0` returns its
+/// With the aerial perspective on (no mist), the media section at `t = 0` returns its
 /// input radiance exactly, and the volume's transmittance does not rise over 64 distances
 /// from 0 to 2 km and ends below where it starts.
 #[test]
@@ -263,10 +258,10 @@ fn a_hit_at_the_camera_keeps_its_radiance() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let f = probed_frame(&device, &queue, media(true, false));
+    let f = probed_frame(&device, &queue, noon());
     let c = [0.3, 0.5, 0.7];
     let inputs: Vec<[f32; 5]> = (0..64)
-        .map(|i| [2000.0 * i as f32 / 63.0, 1e9, c[0], c[1], c[2]])
+        .map(|i| [2000.0 * i as f32 / 63.0, 0.0, c[0], c[1], c[2]])
         .collect();
     let out = probe(&device, &queue, &f, &inputs);
     assert_eq!(
@@ -284,52 +279,57 @@ fn a_hit_at_the_camera_keeps_its_radiance() {
     assert!(t[63] < t[0], "{t:?}");
 }
 
-/// With the aerial perspective off, the far fit on at start 0.5 and a far limit of 1000 m,
-/// input radiance 0 returns 0 exactly at 400 and 500 m, `0.15625 S ex` at 625 m and `0.5 S
-/// ex` at 750 m within 1e-3 relative (`smoothstep` at 0.25 and 0.5), and `S ex` at 1000 and
-/// 1200 m within 1e-4 relative, `S` the sky along the probe's ray; with the far fit off too,
-/// every distance returns its input byte for byte.
+/// A mist of 10 per km and falloff 5 m at haze 1: on a level ray under its base (50 m, the
+/// camera at 0), input radiance 0, the probe reads a transmittance of `exp(-1)` at 100 m and
+/// `exp(-3)` at 300 m; 20 m over the base (the camera at 70 m), `exp(-exp(-4))` at 100 m; each
+/// within 1e-4.
+/// With the mist's density 0 (its other numbers kept) the frame equals the frame with no mist,
+/// byte for byte.
 #[test]
-fn the_far_fit_meets_the_sky_at_the_limit() {
+fn a_level_ray_reads_beer_lambert() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let ts = [400.0, 500.0, 625.0, 750.0, 1000.0, 1200.0];
-    let want = [0.0, 0.0, 0.15625, 0.5, 1.0, 1.0];
-    let f = probed_frame(&device, &queue, media(false, true));
-    let out = probe(&device, &queue, &f, &ts.map(|t| [t, 1000.0, 0.0, 0.0, 0.0]));
-    for ((t, w), o) in ts.iter().zip(want).zip(&out) {
-        let tol = if w == 1.0 { 1e-4 } else { 1e-3 };
-        for (k, (&got, &s)) in o[0].iter().zip(&o[1]).take(3).enumerate() {
-            let sky = s * EX * w;
-            println!("t {t} m, channel {k}: {got} against {sky}");
-            if w == 0.0 {
-                assert_eq!(got, 0.0, "t {t}");
-            } else {
-                assert!(
-                    (got / sky - 1.0).abs() < tol,
-                    "t {t}, channel {k}: {got} against {sky}"
-                );
-            }
-        }
-    }
-    let mut f = f;
-    set_aerial(&mut f, media(false, false));
-    let gpu = floor(&device, &queue, [1, 1, 1], World::DEFAULT_VOXEL_SIZE);
-    f.render(&gpu, &south(1.0, 0.0), &LightSettings::at_eye());
-    let c = [0.3, 0.5, 0.7];
+    let mist = Mist {
+        density_per_km: 10.0,
+        falloff_m: 5.0,
+        base_m: 50.0,
+        g: 0.6,
+    };
+    let f = probed_frame(&device, &queue, Sky { mist, ..noon() });
+    let rows = [[100.0, 0.0], [300.0, 0.0], [100.0, 70.0]];
+    let want = [(-1f32).exp(), (-3f32).exp(), (-(-4f32).exp()).exp()];
     let out = probe(
         &device,
         &queue,
         &f,
-        &ts.map(|t| [t, 1000.0, c[0], c[1], c[2]]),
+        &rows.map(|[t, h]| [t, h, 0.0, 0.0, 0.0]),
     );
-    for o in &out {
-        assert_eq!(
-            o[0][..3].iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            c.map(f32::to_bits).to_vec()
+    for ((r, w), o) in rows.iter().zip(want).zip(&out) {
+        println!(
+            "t {} m at {} m: transmittance {} against {w}",
+            r[0], r[1], o[1][0]
         );
+        assert!((o[1][0] - w).abs() < 1e-4, "{r:?}: {} against {w}", o[1][0]);
     }
+    let gpu = floor(&device, &queue, [1, 1, 1], World::DEFAULT_VOXEL_SIZE);
+    let image = |sky: Sky| {
+        let mut f = frame(&device, &queue, [64, 36], true);
+        f.set_sky(Some(sky));
+        f.render(&gpu, &south(1.0, -0.2), &LightSettings::at_eye());
+        svet_render::debug::read_rgba8(&device, &queue, f.target())
+    };
+    let thin = Mist {
+        density_per_km: 0.0,
+        ..mist
+    };
+    assert!(
+        image(noon())
+            == image(Sky {
+                mist: thin,
+                ..noon()
+            })
+    );
 }
 
 /// The FSR 2 composite's pre-exposed radiance and the meter's tiles of `f` (FSR 2, the noon
@@ -339,7 +339,7 @@ fn metered(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     gpu: &GpuWorld,
     f: &mut Frame,
-    aerial: AerialSettings,
+    aerial: bool,
 ) -> (f64, f64) {
     set_aerial(f, aerial);
     let cam = Camera {
@@ -380,11 +380,11 @@ fn haze_is_metered() {
         return;
     };
     let gpu = floor(&device, &queue, [8, 8, 1], 4.0);
-    let mut f = frame(&device, &queue, [320, 180], media(true, false));
+    let mut f = frame(&device, &queue, [320, 180], true);
     f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
     f.set_sky(Some(noon()));
-    let (on_c, on_m) = metered((&device, &queue), &gpu, &mut f, media(true, false));
-    let (off_c, off_m) = metered((&device, &queue), &gpu, &mut f, media(false, false));
+    let (on_c, on_m) = metered((&device, &queue), &gpu, &mut f, true);
+    let (off_c, off_m) = metered((&device, &queue), &gpu, &mut f, false);
     println!(
         "aerial on: composite {on_c}, meter {on_m}; off: composite {off_c}, meter {off_m} (mean log2 luminance)"
     );
@@ -418,7 +418,7 @@ fn the_volume_agrees_with_the_brute_force_march_over_kilometres() {
         position: Vec3::new(256.0, 448.0, 26.0),
         ..south(10.0, -1f32.to_radians())
     };
-    let mut f = frame(&device, &queue, [320, 180], media(true, false));
+    let mut f = frame(&device, &queue, [320, 180], true);
     f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
     f.set_sky(Some(noon()));
     let image = |f: &mut Frame| {
@@ -437,9 +437,57 @@ fn the_volume_agrees_with_the_brute_force_march_over_kilometres() {
     svet_render::debug::set_aerial_brute_force(&mut f, true);
     let brute = image(&mut f);
     svet_render::debug::set_aerial_brute_force(&mut f, false);
-    set_aerial(&mut f, media(false, false));
+    set_aerial(&mut f, false);
     let none = image(&mut f);
     let (err, haze) = (mean_diff(&lut, &brute), mean_diff(&lut, &none));
     println!("mean difference: the volume against brute force {err:e}, against none {haze:e}");
     assert!(haze > 0.0 && err < 0.1 * haze, "{err} against {haze}");
+}
+
+mod reading {
+    use super::*;
+
+    /// Plan 0035 brief 5c's table, a reading until the owner's picks: per window arm (its haze
+    /// and mist, the eye `h` metres over the mist's base), along a level ray at the view's
+    /// centre, the transmittance of the haze (the volume, built at altitude 0) times the
+    /// mist's at 30, 100, 300 and 1000 m.
+    #[test]
+    #[ignore = "reading: the media's transmittance per window arm"]
+    fn the_arms_transmittance() {
+        let Some((device, queue)) = device() else {
+            return;
+        };
+        let mist = |d: f32, f: f32| Mist {
+            density_per_km: d,
+            falloff_m: f,
+            base_m: 0.0,
+            g: 0.6,
+        };
+        let arms = [
+            ("off", 1.0, Mist::default(), 0.0),
+            ("light haze", 30.0, Mist::default(), 0.0),
+            ("canyon haze", 300.0, Mist::default(), 0.0),
+            ("dawn mist", 1.0, mist(30.0, 8.0), 2.0),
+            ("lake mist", 1.0, mist(40.0, 1.5), 2.0),
+            ("both", 30.0, mist(40.0, 1.5), 2.0),
+        ];
+        for (name, haze, mist, h) in arms {
+            let f = probed_frame(
+                &device,
+                &queue,
+                Sky {
+                    haze,
+                    mist,
+                    ..noon()
+                },
+            );
+            let ts = [30.0, 100.0, 300.0, 1000.0];
+            let out = probe(&device, &queue, &f, &ts.map(|t| [t, h, 0.0, 0.0, 0.0]));
+            let t: Vec<String> = out
+                .iter()
+                .map(|o| format!("{:.3}", o[0][3] * o[1][0]))
+                .collect();
+            println!("reading: {name}: {}", t.join(" "));
+        }
+    }
 }

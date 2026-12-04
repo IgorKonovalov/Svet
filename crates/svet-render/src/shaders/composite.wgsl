@@ -332,49 +332,86 @@ fn voxel_output_px(px: vec2<u32>, t: f32) -> f32 {
     return internal * f32(params.output_size.x) / f32(params.size.x);
 }
 
-// The media section (ADR-0030): hit radiance `c`, pre-exposed under exposure `ex`, seen along
-// unit direction `d` at `t_m` metres, under the media between it and the camera, applied far
-// to near, each as `c T + S`: the aerial perspective `ap` (`aerial_at`'s texel) with
-// SKY_AERIAL, then with SKY_FAR_FIT the fog fitted to the far limit `t_far_m`, a mix toward
-// what a miss along `d` reads by `smoothstep(sky.far_fit_start t_far, t_far, t)`. The clouds'
-// term at their depth joins after the far fit, and a local medium's (fog, dust, smoke) after
-// the clouds'. A miss is not passed through: the sky-view LUT holds its whole path.
-fn media(c: vec3<f32>, ap: vec4<f32>, d: vec3<f32>, t_m: f32, t_far_m: f32, ex: f32) -> vec3<f32> {
+// The media section (ADR-0030): pre-exposed radiance `c` under exposure `ex`, seen from
+// altitude `h_m` metres along unit direction `d` at `t_m` metres, under the media between it
+// and the camera, applied far to near, each as `c T + S`: the aerial perspective with the
+// haze in it, `ap` (`aerial_at`'s texel), with SKY_AERIAL, then the ground mist. The clouds'
+// term at their depth joins after the mist, and a local medium's (fog, dust, smoke) after the
+// clouds'. Nothing blends toward what lies behind `c`.
+fn media(c: vec3<f32>, ap: vec4<f32>, h_m: f32, d: vec3<f32>, t_m: f32, ex: f32) -> vec3<f32> {
     var o = c;
     if ((sky.flags & SKY_AERIAL) != 0u) {
         o = o * ap.a + ap.xyz * (ex / sky.view_scale);
     }
-    if ((sky.flags & SKY_FAR_FIT) != 0u) {
-        o = mix(o, sky_radiance(d) * ex, smoothstep(sky.far_fit_start * t_far_m, t_far_m, t_m));
+    if (sky.mist.x > 0.0) {
+        let tr = exp(-mist_depth(h_m, d.z, t_m));
+        let u = h_m - sky.mist.z + min(d.z * t_m, 0.0);
+        o = o * tr + (1.0 - tr) * mist_light(sky.mist.z + max(u, 0.0), d) * ex;
     }
     return o;
 }
 
-// The primary walk's reach along `r` in metres: where it leaves the mirror window's footprint
-// in x and y (the window's top and bottom bound no terrain a ray reaches first).
-fn far_limit_m(r: Ray) -> f32 {
-    let lo = vec2<f32>(params.window_min.xy * 64) - r.o.xy;
-    let hi = vec2<f32>((params.window_min.xy + params.window_size.xy) * 64) - r.o.xy;
-    let inv = select(vec2<f32>(1e30), 1.0 / r.d.xy, abs(r.d.xy) > vec2<f32>(1e-9));
-    let t = max(lo * inv, hi * inv);
-    return max(min(t.x, t.y), 0.0) * sky.voxel_size;
+// A miss's distance under the mist: past any hit, so a level or downward ray under its base
+// never leaves it.
+const MIST_FAR_M: f32 = 1e5;
+
+// The mist's optical depth from altitude `h_m` metres along zenith cosine `dz` over `t_m`
+// metres: the density `sky.mist.x` under its base `sky.mist.z`, falling by `e` each falloff
+// `sky.mist.y` over it. The path splits at the base plane: the share `below` under it at the
+// full density, the rest from heights `u0` to `u1` over the base in closed form,
+// `L exp(-u0 / F) (1 - exp(-x)) / x` with `x = (u1 - u0) / F`.
+fn mist_depth(h_m: f32, dz: f32, t_m: f32) -> f32 {
+    let f = sky.mist.y;
+    let a = h_m - sky.mist.z;
+    let lo = min(a, a + dz * t_m);
+    let hi = max(a, a + dz * t_m);
+    let below = select(select(0.0, 1.0, lo < 0.0), clamp(-lo / (hi - lo), 0.0, 1.0), hi > lo);
+    let u0 = max(lo, 0.0);
+    let x = (max(hi, 0.0) - u0) / f;
+    let tail = select(1.0 - 0.5 * x, (1.0 - exp(-x)) / x, x > 1e-3);
+    return sky.mist.x * t_m * (below + (1.0 - below) * exp(-u0 / f) * tail);
 }
 
-// The media section's result at hit pixel `px` ([`media`]): the aerial term read from the
-// volume, or under SKY_AERIAL_BRUTE the pixel's own.
+// The light the mist at altitude `h_m` metres scatters toward the camera along `d`, per unit
+// of its optical depth (albedo one), not pre-exposed: the sky's mean radiance over the upper
+// hemisphere (`E_sky` up over pi), and the key light through the atmosphere and the mist's
+// own slant depth toward it, by Henyey-Greenstein at the mist's g. No terrain shadows it.
+fn mist_light(h_m: f32, d: vec3<f32>) -> vec3<f32> {
+    var j = sky_e[5].xyz / PI;
+    if ((sky.flags & SKY_KEY) != 0u) {
+        let l = sky.key_dir;
+        let g = sky.mist.w;
+        let k = 1.0 + g * g - 2.0 * g * dot(d, l);
+        let phase = (1.0 - g * g) / (4.0 * PI * k * sqrt(k));
+        let slant = exp(-mist_depth(h_m, l.z, MIST_FAR_M));
+        j += sky.key_e * transmittance(h_m, l.z) * slant * phase;
+    }
+    return j;
+}
+
+// The media section ([`media`]) at pixel `px` for its record `rec`: a hit at its distance,
+// its aerial term read from the volume or under SKY_AERIAL_BRUTE the pixel's own; a miss
+// under the mist unbounded, and under the haze (`sky.haze` not 1) only looking down from over
+// the mist's base, as a hit on the base plane would be.
 fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
-    if (!sky_on() || (sky.flags & (SKY_AERIAL | SKY_FAR_FIT)) == 0u) {
+    if (!sky_on() || ((sky.flags & SKY_AERIAL) == 0u && sky.mist.x <= 0.0)) {
         return c;
     }
     let r = pixel_ray(vec2<u32>(px));
-    let t_m = rec.t * sky.voxel_size;
-    var ap: vec4<f32>;
+    let h = sky_altitude(r.o);
+    var t_ap = rec.t * sky.voxel_size;
+    var t = t_ap;
+    if (!rec.found) {
+        t = MIST_FAR_M;
+        t_ap = select(0.0, (h - sky.mist.z) / -r.d.z, sky.haze != 1.0 && r.d.z < 0.0 && h > sky.mist.z);
+    }
+    var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     if ((sky.flags & SKY_AERIAL_BRUTE) != 0u) {
         ap = textureLoad(aerial_in, px, 0);
-    } else {
-        ap = aerial_at(aerial_in, aerial_uv(r.d), t_m);
+    } else if (t_ap > 0.0) {
+        ap = aerial_at(aerial_in, aerial_uv(r.d), t_ap);
     }
-    return media(c, ap, r.d, t_m, far_limit_m(r), ex);
+    return media(c, ap, h, r.d, t, ex);
 }
 
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
@@ -408,7 +445,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         c = CUTAWAY_SKY * ex;
     } else if (!rec.found && sky_on()) {
         let d = pixel_ray(vec2<u32>(px)).d;
-        c = (sky_radiance(d) + body_disc(d)) * ex;
+        c = media_at(px, rec, (sky_radiance(d) + body_disc(d)) * ex, ex);
     }
     if (rec.found) {
         if (view == VIEW_NORMALS) {

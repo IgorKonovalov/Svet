@@ -30,8 +30,7 @@ use crate::gpu_world::{
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::sky::{
-    SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_FAR_FIT, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_PREV_KEY,
-    SKY_UNIFORM,
+    SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_PREV_KEY, SKY_UNIFORM,
 };
 use svet_world::MaterialFlags;
 
@@ -190,7 +189,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("SKY_KEY", SKY_KEY),
     ("SKY_PREV_KEY", SKY_PREV_KEY),
     ("SKY_AERIAL", SKY_AERIAL),
-    ("SKY_FAR_FIT", SKY_FAR_FIT),
     ("SKY_AERIAL_BRUTE", SKY_AERIAL_BRUTE),
     ("SKY_TRANSMITTANCE_W", super::sky::TRANSMITTANCE_SIZE[0]),
     ("SKY_TRANSMITTANCE_H", super::sky::TRANSMITTANCE_SIZE[1]),

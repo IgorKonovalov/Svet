@@ -465,8 +465,8 @@ pub struct LookArgs {
     pub(crate) color: color::ColorArgs,
     /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
     pub(crate) bloom: settings::BloomArgs,
-    /// `--aerial` and `--far-fit` over the profile's media.
-    pub(crate) aerial: svet_render::settings::AerialSettings,
+    /// `--aerial`: the aerial perspective, the profile's by default.
+    pub(crate) aerial: bool,
 }
 
 /// The light store's and the live queue's flags.
@@ -963,6 +963,10 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
+        m.media = crate::hud::Media {
+            level_z: self.mist_level_z(),
+            ..self.outdoor.media
+        };
         self.color_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;

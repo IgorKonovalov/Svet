@@ -5,8 +5,8 @@
 // times `sky.view_scale`, in rgb and the mean over rgb of the transmittance in a.
 // `sky_aerial_brute`, the brute-force hook (SKY_AERIAL_BRUTE), writes each internal pixel's
 // term at its own hit distance with the same step over 64 slices ending at the hit. The
-// medium is the atmosphere's with the height fog's density (`sky.fog`) added to its Mie
-// scattering and extinction. Compiled after the prelude, `common.wgsl`,
+// medium is the atmosphere's with its Mie scattering and extinction times `sky.haze`, on this
+// view path only. Compiled after the prelude, `common.wgsl`,
 // `sky_atmosphere.wgsl` and `sky.wgsl`.
 //
 // Bindings, group 2:
@@ -29,13 +29,10 @@ fn aerial_step(acc: ptr<function, AerialSum>, r: f32, d: vec3<f32>, s0: f32, s1:
     let dt = s1 - s0;
     let p = vec3<f32>(0.0, 0.0, r) + d * (0.5 * (s0 + s1));
     let rs = length(p);
-    var m = medium_at(rs - sky.bottom_radius);
-    if (sky.fog.x > 0.0) {
-        let h = (rs - sky.bottom_radius) * 1000.0 - sky.base_altitude_m;
-        let f = vec3<f32>(sky.fog.x * exp(-max(h, 0.0) / max(sky.fog.y, 1.0)));
-        m.mie += f;
-        m.extinction += f;
-    }
+    let h = rs - sky.bottom_radius;
+    var m = medium_at(h);
+    m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
+    m.mie *= sky.haze;
     let s = bodies_scatter(sky_transmittance_lut, aerial_ms_lut, p, rs, d, m) * sky.view_scale;
     let ext = max(m.extinction, vec3<f32>(1e-9));
     (*acc).l += (*acc).tv * s * one_minus_exp(m.extinction * dt) / ext;
@@ -57,11 +54,10 @@ fn sky_aerial(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let d = aerial_dir((vec2<f32>(gid.xy) + 0.5) / f32(AERIAL_XY));
-    let n = max(sky.aerial_slices, 1u);
     var acc = AerialSum(vec3<f32>(0.0), vec3<f32>(1.0));
     var s0 = 0.0;
-    for (var k = 1u; k <= n; k++) {
-        let x = f32(k) / f32(n);
+    for (var k = 1u; k <= AERIAL_XY; k++) {
+        let x = f32(k) / f32(AERIAL_XY);
         let s1 = AERIAL_DEPTH_KM * x * x;
         aerial_step(&acc, aerial_r(), d, s0, s1);
         s0 = s1;

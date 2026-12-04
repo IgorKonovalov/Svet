@@ -16,42 +16,9 @@ const SKY_VIEW_WGSL: &str = include_str!("../shaders/sky_view.wgsl");
 const SKY_IRRADIANCE_WGSL: &str = include_str!("../shaders/sky_irradiance.wgsl");
 pub(crate) const SKY_AERIAL_WGSL: &str = include_str!("../shaders/sky_aerial.wgsl");
 
-/// The aerial-perspective volume's froxels across view 0 on an edge (`sky.wgsl`'s
-/// `AERIAL_XY`), and the depth slices [`AerialSettings::slices`] takes.
+/// The aerial-perspective volume's froxels across view 0 on an edge and its depth slices
+/// (`sky.wgsl`'s `AERIAL_XY`).
 pub(super) const AERIAL_XY: u32 = 32;
-const AERIAL_SLICES: [u32; 2] = [32, 64];
-
-/// The outdoor media's settings (ADR-0030): the aerial perspective over every hit and the fog
-/// fitted to the far limit; `Live`. The default is the frame's state before any settings
-/// apply, both off, so a frame renders as without them; every profile turns the aerial
-/// perspective on, and the far fit on in all but [`crate::Profile::Rich`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct AerialSettings {
-    /// A hit's radiance through the aerial-perspective volume, near and far field alike.
-    pub on: bool,
-    /// A hit fades toward what a miss along its ray reads, from `far_fit_start` of the
-    /// primary walk's reach to the reach, so the view's end leaves no edge.
-    pub far_fit: bool,
-    /// Where the far fit starts, a share of the reach, 0 to 0.95.
-    pub far_fit_start: f32,
-    /// The volume's depth slices over 32 km, 32 or 64 (the rich form's candidate; a reading).
-    pub slices: u32,
-    /// A height fog in the volume (the rich form's candidate; a reading): its density per km
-    /// at the sky's base altitude, 0 for none, and its scale height in metres.
-    pub height_fog: [f32; 2],
-}
-
-impl Default for AerialSettings {
-    fn default() -> Self {
-        Self {
-            on: false,
-            far_fit: false,
-            far_fit_start: 0.5,
-            slices: AERIAL_SLICES[0],
-            height_fog: [0.0, 100.0],
-        }
-    }
-}
 
 /// Bytes of `E_sky` (ADR-0070): six `vec4<f32>`, the sky's irradiance about each axis.
 pub(crate) const SKY_E_BYTES: u64 = 6 * 16;
@@ -125,7 +92,7 @@ pub(super) struct SkyLuts {
     pub(super) transmittance: wgpu::Texture,
     pub(super) multiscatter: wgpu::Texture,
     pub(super) view: wgpu::Texture,
-    /// The aerial-perspective volume, [`AERIAL_XY`] by [`AERIAL_XY`] froxels by its slices.
+    /// The aerial-perspective volume, [`AERIAL_XY`] by [`AERIAL_XY`] froxels by as many slices.
     pub(super) aerial: wgpu::Texture,
 }
 
@@ -174,7 +141,8 @@ pub(super) struct SkyState {
     keys: Mutex<(Option<SkyKey>, Option<SkyKey>)>,
     /// The last encode with history raised [`LIGHTING_SKY_CHANGED`].
     pub(super) changed: AtomicBool,
-    pub(super) aerial: AerialSettings,
+    /// The aerial perspective ([`crate::RenderSettings::aerial`]).
+    pub(super) aerial: bool,
     /// The brute-force hook's per-pixel target ([`Frame::set_aerial_brute_force`]).
     brute: Option<wgpu::Texture>,
 }
@@ -205,7 +173,7 @@ impl SkyState {
             pipes: OnceLock::new(),
             keys: Mutex::new((None, None)),
             changed: AtomicBool::new(false),
-            aerial: AerialSettings::default(),
+            aerial: false,
             brute: None,
         }
     }
@@ -306,7 +274,7 @@ impl SkyState {
                 state.lighting.sky_history.clamp(1, MAX_SKY_HISTORY),
                 state.lighting.key_history.clamp(1, MAX_SKY_HISTORY),
             )
-            .with_media(&self.aerial, self.brute.is_some());
+            .with_media(self.aerial, self.brute.is_some());
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         let (_, luts) = (self.sky.as_ref()?, self.luts.as_ref()?);
         let p = self.pipes(device);
@@ -397,7 +365,11 @@ impl Frame {
                     transmittance: lut(&self.device, "sky transmittance", TRANSMITTANCE_SIZE),
                     multiscatter: lut(&self.device, "sky multiscatter", MULTISCATTER_SIZE),
                     view: lut_of(&self.device, "sky view", SKY_VIEW_SIZE, F32),
-                    aerial: aerial_volume(&self.device, s.aerial.slices),
+                    aerial: lut(
+                        &self.device,
+                        "sky aerial",
+                        [AERIAL_XY * AERIAL_XY, AERIAL_XY],
+                    ),
                 });
                 s.dirty.store(true, Ordering::Relaxed);
             }
@@ -419,24 +391,9 @@ impl Frame {
         self.sky.sky.as_ref()
     }
 
-    /// Sets the outdoor media ([`AerialSettings`]), its start held to 0 to 0.95 and its slices
-    /// to 32 or 64; a change of slices replaces an allocated volume.
-    pub(crate) fn set_aerial(&mut self, a: AerialSettings) {
-        let a = AerialSettings {
-            far_fit_start: a.far_fit_start.clamp(0.0, 0.95),
-            slices: if a.slices > AERIAL_SLICES[0] {
-                AERIAL_SLICES[1]
-            } else {
-                AERIAL_SLICES[0]
-            },
-            ..a
-        };
-        if a.slices != self.sky.aerial.slices
-            && let Some(l) = &mut self.sky.luts
-        {
-            l.aerial = aerial_volume(&self.device, a.slices);
-        }
-        self.sky.aerial = a;
+    /// Sets the aerial perspective ([`crate::RenderSettings::aerial`]).
+    pub(crate) fn set_aerial(&mut self, on: bool) {
+        self.sky.aerial = on;
     }
 
     /// The brute-force hook: with `on`, the aerial term integrated along each internal
@@ -482,7 +439,7 @@ impl Frame {
         let luts = self.sky.dispatches(&self.device, binds.map(|b| &b.0));
         let mut aerial = Dispatches::default();
         if let Some((_, b)) = binds
-            && self.sky.aerial.on
+            && self.sky.aerial
         {
             let (p, size) = match self.sky.brute {
                 Some(_) => (P_SKY_AERIAL_BRUTE, self.internal_size()),
@@ -508,9 +465,4 @@ pub fn media_probe_source(entry: &str) -> String {
     let mut modules = PASSES[P_COMPOSITE].modules.to_vec();
     modules.push(entry);
     compose(&modules)
-}
-
-/// The aerial-perspective volume's atlas at `slices` depth slices.
-fn aerial_volume(device: &wgpu::Device, slices: u32) -> wgpu::Texture {
-    lut(device, "sky aerial", [AERIAL_XY * slices, AERIAL_XY])
 }

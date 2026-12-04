@@ -1,11 +1,11 @@
 //! The media section in both of the composite's variants (ADR-0030): at an outdoor pose with
-//! the aerial perspective and the far fit on, the display composite and FSR 2's tone pass (the
+//! the aerial perspective on, the display composite and FSR 2's tone pass (the
 //! upscaler bypassed, scale 1) agree byte for byte, so the section sits ahead of the variant
 //! select. Lavapipe.
 
 mod support;
 
-use support::media::{Outdoor, media};
+use support::media::Outdoor;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{LightSettings, settings::LightingResolution};
 
@@ -14,7 +14,7 @@ fn the_tone_pass_reproduces_the_composites_bytes_under_the_media() {
     let Some(rig) = Outdoor::new(1) else {
         return;
     };
-    let mut f = rig.frame(media(true, true), 2e-4);
+    let mut f = rig.frame(true, 2e-4);
     f.set_resolution(LightingResolution::Full);
     f.render(&rig.gpu, &rig.camera, &LightSettings::default());
     let want = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());

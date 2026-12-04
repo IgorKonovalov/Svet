@@ -139,7 +139,7 @@ impl Frame {
         if any("bloom_strength") {
             self.set_bloom_strength(s.bloom_strength);
         }
-        if any("aerial.") {
+        if any("aerial") {
             self.set_aerial(s.aerial);
         }
         if any("bake.") {

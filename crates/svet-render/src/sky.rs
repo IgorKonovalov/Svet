@@ -125,6 +125,29 @@ pub struct Sky {
     /// A test sky: a constant radiance above the horizon and 0 below it, no discs and no
     /// directional light; the atmosphere and bodies are then unused.
     pub uniform: Option<[f32; 3]>,
+    /// The distance haze: the aerosol's (Mie) scattering and extinction on the path from the
+    /// camera to a hit, times this; 1 is physical. The sun's own path and the sky stay
+    /// physical, so a low sun keeps its colour and the haze takes it (ADR-0030).
+    pub haze: f32,
+    /// The ground mist, under the haze.
+    pub mist: Mist,
+}
+
+/// A ground mist (ADR-0030): a density of `density_per_km` under the altitude `base_m`
+/// (metres, as [`Sky::base_altitude_m`]) falling as `exp(-(h - base) / falloff_m)` above it,
+/// integrated in closed form along each pixel's ray. It scatters what lights it, the sky's
+/// mean radiance and the key light through its own slant depth by Henyey-Greenstein at `g`,
+/// with an albedo of one and no shadow. A density of 0 is no mist.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Mist {
+    /// The extinction per km at and under the base.
+    pub density_per_km: f32,
+    /// The height over the base, in metres, over which the density falls by `e`.
+    pub falloff_m: f32,
+    /// The base's altitude above the planet's surface, in metres.
+    pub base_m: f32,
+    /// The phase function's asymmetry, -1 to 1 (forward positive).
+    pub g: f32,
 }
 
 impl Sky {
@@ -137,6 +160,8 @@ impl Sky {
             altitude_zero_z: 0.0,
             base_altitude_m: 0.0,
             uniform: None,
+            haze: 1.0,
+            mist: Mist::default(),
         }
     }
 
@@ -280,10 +305,8 @@ pub(crate) const SKY_KEY: u32 = 8;
 pub(crate) const SKY_PREV_KEY: u32 = 16;
 /// The composite applies the aerial perspective to a hit (`sky_aerial.wgsl`, ADR-0030).
 pub(crate) const SKY_AERIAL: u32 = 32;
-/// The composite fades a hit toward the sky over the far limit's last stretch.
-pub(crate) const SKY_FAR_FIT: u32 = 64;
 /// The aerial term is integrated per pixel instead of read from the volume (a test hook).
-pub(crate) const SKY_AERIAL_BRUTE: u32 = 128;
+pub(crate) const SKY_AERIAL_BRUTE: u32 = 64;
 
 /// The sky's uniform as `sky.wgsl` declares it: the atmosphere per kilometre, the bodies, the
 /// view scale, the altitude mapping and the camera's altitude.
@@ -333,13 +356,10 @@ pub(crate) struct SkyUniform {
     pub prev_sky_scale: f32,
     /// [`crate::settings::Lighting::key_history`]: the key light's mean's cap in frames.
     pub key_history: u32,
-    /// [`crate::settings::AerialSettings`]: the far fit's start as a share of the far limit,
-    /// the volume's depth slices, and the height fog's density per km at the base altitude
-    /// and its scale height in metres (then two unused words).
-    pub far_fit_start: f32,
-    pub aerial_slices: u32,
-    pub _pad: u32,
-    pub fog: [f32; 4],
+    /// [`Sky::haze`], and [`Sky::mist`] as its density per metre, falloff, base and `g`.
+    pub haze: f32,
+    pub _pad: [u32; 2],
+    pub mist: [f32; 4],
 }
 
 impl SkyUniform {
@@ -388,6 +408,13 @@ impl SkyUniform {
             base_altitude_m: s.base_altitude_m,
             camera_alt_km: ((camera_z - s.altitude_zero_z) * voxel_size + s.base_altitude_m)
                 / 1000.0,
+            haze: s.haze,
+            mist: [
+                s.mist.density_per_km / 1000.0,
+                s.mist.falloff_m.max(0.01),
+                s.mist.base_m,
+                s.mist.g.clamp(-0.99, 0.99),
+            ],
             ..Self::default()
         }
     }
@@ -425,23 +452,11 @@ impl SkyUniform {
         self
     }
 
-    /// Adds the media's switches and knobs of `a`, and the brute-force hook `brute`.
-    pub(crate) fn with_media(mut self, a: &crate::settings::AerialSettings, brute: bool) -> Self {
-        if self.flags & SKY_ON == 0 {
-            return self;
+    /// Adds the aerial perspective's switch `on` and the brute-force hook `brute`.
+    pub(crate) fn with_media(mut self, on: bool, brute: bool) -> Self {
+        if self.flags & SKY_ON != 0 && on {
+            self.flags |= SKY_AERIAL | if brute { SKY_AERIAL_BRUTE } else { 0 };
         }
-        for (on, bit) in [
-            (a.on, SKY_AERIAL),
-            (a.far_fit, SKY_FAR_FIT),
-            (brute, SKY_AERIAL_BRUTE),
-        ] {
-            if on {
-                self.flags |= bit;
-            }
-        }
-        self.far_fit_start = a.far_fit_start;
-        self.aerial_slices = a.slices;
-        self.fog = [a.height_fog[0], a.height_fog[1], 0.0, 0.0];
         self
     }
 }

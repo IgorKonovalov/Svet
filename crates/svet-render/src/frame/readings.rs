@@ -176,7 +176,7 @@ pub fn sky_luts(frame: &Frame) -> Option<[&wgpu::Texture; 3]> {
 }
 
 /// The aerial-perspective volume (rgba16float, an atlas of 32 x 32 froxels over view 0 a
-/// depth slice, slice k at x from 32 k and ending at 32 km ((k + 1) / slices)^2: the light
+/// depth slice, slice k at x from 32 k and ending at 32 km ((k + 1) / 32)^2: the light
 /// scattered toward the camera times the sky's view scale in rgb, the mean transmittance in
 /// a), `None` before the first sky.
 pub fn aerial_volume(frame: &Frame) -> Option<&wgpu::Texture> {

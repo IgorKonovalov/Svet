@@ -80,14 +80,6 @@ const UNNAMED: &[(&str, &str)] = &[
     ),
     ("build.light_radius", "--light-radius: a rebuild value"),
     (
-        "aerial.slices",
-        "carried with --aerial's settings: a reading, the profile's 32",
-    ),
-    (
-        "aerial.height_fog",
-        "carried with --aerial's settings: a reading, off in every profile",
-    ),
-    (
         "build.sync_budget_bytes",
         "a rebuild value; the HUD reads the sync's own bytes",
     ),

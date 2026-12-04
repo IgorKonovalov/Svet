@@ -138,8 +138,10 @@ pub struct Modes {
     pub drift_amount: f32,
     /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
     pub bloom: crate::cli::settings::BloomArgs,
-    /// The outdoor media (`--aerial`, `--far-fit` and their entries), on the lighting row.
-    pub aerial: svet_render::settings::AerialSettings,
+    /// The aerial perspective (`--aerial` and its entry), a render setting, on the lighting row.
+    pub aerial: bool,
+    /// The sky's haze and mist (`--aerial S`, `--mist` and their entries), on the lighting row.
+    pub media: super::media::Media,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     /// `--vines on` on the outdoor hills: the line names `vines on` after the sky's words.
@@ -348,6 +350,7 @@ impl Modes {
             color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             aerial: svet_render::RenderSettings::default().aerial,
+            media: super::media::Media::default(),
             color_rows: Vec::new(),
             speckle: None,
             drift_amount: crate::PRESET_DRIFT_AMOUNT,
@@ -841,7 +844,7 @@ impl Modes {
         if self.sky {
             self.clock.write_words(out);
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
-            super::media::write_media_words(out, self.aerial);
+            super::media::write_media_words(out, self.aerial, &self.media);
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
             if l.key_cover != svet_render::settings::KeyCover::default() {

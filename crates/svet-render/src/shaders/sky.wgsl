@@ -143,8 +143,8 @@ fn sky_light_changed(p: vec3<f32>, n: vec3<f32>, change_abs: f32, change_rel: f3
 }
 
 // The aerial-perspective volume (sky_aerial.wgsl, ADR-0030): the prelude's AERIAL_XY x
-// AERIAL_XY froxels over view 0's frustum by `sky.aerial_slices` depth slices, slice k ending
-// at AERIAL_DEPTH_KM ((k + 1) / slices)^2; an atlas whose slice k spans x from AERIAL_XY k.
+// AERIAL_XY froxels over view 0's frustum by AERIAL_XY depth slices, slice k ending at
+// AERIAL_DEPTH_KM ((k + 1) / AERIAL_XY)^2; an atlas whose slice k spans x from AERIAL_XY k.
 const AERIAL_DEPTH_KM: f32 = 32.0;
 
 // The unit direction through view 0 at `u` in [0, 1]^2 (`pixel_ray_offset`'s arithmetic).
@@ -186,10 +186,10 @@ fn aerial_tap(vol: texture_2d<f32>, uv: vec2<f32>, k: u32) -> vec4<f32> {
 
 // The volume's term at `uv` and `t_m` metres from the camera: the in-scattered light times
 // `sky.view_scale` in rgb and the mean transmittance in a, linear in the slice coordinate
-// `slices sqrt(t / depth)` between the camera's (none, 1) and the slices' ends; past the last
-// slice, the last slice's.
+// `AERIAL_XY sqrt(t / depth)` between the camera's (none, 1) and the slices' ends; past the
+// last slice, the last slice's.
 fn aerial_at(vol: texture_2d<f32>, uv: vec2<f32>, t_m: f32) -> vec4<f32> {
-    let n = max(sky.aerial_slices, 1u);
+    let n = AERIAL_XY;
     let s = sqrt(max(t_m, 0.0) / (AERIAL_DEPTH_KM * 1000.0)) * f32(n);
     if (s >= f32(n)) {
         return aerial_tap(vol, uv, n - 1u);
