@@ -19,7 +19,15 @@
 // nobody follows (Ritmolux ADR-0033), so this is a gate rather than a paragraph.
 // See Ritmolux ADR-0116 for the decision and the arithmetic behind the cap.
 //
-// Usage:  node scripts/check-index-rows.mjs [root]
+// THE TWO INDEXES ARE ALSO CAPPED WHOLE. docs/plans/README.md and docs/adrs/README.md are
+// read at the start of every session, and a row cap does not stop the prose around the
+// rosters from growing (docs/reviews/2026-12-04-verbosity-docs.md, owner's answer 1 (a)). Each
+// is at most WORD_CAP words, counted as whitespace-separated tokens of the whole file. Over
+// the cap is a warning until WORD_FAIL_FROM and a failure from that date, so the indexes are
+// cut in that week; `--today YYYY-MM-DD` stands in for the date. A tree without those two
+// files (the row fixtures) measures nothing; scripts/fixtures/index-words is the seeded one.
+//
+// Usage:  node scripts/check-index-rows.mjs [root] [--today YYYY-MM-DD]
 //         node scripts/check-index-rows.mjs --self-test
 // Exit 0 = every measured row is within its region's cap. Exit 1 = the over-cap
 // ones are listed as `file:line  N bytes (cap C)`, which is clickable in most
@@ -87,7 +95,9 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const argv = process.argv.slice(2);
 const SELF_TEST = argv.includes("--self-test");
-const ROOT_ARG = argv.find((a) => !a.startsWith("--"));
+const TODAY_AT = argv.indexOf("--today");
+const TODAY = TODAY_AT >= 0 ? argv[TODAY_AT + 1] : localDate();
+const ROOT_ARG = argv.find((a, i) => !a.startsWith("--") && i !== TODAY_AT + 1);
 const REPO = resolve(ROOT_ARG ?? REPO_ROOT);
 
 // Build output, vendored deps, and VCS internals hold markdown we do not own.
@@ -105,9 +115,43 @@ const SKIP_DIRS = new Set(["target", "node_modules", ".git"]);
 // asserts a conviction, and the two roots have to stay separable.
 const GREEN_FIXTURE = resolve(REPO_ROOT, "scripts", "fixtures", "index-rows");
 const RED_FIXTURE = resolve(REPO_ROOT, "scripts", "fixtures", "index-rows-red");
+const WORDS_FIXTURE = resolve(REPO_ROOT, "scripts", "fixtures", "index-words");
 const SEEDED_TREES = new Set([resolve(REPO_ROOT, "scripts", "fixtures")]);
 
 const DEFAULT_CAP = 320;
+
+/** The indexes capped as whole files, the cap in words and the date it starts to fail. */
+const WORD_CAPPED = ["docs/plans/README.md", "docs/adrs/README.md"];
+const WORD_CAP = 2000;
+const WORD_FAIL_FROM = "2026-12-11";
+
+/** Today as `YYYY-MM-DD` in local time. */
+function localDate(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * Each capped index under `root` with its words, and the ones over WORD_CAP: warnings before
+ * WORD_FAIL_FROM, findings from it. An index the tree does not hold is not measured.
+ */
+function measureWords(root, today) {
+  const measured = [];
+  const over = [];
+  for (const file of WORD_CAPPED) {
+    let text;
+    try {
+      text = readFileSync(join(root, file), "utf8");
+    } catch {
+      continue;
+    }
+    const words = text.split(/\s+/).filter(Boolean).length;
+    measured.push({ file, words });
+    if (words > WORD_CAP) over.push(`${file} -> ${words} words, over the index cap of ${WORD_CAP}: cut it to the roster`);
+  }
+  const failing = today >= WORD_FAIL_FROM;
+  return { measured, findings: failing ? over : [], warnings: failing ? [] : over };
+}
 
 const BEGIN = /^\s*<!--\s*roster:begin(?:\s+cap=(\d+))?\s*-->\s*$/;
 const END = /^\s*<!--\s*roster:end\s*-->\s*$/;
@@ -458,6 +502,29 @@ function selfTest() {
     `${repo.rows} rows across ${repo.regions} regions`,
   );
 
+  const early = measureWords(WORDS_FIXTURE, "2026-12-10");
+  const late = measureWords(WORDS_FIXTURE, WORD_FAIL_FROM);
+  const OVER_WORDS = "docs/plans/README.md -> 2001 words, over the index cap of 2000: cut it to the roster";
+  record(
+    "words fixture: 2001 and 2000 words measured, the one over cap a warning before the date",
+    early.measured.map((m) => m.words).join(",") === "2001,2000" &&
+      early.findings.length === 0 &&
+      early.warnings.length === 1 &&
+      early.warnings[0] === OVER_WORDS,
+    `${early.measured.map((m) => `${m.file} ${m.words}`).join(", ")}; ${early.warnings.length} warning(s), ${early.findings.length} finding(s)`,
+  );
+  record(
+    `words fixture: from ${WORD_FAIL_FROM} the index over cap is a finding`,
+    late.findings.length === 1 && late.findings[0] === OVER_WORDS && late.warnings.length === 0,
+    `${late.findings.length} finding(s), ${late.warnings.length} warning(s)`,
+  );
+  const repoWords = measureWords(REPO_ROOT, TODAY);
+  record(
+    "non-vacuity: both indexes are measured for words",
+    repoWords.measured.length === 2 && repoWords.measured.every((m) => m.words >= 100),
+    repoWords.measured.map((m) => `${m.file} ${m.words} words`).join(", ") || "nothing measured",
+  );
+
   const width = Math.max(...results.map((r) => r.label.length));
   for (const r of results) {
     const pad = " ".repeat(width - r.label.length + 1);
@@ -481,9 +548,12 @@ function selfTest() {
 if (SELF_TEST) selfTest();
 
 const { violations, errors, misshaped, summary, source: enumeration } = measure(REPO);
+const words = measureWords(REPO, TODAY);
 
 console.log("index rows: regions found");
 for (const s of summary) console.log(s);
+for (const m of words.measured) console.log(`  ${m.file}: ${m.words} words (cap ${WORD_CAP})`);
+for (const w of words.warnings) console.log(`warning: ${w} (fails from ${WORD_FAIL_FROM})`);
 
 if (enumeration !== "git") {
   console.log(
@@ -499,7 +569,16 @@ if (errors.length > 0) {
   for (const e of errors) console.error(`  ${e}`);
 }
 
-if (violations.length === 0 && errors.length === 0 && misshaped.length === 0) {
+if (words.findings.length > 0) {
+  console.error(`\nindex rows: ${words.findings.length} index(es) over the word cap`);
+  for (const f of words.findings) console.error(`  ${f}`);
+  console.error(
+    "\nAn index is a roster, the next free number and its conventions. Anything else it\n" +
+      "holds belongs in the documents it points at (docs/reviews/2026-12-04-verbosity-docs.md).",
+  );
+}
+
+if (violations.length === 0 && errors.length === 0 && misshaped.length === 0 && words.findings.length === 0) {
   // Names the enumeration on the GREEN path too, not only in the fallback
   // notice above. A silent pass cannot distinguish "git listed the tracked set"
   // from "git could not answer and the walk agreed anyway", and the second is
