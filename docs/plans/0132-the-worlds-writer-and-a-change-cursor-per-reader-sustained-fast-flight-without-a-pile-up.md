@@ -1,6 +1,6 @@
 # 0132: The world's writer and a change cursor per reader: sustained fast flight without a pile-up
 
-> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 7 done; Phase 7b (the pending set by place) is next; Phase 8, the owner's window, after 7b.
+> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 7b done; Phase 8, the owner's window, is next.
 > **Created:** 2026-12-03, from ADR-0106 (proposed; the owner accepted the reworked change
 > feed's direction on 2026-12-03 and asked for sustained fast flight: "if we want a fast
 > loading without lag ... I move fast, engine is adding more than can process and amount is
@@ -445,7 +445,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | `b25459c7` |
 | 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | `65696c40` |
 | 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | `ace4c15a` |
-| 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | committed with this row |
+| 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | `ba2a7ef4` |
+| 7b: the pending set by place; the re-key goes | dev | done, frames unresolved (Notes); readings in [logs/0132.md](logs/0132.md), loaded; `PendingSet` and `PendingWalk` in `window.rs`; the entering list re-sorts by its focus (`focus_moved` goes) | committed with this row |
 | 8: the owner's window | human | not started | |
 
 ### Notes
@@ -457,9 +458,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   `apps/flythrough/src/test_support.rs`) set `flight: None`. The `resident` and `queued` columns
   read `Streamer::stats()` (no walk), so `World` gains only `scans()`. The counter is an
   `AtomicU64` on `ChunkStore`.
-- Phase 1's reading: `scans` read 3 where the plan expected 2; the third is unattributed by a
-  run (by reading, `svet_net::Server::new`'s `CoarseGrid::build`). The in-view landing read none
-  in the headless glide (bake thread off headless).
+- Phase 1's reading: `scans` 3, not 2 (the third by reading `Server::new`'s `CoarseGrid::build`);
+  no in-view landing in the headless glide (bake thread off headless).
 - Phase 3, against the plan's text: `GpuWorld::apply_events` keeps dropping the chunks its
   events evicted (the What says it stops). `gpu_mirror_tiers`' streamed-residency test, which
   the done-when keeps unchanged, asserts the live bytes fall and the slots free at
@@ -539,8 +539,7 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   wrote its second lump on the world past the server after three ticks; with no writer left
   outside the server it is written by the writer before `native_net` takes it. Its assertions
   are unchanged: the first dig's support query still does not reach the lump.
-- Phase 5: the `compile_fail` doctest names its error (`E0624`, a private method), so it does
-  not pass on an unrelated one; it passes with and without `test-support`.
+- Phase 5: the `compile_fail` doctest names `E0624` (a private method); it passes with and without `test-support`.
 - Phase 5, a finding from Phase 3, not fixed here: `flythrough::gpu_level_mirror
   syncs_past_one_belt_chunk_build_the_same_mirror` (a 16 MiB-budgeted sync's mirror read back
   byte for byte against one unbudgeted sync's) fails `buffer 0 differs` from `85493243` on and
@@ -576,9 +575,10 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   beside each: frames on every glide (base too; RENOIR tip over base at 33.3 ms); RTX `pending`
   rising (base too; no `--feed-max` fixes it); teleport landing past the lines (base too; RENOIR
   tip 3.5 s later); C's teleport passes. A3's variant read and reverted. No constant changed.
-- Phase 4, A1: `rekey_left` is read at the end of the sync (selection can take chunks out of
-  `rekey` after the slice); the `held check` scope is entered only while a check is in
-  progress; `gpu_world/readings.rs` is unchanged (`SyncStats` is in `gpu_world/mod.rs`).
+- Phase 4, A1: `rekey_left` read at the sync's end (gone in 7b); `held check` entered only while
+  a check runs; `gpu_world/readings.rs` unchanged (`SyncStats` is in `gpu_world/mod.rs`).
+- Phase 7b: rtx-g300's frames from 10 s, tips over bases 0.947 (bar 0.98), bases 4.0 % apart:
+  unresolved by the phase's rule, as are the frames (renoir) and renoir-g300's `select` and chunks.
 
 ### Close triggers
 

@@ -182,11 +182,6 @@ pub const NAMES: &[Name] = &[
         "the change feed's entries pulled through the mirror's cursor and queued or dropped",
     ),
     scope(
-        "mirror sync: rekey",
-        WorldSync,
-        "a slice of the chunks queued under an older focus keyed to the current one",
-    ),
-    scope(
         "mirror sync: enter",
         WorldSync,
         "a slice of a window move's entering chunks looked up in the world",

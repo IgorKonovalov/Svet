@@ -7,8 +7,7 @@
 //! the mirror's own reader of the world's changes (ADR-0106): its entries left after the
 //! second's last sync and the entries its syncs pulled over the second. `in flight` (the
 //! streamer's jobs queued or running, demotions included) bounds `unread` with the resident
-//! chunks and the `Gone` cap; `rekey left` is the mirror's pending chunks still keyed to an
-//! older focus after the second's last sync.
+//! chunks and the `Gone` cap.
 
 use super::Run;
 use crate::cli::{FlightArgs, Jump};
@@ -48,8 +47,6 @@ pub(crate) struct Sample {
     /// (`StreamStats::in_flight`); `None` with no streamer.
     pub(crate) queued: Option<u64>,
     pub(crate) in_flight: Option<u64>,
-    /// The mirror's `SyncStats::rekey_left` after the second's last sync; `None` before one.
-    pub(crate) rekey_left: Option<u64>,
 }
 
 fn opt(v: Option<u64>) -> String {
@@ -58,10 +55,10 @@ fn opt(v: Option<u64>) -> String {
 
 impl Sample {
     /// `flight: t 12 s, frame p99 9.10 ms max 14.20 ms, pending 312, unread -, pulled -, scans 2,
-    /// resident 17077 full 40700 lod, queued 815, in flight 1020, rekey left 0`.
+    /// resident 17077 full 40700 lod, queued 815, in flight 1020`.
     pub(crate) fn line(&self) -> String {
         format!(
-            "flight: t {} s, frame p99 {:.2} ms max {:.2} ms, pending {}, unread {}, pulled {}, scans {}, resident {} full {} lod, queued {}, in flight {}, rekey left {}",
+            "flight: t {} s, frame p99 {:.2} ms max {:.2} ms, pending {}, unread {}, pulled {}, scans {}, resident {} full {} lod, queued {}, in flight {}",
             self.t_s,
             self.p99_ms,
             self.max_ms,
@@ -73,7 +70,6 @@ impl Sample {
             opt(self.lod),
             opt(self.queued),
             opt(self.in_flight),
-            opt(self.rekey_left),
         )
     }
 }
@@ -257,9 +253,8 @@ pub(crate) struct FlightTrace {
     /// the last; `None` before a streamed sync.
     pulled: Option<u64>,
     unread: Option<u64>,
-    /// The most entries one sync pulled, and the last sync's `rekey_left`.
+    /// The most entries one sync pulled.
     pull_max: Option<u64>,
-    rekey_left: Option<u64>,
 }
 
 /// What a frame of the flight asks of the run.
@@ -289,7 +284,6 @@ impl FlightTrace {
             pulled: None,
             unread: None,
             pull_max: None,
-            rekey_left: None,
         }
     }
 
@@ -386,7 +380,6 @@ impl Run {
             *trace.pulled.get_or_insert(0) += s.pulled_changes;
             trace.unread = Some(s.unread_changes);
             trace.pull_max = trace.pull_max.max(Some(s.pulled_changes));
-            trace.rekey_left = Some(s.rekey_left);
         }
         if self.frame == 1 {
             trace.start(now_ms);
@@ -411,7 +404,6 @@ impl Run {
             if let Some(f) = self.flight.as_mut() {
                 sample.unread = f.unread;
                 sample.pulled = f.pulled.take();
-                sample.rekey_left = f.rekey_left;
             }
             if let Some(line) = self.flight.as_mut().and_then(|f| f.push(sample)) {
                 println!("{line}");

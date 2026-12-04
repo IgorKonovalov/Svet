@@ -8,10 +8,10 @@
 //! [`GpuWorld::apply_events`] already dropped). A new mirror's cursor starts before every
 //! entry, so its first pulls are the world's resident chunks and nothing walks the store.
 //!
-//! Three passes run as resumable slices of at most `pull_max` chunks a sync: the pending set's
-//! re-key after a focus change (nearest the old focus first), the lookup of the chunks a window
-//! move brought in (nearest the focus first), and, after a pull reports `removals_lost`, the
-//! check of every chunk the mirror holds against the world (farthest first). A sync with
+//! Two passes run as resumable slices of at most `pull_max` chunks a sync: the lookup of the
+//! chunks a window move brought in (nearest the focus first), and, after a pull reports
+//! `removals_lost`, the check of every chunk the mirror holds against the world (farthest
+//! first). The pending set is held by place, so a focus change re-keys nothing. A sync with
 //! neither a byte nor a time budget pulls until the feed is read and runs each pass to its
 //! end: it uploads everything, so it learns of everything.
 //!
@@ -28,10 +28,10 @@ pub(super) const WHOLE: [u64; 8] = [u64::MAX; 8];
 #[derive(Default)]
 pub(super) struct FeedReader {
     pub(super) cursor: ChangeCursor,
-    /// Chunks of the window's entering slabs not yet looked up; nearest the focus last once
-    /// `entering_sorted`.
+    /// Chunks of the window's entering slabs not yet looked up; nearest the focus last when
+    /// `entering_sorted` is the focus.
     pub(super) entering: Vec<ChunkCoord>,
-    entering_sorted: bool,
+    entering_sorted: Option<ChunkCoord>,
     /// The held-set check after `removals_lost`.
     pub(super) held: HeldCheck,
 }
@@ -89,7 +89,7 @@ impl GpuWorld {
         let drain = self.unbudgeted();
         let max = self.cfg.pull_max.max(1);
         let slice = if drain { usize::MAX } else { max };
-        // The four parts each run inside a scope nested in `mirror sync: pull changes`.
+        // The three parts each run inside a scope nested in `mirror sync: pull changes`.
         {
             profiling::scope!("mirror sync: pull");
             let mut more = true;
@@ -102,10 +102,11 @@ impl GpuWorld {
                         .recs
                         .mirrored
                         .keys()
-                        .chain(self.window.pending_d2.keys());
+                        .copied()
+                        .chain(self.window.pending.iter());
                     self.feed
                         .held
-                        .start(held.copied().collect::<Vec<_>>(), self.window.focus);
+                        .start(held.collect::<Vec<_>>(), self.window.focus);
                 }
                 // A pull's removals are dropped in coordinate order, not the feed's: the order of
                 // the freed slots and records, which later allocations follow, is then the same
@@ -131,10 +132,6 @@ impl GpuWorld {
             } else {
                 0
             };
-        }
-        {
-            profiling::scope!("mirror sync: rekey");
-            self.rekey(slice);
         }
         {
             profiling::scope!("mirror sync: enter");
@@ -167,25 +164,10 @@ impl GpuWorld {
         }
     }
 
-    /// Re-keys at most `n` chunks queued under an older focus, nearest it first.
-    fn rekey(&mut self, n: usize) {
-        for _ in 0..n {
-            let Some((_, c)) = self.window.rekey.pop_first() else {
-                break;
-            };
-            self.enqueue_keyed(c);
-        }
-    }
-
     /// A window move brought in `coords`: they wait for a lookup.
     pub(super) fn note_entering(&mut self, coords: Vec<ChunkCoord>) {
         self.feed.entering.extend(coords);
-        self.feed.entering_sorted = false;
-    }
-
-    /// The focus moved: the entering chunks are ordered again before the next lookup.
-    pub(super) fn focus_moved(&mut self) {
-        self.feed.entering_sorted = false;
+        self.feed.entering_sorted = None;
     }
 
     /// Looks up at most `n` entering chunks, nearest the focus first, and queues each the
@@ -194,14 +176,14 @@ impl GpuWorld {
         if self.feed.entering.is_empty() {
             return;
         }
-        if !self.feed.entering_sorted {
+        let f = self.window.focus;
+        if self.feed.entering_sorted != Some(f) {
             let mut list = std::mem::take(&mut self.feed.entering);
             list.retain(|&c| self.in_window(c));
-            let f = self.window.focus;
             list.sort_unstable_by_key(|c| std::cmp::Reverse((c.distance2(f), c.0)));
             list.dedup();
             self.feed.entering = list;
-            self.feed.entering_sorted = true;
+            self.feed.entering_sorted = Some(f);
         }
         for _ in 0..n {
             let Some(c) = self.feed.entering.pop() else {
@@ -210,7 +192,7 @@ impl GpuWorld {
             st.entering_looked_up += 1;
             if !self.in_window(c)
                 || self.recs.mirrored.contains_key(&c)
-                || self.window.pending_d2.contains_key(&c)
+                || self.window.pending.contains(c)
             {
                 continue;
             }

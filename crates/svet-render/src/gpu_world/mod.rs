@@ -233,9 +233,6 @@ pub struct SyncStats {
     pub removals_lost: u64,
     /// Chunks of the window's entering slabs looked up in the world.
     pub entering_looked_up: u64,
-    /// Chunks still keyed to an older focus after the sync: the pending set's re-key, which
-    /// runs `pull_max` a sync, has not reached them.
-    pub rekey_left: u64,
     /// Sizing chunks' solid masks, bands and slots, in microseconds.
     pub size_us: u64,
     /// The band repair's pass, in microseconds.
@@ -859,12 +856,12 @@ impl GpuWorld {
 
     /// Chunks waiting for an upload.
     pub fn pending_chunks(&self) -> usize {
-        self.window.pending_d2.len()
+        self.window.pending.len()
     }
 
     /// Whether `coord` waits for an upload: its mirrored record, if any, is not its content.
     pub fn is_pending(&self, coord: ChunkCoord) -> bool {
-        self.window.pending_d2.contains_key(&coord)
+        self.window.pending.contains(coord)
     }
 
     /// Every chunk holding a record or waiting to upload, in no order: the bake half's shadow
@@ -873,10 +870,9 @@ impl GpuWorld {
         let mut v: Vec<ChunkCoord> = self.recs.mirrored.keys().copied().collect();
         v.extend(
             self.window
-                .pending_d2
-                .keys()
-                .filter(|c| !self.recs.mirrored.contains_key(*c))
-                .copied(),
+                .pending
+                .iter()
+                .filter(|c| !self.recs.mirrored.contains_key(c)),
         );
         v
     }
@@ -1123,8 +1119,7 @@ impl GpuWorld {
             .columns
             .flush(&self.queue, self.window.min, self.window.size) as u64;
 
-        st.pending_chunks = self.window.pending_d2.len() as u64;
-        st.rekey_left = self.window.rekey.len() as u64;
+        st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;
         let l = &mut self.lights;
         l.churn.end_sync(l.syncs, &l.ranges, &mut st);
