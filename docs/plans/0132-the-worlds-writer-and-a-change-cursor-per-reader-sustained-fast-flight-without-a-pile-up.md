@@ -1,6 +1,6 @@
 # 0132: The world's writer and a change cursor per reader: sustained fast flight without a pile-up
 
-> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 7b done; Phase 8, the owner's window, is next.
+> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 7c done; Phase 8, the owner's window, is next.
 > **Created:** 2026-12-03, from ADR-0106 (proposed; the owner accepted the reworked change
 > feed's direction on 2026-12-03 and asked for sustained fast flight: "if we want a fast
 > loading without lag ... I move fast, engine is adding more than can process and amount is
@@ -489,7 +489,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | `65696c40` |
 | 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | `ace4c15a` |
 | 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | `ba2a7ef4` |
-| 7b: the pending set by place; the re-key goes | dev | done, frames unresolved (Notes); readings in [logs/0132.md](logs/0132.md), loaded; `PendingSet` and `PendingWalk` in `window.rs`; the entering list re-sorts by its focus (`focus_moved` goes) | committed with this row |
+| 7b: the pending set by place; the re-key goes | dev | done, frames unresolved (Notes); readings in [logs/0132.md](logs/0132.md), loaded; `PendingSet` and `PendingWalk` in `window.rs`; the entering list re-sorts by its focus (`focus_moved` goes) | `2f5884be` |
+| 7c: the frames' gap placed | dev | done; readings in [logs/0132.md](logs/0132.md), loaded; body tip over base 1.0014 under the capture (no gap: the rule's unresolved branch, 7b stands; within question 4's 1.05), stalls on both arms | committed with this row |
 | 8: the owner's window | human | not started | |
 
 ### Notes
@@ -620,8 +621,7 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   tip 3.5 s later); C's teleport passes. A3's variant read and reverted. No constant changed.
 - Phase 4, A1: `rekey_left` read at the sync's end (gone in 7b); `held check` entered only while
   a check runs; `gpu_world/readings.rs` unchanged (`SyncStats` is in `gpu_world/mod.rs`).
-- Phase 7b: rtx-g300's frames from 10 s, tips over bases 0.947 (bar 0.98), bases 4.0 % apart:
-  unresolved by the phase's rule, as are the frames (renoir) and renoir-g300's `select` and chunks.
+- Phase 7b: rtx-g300's frames 0.947 (bar 0.98, bases 4.0 % apart), unresolved by its rule; read again in 7c.
 
 ### Close triggers
 
