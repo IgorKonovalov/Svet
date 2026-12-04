@@ -115,12 +115,6 @@ videos' first camera path, or when the owner asks for a trailer.
   answer).
 - **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
   [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
-- **The Next up chores of 2026-12-02 (comment and manifest drift, the rustdoc warnings, a
-  script's `target/`, the old hero example, `--adapter`, `restart for:`), the codebase review's
-  small fixes, edit coalescing, the bake and strip examples, and the chore items of Plans 0071,
-  0083, 0097, 0098, 0099, 0105 and 0119's leftovers**:
-  [Plan 0130](plans/0130-the-loose-ends-after-plan-0125-examples-scripts-comments-small-fixes-and-the-tests-they-owe.md)
-  (approved, 2026-12-03).
 - **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
   with the README's "castle under the sun":
   [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
@@ -707,6 +701,43 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0130's leftovers (close review, 2026-12-04)
+
+From [Plan 0130](plans/done/0130-the-loose-ends-after-plan-0125-examples-scripts-comments-small-fixes-and-the-tests-they-owe.md)
+(readings in `docs/plans/logs/0130.md`).
+- **The two test-support `SyncNow` traits still take the device and queue**
+  (`crates/svet-render/tests/support`, `apps/flythrough/tests/support`; 178 calls; the
+  fly-through's trait ignores them). ADR-0105's `HOLDERS` gate reads the public surface, not test
+  support, so nothing fails. **Pick up:** after Plan 0132 closes (it edits the same test files),
+  as one mechanical pass onto `svet_render::test_support::sync_now(gpu, world)`.
+- **A README edit selects nearly the whole workspace in `test-changed.mjs`:** `crossReads` finds
+  the README read by svet-world's crate doc, svet-app's and svet-render's example tests, and a
+  read selects the reader and its dependents. Correct, but no current read can change a
+  dependent's behaviour (a test file or a doc attribute). **Pick up:** when a docs pass's
+  quick tier is felt: a read from `tests/`, `examples/` or a `#[doc]` attribute selects the
+  reader alone (`package(...)`, not `rdeps(...)`), with a self-test.
+- **`check-determinism.mjs`'s `hash` rule misses a field whose name the crate also declares
+  with another type** (`coarse.rs`'s `cells`, collected and sorted anyway). The other
+  `RandomState` maps in `svet-world` stay: the rule reads each of their iterations as
+  order-free. **Pick up:** the next time the script grows a rule, resolve fields by their
+  struct.
+- **The prefab-collision refusal has no test** (`app.rs` and `run/keys.rs`, the placement's
+  `register_prefab` calls): forcing one needs two prefabs with one 64-bit id. **Pick
+  up:** a test that registers one id twice, when the placement path is next open.
+- **The bloom drop's 27.6 MB at 1080p is arithmetic** over `Bloom::bytes`' sizes, held to 0
+  while off by `gpu_bloom::the_chain_off_holds_no_texture`; the Budgets line's `--census`
+  reading was not taken (`--census` prints the brick census). **Pick up:** if a VRAM census
+  of the frame's textures is ever added.
+- **`gpu_look`'s contour reading lost its byte-exact check of `look_contour.png`;**
+  `contour_golden` holds the same render at the goldens' tolerance (0.1 % of pixels over
+  2/255). A nit: restore an exact check only if a contour regression slips under it.
+- **`Run::cycle_profile`'s doc lists the LOD radius among the fields that wait for a restart;**
+  `lod.r_full` is a `Live` field the cycle does not set, carried by `build.residency`, which
+  the row names. A nit for the next edit of `run/profile.rs`.
+- **`bake`'s and `strip`'s readings from before v0.96.0 read the library's lighting** (store
+  read `face`, weights `normal`); from v0.96.0 they start from `default_lighting()`. Compare
+  across the change only with the flags set explicitly.
+
 ### Plan 0128's leftovers (close review, 2026-12-04)
 
 From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md)
@@ -737,7 +768,7 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   (`fsr_follows_the_eyes_moving_exposure`, `a_benchmark_warms_up_from_the_first_world_frame`,
   `a_source_switch_shows_the_loading_frames_before_the_new_world`; Phase 2's 12.4 to 12.8 s).
   **Pick up:** with the next quiet gpu-tier reading.
-- **`gpu_sun`'s `reading::a_thin_far_wall_does_not_leak` compares nothing** under the default
+- **`gpu_sun`'s `reading::reads_a_thin_far_walls_leak` compares nothing** under the default
   far source (`KeyFar::Column` casts no key ray to lift), as Phase 5 found for the staircase.
   **Pick up:** set `KeyFar::Ray` there as the staircase test now does, the next time `gpu_sun`
   is open.
@@ -773,8 +804,6 @@ From [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-vei
 
 From [Plan 0125](plans/done/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
 (readings in `docs/plans/logs/0125.md`).
-- ADR-0105's rule for `PassTimer` and the two debug helpers: taken by Plan 0130 Phase 2
-  (amended 2026-12-03, owner).
 - **The compile time before and after** the plan (its Budgets' reading, a reading only) was
   not taken: read `cargo build --workspace` at `03e6e53d` and at the merge when convenient.
 
@@ -928,7 +957,7 @@ lists under the store's write lock (`stream/mod.rs`, `commit_residency`), up to 
 placement while every reader waits: blit into the held chunk first, then apply what arrived
 since under the lock. A placement outside a finite `World::extent` lives for the session: drop
 it at stamp time and report the bytes. **Pick up:** the next plan on stamping or the streamer's
-poll. The testbed and asset items are Plan 0130's.
+poll. The testbed and asset items were done by Plan 0130 (v0.96.0).
 
 ### Plan 0044's and 0106's leftovers (2026-11-16, 2026-11-26)
 

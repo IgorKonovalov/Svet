@@ -1,6 +1,7 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** implemented, awaiting the fresh close review (Phases 1 to 5 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** done (closed 2026-12-04, v0.96.0): every phase's done-when met, clean close
+> review; what it left is the backlog's "Plan 0130's leftovers". Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
@@ -149,6 +150,15 @@ is left with a note in the log and goes back to the backlog, not stretched here.
   `check-doc-links.mjs` exit 0; `cargo deny check` clean; `flythrough --help`'s flags all appear
   in `docs/flythrough.md` (a grep in the log).
 
+> **Amended at the close 2026-12-04 (architect, loosens nothing):** `dig_depth.rs`'s two
+> asserting readings stay as they are, in `mod reading`, run by name on the RTX as the backlog
+> entry "The forest dig at depth is checked by name on the RTX alone" tells a plan to: they
+> do run, on demand, so the item is met by that entry rather than by a tier. Soak would put a
+> 25.5-minute rig on lavapipe, dropping their asserts loosens a bar, and deleting them drops
+> the by-name check. The version is a minor bump (v0.96.0), not the patch the header names:
+> Phases 2 and 4 change public signatures (`PassTimer`'s reads, `Bloom::output`,
+> `pick_adapter`), and SemVer 0.x breaks only at a minor.
+
 ## Budgets
 
 None move. The bloom texture drop frees 27.6 MB at 1080p when bloom is off (Plan 0119's
@@ -169,7 +179,7 @@ reading), read once with `--census` before and after.
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0130.md`](logs/0130.md).
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0130.md`](../logs/0130.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
