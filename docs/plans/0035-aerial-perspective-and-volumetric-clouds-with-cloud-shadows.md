@@ -1,29 +1,11 @@
 # 0035: Aerial perspective over the near and far field, and volumetric clouds that shadow the ground
 
-> **Status:** in-progress (brief 5a, 2026-12-04; stopped at 5a-w); approved 2026-10-22; amended in place, see Amendments
+> **Status:** in-progress (brief 5c next, 2026-12-04; 5a's look rejected at 5a-w); approved 2026-10-22; amended in place, see Amendments
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)
-> (proposed with this plan: the cloud shell, its amortised march, its lighting, the projected
-> shadow map, the rejected alternatives),
-> [ADR-0018](../adrs/0018-direct-light-per-pixel-one-sample-from-a-hit-buffer-with-svgf-history-killed-by-edits.md)
-> (the hit buffer the march clips against),
-> [ADR-0026](../adrs/0026-atmosphere-from-hillaire-luts-built-on-the-gpu-at-runtime.md) (the
-> LUTs; it leaves the aerial-perspective volume to this plan),
-> [ADR-0027](../adrs/0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md) (the
-> directional sample and the sky ray),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) (the far
-> field's hits, in the same hit buffer),
-> [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md)
-> (Plan 0036's weather, which drives the weather input),
-> [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)
-> (the direct target and its change mask),
-> [ADR-0046](../adrs/0046-static-emissive-light-is-baked-per-chunk-when-a-chunk-loads-or-changes.md)
-> (the baked store: no per-frame term enters the bake), ADR-0070 (Plan 0086: the sky term is
-> `v(n) E_sky(n)`),
-> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
-> (floor and rich forms), ADR-0055 (settings), ADR-0061 (menu entries), ADR-0076 (the light
-> rules)
+> (proposed with this plan), ADR-0018, ADR-0026, ADR-0027, ADR-0028, ADR-0031, ADR-0044, ADR-0046, ADR-0055, ADR-0061,
+> ADR-0070, ADR-0076, ADR-0090
 > **Source:** the owner's interview answers of 2026-10-22 (outdoors as a general engine
 > capability; Hillaire 2020 atmosphere; volumetric Nubis-style clouds at reduced resolution
 > with temporal accumulation, casting shadows, coverage from weather; the 2.5D layer
@@ -42,15 +24,16 @@
 
 Two things make an outdoor view read as outdoors: distance haze and a sky with weight in it. This plan builds the
 aerial-perspective volume ADR-0026 leaves to it (Hillaire 2020's 32^3 froxel LUT from Plan 0032's LUTs) and applies it
-to every surface pixel, near and far field, in the composite, with a fog fitted to the far limit so the view's end
-leaves no edge. That part (brief 5a) runs first. It then adds a volumetric cloud layer: a spherical shell at 1.5 to 4 km
-whose density is seeded Perlin-Worley and Worley noise shaped by a weather map, ray-marched at half the internal
-resolution per axis, one pixel in every 2 x 2 per frame, with a reconstruction pass that reprojects the rest by the
-cloud's depth and the wind. Clouds are lit by the sun or the moon through a short cone march with three scattering
-octaves and an ambient term. A 512 x 512 transmittance map, projected along the light onto the shell's base, multiplies
-the key light's visibility where it is read, and a small map of the sky under clouds feeds Plan 0086's `E_sky`
-reduction. The cloud walking skeleton is Phase 1's flat grey overcast slab over an empty world, and a headless test that
-reads its front depth at 1500 m from the ground and at 1000 m from 5 km above.
+to every surface pixel, near and far field, in the composite. Over it sit two lit media the owner tunes (brief 5c): a
+distance haze (the aerosol, turned up past physical) and a ground mist (thin or deep, heavier at the ground). Each dims
+what is behind it and adds its own light; neither blends toward the sky. That part runs first. It then adds a volumetric
+cloud layer: a spherical shell at 1.5 to 4 km whose density is seeded Perlin-Worley and Worley noise shaped by a weather
+map, ray-marched at half the internal resolution per axis, one pixel in every 2 x 2 per frame, with a reconstruction
+pass that reprojects the rest by the cloud's depth and the wind. Clouds are lit by the sun or the moon through a short
+cone march with three scattering octaves and an ambient term. A 512 x 512 transmittance map, projected along the light
+onto the shell's base, multiplies the key light's visibility where it is read, and a small map of the sky under clouds
+feeds Plan 0086's `E_sky` reduction. The cloud walking skeleton is Phase 1's flat grey overcast slab over an empty
+world, and a headless test that reads its front depth at 1500 m from the ground and at 1000 m from 5 km above.
 
 ## Context & problem
 
@@ -103,21 +86,30 @@ Facts the design uses:
   pixel's pre-exposed radiance `L` at hit distance `t` becomes `L * T_ap(uv, t) + S_ap(uv, t) * exposure_now()`, near
   and far field alike, and the cloud pass applies the same to each cloud sample at its depth. Beyond 32 km a cloud reads
   the last slice. A primary miss is not touched: the sky-view LUT holds the whole path.
-- **A fog fitted to the far limit** (owner, 2026-12-02). Plan 0033 ends the primary ray at its far limit and makes an
-  absent coarsest clip chunk air, and clear-air haze at 1 km leaves about 98 %, so a ridge cut there meets the sky with
-  an edge. The `media` section gains, after the aerial term and before the cloud slot, `c = mix(c, sky_radiance(d) * ex,
-  w)` with `w = smoothstep(s * t_far, t_far, t)`: `t_far` is the frame's primary far limit (at brief 5a's base the near
-  walk's reach as the tree has it; after Plan 0033's render half its `far_limit`), `s` the start fraction. At `t >=
-  t_far` a hit reads exactly what a miss in that direction reads (the discs aside). It is stateless (ADR-0076). The
-  start of 0.5 is where the coarsest clip level begins, because each level doubles (Floor's third from 486 to 512 m of
-  1024, Portable's second from 243 to 256 m of 512), so a missing coarsest chunk sits inside the fade, thinly near its
-  inner edge (a hole at 600 m of Floor's 1024 m takes `w = smoothstep(0.172)` = 0.078); holes nearer in stay Plan 0033's
-  residency rules' to prevent.
+- **Two lit media the owner tunes** (owner, 2026-12-04; targets and sources in
+  [the reference](../references/aerial-perspective-and-mist.md)). The far fit is removed: it replaced a far hit with the
+  sky behind it, which is transparency. Both media are `c T + S` and are scene input on `Sky`, like the atmosphere (a
+  game drives them by time of day and weather), not settings rows. They bind nothing new: the sky uniform's `fog` and
+  `far_fit_start` words carry them.
+  - **Distance haze.** `Sky::haze: f32` (1 is physical) multiplies the Mie scattering and extinction inside
+    `sky_aerial.wgsl`'s march only. The sun's own path and the sky LUTs stay physical, so a low sun keeps its warm light
+    and the haze takes it through the Mie phase the march already has. A far hit converges on the haze's colour.
+  - **Ground mist.** `Sky::mist: Mist { density_per_km, falloff_m, base_m, g }`: density `density * exp(-max(h - base,
+    0) / falloff)`, constant below the base. The `media` section integrates it along each pixel's ray in closed form
+    (two pieces, split at the base plane), so a layer 2 m thick is as exact as one 20 m deep; the volume's slices (31
+    m, 125 m) cannot hold it. `T = exp(-tau)`, `S = (1 - T) J ex`, `J` the mean sky radiance (from `sky_e`) plus the
+    key light (`sky.key_e`, dimmed by the mist's own slant depth) times Henyey-Greenstein at `g`. Albedo one, no
+    terrain shadow in it. It runs after the haze, and on misses too.
+  - **The view's end and the void.** A miss takes the mist with `t` unbounded: level or downward, its path under the
+    base never ends, so the horizon and the unstreamed void read as the mist's colour, what a far hit converges on. A
+    downward miss takes the haze as a hit on the base plane would. With both media off or physical the void band stays
+    as dark as today until Plan 0033's far field fills it; nothing here hides it.
 - **One composite rule for every medium, two volumes.** The composite applies media from far to near: aerial perspective
-  on the surface (then the far fit), then clouds, then (M8, later) the local fog volume, each as `L = L * T + S` at the
-  pixel and its depth. M8's fog is not put in the aerial volume: that spans 32 km in 32 slices and holds only the
-  atmosphere, while dust and smoke need decimetre to metre slices over the first 100 m and edit-driven density. They
-  share the rule and its place, a `media` section of `composite.wgsl`; M8's plan adds its term after the clouds.
+  on the surface (the haze in it), then the ground mist, then clouds, then (M8, later) the local fog volume, each as `L
+  = L * T + S` at the pixel and its depth. M8's fog is not put in the aerial volume: that spans 32 km in 32 slices and
+  holds only the atmosphere, while dust and smoke need decimetre to metre slices over the first 100 m and edit-driven
+  density. They share the rule and its place, a `media` section of `composite.wgsl`; M8's plan adds its term after the
+  clouds.
 - **The media section sits ahead of the variant select, and is metered.** It modifies `c` after the hit's emission and
   before the translucent layer, so the display variant, FSR 2's HDR variant (a text replacement of `HDR_TARGET`) and the
   exposure meter all carry haze and cloud with no branch of their own.
@@ -187,20 +179,21 @@ Facts the design uses:
   `overcast()` are the presets, in `svet-render`. The engine never advances `wind_offset_m`;
   `CloudWeather::advance(dt_s)` is a pure helper the caller (the testbed, or Plan 0036's `Weather::step`) calls.
 - **Settings and entries** (ADR-0055, ADR-0061). `RenderSettings` gains `clouds.update: CloudUpdate` (`Settle`),
-  `clouds.lighting: CloudLighting`, `clouds.shadow: bool`, `clouds.aerial: bool`, `fsr2.reactive_cloud: f32`,
-  `aerial.far_fit: bool` and `aerial.far_fit_start: f32` (0.5), the last six `Live`; each is a `FIELDS` row with a
+  `clouds.lighting: CloudLighting`, `clouds.shadow: bool`, `aerial.on: bool` and `fsr2.reactive_cloud: f32`, the last
+  four `Live`; each is a `FIELDS` row with a
   `with_test_value` arm, a `PROFILE_PICKS` row and the fly-through's `render_settings()`. `Clouds::set_weather`,
   `set_weather_map` and `set_seed` go in `NOT_SETTINGS`. Every toggle is a `Press::Menu` entry of `toggles::TOGGLES`
-  with no key (group `Lighting`; far fit in `Look`); its `get` is the banner's word, `--keys` lists it, and Plan 0080's
+  with no key (group `Lighting`); its `get` is the banner's word, `--keys` lists it, and Plan 0080's
   `every_toggle_and_action_is_an_entry` and `the_source_reads_no_key_the_tables_miss` pass.
 - **Profiles** (owner, 2026-11-17 and 2026-11-28; the Phase 8 window decides the defaults). The plan stays whole. Floor:
   `OneInFour`, the shadow on, aerial on. Portable: `OneInSixteen`, the shadow off (the shadow map and `cloud_sky` are
-  the per-frame cost that does not scale with the buffer), aerial on. Aerial is on in every profile. Far fit: on in
-  Portable, Floor, Performance and High, off in Rich (a `RICH_FIELDS` row; Rich's horizon may reach Plan 0033's fourth
-  level and the window decides). Two forms (ADR-0090): Floor and Portable take the 32^3 volume; Rich's candidates, read
-  in brief 5a as exploration, are a height-fog density term in the same volume (altitude falloff, in-scattered by the
-  sun, the canyon's mist) and 64 depth slices, and a faster cloud update mode read on the RTX in Phase 7. Phase 9 writes
-  the cost-per-profile table.
+  the per-frame cost that does not scale with the buffer), aerial on. Aerial is on in every profile; the media are scene
+  input and the same in every profile. Two forms (ADR-0090): every profile takes the 32^3 volume; Rich's candidate is a
+  faster cloud update mode read on the RTX in Phase 7. Phase 9 writes the cost-per-profile table.
+
+Rejected (media, 2026-12-04; ADR-0030 takes them at Phase 9 with the picks): the far fit; the mist as a density in the
+froxel volume (a cell is taller than the layer); the haze strength over the whole atmosphere (at 300 times a sun 10
+degrees up sits behind an optical depth near 9); a fog colour setting (the sky lights it).
 
 Rejected: marching every pixel every frame, marching the noise along every sun shadow ray, clouds in a froxel volume
 shared with the aerial perspective and the fog (ADR-0030); the 2.5D layer (the owner's interview); a flag inside
@@ -225,7 +218,7 @@ flowchart LR
         NV --> CM[clouds.wgsl\nmarch 1 in 4, half res]
         AP --> CM
         CM --> R[cloud_reconstruct.wgsl\nreproject by depth and wind]
-        R --> C[composite media section\nAP, far fit, clouds, layers]
+        R --> C[composite media section\nAP, mist, clouds, layers]
         L --> C
         AP --> C
         C --> U[upscaler\nchange mask, reactive]
@@ -260,7 +253,7 @@ A name here is a contract; `dev` may add to it and does not rename it without an
 ## Implementation phases
 
 Each phase ships as its own commit. The architect reviews once at the end, in a fresh session. **Run order:** brief 5a,
-then 5a-w, then Phases 1 to 4, brief 5b, Phases 6 to 9.
+then 5c, then 5a-w, then Phases 1 to 4, brief 5b, Phases 6 to 9.
 
 **Exploration (owner, 2026-11-10; lane rules 2b).** Phases 1 to 7 are exploration and the owner's window in Phase 8 is
 their gate. Each lands its CPU tests of data, determinism and API. Every test that judges the image (goldens, SSIM or
@@ -422,34 +415,46 @@ that word, and the banner test drives the entry's `flip`.
 
 Split on 2026-11-28 into three briefs (5a-w is the owner's look); the bars keep their numbers.
 
-**Brief 5a (Owner skill: dev; run first, on main after Plan 0112's close and before Plan 0033's render half).**
-- **What:** `sky_aerial.wgsl` and its volume; the composite's `media` section with the cloud and M8 slots named in its
-  comment and empty; the far fit; `--aerial on|off` and `--far-fit on|off` with their entries (`aerial on|off`, `far fit
-  on|off`); a brute-force mode that integrates the atmosphere per pixel with the volume's own functions, for the test.
-  Rich's height-fog term and 64 slices are built behind settings as readings only.
-- **Files touched:** new `shaders/sky_aerial.wgsl`, `frame/sky.rs` (the volume and its pass), `composite.wgsl` and the
-  three composite layouts, `frame/encode.rs` (`sky_aerial` in `FRAME_PASSES`), the settings' `FIELDS`, `PROFILE_PICKS`
-  and `RICH_FIELDS`, new `crates/svet-render/tests/gpu_aerial.rs`, new `apps/flythrough/tests/gpu_aerial.rs`, new
-  `apps/flythrough/tests/gpu_media_tone.rs`, the fly-through's `cli/outdoor.rs`, `toggles.rs` and banner module.
-- **Done when:** bars 1, 2, 5 and 6 as written below; bar 4's clear-sky half (the meter equals the composite's mean with
-  aerial on); bar 3 with the far field off; bars 7 and 8.
+**Brief 5a (Owner skill: dev; done, e89c4842).** `sky_aerial.wgsl` and its volume, the composite's `media` section, the
+brute-force hook, `--aerial`, and the far fit brief 5c removes; files and deviations in the readings log. Bars 1 to 6
+below are its tests and stand.
 
-**Brief 5a-w (Owner skill: human).** A short owner look at the outdoor hills (and Plan 0114's canyon if merged) at
-Floor. Done when the owner has said keep on, keep off, or a strength (the Rayleigh and Mie scale); whether far fit stays
-on in Portable and Floor; and `s` kept or moved, each recorded with the owner's words in `docs/plans/logs/0035.md`. When
-Plan 0033's render half lands, its flight re-reads the far-fit verdict at its far limit (Plan 0033 is not amended here).
+**Brief 5c (Owner skill: dev; exploration, no image bar): the two media.**
+- **What:** Remove the far fit, the volume's height-fog term and the slice count (What this removes). Add `Sky::haze`
+  and `Sky::mist` per the Decision. The fly-through: `--aerial off|on|S` (`S` the haze strength), `--mist
+  off|dawn|lake|D,F[,B]` in `--far-fit`'s place, and the `aerial` and `mist` entries stepping through named values.
+- **Files touched:** `sky_aerial.wgsl`, `composite.wgsl`, `sky.rs`, `frame/sky.rs`, the settings tables, both
+  `gpu_aerial.rs`, `tests/support/media.rs`, the fly-through's `cli/outdoor.rs`, `toggles.rs`, `hud/media.rs`, its doc.
+- **Presets** (the fly-through's, starting guesses the owner moves): `dawn` 30 per km, falloff 8 m; `lake` 40 per km,
+  falloff 1.5 m; base at the scene's ground or water level, `g` 0.6. Haze steps 1, 30, 100, 300, 1000.
+- **Done when:** each medium is built behind its input, and the lighting row shows its word and numbers while it is
+  not off (`mist dawn 30/km 8 m`, `haze x300`), asserted by the banner test through each entry's `flip`. One data test,
+  `a_level_ray_reads_beer_lambert` (`svet-render`'s `gpu_aerial.rs`, about 2 s): the probe with mist 10 per km, falloff
+  5 m, haze 1 and input radiance 0, on a level ray under the base, returns a transmittance of `exp(-1)` = 0.36788 at
+  100 m and `exp(-3)` = 0.04979 at 300 m; 20 m above the base, `exp(-exp(-4))` = 0.98185 at 100 m; each within 1e-4.
+  With mist density 0 and haze 1 the frame equals aerial on alone, byte for byte. Bars 1 to 6 stay green. The log
+  holds the reading table: per window arm, the centre row's transmittance at 30, 100, 300 and 1000 m and the mean byte
+  moved against off. `check-budgets.mjs` is read before and after, against What this removes.
+
+**Brief 5a-w (Owner skill: human; run 1 on 2026-12-04 rejected 5a's look; re-run after 5c).** At Floor, each arm beside
+the owner's photograph it answers (the reference's three; the orchestrator opens them):
+- **off** (before): haze 1, no mist. **Light haze** and **canyon haze**: the ruins' canyon at golden hour, haze 30 and
+  300, beside the canyon. **Dawn mist**: the outdoor hills at dawn, beside the meadow. **Lake mist**: the ruins' lake
+  at dusk, beside the lake. **Both**: lake mist with light haze, for the lake photograph's far ridge.
+- The owner moves the numbers by the entries or a re-run by flag; no threshold on the look. To look at, not bars: a
+  far tree's outline, the view's end and the void, the lake layer's crowns, the translucent layer over the mist.
+- **Done when** the owner has said, per medium, keep or drop, the numbers each preset keeps, and whether an outdoor
+  scene starts with a medium on, in their words in `docs/plans/logs/0035.md`.
 
 **Brief 5b (Owner skill: dev; in Phase 5's place after Phase 4).** Cloud samples through the volume (`clouds.wgsl`), bar
-4's overcast half, and bar 3 with the far field at the smallest clip radius Plan 0033 accepts. Its window judges one
-risk: a hit faded toward the sky still clips the cloud march (ADR-0018), so a cloud behind a faded ridge stops at the
-ridge while the sky beside it shows the cloud; the lever is the clip taking `t` as `t_far` where `w` passes a threshold.
+4's overcast half, and bar 3 with the far field at the smallest clip radius Plan 0033 accepts. Clouds seen from under
+the mist take it as a miss does.
 
 - **Done when:**
   1. `the_volume_reads_sea_level_extinction_at_a_kilometre` (`svet-render`'s `gpu_aerial.rs`, about 2 s): with Plan
      0032's default `Atmosphere`, the camera at altitude 0 and the sun at noon, the volume's transmittance (the mean
-     over rgb) read at 1 km along the horizon is 0.9784 within 0.002 (`exp(-1000 m * (rayleigh + mie extinction))` per
-     channel at sea-level density: 0.98985, 0.98220 and 0.96319, mean 0.97842; the 0.002 covers `rgba16float` and the
-     interpolation between the slices ending at 0.781 and 1.125 km).
+     over rgb) read at 1 km along the horizon is 0.9784 within 0.002 (per channel at sea-level density 0.98985, 0.98220
+     and 0.96319; the 0.002 covers `rgba16float` and the interpolation between the slices at 0.781 and 1.125 km).
   2. `a_hit_at_the_camera_keeps_its_radiance` (`svet-render`'s `gpu_aerial.rs`, about 2 s): a probe dispatch of the
      media function at `t = 0` returns its input radiance exactly, and its transmittance falls monotonically over 64
      distances from 0 to 2 km.
@@ -463,20 +468,10 @@ ridge while the sky beside it shows the cloud; the lever is the clip taking `t` 
      and with `overcast()`, and the two means differ by more than 5 %. It asserts that overcast moves the meter, not
      which way: that depends on the extinction the owner tunes by eye.
   5. The display variant and FSR 2's tone pass agree byte for byte with aerial and clouds on at one outdoor pose, so the
-     media section is in both variants: a new test in `gpu_media_tone.rs` that builds
-     `the_tone_pass_reproduces_the_composites_bytes`'s comparison with a `Sky` (`gpu_fsr2.rs` is not edited; its test
-     stays green).
-  6. With clouds off, aerial off and far fit off, the frame is byte for byte the frame at the base commit; the banner
-     test names `aerial on` and `aerial off`, and `far fit on` and `far fit off`, in turn.
-  7. `the_far_fit_meets_the_sky_at_the_limit` (`svet-render`'s `gpu_aerial.rs`, about 2 s), a probe of the media
-     function with aerial off, far fit on, `s` 0.5, `t_far` 1000 m by a test hook in `NOT_SETTINGS`, input radiance 0
-     and the sky radiance `S` along the probe's `d`: at `t` 400 and 500 m it returns 0 exactly; at 625 m `0.15625 S ex`
-     (`3 x 0.25^2 - 2 x 0.25^3`) and at 750 m `0.5 S ex`, each within 1e-3 relative; at 1000 m and 1200 m `S ex` within
-     1e-4 relative; with far fit off every distance returns its input byte for byte.
-  8. `the_far_limit_leaves_no_edge` (the fly-through's `gpu_aerial.rs`, about 6 s; a reading until Phase 9): the outdoor
-     source at noon, a pose whose centre row crosses the far limit over ground: each hit pixel with `t` within 1 % of
-     `t_far` differs from its nearest miss pixel on the row by at most 2/255 with far fit on; with it off the largest
-     such difference is printed beside it.
+     media section is in both variants: a test in `gpu_media_tone.rs` that builds
+     `the_tone_pass_reproduces_the_composites_bytes`'s comparison with a `Sky` (`gpu_fsr2.rs` is not edited).
+  6. With clouds off and aerial off, the frame is byte for byte the frame at the base commit; the banner test names
+     `aerial on` and `aerial off` in turn.
 
 ### Phase 6: Cloud shadow on the key light, and the sky under clouds
 - **Owner skill:** dev
@@ -704,11 +699,13 @@ that was measured.
 - **The probe volume and the baked store.** No cloud, sky or sun term enters either (ADR-0043, ADR-0046). A sunlight or
   sky bounce is the backlog's per-source indirect entry.
 - **Plan 0033:** the far field. This plan clips the march against its hits and applies the aerial perspective and the
-  far fit to them.
+  media to them.
 - **Plan 0034:** water. Reflections of the sky do not show clouds here; `cloud_sky` is there for a followup to read.
   This plan reads nothing of Plan 0034.
 - **Plan 0036:** rain, snow, wind effects, wet surfaces, snow cover, lightning and the weather state that drives
   `CloudWeather`. The weather map's G channel is the one it drives.
+- **Shadowed or local mist:** no shaft through the trees, no lamp cone, no bank in one valley, no mist dimming the sun
+  on the ground: that is a lit froxel volume, M8's. The media are cosmetic and client-side.
 - **M8 and smoke:** the local fog, dust and smoke volume. This plan fixes the composite rule and the slot, not the grid.
   The owner's smoke and valley fog (2026-12-02), a game-writable local media volume sampled at the M8 slot, is the
   backlog's "Smoke and valley fog" entry with an ADR owed beside ADR-0030; the shell stays the sky's, its noise and 2D
@@ -722,9 +719,18 @@ References worth an annotated entry in `docs/references/` (not added by this pla
 Volumetric Cloudscapes of Horizon Zero Dawn" (SIGGRAPH 2015 Advances in Real-Time Rendering); Schneider, "Nubis:
 Authoring Real-Time Volumetric Cloudscapes with the Decima Engine" (SIGGRAPH 2017 Advances) and the later Nubis talks;
 Hillaire, "Physically Based Sky, Atmosphere and Cloud Rendering in Frostbite" (SIGGRAPH 2016 Physically Based Shading
-course); Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique" (EGSR 2020); Wrenninge,
-Kulla and Lundqvist, "Oz: The Great and Volumetric" (SIGGRAPH 2013 talk); Hillaire, "Towards Unified and
-Physically-Based Volumetric Lighting in Frostbite" (SIGGRAPH 2015 Advances), for the froxel design M8 may take.
+course); Wrenninge, Kulla and Lundqvist, "Oz: The Great and Volumetric" (SIGGRAPH 2013 talk). Hillaire 2020 and 2015
+are in [the media reference](../references/aerial-perspective-and-mist.md).
+
+## What this removes
+
+Brief 5c (2026-12-04): the far fit whole (`media`'s blend, `far_limit_m`, the `SKY_FAR_FIT` bit, `aerial.far_fit` and
+`aerial.far_fit_start` with their `PROFILE_PICKS` and `RICH_FIELDS` rows, `--far-fit`, the `far fit` entry, the test
+`the_far_fit_meets_the_sky_at_the_limit`, the reading `the_far_limit_leaves_no_edge`); the volume's height-fog term and
+`aerial.height_fog` (the closed form replaces it); `aerial.slices` and the 64-slice atlas (nothing at our reach for it
+to resolve; it returns if the raised haze bands in the window). Against `scripts/budgets.json`, all guesses: settings
+rows 104 to 100 (cap 99); flags stay 214 (cap 212: `--mist` for `--far-fit`); WGSL about level (30 out, 40 in);
+`svet-render` and the fly-through a few tens of lines down each. The cloud phases are new work and remove nothing.
 
 ## Amendments
 
@@ -739,6 +745,7 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 | 2026-11-17 | owner | Decision, 6 | Both questions answered as recommended: the shadow at the read, after the history (not inside `key_sample` before it); the clouds whole, scaled by profile (not Portable without clouds, not the clouds cut to a later plan). |
 | 2026-11-28 | architect (target look, ADR-0090) | 5 | Phase 5 split into briefs 5a (first), 5a-w and 5b; aerial on in every profile; Rich's candidates. |
 | 2026-12-02 | owner (video reviews) | 5a, 1, 7, 8 | "All recommended" on [the landscapes review](../reviews/2026-12-02-micro-voxel-landscapes-look.md)'s "the view's end" and [the clouds and weather review](../reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md)'s question 2: the fog fitted to the far limit; the low cloud deck preset; smoke and valley fog to the backlog. |
+| 2026-12-04 | owner | 5a, 5c, 5a-w | The window's verdict on 5a: "it doesn't look right at all", far fit "all not good", "it's transparency, not haze". The far fit leaves; brief 5c adds a distance haze and a ground mist as lit media the owner tunes, against three photographs; bars 7 and 8 leave with the far fit. |
 
 ## Implementation log
 
@@ -752,7 +759,8 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 | phase | owner | state | commit |
 |---|---|---|---|
 | 5 brief 5a: aerial perspective, the media section, the far fit ([log](logs/0035.md)) | dev | done | committed with this row |
-| 5 brief 5a-w: the owner's look | human | not started | |
+| 5 brief 5c: the two media, the far fit removed | dev | not started | |
+| 5 brief 5a-w: the owner's look | human | run 1 rejected 5a's look (2026-12-04); re-run after 5c | |
 | 1: The shell, a flat layer, and its front depth | dev | not started | |
 | 2: Seeded noise, the weather map, the density and the weather input | dev | not started | |
 | 3: Light: cone march, octaves, phase, ambient, moon | dev | not started | |
