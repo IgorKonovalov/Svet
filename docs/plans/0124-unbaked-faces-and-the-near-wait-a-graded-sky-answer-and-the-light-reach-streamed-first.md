@@ -527,6 +527,12 @@ Readings: [`logs/0124.md`](logs/0124.md).
   loaded, not quiet (every bounded quiet wait timed out), and rep 1 ran on a cold pipeline
   cache.
 
+- The still-hit re-read (the amendment after Phase 3, run under the one after Phase 4): a plain
+  release at `bf3853e5`, one loaded batch. The landing bar misses in all three still-hit runs
+  (0.2480, 0.2597, 0.3262 against 0.01); the validity line holds in S1 and S2, and S3's guard
+  trips (95 % of the control excluded). Every first landing counts as `fallback`. Stopped there:
+  the take-order counter, the 12-run re-read and the split run were not taken (readings log).
+
 ### Close triggers
 
 ## Followups
