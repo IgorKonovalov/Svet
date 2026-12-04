@@ -383,3 +383,30 @@ is rewriting it).
 9. **The settings tiers (finding 6).** (a) Split shipped settings from `debug` levers after
    the removals above, one default for `Lighting`; (b) leave the flat list. **Recommended:
    (a), as a phase of the removal plan or of Plan 0071's follow-on.**
+
+## Owner answers (2026-12-04)
+
+The owner: "we probably should have done it sooner. More code means less performance and more
+bugs. We need a rule that would prevent such situations in the future, and scheduled
+independent review." The rule and the weekly review are recorded in the
+[process review](2026-12-04-overcomplication-process.md)'s answers.
+
+1. **(b)** The unread GPU work is folded into the removal plan of question 2.
+2. **(a)** A full removal plan, after one look at an entity's sun shadow with the history off.
+3. **(a)** Arms expire: an unpicked arm stays only until the next plan in its area closes,
+   then goes unless the owner names the question it still answers. This amends the rule of
+   2026-11-12.
+4. **(a)** Three numbers.
+5. **(a)** The "strength with the stack off" arm at the strength's window; the stack is
+   removed if it holds.
+6. **(a)** A `--coarse 0` arm in Plan 0124's window.
+7. **(b)** The field look is removed from the tree under a git tag.
+8. **(a)** The grown forest is picked at a window and classic removed, after Plan 0116's
+   roots fix.
+9. **(a)** Shipped settings are split from debug levers after the removals, with one
+   `Lighting` default.
+
+**What carries them.** 1, 2, 4 and 7: the removal plan, owed a draft. 3: the architect and
+orchestrate skills (the close review lists the arms that expire with the close). 5: the
+backlog's "Auto exposure moves too hard". 6: Plan 0124's window, owed an amendment. 8 and 9:
+backlog entries of this date.

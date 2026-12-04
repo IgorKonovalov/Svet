@@ -391,3 +391,44 @@ at.
 9. **Lane wrappers `lane-run` and `lane-check` (finding 8).**
    (a) Yes, as a chore now. (b) Later.
    **Recommended: (a).** It is half a day and removes the rules that get mistyped.
+
+## Owner answers (2026-12-04)
+
+1. **(a)** Exploration phases carry no bars before the window. A phase is done when the arm
+   is built, shows its mode, and its reading table is logged. Bars are written once, after
+   the pick. Code facts come from a Phase 1 spike.
+2. **(a)** Amendments edit the plan in place with an amendments table; the reasoning goes to
+   the readings log; a whole-plan cap of 800 lines, a warning for a week and a failure after.
+3. **(a)** Plan 0033 is rewritten once, after brief 0's pick.
+4. **(a)** Two classes of bar: exact, and noisy (a ratio against a same-batch control, or a
+   property).
+5. **(a)** Try in-phase timing as interleaved A/B pairs or counts on the next perf plan,
+   absolute milliseconds once at the tip.
+6. **(a)** A flag census now, a rig removal chore after Plan 0129, and from today a
+   close-ceremony line: a plan's reading rigs go behind a feature or into an example, or are
+   deleted, at its close.
+7. **(a)** A weekly night soak timer on the dev box, failures to the backlog.
+8. **(a)** Version bump and changelog at release tags only (the owner asks for a release),
+   not per plan.
+9. **(a)** `lane-run` and `lane-check` wrappers, as a chore now.
+
+**New, from the owner's message of the same day** ("More code means less performance and more
+bugs. We need a rule that would prevent such situations in the future, and scheduled
+independent review."):
+
+- **A weekly independent review.** Every week and at each milestone close, a fresh reviewer
+  that wrote none of the code runs three lenses (engine mechanisms and knobs, process, doc
+  verbosity) on the week's diff and writes `docs/reviews/<date>-weekly.md` with numbered owner
+  questions. The orchestrator starts it in the first session of each week.
+- **The growth rule**, in three parts. Every close review reads the plan's net added lines
+  (code, tests, WGSL, flags, settings rows, from `scripts/loc.mjs`) and justifies the growth
+  or lists what the plan removed. A plan whose mechanism replaces another removes the old one
+  in the same plan or names the question it still answers; every plan has a required "What
+  this removes" section beside "What this plan does NOT do". Budget caps sit in a gate,
+  `scripts/check-budgets.mjs` with a caps file.
+
+**What carries them.** 1, 2, 4, 6's close line, 8, the weekly review and the growth rule: the
+architect and orchestrate skills, edited this day. 2's cap: `scripts/check-plan-size.mjs`,
+owed to a dev chore. 3: a dated note in Plan 0033. 5 and 6's census and chore: backlog entries
+of this date. 7: the timer, owed to the orchestrator. 9 and the budgets gate: dev chores, each
+its own agent's.

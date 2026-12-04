@@ -2135,3 +2135,10 @@ after it: brief 0 needs nothing of 0129 (Plan 0132's ADR-0106 notes the far fiel
 of clip chunks from `StreamEvents`), and it collides only with 0132's mirror files. **Only brief
 0:** the render half's later briefs (1b, 4a, 4b, 6, 7, 8a to 8c, 9, 10) keep their place after
 Plan 0129, and the pick brief 0 makes waits there for them.
+
+## Amended 2026-12-04 (owner): one rewrite after brief 0's pick
+
+**This plan is rewritten once, after brief 0's pick,** to the phases still to run under the
+picked arm, with the errata sections folded into them and an amendments table in their place
+([process review](../reviews/2026-12-04-overcomplication-process.md), question 3). Until then
+no further section is appended beyond what brief 0 itself needs.
