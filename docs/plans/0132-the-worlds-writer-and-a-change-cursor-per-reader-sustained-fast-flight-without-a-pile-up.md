@@ -1,6 +1,6 @@
 # 0132: The world's writer and a change cursor per reader: sustained fast flight without a pile-up
 
-> **Status:** in-progress (approved by the owner, 2026-12-03: Q1 (a) Phases 1 to 4 beside 0124, Q2 (a) the window kept, Q3 (a) 4096 each, set by Phase 7's readings).
+> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 7 done; Phase 7b (the pending set by place) is next; Phase 8, the owner's window, after 7b.
 > **Created:** 2026-12-03, from ADR-0106 (proposed; the owner accepted the reworked change
 > feed's direction on 2026-12-03 and asked for sustained fast flight: "if we want a fast
 > loading without lag ... I move fast, engine is adding more than can process and amount is
@@ -283,18 +283,64 @@ is off in every reading (`--lamp off`). Readings go to `docs/plans/logs/0132.md`
   runs of 5 minutes (about one hour of quiet GPU), each under the 20-minute line.
 - **Files touched:** `docs/plans/logs/0132.md`; `crates/svet-world/src/store/feed.rs` and
   `crates/svet-render/src/gpu_world/mod.rs` only if a reading moves a constant.
-- **Done when** (bars, read per second over each run):
-  - The frame's wall p99 within 16.6 ms (RTX) and 33.3 ms (RENOIR); where the base already
-    misses it, the tip's no worse than the base's and `mirror sync: pull changes` plus the
-    sliced passes under 0.5 ms at the p99.
-  - `pending` and `unread` plateau: the last 60 s's maximum within 10 % of the second
-    minute's, never above the window's chunk count and resident plus the cap respectively.
-  - `scans` 0 over every tip run, and no pull over `pull_max`.
-  - The teleport: in view landed after the first world frame and after the jump within
-    section 2's lines (10 s RTX, 30 s RENOIR) and no later than the base.
-  - If a bar misses, a sweep of `--feed-max` 512, 2048 and 8192 at `--glide 300` on the
-    missing machine is read before any constant changes; a miss that no setting fixes goes to
-    the architect, not into a tolerance.
+- **Done when** (exact bars as counts; noisy quantities as tip over base in the same batch;
+  no absolute line: the lines the base misses too are the engine's, in `docs/backlog.md`,
+  "The streamed mirror uploads a fraction of what a fast flight lands"):
+  - Exact, every tip run: `unread` 0 after each sync's pull (so under resident + in flight +
+    the `Gone` cap), no pull over `pull_max`, `scans` flat from the first `flight:` line to
+    the last, `pending` never above the window's chunk count. **Held.**
+  - The feed's pull: `mirror sync: pull` under 0.5 ms at the p99 (ADR-0106's claim).
+    **Held** (0.25 to 0.29 ms on the glides).
+  - The moved passes, glides only (a standing run's are under the clock's floor): `select
+    chunks` self plus `pull changes` total at the p99 no higher than the base's `select
+    chunks` p99. **Held** (0.19 to 0.50 of the base's).
+  - `pending`, last 60 s maximum, tip over base at most 1.10. **Held** (0.89, 1.07, 1.01,
+    1.00). The rise on the RTX is the streamer catching up into a mirror that uploads a
+    fraction of what lands, base and tip alike.
+  - Frames from 10 s on (the count, so the mean frame time), tip over base at least 0.98,
+    and the teleport's landing after the jump, tip over base at most 1.05: **re-read by
+    Phase 7b** in alternating pairs (read here once each under unequal load: 0.96 on the RTX
+    at `--glide 300`, 1.10 on the RENOIR's landing; every other run within the bar).
+  - The `--feed-max` sweep was read: no setting moves a bar, `pull_max` stays 2048 and the
+    caps 4096. A2 (the quiet re-read) is dropped: Phase 7b's same-batch pairs answer it.
+
+### Phase 7b: the pending set by place; the re-key goes
+- **Owner skill:** dev
+- **What:** The plan's own regression, by the code reading (readings log, "Phase 7: the
+  architect's reading"): the sliced passes run inside the sync's 6 ms budget, and at `--glide
+  300` the re-key never ends, so every sync pays a full slice (0.65 ms) and uploads about a
+  tenth fewer chunks than the base's median sync. The fix removes the re-key instead of
+  slicing it: the waiting chunks are held by place, not by distance. `WindowQueue` keeps a
+  map from a 4-chunk cell (each axis `>> 2`) to a 64-bit mask of its waiting chunks, and a
+  count; queueing sets a bit, unqueueing clears it, a focus change costs nothing. `select`
+  walks them nearest first without a stored order: a min-heap of the non-empty cells keyed by
+  the least squared distance from the focus to the cell's box, and a min-heap of `(distance,
+  coord)` candidates from the opened cells; it opens cells while the nearest unopened bound
+  is not above the nearest candidate, then pops. That is the order a fully re-keyed set
+  gives, which the tip's `pending` then `rekey` walk does not. The walk stops where selection
+  stops. By arithmetic at most 14 x 14 x 14 = 2 744 cells a sync, one bound and one push
+  each (a guess: under 0.06 ms against 0.65).
+- **Removes:** `WindowQueue::{pending, rekey, pending_d2, pending_focus}`, `enqueue_keyed`,
+  the `rekey` pass with its `mirror sync: rekey` scope and names row, `SyncStats::rekey_left`
+  with its report field and the trace's `rekey left` column and doc row.
+- **Files touched:** `crates/svet-render/src/gpu_world/{window,feed,mod}.rs`,
+  `apps/flythrough/src/{report.rs,profiler/names.rs,run/flight_trace.rs}`,
+  `apps/flythrough/tests/path.rs`, `docs/flythrough.md`, `docs/plans/logs/0132.md`.
+- **Done when:**
+  - A CPU test: for a seeded set of waiting chunks (negative coordinates among them) and
+    several foci in turn, with chunks queued and unqueued between, the walk yields exactly
+    the set sorted by `(distance2, coord)`.
+  - The gpu tier's `gpu_mirror_*` and `gpu_level_mirror` binaries pass unchanged; the
+    profile holds no `mirror sync: rekey`; Phase 7's exact bars hold on every run below.
+  - Runs under the perf lock, base and tip alternating (base, tip, base, tip), loaded or
+    not: `--glide 300 --exit-after 120` on each machine, and on the RENOIR the teleport with
+    `--jump-at 60,3200,0,0 --exit-after 150`. Twelve runs, about half an hour. Read as the mean of
+    the tips over the mean of the bases:
+    the `sync:` lines' `select` p50 at most 1.5 (today 3.2 RENOIR, 2.9 RTX); their `chunks`
+    a sync p50 at least 0.97 (today 0.90, 0.91); frames from 10 s on at least 0.98; the
+    landing after the jump at most 1.05. Where the two bases differ from each other by more
+    than the bar's margin, the reading is written as unresolved, not as a miss.
+  - A miss goes to the architect with the runs' `sync:` lines; no variant.
 
 ### Phase 8: the owner's window
 - **Owner skill:** human
@@ -305,6 +351,9 @@ is off in every reading (`--lamp off`). Readings go to `docs/plans/logs/0132.md`
 - **Files touched:** none (the orchestrator records the verdict in the readings log, after
   grepping the live log's `== owner note` lines).
 - **Done when:** the owner's verdict is recorded with the runs' `flight summary:` lines.
+- **When:** after Phase 7b (recommended): the window judges loading lag in fast flight, and
+  the tip before 7b uploads about a tenth fewer chunks a sync than the base it is compared
+  with. The session is ready (`live/session0132.sh`); it takes 7b's binary.
 
 ## Data shapes
 
@@ -576,7 +625,7 @@ has to confirm it (step A1).
 frame). The re-key and the entering lookups were in the base too, done whole inside `select
 chunks` at each focus change: Phase 1's base read `select chunks` p99 5.98 ms; the loaded tip
 reads `select chunks` 1.14 plus `pull changes` 1.43 ms. The slices moved that cost and spread
-it; they did not add it. The bar is restated in C.
+it; they did not add it. The bar is restated in Phase 7.
 
 **What Phase 4 onward does:**
 
@@ -595,7 +644,7 @@ it; they did not add it. The bar is restated in C.
   four sub-scopes' self p50 and p99 and `rekey_left` by second. Phase 3's cave wall pair
   (20.13 against 24.44 ms) is void and is not cited again.
 - **A3, the stop rule.** (a) If the quiet `mirror sync: pull` p99 is over 0.5 ms, the feed's
-  pull misses ADR-0106's claim: route to the architect, no variant. (b) If C's restated bar and
+  pull misses ADR-0106's claim: route to the architect, no variant. (b) If Phase 7's restated bar and
   the frame bar hold, nothing changes. (c) If either misses and `rekey` is the largest
   sub-scope, try **one** variant: key the pending set to the focus snapped to a 4-chunk grid,
   so a re-key starts a quarter as often and completes at `--glide 300` (25 000 / (4 x 9.6), about
@@ -662,17 +711,12 @@ it; they did not add it. The bar is restated in C.
     `crates/svet-render/src/gpu_world/feed.rs:303` ("no longer" in a test's doc comment); Phase 4's
     first commit restates it as a property ("ends with nothing held that the world does not hold").
 
-### C. Phase 7's bars, restated
+## Amendments
 
-Phase 7's runs and sweep stand. Its Done when reads, in place of the first three bars:
+An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
+readings log. The dated section above predates this rule; its A3 and its Phase 7 bars are
+replaced by Phases 7 and 7b as written.
 
-- The frame: B3's whole-run count against section 2's line, tip no worse than base where the
-  base misses.
-- The mirror's feed: `mirror sync: pull` under 0.5 ms at the p99 (ADR-0106's claim). The
-  moved passes: `select chunks` self plus `pull changes` total at the p99 no higher than the
-  base's `select chunks` p99 at the same flags and machine (the base did the re-key and the
-  entering lookups whole there). The `rekey_left` reading is written down for every glide run.
-- `pending` and `unread` plateau as written (last 60 s max within 10 % of the second
-  minute's). `pending` never above the window's chunk count; `unread` never above B5's sum.
-- `scans` flat (B1), and no pull over `pull_max`.
-- The teleport as written, standing still (B2).
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-04 | architect | 7, 7b, 8 | Phase 7's bars restated as same-batch ratios against the base, the lines the base misses too moved to the backlog; Phase 7b added (the pending set by place, the re-key removed); Phase 8 after 7b. |

@@ -417,6 +417,18 @@ the workers (`poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since`: a t
 in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR-0077, an owner
 question). **Pick up:** with the next streaming plan after Plan 0124.
 
+### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
+
+Plan 0132 Phase 7, base and tip alike, loaded readings (`docs/plans/logs/0132.md`, "Phase 7: the
+architect's reading"): at `--glide 120` and `300` over the outdoor hills a sync uploads 4 chunks
+at the median on the RTX (default profile) and 12 on the RENOIR (Portable) while thousands
+become resident a second, so the mirror's pending set runs toward the resident count, every
+glide's frames sit over section 2's lines (16.6 and 33.3 ms), and a 50-chunk jump lands in view
+after 66 s (RTX) and 36 s (RENOIR) against 10 and 30 s. Plan 0132 only keeps the feed out of
+the way. **What it takes:** the upload's cost per chunk (`alloc` near 1.5 ms a chunk on the
+default profile), fewer chunks made resident before they can be seen, or both; a quiet reading
+first. **Pick up:** with the next streaming plan after Plan 0124, beside "Plan 0117's followups".
+
 ## World, streaming and structures
 
 ### A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
