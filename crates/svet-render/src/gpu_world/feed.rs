@@ -300,7 +300,7 @@ mod tests {
 
     /// After a `Gone` cap overflow a reader that held every chunk gets `removals_lost`; the
     /// held-set check over what it holds visits at most `max` chunks a step, farthest first,
-    /// and ends with nothing held that the world no longer holds.
+    /// and ends with nothing held that the world does not hold.
     #[test]
     fn the_held_check_after_lost_removals_is_sliced_and_ends_with_the_world() {
         let world = World::new(&MaterialTable::new()).with_feed_caps(FeedCaps { gone: 4, ring: 4 });
