@@ -271,6 +271,29 @@ fn the_basin_is_bounded() {
     }
 }
 
+/// The carved columns across the whole test basin, walls and plateau included (the chunk
+/// vector reads only the lake's floor): every 40th column's raw height and floor flag.
+#[test]
+fn the_carved_columns_are_pinned() {
+    let canyon = Canyon {
+        seed: 1,
+        shape: CARVED,
+    };
+    let b = basin(1);
+    let [ox, oy] = b.spec().origin;
+    let side = (b.spec().cells as i32 - 1) * b.spec().cell;
+    let mut h = Fnv1a::default();
+    for y in (oy..=oy + side).step_by(40) {
+        for x in (ox..=ox + side).step_by(40) {
+            let (raw, floor) = canyon.raw(x, y);
+            h.write(&raw.to_le_bytes());
+            h.write(&[u8::from(floor)]);
+        }
+    }
+    println!("carved columns {:#018x}", h.finish());
+    assert_eq!(h.finish(), 0x7e88_fc49_d3a1_0936);
+}
+
 #[test]
 fn a_column_stays_in_its_cells_band() {
     let canyon = Canyon {

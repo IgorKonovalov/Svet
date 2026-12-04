@@ -115,7 +115,7 @@ impl Grid {
                         let c = [x, y, z];
                         let g = [0, 1, 2].map(|k| (o[k] + c[k] as i64 - base[k]) as usize);
                         if (0..3).all(|k| g[k] < grid.dim[k]) {
-                            grid.set(g, clip.cell(c.map(|v| v as i32)));
+                            grid.set(g, clip.cell(c));
                         }
                     }
                 }

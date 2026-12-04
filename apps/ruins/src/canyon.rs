@@ -116,6 +116,12 @@ const FINE: [Octave; 2] = [
 pub const FINE_AMP: i32 = 9;
 /// A `Carved` column is sand where the four cells it reads span at most this, voxels.
 const SAND_SPAN: i32 = 6;
+/// A `Carved` column's beds are not sharpened where the four cells it reads span at most
+/// this (the plateau and the floors, soft slopes), voxels.
+const FLAT_SPAN: i32 = 30;
+/// They are sharpened in full where the span is at least this (a hard bed's wall), and in
+/// proportion between.
+const STEEP_SPAN: i32 = 60;
 /// The stone under a `Carved` surface that shows its bed's row, voxels.
 pub const ROCK_SKIN: i32 = 48;
 /// The rock rows a bed may show ([`Rows::rock`]).
@@ -434,7 +440,11 @@ impl Canyon {
         .warp2(p);
         let (h, span) = b.sample(q);
         let fine = fbm2(self.seed ^ FINE_SALT, &FINE, SHIFT, p).height >> 16;
-        let inner = i64::from(b.beds().sharpen(((h >> 8) + fine) as i32));
+        let z = ((h >> 8) + fine) as i32;
+        // Sharpened only where the ground is steep: a hard bed held at its top over a flat
+        // plateau would read as one level lid.
+        let t = (span - FLAT_SPAN).clamp(0, STEEP_SPAN - FLAT_SPAN);
+        let inner = i64::from(z + (b.beds().sharpen(z) - z) * t / (STEEP_SPAN - FLAT_SPAN));
         let raw = if w == 65536 {
             inner
         } else {
