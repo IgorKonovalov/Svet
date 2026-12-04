@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 pub mod drape;
 pub mod far;
 
-pub use drape::{ColumnReader, DRAPE_WINDOW, Drape, FillColumn, Laid};
+pub use drape::{ColumnReader, Cut, DRAPE_WINDOW, Drape, FillColumn, Laid};
 pub use far::FarCopy;
 
 use crate::brick::Brick;
@@ -67,7 +67,9 @@ pub struct Item {
     pub anchor: [i32; 3],
     /// A scatter picks an item of its layer with probability `weight / sum of weights`.
     pub weight: u16,
-    /// Laid on the ground per plant ([`drape`]): roots.
+    /// Laid on the ground per plant ([`drape`]): roots. Set it through [`Item::with_drape`],
+    /// which builds the cuts the lay is culled by; a drape put here after the item's first
+    /// lay keeps the cuts of the one before.
     pub drape: Option<Drape>,
     /// The item rests on the ground: each of its columns is filled from the ground up to
     /// under it ([`drape::fill`]), so nothing of it hangs over air (a log).
@@ -87,6 +89,16 @@ pub struct Item {
     fill: OnceLock<Arc<[FillColumn]>>,
     /// The same for the level-1 far copy's cells.
     fill_far: OnceLock<Arc<[FillColumn]>>,
+    /// The drape's cuts, built by [`Item::with_drape`] (or on first use).
+    cuts: OnceLock<Arc<DrapeCuts>>,
+}
+
+/// A drape's [`Cut`], and its level-1 halved drape ([`far::level_one_drape`]) with that one's.
+#[derive(Debug)]
+struct DrapeCuts {
+    near: Cut,
+    half: Drape,
+    far: Cut,
 }
 
 impl Item {
@@ -104,6 +116,7 @@ impl Item {
             far: Default::default(),
             fill: OnceLock::new(),
             fill_far: OnceLock::new(),
+            cuts: OnceLock::new(),
         }
     }
 
@@ -130,10 +143,26 @@ impl Item {
         Some(c.turned(level, rot))
     }
 
-    /// This item with `drape` laid per plant.
+    /// This item with `drape` laid per plant. Builds the drape's cuts ([`Cut`]), near and at
+    /// level 1: a cost at registration, on the caller's thread.
     pub fn with_drape(mut self, drape: Drape) -> Self {
         self.drape = Some(drape);
+        self.cuts = OnceLock::new();
+        self.drape_cuts();
         self
+    }
+
+    /// The drape's cuts, `None` without a drape.
+    fn drape_cuts(&self) -> Option<&DrapeCuts> {
+        let d = self.drape.as_ref()?;
+        Some(self.cuts.get_or_init(|| {
+            let half = far::level_one_drape(d);
+            Arc::new(DrapeCuts {
+                near: Cut::new(d),
+                far: Cut::new(&half),
+                half,
+            })
+        }))
     }
 
     /// This item resting on the ground.
@@ -553,10 +582,20 @@ impl<S, P: Planting> PlantedSource<S, P> {
             let item = &items[plant.item as usize];
             let pairs = item.remap(plant.remap);
             let (p, plo, phi) = self.placed(&plant);
-            if let Some(d) = &item.drape {
+            if let Some(d) = &item.drape
+                && let Some(cuts) = item.drape_cuts()
+            {
                 writes.clear();
-                drape::lay(d, plant.at, plant.rot, reader, &is_ground)
-                    .voxels(d.material, &mut writes);
+                drape::lay_in(
+                    d,
+                    &cuts.near,
+                    plant.at,
+                    plant.rot,
+                    [lo, hi],
+                    reader,
+                    &is_ground,
+                )
+                .voxels(d.material, &mut writes);
                 remap_writes(pairs, &mut writes);
                 sink.put(&mut writes);
             }
@@ -608,21 +647,25 @@ impl<S, P: Planting> PlantedSource<S, P> {
             let pairs = item.remap(plant.remap);
             let at = plant.at.0;
             if level == 1
-                && let Some(d) = &item.drape
+                && let Some(c) = item.drape_cuts()
             {
-                let cz = at[2].div_euclid(2);
-                let reach = DRAPE_WINDOW + d.max_thickness();
-                if cz + reach >= lo[2] && cz - reach <= hi[2] {
-                    let half = far::level_one_drape(d);
-                    let cell = VoxelCoord(at.map(|v| v.div_euclid(2)));
-                    writes.clear();
-                    drape::lay(&half, cell, plant.rot, &mut reader, &is_ground)
-                        .voxels(half.material, &mut writes);
-                    writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
-                    remap_writes(pairs, &mut writes);
-                    wrote |= !writes.is_empty();
-                    sink.put(&mut writes);
-                }
+                let half = &c.half;
+                let cell = VoxelCoord(at.map(|v| v.div_euclid(2)));
+                writes.clear();
+                drape::lay_in(
+                    half,
+                    &c.far,
+                    cell,
+                    plant.rot,
+                    [lo, hi],
+                    &mut reader,
+                    &is_ground,
+                )
+                .voxels(half.material, &mut writes);
+                writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
+                remap_writes(pairs, &mut writes);
+                wrote |= !writes.is_empty();
+                sink.put(&mut writes);
             }
             if let Some(c) = item.far_copy(level, plant.rot) {
                 let [clo, chi] = c.cell_box(level, at);

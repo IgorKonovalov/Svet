@@ -1,5 +1,5 @@
 use super::*;
-use crate::coords::ChunkExtent;
+use crate::coords::{CHUNK_EDGE, ChunkExtent};
 use crate::fixed::{FIXED_HALF, Fixed3};
 use crate::grow::{Disc, GrowEnd, GrowSettings, Node, Pipe, colonize};
 use crate::hash::{ValueNoise, hash3};
@@ -443,4 +443,186 @@ fn trunks_never_float() {
     assert!(columns > 10_000, "{columns} footing columns");
     assert!(filled > 1_000, "{filled} voxels under the footing");
     assert_eq!(violations, 0);
+}
+
+/// A solid source of `ROCK` under the heights of `g`, those of the columns in `x, y` from
+/// `-ROOM` to `64 + ROOM` (half-open) tabled once.
+struct Heights<'a> {
+    g: &'a (dyn Fn(i32, i32) -> i32 + Sync),
+    table: Vec<i32>,
+}
+
+/// How far past chunk (0, 0)'s columns [`Heights`] tables its heights.
+const ROOM: i32 = 128;
+
+impl<'a> Heights<'a> {
+    fn new(g: &'a (dyn Fn(i32, i32) -> i32 + Sync)) -> Self {
+        let n = CHUNK_EDGE + 2 * ROOM;
+        let table = (0..n * n).map(|i| g(i % n - ROOM, i / n - ROOM)).collect();
+        Self { g, table }
+    }
+
+    fn height(&self, x: i32, y: i32) -> i32 {
+        let n = CHUNK_EDGE + 2 * ROOM;
+        let [i, j] = [x + ROOM, y + ROOM];
+        if (0..n).contains(&i) && (0..n).contains(&j) {
+            self.table[(j * n + i) as usize]
+        } else {
+            (self.g)(x, y)
+        }
+    }
+}
+
+impl WorldSource for Heights<'_> {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        solid(self.g).chunk(coord, out);
+    }
+
+    fn column(&self, xy: [i32; 2], z: Range<i32>, out: &mut [MaterialId]) {
+        let g = self.height(xy[0], xy[1]);
+        for (o, zz) in out.iter_mut().zip(z) {
+            *o = if zz <= g { ROCK } else { AIR };
+        }
+    }
+
+    fn direct_column(&self) -> bool {
+        true
+    }
+}
+
+/// A root drape grown in a flat disc of radius 72 from the anchor, the colonisation's lengths
+/// and the tips four times the small roots' (a giant's), for `seed`.
+fn wide_roots(seed: u64) -> Drape {
+    let disc = Disc {
+        center: [0, 0, 0],
+        radius: 72,
+        thickness: 1,
+    };
+    let p = GrowSettings {
+        root: [0, 0, 0],
+        points: 120,
+        influence: 32,
+        kill: 12,
+        step: 8 * FIXED_ONE,
+        rounds: 60,
+        tropism: [0, 0, 0],
+    };
+    let mut s = colonize(seed, &disc, p);
+    s.radii(Pipe { tip: 2 * FIXED_ONE });
+    Drape {
+        skeleton: s,
+        material: ROOT,
+        sink: 2,
+    }
+}
+
+/// The fill of `laid` inside the inclusive box `b`, per column in it: its xy and its z range
+/// clipped to the box, columns left empty by the clip dropped. Two lays' are equal exactly
+/// when their voxels in the box are.
+fn clipped(laid: &Laid, b: [[i32; 3]; 2]) -> Vec<([i32; 2], i32, i32)> {
+    laid.columns
+        .range([b[0][0], i32::MIN]..=[b[1][0], i32::MAX])
+        .filter(|(c, _)| (b[0][1]..=b[1][1]).contains(&c[1]))
+        .map(|(&c, &(_, lo, hi))| (c, lo.max(b[0][2]), hi.min(b[1][2])))
+        .filter(|&(_, lo, hi)| lo <= hi)
+        .collect()
+}
+
+/// [`a_pruned_lay_equals_the_whole`] on ground `g` (`name`): its mismatches, boxes, boxes
+/// pruned, voxels compared and flat drapes under 3 by 3 chunks.
+fn pruned_against_whole(name: &str, g: &Ground, drapes: &[(Drape, Cut)]) -> [u64; 5] {
+    let (mut mismatches, mut boxes, mut pruned, mut voxels) = (0u64, 0u64, 0u64, 0u64);
+    let mut narrow = 0u64;
+    let src = Heights::new(g.as_ref());
+    for (seed, (d, cut)) in drapes.iter().enumerate() {
+        let h = hash3(seed as u64, [3, 1, 16]);
+        let xy = [24 + (h % 16) as i32, 24 + ((h >> 8) % 16) as i32];
+        let at = VoxelCoord([xy[0], xy[1], g(xy[0], xy[1])]);
+        let r = d.reach();
+        let [zlo, zhi] = cut.z_band(at.0[2]);
+        let cx = (at.0[0] - r).div_euclid(CHUNK_EDGE)..=(at.0[0] + r).div_euclid(CHUNK_EDGE);
+        let cy = (at.0[1] - r).div_euclid(CHUNK_EDGE)..=(at.0[1] + r).div_euclid(CHUNK_EDGE);
+        let cz = zlo.div_euclid(CHUNK_EDGE) - 1..=zhi.div_euclid(CHUNK_EDGE) + 1;
+        for k in 0..4u8 {
+            let rot = crate::plant::z_turn(k);
+            let mut reader = ColumnReader::new(&src);
+            let whole = lay(d, at, rot, &mut reader, &any);
+            if name == "flat" {
+                let span = |a: usize| {
+                    let (lo, hi) = whole
+                        .columns
+                        .keys()
+                        .fold((i32::MAX, i32::MIN), |m, c| (m.0.min(c[a]), m.1.max(c[a])));
+                    hi.div_euclid(CHUNK_EDGE) - lo.div_euclid(CHUNK_EDGE) + 1
+                };
+                narrow += u64::from(span(0) < 3 || span(1) < 3);
+            }
+            for x in cx.clone() {
+                for y in cy.clone() {
+                    for z in cz.clone() {
+                        let lo = ChunkCoord([x, y, z]).min_voxel().0;
+                        for m in [0, 8] {
+                            let b = [lo.map(|v| v - m), lo.map(|v| v + CHUNK_EDGE - 1 + m)];
+                            let part = lay_in(d, cut, at, rot, b, &mut reader, &any);
+                            let (want, got) = (clipped(&whole, b), clipped(&part, b));
+                            boxes += 1;
+                            voxels += want
+                                .iter()
+                                .map(|&(_, lo, hi)| u64::from((hi - lo + 1) as u32))
+                                .sum::<u64>();
+                            pruned += u64::from(part.columns.len() < whole.columns.len());
+                            if want != got {
+                                mismatches += 1;
+                                eprintln!(
+                                    "{name} seed {seed} turn {k}: box {b:?} {} != {}",
+                                    got.len(),
+                                    want.len()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    [mismatches, boxes, pruned, voxels, narrow]
+}
+
+/// Plan 0116 Phase 3b: on six grounds under 64 seeds each and the four turns about z, a
+/// drape of radius 72 anchored in chunk (0, 0)'s middle 16 columns (its reach meets 3 by 3
+/// chunks) and laid by [`lay_in`] into every chunk whose
+/// columns meet its reach (in every chunk layer of its z band and one over and under it),
+/// and into the halo of each grown by 8 voxels (the decoration pass's), writes [`lay`]'s
+/// voxels clipped to that box, voxel for voxel. Zero mismatches; the flat ground's drapes
+/// span 3 by 3 chunks, and the prune leaves nodes out of most boxes.
+#[test]
+fn a_pruned_lay_equals_the_whole() {
+    let drapes: Vec<(Drape, Cut)> = (0..64)
+        .map(|s| {
+            let d = wide_roots(s);
+            let c = Cut::new(&d);
+            (d, c)
+        })
+        .collect();
+    let grounds = grounds();
+    // Each ground on its own thread; the counts are summed.
+    // determinism: results independent of thread order, asserted by
+    // src/plant/drape/tests.rs::a_pruned_lay_equals_the_whole
+    let counts: Vec<[u64; 5]> = std::thread::scope(|s| {
+        let runs: Vec<_> = grounds
+            .iter()
+            .map(|(name, g)| s.spawn(|| pruned_against_whole(name, g, &drapes)))
+            .collect();
+        runs.into_iter()
+            .map(|r| r.join().expect("a ground's run"))
+            .collect()
+    });
+    let [mismatches, boxes, pruned, voxels, narrow] = counts
+        .iter()
+        .fold([0u64; 5], |a, c| [0, 1, 2, 3, 4].map(|k| a[k] + c[k]));
+    eprintln!("{boxes} boxes, {pruned} pruned, {voxels} voxels, {narrow} narrow flat drapes");
+    assert!(voxels > 1_000_000, "{voxels} voxels compared");
+    assert_eq!(narrow, 0, "flat drapes under 3 by 3 chunks");
+    assert!(pruned * 10 > boxes * 9, "{pruned} of {boxes} boxes pruned");
+    assert_eq!(mismatches, 0);
 }
