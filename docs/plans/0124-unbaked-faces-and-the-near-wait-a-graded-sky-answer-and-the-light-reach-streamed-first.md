@@ -544,6 +544,9 @@ Readings: [`logs/0124.md`](logs/0124.md).
   grown[, woods sizes|biomes]`. With the window's flags the start banner wraps to 12 rows
   (11 before) against `BANNER_ROWS` 9, which only the switch test asserts at its own flags.
 
+- After Phase 6 (the orchestrator's ask): runs 9 and 10 read headless per sky arm, the column
+  wait and `--sky off` (readings log, "Runs 9 and 10 read headless"). No code changed.
+
 ### Close triggers
 
 ## Followups
