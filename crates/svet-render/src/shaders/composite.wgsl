@@ -36,7 +36,7 @@
 //  11  texture_2d<f32>   vis_in          this frame's visibility samples (1 in a where the sky
 //                                        ray was cast), read with the filter off
 //  12  texture_2d<f32>   pair_in         the visibility pair the temporal pass wrote this frame,
-//                                        read with the filter off
+//                                        read with the filter off, and by `open_weight`
 //  13  storage, read     sky_e           `E_sky` per direction, read with the filter off
 //  14  storage, read     marks           the entity mirror's marks (ADR-0074): two words per
 //                                        instance slot, its owner and its mark
@@ -337,14 +337,15 @@ fn voxel_output_px(px: vec2<u32>, t: f32) -> f32 {
 // and the camera, applied far to near, each as `c T + S`: the aerial perspective with the
 // haze in it, `ap` (`aerial_at`'s texel), with SKY_AERIAL, then the ground mist. The clouds'
 // term at their depth joins after the mist, and a local medium's (fog, dust, smoke) after the
-// clouds'. Nothing blends toward what lies behind `c`.
-fn media(c: vec3<f32>, ap: vec4<f32>, h_m: f32, d: vec3<f32>, t_m: f32, ex: f32) -> vec3<f32> {
+// clouds'. Nothing blends toward what lies behind `c`. Weight `w` (`open_weight`) scales each
+// medium whole, its light and its extinction: 0 leaves `c`, 1 is the open air's.
+fn media(c: vec3<f32>, ap: vec4<f32>, h_m: f32, d: vec3<f32>, t_m: f32, ex: f32, w: f32) -> vec3<f32> {
     var o = c;
     if ((sky.flags & SKY_AERIAL) != 0u) {
-        o = o * ap.a + ap.xyz * (ex / sky.view_scale);
+        o = o * mix(1.0, ap.a, w) + ap.xyz * (w * ex / sky.view_scale);
     }
     if (sky.mist.x > 0.0) {
-        let tr = exp(-mist_depth(h_m, d.z, t_m));
+        let tr = mix(1.0, exp(-mist_depth(h_m, d.z, t_m)), w);
         let u = h_m - sky.mist.z + min(d.z * t_m, 0.0);
         o = o * tr + (1.0 - tr) * mist_light(sky.mist.z + max(u, 0.0), d) * ex;
     }
@@ -389,12 +390,51 @@ fn mist_light(h_m: f32, d: vec3<f32>) -> vec3<f32> {
     return j;
 }
 
-// The media section ([`media`]) at pixel `px` for its record `rec`: a hit at its distance,
-// its aerial term read from the volume or under SKY_AERIAL_BRUTE the pixel's own; a miss
-// under the mist unbounded, and under the haze (`sky.haze` not 1) only looking down from over
-// the mist's base, as a hit on the base plane would be.
+// The share of the sky that ends the media (ADR-0030): neither the volume nor the mist is
+// shadowed by terrain, so both stop where the sky does. `max(open_hit, open_cam)`: a miss is
+// open; a hit's `open_hit` is `saturate(8 x)`, `x` the visibility pair's sky mean at its
+// lighting texel (cosine-weighted about the face, so an open wall reads about 0.5 and a face
+// looking down 0; a canopy keeps a share, a cave none), or where the pair holds no sample the
+// column map's answer at the hit lifted into its air (pair.wgsl's `column_estimate`).
+// `open_cam`, read only under 1, is the share of 16 taps about the view's origin (8 on a ring
+// of 16 voxels, 8 on one of 32 turned half a step) that stand above their column's top, so the
+// media fade over a few metres into a cave and a cave mouth seen from the open keeps them.
+fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
+    if (!rec.found) {
+        return 1.0;
+    }
+    let o = vec2<f32>(unpack_offset(params.light_offset));
+    let q = vec2<i32>(floor((vec2<f32>(px) - o) / f32(params.light_scale) + 0.5));
+    var x = select(0.0, 1.0, above_column(rec.p + rec.n * (f32(COLUMN_CELL) + 0.5)));
+    if (on_light_grid(q)) {
+        let pair = textureLoad(pair_in, q, 0);
+        x = select(x, pair.x, pair.a > 0.0);
+    }
+    let open_hit = saturate(8.0 * x);
+    if (open_hit >= 1.0) {
+        return 1.0;
+    }
+    let eye = params.views[view_of(vec2<u32>(px))].origin;
+    var open = 0.0;
+    for (var i = 0u; i < 16u; i++) {
+        let a = f32(i % 8u) * (PI / 4.0) + f32(i / 8u) * (PI / 8.0);
+        let r = select(16.0, 32.0, i >= 8u);
+        open += select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
+    }
+    return max(open_hit, open / 16.0);
+}
+
+// The media section ([`media`]) at pixel `px` for its record `rec` under the aerial setting
+// (SKY_AERIAL; off, the mist goes with the haze): a hit at its distance, its aerial term read
+// from the volume or under SKY_AERIAL_BRUTE the pixel's own; a miss under the mist unbounded,
+// and under the haze (`sky.haze` not 1) only looking down from over the mist's base, as a hit
+// on the base plane would be. Weighted by `open_weight`: at 0 the pixel is returned untouched.
 fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
-    if (!sky_on() || ((sky.flags & SKY_AERIAL) == 0u && sky.mist.x <= 0.0)) {
+    if (!sky_on() || (sky.flags & SKY_AERIAL) == 0u) {
+        return c;
+    }
+    let w = open_weight(px, rec);
+    if (w <= 0.0) {
         return c;
     }
     let r = pixel_ray(vec2<u32>(px));
@@ -411,7 +451,7 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     } else if (t_ap > 0.0) {
         ap = aerial_at(aerial_in, aerial_uv(r.d), t_ap);
     }
-    return media(c, ap, h, r.d, t, ex);
+    return media(c, ap, h, r.d, t, ex, w);
 }
 
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.

@@ -1,6 +1,6 @@
 # 0035: Aerial perspective over the near and far field, and volumetric clouds that shadow the ground
 
-> **Status:** in-progress (brief 5d next, 2026-12-04); approved 2026-10-22; amended in place, see Amendments
+> **Status:** in-progress (brief 5d done, 2026-12-05); approved 2026-10-22; amended in place, see Amendments
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)
@@ -688,9 +688,9 @@ that was measured.
 - **Names at the base.** Where `dev` finds a different name at the base commit, the tree wins and the log says so; a
   missing mechanism (the one place the key light's visibility is computed, the `E_sky` reduction) is an architect
   amendment, not a workaround.
-- **Owner questions, brief 5d (2026-12-04; `dev` builds the recommended option unless the owner says otherwise).** (1)
-  The lake mist had no verdict: drop the preset now (recommended; `--mist 40,1.5` still makes it) or keep it as a flag
-  preset until the next close. (2) At night: the media fade as toward noon (recommended), or hold under the moon.
+- **Owner questions, brief 5d (2026-12-04; answered by the owner 2026-12-04, both as recommended).** (1) The lake
+  mist: dropped now (`--mist 40,1.5` still makes it), not kept as a flag preset until the next close. (2) At night:
+  the media fade as toward noon, not held under the moon.
 - **Cloud self-shadowing range.** The cone march reaches 1.2 km; a cloud's base under a tower deeper than that is lit as
   if the tower's top were thin. Nubis accepts it; Phase 8 judges it at sunset.
 
@@ -763,9 +763,9 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 | phase | owner | state | commit |
 |---|---|---|---|
 | 5 brief 5a: aerial perspective, the media section, the far fit ([log](logs/0035.md)) | dev | done | e89c4842 |
-| 5 brief 5c: the two media, the far fit removed ([log](logs/0035.md)) | dev | done; deviations: the setting `aerial` one bool, the mist entry on the look page, `--mist`'s B over the scene's level and taken at start-up, the mist's light model, flythrough lines +115, the runner's haze arms retuned (log) | committed with this row |
+| 5 brief 5c: the two media, the far fit removed ([log](logs/0035.md)) | dev | done; deviations: the setting `aerial` one bool, the mist entry on the look page, `--mist`'s B over the scene's level and taken at start-up, the mist's light model, flythrough lines +115, the runner's haze arms retuned (log) | a13a8219 |
 | 5 brief 5a-w: the owner's look | human | run 1 rejected 5a's look (2026-12-04); run 2 (2026-12-04, [log](logs/0035.md)): haze kept at x1000; "mist in run 4, for forest was good" (dawn 30/km 8 m); not said: the lake mist, whether outdoor starts with a medium on | |
-| 5 brief 5d: the enclosed camera, the media by the sun, the defaults | dev | not started | |
+| 5 brief 5d: the enclosed camera, the media by the sun, the defaults ([log](logs/0035.md)) | dev | done; the owner waived the window (2026-12-04), the orchestrator reviews the rehearsal's stills; deviations: the row names only non-default media, the share in the entries' words (banner rows), `hud/modes.rs` and `tests/menu.rs` touched, the box test's floor arm at its own exposure (log) | committed with this row |
 | 1: The shell, a flat layer, and its front depth | dev | not started | |
 | 2: Seeded noise, the weather map, the density and the weather input | dev | not started | |
 | 3: Light: cone march, octaves, phase, ambient, moon | dev | not started | |

@@ -229,7 +229,8 @@ fn the_root_and_a_group_draw_their_rows() {
         ("key far column", ""),
         ("key far mix step", ""),
         ("light weights normal", ""),
-        ("aerial on  needs --sky on", ""),
+        // The media's defaults: haze x1000 (with no sky, no share of it named).
+        ("aerial: haze x1000  needs --sky on", ""),
         ("young filter: young luma", ""),
         ("entity light world", ""),
     ];

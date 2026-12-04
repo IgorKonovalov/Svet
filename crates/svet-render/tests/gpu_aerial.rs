@@ -1,6 +1,6 @@
 //! The aerial perspective and the ground mist (ADR-0030): the volume read back after a frame,
 //! the composite's media section probed (`media`, `aerial_at`, `mist_depth`), and the meter
-//! over hazed hits.
+//! over hazed hits, and the camera in a sealed box that sees neither medium.
 //! Lavapipe, like every render test.
 
 use std::f32::consts::FRAC_PI_2;
@@ -125,7 +125,7 @@ fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
     let a = probe_in[i];
     let d = vec3<f32>(0.0, -1.0, 0.0);
     let ap = aerial_at(aerial_in, vec2<f32>(0.5), a.x);
-    probe_out[i] = vec4<f32>(media(probe_in[i + 1u].xyz, ap, a.y, d, a.x, a.z), ap.a);
+    probe_out[i] = vec4<f32>(media(probe_in[i + 1u].xyz, ap, a.y, d, a.x, a.z, 1.0), ap.a);
     probe_out[i + 1u] = vec4<f32>(exp(-mist_depth(a.y, d.z, a.x)));
 }
 ";
@@ -332,6 +332,113 @@ fn a_level_ray_reads_beer_lambert() {
     );
 }
 
+/// The exposures of [`an_enclosed_camera_sees_no_medium`]'s frames: the lamp's walls at 4 m
+/// mid-grey in the box; the sunlit floor in the open under clipping (1.6 % of the pixels at
+/// 255 with the media off, where the box's exposure clips half the frame).
+const BOX_EX: f32 = 0.5;
+const OPEN_EX: f32 = 1.0 / 64.0;
+
+/// The world of [`an_enclosed_camera_sees_no_medium`], 2 chunks of 10 cm voxels an edge: with
+/// `walls`, a rock box 10 m across, 1 m thick, from voxel 14 to 114 on each axis (hollow from 24
+/// to 104); without, rock below z 24.
+fn sealed(device: &wgpu::Device, queue: &wgpu::Queue, walls: bool) -> GpuWorld {
+    let table: MaterialTable = [Material::named("rock")].into_iter().collect();
+    let f = move |p: [i32; 3]| {
+        let shell =
+            p.iter().all(|v| (14..114).contains(v)) && !p.iter().all(|v| (24..104).contains(v));
+        if (walls && shell) || (!walls && p[2] < 24) {
+            1
+        } else {
+            AIR
+        }
+    };
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 2]), &FnSource(f), &table);
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    gpu
+}
+
+/// A camera at the centre of a sealed hollow box 8 m inside with 1 m walls, lit by the lamp,
+/// looking level at the sun 10 degrees up straight ahead, under haze 1000 and a mist of 30 per
+/// km and falloff 8 m whose base stands over the roof: the frame (the third, 160 x 90) equals
+/// the frame with the aerial perspective off byte for byte, and over half its pixels are lit
+/// (a byte over 8), so the bar is not met by a black frame. The same camera and sky over a bare
+/// floor 4 m under it: over half the pixels differ from the frame with `aerial` off by more than
+/// 2/255.
+#[test]
+fn an_enclosed_camera_sees_no_medium() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let el = 10f32.to_radians();
+    let sun = [0.0, -el.cos(), el.sin()];
+    let sky = Sky {
+        altitude_zero_z: 24.0,
+        haze: 1000.0,
+        mist: Mist {
+            density_per_km: 30.0,
+            falloff_m: 8.0,
+            base_m: 10.0,
+            g: 0.6,
+        },
+        ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
+    };
+    let cam = Camera {
+        position: Vec3::new(64.0, 64.0, 64.0),
+        ..south(0.0, 0.0)
+    };
+    // The frames with the media on, then off, of one frame at exposure `ex` over `gpu`.
+    let images = |gpu: &GpuWorld, ex: f32| {
+        let mut f = Frame::new(&device, &queue, 160, 90);
+        f.set_lighting(Lighting {
+            exposure: Exposure::Manual(ex),
+            ..Lighting::default()
+        });
+        f.set_sky(Some(sky));
+        [true, false].map(|aerial| {
+            set_aerial(&mut f, aerial);
+            for _ in 0..3 {
+                f.render(gpu, &cam, &LightSettings::at_eye());
+            }
+            svet_render::debug::read_rgba8(&device, &queue, f.target())
+        })
+    };
+    let moved = |a: &[u8], b: &[u8]| {
+        let n = a
+            .chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(p, q)| (0..3).any(|k| p[k].abs_diff(q[k]) > 2))
+            .count();
+        n as f64 / (a.len() / 4) as f64
+    };
+    let [on, off] = images(&sealed(&device, &queue, true), BOX_EX);
+    let lit = on
+        .chunks(4)
+        .filter(|p| p[..3].iter().any(|&v| v > 8))
+        .count() as f64;
+    println!(
+        "box: {} of {} pixels lit, {:.4} moved by the media",
+        lit,
+        on.len() / 4,
+        moved(&on, &off)
+    );
+    assert!(
+        lit > 0.5 * (on.len() / 4) as f64,
+        "the box's walls are lit: {lit}"
+    );
+    assert!(
+        on == off,
+        "the box's frame moved by the media: {:.4}",
+        moved(&on, &off)
+    );
+    let [on, off] = images(&sealed(&device, &queue, false), OPEN_EX);
+    let share = moved(&on, &off);
+    println!("floor: {share:.4} of the pixels moved by the media");
+    assert!(share > 0.5, "{share}");
+}
+
 /// The FSR 2 composite's pre-exposed radiance and the meter's tiles of `f` (FSR 2, the noon
 /// sky) over `gpu`, a floor of 4 m voxels 2 km across, the camera 40 m up looking 5 degrees
 /// down, under `aerial`.
@@ -465,11 +572,8 @@ mod reading {
         };
         let arms = [
             ("off", 1.0, Mist::default(), 0.0),
-            ("light haze", 30.0, Mist::default(), 0.0),
             ("canyon haze", 300.0, Mist::default(), 0.0),
             ("dawn mist", 1.0, mist(30.0, 8.0), 2.0),
-            ("lake mist", 1.0, mist(40.0, 1.5), 2.0),
-            ("both", 30.0, mist(40.0, 1.5), 2.0),
         ];
         for (name, haze, mist, h) in arms {
             let f = probed_frame(

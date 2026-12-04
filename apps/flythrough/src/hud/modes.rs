@@ -844,7 +844,7 @@ impl Modes {
         if self.sky {
             self.clock.write_words(out);
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
-            super::media::write_media_words(out, self.aerial, &self.media);
+            super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
             if l.key_cover != svet_render::settings::KeyCover::default() {

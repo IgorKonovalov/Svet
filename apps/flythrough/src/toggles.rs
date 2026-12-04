@@ -691,7 +691,7 @@ pub static TOGGLES: &[Toggle] = &[
     media!(
         "aerial",
         Lighting,
-        |m| hud::aerial_word(m.aerial, m.media.haze),
+        |m| hud::aerial_word(m.aerial, m.media.haze, m.sun_z()),
         |m, _| hud::next_aerial(&mut m.aerial, &mut m.media.haze)
     ),
     lighting!("young filter", YoungFilter, |m| format!(
@@ -712,9 +712,12 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("look {}", m.preset.name),
         flip: next_look,
     },
-    media!("mist", Look, |m| hud::mist_word(m.media.mist), |m, _| {
-        hud::next_mist(&mut m.media.mist)
-    }),
+    media!(
+        "mist",
+        Look,
+        |m| hud::mist_word(m.media.mist, m.sun_z()),
+        |m, _| { hud::next_mist(&mut m.media.mist) }
+    ),
     Toggle {
         press: Press::Menu,
         name: "far normal",
