@@ -1,6 +1,6 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** in-progress (Phases 1 to 4 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** implemented, awaiting the fresh close review (Phases 1 to 5 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
@@ -177,7 +177,7 @@ reading), read once with `--census` before and after.
 | 2: `svet-render` | dev | done | 32f88ccc |
 | 3: `svet-world` and `svet-assets` | dev | done | 7c1cabd1 |
 | 4: the apps | dev | done | d7b3612d |
-| 5: comments, manifests and docs | dev | done | committed with this row |
+| 5: comments, manifests and docs | dev | done | 4bbe40ca |
 
 ### Notes
 
@@ -283,5 +283,17 @@ reading), read once with `--census` before and after.
   dig at depth is checked by name on the RTX alone" relies on. A pick for the close review.
 
 ### Close triggers
+
+- Tip `4bbe40ca` (main `061c3152` unmoved; no merge). Every reading in `docs/plans/logs/0130.md`,
+  "Tip check"; dev box GA503QS, lavapipe, exclusive perf lock.
+- `cargo nextest run --workspace --profile quick`: 1475 passed, 51 skipped, 110.2 s.
+- `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo
+  deny check`, `RUSTDOCFLAGS=-D warnings cargo doc -p svet-render -p svet-app --no-deps`: exit 0.
+- Doctests of the six touched crates: 11 passed, 2 ignored. Check scripts: each exit 0; script
+  self-tests 73 of 73.
+- gpu, the 21 named binaries the phases reach (`--since main` selects the whole tier): 141
+  passed, 159 skipped, 448.9 s, load 1.63 to 2.87. Sole tests in reach: 5 of 5, 40.8 s.
+- Budgets: none move; the bloom drop's `--census` reading was not taken (Phase 2 note).
+- Open for the review: `dig_depth.rs`'s two asserting readings (Phase 5 note).
 
 ## Followups
