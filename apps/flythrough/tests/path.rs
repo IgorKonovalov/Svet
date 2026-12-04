@@ -145,7 +145,7 @@ fn the_cave_path_flies_in_air() {
 #[test]
 fn the_castle_path_flies_in_air() {
     let file = castle::castle_vox();
-    let src = castle::castle_source(
+    let src = flythrough::hall_castle_source(
         PATH_SEED,
         castle::castle_prefabs(&file).expect("every index is mapped"),
     );

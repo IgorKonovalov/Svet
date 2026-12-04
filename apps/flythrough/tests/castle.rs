@@ -13,7 +13,7 @@ fn source(file: &svet_assets::VoxFile) -> StampedSource<HallSource> {
     let bytes = svet_assets::encode(file);
     let parsed = svet_assets::VoxFile::parse(&bytes).expect("the castle parses");
     assert_eq!(&parsed, file, "the castle round-trips through its bytes");
-    castle::castle_source(
+    flythrough::hall_castle_source(
         1,
         castle::castle_prefabs(&parsed).expect("every index is mapped"),
     )
@@ -78,6 +78,15 @@ fn the_tiles_cover_the_box_in_27_models_of_at_most_256() {
     assert_eq!(t.iter().filter(|t| t.dungeon()).count(), 9);
 }
 
+/// The hall's gate shot is the cave's spawn pocket.
+#[test]
+fn the_hall_gate_is_the_cave_spawn() {
+    assert_eq!(
+        castle::Site::HALL.gate_eye,
+        flythrough::cave::UNBOUNDED_SPAWN.0
+    );
+}
+
 /// The gate, the wall beside it, the spawn's air and the rock under the floor, and every
 /// stone voxel the generator lists lands in the world as castle stone.
 #[test]
@@ -136,7 +145,7 @@ fn the_castle_stands_on_the_hill() {
     let table = flythrough::outdoor_castle_materials();
     let stone = castle::stone_row(&table).expect("the castle's rows");
     let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
-    let src = castle::stamped(hills, &site, placements);
+    let src = flythrough::castle_stamped(hills, &site, placements);
     assert_eq!(castle::material_from(stone, STONE), stone);
     assert_eq!(
         at(&src, site.world([gu, gv, -1])),
@@ -161,12 +170,22 @@ fn the_castle_stands_on_the_hill() {
     assert!(stamped == plain, "the column outside the box");
 }
 
-/// `castle.rs` is integer only.
+/// The castle crate's sources are integer only.
 #[test]
 fn the_castle_generator_holds_no_floating_point() {
-    let src = include_str!("../src/castle.rs");
-    for t in ["f32", "f64"] {
-        assert!(!src.contains(t), "castle.rs names {t}");
+    let files = [
+        ("lib.rs", include_str!("../../castle/src/lib.rs")),
+        ("church.rs", include_str!("../../castle/src/church.rs")),
+        ("fortress.rs", include_str!("../../castle/src/fortress.rs")),
+        ("palette.rs", include_str!("../../castle/src/palette.rs")),
+        ("parts.rs", include_str!("../../castle/src/parts.rs")),
+        ("shots.rs", include_str!("../../castle/src/shots.rs")),
+        ("tiles.rs", include_str!("../../castle/src/tiles.rs")),
+    ];
+    for (name, src) in files {
+        for t in ["f32", "f64"] {
+            assert!(!src.contains(t), "{name} names {t}");
+        }
     }
 }
 
@@ -201,7 +220,7 @@ fn the_whole_castle_holds_its_parts() {
     if file.models.len() == 27 {
         assert_eq!(dense, 382_500_000);
     }
-    let src = castle::castle_source(1, placements);
+    let src = flythrough::hall_castle_source(1, placements);
     let m = castle::material;
     let probe = |l: [i32; 3]| at(&src, world(l));
     assert_eq!(probe([380, 300, 100]), AIR, "the nave under the vault");
@@ -236,7 +255,7 @@ fn the_whole_castle_holds_its_parts() {
 #[ignore = "soak"]
 fn every_shot_has_room_around_its_eye() {
     let file = castle::castle_vox();
-    let src = castle::castle_source(1, castle::castle_prefabs(&file).unwrap());
+    let src = flythrough::hall_castle_source(1, castle::castle_prefabs(&file).unwrap());
     for shot in castle::CastleShot::ALL {
         let (eye, _, _) = shot.pose();
         assert_eq!(at(&src, eye), AIR, "{shot:?}");

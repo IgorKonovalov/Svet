@@ -540,7 +540,7 @@ fn castle_stone(table: &MaterialTable) -> svet_world::MaterialId {
 }
 
 /// `--castle`'s source over `base` at `site`: the castle generated, encoded (and written to
-/// `--castle-out`), parsed, mapped and placed ([`castle::stamped`]), each stage's time
+/// `--castle-out`), parsed, mapped and placed ([`crate::castle_stamped`]), each stage's time
 /// printed, then the prefabs' bytes.
 pub(crate) fn castle_source<S: svet_world::WorldSource>(
     base: S,
@@ -591,7 +591,7 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
         ms_since(t)
     );
     let t = now();
-    let source = castle::stamped(base, site, placements);
+    let source = crate::castle_stamped(base, site, placements);
     println!(
         "castle: placed at {:?} in {:.0} ms",
         site.origin,

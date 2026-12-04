@@ -63,7 +63,7 @@ fn main() {
         }
     }
     let file = castle::castle_vox();
-    let placed = castle::castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
+    let placed = flythrough::hall_castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
     drop(file);
     let base = *placed.base();
     for run in 1..=runs {

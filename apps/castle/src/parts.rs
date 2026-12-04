@@ -1,0 +1,141 @@
+//! The castle as a list of parts, each a castle-local box and an integer rule, and the shapes
+//! the rules share: pointed arches, merlons, octagons and sixteenths of a turn.
+
+use crate::{BOX_HI, BOX_LO, PLINTH, TORCH};
+
+/// A part of the castle: a castle-local box (minimum inclusive, maximum exclusive) and the
+/// index its rule gives each voxel inside it, or `None` to leave the voxel to earlier parts.
+pub(crate) struct Part {
+    pub(crate) lo: [i32; 3],
+    pub(crate) hi: [i32; 3],
+    pub(crate) rule: Box<dyn Fn(i32, i32, i32) -> Option<u8> + Send + Sync>,
+}
+
+impl Part {
+    pub(crate) fn new(
+        lo: [i32; 3],
+        hi: [i32; 3],
+        rule: impl Fn(i32, i32, i32) -> Option<u8> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            lo,
+            hi,
+            rule: Box::new(rule),
+        }
+    }
+
+    /// A box filled with one index.
+    pub(crate) fn fill(lo: [i32; 3], hi: [i32; 3], index: u8) -> Self {
+        Self::new(lo, hi, move |_, _, _| Some(index))
+    }
+
+    pub(crate) fn meets(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
+        (0..3).all(|k| self.lo[k] < hi[k] && lo[k] < self.hi[k])
+    }
+}
+
+/// `a * a + b * b` in `i64`.
+pub(crate) fn d2(a: i32, b: i32) -> i64 {
+    let (a, b) = (i64::from(a), i64::from(b));
+    a * a + b * b
+}
+
+/// A two-centred pointed arch standing on `h = 0` over the `2 * half` voxels `d` in
+/// `-half..half` across its span: true inside the opening. Each side is an arc of radius `2 *
+/// half` centered on the springing line at the opposite jamb, so the apex rises `half * sqrt(3)`
+/// above the springing line, which sits that far below `height`. Evaluated at voxel centres in
+/// doubled coordinates, so the opening is symmetric about the span's centre line.
+pub(crate) fn pointed_arch(d: i32, h: i32, half: i32, height: i32) -> bool {
+    let x = 2 * d + 1;
+    if h < 0 || x.abs() >= 2 * half {
+        return false;
+    }
+    let spring = height - half * 1732 / 1000;
+    if h < spring {
+        return true;
+    }
+    let y = 2 * (h - spring) + 1;
+    let r2 = 16 * i64::from(half) * i64::from(half);
+    d2(x + 2 * half, y) < r2 && d2(x - 2 * half, y) < r2
+}
+
+/// A merlon's pattern along a parapet: solid for the first 6 of every 12 voxels of `s`.
+pub(crate) fn merlon(s: i32) -> bool {
+    s.rem_euclid(12) < 6
+}
+
+/// A round tower's merlons: a checker of 6-voxel cells around the ring.
+pub(crate) fn ring_merlon(du: i32, dv: i32) -> bool {
+    (du.div_euclid(6) + dv.div_euclid(6)).rem_euclid(2) == 0
+}
+
+/// The octagon's distance from its centre, times 1000: the largest of `|a|`, `|b|` and
+/// `(|a| + |b|) / sqrt(2)`, so `oct(a, b) <= 1000 r` is a regular octagon of inradius `r`.
+pub(crate) fn oct(a: i32, b: i32) -> i64 {
+    let (a, b) = (i64::from(a.abs()), i64::from(b.abs()));
+    (1000 * a).max(1000 * b).max(707 * (a + b))
+}
+
+/// Which sixteenth of a turn `(du, dv)` lies in, counter-clockwise from `+u`: 0 to 15, sector
+/// `s` spanning `[45 s / 2, 45 (s + 1) / 2)` degrees; 0 at the centre. Integer only: the
+/// point is turned into the first quadrant and compared against the tangent of 45 / 2
+/// degrees, `4142 / 10000`.
+pub(crate) fn sector16(du: i32, dv: i32) -> i32 {
+    let (q, x, y) = if du > 0 && dv >= 0 {
+        (0, du, dv)
+    } else if du <= 0 && dv > 0 {
+        (1, dv, -du)
+    } else if du < 0 && dv <= 0 {
+        (2, -du, -dv)
+    } else if du >= 0 && dv < 0 {
+        (3, -dv, du)
+    } else {
+        return 0;
+    };
+    let (x, y) = (i64::from(x), i64::from(y));
+    let sub = if y * 10_000 < x * 4142 {
+        0
+    } else if y < x {
+        1
+    } else if y * 4142 < x * 10_000 {
+        2
+    } else {
+        3
+    };
+    4 * q + sub
+}
+
+/// A torch: a 2 x 2 x 3 block of torch material with its minimum corner at `lo`.
+pub(crate) fn torch(lo: [i32; 3]) -> Part {
+    Part::fill(lo, [lo[0] + 2, lo[1] + 2, lo[2] + 3], TORCH)
+}
+
+/// Every part of the castle, in evaluation order: the plinth first, so any later part's claim
+/// below the floor wins over it.
+pub(crate) fn parts() -> Vec<Part> {
+    use crate::fortress::{corner_tower, curtain_walls, dungeon, gatehouse, stair_house};
+    let mut p = vec![Part::fill(BOX_LO, [BOX_HI[0], BOX_HI[1], 0], PLINTH)];
+    p.extend(curtain_walls());
+    p.extend(corner_tower(60, 60, [1, 1]));
+    p.extend(corner_tower(60, 540, [1, -1]));
+    p.extend(corner_tower(540, 60, [-1, 1]));
+    p.extend(corner_tower(540, 540, [-1, -1]));
+    p.extend(gatehouse());
+    p.extend(crate::church::keep());
+    p.extend(stair_house());
+    p.extend(dungeon());
+    p
+}
+
+/// The index at castle-local `(u, v, w)` from `parts`, the last claim winning.
+pub(crate) fn index_at(parts: &[&Part], u: i32, v: i32, w: i32) -> u8 {
+    let mut idx = 0;
+    for p in parts {
+        if (p.lo[2]..p.hi[2]).contains(&w)
+            && let Some(i) = (p.rule)(u, v, w)
+        {
+            idx = i;
+        }
+    }
+    idx
+}

@@ -206,7 +206,7 @@ fn castle_vector() {
     let vox = h.finish();
     let placements = castle::castle_prefabs(&file).expect("every index is mapped");
     drop(file);
-    let source = castle::castle_source(1, placements);
+    let source = flythrough::hall_castle_source(1, placements);
     let table = flythrough::castle_materials(&cave_materials());
     let world = World::generate(ChunkExtent::new([2, -5, -2], [12, 6, 7]), &source, &table);
     let voxels = world.voxel_hash();
@@ -246,7 +246,11 @@ fn castle_outdoor_vector() {
         let bytes = svet_assets::encode(&file);
         let placements =
             castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
-        let world = World::generate(extent, &castle::stamped(hills, &site, placements), &table);
+        let world = World::generate(
+            extent,
+            &flythrough::castle_stamped(hills, &site, placements),
+            &table,
+        );
         let hashes: Vec<u64> = coords
             .iter()
             .map(|&c| flythrough::chunks_hash(&world, &[c]).expect("every chunk is resident"))

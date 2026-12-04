@@ -1,0 +1,18 @@
+[package]
+name = "castle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "A generated castle on the engine: parts as integer rules, written as a .vox scene and stamped as prefabs"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+svet-world.workspace = true
+svet-assets.workspace = true
+# The tile builders' threads, registered with the frame profiler when a binary links one.
+profiling.workspace = true

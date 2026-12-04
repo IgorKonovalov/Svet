@@ -17,7 +17,7 @@ fn gate_world() -> (svet_world::World, usize) {
         .iter()
         .filter(|t| castle::tiles_meeting(lo, hi)(t))
         .count();
-    let src = castle::castle_source(
+    let src = flythrough::hall_castle_source(
         1,
         castle::castle_prefabs(&file).expect("every index is mapped"),
     );

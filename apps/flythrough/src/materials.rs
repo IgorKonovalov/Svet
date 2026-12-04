@@ -34,15 +34,7 @@ pub const SHOWCASE_ROWS: [&str; 7] = [
     "crystal", "amethyst", "ember", "jade", "citrine", "rose", "sapphire",
 ];
 /// The castle's rows after the cave's, in its palette's order.
-pub const CASTLE_ROWS: [&str; 7] = [
-    "castle stone",
-    "castle trim",
-    "castle slate",
-    "castle wood",
-    "castle iron",
-    "castle glass",
-    "castle torch",
-];
+pub const CASTLE_ROWS: [&str; 7] = crate::castle::ROW_NAMES;
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
 pub const OUTDOOR_ROWS: [&str; 30] = [
     "grass",

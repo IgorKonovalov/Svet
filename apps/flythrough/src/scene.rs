@@ -6,9 +6,14 @@ use crate::cave;
 use crate::logic::RUBBLE;
 use crate::showcase;
 use crate::thin_rig;
+use std::sync::Arc;
 use svet_audio::Listener;
 use svet_render::Camera;
-use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, stream::Residency};
+
+use svet_world::{
+    Material, MaterialFlags, MaterialId, MaterialTable, Prefab, Rot, StampedSource, VoxelCoord,
+    stream::Residency,
+};
 
 /// A still camera on the bounded level (seed 1), with the manual exposure the stillness and
 /// settle rigs pin it at. `--level --pose NAME` starts the fly-through there.
@@ -570,6 +575,30 @@ fn with_castle_rows(table: &MaterialTable) -> MaterialTable {
     t
 }
 
+/// The hall in the cave of `seed` with the castle's placements (from `castle::castle_prefabs`)
+/// written over it. Each `Arc` is moved in, so a prefab's unrotated copy is freed as its
+/// rotated one is made.
+pub fn hall_castle_source(
+    seed: u64,
+    placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+) -> StampedSource<cave::HallSource> {
+    StampedSource::new(cave::HallSource::new(seed), placements)
+}
+
+/// `base` with the castle's `placements` (from `castle::castle_prefabs_on` at `site`) written
+/// over it, after the site's `castle::Site::clear_box` is cleared to air.
+pub fn castle_stamped<S: svet_world::WorldSource>(
+    base: S,
+    site: &castle::Site,
+    placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+) -> StampedSource<crate::structures::ClearedSource<S>> {
+    let (lo, hi) = site.clear_box();
+    StampedSource::new(
+        crate::structures::ClearedSource { base, lo, hi },
+        placements,
+    )
+}
+
 /// `table` with the ore's dim and beacon rows ([`cave::ORE_KIND_ROWS`]) appended, in the
 /// ore's albedo and, as `table`'s ore, without emission: the table a three-kind save replays
 /// with ([`crate::replay_file`]).
@@ -871,7 +900,7 @@ mod tests {
                 let extent = ChunkExtent::new([-1, -4, -1], [4, 5, 4]);
                 let (lo, hi) = (extent.min.0.map(|c| c * 64), extent.max.0.map(|c| c * 64));
                 let file = castle::castle_vox_where(4, castle::tiles_meeting(lo, hi));
-                let src = castle::castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
+                let src = hall_castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
                 let table = castle_materials(&with_emissive_ore(&cave_materials()));
                 World::generate(extent, &src, &table)
             }
