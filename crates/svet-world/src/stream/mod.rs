@@ -49,6 +49,9 @@ mod clip;
 mod residency;
 mod workers;
 
+pub use residency::Footprint;
+#[cfg(any(test, feature = "stream-oracle"))]
+pub use residency::QueuePlan;
 #[cfg(feature = "bench-internals")]
 pub use residency::{ShiftBench, ShiftRun};
 
@@ -427,6 +430,24 @@ impl Streamer {
         r.r_lod = r_lod;
         self.plan.set_residency(*r);
         self.rebuild_queue();
+    }
+
+    /// Sets the priority footprint around each focus chunk, or none (ADR-0104): within the
+    /// full tier, a load inside it is taken before every load outside it, each part nearest
+    /// first. It holds over focus steps and jumps until the next call. The queue is rebuilt
+    /// for the current focus; a call with the current footprint changes nothing. With none
+    /// the order is ADR-0003's.
+    pub fn set_priority(&mut self, f: Option<Footprint>) {
+        if self.plan.priority == f {
+            return;
+        }
+        self.plan.priority = f;
+        self.rebuild_queue();
+    }
+
+    /// The priority footprint ([`Streamer::set_priority`]).
+    pub fn priority(&self) -> Option<Footprint> {
+        self.plan.priority
     }
 
     /// Test support: when on, every incremental queue update and sweep is recomputed the full

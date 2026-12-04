@@ -113,6 +113,7 @@ impl Run {
             center,
             work_ms: 0.0,
             longest_ms: 0.0,
+            reach_whole: false,
         }))
     }
 
@@ -183,7 +184,33 @@ impl Run {
             }
         };
         match state {
-            PreRollState::Near { settled, of } => {
+            PreRollState::Near {
+                settled,
+                of,
+                reach_owed,
+                reach_of,
+            } => {
+                if reach_owed == 0
+                    && reach_of > 0
+                    && !p.reach_whole
+                    && let Some(st) = self.stream.as_ref().map(|s| s.streamer.stats())
+                {
+                    p.reach_whole = true;
+                    println!(
+                        "pre-roll reach: the near chunks' light reach ({reach_of} chunks) whole at step {}, {:.0} ms of steps, {settled} / {of} near chunks settled; {} chunks resident full, {} generated; reach first {}",
+                        p.pre.steps(),
+                        p.work_ms,
+                        st.resident_full,
+                        st.generated_chunks,
+                        self.stream
+                            .as_ref()
+                            .and_then(|s| s.streamer.priority())
+                            .map_or("off".to_owned(), |f| format!(
+                                "on (near {}, reach {})",
+                                f.half, f.reach
+                            )),
+                    );
+                }
                 l.progress.set(settled as u64, Some(of as u64));
                 Stage::PreRoll(p)
             }

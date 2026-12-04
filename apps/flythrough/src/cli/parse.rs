@@ -164,6 +164,7 @@ impl Args {
                 drain: Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN),
                 near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
                 full_first: None,
+                reach_first: false,
                 missing_light: svet_render::settings::MissingLight::Chain,
                 reach: svet_render::bake::ReachMode::Full,
                 queue_distance: false,

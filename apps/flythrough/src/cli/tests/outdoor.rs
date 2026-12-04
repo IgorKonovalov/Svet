@@ -1004,3 +1004,22 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
     assert_eq!(m.lighting.no_record_sky, NoRecordSky::Chain);
     assert_eq!((tog.get)(&m), "sky n/r chain seeded");
 }
+
+/// `--reach-first` is off by default; `on` sets the streamer's footprint to the near chunks
+/// (`--near`) dilated by the light radius (ADR-0104), and another word is refused.
+#[test]
+fn reach_first_sets_the_footprint_from_near_and_the_light_radius() {
+    use svet_world::stream::Footprint;
+    let parse = |v: &[&str]| parse_args_from(argv(v)).expect("parses");
+    assert_eq!(parse(&[]).reach_first(), None);
+    assert_eq!(parse(&["--reach-first", "off"]).reach_first(), None);
+    assert_eq!(
+        parse(&["--reach-first", "on"]).reach_first(),
+        Some(Footprint { half: 2, reach: 4 })
+    );
+    assert_eq!(
+        parse(&["--reach-first", "on", "--near", "1"]).reach_first(),
+        Some(Footprint { half: 1, reach: 4 })
+    );
+    assert!(parse_args_from(argv(&["--reach-first", "first"])).is_err());
+}

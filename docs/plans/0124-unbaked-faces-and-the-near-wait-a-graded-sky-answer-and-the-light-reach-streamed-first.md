@@ -440,8 +440,8 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 |---|---|---|---|
 | 1: the per-part spike and the workers' pace | dev | done; verdict: parts named (roots by ms; leaves, trunk and scaffold, thin branches by surface bricks), to the architect; deviations in Notes | 613b8cc3 |
 | 2: the no-record reading and today's baseline | dev | done; stop rule fired (black where lit 0.2382 at G2, 0.3750 at G3, of the landed rows), to the architect; deviations in Notes | 280d2451 |
-| 3: the sky chain and the graded horizon as arms | dev | done (exploration, under the amendment of 2026-12-04); candidate by the rule: `parents held`; floor stop not fired; the landing bar and the held-change line read over, to the architect; deviations in Notes | committed with this row |
-| 4: the light reach streamed first, the loading screen | dev | not started | |
+| 3: the sky chain and the graded horizon as arms | dev | done (exploration, under the amendment of 2026-12-04); candidate by the rule: `parents held`; floor stop not fired; the landing bar and the held-change line read over, to the architect; deviations in Notes | 52a14043 |
+| 4: the light reach streamed first, the loading screen | dev | done but one reading over its bar: with the footprint the G2 runs read it whole at full load 2 048 to 2 052 (bar 2 041; FS 2 034 to 2 040), to the architect; deviations in Notes | committed with this row |
 | 5: the near set at Chebyshev 1, and the flight | dev | not started | |
 | 6: the owner's window | human | not started | |
 | 7: the picks as defaults, tests and docs | dev | not started | |
@@ -511,6 +511,21 @@ Readings: [`logs/0124.md`](logs/0124.md).
   and the held-change line read over their bars (readings log); not split. The CPU
   horizon test of the wall reads the facing half's terms under 1e-3 and the whole at the two
   sectors along the wall, 0.0381.
+
+- Phase 4 deviations: files beyond the list: `crates/svet-render/src/bake/footprint.rs` (new:
+  `reach_footprint` and `reach_owed` with their tests; `summary.rs` stood at 1 148 of the 1 200
+  cap), `bake/mod.rs`, `bake/queue/split_tests/start.rs` (the `Near` state's new fields),
+  `apps/flythrough/src/cli/mod.rs`, `cli/parse.rs`, `cli/loading.rs` (the flag
+  `--reach-first on|off`, off by default until Phase 7; `cli/flags.rs` stood at its cap),
+  `cli/tests/outdoor.rs`, `run/loading/pre_roll.rs`, `src/streaming.rs` (`ReachWatch`: the
+  ordinal of the full load that made the footprint whole, over every loading stage; the
+  pre-roll's own line fired only at its first step, after the ball had landed). The footprint
+  and its order test support live in `svet-world`'s `stream::residency` (`Footprint`,
+  `QueuePlan` under the `stream-oracle` test feature, `Streamer::priority`). `PreRollState::Near`
+  carries `reach_of` beside `reach_owed`; `PreRoll::steps` added. The owed count reads
+  `QueueView::resident` (the streamer's full set) on the caller's thread. The readings are
+  loaded, not quiet (every bounded quiet wait timed out), and rep 1 ran on a cold pipeline
+  cache.
 
 ### Close triggers
 

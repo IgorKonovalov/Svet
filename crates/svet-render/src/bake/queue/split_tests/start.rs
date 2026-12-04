@@ -92,7 +92,12 @@ fn a_due_catch_up_does_not_hold_the_start() {
     );
     assert_eq!(
         after_a_step(false),
-        PreRollState::Near { settled: 0, of: 1 }
+        PreRollState::Near {
+            settled: 0,
+            of: 1,
+            reach_owed: 0,
+            reach_of: 0
+        }
     );
     assert_eq!(
         after_a_step(rig.read().held_for_start(ChunkCoord(C), false)),

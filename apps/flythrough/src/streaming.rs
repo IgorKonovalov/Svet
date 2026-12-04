@@ -183,6 +183,55 @@ pub(crate) struct Stream {
     pub(crate) stats: Option<svet_world::stream::StreamStats>,
     /// The exit's `streaming:` lines' readings.
     pub(crate) tally: ExitTally,
+    /// The near chunks' light footprint watched over the loads ([`ReachWatch`]), once loading
+    /// sets it.
+    pub(crate) reach: Option<ReachWatch>,
+}
+
+/// The near chunks' light footprint around a chunk (ADR-0104), watched over the full loads as
+/// [`Stream::track`] takes them, in their arrival order: the ordinal of the full load that
+/// made it whole. A load's arrival is the order the polls hand the loads over, not the order
+/// the workers finished them inside one poll's batch.
+pub(crate) struct ReachWatch {
+    center: ChunkCoord,
+    footprint: svet_world::stream::Footprint,
+    left: std::collections::HashSet<ChunkCoord>,
+    chunks: usize,
+    full_loads: u64,
+    pub(crate) whole_at: Option<u64>,
+}
+
+impl ReachWatch {
+    /// The footprint `f` around `center`, every chunk owed.
+    pub(crate) fn new(center: ChunkCoord, f: svet_world::stream::Footprint) -> Self {
+        let r = f.half + f.reach + 1;
+        let left: std::collections::HashSet<ChunkCoord> = (-r..=r)
+            .flat_map(|x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| [x, y, z])))
+            .filter(|&o| f.contains(o))
+            .map(|o| ChunkCoord([0, 1, 2].map(|k| center.0[k] + o[k])))
+            .collect();
+        Self {
+            center,
+            footprint: f,
+            chunks: left.len(),
+            left,
+            full_loads: 0,
+            whole_at: None,
+        }
+    }
+
+    /// Takes the next full load `c`; the line the load that makes the footprint whole prints.
+    fn take(&mut self, c: ChunkCoord, now_ms: f64) -> Option<String> {
+        self.full_loads += 1;
+        if !self.left.remove(&c) || !self.left.is_empty() || self.whole_at.is_some() {
+            return None;
+        }
+        self.whole_at = Some(self.full_loads);
+        Some(format!(
+            "streamer: the near chunks' light footprint ({} chunks: within {} of chunk {:?}, light reach {}) whole at full load {}, {now_ms:.0} ms since the start",
+            self.chunks, self.footprint.half, self.center.0, self.footprint.reach, self.full_loads
+        ))
+    }
 }
 
 /// The seconds after the first world frame at which [`ExitTally`] reads the fill.
@@ -319,6 +368,7 @@ impl Stream {
             images,
             stats: None,
             tally: ExitTally::default(),
+            reach: None,
         }
     }
 
@@ -326,11 +376,14 @@ impl Stream {
     /// now holds full into `latency_ms`.
     pub(crate) fn track(&mut self, ev: &svet_world::StreamEvents, mirror: &GpuWorld) {
         let tick = self.streamer.ticks();
+        let now_ms = self.tick_ms.last().copied().unwrap_or(0.0);
         let full = ev.loaded.iter().filter(|(_, t)| *t == Tier::Full);
         for (&(c, _), &lat) in full.zip(&ev.latency_ticks) {
             self.awaiting.insert(c, tick.saturating_sub(u64::from(lat)));
+            if let Some(line) = self.reach.as_mut().and_then(|w| w.take(c, now_ms)) {
+                println!("{line}");
+            }
         }
-        let now_ms = self.tick_ms.last().copied().unwrap_or(0.0);
         let tick_ms = &self.tick_ms;
         let latency = &mut self.latency_ms;
         self.awaiting.retain(|&c, &mut wanted| {
