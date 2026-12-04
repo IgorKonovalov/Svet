@@ -1,8 +1,7 @@
 # 0128: The gate tier's slowest tests: read quiet, cut by shared fixtures and smaller scenes or soak-marked, and no GPU test passes by skipping
 
-> **Status:** in-progress (Phases 1 and 1b done 2026-12-03; approved by the owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
-> Plan 0125 merges, beside the write-capability work and Plan 0126). Drafted 2026-12-03 by the
-> backlog review.
+> **Status:** implemented, awaiting the fresh close review (all phases done 2026-12-04; approved by
+> the owner, 2026-12-03, backlog review Q1 (a)). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03, from the backlog's "The gate tier's slowest tests, cut or
 > soak-marked" (owner, 2026-12-02), "The gate tier's tests over the 10 s line, and its wall
 > time", "`replay::a_save_leaves_no_tmp_...` times out under load", "GPU tests skip as passes
@@ -250,7 +249,7 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | 3: the CPU tests that time out | dev | done: the named tests 0.015 to 1.96 s alone (loaded); two loaded quick tiers 535 of 535 | 049eb237 |
 | 4: the GPU tests over the line | dev | done: 5 tests share a frame, 3 split (quiet alone 4.6 to 9.2 s), 3 `sole:`; `gpu_shutdown`'s children on lavapipe | committed with this row |
 | 5: the two soak tests' claims | dev | done: exposure, source switch, staircase; the canopy at the old poses under the floor's default 1/16 | 1eac22c8, a1c9ad2f, 20fff89b, 13a49ddc, 7ca07ad6 |
-| 6: the gate at the tip | dev | not started | |
+| 6: the gate at the tip | dev | done: main (v0.94.0) merged at 89c957d7; gate 1835 of 1835 passed, 1076.1 s, quiet at the start (load 1.91) but a lane building mid-run; over 849.9 s, the log names what holds it; no GPU test over 10 s alone | committed with this row |
 
 ### Notes
 
