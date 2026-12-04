@@ -100,6 +100,18 @@ Expect **exit 1 and exactly three breaks**, one over cap and two of the wrong sh
 
 The two trees are siblings, each its own root, so neither run reaches the other's rows.
 
+## `index-words/`: the indexes' whole-file word cap
+
+```
+node scripts/check-index-rows.mjs scripts/fixtures/index-words --today 2026-12-11
+```
+
+Expect **exit 1 and exactly one index over the word cap**:
+`docs/plans/README.md -> 2001 words, over the index cap of 2000: cut it to the roster`. The tree
+holds the two capped paths and no roster: `docs/plans/README.md` at 2,001 words and
+`docs/adrs/README.md` at exactly 2,000 (not reported; the cap is inclusive). With a date before
+2026-12-11 the same line is printed as a warning and the run exits 0.
+
 ## `test-tiers/`: for `check-test-tiers.mjs`
 
 ```
@@ -248,17 +260,49 @@ nothing, and `--binaries gpu_exposure` to the two packages that own a binary of 
 ## `plan-size/`: for `check-plan-size.mjs`
 
 ```
-node scripts/check-plan-size.mjs scripts/fixtures/plan-size
+node scripts/check-plan-size.mjs scripts/fixtures/plan-size --today 2026-12-10
+node scripts/check-plan-size.mjs scripts/fixtures/plan-size --today 2026-12-11
 ```
 
-Expect **exit 1 and exactly two findings**, then the count line `2 finding(s) across 2 plan(s)`:
+Before the fail date (2026-12-11) expect **exit 1 and exactly two findings**, the count line
+`2 finding(s) across 4 plan(s)`, and three warnings; from that date the plan and status caps turn
+into findings, **four** in all, and the What warning stays a warning:
 
 | Case | Seeded as | Expected |
 |------|-----------|----------|
 | an Implementation log over the cap | `0099-seeded-log-dump.md`: a 140-bullet readings table under the log | `docs/plans/0099-seeded-log-dump.md -> Implementation log is N lines, cap 150: ...` |
 | resume notes in the plan body | `0099-seeded-log-dump.md`: a `### Resume notes (...)` heading inside the log | `docs/plans/0099-seeded-log-dump.md:<line> -> resume notes in the plan body: ...` |
 | a short log that names resume notes in prose | `0098-seeded-within-cap.md`: "Resume notes" in a bullet, never a heading | not reported |
-| a plan numbered before 0055 | none seeded; the repository's own plans up to 0054 are the case | not scanned; their readings stay inline |
+| an active plan over 800 lines | `0097-seeded-long-active-plan.md`, 801 lines | `... -> 801 lines, over the active plan cap of 800: ...`, a warning before the date |
+| a status line over 40 words | `0097`: 30 words, 11 on a `> ` continuation, then a `> **Source:**` field not counted | `...:3 -> status line is 41 words, cap 40: ...`, a warning before the date |
+| a What over 60 words | `0097` Phase 1: a `- **What:**` bullet of 40 words and a continuation of 21, ended by the next bullet | `... -> 1 What paragraph(s) over 60 words, at line (words) 11 (61): ...`, always a warning |
+| a What of exactly 60 words | `0097` Phase 2, a `**What:**` paragraph | not reported; the cap is inclusive |
+| a closed plan over every cap | `done/0096-seeded-long-closed-plan.md`, 900 lines, a long status and What | not reported; only active plans are measured whole |
+| a plan numbered before 0055 | none seeded; the repository's own plans up to 0054 are the case | its log not scanned; its readings stay inline |
+
+`node --test scripts/check-plan-size.test.mjs` asserts both dates' findings and warnings exactly.
+
+## `budgets/`: for `check-budgets.mjs`
+
+```
+node scripts/check-budgets.mjs scripts/fixtures/budgets
+```
+
+Expect **exit 1 and exactly four findings**, then the count line `4 budget finding(s)`. The tree
+holds the counted sources at the repository's paths and its own `scripts/budgets.json`:
+
+| Case | Seeded as | Expected |
+|------|-----------|----------|
+| a count over its cap | five flags (`--one`, `--two` with the alias `--deux`, `--three` with its names on the next line, `--four` and `--five` through two functions' `NAMES` consts in one file) against a cap of 3 | `flythrough flags -> 5, over its cap of 3` |
+| a crate with no budget | `crates/seeded-new/src/lib.rs`, one code line | `code lines: crates/seeded-new -> 1, no budget in scripts/budgets.json: add one` |
+| a raise without its note | `AutoExposure fields` at base 1, cap 2, no `raised` | `AutoExposure fields -> cap 2 over its base 1 without a "raised": ... note` |
+| a budget for nothing | `code lines: crates/svet-gone` | `code lines: crates/svet-gone -> budget for nothing the gate counts: remove it` |
+| a raise with its note | `Lighting fields` at base 2, cap 3, `raised` dated with a reason and a name; three fields, one private and one `pub(crate)` | not reported |
+| rows that are not flags | a refused row, a row inside `#[cfg(test)]`, a row in `cli/tests.rs` | not counted |
+| a count at its cap | five WGSL code lines among comments and blank lines, cap 5 | not reported |
+
+`node --test scripts/check-budgets.test.mjs` asserts every count and finding, and floors on the
+repository's own counts.
 
 ## `images/`: for `check-images.mjs`
 
@@ -364,7 +408,7 @@ Each wide tree's silences are a comment, a block comment and a sentence string b
 ## `--self-test`: the counts are asserted, not printed
 
 ```
-node scripts/check-index-rows.mjs --self-test    # expects exit 0, 9 of 9
+node scripts/check-index-rows.mjs --self-test    # expects exit 0, 12 of 12
 ```
 
 Exit 0 from the green tree and from the repository is not on its own an assertion: a detector whose
@@ -372,4 +416,6 @@ row regexes stopped matching reports `0 rows, 0 over cap` and exits 0 from both.
 asserts the green tree's exact 3 regions and 4 rows with nothing reported; the red tree's exact 4
 regions, 8 rows, 1 over cap and 2 misshaped, with the over-cap line equal to the one above and each
 shape report in its printed form; and a floor of 5 rows in each of `docs/adrs/README.md` and
-`docs/plans/README.md` and 15 across the repository, which a dead detector takes to zero.
+`docs/plans/README.md` and 15 across the repository, which a dead detector takes to zero. It also
+reads `index-words/` on each side of the word cap's fail date (above) and asserts both of the
+repository's indexes are measured for words.
