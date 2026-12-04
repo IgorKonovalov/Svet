@@ -415,10 +415,12 @@ flowchart LR
   the first window's "very mechanical and unnatural; more variety, more noise"; the sources
   are in [the canyon reading](../references/procedural-canyons-and-strata.md).
 
-  1. **`bedded`: beds.** A constant table in `canyon.rs` replaces the uniform riser for this
-     arm: about 12 to 16 beds, each a thickness (illustrative: 8 to 90 voxels, no two
-     neighbours alike), a cliff share (0 for a slope former, up to all of it for a cliff
-     former) and a rock row. It builds one repeating `Curve` whose period, the beds' sum, is
+  1. **`bedded`: beds.** A table drawn per world seed (owner, question 7) replaces the uniform
+     riser for this arm: about 12 to 16 beds, each a thickness (illustrative: 8 to 90 voxels,
+     no two neighbours alike), a cliff share (0 for a slope former, up to all of it for a cliff
+     former) and a rock row, drawn by an integer hash of the seed and the bed's index from
+     constant ranges, built once per seed in `canyon.rs`'s thread-local store beside the pivots;
+     a test pins one seed's table and that two seeds differ. It builds one repeating `Curve` whose period, the beds' sum, is
      past the canyon's relief, so no view repeats. Inside a bed the ground rises by the cliff
      share over a short raw run at the bed's foot, then to the bed's top at a slope under 1: a
      cliff, then a bench or a rounded shoulder. The curve is monotone, fixed on every bed
@@ -499,7 +501,7 @@ flowchart LR
     `TERRACES`) if a bedded arm is picked, and their `--canyon` values are deleted. Plan
     0114's vectors are re-pinned once and disclosed. If 0114's Phase 8 golden exists by
     then, it is re-blessed (`gpu_ruins`, about 6 s on lavapipe).
-  - **`Terraced`** stays a setting or is deleted, by the owner's answer (question 6).
+  - **`Terraced`** is deleted with `value_fbm2` and its test arms (owner, question 6).
   - **The far-cell bar** (Notes) is asserted for the picked arm, or its exemption is named.
 
   The readings log records the Part A tip for the mid-plan review (question 1).
@@ -722,7 +724,7 @@ Phase 7 reads them.
 - **Phase 4b:** `RISER_KIND` and the smooth-riser arm; the window's riser question (width
   and kind are per bed now) and its two sed-built binaries.
 - **Phase 6:** the unpicked variety arms and their `--canyon` values; the uniform riser, if a
-  bedded arm is picked; `Terraced` with `value_fbm2` and its test arms, if question 6 says so.
+  bedded arm is picked; `Terraced` with `value_fbm2` and its test arms (question 6).
 - **Growth (a guess):** Phase 4b adds about 150 code lines to `apps/ruins`, already 98 over
   its cap of 1,303 after Phase 4; Phase 6 gives back the unpicked arms. The close proposes
   the raise from `loc.mjs`.
@@ -737,6 +739,7 @@ readings log.
 | 2026-12-02 | owner | 7, 8, 8b, 9, Budgets, Risks | Relief is 1.5 km (answer 4c), not 800 m: `RELIEF` 15,000, picked in `15,000..=20,000` at a new Phase 8b that waits on a fifth-clip-level plan of its own. Folded into the phases 2026-12-04. |
 | 2026-12-04 | architect | 3, 4, 7, Budgets | Phase 3 gains a cost pass (pivots held per cell, then `i64` weights) and its done-when 6 becomes a same-batch ratio with the fallback order; the derivative test's stencil is +-2; octave rotation moves to Phase 4's eroded shape; Phase 7 reads the bound's wasted chunks. |
 | 2026-12-04 | architect | 4, Risks | `Eroded` is its own gradient-noise field, so its band test compares it with its own base, not with `Terraced`, and the lake claim is its own test; the pivots live in a thread-local store in `canyon.rs` (`sites.rs` untouched), with a test that it changes no column; the phase names its `apps/terrain` files, the terrace curve's fixed points and the shape's `Z_LOW`/`Z_HIGH`. |
+| 2026-12-04 | owner | 4b, 6 | Answers 6 and 7: `Terraced` goes at Phase 6; the bed table is drawn per seed. |
 
 | 2026-12-04 | owner | 4b (new), 5, 6 | The first canyon window took `eroded` and found it mechanical: a new Phase 4b builds three variety arms (beds, rolling bedding, a warped channel), the window re-runs with today's `eroded` as the before, and Phase 6 deletes the unpicked arms. Part B's arithmetic moved to the readings log and the answered questions were shortened, for the size cap. |
 
@@ -791,7 +794,5 @@ Drafted without the interview; answered 2026-12-02, which was the go. ADR-0102 s
    fifth clip level to be seen whole; Part B is written for it (Amendments).
 5. **What the erosion may cost:** at most 4x the terraced canyon per chunk, bare; over that,
    fewer octaves first, then none.
-6. **(Open, 2026-12-04) `Terraced` once a bedded shape is the default.** (a) Delete it at
-   Phase 6 with `value_fbm2` and its test arms: the rule that an unpicked arm goes, and
-   `apps/ruins` is over its cap. (b) Keep it as a setting, as answer 2 had it.
-   **Recommended: (a).**
+6. **`Terraced` once a bedded shape is the default:** deleted at Phase 6 (owner, 2026-12-04).
+7. **The bed table:** drawn per world seed, not one authored constant (owner, 2026-12-04).
