@@ -16,7 +16,8 @@
 //! `--read-no-record-arms` draws frame `F`'s lighting once per arm of [`ARMS`] before the frame's
 //! own encode, the queue and the stream not stepped between them, and keeps each arm's `e` at the
 //! rows: every arm is read on the same pixels against the same records.
-//! `--read-no-record-steps` reads the rows every frame of the drain ([`Steps`]).
+//! `--read-no-record-steps` reads the rows every frame of the drain ([`Steps`]) on still hits,
+//! beside a control set of pixels holding a fresh record at `F` read the same way.
 
 use crate::run::Run;
 use crate::run::queue::PRE_ROLL_DRAIN_MS;
@@ -173,32 +174,97 @@ pub(crate) enum NoRecordRead {
         idle: u32,
         /// The drain's per-frame reads, with `--read-no-record-steps`.
         steps: Option<Vec<Steps>>,
+        /// The control set ([`control_rows`]) and its per-frame reads, with
+        /// `--read-no-record-steps`.
+        controls: Vec<Row>,
+        control_steps: Vec<Steps>,
+        /// The queue's `landings` at frame `F`.
+        landings_at: [u64; 4],
     },
     Done,
 }
 
+impl NoRecordRead {
+    /// The drain's state after frame `f`'s read `grid` of `rows`: with `steps_on`, the rows'
+    /// steps and the control set ([`control_rows`]), and the queue's `landings` then (`st`),
+    /// printed.
+    fn draining(
+        grid: &Grid,
+        rows: Vec<Row>,
+        arms: Vec<ArmRead>,
+        f: u32,
+        steps_on: bool,
+        st: Option<svet_render::bake::QueueStats>,
+    ) -> Self {
+        let steps = steps_on.then(|| vec![Steps::default(); rows.len()]);
+        let controls = if steps_on {
+            control_rows(grid)
+        } else {
+            Vec::new()
+        };
+        let landings_at = st.map_or([0; 4], |s| s.landings);
+        if steps_on {
+            println!(
+                "no record: frame {f}, steps on still hits (moved at most {STILL_HIT} voxel), a control set of {} pixels holding a fresh record (every {CONTROL_EVERY}th lit, at most {CONTROL_MAX}); {}",
+                controls.len(),
+                landings_text(landings_at)
+            );
+        }
+        Self::Draining {
+            rows,
+            arms,
+            at: f,
+            idle: 0,
+            steps,
+            control_steps: vec![Steps::default(); controls.len()],
+            controls,
+            landings_at,
+        }
+    }
+}
+
 /// One row's reads over the drain (`--read-no-record-steps`): the frame before's hit, shown
-/// visibility and word; the largest one-frame change while it stays no-record, and from its
-/// landing (the first frame its word is a fresh record) over [`LANDING_FRAMES`] frames with the
-/// value it showed the frame before. A change counts only where the hit moved at most
-/// [`HIT_MOVE_MAX`] voxels since the frame before.
+/// visibility and word. A frame is read only where the hit moved at most [`STILL_HIT`] voxels
+/// since the frame before (a still hit: the same lighting cell's face); the others are counted
+/// in `moved`. Read: the largest one-frame change over every still frame (the control set's
+/// figure), and while the row stays no-record the largest change apart where its source word
+/// switched at that frame and where it did not; from its landing (the first frame its word is
+/// a fresh record), the change at each offset 0 to [`LANDING_FRAMES`] with the value it showed
+/// the frame before.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Steps {
     prev: Option<([f32; 3], f32, u8)>,
+    /// Frames read and frames not read (the hit moved).
+    read: u32,
+    moved: u32,
+    /// The largest one-frame change over the still frames, whatever the word.
+    max: f32,
+    /// While no-record, no word switch at the frame: the largest change, and whether one is
+    /// over [`UNBAKED_STEP`].
     unbaked_max: f32,
     unbaked_over: bool,
+    /// While no-record, the word switched at the frame: the largest change, and whether one is
+    /// over [`UNBAKED_STEP`]; `switched` counts such frames.
+    switch_max: f32,
+    switch_over: bool,
+    switched: u32,
     landed: Option<Landing>,
 }
 
-/// A row's landing: the frame, the value shown the frame before, the largest one-frame change
-/// since.
+/// A row's landing: the frame, the value shown the frame before, and the one-frame change at
+/// each offset from the landing frame (`-1` where the frame was not read).
 #[derive(Clone, Copy, Debug)]
 struct Landing {
     frame: u32,
     before: f32,
-    max: f32,
-    /// The frame of the largest change.
-    max_at: u32,
+    by_offset: [f32; LANDING_FRAMES as usize + 1],
+}
+
+impl Landing {
+    /// The largest change over offsets `from..=LANDING_FRAMES`, 0 where none was read.
+    fn max_from(&self, from: usize) -> f32 {
+        self.by_offset[from..].iter().fold(0.0, |m, &d| m.max(d))
+    }
 }
 
 /// Frames after a landing its one-frame changes are read over: a fade's 16 and two more.
@@ -207,37 +273,76 @@ const LANDING_FRAMES: u32 = 18;
 /// A one-frame change over this while a row stays unbaked is counted (the amendment's 0.1).
 const UNBAKED_STEP: f32 = 0.1;
 
+/// Voxels a hit may move between two frames and still be read as the same face's: a still
+/// camera under one jitter phase holds every hit to the bit; this allows the float noise.
+const STILL_HIT: f32 = 0.01;
+
+/// Two display steps, the landing bar's and the control set's tolerance.
+const DISPLAY_STEPS: f32 = 2.0 / 255.0;
+
 impl Steps {
     /// The row's next frame `frame`: hit `h`, shown `e`, word `w`.
     fn push(&mut self, frame: u32, h: [f32; 3], e: f32, w: u8) {
         if let Some((ph, pe, pw)) = self.prev {
             let moved = (0..3).map(|k| (h[k] - ph[k]).powi(2)).sum::<f32>().sqrt();
+            let still = moved <= STILL_HIT;
             let d = (e - pe).abs();
-            if moved <= HIT_MOVE_MAX {
+            if still {
+                self.read += 1;
+                self.max = self.max.max(d);
                 if no_record_word(pw) && no_record_word(w) {
-                    self.unbaked_max = self.unbaked_max.max(d);
-                    self.unbaked_over |= d > UNBAKED_STEP;
+                    if pw == w {
+                        self.unbaked_max = self.unbaked_max.max(d);
+                        self.unbaked_over |= d > UNBAKED_STEP;
+                    } else {
+                        self.switched += 1;
+                        self.switch_max = self.switch_max.max(d);
+                        self.switch_over |= d > UNBAKED_STEP;
+                    }
                 }
-                if let Some(l) = self
-                    .landed
-                    .as_mut()
-                    .filter(|l| frame <= l.frame + LANDING_FRAMES && d > l.max)
+                if let Some(l) = self.landed.as_mut()
+                    && frame <= l.frame + LANDING_FRAMES
                 {
-                    (l.max, l.max_at) = (d, frame);
+                    l.by_offset[(frame - l.frame) as usize] = d;
                 }
+            } else {
+                self.moved += 1;
             }
             if self.landed.is_none() && no_record_word(pw) && w == SOURCE_RECORD {
+                let mut by_offset = [-1.0; LANDING_FRAMES as usize + 1];
+                if still {
+                    by_offset[0] = d;
+                }
                 self.landed = Some(Landing {
                     frame,
                     before: pe,
-                    max: if moved <= HIT_MOVE_MAX { d } else { 0.0 },
-                    max_at: frame,
+                    by_offset,
                 });
             }
         }
         self.prev = Some((h, e, w));
     }
 }
+
+/// The control set: the lit pixels whose word is a fresh record in `grid`, every
+/// [`CONTROL_EVERY`]th, at most [`CONTROL_MAX`].
+fn control_rows(grid: &Grid) -> Vec<Row> {
+    grid.lit()
+        .filter(|&(px, _)| grid.word(px) == SOURCE_RECORD)
+        .step_by(CONTROL_EVERY)
+        .take(CONTROL_MAX)
+        .map(|(px, h)| Row {
+            px,
+            hit: [h[0], h[1], h[2]],
+            e: grid.pair[px][0],
+            source: SOURCE_RECORD,
+        })
+        .collect()
+}
+
+/// The control set's stride and size.
+const CONTROL_EVERY: usize = 4;
+const CONTROL_MAX: usize = 20_000;
 
 /// The lighting grid's hits, visibility pairs and moments the last finished encode wrote.
 struct Grid {
@@ -411,14 +516,7 @@ impl Run {
                         ms: PRE_ROLL_DRAIN_MS,
                     }
                 });
-                let steps = steps_on.then(|| vec![Steps::default(); rows.len()]);
-                self.no_record = NoRecordRead::Draining {
-                    rows,
-                    arms,
-                    at: f,
-                    idle: 0,
-                    steps,
-                };
+                self.no_record = NoRecordRead::draining(&grid, rows, arms, f, steps_on, st);
                 false
             }
             NoRecordRead::Draining {
@@ -427,10 +525,17 @@ impl Run {
                 at,
                 idle,
                 steps,
+                controls,
+                control_steps,
+                landings_at,
             } => {
                 if let Some(steps) = steps.as_mut() {
                     let grid = Grid::read(gpu, &gfx.frame);
-                    for (r, st) in rows.iter().zip(steps.iter_mut()) {
+                    let read = rows
+                        .iter()
+                        .zip(steps.iter_mut())
+                        .chain(controls.iter().zip(control_steps.iter_mut()));
+                    for (r, st) in read {
                         let h = grid.hits.get(r.px).copied().unwrap_or([0.0; 4]);
                         let e = grid.pair.get(r.px).map_or(0.0, |p| p[0]);
                         st.push(self.frame - 1, [h[0], h[1], h[2]], e, grid.word(r.px));
@@ -467,7 +572,13 @@ impl Run {
                     println!("{l}");
                 }
                 if let Some(steps) = steps.as_ref() {
-                    for l in step_lines(&grid, &rows, steps) {
+                    let now = st.map_or([0; 4], |s| s.landings);
+                    let lines = steps_read(&grid, (&rows, steps), (controls, control_steps));
+                    for l in lines.into_iter().chain([format!(
+                        "no record: the queue's landings at frame {at}: {}; at the drained read: {}",
+                        landings_text(*landings_at),
+                        landings_text(now)
+                    )]) {
                         println!("{l}");
                     }
                 }
@@ -521,36 +632,162 @@ fn arm_lines(grid: &Grid, rows: &[Row], arms: &[ArmRead], at: u32) -> Vec<String
         .collect()
 }
 
-/// `--read-no-record-steps`' lines: over every row, the largest one-frame change while it was
-/// no-record (before its landing) and the share over [`UNBAKED_STEP`]; over the rows that landed
-/// with a record at the drained read, the largest one-frame change from the landing against
-/// `|before - r| / 16 + 2 / 255`, the rows over it and the largest excess.
+/// `--read-no-record-steps`' lines, over still frames ([`Steps`]): the row-frames not read; over
+/// every row while it was no-record, the largest one-frame change and the rows over
+/// [`UNBAKED_STEP`], apart where the source word switched at that frame and where it did not;
+/// over the rows that landed with a record at the drained read, the change at `+0` and over
+/// `+1..+18` against `|before - r| / 16 + 2 / 255`, the rows over it by offset, the largest
+/// excess, and the first ten rows over it at `+1..+18`.
 fn step_lines(grid: &Grid, rows: &[Row], steps: &[Steps]) -> Vec<String> {
+    let (mut read, mut moved) = (0u64, 0u64);
     let (mut n_un, mut max_un, mut over_un) = (0usize, 0.0f32, 0usize);
-    let (mut n_l, mut max_l, mut over_l, mut excess) = (0usize, 0.0f32, 0usize, f32::MIN);
+    let (mut n_sw, mut max_sw, mut over_sw) = (0usize, 0.0f32, 0usize);
+    let mut n_l = 0usize;
+    let (mut over0, mut excess0) = (0usize, f32::MIN);
+    let (mut over_rest, mut max_rest, mut excess_rest) = (0usize, 0.0f32, f32::MIN);
+    let mut by_offset = [0usize; LANDING_FRAMES as usize + 1];
+    let mut examples = Vec::new();
     for (r, s) in rows.iter().zip(steps) {
+        (read, moved) = (read + u64::from(s.read), moved + u64::from(s.moved));
         if s.prev.is_some() {
             n_un += 1;
             max_un = max_un.max(s.unbaked_max);
             over_un += usize::from(s.unbaked_over);
         }
+        if s.switched > 0 {
+            n_sw += 1;
+            max_sw = max_sw.max(s.switch_max);
+            over_sw += usize::from(s.switch_over);
+        }
         if let (Some(l), Some(rec)) = (s.landed, grid.record_of(r)) {
             n_l += 1;
-            max_l = max_l.max(l.max);
-            let bar = (l.before - rec).abs() / 16.0 + 2.0 / 255.0;
-            over_l += usize::from(l.max > bar);
-            excess = excess.max(l.max - bar);
+            let bar = (l.before - rec).abs() / 16.0 + DISPLAY_STEPS;
+            for (k, &d) in l.by_offset.iter().enumerate() {
+                by_offset[k] += usize::from(d > bar);
+            }
+            let (m0, rest) = (l.by_offset[0], l.max_from(1));
+            over0 += usize::from(m0 > bar);
+            excess0 = excess0.max(m0 - bar);
+            max_rest = max_rest.max(rest);
+            excess_rest = excess_rest.max(rest - bar);
+            if rest > bar {
+                over_rest += 1;
+                if examples.len() < 10 {
+                    examples.push(format!(
+                        "no record: steps, a row over the bar at +1..+18: px {}, hit {:.1} {:.1} {:.1}, landed at frame {}, before {:.4}, r {rec:.4}, bar {bar:.4}, by offset {}",
+                        r.px,
+                        r.hit[0],
+                        r.hit[1],
+                        r.hit[2],
+                        l.frame,
+                        l.before,
+                        l.by_offset
+                            .iter()
+                            .map(|d| format!("{d:.4}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ));
+                }
+            }
         }
     }
+    let share = |n: usize, of: usize| n as f64 / of.max(1) as f64;
+    let mut out = vec![
+        format!(
+            "no record: steps, row-frames read on still hits {read}, not read (the hit moved over {STILL_HIT} voxel) {moved}"
+        ),
+        format!(
+            "no record: steps, while unbaked (to each row's landing), the word unchanged: {n_un} rows, largest one-frame change {max_un:.4}, {over_un} rows ({:.4}) over {UNBAKED_STEP}",
+            share(over_un, n_un)
+        ),
+        format!(
+            "no record: steps, while unbaked, at a frame the word switched: {n_sw} rows, largest one-frame change {max_sw:.4}, {over_sw} rows ({:.4} of the {n_un}) over {UNBAKED_STEP}",
+            share(over_sw, n_un)
+        ),
+        format!(
+            "no record: steps, at the landing: {n_l} rows; at +0 {over0} rows over |before - r| / 16 + 2 / 255, largest excess {excess0:.4}; at +1..+18 {over_rest} rows ({:.4}) over it, largest one-frame change {max_rest:.4}, largest excess {excess_rest:.4}",
+            share(over_rest, n_l)
+        ),
+        format!(
+            "no record: steps, rows over the bar by offset (+0..+18): {}",
+            by_offset
+                .iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+    ];
+    out.extend(examples);
+    out
+}
+
+/// The control set's lines: over still frames, the largest one-frame change and the rows with
+/// one over [`DISPLAY_STEPS`] and over 0.1. A chunk (by the hit) whose control rows' value moved
+/// over [`DISPLAY_STEPS`] between `F` and the drained read is counted as one a block landed in
+/// (no per-chunk landing is exposed; this stands in for "a refade landed"), and the count over
+/// [`DISPLAY_STEPS`] is given again with its rows left out.
+fn control_lines(grid: &Grid, controls: &[Row], steps: &[Steps]) -> Vec<String> {
+    let chunk = |h: [f32; 3]| h.map(|v| (v / 64.0).floor() as i32);
+    let mut landed = std::collections::BTreeSet::new();
+    for r in controls {
+        let (Some(h), Some(p)) = (grid.hits.get(r.px), grid.pair.get(r.px)) else {
+            continue;
+        };
+        let moved = (0..3)
+            .map(|k| (h[k] - r.hit[k]).powi(2))
+            .sum::<f32>()
+            .sqrt();
+        if moved <= STILL_HIT && (p[0] - r.e).abs() > DISPLAY_STEPS {
+            landed.insert(chunk(r.hit));
+        }
+    }
+    let (mut max, mut over, mut over_tenth) = (0.0f32, 0usize, 0usize);
+    let (mut kept, mut kept_over) = (0usize, 0usize);
+    let (mut read, mut moved) = (0u64, 0u64);
+    for (r, s) in controls.iter().zip(steps) {
+        (read, moved) = (read + u64::from(s.read), moved + u64::from(s.moved));
+        max = max.max(s.max);
+        over += usize::from(s.max > DISPLAY_STEPS);
+        over_tenth += usize::from(s.max > 0.1);
+        if !landed.contains(&chunk(r.hit)) {
+            kept += 1;
+            kept_over += usize::from(s.max > DISPLAY_STEPS);
+        }
+    }
+    let n = controls.len();
+    let share = |a: usize, of: usize| a as f64 / of.max(1) as f64;
     vec![
         format!(
-            "no record: steps, while unbaked (to each row's landing): {n_un} rows, largest one-frame change {max_un:.4}, {over_un} rows ({:.4}) over {UNBAKED_STEP}",
-            over_un as f64 / n_un.max(1) as f64
+            "no record: control, {n} rows, row-frames read {read}, not read {moved}; largest one-frame change {max:.4}; {over} rows ({:.4}) over 2/255, {over_tenth} ({:.4}) over 0.1",
+            share(over, n),
+            share(over_tenth, n)
         ),
         format!(
-            "no record: steps, at the landing: {n_l} rows, largest one-frame change {max_l:.4}, {over_l} rows over |before - r| / 16 + 2 / 255, largest excess {excess:.4}"
+            "no record: control, {} chunks whose control value moved between frame F and the drained read; outside them {kept} rows, {kept_over} ({:.4}) over 2/255",
+            landed.len(),
+            share(kept_over, kept)
         ),
     ]
+}
+
+/// `--read-no-record-steps`' lines at the drained read: the rows' ([`step_lines`]) and the
+/// control set's ([`control_lines`]).
+fn steps_read(
+    grid: &Grid,
+    (rows, steps): (&[Row], &[Steps]),
+    (controls, control_steps): (&[Row], &[Steps]),
+) -> Vec<String> {
+    let mut out = step_lines(grid, rows, steps);
+    out.extend(control_lines(grid, controls, control_steps));
+    out
+}
+
+/// The queue's `landings` counters as the lines name them.
+fn landings_text(l: [u64; 4]) -> String {
+    format!(
+        "landings refaded {}, fallback {}, unfaded {}, bare {}",
+        l[0], l[1], l[2], l[3]
+    )
 }
 
 /// The rows' count by source word.
@@ -658,7 +895,8 @@ fn write_rows(
 }
 
 /// `--read-no-record-steps` beside `--read-no-record-rows`: one line per landed row: the pixel,
-/// its landing frame, the value before, its record, the largest one-frame change and its frame.
+/// its landing frame, the value before, its record and the change at each offset `+0..+18`
+/// (`-1` where the frame was not read).
 fn write_steps(
     path: &std::path::Path,
     grid: &Grid,
@@ -667,14 +905,18 @@ fn write_steps(
 ) -> std::io::Result<()> {
     use std::io::Write as _;
     let mut w = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(w, "px\tlanded\tbefore\tr\tmax\tmax at")?;
+    write!(w, "px\tlanded\tbefore\tr")?;
+    for k in 0..=LANDING_FRAMES {
+        write!(w, "\t+{k}")?;
+    }
+    writeln!(w)?;
     for (r, s) in rows.iter().zip(steps) {
         if let (Some(l), Some(rec)) = (s.landed, grid.record_of(r)) {
-            writeln!(
-                w,
-                "{}\t{}\t{:.4}\t{rec:.4}\t{:.4}\t{}",
-                r.px, l.frame, l.before, l.max, l.max_at
-            )?;
+            write!(w, "{}\t{}\t{:.4}\t{rec:.4}", r.px, l.frame, l.before)?;
+            for d in l.by_offset {
+                write!(w, "\t{d:.4}")?;
+            }
+            writeln!(w)?;
         }
     }
     w.flush()
@@ -728,23 +970,33 @@ mod tests {
         assert_eq!(f.dark_where_lit, 0.5);
     }
 
-    /// A row's steps: a held value's change while unbaked, its landing's frame and the value
-    /// before, the changes over the fade; a frame whose hit moved past the limit is not read.
+    /// A row's steps on still hits: a change at a word switch and one without apart, a frame
+    /// whose hit moved not read (and the next, whose frame before moved, read from it), the
+    /// landing's frame and value before and its changes by offset.
     #[test]
-    fn steps_read_the_unbaked_changes_and_the_landing() {
+    fn steps_read_still_hits_the_word_switches_and_the_landing_by_offset() {
         let mut s = Steps::default();
-        let h = [0.0; 3];
+        let (h, g) = ([0.0; 3], [5.0, 0.0, 0.0]);
         s.push(1, h, 0.2, SOURCE_NEIGHBORS);
         s.push(2, h, 0.35, SOURCE_LEVEL1);
-        s.push(3, [5.0, 0.0, 0.0], 0.9, SOURCE_LEVEL1);
-        s.push(4, [5.0, 0.0, 0.0], 0.3, SOURCE_LEVEL1);
-        s.push(5, [5.0, 0.0, 0.0], 0.32, SOURCE_RECORD);
-        s.push(6, [5.0, 0.0, 0.0], 0.36, SOURCE_RECORD);
+        s.push(3, g, 0.9, SOURCE_LEVEL1);
+        s.push(4, g, 0.3, SOURCE_LEVEL1);
+        s.push(5, g, 0.32, SOURCE_RECORD);
+        s.push(6, [5.005, 0.0, 0.0], 0.36, SOURCE_RECORD);
+        s.push(7, [5.5, 0.0, 0.0], 0.1, SOURCE_RECORD);
+        assert_eq!((s.read, s.moved), (4, 2));
+        assert!((s.switch_max - 0.15).abs() < 1e-6, "{}", s.switch_max);
+        assert!(s.switch_over, "0.15 is over 0.1");
+        assert_eq!(s.switched, 1);
         assert!((s.unbaked_max - 0.6).abs() < 1e-6, "{}", s.unbaked_max);
         assert!(s.unbaked_over);
+        assert!((s.max - 0.6).abs() < 1e-6, "{}", s.max);
         let l = s.landed.expect("landed");
         assert_eq!(l.frame, 5);
         assert!((l.before - 0.3).abs() < 1e-6);
-        assert!((l.max - 0.04).abs() < 1e-6, "{}", l.max);
+        assert!((l.by_offset[0] - 0.02).abs() < 1e-6, "{:?}", l.by_offset);
+        assert!((l.by_offset[1] - 0.04).abs() < 1e-6, "{:?}", l.by_offset);
+        assert_eq!(l.by_offset[2], -1.0, "the moved frame is not read");
+        assert!((l.max_from(1) - 0.04).abs() < 1e-6);
     }
 }
