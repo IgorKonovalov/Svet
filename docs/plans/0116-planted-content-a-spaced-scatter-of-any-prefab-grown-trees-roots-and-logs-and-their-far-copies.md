@@ -610,3 +610,10 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 ### Close triggers
 
 ## Followups
+
+## Amended 2026-12-04 (owner)
+
+Owner question 1 (the roots' generation cost): **option 1, Phase 3b as written** (the lay culled
+to what can reach the chunk; chunks bit-identical; the bar a tenth of today's; on a miss B, then
+C, then the architect). Phase 3b runs now in a lane stacked on `plan-0124` (it reuses that
+lane's `giant_parts` harness) and merges into main after Plan 0124.
