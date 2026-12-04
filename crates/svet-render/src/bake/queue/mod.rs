@@ -75,52 +75,14 @@ pub(super) const QUEUE_QUIET: u64 = 8;
 /// the view or the candidates keep changing.
 pub(crate) const WAITING_EVERY: u64 = 8;
 
-/// A hasher for chunk coordinates in the queue step's per-change sets: one multiply and rotate
-/// a word (FxHash's mix), where std's SipHash costs several times as much a key, and a flight
-/// hashes about a thousand mirror changes a step. No key comes from outside the process and no
-/// set's iteration order is read.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct ChunkHasher(u64);
+/// A set of chunk coordinates under [`svet_world::hash::ChunkHasher`]: a flight hashes about a
+/// thousand mirror changes a step, and no set's iteration order is read.
+pub(super) type ChunkSet = std::collections::HashSet<[i32; 3], svet_world::hash::ChunkBuildHasher>;
 
-impl ChunkHasher {
-    pub(super) fn add(&mut self, w: u64) {
-        self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-}
-
-impl std::hash::Hasher for ChunkHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for w in bytes.chunks(4) {
-            let mut b = [0u8; 4];
-            b[..w.len()].copy_from_slice(w);
-            self.add(u64::from(u32::from_le_bytes(b)));
-        }
-    }
-
-    fn write_u32(&mut self, i: u32) {
-        self.add(u64::from(i));
-    }
-
-    fn write_i32(&mut self, i: i32) {
-        self.add(u64::from(i as u32));
-    }
-
-    fn write_usize(&mut self, i: usize) {
-        self.add(i as u64);
-    }
-}
-
-/// A set of chunk coordinates under [`ChunkHasher`].
-pub(super) type ChunkSet =
-    std::collections::HashSet<[i32; 3], std::hash::BuildHasherDefault<ChunkHasher>>;
-
-/// A map from chunk coordinates under [`ChunkHasher`].
+/// A map from chunk coordinates under [`svet_world::hash::ChunkHasher`].
 pub(super) type ChunkMap<V> =
-    std::collections::HashMap<[i32; 3], V, std::hash::BuildHasherDefault<ChunkHasher>>;
+    std::collections::HashMap<[i32; 3], V, svet_world::hash::ChunkBuildHasher>;
+
 /// Bytes of prepared masks the queue holds at most; the farthest from the camera go first.
 pub(super) const PREPARED_BYTES_MAX: usize = 64 << 20;
 

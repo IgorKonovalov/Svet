@@ -1,6 +1,6 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** in-progress (Phases 1 and 2 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** in-progress (Phases 1 to 3 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
@@ -174,8 +174,8 @@ reading), read once with `--census` before and after.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: examples and scripts | dev | done | e67b9525 |
-| 2: `svet-render` | dev | done | committed with this row |
-| 3: `svet-world` and `svet-assets` | dev | not started | |
+| 2: `svet-render` | dev | done | 32f88ccc |
+| 3: `svet-world` and `svet-assets` | dev | done | committed with this row |
 | 4: the apps | dev | not started | |
 | 5: comments, manifests and docs | dev | not started | |
 
@@ -238,6 +238,10 @@ reading), read once with `--census` before and after.
   `apps/flythrough/tests/support`, 178 method calls) still take the pair; the flythrough one
   ignores it (`_device`, `_queue`). Six flythrough test files' UFCS calls
   `support::SyncNow::sync_now(..)` now call `svet_render::test_support::sync_now` directly.
+- Phase 3, the edit-coalescing check read one upload: no fix. Its test reads the dirty-chunk set
+  the sync drains (`take_dirty`), since `SyncStats` needs a device.
+- Phase 3 files outside its `Files touched`: `crates/svet-world/src/hash.rs` (`ChunkHasher` moved
+  there from `crates/svet-render/src/bake/queue/mod.rs`, which now imports it).
 
 ### Close triggers
 

@@ -171,7 +171,7 @@ node scripts/check-determinism.mjs scripts/fixtures/determinism
 node --test scripts/check-determinism.test.mjs
 ```
 
-Expect **exit 1 and exactly three findings**, then the count line `3 finding(s) across 4 files`.
+Expect **exit 1 and exactly five findings**, then the count line `5 finding(s) across 5 files`.
 The tree is laid out like the repository's deterministic crates:
 
 | Case | Seeded as | Expected |
@@ -182,12 +182,16 @@ The tree is laid out like the repository's deterministic crates:
 | tokens in a comment and a string, a tuple index `p.0.1`, a range `0..2`, a hex `0x1e3`, `env!` | `edit.rs` | not reported |
 | a spawn carrying the marker, whose test exists | `src/store.rs`, citing `tests/gen.rs::thread_count_does_not_change_the_hash` | not reported |
 | floats in an exempt file | `src/material.rs` | not reported |
-| a float in `svet-net` | `crates/svet-net/src/lib.rs` | not reported; svet-net is read for spawns and environment reads only |
+| a float in `svet-net` | `crates/svet-net/src/lib.rs` line 4, `as f32` | ``crates/svet-net/src/lib.rs:4 -> floating point `f32` `` |
+| a `.keys()` over a `RandomState` map | `crates/svet-world/src/stream.rs` line 15, `self.chunks.keys()` | ``crates/svet-world/src/stream.rs:15 -> `.keys()` over `chunks`, a RandomState map or set: its order differs per process`` |
+| the same map's keys collected then sorted, its values counted, a drain under the `determinism: hash order not read` marker, a set on a fixed hasher, a local `Vec` shadowing the field's name | `stream.rs` | not reported |
 
-The test file asserts the three lines and nothing beyond them, the repository's scan clean over
+The test file asserts the five lines and nothing beyond them, the exit status 1, the repository's scan clean over
 at least 60 files, and, in throwaway git trees, the forms the fixture keeps silent on: a marker
 naming a test that is gone, a `thread::Builder` chain, `rayon`, `env::args` after `use std::env`,
-and the float literals `1e3`, `2f64` and `1_000.25` against `isqrt`, `p.0.1`, `0x1e3` and `7u32`.
+the float literals `1e3`, `2f64` and `1_000.25` against `isqrt`, `p.0.1`, `0x1e3` and `7u32`,
+and `RandomState` chains through a `type` alias under a lock, a local `HashMap::new()` and an
+explicit `RandomState` parameter against a map on a fixed hasher.
 
 ## `file-size/`: for `check-file-size.mjs`
 
