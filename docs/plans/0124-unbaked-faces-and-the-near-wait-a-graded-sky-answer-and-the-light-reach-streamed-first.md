@@ -1,6 +1,6 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (2026-12-04; Phases 1-5 landed, Phase 6 the owner's window next)
+> **Status:** in-progress (2026-12-04; Phases 1-6 done; the window's runs 9 and 10 to the architect before Phase 7)
 > **Owner answers (2026-12-02):** the loading review's four questions, all recommended:
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -440,7 +440,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 | 3: the sky chain and the graded horizon as arms | dev | done (exploration, under the amendment of 2026-12-04); candidate by the rule: `parents held`; floor stop not fired; the landing bar and the held-change line read over, to the architect; deviations in Notes | 52a14043 |
 | 4: the light reach streamed first, the loading screen | dev | done but one reading over its bar: with the footprint the G2 runs read it whole at full load 2 048 to 2 052 (bar 2 041; FS 2 034 to 2 040), to the architect; deviations in Notes | 5c90fa4c |
 | 5: the near set at Chebyshev 1, and the flight | dev | done (exploration); K(near 1) on fast starts 1 203 (G2), 1 205 and 1 196 (FS) against 1 255, take max 1 191 in all six; every timed run loaded; deviations in Notes | 29bdc56a |
-| 6: the owner's window | human | not started | |
+| 6: the owner's window | human | done 2026-12-04; picks: `parents held`, near 1, footprint on, full-first 1, `--coarse` default; runs 9 (castle nave too bright) and 10 (streamed cave too dark) named wrong, to the architect | committed with this row |
 | 7: the picks as defaults, tests and docs | dev | not started | |
 
 ### Notes
