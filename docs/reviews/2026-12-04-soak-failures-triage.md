@@ -218,6 +218,14 @@ Each holds until the chore lane's step 1 names a cause.
      longer than 120 frames. That's a protocol change that runs longer on lavapipe.
    - **(c)** Drop the +30 clause and keep +60. That is a loosening.
 
+## Owner answers (2026-12-04)
+
+Both questions: **(a)**. A test pinned on the re-planting gets its pose found again in today's
+forest with its bar unchanged; the wobble test pins the exposure at the settle's end, its +1 point
+bar unchanged. The owner adds that auto exposure moves too hard and should be softer (backlog,
+"Auto exposure moves too hard"); the wobble restatement stands either way, since it reads the
+light, not the eye.
+
 ## Bookkeeping in this branch
 
 - `docs/backlog.md`, "Plan 0128's leftovers": the entry for these three now points here.
