@@ -698,7 +698,7 @@ impl Frame {
             device,
             &self.pipes.world_layout,
             &[
-                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
             ],
             &[
                 Res::Buf(&self.state.params),
@@ -719,6 +719,7 @@ impl Frame {
                 Res::Tex(self.sky.bound()[0]),
                 Res::Tex(self.sky.bound()[1]),
                 Res::Tex(world.column_map()),
+                Res::Buf(&self.far.uniform),
             ],
         )
     }
@@ -727,8 +728,8 @@ impl Frame {
 /// The world's group 0, as `common.wgsl` declares it: the frame's parameters (0), the mirror's
 /// pools, records, table and materials, the light samples and the emission scales, the blue
 /// noise (12), the exposure state (13), the list of lights (14), the entity mirror (15), and the
-/// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, and the mirror's column map
-/// (19).
+/// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, the mirror's column map
+/// (19), and the far field's uniform (20, `far_walk.wgsl`).
 fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let storage = |binding| wgpu::BindGroupLayoutEntry {
         binding,
@@ -779,6 +780,16 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 13,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 20,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,

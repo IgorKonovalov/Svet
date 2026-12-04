@@ -826,9 +826,9 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let vines = args.outdoor.vines();
     let streamer = if trees == crate::trees::TreeDensity::None {
         if vines {
-            Streamer::new(Arc::new(vined(hills, args.seed)), cfg)
+            far_streamer(&world, vined(hills, args.seed), args, spawn, cfg)
         } else {
-            Streamer::new(Arc::new(hills), cfg)
+            far_streamer(&world, hills, args, spawn, cfg)
         }
     } else {
         let forest = match args.outdoor.tree_form() {
@@ -844,9 +844,9 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
             ),
         };
         if vines {
-            Streamer::new(Arc::new(vined(forest, args.seed)), cfg)
+            far_streamer(&world, vined(forest, args.seed), args, spawn, cfg)
         } else {
-            Streamer::new(Arc::new(forest), cfg)
+            far_streamer(&world, forest, args, spawn, cfg)
         }
     };
     (
@@ -855,6 +855,27 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
             world, streamer, workers, spawn, pack,
         ))),
     )
+}
+
+/// `source` streamed under `cfg`, with the far field's clip levels generated into `world`
+/// around `spawn` first under `--far-draw` (`run::far::generate_far`).
+fn far_streamer<S: svet_world::WorldSource + Send + Sync + 'static>(
+    world: &World,
+    source: S,
+    args: &Args,
+    spawn: VoxelCoord,
+    cfg: StreamConfig,
+) -> Streamer {
+    if args.far_draw != svet_render::FarDraw::Off {
+        crate::run::far::generate_far(
+            world,
+            &source,
+            spawn,
+            crate::run::far::far_levels(args.profile),
+            cfg.workers,
+        );
+    }
+    Streamer::new(Arc::new(source), cfg)
 }
 
 /// A streamed world as the app takes it: the world, its streamer, the workers and the

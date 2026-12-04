@@ -108,6 +108,7 @@ mod alloc;
 mod budget;
 mod columns;
 mod emitters;
+pub(crate) mod far;
 mod feed;
 mod fit;
 mod format;
@@ -123,6 +124,8 @@ pub use self::budget::MirrorBudget;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
+pub use self::far::{FarDraw, FarUpload};
+pub(crate) use self::far::{FarState, MeshPool};
 pub use self::format::*;
 pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;
 pub(crate) use self::image::HeldImage;
@@ -392,6 +395,12 @@ pub struct GpuWorldConfig {
     /// Change feed entries one sync pulls at most, and the chunks each sliced pass visits
     /// (`feed.rs`); a sync with neither budget reads the feed to its end.
     pub pull_max: usize,
+    /// The far field's level windows' radius in clip chunks (ADR-0028): each level's window
+    /// is `2 clip_window + 1` clip chunks on an edge, its table entries past the near
+    /// window's; 0 for no far field.
+    pub clip_window: i32,
+    /// Chunk records reserved for the far field's `Cells` clip chunks, past the near ones.
+    pub clip_records: u32,
 }
 
 /// The defaults [`GpuWorldConfig::new`] gives, by name.
@@ -427,6 +436,8 @@ impl GpuWorldConfig {
             light_radius: DEFAULT_LIGHT_RADIUS,
             light_sync_samples: DEFAULT_LIGHT_SYNC_SAMPLES,
             pull_max: Self::DEFAULT_PULL_MAX,
+            clip_window: 0,
+            clip_records: 0,
         }
     }
 }
@@ -452,6 +463,8 @@ pub struct GpuWorld {
     columns: ColumnMap,
     images: Images,
     feed: feed::FeedReader,
+    /// The far field placed by [`GpuWorld::upload_far`].
+    far: Option<FarState>,
 }
 
 impl Default for GpuWorldConfig {
@@ -488,8 +501,15 @@ impl GpuWorld {
             .iter()
             .map(|&v| v.max(1) as usize)
             .product::<usize>();
-        let layout = ShardLayout::from_limits(&device.limits(), cfg.max_shard_units)
-            .with_budget(cfg.budget_bytes, cfg.record_chunks.unwrap_or(n as u64));
+        let layout = ShardLayout::from_limits(&device.limits(), cfg.max_shard_units).with_budget(
+            cfg.budget_bytes,
+            cfg.record_chunks.unwrap_or(n as u64) + u64::from(cfg.clip_records),
+        );
+        let clip_entries = if cfg.clip_window > 0 {
+            3 * (far::clip_edge(&cfg) as usize).pow(3)
+        } else {
+            0
+        };
         let storage = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_DST
             | wgpu::BufferUsages::COPY_SRC;
@@ -499,7 +519,7 @@ impl GpuWorld {
             device,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("chunk_table"),
-                contents: &vec![0xFF; n * 4],
+                contents: &vec![0xFF; (n + clip_entries) * 4],
                 usage: storage,
             },
         );
@@ -520,6 +540,7 @@ impl GpuWorld {
             columns: ColumnMap::new(device, window_size),
             images: Images::default(),
             feed: Default::default(),
+            far: None,
         }
     }
 

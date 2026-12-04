@@ -226,13 +226,18 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let d = ray.d;
     walk_steps = 0u;
     loads = 0u;
+    far_begin();
     let h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
     // Read before the normal modes' lookups touch the walk and the counters.
     let translucent_seen = walk.saw_translucent && params.translucent_layers > 0u;
+    var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
+    if (!h.found) {
+        far_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
+    }
     let counts = vec3<u32>(min(walk_steps, 255u), min(counted_loads(), 255u), min(counted_pool_reads(), 255u));
     // The entities, limited by the world's hit: the nearer of the two is the pixel's hit.
-    let e = entity_march(o, d, select(BIG, h.t, h.found));
-    let t_end = select(select(BIG, h.t, h.found), e.t, e.found);
+    let e = entity_march(o, d, select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found));
+    let t_end = select(select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found), e.t, e.found);
     let view = view_mode();
     let px = vec2<i32>(gid.xy);
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
@@ -242,6 +247,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(n), h.material, flags);
+    }
+    if (far_rec.found) {
+        pos = far_rec.pos;
+        info = far_rec.info;
     }
     if (e.found) {
         pos = entity_pos(o, d, e);
@@ -281,6 +290,7 @@ fn split_pixel(gid: vec2<u32>) {
     let ray = pixel_ray(gid);
     let d = ray.d;
     split_walk = true;
+    far_begin();
     let h = march(ray.o, d, BIG, false);
     split_walk = false;
     if (!h.found && h.material == SPLIT_HANDOFF) {
@@ -303,8 +313,14 @@ fn split_pixel(gid: vec2<u32>) {
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(ray.o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(face_normal(d, h)), h.material, flags);
+    } else {
+        let f = far_hit_record(vec2<i32>(gid), ray.o, d);
+        if (f.found) {
+            pos = f.pos;
+            info = f.info;
+        }
     }
-    let e = entity_march(ray.o, d, select(BIG, h.t, h.found));
+    let e = entity_march(ray.o, d, select(BIG, pos.w, (info.w & HIT_FOUND) != 0u));
     if (e.found) {
         pos = entity_pos(ray.o, d, e);
         info = entity_info(e);
@@ -327,5 +343,6 @@ fn field_resume(@builtin(global_invocation_id) gid: vec3<u32>) {
     let px = vec2<u32>(e.x & 0xFFFFu, e.x >> 16u);
     let r = vec3<u32>(e.z & 0xFFFFu, e.z >> 16u, e.w & 0xFFFFu);
     let v = vec3<i32>(r) + params.window_min * 64;
+    far_begin();
     field_pixel(px, true, bitcast<f32>(e.y), v, i32(e.w >> 16u) - 1);
 }

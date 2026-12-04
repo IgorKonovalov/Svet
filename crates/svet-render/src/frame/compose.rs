@@ -37,6 +37,7 @@ pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const FIELD_WALK_WGSL: &str = include_str!("../shaders/field_walk.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
+pub(crate) const FAR_WALK_WGSL: &str = include_str!("../shaders/far_walk.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
 pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
@@ -51,6 +52,7 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     HITREC_WGSL,
     ENTITY_WGSL,
     FIELD_WALK_WGSL,
+    FAR_WALK_WGSL,
     HIT_WGSL,
 ];
 

@@ -823,6 +823,10 @@ fn cube_exit(o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, v: vec3<i32>) -> f32 {
 // The first solid voxel along `o + d t` for `0 <= t <= t_limit`, its material read once, at
 // the hit, unless `march_material` is clear (then 0). With `cutaway` set the walk starts
 // passing: solid cells are stepped through until the first empty cell of a resident chunk.
+// Where the near walk ends along a primary ray: level 1's start under the far field
+// (far_walk.wgsl's `far_begin`), else BIG.
+var<private> near_limit: f32 = BIG;
+
 fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
     var miss = Hit(false, vec3<i32>(0), -1, 0.0, 0u);
     let bmin_i = params.window_min * 64;
@@ -848,8 +852,8 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             march_end = o + d * t;
             return miss;
         }
-        if (t > t_limit) {
-            march_end = o + d * t_limit;
+        if (t > min(t_limit, near_limit)) {
+            march_end = o + d * min(t_limit, near_limit);
             return miss;
         }
         let c = lookup_walk(v, t >= coarse_span.x && t <= coarse_span.y);

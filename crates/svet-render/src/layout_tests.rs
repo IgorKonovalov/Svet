@@ -155,6 +155,10 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         }),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
+        (_, "FarField") => raw(
+            "frame::far_field::FarUniform",
+            size_of::<crate::frame::far_field::FarUniform>(),
+        ),
         (_, "BakeJob") => raw("bake::JOB_BYTES", crate::bake::JOB_BYTES as usize),
         _ => return None,
     })
@@ -497,6 +501,7 @@ fn rust_value(name: &str) -> Option<f64> {
         "FACE_KEY_ONLY" => f64::from(crate::bake::FACE_KEY_ONLY),
         "COLUMN_CELL" => f64::from(crate::gpu_world::COLUMN_CELL),
         "COLUMN_CELLS" => f64::from(crate::gpu_world::COLUMN_CELLS),
+        "CLIP_UNIFORM_BIT" => f64::from(crate::gpu_world::far::CLIP_UNIFORM_BIT),
         "EMISSION_ROWS" => crate::frame::EMISSION_ROWS as f64,
         "FIRST" => f64::from(crate::font8x8::FIRST),
         "LAST" => f64::from(crate::font8x8::LAST),

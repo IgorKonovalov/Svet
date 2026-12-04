@@ -25,6 +25,7 @@ mod bloom;
 mod compose;
 mod dispatch;
 mod encode;
+pub(crate) mod far_field;
 mod light_store;
 mod lights;
 mod marcher;
@@ -38,6 +39,7 @@ mod sky;
 mod state;
 mod targets;
 mod timer;
+pub use far_field::RasterDrawn;
 mod upscale;
 
 use self::baked::*;
@@ -113,6 +115,8 @@ pub struct Frame {
     mark_colors: [[f32; 3]; 2],
     /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
     threads: crate::ThreadPlan,
+    /// The far field's uniform and raster pass ([`Frame::set_far_field`]).
+    far: far_field::FarField,
 }
 
 impl Frame {
@@ -191,6 +195,7 @@ impl Frame {
             restarts: 0,
             sky: SkyState::new(device),
             mark_colors: crate::entities::MARK_COLORS,
+            far: far_field::FarField::new(device),
         }
     }
 
@@ -471,6 +476,31 @@ impl Frame {
         self.state.field_split = on;
     }
 
+    /// Draws the far field the mirror holds ([`GpuWorld::upload_far`]) by `draw`, its levels
+    /// starting at `switch_t`'s first three distances along a ray (voxels) and ending at its
+    /// fourth (ADR-0028, ADR-0095). The raster draw keeps its targets at the internal size.
+    pub fn set_far_field(&mut self, draw: crate::FarDraw, switch_t: [f32; 4]) {
+        self.far.draw = draw;
+        self.far.switch_t = switch_t;
+        let size = [self.targets.width, self.targets.height];
+        self.far.fit(&self.device, size);
+        self.binds.clear();
+    }
+
+    /// What the last raster pass drew, with the fragments it shaded under the steps view (its
+    /// counting pipeline) read back at once.
+    pub fn far_raster_reading(&self) -> RasterDrawn {
+        let b = crate::readback::read_buffer(&self.device, &self.queue, &self.far.counter, 0, 4);
+        RasterDrawn {
+            fragments: u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+            ..*self
+                .far
+                .drawn
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+    }
+
     /// Sets the lighting knobs; a change of [`Lighting::bake_pool_bytes`] rebuilds an allocated
     /// store empty.
     pub(crate) fn set_lighting(&mut self, lighting: Lighting) {
@@ -598,6 +628,7 @@ impl Frame {
     /// chain (once made), the store's pool (once allocated) and the entity mirror ([`crate::EntityMirror::bytes`]) occupy.
     pub fn frame_bytes(&self) -> u64 {
         self.targets.bytes()
+            + self.far.bytes()
             + self.entities.bytes()
             + crate::entities::MARK_BUFFER_BYTES
             + self.probe.volume.get().map_or(0, ProbeVolume::bytes)
@@ -632,6 +663,7 @@ impl Frame {
             f.resize(device, internal, output);
         }
         self.sync_bloom();
+        self.far.fit(device, [w, h]);
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

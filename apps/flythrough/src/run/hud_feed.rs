@@ -896,6 +896,10 @@ impl Run {
             hud::start_row(out);
             let _ = write!(out, "mirror pack {}", self.modes.mirror_pack.name());
         }
+        if self.args.far_draw != svet_render::FarDraw::Off {
+            hud::start_row(out);
+            let _ = write!(out, "far field {}", self.args.far_draw.name());
+        }
         if let Some(secs) = self.args.bake.pre_roll_drain {
             crate::run::queue::write_drain_banner(
                 out,

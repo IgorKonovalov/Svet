@@ -139,6 +139,8 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         samples: None,
         window_ms: [Vec::new(), Vec::new()],
         fade: Vec::new(),
+        far_placed: false,
+        far_reading: Default::default(),
         stream: None,
         pilot: None,
         walk: None,

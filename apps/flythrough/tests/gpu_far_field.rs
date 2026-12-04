@@ -1,0 +1,248 @@
+//! The far field's skeleton (ADR-0028, ADR-0095) on the software adapter, under both draws: a
+//! box 150 m away on a ground plane is absent with the far field off and hit at exactly its
+//! face with it on, the ground splits by distance into the near level and level 1, and a clip
+//! hit reads no baked store and draws no emissive sample.
+
+mod support;
+
+use support::*;
+use svet_render::test_support::{FrameOnce, FrameSetters};
+use svet_render::{FarDraw, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
+use svet_world::lod::{MipRule, PlaneBoxSource};
+use svet_world::{ChunkExtent, MaterialId, VoxelCoord, World};
+
+/// The near store's chunks, and level 1's clip chunks.
+const NEAR: ([i32; 3], [i32; 3]) = ([-4, -4, -1], [4, 4, 1]);
+const LEVEL1: ([i32; 3], [i32; 3]) = ([-4, -8, -2], [16, 8, 2]);
+/// The level windows' radius: level 1's chunks lie within 16 of the eye's.
+const CLIP_WINDOW: i32 = 16;
+/// `r_full` 4: `s_1 = 2 x 64 = 128` voxels, `w_1 = 64`, the hard switch at 96.
+const SWITCH_1: f32 = 96.0;
+const EYE: [f32; 3] = [0.5, 0.5, 20.5];
+/// The ground's and the box's material.
+const GROUND: MaterialId = flythrough::cave::ROCK;
+
+/// The plane with the box at x 1500..1600, y -100..100, z 0..200, the near store generated
+/// and level 1 generated over [`LEVEL1`].
+fn far_world() -> World {
+    let source = PlaneBoxSource::new(GROUND).with_box([1500, -100, 0], [1600, 100, 200], GROUND);
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    world.generate_clip(
+        1,
+        ChunkExtent::new(LEVEL1.0, LEVEL1.1),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    world
+}
+
+struct FarRig {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    gpu: GpuWorld,
+    frame: Frame,
+}
+
+/// `world` mirrored with level 1 placed (when `levels` is 1) and drawn by `draw`.
+fn far_rig(world: &World, draw: FarDraw, levels: u8) -> Option<FarRig> {
+    let budget = 192 << 20;
+    let (device, queue) = software_device(budget)?;
+    let cfg = GpuWorldConfig {
+        budget_bytes: budget,
+        clip_window: CLIP_WINDOW,
+        clip_records: 2048,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    while svet_render::test_support::sync_now(&mut gpu, world)
+        .expect("the mirror fits")
+        .pending_chunks
+        > 0
+    {}
+    let mut enc = device.create_command_encoder(&Default::default());
+    let up = gpu
+        .upload_far(
+            world,
+            VoxelCoord(EYE.map(|v| v as i32)),
+            levels,
+            (true, true),
+            4,
+            &mut enc,
+        )
+        .expect("the clip records fit");
+    queue.submit([enc.finish()]);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    println!("far upload: {up:?}");
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    frame.set_resolution(svet_render::settings::LightingResolution::Full);
+    frame.set_far_field(draw, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]);
+    Some(FarRig {
+        device,
+        queue,
+        gpu,
+        frame,
+    })
+}
+
+/// One pixel of the hit buffer: its position and `t`, its normal, material and level, and
+/// whether it hit.
+struct Px {
+    p: [f32; 4],
+    n: [f32; 3],
+    level: u16,
+    found: bool,
+}
+
+impl FarRig {
+    /// The hit buffer of one frame of the eye looking +x.
+    fn hits(&self) -> Vec<Px> {
+        self.frame
+            .render(&self.gpu, &camera_looking_x(EYE), &LightSettings::at_eye());
+        let pos = svet_render::debug::read_rgba32f(
+            &self.device,
+            &self.queue,
+            svet_render::debug::hit_positions(&self.frame),
+        );
+        let info = svet_render::debug::read_rgba16u(
+            &self.device,
+            &self.queue,
+            svet_render::debug::hit_records(&self.frame),
+        );
+        pos.iter()
+            .zip(&info)
+            .map(|(p, r)| Px {
+                p: *p,
+                n: svet_render::test_support::octa16_normal(r[0], r[1]),
+                level: (r[3] >> 7) & 3,
+                found: r[3] & 1 != 0,
+            })
+            .collect()
+    }
+}
+
+/// The pixel whose ray passes nearest `(1500, 0.5, 20.5)`: the image's centre, the eye's height.
+const BOX_PX: (u32, u32) = (WIDTH / 2, HEIGHT / 2);
+
+fn px_index((x, y): (u32, u32)) -> usize {
+    (y * WIDTH + x) as usize
+}
+
+fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|k| (a[k] - b[k]).abs() < 1e-3)
+}
+
+/// The ground below the horizon and the box, under `draw`: every ground hit on z = 0 with
+/// normal +z, the near level inside the switch, level 1 only past it (under the march, every
+/// ground hit past it); the box's face at x = 1500, normal -x, level 1.
+fn the_skeleton_under(draw: FarDraw) {
+    let world = far_world();
+    let Some(rig) = far_rig(&world, draw, 1) else {
+        return;
+    };
+    let hits = rig.hits();
+    let mut ground = [0usize; 2];
+    for (i, h) in hits.iter().enumerate() {
+        if !h.found || h.p[0] >= 1500.0 - 1e-3 {
+            continue;
+        }
+        let t = h.p[3];
+        assert!(
+            h.p[2].abs() < 1e-3,
+            "pixel {i}: a ground hit at z {}",
+            h.p[2]
+        );
+        assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
+        if t < SWITCH_1 {
+            assert_eq!(h.level, 0, "pixel {i} at t {t}");
+        }
+        if h.level == 1 {
+            assert!(t >= SWITCH_1, "pixel {i}: level 1 at t {t}");
+        }
+        if draw == FarDraw::March && t >= SWITCH_1 {
+            assert_eq!(h.level, 1, "pixel {i} at t {t}");
+        }
+        ground[usize::from(h.level)] += 1;
+    }
+    println!("{draw:?}: ground hits by level {ground:?}");
+    assert!(ground[0] > 1000 && ground[1] > 1000, "{ground:?}");
+    let b = &hits[px_index(BOX_PX)];
+    assert!(b.found, "the box pixel hits");
+    assert!(
+        (b.p[0] - 1500.0).abs() < 1e-3,
+        "the box face at x {}",
+        b.p[0]
+    );
+    assert!(near(b.n, [-1.0, 0.0, 0.0]), "the box normal {:?}", b.n);
+    assert_eq!(b.level, 1);
+}
+
+/// Plan 0033 Phase 1 bar 1 under the march (arm A).
+#[test]
+fn a_box_at_150_m_is_hit_with_the_far_field_on_by_the_march() {
+    the_skeleton_under(FarDraw::March);
+}
+
+/// Plan 0033 Phase 1 bar 1 under the raster pass (arm B).
+#[test]
+fn a_box_at_150_m_is_hit_with_the_far_field_on_by_the_mesh() {
+    the_skeleton_under(FarDraw::Raster);
+}
+
+/// With no clip levels the box pixel misses, and no ground hit lies past the near extent.
+#[test]
+fn with_no_clip_levels_the_box_is_absent() {
+    let world = far_world();
+    let Some(rig) = far_rig(&world, FarDraw::March, 0) else {
+        return;
+    };
+    let hits = rig.hits();
+    assert!(!hits[px_index(BOX_PX)].found, "the box pixel misses");
+    let beyond = hits
+        .iter()
+        .filter(|h| h.found && h.p[0] >= (NEAR.1[0] * 64) as f32)
+        .count();
+    assert_eq!(beyond, 0, "ground hits past the near extent");
+}
+
+/// Plan 0033 Phase 1 bar 2: with the near store baked and counted, no face misses it, and
+/// every level-1 pixel's emissive sample is exactly 0, under both draws.
+#[test]
+fn a_clip_hit_reads_no_store_and_is_not_missing() {
+    let world = far_world();
+    for draw in [FarDraw::March, FarDraw::Raster] {
+        let Some(mut rig) = far_rig(&world, draw, 1) else {
+            return;
+        };
+        bake_around(
+            &mut rig.gpu,
+            &mut rig.frame,
+            &world,
+            EYE.map(|v| v as i32),
+            4,
+            64,
+        );
+        rig.frame.light_mut().set_count_store(true);
+        let hits = rig.hits();
+        let stats = rig.frame.light().read_store_stats();
+        let light = svet_render::debug::read_float(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::irradiance(&rig.frame),
+        );
+        let mut far = 0;
+        for (i, h) in hits.iter().enumerate() {
+            if h.found && h.level == 1 {
+                far += 1;
+                assert_eq!(
+                    [light[i][0], light[i][1], light[i][2]],
+                    [0.0; 3],
+                    "{draw:?}: pixel {i}'s emissive sample"
+                );
+            }
+        }
+        println!("{draw:?}: missing {}, level-1 pixels {far}", stats.missing);
+        assert_eq!(stats.missing, 0, "{draw:?}: store_missing");
+        assert!(far > 1000, "{draw:?}: {far} level-1 pixels");
+    }
+}

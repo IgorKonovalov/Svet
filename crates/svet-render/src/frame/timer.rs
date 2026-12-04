@@ -97,6 +97,16 @@ impl PassTimer {
         }
     }
 
+    /// The timestamp writes for a render pass timed as pass `i`.
+    pub fn render_writes_at(&self, i: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+        assert!(i < self.passes, "pass {i} of {}", self.passes);
+        wgpu::RenderPassTimestampWrites {
+            query_set: &self.queries,
+            beginning_of_pass_write_index: Some(2 * i),
+            end_of_pass_write_index: Some(2 * i + 1),
+        }
+    }
+
     /// The timestamp writes for a render pass timed as pass 0, such as the HUD overlay's.
     pub fn render_writes(&self) -> wgpu::RenderPassTimestampWrites<'_> {
         wgpu::RenderPassTimestampWrites {

@@ -12,11 +12,12 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The twelve before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 25] = [
+pub const FRAME_PASSES: [&str; 26] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
     "sky irradiance",
+    "far raster",
     "hit",
     "gradient",
     "light",
@@ -356,6 +357,17 @@ impl Frame {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
         let binds = self.bind_groups(encoder, world);
+        let size = [self.targets.width, self.targets.height];
+        self.far.write(&self.queue, world, &uni.p.views[0], size);
+        let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
+        self.far.encode(
+            &self.device,
+            encoder,
+            world,
+            &uni.p.views[0],
+            self.state.look.view == ViewMode::Steps,
+            timer.zip(raster).map(|(t, i)| t.render_writes_at(i as u32)),
+        );
         self.record(encoder, &uni, &binds, timer);
     }
 
@@ -595,6 +607,8 @@ impl Frame {
                 Res::Buf(&t.split_args),
                 Res::Tex(&t.transmit),
                 Res::Buf(&self.baked.pool),
+                Res::Tex(self.far.hit_inputs()[0]),
+                Res::Tex(self.far.hit_inputs()[1]),
             ],
         );
         let half = t.half_pos.is_some();
@@ -702,14 +716,17 @@ impl Frame {
         let resume_bind = binds.split.then(|| {
             encoder.clear_buffer(&t.split_args, 0, None);
             encoder.clear_buffer(binds.split_list, 0, Some(16));
-            self.binds.io(
+            self.binds.io_at(
                 device,
                 &self.pipes.hit.resume_layout,
+                &[0, 1, 2, 3, 7, 8],
                 &[
                     Res::Tex(&t.hit_pos[c]),
                     Res::Tex(&t.hit_info[c]),
                     Res::Tex(&t.layer),
                     Res::Buf(binds.split_list),
+                    Res::Tex(self.far.hit_inputs()[0]),
+                    Res::Tex(self.far.hit_inputs()[1]),
                 ],
             )
         });
@@ -790,6 +807,7 @@ impl Frame {
         let passes = sky
             .into_iter()
             .chain([
+                Dispatches::default(),
                 hit,
                 gradient,
                 Dispatches::one(frame_pass(
@@ -940,6 +958,10 @@ impl Frame {
                 self.copy_tone_input(encoder);
             }
             if dispatches.is_empty() && timer.is_none() {
+                continue;
+            }
+            // The far raster pass wrote its own timestamps when it drew.
+            if FRAME_PASSES[i] == "far raster" && self.far.recorded() {
                 continue;
             }
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

@@ -1,0 +1,463 @@
+//! The far field's frame side (ADR-0028, ADR-0095): the far uniform the hit pass reads
+//! (group 0, binding 20), and the raster pass that draws the clip levels' quads into the plane
+//! and record targets the hit pass adopts on a miss.
+
+use super::*;
+use crate::gpu_world::{FarDraw, MeshPool};
+
+/// The raster pass's source (no prelude).
+const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
+
+/// The far uniform, as `far_walk.wgsl` declares it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct FarUniform {
+    levels: u32,
+    draw: u32,
+    window: i32,
+    table_base: u32,
+    min: [[i32; 4]; 3],
+    switch_t: [f32; 4],
+}
+
+/// The raster uniform, as `far_raster.wgsl` declares it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct RasterUniform {
+    row_x: [f32; 4],
+    row_y: [f32; 4],
+    row_w: [f32; 4],
+    origin: [f32; 4],
+    switch_t: [f32; 4],
+}
+
+/// The raster pass's targets at the internal size.
+struct RasterTargets {
+    size: [u32; 2],
+    plane: wgpu::Texture,
+    record: wgpu::Texture,
+    depth: wgpu::Texture,
+}
+
+/// What the last raster pass drew: clip chunks and quads per level.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RasterDrawn {
+    /// Clip chunks drawn, levels 1 to 3.
+    pub chunks: [u32; 3],
+    /// Quads drawn, levels 1 to 3.
+    pub quads: [u64; 3],
+    /// Fragments shaded under the steps view (`Frame::far_raster_reading`).
+    pub fragments: u64,
+}
+
+/// The far field's frame state.
+pub(crate) struct FarField {
+    pub(crate) draw: FarDraw,
+    /// Where levels 1 to 3 start along a ray and the far limit, voxels.
+    pub(crate) switch_t: [f32; 4],
+    pub(crate) uniform: wgpu::Buffer,
+    raster_uniform: wgpu::Buffer,
+    layout: wgpu::BindGroupLayout,
+    pipelines: [wgpu::RenderPipeline; 2],
+    pub(crate) counter: wgpu::Buffer,
+    targets: Option<RasterTargets>,
+    stub: [wgpu::Texture; 2],
+    pub(crate) drawn: std::sync::Mutex<RasterDrawn>,
+    /// Whether the last [`FarField::encode`] recorded the pass, its timestamps with it.
+    recorded: std::sync::atomic::AtomicBool,
+}
+
+const PLANE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+const RECORD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+fn texture(
+    device: &wgpu::Device,
+    label: &str,
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size[0].max(1),
+            height: size[1].max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
+impl FarField {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
+        let buffer = |label, size: u64, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let uniform_usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+        let entry = |binding, ty, visibility| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let vs = wgpu::ShaderStages::VERTEX;
+        let fs = wgpu::ShaderStages::FRAGMENT;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("far raster"),
+            entries: &[
+                entry(0, wgpu::BufferBindingType::Uniform, vs | fs),
+                entry(1, wgpu::BufferBindingType::Storage { read_only: true }, vs),
+                entry(2, wgpu::BufferBindingType::Storage { read_only: true }, vs),
+                entry(3, wgpu::BufferBindingType::Storage { read_only: false }, fs),
+            ],
+        });
+        let pipelines = [false, true].map(|count| raster_pipeline(device, &layout, count));
+        Self {
+            draw: FarDraw::Off,
+            switch_t: [0.0; 4],
+            uniform: buffer(
+                "far",
+                std::mem::size_of::<FarUniform>() as u64,
+                uniform_usage,
+            ),
+            raster_uniform: buffer(
+                "far raster",
+                std::mem::size_of::<RasterUniform>() as u64,
+                uniform_usage,
+            ),
+            layout,
+            pipelines,
+            counter: buffer(
+                "far fragments",
+                16,
+                wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
+            ),
+            targets: None,
+            stub: [
+                texture(device, "far plane stub", [1, 1], PLANE_FORMAT),
+                texture(device, "far record stub", [1, 1], RECORD_FORMAT),
+            ],
+            drawn: std::sync::Mutex::default(),
+            recorded: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Makes the raster targets at `size` under the raster draw, drops them otherwise.
+    pub(crate) fn fit(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        if self.draw != FarDraw::Raster {
+            self.targets = None;
+            return;
+        }
+        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+            return;
+        }
+        self.targets = Some(RasterTargets {
+            size,
+            plane: texture(device, "far plane", size, PLANE_FORMAT),
+            record: texture(device, "far record", size, RECORD_FORMAT),
+            depth: texture(device, "far depth", size, DEPTH_FORMAT),
+        });
+    }
+
+    /// The plane and record textures the hit pass binds: the raster targets, or 1 x 1 stubs.
+    pub(crate) fn hit_inputs(&self) -> [&wgpu::Texture; 2] {
+        match &self.targets {
+            Some(t) => [&t.plane, &t.record],
+            None => [&self.stub[0], &self.stub[1]],
+        }
+    }
+
+    /// Bytes of the raster targets.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.targets
+            .as_ref()
+            .map_or(0, |t| u64::from(t.size[0]) * u64::from(t.size[1]) * 12)
+    }
+
+    /// Writes the far uniform for `world` and the raster uniform for view `v` of a target
+    /// `size` pixels.
+    pub(crate) fn write(&self, queue: &wgpu::Queue, world: &GpuWorld, v: &View, size: [u32; 2]) {
+        let mut u = FarUniform {
+            switch_t: self.switch_t,
+            ..FarUniform::default()
+        };
+        if let Some(f) = world.far()
+            && self.draw != FarDraw::Off
+        {
+            u.levels = u32::from(f.levels);
+            u.draw = self.draw.word();
+            u.window = world.clip_window_edge();
+            u.table_base = world.clip_table_base();
+            for (k, m) in f.min.iter().enumerate() {
+                u.min[k] = [m[0], m[1], m[2], 0];
+            }
+        }
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+        if self.draw == FarDraw::Raster {
+            queue.write_buffer(
+                &self.raster_uniform,
+                0,
+                bytemuck::bytes_of(&raster_uniform(v, size, self.switch_t)),
+            );
+        }
+    }
+
+    /// Whether the last [`FarField::encode`] recorded the pass.
+    pub(crate) fn recorded(&self) -> bool {
+        self.recorded.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Records the raster pass over `world`'s quads for view `v`, timed as `timer`'s pass `i`
+    /// when given; with `counting`, the pipeline that counts its fragments.
+    pub(crate) fn encode(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        world: &GpuWorld,
+        v: &View,
+        counting: bool,
+        writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) {
+        self.recorded
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        let (Some(t), Some(far)) = (&self.targets, world.far()) else {
+            return;
+        };
+        let Some(pool) = far.mesh.as_ref().filter(|_| self.draw == FarDraw::Raster) else {
+            return;
+        };
+        if counting {
+            encoder.clear_buffer(&self.counter, 0, None);
+        }
+        let ru = raster_uniform(v, t.size, self.switch_t);
+        let draws = visible(pool, &ru, far.levels, self.switch_t);
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("far raster"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.raster_uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: pool.quads.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: pool.chunks.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.counter.as_entire_binding(),
+                },
+            ],
+        });
+        let plane = view(&t.plane);
+        let record = view(&t.record);
+        let depth = view(&t.depth);
+        let clear = |view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("far raster"),
+            color_attachments: &[clear(&plane), clear(&record)],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: writes,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipelines[usize::from(counting)]);
+        pass.set_bind_group(0, &bind, &[]);
+        let mut drawn = RasterDrawn::default();
+        for &i in &draws {
+            let d = &pool.draws[i];
+            pass.draw(6 * d.first..6 * (d.first + d.quads), i as u32..i as u32 + 1);
+            let l = usize::from(d.level) - 1;
+            drawn.chunks[l] += 1;
+            drawn.quads[l] += u64::from(d.quads);
+        }
+        drop(pass);
+        self.recorded
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        *self
+            .drawn
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = drawn;
+    }
+}
+
+/// The raster pass's pipeline, counting its fragments with `count`.
+fn raster_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    count: bool,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("far raster"),
+        source: wgpu::ShaderSource::Wgsl(FAR_RASTER_WGSL.into()),
+    });
+    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("far raster"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let constants: &[(&str, f64)] = &[("COUNT_FRAGMENTS", if count { 1.0 } else { 0.0 })];
+    let target = |format| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("far raster"),
+        layout: Some(&pl),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                ..Default::default()
+            },
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                ..Default::default()
+            },
+            targets: &[target(PLANE_FORMAT), target(RECORD_FORMAT)],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The clip transform of view `v` on a target `size` pixels: the inverse of `pixel_ray_offset`
+/// (common.wgsl) under the view's jitter, so the fragment at a pixel's centre lies on the ray
+/// the hit pass casts for it.
+fn raster_uniform(v: &View, size: [u32; 2], switch_t: [f32; 4]) -> RasterUniform {
+    let [w, h] = size.map(|n| n.max(1) as f32);
+    let rect = v.rect.map(|n| n as f32);
+    let hv = (v.tan_up + v.tan_down) * 0.5;
+    let cv = (v.tan_up - v.tan_down) * 0.5;
+    let ax = 2.0 * rect[2] / (w * v.unit_scale * hv * v.aspect);
+    let bx = (rect[0] - v.jitter[0] + rect[2] * v.unit_offset / v.unit_scale) * 2.0 / w - 1.0;
+    let ay = rect[3] / (h * hv);
+    let by = 1.0 - (rect[1] - v.jitter[1]) * 2.0 / h - rect[3] / h * (cv / hv + 1.0);
+    let row = |a: f32, axis: [f32; 3], b: f32| {
+        let r = [0, 1, 2].map(|k| a * axis[k] + b * v.fwd[k]);
+        [r[0], r[1], r[2], 0.0]
+    };
+    RasterUniform {
+        row_x: row(ax, v.right, bx),
+        row_y: row(ay, v.up, by),
+        row_w: [v.fwd[0], v.fwd[1], v.fwd[2], 0.0],
+        origin: [v.origin[0], v.origin[1], v.origin[2], 0.0],
+        switch_t,
+    }
+}
+
+/// The chunks of `pool` the pass draws, in order: those inside the view's frustum whose box
+/// reaches past their level's start and comes nearer than the next level's (or the far
+/// limit).
+fn visible(pool: &MeshPool, u: &RasterUniform, levels: u8, switch_t: [f32; 4]) -> Vec<usize> {
+    let o = [u.origin[0], u.origin[1], u.origin[2]];
+    let dot = |r: &[f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2];
+    pool.draws
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| {
+            let k = usize::from(d.level);
+            let near: f32 = (0..3)
+                .map(|a| (d.min[a] - o[a]).max(o[a] - d.max[a]).max(0.0).powi(2))
+                .sum::<f32>()
+                .sqrt();
+            let far: f32 = (0..3)
+                .map(|a| (o[a] - d.min[a]).abs().max((o[a] - d.max[a]).abs()).powi(2))
+                .sum::<f32>()
+                .sqrt();
+            let until = if k < usize::from(levels) {
+                switch_t[k]
+            } else {
+                switch_t[3]
+            };
+            if far < switch_t[k - 1] || near >= until {
+                return false;
+            }
+            // Outside the frustum when every corner lies past one of its planes.
+            let mut all = [true; 5];
+            for c in 0..8 {
+                let p =
+                    [0, 1, 2].map(|a| (if c >> a & 1 == 0 { d.min[a] } else { d.max[a] }) - o[a]);
+                let (x, y, w) = (dot(&u.row_x, p), dot(&u.row_y, p), dot(&u.row_w, p));
+                let out = [x < -w, x > w, y < -w, y > w, w < 1.0];
+                for (a, b) in all.iter_mut().zip(out) {
+                    *a &= b;
+                }
+            }
+            !all.iter().any(|&b| b)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The raster pass's source parses and validates under naga.
+    #[test]
+    fn the_raster_source_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(FAR_RASTER_WGSL).expect("parses");
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::default(),
+        )
+        .validate(&module)
+        .expect("validates");
+    }
+}

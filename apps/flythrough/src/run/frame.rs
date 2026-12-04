@@ -269,6 +269,7 @@ impl Run {
             self.write_start_text();
         }
         let drawn = self.frame;
+        self.far_step(gpu);
         let flow = self.draw(gpu, surface, t0, dt);
         if drawn == 0
             && let Some(s) = self.stream.as_mut()
@@ -277,6 +278,7 @@ impl Run {
         }
         if self.frame > drawn {
             self.write_still_at(gpu, drawn);
+            self.far_read_step(gpu, drawn);
         }
         self.hud.run.slow.mark(Mark::End);
         flow

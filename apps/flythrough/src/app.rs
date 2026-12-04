@@ -210,6 +210,8 @@ impl Flythrough {
             samples: None,
             window_ms: [Vec::new(), Vec::new()],
             fade: Vec::new(),
+            far_placed: false,
+            far_reading: Default::default(),
             stream,
             pilot,
             walk,

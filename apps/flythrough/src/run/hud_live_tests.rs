@@ -205,6 +205,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.sync_time = s.build.sync_budget_time;
     a.residency = s.build.residency;
     a.workers = s.build.workers;
+    a.far_draw = s.build.far_draw;
     a.output_hint = s.output_hint;
 }
 

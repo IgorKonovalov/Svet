@@ -16,6 +16,9 @@ const HIT_ENTITY: u32 = 32u;
 
 const HIT_INSTANCE_SHIFT: u32 = 6u;
 
+// A world hit's far field level (bits 7..8, far_walk.wgsl): 0 near.
+const HIT_LEVEL_SHIFT: u32 = 7u;
+
 // The store's words (`bake::Store`): three unused words, the window's origin and size in
 // chunks, the flags, then a word per window chunk, its block's first word or 0. A block is 512
 // directory words (a brick's offset from the block's start just past its record << 11; 0 none),
@@ -132,6 +135,8 @@ struct HitRecord {
     n: vec3<f32>,
     entity: bool,
     instance: u32,
+    // The far field's level of a world hit (0 near, 1 to 3 a clip level).
+    level: u32,
 };
 
 fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
@@ -147,6 +152,7 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
         octa16_decode(info.xy),
         (flags & HIT_ENTITY) != 0u,
         flags >> HIT_INSTANCE_SHIFT,
+        select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, (flags & HIT_ENTITY) != 0u),
     );
 }
 
@@ -218,7 +224,7 @@ fn face_seed_key(v: vec3<i32>, face: u32) -> vec2<u32> {
 // solid in front of it or not (the solid filters what the face sends, ADR-0047). The light pass
 // draws no emissive sample for it, and the temporal pass reads its brick record.
 fn reads_store(rec: HitRecord) -> bool {
-    return rec.found && rec.axis >= 0 && !rec.field;
+    return rec.found && rec.axis >= 0 && !rec.field && rec.level == 0u;
 }
 
 // Whether an entity hit's emissive part is the store's (Params.lighting LIGHTING_ENTITY_WORLD,

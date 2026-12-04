@@ -616,6 +616,11 @@ pub const NAMES: &[Name] = &[
         "the sky's irradiance on the ground",
     ),
     scope(
+        "gpu:far raster",
+        Gpu,
+        "the far field's clip levels rasterised for the hit pass",
+    ),
+    scope(
         "gpu:hit",
         Gpu,
         "the primary rays marched through the world to their hits",

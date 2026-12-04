@@ -146,11 +146,12 @@ pub struct BuildSettings {
     pub residency: svet_world::stream::Residency,
     /// The streamer's generation workers; `None` for the caller's own count.
     pub workers: Option<usize>,
+    /// How the far field is drawn ([`crate::Frame::set_far_field`]).
+    pub far_draw: crate::FarDraw,
 }
 
 impl Default for BuildSettings {
-    /// A mirror of [`GpuWorldConfig::new`] with no field slots, the default entity pool, and a
-    /// residency of 16 chunks full, 24 in mips, one of hysteresis.
+    /// [`GpuWorldConfig::new`]'s mirror, no field slots, the default entity pool, residency 16/24/1.
     fn default() -> Self {
         let m = GpuWorldConfig::default();
         Self {
@@ -164,6 +165,7 @@ impl Default for BuildSettings {
             sync_budget_time: m.sync_budget_time,
             field_surface: false,
             entity_pool_bytes: crate::entities::DEFAULT_ENTITY_POOL_BYTES,
+            far_draw: crate::FarDraw::Off,
             residency: svet_world::stream::Residency {
                 r_full: 16,
                 r_lod: 24,
@@ -611,6 +613,7 @@ impl RenderSettings {
         ("build.entity_pool_bytes", Rebuild),
         ("build.residency", Rebuild),
         ("build.workers", Rebuild),
+        ("build.far_draw", Rebuild),
         ("output_hint", Rebuild),
         ("mark_colors", Live),
         ("bloom_levels", Live),
@@ -648,6 +651,7 @@ impl RenderSettings {
         ("set_bake_thread", &["bake_thread"]),
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
         ("set_field_surface", &["build.field_surface"]),
+        ("set_far_field", &["build.far_draw"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
         ("set_mark_colors", &["mark_colors"]),
         ("set_bloom_levels", &["bloom_levels"]),
@@ -959,6 +963,7 @@ impl RenderSettings {
                     Some(2)
                 }
             }
+            "build.far_draw" => s.build.far_draw = s.build.far_draw.next(),
             "output_hint" => {
                 s.output_hint = if s.output_hint.is_some() {
                     None

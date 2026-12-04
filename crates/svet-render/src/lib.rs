@@ -21,6 +21,7 @@ mod color;
 mod device;
 pub mod entities;
 pub mod exposure;
+mod far_mesh;
 mod field;
 mod font8x8;
 mod frame;
@@ -160,11 +161,11 @@ pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
     EntityLight, FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, MAX_LIGHTS,
-    PassTimer,
+    PassTimer, RasterDrawn,
 };
 pub use gpu_world::{
-    GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget, MirrorWindow,
-    Packing, SyncStats,
+    FarDraw, FarUpload, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats,
+    MirrorBudget, MirrorWindow, Packing, SyncStats,
 };
 pub use hud::HudOverlay;
 pub use light::LightSettings;

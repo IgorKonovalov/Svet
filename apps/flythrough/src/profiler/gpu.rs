@@ -139,6 +139,10 @@ pub struct HandOver<'a> {
 
 /// A set waiting for its frame to close: `ago` frames before the frame in flight.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a few sets in flight; a pass's times stay inline"
+)]
 pub enum Pending {
     Passes { ago: u64, ms: [f64; PASSES] },
     Bake { ms: f64 },

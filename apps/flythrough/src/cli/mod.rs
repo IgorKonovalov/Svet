@@ -709,6 +709,10 @@ pub struct Args {
     /// `--residency`: the streamed full and LOD radii in chunks, hysteresis as
     /// `RESIDENCY`'s.
     pub(crate) residency: Residency,
+    /// `--far-draw`: how the far field is drawn, off by default (Plan 0033 brief 0).
+    pub(crate) far_draw: svet_render::FarDraw,
+    /// `--far-read`: the far field's reading and its first frame.
+    pub(crate) far_read: Option<crate::run::far::FarRead>,
     /// `--hud`: start with the stats HUD shown.
     pub(crate) hud: bool,
     /// `--census`: print the brick census on exit.

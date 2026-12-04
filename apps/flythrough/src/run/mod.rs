@@ -42,6 +42,7 @@ use svet_world::{MaterialTable, VoxelCoord, World};
 pub(crate) mod dump_black;
 pub(crate) mod edit;
 pub(crate) mod fade;
+pub(crate) mod far;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod hud_feed;
@@ -104,6 +105,10 @@ pub(crate) struct Run {
     pub(crate) window_ms: [Vec<f64>; 2],
     /// Under `--fade-reading`, a sample a frame from the end of the digs on.
     pub(crate) fade: Vec<FadeSample>,
+    /// Whether the far field is placed in the mirror (`--far-draw`).
+    pub(crate) far_placed: bool,
+    /// `--far-read`'s running sums.
+    pub(crate) far_reading: far::FarReading,
     pub(crate) stream: Option<Stream>,
     pub(crate) pilot: Option<Autopilot>,
     /// Walk mode's body, `None` in fly mode.
@@ -528,7 +533,7 @@ impl Run {
             light_radius: self.args.light.radius(),
             light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
             pull_max: self.args.flight.feed_max.unwrap_or(cfg.pull_max),
-            ..cfg
+            ..self.far_config(cfg)
         }
     }
 

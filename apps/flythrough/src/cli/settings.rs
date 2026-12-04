@@ -461,6 +461,7 @@ impl Args {
                 field_surface: self.field_surface(),
                 residency: self.residency,
                 workers: self.workers,
+                far_draw: self.far_draw,
                 ..BuildSettings::default()
             },
             output_hint: self.render_fixed().or(self.output_hint),

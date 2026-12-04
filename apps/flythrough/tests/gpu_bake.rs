@@ -75,6 +75,70 @@ fn a_baked_face_ignores_the_sky() {
     );
 }
 
+/// Plan 0033 Phase 1 bars 3 and 7 (brief 0): the far field takes no part in the bake. The
+/// small box baked after a frame of the far field's march with level 1 placed, from two eyes 40
+/// chunks apart, and with no clip levels: the stores are byte-equal, and so are the bakes'
+/// chunk, face and sample counts (a clip chunk takes no job).
+#[test]
+fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
+    use support::SyncNow;
+    use svet_render::test_support::FrameOnce;
+    use svet_render::{FarDraw, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
+    use svet_world::lod::{MipRule, PlaneBoxSource};
+    let mut bakes = Vec::new();
+    for (levels, x) in [(1u8, 30.5f32), (1, 30.5 + 40.0 * 64.0), (0, 30.5)] {
+        let (writer, mut camera) = small_box();
+        camera.position = [x, 28.5, 70.5].into();
+        let world = std::sync::Arc::clone(writer.world());
+        if levels > 0 {
+            let source =
+                PlaneBoxSource::new(ROCK).with_box([1500, -100, 0], [1600, 100, 200], ROCK);
+            let extent = ChunkExtent::new([-8, -8, -2], [48, 8, 2]);
+            world.generate_clip(1, extent, MipRule::Half, &source, 4);
+        }
+        let Some((device, queue)) = support::software_device(128 << 20) else {
+            return;
+        };
+        let cfg = GpuWorldConfig {
+            budget_bytes: 128 << 20,
+            clip_window: 32,
+            clip_records: 512,
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+        };
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+        for _ in 0..2 {
+            gpu.sync_now(&world, &device, &queue)
+                .expect("the mirror fits");
+        }
+        let mut enc = device.create_command_encoder(&Default::default());
+        let focus = svet_world::VoxelCoord([x as i32, 28, 70]);
+        let up = gpu.upload_far(&world, focus, levels, (true, false), 4, &mut enc);
+        assert!(levels == 0 || up.expect("the clip records fit").cells[0] > 0);
+        queue.submit([enc.finish()]);
+        let mut frame = new_frame(&device, &queue, [16, 16]);
+        frame.set_far_field(FarDraw::March, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        frame.render(&gpu, &camera, &LightSettings::at_eye());
+        let report = frame
+            .light_mut()
+            .bake_until(
+                &mut gpu,
+                &world,
+                world.extent(),
+                &test_counts(256),
+                &mut |_| {},
+            )
+            .expect("the box fits the pool");
+        let blocks = support::bake::frame_blocks(&frame, world.extent());
+        bakes.push(((report.chunks, report.faces, report.samples), blocks));
+    }
+    assert!(!bakes[2].1.is_empty());
+    assert_eq!(bakes[0], bakes[2], "the far field on against off");
+    assert_eq!(
+        bakes[1], bakes[2],
+        "the far field on, 40 chunks on, against off"
+    );
+}
+
 /// Every brick record of `blocks` in block and slot order, as its words.
 fn records(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> Vec<Vec<u32>> {
     let w = svet_render::internals::BRICK_WORDS;
