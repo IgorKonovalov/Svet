@@ -464,7 +464,7 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
    most 1.05, stalls listed beside it, and decide a GPU-side gap on Phase 7c's capture; (b)
    keep 0.98 on the frame count and re-run until a quiet batch. **Recommended (a):** today's
    body reads 1.056 on both batches, so the effect is real and stays visible; (b) cannot
-   resolve under the lanes' load.
+   resolve under the lanes' load. **Owner, 2026-12-04: (a).**
 
 ## What this plan does NOT do
 
