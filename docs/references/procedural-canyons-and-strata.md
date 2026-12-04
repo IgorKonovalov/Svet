@@ -130,6 +130,41 @@ measured here.
   filter). It stays. Its gullies fade on flat ground and show on slopes, so slope formers are
   where it will be seen once the walls lie back.
 
+### Read again after the owner's verdict and photos (2026-12-04, the decision memo)
+
+The filter at this file's head (no simulation over a grid) is what the owner's second verdict
+puts in question; these entries are what a baked or start-up map would stand on.
+
+- **Braun and Willett, "A very efficient O(n) implicit and parallel method to solve the stream
+  power equation governing fluvial incision and landscape evolution", Geomorphology 180-181,
+  2013** (abstract and highlights; secondhand for the algorithm). Cells are ordered from the
+  outlets upstream; with the slope exponent at 1 the implicit step is one division a cell,
+  stable at any time step. Landlab's notes add the caveat: only the steady state is
+  independent of the step, and knickpoints smear. **Take:** the update
+  `h = (h + F h_receiver) / (1 + F)`, `F = K area^m dt / distance`, with `m = 1/2` so the
+  integer form needs `isqrt` and no power.
+- **vault80, "Stream-power heightmap erosion in Three.js"** (read). A 512 grid: steepest-descent
+  drainage, the implicit incision low to high, a little uplift, then thermal erosion past a
+  talus angle and droplets on steep faces only. The author's finding is ours: droplets "only
+  scratch a slope, they never build that network"; the stream power pass builds it. A large
+  coefficient erases the valley. **Take:** the pass order, and the warning.
+- **Cordonnier et al. 2016** (above) is the same law at range scale; no longer "rejected here"
+  if the owner takes the memo's option B, where the domain is one bounded basin.
+- **runevision, "Fast and Gorgeous Erosion Filter", read again for its limits** (read). It
+  needs a height and a gradient and fades on flat ground; each octave's gullies bend the slope
+  the next one reads. The post says its drainage lines are "interpolated stripes" that "cannot
+  consistently produce unbroken lines" and may stop halfway down a slope, and that the fade
+  target by altitude "is indeed not robust in the general case". MPL-2.0. Lineage: Clay John's
+  "Eroded Terrain Noise" (2018), Felix Westin (Fewes, 2023). **Take:** it decorates slopes
+  (Part B's flanks); it does not make a drainage network, which is what the canyon lacks.
+- **runevision, "Phacelle: Cheap Directional Noise"** (secondhand; the blog's 2026 archive and
+  a port's comments). The filter's stripe function published alone: stripes aligned to an
+  input direction, the name from "phase" and "cell". Nothing to take beyond the filter.
+- **The owner's two photos of the Grand Canyon** (`docs/references/local/canyon/`, not in the
+  repository). The target: a jointed caprock rim, cliff bands over debris slopes in unequal
+  beds, side gullies and spurs at every scale, an inner gorge with a river, isolated stepped
+  buttes, colour by layer, plants on benches, ridges paling into haze.
+
 ## What Plan 0123 takes, ranked by look for cost
 
 1. **Beds.** A table of beds (thickness, cliff share, a rock row) replaces the uniform
@@ -162,3 +197,8 @@ nested warp; cap rocks and hoodoos (3D).
 - Table mountains 2019: <https://doi.org/10.3390/app9112352>
 - Quilez, domain warping: <https://iquilezles.org/articles/warp/>
 - Cordonnier et al. 2016: <https://www.cs.purdue.edu/cgvlab/www/publications/cordonnier2016large/>
+- Braun and Willett 2013: <https://www.sciencedirect.com/science/article/abs/pii/S0169555X12004618>;
+  Landlab's eroder: <https://landlab.readthedocs.io/en/latest/generated/api/landlab.components.stream_power.fastscape_stream_power.html>
+- vault80: <https://vault80.com/blog/eroding-a-heightmap/>
+- runevision, the erosion filter: <https://blog.runevision.com/2026/03/fast-and-gorgeous-erosion-filter.html>;
+  the 2026 archive (Phacelle): <https://blog.runevision.com/2026/>
