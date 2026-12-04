@@ -36,8 +36,12 @@ mod tiles;
 pub use church::{ROSE_W, vault_underside};
 pub use fortress::{BARS_V, CELLS, FLOOR, GATE_TORCH_V, STAIR};
 pub use palette::*;
+pub use parts::{Stage, declared_indices};
 pub use shots::CastleShot;
-pub use tiles::{Tile, castle_vox, castle_vox_on, castle_vox_where, index_counts, tiles};
+pub use tiles::{
+    Tile, castle_vox, castle_vox_on, castle_vox_tiles_where, castle_vox_where, index_counts,
+    model_stages, tiles,
+};
 
 use std::sync::Arc;
 

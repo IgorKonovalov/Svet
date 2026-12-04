@@ -3,16 +3,69 @@
 
 use crate::{BOX_HI, BOX_LO, PLINTH, TORCH};
 
-/// A part of the castle: a castle-local box (minimum inclusive, maximum exclusive) and the
-/// index its rule gives each voxel inside it, or `None` to leave the voxel to earlier parts.
+/// The stage a part's voxels are built in: the `.vox` puts each tile's voxels of a stage in a
+/// model on a layer named for it ([`Stage::name`]), layers in this order, so a staged reveal
+/// raises the castle stage by stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Stage {
+    /// The stone the castle stands on.
+    Plinth,
+    /// The curtain walls, the church's walls and vault, and the dungeon's rooms.
+    Walls,
+    /// The towers, the gatehouse and the stair house.
+    Towers,
+    /// The roofs and spires.
+    Roofs,
+    /// The windows: their glass and tracery.
+    Glass,
+    /// What stands in the castle: doors, bars, the portcullis, torches.
+    Fittings,
+}
+
+impl Stage {
+    pub const ALL: [Self; 6] = [
+        Self::Plinth,
+        Self::Walls,
+        Self::Towers,
+        Self::Roofs,
+        Self::Glass,
+        Self::Fittings,
+    ];
+
+    /// The layer's name in the `.vox`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Plinth => "plinth",
+            Self::Walls => "walls",
+            Self::Towers => "towers",
+            Self::Roofs => "roofs",
+            Self::Glass => "glass",
+            Self::Fittings => "fittings",
+        }
+    }
+
+    /// The stage's layer id in the `.vox`: its place in [`Stage::ALL`].
+    pub fn layer(self) -> i32 {
+        self as i32
+    }
+}
+
+/// A part of the castle: a castle-local box (minimum inclusive, maximum exclusive), its
+/// stage, the non-zero indices its rule can give, and the index its rule gives each voxel
+/// inside the box, or `None` to leave the voxel to earlier parts. Index 0 is air above the
+/// floor and needs no declaring.
 pub(crate) struct Part {
     pub(crate) lo: [i32; 3],
     pub(crate) hi: [i32; 3],
+    pub(crate) stage: Stage,
+    pub(crate) indices: Vec<u8>,
     pub(crate) rule: Box<dyn Fn(i32, i32, i32) -> Option<u8> + Send + Sync>,
 }
 
 impl Part {
     pub(crate) fn new(
+        stage: Stage,
+        indices: &[u8],
         lo: [i32; 3],
         hi: [i32; 3],
         rule: impl Fn(i32, i32, i32) -> Option<u8> + Send + Sync + 'static,
@@ -20,13 +73,15 @@ impl Part {
         Self {
             lo,
             hi,
+            stage,
+            indices: indices.to_vec(),
             rule: Box::new(rule),
         }
     }
 
     /// A box filled with one index.
-    pub(crate) fn fill(lo: [i32; 3], hi: [i32; 3], index: u8) -> Self {
-        Self::new(lo, hi, move |_, _, _| Some(index))
+    pub(crate) fn fill(stage: Stage, lo: [i32; 3], hi: [i32; 3], index: u8) -> Self {
+        Self::new(stage, &[index], lo, hi, move |_, _, _| Some(index))
     }
 
     pub(crate) fn meets(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
@@ -107,14 +162,24 @@ pub(crate) fn sector16(du: i32, dv: i32) -> i32 {
 
 /// A torch: a 2 x 2 x 3 block of torch material with its minimum corner at `lo`.
 pub(crate) fn torch(lo: [i32; 3]) -> Part {
-    Part::fill(lo, [lo[0] + 2, lo[1] + 2, lo[2] + 3], TORCH)
+    Part::fill(
+        Stage::Fittings,
+        lo,
+        [lo[0] + 2, lo[1] + 2, lo[2] + 3],
+        TORCH,
+    )
 }
 
 /// Every part of the castle, in evaluation order: the plinth first, so any later part's claim
 /// below the floor wins over it.
 pub(crate) fn parts() -> Vec<Part> {
     use crate::fortress::{corner_tower, curtain_walls, dungeon, gatehouse, stair_house};
-    let mut p = vec![Part::fill(BOX_LO, [BOX_HI[0], BOX_HI[1], 0], PLINTH)];
+    let mut p = vec![Part::fill(
+        Stage::Plinth,
+        BOX_LO,
+        [BOX_HI[0], BOX_HI[1], 0],
+        PLINTH,
+    )];
     p.extend(curtain_walls());
     p.extend(corner_tower(60, 60, [1, 1]));
     p.extend(corner_tower(60, 540, [1, -1]));
@@ -127,15 +192,29 @@ pub(crate) fn parts() -> Vec<Part> {
     p
 }
 
-/// The index at castle-local `(u, v, w)` from `parts`, the last claim winning.
-pub(crate) fn index_at(parts: &[&Part], u: i32, v: i32, w: i32) -> u8 {
-    let mut idx = 0;
+/// The index at castle-local `(u, v, w)` from `parts`, the last claim winning, and the stage
+/// of the part that claimed it (`None` when no part did).
+pub(crate) fn index_at(parts: &[&Part], u: i32, v: i32, w: i32) -> (u8, Option<Stage>) {
+    let mut out = (0, None);
     for p in parts {
         if (p.lo[2]..p.hi[2]).contains(&w)
             && let Some(i) = (p.rule)(u, v, w)
         {
-            idx = i;
+            debug_assert!(
+                i == 0 || p.indices.contains(&i),
+                "a part's rule gave index {i}, which it does not declare"
+            );
+            out = (i, Some(p.stage));
         }
     }
-    idx
+    out
+}
+
+/// Every non-zero index some part declares it can give, ascending: the palette indices the
+/// castle can write.
+pub fn declared_indices() -> Vec<u8> {
+    let mut out: Vec<u8> = parts().iter().flat_map(|p| p.indices.clone()).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }

@@ -409,8 +409,8 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the castle on the hills | dev | done; deviations in Notes | committed with this row |
-| 2: the crate, the palette, the stages | dev | not started | |
+| 1: the castle on the hills | dev | done; deviations in Notes | `0c240f5d` |
+| 2: the crate, the palette, the stages | dev | done; deviations in Notes | `94f1725b` (the move), then committed with this row |
 | 3: the church | dev | not started | |
 | 4: light from above | dev | not started | |
 | 5: the mosaic and the floor | dev | not started | |
@@ -431,6 +431,17 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 - Phase 1 followup (for Plan 0090's stamp scene): `--source outdoor --castle --castle-shot gate` with the eye at world (-475, 460, 576) (`--eye -475,460,576,0,0` with `--castle`) reproduces a first frame after a short pre-roll (337 chunks) whose queue then waits on a growing mirror backlog; the same pose without the castle settles by frame 240.
 - Phase 1 followup: the castle on the hills, like `--vox` there, is a `StampedSource<ClearedSource<_>>` outermost, which answers `chunk` only: the hills lose their coarse path (`coarse_chunk`) and direct halo under `--castle` and `--vox`.
 - Phase 1 followup: the castle's `.vox` lists the plinth per voxel (36 M voxels over the 9 dungeon tiles); the file is 188 538 741 B (readings log).
+- Phase 2: two commits: the move (`94f1725b`, both vectors unchanged, the `.vox` hash included), then the palette file and the stages.
+- Phase 2: `flythrough::castle` is the crate re-exported (`pub use castle`). The hall's source and the cleared stamp name the testbed's `HallSource` and `ClearedSource`, so they stay in the fly-through as `hall_castle_source` and `castle_stamped` (`scene.rs`); the castle has its own `CLEAR_MARGIN` (10) and `HALL_GATE_EYE` ((32, 32, 32), pinned to `cave::UNBOUNDED_SPAWN` by `the_hall_gate_is_the_cave_spawn`). The tile builders spawn through `std` with `profiling::register_thread!`, not `svet_render::threads`.
+- Phase 2: `apps/castle/assets/materials.txt` holds the 7 rows the unchanged parts write, not about 22: done-when 1 allows no dead row. The rest arrive with their parts.
+- Phase 2: the castle's rows are joined by name to the fly-through's loaded file (`materials::with_castle_rows`, at load and reload), not appended after the composed table: the ids, `--crisp` on the castle's rows and the ore kinds' order hold. The castle's rows no longer hot-reload (its file is built in, not watched). `a_field_change_reloads_and_a_shape_change_waits` edits the beacon ore's emission and the shell's `indestructible` flag in place of the castle torch's and glass's; `svet-assets`' `a_table_file_round_trips` reads the glass row from the castle's file.
+- Phase 2: `castle::material_from` maps every index: the plinth to the stone row, an index with no row (`row_of`) to air (it was `stone + i - 1` for any `i`).
+- Phase 2: each stage model is cropped to its voxels' box. The castle's scene box is 600 x 600 x 488 (was 600 x 600 x 500, the tiles'): `the_ghost_is_a_coarse_copy_in_its_frame` re-pinned ([60, 60, 49] and `aim_corner([600, 600, 488])`). `castle_vector`'s `.vox` hash re-pinned (`0x7c43_8b8b_83fb_f6c9` to `0x4b19_cef1_3722_abbe`), its voxel hash unchanged; `the_castle_loads_through_the_scene` reads 58 placements (was 25). `the_whole_castle_holds_its_parts`' branch `models.len() == 27` (never taken: 25 tiles were kept) became: every model within 256 an axis.
+- Phase 2: `the_stages_partition_the_castle` is in `apps/castle/tests/palette.rs` beside done-when 1's test, against `castle_vox_tiles_where` (the unstaged tiles). Each part declares its non-zero indices (`Part::new(stage, indices, ..)`); `index_at` debug-asserts them.
+- Phase 2: `church::keep` split its west tower and spire into `west_tower()` (clippy's 150-line cap after the stage arguments), the parts' order unchanged.
+- Phase 2: no `castle_preview` example: `ruins::preview::draw` takes a `&RuinsSource`, not any source. `apps/tester/Cargo.toml` is untouched: the tester names no castle item.
+- Phase 2: files outside the list: `scripts/check-determinism.mjs` (its generation files), `apps/flythrough/assets/materials.txt`, `src/lib.rs`, `src/scene.rs`, `src/structures/library.rs` (a doc line), `src/run/structure_tests.rs`, `examples/castle_gen.rs`, `tests/castle.rs`, `tests/determinism.rs`, `tests/gpu_castle_golden.rs`, `tests/path.rs`, `tests/materials.rs`, `crates/svet-assets/tests/materials.rs`, and the workspace's `[profile.dev.package.castle] opt-level = 2`.
+- Phase 2 followup: the crate needs a `code lines: apps/castle` row in `scripts/budgets.json` (on main, not on this branch's base) at the close; `CLAUDE.md`'s layout names no `apps/castle`.
 
 ### Close triggers
 

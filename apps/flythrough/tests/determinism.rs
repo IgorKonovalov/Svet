@@ -480,7 +480,7 @@ const BIOMES_VECTOR: [u64; 11] = [
 const FOREST_HASH: u64 = 0x271c_9b4b_e416_49df;
 const OUTDOOR_HASH: u64 = 0x24a2_3dc3_775c_b04d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
-const CASTLE_VOX_HASH: u64 = 0x7c43_8b8b_83fb_f6c9;
+const CASTLE_VOX_HASH: u64 = 0x4b19_cef1_3722_abbe;
 const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;
 /// [`castle_outdoor_vector`]'s chunks, in extent order.
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [

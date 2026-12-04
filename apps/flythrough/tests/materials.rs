@@ -11,8 +11,9 @@ fn edited(text: &str, from: &str, to: &str) -> String {
 }
 
 /// Done-when 3: a file with rock's albedo changed yields a rewrite of the same row count that
-/// marks the rock row changed; a file with a row added, or with the glass row's
-/// `translucent` flag removed, yields no rewrite and the banner's `restart` words.
+/// marks the rock row changed; a file with a row added, or with the shell row's
+/// `indestructible` flag removed, yields no rewrite and the banner's `restart` words. The
+/// castle's rows come from the castle crate's file, joined by name to the one read.
 #[test]
 fn a_field_change_reloads_and_a_shape_change_waits() {
     let (file, _) = load(None).expect("loads");
@@ -59,29 +60,29 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
     assert_eq!(table.get(running.len() as u16 - 1).unwrap().name, "walker");
     assert_eq!(r.words(), "materials reloaded");
 
-    let torch = edited(&text, "emission 3.0 1.7 0.6", "emission 6.0 1.7 0.6");
-    let r = reload(&file, &selection, &running, &torch);
+    let beacon = edited(&text, "emission 19.2 10.8 4.2", "emission 38.4 10.8 4.2");
+    let r = reload(&file, &selection, &running, &beacon);
     let Reload::Rewrite {
         changed, emission, ..
     } = &r
     else {
         panic!("{r:?}")
     };
-    let torch_id = 4 + 7;
+    let beacon_id = 13;
     assert_eq!(
         (changed.as_slice(), emission.as_slice()),
-        (&[torch_id][..], &[torch_id][..])
+        (&[beacon_id][..], &[beacon_id][..])
     );
 
     let added = format!("{text}material lichen\n  albedo 0.1 0.5 0.1\n");
     assert_eq!(reload(&file, &selection, &running, &added), Reload::Restart);
-    let clear = edited(&text, "  flags translucent\n", "");
+    let clear = edited(&text, "  flags indestructible\n", "");
     let r = reload(&file, &selection, &running, &clear);
     assert_eq!(r, Reload::Restart);
     assert_eq!(r.words(), RESTART_WORDS);
     assert!(r.words().contains("restart"));
     // An emitting row that stops emitting changes its class too.
-    let dark = edited(&text, "emission 3.0 1.7 0.6", "emission 0 0 0");
+    let dark = edited(&text, "emission 19.2 10.8 4.2", "emission 0 0 0");
     assert_eq!(reload(&file, &selection, &running, &dark), Reload::Restart);
     // A file that does not parse: its error and line.
     let bad = edited(&text, "  albedo 0.42 0.38 0.34", "  color #12");

@@ -552,7 +552,7 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
     let file = castle::castle_vox();
     let listed: usize = file.models.iter().map(|m| m.voxels.len()).sum();
     println!(
-        "castle: generated {} tiles, {listed} voxels listed, in {:.0} ms",
+        "castle: generated {} models, {listed} voxels listed, in {:.0} ms",
         file.models.len(),
         ms_since(t)
     );

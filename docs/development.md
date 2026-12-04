@@ -18,6 +18,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-entity`](../crates/svet-entity) | Voxel-model entities: rigid parts as prefabs, fixed-point poses, clips sampled by tick, the entity ray query. Headless and deterministic; depends on `svet-world` only. |
 | [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios with invariants after every step and a shrinker to a `.dst` file. Dev-only, a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
+| [`apps/castle`](../apps/castle) | The generated castle: its parts as boxes and integer rules, each on a stage, written as a `.vox` scene of one model per tile and stage on the stage's layer; its material file, sites and named shots. The fly-through stamps it under `--castle`, in the cave's hall or on the outdoor hills. |
 | [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon of terraced cliffs with lakes as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries. |

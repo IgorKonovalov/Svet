@@ -863,9 +863,11 @@ mod tests {
             rig.get(THIN_RIG_WOOD).map(|m| m.name.as_str()),
             Some("rig wood")
         );
-        // The built-in copy is the file.
+        // The built-in copy is the file, joined to the castle's rows.
         assert_eq!(
-            svet_assets::MaterialFile::parse(crate::materials::BUILT_IN).unwrap(),
+            crate::materials::with_castle_rows(
+                svet_assets::MaterialFile::parse(crate::materials::BUILT_IN).unwrap()
+            ),
             file
         );
     }

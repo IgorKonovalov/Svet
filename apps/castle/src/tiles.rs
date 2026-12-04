@@ -3,11 +3,14 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use svet_assets::{VoxFile, VoxModel, vox::Node};
+use svet_assets::{
+    VoxFile, VoxModel,
+    vox::{Node, VoxLayer},
+};
 use svet_world::Rot;
 
 use crate::PALETTE_COLORS;
-use crate::parts::{Part, index_at, parts};
+use crate::parts::{Part, Stage, index_at, parts};
 
 /// One tile of the castle box: its castle-local minimum corner and its size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,8 +54,9 @@ pub fn tiles() -> Vec<Tile> {
     out
 }
 
-/// The tile's model: its voxels with a non-zero index, `x` fastest, then `y`, then `z`.
-pub(crate) fn tile_model(all: &[Part], tile: Tile) -> VoxModel {
+/// The tile's voxels with a non-zero index, `x` fastest, then `y`, then `z`, each with the
+/// stage of the part that claimed it.
+fn tile_voxels(all: &[Part], tile: Tile) -> Vec<([u8; 4], Stage)> {
     let hi = [0, 1, 2].map(|k| tile.lo[k] + tile.size[k] as i32);
     let parts: Vec<&Part> = all.iter().filter(|p| p.meets(tile.lo, hi)).collect();
     let [sx, sy, _] = tile.size.map(|s| s as usize);
@@ -79,23 +83,71 @@ pub(crate) fn tile_model(all: &[Part], tile: Tile) -> VoxModel {
                 if col.is_empty() {
                     continue;
                 }
-                let i = index_at(col, tile.lo[0] + x as i32, tile.lo[1] + y as i32, w);
-                if i != 0 {
-                    voxels.push([x as u8, y as u8, z as u8, i]);
+                let (i, stage) = index_at(col, tile.lo[0] + x as i32, tile.lo[1] + y as i32, w);
+                if let (1.., Some(stage)) = (i, stage) {
+                    voxels.push(([x as u8, y as u8, z as u8, i], stage));
                 }
             }
         }
     }
-    VoxModel {
-        size: tile.size,
-        voxels,
-    }
+    voxels
 }
 
-/// The castle as a `.vox` scene: one model per tile that lists any voxel, in [`tiles`] order,
-/// under a root transform and a group, each model behind its own transform whose `_t` puts
-/// the model's centre (`lo + size / 2`) at its castle-local place. Tiles are built on up to
-/// `threads` threads; the result does not depend on the count.
+/// A built model: its castle-local minimum corner, its stage's layer (`None` in a file of
+/// whole tiles) and its voxels.
+struct Built {
+    lo: [i32; 3],
+    stage: Option<Stage>,
+    model: VoxModel,
+}
+
+/// The tile's models. Staged: one per stage that holds a voxel, in [`Stage::ALL`] order, each
+/// cropped to its voxels' box; else one model of the tile's size holding every voxel.
+fn tile_models(all: &[Part], tile: Tile, staged: bool) -> Vec<Built> {
+    let voxels = tile_voxels(all, tile);
+    if !staged {
+        return vec![Built {
+            lo: tile.lo,
+            stage: None,
+            model: VoxModel {
+                size: tile.size,
+                voxels: voxels.into_iter().map(|(v, _)| v).collect(),
+            },
+        }];
+    }
+    let mut out = Vec::new();
+    for stage in Stage::ALL {
+        let mine: Vec<[u8; 4]> = voxels
+            .iter()
+            .filter(|(_, s)| *s == stage)
+            .map(|(v, _)| *v)
+            .collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let min = [0, 1, 2].map(|k| mine.iter().map(|v| v[k]).min().unwrap_or(0));
+        let max = [0, 1, 2].map(|k| mine.iter().map(|v| v[k]).max().unwrap_or(0));
+        out.push(Built {
+            lo: [0, 1, 2].map(|k| tile.lo[k] + i32::from(min[k])),
+            stage: Some(stage),
+            model: VoxModel {
+                size: [0, 1, 2].map(|k| u32::from(max[k] - min[k]) + 1),
+                voxels: mine
+                    .iter()
+                    .map(|v| [v[0] - min[0], v[1] - min[1], v[2] - min[2], v[3]])
+                    .collect(),
+            },
+        });
+    }
+    out
+}
+
+/// The castle as a `.vox` scene: for each tile in [`tiles`] order, one model per [`Stage`]
+/// that holds a voxel there, cropped to that stage's voxels, on the stage's layer (one `LAYR`
+/// per stage, named [`Stage::name`], in [`Stage::ALL`] order), under a root transform and a
+/// group, each model behind its own transform whose `_t` puts the model's centre (`lo + size /
+/// 2`) at its castle-local place. Tiles are built on up to `threads` threads; the result does
+/// not depend on the count.
 pub fn castle_vox_on(threads: usize) -> VoxFile {
     castle_vox_where(threads, |_| true)
 }
@@ -103,10 +155,20 @@ pub fn castle_vox_on(threads: usize) -> VoxFile {
 /// [`castle_vox_on`] built from only the tiles `keep` accepts: a view that needs part of the
 /// castle builds and holds only that part.
 pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile {
+    build(threads, keep, true)
+}
+
+/// The castle as one model of the tile's size per tile that lists any voxel, unstaged and on
+/// no layer: [`castle_vox_where`]'s voxels as whole tiles, the reference its stages partition.
+pub fn castle_vox_tiles_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile {
+    build(threads, keep, false)
+}
+
+fn build(threads: usize, keep: impl Fn(&Tile) -> bool, staged: bool) -> VoxFile {
     let parts = parts();
     let tiles: Vec<Tile> = tiles().into_iter().filter(|t| keep(t)).collect();
     let next = AtomicUsize::new(0);
-    let mut built: Vec<Option<VoxModel>> = vec![None; tiles.len()];
+    let mut built: Vec<Option<Vec<Built>>> = (0..tiles.len()).map(|_| None).collect();
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads.clamp(1, tiles.len().max(1)))
             .map(|k| {
@@ -118,7 +180,7 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
                         loop {
                             let k = next.fetch_add(1, Ordering::Relaxed);
                             let Some(&t) = tiles.get(k) else { break };
-                            out.push((k, tile_model(&parts, t)));
+                            out.push((k, tile_models(&parts, t, staged)));
                         }
                         out
                     })
@@ -131,16 +193,13 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
             }
         }
     });
-    let mut models = Vec::new();
-    let mut placed = Vec::new();
-    for (t, m) in tiles.iter().zip(built) {
-        let m = m.expect("every tile is built");
-        if !m.voxels.is_empty() {
-            placed.push(*t);
-            models.push(m);
-        }
-    }
+    let placed: Vec<Built> = built
+        .into_iter()
+        .flat_map(|m| m.expect("every tile is built"))
+        .filter(|b| !b.model.voxels.is_empty())
+        .collect();
     let mut nodes = std::collections::BTreeMap::new();
+    let mut node_layers = std::collections::BTreeMap::new();
     nodes.insert(
         0,
         Node::Transform {
@@ -152,19 +211,24 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
     nodes.insert(
         1,
         Node::Group {
-            children: (0..models.len() as u32).map(|k| 2 + 2 * k).collect(),
+            children: (0..placed.len() as u32).map(|k| 2 + 2 * k).collect(),
         },
     );
-    for (k, t) in placed.iter().enumerate() {
+    for (k, b) in placed.iter().enumerate() {
         let id = 2 + 2 * k as u32;
+        let size = b.model.size;
         nodes.insert(
             id,
             Node::Transform {
                 child: id + 1,
-                translation: [0, 1, 2].map(|a| t.lo[a] + (t.size[a] / 2) as i32),
+                translation: [0, 1, 2].map(|a| b.lo[a] + (size[a] / 2) as i32),
                 rot: Rot::IDENTITY,
             },
         );
+        // A transform's layer is 0 unless the file says otherwise.
+        if let Some(l) = b.stage.map(Stage::layer).filter(|&l| l != 0) {
+            node_layers.insert(id, l);
+        }
         nodes.insert(
             id + 1,
             Node::Shape {
@@ -172,15 +236,44 @@ pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile
             },
         );
     }
+    let layers = if staged {
+        Stage::ALL
+            .into_iter()
+            .map(|s| {
+                (
+                    s.layer(),
+                    VoxLayer {
+                        name: s.name().to_owned(),
+                        hidden: false,
+                    },
+                )
+            })
+            .collect()
+    } else {
+        std::collections::BTreeMap::new()
+    };
     let mut palette = svet_assets::vox::DEFAULT_PALETTE;
     palette[1..=PALETTE_COLORS.len()].copy_from_slice(&PALETTE_COLORS);
     VoxFile {
         version: 200,
-        models,
+        models: placed.into_iter().map(|b| b.model).collect(),
         palette,
         nodes,
+        node_layers,
+        layers,
         ..VoxFile::default()
     }
+}
+
+/// The stage of each of `file`'s models, by its transform's layer: the castle's writer puts
+/// model `k` behind transform `2 + 2 k`. `None` for a layer that is no stage.
+pub fn model_stages(file: &VoxFile) -> Vec<Option<Stage>> {
+    (0..file.models.len() as u32)
+        .map(|k| {
+            let l = file.layer_of(2 + 2 * k);
+            Stage::ALL.into_iter().find(|s| s.layer() == l)
+        })
+        .collect()
 }
 
 /// [`castle_vox_on`] on the machine's available threads.

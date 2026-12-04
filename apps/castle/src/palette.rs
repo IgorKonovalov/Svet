@@ -1,8 +1,8 @@
 //! The castle's palette: the indices its parts write, the colours the `.vox` carries, the
 //! material rows each index takes, and the maps from index to row.
 
-use svet_assets::{Slot, VoxMap};
-use svet_world::MaterialId;
+use svet_assets::{MaterialFile, Slot, VoxMap};
+use svet_world::{AIR, MaterialId};
 
 use crate::Site;
 
@@ -21,6 +21,16 @@ pub const EXPLICIT_AIR: u8 = 8;
 /// stone where the site has no rock of its own ([`Site::plinth`]), else left to the ground.
 pub const PLINTH: u8 = 9;
 
+/// The castle's material file, in the `.rig` line grammar: one row per name of [`ROW_NAMES`],
+/// in its order. A table takes the rows by name after its own (the castle's ids are found
+/// through [`stone_row`]).
+pub const MATERIALS: &str = include_str!("../assets/materials.txt");
+
+/// [`MATERIALS`] parsed.
+pub fn material_file() -> MaterialFile {
+    MaterialFile::parse(MATERIALS).unwrap_or_else(|e| panic!("castle materials: {e}"))
+}
+
 /// The castle's rows in a material table, in palette order from [`STONE`].
 pub const ROW_NAMES: [&str; 7] = [
     "castle stone",
@@ -36,15 +46,36 @@ pub const ROW_NAMES: [&str; 7] = [
 /// `flythrough::castle_materials`: palette index `i` in `1..=7` maps to `MATERIAL_BASE + i - 1`.
 pub const MATERIAL_BASE: MaterialId = 5;
 
-/// The material id palette index `i` (`1..=7`) maps to in the cave's table.
+/// The row palette index `i` takes, as its place in [`ROW_NAMES`]: [`STONE`] to [`TORCH`]
+/// their own, [`PLINTH`] the stone's; `None` for air (0), [`EXPLICIT_AIR`] and any index the
+/// castle does not write.
+pub const fn row_of(i: u8) -> Option<usize> {
+    match i {
+        STONE..=TORCH => Some(i as usize - 1),
+        PLINTH => Some(0),
+        _ => None,
+    }
+}
+
+/// The name of the row palette index `i` takes ([`row_of`]).
+pub fn row_name(i: u8) -> Option<&'static str> {
+    row_of(i).map(|r| ROW_NAMES[r])
+}
+
+/// The material id palette index `i` maps to in the cave's table ([`material_from`] at
+/// [`MATERIAL_BASE`]).
 pub const fn material(i: u8) -> MaterialId {
     material_from(MATERIAL_BASE, i)
 }
 
-/// The material id palette index `i` (`1..=7`) maps to in a table whose castle stone row is
-/// `stone`: the castle's rows follow it in palette order.
+/// The material id palette index `i` maps to in a table whose castle stone row is `stone`:
+/// the castle's rows follow it in [`ROW_NAMES`]' order, and an index with no row
+/// ([`row_of`]) is [`AIR`].
 pub const fn material_from(stone: MaterialId, i: u8) -> MaterialId {
-    stone + i as MaterialId - 1
+    match row_of(i) {
+        Some(r) => stone + r as MaterialId,
+        None => AIR,
+    }
 }
 
 /// The id of `table`'s castle stone row (the first of [`ROW_NAMES`]), the

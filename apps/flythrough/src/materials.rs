@@ -33,7 +33,8 @@ pub const SHOWCASE_BASE_ROWS: [&str; 4] = ["showcase rock", "showcase ore", "she
 pub const SHOWCASE_ROWS: [&str; 7] = [
     "crystal", "amethyst", "ember", "jade", "citrine", "rose", "sapphire",
 ];
-/// The castle's rows after the cave's, in its palette's order.
+/// The castle's rows after the cave's, in its palette's order ([`with_castle_rows`] joins them
+/// to the file's).
 pub const CASTLE_ROWS: [&str; 7] = crate::castle::ROW_NAMES;
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
 pub const OUTDOOR_ROWS: [&str; 30] = [
@@ -175,7 +176,19 @@ pub fn load(path: Option<&Path>) -> Result<(MaterialFile, Option<PathBuf>), Stri
         |p| p.display().to_string(),
     );
     let file = MaterialFile::parse(&text).map_err(|e| format!("{shown}: {e}"))?;
-    Ok((file, watched))
+    Ok((with_castle_rows(file), watched))
+}
+
+/// `file` with each row of the castle's material file (`castle::material_file`, the castle
+/// crate's built-in rows) that `file` has no row of the name of appended, in the castle file's
+/// order. A file that names a castle row keeps its own; the castle's file is not watched.
+pub fn with_castle_rows(mut file: MaterialFile) -> MaterialFile {
+    for row in crate::castle::material_file().rows {
+        if file.row(&row.name).is_none() {
+            file.rows.push(row);
+        }
+    }
+    file
 }
 
 /// What one reload of the file does.
@@ -222,7 +235,7 @@ pub fn reload(
     text: &str,
 ) -> Reload {
     let file = match MaterialFile::parse(text) {
-        Ok(f) => f,
+        Ok(f) => with_castle_rows(f),
         Err(e) => return Reload::Error(e.to_string()),
     };
     let names = |f: &MaterialFile| f.rows.iter().map(|m| m.name.clone()).collect::<Vec<_>>();

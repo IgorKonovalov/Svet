@@ -1,0 +1,23 @@
+# The castle's material table (Plan 0120, ADR-0065), in the .rig line grammar. One row per
+# palette index the castle writes, in palette order: castle::ROW_NAMES names them, and
+# castle::row_of maps each index to one (the plinth takes the stone's). A table takes these
+# rows by name after its own rows; the fly-through adds them to its material file's rows
+# where that file has none of the name.
+material castle stone
+  albedo 0.55 0.53 0.5
+material castle trim
+  albedo 0.36 0.35 0.34
+material castle slate
+  albedo 0.2 0.22 0.27
+material castle wood
+  albedo 0.4 0.27 0.15
+material castle iron
+  albedo 0.18 0.18 0.2
+  roughness 0.5
+material castle glass
+  albedo 0.25 0.35 0.85
+  flags translucent
+  opacity 0.6
+material castle torch
+  albedo 1.0 0.7 0.3
+  emission 3.0 1.7 0.6

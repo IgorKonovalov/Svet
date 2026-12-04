@@ -8,6 +8,9 @@ use svet_world::{
     layout::Chunk,
 };
 
+/// The castle's models: one per stage of each tile that holds a voxel of it.
+const PLACEMENTS: usize = 58;
+
 /// The castle's source the way `--castle` builds it: generated, encoded, parsed, mapped.
 fn source(file: &svet_assets::VoxFile) -> StampedSource<HallSource> {
     let bytes = svet_assets::encode(file);
@@ -214,12 +217,11 @@ fn the_whole_castle_holds_its_parts() {
     assert_eq!(dense, want);
     assert!(bytes < dense, "{bytes} B in bricks against {dense} dense");
     println!(
-        "castle: {} of 27 tiles kept, {bytes} prefab bytes ({dense} dense)",
+        "castle: {} models over the 27 tiles, {bytes} prefab bytes ({dense} dense)",
         file.models.len()
     );
-    if file.models.len() == 27 {
-        assert_eq!(dense, 382_500_000);
-    }
+    // Each model is a stage of one tile, cropped to its voxels: within a tile's 256 an axis.
+    assert!(file.models.iter().all(|m| m.size.iter().all(|&s| s <= 256)));
     let src = flythrough::hall_castle_source(1, placements);
     let m = castle::material;
     let probe = |l: [i32; 3]| at(&src, world(l));
@@ -283,7 +285,7 @@ fn every_shot_has_room_around_its_eye() {
 #[test]
 fn the_castle_loads_through_the_scene() {
     let file = castle::castle_vox();
-    // The two mappings of the 21 tiles side by side: each is seconds in a test build.
+    // The two mappings of the castle's models side by side: each is seconds in a test build.
     let (scene, hall) = std::thread::scope(|s| {
         let scene = s.spawn(|| {
             svet_assets::VoxScene::load(
@@ -295,9 +297,21 @@ fn the_castle_loads_through_the_scene() {
         let hall = castle::castle_prefabs(&file).expect("mapped");
         (scene.join().unwrap().expect("the castle loads"), hall)
     });
-    // All 9 dungeon tiles (the plinth lists voxels in each) and 16 of the 18 above the floor.
-    assert_eq!(scene.placements.len(), 25);
-    assert_eq!(hall.len(), 25);
+    // One model per stage of each tile that holds it: the plinth and the dungeon's walls under
+    // all 9 dungeon tiles, the stages above the floor over 16 of the 18 tiles there.
+    assert_eq!(scene.placements.len(), PLACEMENTS);
+    assert_eq!(hall.len(), PLACEMENTS);
+    // The layers read back by name: the stages, in stage order, each holding the placements of
+    // the models the writer put on it.
+    let names: Vec<&str> = scene.layers.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, castle::Stage::ALL.map(castle::Stage::name));
+    let stages = castle::model_stages(&file);
+    for (stage, (_, held)) in castle::Stage::ALL.into_iter().zip(&scene.layers) {
+        let want: Vec<usize> = (0..stages.len())
+            .filter(|&k| stages[k] == Some(stage))
+            .collect();
+        assert_eq!(held, &want, "{stage:?}");
+    }
     for (&(i, o, r), (p, at, rot)) in scene.placements.iter().zip(&hall) {
         assert_eq!(scene.prefabs[i].id(), p.id());
         assert_eq!([0, 1, 2].map(|k| o.0[k] + ORIGIN[k]), at.0);

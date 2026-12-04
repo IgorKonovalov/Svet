@@ -1,7 +1,7 @@
 //! The chapel keep: its nave, rib vault, buttresses, lancets, west door, rose window, roof,
 //! torches and west tower.
 
-use crate::parts::{Part, d2, merlon, oct, pointed_arch, torch};
+use crate::parts::{Part, Stage, d2, merlon, oct, pointed_arch, torch};
 use crate::{GLASS, SLATE, STONE, TRIM, WOOD};
 
 /// The nave's walls, castle-local: `u` 260..500, `v` 220..380, 12 thick.
@@ -63,6 +63,8 @@ pub(crate) fn keep() -> Vec<Part> {
         let c = NAVE_LO[0] + BAY * k;
         for (lo, hi) in [(196, 220), (380, 404)] {
             p.push(Part::new(
+                Stage::Walls,
+                &[STONE],
                 [c - 5, lo, 0],
                 [c + 5, hi, 170],
                 move |_, v, w| {
@@ -73,6 +75,8 @@ pub(crate) fn keep() -> Vec<Part> {
         }
     }
     p.push(Part::new(
+        Stage::Walls,
+        &[STONE, TRIM],
         [NAVE_LO[0], NAVE_LO[1], 0],
         [NAVE_HI[0], NAVE_HI[1], RIDGE + 4],
         move |u, v, w| {
@@ -105,6 +109,8 @@ pub(crate) fn keep() -> Vec<Part> {
     // 2-voxel trim mullion.
     for (wall, glass) in [(NAVE_LO[1], NAVE_LO[1] + 5), (inner_hi[1], inner_hi[1] + 5)] {
         p.push(Part::new(
+            Stage::Glass,
+            &[TRIM, GLASS],
             [270, wall, 60],
             [490, wall + NAVE_WALL, 140],
             move |u, v, w| {
@@ -124,35 +130,52 @@ pub(crate) fn keep() -> Vec<Part> {
         ));
     }
     // The west door, 30 x 50, its two wooden leaves standing open against the nave.
-    p.push(Part::new([260, 285, 0], [272, 315, 50], |_, v, w| {
-        pointed_arch(v - NAVE_V, w, 15, 50).then_some(0)
-    }));
+    p.push(Part::new(
+        Stage::Walls,
+        &[],
+        [260, 285, 0],
+        [272, 315, 50],
+        |_, v, w| pointed_arch(v - NAVE_V, w, 15, 50).then_some(0),
+    ));
     for v in [285, 313] {
-        p.push(Part::fill([272, v, 0], [286, v + 2, 42], WOOD));
+        p.push(Part::fill(
+            Stage::Fittings,
+            [272, v, 0],
+            [286, v + 2, 42],
+            WOOD,
+        ));
     }
     // The rose window: radius 30 at w = 150 on the west wall; an outer ring, a middle ring,
     // a hub and eight spokes of trim, glass between them at mid-wall.
-    p.push(Part::new([260, 270, 120], [272, 330, 180], |u, v, w| {
-        let (dv, dw) = (v - NAVE_V, w - ROSE_W);
-        let r2 = d2(dv, dw);
-        if r2 >= 30 * 30 {
-            return None;
-        }
-        let tracery = !(5 * 5..27 * 27).contains(&r2)
-            || (15 * 15..17 * 17).contains(&r2)
-            || dv.abs() <= 1
-            || dw.abs() <= 1
-            || (dv - dw).abs() <= 1
-            || (dv + dw).abs() <= 1;
-        Some(if tracery {
-            TRIM
-        } else if (265..267).contains(&u) {
-            GLASS
-        } else {
-            0
-        })
-    }));
     p.push(Part::new(
+        Stage::Glass,
+        &[TRIM, GLASS],
+        [260, 270, 120],
+        [272, 330, 180],
+        |u, v, w| {
+            let (dv, dw) = (v - NAVE_V, w - ROSE_W);
+            let r2 = d2(dv, dw);
+            if r2 >= 30 * 30 {
+                return None;
+            }
+            let tracery = !(5 * 5..27 * 27).contains(&r2)
+                || (15 * 15..17 * 17).contains(&r2)
+                || dv.abs() <= 1
+                || dw.abs() <= 1
+                || (dv - dw).abs() <= 1
+                || (dv + dw).abs() <= 1;
+            Some(if tracery {
+                TRIM
+            } else if (265..267).contains(&u) {
+                GLASS
+            } else {
+                0
+            })
+        },
+    ));
+    p.push(Part::new(
+        Stage::Roofs,
+        &[SLATE],
         [NAVE_LO[0] - 6, NAVE_V - ROOF_HALF, EAVES],
         [NAVE_HI[0] + 6, NAVE_V + ROOF_HALF + 1, RIDGE + 4],
         |_, v, w| {
@@ -163,31 +186,49 @@ pub(crate) fn keep() -> Vec<Part> {
     for k in 0..6 {
         p.push(torch([NAVE_LO[0] + BAY / 2 + BAY * k - 1, inner_lo[1], 40]));
     }
-    // The west tower: 40 x 40 beside the west front, walls 6 thick, slits, a parapet of
-    // merlons at 28 m, and an octagonal slate spire from there to 38 m with a trim finial.
-    p.push(Part::new([250, 180, 0], [290, 220, 288], |u, v, w| {
-        if w >= 280 {
-            let rim = !(253..287).contains(&u) || !(183..217).contains(&v);
-            return (rim && merlon(u + v)).then_some(TRIM);
-        }
-        if (256..284).contains(&u) && (186..214).contains(&v) {
-            return Some(0);
-        }
-        let slit = (120..140).contains(&w) || (200..220).contains(&w);
-        if slit && ((u - 270).abs() <= 1 || (v - 200).abs() <= 1) {
-            return Some(0);
-        }
-        Some(STONE)
-    }));
-    p.push(Part::new([252, 182, 280], [288, 218, 388], |u, v, w| {
-        let (a, b) = (u - 270, v - 200);
-        if w >= 380 {
-            return (a.abs() <= 1 && b.abs() <= 1).then_some(TRIM);
-        }
-        let r = 17 * (380 - w) / 100;
-        let o = oct(a, b);
-        (o <= 1000 * i64::from(r) && (r < 3 || o > 1000 * i64::from(r - 3))).then_some(SLATE)
-    }));
+    p.extend(west_tower());
+    p
+}
+
+/// The west tower: 40 x 40 beside the west front, walls 6 thick, slits, a parapet of merlons
+/// at 28 m, and an octagonal slate spire from there to 38 m with a trim finial.
+fn west_tower() -> Vec<Part> {
+    let mut p = Vec::new();
+    p.push(Part::new(
+        Stage::Towers,
+        &[STONE, TRIM],
+        [250, 180, 0],
+        [290, 220, 288],
+        |u, v, w| {
+            if w >= 280 {
+                let rim = !(253..287).contains(&u) || !(183..217).contains(&v);
+                return (rim && merlon(u + v)).then_some(TRIM);
+            }
+            if (256..284).contains(&u) && (186..214).contains(&v) {
+                return Some(0);
+            }
+            let slit = (120..140).contains(&w) || (200..220).contains(&w);
+            if slit && ((u - 270).abs() <= 1 || (v - 200).abs() <= 1) {
+                return Some(0);
+            }
+            Some(STONE)
+        },
+    ));
+    p.push(Part::new(
+        Stage::Roofs,
+        &[SLATE, TRIM],
+        [252, 182, 280],
+        [288, 218, 388],
+        |u, v, w| {
+            let (a, b) = (u - 270, v - 200);
+            if w >= 380 {
+                return (a.abs() <= 1 && b.abs() <= 1).then_some(TRIM);
+            }
+            let r = 17 * (380 - w) / 100;
+            let o = oct(a, b);
+            (o <= 1000 * i64::from(r) && (r < 3 || o > 1000 * i64::from(r - 3))).then_some(SLATE)
+        },
+    ));
     p
 }
 

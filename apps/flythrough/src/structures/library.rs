@@ -348,7 +348,7 @@ impl Library {
     }
 
     /// Takes the castle's scene, its icon's model and its ghost's body when its worker has
-    /// made them: the words to say (`castle built: 25 placements, 600 x 600 x 500 voxels`, or
+    /// made them: the words to say (`castle built: 58 placements, 600 x 600 x 488 voxels`, or
     /// the error).
     pub fn poll(&mut self) -> Option<String> {
         for e in &mut self.entries {
