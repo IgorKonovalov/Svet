@@ -75,3 +75,84 @@
   lines 8094 over 8079; code lines apps/flythrough 52666 over 52626; crates/svet-render 40372
   over 40261. Caps not raised. The branch's diff against cd70ca4b: 426 insertions, 95
   deletions over 14 files (docs and tests included).
+
+## The defaults (owner's window 2026-12-04)
+
+- **The window (live/session-x.log, `== owner note`):** pit "i think 3" (strength 0.5); cave
+  "I guess last one was the best" (arm 8: strength 0.5, `--sky-anchor none
+  --exposure-highlight off --exposure-max 4`). The owner's decision (orchestrator, the same
+  day): strength 0.5 with those limits off, the default.
+- **As built:** `AutoExposure::eye()` (and so `Default`, every `RenderSettings` profile,
+  `symmetric`, `instant` and the fly-through's adaptation presets and `Q`'s symmetric pass)
+  is strength `DEFAULT_EXPOSURE_STRENGTH` 0.5, `sky_anchor_ev` `None`,
+  `highlight_percentile` 0; `max` stays 2^4. The fly-through's `OUTDOOR_MAX` 4.0 -> 16.0 and
+  `CAVE_EXPOSURE_MAX_EV` 2.0 -> 4.0, so every start's ceiling is +4 EV, arm 4's and arm 8's
+  `--exposure-max 4` (a.max = 16). `CAVE_HIGHLIGHT_PULL_EV` 1.5 stays (inert with highlight
+  off; arm 8 kept it too). The flags stay; their help, `docs/flythrough.md` and the banner
+  name the new defaults (the banner names an anchor when one is set, highlight when on,
+  strength when not 0.5; the HUD row names `strength` while not 1, as before).
+- **Merges:** main at 133a7864 (9e25f49a), then main at d143c162 (ADR-0033 amended, Plan 0133
+  Phase 7; the backlog entry closed). Both clean.
+
+### Tests moved
+
+Pins whose number follows from the new default:
+- `exposure::tests::the_default_anchor_is_4` -> `the_default_is_half_strength_under_a_constant_ceiling`
+  (strength 0.5, no anchor, highlight 0, max 16, the ceiling `max` with or without a sky).
+- `cli::tests::the_outdoor_source_and_its_flags_parse`: the outdoor start's `max` 4.0 -> 16.0.
+- `cli::tests::outdoor::the_ceiling_flags_reach_the_auto_exposure`: `(Some(4.0), 4.0)` ->
+  `(None, 16.0)`; the banner names `sky anchor 4` and nothing for none.
+- `the_exposure_highlight_reaches_the_run`: 99 -> 0 and unnamed; `off` unnamed; 99 named.
+- `the_exposure_highlight_pull_reaches_the_run`: the cave's and the pull rows' `max` 4.0 -> 16.0.
+- `the_exposure_strength_reaches_the_run`: 1 -> 0.5; the banner names 0.75 and 1, not 0.5; the
+  row names 0.5 and 0.75, not 1.
+- `hud::modes::tests::the_banner_names_each_change_and_fades_after_three_seconds`: the row
+  `... +3.53 EV  scene -6.0 EV  settles +3.53 EV ...` -> `... +3.53 EV  strength 0.50  scene
+  -6.0 EV  settles +1.76 EV ...` (no sky: pivot exposure 1, half of 3.53 EV).
+- `svet-render::gpu_one_frame::the_example_renders_a_lit_box`: `IMAGE_HASH` 0xb810ab11a32a7c36
+  -> 0x964ac6b408f97371 (the floor profile's auto exposure; before/after in live/rebless/).
+
+Mechanism tests that read the anchor, highlight or strength 1 through `eye()`'s old defaults,
+now set them explicitly (claims and bars unchanged):
+- `svet-render` `exposure/tests.rs`: helper `anchored()` (anchor 4, highlight 99, strength 1)
+  in `the_ceiling_follows_the_sky`, `the_ceiling_target_follows_the_sky_in_view`,
+  `the_ceiling_target_follows_the_floor_too`, `the_release_is_bounded_by_the_lift`,
+  `the_ceiling_steps_at_the_rate` (passed on the new default with a gap of 0, vacuously),
+  `strength_1_steps_bit_identically_to_the_meter` (and `symmetric`/`instant` at strength 1).
+- `svet-render` `tests/gpu_exposure.rs`: helper `full_eye()` (the same three) in place of
+  `eye()` in `adr0033_eye`, the highlight rigs, `a_light_on_steps...`, the ceiling-rate rig;
+  `symmetric(2.0)` and `instant()` at strength 1. 11 tests had failed (`check_against_reference`
+  steps the f64 reference toward the raw meter). `a_still_scene_holds_the_exposure` stays on
+  the new default (passed).
+- `cli::tests::outdoor`: the share, floor and lift banner rows take `--sky-anchor 4` (their
+  words are written only under an anchor).
+- `hud::modes::tests::the_banner_and_row_name_the_sky_anchor`: its auto at strength 1; the
+  banner names `sky anchor 4`.
+
+Pins that follow from 0f87f3e9's uniform (128 -> 144 B), not the defaults; its gate did not run
+these binaries: `EXPOSURE_GROWTH` `(128 - 96)` -> `(144 - 96)` and `EXPOSURE_BUFFERS` 128 -> 144
+in `svet-render/tests/gpu_frame.rs` and `flythrough/tests/support/mod.rs`
+(`gpu_frame::frame_bytes_hold_*` x3 and `gpu_look_field::only_a_split_frame_allocates_the_split_list`
+read 100137616 against 100137600).
+
+### Goldens re-blessed (lavapipe, `SVET_BLESS=1`)
+
+`apps/flythrough/tests/golden/`: `outdoor_forest_afternoon.png` (SSIM 0.9541 under 0.98),
+`sky_empty_noon.png` (85.92 % over 2/255), `sky_empty_sunset.png` (34.86 %), `sky_empty_night.png`
+(blessed with the sunset; mean luma 202.1 -> 178.7). Before/after sheets: live/rebless/index.md
+(untracked), for the owner before the merge.
+
+### Gate (this tree)
+
+- **gpu, every gpu binary of flythrough and svet-render (exclusive perf lock, lavapipe,
+  `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, 4 jobs, load 9.71 before, 8.7..15 during), before the
+  test fixes:** 366 run, 347 passed, 19 failed, 256 skipped, 1189.9 s; the 5 sole tests in
+  reach 5 passed, 45.9 s.
+- **bless run** (the three outdoor golden tests): 3 passed, 36.1 s.
+- **after the fixes, unblessed:** `gpu_outdoor_golden`, `svet-render::gpu_exposure`,
+  `gpu_frame`, `gpu_look_field`, `gpu_one_frame`: 38 run, 36 passed, 2 failed (the two
+  `EXPOSURE_BUFFERS` pins, fixed after), 170.3 s, load 15.0 after; `gpu_frame` again: 15 run,
+  15 passed, 51.7 s, load 20.9 before, 32.2 after.
+- **Budgets (`check-budgets.mjs`):** flythrough flags 213 over 212; AutoExposure fields 18 over
+  17; WGSL code lines 8094 over 8079; code lines apps/flythrough 52657 over 52626;
+  crates/svet-render 40387 over 40261. Caps not raised.

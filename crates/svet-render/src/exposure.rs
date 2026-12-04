@@ -161,8 +161,9 @@ pub struct AutoExposure {
     pub metering: Metering,
     /// The ceiling anchored to the sky, `N` EV: while the frame holds a sky, the exposure
     /// opens at most `2^N` times the one that puts a sunlit horizontal face of albedo 0.5 at
-    /// the key ([`AutoExposure::ceiling`]); `None` keeps `max`. The default is
-    /// `DEFAULT_SKY_ANCHOR_EV`; with no sky set the ceiling is `max` whatever it holds.
+    /// the key ([`AutoExposure::ceiling`]); `None` (the default) keeps `max`.
+    /// `DEFAULT_SKY_ANCHOR_EV` is the anchor's `N` where one is set; with no sky set the
+    /// ceiling is `max` whatever it holds.
     pub sky_anchor_ev: Option<f32>,
     /// The share of the view that is sky (`F`, under the meter's weights) at and over which
     /// the anchor holds in full; under it the anchor releases toward `max`, log2-linear in
@@ -187,7 +188,8 @@ pub struct AutoExposure {
     /// Highlight protection's percentile `P` in `(0, 100]`: the exposure is also capped so
     /// the level over which `100 - P` percent of the view's pixels lie (their brightest
     /// channel, per meter tile) maps at or under [`HIGHLIGHT_WHITE`] after the tone curve
-    /// (`highlight.rs`); 0 is off. The default is `DEFAULT_EXPOSURE_HIGHLIGHT`.
+    /// (`highlight.rs`); 0 (the default) is off. `DEFAULT_EXPOSURE_HIGHLIGHT` is the
+    /// percentile where it is on.
     pub highlight_percentile: f32,
     /// The most highlight protection may pull the exposure under the one it would hold with
     /// the protection off, `K` in EV: the clamp is `max(cap, min(e, ceiling) 2^-K)` with `e`
@@ -203,8 +205,9 @@ pub struct AutoExposure {
     /// How far the eye compensates, `k` in `(0, 1]`: the adapted level steps toward
     /// `p + k (t - p)` in log2, `t` the meter and `p` the pivot ([`AutoExposure::pivot_log2`]),
     /// so at 0.5 a scene 3 EV off the pivot moves the eye 1.5 EV and reads 1.5 EV darker or
-    /// brighter than at 1. 1 (the default) is the meter itself, bit for bit. How far, not how
-    /// fast: the time constants and [`AutoExposure::rate_ev_s`] act on the pulled target.
+    /// brighter than at 1. 1 is the meter itself, bit for bit; the default is
+    /// `DEFAULT_EXPOSURE_STRENGTH`. How far, not how fast: the time constants and
+    /// [`AutoExposure::rate_ev_s`] act on the pulled target.
     pub strength: f32,
 }
 
@@ -215,7 +218,12 @@ pub(crate) const DEFAULT_EXPOSURE_RATE_EV_S: f32 = 3.75;
 /// The longest frame step the rate cap pays for, in seconds (a 15 fps frame).
 pub(crate) const MAX_RATE_DT: f32 = 1.0 / 15.0;
 
-/// [`AutoExposure::sky_anchor_ev`]'s default, in EV over the sunlit ground's exposure.
+/// [`AutoExposure::strength`]'s default: the eye compensates half of a scene's distance from
+/// the pivot (the owner's window of 2026-12-04, pit and cave).
+pub(crate) const DEFAULT_EXPOSURE_STRENGTH: f32 = 0.5;
+
+/// [`AutoExposure::sky_anchor_ev`]'s `N` where an anchor is set, in EV over the sunlit
+/// ground's exposure (the default sets none).
 pub(crate) const DEFAULT_SKY_ANCHOR_EV: f32 = 4.0;
 
 /// [`AutoExposure::sky_anchor_share`]'s default: the anchor holds in full while 1/256 of the
@@ -239,17 +247,23 @@ pub(crate) const DEFAULT_SKY_AROUND_TAU: f32 = 1.0;
 /// 2 and 6 not needed).
 pub(crate) const DEFAULT_SKY_ANCHOR_LIFT: f32 = 4.0;
 
-/// [`AutoExposure::highlight_percentile`]'s default (Plan 0097 Phase 3a's tunnel reading).
+/// [`AutoExposure::highlight_percentile`] where highlight protection is on (Plan 0097 Phase
+/// 3a's tunnel reading; the default is off).
 pub(crate) const DEFAULT_EXPOSURE_HIGHLIGHT: f32 = 99.0;
 
 /// The defaults its `Default` gives, by name.
 impl AutoExposure {
-    /// [`AutoExposure::highlight_percentile`]'s default (Plan 0097 Phase 3a's tunnel reading).
+    /// [`AutoExposure::highlight_percentile`] where highlight protection is on (Plan 0097
+    /// Phase 3a's tunnel reading; the default is off).
     pub const DEFAULT_EXPOSURE_HIGHLIGHT: f32 = DEFAULT_EXPOSURE_HIGHLIGHT;
     /// [`AutoExposure::rate_ev_s`]'s default: 1/16 EV a frame at 60 Hz, a step that moves a pixel
     /// at 180 of 255 by about 8 levels; a 6 EV change takes about 1.6 s.
     pub const DEFAULT_EXPOSURE_RATE_EV_S: f32 = DEFAULT_EXPOSURE_RATE_EV_S;
-    /// [`AutoExposure::sky_anchor_ev`]'s default, in EV over the sunlit ground's exposure.
+    /// [`AutoExposure::strength`]'s default: the eye compensates half of a scene's distance
+    /// from the pivot (the owner's window of 2026-12-04, pit and cave).
+    pub const DEFAULT_EXPOSURE_STRENGTH: f32 = DEFAULT_EXPOSURE_STRENGTH;
+    /// [`AutoExposure::sky_anchor_ev`]'s `N` where an anchor is set, in EV over the sunlit
+    /// ground's exposure (the default sets none).
     pub const DEFAULT_SKY_ANCHOR_EV: f32 = DEFAULT_SKY_ANCHOR_EV;
     /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/16 of the
     /// floor's hemisphere is open sky (Plan 0097 Phase 1's rule, the largest power of two under
@@ -275,7 +289,9 @@ impl Default for AutoExposure {
 
 impl AutoExposure {
     /// The eye: key 0.18, limits 2^-6 and 2^4, constants 0.15, 2 and 10 s, floor 2^-6,
-    /// centre-weighted, the step capped at `DEFAULT_EXPOSURE_RATE_EV_S`.
+    /// centre-weighted, the step capped at `DEFAULT_EXPOSURE_RATE_EV_S`, strength
+    /// `DEFAULT_EXPOSURE_STRENGTH`, no sky anchor and no highlight protection (the ceiling is
+    /// the constant `max`).
     pub fn eye() -> Self {
         Self {
             key: 0.18,
@@ -287,15 +303,15 @@ impl AutoExposure {
             tau_rod: 10.0,
             cone_floor: 2f32.powi(-6),
             metering: Metering::default(),
-            sky_anchor_ev: Some(DEFAULT_SKY_ANCHOR_EV),
+            sky_anchor_ev: None,
             sky_anchor_share: DEFAULT_SKY_ANCHOR_SHARE,
             sky_anchor_floor: DEFAULT_SKY_ANCHOR_FLOOR,
             sky_around_tau: DEFAULT_SKY_AROUND_TAU,
             sky_anchor_lift: Some(DEFAULT_SKY_ANCHOR_LIFT),
-            highlight_percentile: DEFAULT_EXPOSURE_HIGHLIGHT,
+            highlight_percentile: 0.0,
             highlight_max_pull_ev: None,
             rate_ev_s: DEFAULT_EXPOSURE_RATE_EV_S,
-            strength: 1.0,
+            strength: DEFAULT_EXPOSURE_STRENGTH,
         }
     }
 

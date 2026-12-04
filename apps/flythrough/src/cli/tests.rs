@@ -585,7 +585,7 @@ fn the_outdoor_source_and_its_flags_parse() {
     // The outdoor start exposure, unless `--exposure` or `--adaptation` is given.
     let outdoor = AutoExposure {
         min: 1e-4,
-        max: 4.0,
+        max: 16.0,
         ..AutoExposure::eye()
     };
     let start = |v: &[&str]| parse_args_from(argv(v)).unwrap().start_lighting().exposure;

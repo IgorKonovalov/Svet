@@ -827,12 +827,8 @@ impl Modes {
                 out.push_str("vines on, ");
             }
             if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
-                match a.sky_anchor_ev {
-                    None => out.push_str("sky anchor none, "),
-                    Some(n) if n != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV => {
-                        let _ = write!(out, "sky anchor {n}, ");
-                    }
-                    Some(_) => {}
+                if let Some(n) = a.sky_anchor_ev {
+                    let _ = write!(out, "sky anchor {n}, ");
                 }
                 if a.sky_anchor_ev.is_some()
                     && a.sky_anchor_share
@@ -872,19 +868,14 @@ impl Modes {
             if a.rate_ev_s != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S {
                 let _ = write!(out, "exposure rate {} EV/s, ", a.rate_ev_s);
             }
-            if a.strength != 1.0 {
+            if a.strength != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH {
                 let _ = write!(out, "exposure strength {}, ", a.strength);
             }
         }
         if let svet_render::exposure::Exposure::Auto(a) = l.exposure
-            && a.highlight_percentile
-                != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT
+            && a.highlight_percentile > 0.0
         {
-            if a.highlight_percentile > 0.0 {
-                let _ = write!(out, "exposure highlight {}, ", a.highlight_percentile);
-            } else {
-                out.push_str("exposure highlight off, ");
-            }
+            let _ = write!(out, "exposure highlight {}, ", a.highlight_percentile);
         }
         self.write_diag(out);
         let _ = write!(

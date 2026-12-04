@@ -54,9 +54,9 @@ fn key_far_is_column_step_unless_named() {
     assert!(parse_args_from(argv(&["--key-far-mix", "fade"])).is_err());
 }
 
-/// `--sky-anchor` and `--exposure-max` reach the auto exposure; unset is the default anchor
-/// 4, none the constant ceiling, and the banner names an anchor other than 4 (`none`
-/// included) with a sky set, and nothing for the default.
+/// `--sky-anchor` and `--exposure-max` reach the auto exposure; unset is no anchor under the
+/// constant ceiling +4 EV (the default), and the banner names an anchor with a sky set, and
+/// nothing for none.
 #[test]
 fn the_ceiling_flags_reach_the_auto_exposure() {
     let auto = |v: &[&str]| match parse_args_from(argv(v)).unwrap().start_lighting().exposure {
@@ -64,7 +64,7 @@ fn the_ceiling_flags_reach_the_auto_exposure() {
         Exposure::Manual(_) => panic!("auto"),
     };
     let a = auto(&["--source", "outdoor"]);
-    assert_eq!((a.sky_anchor_ev, a.max), (Some(4.0), 4.0));
+    assert_eq!((a.sky_anchor_ev, a.max), (None, 16.0));
     let a = auto(&[
         "--source",
         "outdoor",
@@ -80,11 +80,11 @@ fn the_ceiling_flags_reach_the_auto_exposure() {
     );
     let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor", "2"])).unwrap();
     assert!(r.start_modes(0.0).line().contains("sky anchor 2, "));
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor", "none"])).unwrap();
-    assert!(r.start_modes(0.0).line().contains("sky anchor none, "));
+    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor", "4"])).unwrap();
+    assert!(r.start_modes(0.0).line().contains("sky anchor 4, "));
     for v in [
         &["--source", "outdoor"][..],
-        &["--source", "outdoor", "--sky-anchor", "4"],
+        &["--source", "outdoor", "--sky-anchor", "none"],
     ] {
         let r = parse_args_from(argv(v)).unwrap();
         assert!(!r.start_modes(0.0).line().contains("sky anchor"), "{v:?}");
@@ -181,29 +181,32 @@ fn the_column_wait_and_the_dump_reach_the_run() {
     assert!(parse_args_from(argv(&["--column-wait", "maybe"])).is_err());
 }
 
-/// `--exposure-strength` reaches the auto exposure outdoors and in the cave, 1 by default and
-/// unnamed; another value is named `exposure strength K` in the banner and `strength K` in
-/// the exposure row, and survives `Q`'s pass through the symmetric preset; 0, over 1 or a
-/// word is refused.
+/// `--exposure-strength` reaches the auto exposure outdoors and in the cave, 0.5 by default
+/// and unnamed in the banner; another value is named `exposure strength K` there; the
+/// exposure row names `strength K` while it is not 1; it survives `Q`'s pass through the
+/// symmetric preset; 0, over 1 or a word is refused.
 #[test]
 fn the_exposure_strength_reaches_the_run() {
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().strength, 1.0);
+    assert_eq!(r.start_auto().strength, 0.5);
     let m = r.start_modes(0.0);
     assert!(!m.line().contains("exposure strength"), "{}", m.line());
-    assert!(!m.exposure_row().to_string().contains("strength"));
+    assert!(m.exposure_row().to_string().contains("  strength 0.50"));
     for source in ["outdoor", "cave"] {
         for (v, k) in [("0.5", 0.5f32), ("0.75", 0.75), ("1", 1.0)] {
             let r = parse_args_from(argv(&["--source", source, "--exposure-strength", v])).unwrap();
             assert_eq!(r.start_auto().strength, k, "{source} {v}");
             let mut m = r.start_modes(0.0);
             let (line, row) = (m.line(), m.exposure_row().to_string());
-            if k == 1.0 {
+            if k == 0.5 {
                 assert!(!line.contains("exposure strength"), "{line}");
+            } else {
+                assert!(line.contains(&format!("exposure strength {k}, ")), "{line}");
+            }
+            if k == 1.0 {
                 assert!(!row.contains("strength"), "{row}");
                 continue;
             }
-            assert!(line.contains(&format!("exposure strength {k}, ")), "{line}");
             assert!(row.contains(&format!("  strength {k:.2}")), "{row}");
             m.press(crate::hud::ModeKey::Exposure, 0.0);
             let svet_render::exposure::Exposure::Auto(sym) = m.lighting.exposure else {
@@ -502,7 +505,7 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
 }
 
 /// `--sky-anchor-floor` reaches the auto exposure, 1/16 by default and unnamed; another value is
-/// named `sky anchor floor X` and `off` (0) `sky anchor floor off` with a sky set; out of (0,
+/// named `sky anchor floor X` and `off` (0) `sky anchor floor off` with a sky and an anchor set; out of (0,
 /// 1] it is refused; `--check-args` accepts it.
 #[test]
 fn the_sky_anchor_floor_reaches_the_run() {
@@ -518,7 +521,15 @@ fn the_sky_anchor_floor_reaches_the_run() {
         ("0.25", 0.25, "sky anchor floor 0.25, "),
         ("off", 0.0, "sky anchor floor off, "),
     ] {
-        let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor-floor", v])).unwrap();
+        let r = parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--sky-anchor",
+            "4",
+            "--sky-anchor-floor",
+            v,
+        ]))
+        .unwrap();
         assert_eq!(r.start_auto().sky_anchor_floor, floor);
         let line = r.start_modes(0.0).line();
         assert!(line.contains(word), "{line}");
@@ -541,7 +552,7 @@ fn the_sky_anchor_floor_reaches_the_run() {
 }
 
 /// `--sky-anchor-lift` reaches the auto exposure, 4 by default and unnamed; another value is
-/// named `sky anchor lift L` and `off` (`None`) `sky anchor lift off` with a sky set; out of
+/// named `sky anchor lift L` and `off` (`None`) `sky anchor lift off` with a sky and an anchor set; out of
 /// [0, 12] it is refused; `--check-args` accepts `4` and `off`.
 #[test]
 fn the_sky_anchor_lift_reaches_the_run() {
@@ -557,7 +568,15 @@ fn the_sky_anchor_lift_reaches_the_run() {
         ("2", Some(2.0), "sky anchor lift 2, "),
         ("off", None, "sky anchor lift off, "),
     ] {
-        let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor-lift", v])).unwrap();
+        let r = parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--sky-anchor",
+            "4",
+            "--sky-anchor-lift",
+            v,
+        ]))
+        .unwrap();
         assert_eq!(r.start_auto().sky_anchor_lift, lift);
         let line = r.start_modes(0.0).line();
         assert!(line.contains(word), "{line}");
@@ -575,26 +594,26 @@ fn the_sky_anchor_lift_reaches_the_run() {
     }
 }
 
-/// `--exposure-highlight` reaches the auto exposure, 99 by default and unnamed; another value
-/// is named `exposure highlight P` and `off` (0) `exposure highlight off`; out of [50, 100] it
-/// is refused; `--check-args` accepts it.
+/// `--exposure-highlight` reaches the auto exposure, off (0) by default and unnamed, as is
+/// `off`; a percentile is named `exposure highlight P`; out of [50, 100] it is refused;
+/// `--check-args` accepts it.
 #[test]
 fn the_exposure_highlight_reaches_the_run() {
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().highlight_percentile, 99.0);
-    assert_eq!(
-        r.start_auto().highlight_percentile,
-        svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT
-    );
+    assert_eq!(r.start_auto().highlight_percentile, 0.0);
     assert!(!r.start_modes(0.0).line().contains("exposure highlight"));
-    for (v, p, word) in [
-        ("97.5", 97.5f32, "exposure highlight 97.5, "),
-        ("off", 0.0, "exposure highlight off, "),
-    ] {
+    for (v, p) in [("97.5", 97.5f32), ("99", 99.0), ("off", 0.0)] {
         let r = parse_args_from(argv(&["--source", "outdoor", "--exposure-highlight", v])).unwrap();
         assert_eq!(r.start_auto().highlight_percentile, p);
         let line = r.start_modes(0.0).line();
-        assert!(line.contains(word), "{line}");
+        if p > 0.0 {
+            assert!(
+                line.contains(&format!("exposure highlight {p}, ")),
+                "{line}"
+            );
+        } else {
+            assert!(!line.contains("exposure highlight"), "{line}");
+        }
     }
     for bad in ["0", "49", "100.5", "most"] {
         assert!(
@@ -606,13 +625,13 @@ fn the_exposure_highlight_reaches_the_run() {
 }
 
 /// `--exposure-highlight-pull` reaches the auto exposure: unset, the cave (the default source)
-/// starts at the ceiling +2 EV and the bound 1.5 EV, the level, the showcase and the outdoor
+/// starts at the ceiling +4 EV and the bound 1.5 EV, the level, the showcase and the outdoor
 /// hills with no bound and their own ceilings; a value replaces the cave's bound and `off` drops it, and
 /// `--exposure-max` still sets the cave's ceiling; out of [0, 16] it is refused.
 #[test]
 fn the_exposure_highlight_pull_reaches_the_run() {
     let cave = parse_args_from(argv(&[])).unwrap().start_auto();
-    assert_eq!((cave.max, cave.highlight_max_pull_ev), (4.0, Some(1.5)));
+    assert_eq!((cave.max, cave.highlight_max_pull_ev), (16.0, Some(1.5)));
     let named = parse_args_from(argv(&["--source", "cave"]))
         .unwrap()
         .start_auto();
@@ -629,7 +648,7 @@ fn the_exposure_highlight_pull_reaches_the_run() {
         let a = parse_args_from(argv(&["--exposure-highlight-pull", v]))
             .unwrap()
             .start_auto();
-        assert_eq!((a.max, a.highlight_max_pull_ev), (4.0, k), "{v}");
+        assert_eq!((a.max, a.highlight_max_pull_ev), (16.0, k), "{v}");
     }
     let a = parse_args_from(argv(&["--exposure-max", "3"]))
         .unwrap()
@@ -654,7 +673,7 @@ fn the_exposure_highlight_pull_reaches_the_run() {
 }
 
 /// `--sky-anchor-share` reaches the auto exposure, 1/256 by default and unnamed; another value is
-/// named `sky anchor share X` and `off` (0) `sky anchor share off` with a sky set; out of (0, 1]
+/// named `sky anchor share X` and `off` (0) `sky anchor share off` with a sky and an anchor set; out of (0, 1]
 /// it is refused.
 #[test]
 fn the_sky_anchor_share_reaches_the_run() {
@@ -669,7 +688,15 @@ fn the_sky_anchor_share_reaches_the_run() {
         ("0.25", 0.25f32, "sky anchor share 0.25, "),
         ("off", 0.0, "sky anchor share off, "),
     ] {
-        let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor-share", v])).unwrap();
+        let r = parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--sky-anchor",
+            "4",
+            "--sky-anchor-share",
+            v,
+        ]))
+        .unwrap();
         assert_eq!(r.start_auto().sky_anchor_share, share);
         let line = r.start_modes(0.0).line();
         assert!(line.contains(word), "{line}");

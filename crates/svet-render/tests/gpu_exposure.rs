@@ -271,7 +271,7 @@ fn highlighted_pull(
             max: 2f32.powi(8),
             highlight_percentile: p,
             highlight_max_pull_ev: pull,
-            ..AutoExposure::eye()
+            ..full_eye()
         }),
         ..Lighting::default()
     });
@@ -374,7 +374,7 @@ fn the_pull_bound_holds_the_eye_within_k_of_its_own() {
     let (free, free_hi) = highlighted_pull(&device, &queue, &mut frame, &square, p, None);
     let (bound, bound_hi) = highlighted_pull(&device, &queue, &mut frame, &square, p, Some(1.0));
     let own = |s: &ExposureState| {
-        (f64::from(AutoExposure::eye().key).log2() - f64::from(s.adapted_log2))
+        (f64::from(full_eye().key).log2() - f64::from(s.adapted_log2))
             .min(f64::from(s.ceiling).log2())
     };
     let cap = f64::from(free_hi.cap).log2();
@@ -707,6 +707,18 @@ fn ev(s: &ExposureState) -> f64 {
 fn adr0033_eye() -> AutoExposure {
     AutoExposure {
         rate_ev_s: 0.0,
+        ..full_eye()
+    }
+}
+
+/// The eye before the defaults of 2026-12-04, which these rigs read: strength 1 (the step goes
+/// toward the meter itself, as `AutoExposure::step`'s reference takes it), the sky anchor at
+/// `DEFAULT_SKY_ANCHOR_EV` and highlight protection at `DEFAULT_EXPOSURE_HIGHLIGHT`.
+fn full_eye() -> AutoExposure {
+    AutoExposure {
+        strength: 1.0,
+        sky_anchor_ev: Some(AutoExposure::DEFAULT_SKY_ANCHOR_EV),
+        highlight_percentile: AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT,
         ..AutoExposure::eye()
     }
 }
@@ -894,7 +906,10 @@ fn a_flash_leaves_the_eye_glared() {
 /// `-1.474 + 0.865 x 3.32 = 1.399` within 0.05 EV.
 #[test]
 fn the_symmetric_preset_is_one_rate() {
-    let auto = AutoExposure::symmetric(2.0);
+    let auto = AutoExposure {
+        strength: 1.0,
+        ..AutoExposure::symmetric(2.0)
+    };
     let Some(mut rig) = BoxRig::new(auto) else {
         return;
     };
@@ -965,7 +980,10 @@ fn limits_compensation_and_dt() {
     );
 
     rig.frame.set_lighting(Lighting {
-        exposure: Exposure::Auto(AutoExposure::instant()),
+        exposure: Exposure::Auto(AutoExposure {
+            strength: 1.0,
+            ..AutoExposure::instant()
+        }),
         ..rig.frame.lighting()
     });
     // 2^-6 settles at 0.18 x 64 = 11.52, inside `max` 16.
@@ -998,7 +1016,10 @@ fn auto_exposure_finds_the_key_under_a_uniform_sky() {
     frame.set_lighting(Lighting {
         lamp: false,
         candidates: 0,
-        exposure: Exposure::Auto(AutoExposure::instant()),
+        exposure: Exposure::Auto(AutoExposure {
+            strength: 1.0,
+            ..AutoExposure::instant()
+        }),
         ..Lighting::default()
     });
     frame.set_dt(1.0 / 60.0);
@@ -1037,7 +1058,7 @@ fn landing_frame(d: f64, r: f64, tau: f64) -> usize {
 /// plus `ceil(9 ln 128)`, 44. Both traces printed.
 #[test]
 fn a_light_on_steps_the_exposure_by_at_most_the_rate() {
-    let eye = AutoExposure::eye();
+    let eye = full_eye();
     let r_f = f64::from(svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S) / 60.0;
     let tau = f64::from(eye.tau_light) * 60.0;
     let landing = landing_frame(2.0, r_f, tau);
@@ -1153,7 +1174,7 @@ fn the_ceiling_moves_at_the_rate() {
             rate_ev_s: rate,
             tau_cone: 0.15,
             cone_floor: 0.0,
-            ..AutoExposure::eye()
+            ..full_eye()
         };
         frame.set_lighting(Lighting {
             lamp: false,

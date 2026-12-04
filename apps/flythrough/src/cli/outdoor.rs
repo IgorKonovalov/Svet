@@ -79,7 +79,7 @@ pub struct OutdoorArgs {
     pub(crate) dump_black: bool,
     /// `--sky-anchor N|none`: the auto exposure's ceiling anchored `N` EV over the sunlit
     /// ground's exposure while a sky is set (`AutoExposure::sky_anchor_ev`), `Some(None)` for
-    /// none; unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV`).
+    /// none; unset, the preset's (none).
     pub(crate) sky_anchor: Option<Option<f32>>,
     /// `--sky-anchor-share X|off`: the share of the view that is sky at and over which the
     /// anchor holds in full (`AutoExposure::sky_anchor_share`), 0 for off; unset, the
@@ -102,15 +102,15 @@ pub struct OutdoorArgs {
     /// none); unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S` for the eye).
     pub(crate) exposure_rate: Option<f32>,
     /// `--exposure-highlight P|off`: highlight protection's percentile
-    /// (`AutoExposure::highlight_percentile`, 0 for off); unset, the preset's
-    /// (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT`).
+    /// (`AutoExposure::highlight_percentile`, 0 for off); unset, the preset's (off).
     pub(crate) exposure_highlight: Option<f32>,
     /// `--exposure-highlight-pull EV|off`: the most highlight protection pulls the eye under
     /// its own exposure (`AutoExposure::highlight_max_pull_ev`), `None` for off; unset,
     /// [`CAVE_HIGHLIGHT_PULL_EV`] for the cave, else the preset's (no bound).
     pub(crate) exposure_highlight_pull: Option<Option<f32>>,
     /// `--exposure-strength K`: how far the auto exposure compensates, in `(0, 1]`
-    /// (`AutoExposure::strength`); unset, the preset's (1).
+    /// (`AutoExposure::strength`); unset, the preset's
+    /// (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH`).
     pub(crate) exposure_strength: Option<f32>,
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
@@ -173,17 +173,18 @@ impl OutdoorArgs {
     }
 }
 
-/// The cave's start ceiling in EV: with [`CAVE_HIGHLIGHT_PULL_EV`], the eye's swing on the walk
-/// up to a lamp-lit ore vein stays under 2 EV (Plan 0119's amendment of 2026-12-02).
-pub const CAVE_EXPOSURE_MAX_EV: f32 = 2.0;
+/// The cave's start ceiling in EV, the eye's constant +4 EV (the owner's window of 2026-12-04:
+/// strength 0.5 with the other limits off).
+pub const CAVE_EXPOSURE_MAX_EV: f32 = 4.0;
 /// The cave's start bound on highlight protection's pull, in EV.
 pub const CAVE_HIGHLIGHT_PULL_EV: f32 = 1.5;
 
 /// The outdoor start exposure's floor: a sunlit ground reads about 200 to 300 frame radiance
 /// units and needs about 6e-4 to 9e-4, far under `AutoExposure::eye()`'s floor of 2^-6.
 pub const OUTDOOR_MIN: f32 = 1e-4;
-/// The outdoor start exposure's ceiling.
-pub const OUTDOOR_MAX: f32 = 4.0;
+/// The outdoor start exposure's ceiling, 2^4: the eye's constant +4 EV (the owner's window of
+/// 2026-12-04).
+pub const OUTDOOR_MAX: f32 = 16.0;
 
 /// The `--source` values in the flag's order, which the in-process switch cycles through.
 pub const SOURCES: [RunMode; 5] = [
@@ -700,7 +701,7 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
             "while a sky is set, the auto exposure opens at most N EV (-4 to 12) over the \
                  exposure that puts sunlit ground at mid-grey, so a noon tunnel stays dark; the \
                  anchor lowers the constant ceiling and never lifts it (a dark sky, as at night, \
-                 leaves it); none keeps the constant ceiling [4]",
+                 leaves it); none keeps the constant ceiling [none]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.sky_anchor = Some(match v.text {
                     "none" => None,
@@ -782,8 +783,7 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--exposure-max"],
             "EV",
-            "the auto exposure's constant ceiling in EV, -16 to 8 [+2 for --source outdoor \
-                 and the cave, else +4]",
+            "the auto exposure's constant ceiling in EV, -16 to 8 [+4]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.exposure_max_ev =
                     Some(v.parse_if(|n: &f32| (-16.0..=8.0).contains(n), "-16 to 8")?);
@@ -814,7 +814,7 @@ fn exposure_flags() -> Vec<Flag<Parsing>> {
             "highlight protection: the auto exposure is also capped so the brightest 100 - P \
                  percent of the view (the hits' brightest channel, per 8 x 8 tile; never the \
                  sky) stays at or under the tone curve's 0.95, 50 to 100; the HUD's exposure \
-                 row reads the cap as `hi`; off lets the bright tail clip [99]",
+                 row reads the cap as `hi`; off lets the bright tail clip [off]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.exposure_highlight = Some(match v.text {
                     "off" => 0.0,
@@ -845,7 +845,7 @@ fn exposure_flags() -> Vec<Flag<Parsing>> {
                  sunlit ground's exposure under a sky, anchored or not, else exposure 1), so at 0.5 a \
                  scene 3 EV off the pivot moves the eye 1.5 EV and dark places read darker, \
                  bright ones brighter; the clamps, the ceiling and the rate act after it; the \
-                 HUD's exposure row reads it as `strength` [1]",
+                 HUD's exposure row reads it as `strength` [0.5]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.exposure_strength =
                     Some(v.parse_if(|n: &f32| *n > 0.0 && *n <= 1.0, "over 0 to 1")?);
