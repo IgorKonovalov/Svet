@@ -1038,3 +1038,27 @@ Under (b), the fix step below comes before Phase 5.
    rejected here: it would pass a pixel that dips 0.04 at a landing worth 0.002.
    A fourth shape, delaying the parents' update until the chunk's fade ends, is not offered. It
    keeps the sibling's step mid-fade and holds every other face's value stale for 16 frames.
+
+## Amended 2026-12-04 (owner)
+
+The owner's picks on questions 1 to 4:
+
+1. **The amendment of 2026-12-04 pending confirmation (option (a)) is confirmed.** ADR-0103
+   stands with its restated bars; `parents held` is the arm Phases 5 to 7 carry.
+2. **Phase 4's footprint bar is (b): K_on at most 2 033 + 64 = 2 097, judged on fast-start runs
+   only.** A fast start is the fast-mode rule above: the pre-roll's first step finds fewer than
+   2 897 chunks resident full. Slow-start runs are listed apart as readings for the start-up
+   plan (question 3), not counted. The take-order counter stays as a reading. On the 12-run
+   re-read (67f68a2a) every fast run is within 2 097 (G2 2 050 to 2 052, FS 2 034 and 2 040);
+   FS rep 1 (2 127) was a slow start and is listed apart. **Phase 4's bar is met.**
+   Phase 5's bar is restated the same way: K(near 1) at most 1 191 + 64 = 1 255, judged on
+   fast starts only, slow starts listed apart.
+3. **(A):** this plan takes the one split run only; the slow-mode start's fix goes to a
+   start-up plan drafted after this plan's window.
+4. **(a):** the landing residue routes to Plan 0131 as the amendment after the still-hit
+   re-read says (`FADE_CHAIN` holds the held arm's value read before `summarize`; the bar at
+   +0..+18 moves there). This plan reads the landing and does not bar it.
+
+The near stage's 0.70 ratio read 0.99 on the plain build's fast starts (the near stage did not
+wait on the streamer in either arm). It stays a reading; the lane records it and goes on to
+Phase 5.
