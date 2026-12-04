@@ -330,6 +330,14 @@ budget (Plan 0122's log, "Close review fix pass"). **What it takes:** which chun
 then an eviction rule for held images with a test that a capped pool still feeds the nearest
 chunks. **Pick up:** Plan 0124 reads the race before it pins its order; the cap with the next
 streaming plan. Long form in the archive.
+Plan 0124 Phase 5's split run (2026-12-04; profiler build, RTX, G2 cold start with the footprint,
+loaded; lost the race at try 1, 17 077 resident at the first step; 217 steps, 84 chunks baked,
+first frame at 101 s): over the 178 loading frames the main thread's time is the mirror sync's
+`write bricks`, 15.6 s self, its `pack slot` 13.3 s at 45 146 calls a frame (p50 55.6 ms a frame,
+0.96 in Plan 0122's slow dump); `open jobs` 0.2 s and `score candidates` 0.06 s (Plan 0122's
+5.5 s and 3.2 s). Rows in Plan 0124's readings log, Phase 5.
+Also unread: Plan 0124 Phase 1's bare-hills spike took 18 s to the first frame against 5.5 s at
+the grove; the owner (2026-12-04) folds it into the start-up plan, whose architect reads it first.
 
 ### The bake thread's feed on the RTX: the step against the frame (2026-11-26)
 
