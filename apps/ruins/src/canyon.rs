@@ -81,37 +81,19 @@ const SHORE_SALT: u64 = 0x5409_0000_0000_0000;
 const CHANNEL_SALT: u64 = 0xCA40_0000_0000_0000;
 
 /// The octaves' largest excursion either way, voxels.
-const RELIEF: i32 = (((CANYON[0].amplitude
-    + CANYON[1].amplitude
-    + CANYON[2].amplitude
-    + CANYON[3].amplitude)
-    * 32768)
-    >> SHIFT) as i32;
+const RELIEF: i32 =
+    (((CANYON[0].amplitude + CANYON[1].amplitude + CANYON[2].amplitude + CANYON[3].amplitude)
+        * 32768)
+        >> SHIFT) as i32;
 /// `Terraced`'s lowest raw height: every octave at its minimum, the channel's full depth and a
-/// lake's bowl under it. [`Canyon::z_low`] is the shape's.
+/// lake's bowl under it. [`Canyon::z_range`] is the shape's.
 pub const Z_LOW: i32 = BASE_Z - RELIEF - CANYON_DEPTH as i32 - LAKE_DEPTH as i32 - RISER;
-/// `Terraced`'s highest raw height. [`Canyon::z_high`] is the shape's.
+/// `Terraced`'s highest raw height. [`Canyon::z_range`] is the shape's.
 pub const Z_HIGH: i32 = BASE_Z + RELIEF;
 
-/// The 16 rim directions a lake's level is sampled along, times 1024.
-const RIM: [[i64; 2]; 16] = [
-    [1024, 0],
-    [946, 392],
-    [724, 724],
-    [392, 946],
-    [0, 1024],
-    [-392, 946],
-    [-724, 724],
-    [-946, 392],
-    [-1024, 0],
-    [-946, -392],
-    [-724, -724],
-    [-392, -946],
-    [0, -1024],
-    [392, -946],
-    [724, -724],
-    [946, -392],
-];
+/// A quarter of the 16 rim directions a lake's level is sampled along, times 1024; the rest
+/// are these turned by 90, 180 and 270 degrees.
+const RIM: [[i64; 2]; 4] = [[1024, 0], [946, 392], [724, 724], [392, 946]];
 
 /// The names of the demo's rows, in the order of its material file.
 pub const ROW_NAMES: [&str; 6] = ["stone", "sand", "moss", "stain", "foliage", "water"];
@@ -278,77 +260,61 @@ impl Canyon {
         }
     }
 
-    /// The erosion's widening of the raw height's range, voxels.
-    fn widening(&self) -> i32 {
-        match self.shape {
+    /// The lowest and highest raw heights any column of this shape reaches ([`Z_LOW`] and
+    /// [`Z_HIGH`], widened by the erosion's largest change).
+    pub fn z_range(&self) -> (i32, i32) {
+        let w = match self.shape {
             CanyonShape::Terraced => 0,
             CanyonShape::Eroded { strength } => {
                 (Erosion::hills(self.seed, strength).max_delta() >> 16) as i32
             }
-        }
-    }
-
-    /// The lowest raw height any column of this shape reaches ([`Z_LOW`], widened by the
-    /// erosion's largest change).
-    pub fn z_low(&self) -> i32 {
-        Z_LOW - self.widening()
-    }
-
-    /// The highest raw height any column of this shape reaches.
-    pub fn z_high(&self) -> i32 {
-        Z_HIGH + self.widening()
+        };
+        (Z_LOW - w, Z_HIGH + w)
     }
 
     /// The channel's carve at column `(x, y)` in voxels, and whether the column lies on its
     /// flat floor: the depth rises linearly from the channel's edge to [`CANYON_DEPTH`] at half
     /// its half-width and stays there.
     pub fn channel(&self, x: i32, y: i32) -> (i64, bool) {
-        if self.shape != CanyonShape::Terraced {
-            let (carve, floor) = self.eroded_channel([x, y]);
-            return (carve.height >> 16, floor);
-        }
-        let a = ValueNoise::new(self.seed ^ CHANNEL_SALT, CHANNEL_CELL);
-        let b = ValueNoise::new(self.seed ^ CHANNEL_SALT ^ 1, CHANNEL_CELL - 2);
-        let c = a.sample([x, y, 0]) + b.sample([x, y, 0]) / 4;
-        let t = CHANNEL_HALF_WIDTH - c.abs();
-        if t <= 0 {
-            return (0, false);
-        }
-        let half = CHANNEL_HALF_WIDTH / 2;
-        (CANYON_DEPTH * t.min(half) / half, t >= half)
+        let (carve, floor) = self.carve([x, y]);
+        (carve.height >> 16, floor)
     }
 
-    /// [`Canyon::channel`]'s rule on two gradient-noise octaves: the carve in Q16 voxels with
-    /// its gradient by the chain rule (zero outside the channel and on its floor).
-    fn eroded_channel(&self, p: [i32; 2]) -> (Height2, bool) {
-        let a = GradientNoise::new(self.seed ^ CHANNEL_SALT, CHANNEL_CELL).sample2(p);
-        let b = GradientNoise::new(self.seed ^ CHANNEL_SALT ^ 1, CHANNEL_CELL - 2).sample2(p);
-        let c = i64::from(a.value) + i64::from(b.value) / 4;
-        let t = CHANNEL_HALF_WIDTH - c.abs();
-        let half = CHANNEL_HALF_WIDTH / 2;
-        let flat = |height| Height2 {
-            height,
-            grad: [0; 2],
-        };
-        if t <= 0 {
-            return (flat(0), false);
-        }
-        if t >= half {
-            return (flat(CANYON_DEPTH << 16), true);
-        }
-        // d(carve)/dp = DEPTH / half * dt/dp, and dt/dp = -sign(c) dc/dp.
-        let grad = std::array::from_fn(|i| {
-            -c.signum() * CANYON_DEPTH * (a.grad[i] + b.grad[i] / 4) / half
+    /// [`Canyon::channel`]'s carve in Q16 voxels with its gradient by the chain rule (zero
+    /// outside the channel, on its floor and on `Terraced`'s value noise, which has none).
+    /// `Eroded` reads two gradient-noise octaves of the value octaves' cells and salts.
+    fn carve(&self, p: [i32; 2]) -> (Height2, bool) {
+        let octaves = [
+            (CHANNEL_SALT, CHANNEL_CELL),
+            (CHANNEL_SALT ^ 1, CHANNEL_CELL - 2),
+        ];
+        let [a, b] = octaves.map(|(salt, cell)| match self.shape {
+            CanyonShape::Terraced => {
+                let n = ValueNoise::new(self.seed ^ salt, cell).sample([p[0], p[1], 0]);
+                (n, [0; 2])
+            }
+            CanyonShape::Eroded { .. } => {
+                let n = GradientNoise::new(self.seed ^ salt, cell).sample2(p);
+                (i64::from(n.value), n.grad)
+            }
         });
-        let height = (CANYON_DEPTH * t << 16) / half;
-        (Height2 { height, grad }, false)
+        let c = a.0 + b.0 / 4;
+        let t = (CHANNEL_HALF_WIDTH - c.abs()).max(0);
+        let half = CHANNEL_HALF_WIDTH / 2;
+        let slope = t > 0 && t < half;
+        // d(carve)/dp = DEPTH / half * dt/dp, and dt/dp = -sign(c) dc/dp on the channel's slope.
+        let grad = std::array::from_fn(|i| {
+            i64::from(slope) * -c.signum() * CANYON_DEPTH * (a.1[i] + b.1[i] / 4) / half
+        });
+        let height = ((CANYON_DEPTH * t.min(half)) << 16) / half;
+        (Height2 { height, grad }, t >= half)
     }
 
     /// `Eroded`'s base at `p`: [`BASE_Z`] plus the rotated octaves less the channel's carve,
     /// Q16 voxels with its gradient, and whether `p` lies on the channel's floor.
     fn eroded_base(&self, p: [i32; 2]) -> (Height2, bool) {
         let h = fbm2(self.seed ^ TERRAIN_SALT, &CANYON_ROTATED, SHIFT, p);
-        let (carve, floor) = self.eroded_channel(p);
+        let (carve, floor) = self.carve(p);
         let base = Height2 {
             height: (i64::from(BASE_Z) << 16) + h.height - carve.height,
             grad: [0, 1].map(|i| h.grad[i] - carve.grad[i]),
@@ -416,6 +382,7 @@ impl Canyon {
             LAKE_RADIUS[0] + ((h >> 40) % (LAKE_RADIUS[1] - LAKE_RADIUS[0] + 1) as u64) as i32;
         let rim = RIM
             .iter()
+            .flat_map(|&[a, b]| [[a, b], [-b, a], [-a, -b], [b, -a]])
             .map(|d| {
                 let p = [0, 1].map(|k| center[k] + (d[k] * i64::from(radius) / 1024) as i32);
                 self.raw(p[0], p[1]).0
@@ -528,7 +495,7 @@ mod tests {
             };
             let max = Erosion::hills(1, strength).max_delta() >> 16;
             assert_eq!(max, 12 * strength);
-            let (lo, hi) = (canyon.z_low(), canyon.z_high());
+            let (lo, hi) = canyon.z_range();
             let mut columns = Columns::new(&canyon);
             let mut worst = 0;
             for k in 0..256 * 256 {
@@ -538,7 +505,10 @@ mod tests {
                 assert!(d <= max, "strength {strength} ({x}, {y}): {d} over {max}");
                 worst = worst.max(d);
                 let g = columns.column(x, y).ground;
-                assert!((lo..=hi).contains(&g), "({x}, {y}): {g} outside [{lo}, {hi}]");
+                assert!(
+                    (lo..=hi).contains(&g),
+                    "({x}, {y}): {g} outside [{lo}, {hi}]"
+                );
             }
             println!("strength {strength}: |eroded - base| at most {worst} of {max}");
             assert!(2 * worst > max, "strength {strength}: {worst} of {max}");

@@ -1,6 +1,6 @@
 //! The authoring preview: a source drawn as three images without a GPU, one pixel per column
 //! of a region. `height` is grey by the top voxel's z (water and ruins included) between
-//! the shape's [`Canyon::z_low`] (black) and [`Canyon::z_high`] (white); `slope` grey by the surface's
+//! the shape's [`Canyon::z_range`] (black to white); `slope` grey by the surface's
 //! height difference to the `+x` and `+y` neighbours, `|dx| + |dy|` voxels, capped at 255;
 //! `slice` the material at one `z`, each row its albedo in sRGB and air black. Row `j` of an
 //! image is column `y = Y + H - 1 - j`, so `+y` points up as on a map.
@@ -24,7 +24,7 @@ pub struct Preview {
 
 /// The grey of surface height `z` on `canyon`.
 pub fn height_gray(canyon: &Canyon, z: i32) -> u8 {
-    let (lo, hi) = (canyon.z_low(), canyon.z_high());
+    let (lo, hi) = canyon.z_range();
     let span = i64::from(hi - lo);
     let v = (i64::from(z) - i64::from(lo)).clamp(0, span);
     (v * 255 / span) as u8

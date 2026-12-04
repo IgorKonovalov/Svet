@@ -306,9 +306,9 @@ const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 impl WorldSource for RuinsSource {
     /// The far field's coarse path, centre-sampled: every cell is [`RuinsSource::far_cell`]
     /// at its test voxel `lo + e / 2 - 1` on each axis (lo its minimum voxel, `e` its edge).
-    /// `Uniform(AIR)` with no column read when the lowest cells' test voxels are over
-    /// [`Canyon::z_high`] plus [`MAX_HEIGHT`] (no ground, water or structure reaches there),
-    /// `Uniform(stone)` when the highest cells' lie that far under [`Canyon::z_low`] that
+    /// `Uniform(AIR)` with no column read when the lowest cells' test voxels are over the top
+    /// of [`Canyon::z_range`] plus [`MAX_HEIGHT`] (no ground, water or structure reaches
+    /// there), `Uniform(stone)` when the highest cells' lie that far under its bottom that
     /// neither the top solid cell nor the sand reaches them; else the 64 x 64 cell columns read
     /// once and each brick bounded as [`RuinsSource::far_brick`] does, the same bounds over
     /// the whole clip chunk answering one material. The rule is not read.
@@ -319,10 +319,11 @@ impl WorldSource for RuinsSource {
         let z_first = cmin[2] * e + off;
         let z_last = (cmin[2] + CHUNK_EDGE - 1) * e + off;
         let deep = e.max(canyon::SAND_DEPTH);
-        if z_first > self.canyon.z_high() + MAX_HEIGHT {
+        let (z_low, z_high) = self.canyon.z_range();
+        if z_first > z_high + MAX_HEIGHT {
             return ClipFill::Uniform(AIR);
         }
-        if z_last <= self.canyon.z_low() - deep {
+        if z_last <= z_low - deep {
             return ClipFill::Uniform(self.rows.stone);
         }
         let cols = self.far_columns([cmin[0], cmin[1]], [CHUNK_EDGE; 2], e);

@@ -78,7 +78,11 @@ pub const CANYON_ROTATED: [Octave; 4] = [
 
 /// The fly-through's outdoor hills: cells 512, 128 and 32 at amplitudes 140, 50 and 10, about
 /// +-20 m after [`HILLS_SHIFT`].
-pub const HILLS: [Octave; 3] = [octave(9, 140, false), octave(7, 50, false), octave(5, 10, false)];
+pub const HILLS: [Octave; 3] = [
+    octave(9, 140, false),
+    octave(7, 50, false),
+    octave(5, 10, false),
+];
 
 /// The hills' shift from the octave sum to voxels.
 pub const HILLS_SHIFT: u32 = 15;

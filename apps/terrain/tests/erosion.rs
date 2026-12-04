@@ -114,7 +114,14 @@ fn the_erosion_gradient_is_the_derivative() {
 fn the_rotated_octaves_gradient_is_the_derivative() {
     let m = N + 2 * H;
     let d: Vec<Height2> = (0..m * m)
-        .map(|k| fbm2(hills_seed(SEED), &CANYON_ROTATED, 15, [k % m - 256 - H, k / m - 256 - H]))
+        .map(|k| {
+            fbm2(
+                hills_seed(SEED),
+                &CANYON_ROTATED,
+                15,
+                [k % m - 256 - H, k / m - 256 - H],
+            )
+        })
         .collect();
     assert_gradient_is_the_derivative("canyon, rotated", &d);
 }

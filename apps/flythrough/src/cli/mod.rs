@@ -953,8 +953,8 @@ impl Args {
                 Some(self.outdoor.source_words())
             } else if self.mode.is_ruins() {
                 Some(match self.canyon.unwrap_or_default() {
-                    ruins::CanyonShape::Terraced => "ruins, canyon terraced",
-                    ruins::CanyonShape::Eroded { .. } => "ruins, canyon eroded",
+                    ruins::CanyonShape::Terraced => "ruins, terraced",
+                    ruins::CanyonShape::Eroded { .. } => "ruins, eroded",
                 })
             } else {
                 self.mode.source_name()

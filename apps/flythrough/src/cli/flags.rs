@@ -580,20 +580,6 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--canyon"],
-            "terraced|eroded",
-            "the ruins canyon's shape: terraced value noise, or gradient noise eroded and \
-             stepped by a curve (the banner's source row names it)",
-            |p: &mut Parsing, v| {
-                p.args.canyon = Some(match v.text {
-                    "terraced" => ruins::CanyonShape::Terraced,
-                    "eroded" => ruins::CanyonShape::ERODED,
-                    _ => return Err(v.takes("terraced or eroded")),
-                });
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--pose"],
             "vein|patch|beacon|NAME",
             "a still camera on the level: the settle rig's, or the beacon vein's (beacon, beacon-far)",

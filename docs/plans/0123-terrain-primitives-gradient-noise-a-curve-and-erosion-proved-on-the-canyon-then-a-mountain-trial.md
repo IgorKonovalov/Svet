@@ -730,8 +730,8 @@ readings log.
 |---|---|---|---|
 | 1: gradient noise in 2D, the hills both ways | dev | done; deviations: `MAX_SLOPE` 6.73x the value range (plan: about 5.2x); the relief test's oracle wording read as "faces away" ([log](logs/0123.md#phase-1-gradient-noise-in-2d-and-the-hills-drawn-both-ways)) | 35c1d53e |
 | 2: 3D noise and the curve | dev | done; deviations: the tangent limiter is Fritsch-Carlson's `[0, 3]^2` square, not the circle; held ends have zero tangents; a repeating curve's knots span under its period and a wrap segment joins the last knot to the first's image; no 3D slope constant; the test run narrowed to svet-world's lib and terrain ([log](logs/0123.md#phase-2-3d-gradient-noise-and-the-curve)) | 2f6330e5 |
-| 3: fBm, warp, erosion, the bound | dev | done; deviations: the filter's open constants chosen and the post's fade target, stacked fading, normalized and straight gullies, gully weight, rounding and ridge map left out; direction and fade read per pivot; no octave rotation; the bound takes `Curve::range`, not the curve's largest slope; the timing reading is the example's `--time`; cost pass (amended): pivots held per cell, `i64` weights, then the finest erosion octave dropped (ratio 4.004 to 4.008, then 2.37 and 3.56, loaded) ([log](logs/0123.md#phase-3-the-cost-pass-and-the-ratio-amended-2026-12-04)) | 8a8e76bc, committed with this row |
-| 4: the canyon's eroded shape | dev | not started | |
+| 3: fBm, warp, erosion, the bound | dev | done; deviations: the filter's open constants chosen and the post's fade target, stacked fading, normalized and straight gullies, gully weight, rounding and ridge map left out; direction and fade read per pivot; no octave rotation; the bound takes `Curve::range`, not the curve's largest slope; the timing reading is the example's `--time`; cost pass (amended): pivots held per cell, `i64` weights, then the finest erosion octave dropped (ratio 4.004 to 4.008, then 2.37 and 3.56, loaded) ([log](logs/0123.md#phase-3-the-cost-pass-and-the-ratio-amended-2026-12-04)) | c757e7dd |
+| 4: the canyon's eroded shape | dev | done; deviations: done-when 1's far-cell bar unmet for `Eroded` (61 / 25 / 14 far cells at levels 1 to 3, terrace trenches on the channel floor) and kept a printed reading (Notes); the banner reads `ruins, eroded` (done-when 6 greps it), not `canyon eroded`, under the 9-row cap; `riser_pairs` counts pairs on different terraces; per-shape far-field box and overgrowth extent; files outside the list: `flythrough/src/cli/outdoor.rs` (the flag beside `--source`), `ruins/tests/overgrowth.rs`, `terrain/src/lib.rs`; bar 2.79x; the overgrown residency read loaded ([log](logs/0123.md#phase-4-the-eroded-canyon-2026-12-04)) | committed with this row |
 | 5: the owner's canyon window | human | not started | |
 | 6: the canyon picks, Part A's merge | dev | not started | |
 | 7: the mountain source | dev | not started | |
@@ -740,6 +740,11 @@ readings log.
 | 9: the mountain picks, vectors, golden | dev | not started | |
 
 ### Notes
+
+- Phase 4 done-when 1, the far-cell bar for `Eroded` (orchestrator, 2026-12-04, reversible):
+  option (c). It stays a printed reading in this exploration phase (61 / 25 / 14 at levels 1
+  to 3) and stays asserted for `Terraced`; the riser width is the owner's pick at the Phase 5
+  window, and Phase 6 decides between exempting terrace trenches and the riser.
 
 ### Close triggers
 

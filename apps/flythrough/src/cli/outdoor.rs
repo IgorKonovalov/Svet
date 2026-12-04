@@ -198,23 +198,36 @@ pub fn next_source(mode: RunMode) -> RunMode {
     SOURCES[i.map_or(0, |i| (i + 1) % SOURCES.len())]
 }
 
-/// The World section's first row: `--source`.
+/// The World section's first rows: `--source` and the ruins' `--canyon`.
 pub(super) fn source_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::value(
-        &["--source"],
-        "cave|level|showcase|outdoor|ruins",
-        "the world: the streamed cave, the level, the showcase, the outdoor hills or the ruins \
+    vec![
+        Flag::value(
+            &["--source"],
+            "cave|level|showcase|outdoor|ruins",
+            "the world: the streamed cave, the level, the showcase, the outdoor hills or the ruins \
          demo's canyon",
-        |p: &mut Parsing, v| {
-            let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
-            let mode = v.word(&names, "cave, level, showcase, outdoor or ruins")?;
-            p.given.level = mode == RunMode::Level;
-            p.given.showcase = mode == RunMode::Showcase;
-            p.given.outdoor = mode == RunMode::Outdoor;
-            p.given.ruins = mode == RunMode::Ruins;
-            Ok(())
-        },
-    )]
+            |p: &mut Parsing, v| {
+                let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
+                let mode = v.word(&names, "cave, level, showcase, outdoor or ruins")?;
+                p.given.level = mode == RunMode::Level;
+                p.given.showcase = mode == RunMode::Showcase;
+                p.given.outdoor = mode == RunMode::Outdoor;
+                p.given.ruins = mode == RunMode::Ruins;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--canyon"],
+            "terraced|eroded",
+            "the ruins canyon's shape: terraced value noise, or gradient noise eroded and \
+             stepped by a curve (the banner's source row names it)",
+            |p: &mut Parsing, v| {
+                let names = [ruins::CanyonShape::Terraced, ruins::CanyonShape::ERODED];
+                p.args.canyon = Some(v.word(&names.map(|s| (s.name(), s)), "terraced or eroded")?);
+                Ok(())
+            },
+        ),
+    ]
 }
 
 /// The outdoor testbed's section.
@@ -832,3 +845,43 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
 /// The refusal of a world flag beside `--source outdoor`.
 pub(super) const OUTDOOR_REFUSES: &str = "--source outdoor builds its own hills; it does not \
      take --level, --castle, --vault, --room, --thin-rig, --seam-rig, --save or --replay";
+
+#[cfg(test)]
+mod tests {
+    use crate::cli::{Args, parse_args_from};
+    use crate::test_support::argv;
+
+    /// `--canyon` picks the ruins canyon's shape (terraced unless given), the banner's source row
+    /// names it, and another source or another shape is refused.
+    #[test]
+    fn canyon_picks_the_ruins_shape_and_the_banner_names_it() {
+        let row = |a: &Args| {
+            a.start_modes(0.0)
+                .banner(0.0)
+                .expect("a banner")
+                .replace('\n', ", ")
+        };
+        let plain = parse_args_from(argv(&["--source", "ruins"])).expect("parses");
+        assert_eq!(plain.canyon, None);
+        assert!(row(&plain).contains("source ruins, terraced"));
+        let eroded = parse_args_from(argv(&["--source", "ruins", "--canyon", "eroded"])).unwrap();
+        assert_eq!(eroded.canyon, Some(ruins::CanyonShape::ERODED));
+        assert!(
+            row(&eroded).contains("source ruins, eroded"),
+            "{}",
+            row(&eroded)
+        );
+        assert_eq!(
+            parse_args_from(argv(&["--source", "ruins", "--canyon", "smooth"]))
+                .err()
+                .as_deref(),
+            Some("--canyon takes terraced or eroded, not smooth")
+        );
+        assert_eq!(
+            parse_args_from(argv(&["--canyon", "eroded"]))
+                .err()
+                .as_deref(),
+            Some("--canyon shapes the ruins' canyon; it needs --source ruins")
+        );
+    }
+}

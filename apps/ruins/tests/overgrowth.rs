@@ -107,7 +107,10 @@ fn tally(
 fn the_overgrowth_is_the_same_in_any_order() {
     for (shape, extent) in [
         (CanyonShape::Terraced, extent()),
-        (CanyonShape::ERODED, ChunkExtent::new(EXTENT_ERODED.0, EXTENT_ERODED.1)),
+        (
+            CanyonShape::ERODED,
+            ChunkExtent::new(EXTENT_ERODED.0, EXTENT_ERODED.1),
+        ),
     ] {
         let mut source = RuinsSource::standalone(1);
         source.canyon.shape = shape;

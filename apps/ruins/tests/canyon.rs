@@ -148,7 +148,7 @@ fn fills_to_its_level(source: &RuinsSource) {
     assert_eq!(source.material([cx, cy, lake.level + 1]), svet_world::AIR);
     // No water over the level anywhere in the extent, and water under it exists.
     let mut wet = 0u64;
-    for c in lake_extent(&source).coords() {
+    for c in lake_extent(source).coords() {
         let mut chunk = Chunk::default();
         source.chunk(c, &mut chunk);
         let base = c.min_voxel().0;
@@ -173,7 +173,10 @@ fn an_eroded_lake_is_held() {
     let lake = canyon.first_lake().expect("a lake");
     let [cx, cy] = lake.center;
     let centre = canyon.column(cx, cy);
-    assert!(centre.ground <= lake.level - LAKE_DEPTH as i32, "{centre:?} {lake:?}");
+    assert!(
+        centre.ground <= lake.level - LAKE_DEPTH as i32,
+        "{centre:?} {lake:?}"
+    );
     let mut columns = Columns::new(&canyon);
     let (r, outer) = (lake.radius, lake.radius + BERM);
     let (mut ring, mut wet) = (0, 0);

@@ -297,7 +297,13 @@ fn within_a_cell(source: &RuinsSource, gate: ([i32; 3], [i32; 3]), bar: bool) {
     println!("{:?}: gate {lo:?}..{hi:?}", source.canyon.shape);
     let full = ChunkExtent::new(lo.map(|v| v * 2), hi.map(|v| v * 2));
     let coords = full.coords();
-    assert_eq!(coords.len(), [0, 1, 2].map(|k| 2 * (hi[k] - lo[k])).iter().product::<i32>() as usize);
+    assert_eq!(
+        coords.len(),
+        [0, 1, 2]
+            .map(|k| 2 * (hi[k] - lo[k]))
+            .iter()
+            .product::<i32>() as usize
+    );
     let generated: Vec<(Chunk, ChunkMips)> = par_map(&coords, |&c| {
         let mut chunk = Chunk::default();
         source.chunk(c, &mut chunk);

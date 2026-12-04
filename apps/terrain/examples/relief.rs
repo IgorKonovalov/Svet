@@ -123,7 +123,11 @@ fn run(argv: Vec<String>) -> Result<(), String> {
                     "hills" => ("hills", &HILLS[..]),
                     "canyon" => ("canyon", &CANYON[..]),
                     "canyon-rotated" => ("canyon-rotated", &CANYON_ROTATED[..]),
-                    v => return Err(format!("--octaves takes hills, canyon or canyon-rotated, not {v}")),
+                    v => {
+                        return Err(format!(
+                            "--octaves takes hills, canyon or canyon-rotated, not {v}"
+                        ));
+                    }
                 }
             }
             "--warp" => {
