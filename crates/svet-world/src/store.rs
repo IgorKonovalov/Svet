@@ -8,7 +8,7 @@
 //! collapse scan, a grid update) holds the map's read lock for its run and keeps the read lock
 //! of the chunk it is in until it steps into another ([`ChunkReader`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -54,12 +54,9 @@ pub(crate) fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
     l.write().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Resident chunks, keyed by coordinate, and the set of chunks with a dirty brick.
-///
-/// The dirty-chunk set has one consumer, the GPU mirror, which drains it on every sync and
-/// then visits only those chunks. Inserting a chunk and an edit that changes one add it;
-/// removing a chunk drops it. Code that changes a resident chunk's bricks by hand calls
-/// [`ChunkStore::mark_dirty`].
+/// Resident chunks, keyed by coordinate, and the change feed ([`World::changes`], ADR-0106):
+/// every insert, removal and edit moves the chunk's entry, and each reader follows the entries
+/// by a cursor of its own.
 ///
 /// The store's writers are the crate's own: only the edit ops and the streamer write a world.
 /// Without the feature `test-support`, a caller cannot insert a chunk. The block below is a
@@ -78,7 +75,6 @@ pub(crate) fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 #[derive(Default, Debug)]
 pub struct ChunkStore {
     pub(crate) chunks: RwLock<ChunkMap>,
-    dirty: Mutex<HashSet<ChunkCoord>>,
     /// The stamps' parts not yet written (ADR-0066): taken after the map's lock, by a stamp
     /// under its read lock and by an insert under its write lock, so no chunk can be inserted
     /// between a stamp finding it missing and the stamp keeping its placement.
@@ -96,7 +92,7 @@ impl ChunkStore {
     }
 
     test_support_pub! {
-        /// Inserts or replaces the chunk at `coord`, and marks it dirty.
+        /// Inserts or replaces the chunk at `coord`, read whole by the change feed's readers.
         fn insert(&self, coord: ChunkCoord, chunk: Chunk) {
             self.write_lock()
                 .insert(coord, Arc::new(RwLock::new(chunk)));
@@ -120,44 +116,14 @@ impl ChunkStore {
         fn write_lock(&self) -> StoreWriteGuard<'_> {
             StoreWriteGuard {
                 map: write(&self.chunks),
-                dirty: &self.dirty,
                 feed: &self.feed,
             }
         }
     }
 
-    /// Adds `coord` to the dirty-chunk set, and moves its change index entry as a change of the
-    /// whole chunk (the caller names no bricks).
-    ///
-    /// The set has one reader, the GPU mirror (`GpuWorld::sync` drains it); a second drain
-    /// takes chunks the mirror would then never upload. Public for the mirror only.
-    #[doc(hidden)]
-    pub fn mark_dirty(&self, coord: ChunkCoord) {
-        lock(&self.dirty).insert(coord);
-        self.feed.touched(coord);
-    }
-
-    /// An op changed `bricks` of resident chunk `coord`: the dirty-chunk set, the change index
-    /// and the edit ring.
+    /// An op changed `bricks` of resident chunk `coord`: the change index and the edit ring.
     pub(crate) fn note_edit(&self, coord: ChunkCoord, bricks: [u64; 8]) {
-        lock(&self.dirty).insert(coord);
         self.feed.edited(coord, bricks);
-    }
-
-    /// Empties the dirty-chunk set and returns its coordinates, ascending.
-    ///
-    /// The set's one reader is the GPU mirror (`GpuWorld::sync`): what this returns is gone for
-    /// every other caller. Public for the mirror only.
-    #[doc(hidden)]
-    pub fn take_dirty(&self) -> Vec<ChunkCoord> {
-        let mut v: Vec<_> = lock(&self.dirty).drain().collect();
-        v.sort_unstable();
-        v
-    }
-
-    /// Chunks in the dirty-chunk set.
-    pub fn dirty_len(&self) -> usize {
-        lock(&self.dirty).len()
     }
 
     /// The chunk at `coord`, if resident.
@@ -265,22 +231,19 @@ test_support_pub! {
     /// The store map under its write lock; see [`ChunkStore::write_lock`].
     struct StoreWriteGuard<'a> {
         map: RwLockWriteGuard<'a, HashMap<ChunkCoord, Arc<RwLock<Chunk>>>>,
-        dirty: &'a Mutex<HashSet<ChunkCoord>>,
         feed: &'a ChangeFeed,
     }
 }
 
 impl StoreWriteGuard<'_> {
-    /// Inserts or replaces the chunk at `coord`, marks it dirty and moves its change index
-    /// entry to `Full`, read whole.
+    /// Inserts or replaces the chunk at `coord` and moves its change index entry to `Full`,
+    /// read whole.
     pub fn insert(&mut self, coord: ChunkCoord, chunk: Arc<RwLock<Chunk>>) {
         self.map.insert(coord, chunk);
-        lock(self.dirty).insert(coord);
         self.feed.resident(coord, ChunkState::Full);
     }
 
-    /// Removes the chunk at `coord`, drops it from the dirty-chunk set and moves its change
-    /// index entry to `Gone`.
+    /// Removes the chunk at `coord` and moves its change index entry to `Gone`.
     pub fn remove(&mut self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
         let chunk = self.take(coord);
         if chunk.is_some() {
@@ -293,7 +256,6 @@ impl StoreWriteGuard<'_> {
     /// `Full` until its mips arrive (`Lod`) or the streamer drops it (`Gone`), so a reader keeps
     /// the full chunk it holds meanwhile.
     pub(crate) fn take(&mut self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
-        lock(self.dirty).remove(&coord);
         self.map.remove(&coord)
     }
 
@@ -503,13 +465,12 @@ impl World {
     }
 
     test_support_pub! {
-        /// Makes `c` LOD-only with `mips`, marks it in the dirty-chunk set so the mirror
-        /// uploads it, and moves its change index entry to `Lod`. The streamer calls it; tests
+        /// Makes `c` LOD-only with `mips` and moves its change index entry to `Lod`, so the
+        /// feed's readers (the mirror) take it. The streamer calls it; tests
         /// call it to build LOD scenes. A full chunk at `c` should be removed from the store
         /// first: the mirror prefers the full chunk.
         fn insert_lod(&self, c: ChunkCoord, mips: Arc<ChunkMips>) {
             write(&self.lods).insert(c, mips);
-            lock(&self.store.dirty).insert(c);
             self.store.feed.resident(c, ChunkState::Lod);
         }
     }

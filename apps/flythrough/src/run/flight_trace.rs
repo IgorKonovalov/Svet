@@ -3,18 +3,14 @@
 //! mirror's pending chunks, the world's scans, the resident chunks and the streamer's queued
 //! jobs; at the end a `flight summary:` line whose maxima say whether the backlog plateaus
 //! under sustained flight (the second minute's against the last 60 s's). `--jump-at` moves the
-//! camera once and reads the in-view landing again from the jump. The trace holds a change
-//! cursor of its own (ADR-0106), pulled every frame at [`FEED_PULL_MAX`]: a second reader of
-//! the world's changes beside the mirror, whose `unread` and `pulled` the line prints.
+//! camera once and reads the in-view landing again from the jump. `unread` and `pulled` are
+//! the mirror's own reader of the world's changes (ADR-0106): its entries left after the
+//! second's last sync and the entries its syncs pulled over the second.
 
 use super::Run;
 use crate::cli::{FlightArgs, Jump};
 use svet_app::Flow;
 use svet_render::glam::Vec3;
-use svet_world::layout::ChangeCursor;
-
-/// The trace's pull limit a frame: the mirror's default pull limit (ADR-0106).
-pub(crate) const FEED_PULL_MAX: usize = 2048;
 
 /// `docs/nfr.md` section 2's frame lines: the RTX 3080 Laptop's and the RENOIR's, in ms.
 pub(crate) const FRAME_LINES_MS: [f64; 2] = [16.6, 33.3];
@@ -32,8 +28,8 @@ pub(crate) struct Sample {
     pub(crate) max_ms: f64,
     /// Chunks waiting for the mirror's upload.
     pub(crate) pending: u64,
-    /// The trace's change cursor's unread entries at the second's end and the entries it
-    /// pulled over the second; `None` in a hand-built sample.
+    /// The mirror's unread change feed entries after the second's last sync and the entries
+    /// its syncs pulled over the second; `None` without a streamed mirror's sync.
     pub(crate) unread: Option<u64>,
     pub(crate) pulled: Option<u64>,
     /// `World::scans` at the second's end, over the run.
@@ -210,10 +206,10 @@ pub(crate) struct FlightTrace {
     landing: Option<Landing>,
     /// The in-view landings read: what armed each and its seconds.
     pub(crate) landings: Vec<(&'static str, f64)>,
-    /// The trace's own reader of the world's changes.
-    cursor: ChangeCursor,
-    /// Entries the cursor pulled since the last sample.
-    pulled: u64,
+    /// Entries the mirror's syncs pulled since the last sample, and its unread entries after
+    /// the last; `None` before a streamed sync.
+    pulled: Option<u64>,
+    unread: Option<u64>,
 }
 
 /// What a frame of the flight asks of the run.
@@ -240,8 +236,8 @@ impl FlightTrace {
             jumped: false,
             landing: None,
             landings: Vec::new(),
-            cursor: ChangeCursor::new(),
-            pulled: 0,
+            pulled: None,
+            unread: None,
         }
     }
 
@@ -334,8 +330,10 @@ impl Run {
         let trace = self
             .flight
             .get_or_insert_with(|| FlightTrace::new(self.args.flight));
-        let pulled = self.world.changes(&mut trace.cursor, FEED_PULL_MAX);
-        trace.pulled += pulled.entries.len() as u64;
+        if let Some(s) = self.stream.as_ref().and_then(|s| s.last_sync) {
+            *trace.pulled.get_or_insert(0) += s.pulled_changes;
+            trace.unread = Some(s.unread_changes);
+        }
         if self.frame == 1 {
             trace.start(now_ms);
             return Flow::Continue;
@@ -357,8 +355,8 @@ impl Run {
         if let Some(t_s) = due.second {
             let mut sample = self.flight_sample(t_s);
             if let Some(f) = self.flight.as_mut() {
-                sample.unread = Some(self.world.unread(&f.cursor) as u64);
-                sample.pulled = Some(std::mem::take(&mut f.pulled));
+                sample.unread = f.unread;
+                sample.pulled = f.pulled.take();
             }
             if let Some(line) = self.flight.as_mut().and_then(|f| f.push(sample)) {
                 println!("{line}");
@@ -490,6 +488,7 @@ mod tests {
                 at_s: 1.5,
                 by: [64, 0, 0],
             }),
+            feed_max: None,
         });
         assert_eq!(
             f.frame(5.0, 99.0),
@@ -555,6 +554,7 @@ mod tests {
                 at_s: 10.0,
                 by: [0, 0, 0],
             }),
+            feed_max: None,
         });
         f.start(0.0);
         assert_eq!(f.queue(100.0, Some(false)), None, "not drained yet");

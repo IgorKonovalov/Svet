@@ -133,7 +133,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
             "chunk {c}: no words past the last slot"
         );
 
-        let bricks = Bricks::Chunk(&chunk);
+        let bricks = Bricks::Chunk(&chunk, [0; 8]);
         let need = need_of(
             &flags,
             &bricks,

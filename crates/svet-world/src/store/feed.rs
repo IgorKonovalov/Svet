@@ -27,7 +27,7 @@ pub enum ChunkState {
     Full,
     /// LOD-only: the world holds its mips ([`crate::World::lod`]).
     Lod,
-    /// No longer resident at either tier.
+    /// Resident at neither tier.
     Gone,
 }
 
@@ -137,8 +137,8 @@ struct Slot {
     /// The generation of its latest residency change (insert, tier change): a cursor older
     /// than it reads the chunk whole.
     resident_gen: u64,
-    /// The newest generation of this chunk's edits the ring overwrote, or of a change made
-    /// without a brick mask: a cursor older than it reads the chunk whole.
+    /// The newest generation of this chunk's edits the ring overwrote: a cursor older than it
+    /// reads the chunk whole.
     whole_after: u64,
     state: ChunkState,
 }
@@ -204,12 +204,6 @@ impl Feed {
             bricks,
         });
         self.trim_ring();
-    }
-
-    /// Resident chunk `c` changed by a path that names no bricks.
-    fn touched(&mut self, c: ChunkCoord) {
-        let slot = self.bump(c, ChunkState::Full);
-        slot.whole_after = slot.generation;
     }
 
     /// `c` left residency; nothing if the feed never saw it resident.
@@ -325,10 +319,6 @@ impl ChangeFeed {
 
     pub(crate) fn edited(&self, c: ChunkCoord, bricks: [u64; MASK_WORDS]) {
         lock(&self.feed).edited(c, bricks);
-    }
-
-    pub(crate) fn touched(&self, c: ChunkCoord) {
-        lock(&self.feed).touched(c);
     }
 
     pub(crate) fn gone(&self, c: ChunkCoord) {

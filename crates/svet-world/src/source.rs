@@ -18,7 +18,7 @@ use crate::stamp::{blit_into, chunks_of, voxel_box};
 /// Produces the voxels of one chunk. Implementations must be pure functions of `coord` (and
 /// their own fields, such as a seed), because chunks are generated in parallel in any order.
 ///
-/// `out` arrives as all air with every slot dirty.
+/// `out` arrives as all air.
 pub trait WorldSource {
     /// Writes chunk `coord`'s voxels into `out`.
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk);
@@ -30,7 +30,7 @@ pub trait WorldSource {
     /// (`out` is then ignored), or [`ClipFill::Unsupported`], the default: a source that
     /// answers it has no far field. Pure in `at` and `rule`, as [`WorldSource::chunk`] is.
     ///
-    /// `out` arrives as all air with every slot dirty.
+    /// `out` arrives as all air.
     fn coarse_chunk(&self, _at: ClipCoord, _rule: MipRule, _out: &mut Chunk) -> ClipFill {
         ClipFill::Unsupported
     }

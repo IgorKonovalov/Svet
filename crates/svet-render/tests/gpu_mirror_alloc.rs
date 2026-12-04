@@ -98,14 +98,14 @@ fn sync_uploads_dirty_bricks_once() {
     assert_eq!(gpu.allocated_bytes(), allocated);
     assert_eq!(gpu.allocated_bytes(), gpu.shard_layout().reserved_bytes());
     assert!(gpu.allocated_bytes() >= gpu.mirror_bytes());
-    for c in world.store().coords() {
-        assert!(!world.store().get(c).unwrap().read().unwrap().any_dirty());
-    }
+    assert_eq!(first.unread_changes, 0);
+    assert_eq!(gpu.pending_chunks(), 0);
 
-    // The dirty-chunk set is empty: an idle sync visits no chunk and writes nothing.
-    assert_eq!(world.store().dirty_len(), 0);
+    // The feed holds nothing past the mirror's cursor: an idle sync pulls nothing, visits no
+    // chunk and writes nothing.
     let before = svet_render::debug::bytes_written(&gpu);
     let second = gpu.sync_now(&world, &device, &queue).unwrap();
+    assert_eq!(second.pulled_changes, 0);
     assert_eq!(second.bytes, 0);
     assert_eq!(second.chunks_visited, 0);
     assert_eq!(second.writes, 0);

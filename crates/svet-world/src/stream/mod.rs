@@ -32,8 +32,8 @@
 //! Edits fold into the far field through the *overlay*: [`Streamer::note_edits`] takes an
 //! edit's touched chunks and a worker builds each one's mips under the far field's rule, under
 //! the chunk's read lock. `poll` keeps the newest build per chunk, writes it over the cells of
-//! every resident clip chunk whose footprint holds the chunk ([`ClipChunk::patch`], which marks
-//! the written bricks dirty; [`StreamEvents::clip_patched`] names them), and writes it into
+//! every resident clip chunk whose footprint holds the chunk ([`ClipChunk::patch`];
+//! [`StreamEvents::clip_patched`] names them), and writes it into
 //! every clip chunk the coarse path answers before insertion, so a clip chunk regenerated
 //! after its eviction equals the patched one. An entry lives while its chunk is resident or
 //! held by persistence, which for an edited chunk is always; a chunk leaving residency

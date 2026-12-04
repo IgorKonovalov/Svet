@@ -275,15 +275,12 @@ fn read_spill(
 /// Loads `coord` full from persistence if it is there, else from the source.
 fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkCoord) -> Done {
     match find_persisted(shared, coord, false) {
-        Some(Found::Ram(chunk)) => {
-            crate::store::write(&chunk).mark_all_dirty();
-            Done::Full {
-                coord,
-                chunk,
-                restored: true,
-                prepared: None,
-            }
-        }
+        Some(Found::Ram(chunk)) => Done::Full {
+            coord,
+            chunk,
+            restored: true,
+            prepared: None,
+        },
         Some(Found::File(path)) => match read_spill(shared, coord, &path) {
             Ok(chunk) => {
                 lock(&shared.persisted).spilled.remove(&coord);

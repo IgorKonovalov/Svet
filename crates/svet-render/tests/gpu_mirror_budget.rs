@@ -234,8 +234,8 @@ impl WorldSource for Five {
 /// Five chunks' 2560 bricks of 6 units take the four pages (682 a page); the sixth would need a
 /// fifth. The sync returns `Ok`: the five nearest read back to their voxels, the other three
 /// are deferred and pending, and nothing of theirs was written (their LOD records and table
-/// entries read back as before, still decoding to their mips; their chunks keep their dirty
-/// bits). After three demotions free their slots, the next sync uploads them.
+/// entries read back as before, still decoding to their mips; they wait whole, as the feed
+/// named their inserts). After three demotions free their slots, the next sync uploads them.
 #[test]
 fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
     let Some((device, queue)) = device() else {
@@ -290,7 +290,11 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
         let lod_world = World::new(&mixed_table());
         lod_world.insert_lod(c, mixed[x as usize].clone());
         rb.assert_lod(&gpu, &lod_world, c);
-        assert!(chunks[x as usize].read().unwrap().any_dirty(), "{c:?}");
+        assert_eq!(
+            svet_render::debug::queued_bricks(&gpu, c),
+            [u64::MAX; 8],
+            "{c:?}"
+        );
     }
 
     // Demote the three nearest (to a checkerboard's uniform mips): their slots free.
@@ -314,7 +318,8 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
 /// of 2-unit slots holding a `Floor` chunk, a page of 3-unit slots holding two `Checker`
 /// chunks), two new materials above the floor turn the floor's 64 bricks into 4-unit bricks,
 /// for which no page is left. The sync is empty; the floor chunk's record and table entry
-/// read back as before and still decode to the voxels it had, and it keeps its dirty bits.
+/// read back as before and still decode to the voxels it had, and it waits with the bricks the
+/// fills changed.
 #[test]
 fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     let Some((device, queue)) = device() else {
@@ -373,10 +378,11 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     assert_eq!(snapshot(&gpu), before);
     assert_eq!(gpu.pending_chunks(), 1);
     assert_eq!(gpu.live_units(), live);
-    let chunk = world.store().get(c).unwrap();
-    assert!(
-        chunk.read().unwrap().any_dirty(),
-        "the deferred chunk keeps its dirty bits"
+    // The fills wrote voxel layers z 4 and 5: the bricks of brick layer 0, slots 0..64.
+    assert_eq!(
+        svet_render::debug::queued_bricks(&gpu, c),
+        [u64::MAX, 0, 0, 0, 0, 0, 0, 0],
+        "the deferred chunk waits with the bricks the fills changed"
     );
 }
 

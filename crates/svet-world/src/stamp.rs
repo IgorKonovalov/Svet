@@ -242,8 +242,8 @@ impl Voxels for Turned {
 }
 
 /// Writes the masked voxels of `prefab` (already rotated, minimum corner at `origin`) that
-/// fall inside `lo..=hi`, a box within chunk `coord` and within the prefab's box. Marks
-/// changed slots dirty; a brick is written through `Brick::modify`, so one that became
+/// fall inside `lo..=hi`, a box within chunk `coord` and within the prefab's box. A
+/// brick is written through `Brick::modify`, so one that became
 /// uniform is stored `Uniform`. Per world brick, the prefab bricks it meets decide the path:
 /// all writing nothing, the brick is passed over; all writing one material, a uniform world
 /// brick of it is passed over and a whole world brick is replaced by one word; otherwise each
@@ -320,7 +320,6 @@ fn blit<V: Voxels>(
                     changed
                 });
                 if changed {
-                    chunk.mark_dirty(slot);
                     changed_any[slot / 64] |= 1 << (slot % 64);
                 }
             }

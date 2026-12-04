@@ -336,7 +336,7 @@ pub(crate) enum Stage {
     Kernel,
     /// The brick moved to its canonical class.
     Canon,
-    /// The changed bounds, the dirty marks and the touched list.
+    /// The changed bounds, the changed-brick masks and the touched list.
     Tally,
     /// The result: the sorted `changed_from`, the aabb, the stats.
     Result,
@@ -540,7 +540,6 @@ impl World {
                             capture,
                         };
                         if edit_brick(brick, edit, &mut op_rows, cx, st) {
-                            chunk.mark_dirty(slot);
                             mask[slot / 64] |= 1 << (slot % 64);
                             chunk_changed = true;
                         }

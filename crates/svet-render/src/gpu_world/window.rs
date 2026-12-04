@@ -14,7 +14,14 @@ pub(super) struct WindowQueue {
     pub(super) table_changed: Vec<u32>,
     /// Chunks waiting for an upload, keyed by squared distance to `pending_focus`.
     pub(super) pending: BTreeSet<(i64, ChunkCoord)>,
+    /// Chunks waiting for an upload keyed to an older focus, re-keyed into `pending` a slice a
+    /// sync (`feed.rs`); selection walks them after `pending`.
+    pub(super) rekey: BTreeSet<(i64, ChunkCoord)>,
+    /// Every waiting chunk's key, in `pending` or `rekey`.
     pub(super) pending_d2: HashMap<ChunkCoord, i64>,
+    /// Every waiting chunk's changed bricks (bit `s` of word `s / 64` is slot `s`), the union
+    /// of what the feed named since its upload; all of them for a chunk queued whole.
+    pub(super) bricks: HashMap<ChunkCoord, [u64; 8]>,
     pub(super) pending_focus: ChunkCoord,
     /// The chunks whose mirror state changed since the last [`GpuWorld::take_changes`].
     pub(super) changes: std::sync::Mutex<Changes>,
@@ -38,7 +45,9 @@ impl WindowQueue {
             table: vec![ABSENT; n],
             table_changed: Vec::new(),
             pending: BTreeSet::new(),
+            rekey: BTreeSet::new(),
             pending_d2: HashMap::new(),
+            bricks: HashMap::new(),
             pending_focus: focus,
             changes: Default::default(),
             sizes: HashMap::new(),
@@ -67,7 +76,7 @@ impl SyncTimer {
 /// The sync's stages on its stage clock ([`StageClock`], [`SyncStats`]'s `*_us`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stage {
-    /// The window's moves, the dirty set and `select`'s walk of the pending set.
+    /// The window's moves, the feed's pull and `select`'s walk of the pending set.
     Select,
     /// `need`: a chunk's solid masks, bands and slot sizes.
     Size,
@@ -169,9 +178,9 @@ pub(super) enum Src {
 }
 
 /// A pending chunk's size as selection estimated it, kept until the chunk uploads, leaves the
-/// queue or changes (the world reports it dirty, or it changes tier or record), so a chunk
+/// queue or changes (the feed names it, or it changes tier or record), so a chunk
 /// deferred by the time budget is not sized again. Only selection reads it: the upload's
-/// backstop sizes the chunk again under its write lock, exactly, so a kept size that went
+/// backstop sizes the chunk again under its read lock, exactly, so a kept size that went
 /// stale (a neighbour's edit moving a band) can defer a chunk for space, never mis-write it.
 #[derive(Clone, Copy)]
 pub(super) struct Sizing {
@@ -281,7 +290,17 @@ pub(super) fn box_difference(a: ChunkExtent, b: ChunkExtent) -> Vec<ChunkCoord> 
 }
 
 impl GpuWorld {
+    /// Queues `c` whole.
     pub(super) fn enqueue(&mut self, c: ChunkCoord) {
+        self.enqueue_bricks(c, super::feed::WHOLE);
+    }
+
+    /// Queues `c` with changed bricks `mask`, joining the ones it already waits with.
+    pub(super) fn enqueue_bricks(&mut self, c: ChunkCoord, mask: [u64; 8]) {
+        let bricks = self.window.bricks.entry(c).or_default();
+        for (w, m) in bricks.iter_mut().zip(mask) {
+            *w |= m;
+        }
         if self.window.pending_d2.contains_key(&c) {
             return;
         }
@@ -300,10 +319,18 @@ impl GpuWorld {
     pub(super) fn unqueue(&mut self, c: ChunkCoord) {
         self.window.sizes.remove(&c);
         self.images.held.remove(&c);
+        self.window.bricks.remove(&c);
         if let Some(d) = self.window.pending_d2.remove(&c) {
-            self.window.pending.remove(&(d, c));
+            if !self.window.pending.remove(&(d, c)) {
+                self.window.rekey.remove(&(d, c));
+            }
             self.note_change(c);
         }
+    }
+
+    /// The bricks `c` waits to upload; none when it is not queued.
+    pub(super) fn queued_bricks(&self, c: ChunkCoord) -> [u64; 8] {
+        self.window.bricks.get(&c).copied().unwrap_or_default()
     }
 
     /// Notes that `c`'s mirror state changed (mirrored, dropped, its tier, queued or uploaded),
@@ -336,18 +363,20 @@ impl GpuWorld {
         self.lights.noted.take()
     }
 
-    /// Moves the window to follow the focus, and re-keys the pending set when the focus
-    /// chunk changed. Chunks leaving the window are dropped; resident chunks entering it are
-    /// queued.
-    pub(super) fn reconcile_window(&mut self, world: &World) {
+    /// Moves the window to follow the focus, and hands the pending set to the sliced re-key
+    /// when the focus chunk changed. Chunks leaving the window are dropped; the chunks entering
+    /// it wait for the sliced lookup (`feed.rs`). The first call only places the window: the
+    /// mirror's first pulls of the change feed name every resident chunk.
+    pub(super) fn reconcile_window(&mut self) {
         if self.window.pending_focus != self.window.focus {
             self.window.pending_focus = self.window.focus;
-            let keys: Vec<ChunkCoord> = self.window.pending_d2.keys().copied().collect();
-            self.window.pending.clear();
-            self.window.pending_d2.clear();
-            for c in keys {
-                self.enqueue_keyed(c);
+            let w = &mut self.window;
+            if w.rekey.is_empty() {
+                std::mem::swap(&mut w.pending, &mut w.rekey);
+            } else {
+                w.rekey.append(&mut w.pending);
             }
+            self.focus_moved();
         }
         let new_min = match self.cfg.window {
             MirrorWindow::Fixed(e) => e.min.0,
@@ -356,11 +385,6 @@ impl GpuWorld {
         if !self.window.initialized {
             self.window.initialized = true;
             self.window.min = new_min;
-            for c in world.store().coords().into_iter().chain(world.lod_coords()) {
-                if self.in_window(c) {
-                    self.enqueue(c);
-                }
-            }
             return;
         }
         if new_min == self.window.min {
@@ -387,11 +411,7 @@ impl GpuWorld {
             self.drop_chunk(c);
         }
         self.window.min = new_min;
-        for c in box_difference(new, old) {
-            if world.store().contains(c) || world.lod(c).is_some() {
-                self.enqueue(c);
-            }
-        }
+        self.note_entering(box_difference(new, old));
     }
 
     /// Drops the kept size of `c`, which changed, and with the band on those of its 26
@@ -448,7 +468,8 @@ impl GpuWorld {
         let mut sizes = std::mem::take(&mut self.window.sizes);
         let mut out_of_time = false;
         let pending = std::mem::take(&mut self.window.pending);
-        for &(_, coord) in &pending {
+        let rekey = std::mem::take(&mut self.window.rekey);
+        for &(_, coord) in pending.iter().chain(&rekey) {
             if bytes >= budget && !self.window.selected.is_empty() {
                 break;
             }
@@ -477,9 +498,7 @@ impl GpuWorld {
                 .filter(|z| z.lod == lod && z.rec == rec)
                 .copied();
             let stale = match &src {
-                Src::Full(chunk) => {
-                    rec.is_some() && !self.stages.locked(|| chunk.read()).any_dirty()
-                }
+                Src::Full(_) => rec.is_some() && self.queued_bricks(coord) == [0; 8],
                 // Mips never change: a chunk already mirrored LOD-only needs nothing.
                 Src::Lod(_) => rec.is_some(),
             };
@@ -512,7 +531,8 @@ impl GpuWorld {
                             let left = self.lap(Stage::Size);
                             let r = {
                                 profiling::scope!("mirror sync: size chunks");
-                                self.need(world, coord, &Bricks::Chunk(&ch), rec, &mut bands)
+                                let b = Bricks::Chunk(&ch, self.queued_bricks(coord));
+                                self.need(world, coord, &b, rec, &mut bands)
                             };
                             self.lap(left);
                             r
@@ -558,6 +578,7 @@ impl GpuWorld {
         self.field.bands = bands;
         self.window.sizes = sizes;
         self.window.pending = pending;
+        self.window.rekey = rekey;
         let mut stale = std::mem::take(&mut self.window.stale);
         for &c in &stale {
             self.unqueue(c);
@@ -597,12 +618,13 @@ impl GpuWorld {
             let frees = mirrored.filter(|m| m.lod != lod).map(|m| m.record);
             let new_record = mirrored.is_none();
             let rec = mirrored.filter(|m| m.lod == lod).map(|m| m.record);
-            // A full chunk is held under its write lock from the backstop to its upload, so
+            // A full chunk is held under its read lock from the backstop to its upload, so
             // the need checked is the need written.
-            let mut guard = match &src {
-                Src::Full(chunk) => Some(self.stages.locked(|| chunk.write())),
+            let guard = match &src {
+                Src::Full(chunk) => Some(self.stages.locked(|| chunk.read())),
                 Src::Lod(_) => None,
             };
+            let mask = self.queued_bricks(coord);
             // A new full record may be written from the chunk's slot image (ADR-0056): then
             // its counts are the backstop's need, exact since they count the slots it writes.
             let image = match guard.as_deref() {
@@ -620,7 +642,7 @@ impl GpuWorld {
                     #[cfg(debug_assertions)]
                     {
                         let mut b = Vec::new();
-                        let inline = self.need(world, coord, &Bricks::Chunk(ch), rec, &mut b);
+                        let inline = self.need(world, coord, &Bricks::Chunk(ch, mask), rec, &mut b);
                         assert_eq!(n, inline.0, "{coord:?}: the image's counts");
                     }
                     n
@@ -629,7 +651,7 @@ impl GpuWorld {
                     self.lap(Stage::Size);
                     let n = {
                         profiling::scope!("mirror sync: size chunks");
-                        self.need(world, coord, &Bricks::Chunk(ch), rec, &mut bands)
+                        self.need(world, coord, &Bricks::Chunk(ch, mask), rec, &mut bands)
                             .0
                     };
                     self.lap(Stage::Alloc);
@@ -663,15 +685,11 @@ impl GpuWorld {
             if self.recs.mirrored.get(&coord).is_some_and(|m| m.lod != lod) {
                 self.drop_record(coord);
             }
-            result = match (&src, guard.as_mut()) {
+            result = match (&src, guard.as_deref()) {
                 (_, Some(ch)) => {
                     profiling::scope!("mirror sync: write record");
                     let image = image.as_mut().map(|h| &mut h.image);
-                    let r = self.upload_record(coord, Bricks::Chunk(ch), image, enc, st);
-                    if r.is_ok() {
-                        ch.clear_dirty();
-                    }
-                    r
+                    self.upload_record(coord, Bricks::Chunk(ch, mask), image, enc, st)
                 }
                 (Src::Lod(mips), None) => {
                     profiling::scope!("mirror sync: write record");
@@ -682,7 +700,7 @@ impl GpuWorld {
             // A written image's column sheet stands for the chunk's bricks in the column map.
             let sheet = image.as_mut().map(|h| h.image.sheet.take());
             {
-                // The image's words and the chunk's write lock are let go here, not at the
+                // The image's words and the chunk's read lock are let go here, not at the
                 // loop's end, so that their cost is named.
                 profiling::scope!("mirror sync: drop image");
                 drop(image);

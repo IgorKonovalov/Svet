@@ -503,12 +503,13 @@ impl Run {
         })
     }
 
-    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius.
+    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius and `--feed-max`.
     pub(crate) fn mirror_config(&self, cfg: GpuWorldConfig) -> GpuWorldConfig {
         GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
             light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
+            pull_max: self.args.flight.feed_max.unwrap_or(cfg.pull_max),
             ..cfg
         }
     }

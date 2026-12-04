@@ -7,8 +7,8 @@
 //! wrapped into the window, so a window that moves by one chunk reuses the table entries of
 //! the chunks it leaves; those are cleared in the same sync that moves the window.
 //!
-//! `sync` visits only chunks that need an upload: chunks the world reports in its dirty-chunk
-//! set, and resident chunks the window has just reached. They wait in a pending set ordered
+//! `sync` visits only chunks that need an upload: chunks its pull of the world's change feed
+//! names (ADR-0106, `feed.rs`), and resident chunks the window has just reached. They wait in a pending set ordered
 //! by squared chunk distance to the focus chunk, and each sync uploads them nearest first
 //! until its byte budget is spent; the chunk that crosses the budget is still uploaded whole,
 //! so a sync writes at most the budget plus one chunk.
@@ -108,6 +108,7 @@ mod alloc;
 mod budget;
 mod columns;
 mod emitters;
+mod feed;
 mod fit;
 mod format;
 mod image;
@@ -209,7 +210,7 @@ impl std::error::Error for GpuWorldError {}
 /// The `*_us` fields split the sync's wall time on the render thread by stage, in
 /// microseconds, read on the wall clock: every moment between the sync's start and its return
 /// is in exactly one of `select_us`, `size_us`, `pack_us`, `light_us`, `copy_us` and
-/// `alloc_us`, so they sum to the sync's wall. `select_us`: the window's moves, the dirty set
+/// `alloc_us`, so they sum to the sync's wall. `select_us`: the window's moves, the feed's pull
 /// and the walk of the pending set; `size_us`: `need`, a chunk's solid masks, bands and slot
 /// sizes, at selection and again as the upload's backstop; `pack_us`: the band repair's pass
 /// over the bricks around this sync's writes (no time without the field's band slots);
@@ -222,8 +223,16 @@ impl std::error::Error for GpuWorldError {}
 /// wait on other threads (a worker or the bake reading the chunk).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncStats {
-    /// The window's moves, the dirty set and the pending set's walk, in microseconds.
+    /// The window's moves, the feed's pull and the pending set's walk, in microseconds.
     pub select_us: u64,
+    /// Change feed entries this sync pulled.
+    pub pulled_changes: u64,
+    /// Change feed entries left past the mirror's cursor after the sync's pull.
+    pub unread_changes: u64,
+    /// Pulls that reported `removals_lost`: each starts the held-set check.
+    pub removals_lost: u64,
+    /// Chunks of the window's entering slabs looked up in the world.
+    pub entering_looked_up: u64,
     /// Sizing chunks' solid masks, bands and slots, in microseconds.
     pub size_us: u64,
     /// The band repair's pass, in microseconds.
@@ -380,6 +389,9 @@ pub struct GpuWorldConfig {
     pub light_radius: i32,
     /// Light samples one sync writes before carrying the rest over (at least one chunk).
     pub light_sync_samples: u32,
+    /// Change feed entries one sync pulls at most, and the chunks each sliced pass visits
+    /// (`feed.rs`); a sync with neither budget reads the feed to its end.
+    pub pull_max: usize,
 }
 
 /// The defaults [`GpuWorldConfig::new`] gives, by name.
@@ -392,6 +404,8 @@ impl GpuWorldConfig {
     pub const DEFAULT_LIGHT_RADIUS: i32 = crate::gpu_world::DEFAULT_LIGHT_RADIUS;
     /// Light samples [`GpuWorldConfig::new`] reserves, and the samples one chunk keeps at most.
     pub const DEFAULT_LIGHT_SAMPLES: u32 = crate::gpu_world::DEFAULT_LIGHT_SAMPLES;
+    /// Change feed entries one sync pulls at most, by default (ADR-0106).
+    pub const DEFAULT_PULL_MAX: usize = 2048;
 }
 
 impl GpuWorldConfig {
@@ -412,6 +426,7 @@ impl GpuWorldConfig {
             light_chunk_cap: DEFAULT_LIGHT_CHUNK_CAP,
             light_radius: DEFAULT_LIGHT_RADIUS,
             light_sync_samples: DEFAULT_LIGHT_SYNC_SAMPLES,
+            pull_max: Self::DEFAULT_PULL_MAX,
         }
     }
 }
@@ -436,6 +451,7 @@ pub struct GpuWorld {
     field: FieldState,
     columns: ColumnMap,
     images: Images,
+    feed: feed::FeedReader,
 }
 
 impl Default for GpuWorldConfig {
@@ -503,6 +519,7 @@ impl GpuWorld {
             field: FieldState::default(),
             columns: ColumnMap::new(device, window_size),
             images: Images::default(),
+            feed: Default::default(),
         }
     }
 
@@ -839,7 +856,7 @@ impl GpuWorld {
 
     /// Chunks waiting for an upload.
     pub fn pending_chunks(&self) -> usize {
-        self.window.pending.len()
+        self.window.pending_d2.len()
     }
 
     /// Whether `coord` waits for an upload: its mirrored record, if any, is not its content.
@@ -956,89 +973,6 @@ impl GpuWorld {
         n
     }
 
-    /// Takes the slot images among `events`' prepared results ([`GpuWorld::take_images`]),
-    /// then drops the chunks `events` evicted from the mirror, with their images. Loaded
-    /// chunks need nothing more here: the world's dirty-chunk set carries them to the next
-    /// `sync`.
-    pub fn apply_events(&mut self, events: &StreamEvents) {
-        self.take_images(&events.prepared);
-        for &c in &events.evicted {
-            self.drop_chunk(c);
-        }
-    }
-
-    /// Forgets `coord`: its slots and record go to the free lists and its table entry is
-    /// cleared on the next sync.
-    fn drop_chunk(&mut self, coord: ChunkCoord) {
-        self.unqueue(coord);
-        self.drop_record(coord);
-    }
-
-    /// Frees `coord`'s record and slots and clears its table entry, leaving it queued.
-    fn drop_record(&mut self, coord: ChunkCoord) {
-        let Some(Mirrored { record: rec, .. }) = self.recs.mirrored.remove(&coord) else {
-            return;
-        };
-        self.note_change(coord);
-        self.columns.remove(coord);
-        if let Some(slots) = self
-            .field
-            .band
-            .as_mut()
-            .and_then(|b| b.slots.remove(&coord))
-        {
-            for &u in slots.iter().filter(|&&u| u != ABSENT) {
-                self.field
-                    .band
-                    .as_mut()
-                    .expect("held above")
-                    .items
-                    .remove(&u);
-                self.pool.free_slot(u);
-            }
-        }
-        if self.field.band.is_some() {
-            self.field.shells.insert(coord);
-        }
-        self.drop_lights(coord);
-        let base = rec as usize * RECORD_WORDS;
-        let mut slots = Vec::new();
-        let mut emptied = Vec::new();
-        for i in base + ENTRY_WORD..base + RECORD_WORDS {
-            let e = self.recs.entries[i];
-            if e & FULL_BIT == 0 {
-                continue;
-            }
-            let u = e & UNIT_MASK;
-            if self.pool.unlive(u) {
-                emptied.push(u / PAGE_UNITS);
-            }
-            slots.push(u);
-        }
-        self.recs.entries[base..base + RECORD_WORDS].fill(0);
-        for p in emptied {
-            self.pool.release_page(p);
-        }
-        // Slots of a released page are not listed. The rest are pushed highest first, so the
-        // next allocations pop them in ascending order and the chunk that reuses them is
-        // written in long runs.
-        slots.retain(|u| self.pool.page_bin[(u / PAGE_UNITS) as usize].is_some());
-        slots.sort_unstable_by(|a, b| b.cmp(a));
-        for u in slots {
-            let k = self.pool.page_bin[(u / PAGE_UNITS) as usize].expect("held above") as usize;
-            self.pool.bins[k].free.push(u);
-        }
-        self.recs.free.push(rec);
-        if self.in_window(coord) {
-            let i = crate::debug::table_index(self, coord);
-            let t = self.window.table[i as usize];
-            if t != ABSENT && t & RECORD_MASK == rec {
-                self.window.table[i as usize] = ABSENT;
-                self.window.table_changed.push(i);
-            }
-        }
-    }
-
     /// Replaces the sync's time budget ([`GpuWorldConfig::sync_budget_time`]), from the next
     /// sync on; `None` for none. A caller that steps a large first upload over several syncs
     /// sets one, and restores its own after.
@@ -1057,14 +991,14 @@ impl GpuWorld {
         self.clock.read = clock;
     }
 
-    /// Uploads what the pending chunks need, nearest the focus first, until the byte budget
-    /// or the time budget ([`GpuWorldConfig::sync_budget_time`]) is spent, and clears their
-    /// dirty bits. Takes one chunk lock at a time.
+    /// Pulls the world's changes into the pending set, then uploads what the pending chunks
+    /// need, nearest the focus first, until the byte budget or the time budget
+    /// ([`GpuWorldConfig::sync_budget_time`]) is spent. Takes one chunk read lock at a time.
     ///
     /// Writes what fits the reservation, nearest first, and never part of a chunk (ADR-0013):
     /// the first chunk whose slots or record do not fit is deferred, and so is every later
     /// chunk except a demotion (a full chunk now LOD-only) that still fits. Deferred chunks
-    /// stay pending with their dirty bits and their mirrored record, and are counted in
+    /// stay pending with their changed bricks and their mirrored record, and are counted in
     /// `SyncStats::deferred_chunks`. A sync that defers chunks and uploads none fails with
     /// `PoolTooLarge` or `RecordsTooLarge`, writing nothing.
     ///
@@ -1112,7 +1046,11 @@ impl GpuWorld {
         let mut st = SyncStats::default();
         {
             profiling::scope!("mirror sync: select chunks");
-            self.reconcile_window(world);
+            self.reconcile_window();
+            {
+                profiling::scope!("mirror sync: pull changes");
+                self.pull_changes(world, &mut st);
+            }
             self.prune_images();
         }
         self.lap(Stage::LightPlace);
@@ -1123,12 +1061,6 @@ impl GpuWorld {
         self.lap(Stage::Select);
         let short = {
             profiling::scope!("mirror sync: select chunks");
-            for c in world.store().take_dirty() {
-                self.forget_size(c);
-                if self.in_window(c) {
-                    self.enqueue(c);
-                }
-            }
             self.select(world, &mut st)
         };
         if self.window.selected.is_empty()
@@ -1188,7 +1120,7 @@ impl GpuWorld {
             .columns
             .flush(&self.queue, self.window.min, self.window.size) as u64;
 
-        st.pending_chunks = self.window.pending.len() as u64;
+        st.pending_chunks = self.window.pending_d2.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;
         let l = &mut self.lights;
         l.churn.end_sync(l.syncs, &l.ranges, &mut st);

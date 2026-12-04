@@ -98,8 +98,8 @@ impl MaterialFlags {
     }
 }
 
-/// Which of `len` bricks an upload writes: all when `every`, else the dirty ones and, with
-/// `band` (a full chunk's bricks carrying band slots), the 26 neighbours of each dirty brick
+/// Which of `len` bricks an upload writes: all when `every`, else the changed ones and, with
+/// `band` (a full chunk's bricks carrying band slots), the 26 neighbours of each changed brick
 /// within the chunk, whose band may have changed.
 pub(super) fn upload_set(
     len: usize,
@@ -131,9 +131,10 @@ pub(super) fn upload_set(
 
 /// The bricks one record is written from, read in place.
 pub(super) enum Bricks<'a> {
-    /// A full chunk's 512 bricks and its dirty bits.
-    Chunk(&'a svet_world::layout::Chunk),
-    /// A LOD record's mip-bricks, level 1 first; every one counts as dirty.
+    /// A full chunk's 512 bricks and the bricks the feed named changed since its upload (bit
+    /// `s` of word `s / 64` is slot `s`).
+    Chunk(&'a svet_world::layout::Chunk, [u64; 8]),
+    /// A LOD record's mip-bricks, level 1 first; every one counts as changed.
     Mips(&'a ChunkMips),
 }
 
@@ -145,7 +146,7 @@ impl<'a> Bricks<'a> {
 
     pub(super) fn len(&self) -> usize {
         match self {
-            Self::Chunk(_) => CHUNK_BRICKS,
+            Self::Chunk(..) => CHUNK_BRICKS,
             Self::Mips(m) => (1..=MIP_LEVELS).map(|n| m.level(n).len()).sum(),
         }
     }
@@ -154,7 +155,7 @@ impl<'a> Bricks<'a> {
     /// level starting at its `LOD_LEVEL_ENTRY`.
     pub(super) fn get(&self, i: usize) -> &'a Brick {
         match self {
-            Self::Chunk(ch) => &ch.bricks()[i],
+            Self::Chunk(ch, _) => &ch.bricks()[i],
             Self::Mips(m) => {
                 let k = LOD_LEVEL_ENTRY.iter().rposition(|&e| e <= i).unwrap_or(0);
                 &m.level(k + 1)[i - LOD_LEVEL_ENTRY[k]]
@@ -162,9 +163,10 @@ impl<'a> Bricks<'a> {
         }
     }
 
+    /// Whether entry `i` changed since the record's upload.
     pub(super) fn is_dirty(&self, i: usize) -> bool {
         match self {
-            Self::Chunk(ch) => ch.is_dirty(i),
+            Self::Chunk(_, mask) => mask[i / 64] >> (i % 64) & 1 != 0,
             Self::Mips(_) => true,
         }
     }
@@ -263,7 +265,7 @@ impl GpuWorld {
     /// of each bin (a brick keeps its slot only when its bin is unchanged) and the slot bytes
     /// written, over the bricks [`upload_set`] names, whose band masks, for a full chunk's
     /// bricks carrying band slots, are left in `bands` by brick slot. Reads only; `sync`
-    /// calls it to select a chunk and again, under the chunk's write lock, as the upload's
+    /// calls it to select a chunk and again, under the chunk's read lock, as the upload's
     /// backstop, whose bands the upload then writes.
     pub(super) fn need(
         &self,
@@ -280,7 +282,7 @@ impl GpuWorld {
         bands.clear();
         bands.resize(bricks.len(), None);
         if band.is_some()
-            && let Bricks::Chunk(ch) = bricks
+            && let Bricks::Chunk(ch, _) = bricks
         {
             self.with_around(world, coord, ch, |around| {
                 for (i, &up) in set.iter().enumerate() {
@@ -356,7 +358,7 @@ impl GpuWorld {
 
     /// Writes one chunk's record: `bricks` into its entries (512 voxel bricks, or a LOD
     /// record's 73 mip-bricks): every brick when `coord` had no record before this call, else
-    /// the dirty ones; then, for a record allocated here, its table entry. `image`, the
+    /// the changed ones; then, for a record allocated here, its table entry. `image`, the
     /// chunk's slot image for a new full record with no band ([`GpuWorld::usable_image`]),
     /// gives each brick's entry and words in place of packing them, and the record's emissive
     /// flag and light lists (taken out of it) in place of scanning the bricks.
@@ -440,7 +442,7 @@ impl GpuWorld {
                         .bricks
                         .insert([0, 1, 2].map(|k| coord.0[k] * CHUNK_EDGE_BRICKS + b[k]));
                 }
-                // The upload's backstop computed the bands under the same write lock.
+                // The upload's backstop computed the bands under the same read lock.
                 let band = band_on.then(|| self.field.bands.get(i).copied().flatten());
                 let at = base + ENTRY_WORD + i;
                 result = match image.as_deref() {
@@ -624,10 +626,12 @@ impl GpuWorld {
             };
             let ch = arc.read().unwrap_or_else(PoisonError::into_inner);
             let band = self.field.band.as_ref().expect("on");
-            // A dirty brick's slot waits for its chunk's upload, which takes its band then.
+            // A changed brick's slot waits for its chunk's upload, which takes its band then.
+            let waits = self.queued_bricks(c);
             let slots: Vec<usize> = (0..CHUNK_BRICKS)
                 .filter(|&i| {
-                    bits[i / 64] >> (i % 64) & 1 != 0 && !band.is_fresh(c, i) && !ch.is_dirty(i)
+                    let bit = |m: &[u64; 8]| m[i / 64] >> (i % 64) & 1 != 0;
+                    bit(&bits) && !band.is_fresh(c, i) && !bit(&waits)
                 })
                 .collect();
             if slots.is_empty() {

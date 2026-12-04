@@ -296,18 +296,18 @@ pub enum HudRow {
     Mirror,
 }
 
-/// The mirror's packing row of the HUD and the banner: `mirror pack inline` or
-/// `mirror pack workers`.
+/// The mirror's packing row of the HUD and the banner: `mirror pack inline` or `... workers`.
 pub fn mirror_pack_row(p: svet_render::Packing) -> String {
     format!("mirror pack {}", p.name())
 }
 
-/// The streamed mirror's sync budget in the start-up banner (`--sync-ms`):
-/// `mirror sync 6 ms a frame`, or `mirror sync unbudgeted` under `--sync-ms 0`.
-pub fn mirror_sync_row(t: Option<std::time::Duration>) -> String {
+/// The streamed mirror's row in the start-up banner (`--sync-ms`, `--feed-max` when not the
+/// default): `mirror sync 6 ms a frame`, `mirror sync unbudgeted, feed max 512`.
+pub fn mirror_sync_row(t: Option<std::time::Duration>, feed_max: Option<usize>) -> String {
+    let feed = feed_max.map_or(String::new(), |n| format!(", feed max {n}"));
     match t {
-        Some(d) => format!("mirror sync {} ms a frame", d.as_millis()),
-        None => "mirror sync unbudgeted".to_owned(),
+        Some(d) => format!("mirror sync {} ms a frame{feed}", d.as_millis()),
+        None => format!("mirror sync unbudgeted{feed}"),
     }
 }
 

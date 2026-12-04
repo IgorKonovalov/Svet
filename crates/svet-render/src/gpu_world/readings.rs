@@ -99,3 +99,20 @@ pub fn table_index(gpu: &GpuWorld, c: ChunkCoord) -> u32 {
 pub fn light_span(gpu: &GpuWorld) -> u32 {
     gpu.lights.ranges.high()
 }
+
+/// The bricks `coord` waits to upload (bit `s` of word `s / 64` is slot `s`): the union of what
+/// the change feed named since its last upload, every brick for a chunk queued whole; none
+/// when it is not pending.
+pub fn queued_bricks(gpu: &GpuWorld, coord: ChunkCoord) -> [u64; 8] {
+    gpu.queued_bricks(coord)
+}
+
+/// The mirror's change feed backlog: entries left past its cursor, chunks of the window's
+/// entering slabs not yet looked up, and chunks the held-set check has left (ADR-0106).
+pub fn feed_backlog(gpu: &GpuWorld, world: &World) -> (usize, usize, usize) {
+    (
+        world.unread(&gpu.feed.cursor),
+        gpu.feed.entering.len(),
+        gpu.feed.held.left(),
+    )
+}

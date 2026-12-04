@@ -469,7 +469,10 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.r_full,
         args.residency.r_lod,
     );
-    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
+    println!(
+        "{}",
+        crate::hud::mirror_sync_row(args.sync_time, args.flight.feed_max)
+    );
     let streamer = Streamer::new(Arc::new(source), cfg);
     (
         spawn,
@@ -753,7 +756,10 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.hysteresis,
         crate::window_side(args.residency)
     );
-    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
+    println!(
+        "{}",
+        crate::hud::mirror_sync_row(args.sync_time, args.flight.feed_max)
+    );
     if args.castle {
         // The castle's prefabs build on a thread of their own, so the window, the device and
         // the first loading frame do not wait for them; the run joins it after the device.
@@ -811,7 +817,10 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.r_full,
         args.residency.r_lod,
     );
-    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
+    println!(
+        "{}",
+        crate::hud::mirror_sync_row(args.sync_time, args.flight.feed_max)
+    );
     let vines = args.outdoor.vines();
     let streamer = if trees == crate::trees::TreeDensity::None {
         if vines {

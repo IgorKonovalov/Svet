@@ -379,7 +379,6 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     let full = full.read().expect("the chunk's lock").clone();
     q.world.remove_lod(lod);
     q.world.store().insert(lod, full);
-    q.world.store().mark_dirty(lod);
     q.resident = Some(every);
     q.step();
     assert!(

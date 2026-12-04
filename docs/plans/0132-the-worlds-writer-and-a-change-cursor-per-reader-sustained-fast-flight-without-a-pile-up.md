@@ -390,9 +390,9 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | committed with this row |
-| 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | committed with this row |
-| 3: the mirror on its cursor | dev | not started | |
+| 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | `26e2e2c9` |
+| 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | `68336a57` |
+| 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | committed with this row |
 | 4: the writer and the residency handle | dev | not started | |
 | 5: the old writers close; the testbed through the server | dev | not started | |
 | 6: the DST's two-cursor shadow | dev | not started | |
@@ -411,6 +411,30 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 - Phase 1's reading: `scans` read 3 where the plan expected 2; the third is unattributed by a
   run (by reading, `svet_net::Server::new`'s `CoarseGrid::build`). The in-view landing read none
   in the headless glide (bake thread off headless).
+- Phase 3, against the plan's text: `GpuWorld::apply_events` keeps dropping the chunks its
+  events evicted (the What says it stops). `gpu_mirror_tiers`' streamed-residency test, which
+  the done-when keeps unchanged, asserts the live bytes fall and the slots free at
+  `apply_events`, before any sync. The feed's `Gone` entries drop the same chunks at the next
+  sync for a caller that passes no events (`gpu_mirror_two_views`' second view takes none).
+- Phase 3, the tree's names against the plan's: the mirror's reader, its sliced passes and
+  `apply_events`/`drop_chunk`/`drop_record` (moved out of `gpu_world/mod.rs`, which sits at the
+  1200-line cap) are in a new `crates/svet-render/src/gpu_world/feed.rs`; the changed-brick mask
+  rides `slot.rs`'s `Bricks::Chunk`, so `slot.rs`, `image.rs` (a comment), `image/tests.rs` and
+  `settings/tests.rs` (the new `pull_max` field) change too. `--feed-max` is a row of
+  `cli/flight.rs` (`FlightArgs::feed_max`; `cli/flags.rs` at the cap), named through
+  `hud::mirror_sync_row`, so `hud/modes.rs`, `cli/tests.rs` and the three banner lines of
+  `setup.rs` change. `profiler/names.rs` gains the new scope's row (its test requires one).
+  `tests/path.rs`' expected `sync:` line gains the two new fields. The two fly-through tests
+  that called `ChunkStore::mark_dirty` after a store insert drop the call. The svet-render test
+  support's oracle comparison moved to `tests/support/oracle.rs` (`compare_mirrors`), shared
+  by `gpu_mirror_schedule` and the new test; `gpu_mirror_schedule`'s test
+  `a_brick_written_without_mark_dirty_fails_naming_it` keeps its name.
+- Phase 3, choices the plan leaves open: a sync with neither a byte nor a time budget reads
+  the feed to its end and runs each sliced pass to its end (the done-when's oracle is "a fresh
+  mirror after one unbudgeted sync"); a pull's `Gone` entries drop in coordinate order (the
+  freed slots' order then does not follow the workers' timing; `gpu_mirror_image` compares two
+  worlds streamed apart); `queued_bricks` and `feed_backlog` are `svet_render::debug` readings,
+  not `GpuWorld` methods (`tests/surface.rs` pins `GpuWorld`'s pub fns).
 
 ### Close triggers
 

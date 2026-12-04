@@ -200,7 +200,6 @@ fn the_cave_under_a_column_waiting_to_upload_is_ruled() {
     q.world
         .store()
         .insert(w, chunk.read().expect("the chunk's lock").clone());
-    q.world.store().mark_dirty(w);
     q.resident = Some(every);
     step_with_no_cave_job(&mut q, "arrived", |q| q.gpu.is_mirrored(w));
     steps_on_with_no_cave_job(&mut q, "arrived");
