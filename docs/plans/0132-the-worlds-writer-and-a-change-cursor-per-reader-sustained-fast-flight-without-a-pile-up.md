@@ -342,6 +342,42 @@ is off in every reading (`--lamp off`). Readings go to `docs/plans/logs/0132.md`
     than the bar's margin, the reading is written as unresolved, not as a miss.
   - A miss goes to the architect with the runs' `sync:` lines; no variant.
 
+### Phase 7c: the frames' gap placed (amended 2026-12-04, architect reading)
+- **Owner skill:** dev
+- **What:** One measurement, no code change. Phase 7b's frames miss is a body gap (tip 1.056
+  of the base's frame interval, six pairs of six) plus machine stalls; the dumps put the gap
+  in the shell's GPU wait, not in the sync (readings log, "the architect's reading of the
+  frames miss"). A whole-run Tracy capture of both arms says which.
+- **Hypotheses, ranked:** (1) the GPU finishes the tip's frame later (`svet-app/src/shell.rs:433`
+  waits for it outside every scope), from what Phases 2 to 5 changed in the mirror or from the
+  GPU's own clock state, not from 7b's diff; (2) a CPU cost outside the dump's last 240
+  frames; (3) noise inside the bases' 6 % spread.
+- **Files touched:** `docs/plans/logs/0132.md`; outputs under `live/p7c/`.
+- **Done when:**
+  - Outside the lock: both trees built `--release --features profiler-tracy` (the tip at
+    `2f5884be`; the base `live/base-p1` plus `live/p7-base.patch`).
+  - One exclusive perf-lock hold, four runs, tip, base, tip, base (about 15 min): `--headless
+    --adapter RTX --source outdoor --lamp off --glide 300 --exit-after 120 --flight-trace
+    --hud` (`--hud` runs the pass timer every frame), each under `tracy-capture -o
+    live/p7c/<arm><k>.tracy -a 127.0.0.1 -f` started first and waited on by PID, with
+    `nvidia-smi --query-gpu=utilization.gpu,clocks.gr,pstate,power.draw --format=csv -l 1`
+    logged beside it.
+  - The log holds, per run, over the events from 10 s after the first world frame
+    (`tracy-csvexport -u`, and `-g` for the GPU spans): the body's mean frame interval (the
+    `mark: frame` lines, intervals up to 100 ms) and the stalls' sum; the `frame` zone's mean;
+    the wait (interval less `frame`); each `gpu:<pass>` mean; the five zones with the largest
+    tip-less-base time a frame; the GPU clock's and utilisation's mean.
+- **The rule after it** (the body ratio is read on intervals up to 100 ms; a stalled run is
+  named, not averaged in):
+  - The wait holds two thirds or more of the gap in both pairs and the GPU clock is level:
+    the `gpu:` passes that grew name the cause. It is not 7b's; the architect reads what the
+    mirror holds on each arm, and the frames bar goes to the owner (Owner questions).
+  - The wait holds it and the GPU clock differs by arm: the machine's; unresolved, 7b stands.
+  - The `frame` zone holds it: the zones named get one fix phase from the architect.
+  - No gap under the capture (body ratio at most 1.02): unresolved; 7b stands.
+  - Phase 7's `unread` 0 is read on seconds with no frame over 1 s in them or in the 2 s
+    before; a second after such a frame shows one `pull_max` pull and a remainder by design.
+
 ### Phase 8: the owner's window
 - **Owner skill:** human
 - **What:** On Linux, in a window, the owner flies the outdoor hills fast with the keys'
@@ -422,6 +458,13 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
    readings; (b) a `Gone` cap of 65 536 (about 5.6 MiB) so a reader paused up to about 7.7 s
    at `--glide 300` never runs the held-set check. **Recommended (a):** the only reader that
    pauses today is a test's; a larger cap is a constant change if a second view needs it.
+4. **The frames bar (2026-12-04, after Phase 7b).** Frames from 10 s on with a 2 % margin
+   reads CPU frame, GPU wait and machine stalls as one number, under bases that differ by
+   6 %. (a) Read it as the body's frame interval (intervals up to 100 ms), tip over base at
+   most 1.05, stalls listed beside it, and decide a GPU-side gap on Phase 7c's capture; (b)
+   keep 0.98 on the frame count and re-run until a quiet batch. **Recommended (a):** today's
+   body reads 1.056 on both batches, so the effect is real and stays visible; (b) cannot
+   resolve under the lanes' load.
 
 ## What this plan does NOT do
 
@@ -720,3 +763,4 @@ replaced by Phases 7 and 7b as written.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-04 | architect | 7, 7b, 8 | Phase 7's bars restated as same-batch ratios against the base, the lines the base misses too moved to the backlog; Phase 7b added (the pending set by place, the re-key removed); Phase 8 after 7b. |
+| 2026-12-04 | architect | 7c | Phase 7c added after 7b missed its frames bar: one Tracy capture of both arms places the gap (GPU wait or CPU zone) before any fix; the frames bar and `unread` 0 get their reading rules; no existing phase text changed. |
