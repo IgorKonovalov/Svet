@@ -395,8 +395,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | `85493243` |
 | 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | `b25459c7` |
 | 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | `65696c40` |
-| 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | committed with this row |
-| 7: the sustained-flight soak bar | dev | not started | |
+| 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | `ace4c15a` |
+| 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | committed with this row |
 | 8: the owner's window | human | not started | |
 
 ### Notes
@@ -522,6 +522,11 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   reader, pulling every step, also reads `removals_lost` (5 times on the gate seed): a settle's
   changes outrun 16 entries a step. The mutant test runs a 24-step storm (the gate's 48) so its
   shrink stays under the soak line.
+- Phase 7: `flight_trace.rs` and `docs/flythrough.md` change (B5 and C's readings); the base is
+  Phase 1's tree plus the from-10 s count; all readings loaded. Bars missed (readings log), base
+  beside each: frames on every glide (base too; RENOIR tip over base at 33.3 ms); RTX `pending`
+  rising (base too; no `--feed-max` fixes it); teleport landing past the lines (base too; RENOIR
+  tip 3.5 s later); C's teleport passes. A3's variant read and reverted. No constant changed.
 - Phase 4, A1: `rekey_left` is read at the end of the sync (selection can take chunks out of
   `rekey` after the slice); the `held check` scope is entered only while a check is in
   progress; `gpu_world/readings.rs` is unchanged (`SyncStats` is in `gpu_world/mod.rs`).

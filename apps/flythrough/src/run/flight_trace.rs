@@ -5,7 +5,10 @@
 //! under sustained flight (the second minute's against the last 60 s's). `--jump-at` moves the
 //! camera once and reads the in-view landing again from the jump. `unread` and `pulled` are
 //! the mirror's own reader of the world's changes (ADR-0106): its entries left after the
-//! second's last sync and the entries its syncs pulled over the second.
+//! second's last sync and the entries its syncs pulled over the second. `in flight` (the
+//! streamer's jobs queued or running, demotions included) bounds `unread` with the resident
+//! chunks and the `Gone` cap; `rekey left` is the mirror's pending chunks still keyed to an
+//! older focus after the second's last sync.
 
 use super::Run;
 use crate::cli::{FlightArgs, Jump};
@@ -14,6 +17,10 @@ use svet_render::glam::Vec3;
 
 /// `docs/nfr.md` section 2's frame lines: the RTX 3080 Laptop's and the RENOIR's, in ms.
 pub(crate) const FRAME_LINES_MS: [f64; 2] = [16.6, 33.3];
+
+/// The frames counted against [`FRAME_LINES_MS`] a second time from this many seconds after
+/// the first world frame on: the run's first load is left out.
+pub(crate) const SETTLED_FROM_S: f64 = 10.0;
 
 /// A plateau holds when the last 60 s's maximum is within this share over the second minute's.
 pub(crate) const PLATEAU_SHARE: f64 = 1.10;
@@ -37,8 +44,12 @@ pub(crate) struct Sample {
     /// Resident chunks at full detail and LOD-only (`None` on a world with no streamer).
     pub(crate) full: u64,
     pub(crate) lod: Option<u64>,
-    /// The streamer's jobs queued and not yet taken (`None` with no streamer).
+    /// The streamer's jobs queued and not yet taken, and its jobs queued or running
+    /// (`StreamStats::in_flight`); `None` with no streamer.
     pub(crate) queued: Option<u64>,
+    pub(crate) in_flight: Option<u64>,
+    /// The mirror's `SyncStats::rekey_left` after the second's last sync; `None` before one.
+    pub(crate) rekey_left: Option<u64>,
 }
 
 fn opt(v: Option<u64>) -> String {
@@ -47,10 +58,10 @@ fn opt(v: Option<u64>) -> String {
 
 impl Sample {
     /// `flight: t 12 s, frame p99 9.10 ms max 14.20 ms, pending 312, unread -, pulled -, scans 2,
-    /// resident 17077 full 40700 lod, queued 815`.
+    /// resident 17077 full 40700 lod, queued 815, in flight 1020, rekey left 0`.
     pub(crate) fn line(&self) -> String {
         format!(
-            "flight: t {} s, frame p99 {:.2} ms max {:.2} ms, pending {}, unread {}, pulled {}, scans {}, resident {} full {} lod, queued {}",
+            "flight: t {} s, frame p99 {:.2} ms max {:.2} ms, pending {}, unread {}, pulled {}, scans {}, resident {} full {} lod, queued {}, in flight {}, rekey left {}",
             self.t_s,
             self.p99_ms,
             self.max_ms,
@@ -61,6 +72,8 @@ impl Sample {
             self.full,
             opt(self.lod),
             opt(self.queued),
+            opt(self.in_flight),
+            opt(self.rekey_left),
         )
     }
 }
@@ -136,10 +149,35 @@ pub(crate) struct Summary {
     /// Frames over each of [`FRAME_LINES_MS`], of `frames`.
     pub(crate) over: [u64; 2],
     pub(crate) frames: u64,
+    /// The same from [`SETTLED_FROM_S`] on, and the frames counted there.
+    pub(crate) settled: Counts,
+    /// The most entries one sync pulled; `None` before a streamed sync.
+    pub(crate) pull_max: Option<u64>,
+}
+
+/// Frames over each of [`FRAME_LINES_MS`] and the frames counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Counts {
+    pub(crate) over: [u64; 2],
+    pub(crate) frames: u64,
+}
+
+impl Counts {
+    fn add(&mut self, dt_ms: f64) {
+        self.frames += 1;
+        for (n, line) in self.over.iter_mut().zip(FRAME_LINES_MS) {
+            *n += u64::from(dt_ms > line);
+        }
+    }
 }
 
 impl Summary {
-    pub(crate) fn of(samples: &[Sample], over: [u64; 2], frames: u64) -> Self {
+    pub(crate) fn of(
+        samples: &[Sample],
+        all: Counts,
+        settled: Counts,
+        pull_max: Option<u64>,
+    ) -> Self {
         Self {
             secs: samples.last().map_or(0, |s| s.t_s),
             pending: Plateau::of(samples, |s| Some(s.pending)),
@@ -149,17 +187,19 @@ impl Summary {
                 .map(|s| s.p99_ms)
                 .filter(|v| !v.is_nan())
                 .fold(f64::NAN, f64::max),
-            over,
-            frames,
+            over: all.over,
+            frames: all.frames,
+            settled,
+            pull_max,
         }
     }
 
     /// `flight summary: 180 s, pending max 920 in the second minute, 920 in the last 60 s
     /// (1.00, plateau), unread max - ..., per-second p99 max 12.40 ms, frames over 16.6 ms 3, over 33.3
-    /// ms 0, of 10800`.
+    /// ms 0, of 10800; from 10 s over 16.6 ms 1, over 33.3 ms 0, of 10200; largest pull 412`.
     pub(crate) fn line(&self) -> String {
         format!(
-            "flight summary: {} s, {}, {}, per-second p99 max {:.2} ms, frames over {} ms {}, over {} ms {}, of {}",
+            "flight summary: {} s, {}, {}, per-second p99 max {:.2} ms, frames over {} ms {}, over {} ms {}, of {}; from {} s over {} ms {}, over {} ms {}, of {}; largest pull {}",
             self.secs,
             self.pending.text("pending"),
             self.unread.text("unread"),
@@ -169,6 +209,13 @@ impl Summary {
             FRAME_LINES_MS[1],
             self.over[1],
             self.frames,
+            SETTLED_FROM_S,
+            FRAME_LINES_MS[0],
+            self.settled.over[0],
+            FRAME_LINES_MS[1],
+            self.settled.over[1],
+            self.settled.frames,
+            opt(self.pull_max),
         )
     }
 }
@@ -200,8 +247,8 @@ pub(crate) struct FlightTrace {
     /// This second's frames' wall ms.
     frames_ms: Vec<f64>,
     pub(crate) samples: Vec<Sample>,
-    over: [u64; 2],
-    frames: u64,
+    all: Counts,
+    settled: Counts,
     jumped: bool,
     landing: Option<Landing>,
     /// The in-view landings read: what armed each and its seconds.
@@ -210,6 +257,9 @@ pub(crate) struct FlightTrace {
     /// the last; `None` before a streamed sync.
     pulled: Option<u64>,
     unread: Option<u64>,
+    /// The most entries one sync pulled, and the last sync's `rekey_left`.
+    pull_max: Option<u64>,
+    rekey_left: Option<u64>,
 }
 
 /// What a frame of the flight asks of the run.
@@ -231,13 +281,15 @@ impl FlightTrace {
             next_s: 1,
             frames_ms: Vec::new(),
             samples: Vec::new(),
-            over: [0; 2],
-            frames: 0,
+            all: Counts::default(),
+            settled: Counts::default(),
             jumped: false,
             landing: None,
             landings: Vec::new(),
             pulled: None,
             unread: None,
+            pull_max: None,
+            rekey_left: None,
         }
     }
 
@@ -257,11 +309,11 @@ impl FlightTrace {
             return Due::default();
         };
         self.frames_ms.push(dt_ms);
-        self.frames += 1;
-        for (n, line) in self.over.iter_mut().zip(FRAME_LINES_MS) {
-            *n += u64::from(dt_ms > line);
-        }
         let t_s = (now_ms - origin) / 1e3;
+        self.all.add(dt_ms);
+        if t_s >= SETTLED_FROM_S {
+            self.settled.add(dt_ms);
+        }
         let mut due = Due::default();
         if t_s >= f64::from(self.next_s) {
             // A hitch over a second owes one line, labelled with the second it ends in.
@@ -313,7 +365,7 @@ impl FlightTrace {
     }
 
     pub(crate) fn summary(&self) -> Summary {
-        Summary::of(&self.samples, self.over, self.frames)
+        Summary::of(&self.samples, self.all, self.settled, self.pull_max)
     }
 }
 
@@ -333,6 +385,8 @@ impl Run {
         if let Some(s) = self.stream.as_ref().and_then(|s| s.last_sync) {
             *trace.pulled.get_or_insert(0) += s.pulled_changes;
             trace.unread = Some(s.unread_changes);
+            trace.pull_max = trace.pull_max.max(Some(s.pulled_changes));
+            trace.rekey_left = Some(s.rekey_left);
         }
         if self.frame == 1 {
             trace.start(now_ms);
@@ -357,6 +411,7 @@ impl Run {
             if let Some(f) = self.flight.as_mut() {
                 sample.unread = f.unread;
                 sample.pulled = f.pulled.take();
+                sample.rekey_left = f.rekey_left;
             }
             if let Some(line) = self.flight.as_mut().and_then(|f| f.push(sample)) {
                 println!("{line}");
@@ -373,16 +428,17 @@ impl Run {
             .gfx
             .as_ref()
             .map_or(0, |g| g.mirror.pending_chunks() as u64);
-        let (full, lod, queued) = match &self.stream {
+        let (full, lod, queued, in_flight) = match &self.stream {
             Some(s) => {
                 let st = s.streamer.stats();
                 (
                     st.resident_full as u64,
                     Some(st.resident_lod as u64),
                     Some(st.queued as u64),
+                    Some(st.in_flight as u64),
                 )
             }
-            None => (self.world.store().len() as u64, None, None),
+            None => (self.world.store().len() as u64, None, None, None),
         };
         Sample {
             t_s,
@@ -391,6 +447,7 @@ impl Run {
             full,
             lod,
             queued,
+            in_flight,
             ..Sample::default()
         }
     }
@@ -442,7 +499,7 @@ mod tests {
             }
         });
         assert_eq!(s[59].pending, 900);
-        let p = Summary::of(&s, [0; 2], 0).pending;
+        let p = Summary::of(&s, Counts::default(), Counts::default(), None).pending;
         assert_eq!(p.second_minute, Some(920));
         assert_eq!(p.last_60, Some(920));
         assert_eq!(p.ratio(), Some(1.0));
@@ -454,7 +511,7 @@ mod tests {
     #[test]
     fn a_rising_backlog_does_not() {
         let s = series(|t| 50 * u64::from(t));
-        let p = Summary::of(&s, [0; 2], 0).pending;
+        let p = Summary::of(&s, Counts::default(), Counts::default(), None).pending;
         assert_eq!(p.second_minute, Some(6000));
         assert_eq!(p.last_60, Some(9000));
         assert!(p.ratio().unwrap() > PLATEAU_SHARE);
@@ -465,7 +522,7 @@ mod tests {
     #[test]
     fn a_short_run_reads_no_second_minute() {
         let s: Vec<Sample> = series(u64::from).into_iter().take(60).collect();
-        let sum = Summary::of(&s, [0; 2], 0);
+        let sum = Summary::of(&s, Counts::default(), Counts::default(), None);
         assert_eq!(sum.pending.second_minute, None);
         assert_eq!(sum.pending.last_60, Some(60));
         assert_eq!(sum.pending.holds(), None);
@@ -541,6 +598,43 @@ mod tests {
         assert_eq!(sum.over, [2, 1]);
         assert_eq!(sum.p99_max_ms, 40.0);
         assert_eq!(sum.secs, 3);
+    }
+
+    /// The frames from 10 s on are counted apart from the run's: a 40 ms frame at 5 s counts in
+    /// the run's only, a 20 ms frame at 12 s in both; the summary names both and the largest
+    /// pull.
+    #[test]
+    fn the_counts_from_ten_seconds_leave_the_first_load_out() {
+        let mut f = FlightTrace::new(FlightArgs {
+            trace: false,
+            exit_after_s: None,
+            jump: None,
+            feed_max: None,
+        });
+        f.start(0.0);
+        let mut t = 0.0;
+        while t < 15_000.0 {
+            let dt = match t as u32 {
+                5000 => 40.0,
+                12_000 => 20.0,
+                _ => 10.0,
+            };
+            t += dt;
+            f.frame(t, dt);
+        }
+        f.pull_max = Some(412);
+        let sum = f.summary();
+        assert_eq!(sum.over, [2, 1]);
+        assert_eq!(sum.frames, 1496);
+        assert_eq!(sum.settled.over, [1, 0]);
+        assert_eq!(sum.settled.frames, 500);
+        assert!(
+            sum.line().ends_with(
+                "of 1496; from 10 s over 16.6 ms 1, over 33.3 ms 0, of 500; largest pull 412"
+            ),
+            "{}",
+            sum.line()
+        );
     }
 
     /// The in-view landing is read once the queue stops draining after it drained, from the
