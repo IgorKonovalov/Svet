@@ -6,14 +6,17 @@
 > findings 1, 2, 3 and 7, and the owner's picks of the same day: Q2 (a), Q1 (b), Q4 (a), Q7 (b).
 > **Milestone:** cross-cutting (the light path and its queue; `docs/nfr.md` sections 2 and 3).
 > **Related ADRs:** [ADR-0109](../adrs/0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md)
-> (proposed), which supersedes clauses of ADR-0082, ADR-0041, ADR-0052, ADR-0080 and ADR-0084.
+> (proposed), which supersedes clauses of ADR-0082, ADR-0041, ADR-0052, ADR-0080 and ADR-0084;
+> [ADR-0033](../adrs/0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md)'s
+> amendment of 2026-12-04 (Phase 7).
 
 ## TL;DR
 
-The light pass keeps one path. Four things leave the tree: the light pass's screen history with
+The light pass keeps one path. Five things leave the tree: the light pass's screen history with
 every arm that acts only through it, the field look (under the tag `archive/field-look`), the
 per-second bake budget with its enum, and the GPU work no default pixel reads (the bake's key
-rays, the re-key under a moving sun, the sky ray whose sample is dropped). The image under the
+rays, the re-key under a moving sun, the sky ray whose sample is dropped), and the auto
+exposure's limits that partial compensation switched off (Phase 7). The image under the
 defaults does not change: every default golden stays bit-identical, and that is the plan's main
 bar. The first thing seen is Phase 1's control set and the two archive tags; the first removal
 is the field look in Phase 2.
@@ -74,8 +77,13 @@ alone).
   `svet-runtime`: it should move three numbers, not five knobs.
 - **Beside Plan 0132.** Phase 2 touches `gpu_world/` (the band slots); it starts once 0132's
   Phase 3 (the mirror on its cursor) is on main, or rebases on it.
+- **Phase 7 after the exposure chore merges** (branch `chore-exposure-strength`: the strength
+  0.5, the limits off by default, its goldens re-blessed). Phase 7 touches no file the light
+  phases do but `frame/encode.rs`; it can run any time after Phase 1 once the chore is in the
+  lane. A Phase 1 that ran before the chore re-hashes the goldens the chore re-blessed and
+  lists them in the log.
 - **It takes no slot ahead of Plan 0033.** 0033's brief 0 waits on 0132, not on this plan.
-  Pace: six dev phases at the lanes' measured 20 to 55 minutes each, plus one window.
+  Pace: seven dev phases at the lanes' measured 20 to 55 minutes each, plus one window.
 
 ## Implementation phases
 
@@ -236,7 +244,43 @@ with the names the phase gives.
   - **VRAM (exact):** the frame targets freed, by name, format and bytes at 1080p output at
     scale 1.5, summed in the log from the targets' own sizes.
 
-### Phase 7: the readings, the docs and the tip
+### Phase 7: the exposure's limits leave the tree
+- **Owner skill:** dev
+- **What:** The mechanisms the chore's defaults switched off go: the sky anchor with its
+  share, floor, read-back, tau and lift, highlight protection with its pull bound, and the
+  per-scene ceilings. The key, the pivot and its sunlit ground, the strength, `min`, `max`
+  (+4 EV everywhere), the time constants and the rate cap stay.
+- **Files touched:** `crates/svet-render/src/exposure.rs`,
+  `src/exposure/{around.rs,highlight.rs,tests.rs}`, `src/shaders/exposure.wgsl`,
+  `src/frame/{encode.rs,mod.rs}`, `src/bake/mod.rs` (the read-back's hook),
+  `src/layout_tests.rs`, `crates/svet-render/tests/gpu_exposure.rs`,
+  `apps/flythrough/src/cli/{mod.rs,outdoor.rs,settings.rs}` and `src/cli/tests/`,
+  `src/hud/modes/exposure.rs`, `apps/flythrough/tests/gpu_exposure.rs`, `docs/flythrough.md`.
+- **Done when:**
+  - **The premise, read first.** On the lane's tree `AutoExposure::default()` and every
+    fly-through start have the strength 0.5, no sky anchor, highlight protection off and
+    `max` 16. A default or a scene that still switches one of them on stops the phase and
+    goes to the architect; nothing that acts under a default is removed here.
+  - Every golden is bit-identical to the chore's re-blessed set (binaries `gpu_exposure` of
+    both packages, `gpu_golden`, `gpu_castle_golden`, `gpu_outdoor`, `gpu_settings_rows`).
+  - **`AutoExposure` has 11 fields, from the chore's 18** (exact): `sky_anchor_ev`,
+    `sky_anchor_share`, `sky_anchor_floor`, `sky_around_tau`, `sky_anchor_lift`,
+    `highlight_percentile` and `highlight_max_pull_ev` are gone. `check-budgets.mjs` reads 11.
+  - **Seven fly-through flags are gone** (exact, against the count before the phase):
+    `--sky-anchor`, `--sky-anchor-share`, `--sky-anchor-floor`, `--sky-anchor-lift`,
+    `--exposure-highlight`, `--exposure-highlight-pull`, `--exposure-max`. The cave's and the
+    outdoor's own ceiling constants go with the last.
+  - `ExposureUniform`, `ExposureState` and `ExposureReadout` lose the words only the removed
+    mechanisms wrote or read; `layout_tests` states the new sizes, and the exposure pass maps
+    no read-back of the baked sky under the camera.
+  - The tests of the strength, the pivot with and without a sky, the `[min, max]` clamp, the
+    time constants and the rate cap keep their assertions unchanged. A test that barred a
+    removed mechanism is deleted and listed in the log by name. No test is added (no GPU wall
+    time grows).
+  - `rg -n "sky_anchor|sky_around|highlight_percentile|highlight_max_pull|ExposureHighlight|ceiling_target|step_ceiling|release_top|floor_term|CAVE_EXPOSURE_MAX_EV|CAVE_HIGHLIGHT_PULL_EV" crates apps`
+    finds nothing.
+
+### Phase 8: the readings, the docs and the tip
 - **Owner skill:** dev
 - **What:** The after readings against Phase 1's control, the docs that named what left, and
   the gate at the tip.
@@ -258,7 +302,7 @@ with the names the phase gives.
 
 ## What this removes
 
-Estimates from file sizes and the review's spans, 2026-12-04; Phase 7 replaces them with
+Estimates from file sizes and the review's spans, 2026-12-04; Phase 8 replaces them with
 counts. Lines are net (removed less added).
 
 | what | estimate | from |
@@ -269,6 +313,9 @@ counts. Lines are net (removed less added).
 | Settings rows | 18 to 24 of 99 | 13 to 18 under `lighting.*`, 3 under `bake.*` (4 become 1), `build.field_surface`, `look.tuning.face_mix`; enum arms beside (`Contour`, `KeyFar::Ray`, `DigHold`, `DigEstimate`) |
 | Fly-through flags | 16 to 20 | the history's and its arms' (`--light-history`, `--sky-rays`, `--sky-history`, `--key-history`, `--key-far-mix`, `--landing-fade`, `--source-fade`, `--sky-bounce`, `--sky-down-skip`, `--column-wait`, `--dig-hold`, `--dig-estimate`), `--face-mix`, four of the five bake slice flags |
 | Goldens | 1 | `look_contour.png` |
+| The exposure's limits (Phase 7; sizes read on `chore-exposure-strength`, the spans are guesses) | Rust under `src/` 500 to 800 lines; WGSL 100 to 160; tests 600 to 1 000 lines, 10 to 20 tests | `exposure/around.rs` 101 and `exposure/highlight.rs` 141 whole; the ceiling's target, release, floor term and step in `exposure.rs` and `exposure.wgsl` (368 lines today); the flags and per-scene constants in `cli/outdoor.rs`; the highlight and ceiling tests of `gpu_exposure.rs` and `exposure/tests.rs` |
+| `AutoExposure` fields | 7 of 18 (to 11, exact) | the anchor's five, highlight protection's two |
+| Exposure flags | 7 (exact) | the anchor's four, highlight protection's two, `--exposure-max`; no `RenderSettings::FIELDS` row falls, `lighting.exposure` is one leaf |
 | GPU work | key rays (+25 % rays at the far tier, about 6 % mid, under 2 % near), the re-key every 3 degrees, one sky ray per unrecorded hit | arithmetic on the tiers; the time is unread until Phase 4 |
 | VRAM | the history's previous-frame targets, if the rule frees them | a guess until Phase 6 sums them |
 
@@ -287,12 +334,15 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 ## Budgets
 
 - `docs/nfr.md` section 2, the light pass line and the bake line: expected at or under today's;
-  read as ratios (Phases 4 and 7), RTX 3080 Laptop. The Radeon iGPU is not read here; the
+  read as ratios (Phases 4 and 8), RTX 3080 Laptop. The Radeon iGPU is not read here; the
   removal changes no default pixel there either.
 - Section 3 (VRAM): the freed targets, exact, Phase 6.
 - Section 7 (the gate tier's wall time): falls with the deleted tests; the tip's gate log
   gives the figure.
 - `scripts/check-file-size.mjs`: `temporal.wgsl` leaves the cap's edge.
+- `scripts/budgets.json`: `AutoExposure fields` reads 11 under its cap of 17, and the flags,
+  WGSL and code-line counts the chore put over their caps fall back under; the close lowers
+  the caps to the counts.
 
 ## Risks & open questions
 
@@ -314,8 +364,12 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 
 - The settings split into shipped settings and `debug` levers, one default for `Lighting`,
   `metering` and `output_hint` (the review's Q9): the plan after this one.
-- The coarse pass (finding 5), the exposure stack (finding 4), the trees (finding 8), the
-  mirror's two bounds (finding 9): their own windows and plans.
+- The coarse pass (finding 5), the trees (finding 8), the mirror's two bounds (finding 9):
+  their own windows and plans.
+- Tune the exposure: the strength, the pivot and the ceiling stay as the chore set them. Two
+  strengths about the pivot and a metered-to-target curve are ADR-0033's deferred
+  alternatives. The pit-mouth look (backlog, 2026-11-27) is re-read by the owner after Phase 7,
+  not fixed here.
 - A steadier sun shadow for entities: a follow-up if Phase 5 sees grain.
 - Renaming `temporal.wgsl` or the pass once little in it is temporal.
 - Removing the block head's `LANDED_AT` word (Plan 0131's) or the store's fade.
@@ -333,7 +387,8 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | 4: the unread GPU work is gated | dev | not started | |
 | 5: the owner's look at an entity's sun shadow | human | not started | |
 | 6: the light history and its arms leave the tree | dev | not started | |
-| 7: the readings, the docs and the tip | dev | not started | |
+| 7: the exposure's limits leave the tree | dev | not started | |
+| 8: the readings, the docs and the tip | dev | not started | |
 
 ### Notes
 
@@ -365,3 +420,4 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | date | who | change |
 |---|---|---|
 | 2026-12-04 | owner | Approved as drafted. Q1 **(c)**: if Phase 5 shows grain on an entity's sun shadow with the history off, the history stays for entity hits alone (Phase 6 then removes it for world hits only, and its entity path stays with a named question); with no grain it leaves whole. Q2 (a): `key far baked` stays, gated. Q3 (a): after 0124, before 0131's Phase 2. Q4 (a): a golden moved by draw order alone is re-blessed on the owner's eye from a before/after sheet. |
+| 2026-12-04 | owner | Phase 7 added (the readings phase is now 8): the auto exposure's off limits leave the tree (the sky anchor and its fields, highlight protection, the per-scene ceilings) after the exposure chore merges, per ADR-0033's amendment; `AutoExposure` 18 to 11 fields, seven flags, the chore's re-blessed goldens unchanged. |

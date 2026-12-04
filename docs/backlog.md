@@ -161,23 +161,6 @@ exposure's settle is a smaller part. **A plan reads first:** render scale 1 and 
 8 and 32, FSR 2's history reset at the turn against kept; then the owner's eye on a clip pair.
 **Pick up:** when he names it again, or with the crowns' plan if it takes the upscaler's inputs.
 
-### Auto exposure moves too hard (owner, 2026-12-04)
-
-The owner: auto exposure changes the exposure too hard and should be softer. Seen with the
-soak triage's wobble reading (`gpu_wobble`'s hold reads ~98 % changed in both arms, likely the
-eye still adapting after a turn; docs/reviews/2026-12-04-soak-failures-triage.md). **His
-shape (2026-12-04):** compensate half as much, so where the eye now moves 3 EV it moves 1.5;
-dark places read darker and bright ones a bit brighter. In the model (`exposure.rs`,
-ADR-0033) that is a strength `k` in log2 on the metered target around a pivot (the sky
-anchor's sunlit exposure is the natural one): `target = pivot + k (metered - pivot)`, `k` 1
-today, 0.5 his guess. It is about how far the eye moves, not how fast (`tau_*`, `rate_ev_s`
-stay). The cheaper look-alike, narrowing the clamps (`sky_anchor_ev` 4, the lift, the cave's
-2 EV max), keeps full compensation inside the range and stops hard at its edge; the strength
-is even across it. **Pick up:** a small chore: the strength as a render setting (default 1,
-so nothing moves), then the owner's window with arms 1, 0.75 and 0.5 at a pit mouth, the cave
-and a forest turn; the pick becomes the default and the goldens that run auto exposure are
-re-blessed. The pit-mouth entry below is the same eye from the other side.
-
 ### The exposure at a pit's mouth, and how dug interiors should look (owner, 2026-11-20, 2026-11-27)
 
 Looking down a pit he had dug (forest, 15:00): "exposure is too bright on beginning of tunnel",
@@ -187,6 +170,9 @@ small hole read lit: the record is right for its 8-voxel brick, but the bowl's o
 less (0.718 against 0.473). His call: a dug interior should read darker than the true aperture.
 Candidates: metering on a mostly dark frame, the walls' bounce folded into the floor's record, an
 occlusion term at concave faces. **Pick up:** a look plan that reads the two scenes first.
+**2026-12-04:** the eye now compensates half (ADR-0033's amendment; "Auto exposure moves too
+hard" closed there, the limits' removal is Plan 0133 Phase 7); the owner re-reads the pit
+mouth under it before any look plan.
 
 ### A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26)
 
