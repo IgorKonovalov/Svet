@@ -1,7 +1,6 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** approved (2026-12-02, the owner's go). The lane starts after Plan 0122 merges
-> into main (Plan 0122 is stacked on `plan-0116`, so after both).
+> **Status:** in-progress (Phase 1 landed 2026-12-04; Phase 2 next)
 > **Owner answers 2026-12-02** (the loading review's four questions, all recommended):
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -436,7 +435,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the per-part spike and the workers' pace | dev | not started | |
+| 1: the per-part spike and the workers' pace | dev | done; verdict: parts named (roots by ms; leaves, trunk and scaffold, thin branches by surface bricks), to the architect; deviations in Notes | committed with this row |
 | 2: the no-record reading and today's baseline | dev | not started | |
 | 3: the sky chain and the graded horizon as arms | dev | not started | |
 | 4: the light reach streamed first, the loading screen | dev | not started | |
@@ -445,6 +444,28 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 | 7: the picks as defaults, tests and docs | dev | not started | |
 
 ### Notes
+
+Readings: [`logs/0124.md`](logs/0124.md).
+
+- Phase 1, names and drift: the face listing is `svet_render::internals::{face_classes,
+  list_world_chunk}`; the reading writes its worlds through `svet-world`'s `test-support`
+  (`ChunkStore::insert`). Stamping, drape and footing run inside `svet-world`'s
+  `PlantedSource::plant_chunk`, so with no scope in `svet-world` the dump reads them as one: the
+  `source: planted chunk` scope's self time around the hills' `source: hills chunk` (terrain and
+  region ground). `StreamStats` counts no completed loads by tier; the paces are the dumps' scope
+  calls (a full load is a `stream: prepare chunk` call).
+- Phase 1 deviations: the reading lives in `apps/flythrough/tests/planted/parts.rs`, a module of
+  the `planted` binary (`parts::reading::giant_parts`; `planted.rs` stood at 1 927 lines of the
+  2 000 cap), with `reading::core_of` made `pub(crate)`. The scopes needed rows in
+  `apps/flythrough/src/profiler/names.rs` (its table test), and the prep scope a wrapper in
+  `apps/flythrough/src/setup.rs` (`ScopedPrep`). The ms are read over a 768-chunk column (the
+  crowns reach 6 chunks over the surface) beside the 64 surface chunks; the giants are variant 0
+  of each row, alone at the grove core; the grove block leaves the part out of the giants only.
+  The reading took 177 to 228 s, not 20 to 60 s. Its first run is void (its whole read 220 ms
+  high; no control); a control row and a second read of the whole were added. The near dumps
+  hold no full load (the full ball lands before the first drawn frame) and the bare hills' none
+  at all (its pre-roll ran 18 s), so four `--pre-roll off` dumps (240 and 600 frames) read the
+  paces, all with `--profiler-dump-all`.
 
 ### Close triggers
 

@@ -863,7 +863,7 @@ fn start_streaming(
     let work = svet_render::bake::ChunkWork::new(world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
-    streamer.set_prep(Some(Arc::new(work)));
+    streamer.set_prep(Some(Arc::new(ScopedPrep(work))));
     println!("{}", crate::hud::mirror_pack_row(pack));
     streamer.update(&[spawn]);
     (world, streamer, workers, images)
@@ -933,6 +933,21 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
         failure,
         splash: None,
         switching: None,
+    }
+}
+
+/// The stream workers' per-chunk work ([`svet_render::bake::ChunkWork`]) under a profiler
+/// scope, so a dump reads a worker's time apart from the source's generation.
+struct ScopedPrep(svet_render::bake::ChunkWork);
+
+impl svet_world::stream::ChunkPrep for ScopedPrep {
+    fn prepare(
+        &self,
+        coord: svet_world::ChunkCoord,
+        chunk: &svet_world::layout::Chunk,
+    ) -> svet_world::stream::Prepared {
+        profiling::scope!("stream: prepare chunk");
+        self.0.prepare(coord, chunk)
     }
 }
 

@@ -726,7 +726,10 @@ impl ForestSource {
 }
 
 impl WorldSource for ForestSource {
+    /// The planted source's chunk; under the profiler its scope holds the hills' own
+    /// (`source: hills chunk`), so the planting (stamping, drape, footing) is the difference.
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        profiling::scope!("source: planted chunk");
         self.planted.chunk(coord, out);
     }
 
@@ -738,6 +741,7 @@ impl WorldSource for ForestSource {
 
     /// The planted source's: the hills' coarse path, then every plant's far copy over it.
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        profiling::scope!("source: planted clip chunk");
         self.planted.coarse_chunk(at, rule, out)
     }
 
