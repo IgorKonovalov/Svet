@@ -891,3 +891,150 @@ waits on the owner's picks.
    footprint's chunks first, the rest under a budget). (B) Add a mechanism phase to this plan
    now, with an ADR beside ADR-0104. This delays the window and commits to a mechanism before
    the split run names a scope.
+
+## Amended 2026-12-04 (architect), after the still-hit re-read
+
+**Decision: the landing residue is not jitter, and r is not moving. The fade's start point
+moves.** `no_record_before` is re-read every frame of the landing's fade, and under `parents` it
+reads parent records that change at the landing itself and again when a sibling lands. The bar
+is right in kind. Holding the start point needs a per-block word written at the landing, and
+Plan 0131's `FADE_CHAIN` is that word. **Proposed: the landing bar moves to Plan 0131 Phase 3,
+and this plan reads the landing without barring it (owner to pick, question 4 below).**
+ADR-0103's decision stands. This reads the code at `a1c84e2a` and the rows of `52e013e3` under
+`live/p4/`. No GPU run was taken for it.
+
+**The cause, from the code.**
+
+- **"Fallback" does not bypass the fade.** `LANDED_FALLBACK` counts the queue's kind of landing:
+  a first block over the missing-light chain (`Placement::place`, `bake/queue/step.rs`).
+  `LANDED_REFADED` counts a block landing over its own chunk's block of the same layout (a
+  refinement). So "every first landing took fallback, none a refade" is the expected count.
+  - The shader's fade (`source_faded`, `source_fade_weight`) keys on `STORE_LANDED_AT` alone.
+    It runs on every first landing whatever the queue counted.
+  - With `--landing-fade` off (the default, and this batch), `fallback_block` leaves the sky
+    visibilities out of the CPU fade. The store holds the record's sky visibility from the
+    landing frame on, so the shader's fade is the only one the sky term gets.
+  - The batch's sun at 12:00 sets `LIGHTING_DIRECT`. So these pixels take the pair path
+    (`temporal.wgsl`: `pair.x = mix(no_record_before(..), pair.x, w)`), and the rig's `pair.x`
+    is the faded value.
+- **The start point is read live.** `no_record_before` returns `no_record_value` at the hit
+  each frame. Under `parents` that is the level-1 record, else level 2, else the horizon.
+  - `Store::put` calls `summarize` in the landing's own unit, and that rewrites the level-1 and
+    level-2 records above the chunk. So from the landing frame on, the start point includes
+    the landed chunk's own summary. This is what ADR-0053's rule (the start is read before the
+    summary joins) forbids.
+  - Where the chunk is its parent's first baked child, the source switches from the horizon to
+    level 1 at that frame.
+  - A sibling under the same parent landing k frames later moves the start point again, by
+    `(15 - k) / 16` of the parent's change. It moves for every pixel of the chunk at once.
+- **r is final at the landing.** If the record were still converging, the change would go on
+  past the fade. It does not.
+
+**The evidence, from the rows** (`S1.steps.tsv`, `S2.steps.tsv`, `S3.steps.tsv`).
+
+| | S1 | S2 | S3 |
+|---|---|---|---|
+| Landed rows | 6 134 | 5 888 | 14 848 |
+| No change over 2/255 at +16..+18 (r reached on time) | 0.996 | 0.995 | 0.998 |
+| Not monotone: the steps' sum is over `\|r - before\|` + 0.01 | 0.408 | 0.416 | 0.486 |
+| The start point implied at +14 is over 0.02 from the value shown before | 0.419 | 0.430 | 0.435 |
+
+- **px 203 (S1)**, before 0.0314, r 0.1323:
+  - Its steps are flat at +1..+3 (0.0041) and at +8..+15 (0.0024). A linear fade from a fixed
+    start would step `(r - before) / 16` = 0.0063 every frame.
+  - The two flats imply start points of about 0.067 and 0.094. So the start jumped from 0.031
+    to 0.067 at +0 (the +0 change of 0.039 is 15/16 of that jump plus the fade's first step).
+    It then moved to 0.094 at +7: the shared step of 0.0156, which is (1 - 8/16) of the move.
+  - The row reads `horizon` at F: the held value had already moved with the parents before
+    the landing.
+- **px 7551 (S3)**, before 0.3843, r 0.3865: the start point falls to about 0.34 at +0 and to
+  about 0.31 at +2, then the pixel fades back up to r. The pixel dips by 0.04 at a landing
+  whose total change is 0.002.
+- **The shared step's offset moves by run** (+7 in S1, +6 in S3 at the same pixels). It
+  follows the sibling's landing frame, which a jitter, or a record converging, would not do.
+
+**S3's control.** S3's 937 refades are refinements. With the landing fade off, the sky
+visibilities of a refinement change in its landing frame with no fade. `landed_word` keeps the
+chunk's `STORE_LANDED_AT`, so the shader's fade does not restart. This is the likely cause of
+the 2 413 control rows over 2/255 in S3's 45 excluded chunks (an inference: no per-chunk
+landing list is exposed). It is the same residue in Plan 0131's other branch.
+
+**A note for Phase 7 (from the code, not run).** Where no direct light is on (no sun, lamp
+off, empty list), the light pass takes the early return (`temporal.wgsl`, the
+`LIGHTING_DIRECT`-clear branch). There `sky_term` is faded but the pair written is the unfaded
+`seed`. A rig that reads `pair.x` there sees a one-frame step that the image does not show.
+`gpu_no_record`'s slab rig keeps a sun on, or reads the image term.
+
+**Phase 3's landing bar, restated (under question 4 (a)).**
+
+- **In this plan, the landing is read, not barred.**
+  - The landing line prints the share over the bar, as the still-hit batch printed it.
+  - It also prints the start point's move: the share of landed rows whose implied start at +14
+    is over 0.02 from the value shown before.
+  - Phase 7's `gpu_no_record` landing test asserts what this plan owns. Under the picked arm,
+    the floor reaches its record by +16: every change at +16..+18 is at most 2/255, and the
+    value at +15 is within 2/255 of r.
+  - The test also asserts that the floor's changes from +0 to +15 sum to at most
+    `|before - r|` plus the start point's measured move, read and stated in the test. It runs
+    with the jitter phases at 1, as the amendment after Phase 3 says.
+- **The landing bar moves to Plan 0131 Phase 3** (owed below), where the start point becomes
+  fixed.
+
+**Owed to Plan 0131 (an amendment at its start, by its architect; not this lane).** This adds
+to the note owed under the amendment after Phase 3.
+
+1. **The sky's start point is fixed at the first landing.** `FADE_CHAIN`'s sky part holds the
+   held arm's per-face value. Under `parents` that is the level-1 record, else level 2, read
+   from the parent table before `summarize` adds the block. It also holds a flag for "none",
+   where the arm fell to the horizon.
+   - The light pass's `source_faded` (the pair's mix included) reads that value in place of
+     the live `no_record_before`.
+   - Where the flag says none, it reads the horizon at the hit live. The horizon comes from the
+     column map, and no landing moves it.
+   - Under `binary` the start stays `column_estimate`, which no landing moves either.
+2. **The bar 0131 takes:** still hits (`--jitter-phases 1`), G2 with `G2land3`'s flags, three
+   runs.
+   - Over the landed rows, those whose largest change at **+0**..+18 exceeds
+     `|before - r| / 16 + 2 / 255` are at most 1 %. With a fixed start, +0 is held too.
+   - Rows in chunks a refinement landed in during their fade are counted apart and read.
+   - The stop rule is as this plan's: on a miss, the split goes to the architect.
+3. **A refinement's sky visibilities.** With the landing fade off, they step at pixels with no
+   history (S3). 0131's Phase 2 says whether its refade carries the sky visibilities (the vis
+   bit) by default, and reads the count of such steps.
+4. **Its owner question 2 (the parents' `step` or `fade`) is unchanged.** Item 1 fixes the
+   landing chunk's own start point. Question 2 governs a held value that steps while its face
+   stays unbaked, when a sibling lands. This batch read it: rows over 0.1 with no word switch
+   948 of 8 252 (S1) and 1 553 of 15 402 (S3); at a word switch 2 881 (0.349) and 6 122
+   (0.398). These go to 0131's Phase 3 traces as a reading.
+
+**J18** is not read as a jitter baseline. The cause is named on still hits, so none is owed.
+
+**What the lane can run next, in order.** None of it waits on question 4 under (a).
+
+1. The take-order counter from `live/p4/take-order-draft.diff`, with its CPU test
+   (`svet-world`; it reads counts, not image values).
+2. The 12-run Phase 4 re-read with the counter, under the fast-mode rule of the amendment after
+   Phase 4. These are ordinals and counts, so a loaded machine is disclosed, not waited out.
+3. The one split run (a profiler reading). It waits for the quiet gate.
+4. Phase 5.
+
+Under (b), the fix step below comes before Phase 5.
+
+**For the owner:**
+
+4. **The landing's start point.** **(a), recommended:** route it to Plan 0131, which is approved
+   to follow this plan and owns the head words that fix it (`FADE_CHAIN`). This plan reads the
+   landing, Phase 7 tests what it owns (above), and Phase 6's window sees the residue as it is.
+   The largest excess is 0.09 to 0.10 of visibility in one frame, beside today's binary at a
+   mean `|e - r|` of 0.35 to 0.47. Where the owner sees a pop at a landing, it is noted as
+   0131's.
+   **(b)** A fix step in this plan before Phase 5. At a first landing the queue writes the arm's
+   six sky bytes (two head words, with a none flag) read before `summarize`, and
+   `no_record_before` reads them. The bar is 0131's above, three still-hit runs, and the stop
+   rule is as before. It costs about one phase. 0131 then folds the two words into
+   `FADE_CHAIN` and re-plans its head layout (its question 1 (c) said this was why 0131 follows
+   0124).
+   **(c)** Restate the bar on +1..+18 alone, measured from the start point the frame shows. It is
+   rejected here: it would pass a pixel that dips 0.04 at a landing worth 0.002.
+   A fourth shape, delaying the parents' update until the chunk's fade ends, is not offered. It
+   keeps the sibling's step mid-fade and holds every other face's value stale for 16 frames.
