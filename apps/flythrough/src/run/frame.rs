@@ -716,7 +716,15 @@ impl Run {
         dt: f32,
     ) -> Result<(wgpu::CommandEncoder, Option<f64>, bool), Flow> {
         scoped!("fixed tick", self.tick(gpu));
-        if let Some(v) = self.args.glide {
+        // Under `--read-no-record F` the glide stops after frame F's move, so the drain reads
+        // F's hits from a still camera.
+        if let Some(v) = self.args.glide
+            && self
+                .args
+                .outdoor
+                .read_no_record
+                .is_none_or(|f| self.frame <= f)
+        {
             let step = if self.args.headless {
                 1.0 / 60.0
             } else {

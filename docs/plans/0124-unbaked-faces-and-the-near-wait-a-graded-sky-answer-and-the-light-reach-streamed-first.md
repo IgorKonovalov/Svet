@@ -1,10 +1,7 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (Phases 1 to 3 landed 2026-12-04; Phase 2's stop rule fired, answered
-> by the architect's amendment of 2026-12-04: Phase 3 runs on the restated bars, the owner
-> confirms in the morning; Phase 3's landing and held-change lines answered by the second
-> amendment of 2026-12-04 at the end: re-read on still hits before Phase 5)
-> **Owner answers 2026-12-02** (the loading review's four questions, all recommended):
+> **Status:** in-progress (2026-12-04; Phases 1-5 landed, Phase 6 the owner's window next)
+> **Owner answers (2026-12-02):** the loading review's four questions, all recommended:
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
 >    it is pinned (Phases 2, 3 and 6; ADR-0103).
@@ -442,7 +439,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 | 2: the no-record reading and today's baseline | dev | done; stop rule fired (black where lit 0.2382 at G2, 0.3750 at G3, of the landed rows), to the architect; deviations in Notes | 280d2451 |
 | 3: the sky chain and the graded horizon as arms | dev | done (exploration, under the amendment of 2026-12-04); candidate by the rule: `parents held`; floor stop not fired; the landing bar and the held-change line read over, to the architect; deviations in Notes | 52a14043 |
 | 4: the light reach streamed first, the loading screen | dev | done but one reading over its bar: with the footprint the G2 runs read it whole at full load 2 048 to 2 052 (bar 2 041; FS 2 034 to 2 040), to the architect; deviations in Notes | 5c90fa4c |
-| 5: the near set at Chebyshev 1, and the flight | dev | not started | |
+| 5: the near set at Chebyshev 1, and the flight | dev | done (exploration); K(near 1) on fast starts 1 203 (G2), 1 205 and 1 196 (FS) against 1 255, take max 1 191 in all six; every timed run loaded; deviations in Notes | committed with this row |
 | 6: the owner's window | human | not started | |
 | 7: the picks as defaults, tests and docs | dev | not started | |
 
@@ -532,6 +529,15 @@ Readings: [`logs/0124.md`](logs/0124.md).
   (0.2480, 0.2597, 0.3262 against 0.01); the validity line holds in S1 and S2, and S3's guard
   trips (95 % of the control excluded). Every first landing counts as `fallback`. Stopped there:
   the take-order counter, the 12-run re-read and the split run were not taken (readings log).
+
+- Phase 5 deviations: a file beyond the list, `apps/flythrough/src/run/frame.rs` (under
+  `--read-no-record F` the glide stops after frame F's move, so the flight's reads at 10, 30 and
+  50 s drain under a still camera), with its line in `docs/flythrough.md`. The flight flies G2's
+  eye at pitch 0 (the glide follows the camera's forward). Every run passes `--full-first 2`.
+  The quiet gate timed out before every timed run (four lanes; 180 s, then 60 s): all readings
+  loaded. Phase 2's figures over the ring: the ring holds rows only at G2 with `--near 1`; at FS none in
+  either arm. The owner's `--coarse 0` count pair was added at G2 (readings log). The Status
+  line was shortened and the owner-answers label rewritten for `check-plan-size` (orchestrator).
 
 ### Close triggers
 
