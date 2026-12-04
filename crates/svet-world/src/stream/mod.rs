@@ -175,6 +175,11 @@ pub struct StreamEvents {
     /// For each chunk in `loaded` as `Full`, the `update` calls between the one that first
     /// wanted it full and its insertion.
     pub latency_ticks: Vec<u32>,
+    /// For each chunk in `loaded` as `Full`, in the same order, its take ordinal: the n-th
+    /// full job a worker took since the streamer started carries n (the first is 1). The
+    /// workers take jobs in the queue's order and may finish them in another, so `loaded`'s
+    /// order is the completion order and this is the take order.
+    pub taken: Vec<u64>,
     /// The hook's results ([`Streamer::set_prep`]) for chunks in `loaded` as `Full`, in the
     /// same order; a chunk loaded before the hook was set has none.
     pub prepared: Vec<(ChunkCoord, Prepared)>,
@@ -197,6 +202,7 @@ impl StreamEvents {
         self.evicted.append(&mut other.evicted);
         self.errors.append(&mut other.errors);
         self.latency_ticks.append(&mut other.latency_ticks);
+        self.taken.append(&mut other.taken);
         self.prepared.append(&mut other.prepared);
         self.clip_loaded.append(&mut other.clip_loaded);
         self.clip_latency_ticks
@@ -724,6 +730,7 @@ impl Streamer {
                     chunk,
                     restored,
                     prepared,
+                    taken,
                 } => {
                     if restored {
                         self.restored += 1;
@@ -747,6 +754,7 @@ impl Streamer {
                     }
                     inserts.push((coord, chunk));
                     ev.loaded.push((coord, Tier::Full));
+                    ev.taken.push(taken);
                     if let Some(p) = prepared {
                         ev.prepared.push((coord, p));
                     }

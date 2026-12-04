@@ -902,3 +902,42 @@ fn a_streamer_with_a_footprint_walks_to_the_same_residency() {
     assert_eq!(with.oracle_checks().0, 3);
     assert_eq!(world_with.store().coords(), world_none.store().coords());
 }
+
+/// The take order on a fresh queue with the footprint set: the workers number each full job
+/// as they take it, so the footprint's 2 033 loads carry ordinals 1 to 2 033 and every load
+/// outside it a later one, whatever order the four workers finish them in. The full ball
+/// (r_full 9, d2 up to 81) holds the whole footprint (d2 up to 76).
+#[test]
+fn a_fresh_queues_footprint_loads_are_taken_first() {
+    let f = Footprint { half: 2, reach: 4 };
+    let world = World::new(&test_table());
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(9, 9, 1, 4));
+    s.set_priority(Some(f));
+    s.update(&[VoxelCoord([0, 0, 0])]);
+    let ev = s.wait_idle(&world);
+    let full: Vec<ChunkCoord> = ev
+        .loaded
+        .iter()
+        .filter(|(_, t)| *t == Tier::Full)
+        .map(|(c, _)| *c)
+        .collect();
+    assert_eq!(full.len(), ev.taken.len());
+    assert_eq!(full.len() as u64, chunks_in_ball(9));
+    let mut all = ev.taken.clone();
+    all.sort_unstable();
+    assert!(
+        all.iter().copied().eq(1..=full.len() as u64),
+        "ordinals 1..=n once each"
+    );
+    let mut inside: Vec<u64> = full
+        .iter()
+        .zip(&ev.taken)
+        .filter(|(c, _)| f.contains(c.0))
+        .map(|(_, &t)| t)
+        .collect();
+    inside.sort_unstable();
+    assert!(
+        inside.iter().copied().eq(1..=2033),
+        "the footprint taken first"
+    );
+}
