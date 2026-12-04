@@ -212,6 +212,7 @@ pub fn fire_five(
         lights: Vec::new(),
         carry: false,
         color: 0,
+        beacons: None,
     };
     let eye = cam.position.to_array();
     let (fwd, _, _) = cam.basis();

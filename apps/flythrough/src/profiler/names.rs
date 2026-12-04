@@ -120,6 +120,11 @@ pub const NAMES: &[Name] = &[
         "the walking entities' brains choose this frame's moves",
     ),
     scope(
+        "beacons: step",
+        Frame,
+        "the beacon veins' list lights: their peaks scanned again on a new chunk or a dug peak",
+    ),
+    scope(
         "walkers: move",
         Frame,
         "the walking entities' movers sweep them through the world",

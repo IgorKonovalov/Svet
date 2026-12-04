@@ -843,6 +843,27 @@ impl Run {
         Ok((enc, stream_ms, hud))
     }
 
+    /// `--beacon-lights N`: builds the beacon scan once the world's table names the three
+    /// ore kinds, and steps it at the camera (a new chunk or a dug peak scans again).
+    fn step_beacons(&mut self) {
+        let n = usize::from(self.args.light.beacon_lights);
+        if n == 0 {
+            return;
+        }
+        if self.modes.lights.beacons.is_none() {
+            let kinds = crate::setup::ore_kinds(&self.args, self.world.materials());
+            let mut b = crate::beacons::Beacons::new(self.args.seed, kinds, n);
+            if let Some(b) = b.as_mut() {
+                b.intensity = self.args.light.beacon_intensity;
+            }
+            self.modes.lights.beacons = b;
+        }
+        let eye = self.fly.camera.position.to_array();
+        if let Some(b) = self.modes.lights.beacons.as_mut() {
+            scoped!("beacons: step", b.update(&self.world, eye));
+        }
+    }
+
     /// The frame's settings ahead of its `params`: an upscaler or sharpening change, the
     /// lighting modes, the exposure's step, the resolution, the look, the store's read count,
     /// the missing light and the ore's emission pulse; then marks the encode's start for the
@@ -871,6 +892,7 @@ impl Run {
             "walkers: move",
             self.modes.walkers.tick_movers(step, &self.world)
         );
+        self.step_beacons();
         let mut lights = self.modes.lights.list();
         // The walkers' eye lights take the list's free slots, newest walkers last.
         let free =
@@ -939,9 +961,10 @@ impl Run {
             1.0
         };
         // The probes see the pulse at its average, so it opens no light-change window; the
-        // pixels' light keeps its full swing.
-        gfx.frame
-            .set_emission_scales(crate::cave::ORE, scale, ORE_PULSE_MEAN);
+        // pixels' light keeps its full swing. The ore's dim and beacon rows pulse with it.
+        for id in self.pulse_ids {
+            gfx.frame.set_emission_scales(id, scale, ORE_PULSE_MEAN);
+        }
         // The frame's preparation ends here; the encode starts.
         self.hud.run.slow.mark(Mark::Encode);
     }

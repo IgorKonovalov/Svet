@@ -819,9 +819,22 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
     assert!(worst <= 2, "{worst}/255");
 }
 
-/// The golden scene with its carve under `table`.
+/// The dark cave's table: the cave's rows and the ore's dim and beacon rows, all three ore
+/// rows emitting at the material file's values when `lit`, none of them when not.
+fn dark_cave_table(lit: bool) -> MaterialTable {
+    let t = flythrough::with_ore_kind_rows(&cave_materials());
+    if lit {
+        flythrough::with_emissive_ore(&t)
+    } else {
+        t
+    }
+}
+
+/// The golden scene with its carve under `table`, its veins drawing the three ore kinds when
+/// `table` holds the kinds' rows (the fly-through's default, `--ore-kinds three`).
 fn carved_world_under(table: &MaterialTable) -> World {
-    let source = scene_source();
+    let kinds = flythrough::cave::OreKinds::three(table).unwrap_or(flythrough::cave::OreKinds::ONE);
+    let source = scene_source().with_ore_kinds(kinds);
     let world = World::generate(source.extent, &source, table);
     let r = world.apply(&scene_carve(&world)).unwrap();
     assert!(!r.changed_from.is_empty(), "the carve removes rock");
@@ -1027,18 +1040,17 @@ fn carve_reading(
     out
 }
 
-/// `dark_cave.png`: the carved scene from a pose facing an ore vein, the lamp off, lit only by
-/// the ore, after 32 accumulated frames ([`the_dark_cave_is_black_with_the_ore_dark`] holds
-/// the same view black with the ore's emission off). On the frame right after a radius-6 carve into the wall the vein lights (its
+/// `dark_cave.png`: the carved scene from a pose facing an ore vein, its veins in the three ore
+/// kinds (dim, ore, beacon) at the material file's emission, the lamp off, lit only by the
+/// ore, after 32 accumulated frames ([`the_dark_cave_is_black_with_the_ore_dark`] holds the
+/// same view black with the ore's emission off). On the frame right after a radius-6 carve into the wall the vein lights (its
 /// brightest rock pixel 15 to 25 voxels away), every hit pixel in the carve's dilated `aabb`
 /// reads age 0 (the test also prints how many pixels whose non-emissive pre-carve hit voxel
 /// the carve removed stay within 2/255 of their pre-carve value), and at most 0.1 % of the pixels farther than
 /// 16 pixels from the box's projection change by more than 8/255.
 #[test]
 fn dark_cave_golden_is_lit_by_its_ore_alone() {
-    let Some((world, mut rig)) =
-        settled_dark_cave(&flythrough::with_emissive_ore(&cave_materials()))
-    else {
+    let Some((world, mut rig)) = settled_dark_cave(&dark_cave_table(true)) else {
         return;
     };
     let before = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
@@ -1082,6 +1094,11 @@ fn dark_cave_golden_is_lit_by_its_ore_alone() {
         .max_by_key(|&i| u32::from(before[4 * i]) + u32::from(before[4 * i + 1]))
         .expect("a lit rock pixel");
     let at = pos[target];
+    let kinds = flythrough::cave::OreKinds::three(&dark_cave_table(true)).expect("three kinds");
+    let per_kind = kinds
+        .ids
+        .map(|id| info.iter().filter(|r| r[3] & 1 == 1 && r[2] == id).count());
+    println!("dark_cave.png: hit pixels per ore kind (dim, ore, beacon) {per_kind:?}");
     println!(
         "carve at pixel ({}, {}), {:?}, t {:.1}",
         target as u32 % WIDTH,
@@ -1094,7 +1111,7 @@ fn dark_cave_golden_is_lit_by_its_ore_alone() {
         6 * FIXED_ONE,
         Mode::Carve,
     );
-    let table = flythrough::with_emissive_ore(&cave_materials());
+    let table = dark_cave_table(true);
     let reading = carve_reading(&world, &mut rig, &carve, &before, &pos, &info, &table);
     println!(
         "carve: {} hit pixels in the dilated box, {} not at age 0; {} pixels whose non-emissive pre-carve voxel was carved, {} within 2/255 of before; far: {} of {} over 8/255",
@@ -1115,14 +1132,14 @@ fn dark_cave_golden_is_lit_by_its_ore_alone() {
     );
 }
 
-/// [`dark_cave_golden_is_lit_by_its_ore_alone`]'s view with the ore's emission off (the cave's
-/// table without the emissive ore), after the same 32 accumulated frames: no light sample and
-/// every pixel black, so the golden's light is the ore's alone. Its own test, not an arm of
-/// the golden's: the two settled scenes are independent, and one test holding both is over
-/// the 10 s line on lavapipe.
+/// [`dark_cave_golden_is_lit_by_its_ore_alone`]'s view with the ore's emission off (every ore
+/// kind's emission zeroed), after the same 32 accumulated frames: no light sample and every
+/// pixel black, so the golden's light is the ore's alone. Its own test, not an arm of the
+/// golden's: the two settled scenes are independent, and one test holding both is over the
+/// 10 s line on lavapipe.
 #[test]
 fn the_dark_cave_is_black_with_the_ore_dark() {
-    let Some((_, off)) = settled_dark_cave(&cave_materials()) else {
+    let Some((_, off)) = settled_dark_cave(&dark_cave_table(false)) else {
         return;
     };
     assert_eq!(off.gpu.light_samples(), 0);
@@ -1240,7 +1257,7 @@ fn the_coarse_shadow_walk_closes_a_one_voxel_hole() {
 /// every channel.
 #[test]
 fn half_resolution_dark_cave_golden_stays_near_the_full_one() {
-    let table = flythrough::with_emissive_ore(&cave_materials());
+    let table = dark_cave_table(true);
     let Some((_, rig)) =
         settled_dark_cave_at(&table, svet_render::settings::LightingResolution::Half)
     else {

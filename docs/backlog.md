@@ -31,7 +31,7 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ### The world's write capability and change feed (owner, 2026-12-03)
 
-Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is drafted after Plan 0125 merges, before the runtime-layer plan.
+Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is [Plan 0132](plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) (drafted 2026-12-03), before the runtime-layer plan (0129).
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
@@ -104,9 +104,6 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
-- **The cave's ore at several brightnesses, a few veins as beacons** (owner, 2026-12-03):
-  [Plan 0126](plans/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
-  (approved). It also takes the cave half of "Darker scenes, and light intensity varied by seed".
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -252,6 +249,20 @@ takes:** an ADR beside ADR-0030 (volume against shell; froxels, a world-space gr
 who writes it; cosmetic or replayed; the light through it; nothing in the bake). **Order:** after
 Plan 0035's brief 5a and 5b's cloud slot, and Plan 0036's haze term. Long form (the owner
 questions for the ADR, the risks) in the archive.
+
+### Mirrors, lenses and a turning lighthouse (owner, 2026-12-03)
+
+After Plan 0126's beacon window: "later we can do a real lighthouse, and for that we need a light
+that has direction ... will we be able to make mirrors, lenses etc?" What exists: the frame's
+light list (ADR-0044) already takes spot lights (`dir` and a cone), so a consumer can turn a
+beam every frame today; what is missing is the beam seen in the air, which is "Light shafts"
+above or the media volume below. Mirrors and lenses: the marcher has no reflected or refracted
+ray for solid rows today (glass is transmission only, ADR-0047); Plan 0034 (water) brings a
+reflected ray and refraction for liquids, and a mirror or lens row would generalise them to a
+material property (a specular share and an index of refraction per row), each a second march
+for the pixels that show one. **What it takes:** an ADR after Plan 0034 lands (one bounce or
+more, the cost per pixel against `docs/nfr.md`, how the bake and the light store see them,
+caustics out of scope). **Pick up:** after Plan 0034's reflection phases.
 
 ### Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
@@ -698,6 +709,23 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0126's leftovers (close review, 2026-12-03)
+
+From [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
+(readings in `docs/plans/logs/0126.md`, Phase 2's quiet retake of reading 6).
+- **RENOIR reads `three` slower than `one`**: on the cave's bench path at Floor, wall p50 +1.2
+  to 1.9 ms and cpu p50 +1 to 2 ms in two quiet pairs, light samples written +9 to 10 % and the
+  mirror sync's light placement +170 to 300 us, while no scope in the dumps' last 240 frames
+  moves more than 0.13 ms; the RTX reads +0.07 ms. The kinds relabel ore only, so the same
+  emitters were expected. No line breaks (RENOIR at Floor has no gate). **Pick up:** a
+  `profile-top.mjs --against` diff over the whole path, not the last 240 frames, and why the
+  samples written differ (the placement's order, or the run's own timing).
+- **The kinds' order on screen has thin margins**: `ore_beacon_golden_orders_the_kinds` (soak)
+  reads beacon/ore 1.157 and ore/dim 1.057 in display luma over 28, 15 and 47 pixels, and the
+  order failed (0.977) when the store was baked within 1 chunk. Tone mapping and bloom compress
+  the 12 : 1 : 0.25 radiance. **Pick up:** assert the order on the pre-tone-map radiance or on
+  more pixels, the next time a cave golden moves.
 
 ### Plan 0125's leftovers (close review, 2026-12-03)
 

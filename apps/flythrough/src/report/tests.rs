@@ -13,6 +13,8 @@ fn report() -> RunReport {
         internal_scale: "1.5",
         upscaler: "fsr2",
         lamp: false,
+        ore_kinds: "three",
+        ore_shares: [26214, 3277],
         adapter: Some(AdapterLine {
             name: "Test \"GPU\" \\ v2\nline".to_owned(),
             vendor: 0x10de,
@@ -142,6 +144,13 @@ fn the_report_reads_nearest_rank_percentiles_and_hitches() {
     assert_eq!(v.get("scene").and_then(Value::as_str), Some("showcase"));
     assert_eq!(v.get("ended").and_then(Value::as_str), Some("completed"));
     assert_eq!(v.get("lamp").and_then(Value::as_str), Some("off"));
+    assert_eq!(v.get("ore_kinds").and_then(Value::as_str), Some("three"));
+    assert_eq!(
+        v.get("ore_shares")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()),
+        Some(vec![26214.0, 3277.0])
+    );
     assert_eq!(
         v.get("output")
             .and_then(Value::as_array)

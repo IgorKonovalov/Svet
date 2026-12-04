@@ -566,6 +566,9 @@ work), and the light (real-time GI standing in for the baked occlusion).
   shrink to a lamp-bounce channel. **ADR-0043** and **Plan 0057** (closed 2026-11-05, v0.43.0)
   built it: the table as the only emissive store, faces sampled and guarded in world space, the
   lamp channel; Plan 0056 reads the dots that no arm removed beside it and hands over their class.
+  [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
+  (closed 2026-12-03, v0.94.0; `apps/` only, no milestone of its own) gave the testbed cave's
+  ore three brightnesses per vein, a rare beacon among them, lit by the same store and bloom.
 - **Headless proof:** irradiance in a closed test box matches an analytic value within a stated
   tolerance; a carve invalidates exactly the touched history region.
 - **Visible proof:** golden images of a dark cave with one emissive vein, before and after a

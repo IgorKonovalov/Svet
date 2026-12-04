@@ -7,9 +7,9 @@ use std::sync::Arc;
 use svet_world::log::LogEntry;
 use svet_world::wire::WireError;
 
-use flythrough::cave::CaveSource;
+use flythrough::cave::{CaveSource, OreKinds};
 use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic};
-use flythrough::{Mode as Replay, ReplayError, cave_materials, replay_file};
+use flythrough::{Mode as Replay, ReplayError, cave_materials, replay_file, with_ore_kind_rows};
 use svet_net::{Client, Event, Server, mem_pair};
 use svet_world::hash::Fnv1a;
 use svet_world::*;
@@ -48,7 +48,7 @@ fn write(file: &LogFile, name: &str) -> PathBuf {
 fn file_of(ops: OpLog, inputs: InputLog) -> LogFile {
     LogFile {
         seed: SEED,
-        source_version: CaveSource::VERSION,
+        source_version: CaveSource::new(SEED, extent()).version(),
         extent: extent(),
         ops,
         inputs,
@@ -122,17 +122,86 @@ fn twenty_digs_rebuild_to_the_same_hash_from_ops_and_from_inputs() {
     assert_eq!(by_inputs, live);
 }
 
+/// A save of a cave version other than one kind (1) and three (2) is refused: version 3 (a
+/// save at a non-default `--beacon-share`) by its cause, any other naming the known versions.
 #[test]
 fn a_save_of_another_cave_version_is_refused() {
-    let mut file = file_of(OpLog::new(), InputLog::new());
-    file.source_version = CaveSource::VERSION + 1;
-    let path = write(&file, "version.log");
-    match replay_file(&path, Replay::Ops, extent()) {
-        Err(ReplayError::SourceVersion { file, ours }) => {
-            assert_eq!((file, ours), (2, 1));
+    assert_eq!(flythrough::KNOWN_VERSIONS, [1, 2]);
+    for (version, text) in [
+        (
+            3,
+            "saved with cave version 3: a save at a non-default --beacon-share, which does not \
+             replay (this build replays 1 and 2)",
+        ),
+        (4, "saved with cave version 4, this build reads 1 and 2"),
+    ] {
+        let mut file = file_of(OpLog::new(), InputLog::new());
+        file.source_version = version;
+        let path = write(&file, &format!("version-{version}.log"));
+        match replay_file(&path, Replay::Ops, extent()) {
+            Err(e @ ReplayError::SourceVersion { file }) if file == version => {
+                assert_eq!(e.to_string(), text);
+            }
+            r => panic!("{:?}", r.map(|(_, h)| h)),
         }
-        r => panic!("{:?}", r.map(|(_, h)| h)),
     }
+}
+
+/// Twenty digs on the cave of `kinds` with `table`, saved: the save and the live world's hash.
+fn dig_session(kinds: OreKinds, table: &MaterialTable, name: &str) -> (PathBuf, u64) {
+    let source = CaveSource::new(SEED, extent()).with_ore_kinds(kinds);
+    let world = Arc::new(World::generate(extent(), &source, table));
+    let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
+    let (near, far) = mem_pair();
+    server.attach(far);
+    let mut client = Client::shared(world.clone(), near);
+    for tick in dig_inputs().chunks(4) {
+        for input in tick {
+            client.send_input(input.encode());
+        }
+        server.tick();
+        let _ = client.poll();
+    }
+    assert_eq!(server.ops().len(), 20);
+    let file = LogFile {
+        source_version: source.version(),
+        ..file_of(server.ops().clone(), server.inputs().clone())
+    };
+    (write(&file, name), world.voxel_hash())
+}
+
+/// The three-kind session's world hash after [`dig_session`]. Blessed on Linux x86_64,
+/// asserted on every arm.
+const THREE_KIND_SESSION_HASH: u64 = 0x73b5_8039_9397_9483;
+
+/// The one-kind session's world hash after [`dig_session`]: the hash the same session read
+/// before the ore had kinds (read on `3560f27a`).
+const ONE_KIND_SESSION_HASH: u64 = 0xa164_fc4a_de74_103f;
+
+/// A session on the cave's default three kinds saves as version 2 and replays, from its ops and
+/// from its inputs, to the live hash; the same session on one kind saves as version 1 and
+/// replays to the hash it had before the kinds.
+#[test]
+fn a_three_kind_save_replays_and_a_one_kind_save_replays_as_before() {
+    let three_table = with_ore_kind_rows(&cave_materials());
+    let three = OreKinds::three(&three_table).expect("the kinds' rows");
+    let (path, live) = dig_session(three, &three_table, "three-kinds.log");
+    assert_eq!(flythrough::read_log_file(&path).unwrap().source_version, 2);
+    assert_eq!(live, THREE_KIND_SESSION_HASH);
+    assert_ne!(live, ONE_KIND_SESSION_HASH, "the kinds relabel some ore");
+    assert_eq!(replay_file(&path, Replay::Ops, extent()).unwrap().1, live);
+    assert_eq!(
+        replay_file(&path, Replay::Inputs, extent()).unwrap().1,
+        live
+    );
+
+    let (path, live) = dig_session(OreKinds::ONE, &cave_materials(), "one-kind.log");
+    assert_eq!(flythrough::read_log_file(&path).unwrap().source_version, 1);
+    assert_eq!(live, ONE_KIND_SESSION_HASH);
+    assert_eq!(
+        replay_file(&path, Replay::Inputs, extent()).unwrap().1,
+        live
+    );
 }
 
 /// A save over another extent than the one the caller replays is refused before anything is
@@ -306,7 +375,7 @@ fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, 
     }
     let file = LogFile {
         seed: LEVEL_SEED,
-        source_version: CaveSource::VERSION,
+        source_version: CaveSource::new(LEVEL_SEED, level_extent()).version(),
         extent: level_extent(),
         ops: server.ops().clone(),
         inputs: server.inputs().clone(),
@@ -343,7 +412,7 @@ fn cached_session_file() -> LogFile {
         }
     }
     h.write(&LEVEL_SEED.to_le_bytes());
-    h.write(&u64::from(CaveSource::VERSION).to_le_bytes());
+    h.write(&u64::from(CaveSource::new(LEVEL_SEED, level_extent()).version()).to_le_bytes());
     for c in [level_extent().min.0, level_extent().max.0].concat() {
         h.write(&c.to_le_bytes());
     }

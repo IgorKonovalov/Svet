@@ -5,7 +5,7 @@ use crate::LogicChoice;
 use crate::app::{Flythrough, Pending, ms_since};
 use crate::audio::{Audio, RoomProbe};
 use crate::castle;
-use crate::cave::{CaveSource, LEVEL_CHUNKS, RoomSource, VAULT_EDGE};
+use crate::cave::{CaveSource, LEVEL_CHUNKS, OreChoice, OreKinds, RoomSource, VAULT_EDGE};
 use crate::cli::Args;
 use crate::edits::Failure;
 use crate::hud::{self};
@@ -141,6 +141,19 @@ pub(crate) fn materials(args: &Args) -> MaterialTable {
         crate::materials::append_named(&mut t, &ruins::material_file(), ruins::ROW_NAMES);
     }
     t
+}
+
+/// The ore's kinds `args`' world generates with: three, their ids `table`'s rows, when
+/// `crate::materials::ore_kinds_apply` (the selection then composed the rows, so a scene's
+/// `table` holds them), else one; one too for a table without the rows (a world built by
+/// hand, as the tests' runs are). The beacon's share is `--beacon-share`'s.
+pub(crate) fn ore_kinds(args: &Args, table: &MaterialTable) -> OreKinds {
+    crate::materials::ore_kinds_apply(args)
+        .then(|| OreKinds::three(table))
+        .flatten()
+        .map_or(OreKinds::ONE, |k| {
+            k.with_beacon_share(crate::cli::beacon_share_draw(args.light.beacon_share))
+        })
 }
 
 /// `table` with the walker's rows, then a row for each palette entry of `--model`'s and
@@ -486,6 +499,7 @@ pub(crate) fn castle_banner(shot: castle::CastleShot) -> String {
 /// bytes.
 pub(crate) fn castle_source(
     seed: u64,
+    kinds: OreKinds,
     out: Option<&std::path::Path>,
 ) -> svet_world::StampedSource<crate::cave::HallSource> {
     let t = now();
@@ -531,7 +545,11 @@ pub(crate) fn castle_source(
         ms_since(t)
     );
     let t = now();
-    let source = castle::castle_source(seed, placements);
+    // `castle::castle_source`'s hall, its cave's ore in the session's kinds.
+    let hall = crate::cave::HallSource {
+        cave: CaveSource::unbounded(seed).with_ore_kinds(kinds),
+    };
+    let source = svet_world::StampedSource::new(hall, placements);
     println!("castle: placed in {:.0} ms", ms_since(t));
     source
 }
@@ -633,8 +651,15 @@ fn replay_world(args: &mut Args, path: &Path, failure: &Failure) -> (VoxelCoord,
             (VoxelCoord([0; 3]), Pending::Failed)
         }
         Ok(file) => {
-            // The session continues under the save's seed.
+            // The session continues under the save's seed, and its ore in the save's kinds
+            // whatever `--ore-kinds` says: a version-1 save without the kinds' rows. Another
+            // version is refused by the replay.
             args.seed = file.seed;
+            args.light.ore_kinds = if file.source_version == 1 {
+                OreChoice::One
+            } else {
+                OreChoice::Three
+            };
             let table = world_table(args, &materials(args));
             let source = CaveSource::new(file.seed, file.extent);
             let with_vault = args.vault;
@@ -674,14 +699,16 @@ fn replay_world(args: &mut Args, path: &Path, failure: &Failure) -> (VoxelCoord,
 /// `--level`'s world: the bounded cave of `args.seed`, with the vault when `--vault` asks.
 fn level_world(args: &Args) -> (VoxelCoord, Pending) {
     let seed = args.seed;
-    let source = CaveSource::new(seed, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS));
+    let scene = materials(args);
+    let source = CaveSource::new(seed, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS))
+        .with_ore_kinds(ore_kinds(args, &scene));
     if args.vault {
         println!(
             "vault: {VAULT_EDGE}^3 shell room at {:?}",
             source.vault_origin().0
         );
     }
-    let table = world_table(args, &materials(args));
+    let table = world_table(args, &scene);
     let with_vault = args.vault;
     let generation = spawn_gen(move || {
         let t = now();
@@ -704,13 +731,15 @@ fn level_world(args: &Args) -> (VoxelCoord, Pending) {
 /// start on the spawn's chunks while the shell opens the window.
 fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     let seed = args.seed;
-    let source = CaveSource::unbounded(seed);
+    let scene = materials(args);
+    let kinds = ore_kinds(args, &scene);
+    let source = CaveSource::unbounded(seed).with_ore_kinds(kinds);
     // `--vox` places at the source's spawn; the workers start around `--eye` when given.
     let placed_at = source.spawn();
     let spawn = eye_voxel(args).unwrap_or(placed_at);
     let workers = args.workers.unwrap_or_else(default_workers);
     let pack = args.mirror_pack;
-    let table = world_table(args, &materials(args));
+    let table = world_table(args, &scene);
     let world = World::new(&table);
     let cfg = StreamConfig {
         residency: args.residency,
@@ -730,7 +759,7 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
         // the first loading frame do not wait for them; the run joins it after the device.
         let out = args.castle_out.clone();
         let build = spawn_gen(move || {
-            let streamer = Streamer::new(Arc::new(castle_source(seed, out.as_deref())), cfg);
+            let streamer = Streamer::new(Arc::new(castle_source(seed, kinds, out.as_deref())), cfg);
             Box::new(start_streaming(world, streamer, workers, spawn, pack))
         });
         return (spawn, Pending::StreamBuilding(build));

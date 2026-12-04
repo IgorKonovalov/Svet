@@ -112,6 +112,16 @@ pub struct Modes {
     pub source: Option<&'static str>,
     /// A sky is set: the line names the clock's time and cycle after the source.
     pub sky: bool,
+    /// The cave's ore kinds (`--ore-kinds`): the line names them after the source
+    /// (`ore three`), on the cave and the level.
+    pub ore: Option<crate::cave::OreChoice>,
+    /// `--beacon-lights N` on the cave and the level: the line names it after the ore.
+    pub beacon_lights: Option<u8>,
+    /// `--beacon-share P` under three kinds: the line names it after the ore (`5 % beacons`).
+    pub beacon_share: Option<f32>,
+    /// `--beacon-light-intensity F`: the line names it after a non-zero `beacon_lights`
+    /// (`beacon lights 1 at 18`).
+    pub beacon_intensity: f32,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel color` row).
@@ -348,6 +358,10 @@ impl Modes {
             pulse: false,
             source: None,
             sky: false,
+            ore: None,
+            beacon_lights: None,
+            beacon_share: None,
+            beacon_intensity: crate::beacons::INTENSITY,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
             color: svet_render::settings::ColorLayers::default(),
@@ -814,7 +828,8 @@ impl Modes {
     }
 
     /// The modes in words (`lighting half, ..., lamp bounce on at 64 rays 1/8, probes 16, ...,
-    /// exposure auto eye +1.53 EV`), after `source NAME, ` when the modes name a source.
+    /// exposure auto eye +1.53 EV`), after `source NAME, ` when the modes name a source and
+    /// `ore KINDS, ` when they name the ore's kinds.
     pub fn line(&self) -> String {
         let mut out = String::new();
         self.write_line(&mut out);
@@ -827,6 +842,19 @@ impl Modes {
         let on = |b: bool| if b { "on" } else { "off" };
         if let Some(s) = self.source {
             let _ = write!(out, "source {s}, ");
+        }
+        if let Some(o) = self.ore {
+            let _ = write!(out, "ore {}, ", o.name());
+        }
+        if let Some(p) = self.beacon_share {
+            let _ = write!(out, "{p} % beacons, ");
+        }
+        if let Some(n) = self.beacon_lights {
+            let _ = write!(out, "beacon lights {n}");
+            if n > 0 {
+                let _ = write!(out, " at {}", self.beacon_intensity);
+            }
+            out.push_str(", ");
         }
         if self.sky {
             self.clock.write_words(out);

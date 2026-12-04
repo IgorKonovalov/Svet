@@ -117,6 +117,7 @@ pub(crate) fn bare_run(world: World) -> Run {
     Run {
         start: now(),
         failure: Failure::default(),
+        pulse_ids: crate::run::pulse_ids(&world),
         world,
         net: Some(net),
         spawn: voxel_of(camera.position),
