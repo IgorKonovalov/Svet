@@ -14,6 +14,8 @@ use svet_net::{Client, Event, Server, mem_pair};
 use svet_world::hash::Fnv1a;
 use svet_world::*;
 
+#[path = "support/fixtures.rs"]
+mod fixtures;
 #[path = "support/vectors.rs"]
 mod vectors;
 use vectors::{dig_inputs, hash_result, vector_ops};
@@ -316,6 +318,45 @@ fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, 
     (world, file, lines)
 }
 
+/// The source the session runs through: the logic, the server, the world, the cave and its
+/// material table.
+const SESSION_SOURCES: &[&str] = &[
+    "apps/flythrough/logic/src",
+    "apps/flythrough/src/brick_halo.rs",
+    "apps/flythrough/src/cave.rs",
+    "apps/flythrough/src/scene.rs",
+    "crates/svet-net/src",
+    "crates/svet-world/src",
+];
+
+/// [`run_session`]'s save through `DigLogic`, from the disk cache (`support/fixtures.rs`):
+/// keyed by the session's inputs, the level's seed, extent and cave version, and
+/// [`SESSION_SOURCES`]; a save that does not decode is recorded again.
+fn cached_session_file() -> LogFile {
+    let mut h = Fnv1a::default();
+    for (tick, inputs) in session_ticks().iter().enumerate() {
+        h.write(&(tick as u64).to_le_bytes());
+        for input in inputs {
+            let bytes = input.encode();
+            h.write(&(bytes.len() as u64).to_le_bytes());
+            h.write(&bytes);
+        }
+    }
+    h.write(&LEVEL_SEED.to_le_bytes());
+    h.write(&u64::from(CaveSource::VERSION).to_le_bytes());
+    for c in [level_extent().min.0, level_extent().max.0].concat() {
+        h.write(&c.to_le_bytes());
+    }
+    h.write(&fixtures::source_key(SESSION_SOURCES).to_le_bytes());
+    fixtures::cached(
+        "replay-session",
+        h.finish(),
+        |f: &LogFile| f.encode(),
+        |b| LogFile::decode(b).ok(),
+        || run_session(Box::new(DigLogic::default())).1,
+    )
+}
+
 /// The world hash after the scripted session on the seed-1 level. Blessed on Linux x86_64,
 /// asserted on every arm.
 const SESSION_HASH: u64 = 0x422b_7654_317b_145d;
@@ -423,7 +464,7 @@ fn the_session_through_the_component_saves_the_same_bytes() {
 /// replay onto the level.
 #[test]
 fn a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries() {
-    let (_, file, _) = run_session(Box::new(DigLogic::default()));
+    let file = cached_session_file();
     let dir = temp_path("save-durable");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

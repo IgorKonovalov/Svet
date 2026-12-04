@@ -12,6 +12,11 @@ use svet_world::{
     AIR, CHUNK_EDGE, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource, layout::Chunk,
 };
 
+#[path = "support/fixtures.rs"]
+mod fixtures;
+#[path = "support/grown_set.rs"]
+mod grown_set;
+
 /// The 4 x 4 x 2 chunks over the forest spawn's ground: the lower layer holds the ground, the
 /// upper the crowns.
 fn forest_block(source: &ForestSource) -> ChunkExtent {
@@ -477,8 +482,7 @@ fn class_is_one_piece(
     heights: std::ops::RangeInclusive<i32>,
 ) {
     let row = &flythrough::trees::species::ROWS[index];
-    for seed in seeds {
-        let item = flythrough::trees::species::grow_row(seed, index, 0);
+    for (seed, item) in seeds.clone().zip(grown_set::rows(index, seeds)) {
         let name = row.name;
         assert_eq!(
             item.prefab.get(item.anchor),
@@ -600,11 +604,11 @@ fn giant_block(source: &ForestSource) -> ChunkExtent {
 /// block holding a giant's trunk.
 #[test]
 fn the_sizes_are_the_same_in_any_order() {
-    let source = ForestSource::woods(
+    let source = ForestSource::woods_built(
         OutdoorSource::new(1),
         TreeDensity::Forest,
         Woods::Sizes,
-        4,
+        grown_set::classes(1, true),
         Vec::new(),
     );
     let ext = giant_block(&source);
@@ -618,7 +622,13 @@ fn the_sizes_are_the_same_in_any_order() {
 fn the_biomes_are_the_same_in_any_order() {
     use flythrough::outdoor::Spawn;
     let hills = OutdoorSource::new(1);
-    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let source = ForestSource::woods_built(
+        hills,
+        TreeDensity::Forest,
+        Woods::Biomes,
+        grown_set::classes(1, true),
+        Vec::new(),
+    );
     let [x, y] = hills
         .region_spawn(Spawn::Edge)
         .expect("an edge near the forest spawn");
@@ -792,7 +802,13 @@ fn footed_plants(source: &ForestSource) -> Vec<svet_world::plant::Plant> {
 #[test]
 fn giants_never_float_on_the_hills() {
     let hills = OutdoorSource::new(1);
-    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Sizes, 4, Vec::new());
+    let source = ForestSource::woods_built(
+        hills,
+        TreeDensity::Forest,
+        Woods::Sizes,
+        grown_set::classes(1, true),
+        Vec::new(),
+    );
     let items = source.planted().planting().items();
     let plants: Vec<_> = footed_plants(&source)
         .into_iter()
@@ -1065,7 +1081,13 @@ fn the_kinds_read_apart() {
     use flythrough::trees::Woods;
     use flythrough::trees::biomes::{KINDS, Kind, core_column, kind_at, regions};
     let hills = OutdoorSource::new(1);
-    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let source = ForestSource::woods_built(
+        hills,
+        TreeDensity::Forest,
+        Woods::Biomes,
+        grown_set::classes(1, true),
+        Vec::new(),
+    );
     let table = flythrough::outdoor_materials();
     let map = regions(1);
     let read: Vec<(Kind, [i32; 2], FromAbove)> = KINDS

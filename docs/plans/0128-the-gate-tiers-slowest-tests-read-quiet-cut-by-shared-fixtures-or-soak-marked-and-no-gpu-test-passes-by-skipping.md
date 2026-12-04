@@ -246,8 +246,8 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 |---|---|---|---|
 | 1: no GPU test passes by skipping | dev | done | 16102b15 |
 | 1b: the other spawning tests | dev | done | 12b41644 |
-| 2: the quiet reading | dev | done: gate 1030.6 s at load 1.94, 65 over 10 s; table of 28 in the readings log | committed with this row |
-| 3: the CPU tests that time out | dev | not started | |
+| 2: the quiet reading | dev | done: gate 1030.6 s at load 1.94, 65 over 10 s; table of 28 in the readings log | 45ab02dd |
+| 3: the CPU tests that time out | dev | done: the named tests 0.015 to 1.96 s alone (loaded); two loaded quick tiers 535 of 535 | committed with this row |
 | 4: the GPU tests over the line | dev | not started | |
 | 5: the two soak tests' claims | dev | done: exposure, source switch, staircase; the canopy at the old poses under the floor's default 1/16 | 1eac22c8, a1c9ad2f, 20fff89b, 13a49ddc, 7ca07ad6 |
 | 6: the gate at the tip | dev | not started | |
@@ -258,6 +258,22 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   tiers too, not only gpu and gate (every tier that runs GPU tests).
 - Phase 1: `CLAUDE.md`'s gate command is not edited here: it lives in the local `.claude/`
   repo, outside the lane's worktree; owed to the orchestrator.
+- Phase 3: `apps/flythrough/src/trees.rs`, outside the phase's files, gains
+  `ForestSource::woods_built` (`woods` split at its build) so a cached set feeds the source.
+- Phase 3: the cache helper is two files, `tests/support/fixtures.rs` and
+  `tests/support/grown_set.rs`; its two tests live in `grown_set.rs` (the `planted` binary),
+  not in `planted.rs`, which would pass the 2000-line cap.
+- Phase 3: `budget_matches_the_apps_arithmetic` is split into one test per world (the cave's,
+  `_castle`, `_showcase`), not cut to three small worlds with computed figures; the
+  `OLD_BUDGETS` pins stay.
+- Phase 3: the vines' order test runs over 18 chunks of the 32 and asserts that count.
+- Phase 3: the alone readings are loaded (load 7 to 10.5, plan 0124's lane beside), not quiet.
+- Phase 3: a cold cache key still pays the build in the first test that asks, the others
+  waiting on its lock (the giant 15.3 s at load 13.6 to 21.0 in the quick tier).
+- Phase 3: Phase 2's other proposed CPU cuts are not taken: `determinism::biomes_vector`
+  and `castle_vector`, `path::the_castle_path_flies_in_air` (outside the phase's files), and
+  `structure_tests`' `the_ghost_is_a_coarse_copy_in_its_frame` and
+  `the_built_castle_has_an_icon` (not named by the phase).
 - Phase 1: `gpu_path` and `gpu_frame_waits` are soak-marked, so the gpu tier selects neither;
   their done-when run is `cargo nextest run --run-ignored only` with the variable set, as the
   script sets it. Their helper asks for lavapipe in the test's own process before the spawn;
