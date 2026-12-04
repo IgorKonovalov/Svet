@@ -951,6 +951,7 @@ impl Run {
             (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.color);
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
+            s.aerial = m.aerial;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.

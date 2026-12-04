@@ -13,6 +13,7 @@
 use std::fmt::Write as _;
 
 use super::settings::SPLIT_GROUP;
+use super::sky::AERIAL_XY;
 use super::*;
 use crate::bake::{
     BRICK_WORDS, KEY_BAKED, KEY_WORD, SKY_STALE, STORE_FLAGS, STORE_TABLE, TABLE_COARSE, VIS_BAKED,
@@ -28,7 +29,10 @@ use crate::gpu_world::{
     MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
-use crate::sky::{SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_PREV_KEY, SKY_UNIFORM};
+use crate::sky::{
+    SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_FAR_FIT, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_PREV_KEY,
+    SKY_UNIFORM,
+};
 use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
@@ -185,12 +189,16 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("SKY_MULTISCATTER", SKY_MULTISCATTER),
     ("SKY_KEY", SKY_KEY),
     ("SKY_PREV_KEY", SKY_PREV_KEY),
+    ("SKY_AERIAL", SKY_AERIAL),
+    ("SKY_FAR_FIT", SKY_FAR_FIT),
+    ("SKY_AERIAL_BRUTE", SKY_AERIAL_BRUTE),
     ("SKY_TRANSMITTANCE_W", super::sky::TRANSMITTANCE_SIZE[0]),
     ("SKY_TRANSMITTANCE_H", super::sky::TRANSMITTANCE_SIZE[1]),
     ("SKY_MULTISCATTER_W", super::sky::MULTISCATTER_SIZE[0]),
     ("SKY_MULTISCATTER_H", super::sky::MULTISCATTER_SIZE[1]),
     ("SKY_VIEW_W", super::sky::SKY_VIEW_SIZE[0]),
     ("SKY_VIEW_H", super::sky::SKY_VIEW_SIZE[1]),
+    ("AERIAL_XY", AERIAL_XY),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.

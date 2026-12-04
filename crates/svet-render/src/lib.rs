@@ -98,7 +98,7 @@ pub mod internals {
     pub use crate::font8x8::{FONT, glyph};
     pub use crate::frame::{
         BLOOM_WGSL, Bloom, CHANGE_ABS, CHANGE_REL, ShaderSource, composite_hdr_source,
-        shader_sources,
+        media_probe_source, shader_sources,
     };
     pub use crate::fsr2::{
         FSR2_ACCUMULATE_WGSL, FSR2_DEPTH_CLIP_WGSL, FSR2_INPUT_WGSL, FSR2_LOCK_WGSL,

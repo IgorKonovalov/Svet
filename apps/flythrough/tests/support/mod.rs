@@ -9,6 +9,7 @@ pub mod cover;
 pub mod defects;
 pub mod lights;
 pub mod look;
+pub mod media;
 pub mod queue;
 pub mod rigs;
 pub mod rules;

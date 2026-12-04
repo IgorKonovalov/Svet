@@ -138,6 +138,8 @@ pub struct Modes {
     pub drift_amount: f32,
     /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
     pub bloom: crate::cli::settings::BloomArgs,
+    /// The outdoor media (`--aerial`, `--far-fit` and their entries), on the lighting row.
+    pub aerial: svet_render::settings::AerialSettings,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     /// `--vines on` on the outdoor hills: the line names `vines on` after the sky's words.
@@ -296,27 +298,6 @@ pub enum HudRow {
     Mirror,
 }
 
-/// The mirror's packing row of the HUD and the banner: `mirror pack inline` or
-/// `mirror pack workers`.
-pub fn mirror_pack_row(p: svet_render::Packing) -> String {
-    format!("mirror pack {}", p.name())
-}
-
-/// The streamed mirror's sync budget in the start-up banner (`--sync-ms`):
-/// `mirror sync 6 ms a frame`, or `mirror sync unbudgeted` under `--sync-ms 0`.
-pub fn mirror_sync_row(t: Option<std::time::Duration>) -> String {
-    match t {
-        Some(d) => format!("mirror sync {} ms a frame", d.as_millis()),
-        None => "mirror sync unbudgeted".to_owned(),
-    }
-}
-
-/// The bake thread's apply cap in the start-up banner (`--apply-mib`):
-/// `bake apply 2 MiB a frame`.
-pub fn bake_apply_row(mib: usize) -> String {
-    format!("bake apply {mib} MiB a frame")
-}
-
 impl HudRow {
     pub const ALL: [Self; 8] = [
         Self::Look,
@@ -366,6 +347,7 @@ impl Modes {
             leaf_shadow: crate::LeafShadow::default(),
             color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
+            aerial: svet_render::RenderSettings::default().aerial,
             color_rows: Vec::new(),
             speckle: None,
             drift_amount: crate::PRESET_DRIFT_AMOUNT,
@@ -859,6 +841,7 @@ impl Modes {
         if self.sky {
             self.clock.write_words(out);
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
+            super::media::write_media_words(out, self.aerial);
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
             if l.key_cover != svet_render::settings::KeyCover::default() {

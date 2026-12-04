@@ -41,6 +41,9 @@
 //  14  storage, read     marks           the entity mirror's marks (ADR-0074): two words per
 //                                        instance slot, its owner and its mark
 //                                        (`svet_render::Mark::words`)
+//  15  texture_2d<f32>   aerial_in       the aerial-perspective volume (sky_aerial.wgsl;
+//                                        `aerial_at`), or under SKY_AERIAL_BRUTE each pixel's
+//                                        term at its hit
 //
 // Per view: `shaded` is the Lambertian `albedo * tint * E / PI` of a hit (E the direct
 // irradiance plus, with Params.lighting bit 12, the probes' indirect irradiance) plus its
@@ -92,6 +95,7 @@ const HDR_TARGET: bool = false;
 @group(2) @binding(12) var pair_in: texture_2d<f32>;
 @group(2) @binding(13) var<storage, read> sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(14) var<storage, read> marks: array<u32>;
+@group(2) @binding(15) var aerial_in: texture_2d<f32>;
 
 // A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..8 and
 // MARK_LIVE, so `& MARK_OWNER` is 0 for no entity and differs between two entities.
@@ -328,6 +332,51 @@ fn voxel_output_px(px: vec2<u32>, t: f32) -> f32 {
     return internal * f32(params.output_size.x) / f32(params.size.x);
 }
 
+// The media section (ADR-0030): hit radiance `c`, pre-exposed under exposure `ex`, seen along
+// unit direction `d` at `t_m` metres, under the media between it and the camera, applied far
+// to near, each as `c T + S`: the aerial perspective `ap` (`aerial_at`'s texel) with
+// SKY_AERIAL, then with SKY_FAR_FIT the fog fitted to the far limit `t_far_m`, a mix toward
+// what a miss along `d` reads by `smoothstep(sky.far_fit_start t_far, t_far, t)`. The clouds'
+// term at their depth joins after the far fit, and a local medium's (fog, dust, smoke) after
+// the clouds'. A miss is not passed through: the sky-view LUT holds its whole path.
+fn media(c: vec3<f32>, ap: vec4<f32>, d: vec3<f32>, t_m: f32, t_far_m: f32, ex: f32) -> vec3<f32> {
+    var o = c;
+    if ((sky.flags & SKY_AERIAL) != 0u) {
+        o = o * ap.a + ap.xyz * (ex / sky.view_scale);
+    }
+    if ((sky.flags & SKY_FAR_FIT) != 0u) {
+        o = mix(o, sky_radiance(d) * ex, smoothstep(sky.far_fit_start * t_far_m, t_far_m, t_m));
+    }
+    return o;
+}
+
+// The primary walk's reach along `r` in metres: where it leaves the mirror window's footprint
+// in x and y (the window's top and bottom bound no terrain a ray reaches first).
+fn far_limit_m(r: Ray) -> f32 {
+    let lo = vec2<f32>(params.window_min.xy * 64) - r.o.xy;
+    let hi = vec2<f32>((params.window_min.xy + params.window_size.xy) * 64) - r.o.xy;
+    let inv = select(vec2<f32>(1e30), 1.0 / r.d.xy, abs(r.d.xy) > vec2<f32>(1e-9));
+    let t = max(lo * inv, hi * inv);
+    return max(min(t.x, t.y), 0.0) * sky.voxel_size;
+}
+
+// The media section's result at hit pixel `px` ([`media`]): the aerial term read from the
+// volume, or under SKY_AERIAL_BRUTE the pixel's own.
+fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
+    if (!sky_on() || (sky.flags & (SKY_AERIAL | SKY_FAR_FIT)) == 0u) {
+        return c;
+    }
+    let r = pixel_ray(vec2<u32>(px));
+    let t_m = rec.t * sky.voxel_size;
+    var ap: vec4<f32>;
+    if ((sky.flags & SKY_AERIAL_BRUTE) != 0u) {
+        ap = textureLoad(aerial_in, px, 0);
+    } else {
+        ap = aerial_at(aerial_in, aerial_uv(r.d), t_m);
+    }
+    return media(c, ap, r.d, t_m, far_limit_m(r), ex);
+}
+
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
@@ -372,6 +421,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             let e = emission_of(rec.material);
             c += e * ex;
         }
+        c = media_at(px, rec, c, ex);
     }
     if (view == VIEW_CRACKS) {
         // The palette in display values, as the normals view writes its colours: the

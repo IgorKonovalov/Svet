@@ -27,6 +27,7 @@ impl Args {
     /// the bloom's, the look row's other render settings.
     pub(crate) fn color_modes(&self, m: &mut crate::hud::Modes) {
         m.bloom = self.look.bloom;
+        m.aerial = self.look.aerial;
         m.color = self.color_layers();
         m.color_rows = self.color_rows();
         m.speckle = self.look.color.speckle_amount;

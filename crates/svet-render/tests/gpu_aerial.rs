@@ -1,0 +1,445 @@
+//! The aerial perspective and the far fit (ADR-0030): the volume read back after a frame, the
+//! composite's media section probed (`media`, `aerial_at`), and the meter over hazed hits.
+//! Lavapipe, like every render test.
+
+use std::f32::consts::FRAC_PI_2;
+use svet_render::test_support::{FrameOnce, FrameSetters};
+
+use svet_render::sky::{Body, Sky, body_direction};
+use svet_render::{
+    Camera, Frame, GpuWorld, LightSettings,
+    exposure::Exposure,
+    glam::Vec3,
+    settings::{AerialSettings, Fsr2Settings, Lighting, UpscalerKind},
+    wgpu,
+};
+use svet_world::*;
+
+fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
+}
+
+/// A mirror of `chunks` of a world of voxels `voxel_m` metres on an edge, rock below z 16.
+fn floor(device: &wgpu::Device, queue: &wgpu::Queue, chunks: [i32; 3], voxel_m: f32) -> GpuWorld {
+    let table: MaterialTable = [Material::named("rock")].into_iter().collect();
+    let f = |p: [i32; 3]| if p[2] < 16 { 1 } else { AIR };
+    let world = World::generate(ChunkExtent::new([0, 0, 0], chunks), &FnSource(f), &table)
+        .with_voxel_size(voxel_m);
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    gpu
+}
+
+/// The sun 45 degrees up in the south, the moon opposite; altitude 0 at the floor's top.
+fn noon() -> Sky {
+    let sun = body_direction(0.0, 0.0, 45f32.to_radians());
+    Sky {
+        altitude_zero_z: 16.0,
+        ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
+    }
+}
+
+/// The camera `up` voxels over the floor of a 1-chunk world's middle, looking south at the
+/// horizon (pitch `pitch`).
+fn south(up: f32, pitch: f32) -> Camera {
+    Camera {
+        position: Vec3::new(32.0, 32.0, 16.0 + up),
+        yaw: -FRAC_PI_2,
+        pitch,
+        vfov: 60f32.to_radians(),
+    }
+}
+
+const EX: f32 = 1e-3;
+
+/// A frame of `size` with no lamp at exposure [`EX`], under `aerial`.
+fn frame(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: [u32; 2],
+    aerial: AerialSettings,
+) -> Frame {
+    let mut f = Frame::new(device, queue, size[0], size[1]);
+    f.set_lighting(Lighting {
+        lamp: false,
+        exposure: Exposure::Manual(EX),
+        ..Lighting::default()
+    });
+    set_aerial(&mut f, aerial);
+    f
+}
+
+fn set_aerial(f: &mut Frame, aerial: AerialSettings) {
+    let mut s = f.settings();
+    s.aerial = aerial;
+    f.apply_settings(&s);
+}
+
+fn media(on: bool, far_fit: bool) -> AerialSettings {
+    AerialSettings {
+        on,
+        far_fit,
+        ..AerialSettings::default()
+    }
+}
+
+/// With the default atmosphere, the camera at altitude 0 (one voxel over the floor, out of
+/// the floor's way: the volume ignores hits) and the sun at noon, the volume's transmittance
+/// at the view's centre 1 km along the horizon is `exp(-1000 m (rayleigh + mie extinction))`
+/// at sea level per channel, (0.98985, 0.98220, 0.96319), mean 0.97842, within 0.002
+/// (rgba16float and the interpolation between the slices ending at 0.781 and 1.125 km).
+#[test]
+fn the_volume_reads_sea_level_extinction_at_a_kilometre() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = floor(&device, &queue, [1, 1, 1], World::DEFAULT_VOXEL_SIZE);
+    let mut f = frame(&device, &queue, [64, 36], media(true, false));
+    f.set_sky(Some(noon()));
+    f.render(&gpu, &south(0.0, 0.0), &LightSettings::at_eye());
+    let vol = svet_render::debug::aerial_volume(&f).expect("a sky is set");
+    let w = vol.width() as usize;
+    assert_eq!(
+        (w, vol.height()),
+        (32 * 32, 32),
+        "32 slices of 32 x 32 froxels"
+    );
+    let texels = svet_render::debug::read_float(&device, &queue, vol);
+    // The view's centre, uv 0.5: froxels 15 and 16 across and down, weighted equally.
+    let slice = |k: usize| -> f32 {
+        let at = |x: usize, y: usize| texels[y * w + 32 * k + x][3];
+        (at(15, 15) + at(16, 15) + at(15, 16) + at(16, 16)) / 4.0
+    };
+    // `aerial_at`'s slice coordinate of 1 km, 32 sqrt(1 / 32), between slices 4 and 5.
+    let s = 32.0 * (1.0f32 / 32.0).sqrt();
+    let k = s.floor() as usize;
+    let t = slice(k - 1) + (slice(k) - slice(k - 1)) * (s - k as f32);
+    println!(
+        "the volume's transmittance at 1 km: {t} (slices {} and {})",
+        slice(k - 1),
+        slice(k)
+    );
+    assert!((t - 0.97842).abs() < 0.002, "{t}");
+}
+
+/// The probe: per entry `(t metres, far limit metres, exposure, 0)` then `(radiance, 0)`;
+/// out the media section's result with the volume's transmittance at `t`, then the sky along
+/// the probe's ray, the south horizon at the view's centre.
+const PROBE: &str = r"
+@group(3) @binding(8) var<storage, read> probe_in: array<vec4<f32>>;
+@group(3) @binding(9) var<storage, read_write> probe_out: array<vec4<f32>>;
+
+@compute @workgroup_size(1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = 2u * gid.x;
+    let a = probe_in[i];
+    let d = vec3<f32>(0.0, -1.0, 0.0);
+    let ap = aerial_at(aerial_in, vec2<f32>(0.5), a.x);
+    probe_out[i] = vec4<f32>(media(probe_in[i + 1u].xyz, ap, d, a.x, a.y, a.z), ap.a);
+    probe_out[i + 1u] = vec4<f32>(sky_radiance(d), 0.0);
+}
+";
+
+/// Runs [`PROBE`] over `inputs` (`[t, far limit, radiance]`) against the sky uniform, the
+/// sky-view LUT and the volume `frame`'s last encode left, at exposure [`EX`].
+fn probe(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    f: &Frame,
+    inputs: &[[f32; 5]],
+) -> Vec<[[f32; 4]; 2]> {
+    use wgpu::util::DeviceExt;
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("media probe"),
+        source: wgpu::ShaderSource::Wgsl(svet_render::internals::media_probe_source(PROBE).into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("media probe"),
+        layout: None,
+        module: &module,
+        entry_point: Some("probe"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let words: Vec<f32> = inputs
+        .iter()
+        .flat_map(|i| [i[0], i[1], EX, 0.0, i[2], i[3], i[4], 0.0])
+        .collect();
+    let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("probe in"),
+        contents: bytemuck::cast_slice(&words),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let out_bytes = (words.len() * 4) as u64;
+    let output = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("probe out"),
+        size: out_bytes,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let [_, view_lut, _] = svet_render::debug::sky_luts(f).expect("a sky is set");
+    let vol = svet_render::debug::aerial_volume(f).expect("a sky is set");
+    let tex = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+    let (view_lut, vol) = (tex(view_lut), tex(vol));
+    let group = |i: u32, entries: &[wgpu::BindGroupEntry<'_>]| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("media probe"),
+            layout: &pipeline.get_bind_group_layout(i),
+            entries,
+        })
+    };
+    let groups = [
+        group(
+            0,
+            &[
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: svet_render::debug::sky_uniform(f).as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 18,
+                    resource: wgpu::BindingResource::TextureView(&view_lut),
+                },
+            ],
+        ),
+        group(1, &[]),
+        group(
+            2,
+            &[wgpu::BindGroupEntry {
+                binding: 15,
+                resource: wgpu::BindingResource::TextureView(&vol),
+            }],
+        ),
+        group(
+            3,
+            &[
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: input.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: output.as_entire_binding(),
+                },
+            ],
+        ),
+    ];
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(&pipeline);
+        for (i, g) in groups.iter().enumerate() {
+            pass.set_bind_group(i as u32, g, &[]);
+        }
+        pass.dispatch_workgroups(inputs.len() as u32, 1, 1);
+    }
+    queue.submit([enc.finish()]);
+    let bytes = svet_render::debug::read_buffer(device, queue, &output, 0, out_bytes);
+    let v: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
+    v.chunks(8)
+        .map(|c| [[c[0], c[1], c[2], c[3]], [c[4], c[5], c[6], c[7]]])
+        .collect()
+}
+
+/// A frame of an empty sky over the floor under `aerial`, rendered once, for the probe.
+fn probed_frame(device: &wgpu::Device, queue: &wgpu::Queue, aerial: AerialSettings) -> Frame {
+    let gpu = floor(device, queue, [1, 1, 1], World::DEFAULT_VOXEL_SIZE);
+    let f = {
+        let mut f = frame(device, queue, [64, 36], aerial);
+        f.set_sky(Some(noon()));
+        f
+    };
+    f.render(&gpu, &south(1.0, 0.0), &LightSettings::at_eye());
+    f
+}
+
+/// With the aerial perspective on (far fit off), the media section at `t = 0` returns its
+/// input radiance exactly, and the volume's transmittance does not rise over 64 distances
+/// from 0 to 2 km and ends below where it starts.
+#[test]
+fn a_hit_at_the_camera_keeps_its_radiance() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let f = probed_frame(&device, &queue, media(true, false));
+    let c = [0.3, 0.5, 0.7];
+    let inputs: Vec<[f32; 5]> = (0..64)
+        .map(|i| [2000.0 * i as f32 / 63.0, 1e9, c[0], c[1], c[2]])
+        .collect();
+    let out = probe(&device, &queue, &f, &inputs);
+    assert_eq!(
+        out[0][0][..3]
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        c.map(f32::to_bits).to_vec(),
+        "t = 0: {:?}",
+        out[0][0]
+    );
+    let t: Vec<f32> = out.iter().map(|o| o[0][3]).collect();
+    println!("transmittance from 0 to 2 km: {t:?}");
+    assert!(t.windows(2).all(|w| w[1] <= w[0]), "{t:?}");
+    assert!(t[63] < t[0], "{t:?}");
+}
+
+/// With the aerial perspective off, the far fit on at start 0.5 and a far limit of 1000 m,
+/// input radiance 0 returns 0 exactly at 400 and 500 m, `0.15625 S ex` at 625 m and `0.5 S
+/// ex` at 750 m within 1e-3 relative (`smoothstep` at 0.25 and 0.5), and `S ex` at 1000 and
+/// 1200 m within 1e-4 relative, `S` the sky along the probe's ray; with the far fit off too,
+/// every distance returns its input byte for byte.
+#[test]
+fn the_far_fit_meets_the_sky_at_the_limit() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let ts = [400.0, 500.0, 625.0, 750.0, 1000.0, 1200.0];
+    let want = [0.0, 0.0, 0.15625, 0.5, 1.0, 1.0];
+    let f = probed_frame(&device, &queue, media(false, true));
+    let out = probe(&device, &queue, &f, &ts.map(|t| [t, 1000.0, 0.0, 0.0, 0.0]));
+    for ((t, w), o) in ts.iter().zip(want).zip(&out) {
+        let tol = if w == 1.0 { 1e-4 } else { 1e-3 };
+        for (k, (&got, &s)) in o[0].iter().zip(&o[1]).take(3).enumerate() {
+            let sky = s * EX * w;
+            println!("t {t} m, channel {k}: {got} against {sky}");
+            if w == 0.0 {
+                assert_eq!(got, 0.0, "t {t}");
+            } else {
+                assert!(
+                    (got / sky - 1.0).abs() < tol,
+                    "t {t}, channel {k}: {got} against {sky}"
+                );
+            }
+        }
+    }
+    let mut f = f;
+    set_aerial(&mut f, media(false, false));
+    let gpu = floor(&device, &queue, [1, 1, 1], World::DEFAULT_VOXEL_SIZE);
+    f.render(&gpu, &south(1.0, 0.0), &LightSettings::at_eye());
+    let c = [0.3, 0.5, 0.7];
+    let out = probe(
+        &device,
+        &queue,
+        &f,
+        &ts.map(|t| [t, 1000.0, c[0], c[1], c[2]]),
+    );
+    for o in &out {
+        assert_eq!(
+            o[0][..3].iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            c.map(f32::to_bits).to_vec()
+        );
+    }
+}
+
+/// The FSR 2 composite's pre-exposed radiance and the meter's tiles of `f` (FSR 2, the noon
+/// sky) over `gpu`, a floor of 4 m voxels 2 km across, the camera 40 m up looking 5 degrees
+/// down, under `aerial`.
+fn metered(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    gpu: &GpuWorld,
+    f: &mut Frame,
+    aerial: AerialSettings,
+) -> (f64, f64) {
+    set_aerial(f, aerial);
+    let cam = Camera {
+        position: Vec3::new(256.0, 448.0, 26.0),
+        ..south(10.0, -5f32.to_radians())
+    };
+    f.render(gpu, &cam, &LightSettings::at_eye());
+    let color =
+        svet_render::debug::read_float(device, queue, f.fsr2().expect("FSR 2 runs").color_in());
+    let log = |c: &[f32; 4]| {
+        let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        f64::from((y / EX).max(2f32.powi(-16)).log2().clamp(-16.0, 16.0))
+    };
+    let composite = color.iter().map(log).sum::<f64>() / color.len() as f64;
+    let n = 320usize.div_ceil(8) * 180usize.div_ceil(8);
+    let bytes = svet_render::debug::read_buffer(
+        device,
+        queue,
+        svet_render::debug::exposure_tiles(f),
+        0,
+        16 * n as u64,
+    );
+    let (mut s, mut count) = (0.0, 0.0);
+    for t in bytes.chunks(16) {
+        s += f64::from(f32::from_le_bytes(t[0..4].try_into().unwrap()));
+        count += f64::from(f32::from_le_bytes(t[4..8].try_into().unwrap()));
+    }
+    (composite, s / count)
+}
+
+/// Over a floor 2 km across at noon, with the aerial perspective on, the meter's mean log2
+/// luminance and the read-back composite's (`c / ex`) give mean luminances within 1 % of each
+/// other: the media section is metered. The aerial perspective moves the composite's mean
+/// (printed against the frame with it off, which the meter equals the same way).
+#[test]
+fn haze_is_metered() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = floor(&device, &queue, [8, 8, 1], 4.0);
+    let mut f = frame(&device, &queue, [320, 180], media(true, false));
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    f.set_sky(Some(noon()));
+    let (on_c, on_m) = metered((&device, &queue), &gpu, &mut f, media(true, false));
+    let (off_c, off_m) = metered((&device, &queue), &gpu, &mut f, media(false, false));
+    println!(
+        "aerial on: composite {on_c}, meter {on_m}; off: composite {off_c}, meter {off_m} (mean log2 luminance)"
+    );
+    assert!(
+        (on_c - on_m).abs() < 0.01f64.ln_1p() / std::f64::consts::LN_2,
+        "on: {on_c} against {on_m}"
+    );
+    assert!(
+        (off_c - off_m).abs() < 0.01f64.ln_1p() / std::f64::consts::LN_2,
+        "off: {off_c} against {off_m}"
+    );
+    assert!(
+        (on_c - off_c).abs() > 1e-3,
+        "the aerial perspective moves the image: {on_c} against {off_c}"
+    );
+}
+
+/// Over the floor of 4 m voxels 2 km across at noon, the camera 26 m up looking 1 degree down
+/// (hits out to 2 km), FSR 2's pre-exposed input: the mean over pixels and rgb of the
+/// difference between the volume's aerial perspective and the brute-force march's (each
+/// pixel's term integrated along its own ray to its hit) is under a tenth of the mean
+/// difference the aerial perspective makes, which is above zero. In float: in 8 bits the
+/// haze's largest step on this view is 2/255, the harness floor.
+#[test]
+fn the_volume_agrees_with_the_brute_force_march_over_kilometres() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = floor(&device, &queue, [8, 8, 1], 4.0);
+    let cam = Camera {
+        position: Vec3::new(256.0, 448.0, 26.0),
+        ..south(10.0, -1f32.to_radians())
+    };
+    let mut f = frame(&device, &queue, [320, 180], media(true, false));
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    f.set_sky(Some(noon()));
+    let image = |f: &mut Frame| {
+        f.render(&gpu, &cam, &LightSettings::at_eye());
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("FSR 2").color_in())
+    };
+    let mean_diff = |a: &[[f32; 4]], b: &[[f32; 4]]| {
+        let sum: f64 = a
+            .iter()
+            .zip(b)
+            .map(|(p, q)| (0..3).map(|k| f64::from((p[k] - q[k]).abs())).sum::<f64>())
+            .sum();
+        sum / (3 * a.len()) as f64
+    };
+    let lut = image(&mut f);
+    svet_render::debug::set_aerial_brute_force(&mut f, true);
+    let brute = image(&mut f);
+    svet_render::debug::set_aerial_brute_force(&mut f, false);
+    set_aerial(&mut f, media(false, false));
+    let none = image(&mut f);
+    let (err, haze) = (mean_diff(&lut, &brute), mean_diff(&lut, &none));
+    println!("mean difference: the volume against brute force {err:e}, against none {haze:e}");
+    assert!(haze > 0.0 && err < 0.1 * haze, "{err} against {haze}");
+}

@@ -465,6 +465,8 @@ pub struct LookArgs {
     pub(crate) color: color::ColorArgs,
     /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
     pub(crate) bloom: settings::BloomArgs,
+    /// `--aerial` and `--far-fit` over the profile's media.
+    pub(crate) aerial: svet_render::settings::AerialSettings,
 }
 
 /// The light store's and the live queue's flags.

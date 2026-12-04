@@ -217,6 +217,43 @@ pub(super) fn source_flags() -> Vec<Flag<Parsing>> {
     )]
 }
 
+/// The outdoor media's flags (ADR-0030): `--aerial` and `--far-fit`.
+fn media_flags() -> Vec<Flag<Parsing>> {
+    vec![
+        Flag::value(
+            &["--aerial"],
+            "on|off",
+            "the aerial perspective (ADR-0030): each hit's light through the air between it \
+             and the camera, read from a volume of the atmosphere built each frame; the \
+             menu's aerial entry flips it [on]",
+            |p: &mut Parsing, v| {
+                p.args.look.aerial.on = v.on_off()?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--far-fit"],
+            "on|off|S",
+            "the fog fitted to the far limit: a hit fades toward what the sky reads along its \
+             ray from S (0 to 0.95) of the walk's reach to the reach, so the view's end \
+             leaves no edge; S turns it on; the menu's far fit entry flips it [on at 0.5, \
+             off at --profile rich]",
+            |p: &mut Parsing, v| {
+                let a = &mut p.args.look.aerial;
+                a.far_fit = match v.on_off() {
+                    Ok(on) => on,
+                    Err(_) => {
+                        a.far_fit_start =
+                            v.parse_if(|s: &f32| (0.0..=0.95).contains(s), "on, off or 0 to 0.95")?;
+                        true
+                    }
+                };
+                Ok(())
+            },
+        ),
+    ]
+}
+
 /// The outdoor testbed's section.
 pub(super) fn sections() -> Vec<Section<Parsing>> {
     let mut flags = vec![
@@ -346,6 +383,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
         ),
     ];
     flags.extend(tree_flags());
+    flags.extend(media_flags());
     flags.extend(sky_light_flags());
     flags.extend(key_face_flags());
     flags.extend(ray_lever_flags());

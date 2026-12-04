@@ -102,6 +102,7 @@ impl Frame {
                 Res::Tex(&t.pair[c]),
                 Res::Buf(&self.sky.irradiance),
                 Res::Buf(self.entities.marks_buffer()),
+                Res::Tex(self.sky.bound_aerial()),
             ],
         );
         let gradient_bind = self.binds.io(

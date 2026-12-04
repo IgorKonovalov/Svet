@@ -108,7 +108,7 @@ row showing the new value.
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
 look presets and far normal, the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
-5, and the notice says `render settings: bloom: 5`), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
+5, and the notice says `render settings: bloom: 5`), the `aerial` and `far fit` switches with a sky set (`aerial on`, `far fit on` on the lighting row), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,
 ramp, speckle + drift, all three, keeping the grain and the octave), the `speckle amount` row
 (`speckle 0.05-0.1`, the rows' own picks, or one amplitude; `Enter` steps the picks, 0.05, 0.1,
@@ -425,6 +425,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--exposure-highlight P\|off` | Highlight protection: the auto exposure is also capped so the level over which the brightest `100 - P` percent of the view lies (each hit pixel's brightest channel, the largest per 8 x 8 meter tile; sky pixels never set it) maps at or under 0.95 after the tone curve, smoothed at the eye's own rate; 50 to 100, `off` lets the bright tail clip. A view with no bright tail leaves the cap over the ceiling. The HUD's exposure row reads the cap as `hi +X EV`; the banner reads `exposure highlight P` or `exposure highlight off` when not the default [99] |
 | `--exposure-highlight-pull EV\|off` | The most highlight protection pulls the auto exposure under the one it holds with the protection off, 0 to 16 EV: the eye is clamped under `max(cap, min(e, ceiling) 2^-K)`, so a view full of bright tiles (a lamp-lit wall, an ore vein close up) darkens it by at most `K` EV; `off` leaves the cap alone. Unset in the cave, `K` is 1.5, and the cave's ceiling is +2 EV unless `--exposure-max` sets it [1.5 for the cave, else off] |
 | `--sky on\|off` | A sky over the world [on for `--source outdoor` and `--source ruins`, else off] |
+| `--aerial on\|off` | The aerial perspective (ADR-0030): each hit's light through the air between it and the camera, read from a 32 x 32 x 32 volume of the atmosphere built each frame; the lighting row reads `aerial on` with a sky set, and the menu's `aerial` entry (lighting page) flips it [on] |
+| `--far-fit on\|off\|S` | The fog fitted to the far limit: a hit fades toward what the sky reads along its ray from `S` (0 to 0.95; a number turns it on) of the primary walk's reach (where its ray leaves the mirror window's footprint) to the reach, so the view's end meets the sky with no edge; the lighting row reads `far fit on` with a sky set, and the menu's `far fit` entry (look page) flips it [on at 0.5, off at `--profile rich`] |
 | `--switch-at F,..` | Switch the source at these frames, as the menu's `source` entry does, and print the spawn's hash at the end |
 | `--switch-to cave\|level\|showcase\|outdoor\|ruins` | The source every in-process switch (`--switch-at`, the menu's `source` entry) goes to, instead of the next in `--source`'s order |
 | `--spawn-hash` | Print the voxel hash of the chunks within 2 of the spawn's chunk at the end, after the last frame waits for the stream's chunks in flight to arrive (a `mark:` line names the wait's ms and the chunks); the hash `--switch-at` implies does not wait |

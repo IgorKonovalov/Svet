@@ -80,6 +80,18 @@ const UNNAMED: &[(&str, &str)] = &[
     ),
     ("build.light_radius", "--light-radius: a rebuild value"),
     (
+        "aerial.far_fit_start",
+        "--far-fit S: the fade's start, read off the flag",
+    ),
+    (
+        "aerial.slices",
+        "carried with --aerial's settings: a reading, the profile's 32",
+    ),
+    (
+        "aerial.height_fog",
+        "carried with --aerial's settings: a reading, off in every profile",
+    ),
+    (
         "build.sync_budget_bytes",
         "a rebuild value; the HUD reads the sync's own bytes",
     ),
@@ -186,6 +198,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     }
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
+    a.look.aerial = s.aerial;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.budget = s.bake.budget;

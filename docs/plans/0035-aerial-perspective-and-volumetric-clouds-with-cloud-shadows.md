@@ -1,6 +1,6 @@
 # 0035: Aerial perspective over the near and far field, and volumetric clouds that shadow the ground
 
-> **Status:** approved (2026-10-22); amended in place, see Amendments
+> **Status:** in-progress (brief 5a, 2026-12-04; stopped at 5a-w); approved 2026-10-22; amended in place, see Amendments
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)
@@ -751,6 +751,8 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 
 | phase | owner | state | commit |
 |---|---|---|---|
+| 5 brief 5a: aerial perspective, the media section, the far fit ([log](logs/0035.md)) | dev | done | committed with this row |
+| 5 brief 5a-w: the owner's look | human | not started | |
 | 1: The shell, a flat layer, and its front depth | dev | not started | |
 | 2: Seeded noise, the weather map, the density and the weather input | dev | not started | |
 | 3: Light: cone march, octaves, phase, ambient, moon | dev | not started | |
@@ -763,9 +765,13 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 
 ### Notes
 
-_(Deviations from the plan, with the commit, stated without justification. Done-whens not
-satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
-each. Empty is fine.)_
+- Brief 5a: the setting is `aerial.on`, not `clouds.aerial`; no `set_far_limit` hook (the probes pass `t_far`).
+- Brief 5a bar 3: the fly-through's comparison is soak (its hills reach 15 m: the haze moves no pixel); the gate's is `svet-render`'s over a 2 km floor, in float.
+- Brief 5a bar 4: over a floor 2 km across, not an empty world; the means differ by more than 1e-3 in log2.
+- Brief 5a: the translucent layer is not hazed; the second view reads view 0's volume.
+- Brief 5a: the lighting row names the media only while off (the banner had no row to spare).
+- Brief 5a: files outside its list, named in `logs/0035.md`; 5 budget caps over, named there.
+- Phase 4: the composite binds 16 of 16 sampled textures and 13 of 13 storage buffers at the default limits; the cloud buffer has no slot.
 
 ### Close triggers
 

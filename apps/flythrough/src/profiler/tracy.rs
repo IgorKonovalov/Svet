@@ -265,7 +265,7 @@ mod live {
                     }
                     if let Some(lane) = l.gpu.as_mut() {
                         let names = pass_names().iter().map(String::as_str);
-                        send(lane, names.zip(ms));
+                        send(lane, names.zip(*ms));
                     }
                 }
                 Pending::Bake { ms } => {

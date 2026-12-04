@@ -134,7 +134,10 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             sky_scale,
             prev_key_e,
             prev_sky_scale,
-            key_history
+            key_history,
+            far_fit_start,
+            aerial_slices,
+            fog
         }),
         (_, "Edits") => mirror!(EditsUniform { count, held, boxes }),
         (_, "LightChange") => mirror!(LightChangeUniform {

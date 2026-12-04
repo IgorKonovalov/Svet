@@ -688,6 +688,7 @@ pub static TOGGLES: &[Toggle] = &[
         "weights {}",
         m.lighting.light_weights.name()
     )),
+    media!("aerial", Lighting, on),
     lighting!("young filter", YoungFilter, |m| format!(
         "young {}",
         m.lighting.young_filter.name()
@@ -706,6 +707,7 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("look {}", m.preset.name),
         flip: next_look,
     },
+    media!("far fit", Look, far_fit),
     Toggle {
         press: Press::Menu,
         name: "far normal",
