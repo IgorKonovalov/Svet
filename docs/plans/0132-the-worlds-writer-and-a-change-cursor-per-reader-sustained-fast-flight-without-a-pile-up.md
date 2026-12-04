@@ -497,7 +497,10 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   byte for byte against one unbudgeted sync's) fails `buffer 0 differs` from `85493243` on and
   passes at `68336a57`; no gpu run of Phases 3 and 4 named that binary. Whether the budgeted
   cursor sync loses or stales a brick, or only places slots in another order (the test reads
-  the pool by slot), is for the architect; the gate fails on it until then.
+  the pool by slot), is for the architect; the gate fails on it until then. Read by position
+  (log, finding 1): the same bricks, another slot order (a budgeted sync ranks only its first
+  `pull_max` pull). 2026-12-04, orchestrator: option 2, the test's budgeted mirror pulls past
+  the level's chunks; its byte-for-byte assertion stays.
 - Phase 4, A1: `rekey_left` is read at the end of the sync (selection can take chunks out of
   `rekey` after the slice); the `held check` scope is entered only while a check is in
   progress; `gpu_world/readings.rs` is unchanged (`SyncStats` is in `gpu_world/mod.rs`).
