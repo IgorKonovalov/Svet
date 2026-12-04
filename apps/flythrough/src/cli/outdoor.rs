@@ -218,12 +218,18 @@ pub(super) fn source_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--canyon"],
-            "terraced|eroded",
-            "the ruins canyon's shape: terraced value noise, or gradient noise eroded and \
-             stepped by a curve (the banner's source row names it)",
+            "terraced|eroded|carved",
+            "the ruins canyon's shape: terraced value noise, gradient noise eroded and \
+             stepped by a curve, or a 2 km basin eroded once from the seed at start-up and \
+             sampled (the banner's source row names it)",
             |p: &mut Parsing, v| {
-                let names = [ruins::CanyonShape::Terraced, ruins::CanyonShape::ERODED];
-                p.args.canyon = Some(v.word(&names.map(|s| (s.name(), s)), "terraced or eroded")?);
+                let names = [
+                    ruins::CanyonShape::Terraced,
+                    ruins::CanyonShape::ERODED,
+                    ruins::CanyonShape::CARVED,
+                ];
+                let words = names.map(|s| (s.name(), s));
+                p.args.canyon = Some(v.word(&words, "terraced, eroded or carved")?);
                 Ok(())
             },
         ),
@@ -871,11 +877,18 @@ mod tests {
             "{}",
             row(&eroded)
         );
+        let carved = parse_args_from(argv(&["--source", "ruins", "--canyon", "carved"])).unwrap();
+        assert_eq!(carved.canyon, Some(ruins::CanyonShape::CARVED));
+        assert!(
+            row(&carved).contains("source ruins, carved"),
+            "{}",
+            row(&carved)
+        );
         assert_eq!(
             parse_args_from(argv(&["--source", "ruins", "--canyon", "smooth"]))
                 .err()
                 .as_deref(),
-            Some("--canyon takes terraced or eroded, not smooth")
+            Some("--canyon takes terraced, eroded or carved, not smooth")
         );
         assert_eq!(
             parse_args_from(argv(&["--canyon", "eroded"]))

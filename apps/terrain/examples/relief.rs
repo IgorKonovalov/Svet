@@ -2,6 +2,7 @@
 //! with gradient noise at the same octaves (`terrain::relief`).
 //!
 //! `cargo run --release -p terrain --example relief -- --noise value|gradient [--seed N] [--region X,Y,W,H] [--octaves hills|canyon|canyon-rotated] [--curve FILE] [--erosion off|1|2|3] [--warp N] [--time] --out DIR`
+//! `cargo run --release -p terrain --example relief -- --basin CELLS [--seed N] [--out DIR]`
 //!
 //! Writes `DIR/relief-<noise>.png` (`relief-gradient-e<strength>.png` when eroded; the
 //! octaves' name follows the noise's unless they are the hills'). `--octaves` draws the hills'
@@ -15,6 +16,11 @@
 //! columns centred on the origin. `--curve` remaps the height through a curve file
 //! (`terrain::parse_curve`'s grammar; `apps/terrain/assets/terraces.txt` is one) and also
 //! writes `DIR/curve.png`, the curve plotted over its knots (three periods if it repeats).
+//!
+//! `--basin CELLS` builds a `terrain::Basin` of `CELLS` 2 m cells a side on the canyon's
+//! rotated octaves, 1,200 voxels deep, centred on the origin, and prints its build time, its
+//! bytes, its hash and its height range; with `--out`, `DIR/basin-<CELLS>-s<seed>.png` is its
+//! hillshade, a pixel a cell.
 
 use std::path::PathBuf;
 
@@ -23,7 +29,62 @@ use std::time::Instant;
 use terrain::relief::{self, Noise, Shape};
 use terrain::{CANYON, CANYON_ROTATED, Erosion, HILLS, Warp};
 
-const USAGE: &str = "usage: relief --noise value|gradient [--seed N] [--region X,Y,W,H] [--octaves hills|canyon|canyon-rotated] [--curve FILE] [--erosion off|1|2|3] [--warp N] [--time] --out DIR";
+const USAGE: &str = "usage: relief --noise value|gradient [--seed N] [--region X,Y,W,H] [--octaves hills|canyon|canyon-rotated] [--curve FILE] [--erosion off|1|2|3] [--warp N] [--time] --out DIR | relief --basin CELLS [--seed N] [--out DIR]";
+
+/// The `--basin` reading: the build timed, and its hillshade into `out`.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the --basin reading is a wall-clock reading of the build"
+)]
+fn basin(seed: u64, cells: usize, out: Option<&PathBuf>) -> Result<(), String> {
+    if cells < 16 || !cells.is_power_of_two() {
+        return Err(format!("--basin takes a power of two from 16, not {cells}"));
+    }
+    let half = (cells as i32 - 1) * 10;
+    let spec = terrain::BasinSpec {
+        seed,
+        cells,
+        cell: 20,
+        origin: [-half, -half],
+        base_z: 600,
+        plateau: &CANYON_ROTATED,
+        plateau_seed: seed ^ 0x7E44_0000_0000_0000,
+        depth: 1200,
+    };
+    let start = Instant::now();
+    let b = terrain::Basin::build(&spec, 6);
+    let ms = start.elapsed().as_secs_f64() * 1e3;
+    let (lo, hi) = b.extent();
+    println!(
+        "relief: basin {cells}^2, seed {seed}: built in {ms:.0} ms, {} bytes, hash {:#018x}, heights {lo}..={hi}",
+        b.bytes(),
+        b.hash()
+    );
+    let Some(out) = out else { return Ok(()) };
+    let n = cells;
+    let at = |i: usize, j: usize| f64::from(b.height(i.min(n - 1), j.min(n - 1)));
+    let mut pixels = Vec::with_capacity(n * n);
+    for row in 0..n {
+        let j = n - 1 - row;
+        for i in 0..n {
+            let g = [
+                (at(i + 1, j) - at(i.saturating_sub(1), j)) / 40.0,
+                (at(i, j + 1) - at(i, j.saturating_sub(1))) / 40.0,
+            ];
+            pixels.push(relief::shade(g));
+        }
+    }
+    let r = relief::Relief {
+        width: n as u32,
+        height: n as u32,
+        pixels,
+    };
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let path = out.join(format!("basin-{cells}-s{seed}.png"));
+    std::fs::write(&path, r.png()).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("relief: wrote {}", path.display());
+    Ok(())
+}
 
 /// Times `f` over every column of `region`, ns per column; the heights are summed so the
 /// work is kept.
@@ -82,6 +143,7 @@ fn run(argv: Vec<String>) -> Result<(), String> {
     let mut erosion = None;
     let mut warp = None;
     let mut timing = false;
+    let mut cells = None;
     let mut octaves = ("hills", &HILLS[..]);
     let mut it = argv.into_iter();
     while let Some(flag) = it.next() {
@@ -135,6 +197,7 @@ fn run(argv: Vec<String>) -> Result<(), String> {
                 warp = (n > 0).then_some(n);
             }
             "--time" => timing = true,
+            "--basin" => cells = Some(value()?.parse().map_err(|e| format!("--basin: {e}"))?),
             "--out" => out = Some(PathBuf::from(value()?)),
             "--help" | "-h" => {
                 println!("{USAGE}");
@@ -142,6 +205,9 @@ fn run(argv: Vec<String>) -> Result<(), String> {
             }
             other => return Err(format!("unknown flag {other}")),
         }
+    }
+    if let Some(cells) = cells {
+        return basin(seed, cells, out.as_ref());
     }
     if timing {
         time(seed, region);

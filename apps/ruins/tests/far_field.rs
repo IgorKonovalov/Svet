@@ -105,14 +105,15 @@ impl Grid {
     fn of_clips(full: ChunkExtent, level: u8, clips: &[(ClipCoord, ClipChunk)]) -> Self {
         let mut grid = Self::new(full, level);
         let per = 64 >> level;
-        let base = full.min.0.map(|v| v as usize * per);
+        // Signed, so a box under z = 0 (the carved basin's floor) offsets as any other.
+        let base = full.min.0.map(|v| i64::from(v) * per as i64);
         for (at, clip) in clips {
-            let o = at.chunk.0.map(|v| v as usize * 64);
+            let o = at.chunk.0.map(|v| i64::from(v) * 64);
             for z in 0..64 {
                 for y in 0..64 {
                     for x in 0..64 {
                         let c = [x, y, z];
-                        let g = [0, 1, 2].map(|k| (o[k] + c[k]).wrapping_sub(base[k]));
+                        let g = [0, 1, 2].map(|k| (o[k] + c[k] as i64 - base[k]) as usize);
                         if (0..3).all(|k| g[k] < grid.dim[k]) {
                             grid.set(g, clip.cell(c.map(|v| v as i32)));
                         }
@@ -188,6 +189,11 @@ const GATE: ([i32; 3], [i32; 3]) = ([9, 8, 4], [13, 12, 6]);
 /// first lake's surface (level 300), its shores and the region's one structure, a wall on
 /// ground 540.
 const GATE_ERODED: ([i32; 3], [i32; 3]) = ([7, 9, 2], [11, 13, 5]);
+
+/// `Carved`'s gate box (1 km a side): x `[9, 13)`, y `[8, 12)`, z `[-5, -3)`, voxels x
+/// `[1152, 1664)`, y `[1024, 1536)`, z `[-640, -384)`: the first lake on the basin's floor,
+/// its walls and the structures beside it.
+const GATE_CARVED: ([i32; 3], [i32; 3]) = ([9, 8, -5], [13, 12, -3]);
 
 /// One slab's or the whole grid's counts.
 #[derive(Debug, Default)]
@@ -273,8 +279,9 @@ fn in_margin(site: &Site, x: i32, y: i32) -> bool {
 /// exempt. At levels 1 to 3 every coarse cell is the point sample of its test voxel
 /// `lo + e / 2 - 1`. Prints, per level, the differing, far, exempt and exposed cells and the
 /// share of exposed cells whose material differs; the box must hold the lake's surface, a
-/// riser and ruin voxels. Both shapes, each over its own [`gate`] box; for `Eroded` the level-1
-/// count of far cells is printed, not asserted: its terraces turn a raw dip of a voxel or two
+/// riser and ruin voxels. Every shape, each over its own [`gate`] box (`Carved` on a 1 km
+/// basin, its far cells printed, not asserted, while its look is open); for `Eroded` the
+/// level-1 count of far cells is printed, not asserted: its terraces turn a raw dip of a voxel or two
 /// under a multiple of `RISER` on flat ground into a pit a riser's run deeper and a column or
 /// two wide, a sub-cell trench the downsample closes and the centre sample opens.
 #[test]
@@ -282,6 +289,7 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
     for (shape, gate) in [
         (CanyonShape::Terraced, GATE),
         (CanyonShape::ERODED, GATE_ERODED),
+        (CanyonShape::Carved { cells: 512 }, GATE_CARVED),
     ] {
         let mut source = RuinsSource::standalone(1);
         source.canyon.shape = shape;

@@ -76,7 +76,9 @@ fn two_ruin_window(source: &RuinsSource) -> ([i32; 2], Vec<Structure>) {
 
 #[test]
 fn no_ruin_voxel_floats() {
-    for shape in [CanyonShape::Terraced, CanyonShape::ERODED] {
+    // 1 km a side, so the window near the origin lies inside the basin.
+    let carved = CanyonShape::Carved { cells: 512 };
+    for shape in [CanyonShape::Terraced, CanyonShape::ERODED, carved] {
         let mut source = RuinsSource::standalone(1);
         source.canyon.shape = shape;
         floats_none(&source);
@@ -409,7 +411,27 @@ mod reading {
             extent,
             coords.len()
         );
-        for shape in [CanyonShape::Terraced, CanyonShape::ERODED] {
+        for shape in [
+            CanyonShape::Terraced,
+            CanyonShape::ERODED,
+            CanyonShape::CARVED,
+        ] {
+            let canyon = ruins::Canyon {
+                shape,
+                ..source.canyon
+            };
+            // The basin is built before the clock starts.
+            let _ = canyon.basin();
+            let mut columns = ruins::Columns::new(&canyon);
+            let t = std::time::Instant::now();
+            let mut sum = 0i64;
+            for y in lo[1]..lo[1] + 256 {
+                for x in lo[0]..lo[0] + 256 {
+                    sum += i64::from(columns.column(x, y).ground);
+                }
+            }
+            let ns = t.elapsed().as_secs_f64() * 1e9 / 65536.0;
+            println!("canyon {}: {ns:.1} ns a column ({sum})", shape.name());
             for (ruins, deco) in [(false, false), (true, false), (true, true)] {
                 let mut s = source;
                 s.ruins = ruins;

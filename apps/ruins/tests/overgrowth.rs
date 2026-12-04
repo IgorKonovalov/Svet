@@ -78,6 +78,10 @@ fn extent() -> ChunkExtent {
 /// region (0, 0)'s one structure there, a wall on ground 540.
 const EXTENT_ERODED: ([i32; 3], [i32; 3]) = ([15, 22, 8], [19, 26, 10]);
 
+/// `Carved`'s extent (256 cells a side): x `[1152, 1408)`, y `[832, 1088)`, z `[-384, -256)`,
+/// beside the first lake, where every rule writes.
+const EXTENT_CARVED: ([i32; 3], [i32; 3]) = ([18, 13, -6], [22, 17, -4]);
+
 /// What the decoration wrote over `inner`, by kind: moss on ground, moss in air (spill),
 /// stain, foliage.
 fn tally(
@@ -110,6 +114,10 @@ fn the_overgrowth_is_the_same_in_any_order() {
         (
             CanyonShape::ERODED,
             ChunkExtent::new(EXTENT_ERODED.0, EXTENT_ERODED.1),
+        ),
+        (
+            CanyonShape::Carved { cells: 256 },
+            ChunkExtent::new(EXTENT_CARVED.0, EXTENT_CARVED.1),
         ),
     ] {
         let mut source = RuinsSource::standalone(1);

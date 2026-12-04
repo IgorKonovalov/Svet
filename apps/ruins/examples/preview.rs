@@ -1,17 +1,17 @@
 //! Draws the ruins world's preview: `height.png`, `slope.png` and `slice.png` of a region
 //! (`ruins::preview`).
 //!
-//! `cargo run -p ruins --example preview -- [--seed N] [--canyon terraced|eroded] [--region X,Y,W,H] [--z Z] --out DIR`
+//! `cargo run -p ruins --example preview -- [--seed N] [--canyon terraced|eroded|carved] [--region X,Y,W,H] [--z Z] --out DIR`
 //!
 //! The region defaults to the 1024 x 1024 columns centred on the first lake site, the slice's
 //! `z` to that lake's level. `--canyon` picks the canyon's shape as the fly-through's does
-//! (`terraced` by default; `eroded` at strength 2).
+//! (`terraced` by default; `eroded` at strength 2; `carved` at the demo's 2 km basin).
 
 use std::path::PathBuf;
 
 use ruins::{CanyonShape, RuinsSource, materials, preview};
 
-const USAGE: &str = "usage: preview [--seed N] [--canyon terraced|eroded] [--region X,Y,W,H] [--z Z] --out DIR (region and z default to the first lake)";
+const USAGE: &str = "usage: preview [--seed N] [--canyon terraced|eroded|carved] [--region X,Y,W,H] [--z Z] --out DIR (region and z default to the first lake)";
 
 fn main() {
     if let Err(e) = run(std::env::args().skip(1).collect()) {
@@ -52,7 +52,12 @@ fn run(argv: Vec<String>) -> Result<(), String> {
                 shape = match value()?.as_str() {
                     "terraced" => CanyonShape::Terraced,
                     "eroded" => CanyonShape::ERODED,
-                    v => return Err(format!("--canyon takes terraced or eroded, not {v}")),
+                    "carved" => CanyonShape::CARVED,
+                    v => {
+                        return Err(format!(
+                            "--canyon takes terraced, eroded or carved, not {v}"
+                        ));
+                    }
                 }
             }
             "--z" => z = Some(value()?.parse().map_err(|e| format!("--z: {e}"))?),

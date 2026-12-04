@@ -104,8 +104,11 @@ impl RuinsSource {
         if site.ruin(p) {
             return self.rows.stone;
         }
-        site.column(&self.canyon, p[0], p[1])
-            .material(p[2], &self.rows)
+        let m = site
+            .column(&self.canyon, p[0], p[1])
+            .material(p[2], &self.rows);
+        let floor = self.canyon.rock_floor([p[0], p[1]], [p[0], p[1]]);
+        self.canyon.rock(m, p[2], floor, &self.rows)
     }
 
     /// The shot named `name` ([`SHOT_NAMES`]), placed by the first lake site
@@ -118,6 +121,9 @@ impl RuinsSource {
         let center = [cx, cy, lake.level];
         let surface = |x: i32, y: i32| self.sites().top(x, y);
         let shot = |eye, target| Shot { name, eye, target };
+        if let CanyonShape::Carved { .. } = self.canyon.shape {
+            return Some(self.carved_shot(name, &lake, shot));
+        }
         Some(match name {
             "lake" => {
                 let x = cx + lake.radius + 150;
@@ -141,6 +147,41 @@ impl RuinsSource {
             }
             _ => shot([cx - 1500, cy - 1500, lake.level + 700], center),
         })
+    }
+
+    /// [`RuinsSource::shot`] on a `Carved` canyon, whose first lake lies on the basin's floor
+    /// near its middle: `lake` as on the other shapes; `canyon` 40 m east of the lake's rim,
+    /// 15 m over the lowest column within 60 m north or south, looking 80 m on east;
+    /// `overlook` from the rim 230 m south-west of the lake and 50 m over the plateau.
+    fn carved_shot(
+        &self,
+        name: &'static str,
+        lake: &Lake,
+        shot: impl Fn([i32; 3], [i32; 3]) -> Shot,
+    ) -> Shot {
+        let [cx, cy] = lake.center;
+        let mut sites = self.sites();
+        match name {
+            "lake" => {
+                let x = cx + lake.radius + 150;
+                let z = sites.top(x, cy).max(lake.level) + 80;
+                shot([x, cy, z], [cx, cy, lake.level])
+            }
+            "canyon" => {
+                let x = cx + lake.radius + 400;
+                let y = (-600..=600)
+                    .step_by(10)
+                    .map(|d| cy + d)
+                    .min_by_key(|&y| sites.top(x, y))
+                    .unwrap_or(cy);
+                let far = sites.top(x + 800, y);
+                shot([x, y, sites.top(x, y) + 150], [x + 800, y, far])
+            }
+            _ => shot(
+                [cx - 800, cy - 2200, canyon::BASE_Z + 500],
+                [cx, cy, lake.level],
+            ),
+        }
     }
 
     /// The sites of the regions `regions` names, each built once, for a pass over a box's
@@ -171,6 +212,7 @@ impl RuinsSource {
         let sites =
             self.far_sites((r0[1]..=r1[1]).flat_map(|y| (r0[0]..=r1[0]).map(move |x| [x, y])));
         let mut out = Vec::with_capacity((dim[0] * dim[1]) as usize);
+        let mut floors = Floors::default();
         for cy in 0..dim[1] {
             for cx in 0..dim[0] {
                 let t = [test(min[0] + cx), test(min[1] + cy)];
@@ -187,6 +229,7 @@ impl RuinsSource {
                         .iter()
                         .find(|s| s.flattens(t[0], t[1]))
                         .copied(),
+                    rock: floors.at(&self.canyon, t),
                 });
             }
         }
@@ -201,6 +244,7 @@ impl RuinsSource {
         let sites =
             self.far_sites((r0[1]..=r1[1]).flat_map(|y| (r0[0]..=r1[0]).map(move |x| [x, y])));
         let mut out = Vec::with_capacity((size[0] * size[1]) as usize);
+        let mut floors = Floors::default();
         for y in min[1]..min[1] + size[1] {
             for x in min[0]..min[0] + size[0] {
                 let r = canyon::region_of(x, y);
@@ -212,6 +256,7 @@ impl RuinsSource {
                     test: [x, y],
                     column: site.column(&self.canyon, x, y),
                     ruin: site.structures.iter().find(|s| s.flattens(x, y)).copied(),
+                    rock: floors.at(&self.canyon, [x, y]),
                 });
             }
         }
@@ -227,7 +272,9 @@ impl RuinsSource {
         {
             return self.rows.stone;
         }
-        col.column.coarse(zl, e, &self.rows)
+        let m = col.column.coarse(zl, e, &self.rows);
+        self.canyon
+            .rock(m, col.column.coarse_z(zl, e), col.rock, &self.rows)
     }
 
     /// The coarse brick of 8³ cells of `e` voxels whose lowest cell height is `cz0`, its cell
@@ -243,7 +290,9 @@ impl RuinsSource {
         if cz0 * e + off > high {
             return Brick::Uniform(AIR);
         }
-        if (cz0 + BRICK_EDGE - 1) * e + off <= low - e.max(canyon::SAND_DEPTH) {
+        let rock = cols.iter().map(|c| c.rock).min().unwrap_or(i32::MAX);
+        let top = (cz0 + BRICK_EDGE - 1) * e + off;
+        if top <= low - e.max(canyon::SAND_DEPTH) && top < rock {
             return Brick::Uniform(self.rows.stone);
         }
         Brick::from_fn(|l| self.far_cell(&cols[(l[0] + BRICK_EDGE * l[1]) as usize], cz0 + l[2], e))
@@ -251,7 +300,14 @@ impl RuinsSource {
 
     /// The brick with minimum voxel `b`, the columns under it in `cols` (x fastest), the
     /// structures of `site` that reach it in `ruins`.
-    fn brick(&self, b: [i32; 3], cols: &[Column; 64], site: &Site, ruins: &[usize]) -> Brick {
+    fn brick(
+        &self,
+        b: [i32; 3],
+        cols: &[Column; 64],
+        site: &Site,
+        ruins: &[usize],
+        rock: i32,
+    ) -> Brick {
         let top = b[2] + BRICK_EDGE - 1;
         let (low, mut high) = cols.iter().fold((i32::MAX, i32::MIN), |(lo, hi), c| {
             (lo.min(c.ground - canyon::SAND_DEPTH), hi.max(c.surface()))
@@ -263,7 +319,10 @@ impl RuinsSource {
             return Brick::Uniform(AIR);
         }
         if top <= low {
-            return Brick::Uniform(self.rows.stone);
+            let at = |z| self.canyon.rock(self.rows.stone, z, rock, &self.rows);
+            if top < rock || at(b[2]) == at(top) {
+                return Brick::Uniform(at(top));
+            }
         }
         Brick::from_fn(|l| {
             let p = [b[0] + l[0], b[1] + l[1], b[2] + l[2]];
@@ -273,7 +332,8 @@ impl RuinsSource {
             {
                 return self.rows.stone;
             }
-            cols[(l[0] + BRICK_EDGE * l[1]) as usize].material(p[2], &self.rows)
+            let m = cols[(l[0] + BRICK_EDGE * l[1]) as usize].material(p[2], &self.rows);
+            self.canyon.rock(m, p[2], rock, &self.rows)
         })
     }
 }
@@ -287,6 +347,27 @@ pub struct FarColumn {
     pub column: Column,
     /// The structure whose flattened rectangle holds the test column.
     pub ruin: Option<Structure>,
+    /// The test column's [`Canyon::rock_floor`].
+    pub rock: i32,
+}
+
+/// [`Canyon::rock_floor`] by 64-voxel tile, the last tile kept: a pass over a box's columns
+/// row by row asks one tile many times running.
+#[derive(Default)]
+struct Floors(Option<([i32; 2], i32)>);
+
+impl Floors {
+    fn at(&mut self, canyon: &Canyon, p: [i32; 2]) -> i32 {
+        let tile = p.map(|v| v.div_euclid(CHUNK_EDGE));
+        match self.0 {
+            Some((t, f)) if t == tile => f,
+            _ => {
+                let f = canyon.rock_floor(p, p);
+                self.0 = Some((tile, f));
+                f
+            }
+        }
+    }
 }
 
 /// Whether the cube of `edge` voxels from `min` meets structure `s`'s box: its flattened
@@ -319,11 +400,19 @@ impl WorldSource for RuinsSource {
         let z_first = cmin[2] * e + off;
         let z_last = (cmin[2] + CHUNK_EDGE - 1) * e + off;
         let deep = e.max(canyon::SAND_DEPTH);
-        let (z_low, z_high) = self.canyon.z_range();
+        let test = |c: i32| c * e + off;
+        let foot = (
+            [test(cmin[0]), test(cmin[1])],
+            [
+                test(cmin[0] + CHUNK_EDGE - 1),
+                test(cmin[1] + CHUNK_EDGE - 1),
+            ],
+        );
+        let (z_low, z_high) = self.canyon.band(foot.0, foot.1);
         if z_first > z_high + MAX_HEIGHT {
             return ClipFill::Uniform(AIR);
         }
-        if z_last <= z_low - deep {
+        if z_last <= z_low - deep && z_last < self.canyon.rock_floor(foot.0, foot.1) {
             return ClipFill::Uniform(self.rows.stone);
         }
         let cols = self.far_columns([cmin[0], cmin[1]], [CHUNK_EDGE; 2], e);
@@ -334,7 +423,8 @@ impl WorldSource for RuinsSource {
         if z_first > high {
             return ClipFill::Uniform(AIR);
         }
-        if z_last <= low - deep {
+        let rock = cols.iter().map(|c| c.rock).min().unwrap_or(i32::MAX);
+        if z_last <= low - deep && z_last < rock {
             return ClipFill::Uniform(self.rows.stone);
         }
         let edge = CHUNK_EDGE as usize;
@@ -395,13 +485,32 @@ impl WorldSource for RuinsSource {
             let c = &cols[(p[0] - min[0] + w * (p[1] - min[1])) as usize];
             match &c.ruin {
                 Some(s) if s.solid(p[0], p[1], p[2]) => rows.stone,
-                _ => c.column.material(p[2], &rows),
+                _ => self
+                    .canyon
+                    .rock(c.column.material(p[2], &rows), p[2], c.rock, &rows),
             }
         });
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let base = coord.min_voxel().0;
+        let far = [base[0] + CHUNK_EDGE - 1, base[1] + CHUNK_EDGE - 1];
+        let (z_low, z_high) = self.canyon.band([base[0], base[1]], far);
+        let rock = self.canyon.rock_floor([base[0], base[1]], far);
+        let top = base[2] + CHUNK_EDGE - 1;
+        let fill = if base[2] > z_high + MAX_HEIGHT {
+            Some(AIR)
+        } else if top <= z_low - canyon::SAND_DEPTH && top < rock {
+            Some(self.rows.stone)
+        } else {
+            None
+        };
+        if let Some(m) = fill {
+            for slot in 0..CHUNK_BRICKS {
+                out.set_brick(slot, Brick::Uniform(m));
+            }
+            return;
+        }
         // A chunk lies inside one region (`canyon::REGION` is a multiple of its edge).
         let site = self.site(base[0], base[1]);
         let edge = CHUNK_EDGE as usize;
@@ -429,7 +538,7 @@ impl WorldSource for RuinsSource {
                     .copied()
                     .filter(|&i| meets(&site.structures[i], b, BRICK_EDGE)),
             );
-            out.set_brick(slot, self.brick(b, &under, &site, &ruins));
+            out.set_brick(slot, self.brick(b, &under, &site, &ruins, rock));
         }
     }
 }

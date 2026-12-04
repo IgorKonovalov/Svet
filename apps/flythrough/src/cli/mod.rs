@@ -955,6 +955,7 @@ impl Args {
                 Some(match self.canyon.unwrap_or_default() {
                     ruins::CanyonShape::Terraced => "ruins, terraced",
                     ruins::CanyonShape::Eroded { .. } => "ruins, eroded",
+                    ruins::CanyonShape::Carved { .. } => "ruins, carved",
                 })
             } else {
                 self.mode.source_name()

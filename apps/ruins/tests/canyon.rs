@@ -1,12 +1,17 @@
-//! The canyon's bars: generation in any order and the lake's flat fill in both shapes, the
-//! eroded lake held, the exact terracing and the preview drawing what the source holds.
+//! The canyon's bars: generation in any order and the lake's flat fill in every shape, the
+//! eroded lake held, the exact terracing, the carved basin's bounds and the preview drawing
+//! what the source holds.
 
-use ruins::canyon::{BERM, Canyon, CanyonShape, Columns, LAKE_DEPTH, RISER, region_of};
+use ruins::canyon::{
+    BERM, Canyon, CanyonShape, Columns, FINE_AMP, LAKE_DEPTH, RISER, WARP, region_of,
+};
 use ruins::{RuinsSource, materials, preview};
 use svet_world::hash::Fnv1a;
+use svet_world::hash::SplitMix64;
 use svet_world::{
     CHUNK_EDGE, ChunkCoord, ChunkExtent, WorldSource, layout::BRICK_VOXELS, layout::Chunk,
 };
+use terrain::Basin;
 
 /// The 4 x 4 x 2 chunks around the first lake's centre at seed 1, the lake's level in the
 /// lower layer's top half.
@@ -39,8 +44,11 @@ fn source(shape: CanyonShape) -> RuinsSource {
     s
 }
 
+/// `Carved` at a test's size: 256 cells, 512 m a side.
+const CARVED: CanyonShape = CanyonShape::Carved { cells: 256 };
+
 /// The shapes the bars run over, `Eroded` at the fly-through's strength.
-const SHAPES: [CanyonShape; 2] = [CanyonShape::Terraced, CanyonShape::ERODED];
+const SHAPES: [CanyonShape; 3] = [CanyonShape::Terraced, CanyonShape::ERODED, CARVED];
 
 /// The lower layer's chunks of the extent on a checkerboard (`x + y` even), ascending, and
 /// their hashes at seed 1: the layer the lake's surface and the hills' tops cross.
@@ -67,9 +75,24 @@ const VECTOR_ERODED: [([i32; 3], u64); 8] = [
     ([23, 21, 4], 0x5a32f1a0187f6ac5),
 ];
 
+/// [`VECTOR`] for [`CARVED`], whose first lake lies on the basin's floor.
+const VECTOR_CARVED: [([i32; 3], u64); 8] = [
+    ([20, 20, -10], 0xba1940d35288baee),
+    ([20, 22, -10], 0x1e6bf1495b740791),
+    ([21, 19, -10], 0xd9e626f330708a38),
+    ([21, 21, -10], 0xf25ef05057a62761),
+    ([22, 20, -10], 0xd62b202672d3fa98),
+    ([22, 22, -10], 0x6910d49753e6a325),
+    ([23, 19, -10], 0xe1621d88dadd1a53),
+    ([23, 21, -10], 0x6910d49753e6a325),
+];
+
 #[test]
 fn the_canyon_is_the_same_in_any_order() {
-    for (shape, vector) in SHAPES.into_iter().zip([VECTOR, VECTOR_ERODED]) {
+    for (shape, vector) in SHAPES
+        .into_iter()
+        .zip([VECTOR, VECTOR_ERODED, VECTOR_CARVED])
+    {
         in_any_order(&source(shape), &vector);
     }
 }
@@ -198,6 +221,118 @@ fn an_eroded_lake_is_held() {
     }
     println!("{lake:?}: {ring} berm columns, {wet} wet columns of every fourth");
     assert!(ring > 0 && wet > 0);
+}
+
+/// The basin of a carved canyon of `seed`.
+fn basin(seed: u64) -> &'static Basin {
+    Canyon {
+        seed,
+        shape: CARVED,
+    }
+    .basin()
+    .expect("a carved canyon has a basin")
+}
+
+#[test]
+fn the_basin_is_bounded() {
+    assert!(
+        Basin::bytes_for(1024) <= 4 << 20,
+        "{}",
+        Basin::bytes_for(1024)
+    );
+    for seed in [1, 2] {
+        let canyon = Canyon {
+            seed,
+            shape: CARVED,
+        };
+        let b = basin(seed);
+        assert_eq!(b.bytes(), Basin::bytes_for(256));
+        let n = b.spec().cells as i32;
+        assert!(Basin::bytes_for(128) <= 4 * 128 * 128);
+        // Columns past the square, within 2 km of it.
+        let [ox, oy] = b.spec().origin;
+        let side = (n - 1) * b.spec().cell;
+        let mut rng = SplitMix64(seed);
+        for _ in 0..1024 {
+            let (x, y) = (
+                rng.range(-20_000, 20_000) as i32,
+                rng.range(-20_000, 20_000) as i32,
+            );
+            let p = [ox + side / 2 + x, oy + side / 2 + y];
+            if (ox..=ox + side).contains(&p[0]) && (oy..=oy + side).contains(&p[1]) {
+                continue;
+            }
+            assert_eq!(
+                canyon.raw(p[0], p[1]),
+                (i64::from(b.spec().plain(p)), false),
+                "seed {seed} at {p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_column_stays_in_its_cells_band() {
+    let canyon = Canyon {
+        seed: 1,
+        shape: CARVED,
+    };
+    let b = basin(1);
+    let thick = b
+        .beds()
+        .beds()
+        .iter()
+        .map(|bed| bed.thickness)
+        .max()
+        .unwrap_or(0);
+    let side = (b.spec().cells as i32 - 1) * b.spec().cell;
+    let o = b.spec().origin;
+    // Dry columns inside the blend: within the cells their warped sample reaches.
+    let mut rng = SplitMix64(0x0123_004c);
+    let mut checked = 0;
+    for _ in 0..4096 {
+        let p = [0, 1].map(|k| o[k] + side / 16 + rng.range(0, i64::from(side * 7 / 8)) as i32);
+        let c = canyon.column(p[0], p[1]);
+        let lake = canyon.lake(region_of(p[0], p[1]));
+        if lake.is_some_and(|l| {
+            let reach = i64::from(l.radius + BERM);
+            (0..2)
+                .map(|k| i64::from(p[k] - l.center[k]).pow(2))
+                .sum::<i64>()
+                < reach * reach
+        }) {
+            continue;
+        }
+        let (lo, hi) = b.range(p.map(|v| v - WARP), p.map(|v| v + WARP));
+        assert!(
+            (lo - FINE_AMP..=hi + FINE_AMP + thick).contains(&c.ground),
+            "{p:?}: {c:?} outside {lo}..={hi}"
+        );
+        checked += 1;
+    }
+    // Every column of 16 chunk footprints around the first lake within the band the
+    // `Uniform` answers read.
+    let lake = canyon.first_lake().expect("a lake");
+    let mut columns = Columns::new(&canyon);
+    let (mut lowest, mut highest) = (i32::MAX, i32::MAX);
+    for t in 0..16 {
+        let min = [0, 1].map(|k| (lake.center[k] / 64 + [t % 4, t / 4][k] - 2) * 64);
+        let max = min.map(|v| v + 63);
+        let (lo, hi) = canyon.band(min, max);
+        for y in min[1]..=max[1] {
+            for x in min[0]..=max[0] {
+                let c = columns.column(x, y);
+                assert!(
+                    lo <= c.ground && c.surface() <= hi,
+                    "({x}, {y}): {c:?} {lo}..={hi}"
+                );
+                lowest = lowest.min(c.ground - lo);
+                highest = highest.min(hi - c.surface());
+            }
+        }
+    }
+    println!("{checked} dry columns; the footprints' least room {lowest} under, {highest} over");
+    assert!(checked > 2000);
 }
 
 #[test]
