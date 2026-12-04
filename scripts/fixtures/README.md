@@ -100,17 +100,18 @@ Expect **exit 1 and exactly three breaks**, one over cap and two of the wrong sh
 
 The two trees are siblings, each its own root, so neither run reaches the other's rows.
 
-## `index-words/`: the indexes' whole-file word cap
+## `index-words/`: the indexes' word cap outside their rosters
 
 ```
 node scripts/check-index-rows.mjs scripts/fixtures/index-words --today 2026-12-11
 ```
 
 Expect **exit 1 and exactly one index over the word cap**:
-`docs/plans/README.md -> 2001 words, over the index cap of 2000: cut it to the roster`. The tree
-holds the two capped paths and no roster: `docs/plans/README.md` at 2,001 words and
-`docs/adrs/README.md` at exactly 2,000 (not reported; the cap is inclusive). With a date before
-2026-12-11 the same line is printed as a warning and the run exits 0.
+`docs/plans/README.md -> 2001 words outside its roster, over the index cap of 2000`. The tree
+holds the two capped paths: `docs/plans/README.md` at 2,001 words and no roster, and
+`docs/adrs/README.md` at exactly 2,000 outside a one-row roster region of about 40 more (not
+reported: the cap is inclusive and the region's lines, markers included, are not counted). With
+a date before 2026-12-11 the same line is printed as a warning and the run exits 0.
 
 ## `test-tiers/`: for `check-test-tiers.mjs`
 
