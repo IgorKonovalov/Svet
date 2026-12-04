@@ -52,3 +52,26 @@
 
 ## Gate
 
+- **Gate (0f87f3e9, 6 lanes, `CARGO_BUILD_JOBS=4`, `MemoryMax=5G`):** `node
+  scripts/test-changed.mjs --profile quick -- --test-threads 2 --no-fail-fast` (flythrough,
+  svet-app, svet-render, svet-tester): 842 run, 842 passed, 40 skipped, 71.7 s. `test-changed
+  --clippy` exit 0. `cargo fmt --all --check` 0. check-spelling, check-comment-hygiene,
+  check-file-size, check-doc-links, check-test-tiers, check-determinism, check-index-rows,
+  check-plan-size, check-test-clocks, check-guide-examples, check-surface: all exit 0.
+- **First quick run (before the pivot flag was gated on the strength):**
+  `exposure::tests::the_ceiling_follows_the_sky` failed on `uniform(&none, true) ==
+  uniform(&none, false)` (the new `pivot_sky` word); `pivot_sky` is now 1 only at a strength
+  under 1, the assertion unchanged.
+- **gpu (0f87f3e9, exclusive perf lock, lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, 1-minute
+  load 2.96 before, 4.76 after):** `cargo nextest run -p flythrough -p svet-render --profile
+  gpu -E 'binary(=gpu_exposure) | binary(=gpu_settings_rows) | binary(=gpu_golden)'`: 34 run,
+  34 passed, 13 skipped, 128.6 s. The sole test
+  `every_settings_row_changes_the_image_or_is_listed_inert` (`--run-ignored only`): 1 passed,
+  19.0 s. No golden re-blessed. `test-changed --profile gpu --binaries ...` added every gpu
+  binary of both packages through the touched shader (the whole gpu tier), so the named
+  binaries ran directly.
+- **Budgets (main's `scripts/check-budgets.mjs` at a7fba72b, run on this tree; not on the
+  branch's base):** flythrough flags 213 over 212; AutoExposure fields 18 over 17; WGSL code
+  lines 8094 over 8079; code lines apps/flythrough 52666 over 52626; crates/svet-render 40372
+  over 40261. Caps not raised. The branch's diff against cd70ca4b: 426 insertions, 95
+  deletions over 14 files (docs and tests included).
