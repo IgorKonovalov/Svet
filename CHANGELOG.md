@@ -14,6 +14,11 @@ SemVer 0.x (any minor may break the API until 1.0).
   `Option` (`None` while the chain is off): the chain's textures are dropped when its level count
   goes to 0 or FSR 2 is off, and made again when it is back on. `debug::column_top_max` is gone
   (no pass read it).
+- **Changed (`svet-app`, breaking):** `pick_adapter(names, want)` returns `Result<usize, String>`
+  and matches ignoring case, with `fallback` and `lavapipe` naming the software adapter; a name
+  no adapter matches is an error that lists the adapters. `ShellConfig::adapter` and
+  `HeadlessConfig::adapter` no longer fall back to the power preference on no match: `run` and
+  `run_headless` return the error (the fly-through's `--adapter` exits 1).
 
 ## [0.95.0] - 2026-12-04
 

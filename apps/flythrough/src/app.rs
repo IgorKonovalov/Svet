@@ -134,9 +134,15 @@ impl Flythrough {
             crate::entities::library::start_line(&entities, &self.args, world.materials())
         );
         for p in vox_ops.iter().flat_map(|v| &v.prefabs) {
-            // A scene's prefab named twice registers once; a collision is a 64-bit accident.
-            let _ = net.server.register_prefab(p.clone());
-            let _ = net.client.register_prefab(p.clone());
+            // A scene's prefab named twice registers once; a collision is a 64-bit accident,
+            // printed: the stamps that name the id stamp the prefab registered under it first.
+            if let Err(e) = net
+                .server
+                .register_prefab(p.clone())
+                .and_then(|_| net.client.register_prefab(p.clone()))
+            {
+                println!("vox op: {e}");
+            }
         }
         let walk = if self.args.walk {
             let w = Walk::at_camera(&world, &self.camera);

@@ -14,14 +14,14 @@ pub fn item_error(m: &Modes, j: usize) -> Option<&str> {
     m.structures.entries.get(j)?.error()
 }
 
-/// Why structure `j` cannot be placed at the modes' scale in the run's edit limit
-/// ([`crate::structures::Entry::refusal`]): the belt's name row shows it while the slot is
+/// Why structure `j` cannot be placed at the modes' scale and `clear box` in the run's edit
+/// limit ([`crate::structures::Entry::refusal`]): the belt's name row shows it while the slot is
 /// selected, and the click's notice says it.
 pub fn refusal(m: &Modes, j: usize) -> Option<String> {
     m.structures
         .entries
         .get(j)?
-        .refusal(m.structure_scale, m.edit_axis_max)
+        .refusal(m.structure_scale, m.edit_axis_max, m.clear_box)
 }
 
 /// Whether structure `j` is drawn grey: in error, or the castle before its build.

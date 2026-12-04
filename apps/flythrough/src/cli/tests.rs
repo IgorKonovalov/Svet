@@ -288,8 +288,8 @@ fn pad_parses_on_and_off() {
     assert!(parse_args_from(argv(&["--adapter"])).is_err());
 }
 
-/// The window's shell carries `--adapter`'s substring, and the selector picks the first
-/// adapter whose name contains it.
+/// The window's shell carries `--adapter`'s name as given; the shell picks by it (svet-app's
+/// `pick_adapter`).
 #[test]
 fn the_window_takes_the_adapter_flag() {
     let args = parse_args_from(argv(&["--adapter", "Radeon"])).unwrap();
@@ -301,17 +301,7 @@ fn the_window_takes_the_adapter_flag() {
         shell_config(&none, [640, 360], svet_app::Pacing::Unthrottled).adapter,
         None
     );
-    let names = [
-        "NVIDIA GeForce RTX 3080 Laptop GPU",
-        "AMD Radeon Graphics (RADV RENOIR)",
-        "llvmpipe (LLVM 19.1.7, 256 bits)",
-        "AMD Radeon Graphics (RADV RENOIR) copy",
-    ]
-    .map(str::to_owned);
-    assert_eq!(svet_app::pick_adapter(&names, "Radeon"), Some(1));
-    assert_eq!(svet_app::pick_adapter(&names, "NVIDIA"), Some(0));
-    assert_eq!(svet_app::pick_adapter(&names, "llvmpipe"), Some(2));
-    assert_eq!(svet_app::pick_adapter(&names, "Intel"), None);
+    // The pick itself: svet-app's `an_adapter_that_matches_nothing_is_refused`.
     let headless = parse_args_from(argv(&["--pad", "on", "--headless"])).unwrap();
     assert!(!headless.wants_pad());
     let pilot = parse_args_from(argv(&["--autopilot"])).unwrap();

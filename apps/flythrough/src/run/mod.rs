@@ -46,6 +46,7 @@ pub(crate) mod settle;
 pub(crate) mod slow_frames;
 pub(crate) mod still;
 pub(crate) mod switch;
+pub(crate) mod tables;
 pub(crate) mod tour;
 
 /// The running fly-through, once the world exists.
@@ -121,9 +122,8 @@ pub(crate) struct Run {
     pub(crate) materials: Option<crate::materials::Watch>,
     /// `--vox-op`'s ops, until they are submitted.
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
-    /// A structure placed from the belt and its op count, until the tick that applies its
-    /// ops says the notice.
-    pub(crate) structure_placed: Option<(String, usize)>,
+    /// A structure placed from the belt, until the tick that applies its ops says the notice.
+    pub(crate) structure_placed: Option<PlacedNotice>,
     /// The menu (`Tab`, `F1`); never opened under `--tester`.
     pub(crate) menu: crate::hud::menu::Menu,
     /// The last line an action said (`Run::say`) and when (the run's clock, ms): the menu's
@@ -191,6 +191,15 @@ pub(crate) struct GfxPlan {
     threads: svet_render::ThreadPlan,
 }
 
+/// A belt placement's notice before its tick: its words (`placed chapel 4.8 x 3.2 x 4.0 m`) and
+/// the sequence numbers of the ops it submitted, whose `Applied` and `Refused` events the tick
+/// counts.
+#[derive(Clone, Debug)]
+pub(crate) struct PlacedNotice {
+    pub(crate) words: String,
+    pub(crate) seqs: Vec<u32>,
+}
+
 /// How long (ms) the first `Esc` waits for the second before the question drops.
 pub(crate) const QUIT_ASK_MS: f64 = 2000.0;
 /// The banner row while a first `Esc` waits for the second.
@@ -240,6 +249,7 @@ pub(crate) fn build_gfx(
         field_timer,
         hud: HudOverlay::new(device, queue, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
+        tables: None,
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
     if entities {

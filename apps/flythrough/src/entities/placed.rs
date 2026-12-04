@@ -315,9 +315,10 @@ impl Walkers {
         let mut words = None;
         let mut changed = Vec::new();
         for (i, e) in self.library.entries.iter_mut().enumerate() {
-            let (name, flagged) = (e.name.clone(), e.flagged);
-            let Some(v) = e.viewer_mut() else { continue };
-            let had = v.loaded.clone();
+            let (name, flagged) = (&e.name, e.flagged);
+            let Ok(crate::entities::library::Source::Rig(v)) = &mut e.source else {
+                continue;
+            };
             let w = v.build_pending(table).or_else(|| v.poll(now, table));
             if let Some(w) = w {
                 let w = if flagged { w } else { format!("{name}: {w}") };
@@ -327,9 +328,8 @@ impl Walkers {
                     words = Some(w);
                 }
             }
-            if let (Some(old), Some(l)) = (had, &v.loaded)
-                && !Arc::ptr_eq(&old.model, &l.model)
-            {
+            // Only a reload replaces a model: nothing is cloned on the frames between.
+            if let Some(old) = v.take_replaced() {
                 changed.push((i, old));
             }
         }

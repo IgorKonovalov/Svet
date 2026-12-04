@@ -280,6 +280,16 @@ pub(super) fn profile_in(argv: &[String]) -> Result<Option<Profile>, String> {
     Ok(found)
 }
 
+/// The `Rebuild`-class fields the fly-through sets itself whatever the profile
+/// ([`super::Args::render_settings`]: `build.record_chunks` sized to the residency,
+/// `build.sync_budget_time` from `--sync-ms`, `output_hint` applied by the profile's cycle), so a
+/// profile that differs in them waits for no restart.
+pub(crate) const FLYTHROUGH_REBUILD_FIELDS: [&str; 3] = [
+    "build.record_chunks",
+    "build.sync_budget_time",
+    "output_hint",
+];
+
 impl Args {
     /// Sets every flag's default that `p` gives a value of its own: the translucent layers,
     /// the lamp's bounce, the internal scale, the residency, the bake budget, the light cap,
@@ -362,6 +372,20 @@ impl Args {
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
         base.render_settings().changed_fields(now)
+    }
+
+    /// The fields of `to` a running fly-through cannot take from the profile it cycled to
+    /// against its settings `now`: those that differ, of the `Rebuild` class, but for
+    /// [`FLYTHROUGH_REBUILD_FIELDS`]. A `Live` or `Settle` field that differs (a key's toggle,
+    /// the lamp) is the run's own and waits for nothing.
+    pub(crate) fn restart_fields(to: &RenderSettings, now: &RenderSettings) -> Vec<&'static str> {
+        to.changed_fields(now)
+            .into_iter()
+            .filter(|f| {
+                RenderSettings::class_of(f) == Some(svet_render::settings::ApplyClass::Rebuild)
+                    && !FLYTHROUGH_REBUILD_FIELDS.contains(f)
+            })
+            .collect()
     }
 
     /// The HUD's profile row: `profile: portable`, or `profile: portable +2` with two fields

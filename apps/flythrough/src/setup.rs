@@ -38,6 +38,8 @@ pub(crate) struct Gfx {
     pub(crate) hud: HudOverlay,
     /// Times the HUD pass, with `TIMESTAMP_QUERY`.
     pub(crate) hud_timer: Option<PassTimer>,
+    /// What the frame's style and colour tables were last built from; `None` before the first.
+    pub(crate) tables: Option<crate::run::tables::TableKey>,
 }
 
 /// The GPU side's values the HUD's rows read: the mirror's sizes, slots and pressure, its light

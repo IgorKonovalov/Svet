@@ -1,6 +1,6 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** in-progress (Phases 1 to 3 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** in-progress (Phases 1 to 4 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
@@ -175,8 +175,8 @@ reading), read once with `--census` before and after.
 |---|---|---|---|
 | 1: examples and scripts | dev | done | e67b9525 |
 | 2: `svet-render` | dev | done | 32f88ccc |
-| 3: `svet-world` and `svet-assets` | dev | done | committed with this row |
-| 4: the apps | dev | not started | |
+| 3: `svet-world` and `svet-assets` | dev | done | 7c1cabd1 |
+| 4: the apps | dev | done | committed with this row |
 | 5: comments, manifests and docs | dev | not started | |
 
 ### Notes
@@ -242,6 +242,33 @@ reading), read once with `--census` before and after.
   the sync drains (`take_dirty`), since `SyncStats` needs a device.
 - Phase 3 files outside its `Files touched`: `crates/svet-world/src/hash.rs` (`ChunkHasher` moved
   there from `crates/svet-render/src/bake/queue/mod.rs`, which now imports it).
+- Phase 4, `--adapter`: `svet_app::pick_adapter` returns `Result<usize, String>` (the words name
+  the request and every adapter); `run` and `run_headless` return the error, which the
+  fly-through exits 1 on. `fallback` and `lavapipe` stand for the software adapter (`fallback`
+  also matches WARP's name); `rtx` and `radeon` are plain substrings. The CPU test is in
+  svet-app's `shell.rs` unit tests; the flythrough copy of the pick's asserts went.
+- Phase 4, `restart for:` keeps the profile's differing fields of the `Rebuild` class only, minus
+  `FLYTHROUGH_REBUILD_FIELDS` (`build.record_chunks`, `build.sync_budget_time`, `output_hint`;
+  `cli/settings.rs`).
+- Phase 4, per frame: `split_frames` is four ring `Series` of 7200 frames each (`SPLIT_WINDOW`,
+  about 230 KB once) and a whole-run count per class; the line's percentiles read the newest
+  window. The viewer keeps the `Loaded` a reload replaced (`Viewer::take_replaced`), so
+  `poll_viewer` clones nothing. The style and colour tables are keyed by their inputs
+  (`run/tables.rs`, `TableKey`, kept in `Gfx::tables`; `set_sky_and_styles` moved there with it
+  to keep `run/frame.rs` under the cap).
+- Phase 4, Plan 0083's items: the notice counts the placement's own `Applied` events by the
+  sequence numbers `submit` returned and names a refusal (`, 1 refused (<why>)`); a prefab
+  collision refuses the placement before any op goes in (`--vox-op`'s path prints it); `scene_at`
+  refuses `<name> x<scale>: building` while the body worker makes that scale; `Entry::refusal`
+  checks the air box (margin each side and above) with `clear box` on and the bare box off, and
+  prints the box it checked: the chapel at x2 reads `116 x 84 x 90` and the castle `1220 x 1220 x
+  1010`, the pinned words in `structure_limit_tests.rs` moved with it.
+- Phase 4 files outside its `Files touched`: `crates/svet-app/src/shell.rs` (named as
+  `svet-app/src/*`), `crates/svet-render/src/frame/settings/sky_light.rs` and
+  `bake/queue/stats.rs` (Plan 0105's doc texts), `apps/flythrough/src/{app.rs,setup.rs,viewer.rs,
+  run/{mod.rs,keys.rs,edit.rs,switch.rs,tables.rs,loading/pre_roll.rs,hud_live_tests.rs,
+  structure_limit_tests.rs},structures/{library.rs,words.rs}}`, `scripts/test-clocks-allow.txt`
+  (one row: the ghost-worker test polls the worker's channel), `CHANGELOG.md` (`pick_adapter`).
 
 ### Close triggers
 
