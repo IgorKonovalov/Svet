@@ -1,6 +1,6 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** in-progress (Phase 1 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
@@ -169,17 +169,44 @@ reading), read once with `--census` before and after.
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to `docs/plans/logs/0130.md`.
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0130.md`](logs/0130.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: examples and scripts | dev | not started | |
+| 1: examples and scripts | dev | done | committed with this row |
 | 2: `svet-render` | dev | not started | |
 | 3: `svet-world` and `svet-assets` | dev | not started | |
 | 4: the apps | dev | not started | |
 | 5: comments, manifests and docs | dev | not started | |
 
 ### Notes
+
+- Name mapping (tree after Plans 0125, 0126, 0128): Phase 1's files are where the plan names
+  them; no rename applied.
+- Routed here from Plan 0126 (orchestrator, 2026-12-04): `scripts/test-changed.mjs` did not map
+  a change under `apps/flythrough/assets` to svet-assets' tests (its round trip over
+  `materials.txt`). Done in Phase 1 by a discovery, not a path map: `crossReads` reads every
+  tracked `.rs` file for a `CARGO_MANIFEST_DIR` literal, `include_str!`, `include_bytes!` or
+  `#[path]` that resolves to a tracked path outside the reader's package, and a change to that
+  path selects the reader. Self-tests `an_asset_another_package_reads_selects_that_package` and
+  `a_read_marks_a_docs_file_and_reaches_only_its_reader` in `scripts/test-changed.test.mjs`.
+  It also finds README.md read by svet-app, svet-render and svet-world (their doc and example
+  tests quote it) and svet-world's bench clock read by svet-net and svet-script-wasm: a README
+  change now selects those packages and their dependents (nearly the workspace).
+- Phase 1 files outside its `Files touched`: `scripts/test-changed.mjs` and its test (the routed
+  item); `apps/flythrough/examples/strip/args.rs` (strip's flag defaults);
+  `README.md`, `docs/consumer-guide.md` and `crates/svet-render/src/lib.rs` (they quote or
+  describe `one_frame` and `knock`; `check-guide-examples.mjs` holds the quotes equal).
+- `one_frame` and `knock` write beside the example's binary
+  (`std::env::current_exe()?.with_file_name(..)`, `target/debug/examples/`), not `target/`
+  itself: a cwd-relative `target/` needs a `create_dir_all` line, which put `one_frame`'s
+  consumer code at 60 lines against the guide's cap of under 60.
+- `hero` stays (Plan 0093 keeps `--shot all` as the light write-ups' review tool; Plan 0055's
+  log reads `--out docs/images/hero.png`); its default `--out` moved from
+  `docs/images/hero.png` to `target/hero/hero.png`.
+- `strip`'s `--store-read` and `--weights` now default to the fly-through's (`normal`, `face`),
+  where they took the library's (`face`, `normal`); `bake`'s five lightings start from
+  `default_lighting()`, so its readings read the store by the normal and weigh by the face.
 
 ### Close triggers
 

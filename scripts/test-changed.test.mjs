@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  binariesMapped, binariesNaming, buildCommand, changedItems, enclosingItems, gpuTargets, publicItems, readMetadata, readOwnFiles,
-  REQUIRE_SOFTWARE, runEnv, soleCommand, soleTests, withDependents,
+  binariesMapped, binariesNaming, buildCommand, changedItems, crossReads, enclosingItems, gpuTargets, publicItems, readMetadata,
+  readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, withDependents,
 } from "./test-changed.mjs";
 
 const metadata = readMetadata();
@@ -45,6 +45,34 @@ test("a_docs_only_change_runs_nothing", () => {
   const files = new Set(["docs/nfr.md", "scripts/test-changed.mjs"]);
   assert.equal(buildCommand({ metadata, files, profile: "quick" }).args, null);
   assert.equal(buildCommand({ metadata, files, clippy: true }).args, null);
+});
+
+test("an_asset_another_package_reads_selects_that_package", () => {
+  // svet-assets' tests read the fly-through's material table and chapel by path; svet-assets
+  // is no dependent of flythrough, so only the read itself can select it.
+  const reads = crossReads(metadata);
+  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/materials.txt" && r.pkg === "svet-assets"));
+  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/structures/chapel/chapel.vox" && r.pkg === "svet-assets"));
+  assert.ok(!reads.some((r) => r.path === "." || r.path.startsWith("target/") || r.path.startsWith("live/")));
+
+  const files = new Set(["apps/flythrough/assets/materials.txt"]);
+  const args = buildCommand({ metadata, files, profile: "quick" }).args;
+  assert.deepEqual(pFlags(args), ["flythrough", "ruins", "svet-assets", "svet-tester"]);
+  assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "rdeps(flythrough) | rdeps(svet-assets)"]);
+  // A sibling asset nobody outside the fly-through reads stays the fly-through's.
+  const other = selectPackages(metadata, new Set(["apps/flythrough/assets/entities/walker/walker.rig"]));
+  assert.deepEqual([...other.selected], ["flythrough"]);
+});
+
+test("a_read_marks_a_docs_file_and_reaches_only_its_reader", () => {
+  const reads = [{ path: "docs/quoted", pkg: "svet-sim" }];
+  const hit = selectPackages(metadata, new Set(["docs/quoted/a.txt", "docs/nfr.md"]), undefined, reads);
+  assert.deepEqual([...hit.selected], ["svet-sim"]);
+  assert.equal(hit.everything, false);
+  assert.deepEqual(hit.ignored, ["docs/nfr.md"]);
+  assert.deepEqual(hit.read, [{ file: "docs/quoted/a.txt", pkg: "svet-sim" }]);
+  // A prefix of a path segment is no read: `docs/quotedness` is not under `docs/quoted`.
+  assert.equal(selectPackages(metadata, new Set(["docs/quotedness.txt"]), undefined, reads).selected.size, 0);
 });
 
 test("named_gpu_binaries_build_their_owning_packages_only", () => {
