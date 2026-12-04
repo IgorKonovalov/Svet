@@ -222,6 +222,10 @@ test.
 pick). **Confidence:** medium: the arithmetic says the clamps go slack at 0.5, only the
 window says whether the picture holds.
 
+**Correction (2026-12-04, from the chore's log):** `sky_anchor_share` 0 does not switch the
+stack off, it holds the anchor whatever is in view; the switch is `--sky-anchor none`
+(`sky_anchor_ev` none), under which the share, floor, tau and lift do nothing.
+
 ### 5. A chunk's sample count is decided twice
 
 **What.** ADR-0046's coarse pass (`bake.coarse_samples` 256, `bake.near` 2,
