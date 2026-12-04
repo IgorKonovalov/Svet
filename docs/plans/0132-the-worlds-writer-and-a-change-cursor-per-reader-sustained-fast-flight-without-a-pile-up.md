@@ -441,3 +441,143 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 ## Followups
 
 - ADR-0106 accepted at the close.
+
+## Amended 2026-12-04 (architect): after Phases 1 to 3
+
+From the dev's notes on Phases 1 to 3, the readings log's Phase 1 to 3 sections and a reading
+of `crates/svet-render/src/gpu_world/{feed,window,mod}.rs` and `crates/svet-world/src/store/feed.rs`
+at `85493243`. No GPU run backs this amendment (the machine was loaded); the arithmetic below
+is from the code and the logged readings. ADR-0106's decision stands; nothing here needs an
+owner pick. Phase 4 starts as written, with step A1 added. Where this section and a phase's
+text above disagree, this section wins.
+
+### A. `mirror sync: pull changes` (notes 8 and 9)
+
+**What the scope holds, by the code.** `pull_changes` runs four things under the one scope:
+(1) the pulls (`World::changes`, then `take_change` per `Full`/`Lod` entry and `drop_chunk` per
+`Gone`); (2) the re-key, `rekey(slice)`: up to `pull_max` pops from `window.rekey`, each a
+`BTreeSet` insert into `pending` and a `HashMap` insert into `pending_d2`; (3) the entering
+lookups, `enter`: up to `pull_max` chunks, each two hash probes on the mirror and, for a chunk
+not held, `store().contains` and `World::lod` (two read locks, an `Arc` clone); (4) the held-set
+check, which runs only after `removals_lost` and never fired in the glide (the mirror pulls
+every frame). The `BTreeSet::append` of a focus change (`reconcile_window`) is in `select
+chunks`' self time, not here.
+
+**The arithmetic.** At `--glide 300` the focus chunk changes 4.69 times a second; at the run's
+about 45 frames a second that is one change every 9.6 syncs. Each change moves the whole
+pending set (about 25 000 chunks, Phase 1 and 3's `pending`) into `rekey`, and re-keying it at
+2 048 a sync takes 12.3 syncs. **So at `--glide 300` the re-key never completes: every sync
+re-keys a full slice of 2 048.** At a guessed 0.3 to 0.4 us for the two set operations and the
+map insert on sets of 25 000, that is 0.6 to 0.8 ms a sync, which matches the glide's p50 of
+0.71 ms. The pull itself moves 8 086 to 12 368 entries a second (Phase 3's `pulled`), about 180
+to 270 a sync, a few tens of microseconds by the same guess. The cave flies slowly: its p50 of
+0.004 ms is a sync with no focus change, and its p99 of 1.29 ms fits a focus change's slices
+(re-key plus an entering slab; the window side is 2 x (24 + hysteresis) + 1, so a slab is about
+2 500 chunks, 2 048 looked up the first sync). **Dominant cost, by reading: the re-key (p50),
+with the entering lookups at the moves (p99); the feed's own pull is small.** A profile still
+has to confirm it (step A1).
+
+**What the 0.5 ms bar meant.** The Budgets' bar was a guess for the pull alone (408 entries a
+frame). The re-key and the entering lookups were in the base too, done whole inside `select
+chunks` at each focus change: Phase 1's base read `select chunks` p99 5.98 ms; the loaded tip
+reads `select chunks` 1.14 plus `pull changes` 1.43 ms. The slices moved that cost and spread
+it; they did not add it. The bar is restated in C.
+
+**What Phase 4 onward does:**
+
+- **A1 (dev, with Phase 4, its own commit `perf(render): ...`):** nested profiler scopes inside
+  `mirror sync: pull changes`: `mirror sync: pull` (the pulls and their entries), `mirror sync:
+  rekey`, `mirror sync: enter`, `mirror sync: held check`, each with its row in
+  `apps/flythrough/src/profiler/names.rs`. `SyncStats` gains `rekey_left` (the chunks in
+  `window.rekey` after the sync), carried in the report's sync fields. No behaviour change;
+  the gpu tier's `gpu_mirror_*` binaries pass unchanged. Files: `crates/svet-render/src/gpu_world/{feed,mod,readings}.rs`,
+  `apps/flythrough/src/{report.rs,profiler/names.rs}`, `apps/flythrough/tests/path.rs` (its
+  expected `sync:` line).
+- **A2 (dev, the first quiet-gate pass before Phase 7; Phase 7's first runs if none passes
+  sooner):** the quiet re-read owed by Phase 3: the cave bench, base `live/bin/flythrough-p1`
+  against the A1 tip, and a 60 s `--glide 300 --flight-trace` with the A1 tip against Phase 1's
+  base dump, by `profile-top.mjs --against`, RTX, quiet. Written to the readings log with the
+  four sub-scopes' self p50 and p99 and `rekey_left` by second. Phase 3's cave wall pair
+  (20.13 against 24.44 ms) is void and is not cited again.
+- **A3, the stop rule.** (a) If the quiet `mirror sync: pull` p99 is over 0.5 ms, the feed's
+  pull misses ADR-0106's claim: route to the architect, no variant. (b) If C's restated bar and
+  the frame bar hold, nothing changes. (c) If either misses and `rekey` is the largest
+  sub-scope, try **one** variant: key the pending set to the focus snapped to a 4-chunk grid,
+  so a re-key starts a quarter as often and completes at `--glide 300` (25 000 / (4 x 9.6), about
+  650 a sync, under the slice). Keep or revert it on the `rekey` sub-scope, the frame and the
+  teleport's in-view landing (no later than before the variant). If it misses too, route to the
+  architect. **Not tried:** a smaller per-sync slice on its own. It lowers the cost per sync
+  but leaves the re-key further behind (at 512, 49 syncs a pass against 9.6 between changes),
+  so selection walks more stale keys. Phase 7's `--feed-max` sweep reads it anyway, because
+  `pull_max` sets the slices too. `pull_max` stays one knob for the pull and the slices.
+
+### B. The other notes
+
+1. **`scans` (Phase 1, note 1):** the third walk is `svet_net::Server::new`'s `CoarseGrid::build`,
+   one walk at setup, by reading. Phase 3's tip reads 1 on every line. Phase 7's "scans 0" is
+   restated: **`scans` flat over every tip run**, its value at the first `flight:` line equal
+   to its value at the last (1 today). A rise at the jump, or anywhere after the first line,
+   is a miss.
+2. **The in-view landing (Phase 1, note 2):** it reads at the first frame whose live queue step
+   stops draining after one that drained. In a glide new chunks keep entering view, so "none
+   read" is expected there and is not a miss. The teleport runs take **no `--glide`**: the
+   camera stands at the `--eye` start, then at the jump target, so the queue can drain. If a
+   teleport run prints `in view landed: none read`, rerun it once with `--bake-thread on`; if it
+   still reads none, route to the architect.
+3. **The per-second p99 (Phase 1, note 3):** under 100 frames a second the nearest-rank p99 of a
+   second is its max. Phase 7's frame bar reads **the whole run**: the frames over the section 2
+   line (16.6 ms RTX, 33.3 ms RENOIR) at most 1 % of the run's frames after its first 10 s
+   (the first load), counted from the per-frame wall times the trace already keeps. Where the
+   base already misses, the tip's count is no higher than the base's. The per-second line
+   (its max) is the lag-recurrence reading: the seconds over the line in the last 60 s are no
+   more than in the second minute.
+4. **Index memory (Phase 2, note 4):** accepted. 7.34 MiB at the outdoor default read (133 B an
+   entry, the hash map just past a doubling), about 8.3 MiB with both caps full, against
+   section 3's 4 GB of RAM (0.2 %). The Budgets' 90 B and 5.3 MiB were a guess; the close
+   writes the reading. Merge `Slot::resident_gen` into `whole_after` (both mean "a cursor
+   older than this reads the chunk whole"; `resident` sets it to the slot's generation, a
+   trim takes the max). The slot drops from 32 to 24 B, about 0.9 MiB at 114 688 slots. Its
+   own `refactor(world)` commit in Phase 4, `tests/feed.rs` unchanged.
+5. **Demotions in flight (Phase 2, note 5):** confirmed. The bound is **unread <= resident +
+   demotions in flight + the `Gone` cap**, and resident + cap once the streamer is idle. The
+   streamer counts no demotions apart, so the invariants use `StreamStats::in_flight` (loads and
+   demotions queued or running), an upper bound: Phase 6's invariant asserts `unread <=
+   resident_full + resident_lod + in_flight + gone cap` after every step, and `unread <=
+   resident + cap` after a step that ends in `wait_idle`. Phase 7's `unread` bar reads the same
+   sum, and the `flight:` line gains an `in flight N` column for it (`apps/flythrough/src/run/flight_trace.rs`,
+   Phase 7).
+6. **`World::with_feed_caps` public (Phase 2, note 6):** accepted: a builder beside
+   `with_limits`, which Phase 7's readings may set. Phase 5's guide text names it in one line.
+7. **`apply_events` still drops evictions (Phase 3, note 7):** accepted. The `Gone` entries
+   still reach every reader (the second view in `gpu_mirror_two_views` takes no events), so the
+   feed stays complete; the early drop frees a fast flight's slots a sync sooner, and the
+   `Gone` entry is then a no-op. ADR-0106's "stops dropping evictions" does not hold. The
+   close accepts the ADR with an `## Outcome` that says so; the decision is unchanged.
+8. Section A.
+9. Section A, A2.
+10. **The unbudgeted sync drains the feed (Phase 3, note 10):** accepted. It is the oracle's
+    "one unbudgeted sync"; budgeted syncs pull once a sync.
+11. **CHANGELOG and a test name (Phase 3, note 11):** Phase 5's CHANGELOG entry lists Phase 3's
+    removals too (`ChunkStore::{mark_dirty, take_dirty, dirty_len}`, `Chunk::{is_dirty,
+    any_dirty, dirty_slots, clear_dirty}`) beside the writer's break. Phase 5 renames
+    `gpu_mirror_schedule`'s `a_brick_written_without_mark_dirty_fails_naming_it` to
+    `a_brick_written_outside_the_feed_fails_naming_it` (`crates/svet-render/tests/gpu_mirror_schedule.rs`
+    joins Phase 5's files).
+    Separately, `node scripts/check-comment-hygiene.mjs` fails at `85493243` on
+    `crates/svet-render/src/gpu_world/feed.rs:303` ("no longer" in a test's doc comment); Phase 4's
+    first commit restates it as a property ("ends with nothing held that the world does not hold").
+
+### C. Phase 7's bars, restated
+
+Phase 7's runs and sweep stand. Its Done when reads, in place of the first three bars:
+
+- The frame: B3's whole-run count against section 2's line, tip no worse than base where the
+  base misses.
+- The mirror's feed: `mirror sync: pull` under 0.5 ms at the p99 (ADR-0106's claim). The
+  moved passes: `select chunks` self plus `pull changes` total at the p99 no higher than the
+  base's `select chunks` p99 at the same flags and machine (the base did the re-key and the
+  entering lookups whole there). The `rekey_left` reading is written down for every glide run.
+- `pending` and `unread` plateau as written (last 60 s max within 10 % of the second
+  minute's). `pending` never above the window's chunk count; `unread` never above B5's sum.
+- `scans` flat (B1), and no pull over `pull_max`.
+- The teleport as written, standing still (B2).
