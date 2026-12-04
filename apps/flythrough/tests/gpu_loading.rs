@@ -243,7 +243,14 @@ fn bench_counts(screen: &str) -> Option<(f64, f64, f64)> {
 /// frames over 2 s of the path's 1/60 s headless clock from frame 0 (the screen off reads the
 /// same, 9 measured and 120 warm-up frames at 2.0 s, 2026-11-16), and the measured and warm-up
 /// frames add up to the 129 world frames after frame 0, so no loading frame counts.
+///
+/// About 13 s alone on lavapipe, 11 s of it the child's start before its frame 0 (the
+/// showcase's pipelines, upload and pre-roll; the path is the showcase's, and the cave's path
+/// starts slower) and 4 s its 130 frames, of which the 2 s warm-up needs 121; over the 10 s
+/// soak line and the gate's only test of a benchmark's warm-up behind the loading screen, so
+/// it runs whenever the package changes rather than in the gate.
 #[test]
+#[ignore = "sole: a benchmark's warm-up counts world frames only, behind the loading screen"]
 fn a_benchmark_warms_up_from_the_first_world_frame() {
     let Some(on) = bench_counts("on") else {
         return;
@@ -281,7 +288,14 @@ const NEAR_FRAMES_AFTER_SWITCH: usize = 1000;
 /// switched run's pre-roll syncs under no time budget (its `pre-roll:` line: 0 chunks left by
 /// a sync's time budget), and the mirror holds the run's 6 ms sync budget (the `--sync-ms`
 /// default, ADR-0089) again before the switched run's first world frame.
+///
+/// About 12.5 s alone on lavapipe: a spawned child that starts the showcase and then the
+/// outdoor hills, each start behind its loading frames, which is the claim; over the 10 s soak
+/// line and the gate's only test of the switch splash and the switched run's loading frames
+/// (`gpu_outdoor`'s source-switch tests are soak), so it runs whenever the package changes
+/// rather than in the gate.
 #[test]
+#[ignore = "sole: a source switch shows its splash and loading frames before the new world"]
 fn a_source_switch_shows_the_loading_frames_before_the_new_world() {
     if !support::has_software_adapter() {
         return;

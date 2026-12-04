@@ -162,8 +162,9 @@ fn headless_run_trace() -> Option<String> {
     Some(err)
 }
 
-/// The exit status and stderr of `--headless --frames 3` at 64x36 with `extra` arguments, or
-/// `None` with a printed skip when the machine has no software adapter (asked before the
+/// The exit status and stderr of `--headless --frames 3` at 64x36 on lavapipe (`--adapter
+/// llvmpipe`; without it the child takes the machine's default adapter) with `extra`
+/// arguments, or `None` with a printed skip when the machine has no software adapter (asked before the
 /// spawn, failed under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`). The run is killed past
 /// `RUN_BOUND`, and the panic then prints both of the run's streams: its stdout names the
 /// adapter and each start-up stage it finished, which its stderr's log lines do not.
@@ -184,6 +185,8 @@ fn headless_run(extra: &[&str]) -> Option<(std::process::ExitStatus, String)> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
+            "--adapter",
+            "llvmpipe",
             "--frames",
             "3",
             "--render",

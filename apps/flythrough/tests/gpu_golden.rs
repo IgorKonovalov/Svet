@@ -1028,8 +1028,8 @@ fn carve_reading(
 }
 
 /// `dark_cave.png`: the carved scene from a pose facing an ore vein, the lamp off, lit only by
-/// the ore, after 32 accumulated frames. With the ore's emission off the same view is black
-/// in every pixel. On the frame right after a radius-6 carve into the wall the vein lights (its
+/// the ore, after 32 accumulated frames ([`the_dark_cave_is_black_with_the_ore_dark`] holds
+/// the same view black with the ore's emission off). On the frame right after a radius-6 carve into the wall the vein lights (its
 /// brightest rock pixel 15 to 25 voxels away), every hit pixel in the carve's dilated `aabb`
 /// reads age 0 (the test also prints how many pixels whose non-emissive pre-carve hit voxel
 /// the carve removed stay within 2/255 of their pre-carve value), and at most 0.1 % of the pixels farther than
@@ -1113,8 +1113,18 @@ fn dark_cave_golden_is_lit_by_its_ore_alone() {
         reading.far_over * 10_000 <= reading.far,
         "the carve disturbs pixels far from it"
     );
+}
 
-    let (_, off) = settled_dark_cave(&cave_materials()).unwrap();
+/// [`dark_cave_golden_is_lit_by_its_ore_alone`]'s view with the ore's emission off (the cave's
+/// table without the emissive ore), after the same 32 accumulated frames: no light sample and
+/// every pixel black, so the golden's light is the ore's alone. Its own test, not an arm of
+/// the golden's: the two settled scenes are independent, and one test holding both is over
+/// the 10 s line on lavapipe.
+#[test]
+fn the_dark_cave_is_black_with_the_ore_dark() {
+    let Some((_, off)) = settled_dark_cave(&cave_materials()) else {
+        return;
+    };
     assert_eq!(off.gpu.light_samples(), 0);
     let off = svet_render::debug::read_rgba8(&off.device, &off.queue, off.frame.target());
     let lit_off = off.chunks(4).filter(|p| p[..3] != [0, 0, 0]).count();

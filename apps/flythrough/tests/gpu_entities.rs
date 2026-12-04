@@ -1132,15 +1132,11 @@ fn fresh(rig: &Rig) -> Vec<bool> {
     .collect()
 }
 
-/// Uploads `model` to `frame`'s mirror and returns a set holding it posed `pose`, its id
-/// and handle.
-fn place(
-    rig: &Rig,
-    frame: &mut svet_render::Frame,
-    model: &Arc<Model>,
-    pose: Pose,
-) -> (EntitySet, EntityId, ModelHandle) {
-    let h = frame
+/// Uploads `model` to the rig's frame's mirror and returns a set holding it posed `pose`, its
+/// id and handle.
+fn place(rig: &mut Rig, model: &Arc<Model>, pose: Pose) -> (EntitySet, EntityId, ModelHandle) {
+    let h = rig
+        .frame
         .entity_mirror_mut()
         .upload_model(model, rig.world.materials())
         .expect("the pool has room");
@@ -1172,17 +1168,11 @@ fn a_moving_entity_leaves_no_ghost_and_no_stale_shadow() {
     rig.step(&camera);
     let reference = direct_acc(&rig.device, &rig.queue, &rig.frame);
     let cube = block([8; 3], red, 1);
-    let mut frame = std::mem::replace(
-        &mut rig.frame,
-        support::bake::new_frame(&rig.device, &rig.queue, [W, H]),
-    );
     let (mut set, id, h) = place(
-        &rig,
-        &mut frame,
+        &mut rig,
         &cube,
         posed(&cube, part_center(0), Quat::IDENTITY),
     );
-    rig.frame = frame;
     for _ in 0..32 {
         rig.frame.set_entities(&set, &[(id, h)]);
         rig.step(&camera);
@@ -1265,17 +1255,11 @@ fn a_still_entity_marks_nothing_fresh() {
     rig.frame.set_lights(&[light]);
     let camera = motion_camera();
     let cube = block([8; 3], red, 1);
-    let mut frame = std::mem::replace(
-        &mut rig.frame,
-        support::bake::new_frame(&rig.device, &rig.queue, [W, H]),
-    );
     let (mut set, id, h) = place(
-        &rig,
-        &mut frame,
+        &mut rig,
         &cube,
         posed(&cube, part_center(0), Quat::IDENTITY),
     );
-    rig.frame = frame;
     for f in 0..32 {
         rig.frame.set_entities(&set, &[(id, h)]);
         rig.step(&camera);
@@ -1679,11 +1663,7 @@ fn history_does_not_cross_between_instances() {
         vfov: 1.2,
     };
     let cube = block([8; 3], red, 1);
-    let mut frame = std::mem::replace(
-        &mut rig.frame,
-        support::bake::new_frame(&rig.device, &rig.queue, [W, H]),
-    );
-    frame.set_lights(&[light]);
+    rig.frame.set_lights(&[light]);
     let at = |k: i32| {
         (
             [40.0 + 2.0 * k as f32, 32.0, 8.0],
@@ -1691,7 +1671,8 @@ fn history_does_not_cross_between_instances() {
         )
     };
     let (lo, hi) = at(0);
-    let h = frame
+    let h = rig
+        .frame
         .entity_mirror_mut()
         .upload_model(&cube, rig.world.materials())
         .expect("room");
@@ -1702,7 +1683,6 @@ fn history_does_not_cross_between_instances() {
     let b = set
         .insert(cube.clone(), posed(&cube, hi, Quat::IDENTITY))
         .expect("fits");
-    rig.frame = frame;
     let mut frames = 0;
     for k in 0..=24 {
         let (lo, hi) = at(k);

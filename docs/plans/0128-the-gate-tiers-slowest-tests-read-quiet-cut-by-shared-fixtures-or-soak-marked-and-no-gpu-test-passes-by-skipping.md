@@ -247,8 +247,8 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 | 1: no GPU test passes by skipping | dev | done | 16102b15 |
 | 1b: the other spawning tests | dev | done | 12b41644 |
 | 2: the quiet reading | dev | done: gate 1030.6 s at load 1.94, 65 over 10 s; table of 28 in the readings log | 45ab02dd |
-| 3: the CPU tests that time out | dev | done: the named tests 0.015 to 1.96 s alone (loaded); two loaded quick tiers 535 of 535 | committed with this row |
-| 4: the GPU tests over the line | dev | not started | |
+| 3: the CPU tests that time out | dev | done: the named tests 0.015 to 1.96 s alone (loaded); two loaded quick tiers 535 of 535 | 049eb237 |
+| 4: the GPU tests over the line | dev | done: 5 tests share a frame, 3 split (quiet alone 4.6 to 9.2 s), 3 `sole:`; `gpu_shutdown`'s children on lavapipe | committed with this row |
 | 5: the two soak tests' claims | dev | done: exposure, source switch, staircase; the canopy at the old poses under the floor's default 1/16 | 1eac22c8, a1c9ad2f, 20fff89b, 13a49ddc, 7ca07ad6 |
 | 6: the gate at the tip | dev | not started | |
 
@@ -337,6 +337,24 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
   `the_forest_after_a_turn`, `gpu_wobble::the_far_moves_no_worse_than_the_before` (readings log).
 - Phase 5 (amendment b53fc86f): the before arms ran in one lock hold of 27.3 min, over the
   lane's 25 min line; the after arms in two holds.
+- Phase 4: three tests are split in two, each arm's assertions as written, not cut by a shared
+  frame (the arms differ in world or pose, not in settings): `dark_cave_golden_...` (the
+  ore-dark arm is `the_dark_cave_is_black_with_the_ore_dark`), `gpu_sun`'s
+  `a_closed_box_takes_no_sky_light` (`a_far_closed_box_...`) and
+  `an_absent_chunk_is_sky_to_the_sun` (`a_synced_air_chunk_is_sky_to_the_sun`).
+- Phase 4: `apps/flythrough/tests/support/bake.rs`, outside the phase's files, gains
+  `rig_with` (`rig_on` with the caller's frame).
+- Phase 4: `gpu_entities` (three tests) and `gpu_sun` (two) are not in Phase 2's table: they
+  are ranks 26 to 65 of its gate, read alone here; four read over 10 s quiet and are cut.
+- Phase 4: `gpu_shutdown`'s `headless_run` passes `--adapter llvmpipe`; its children ran on
+  the RTX (Phase 2's 34.6 s in the gate). On lavapipe the quitting test reads 5.96 s quiet.
+- Phase 4, unmet as stated: the done-when's quiet gate is Phase 6's run; the phase's own gpu
+  tier ran loaded (load 6 to 13) and names 13 non-sole tests at 10.0 to 12.4 s, each under
+  10 s alone (readings log, Phase 4).
+- Phase 4: the three `sole:` marks (`fsr_follows_the_eyes_moving_exposure`,
+  `a_benchmark_warms_up_from_the_first_world_frame`,
+  `a_source_switch_shows_the_loading_frames_before_the_new_world`) were not re-read quiet
+  after the mark; their quiet figures are Phase 2's (12.4 to 12.8 s).
 - Phase 2: the gate read 1030.6 s (1820 run, load 1.94 at the start, 3.07 at the end) against
   Plan 0087's 849.9 s (1363 run); the alone runs are 28 tests (the top 25 hold three of the
   plan's six CPU tests), read in two passes, one `quiet_wait` per pass; the CPU read 91C at
