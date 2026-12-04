@@ -11,12 +11,12 @@ const FIXTURE = resolve(REPO_ROOT, "scripts/fixtures/budgets");
 
 test("the_fixture_counts_each_seeded_quantity_exactly", () => {
   assert.deepEqual(Object.fromEntries(counts(FIXTURE)), {
-    "flythrough flags": 4,
+    "flythrough flags": 5,
     "render settings rows": 3,
     "Lighting fields": 3,
     "AutoExposure fields": 2,
     "WGSL code lines": 5,
-    "code lines: apps/flythrough": 23,
+    "code lines: apps/flythrough": 27,
     "code lines: crates/seeded-new": 1,
     "code lines: crates/svet-render": 20,
   });
@@ -24,7 +24,7 @@ test("the_fixture_counts_each_seeded_quantity_exactly", () => {
 
 test("the_fixture_names_the_four_seeded_findings_and_nothing_else", () => {
   assert.deepEqual(check(FIXTURE).findings, [
-    "flythrough flags -> 4, over its cap of 3",
+    "flythrough flags -> 5, over its cap of 3",
     "code lines: crates/seeded-new -> 1, no budget in scripts/budgets.json: add one",
     'AutoExposure fields -> cap 2 over its base 1 without a "raised": "<date> <reason>, <who>" note',
     "code lines: crates/svet-gone -> budget for nothing the gate counts: remove it",
@@ -44,7 +44,7 @@ test("a_count_over_its_cap_exits_1_and_prints_the_table", () => {
     stdout = e.stdout;
   }
   assert.equal(status, 1);
-  assert.match(stdout, /^flythrough flags\s+4\s+3$/m);
+  assert.match(stdout, /^flythrough flags\s+5\s+3$/m);
 });
 
 test("a_cfg_test_item_is_blanked_to_its_closing_brace", () => {

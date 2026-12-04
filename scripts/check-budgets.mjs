@@ -91,13 +91,13 @@ export function flythroughFlags(root) {
   );
   for (const file of files) {
     const text = withoutTests(readFileSync(join(root, file), "utf8"));
-    const consts = new Map();
-    for (const m of text.matchAll(/const ([A-Z_]+): &\[&str\] = &\[\s*"(--[a-z0-9-]+)"/g)) {
-      consts.set(m[1], m[2]);
-    }
+    // A row may name a const (`const NAMES: &[&str] = &["--x"]`); a file can declare one per
+    // function under the same name, so a row takes the nearest declaration above it.
+    const consts = [...text.matchAll(/const ([A-Z_]+): &\[&str\] = &\[\s*"(--[a-z0-9-]+)"/g)];
+    const resolve = (name, at) => consts.filter((c) => c[1] === name && c.index < at).at(-1)?.[2];
     for (const m of text.matchAll(/Flag::(?:switch|value|optional)\(\s*(?:&\[\s*"(--[a-z0-9-]+)"|([A-Z_]+)\b)/g)) {
-      const name = m[1] ?? consts.get(m[2]);
-      if (!name) throw new Error(`${file}: a flag row names \`${m[2]}\`, which no const in the file holds`);
+      const name = m[1] ?? resolve(m[2], m.index);
+      if (!name) throw new Error(`${file}: a flag row names \`${m[2]}\`, which no const above it holds`);
       names.add(name);
     }
   }

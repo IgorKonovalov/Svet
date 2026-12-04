@@ -293,7 +293,7 @@ holds the counted sources at the repository's paths and its own `scripts/budgets
 
 | Case | Seeded as | Expected |
 |------|-----------|----------|
-| a count over its cap | four flags (`--one`, `--two` with the alias `--deux`, `--three` with its names on the next line, `--four` through a `NAMES` const) against a cap of 3 | `flythrough flags -> 4, over its cap of 3` |
+| a count over its cap | five flags (`--one`, `--two` with the alias `--deux`, `--three` with its names on the next line, `--four` and `--five` through two functions' `NAMES` consts in one file) against a cap of 3 | `flythrough flags -> 5, over its cap of 3` |
 | a crate with no budget | `crates/seeded-new/src/lib.rs`, one code line | `code lines: crates/seeded-new -> 1, no budget in scripts/budgets.json: add one` |
 | a raise without its note | `AutoExposure fields` at base 1, cap 2, no `raised` | `AutoExposure fields -> cap 2 over its base 1 without a "raised": ... note` |
 | a budget for nothing | `code lines: crates/svet-gone` | `code lines: crates/svet-gone -> budget for nothing the gate counts: remove it` |

@@ -2,8 +2,8 @@
   "_about": "Growth caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
   "budgets": {
     "flythrough flags": {
-      "base": 211,
-      "cap": 211
+      "base": 212,
+      "cap": 212
     },
     "render settings rows": {
       "base": 99,
