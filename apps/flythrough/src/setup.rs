@@ -105,7 +105,7 @@ impl Gfx {
             t.resolve(&mut enc);
         }
         gpu.queue.submit([enc.finish()]);
-        let ms = timer.filter(|_| n > 0).map(|t| t.read_ms(&gpu.device));
+        let ms = timer.filter(|_| n > 0).map(|t| t.read_ms());
         (n, ms)
     }
 }

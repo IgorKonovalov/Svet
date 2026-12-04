@@ -495,7 +495,7 @@ fn timed_step(rig: &mut ReadRig, timer: &svet_render::PassTimer, c: &Camera) -> 
     rig.frame.encode(&mut enc, &rig.gpu, &params, Some(timer));
     timer.resolve(&mut enc);
     rig.queue.submit([enc.finish()]);
-    timer.read_all_ms(&rig.device)
+    timer.read_all_ms()
 }
 
 fn pass_line(sum: &[f64], frames: usize) -> String {

@@ -38,11 +38,11 @@ pub struct QueueStats {
     pub slice_ms: f64,
     /// Whether the last sliced step's slice was the drain value ([`crate::bake::Drain`]), and
     /// the chunks in view still waiting for their tier's record it was read from
-    /// ([`BakeQueue::view_waiting`]).
+    /// (`BakeQueue::view_waiting`).
     pub draining: bool,
     /// The chunks in view still waiting for their tier's record at the last sliced step.
     pub drain_waiting: u64,
-    /// Reads of that set since the queue started ([`BakeQueue::refresh_waiting`]), their CPU
+    /// Reads of that set since the queue started (`BakeQueue::refresh_waiting`), their CPU
     /// milliseconds summed, and the longest read's.
     pub waiting_reads: u64,
     /// The CPU milliseconds of the waiting set's reads, summed.
@@ -51,7 +51,7 @@ pub struct QueueStats {
     pub waiting_max_ms: f64,
     /// Since the queue started: the submits' plans that stopped at the sample cap, at the
     /// entries' batch, and out of rounds to plan; and the steps that sent no submit because
-    /// the loop's bound were unread ([`crate::bake::IN_FLIGHT`] in lockstep, the bake thread's
+    /// the loop's bound were unread (`crate::bake::IN_FLIGHT` in lockstep, the bake thread's
     /// depth with it on); and of the plans out of rounds, those that found no table slot free.
     pub plan_stops: [u64; 3],
     /// Steps that sent no submit because the loop's bound on submits in flight was full.
@@ -78,7 +78,7 @@ pub struct QueueStats {
     /// The mean ns a sample of the submits read back.
     pub ns_per_sample: f64,
     /// The price the cap is sized by: a dispatch's fixed ms (0 until the submits' sizes first
-    /// spread) and the ns a sample beyond it ([`SampleCost`]).
+    /// spread) and the ns a sample beyond it (`SampleCost`).
     pub fixed_ms: f64,
     /// The nanoseconds a sample beyond the fixed cost of a dispatch.
     pub cost_ns: f64,
@@ -88,7 +88,7 @@ pub struct QueueStats {
     /// The mean ray length of the samples drawn in the last step, in voxels.
     pub ray_len: f64,
     /// A dig's price by its first job's class: the ns a sample all in of ring-1 dig work and
-    /// of other dig work, 0 until first read ([`DigCost`]).
+    /// of other dig work, 0 until first read (`DigCost`).
     pub ring1_ns: f64,
     /// The nanoseconds a sample all in of other dig work, 0 until first read.
     pub dig_ns: f64,
@@ -128,7 +128,7 @@ pub struct QueueStats {
     /// The workers' longest time on one result, in nanoseconds.
     pub hook_max_ns: u64,
     /// Of that time, the no-face verdict's in total and at most: the shell and the shared
-    /// map's update under its lock ([`crate::bake::seal`]).
+    /// map's update under its lock (`crate::bake::seal`).
     pub seal_ns: u64,
     /// The no-face verdict's longest time on one result, in nanoseconds.
     pub seal_max_ns: u64,
@@ -155,7 +155,7 @@ pub struct QueueStats {
     /// to 2, 3 to 5, 6 to 10, over 10) and angle band (`a` 0, under 0.2, 0.2 to 0.4, over 0.4).
     pub weight_census: [[[u32; 4]; 4]; 2],
     /// Of the candidates in the view cone beyond the shell, the ones read at the last reach
-    /// census ([`VIEW_REACH_SAMPLE`] at most, spread by distance, every [`VIEW_REACH_EVERY`]
+    /// census (`VIEW_REACH_SAMPLE` at most, spread by distance, every `VIEW_REACH_EVERY`
     /// steps) and those whose reach was not ready.
     pub view_reach: [u64; 2],
     /// The CPU milliseconds of the view's counters at the last opening.
@@ -165,7 +165,7 @@ pub struct QueueStats {
     pub withdrawn: u64,
     /// The samples the withdrawn jobs' faces had drawn: lost.
     pub withdrawn_samples: u64,
-    /// Jobs an edit withdrew from its ring ([`BakeQueue::withdraw_at`]) since the queue
+    /// Jobs an edit withdrew from its ring (`BakeQueue::withdraw_at`) since the queue
     /// started, and the samples their faces had drawn: lost.
     pub dig_withdrawn: u64,
     /// The samples the edit-withdrawn jobs' faces had drawn: lost.
@@ -175,7 +175,7 @@ pub struct QueueStats {
     /// Steps that ran an opening since the queue started.
     pub openings: u64,
     /// In the last step: the chunks the mirror filter and a whole reading of the candidates
-    /// visited, the reach walks run ([`reach_ready`], not answered from the cache), and
+    /// visited, the reach walks run (`reach_ready`, not answered from the cache), and
     /// whether the order's index was read whole again (1, at a change of the order's leads)
     /// or kept (0).
     pub scanned: u64,
@@ -457,7 +457,7 @@ pub struct RuleMissed {
     /// The jobs opened before the in-view landing, and their samples.
     pub opened_before: [u64; 2],
     /// The step of the in-view landing: the first at which the drain's set is empty after a
-    /// read found it not ([`BakeQueue::refresh_waiting`]); `None` until it lands.
+    /// read found it not (`BakeQueue::refresh_waiting`); `None` until it lands.
     pub landed_at: Option<u64>,
 }
 
@@ -512,7 +512,7 @@ pub(crate) const AUDIT_KEPT: usize = 16;
 pub struct AuditDiffer {
     /// The block's chunk coordinate.
     pub chunk: [i32; 3],
-    /// The audit case at the opening ([`AUDIT_FULL`] and on).
+    /// The audit case at the opening (`AUDIT_FULL` and on).
     pub case: u8,
     /// The index in the block of the first differing word.
     pub word: u32,
@@ -524,8 +524,8 @@ pub struct AuditDiffer {
 
 /// An audit of the rule (while [`BakeQueue::rule_audit`] is on): every block a job placed, not
 /// stale, for a chunk the rule held for at its opening, compared word for word with the zero
-/// record the rule writes for the same faces, by the case at the opening ([`AUDIT_FULL`],
-/// [`AUDIT_PROVISIONAL`], [`AUDIT_PARTIAL`], [`AUDIT_CLASS1`]; the first that applies, in the
+/// record the rule writes for the same faces, by the case at the opening (`AUDIT_FULL`,
+/// `AUDIT_PROVISIONAL`, `AUDIT_PARTIAL`, `AUDIT_CLASS1`; the first that applies, in the
 /// reading's order). The records' tier bits are left out where the job's tier is not the
 /// ruled record's (counted in `tier_masked`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -536,7 +536,7 @@ pub struct RuleAudit {
     pub differ: [u64; 4],
     /// Blocks compared with the tier bits masked: a job at a lesser tier (ADR-0080 rule 2).
     pub tier_masked: u64,
-    /// The first [`AUDIT_KEPT`] that differ, `kept` of them.
+    /// The first `AUDIT_KEPT` that differ, `kept` of them.
     pub first: [AuditDiffer; AUDIT_KEPT],
     /// The differing blocks kept in `first`.
     pub kept: u8,
@@ -612,7 +612,7 @@ fn tier_words(block: &[u32], record: usize) -> std::collections::HashSet<usize> 
     out
 }
 
-/// The hashes of the store's blocks a reading compares across runs ([`BakeQueue::rule_hashes`],
+/// The hashes of the store's blocks a reading compares across runs (`BakeQueue::rule_hashes`,
 /// [`QueueRead::rule_hashes`]). A block's hash is FNV-1a 64 over its words as little-endian
 /// `u32`, the landing word ([`LANDED_AT`], the frame the chunk's first block landed in) left
 /// out; a set's is FNV-1a 64 over its chunks ascending, each as its coordinate (three
@@ -687,7 +687,7 @@ impl BakeQueue {
     }
 
     /// Asks the bake thread for [`RuleHashes`]: the first step after the message that carries
-    /// request `n` reads them ([`BakeQueue::answer_rule_hashes`]), and the books it publishes
+    /// request `n` reads them (`BakeQueue::answer_rule_hashes`), and the books it publishes
     /// carry them from then on. Requests are numbered upward; an older one is answered by a newer.
     pub fn ask_rule_hashes(&mut self, n: u64) {
         self.rule_hash_asked = self.rule_hash_asked.max(n);
@@ -731,7 +731,7 @@ pub const LANDING_TAIL: usize = 5;
 pub const LANDING_RECORDS: usize = 6;
 
 /// One job of a [`DigTrace`]: its chunk, whether it is open (else pending) and its place in
-/// its list, whether it is a dig's ([`BakeQueue::dig_open`]) and whether an edit made it stale
+/// its list, whether it is a dig's (`BakeQueue::dig_open`) and whether an edit made it stale
 /// (its block is thrown away when it ends), and per brick with a live face the brick's lowest
 /// voxel, the samples its faces still have to submit, have in flight and have drawn.
 #[derive(Clone, Debug, Default)]
@@ -945,7 +945,7 @@ impl BakeRoundTrip {
 
 /// How well the frames fed the slice (a reading, the teardown's `queue fed:` line): over the
 /// frames pushed, the samples the steps planned into submits over the caps granted, a frame
-/// with no step counting the newest cap ([`QueueStats::idle`] keeps it). Its two factors are
+/// with no step counting the newest cap (`QueueStats::idle` keeps it). Its two factors are
 /// the submits a frame and the drawn share a submit (the samples a submit planned over the
 /// mean cap), whose product it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

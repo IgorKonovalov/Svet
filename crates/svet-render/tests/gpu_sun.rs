@@ -681,11 +681,12 @@ fn the_column_map_is_the_top_of_solid() {
     assert_eq!(stamped, top + 5, "the stamp raises the texel at its sync");
 }
 
-/// `column_top_max` is the column map's maximum. Read back after each sync, it equals the
-/// largest texel of the map's tiles: after the first sync, after a dig and a stamp, and at
-/// every sync of a following window's move across a 6 x 6 x 3-chunk terrain.
+/// The column map read back after each sync holds a texel a cell of every tile: after the
+/// first sync, after a dig and a stamp, and at every sync of a following window's move across
+/// a 6 x 6 x 3-chunk terrain; the terrain tops the first map, and the stamp at voxel z 150
+/// tops the map after its sync.
 #[test]
-fn the_column_top_max_is_the_maps_maximum() {
+fn the_column_maps_highest_top_follows_a_stamp() {
     let Some((device, queue)) = device() else {
         return;
     };
@@ -715,17 +716,10 @@ fn the_column_top_max_is_the_maps_maximum() {
             column_map_texels(tiles),
             "{when}: the texture's texels"
         );
-        let top = map
-            .iter()
+        map.iter()
             .copied()
             .max()
-            .unwrap_or(svet_render::internals::COLUMN_NONE);
-        assert_eq!(
-            debug::column_top_max(gpu),
-            top,
-            "{when}: the window's highest top"
-        );
-        top
+            .unwrap_or(svet_render::internals::COLUMN_NONE)
     };
     sync(&mut gpu);
     let first = check(&gpu, "first sync");

@@ -1,6 +1,6 @@
 # 0130: The loose ends after Plan 0125: examples and scripts, small fixes the close reviews left, and the tests they owe
 
-> **Status:** in-progress (Phase 1 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** in-progress (Phases 1 and 2 landed). Approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plans 0125 and 0128, a lane between plans). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03. It gathers the small items whose pick-up condition is met and that
 > no plan owns: the backlog's Next up chores (comment and manifest drift, the rustdoc
@@ -173,8 +173,8 @@ reading), read once with `--census` before and after.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: examples and scripts | dev | done | committed with this row |
-| 2: `svet-render` | dev | not started | |
+| 1: examples and scripts | dev | done | e67b9525 |
+| 2: `svet-render` | dev | done | committed with this row |
 | 3: `svet-world` and `svet-assets` | dev | not started | |
 | 4: the apps | dev | not started | |
 | 5: comments, manifests and docs | dev | not started | |
@@ -207,6 +207,37 @@ reading), read once with `--census` before and after.
 - `strip`'s `--store-read` and `--weights` now default to the fly-through's (`normal`, `face`),
   where they took the library's (`face`, `normal`); `bake`'s five lightings start from
   `default_lighting()`, so its readings read the store by the normal and weigh by the face.
+- Phase 2, two items found already done on the tree, not changed: `Lists::take` takes every list
+  whatever its size and `ListsApplied::whole` counts the units over the cap (`5301e227`, Plan
+  0111); `Fade` carries `dig: bool` and nothing compares `frames == DIG_FADE` (since Plan 0099).
+- Phase 2, the rustdoc warnings were 176 (172 private-item links, 4 unresolved), not 64: each
+  private link is now a plain code span; the unresolved four point at `Frame::invalidate` and
+  `QueueRead::settled`, or are plain spans for the test-support-only `FrameOnce::render` and
+  `RenderSettings::PROFILE_PICKS`. CI had no `cargo doc` step: one is added (Linux arm,
+  `RUSTDOCFLAGS: -D warnings`).
+- Phase 2, `Params::column_top` became the padding word `_pad_window` on both sides (the
+  uniform's layout is unchanged); `the_column_top_max_is_the_maps_maximum` (`gpu_sun`) lost its
+  `column_top_max` clause and is renamed `the_column_maps_highest_top_follows_a_stamp`; the CPU
+  test `a_tile_top_is_the_largest_of_its_cells` went with `tile_top`.
+- Phase 2, the bloom's pipelines are kept and only its textures dropped while it is off;
+  `Bloom::output` returns an `Option`. New gate test `the_chain_off_holds_no_texture`
+  (`gpu_bloom`); `off_is_byte_for_byte_off` (soak) gains a bytes-0 clause. The Budgets line's
+  `--census` reading was not taken: `--census` prints the brick census, and a fly-through run
+  holds one bloom setting; the drop is read by that test instead.
+- Phase 2, the walk stack is `ENTITY_STACK` (entities/mod.rs), written into the WGSL prelude and
+  used for the array and the push bound in `entity.wgsl`, with the const assert beside it.
+- Phase 2, `Frame::reset_exposure` resets the smoother itself; `restart_as_new` no longer resets
+  it separately. The done-when clause is in the CPU test on `SkyAround` (the frame's call is
+  `SkyAround::reset`); no GPU test asserts the frame path.
+- Phase 2, the amendment's signature change reached files outside `Files touched`: every caller
+  of the timer's reads, `encoded_voxel_size` and `test_support::sync_now` in `apps/flythrough`
+  (src `setup.rs`, `run/frame.rs`, `run/hud_feed.rs` (`read_passes` lost its device),
+  `examples/bake.rs`, tests) and in `crates/svet-render/tests`; `GpuWorld`'s `device` and
+  `queue` are `pub(crate)` for `test_support`; `CHANGELOG.md` under Unreleased. The two
+  test-support `SyncNow` traits (`crates/svet-render/tests/support`,
+  `apps/flythrough/tests/support`, 178 method calls) still take the pair; the flythrough one
+  ignores it (`_device`, `_queue`). Six flythrough test files' UFCS calls
+  `support::SyncNow::sync_now(..)` now call `svet_render::test_support::sync_now` directly.
 
 ### Close triggers
 

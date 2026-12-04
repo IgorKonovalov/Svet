@@ -634,11 +634,11 @@ impl Run {
         // `None` on a frame with nothing new. `--lamp-toggle` and `--fade-reading` file each set
         // under the frame that drew it, so they wait for this frame's.
         let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
-        let pass_ms = read_passes(timer, &gpu.device, exact, self.queue.stats.as_ref());
+        let pass_ms = read_passes(timer, exact, self.queue.stats.as_ref());
         budget::passes(pass_ms.as_deref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
-        let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms(&gpu.device));
-        let hud_ms = hud_timer.and_then(|t| t.try_read_ms(&gpu.device));
+        let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms());
+        let hud_ms = hud_timer.and_then(|t| t.try_read_ms());
         self.hud.run.push(cpu_ms, stream_ms, gpu_ms);
         self.queue.push_frame(self.frame, dt, cpu_ms);
         if self.frame > 0

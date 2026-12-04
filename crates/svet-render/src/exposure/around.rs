@@ -56,6 +56,8 @@ mod tests {
     /// Plan 0097 Phase 2 bar 2: a step of the floor's share from 0 to 0.5 at `dt` 1/60 and
     /// `tau` 1 rises monotonically and reaches `0.5 (1 - 1/e)` within 1/256 at frame 60; with
     /// no answer the share holds for 60 frames and reads absent at frame 61; `tau` 0 jumps.
+    /// After a reset (what `Frame::reset_exposure` does to the frame's share) the share reads
+    /// absent and the first answer, the new place's, is taken as is.
     #[test]
     fn the_floor_share_settles_at_tau() {
         let dt = 1.0 / 60.0;
@@ -83,6 +85,11 @@ mod tests {
         s.step(Some(0.5), dt, 1.0);
         let v = s.read(1.0).expect("present");
         assert!(v > last && v < 0.5, "{v}");
+        // A reset mid-settle: the new place's first answer is the share, not a blend.
+        s.reset();
+        assert_eq!(s.read(1.0), None, "absent after the reset");
+        s.step(Some(0.9), dt, 1.0);
+        assert_eq!(s.read(1.0), Some(0.9), "the new place's value");
         // `tau` 0 jumps, and reads absent at the first frame with no answer.
         let mut j = SkyAround::default();
         j.step(Some(0.1), dt, 0.0);

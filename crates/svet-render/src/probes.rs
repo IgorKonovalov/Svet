@@ -113,7 +113,7 @@ pub struct ProbeUniform {
     pub spacing: u32,
     /// Entries of this frame's update list.
     pub updates: u32,
-    /// Rays each updated probe traces, 1 ..= [`RAYS_PER_PROBE`].
+    /// Rays each updated probe traces, 1 ..= `RAYS_PER_PROBE`.
     pub rays: u32,
     /// Bits 0..8 the visits a probe freezes at ([`crate::settings::Lighting::probe_freeze`]).
     pub steady: u32,
@@ -268,7 +268,7 @@ fn unpack2x16(w: u32) -> [f32; 2] {
 const TEST_VISIBLE_DISTANCE: f32 = 200.0;
 
 impl ProbeVolume {
-    /// A volume of `axis` probes a side (a power of two in 4 ..= [`MAX_PROBES_PER_AXIS`]),
+    /// A volume of `axis` probes a side (a power of two in 4 ..= `MAX_PROBES_PER_AXIS`),
     /// `spacing` voxels apart, every slot never traced.
     pub fn new(device: &wgpu::Device, spacing: u32, axis: u32) -> Self {
         assert!(spacing > 0, "probe spacing 0");
@@ -442,14 +442,14 @@ impl ProbeVolume {
     }
 
     /// The update list of `frame` for the volume at `origin` cut into `slices` slices (a power
-    /// of two in [`WINDOW_SLICES`] ..= [`MAX_SLICES`]), of the probes `in_reach` accepts: the
-    /// probes of slice `frame % slices` (the slots whose [`slot_slice`] it is, in slot order),
+    /// of two in `WINDOW_SLICES` ..= `MAX_SLICES`), of the probes `in_reach` accepts: the
+    /// probes of slice `frame % slices` (the slots whose `slot_slice` it is, in slot order),
     /// then the probes `touched` names and the probes that entered the reach since the last
-    /// list, each slot once, a restarted one flagged with [`TOUCHED_BIT`]; the restarted ones
-    /// outside the slice up to [`MAX_TOUCHED`] and the list's [`MAX_UPDATES`] entries. A probe
+    /// list, each slot once, a restarted one flagged with `TOUCHED_BIT`; the restarted ones
+    /// outside the slice up to `MAX_TOUCHED` and the list's `MAX_UPDATES` entries. A probe
     /// that entered the reach and found no room is listed restarted on a later frame. Every
     /// probe in reach that `moved` accepts (a bouncing light moved within its reach) is marked
-    /// moved, and a listed probe marked moved since its last listing carries [`MOVED_BIT`].
+    /// moved, and a listed probe marked moved since its last listing carries `MOVED_BIT`.
     pub fn update_list(
         &self,
         origin: [i32; 3],

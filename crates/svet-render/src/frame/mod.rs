@@ -59,13 +59,13 @@ use self::targets::*;
 pub use self::timer::*;
 pub use self::upscale::*;
 
-/// One frame of the renderer: the hit pass ([`Marcher`]), the light pass, the temporal pass
+/// One frame of the renderer: the hit pass (`Marcher`), the light pass, the temporal pass
 /// and the composite, with their targets at one internal resolution. [`Frame::target`] is the
 /// `rgba8unorm` image the presenter draws.
 ///
 /// The hit buffer and the history are kept twice, this frame's and the last: [`Frame::encode`]
 /// writes one copy and reads the other, and [`Frame::advance`] swaps them. History holds while
-/// frames are encoded with `encode` and advanced; [`Frame::render`] draws one frame alone,
+/// frames are encoded with `encode` and advanced; `FrameOnce::render` (test support) draws one frame alone,
 /// with no history.
 pub struct Frame {
     device: wgpu::Device,
@@ -211,10 +211,16 @@ impl Frame {
     }
 
     /// Makes the next frame's exposure pass that meters jump the adapted level to the meter
-    /// (a new frame starts so).
+    /// (a new frame starts so), and forgets the floor's smoothed sky share, so the next answer
+    /// is taken as is (the new place's, not a blend from the old one).
     pub fn reset_exposure(&mut self) {
         self.reset_exposure
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.around
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
+            .reset();
     }
 
     /// Puts the frame's temporal state back as a new frame holds it, for tests that compare
@@ -234,11 +240,6 @@ impl Frame {
         *self.history() = History::default();
         self.state.frame = 0;
         self.exposure.restore_initial(&self.queue);
-        self.around
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .0
-            .reset();
         self.reset_exposure();
     }
 
@@ -307,10 +308,10 @@ impl Frame {
 
     /// Kills the history of every pixel whose hit lies in the voxels `min ..= max` dilated by
     /// one voxel, in the next encoded frame: an edit's `EditResult::aabb`. More than
-    /// [`MAX_EDITS`] boxes in one frame flush all history. With the lamp channel running, the
+    /// `MAX_EDITS` boxes in one frame flush all history. With the lamp channel running, the
     /// next encoded frame also restarts every probe within the lamp's reach whose cell the box
     /// touches ([`ProbeVolume::touched`]): it blends at hysteresis 0, its age at 1; boxes past
-    /// [`MAX_EDITS`] touch no probe, which then refresh in their slices.
+    /// `MAX_EDITS` touch no probe, which then refresh in their slices.
     /// A store holding a piece also keeps the box for [`LightStoreMut::rebake_digs`]; under the live
     /// queue the box goes to the queue instead, which re-bakes its rings over its slices.
     pub fn invalidate(&mut self, min: [i32; 3], max: [i32; 3]) {
@@ -494,7 +495,7 @@ impl Frame {
 
     /// Turns the composite capture on or off: while on, every encode copies the composite's
     /// image (rgba8unorm, display-encoded, at the internal size) into
-    /// [`Frame::composite_capture`] right after the composite pass, before the upscaler
+    /// `Frame::composite_capture` right after the composite pass, before the upscaler
     /// overwrites the target. For tests and tools that read the composite apart from the
     /// upscaled display; it costs one copy a frame and is not counted in
     /// [`Frame::frame_bytes`]. Under FSR 2 the composite writes FSR's linear input instead
@@ -536,7 +537,7 @@ impl Frame {
     }
 
     /// Builds the light pass's pipelines with the default-off arms compiled in (the ones
-    /// [`Frame::light_arms`] picks), with entities and without, unless they are built: a
+    /// `Frame::light_arms` picks), with entities and without, unless they are built: a
     /// caller that knows an arm is picked at start builds them here, ahead of the first frame
     /// that draws with them, which otherwise builds them itself.
     pub fn prepare_light_arms(&self) {

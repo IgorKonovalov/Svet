@@ -194,8 +194,8 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
         one.resolve(&mut enc);
         frame.light().copy_store_stats(&mut enc);
         queue.submit([enc.finish()]);
-        sets.push(timer.try_read_all_ms(&device));
-        ones.push(one.try_read_ms(&device));
+        sets.push(timer.try_read_all_ms());
+        ones.push(one.try_read_ms());
         stores.push(frame.light().try_store_stats());
         // The test's wait between frames, outside the frame's calls: the reads above never
         // wait, and the next frame's reads find this frame's work done.
@@ -230,7 +230,7 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
     assert_eq!(timer.blocking_reads(), 0);
     assert_eq!(one.blocking_reads(), 0);
     assert_eq!(frame.light().store_blocking_reads(), 0);
-    let waited = timer.read_all_ms(&device);
+    let waited = timer.read_all_ms();
     assert_eq!(waited.len(), passes as usize);
     assert_eq!(timer.blocking_reads(), 1, "a read that waits counts once");
     let blocking = frame.light().read_store_stats();
@@ -709,7 +709,7 @@ fn a_frame_reads_the_voxel_size_from_the_mirror_it_encodes() {
     frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));
     let lamp = LightSettings::headlamp_for(&world);
     frame.render_once(&gpu, &camera(), &lamp);
-    let (fsr, sky) = svet_render::debug::encoded_voxel_size(&frame, &device, &queue);
+    let (fsr, sky) = svet_render::debug::encoded_voxel_size(&frame);
     assert_eq!(fsr, Some(0.05), "FSR 2's view-to-metres factor");
     assert_eq!(sky, 0.05, "the sky's metres per voxel");
 }

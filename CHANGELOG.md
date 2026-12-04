@@ -6,6 +6,15 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Changed (`svet-render`, breaking):** ADR-0105's rule reaches `PassTimer`: it keeps the
+  device it was made on, and `read_ms`, `try_read_ms`, `read_all_ms`, `try_read_all_ms` and
+  `try_read_all_ms_aged` take no device (`timer.read_all_ms()`). `debug::encoded_voxel_size`
+  takes the frame alone and reads through its device and queue;
+  `test_support::sync_now(gpu, world)` syncs on the mirror's own pair. `Bloom::output` is an
+  `Option` (`None` while the chain is off): the chain's textures are dropped when its level count
+  goes to 0 or FSR 2 is off, and made again when it is back on. `debug::column_top_max` is gone
+  (no pass read it).
+
 ## [0.95.0] - 2026-12-04
 
 Plan 0128 (a minor bump for the one default that moved; otherwise tests and scripts): the gate

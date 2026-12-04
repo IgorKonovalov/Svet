@@ -144,7 +144,7 @@ pub struct LoadingView<'a> {
 /// The time constant the eased bar approaches its target with, in seconds.
 pub(crate) const BAR_EASE_S: f32 = 0.15;
 
-/// The bar's shown value: it approaches the target fraction with [`BAR_EASE_S`], never
+/// The bar's shown value: it approaches the target fraction with `BAR_EASE_S`, never
 /// exceeds the target, never moves back, and snaps to 1 when loading ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EasedBar {

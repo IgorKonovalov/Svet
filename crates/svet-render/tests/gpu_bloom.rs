@@ -142,7 +142,11 @@ fn term(
         &["bloom threshold", "bloom up"]
     };
     assert_eq!(bloom.dispatched(), want);
-    let out = svet_render::debug::read_float(device, queue, bloom.output());
+    let out = svet_render::debug::read_float(
+        device,
+        queue,
+        bloom.output().expect("the chain's textures while on"),
+    );
     out.iter()
         .zip(pixels)
         .map(|(o, i)| lum(*o) - lum(*i))
@@ -348,6 +352,26 @@ fn the_sky_passes_nothing() {
     assert!(t.iter().all(|&t| t == 0.0), "a term over the sky");
 }
 
+/// The chain's textures exist only while it is on: made at levels 3 under FSR 2, dropped at
+/// levels 0, made again at 3, dropped when FSR 2 goes off; the chain itself (its pipelines) is
+/// kept throughout. No frame is rendered.
+#[test]
+fn the_chain_off_holds_no_texture() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut frame = bloom_frame(&device, &queue, SMALL, 3, true);
+    let bytes = |f: &Frame| f.bloom().expect("the chain is kept").bytes();
+    let on = bytes(&frame);
+    assert!(on > 0, "levels 3 under FSR 2: {on} bytes");
+    frame.set_bloom_levels(0);
+    assert_eq!(bytes(&frame), 0, "levels 0");
+    frame.set_bloom_levels(3);
+    assert_eq!(bytes(&frame), on, "levels 3 again");
+    frame.set_upscaler_kind(UpscalerKind::Off);
+    assert_eq!(bytes(&frame), 0, "FSR 2 off");
+}
+
 /// Done-when 5: with the level count 0 no bloom pass is dispatched and the frame's bytes are
 /// those of a frame that never made the chain; a frame that ran the chain and was set back to
 /// 0 draws them again, byte for byte, and its tone pass alone of FSR 2's runs.
@@ -372,10 +396,9 @@ fn off_is_byte_for_byte_off() {
     assert_ne!(bloomed, plain, "the patch blooms at 3 levels");
     frame.set_bloom_levels(0);
     let off = draw(&mut frame);
-    assert_eq!(
-        frame.bloom().expect("made once").dispatched(),
-        Vec::<&str>::new()
-    );
+    let chain = frame.bloom().expect("made once");
+    assert_eq!(chain.dispatched(), Vec::<&str>::new());
+    assert_eq!(chain.bytes(), 0, "the chain off holds no texture");
     assert_eq!(frame.fsr2().expect("FSR 2").dispatched(), ["fsr2 tone"]);
     assert!(
         off == plain,

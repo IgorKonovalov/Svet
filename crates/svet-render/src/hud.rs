@@ -3,7 +3,7 @@
 //! as frame times), alpha-blended onto the target by one fullscreen fragment pass. The
 //! overlay knows nothing of what the rows or samples say; the application supplies them.
 //!
-//! The cell grid is laid out at its cap, [`GRID_COLS`] x [`GRID_ROWS`] cells, with a fixed row
+//! The cell grid is laid out at its cap, [`GRID_COLS`] x `GRID_ROWS` cells, with a fixed row
 //! stride of [`GRID_COLS`]; the part a target shows is `ceil(width / (8 scale))` x
 //! `ceil(height / (8 scale))` cells from the top-left, and the rest is clipped, never wrapped.
 //! A box of cells may carry a dim backdrop ([`HudBox`]): black at alpha [`BACKDROP_ALPHA`]
@@ -40,8 +40,8 @@ const NO_LINE: u32 = u32::MAX;
 pub(crate) const BACKDROP_BIT: u32 = 1 << 16;
 /// The backdrop's opacity: a backdrop pixel is `mix(target, black, BACKDROP_ALPHA)`.
 pub const BACKDROP_ALPHA: f32 = 0.7;
-/// A cell word's tile bit; the tile's index from [`TILE_INDEX_SHIFT`] (5 bits) and the cell's
-/// place in its block from [`TILE_POS_SHIFT`] (4 bits, `dy * 4 + dx`): bits 17..26.
+/// A cell word's tile bit; the tile's index from `TILE_INDEX_SHIFT` (5 bits) and the cell's
+/// place in its block from `TILE_POS_SHIFT` (4 bits, `dy * 4 + dx`): bits 17..26.
 pub const TILE_BIT: u32 = 1 << 17;
 pub(crate) const TILE_INDEX_SHIFT: u32 = 18;
 pub(crate) const TILE_POS_SHIFT: u32 = 23;
@@ -90,7 +90,7 @@ impl HudBox {
     }
 }
 
-/// Tile `index` of the atlas shown over the [`TILE_CELLS`] x [`TILE_CELLS`] cells from cell
+/// Tile `index` of the atlas shown over the `TILE_CELLS` x `TILE_CELLS` cells from cell
 /// (`col`, `row`). Cells past the grid's cap are dropped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HudTile {
@@ -386,7 +386,7 @@ impl HudOverlay {
     }
 
     /// Picks sample `pick` of the strip (its index in the last [`Self::set_samples`]'
-    /// slice after the cut to [`MAX_SAMPLES`]), or none: the picked sample's bar draws yellow
+    /// slice after the cut to `MAX_SAMPLES`), or none: the picked sample's bar draws yellow
     /// and the strip's height above it grey, a cursor over the bars. Writes the uniform block.
     pub fn set_pick(&mut self, pick: Option<usize>) {
         self.pick = pick.map_or(NO_LINE, |p| p.min(MAX_SAMPLES) as u32);
@@ -460,7 +460,7 @@ impl HudOverlay {
     }
 
     /// Replaces the text with `rows`, each in its colour, from the top-left cell. A row past
-    /// [`GRID_ROWS`] or a byte past [`GRID_COLS`] is dropped; a byte outside 32 to 126 draws
+    /// `GRID_ROWS` or a byte past [`GRID_COLS`] is dropped; a byte outside 32 to 126 draws
     /// as `?`.
     pub fn set_rows(&mut self, rows: &[(&[u8], HudColor)]) {
         self.write_rows(rows.iter().copied(), HudPaint::default());
@@ -491,10 +491,10 @@ impl HudOverlay {
         self.rows = n;
     }
 
-    /// Replaces the strip with `samples`, oldest first; past [`MAX_SAMPLES`] only the last
+    /// Replaces the strip with `samples`, oldest first; past `MAX_SAMPLES` only the last
     /// ones are kept. A sample of `ceiling_ms` fills the strip's height and larger ones clamp;
-    /// when `ceiling_ms` is above [`LINE_MS`] a one-pixel red line marks that height, and a second
-    /// marks [`GUIDE_MS`] on the strip's top row when the ceiling rounds to it. An empty
+    /// when `ceiling_ms` is above `LINE_MS` a one-pixel red line marks that height, and a second
+    /// marks `GUIDE_MS` on the strip's top row when the ceiling rounds to it. An empty
     /// slice or a `ceiling_ms` that is not above zero hides the strip.
     pub fn set_samples(&mut self, samples: &[f32], ceiling_ms: f32) {
         let samples = &samples[samples.len().saturating_sub(MAX_SAMPLES)..];
